@@ -1,0 +1,417 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""What the scenarios of the real-window tests decide without the app. The app itself runs only in CI."""
+
+import ast
+import itertools
+import json
+from pathlib import Path
+import plistlib
+import sys
+import tempfile
+import unittest
+from unittest import mock
+from unittest.mock import patch
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / "scripts/real_window"
+sys.path.insert(0, str(SCRIPTS))
+import desktop
+from desktop import Desktop
+import evidence
+import run as runner
+import select_runs
+import site_server
+from scenarios import (departures, dialogs, multiple_windows, permissions, pip_return_cases, private_windows,
+                       save_and_open, space_that_closes, upgrade_retention)
+
+
+class ScenarioListTests(unittest.TestCase):
+    def test_every_scenario_file_has_a_run_function(self):
+        for name in runner.available_scenarios():
+            with self.subTest(scenario=name):
+                text = (runner.SCENARIOS / f"{name}.py").read_text(encoding="utf-8")
+                self.assertIn("def run(browser: Browser, evidence: Evidence) -> None:", text)
+
+    def test_full_run_splits_into_ordered_shards(self):
+        available = set(runner.available_scenarios())
+        shards = select_runs.shards_for([], available)
+        names = [item["name"] for item in shards]
+        self.assertEqual(names, ["core", "prompts", "state", "updates", "files", "opening", "windows", "tabs",
+                                 "panels", "temporary_pages", "setup", "private_commands", "engine",
+                                 "floating_video", "departures", "fullscreen_rounds", "space_that_closes",
+                                 "intermittent", "popup_blank_repeats"])
+        prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
+        self.assertLess(prompts.index("notifications"), prompts.index("permissions"))
+        self.assertEqual(prompts[-1], "screen_sharing")
+        files = next(item["scenarios"].split(",") for item in shards if item["name"] == "files")
+        self.assertLess(files.index("pdf_viewer"), files.index("printing"))
+        updates = next(item["scenarios"].split(",") for item in shards if item["name"] == "updates")
+        self.assertIn("upgrade_retention", updates)
+        covered = {name for item in shards for name in item["scenarios"].split(",")}
+        self.assertEqual(covered, available)
+
+    def test_subset_selects_only_needed_shards(self):
+        available = set(runner.available_scenarios())
+        shards = select_runs.shards_for(["downloads", "launch"], available)
+        self.assertEqual(shards, [
+            {"name": "core", "scenarios": "launch"},
+            {"name": "files", "scenarios": "downloads"},
+        ])
+
+
+class OpenPanelChromeTests(unittest.TestCase):
+    def panel_tree(self, title="Open File", ok_title="Open", prompt=None):
+        children = [
+            {
+                "role": "AXBrowser",
+                "children": [{"role": "AXTextField", "value": "Shaar upload files"}],
+            },
+            {
+                "role": "AXOutline",
+                "children": [{"role": "AXStaticText", "value": "Upload folder"}],
+            },
+            {"role": "AXButton", "identifier": "CancelButton", "title": "Cancel"},
+            {"role": "AXButton", "identifier": "OKButton", "title": ok_title},
+        ]
+        if prompt is not None:
+            children.insert(0, {"role": "AXStaticText", "value": prompt})
+        return {
+            "role": "AXApplication",
+            "children": [
+                {
+                    "role": "AXWindow",
+                    "subrole": "AXDialog",
+                    "identifier": "open-panel",
+                    "title": title,
+                    "children": [{"role": "AXSplitGroup", "children": children}],
+                },
+                {
+                    "role": "AXWindow",
+                    "subrole": "AXStandardWindow",
+                    "title": "Upload",
+                    "children": [],
+                },
+            ],
+        }
+
+    def test_ignores_file_browser_and_sidebar_entries(self):
+        buttons, upload = save_and_open.open_panel_chrome(self.panel_tree())
+        self.assertEqual(buttons, ["Cancel", "Open"])
+        self.assertEqual(upload, [])
+
+    def test_catches_upload_in_button_title_or_prompt(self):
+        buttons, upload = save_and_open.open_panel_chrome(self.panel_tree(ok_title="Upload"))
+        self.assertEqual(buttons, ["Cancel", "Upload"])
+        self.assertEqual(upload, ["Upload"])
+
+        _, title_upload = save_and_open.open_panel_chrome(self.panel_tree(title="Upload File"))
+        self.assertEqual(title_upload, ["Upload File"])
+
+        _, prompt_upload = save_and_open.open_panel_chrome(
+            self.panel_tree(prompt="Choose files to upload"))
+        self.assertEqual(prompt_upload, ["Choose files to upload"])
+
+
+class PipReturnCasesTests(unittest.TestCase):
+    def test_two_displays_records_not_tested_on_single_display_runner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ev = evidence.Evidence(Path(directory))
+            desktop = mock.Mock(spec=Desktop)
+            desktop.session.return_value = {
+                "screens": [{"frame": {"x": 0, "y": 0, "width": 1024, "height": 768}, "scale": 1}],
+            }
+            app = mock.Mock(desktop=desktop)
+            pip_return_cases.two_displays(app, ev)
+            self.assertEqual(len(ev.checks), 1)
+            check = ev.checks[0]
+            self.assertEqual((check.case, check.name, check.status),
+                             ("two displays", "multi-display automatic picture-in-picture", evidence.NOT_TESTED))
+            self.assertEqual(check.detail, "runner has only 1 display")
+
+    def test_only_a_round_that_starts_with_finder_says_what_closing_the_video_does(self):
+        finder, shaar = ({"frontmostPID": pid, "frontmost": name} for pid, name in ((3, "Finder"), (7, "Shaar")))
+
+        def status(first, last):
+            with tempfile.TemporaryDirectory() as directory:
+                ev = evidence.Evidence(Path(directory))
+                pip_return_cases.check_not_activated(mock.Mock(pid=7), ev, ("finder", "closing"), 3, first, last)
+                return ev.checks[0].status
+
+        self.assertEqual(status(finder, finder), evidence.PASS)
+        self.assertEqual(status(finder, shaar), evidence.FAIL)
+        self.assertEqual(status(shaar, shaar), evidence.NOT_TESTED)
+
+    def test_mini_window_space_return_uses_place_video_page_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ev = evidence.Evidence(Path(directory))
+            app = mock.Mock()
+            created = []
+
+            def fake_departure(b, e, name, player, fullscreen):
+                created.append(player)
+                inst = mock.Mock()
+                inst.view.start_video.return_value = True
+                return inst
+
+            with mock.patch.object(pip_return_cases, "open_player"), \
+                    mock.patch.object(pip_return_cases, "Departure", side_effect=fake_departure):
+                pip_return_cases.mini_window_space_return(app, ev)
+
+            self.assertEqual(len(created), 1)
+            self.assertEqual(created[0].page, "Mini-window")
+
+
+class FloatingVideoTests(unittest.TestCase):
+    """The colours are from pictures of hosted runs."""
+
+    FRAME = {"x": 728, "y": 536, "width": 284, "height": 160}
+
+    def status(self, pixel, titles, covered=None, dock_from=None):
+        with tempfile.TemporaryDirectory() as directory:
+            ev = evidence.Evidence(Path(directory))
+            desktop = mock.Mock(spec=Desktop)
+            def pixels(_, points):
+                behind_the_dock = dock_from is not None and points[0][1] >= dock_from
+                return [[108, 86, 72]] * 3 if behind_the_dock else [covered or pixel, pixel, pixel]
+
+            desktop.pixels.side_effect = pixels
+            app = mock.Mock(desktop=desktop)
+            app.floating_windows.return_value = [{"title": title, "layer": 3, "frame": self.FRAME} for title in titles]
+            departures.Departure(app, ev, "x", departures.VIDEO, False).check_drawn("round 1", Path("away.png"))
+            return ev.checks[0].status
+
+    def test_the_video_counts_with_and_without_the_shade(self):
+        for pixel in ([214, 91, 15], [213, 91, 15], [149, 63, 11], [139, 59, 10]):
+            self.assertEqual(self.status(pixel, ["", "Picture in Picture"]), evidence.PASS, pixel)
+
+    def test_a_listed_window_without_the_video_fails(self):
+        for pixel in ([0, 195, 208], [32, 36, 44], [0, 0, 0], [255, 255, 255], [128, 128, 128]):
+            self.assertEqual(self.status(pixel, [""]), evidence.FAIL, pixel)
+
+    def test_a_label_of_the_dock_over_one_point_changes_nothing(self):
+        self.assertEqual(self.status([214, 91, 15], [""], covered=[50, 47, 44]), evidence.PASS)
+        self.assertEqual(self.status([0, 195, 208], [""], covered=[214, 91, 15]), evidence.FAIL)
+
+    def test_the_dock_over_the_lower_edge_changes_nothing(self):
+        self.assertEqual(self.status([168, 71, 12], [""], dock_from=680), evidence.PASS)
+        self.assertEqual(self.status([0, 195, 208], [""], dock_from=680), evidence.FAIL)
+
+    def test_no_window_fails(self):
+        self.assertEqual(self.status([214, 91, 15], []), evidence.FAIL)
+
+    def above_dock(self, *tops):
+        """The results for a video at this place, on the screen of a hosted runner."""
+        with tempfile.TemporaryDirectory() as directory:
+            ev, app = evidence.Evidence(Path(directory)), mock.Mock(desktop=mock.Mock(spec=Desktop))
+            app.desktop.visible_area.return_value = {"x": 0, "y": 31, "width": 1024, "height": 674}
+            app.floating_windows.return_value = [{"frame": {**self.FRAME, "y": top}} for top in tops]
+            departures.Departure(app, ev, "x", departures.VIDEO, False).check_above_dock("round 1")
+            return [item.status for item in ev.checks]
+
+    def test_a_video_behind_the_dock_fails(self):
+        self.assertEqual(self.above_dock(536), [evidence.PASS])
+        self.assertEqual(self.above_dock(545), [evidence.PASS])
+        self.assertEqual(self.above_dock(546), [evidence.FAIL])
+        self.assertEqual(self.above_dock(595), [evidence.FAIL])
+
+    def test_without_a_window_nothing_is_said_about_the_dock(self):
+        self.assertEqual(self.above_dock(), [])
+
+    def restarts(self, failed_check):
+        """How often the repeated departure starts again when this check fails in both rounds."""
+        with tempfile.TemporaryDirectory() as directory:
+            ev, app = evidence.Evidence(Path(directory)), mock.Mock(desktop=mock.Mock(spec=Desktop))
+            departure = mock.Mock()
+            departure.round.side_effect = lambda number, _: ev.check("x", f"{failed_check} (round {number})", False)
+            with mock.patch.multiple(space_that_closes, ROUNDS=2, Departure=mock.Mock(return_value=departure)):
+                space_that_closes.run(app, ev)
+            return app.start_clean.call_count
+
+    def test_only_a_failure_that_disturbs_the_next_round_starts_again(self):
+        self.assertEqual(self.restarts(departures.DRAWN), 0)
+        self.assertEqual(self.restarts(departures.ABOVE_DOCK), 0)
+        self.assertEqual(self.restarts("returning closes it"), 2)
+
+
+class MultipleWindowsTests(unittest.TestCase):
+    LEFT = {"x": 0, "y": 30, "width": 600, "height": 600}
+    SCREEN = {"x": 0, "y": 30, "width": 1024, "height": 660}
+
+    def place(self, frame, cover):
+        windows = {"front": {"frame": cover}, "behind": {"frame": frame}}
+        case = mock.Mock()
+        case.desktop.visible_area.return_value = self.SCREEN
+        with mock.patch.object(multiple_windows, "window_of_tab", side_effect=lambda _, tab: windows[tab]):
+            return multiple_windows.uncovered_place(case, "behind", "front")
+
+    def test_a_click_only_goes_where_the_other_window_does_not_cover(self):
+        x, y = self.place({**self.LEFT, "x": 140}, self.LEFT)
+        self.assertGreater(x, 600)
+        self.assertLess(x, 740)
+        self.assertGreaterEqual(y, 110)
+        self.assertIsNone(self.place(self.LEFT, self.LEFT))
+
+    def test_a_part_outside_the_screen_does_not_count(self):
+        self.assertIsNone(self.place({**self.LEFT, "x": 1010}, self.LEFT))
+
+    def sets(self, first, second):
+        shown = {"WinA Tab1": first, "WinB Tab1": second}
+        return multiple_windows.has_both_sets(mock.Mock(tabs=shown.get))
+
+    def test_a_tab_in_the_wrong_window_is_noticed(self):
+        a, b = ["WinA Tab1", "WinA Tab2"], ["WinB Tab1", "WinB Tab2"]
+        self.assertTrue(self.sets(["New Tab", *a], b))
+        self.assertFalse(self.sets([*a, "WinB Tab2"], b))
+        self.assertFalse(self.sets(a, b[:1]))
+        self.assertFalse(self.sets([], b))
+
+
+class LatePromptTests(unittest.TestCase):
+    def answer(self, asks, directory):
+        case = dialogs.PromptCase(mock.MagicMock(), evidence.Evidence(Path(directory)), "permission")
+        case.browser.keyboard_state.return_value = {"active": False}
+        with mock.patch.object(permissions, "system_prompts", return_value=[{}] if asks else []), \
+                mock.patch.object(permissions, "wait_until", side_effect=lambda ready, *_: ready()), \
+                mock.patch.object(permissions, "allow_system_prompt", return_value="May it?") as allow, \
+                mock.patch.object(permissions.time, "sleep"), \
+                mock.patch.object(permissions.time, "monotonic", side_effect=itertools.count(step=0.25)):
+            return permissions.answer_late_prompt(case, "Allow"), allow.called
+
+    def test_the_active_app_is_noted_before_and_after_the_answer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.answer(True, directory), ("May it?", True))
+            for moment in ("question", "answered"):
+                noted = json.loads((Path(directory) / f"permission/Allow-{moment}-keyboard.json").read_text())
+                self.assertFalse(noted[0]["active"])
+
+    def test_without_a_question_nothing_is_answered(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.answer(False, directory), (None, False))
+
+
+class ScenarioHelperTests(unittest.TestCase):
+    def test_classify_unexpected_prompts_catches_bluetooth_and_microphone(self):
+        self.assertEqual(permissions.classify_unexpected_prompts([]),
+                         {"bluetooth": [], "microphone": [], "all": []})
+        found = permissions.classify_unexpected_prompts([
+            "“Shaar” would like to use Bluetooth.",
+            "“Shaar” would like to access the microphone.",
+        ])
+        self.assertEqual(len(found["bluetooth"]), 1)
+        self.assertEqual(len(found["microphone"]), 1)
+        self.assertEqual(len(found["all"]), 2)
+
+    def test_upgrade_retention_login_handler_redirects_without_error(self):
+        class NoRedirect(HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+
+        site = site_server.Site()
+        self.addCleanup(site.server_close)
+        self.addCleanup(site.shutdown)
+        site.RequestHandlerClass = upgrade_retention.LoginHandler
+        opener = build_opener(NoRedirect())
+        request = Request(site.origin + "/sign-in", data=b"username=upgrade-user&password=upgrade-test-1")
+        with self.assertRaises(Exception) as raised:
+            opener.open(request)
+        try:
+            self.assertEqual(raised.exception.code, 303)
+            self.assertEqual(raised.exception.headers["Location"], "/login.html?name=upgrade-login&signed=1")
+            self.assertIn(f"{upgrade_retention.COOKIE_NAME}={upgrade_retention.COOKIE_VALUE}",
+                          raised.exception.headers["Set-Cookie"])
+        finally:
+            raised.exception.close()
+
+        who_req = Request(site.origin + "/who-upgrade",
+                          headers={"Cookie": f"{upgrade_retention.COOKIE_NAME}={upgrade_retention.COOKIE_VALUE}"})
+        with urlopen(who_req) as response:
+            self.assertEqual(json.loads(response.read()), {"cookie": upgrade_retention.COOKIE_VALUE})
+
+    def test_upgrade_retention_keychain_and_ncprefs_parsers(self):
+        sample = (
+            'keychain: "/Users/runner/Library/Keychains/login.keychain-db"\n'
+            'attributes:\n'
+            '    "acct"<blob>="Shaar"\n'
+            '    "labl"<blob>="Shaar Safe Storage"\n'
+            '    "svce"<blob>="Shaar Safe Storage"\n'
+        )
+        parsed = upgrade_retention.parse_keychain_metadata(sample)
+        self.assertEqual(parsed["found"], True)
+        self.assertEqual(parsed["svce"], "Shaar Safe Storage")
+        self.assertNotIn("password", parsed)
+        self.assertEqual(upgrade_retention.parse_keychain_metadata(""), {"found": False})
+
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "missing.plist"
+            self.assertFalse(upgrade_retention.inspect_ncprefs(missing)["readable"])
+            plist = Path(directory) / "com.apple.ncprefs.plist"
+            plist.write_bytes(plistlib.dumps({
+                "apps": [
+                    {"bundle-id": "com.example.other", "path": "/Applications/Other.app", "flags": 1},
+                    {"bundle-id": "com.arcusis.shaar.helper.alerts",
+                     "path": "/Applications/Shaar.app/Contents/Frameworks/Shaar Helper (Alerts).app", "flags": 2},
+                ],
+            }))
+            result = upgrade_retention.inspect_ncprefs(plist)
+            self.assertTrue(result["readable"])
+            self.assertEqual(len(result["entries"]), 1)
+            self.assertEqual(result["entries"][0]["bundle-id"], "com.arcusis.shaar.helper.alerts")
+
+    def test_every_desktop_key_call_uses_defined_key(self):
+        self.assertIn("backspace", desktop.KEYS)
+        for path in sorted(SCRIPTS.rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            for node in ast.walk(tree):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "key" and node.args
+                        and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
+                    with self.subTest(file=path.name, key=node.args[0].value):
+                        self.assertIn(node.args[0].value, desktop.KEYS)
+
+    def test_permissions_expected_after_choice_and_cross_signature_helper(self):
+        self.assertEqual(permissions.expected_after_choice("Not now", ["Not now", "Block", "Allow"]), ("prompt", True))
+        self.assertEqual(permissions.expected_after_choice("Block", ["Not now", "Block", "Allow"]), ("denied", False))
+        self.assertEqual(permissions.expected_after_choice("Allow", ["Not now", "Block", "Allow"]), ("granted", False))
+        self.assertEqual(permissions.expected_after_choice("Not now", ["Not now", "Allow"]), ("denied", False))
+        self.assertTrue(upgrade_retention.is_cross_signature_adhoc(
+            "Developer ID Application: Arcusis LTD (F9Z784RA6D)", "adhoc"))
+        self.assertFalse(upgrade_retention.is_cross_signature_adhoc("adhoc", "adhoc"))
+        self.assertFalse(upgrade_retention.is_cross_signature_adhoc(
+            "Developer ID Application: Arcusis LTD (F9Z784RA6D)",
+            "Developer ID Application: Arcusis LTD (F9Z784RA6D)"))
+
+    def test_dismiss_http_prompt_cancels_only_when_open(self):
+        fake = object()
+        state = {"open": False, "pressed": []}
+
+        def fake_nodes(_browser):
+            if not state["open"]:
+                return []
+            return [
+                {"role": "AXButton", "label": "Continue with HTTP", "frame": {"x": 10, "y": 10, "width": 20, "height": 20}},
+                {"role": "AXButton", "label": "Cancel", "frame": {"x": 10, "y": 40, "width": 20, "height": 20}},
+            ]
+
+        def fake_press(_browser, text, *roles, **_kwargs):
+            state["pressed"].append((text, roles))
+            state["open"] = False
+            return {}
+
+        with patch.object(private_windows, "nodes", side_effect=fake_nodes), \
+                patch.object(private_windows, "find", side_effect=lambda _b, text, *_r, **_k: next(
+                    (node for node in fake_nodes(_b) if node.get("label") == text), None)), \
+                patch.object(private_windows, "press", side_effect=fake_press):
+            self.assertTrue(private_windows.dismiss_http_prompt(fake))
+            self.assertEqual(state["pressed"], [])
+
+            state["open"] = True
+            self.assertTrue(private_windows.dismiss_http_prompt(fake))
+            self.assertEqual(state["pressed"], [("Cancel", ("AXButton",))])
+
+
+if __name__ == "__main__":
+    unittest.main()

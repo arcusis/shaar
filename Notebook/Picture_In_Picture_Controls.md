@@ -16,6 +16,10 @@ macOS admits a window of a regular app to another app's fullscreen Space only wh
 
 Picture-in-picture documents are not changed and stay behind on the ordinary Spaces. They take typing and browser shortcuts, and the click that gives them the keyboard also has to activate Shaar.
 
+## Clear of the Dock
+
+Chromium places the video by the screen area it knows when the video opens. It learns a new area only from `NSApplication.didChangeScreenParametersNotification`. When Shaar leaves fullscreen for another app, the video can open before that, by the area of the whole screen, and the Dock then covers its lower part. The controls move the video into the visible area when they attach, when the active Space changes and when the screen area changes. They leave it alone while it is tucked away or dragged, and for good once the user has moved or resized it.
+
 Private windows retain the engine overlay without Shaar controls. Page-opened video PiP receives Shaar controls too; document PiP does not. `PictureInPictureControlsTests` render control states offscreen; synthetic events and real button target actions in the engine probe test attachment, movement, resizing, seeking and teardown without moving the physical pointer. These do not prove physical input behavior. The PR separately reports a temporary headless YouTube seek check; it is not part of the retained loopback fixture.
 
 Related: [[Automatic_Picture_In_Picture]], [[Media_Playback]], [[Engine_Source_Build]].

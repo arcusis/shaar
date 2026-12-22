@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -102,14 +103,6 @@ struct UnhandledFileDropTests {
     return (store, initialTab, runtime, events, engine, bookmarks)
   }
 
-  private func waitUntil(
-    attempts: Int = 100, condition: () -> Bool
-  ) async throws {
-    for _ in 0..<attempts where !condition() {
-      try await Task.sleep(for: .milliseconds(10))
-    }
-  }
-
   @Test func singleAndMultiFileDropOpensForegroundTabsWithBookmarksAndPreservesCurrentTab()
     async throws
   {
@@ -120,7 +113,7 @@ struct UnhandledFileDropTests {
 
     runtime.onUnhandledFileDrop?(
       engine.windowID, initialTab.id.uuidString, files.map(\.absoluteString), true)
-    try await waitUntil { store.session.selectedSpace.tabs.count == 3 }
+    #expect(await eventually { store.session.selectedSpace.tabs.count == 3 })
 
     let tabs = store.session.selectedSpace.tabs
     #expect(tabs.count == 3)
@@ -145,7 +138,7 @@ struct UnhandledFileDropTests {
 
     runtime.onUnhandledFileDrop?(
       engine.windowID, initialTab.id.uuidString, [files[1].absoluteString], false)
-    try await waitUntil { store.session.selectedSpace.tabs.count == 2 }
+    #expect(await eventually { store.session.selectedSpace.tabs.count == 2 })
 
     let tabs = store.session.selectedSpace.tabs
     #expect(tabs.count == 2)
@@ -194,9 +187,10 @@ struct UnhandledFileDropTests {
     // 70 valid files are capped at IncomingFileOpenPolicy.maximumFiles (64).
     runtime.onUnhandledFileDrop?(
       engine.windowID, initialTab.id.uuidString, files.map(\.absoluteString), true)
-    try await waitUntil {
-      store.session.selectedSpace.tabs.count == 1 + IncomingFileOpenPolicy.maximumFiles
-    }
+    #expect(
+      await eventually {
+        store.session.selectedSpace.tabs.count == 1 + IncomingFileOpenPolicy.maximumFiles
+      })
     #expect(store.session.selectedSpace.tabs.count == 1 + IncomingFileOpenPolicy.maximumFiles)
     #expect(store.session.selectedSpace.tabs[0].id == initialTab.id)
   }

@@ -37,6 +37,7 @@ class Browser:
         self.info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         self.pid = 0
         self.window_id: int | None = None  # The window to drive; None means the largest one.
+        self.hidden_settings: tuple[str, ...] = ()  # Settings without a switch in the app, on in every new profile.
         self.ignored_clicks: list[dict] = []
         self.setup_clicks: list[dict] = []  # The clicks on Skip Setup in this scenario.
         self.counted_clicks: list[dict] = []  # Every first click on Skip Setup, from the start of the job.
@@ -65,6 +66,12 @@ class Browser:
         for directory in self.data_directories():
             shutil.rmtree(directory, ignore_errors=True)
         subprocess.run(["defaults", "delete", self.info["CFBundleIdentifier"]], capture_output=True)
+        for name in self.hidden_settings:
+            subprocess.run(["defaults", "write", self.info["CFBundleIdentifier"], name, "-bool", "YES"], check=True)
+
+    def knows_setting(self, name: str) -> bool:
+        """Whether this build has the hidden setting. An older one ignores it without a word."""
+        return name.encode() in (self.app / "Contents/MacOS" / self.info["CFBundleExecutable"]).read_bytes()
 
     def launch(self) -> None:
         self.window_id = None
@@ -106,6 +113,10 @@ class Browser:
 
     def windows(self) -> list[dict]:
         return [item for item in self.desktop.windows(self.pid) if item["alpha"] > 0]
+
+    def all_windows(self) -> list[dict]:
+        """The app's windows on every Space, also those that are not on the screen."""
+        return [item for item in self.desktop.call("windows", "everywhere") if item["pid"] == self.pid]
 
     def floating_windows(self) -> list[dict]:
         """Windows above the ordinary ones, such as picture-in-picture. Tooltips do not count."""

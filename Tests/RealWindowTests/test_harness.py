@@ -431,6 +431,12 @@ class HelperTests(unittest.TestCase):
             self.assertTrue(set(result[source]).issubset(valid))
             self.assertEqual(result[source], sorted(result[source]))
 
+    def test_the_list_of_all_windows_says_which_are_on_the_screen(self):
+        with tempfile.TemporaryDirectory() as directory:
+            windows = Desktop(Path(directory)).call("windows", "everywhere")
+        self.assertIsInstance(windows, list)
+        self.assertTrue(all({"id", "pid", "frame", "onScreen"} <= set(item) for item in windows))
+
     def test_the_watcher_starts_with_the_spaces(self):
         with tempfile.TemporaryDirectory() as directory:
             helper, log = Desktop(Path(directory)), Path(directory) / "log.jsonl"

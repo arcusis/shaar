@@ -122,6 +122,14 @@ def document(browser: Browser) -> Path:
     return path
 
 
+def open_editor_behind(browser: Browser) -> None:
+    """Another app with a window behind the browser window."""
+    subprocess.run(["open", "-a", "TextEdit", document(browser)], check=True)
+    time.sleep(2)
+    open_again(browser)
+    time.sleep(1)
+
+
 def disturbs_the_next_round(checks: list[Check]) -> bool:
     """Whether a check failed that leaves the video open.
 
@@ -147,9 +155,11 @@ def repeat_rounds(browser: Browser, evidence: Evidence, start: Callable[[], Depa
 
 
 class Departure:
+    view_type = FullscreenCase
+
     def __init__(self, browser: Browser, evidence: Evidence, name: str, player: Player, fullscreen: bool):
         self.browser, self.player, self.fullscreen = browser, player, fullscreen
-        self.view = FullscreenCase(browser, evidence, player, f"departure {name}")
+        self.view = self.view_type(browser, evidence, player, f"departure {name}")
 
     def floating(self) -> list[dict]:
         return [item["frame"] for item in self.browser.floating_windows()]
@@ -264,10 +274,7 @@ def ten_rounds(name: str, fullscreen: bool, leave: Callable) -> Callable[[Case],
         departure = Departure(case.browser, case.evidence, name, VIDEO, fullscreen)
         departure.start()
         if leave is desktop_space:  # It needs a window of another app; without one the browser window is all there is.
-            subprocess.run(["open", "-a", "TextEdit", document(case.browser)], check=True)
-            time.sleep(2)
-            open_again(case.browser)
-            time.sleep(1)
+            open_editor_behind(case.browser)
         for number in range(1, ROUNDS + 1):
             departure.round(number, leave)
     return action

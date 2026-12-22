@@ -35,6 +35,13 @@
     // A click on the picture starts playback, as on most sites.
     clip.addEventListener('click', () => clip.paused && clip.play());
   }
+  // The browser allows this only shortly after a click or a key.
+  document.addEventListener('fullscreenchange', () => {
+    if (options !== 'asks-again' || document.fullscreenElement) return;
+    report('asks for fullscreen again');
+    document.getElementById('player').requestFullscreen()
+      .catch(error => report('fullscreen refused', { message: String(error) }));
+  });
   document.getElementById('toggle').addEventListener('click', () => {
     if (document.fullscreenElement) return document.exitFullscreen();
     return (target === 'page' ? document.documentElement : document.getElementById('player'))

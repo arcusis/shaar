@@ -21,7 +21,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `private_commands`: `private_settings`, `private_output`
 - `engine`: `page_menu`, `bluetooth_question`, `new_window_links`
 - `floating_video`: `pip_return_cases`, `floating_video_cases`
-- `departures`, `fullscreen_rounds`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit
+- `departures`, `fullscreen_rounds`, `own_fullscreen_window`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit
 - `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
 - `popup_blank_repeats`: one scenario with 100 popups
 
@@ -94,6 +94,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `video_space_order` | #4111 | The floating video is never drawn on another app's fullscreen Space. When that Space exists before the video opens, the controls are missing too. |
 | `popup_blank_repeats` | #4093 | Some pop-ups count as hidden while they are in front, and a few stay white. |
 | `fullscreen_rounds` | #3955 | Website fullscreen ends by itself within five seconds. |
+| `own_fullscreen_window` | #4094 | The page fills the browser window, and fullscreen ends by itself (#3955). There is no setting for a window of its own. |
 
 A floating window in the window list is no proof that the user sees the video. On another app's fullscreen Space the list can hold only Shaar's transparent controls, which have the frame of the video but no title. `Departure.check_drawn` therefore looks for the colour of the test clip in the picture of the screen, near the lower edge of that frame, where it is shaded least, and a little higher, because the Dock can cover the edge. `Departure.check_above_dock` then compares the video's lower edge with the visible screen area.
 
@@ -107,6 +108,18 @@ Every round of a departure keeps `round n-macos.jsonl`, with the Spaces and all 
 | is already fullscreen | from 68 ms before to 103 ms after its Space is in front | never drawn there (10 rounds) | never drawn there (10 rounds) |
 
 In 27 of the 60 rounds the Space already existed when the candidate showed the video, so it is not enough to know that the Space exists. What counts seems to be whether it is already in front. No round had a video that was shown between the two rows. "the order of Space and video is recorded" only says that the times are known; the other checks judge the video. When macOS gives no times, that check counts as not tested.
+
+`own_fullscreen_window` tests the hidden setting `separateFullscreenWindow` in regular and Mini windows. `browser.hidden_settings` writes such a setting into every new profile of the scenario. The scenario has two groups. "setting off" is the control: it must do what the app does without the setting. "own window" has the setting on, and first looks whether the page really has another window, because the app silently keeps the old way when its engine is too old. A build that does not contain the name of the setting counts as not tested.
+
+Both groups use the checks of `fullscreen` and `departures`. On top of them they check, on every way out, that the page keeps its document, gets the keys, and that no video floats even for a moment. With the setting on they also check that the browser window keeps its size behind the page, that the page is never told that it is hidden, and that its window is gone afterwards. These things differ on purpose from the way without the setting:
+
+- Command-W and Shift-Command-W end the fullscreen and keep the tab. The control shows that Command-W closes the tab otherwise.
+- A swipe to the browser window brings the page back there. Without the setting the video floats, which `departures` covers ("fullscreen to the desktop Space").
+- A page whose video cannot float stays fullscreen after that swipe, and the browser window shows a button to end it.
+
+`playback.py` measures sound and picture from the reports of the page, four times a second: by how much the video fell behind the clock within three seconds (at most 0.5 s), and how long nothing new was decoded (at most 1 s each for sound and picture). These limits are estimates; compare them with the values of the control in the first run. The runner has no speakers, so nobody hears whether the sound arrives.
+
+In "two quick swipes" the Mac may be too slow for the second swipe. The page is then back in the browser window, which is right too, and "the page stays fullscreen" counts as not tested. macOS has no public way to fake a trackpad, so a swipe is the keyboard shortcut for the next Space. The browser allows a second request for fullscreen only shortly after a click or a key. When it refuses one, that case counts as not tested.
 
 Command-Backtick changes windows in `panel_typing`. `panel_return` comes back with a click instead.
 

@@ -1,0 +1,457 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The fullscreen window of a page, driven against a faked screen (#4094). The app itself runs only in CI."""
+
+import contextlib
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts/real_window"
+sys.path.insert(0, str(SCRIPTS))
+import browser
+import evidence
+import playback
+from scenarios import own_fullscreen_window as own
+from scenarios.fullscreen import CLIP_COLOUR
+
+
+PID, HOME, PAGE_WINDOW, VIDEO_WINDOW = 7, 10, 20, 30
+SCREEN = {"x": 0, "y": 0, "width": 1024, "height": 768}
+FRAME = {"x": 0, "y": 31, "width": 1024, "height": 677}
+VIDEO_FRAME = {"x": 728, "y": 536, "width": 284, "height": 160}
+
+
+def reports(*videos):
+    """One report every quarter of a second: position, frames, bytes of sound."""
+    return [{"at": 100 + index / 4, "state": {"video": {
+        "time": position, "frames": frames, "audioBytes": sound, "paused": False}}}
+        for index, (position, frames, sound) in enumerate(videos)]
+
+
+def steady(count, start=0.0):
+    return [(start + index / 4, index * 7, index * 400) for index in range(count)]
+
+
+class PlaybackTests(unittest.TestCase):
+    def found(self, videos):
+        return playback.measure(reports(*videos))
+
+    def test_a_video_that_goes_on(self):
+        found = self.found(steady(40))
+        self.assertEqual((found["time lost"], found["longest without sound"], found["samples"]), (0, 0.25, 40))
+        self.assertTrue(playback.goes_on(found))
+
+    def test_a_clip_that_starts_again_loses_no_time(self):
+        videos = [(position % 5, frames, sound) for position, frames, sound in steady(40)]
+        self.assertTrue(playback.goes_on(self.found(videos)))
+
+    def test_a_video_that_stands_still_and_goes_on(self):
+        videos = [(max(0, position - 0.75) if index > 10 else min(position, 1.75), frames, sound)
+                  for index, (position, frames, sound) in enumerate(steady(40))]
+        found = self.found(videos)
+        self.assertGreater(found["time lost"], 0.5)
+        self.assertFalse(playback.goes_on(found))
+
+    def test_time_that_goes_on_without_sound_or_picture(self):
+        for column, name in ((1, "longest without picture"), (2, "longest without sound")):
+            videos = [list(item) for item in steady(40)]
+            for item in videos[10:18]:
+                item[column] = videos[10][column]
+            found = self.found(videos)
+            self.assertEqual(found[name], 2.0)
+            self.assertFalse(playback.goes_on(found), name)
+
+    def test_a_page_that_reports_no_counters_or_nothing_is_no_success(self):
+        self.assertFalse(playback.goes_on(self.found([(position, None, None) for position, _, _ in steady(40)])))
+        self.assertFalse(playback.goes_on(self.found([])))
+
+    def test_a_pause_is_noticed(self):
+        items = reports(*steady(40))
+        items[5]["state"]["video"]["paused"] = True
+        self.assertFalse(playback.goes_on(playback.measure(items)))
+
+
+class FakeMac:
+    """A desktop and a test site in one, with a page that plays. `separate` is what the app really does."""
+
+    origin = other_origin = "http://127.0.0.1:9999"
+
+    def __init__(self, separate):
+        self.separate, self.faults, self.options = separate, set(), ""
+        self.now, self.position, self.frames = 100.0, 0.0, 0
+        self.fullscreen = self.floats = self.hidden = self.page_exists = self.at_home = self.closed = False
+        self.home_frame, self.front, self.field = dict(FRAME), PID, None
+        self.log, self.page, self.reports = [], "", []
+
+    # Time
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        end = self.now + max(seconds, 0.01)
+        while self.now < end:
+            step = min(0.25, end - self.now)
+            self.now += step
+            if not ("video stops" in self.faults and self.fullscreen):
+                self.position += step
+                self.frames += 1
+            self.report("state")
+
+    # The site
+
+    def report(self, event):
+        state = {"fullscreen": "player" if self.fullscreen else None, "hidden": self.hidden,
+                 "pictureInPicture": self.floats, "innerWidth": 1024, "innerHeight": 768 if self.fullscreen else 600,
+                 "video": {"time": self.position, "paused": False, "muted": self.options == "muted",
+                           "frames": self.frames, "audioBytes": self.frames * 100}}
+        if not self.closed:
+            self.reports.append({"page": self.page, "event": event, "at": self.now, "received": self.now, "data": {},
+                               "state": state})
+
+    def events(self, page, event=None, since=0):
+        return [item for item in self.reports if item["page"] == page and item["received"] >= since
+                and event in (None, item["event"])]
+
+    def wait(self, page, event, since=0, timeout=10):
+        for _ in range(8):
+            if found := self.events(page, event, since):
+                return found[0]
+            self.sleep(0.25)
+        return None
+
+    def state(self, page, timeout=5):
+        self.sleep(0.25)
+        return None if self.closed else self.reports[-1]["state"]
+
+    # The desktop
+
+    def screen(self):
+        return SCREEN
+
+    def visible_area(self):
+        return FRAME
+
+    def session(self):
+        return {"frontmostPID": self.front, "frontmost": ""}
+
+    def assert_no_modifiers(self, when):
+        pass
+
+    def window(self, number, frame, title="Player", layer=0):
+        return {"id": number, "pid": PID, "owner": "Shaar", "layer": layer, "alpha": 1, "title": title,
+                "frame": dict(frame)}
+
+    def windows(self, pid=None):
+        filling = self.window(PAGE_WINDOW if self.separate else HOME, SCREEN)
+        shown = filling if self.fullscreen and not self.at_home else self.window(HOME, self.home_frame)
+        return [shown] + [self.window(VIDEO_WINDOW, VIDEO_FRAME, own.VIDEO_TITLE, 3)] * self.floats
+
+    def call(self, name, *arguments):
+        if name == "windows":
+            page = [self.window(PAGE_WINDOW, SCREEN)] * self.page_exists
+            return [self.window(HOME, self.home_frame if self.separate else self.windows()[0]["frame"]), *page]
+        if name == "keyboard-window":
+            return {} if "no keyboard" in self.faults and not self.fullscreen else self.windows()[0]
+        raise AssertionError(name)
+
+    def tree(self, pid, depth=40, include_menu_bar=False):
+        def controls(frame):
+            return [{"subrole": "AXFullScreenButton", "frame": frame}, {"value": own.PLACEHOLDER, "frame": frame},
+                    {"title": own.EXIT, "frame": frame}]
+        return {"children": [{"role": "AXWindow", "frame": frame, "children": controls(frame)}
+                             for frame in (SCREEN, FRAME)]}
+
+    def pixels(self, image, points):
+        return [list(CLIP_COLOUR)] * len(points)
+
+    def screenshot(self, path):
+        pass
+
+    @contextlib.contextmanager
+    def watch(self, pid, path, everywhere):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf-8")
+        self.log = []
+        yield
+        path.write_text("".join(json.dumps(item) + "\n" for item in self.log), encoding="utf-8")
+
+    @contextlib.contextmanager
+    def other_app(self, mode):
+        self.go_to_other_app()
+        yield mock.Mock()
+
+    def go(self, fullscreen):
+        if not fullscreen and "short floating video" in self.faults:
+            self.log.append({**self.window(VIDEO_WINDOW, FRAME, own.VIDEO_TITLE, 3), "onScreen": True})
+        self.hidden = "hidden for a moment" in self.faults
+        self.fullscreen, self.at_home = fullscreen, False
+        self.page_exists = self.separate and (fullscreen or "window stays" in self.faults)
+        if not fullscreen and "smaller afterwards" in self.faults:
+            self.home_frame["width"] -= 50
+        if fullscreen and "browser window moves" in self.faults:
+            self.home_frame["x"] += 40
+        if not fullscreen and "page loads again" in self.faults:
+            self.report("load")
+        self.report("fullscreenchange")
+        self.hidden = False
+        self.sleep(0.25)
+
+    def go_to_other_app(self):
+        self.front = PID + 1
+        if self.fullscreen:
+            self.go(False)
+            self.floats = True
+            self.report("enterpictureinpicture")
+
+    def come_back(self):
+        self.front, self.floats = PID, False
+
+    def swipe(self, direction):
+        """The other app is on the right of everything, and a muted video never floats."""
+        if direction == "right" and self.at_home:
+            self.at_home = False
+        elif direction == "right":
+            self.go_to_other_app()
+        elif self.front != PID:
+            self.come_back()
+        elif self.options == "muted":
+            self.at_home = True
+        elif self.fullscreen:
+            self.go(False)
+
+    def command(self, name, modifiers):
+        if name == "w" and not self.separate:
+            self.go(False)
+            self.closed = True
+        elif self.fullscreen:
+            self.go(False)
+            self.field = "" if name in "lt" else None
+            if self.options == "asks-again":
+                self.report("asks for fullscreen again")
+        elif name == "f":
+            self.home_frame, self.separate = dict(SCREEN), False
+
+    def key(self, name, modifiers=""):
+        if "cmd" in modifiers:
+            self.command(name, modifiers)
+        elif modifiers == "ctrl+fn":
+            self.swipe(name)
+        elif name == "escape" and self.fullscreen:
+            self.go(False)
+        elif name == "a" and "no keys" not in self.faults:
+            self.report("keydown")
+
+    def type(self, text):
+        self.field += text
+
+    def hold_command(self, name):
+        self.come_back() if self.front != PID else self.go_to_other_app()
+
+    def move(self, x, y):
+        pass
+
+    def click(self, x, y):
+        """On the button of the video's own controls, or on one that ends the fullscreen."""
+        self.go(not self.fullscreen)
+
+    def click_page(self, page, name, host=None):
+        clicked = self.now
+        if name != "toggle":
+            return clicked
+        self.go(not self.fullscreen)
+        if self.options == "asks-again" and not self.fullscreen:
+            self.report("asks for fullscreen again")
+            self.go(True)
+        return clicked
+
+
+@contextlib.contextmanager
+def faked_browser(mac, setting):
+    app = browser.Browser.__new__(browser.Browser)
+    app.app, app.desktop, app.site, app.pid, app.window_id = "Shaar.app", mac, mac, PID, None
+    app.hidden_settings = (own.SETTING,) if setting else ()
+    with (mock.patch("time.sleep", mac.sleep), mock.patch("time.monotonic", mac.monotonic),
+          contextlib.redirect_stdout(io.StringIO()), mock.patch.object(app, "click_page", mac.click_page)):
+        yield app
+
+
+class OwnWindowTests(unittest.TestCase):
+    """One way in and out. Each fault has to fail exactly the check that is made for it."""
+
+    def results(self, *faults, setting=True, separate=True):
+        mac = FakeMac(separate)
+        with tempfile.TemporaryDirectory() as directory, faked_browser(mac, setting) as app:
+            found = evidence.Evidence(Path(directory))
+            view = own.OwnWindowCase(app, found, own.DIV, "own window")
+            mac.page = view.player.page
+            own.playing(view)
+            mac.faults = set(faults)
+            if view.enter("Escape"):
+                view.leave("Escape", lambda: own.WAYS["Escape"](view))
+        return {item.name.removesuffix(" (Escape)"): item.status for item in found.checks}
+
+    def failures(self, *faults, **options):
+        return {name for name, status in self.results(*faults, **options).items() if status != evidence.PASS}
+
+    def test_both_ways_pass_when_the_app_does_them(self):
+        self.assertEqual(self.failures(), set())
+        self.assertEqual(self.failures(setting=False, separate=False), set())
+
+    def test_the_wrong_window_fails_with_and_without_the_setting(self):
+        self.assertIn(own.OWN_WINDOW, self.failures(separate=False))
+        self.assertIn(own.SAME_WINDOW, self.failures(setting=False))
+
+    def test_each_fault_is_noticed(self):
+        for fault, expected in (
+                ("video stops", {own.GOES_ON, "the video keeps playing"}),
+                ("window stays", {"the page's window is gone"}),
+                ("hidden for a moment", {"the page is never told that it is hidden"}),
+                ("short floating video", {"no video floats, not even for a moment"}),
+                ("page loads again", {"the page keeps its document"}),
+                ("no keyboard", {"the browser window has the keyboard"}),
+                ("no keys", {"the page gets the keys", "the page gets the keys afterwards"}),
+                ("smaller afterwards", {"Escape restores the window"}),
+                ("browser window moves",
+                 {"the browser window keeps its size behind it", "Escape restores the window"})):
+            with self.subTest(fault):
+                self.assertEqual(self.failures(fault), expected)
+
+
+class EveryCaseTests(unittest.TestCase):
+    """Every case passes on a faked Mac whose app does what is expected of it."""
+
+    def run_case(self, action, setting):
+        mac = FakeMac(setting)
+
+        def open_player(app, place):
+            mac.page, mac.options = place.video.page, place.player.options
+
+        with (tempfile.TemporaryDirectory() as directory, faked_browser(mac, setting) as app,
+              mock.patch("subprocess.run"),
+              mock.patch.multiple(own, open_player=open_player, open_editor_behind=mock.DEFAULT),
+              mock.patch("scenarios.fullscreen_rounds.open_player", open_player),
+              mock.patch.multiple(app, open=mock.DEFAULT, open_window=mock.DEFAULT, start_clean=mock.DEFAULT,
+                                  bring_to_front=mock.DEFAULT, box=lambda *_: FRAME, running=lambda: PID,
+                                  address_field_opens=lambda: True,
+                                  launch=lambda: setattr(app, "window_id", None), quit=lambda: not mac.go(False),
+                                  element=lambda _: None if mac.field is None else {"value": mac.field})):
+            found = evidence.Evidence(Path(directory))
+            own.run_cases(app, found, {"case": own.with_new_profile(action)})
+        return {item.name: item.detail for item in found.checks if item.status != evidence.PASS}, len(found.checks)
+
+    def test_every_case(self):
+        for setting, cases in ((False, own.OFF), (True, own.ON)):
+            for name, action in cases.items():
+                with self.subTest(name, setting=setting):
+                    failures, checks = self.run_case(action, setting)
+                    # The faked Mac needs a moment for each swipe, so the second one is always too late.
+                    late = {"the page stays fullscreen"} if name == "two quick swipes" else set()
+                    self.assertEqual(set(failures), late, failures)
+                    self.assertGreater(checks, 3)
+
+
+class ScenarioTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.evidence = evidence.Evidence(Path(directory.name))
+
+    def run_scenario(self, knows_setting):
+        """The names of the cases, with the hidden settings that each of them had."""
+        app, seen = mock.MagicMock(hidden_settings=()), {}
+        app.knows_setting.return_value = knows_setting
+
+        def run_cases(app, evidence, cases):
+            seen.update(dict.fromkeys(cases, app.hidden_settings))
+
+        with mock.patch.object(own, "run_cases", run_cases), contextlib.redirect_stdout(io.StringIO()):
+            own.run(app, self.evidence)
+        return seen
+
+    def test_only_the_second_group_has_the_setting(self):
+        seen = self.run_scenario(True)
+        self.assertEqual({name for name, settings in seen.items() if not settings},
+                         {f"setting off, {name}" for name in own.OFF})
+        self.assertEqual({name for name, settings in seen.items() if settings == (own.SETTING,)},
+                         {f"own window, {name}" for name in own.ON})
+
+    def test_a_build_without_the_setting_is_not_tested(self):
+        seen = self.run_scenario(False)
+        self.assertEqual(set(seen), {f"setting off, {name}" for name in own.OFF})
+        self.assertEqual([(item.name, item.status) for item in self.evidence.checks],
+                         [(own.OWN_WINDOW, evidence.NOT_TESTED)])
+
+    def test_after_a_failure_the_next_way_starts_again(self):
+        case, views = mock.MagicMock(evidence=self.evidence), []
+
+        def started(*_):
+            view = mock.MagicMock()
+            view.leave.side_effect = lambda label, _: self.evidence.check("x", label, label != "Command-W")
+            views.append(view)
+            return view
+
+        with mock.patch.object(own, "started", started), contextlib.redirect_stdout(io.StringIO()):
+            own.ways_out(own.DIV, ("Escape", "Command-W", "the green button"), "", case)
+        self.assertEqual([[call.args[0] for call in view.enter.call_args_list] for view in views],
+                         [["Escape", "Command-W"], ["the green button"]])
+        case.browser.start_clean.assert_called_once_with()
+
+    def asked(self, *events):
+        view = mock.MagicMock()
+        view.site.events.side_effect = lambda _, event, since: [{"data": {}}] * events.count(event)
+        return own.check_that_it_asked(view, 0), view.not_tested.called
+
+    def test_a_request_that_the_browser_refused_says_nothing(self):
+        asks, refused = "asks for fullscreen again", "fullscreen refused"
+        self.assertEqual([self.asked(asks)[1], self.asked(asks, refused)[1], self.asked()[1]], [False, True, True])
+
+    def test_a_control_is_looked_for_in_one_window_only(self):
+        button = {"role": "AXButton", "title": own.EXIT}
+        windows = [{"role": "AXWindow", "frame": frame, "children": [{**button, "frame": frame}]}
+                   for frame in (SCREEN, FRAME)]
+        app = mock.MagicMock()
+        app.desktop.tree.return_value = {"children": windows}
+        self.assertEqual(own.text_in_window(app, FRAME, own.EXIT)["frame"], FRAME)
+        self.assertIsNone(own.text_in_window(app, FRAME, own.PLACEHOLDER))
+
+    def test_a_departure_that_macos_refuses_is_an_error(self):
+        app = mock.MagicMock(pid=PID)
+        app.desktop.session.return_value = {"frontmostPID": PID}
+        with mock.patch("desktop.time.sleep"), mock.patch.object(own, "wait_until", lambda ask, _: ask()):
+            for leave in (own.command_tab, own.swipe_to_open_app):
+                with self.assertRaises(own.DesktopError), leave(app):
+                    self.fail("the round went on")
+
+
+class SettingTests(unittest.TestCase):
+    def test_a_new_profile_switches_the_hidden_settings_on(self):
+        app = browser.Browser.__new__(browser.Browser)
+        app.info, app.hidden_settings = {"CFBundleIdentifier": "org.example.app"}, (own.SETTING,)
+        with (mock.patch.dict("os.environ", GITHUB_ACTIONS="true"), mock.patch.object(app, "running", return_value=0),
+              mock.patch.object(app, "data_directories", return_value=[]), mock.patch("subprocess.run") as command):
+            app.reset_profile()
+        self.assertEqual([call.args[0] for call in command.call_args_list], [
+            ["defaults", "delete", "org.example.app"],
+            ["defaults", "write", "org.example.app", own.SETTING, "-bool", "YES"]])
+
+    def test_a_build_is_asked_for_the_setting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = browser.Browser.__new__(browser.Browser)
+            app.app, app.info = Path(directory), {"CFBundleExecutable": "App"}
+            program = app.app / "Contents/MacOS/App"
+            program.parent.mkdir(parents=True)
+            for content, expected in ((b"\0separateFullscreenWindow\0", True), (b"\0other\0", False)):
+                program.write_bytes(content)
+                self.assertEqual(app.knows_setting(own.SETTING), expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

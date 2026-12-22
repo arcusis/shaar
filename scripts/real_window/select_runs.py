@@ -50,6 +50,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("floating_video", ("pip_return_cases", "floating_video_cases")),
     ("departures", ("departures",)),
     ("fullscreen_rounds", ("fullscreen_rounds",)),
+    ("own_fullscreen_window", ("own_fullscreen_window",)),
     ("space_that_closes", ("space_that_closes",)),
     ("video_space_order", ("video_space_order",)),
     ("intermittent", ("intermittent_rounds",)),

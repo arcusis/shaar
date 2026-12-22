@@ -355,7 +355,9 @@ public struct ShaarSocketClient: ShaarRPCClient, Sendable {
     self.expectedSocketUID = expectedSocketUID
     self.maxFrameBytes = maxFrameBytes
     self.connectTimeout = connectTimeout
-    self.ioQueue = DispatchQueue(label: "com.arcusis.shaar.cli.socket", qos: .userInitiated)
+    // Every call has its own connection. One that waits for the user must not hold up the others.
+    self.ioQueue = DispatchQueue(
+      label: "com.arcusis.shaar.cli.socket", qos: .userInitiated, attributes: .concurrent)
   }
 
   /// Sends one framed `AgentRPCRequest` and waits for the matching `AgentRPCResponse`.

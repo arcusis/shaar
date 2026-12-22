@@ -10,6 +10,7 @@
   import Testing
 
   @testable import ArcusisBrowser
+  @testable import ShaarCLI
 
   /// Callers connect inside this process. The test says who they are.
   @Suite struct AgentControlServerTests {
@@ -159,6 +160,45 @@
       for call in calls { try call.send(AgentRPCRequest(id: .int(1), method: .tabs)) }
       for call in calls { #expect(try call.read(AgentRPCResponse.self)?.ok == true) }
       #expect(running.value == 8)
+    }
+
+    private struct AnyShaar: ServerPeerVerifier {
+      func verifyConnectedServer(socketFD: Int32) throws -> audit_token_t {
+        try AgentCallerToken(ofConnection: socketFD).auditToken
+      }
+    }
+
+    /// The code of our tool on one side, that of Shaar on the other, eight calls at once.
+    @Test func ourToolAndShaarUnderstandEachOther() async throws {
+      let running = Count()
+      let place = try Place(handler: { _, request, _ in
+        guard request.method == .fill else { return .success(id: request.id) }
+        running.add()
+        while running.value < 8, !Task.isCancelled {
+          try? await Task.sleep(for: .milliseconds(5))
+        }
+        return .success(id: request.id, data: request.params["value"])
+      })
+      place.verifier.nextCallers(are: Self.ourTool)
+      let tool = ShaarSocketClient(
+        endpoint: SocketEndpointConfiguration(explicitSocketPath: place.server.socketPath),
+        peerVerifier: AnyShaar())
+      let answers = try await withThrowingTaskGroup(of: AgentRPCResponse.self) { group in
+        for number in 1...8 {
+          group.addTask {
+            try await tool.send(
+              AgentRPCRequest(
+                id: .int(Int64(number)), method: .fill, params: ["value": .int(Int64(number))]),
+              timeout: .seconds(10))
+          }
+        }
+        return try await group.reduce(into: []) { $0.append($1) }
+      }
+      #expect(answers.count == 8)
+      for answer in answers {
+        guard case .int(let number) = answer.id else { continue }
+        #expect(answer.data == .int(number))
+      }
     }
 
     @Test func stoppingCutsEverybodyOffAtOnce() throws {

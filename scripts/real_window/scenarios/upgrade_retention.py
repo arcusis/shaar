@@ -25,7 +25,7 @@ from scenarios.notifications import (alerts, allow_questions, banner, close_aler
 from scenarios.permissions import (TITLES, allow_system_prompt, capture_devices, decision, save_system_state,
                                    worked)
 from scenarios.screen_sharing import PICKER, allow_screen_access
-from scenarios.session import find, press
+from scenarios.session import find
 from scenarios.update import (KEYCHAIN_SERVICES, NEW_ARCHIVE, download, forget_keychain_item, read_info,
                               replaced_app, stop)
 from site_server import Handler
@@ -37,6 +37,7 @@ TEST_USER = "upgrade-user"
 TEST_PASS = "upgrade-test-1"
 COOKIE_NAME = "upgrade_session"
 COOKIE_VALUE = "retained-035"
+COOKIE_CHECK = "setup on v0.3.4: persistent session cookie is stored"
 NCPREFS_PATH = Path.home() / "Library/Preferences/com.apple.ncprefs.plist"
 CROSS_SIG_REASON = ("candidate is ad-hoc signed while v0.3.4 uses Developer ID; "
                     "macOS SecurityAgent/TCC csreq checks require matching release signatures")
@@ -191,8 +192,8 @@ def grant_on_v034(case: PromptCase, page: str, name: str) -> bool:
     return state == "granted" and worked(name, outcome and outcome["data"])
 
 
-def sign_in_on_v034(case: PromptCase) -> tuple[bool, bool]:
-    """Submits login.html on v0.3.4. Returns (cookie_stored, password_saved)."""
+def sign_in_on_v034(case: PromptCase) -> bool:
+    """Submits login.html on v0.3.4, which never offers to save the password. Returns whether the cookie is stored."""
     browser = case.browser
     browser.open("/login.html?name=upgrade-login", "upgrade-login")
     user_field = find(browser, "Username", "AXTextField", timeout=5)
@@ -200,9 +201,7 @@ def sign_in_on_v034(case: PromptCase) -> tuple[bool, bool]:
         browser, "Password", "AXSecureTextField", timeout=5)
     submit = find(browser, "Sign in", "AXButton", timeout=5)
     if not (user_field and pass_field and submit):
-        case.not_tested("saved password survives upgrade to candidate",
-                        "login form fields were not reachable in accessibility tree")
-        return False, False
+        return case.check(COOKIE_CHECK, False, "the login form is not in the accessibility tree")
     started = time.monotonic()
     browser.desktop.click(*center(user_field["frame"]))
     time.sleep(0.2)
@@ -213,22 +212,7 @@ def sign_in_on_v034(case: PromptCase) -> tuple[bool, bool]:
     browser.desktop.click(*center(submit["frame"]))
     cookie_event = case.site.wait("upgrade-login", "cookie", since=started, timeout=10)
     cookie_stored = bool(cookie_event and cookie_event["data"].get("cookie") == COOKIE_VALUE)
-    case.check("setup on v0.3.4: persistent session cookie is stored", cookie_stored,
-               cookie_event and cookie_event["data"])
-    prompt = find(browser, "Save password?", timeout=5)
-    case.shoot("v034-save-password")
-    if not prompt:
-        case.not_tested("saved password survives upgrade to candidate",
-                        "v0.3.4 did not show a Save password? prompt")
-        return cookie_stored, False
-    save_button = find(browser, "Save", "AXButton", timeout=3)
-    if not save_button:
-        case.not_tested("saved password survives upgrade to candidate",
-                        "Save password? prompt showed no Save button")
-        return cookie_stored, False
-    press(browser, "Save", "AXButton")
-    time.sleep(1)
-    return cookie_stored, True
+    return case.check(COOKIE_CHECK, cookie_stored, cookie_event and cookie_event["data"])
 
 
 def verify_permission_after_upgrade(case: PromptCase, page: str, name: str,
@@ -357,9 +341,9 @@ def verify_ncprefs_after_upgrade(case: PromptCase, ncprefs: dict[str, object]) -
     case.check("notifications: ncprefs helper path refreshed after upgrade", not stale, alerts_entries)
 
 
-def verify_keychain_and_session_after_upgrade(case: PromptCase, cookie_stored: bool, password_saved: bool,
+def verify_keychain_and_session_after_upgrade(case: PromptCase, cookie_stored: bool,
                                               signatures: dict[str, str]) -> None:
-    """Verifies Shaar Safe Storage Keychain access, cookie decryption, and saved password after upgrade."""
+    """Verifies Shaar Safe Storage Keychain access and cookie decryption after upgrade."""
     cross_sig = is_cross_signature_adhoc(signatures.get("v034", ""), signatures.get("candidate", ""))
     prompts = keychain_prompts(case)
     if prompts and cross_sig:
@@ -389,12 +373,6 @@ def verify_keychain_and_session_after_upgrade(case: PromptCase, cookie_stored: b
         else:
             case.check("keychain: encrypted cookie survives upgrade to candidate",
                        cookie_ok, cookie_event and cookie_event["data"])
-    if password_saved:
-        events = case.site.events("upgrade-login-after", "credentials")
-        latest = events[-1]["data"] if events else {}
-        case.check("saved password survives upgrade to candidate",
-                   latest.get("username") == TEST_USER and bool(latest.get("hasPassword")),
-                   latest)
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
@@ -426,7 +404,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
             v034_signing = toolchain.inspect_bundle(browser.app).get("signing", "unknown")
             case.save("ncprefs-v034.json", inspect_ncprefs())
             case.save("keychain-v034.json", inspect_keychain_storage())
-            cookie_stored, password_saved = sign_in_on_v034(case)
+            cookie_stored = sign_in_on_v034(case)
             close_alerts(case)
             shared_before = False
             if not screen_problem:  # macOS asks at the first sharing of the screen, with or without an upgrade.
@@ -440,7 +418,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
             browser.launch()
             time.sleep(2)
             case.shoot("candidate-relaunched")
-            verify_keychain_and_session_after_upgrade(case, cookie_stored, password_saved, signatures)
+            verify_keychain_and_session_after_upgrade(case, cookie_stored, signatures)
 
             case.open(f"{case.site.origin}/permissions.html?name=upgrade-after", "upgrade-after")
             for name in granted:

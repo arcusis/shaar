@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- A local login form for testing password-save retention across upgrades. -->
+<!-- A local login form whose cookie must survive an upgrade. -->
 <html lang="en">
 <meta charset="utf-8">
 <title>Sign in</title>
@@ -16,8 +16,6 @@
 </form>
 <script src="/report.js"></script>
 <script>
-  const user = document.getElementById('username');
-  const pass = document.getElementById('password');
   addEventListener('load', async () => {
     try {
       const data = await (await fetch('/who-upgrade', { cache: 'no-store' })).json();
@@ -26,8 +24,5 @@
       report('cookie', { error: String(error) });
     }
   });
-  setInterval(() => {
-    report('credentials', { username: user.value, hasPassword: pass.value.length > 0 });
-  }, 250);
 </script>
 </html>

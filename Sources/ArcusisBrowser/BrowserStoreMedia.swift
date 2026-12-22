@@ -19,9 +19,15 @@ extension BrowserStore {
     if let htmlFullscreenTabID, htmlFullscreenTabID == session.selectedPage?.tab.id {
       return [htmlFullscreenTabID]
     }
-    var visible = Set(selectedSplit?.tabIDs ?? [])
-    if let selected = session.selectedPage?.tab.id { visible.insert(selected) }
-    return visible
+    return selectedPageIDs
+  }
+
+  /// The selected page and the rest of its split, also while one of them covers the others in
+  /// fullscreen.
+  var selectedPageIDs: Set<UUID> {
+    var selected = Set(selectedSplit?.tabIDs ?? [])
+    if let page = session.selectedPage?.tab.id { selected.insert(page) }
+    return selected
   }
 
   /// The Space that shows a page: a tab's own Space; for a Favorite page the selected Space

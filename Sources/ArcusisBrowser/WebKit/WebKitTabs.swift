@@ -20,6 +20,7 @@ final class WebKitTabs {
   let data: WebKitProfileData
   let stores: WebKitStores
   let downloads: WebKitDownloads
+  let playback: WebKitBackgroundPlayback
   @ObservationIgnored weak var engine: BrowserEngine?
   private var pages: [UUID: WebKitPage] = [:]
   @ObservationIgnored private var dialogs: [String: PendingReply<(accepted: Bool, text: String?)>] =
@@ -28,12 +29,15 @@ final class WebKitTabs {
 
   init(
     isEnabled: Bool = false, stores: WebKitStores = WebKitStores(),
-    data: WebKitProfileData = WebKitProfileData()
+    data: WebKitProfileData = WebKitProfileData(),
+    playback: WebKitBackgroundPlayback = WebKitBackgroundPlayback()
   ) {
     self.isEnabled = isEnabled
     self.stores = stores
     self.data = data
+    self.playback = playback
     downloads = WebKitDownloads(stores: stores)
+    playback.tabs = self
   }
 
   var ids: Set<UUID> { Set(pages.keys) }
@@ -131,6 +135,7 @@ extension WebKitTabs: WebKitPageDelegate {
 
   func page(_ page: WebKitPage, failed failure: WebKitPageFailure) {
     refuseRequests(from: page.tabID)
+    playback.documentChanged(page.tabID)
     engine?.webKitPageChanged(page)
     engine?.store?.nativeRendererGone(
       page.tabID, profileID: page.profileID, status: failure.rawValue, exitCode: 0)

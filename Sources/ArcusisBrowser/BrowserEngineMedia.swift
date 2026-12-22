@@ -19,6 +19,7 @@ extension BrowserEngine {
   }
 
   func performMedia(_ command: MediaCommand, tabID: UUID) -> Bool {
+    if let page = webKitTabs.page(tabID) { return webKitTabs.playback.perform(command, on: page) }
     guard let identity = ownedLiveTab(tabID.uuidString).map(\.uuidString) else { return false }
     switch command {
     case .perform(let action, let seconds):

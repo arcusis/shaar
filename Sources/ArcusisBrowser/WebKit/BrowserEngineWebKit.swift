@@ -124,6 +124,7 @@ extension BrowserEngine {
     // WebKit gives apps no site icon. The tab keeps an icon that Chromium loaded for this site.
     noteDocumentFavicon(nil, for: id, host: page.address.host(), loading: loading)
     noteVisit(of: page)
+    webKitTabs.playback.pageChanged(id)
   }
 
   private func noteVisit(of page: WebKitPage) {
@@ -161,6 +162,7 @@ extension BrowserEngine {
 
   func webKitPageCommitted(_ page: WebKitPage) {
     addToHistory(page.visits.arrived(at: page.address), of: page)
+    webKitTabs.playback.documentChanged(page.tabID)
     guard var state = pages[page.tabID] else { return }
     state.documentID = UUID()
     setPage(state, for: page.tabID)
@@ -170,6 +172,7 @@ extension BrowserEngine {
   func webKitPageClosed(_ page: WebKitPage) {
     let id = page.tabID
     addToHistory(page.visits.takeWaiting(), of: page)
+    webKitTabs.playback.forget(id)
     dismissEngineNotice(for: id)
     setPage(nil, for: id)
     setMediaAccess(nil, for: id)

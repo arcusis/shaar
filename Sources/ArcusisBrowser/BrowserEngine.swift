@@ -1439,6 +1439,7 @@ final class BrowserEngine {
     // a short fallback activates the next tab. A switch that is not leaving a playing
     // video does not wait. Re-entrant reconciles for the same target preserve the wait.
     store.syncHTMLFullscreen()
+    webKitTabs.playback.pagesOnScreenChanged(to: store.selectedPageIDs)
     let targetVisiblePageIDs = store.visiblePageIDs
     if pictureInPictureEnterGate.updatePendingSwitch(
       for: targetVisiblePageIDs,

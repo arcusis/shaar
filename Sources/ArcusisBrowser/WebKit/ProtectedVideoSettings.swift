@@ -27,7 +27,7 @@ struct ProtectedVideoSettings: View {
     } footer: {
       Text(
         SettingsL10n.string(
-          "Some streaming services do not play protected video in Chromium. Extensions do not work in the macOS web engine."
+          "Some streaming services do not play protected video in Chromium. Extensions and Picture in Picture do not work in the macOS web engine."
         ))
     }
     Section(SettingsL10n.string("Your sites")) {

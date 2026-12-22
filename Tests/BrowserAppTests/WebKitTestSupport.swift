@@ -39,7 +39,8 @@ final class WebKitTabFixture {
     _ tab: BrowserTab = BrowserTab(
       url: URL(string: "https://earlier.example/")!, title: "Earlier page"),
     choosesEngine: Bool = true, runtime: WebKitTestRuntime = WebKitTestRuntime(),
-    data: WebKitProfileData = WebKitProfileData()
+    data: WebKitProfileData = WebKitProfileData(),
+    playback: WebKitBackgroundPlayback = WebKitBackgroundPlayback()
   ) throws {
     self.tab = tab
     self.runtime = runtime
@@ -54,7 +55,8 @@ final class WebKitTabFixture {
     engine = try BrowserEngine(
       events: BrowserRuntimeEvents(runtime: runtime), store: store, lazyPinnedTabs: true,
       webKitTabs: WebKitTabs(
-        isEnabled: choosesEngine, stores: Self.temporaryStores(), data: data))
+        isEnabled: choosesEngine, stores: Self.temporaryStores(), data: data,
+        playback: playback))
     store.library.onLoad = nil
     for site in Self.webKitSites {
       store.preferences.choosePageEngine(.webKit, forSite: site, profileID: profileID)

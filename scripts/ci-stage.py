@@ -479,7 +479,10 @@ def run_localization_engine(checks: Commands) -> None:
 
 
 def run_sanitizer(checks: Commands, sanitizer: str) -> None:
-    environment = dict(os.environ, ASAN_OPTIONS="halt_on_error=1", TSAN_OPTIONS="halt_on_error=1")
+    # A sanitizer takes its library out of the environment (strip_env). A test that starts a child
+    # process needs it there: a child without it aborts before the test begins.
+    sanitizer_options = "halt_on_error=1:strip_env=0"
+    environment = dict(os.environ, ASAN_OPTIONS=sanitizer_options, TSAN_OPTIONS=sanitizer_options)
     run_swift_tests(
         checks, sanitizer,
         ["swift", "test", "--jobs", "2", "--no-parallel", "--force-resolved-versions",

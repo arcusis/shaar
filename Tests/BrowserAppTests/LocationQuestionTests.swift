@@ -16,9 +16,13 @@ struct LocationQuestionTests {
   @Test func theBrowserHostNeedsNoAppObject() async {
     await #expect(processExitsWith: .success) { @MainActor in
       try #require(NSApp == nil)
+      let runtime = ARCChromiumRuntime()
       let host = NativeBrowserHost(
-        events: BrowserRuntimeEvents(runtime: ARCChromiumRuntime()),
-        workspace: try BrowserWorkspaceStore())
+        events: BrowserRuntimeEvents(runtime: runtime), workspace: try BrowserWorkspaceStore())
+      let privateHost = PrivateBrowserHost(runtime: runtime, sourceProfileID: { nil })
+      // Both look for the window in front.
+      try #require(!host.canPerform(.checkForUpdates))
+      try #require(!privateHost.hasActiveWindow)
       try #require(NSApp == nil)
       host.detach()
     }

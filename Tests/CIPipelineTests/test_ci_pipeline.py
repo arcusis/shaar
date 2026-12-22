@@ -1868,6 +1868,13 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertLess(command.index("--jobs"), command.index("--no-parallel"))
         self.assertEqual(command[command.index("--sanitize") + 1], "thread")
 
+    def test_sanitizers_stay_loaded_in_the_child_process_of_a_test(self):
+        with patch.object(STAGES, "run_swift_tests") as run:
+            STAGES.run_sanitizer(Mock(directory=Path("/tmp/sanitizer-reports")), "address")
+        environment = run.call_args.kwargs["env"]
+        for name in ("ASAN_OPTIONS", "TSAN_OPTIONS"):
+            self.assertEqual(environment[name].split(":"), ["halt_on_error=1", "strip_env=0"])
+
     def test_engine_shard_runs_later_assignments_after_a_probe_failure(self):
         checks = SimpleNamespace(results=[], directory=Path("/tmp/shard"))
 

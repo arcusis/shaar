@@ -172,7 +172,7 @@ final class NativeBrowserHost:
     sharedExtensions: SharedExtensionSettingsModel? = nil,
     presentation: Presentation = .visible, usesPrimaryWindow: Bool = true,
     firstRunMarker: URL? = nil,
-    keyWindow: @escaping () -> NSWindow? = { NSApp.keyWindow ?? NSApp.mainWindow },
+    keyWindow: @escaping () -> NSWindow? = { NSApp?.keyWindow ?? NSApp?.mainWindow },
     screens: @escaping () -> [NSRect] = { NSScreen.screens.map(\.visibleFrame) },
     runOpenFilePanel: @escaping (NSOpenPanel) -> NSApplication.ModalResponse = { $0.runModal() },
     savePromptKinds: @escaping SavePromptKindsProvider = {
@@ -182,7 +182,7 @@ final class NativeBrowserHost:
       LaunchExperience.shared.deferReveal($0)
     },
     presentFirstRunSetup: @escaping (FirstRunSetupWindow) -> Void = { $0.show() },
-    isAppActive: @escaping () -> Bool = { NSApp.isActive },
+    isAppActive: @escaping () -> Bool = { NSApp?.isActive ?? false },
     skipLaunchAnimation: @escaping () -> Void = { LaunchExperience.shared.skip() }
   ) {
     self.events = events

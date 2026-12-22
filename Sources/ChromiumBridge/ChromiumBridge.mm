@@ -97,6 +97,7 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
 - (BOOL)supportsOpenFileTab { return NO; }
 - (BOOL)quitWithoutBeforeUnloadPrompts { return NO; }
 - (BOOL)automationSupported { return NO; }
+- (BOOL)clearsWholeHistory { return NO; }
 
 - (void)automationCall:(NSString *)method params:(NSDictionary *)params tabID:(NSString *)tabID
              profileID:(NSString *)profileID windowID:(NSString *)windowID

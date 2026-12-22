@@ -671,7 +671,7 @@
       #expect(open().approvals().isEmpty)
     }
 
-    private enum Yes: CaseIterable { case turnOn, allow, allowUntilQuit, letBackIn }
+    private enum Yes: CaseIterable { case turnOn, allow, allowUntilQuit, edit, letBackIn }
     private enum No: CaseIterable { case turnOff, deleteProfile, forget, forgetAll, stop, lower }
 
     /// Every yes with each no that takes it back.
@@ -679,7 +679,7 @@
       [
         (.turnOn, .turnOff), (.turnOn, .deleteProfile), (.letBackIn, .stop),
       ]
-      + [Yes.allow, .allowUntilQuit].flatMap { yes in
+      + [Yes.allow, .allowUntilQuit, .edit].flatMap { yes in
         [No.turnOff, .deleteProfile, .forget, .forgetAll, .lower].map { (yes, $0) }
       }
 
@@ -688,6 +688,7 @@
       case .turnOn: try store.turnOn(in: home)
       case .allow: try store.allow(approval(in: home))
       case .allowUntilQuit: try store.allow(approval(in: home, .untilQuit))
+      case .edit: try store.edit(approval(in: home).key, level: .ask)
       case .letBackIn: try store.letBackIn(approval(in: home).key)
       }
     }
@@ -707,7 +708,7 @@
     private func contains(_ yes: Yes, _ entry: AgentControlEntry) -> Bool {
       switch yes {
       case .turnOn: entry.isOn(in: home)
-      case .allow, .allowUntilQuit: entry.approvals.contains { $0.level == .ask }
+      case .allow, .allowUntilQuit, .edit: entry.approvals.contains { $0.level == .ask }
       case .letBackIn: entry.stops.isEmpty
       }
     }
@@ -740,6 +741,7 @@
       if yes != .turnOn { try store.turnOn(in: home) }
       if yes == .letBackIn { try store.stop(stop(in: home)) }
       if yes == .allowUntilQuit { try store.allow(approval(in: home)) }
+      if yes == .edit { try store.allow(approval(in: home, level: .read)) }
       let before = vault.writes
       #expect(throws: AgentControlStoreError.takenBack) {
         try during({ try say(yes, to: store) }, [{ try say(no, to: store) }])
@@ -748,6 +750,97 @@
         #expect(!contains(yes, try AgentControlEntry(saved: data)))
       }
       #expect(!store.approvals().contains { $0.level == .ask })
+    }
+
+    // MARK: - Changing a permission that is there
+
+    /// What the user changes in Settings: more, less, or shorter.
+    private enum Edit: CaseIterable { case more, less, shorter }
+
+    private func say(_ edit: Edit, to store: AgentControlStore) throws {
+      let key = approval(in: home).key
+      switch edit {
+      case .more: try store.edit(key, level: .full)
+      case .less: try store.edit(key, level: .read)
+      case .shorter: try store.edit(key, lifetime: .untilQuit)
+      }
+    }
+
+    private func allowed() throws -> AgentControlStore {
+      let store = open()
+      try store.turnOn(in: home)
+      try store.allow(approval(in: home))
+      return store
+    }
+
+    /// The other copy saves right before this one gets the lock.
+    @Test(arguments: Edit.allCases)
+    private func anEditDoesNotBringBackWhatIsRemovedMeanwhile(edit: Edit) throws {
+      let store = try allowed()
+      let (other, key) = (open(), approval(in: home).key)
+      vault.beforeLock { try? other.forget(key) }
+      #expect(throws: AgentControlStoreError.permissionIsGone) { try say(edit, to: store) }
+      #expect(store.approvals().isEmpty)
+      #expect(open().approvals().isEmpty)
+    }
+
+    @Test func anEditLeavesTheOtherPartAsItIsSavedNow() throws {
+      let store = try allowed()
+      let (other, key) = (open(), approval(in: home).key)
+      vault.beforeLock { try? other.edit(key, level: .read) }
+      try store.edit(key, lifetime: .untilQuit)
+      #expect(store.approvals().map(\.level) == [.read])
+      #expect(store.approvals().map(\.lifetime) == [.untilQuit])
+      #expect(open().approvals().isEmpty)
+      try store.edit(key, lifetime: .always)
+      #expect(open().approvals().map(\.level) == [.read])
+    }
+
+    /// The lower level would otherwise be lost.
+    @Test func editsOfTheLevelAndTheDurationBothCount() throws {
+      let store = try allowed()
+      let key = approval(in: home).key
+      try during(
+        { try store.edit(key, level: .read) }, [{ try store.edit(key, lifetime: .untilQuit) }])
+      #expect(store.approvals().map(\.level) == [.read])
+      #expect(store.approvals().map(\.lifetime) == [.untilQuit])
+    }
+
+    /// The earlier permission would otherwise count until the lock is free.
+    @Test(arguments: Edit.allCases)
+    private func lessCountsWhileTheEditWaits(edit: Edit) throws {
+      let store = try allowed()
+      let seen = Mutex<[AgentApproval]?>(nil)
+      try withExtendedLifetime(seen) {
+        vault.beforeLock { seen.withLock { $0 = store.approvals() } }
+        try say(edit, to: store)
+      }
+      #expect(seen.withLock { $0 }?.isEmpty == (edit != .more))
+      #expect(store.approvals().count == 1)
+    }
+
+    @Test(arguments: Edit.allCases)
+    private func lessCountsEvenIfItCannotBeSaved(edit: Edit) throws {
+      let store = try allowed()
+      vault.fail(writing: .locked)
+      #expect(throws: AgentControlProblem.locked) { try say(edit, to: store) }
+      #expect(store.approvals().map(\.level) == (edit == .more ? [.ask] : []))
+      vault.fail()
+      store.reload()
+      #expect(open().approvals().map(\.level) == (edit == .more ? [.ask] : []))
+    }
+
+    @Test func anEditCannotMakeAPermissionStayForAnotherProgram() throws {
+      let store = try allowed()
+      let other = approval(.pairedGrant(grantID: UUID()), in: home, .untilQuit)
+      try store.allow(other)
+      #expect(throws: AgentControlStoreError.onlyForOurTool) {
+        try store.edit(other.key, lifetime: .always)
+      }
+      try store.edit(other.key, level: .full)
+      #expect(store.approval(for: other.key)?.level == .full)
+      #expect(store.approval(for: other.key)?.lifetime == .untilQuit)
+      #expect(!open().approvals().contains { $0.key == other.key })
     }
 
     @Test func aNoAboutSomethingElseLetsTheYesThrough() throws {

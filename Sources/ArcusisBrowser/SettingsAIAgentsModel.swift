@@ -92,23 +92,11 @@
     }
 
     func setLevel(_ level: AgentPermissionLevel, for key: AgentApprovalKey) {
-      update(key) { $0.level = level }
+      change { try store.edit(key, level: level) }
     }
 
     func setLifetime(_ lifetime: AgentApprovalLifetime, for key: AgentApprovalKey) {
-      update(key) { $0.lifetime = lifetime }
-    }
-
-    /// Changes only a permission that still counts. The page could show one that ended meanwhile, and
-    /// another copy of Shaar could have removed or lowered it.
-    private func update(_ key: AgentApprovalKey, _ edit: (inout AgentApproval) -> Void) {
-      change {
-        store.reload()
-        guard let current = store.approval(for: key) else { return }
-        var edited = current
-        edit(&edited)
-        if edited != current { try store.allow(edited) }
-      }
+      change { try store.edit(key, lifetime: lifetime) }
     }
 
     func remove(_ key: AgentApprovalKey) {
@@ -158,8 +146,11 @@
       if case .cannotLock = error as? AgentControlProblem {
         return (error as? AgentControlProblem)?.text
       }
-      // The user said something else meanwhile, and that counts.
-      if case .takenBack = error as? AgentControlStoreError { return nil }
+      switch error as? AgentControlStoreError {
+      // The user said something else meanwhile, and that counts. The page shows it.
+      case .takenBack, .permissionIsGone: return nil
+      default: break
+      }
       guard store.problem == earlier, !store.hasUnsavedChanges else { return nil }
       return SettingsL10n.string("This could not be saved. Try again.")
     }

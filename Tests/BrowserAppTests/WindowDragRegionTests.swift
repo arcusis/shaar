@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserTestSupport
 import XCTest
 
 @testable import ArcusisBrowser
@@ -94,14 +95,15 @@ final class WindowDragRegionTests: XCTestCase {
     XCTAssertEqual(insets.right, 0)
   }
 
-  func testObserverPublishesInsetsAfterJoiningAWindow() throws {
+  func testObserverPublishesInsetsAfterJoiningAWindow() async {
     let window = Self.titledWindow()
     defer { window.close() }
     var reported: [TitlebarInsets] = []
     let view = TitlebarInsetsObserver.ObserverView()
     view.onChange = { reported.append($0) }
     window.contentView?.addSubview(view)
-    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    let didReport = await eventually { !reported.isEmpty }
+    XCTAssertTrue(didReport)
     XCTAssertEqual(reported.last, TitlebarInsetsObserver.insets(for: window))
     XCTAssertFalse(window.isVisible)
   }

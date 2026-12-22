@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import SwiftUI
 import Testing
@@ -74,8 +75,7 @@ struct CommandPanelClickTests {
       #expect(fixture.store.session.selectedPage?.tab.id == before)
 
       NSApplication.shared.sendEvent(try fixture.event(.leftMouseUp, at: fixture.edge(of: page)))
-      try await Task.sleep(for: .milliseconds(50))
-      #expect(fixture.store.session.selectedPage?.tab.id == tabs[index])
+      #expect(await eventually { fixture.store.session.selectedPage?.tab.id == tabs[index] })
     }
   }
 

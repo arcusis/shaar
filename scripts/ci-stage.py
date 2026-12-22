@@ -22,7 +22,7 @@ from typing import NamedTuple
 from ci_crash_reports import CrashReportCollector
 from ci_support import (
     ISOLATED_FOCUS_TEST, PARALLEL_SWIFT_TESTS, SERIAL_RUN, SERIAL_TIMING_FILTER, SERIAL_TIMING_TESTS,
-    Commands, ROOT, output_file,
+    STALLED_STATUS, Commands, ROOT, output_file,
 )
 from ci_engine import (
     BUNDLE_NAME, archive_bundle, engine_shards, restore_bundle, shard_modes, shard_runners,
@@ -49,6 +49,12 @@ SWIFT_TEST_CRASH_SETTLE_SECONDS = 5
 # A healthy hosted run goes at most about a minute without printing. A run silent for five minutes
 # is deadlocked: sample its threads and fail now instead of at the 30-minute job timeout.
 SWIFT_TEST_STALL_SECONDS = 300
+# The build system of Xcode 27.3 now and then stands still while it plans the modules, without
+# using the processor. A healthy build of the tests was never silent for more than 90 seconds.
+SWIFT_BUILD_STALL_SECONDS = 300
+SWIFT_BUILD_PROCESSES = ("swift-build",)
+# Swift Build keeps the index of a debug build in here.
+SWIFT_BUILD_OUTPUT = ".build/out"
 SPLIT_TEST_TARGETS = (
     "BrowserAppTests", "ShaarVerificationTests", "BrowserCoreTests", "ShaarEngineABITests",
     "ShaarAgentProtocolTests", "ShaarCLITests",
@@ -86,20 +92,43 @@ def run_swift_tests(checks: Commands, name: str, arguments: list[str], *, cwd: P
     return int(bool(status or reports))
 
 
+def build_swift_tests(checks: Commands, name: str, options: list[str], *, cwd: Path = ROOT) -> int:
+    """Build every test target. A build that stands still is stopped and started once more, with a
+    warning. A build that fails is not repeated."""
+    command = ["swift", "build", "--build-tests", *options]
+
+    def build(attempt: str) -> int:
+        return checks.run(attempt, command, cwd=cwd, stall_seconds=SWIFT_BUILD_STALL_SECONDS,
+                          on_stall=lambda process: sample_stalled(
+                              checks.directory, process, SWIFT_BUILD_PROCESSES, "swift-build-stall"))
+
+    status = build(name)
+    if status != STALLED_STATUS:
+        return status
+    # The second build decides. The log and the sample of the first one stay in the evidence.
+    checks.results.pop()
+    print(f"::warning title=The Swift build stood still::{name} was stopped and started once more.", flush=True)
+    return build(f"{name}-again")
+
+
 def sample_stalled_tests(directory: Path, process: subprocess.Popen) -> None:
-    # The test run is the leader of its own process group; sample every test host in it.
+    sample_stalled(directory, process, SWIFT_TEST_CRASH_PROCESSES, "swift-test-stall")
+
+
+def sample_stalled(directory: Path, process: subprocess.Popen, names: tuple[str, ...], label: str) -> None:
+    # The command is the leader of its own process group; sample every process of these names in it.
     group = subprocess.run(["pgrep", "-g", str(process.pid)], capture_output=True, text=True).stdout
     for pid in group.split():
         command = subprocess.run(["ps", "-o", "comm=", "-p", pid], capture_output=True, text=True).stdout
-        if Path(command.strip()).name not in SWIFT_TEST_CRASH_PROCESSES:
+        if Path(command.strip()).name not in names:
             continue
-        sample = output_file(directory / f"swift-test-stall-{pid}.txt")
+        sample = output_file(directory / f"{label}-{pid}.txt")
         try:
             subprocess.run(["sample", pid, "3", "-file", str(sample)], check=False, timeout=120)
         except subprocess.TimeoutExpired:
-            print(f"Thread sample of stalled test process {pid} timed out", flush=True)
+            print(f"Thread sample of stalled process {pid} timed out", flush=True)
             continue
-        print(f"Thread sample of stalled test process {pid}: {sample.name}", flush=True)
+        print(f"Thread sample of stalled process {pid}: {sample.name}", flush=True)
 
 
 def save_swift_test_crash_reports(directory: Path, name: str, started: float) -> None:
@@ -155,7 +184,7 @@ def test_commands(
     flags = ["--scratch-path", scratch, "--jobs", "2", "--force-resolved-versions", "--enable-code-coverage",
              *ATOMIC_COVERAGE_COUNTERS]
     xunit = ["--xunit-output", str(checks.directory / "swift.xml")]
-    if checks.run("build", ["swift", "build", "--build-tests", *flags], cwd=cwd):
+    if build_swift_tests(checks, "build", flags, cwd=cwd):
         return 1
     coverage_path = prepare_coverage(cwd, scratch)
     earlier_profiles = []
@@ -451,7 +480,7 @@ def run_engine_shard(checks: Commands, shard: str, iterations: int, runners: lis
 
 def run_visuals(checks: Commands, shard: str) -> None:
     require_hosted_mac()
-    if checks.run("visual-build", ["swift", "build", "--build-tests", "--jobs", "2", "--force-resolved-versions"]):
+    if build_swift_tests(checks, "visual-build", ["--jobs", "2", "--force-resolved-versions"]):
         return
     environment = dict(os.environ, ARCUSIS_SIDEBAR_VISUAL_CI="1")
     filters = VISUAL_FILTERS if shard == "all" else VISUAL_SHARDS[shard]
@@ -466,7 +495,7 @@ def run_visuals(checks: Commands, shard: str) -> None:
 
 def run_localization_captures(checks: Commands) -> None:
     require_hosted_mac()
-    if checks.run("localization-build", ["swift", "build", "--build-tests", "--jobs", "2", "--force-resolved-versions"]):
+    if build_swift_tests(checks, "localization-build", ["--jobs", "2", "--force-resolved-versions"]):
         return
     checks.run("localization-captures", [sys.executable, "scripts/test-localization.py"])
 
@@ -490,6 +519,17 @@ def run_sanitizer(checks: Commands, sanitizer: str) -> None:
          "--xunit-output", str(checks.directory / "swift.xml")],
         env=environment,
     )
+
+
+def run_dead_code(checks: Commands) -> None:
+    if build_swift_tests(checks, "dead-code-build", ["--jobs", "2", "--force-resolved-versions"]):
+        return
+    checks.run("periphery", [
+        "periphery", "scan", "--disable-update-check", "--index-store-path", str(ROOT / SWIFT_BUILD_OUTPUT),
+        "--retain-public", "--retain-objc-accessible", "--retain-swift-ui-previews",
+        "--retain-codable-properties", "--format", "json",
+        "--write-results", str(checks.directory / "periphery.json"),
+    ])
 
 
 def record_stage_error(checks: Commands, error: Exception) -> None:
@@ -556,11 +596,7 @@ def main() -> int:
         elif options.stage == "sanitize":
             run_sanitizer(checks, options.sanitizer)
         elif options.stage == "dead-code":
-            checks.run("periphery", ["periphery", "scan", "--disable-update-check", "--retain-public",
-                                    "--retain-objc-accessible", "--retain-swift-ui-previews",
-                                    "--retain-codable-properties", "--format", "json",
-                                    "--write-results", str(checks.directory / "periphery.json"),
-                                    "--", "--jobs", "2", "--force-resolved-versions"])
+            run_dead_code(checks)
         elif options.stage == "shipping":
             if not checks.run("shipping-build", ["bash", "scripts/bundle-app.sh", "--with-engine"]):
                 checks.run("signature", ["codesign", "--verify", "--deep", "--strict", "--verbose=2", "build/Shaar.app"])

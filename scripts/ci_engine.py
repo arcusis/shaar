@@ -185,11 +185,16 @@ def shard_runners(shard: str, iterations: int, runners: list[str]) -> list[str]:
     return placed[shard]
 
 
+def bundle_toolchain() -> str:
+    """The toolchain that built the bundle. A job on another macOS names the one of the build job."""
+    return os.environ.get("CI_BUNDLE_TOOLCHAIN_ID") or os.environ["CI_TOOLCHAIN_ID"]
+
+
 def context(root: Path) -> dict:
     pin = json.loads((root / "ThirdParty/ChromiumEngine/pin.json").read_text())
     # The Git tree hash covers every tracked file, so it also binds the build inputs.
     return {"sourceTree": os.environ["CI_SOURCE_TREE"],
-            "toolchain": os.environ["CI_TOOLCHAIN_ID"],
+            "toolchain": bundle_toolchain(),
             "engine": pin["sha256"]}
 
 

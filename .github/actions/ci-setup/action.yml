@@ -10,9 +10,16 @@ inputs:
   tools:
     description: Install checksum-pinned fast-check tools
     default: 'false'
+  xcode:
+    description: "'pinned' selects the Xcode of .github/xcode.json; 'image' keeps the runner's own"
+    default: pinned
 runs:
   using: composite
   steps:
+    - name: Select the pinned Xcode and refuse any other build
+      if: runner.os == 'macOS' && inputs.xcode != 'image'
+      shell: bash
+      run: python3 scripts/ci_xcode.py
     - name: Install uv
       uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
       with:

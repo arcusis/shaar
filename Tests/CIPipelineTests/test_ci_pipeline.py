@@ -4,6 +4,7 @@
 
 import hashlib
 import importlib.util
+import contextlib
 import io
 import json
 import os
@@ -312,7 +313,11 @@ class PipelineGateTests(unittest.TestCase):
         self.assertTrue(PLAN.needs_shipping_probe_guard(["Sources/ArcusisBrowser/BrowserEngine.swift"]))
         self.assertTrue(PLAN.needs_shipping_probe_guard(["Sources/ChromiumBridge/PrivateAPI.inc"]))
         self.assertTrue(PLAN.needs_shipping_probe_guard(["Package.swift"]))
-        self.assertFalse(PLAN.needs_shipping_probe_guard(["Sources/ChromiumBridgeVerification/ChromiumBridgeVerification.mm"]))
+        # CodeQL compiles the verification code as well, and the job proves that it still can.
+        self.assertTrue(PLAN.needs_shipping_probe_guard(["Sources/ChromiumBridgeVerification/ChromiumBridgeVerification.mm"]))
+        self.assertTrue(PLAN.needs_shipping_probe_guard(["Sources/ShaarVerification/main.swift"]))
+        self.assertTrue(PLAN.needs_shipping_probe_guard(["scripts/codeql-build.py"]))
+        self.assertTrue(PLAN.needs_shipping_probe_guard([".github/workflows/source-checks.yml"]))
         self.assertFalse(PLAN.needs_shipping_probe_guard(["Notebook/Engine_Shaar_Layer_Design.md"]))
         workflow = (ROOT / ".github" / "workflows" / "source-checks.yml").read_text()
         self.assertIn("shipping-probe-guard:\n", workflow)
@@ -580,6 +585,7 @@ class PipelineGateTests(unittest.TestCase):
                 command.return_value.stdout = b"Sources/App.swift\0"
                 PLAN.main()
             self.assertIn("full=false", (root / "output").read_text())
+            self.assertIn(f"xcode_runner={PLAN.load_pin().runner}\n", (root / "output").read_text())
             self.assertIn("Draft pull request: **True**", (root / "summary").read_text())
 
     def test_website_gate_rejects_unexpected_skip_or_missing_result(self):
@@ -2113,6 +2119,60 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertEqual([command[1] for command in samples], ["12", "13"])
         self.assertEqual(samples[0][2:4], ["3", "-file"])
         self.assertEqual(Path(samples[0][4]).name, "swift-test-stall-12.txt")
+
+    def build_with(self, *commands):
+        """Run the real build helper with the given Python programs in place of the Swift build."""
+        from ci_support import Commands
+        starts = iter(commands)
+        real_run = Commands.run
+
+        def run(checks, name, _arguments, **options):
+            return real_run(checks, name, [sys.executable, "-c", next(starts)], **options)
+
+        with (tempfile.TemporaryDirectory() as directory, patch("ci_support.ROOT", Path(directory)),
+              patch.object(Commands, "run", run), patch.object(STAGES, "SWIFT_BUILD_STALL_SECONDS", 1),
+              patch.object(STAGES, "sample_stalled") as sample,
+              contextlib.redirect_stdout(io.StringIO()) as printed):
+            checks = Commands("stalled-build")
+            status = STAGES.build_swift_tests(checks, "build", ["--jobs", "2"])
+            logs = sorted(path.name for path in checks.directory.glob("*.log"))
+        return SimpleNamespace(status=status, results=[(item["name"], item["status"]) for item in checks.results],
+                               logs=logs, samples=sample.call_count, printed=printed.getvalue())
+
+    def test_a_build_that_stands_still_is_sampled_and_started_once_more(self):
+        still = "import time; time.sleep(60)"
+        repaired = self.build_with(still, "print('built')")
+        self.assertEqual((repaired.status, repaired.results, repaired.samples), (0, [("build-again", 0)], 1))
+        self.assertEqual(repaired.logs, ["build-again.log", "build.log"])
+        self.assertIn("::warning title=The Swift build stood still::build was stopped", repaired.printed)
+        twice = self.build_with(still, still)
+        self.assertEqual((twice.status, twice.results, twice.samples), (124, [("build-again", 124)], 2))
+
+    def test_a_build_that_fails_or_works_is_not_repeated(self):
+        for program, status in (("raise SystemExit(3)", 3), ("print('built')", 0)):
+            with self.subTest(status=status):
+                built = self.build_with(program)
+                self.assertEqual((built.status, built.results, built.samples), (status, [("build", status)], 0))
+                self.assertNotIn("::warning", built.printed)
+
+    def test_every_build_of_the_test_targets_is_watched(self):
+        source = (ROOT / "scripts/ci-stage.py").read_text()
+        self.assertEqual(source.count('"swift", "build"'), 1)
+
+    def test_dead_code_scan_reads_the_index_of_the_watched_build(self):
+        checks = Mock()
+        checks.directory = Path("/tmp/dead-code")
+        checks.run.return_value = 0
+        STAGES.run_dead_code(checks)
+        build, scan = checks.run.call_args_list
+        self.assertEqual(build.args[1][:3], ["swift", "build", "--build-tests"])
+        self.assertEqual(build.kwargs["stall_seconds"], STAGES.SWIFT_BUILD_STALL_SECONDS)
+        self.assertEqual(scan.args[1][scan.args[1].index("--index-store-path") + 1], str(STAGES.ROOT / ".build/out"))
+        self.assertNotIn("--", scan.args[1])
+        checks.run.reset_mock()
+        checks.run.return_value = 1
+        STAGES.run_dead_code(checks)
+        self.assertEqual(checks.run.call_count, 1)
 
     def test_swift_test_runs_are_stopped_when_they_stall(self):
         checks = Mock()

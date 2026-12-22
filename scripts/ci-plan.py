@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 from ci_support import output_file
+from ci_xcode import load_pin
 from engine_probe_runners import blocked_runners, runners_for_paths
 
 
@@ -98,13 +99,13 @@ def uses_fast_lane(name: str) -> bool:
 
 
 def needs_shipping_probe_guard(paths: list[str] | None) -> bool:
-    """Build the shipping executable on PRs that can link probe text into it."""
+    """Build the app on PRs that can link probe text into it or stop CodeQL from compiling it."""
     if paths is None:
         return True
     return any(
-        path in {"Package.swift", "scripts/bundle-app.sh"}
+        path in {"Package.swift", "scripts/bundle-app.sh", "scripts/codeql-build.py",
+                 ".github/workflows/source-checks.yml"}
         or (path.startswith("Sources/")
-            and not path.startswith(("Sources/ShaarVerification/", "Sources/ChromiumBridgeVerification/"))
             and path.endswith((".swift", ".m", ".mm", ".c", ".cc", ".cpp", ".h", ".inc")))
         for path in paths
     )
@@ -115,6 +116,7 @@ def needs_abi_contract(paths: list[str] | None) -> bool:
     guard_paths = {
         ".github/actions/ci-setup/action.yml",
         ".github/workflows/source-checks.yml",
+        ".github/xcode.json",
         "Tests/CIPipelineTests/test_ci_pipeline.py",
         "Tests/EngineMigrationTests/test_abi_contract.py",
         "scripts/check-engine-abi-contract.py",
@@ -177,6 +179,7 @@ def main() -> int:
         name = os.environ["GITHUB_EVENT_NAME"]
         iterations = iteration_count(event, name)
         queue_verified = queue_verified_flag(os.environ.get("CI_QUEUE_VERIFIED"))
+        xcode = load_pin()
     except (KeyError, ValueError) as error:
         print(f"CI plan error: {error}", file=sys.stderr)
         return 1
@@ -203,7 +206,8 @@ def main() -> int:
     full, website = select_stages(paths, name, uses_fast_lane(name))
     ref = os.environ.get("GITHUB_REF", "")
     swift = runs_swift_codeql(name, ref)
-    shipping_guard = name == "pull_request" and not draft and needs_shipping_probe_guard(paths)
+    shipping_guard = (name in {"pull_request", "workflow_dispatch"} and not draft
+                      and needs_shipping_probe_guard(paths))
     abi_contract = name in {"pull_request", "merge_group", "push"} and needs_abi_contract(paths)
     reuse = reuses_queue_run(name, ref, queue_verified)
     if reuse:
@@ -218,9 +222,11 @@ def main() -> int:
         output.write(f"shipping_guard={str(shipping_guard).lower()}\n")
         output.write(f"abi_contract={str(abi_contract).lower()}\n")
         output.write(f"engine_probes={','.join(runners)}\n")
+        output.write(f"xcode_runner={xcode.runner}\n")
     with step_summary.open("a") as output:
         output.write(f"### CI selection\n\nFull native pipeline: **{full}**. Merge-queue run reused: **{reuse}**. Draft pull request: **{draft}**. "
                      f"Immutable baseline: `{base}`. "
+                     f"Newest Xcode: **{xcode.version} ({xcode.build})** on `{xcode.runner}`. "
                      f"Website checks: **{website}**. Swift CodeQL (production push and schedule only): **{swift}**. Requested probe repetitions: **{iterations}**; private/Quit minimum: **3**. "
                      f"Standalone probe runners: **{', '.join(runners) or 'none'}**. "
                      f"Blocked by known bugs: **{', '.join(blocked_runners()) or 'none'}**.\n")

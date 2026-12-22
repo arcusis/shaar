@@ -42,6 +42,7 @@ REQUIRED_KEYS = (
     "SHAAR_BUNDLE_VERSION",
     "SHAAR_BUILD_VERSION",
     "SHAAR_MINIMUM_SYSTEM_VERSION",
+    "SHAAR_BUNDLE_TOOL",
     "SHAAR_RELEASE_REPOSITORY",
     "SHAAR_FEED_URL",
     "SHAAR_SPARKLE_PUBLIC_ED_KEY",
@@ -145,6 +146,8 @@ def parse_config(text: str) -> ReleaseConfig:
         raise ReleaseError(f"release repository {config.repository!r} must be owner/name")
     if not config.feed_url.startswith("https://"):
         raise ReleaseError(f"feed URL {config.feed_url!r} must use HTTPS")
+    if values["SHAAR_BUNDLE_TOOL"] not in ("true", "false"):
+        raise ReleaseError("SHAAR_BUNDLE_TOOL must be true or false")
     return config
 
 

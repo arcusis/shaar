@@ -38,6 +38,8 @@ PIN_KEYS = {"schemaVersion", "sourceKind", "releaseTag", "asset", "sha256"}
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 APP_ID = "com.arcusis.browser"
 APP_EXECUTABLE = "ArcusisBrowser"
+CLI_ID = "com.arcusis.browser.cli"
+CLI_EXECUTABLE = "shaar"
 FRAMEWORK_ID = "com.arcusis.shaar.framework"
 LOCAL_NETWORK_USAGE_DESCRIPTIONS = {
     "en": (
@@ -731,6 +733,11 @@ def verify(repo: Path, app: Path, archive: Path) -> dict[str, Any]:
         for name in STANDALONE_HELPERS:
             _check_regular(helper_root / name, 512 * 1024 * 1024, os.getuid())
             signed.append((helper_root / name, name))
+        cli = app / "Contents/MacOS" / CLI_EXECUTABLE
+        # release.sh checks whether the tool has to be there; here it must be right if it is.
+        if os.path.lexists(cli):
+            _check_regular(cli, 512 * 1024 * 1024, os.getuid())
+            signed.append((cli, CLI_ID))
         nested = {}
         identity_hashes: dict[str, str] = {}
         kinds: set[str] = set()

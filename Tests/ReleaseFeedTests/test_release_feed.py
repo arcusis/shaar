@@ -34,6 +34,7 @@ SHAAR_VERIFICATION_BUNDLE_IDENTIFIER=com.arcusis.browser.verification
 SHAAR_BUNDLE_VERSION=1.2.3
 SHAAR_BUILD_VERSION=7
 SHAAR_MINIMUM_SYSTEM_VERSION=26.0
+SHAAR_BUNDLE_TOOL=false
 SHAAR_RELEASE_REPOSITORY=arcusis/shaar
 SHAAR_FEED_URL=https://arcusis.github.io/shaar/appcast.xml
 SHAAR_SPARKLE_PUBLIC_ED_KEY={KEY}
@@ -99,6 +100,7 @@ class ReleaseFeedTests(unittest.TestCase):
             "SHAAR_BUNDLE_VERSION=1.2.3\n": "SHAAR_BUNDLE_VERSION=1.2.3;id\n",
             "SHAAR_RELEASE_REPOSITORY=arcusis/shaar\n": "SHAAR_RELEASE_REPOSITORY=arcusis/shaar|id\n",
             "SHAAR_MINIMUM_SYSTEM_VERSION=26.0": "SHAAR_MINIMUM_SYSTEM_VERSION=26",
+            "SHAAR_BUNDLE_TOOL=false": "SHAAR_BUNDLE_TOOL=yes",
         }
         for old, new in cases.items():
             self.assertIn(old, CONFIG_TEXT)

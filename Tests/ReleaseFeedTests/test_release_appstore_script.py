@@ -168,6 +168,62 @@ class ReleaseAppStoreOptionTests(unittest.TestCase):
         )
         self.assertLess(source.index("unsupported_binaries[@]"), source.index("sign() {"))
 
+    def test_appstore_release_rejects_bundle_containing_shaar_cli(self):
+        source = SCRIPT.read_text()
+        start = source.index("# The Mac App Store build must never ship the standalone shaar CLI binary")
+        end = source.index("echo '==> Checking shipped binaries for build-machine paths'")
+        self.assertLess(end, source.index("sign() {"))
+        guard = source[start:end]
+
+        root = self.tools / "Shaar.app"
+        macos = root / "Contents/MacOS"
+        macos.mkdir(parents=True)
+        app_binary = macos / "ArcusisBrowser"
+        app_binary.write_text("stub app")
+
+        def run_guard():
+            return subprocess.run(
+                ["bash", "-c", "set -euo pipefail\napp=$1\n" + guard, "check-no-shaar", str(root)],
+                capture_output=True,
+                text=True,
+            )
+
+        clean = run_guard()
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+
+        cases = (
+            ("Contents/MacOS/shaar", lambda path: path.write_text("stub cli")),
+            ("Contents/MacOS/Shaar", lambda path: path.write_text("stub cli")),
+            ("Contents/Resources/shaar", lambda path: path.write_text("stub cli")),
+            ("Contents/Resources/Shaar", lambda path: path.write_text("stub cli")),
+            ("Contents/MacOS/shaar", lambda path: path.symlink_to(self.tools / "missing-cli")),
+            ("Contents/MacOS/extra-cli", lambda path: path.write_text("extra binary")),
+            ("Contents/MacOS/extra-link", lambda path: path.symlink_to(app_binary)),
+        )
+        for relative, create in cases:
+            with self.subTest(relative=relative):
+                planted = root / relative
+                planted.parent.mkdir(parents=True, exist_ok=True)
+                create(planted)
+                try:
+                    rejected = run_guard()
+                    self.assertNotEqual(rejected.returncode, 0)
+                finally:
+                    planted.unlink()
+
+        # ArcusisBrowser itself must be a regular file, not a symlink.
+        target = self.tools / "real-app"
+        target.write_text("stub app")
+        app_binary.unlink()
+        app_binary.symlink_to(target)
+        try:
+            rejected = run_guard()
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("only the regular ArcusisBrowser binary", rejected.stderr)
+        finally:
+            app_binary.unlink()
+            app_binary.write_text("stub app")
+
     @unittest.skipUnless(Path("/usr/libexec/PlistBuddy").is_file(), "requires macOS PlistBuddy")
     def test_appstore_metadata_declares_exempt_encryption_as_boolean(self):
         source = SCRIPT.read_text()

@@ -11,6 +11,11 @@ import Testing
   #expect(!DistributionChannel.appStore.includesUpdater)
 }
 
+@Test func onlyDeveloperIDBuildsIncludeAIControl() {
+  #expect(DistributionChannel.developerID.includesAIControl)
+  #expect(!DistributionChannel.appStore.includesAIControl)
+}
+
 @Test func channelNamesMatchTheBuildEnvironmentValues() {
   #expect(DistributionChannel.developerID.rawValue == "developerid")
   #expect(DistributionChannel.appStore.rawValue == "appstore")

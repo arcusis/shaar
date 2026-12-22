@@ -11,6 +11,13 @@
   extension AgentPage {
     func facts(of index: Int) -> AgentElementDescriptor {
       let node = tree.nodes[index]
+      var facts = factsWithoutForm(of: node)
+      addForm(of: node, name: facts.accessibleName ?? "", to: &facts)
+      return facts
+    }
+
+    /// Enough to tell a field for a secret.
+    func factsWithoutForm(of node: Node) -> AgentElementDescriptor {
       let shownText = shownText(of: node)
       let name = name(of: node) ?? shownText.flatMap { node.isField ? nil : $0 } ?? ""
       var facts = AgentElementDescriptor(tagName: node.tag, role: node.role)
@@ -35,7 +42,6 @@
       facts.isInDialog = isInAlertDialog(node) || isInOpenDialog(node)
       facts.isInList = isInList(node)
       facts.listName = list(around: node).flatMap { self.name(of: $0) }
-      addForm(of: node, name: name, to: &facts)
       return facts
     }
 
@@ -47,7 +53,7 @@
     }
 
     func labelElements(of field: Node) -> [Node] {
-      let named = Self.clean(field.attributes["id"] ?? "")
+      let named = field.attributes["id"] ?? ""
       return (tree.labelsByTarget[field.scopeIndex]?[named] ?? []).map { tree.nodes[$0] }
         + surroundings(of: field).filter { $0.tag == "label" }
     }
@@ -56,36 +62,55 @@
     private func labels(of field: Node) -> String {
       let texts =
         [field.attributes["aria-label"], field.attributes["title"]]
-        + labelElements(of: field).map { text(in: $0, where: { _ in true }) }
+        + labelElements(of: field).map { text(in: $0).text }
       return texts.compactMap { $0 }.map { Self.clean($0) }.filter { !$0.isEmpty }
         .joined(separator: " ")
     }
 
-    private static let maxComparedCharacters = 4_096
+    private static let maxCharacters = 4_096
+    private static let maxVisitedNodes = 5_000
     private static let tagsWithoutText: Set<String> = ["noscript", "script", "style", "template"]
 
     /// The words a user sees on the element. Empty for a field, whose text is a value and no name,
     /// and `nil` if the text is too long to be compared.
     func shownText(of node: Node) -> String? {
-      if ["button", "reset", "submit"].contains(node.inputType) {
-        return Self.clean(node.attributes["value"] ?? "")
-      }
-      if node.isField || node.inputType != nil { return "" }
-      return text(in: node) { isShown[$0.index] || isKeptFromScreenReaders[$0.index] }
-        .map { Self.clean($0) }
+      let shown = beginningOfShownText(of: node)
+      return shown.isCut ? nil : shown.text
     }
 
-    private func text(in node: Node, where isWanted: (Node) -> Bool) -> String? {
+    func beginningOfShownText(of node: Node) -> (text: String, isCut: Bool) {
+      if ["button", "reset", "submit"].contains(node.inputType) {
+        return (Self.clean(node.attributes["value"] ?? ""), false)
+      }
+      if node.isField || node.inputType != nil { return ("", false) }
+      return text(in: node, where: isVisible)
+    }
+
+    /// Whether the user may see it. The page can keep a screen reader away from what it shows.
+    func isVisible(_ node: Node) -> Bool {
+      isShown[node.index] || isKeptFromScreenReaders[node.index]
+    }
+
+    /// What is written inside a node, cut if it is too long to be compared.
+    func text(
+      in node: Node, besides isLeftOut: (Node) -> Bool = { _ in false },
+      where isWanted: (Node) -> Bool = { _ in true }
+    ) -> (text: String, isCut: Bool) {
       var text = ""
+      var visited = 0
       var waiting = [node.index]
       while let index = waiting.popLast() {
         let next = tree.nodes[index]
-        if next.isText && isWanted(next) { text += " " + next.text }
-        guard text.count < Self.maxComparedCharacters else { return nil }
+        guard !isLeftOut(next) else { continue }
+        if let written = writtenText(next), isWanted(next) { text += " " + written }
+        visited += 1
+        guard text.utf8.count < Self.maxCharacters, visited < Self.maxVisitedNodes else {
+          return (Self.clean(String(text.prefix(Self.maxCharacters))), true)
+        }
         guard !next.isInUserAgentShadow, !Self.tagsWithoutText.contains(next.tag) else { continue }
         waiting += shownChildren(of: next).reversed()
       }
-      return text
+      return (Self.clean(text), false)
     }
 
     /// Whether the name hides nothing that the user reads on the page. A single letter stands for
@@ -145,11 +170,7 @@
 
     /// In a list or a table, or beside another element of the same kind.
     private func isInList(_ node: Node) -> Bool {
-      if list(around: node) != nil { return true }
-      guard let parent = node.parentIndex else { return false }
-      return tree.nodes[parent].childIndices.map { tree.nodes[$0] }.contains {
-        $0.index != node.index && $0.tag == node.tag && $0.role == node.role
-      }
+      twins.contains(node.index) || list(around: node) != nil
     }
 
     private static let wordsForDanger: Set<Substring> = ["danger", "destructive"]

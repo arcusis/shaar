@@ -69,8 +69,10 @@
         case .address(let part):
           return AgentURLPolicy.redactedHrefForSnapshot(tab.address).contains(part)
         case .text(let text):
-          return try await read().text().lines.joined(separator: " ")
-            .contains(AgentPage.clean(text))
+          let page = try await read()
+          return await AgentPageWork.run {
+            page.text().lines.joined(separator: " ").contains(AgentPage.clean(text))
+          }
         }
       } catch let error as AgentControlError where [.busy, .staleRef].contains(error.code) {
         // The page is not there yet, or it changed while Shaar read it.

@@ -24,21 +24,28 @@
       let texts = secretTexts
       var places: Set<Int> = []
       for node in tree.nodes where node.place == .page && !node.isInUserAgentShadow {
+        // The engine does not always say where such a part is.
+        let covered = node.kind == .styleSheetPart ? elementAround(node) : node
         guard
           frames.contains(node.index) || texts.contains(node.index) || isSecret[node.index]
             || showsASecretValue(node)
         else { continue }
-        guard let id = node.backendNodeId else { return nil }
+        guard let id = covered.backendNodeId else { return nil }
         places.insert(id)
       }
       return places
+    }
+
+    private func elementAround(_ part: Node) -> Node {
+      surroundings(of: part).first(where: \.isElement) ?? part
     }
 
     /// An ordinary field can hold the number of a card as well.
     private func showsASecretValue(_ node: Node) -> Bool {
       guard node.isElement else { return false }
       let own =
-        node.tag == "input" ? [node.attributes["value"], node.attributes["placeholder"]] : []
+        ["input", "textarea"].contains(node.tag)
+        ? [node.attributes["value"], node.attributes["placeholder"]] : []
       return (own + engineNodes(node).map(\.value)).contains { $0.map(isSecretText) ?? false }
     }
   }
@@ -62,17 +69,22 @@
       guard before.isStillTrue(after) else {
         throw AgentControlError(.staleRef, "The page moved during the picture. Try again.")
       }
-      guard let png = (reply["data"] as? String).flatMap({ Data(base64Encoded: $0) }),
-        let covered = AgentPictureCover.cover(
-          Array(before.covers.values), of: before.view, in: png)
-      else { throw AgentControlError(.engineError, "The picture cannot be used.") }
+      let data = reply["data"] as? String
+      let (places, view) = (Array(before.covers.values), before.view)
+      let covered = await AgentPageWork.run {
+        data.flatMap { Data(base64Encoded: $0) }
+          .flatMap { AgentPictureCover.cover(places, of: view, in: $0) }
+      }
+      guard let covered else {
+        throw AgentControlError(.engineError, "The picture cannot be used.")
+      }
       return (AgentPagePicture(png: covered, coveredCount: before.covers.count), page)
     }
 
     private func layout(of page: AgentPage) async throws -> AgentPageLayout {
-      guard page.isComplete, let document = page.tree.rootDocumentId,
-        let places = page.placesToCover, places.count <= AgentPageLayout.maxCovers,
-        let view = try await box(of: document)
+      let known = await AgentPageWork.run { page.isComplete() ? page.placesToCover : nil }
+      guard let document = page.tree.rootDocumentId, let places = known,
+        places.count <= AgentPageLayout.maxCovers, let view = try await box(of: document)
       else {
         throw AgentControlError(
           .sensitiveFieldRefused, "Shaar cannot tell which parts of this page have to be covered.")

@@ -163,6 +163,102 @@
       #expect(now.facts == before.facts && now != before)
     }
 
+    // MARK: - What is around it
+
+    private static func entry(_ name: String, _ body: String) throws -> String? {
+      try element(name, in: body).entry?.text
+    }
+
+    @Test(arguments: [
+      ("<ul><li><b>Dana</b><button>Delete</button><button>Star</button></li></ul>", "Dana"),
+      ("<table><tr><td>Rent</td><td><button>Delete</button></td></tr></table>", "Rent"),
+      ("<dialog><p>Delete all?</p><button>Delete</button></dialog>", "Delete all?"),
+      ("<div role='listitem'><p>Rent</p><span><button>Delete</button></span></div>", "Rent"),
+      (
+        "<div role='row'><b>Dana</b><span><i>Rent</i><button>Delete</button></span></div>",
+        "Dana Rent"
+      ),
+      // The name is often a link, and nothing says that this is a row.
+      ("<p>Mails</p><div><a href='/1'>Rent</a><button>Delete</button></div>", "Rent"),
+      ("<div><p before='Rent'/><button>Delete</button></div>", "Rent"),
+      // What is hidden until one points at it.
+      ("<ul><li>Dana<i unseen=''>Reply</i><button>Delete</button></li></ul>", "Dana Reply"),
+      // A row that says nothing.
+      ("<div>Rent<ul><li><button>Delete</button></li></ul></div>", "Rent"),
+    ])
+    func aButtonKnowsWhatIsBesideIt(body: String, beside: String) throws {
+      #expect(try Self.entry("Delete", body) == beside)
+    }
+
+    @Test func nothingIsBesideAnElementThatSaysItself() throws {
+      #expect(try Self.entry("Delete", "<button>Delete</button>") == nil)
+      #expect(try Self.entry("Link", "<p>Text <a href='/x'>Link</a></p>") == nil)
+      #expect(
+        try Self.entry("Dana", "<ul><li>Noa<div role='row' tabindex='0'>Dana</div></li></ul>")
+          == nil)
+      let long = String(repeating: "word ", count: 1_000)
+      #expect(try Self.entry("Delete", "<div>\(long)<button>Delete</button></div>") == nil)
+    }
+
+    /// Lists use their rows again for other entries, and keep the button.
+    @Test func aButtonInARowThatShowsSomethingElseIsAnotherOne() throws {
+      func page(_ text: String, hidden: String = "") throws -> AgentPage {
+        try AgentPage(
+          "<ul><li><b>\(text)</b><i unseen=''>\(hidden)</i><button>Delete</button></li></ul>")
+      }
+      let before = try page("Spam offer")
+      let button = try #require(before.elements().first)
+      #expect(before.textBeside(button) == "Spam offer")
+      try page("Spam offer").confirm(button)
+      let later = try page("Invoice from Dana")
+      #expect(throws: AgentControlError.self) { try later.confirm(button) }
+      #expect(throws: AgentControlError.self) {
+        try page("Spam offer", hidden: "Dana").confirm(button)
+      }
+      let alone = try #require(AgentPage("<button>Delete</button>").elements().first)
+      #expect(throws: AgentControlError.self) {
+        try AgentPage("<button>Delete</button><p>Invoice</p>").confirm(alone)
+      }
+      // While Shaar types into it, a page may count the letters beside it.
+      try later.confirm(button, isChangingEntry: true)
+    }
+
+    @Test func theQuestionNamesOnlyWhatIsShownBesideIt() throws {
+      let page = try AgentPage(
+        "<ul><li>Dana<i unseen=''>Reply</i><i aria-hidden='true'>New</i><button>Delete</button>"
+          + "</li></ul>")
+      // The page keeps "New" from a screen reader, and a user sees it.
+      #expect(try page.textBeside(#require(page.elements().first)) == "Dana New")
+      let secret = try AgentPage(
+        "<ul><li>Card 4111 1111 1111 1111<button>Delete</button></li></ul>")
+      #expect(try secret.textBeside(#require(secret.elements().first)) == "[withheld]")
+    }
+
+    // MARK: - A name that does not say what is shown
+
+    @Test func aNameThatNobodySeesComesWithWhatIsShown() throws {
+      func shown(_ body: String) throws -> String? {
+        try #require(AgentPage(body).elements().first).shownText
+      }
+      #expect(try shown("<button aria-label='Harmless'>Next</button>") == "Next")
+      #expect(try shown("<button aria-label='Next' before='Withdraw all'/>") == "Withdraw all")
+      #expect(try shown("<button>Next</button>") == nil)
+      #expect(try shown("<button before='Withdraw all'>Next</button>") == nil)
+    }
+
+    // MARK: - Large pages
+
+    /// A page can put thousands of controls beside each other. If the time grew with the square of
+    /// their number, this would take minutes.
+    @Test(
+      .timeLimit(.minutes(1)),
+      arguments: ["<input name='f'/>", "<a href='/x'>Link</a>", "<li><button>Delete</button></li>"])
+    func manyControlsTakeNoLongTime(control: String) throws {
+      let page = try AgentPage("<form>" + String(repeating: control, count: 5_000) + "</form>")
+      #expect(page.elements().count == 5_000)
+      #expect(page.elements(atMost: 3).count == 3)
+    }
+
     // MARK: - References
 
     @Test func aReferenceCountsForTheLastSnapshotOnly() throws {

@@ -7,7 +7,7 @@
   import ShaarAgentProtocol
 
   /// An element an agent can name, with everything the rules and the answer of the user rest on.
-  /// Two are equal only if nothing of it has changed.
+  /// Two are equal only if nothing of it has changed, nor of the row it is in.
   struct AgentPageElement: Equatable, Sendable {
     /// The number that the engine knows it by, and the number of the page around it. The engine
     /// can give the same number again on another page.
@@ -17,14 +17,18 @@
     let role: String
     let isSecret: Bool
     let facts: AgentElementDescriptor
+    /// What the user sees on it, if the name does not say that.
+    let shownText: String?
+    var entry: AgentPageEntry?
   }
 
   extension AgentPage {
-    /// Everything on the page that one can click or fill in, in its order.
-    func elements(withOtherSites: Bool = false) -> [AgentPageElement] {
-      tree.nodes.lazy.filter {
+    /// What one can click or fill in, in the order of the page.
+    func elements(withOtherSites: Bool = false, atMost limit: Int = .max) -> [AgentPageElement] {
+      let nodes = tree.nodes.lazy.filter {
         $0.place == .page || $0.place == .otherSite && withOtherSites
-      }.compactMap(element(for:))
+      }
+      return Array(nodes.compactMap(element(for:)).prefix(limit))
     }
 
     /// The element as it is now. `nil` if it is gone, hidden or no longer offered.
@@ -38,14 +42,18 @@
       }
       let row = row(openedBy: node)
       guard row != nil || isOffered(node) else { return nil }
+      let facts = row.map { facts(ofRow: $0, openedBy: node) } ?? facts(of: node.index)
+      let isNamedByIt = facts.nameMatchesVisibleText == true
       return AgentPageElement(
         backendNodeId: id, rootDocumentId: tree.rootDocumentId, origin: node.origin,
         role: row != nil ? "row" : role(of: node), isSecret: isSecret[node.index],
-        facts: row.map { facts(ofRow: $0, openedBy: node) } ?? facts(of: node.index))
+        facts: facts, shownText: isNamedByIt ? nil : beginningOfShownText(of: row ?? node).text,
+        entry: row == nil ? entry(of: node) : nil)
     }
 
     private func isOffered(_ node: Node) -> Bool {
-      isShown[node.index] && (isControl(node) || takesClicks(node)) && textToClick(in: node) == nil
+      isShown[node.index] && (isControl(node) || takesClicks(node))
+        && textsForRows[node.index] == nil
     }
 
     /// The word of the engine, because the page could write anything as a role.
@@ -59,22 +67,25 @@
 
     /// Rows as mail pages have them. The whole row opens a mail, but a click into its middle can
     /// meet the box or the star in it. So the agent gets the longest text of the row in its place.
-    private func takesClicks(_ node: Node) -> Bool {
+    func takesClicks(_ node: Node) -> Bool {
       guard node.tag != "a" else { return false }
       let isRow = node.role.map(Self.rolesOfRows.contains) ?? ["li", "tr"].contains(node.tag)
       return isRow && (node.attributes["tabindex"] != nil || isControl(node))
     }
 
-    /// `nil` if the row itself can be clicked.
-    private func textToClick(in row: Node) -> Int? {
-      guard takesClicks(row), containsAControl(row) else { return nil }
-      return texts(in: row).filter { $0.element != nil }.max { $0.text.count < $1.text.count }?
-        .element
+    /// Only for rows that cannot be clicked themselves.
+    func findTextsForRows() -> [Int: Int] {
+      let rows = tree.nodes.filter { takesClicks($0) && containsAControl($0) }
+      let pairs = rows.compactMap { row in
+        texts(in: row).filter { $0.element != nil }.max { $0.text.count < $1.text.count }?
+          .element.map { (row.index, $0) }
+      }
+      return Dictionary(uniqueKeysWithValues: pairs)
     }
 
     private func row(openedBy node: Node) -> Node? {
       guard !isControl(node), let around = surroundings(of: node).first(where: stopsAClick),
-        takesClicks(around), textToClick(in: around) == node.index
+        textsForRows[around.index] == node.index
       else { return nil }
       return around
     }
@@ -105,9 +116,9 @@
         let node = tree.nodes[index]
         guard isShown[index] || !node.isText, !isControl(node) else { continue }
         let inside = shownChildren(of: node)
-        let holdsText = inside.contains { tree.nodes[$0].isText && isShown[$0] }
-        if node.isText {
-          let text = Self.clean(node.text)
+        let holdsText = inside.contains { writtenText(tree.nodes[$0]) != nil && isShown[$0] }
+        if let written = writtenText(node) {
+          let text = Self.clean(written)
           if !text.isEmpty { texts.append((nil, text)) }
         } else if holdsText, !isSecret[index], !containsAControl(node) {
           let text = shownText(of: node) ?? ""

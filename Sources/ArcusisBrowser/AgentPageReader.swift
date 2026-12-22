@@ -33,6 +33,12 @@
   struct AgentPageReader {
     /// The most the engine allows.
     private static let depth = 64
+    /// Every secret is looked for in every text of the page.
+    private nonisolated static let maxFields = 5_000
+    private nonisolated static let maxSecrets = 500
+
+    /// An answer of the engine, which nobody else uses.
+    private struct Answer: @unchecked Sendable { let values: [String: Any] }
 
     let engine: any AgentEngine
     let target: AgentEngineTarget
@@ -52,13 +58,22 @@
       else {
         throw AgentControlError(.staleRef, "The page changed while Shaar read it. Try again.")
       }
-      return AgentPage(
-        tree: tree, accessibility: accessibility, formerPasswordFields: formerPasswordFields)
+      return try await AgentPageWork.run {
+        guard tree.nodes.count(where: \.isField) <= Self.maxFields else { throw Self.tooManyFields }
+        let page = AgentPage(
+          tree: tree, accessibility: accessibility, formerPasswordFields: formerPasswordFields)
+        guard page.secretValues.count <= Self.maxSecrets else { throw Self.tooManyFields }
+        return page
+      }
     }
 
+    private nonisolated static let tooManyFields = AgentControlError(
+      .sensitiveFieldRefused, "This page has more fields than Shaar can check for secrets.")
+
     private func pageTree(depth: Int) async throws -> AgentPageTree {
-      let reply = try await engine.call(.pageTree, ["depth": depth, "pierce": true], in: target)
-      guard let tree = AgentPageTree(reply: reply) else {
+      let answer = Answer(
+        values: try await engine.call(.pageTree, ["depth": depth, "pierce": true], in: target))
+      guard let tree = await AgentPageWork.run({ AgentPageTree(reply: answer.values) }) else {
         throw AgentControlError(.engineError, "The page cannot be read.")
       }
       return tree
@@ -78,8 +93,9 @@
           params["frameId"] = frame
         }
         do {
-          let reply = try await engine.call(.accessibilityTree, params, in: target)
-          result[index] = AgentAccessibilityTree(reply: reply)
+          let answer = Answer(
+            values: try await engine.call(.accessibilityTree, params, in: target))
+          result[index] = await AgentPageWork.run { AgentAccessibilityTree(reply: answer.values) }
         } catch  where index != 0 && AgentEngineFailure(error) == .chromiumError {
           continue
         }

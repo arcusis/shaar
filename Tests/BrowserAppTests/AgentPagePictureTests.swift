@@ -57,7 +57,14 @@
     @Test func aSecretInAnOrdinaryFieldIsCovered() throws {
       #expect(try covered("<input aria-label='Note' value='\(Self.card)'/>") == ["input"])
       #expect(try covered("<input aria-label='Note' placeholder='\(Self.card)'/>") == ["input"])
+      #expect(
+        try covered("<textarea aria-label='Note' placeholder='\(Self.card)'/>") == ["textarea"])
       #expect(try covered("<input type='submit' value='Pay with \(Self.card)'/>") == ["input"])
+    }
+
+    @Test func whatAStyleSheetWritesIsCoveredWithItsElement() throws {
+      #expect(try covered("<p>Text</p><p before='\(Self.card)'/>") == ["p"])
+      #expect(try covered("<p>Text</p><p before='New'/>").isEmpty)
     }
 
     @Test func aKeyInAScriptCoversNothing() throws {
@@ -130,6 +137,16 @@
       without.boxes = [:]
       #expect(await code(without) == .sensitiveFieldRefused)
       #expect(!incomplete.commands.contains(.picture) && !without.commands.contains(.picture))
+    }
+
+    @Test func aPageWithTooMuchToCoverHasNoPicture() async throws {
+      func code(_ count: Int) async throws -> AgentErrorCode? {
+        let engine = try engine(String(repeating: Self.password, count: count))
+        do { _ = try await take(engine) } catch { return (error as? AgentControlError)?.code }
+        return nil
+      }
+      #expect(try await code(500) == nil)
+      #expect(try await code(501) == .sensitiveFieldRefused)
     }
 
     @Test(
@@ -248,7 +265,7 @@
           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     }
 
-    private static func picture(width: Int, height: Int) throws -> Data {
+    static func picture(width: Int, height: Int) throws -> Data {
       let context = try context(width, height)
       context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
       context.fill(CGRect(x: 0, y: 0, width: width, height: height))

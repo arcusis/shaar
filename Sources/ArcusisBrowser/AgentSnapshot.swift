@@ -14,7 +14,8 @@
     /// Without the parts in which addresses carry secrets.
     let address: String
     let origin: String?
-    let generation: Int
+    /// The number of the snapshot in its tab, which counts for the names of the elements.
+    var generation = 0
     let elementCount: Int
     let withheldCount: Int
     /// Frames of other sites that were not read.
@@ -23,31 +24,34 @@
     /// has read.
     let sites: Set<String>
     let hasUnknownSite: Bool
+    /// Whether something is missing, because it was too much or could not be read.
     let isCut: Bool
     /// It comes from the page, so it has to be marked as such wherever it goes.
     let text: String
   }
 
   extension AgentPage {
-    /// Remembers in `references` what it offers. `title` is the one of the tab.
+    /// Together with the elements it names. `title` is the one of the tab.
     func snapshot(
-      _ references: inout AgentPageReferences, title: String, withOtherSites: Bool = false,
-      maxBytes: Int = .max
-    ) -> AgentSnapshot {
-      let offered = elements(withOtherSites: withOtherSites)
+      title: String, withOtherSites: Bool = false, maxBytes: Int = .max
+    ) -> (snapshot: AgentSnapshot, elements: [AgentPageElement]) {
+      let offered = elements(
+        withOtherSites: withOtherSites, atMost: AgentSnapshot.maxElements + 1)
       let elements = Array(offered.prefix(AgentSnapshot.maxElements))
-      references.remember(elements)
-
+      let isComplete = isComplete(withOtherSites: withOtherSites)
+      let notes =
+        (offered.count > elements.count ? ["(More elements are not listed.)"] : [])
+        + (isComplete ? [] : ["(Parts of this page could not be read.)"])
       let header =
-        [sendable(tree.title ?? title, maxBytes: 256)]
+        ["title: " + quoted(tree.title ?? title, maxBytes: 256)]
         + elements.enumerated().map { line(for: $1, AgentPageReferences.name(of: $0)) }
-        + (offered.count > elements.count ? ["(More elements are not listed.)"] : []) + ["---"]
+        + notes + ["---"]
       let top = header.joined(separator: "\n") + "\n"
       let text = text(
         withOtherSites: withOtherSites, maxBytes: max(0, maxBytes - top.utf8.count))
-      return AgentSnapshot(
+      let snapshot = AgentSnapshot(
         address: AgentURLPolicy.redactedHrefForSnapshot(tree.address), origin: tree.origin,
-        generation: references.generation, elementCount: elements.count,
+        elementCount: elements.count,
         withheldCount: text.withheldCount,
         skippedFrames: tree.foreignFrames.count {
           !(withOtherSites && $0.place == .otherSite
@@ -55,17 +59,24 @@
         },
         sites: text.sites.union(elements.compactMap(\.origin)).subtracting([tree.origin ?? ""]),
         hasUnknownSite: text.hasUnknownSite || elements.contains { $0.origin == nil },
-        isCut: text.isCut || top.utf8.count > maxBytes || offered.count > elements.count,
+        isCut: text.isCut || top.utf8.count > maxBytes || !notes.isEmpty,
         text: AgentStringSanitizer.truncateUTF8(
-          top + text.lines.joined(separator: "\n"), maxBytes: maxBytes))
+          top + text.signedLines.joined(separator: "\n"), maxBytes: maxBytes))
+      return (snapshot, elements)
     }
 
+    /// Whatever a page wrote is in quotation marks. A role can be the tag of an element, which a
+    /// page can invent.
     private func line(for element: AgentPageElement, _ reference: String) -> String {
-      let name = sendable(element.facts.accessibleName ?? "", maxBytes: 160)
-      let parts = [reference, "[\(element.role)]", name]
+      let role = element.role.filter { $0.isLetter || $0.isNumber || "-_:".contains($0) }
+      let name = quoted(element.facts.accessibleName ?? "", maxBytes: 160)
+      let shown = quoted(element.shownText ?? "", maxBytes: 160)
       let isRepeated = name == AgentPageText.withheld
-      return (parts + (element.isSecret && !isRepeated ? [AgentPageText.withheld] : []))
-        .filter { !$0.isEmpty }.joined(separator: " ")
+      let parts = [
+        reference, "[\(role)]", name, shown.isEmpty ? "" : "shows " + shown,
+        element.isSecret && !isRepeated ? AgentPageText.withheld : "",
+      ]
+      return parts.filter { !$0.isEmpty }.joined(separator: " ")
     }
   }
 #endif

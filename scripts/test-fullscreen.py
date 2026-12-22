@@ -251,7 +251,7 @@ def window_checks(case: dict) -> dict[str, bool]:
     return {
         "pageKeepsItsDocument": len(documents) == 1 and None not in documents,
         "pageIsVisibleInItsWindow": stages[1].get("visibility") == "visible",
-        "browserWindowUntouched": case.get("browserWindowUntouched") is True,
+        "browserWindowUntouched": case.get("browserWindowChanges") == [],
         "pageReturns": case.get("pageIsBack") is True and stages[2].get("fullscreen") is False,
     }
 

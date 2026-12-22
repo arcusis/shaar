@@ -32,6 +32,8 @@
     private(set) var secretValues: Set<String> = []
     /// What a style sheet writes, by the index of the part.
     private var styleSheetTexts: [Int: String] = [:]
+    /// What is written in each `label`, by its index. One can stand around thousands of fields.
+    private(set) var labelTexts: [Int: String] = [:]
     /// Elements beside another one of the same kind.
     private(set) var twins: Set<Int> = []
     /// What the rules need to know about each form.
@@ -53,6 +55,9 @@
         isKeptFromScreenReaders.append(
           node.parentIndex.map { isKeptFromScreenReaders[$0] } ?? false
             || node.says("true", in: "aria-hidden") || node.attributes["inert"] != nil)
+      }
+      for node in tree.nodes where node.tag == "label" {
+        labelTexts[node.index] = text(in: node).text
       }
       twins = Self.twins(in: tree)
       for node in tree.nodes {

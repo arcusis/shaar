@@ -348,8 +348,9 @@
       }
       // It is about to show another page.
       if isBlank && !source.isEmpty && !Self.isBlank(source) { return nil }
-      // It belongs to whoever filled it, and relative addresses in it start where they do there.
-      guard let base = Self.base(of: content),
+      // It belongs to whoever filled it, and relative addresses in it start where they do there,
+      // unless it says itself where they start.
+      guard !Self.namesABase(content), let base = Self.base(of: content),
         base == tree.documents[element.documentIndex]?.base
           || AgentPageOrigin.of(base.absoluteString) == surroundings.origin
       else { return nil }
@@ -360,6 +361,16 @@
     private static func base(of document: [String: Any]) -> URL? {
       let base = document["baseURL"] as? String ?? ""
       return AgentPageOrigin.of(base) == nil ? nil : URL(string: base)
+    }
+
+    /// Whether a `<base href>` in a document says where its relative addresses start.
+    private static func namesABase(_ document: [String: Any]) -> Bool {
+      var waiting = nodes(document["children"]).nodes
+      while let node = waiting.popLast() {
+        if tag(of: node) == "base", attributes(of: node)["href"] != nil { return true }
+        waiting += nodes(node["children"]).nodes
+      }
+      return false
     }
 
     private static func isBlank(_ address: String) -> Bool {

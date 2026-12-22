@@ -155,6 +155,20 @@
         try !lines("<p>4111</p><p>of</p><p>1111</p><p>1111</p><p>1111</p>").contains("[withheld]"))
     }
 
+    /// The numbers of a list are written by the engine, between the parts of the card.
+    @Test(arguments: [false, true])
+    func theNumbersOfAListDoNotTakeACardApart(inParagraphs: Bool) throws {
+      func list(_ groups: [String]) throws -> [String] {
+        try lines(
+          groups.enumerated().map { number, group in
+            "<li marker='\(number + 1).'>" + (inParagraphs ? "<p>\(group)</p>" : group) + "</li>"
+          }.joined())
+      }
+      let card = try list(["4111", "1111", "1111", "1111"])
+      #expect(!card.contains { $0.contains("1111") } && card.contains("[withheld]"))
+      #expect(try !list(["2024", "1200", "4000", "1350"]).contains("[withheld]"))
+    }
+
     @Test func numbersInATableAreNoCard() throws {
       let cells = ["2024", "1200", "4000", "1350", "2100"].map { "<td>\($0)</td>" }.joined()
       #expect(try !lines("<table><tr>\(cells)</tr></table>").contains("[withheld]"))

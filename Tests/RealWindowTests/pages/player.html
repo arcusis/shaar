@@ -22,7 +22,7 @@
 <script>
   const clip = document.getElementById('clip');
   const options = new URLSearchParams(location.search).get('options') || '';
-  if (options === 'short-clip') clip.src = '/audible-clip-10s.webm';
+  if (options === 'short-clip' || options === 'keeps-jumping') clip.src = '/audible-clip-10s.webm';
   clip.disablePictureInPicture = options === 'no-picture-in-picture';
   clip.muted = options === 'muted';
   if (options === 'own-handler') {
@@ -64,4 +64,5 @@
       .requestFullscreen();
   });
 </script>
+<script src="/jumping.js"></script>
 </html>

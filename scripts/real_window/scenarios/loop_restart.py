@@ -68,12 +68,15 @@ def space_that_closes(_: Browser) -> contextlib.AbstractContextManager[Callable]
     return contextlib.nullcontext(another_space_that_closes)
 
 
-class LoopDeparture(Departure):
-    """Leaves when the clip is about to start again."""
+class TimedDeparture(Departure):
+    """Has the way out ready first, and then leaves at a chosen moment of the clip."""
+
+    def wait_for_the_moment(self, number: int) -> None:
+        raise NotImplementedError
 
     def leave_and_return(self, number: int, prepare: Callable) -> None:
         with prepare(self.browser) as leave:
-            self.wait_until_before_the_end(planned(number))
+            self.wait_for_the_moment(number)
             super().leave_and_return(number, leave)
 
     def wait_until_before_the_end(self, seconds: float) -> None:
@@ -90,31 +93,46 @@ class LoopDeparture(Departure):
         raise BrowserError("The clip did not come near its end")
 
     def record(self, label: str, since: float) -> dict:
-        """Says when the clip started again. A round that missed the moment proves nothing."""
         found = super().record(label, since)
-        reports = self.page_reports(time.time() - (time.monotonic() - since))
+        self.check_moment(label, self.page_reports(time.time() - (time.monotonic() - since)))
+        return found
+
+    def check_moment(self, label: str, reports: list[dict]) -> None:
+        raise NotImplementedError
+
+    def left_in_time(self, name: str, in_time: bool, detail: dict) -> None:
+        """A round that missed the moment proves nothing about the app."""
+        if in_time:
+            self.view.check(name, True, detail)
+        else:
+            self.view.not_tested(name, detail)
+
+
+class LoopDeparture(TimedDeparture):
+    """Leaves when the clip is about to start again, and says when it did."""
+
+    def wait_for_the_moment(self, number: int) -> None:
+        self.wait_until_before_the_end(planned(number))
+
+    def check_moment(self, label: str, reports: list[dict]) -> None:
         times = {name: first_time(reports, event) for name, event in (
             ("clip starts again", "seeking"), ("clip has data again", "seeked"),
             ("video floats", "enterpictureinpicture"), ("page became active", "user activation"))}
-        name = f"{RESTARTS} ({label})"
         restarted = times["clip starts again"]
-        if restarted is not None and EARLIEST <= restarted <= LATEST:
-            self.view.check(name, True, times)
-        else:
-            self.view.not_tested(name, times)
-        return found
+        self.left_in_time(f"{RESTARTS} ({label})", restarted is not None and EARLIEST <= restarted <= LATEST, times)
 
 
-def twenty_rounds(prepare: Callable, case: Case) -> None:
-    def start() -> LoopDeparture:
-        departure = LoopDeparture(case.browser, case.evidence, case.name.removeprefix("departure "), SHORT_CLIP, False)
+def timed_rounds(kind: type[TimedDeparture], player: Player, rounds: int, prepare: Callable, case: Case) -> None:
+    def start() -> TimedDeparture:
+        departure = kind(case.browser, case.evidence, case.name.removeprefix("departure "), player, False)
         departure.start()
         return departure
 
-    repeat_rounds(case.browser, case.evidence, start, ROUNDS, prepare)
+    repeat_rounds(case.browser, case.evidence, start, rounds, prepare)
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
     ways = {"another app": another_app, "another Space that closes": space_that_closes}
-    cases = {f"departure {name}, as the clip starts again": partial(twenty_rounds, way) for name, way in ways.items()}
+    cases = {f"departure {name}, as the clip starts again": partial(timed_rounds, LoopDeparture, SHORT_CLIP, ROUNDS, way)
+             for name, way in ways.items()}
     run_cases(browser, evidence, {name: with_new_profile(action) for name, action in cases.items()})

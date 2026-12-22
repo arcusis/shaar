@@ -21,7 +21,8 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `private_commands`: `private_settings`, `private_output`
 - `engine`: `page_menu`, `bluetooth_question`, `new_window_links`
 - `floating_video`: `pip_return_cases`, `floating_video_cases`
-- `departures`, `fullscreen_rounds`, `own_fullscreen_window`, `space_that_closes`, `video_space_order`, `loop_restart`: one scenario each, because their rounds take most of the time limit
+- `departures`, `fullscreen_rounds`, `own_fullscreen_window`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit
+- `loop_restart`: `jumping_clip`, `loop_restart`
 - `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
 - `popup_blank_repeats`: one scenario with 100 popups
 
@@ -100,7 +101,8 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |
 | `departures`, `space_that_closes`, `pip_return_cases`, `floating_video_cases` | #4039 | After some returns the floating video stays open. This is rare. The video floats behind a sheet and when only Finder is active, and does not float for a mini window. |
 | `video_space_order` | #4111 | The floating video is never drawn on another app's fullscreen Space. When that Space exists before the video opens, the controls are missing too. |
-| `loop_restart` | #4135 | On another Space the floating video is never drawn (#4111). No video opened in 5 of 80 rounds. The candidate with engine 70 failed in 1 of 40. |
+| `loop_restart` | #4135 | On another Space the floating video is never drawn (#4111). No video opened in 5 of 80 rounds. The candidate with engine 70 failed in 2 of 80. |
+| `jumping_clip` | #4135 | Not run yet. Every round with jumps should fail before engine 71, and none with it. |
 | `popup_blank_repeats` | #4093 | Some pop-ups count as hidden while they are in front, and a few stay white. |
 | `fullscreen_rounds` | #3955 | Website fullscreen ends by itself within five seconds. |
 | `own_fullscreen_window` | #4094 | The page fills the browser window, and fullscreen ends by itself (#3955). There is no setting for a window of its own. |
@@ -115,7 +117,9 @@ When the active app ends, macOS chooses the next one. In all 691 returns recorde
 
 `loop_restart` leaves while a clip of ten seconds is about to start again, 20 times to another app and 20 times to another Space. It waits for the clip instead of moving its position, because that would be a jump of its own, and it does not press a key, because that would make the page active. "the clip starts again 50 to 400 ms after leaving" counts as not tested when the round missed the moment. In the first 80 rounds the clip came 0 to 76 ms sooner than planned, and once 69 ms later, so the plan starts at 130 ms. From "seeking" to "seeked" it took 6 ms in the middle and 45 ms at most. The detail of the check has the times of the new start, the first data, the floating video and the browser's request.
 
-A round without a floating video leaves one of two traces. If "page became active" lies between "clip starts again" and "clip has data again", at most 20 ms later, the engine refused the request because the clip had no data. This was so in 4 of the 6 rounds without a video. If the page never became active, nobody asked. That fits the second way in #4135: the app reads the state of the page every two seconds, and a reading in this moment says that there is no video. The records do not show when it reads, so this is not proven. A round in which the video opens rarely shows when the browser asked. So a run without a failure does not show that a request came in this moment.
+A round without a floating video leaves one of two traces. If "page became active" lies between "clip starts again" and "clip has data again", at most 20 ms later, the engine refused the request because the clip had no data. This was so in 5 of the 7 rounds without a video. If the page never became active, nobody asked. That fits the second way in #4135: the app reads the state of the page every two seconds, and a reading in this moment says that there is no video. The records do not show when it reads, so this is not proven. A round in which the video opens rarely shows when the browser asked. So a run without a failure does not show that a request came in this moment.
+
+`jumping_clip` shows it. When its clip starts again, the page lets it jump every 4 ms for two seconds, and the user leaves for another app as soon as that begins. A jump takes longer than 4 ms, so the clip has no data from before the departure until long after the browser has asked. In a trial outside Shaar, with the sound off, two seconds held 500 jumps and no moment with data. "the clip has no data from leaving until the video floats" compares the page's own record of every jump with the time of the floating video, and counts as not tested when there was data in more than 5% of that time. Its detail says whether the request was accepted, refused or not seen. Two controls must pass in every build: the same departure while nothing jumps, and a case in which the user stays. There, jumps alone must open nothing, and the page must be able to open its video itself in the middle of them. So the jumps are not the reason when a video opens or stays closed.
 
 `video_space_order` changes the order of these events. The first run compared 0.3.4 with a candidate of 0.3.5:
 

@@ -1,0 +1,95 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#if !SHAAR_APPSTORE
+  import Foundation
+  import ShaarAgentProtocol
+  import Testing
+
+  @testable import ArcusisBrowser
+  @testable import ShaarCLI
+
+  /// The tool and the app talk over a real socket.
+  @Suite struct AgentServerTests {
+    private let path = FileManager.default.temporaryDirectory
+      .appending(path: "s\(UUID().uuidString.prefix(8))/control.sock").path
+
+    @Test func answersSeveralAtTheSameTime() async throws {
+      let server = try #require(
+        AgentServer(path: path) { request in
+          if request.method == .wait { try? await Task.sleep(for: .seconds(600)) }
+          return AgentResponse(.string(request.method.rawValue))
+        })
+      let connection = ShaarConnection(path: path)
+      let slow = Task { await connection.answer(AgentRequest(.wait)) }
+      let answers = await withTaskGroup(of: String?.self) { group in
+        for method in [AgentMethod.back, .forward, .reload] {
+          group.addTask { await connection.answer(AgentRequest(method)).result?.stringValue }
+        }
+        return await group.reduce(into: Set()) { $0.insert($1) }
+      }
+      #expect(answers == ["back", "forward", "reload"])
+      slow.cancel()
+      #expect(await slow.value.error?.code == .notRunning)
+      server.stop()
+    }
+
+    @Test func stopsWorkThatNobodyWaitsFor() async throws {
+      let (events, news) = AsyncStream<String>.makeStream()
+      let server = try #require(
+        AgentServer(path: path) { _ in
+          news.yield("started")
+          try? await Task.sleep(for: .seconds(600))
+          news.yield(Task.isCancelled ? "cancelled" : "done")
+          return AgentResponse(.null)
+        })
+      let caller = Task { [path] in await ShaarConnection(path: path).answer(AgentRequest(.wait)) }
+      var iterator = events.makeAsyncIterator()
+      #expect(await iterator.next() == "started")
+      caller.cancel()
+      #expect(await iterator.next() == "cancelled")
+      server.stop()
+    }
+
+    @Test func refusesWhatItDoesNotUnderstand() async throws {
+      let server = try #require(AgentServer(path: path) { _ in AgentResponse(.null) })
+      let socket = try #require(AgentSocket.connect(to: path))
+      #expect(socket.send(["method": "dance"]))
+      let line = try #require(await Task.detached { socket.readLine() }.value)
+      let response = try JSONDecoder().decode(AgentResponse.self, from: line)
+      #expect(response.error?.code == .invalidRequest)
+      socket.close()
+      server.stop()
+    }
+  }
+
+  @MainActor
+  @Suite struct AgentControlTests {
+    private let path = FileManager.default.temporaryDirectory
+      .appending(path: "s\(UUID().uuidString.prefix(8))/control.sock").path
+
+    @Test func theSwitchDecides() async throws {
+      let name = "AgentControlTests.\(UUID().uuidString)"
+      let defaults = try #require(UserDefaults(suiteName: name))
+      defer { defaults.removePersistentDomain(forName: name) }
+      let control = AgentControl(path: path, defaults: defaults)
+      #expect(!control.isOn)
+      control.start(AgentServiceTests.service())
+      #expect(!control.isListening)
+
+      control.isOn = true
+      #expect(control.isListening)
+      let answer = await ShaarConnection(path: path).answer(AgentRequest(.status))
+      #expect(answer.result?["app"] == "Shaar")
+      let other = AgentControl(path: path, defaults: defaults)
+      other.start(AgentServiceTests.service())
+      #expect(other.isOn && !other.isListening)
+
+      control.end()
+      #expect(!control.isListening)
+      #expect(
+        await ShaarConnection(path: path).answer(AgentRequest(.status)).error?.code == .notRunning)
+    }
+  }
+#endif

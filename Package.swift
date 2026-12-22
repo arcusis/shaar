@@ -26,7 +26,6 @@ var sparklePackages: [Package.Dependency] = [
 var sparkleProducts: [Target.Dependency] = [.product(name: "Sparkle", package: "Sparkle")]
 // The part of the app that answers the tool. The App Store variant is built without it.
 var agentControlProducts: [Target.Dependency] = ["ShaarAgentProtocol"]
-var agentControlLinkerSettings: [LinkerSetting] = [.linkedLibrary("bsm")]
 // The tests of the app also let the code of the tool talk to the app.
 var agentControlTestProducts: [Target.Dependency] = ["ShaarAgentProtocol", "ShaarCLI"]
 // The command line tool for AI control. The App Store variant is built without it.
@@ -34,8 +33,7 @@ var cliProducts: [Product] = [.executable(name: "shaar", targets: ["ShaarCLI"])]
 var cliTargets: [Target] = [
   .executableTarget(
     name: "ShaarCLI",
-    dependencies: ["ShaarAgentProtocol"],
-    linkerSettings: [.linkedFramework("Security"), .linkedLibrary("bsm")]),
+    dependencies: ["ShaarAgentProtocol"]),
   .testTarget(name: "ShaarCLITests", dependencies: ["ShaarAgentProtocol", "ShaarCLI"]),
 ]
 if appStoreDistribution {
@@ -43,7 +41,6 @@ if appStoreDistribution {
   sparklePackages = []
   sparkleProducts = []
   agentControlProducts = []
-  agentControlLinkerSettings = []
   agentControlTestProducts = []
   cliProducts = []
   cliTargets = []
@@ -102,8 +99,7 @@ let package = Package(
       name: "ArcusisBrowser",
       dependencies: appDependencies,
       resources: [.copy("Resources/InspectorAudit")],
-      swiftSettings: distributionSwiftSettings,
-      linkerSettings: agentControlLinkerSettings),
+      swiftSettings: distributionSwiftSettings),
     .executableTarget(
       name: "Shaar", dependencies: ["ArcusisBrowser"],
       linkerSettings: bundleFrameworksLinkerSettings),

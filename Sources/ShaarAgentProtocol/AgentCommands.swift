@@ -1,0 +1,170 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+extension AgentCommand {
+  private static func text(_ name: String, _ summary: String, isRequired: Bool = false) -> Option {
+    Option(name: name, kind: .text, summary: summary, isRequired: isRequired)
+  }
+
+  private static func number(_ name: String, _ summary: String) -> Option {
+    Option(name: name, kind: .number, summary: summary, isRequired: false)
+  }
+
+  private static func flag(_ name: String, _ summary: String) -> Option {
+    Option(name: name, kind: .flag, summary: summary, isRequired: false)
+  }
+
+  private static func choice(
+    _ name: String, _ choices: [String], _ summary: String, isRequired: Bool = false
+  ) -> Option {
+    Option(name: name, kind: .choice(choices), summary: summary, isRequired: isRequired)
+  }
+
+  private static let tab = text("tab", "The id of the tab, from tab list.", isRequired: true)
+  private static let window = text("window", "The id of the window.", isRequired: true)
+  private static let element = text(
+    "ref", "The element, as the last snapshot of this tab names it, such as e14.",
+    isRequired: true)
+  private static let anElement = text("ref", "An element of the last snapshot, such as e14.")
+  private static let profile = text("profile", "The id or name of a profile.")
+  private static let timeout = number("timeout", "Give up after this many milliseconds.")
+
+  private static let after = number(
+    "after", "Only what is newer than this number from an earlier answer.")
+
+  public static let all: [AgentCommand] = [
+    .init(.status, "status", "Say whether Shaar runs and lets agents in.", onlyReads: true),
+    .init(.profiles, "profiles", "List the profiles and their spaces.", onlyReads: true),
+    .init(
+      .windowList, "window list", "List the open windows.", [profile], onlyReads: true),
+    .init(
+      .windowOpen, "window open", "Open a window behind the one the user works in.",
+      [profile, text("url", "The address to open in it.")]),
+    .init(
+      .windowFocus, "window focus", "Bring a window to the front. Only if the user asked for it.",
+      [window], bare: "window"),
+    .init(
+      .windowClose, "window close", "Close a window and its tabs.", [window], bare: "window"),
+    .init(
+      .tabList, "tab list", "List the open tabs, those of the user included.",
+      [profile, text("window", "Only tabs of this window.")], onlyReads: true),
+    .init(
+      .tabOpen, "tab open", "Open a tab in the background and give its id.",
+      [
+        text("url", "The address to open.", isRequired: true), profile,
+        text("window", "The window to open it in."), text("space", "The space to open it in."),
+        flag("focus", "Also show the tab to the user."),
+      ], bare: "url"),
+    .init(
+      .tabSelect, "tab select", "Show a tab in its window. Commands do not need this.",
+      [tab, flag("focus", "Also bring its window to the front.")], bare: "tab"),
+    .init(
+      .tabMove, "tab move", "Move a tab to another place, space or window.",
+      [
+        tab, text("window", "The window to move it to."),
+        text("space", "The space to move it to."),
+        number("index", "Its new place in the list, from 0."),
+      ], bare: "tab"),
+    .init(.tabClose, "tab close", "Close a tab.", [tab], bare: "tab"),
+
+    .init(
+      .goto, "goto", "Open an address in a tab and wait until it is loaded.",
+      [tab, text("url", "The address to open.", isRequired: true), timeout], bare: "url"),
+    .init(.back, "back", "Go back in a tab.", [tab]),
+    .init(.forward, "forward", "Go forward in a tab.", [tab]),
+    .init(
+      .reload, "reload", "Load a page again.",
+      [tab, flag("hard", "Also load again what is saved on this Mac.")]),
+
+    .init(
+      .snapshot, "snapshot",
+      "Read a page as an outline. Everything one can act on has a ref, such as e14.",
+      [tab, flag("interactive", "Only what one can act on, without the text.")], onlyReads: true),
+    .init(.text, "text", "Read the text of a page.", [tab], onlyReads: true),
+    .init(
+      .screenshot, "screenshot", "Take a picture of a page.",
+      [tab, flag("fullPage", "The whole page, not only the visible part.")], onlyReads: true),
+    .init(
+      .wait, "wait", "Wait for one thing on a page.",
+      [
+        tab, text("text", "Until the page shows this text."),
+        text("url", "Until the address contains this."),
+        text("selector", "Until an element for this CSS selector is visible."),
+        flag("load", "Until the page is loaded."), timeout,
+      ], oneOf: ["text", "url", "selector", "load"], onlyReads: true),
+
+    .init(
+      .click, "click", "Click an element, or a point of the visible part of the page.",
+      [
+        tab, anElement, text("point", "Two numbers from the top left corner, such as 120,300."),
+        number("count", "2 for a double click."),
+      ], bare: "ref", oneOf: ["ref", "point"]),
+    .init(.hover, "hover", "Move the mouse over an element.", [tab, element], bare: "ref"),
+    .init(
+      .fill, "fill", "Replace what is in a field.",
+      [tab, element, text("value", "The new content. Empty to clear it.", isRequired: true)],
+      bare: "value"),
+    .init(
+      .type, "type", "Type text key by key, where the focus is or in an element.",
+      [tab, anElement, text("text", "What to type.", isRequired: true)], bare: "text"),
+    .init(
+      .press, "press", "Press a key, such as Enter, Tab, ArrowDown, a or Shift+Tab.",
+      [tab, anElement, text("key", "The key, with the keys to hold.", isRequired: true)],
+      bare: "key"),
+    .init(
+      .choose, "choose", "Choose an option of a list by its text or value.",
+      [tab, element, text("option", "The option to choose.", isRequired: true)], bare: "option"),
+    .init(
+      .scroll, "scroll", "Scroll a page, or until an element is visible.",
+      [
+        tab, anElement, choice("direction", ["up", "down", "left", "right"], "Where to scroll."),
+        number("amount", "How far, in points. Usually 600."),
+      ], oneOf: ["ref", "direction"]),
+    .init(
+      .drag, "drag", "Drag one element onto another with the mouse.",
+      [tab, element, text("to", "The element to drop it on.", isRequired: true)]),
+    .init(
+      .upload, "upload", "Put files of this Mac into a file field.",
+      [
+        tab, element,
+        Option(name: "files", kind: .list, summary: "The full paths.", isRequired: true),
+      ], bare: "files"),
+
+    .init(
+      .eval, "eval", "Run a script in a page and give its result. A promise is waited for.",
+      [tab, text("script", "One JavaScript expression.", isRequired: true)], bare: "script"),
+    .init(
+      .console, "console",
+      "Give what the page wrote to the console since the first command in this tab.",
+      [
+        tab, number("limit", "Only the last ones. Usually 100."), after,
+        flag("errors", "Only errors and warnings."), text("contains", "Only lines with this text."),
+        number("wait", "If there is nothing yet, wait for up to this many milliseconds."),
+      ], onlyReads: true),
+    .init(
+      .network, "network", "Give the requests of the page since the first command in this tab.",
+      [
+        tab, number("limit", "Only the last ones. Usually 100."),
+        after, text("contains", "Only addresses with this part."),
+        text("request", "The id of one request, to get the content of its answer."),
+      ], onlyReads: true),
+
+    .init(
+      .more, "more", "Give the next part of a long answer.",
+      [
+        text("id", "The id from that answer.", isRequired: true),
+        number("from", "Where to go on, from that answer."),
+      ], bare: "id", onlyReads: true),
+
+    .init(
+      .dialog, "dialog", "Answer an alert, a question or an input of the page.",
+      [
+        tab, choice("answer", ["accept", "dismiss"], "What to press.", isRequired: true),
+        text("text", "What to write into it first."),
+      ], bare: "answer"),
+    .init(
+      .downloads, "downloads", "List downloads with their state and place.",
+      [profile, number("limit", "Only the last ones. Usually 20.")], onlyReads: true),
+  ]
+}

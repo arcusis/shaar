@@ -1,0 +1,22 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#if !SHAAR_APPSTORE
+  import Foundation
+
+  extension AgentControl {
+    /// Called when the first window is there.
+    func start(in browser: NativeBrowserHost) {
+      let runtime = browser.events.runtime
+      guard runtime.automationSupported else { return }
+      let engine = ChromiumAgentEngine(runtime: runtime)
+      let tabs = AgentTabs(browser: browser)
+      let texts = AgentLongTexts()
+      let tools = AgentPageTools(engine: engine, runtime: runtime, texts: texts)
+      tabs.willUse = { [weak tools] in await tools?.watch($0) }
+      let page = AgentPages(engine: engine, texts: texts)
+      start(AgentService(tabs: tabs, page: page, tools: tools, texts: texts))
+    }
+  }
+#endif

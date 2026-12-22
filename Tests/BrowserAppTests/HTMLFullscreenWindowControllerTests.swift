@@ -72,6 +72,38 @@ struct HTMLFullscreenWindowControllerTests {
     /// The controller acts on the next turns of the main queue.
     func turn() async { await mainQueueTurns() }
 
+    func take(_ way: WayOut) async {
+      switch way {
+      case .exit:
+        await leave()
+        own.finishExit()
+      case .limitOfTheExit:
+        await leave()
+        await pass(.seconds(3))
+      case .limitOfTheReturn:
+        browser.drawn = false
+        await leave()
+        own.finishExit()
+        await turn()
+        await pass(.seconds(3))
+      case .closedTab:
+        store.closeTab(tab)
+        store.syncHTMLFullscreen()
+        await turn()
+        own.finishExit()
+      case .closedPageWindow: own.report(NSWindow.willCloseNotification)
+      case .closedBrowserWindow: browser.report(NSWindow.willCloseNotification)
+      case .detach: controller.detach()
+      }
+      await turn()
+    }
+
+    private func pass(_ time: Duration) async {
+      self.time += time
+      browser.report(NSWindow.didChangeOcclusionStateNotification)
+      await turn()
+    }
+
     func end() {
       controller.detach()
       browser.close()
@@ -274,5 +306,36 @@ struct HTMLFullscreenWindowControllerTests {
     #expect(runs == 1)
     await scene.leave()
     #expect(runs == 2)
+  }
+
+  enum WayOut: CaseIterable {
+    case exit, limitOfTheExit, limitOfTheReturn, closedTab
+    case closedPageWindow, closedBrowserWindow, detach
+  }
+
+  /// Work that stays behind would refuse the page its fullscreen for good.
+  @Test(arguments: WayOut.allCases)
+  func pageMayEnterAgainAfterEveryWayOut(_ way: WayOut) async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.enter()
+    scene.own.finishEntry()
+    await scene.turn()
+    var runs = 0
+    var refusals = 0
+    scene.controller.whenPageIsBack { runs += 1 }
+    scene.controller.onDismiss = { refusals += 1 }
+    scene.controller.request(true)
+    #expect(refusals == 1)
+
+    await scene.take(way)
+    #expect(scene.page.window !== scene.own)
+    #expect(scene.controller.pageWindow == nil)
+    #expect(runs == (way == .detach ? 0 : 1))
+
+    refusals = 0
+    scene.controller.onDismiss = { refusals += 1 }
+    scene.controller.request(true)
+    #expect(refusals == 0)
   }
 }

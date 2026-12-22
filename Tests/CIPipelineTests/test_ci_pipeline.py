@@ -10,6 +10,7 @@ import os
 import re
 from pathlib import Path
 import signal
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -47,6 +48,7 @@ def process_exits(pid: int, *, seconds: float) -> bool:
 
 PLAN = load_script("ci-plan")
 GATE = load_script("ci-gate")
+NIGHTLY = load_script("ci-nightly")
 COVERAGE = load_script("check-coverage")
 INSTALL = load_script("install-ci-tools")
 PYTHON_INSTALL = load_script("install-ci-python")
@@ -463,7 +465,7 @@ class PipelineGateTests(unittest.TestCase):
     def test_release_gate_api_requests_are_bounded_and_report_timeouts(self):
         with patch.object(RELEASE_CI.subprocess, "check_output", return_value="{}") as command:
             self.assertEqual(RELEASE_CI.api("repos/arcusis/shaar/actions"), {})
-        self.assertEqual(command.call_args.kwargs["timeout"], RELEASE_CI.API_TIMEOUT_SECONDS)
+        self.assertEqual(command.call_args.kwargs["timeout"], 60)
         with patch.object(
             RELEASE_CI.subprocess, "check_output",
             side_effect=RELEASE_CI.subprocess.TimeoutExpired(["gh", "api"], 60),
@@ -786,6 +788,55 @@ class PipelineGateTests(unittest.TestCase):
         status, log, summary = self.run_gate(blocked, "engine,build")
         self.assertEqual((status, log), (1, "build: failure\n"))
         self.assertNotIn("WARNING", summary)
+
+    def run_nightly(self, *answers):
+        """The exit status, the log and the summary when GitHub gives these answers."""
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / "summary"
+            environment = {"GITHUB_REPOSITORY": "arcusis/shaar", "GITHUB_STEP_SUMMARY": str(summary)}
+            with (patch.dict(os.environ, environment, clear=True), patch("sys.stdout", io.StringIO()) as log,
+                  patch.object(NIGHTLY, "github_api", side_effect=answers)):
+                status = NIGHTLY.main()
+            return status, log.getvalue(), summary.read_text() if summary.exists() else ""
+
+    def test_red_nightly_run_is_a_warning_that_names_its_failed_jobs(self):
+        run = {"id": 9, "conclusion": "failure", "created_at": "2026-01-02T01:27:00Z", "html_url": "https://run/9"}
+        jobs = [{"name": "CI required", "conclusion": "failure"}, {"name": "Fast", "conclusion": "success"},
+                {"name": "Website", "conclusion": "skipped"}, {"name": "Sanitizer", "conclusion": "cancelled"}]
+        named = "CI required: failure, Sanitizer: cancelled. https://run/9\n"
+        status, log, summary = self.run_nightly({"workflow_runs": [run]}, {"jobs": jobs})
+        self.assertEqual((status, log),
+                         (0, f"::warning title=The nightly run of 2026-01-02 did not pass::{named}"))
+        self.assertIn(f"> [!WARNING]\n> The nightly run of 2026-01-02 did not pass. This does not block the merge.\n"
+                      f"> {named}", summary)
+        status, log, _ = self.run_nightly({"workflow_runs": [dict(run, conclusion="cancelled")]}, {"jobs": []})
+        self.assertEqual((status, log.split("::")[-1]), (0, "cancelled. https://run/9\n"))
+
+    def test_green_nightly_run_is_no_warning(self):
+        self.assertEqual(self.run_nightly({"workflow_runs": [{"id": 9, "conclusion": "success"}]}),
+                         (0, "The last nightly run passed.\n", ""))
+
+    def test_failed_question_about_the_nightly_run_says_so_and_blocks_nothing(self):
+        refused = subprocess.CalledProcessError(1, ["gh", "api"])
+        red = {"workflow_runs": [{"id": 9, "conclusion": "failure"}]}
+        for answers in ([refused], [ValueError("timed out\nafter 20s")], [FileNotFoundError("gh")], [{}], [[]],
+                        [{"workflow_runs": []}], [red, refused], [red, {"jobs": [{}]}]):
+            with self.subTest(answers=answers):
+                status, log, summary = self.run_nightly(*answers)
+                self.assertEqual(status, 0)
+                self.assertRegex(log, r"\A::warning title=The last nightly run could not be checked::.+\n\Z")
+                self.assertIn("could not be checked. This does not block the merge.", summary)
+
+    def test_nightly_warning_cannot_fail_or_hold_up_the_planning_job(self):
+        workflow = (ROOT / ".github/workflows/source-checks.yml").read_text()
+        plan = workflow.split("  plan:\n", 1)[1].split("\n  inspector-contracts:\n", 1)[0]
+        last = plan.split("      - name: ")[-1]
+        self.assertIn("run: python3 scripts/ci-nightly.py", last)
+        self.assertIn("if: github.event_name == 'merge_group'\n", last)
+        self.assertIn("continue-on-error: true\n", last)
+        self.assertIn("timeout-minutes: 1\n", last)
+        self.assertLess(2 * NIGHTLY.LOOKUP_SECONDS, 60)
+        self.assertIn("actions: read\n", plan)
 
     def test_core_stages_can_never_be_advisory(self):
         for stage in ("fast", "dependency-review", "codeql", "build", "private-window"):

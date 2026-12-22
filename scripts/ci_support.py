@@ -46,6 +46,19 @@ PARALLEL_SWIFT_TESTS = {"SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH": "8"}
 SWIFT_SOURCE_ROOTS = ("Sources", "Tests/TestSupport")
 
 
+def github_api(path: str, timeout: int = 60) -> dict | list:
+    """What GitHub answers to this path, asked with its own command-line tool."""
+    try:
+        response = subprocess.check_output(
+            ["gh", "api", path], text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        raise ValueError(f"GitHub API request timed out after {timeout}s: {path}") from error
+    try:
+        return json.loads(response)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"GitHub API returned invalid JSON for {path}: {error}") from error
+
+
 def swift_source_files(root: Path, scope: str = "full", *, tracked: bool = True,
                        include_build_inputs: bool = False) -> set[str]:
     if scope not in {"full", "shipping"}:

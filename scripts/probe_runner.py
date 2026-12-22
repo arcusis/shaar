@@ -11,7 +11,9 @@ from contextlib import contextmanager
 import errno
 import json
 from pathlib import Path
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -20,9 +22,33 @@ from typing import Iterator
 
 DEFAULT_CRASHES_DIR = Path.home() / "Library/Logs/DiagnosticReports"
 DEFAULT_CRASH_PREFIXES = ("Shaar", "ArcusisBrowser", "Chromium")
+PROCESS_TYPE = re.compile(r" --type=([a-z-]+)")
+HELPER_EXIT_SECONDS = 30
 
 
-def _remove_probe_directory(root: Path) -> None:
+class HelpersStillRunning(RuntimeError):
+    """The app has exited, but its helpers have not."""
+
+
+def wait_for_helpers(app: Path, *, limit: float = HELPER_EXIT_SECONDS) -> None:
+    """Wait until no helper of this app bundle has outlived its app; fail after the limit.
+
+    At quit the engine starts a helper that deletes a temporary copy of the app once the app is
+    gone. It closes its output and is not told the data folder, so only its path identifies it
+    (#3953). A helper of a running app has that app as its parent, so another run is not waited for.
+    """
+    deadline = time.monotonic() + limit
+    while helpers := [process for process in running_processes(app)
+                      if process["type"] and process["parentIsLaunchd"]]:
+        if time.monotonic() >= deadline:
+            names = ", ".join(f"{helper['type']} (age {helper['age']})" for helper in helpers)
+            raise HelpersStillRunning(f"Helpers still running {limit:g} s after the app exited: {names}")
+        time.sleep(0.1)
+
+
+def remove_probe_directory(root: Path, *, app: Path) -> None:
+    """Remove a data folder once the app's helpers are gone. It stays if one is still running."""
+    wait_for_helpers(app)
     # Chromium helpers can briefly write into a directory as it is being removed.
     attempts = 40
     for attempt in range(attempts):
@@ -39,19 +65,44 @@ def _remove_probe_directory(root: Path) -> None:
             time.sleep(0.05)
 
 
+def removal_error(root: Path, *, app: Path) -> str:
+    """Remove a data folder. Returns why that failed, or nothing."""
+    try:
+        remove_probe_directory(root, app=app)
+    except (OSError, HelpersStillRunning) as error:
+        return str(error)
+    return ""
+
+
 @contextmanager
-def probe_directory(*, prefix: str) -> Iterator[Path]:
+def probe_directory(*, prefix: str, app: Path) -> Iterator[Path]:
     root = Path(tempfile.mkdtemp(prefix=prefix))
     try:
         yield root
     except BaseException:
-        try:
-            _remove_probe_directory(root)
-        except OSError as error:
+        if error := removal_error(root, app=app):
             print(f"Failed to remove probe directory {root}: {error}", file=sys.stderr)
         raise
     else:
-        _remove_probe_directory(root)
+        remove_probe_directory(root, app=app)
+
+
+def running_processes(app: Path) -> list[dict]:
+    """The processes still running from this app bundle, without paths or other arguments."""
+    listing = subprocess.run(["ps", "-axww", "-o", "ppid=,etime=,command="], capture_output=True,
+                             text=True, errors="replace", check=True).stdout
+    bundles = (f"{app.absolute()}/", f"{app.resolve()}/")
+    processes = []
+    for line in listing.splitlines():
+        fields = line.split(maxsplit=2)
+        if len(fields) < 3 or not fields[2].startswith(bundles):
+            continue
+        parent, age, command = fields
+        process_type = PROCESS_TYPE.search(command)
+        processes.append({"type": process_type.group(1) if process_type else None, "age": age,
+                          "hasDataFolderArgument": " --user-data-dir=" in command,
+                          "parentIsLaunchd": parent == "1"})
+    return processes
 
 
 def crash_paths(

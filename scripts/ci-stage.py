@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from ci_crash_reports import CrashReportCollector
-from ci_support import Commands, ROOT, output_file
+from ci_support import ISOLATED_FOCUS_TEST, Commands, ROOT, output_file
 from ci_engine import (
     BUNDLE_NAME, archive_bundle, engine_shards, restore_bundle, shard_modes, shard_runners,
     validate_bundle_archive,
@@ -104,8 +104,6 @@ def save_swift_test_crash_reports(directory: Path, name: str, started: float) ->
     print(f"Swift Testing crash reports captured: {len(collector.entries)}", flush=True)
 
 
-# SwiftUI focus in a hidden window needs its own AppKit process; every invocation still counts.
-ISOLATED_FOCUS_TEST = "BrowserWindowSidebarTests.openingPaneCommandMakesSearchFieldFirstResponderOffscreen"
 # These compare two wall-clock timings, so they run in their own pass with nothing else on the machine.
 SERIAL_TIMING_TESTS = (
     "selectedFavoriteValidationScalesWithFavoritePages",

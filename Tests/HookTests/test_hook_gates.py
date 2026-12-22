@@ -292,8 +292,24 @@ class SwiftTestRunnerTests(RepositoryCase):
                 patch.object(hook_support, "detached_environment", return_value={}), \
                 patch.object(hook_support.subprocess, "run", return_value=Mock(returncode=4)) as run:
             self.assertEqual(hook_support.run_swift_tests(self.root, chosen), 4)
-        run.assert_called_once_with(["swift", "test", "--filter", r"^BrowserAppTests\.", "--filter", r"^BrowserCoreTests\."],
-                                    cwd=self.root, env=ANY)
+        run.assert_called_once_with(["swift", "test", "--filter", r"^BrowserAppTests\.", "--filter", r"^BrowserCoreTests\.",
+                                     "--skip", hook_support.ISOLATED_FOCUS_TEST], cwd=self.root, env=ANY)
+
+    def test_the_focus_test_still_runs_but_in_its_own_process(self):
+        alone = ["swift", "test", "--skip-build", "--filter", hook_support.ISOLATED_FOCUS_TEST]
+        cases = (({"swift_full": True}, True), ({"swift_suites": ("BrowserAppTests",)}, True),
+                 ({"swift_suites": ("BrowserCoreTests",)}, False))
+        for chosen, isolated in cases:
+            with self.subTest(chosen=chosen):
+                selection = hook_test_selection.Selection(**chosen)
+                with patch.object(hook_support, "unstaged_swift_inputs", return_value=[]), \
+                        patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
+                        patch.object(hook_support, "detached_environment", return_value={}), \
+                        patch.object(hook_support.subprocess, "run", return_value=Mock(returncode=0)) as run:
+                    self.assertEqual(hook_support.run_swift_tests(self.root, selection), 0)
+                main, *others = [call.args[0] for call in run.call_args_list]
+                self.assertEqual(others, [alone] if isolated else [])
+                self.assertEqual(hook_support.ISOLATED_FOCUS_TEST in main, isolated)
 
     @staticmethod
     def only_git_runs(arguments, **options):
@@ -306,8 +322,8 @@ class SwiftTestRunnerTests(RepositoryCase):
                 patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
                 patch.object(hook_support, "unstaged_swift_inputs", return_value=[]), \
                 patch.object(hook_support.subprocess, "run", side_effect=self.only_git_runs) as run:
-            hook_support.run_swift_tests(self.root, hook_test_selection.Selection(swift_full=True))
-        self.assertEqual(run.call_args.args[0], ["swift", "test"])
+            hook_support.run_swift_tests(self.root, hook_test_selection.Selection(swift_suites=("BrowserCoreTests",)))
+        self.assertEqual(run.call_args.args[0], ["swift", "test", "--filter", r"^BrowserCoreTests\."])
         environment = run.call_args.kwargs["env"]
         self.assertFalse({"GIT_DIR", "GIT_INDEX_FILE", "GIT_PREFIX"} & set(environment))
         self.assertEqual(environment["PATH"], hook_environment["PATH"])
@@ -318,7 +334,7 @@ class SwiftTestRunnerTests(RepositoryCase):
                 patch.object(hook_support, "detached_environment", return_value={}), \
                 patch.object(hook_support.subprocess, "run", return_value=Mock(returncode=0)) as run:
             hook_support.run_swift_tests(self.root, hook_test_selection.Selection(swift_full=True))
-        self.assertEqual(run.call_args.args[0], ["swift", "test"])
+        self.assertEqual(run.call_args_list[0].args[0], ["swift", "test", "--skip", hook_support.ISOLATED_FOCUS_TEST])
 
     def test_unstaged_swift_edits_block_the_run(self):
         self.repository.commit("base", {"Sources/A.swift": "a\n", "Sources/B.swift": "b\n", "Tests/test_x.py": "x\n"})

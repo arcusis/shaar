@@ -56,6 +56,11 @@ final class LaunchExperience {
     }
   }
 
+  /// Shows the workspace now and fades the animation out.
+  func skip() {
+    revealAndFadeOut(duration: 0.42)
+  }
+
   func dismissImmediately() {
     dismissTask?.cancel()
     dismissTask = nil
@@ -145,9 +150,7 @@ final class LaunchExperience {
 
     let view = GatewayLaunchStageView(
       reduceMotion: reduceMotion,
-      onSkip: { [weak self] in
-        self?.revealAndFadeOut(duration: 0.42)
-      })
+      onSkip: { [weak self] in self?.skip() })
     let hosting = NSHostingView(rootView: view)
     hosting.sizingOptions = []
     hosting.frame = NSRect(origin: .zero, size: fullFrame.size)

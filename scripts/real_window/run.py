@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Test the installed shipping app in a visible window. See Notebook/Real_Window_Tests.md.
+
+It takes over the screen, mouse and keyboard and deletes the app's profile, so it refuses to run
+anywhere but on a GitHub Actions runner.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import os
+from pathlib import Path
+import sys
+import traceback
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from browser import Browser
+from desktop import Desktop, DesktopError
+from evidence import Evidence, apply_known_failures, markdown, problems, write_report
+from select_runs import clicks_desktop_first
+from site_server import Site
+import toolchain
+
+
+ROOT = Path(__file__).resolve().parents[2]
+BUILDS = ROOT / "Tests/RealWindowTests/builds.json"
+SCENARIOS = ROOT / "scripts/real_window/scenarios"
+# The order for a full run. A scenario file that is not named here runs after these.
+FIRST = ("fullscreen", "fullscreen_trace", "launch", "windows", "public_sites")
+
+
+def available_scenarios() -> list[str]:
+    names = sorted(path.stem for path in SCENARIOS.glob("*.py"))
+    return sorted(names, key=lambda name: FIRST.index(name) if name in FIRST else len(FIRST))
+
+
+def selected_scenarios(requested: str, available: list[str]) -> list[str]:
+    """All scenarios for an empty request. An unknown name is an error, never a silent skip."""
+    names = [name.strip() for name in requested.split(",") if name.strip()]
+    if unknown := set(names) - set(available):
+        raise ValueError(f"unknown scenarios: {', '.join(sorted(unknown))}")
+    return names or available
+
+
+def require_screen(desktop: Desktop) -> dict:
+    """Input that macOS drops silently would look like an app that ignores it."""
+    session = desktop.session()
+    missing = [key for key in ("accessibility", "screenCapture", "postEvents", "onConsole") if not session[key]]
+    if missing or session["locked"] or not session["screens"]:
+        raise DesktopError(f"No usable screen: missing {missing}, locked {session['locked']}")
+    return session
+
+
+def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
+    """Each scenario starts with a new profile and the first-run window."""
+    browser.ignored_clicks = []
+    browser.site.reset()
+    try:
+        browser.desktop.assert_no_modifiers(f"at the start of scenario {name}")
+        browser.reset_profile()
+        browser.launch()
+        browser.desktop.screenshot(evidence.path(name, "0-first-run.png"))
+        browser.skip_first_run()
+        importlib.import_module(f"scenarios.{name}").run(browser, evidence)
+    except Exception as error:  # One broken scenario must not hide the others.
+        traceback.print_exc()
+        try:
+            browser.desktop.screenshot(evidence.path(name, "9-stopped.png"))
+        except Exception:
+            traceback.print_exc()
+        try:
+            tree = browser.desktop.tree(browser.pid) if browser.running() else {}
+            evidence.save(name, "9-stopped-tree.json", tree)
+        except Exception:
+            traceback.print_exc()
+        evidence.check(name, "the scenario runs to its end", False, f"{type(error).__name__}: {error}")
+    finally:
+        modifiers_stuck = False
+        try:
+            browser.desktop.assert_no_modifiers(f"at the end of scenario {name}")
+        except DesktopError as modifier_error:
+            modifiers_stuck = True
+            evidence.check(name, "no modifier keys are held afterwards", False, str(modifier_error))
+        if browser.ignored_clicks:
+            evidence.save(name, "ignored-clicks.json", browser.ignored_clicks)
+            evidence.not_tested(name, "first-run setup closes on the first click",
+                                "the first click did nothing and was repeated; see ignored-clicks.json")
+        try:
+            if browser.running():
+                browser.bring_to_front()
+            if browser.running() and not browser.quit():
+                try:
+                    evidence.save(name, "9-did-not-quit.json", browser.desktop.stacks(browser.pid).splitlines())
+                except Exception:
+                    traceback.print_exc()
+                evidence.check(name, "the app quits afterwards", False, browser.pid)
+                browser.stop()
+        except Exception as cleanup_error:
+            traceback.print_exc()
+            evidence.check(name, "the app quits afterwards", False, f"{type(cleanup_error).__name__}: {cleanup_error}")
+            try:
+                browser.stop()
+            except Exception:
+                traceback.print_exc()
+        if not modifiers_stuck:
+            try:
+                browser.desktop.assert_no_modifiers(f"after quitting scenario {name}")
+            except DesktopError as modifier_error:
+                evidence.check(name, "no modifier keys are held afterwards", False, str(modifier_error))
+
+
+def load_install_meta(output: Path) -> dict | None:
+    candidates = [output / "install-meta.json"]
+    if env_meta := os.environ.get("REAL_WINDOW_META"):
+        candidates.append(Path(env_meta))
+    for path in candidates:
+        if path.is_file():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+            except (OSError, ValueError):
+                continue
+    return None
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build", required=True, help="a name in Tests/RealWindowTests/builds.json")
+    parser.add_argument("--app", type=Path, default=Path("/Applications/Shaar.app"))
+    parser.add_argument("--output", type=Path, default=ROOT / "build/real-window")
+    parser.add_argument("--scenarios", default="", help="comma separated; empty runs all")
+    options = parser.parse_args()
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        parser.error("this drives the real screen and deletes the profile; it runs on GitHub Actions only")
+    available = available_scenarios()
+    try:
+        chosen = selected_scenarios(options.scenarios, available)
+    except ValueError as error:
+        parser.error(str(error))
+    record = json.loads(BUILDS.read_text())[options.build]
+    known = record["known_failures"]
+
+    desktop = Desktop(ROOT / "build/real-window-tools")
+    evidence = Evidence(options.output)
+    evidence.save("session", "session.json", require_screen(desktop))
+    browser = Browser(options.app, desktop, Site())
+    build = {
+        "name": options.build,
+        "version": browser.info["CFBundleShortVersionString"],
+        "number": browser.info["CFBundleVersion"],
+        "toolchain": toolchain.inspect_bundle(options.app),
+    }
+    if install_meta := load_install_meta(options.output):
+        build["install"] = install_meta
+    desktop_first = clicks_desktop_first(options.build, chosen[0], int(os.environ.get("GITHUB_RUN_NUMBER", "0")))
+    try:
+        if desktop_first:
+            browser.click_empty_desktop()
+            desktop.screenshot(evidence.path("session", "desktop-clicked.png"))
+        for name in chosen:
+            run_scenario(name, browser, evidence)
+    finally:
+        evidence.save("session", "first-clicks.json",
+                      {"desktop clicked first": desktop_first, "clicks": browser.counted_clicks})
+        checks = apply_known_failures(evidence.checks, known, record.get("intermittent_failures"))
+        write_report(options.output, build, checks)
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a", encoding="utf-8") as output:
+                output.write(markdown(f"Real window: {options.build}", checks, build=build))
+    complete = known if chosen == available else {}
+    failures = problems(checks, complete)
+    print("\n".join(["Problems:", *failures] if failures else ["All checks gave the expected result."]))
+    return bool(failures)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Popup</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; background: rgb(224, 96, 16); font: 16px system-ui; }
+  /* A popup that lost its content can still show the body colour, so the test looks for this too. */
+  #band { position: fixed; left: 0; right: 0; top: 45vh; height: 35vh; background: rgb(16, 96, 224); }
+</style>
+<p id="text">Popup page</p>
+<button id="close" type="button">Close</button>
+<div id="band"></div>
+<script src="/report.js"></script>
+<script>document.getElementById('close').addEventListener('click', () => window.close());</script>
+</html>

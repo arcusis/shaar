@@ -24,7 +24,7 @@ PYTHON_SUITES = (
     "BrowsingQATests", "BundleScriptTests", "CIPipelineTests", "EngineBundleTests",
     "EngineFixtureTests", "EngineMigrationTests", "EnginePatchTests", "EnginePayloadTests",
     "FetchEngineTests", "HookTests", "LicenseHeaderTests", "LocalizationTests", "NotebookTests",
-    "PlatformParityTests", "PrivateAPIScanTests", "PrivateTrackerRulesTests", "ReleaseFeedTests",
+    "PlatformParityTests", "PrivateAPIScanTests", "PrivateTrackerRulesTests", "RealWindowTests", "ReleaseFeedTests",
     "ShaarEngineSourceBuildTests", "ShaarQuitProbeTests", "SparkleTests", "WidevineTests",
 )
 
@@ -124,6 +124,7 @@ RULES = (
     Rule(("scripts/check-engine-abi-contract.py",), python=("CIPipelineTests", "EngineMigrationTests")),
     Rule(("scripts/test-browsing-edge-probe.py",), python=("BrowsingEdgeTests",)),
     Rule(("scripts/test-browsing-qa.py",), python=("BrowsingQATests",)),
+    Rule(("scripts/real_window/*",), python=("RealWindowTests",)),
     Rule(("scripts/probe-shaar-quit.py",), python=("ShaarQuitProbeTests",)),
     Rule(("scripts/stage-widevine-cdm.py",), python=("WidevineTests",)),
     Rule(("scripts/test-platform-parity.py",), python=("PlatformParityTests", "CIPipelineTests")),

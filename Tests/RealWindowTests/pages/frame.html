@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<!-- Embeds the player from this origin, or from another one named by ?origin=. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Frame host</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 24px; background: #dfe6ee; font: 16px system-ui; }
+  iframe { border: 0; width: 480px; height: 270px; }
+</style>
+<h1>An article with an embedded player</h1>
+<iframe id="embed" allow="fullscreen; autoplay; picture-in-picture" allowfullscreen></iframe>
+<script src="/report.js"></script>
+<script>
+  const query = new URLSearchParams(location.search);
+  document.getElementById('embed').src =
+    query.get('src') ||
+    (query.get('origin') || '') + '/player.html?name=' + encodeURIComponent(query.get('embed'));
+</script>
+</html>

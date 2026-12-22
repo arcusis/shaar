@@ -110,22 +110,13 @@ private func openTab(_ address: String, in session: inout BrowserSession) throws
     profiles: [profile], spaces: spaces, selectedSpaceID: spaces[0].id,
     favorites: favorites, favoritePages: pages)
   let favoritePageIDs = pages.map(\.favoriteID)
-  let clock = ContinuousClock()
-  let oldLookup = clock.measure {
-    for _ in 0..<5 {
-      for space in spaces { _ = favoritePageIDs.contains(space.selectedFavoriteID!) }
-    }
+  let oldLookup = fastestRun {
+    for space in spaces { _ = favoritePageIDs.contains(space.selectedFavoriteID!) }
   }
-  let validation = try clock.measure { for _ in 0..<5 { try session.validate() } }
-  let oldSeconds =
-    Double(oldLookup.components.seconds)
-    + Double(oldLookup.components.attoseconds) / 1e18
-  let validationSeconds =
-    Double(validation.components.seconds)
-    + Double(validation.components.attoseconds) / 1e18
+  let validation = try fastestRun { try session.validate() }
   print("selectedFavoriteValidationBenchmark: old lookup \(oldLookup), validation \(validation)")
   if BrowserTestEnvironment.assertsSpeedupRatios {
-    #expect(validationSeconds * 2 < oldSeconds)
+    #expect(validation * 2 < oldLookup)
   }
 }
 
@@ -146,24 +137,13 @@ private func openTab(_ address: String, in session: inout BrowserSession) throws
   let session = try BrowserSession(
     profiles: profiles, spaces: spaces, selectedSpaceID: spaces[0].id,
     favorites: favorites, favoritePages: pages)
-  let clock = ContinuousClock()
-  let oldLookupDuration = clock.measure {
-    for _ in 0..<5 {
-      for favorite in favorites { _ = spaces.contains { $0.profileID == favorite.profileID } }
-    }
+  let oldLookup = fastestRun {
+    for favorite in favorites { _ = spaces.contains { $0.profileID == favorite.profileID } }
   }
-  let validationDuration = try clock.measure { for _ in 0..<5 { try session.validate() } }
-  let oldSeconds =
-    Double(oldLookupDuration.components.seconds)
-    + Double(oldLookupDuration.components.attoseconds) / 1e18
-  let validationSeconds =
-    Double(validationDuration.components.seconds)
-    + Double(validationDuration.components.attoseconds) / 1e18
-  print(
-    "favoritePageValidationBenchmark: old lookup \(oldLookupDuration), validation \(validationDuration)"
-  )
+  let validation = try fastestRun { try session.validate() }
+  print("favoritePageValidationBenchmark: old lookup \(oldLookup), validation \(validation)")
   if BrowserTestEnvironment.assertsSpeedupRatios {
-    #expect(validationSeconds * 2 < oldSeconds)
+    #expect(validation * 2 < oldLookup)
   }
 }
 

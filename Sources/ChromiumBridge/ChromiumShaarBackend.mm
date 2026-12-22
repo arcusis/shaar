@@ -2812,41 +2812,54 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   }
 }
 
+/// Why this app cannot ask about an install request, or null when it can.
+- (const char *)installRequestProblem:(NSDictionary *)payload profileID:(NSString *)profileID
+                                tabID:(NSString *)tabID windowID:(NSString *)windowID {
+  NSString *name = payload[@"name"];
+  NSString *version = payload[@"version"];
+  NSString *sourceURL = payload[@"sourceURL"];
+  NSURL *page = [sourceURL isKindOfClass:NSString.class] ? [NSURL URLWithString:sourceURL] : nil;
+  NSString *scheme = page.scheme.lowercaseString;
+  if (![payload[@"schemaVersion"] isEqual:@1]) return "unsupported schema";
+  if (![@[@"install", @"permissions", @"re-enable", @"repair"] containsObject:payload[@"type"]])
+    return "unknown type";
+  if (![self shaarExtensionIDIsAcceptable:payload[@"id"]]) return "invalid extension ID";
+  if (![name isKindOfClass:NSString.class] || !name.length ||
+      [name lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 1024) return "invalid name";
+  if (![version isKindOfClass:NSString.class] || !version.length ||
+      [version lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 128) return "invalid version";
+  if (!page.host.length || ![@[@"http", @"https"] containsObject:scheme])
+    return "invalid source page";
+  if (![self shaarInstallList:payload[@"permissions"] maxCount:128 maxItem:8192] ||
+      ![self shaarInstallList:payload[@"hostPermissions"] maxCount:128 maxItem:8192])
+    return "invalid permissions";
+  if (!_shaarTabs[tabID]) return "unknown tab";
+  if (![profileID isEqualToString:_shaarTabProfiles[tabID]]) return "profile does not own the tab";
+  if (![windowID isEqualToString:_shaarTabWindows[tabID]]) return "window does not own the tab";
+  if (!self.onInstallRequest) return "no install handler";
+  return nullptr;
+}
+
 - (void)receiveExtensionInstallEvent:(const shaar_event *)event
                              payload:(NSDictionary *)payload
                            profileID:(NSString *)profileID
                                tabID:(NSString *)tabID {
   NSString *windowID = String(event->window_id);
   NSString *requestID = payload[@"requestId"];
-  if (![requestID isKindOfClass:NSString.class] || !requestID.length || requestID.length > 128
-      || _shaarInstallRequests[requestID]) return;
-  NSString *extensionID = payload[@"id"];
-  NSString *name = payload[@"name"];
-  NSString *version = payload[@"version"];
-  NSString *sourceURL = payload[@"sourceURL"];
-  NSString *type = payload[@"type"];
-  NSURL *page = [sourceURL isKindOfClass:NSString.class] ? [NSURL URLWithString:sourceURL] : nil;
-  NSString *scheme = page.scheme.lowercaseString;
-  BOOL usable = [payload[@"schemaVersion"] isEqual:@1]
-      && [@[@"install", @"permissions", @"re-enable", @"repair"] containsObject:type]
-      && [self shaarExtensionIDIsAcceptable:extensionID]
-      && [name isKindOfClass:NSString.class]
-      && name.length && [name lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <= 1024
-      && [version isKindOfClass:NSString.class]
-      && version.length && [version lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <= 128
-      && page.host.length
-      && ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"])
-      && [self shaarInstallList:payload[@"permissions"] maxCount:128 maxItem:8192]
-      && [self shaarInstallList:payload[@"hostPermissions"] maxCount:128 maxItem:8192]
-      && _shaarTabs[tabID]
-      && [profileID isEqualToString:_shaarTabProfiles[tabID]]
-      && [windowID isEqualToString:_shaarTabWindows[tabID]];
-  if (!usable) {
-    if (_shaarTabs[tabID] && [profileID isEqualToString:_shaarTabProfiles[tabID]]) {
-      [self shaarSubmitExtensionOperation:SHAAR_OP_EXTENSION_INSTALL_DECISION
-          profileID:profileID tabID:tabID allowsProfileOnly:NO
-          payload:@{@"schemaVersion": @1, @"consentRequestId": requestID, @"accepted": @NO}
-          completion:nil];
+  BOOL identified = [requestID isKindOfClass:NSString.class] && requestID.length &&
+      requestID.length <= 128;
+  // A repeat of a request that is still being asked must not decline it.
+  if (identified && _shaarInstallRequests[requestID]) return;
+  const char *problem = identified
+      ? [self installRequestProblem:payload profileID:profileID tabID:tabID windowID:windowID]
+      : "invalid request ID";
+  if (problem) {
+    os_log_error(ShaarRequestLog(), "Extension install request %{public}@ dropped: %{public}s "
+                 "(tab %{public}@, window %{public}@)", identified ? requestID : @"unknown",
+                 problem, tabID, windowID);
+    if (identified) [self declineUnroutedInstallRequestID:requestID profileID:profileID];
+    if (self.onNotice) {
+      self.onNotice(ARCBridgeLocalizedString(@"Couldn't start the installation. Try again."));
     }
     return;
   }
@@ -2855,8 +2868,15 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   request[@"profileID"] = profileID;
   request[@"tabID"] = tabID;
   request[@"windowID"] = windowID;
-  if (self.onInstallRequest) self.onInstallRequest(request);
-  else [self resolveInstallRequestID:requestID accepted:NO];
+  self.onInstallRequest(request);
+}
+
+/// The engine finds a declined request by ID and profile, so no tab is needed.
+- (void)declineUnroutedInstallRequestID:(NSString *)requestID profileID:(NSString *)profileID {
+  [self shaarSubmitExtensionOperation:SHAAR_OP_EXTENSION_INSTALL_DECISION
+      profileID:profileID tabID:nil allowsProfileOnly:YES
+      payload:@{@"schemaVersion": @1, @"consentRequestId": requestID, @"accepted": @NO}
+      completion:nil];
 }
 
 - (BOOL)shaarExtensionIDIsAcceptable:(NSString *)extensionID {

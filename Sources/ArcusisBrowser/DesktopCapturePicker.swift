@@ -149,6 +149,7 @@ struct DesktopCapturePicker: View {
       settingsAction: settingsAction,
       sharesSound: $sharesSound,
       onSelect: {
+        guard store.consentTakesYes else { return }
         store.resolveDesktopCapture(request.id, sourceID: $0, sharesSound: sharesSound)
       },
       onCancel: { store.resolveDesktopCapture(request.id, sourceID: nil) }

@@ -517,7 +517,8 @@ extension BrowserStore {
     guard request.isConsent, let tab = request.tabID else { return .notConsent }
     if rendererFailures[tab] != nil { return .pageCrashed }
     if !request.stays(in: session) { return .pageChanged }
-    if consentRequests.count >= 10 { return .queueFull }
+    // Counted for each tab, so that tabs in the background never keep out the one in front.
+    if consentRequests.count(where: { $0.tabID == tab }) >= 10 { return .queueFull }
     if consentRequests.contains(where: { $0.id == request.id }) { return .alreadyQueued }
     return nil
   }
@@ -525,6 +526,7 @@ extension BrowserStore {
   private func enqueueConsent(_ request: BrowserSheet) -> Bool {
     guard consentRejection(for: request) == nil else { return false }
     consentRequests.append(request)
+    guard request.matches(session) else { return true }
     dismissCommand()
     dismissPageFind()
     presentNextConsent()
@@ -569,6 +571,15 @@ extension BrowserStore {
     else { return }
     presentedConsentID = request.id
     sheet = request
+    consentDidAppear()
+  }
+
+  func consentDidAppear() { consentShownAt = now() }
+
+  /// A question can come up under a click that was meant for the page or for a tab.
+  /// A click counts as a yes only after the person had a moment to see the question.
+  var consentTakesYes: Bool {
+    consentShownAt.map { now() - $0 >= .milliseconds(500) } ?? false
   }
 
   /// A question that outlives a change of tabs is put away without an answer while another tab

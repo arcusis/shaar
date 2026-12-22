@@ -323,6 +323,8 @@ final class BrowserStore {
   @ObservationIgnored var onNewProfile: ((UUID) -> Void)?
   @ObservationIgnored var onSpaceRemovalImpact: ((UUID) -> SpaceRemovalImpact)?
   @ObservationIgnored var presentedConsentID: String?
+  @ObservationIgnored var consentShownAt: ContinuousClock.Instant?
+  @ObservationIgnored var now: () -> ContinuousClock.Instant = { .now }
 
   isolated deinit {
     sidebarDragCleanupTask?.cancel()

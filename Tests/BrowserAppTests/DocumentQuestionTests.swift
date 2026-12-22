@@ -44,6 +44,16 @@ struct DocumentQuestionTests {
     try #require(DesktopCaptureRequest(payload: payload(store, tab: tab, adding: more)))
   }
 
+  private func cameraRequest(
+    _ store: BrowserStore, tab: BrowserTab
+  ) throws -> WebsitePermissionRequest {
+    try #require(
+      WebsitePermissionRequest(
+        id: UUID().uuidString, profileID: store.session.selectedSpace.profileID, tabID: tab.id,
+        pageURL: call, requestingOrigin: URL(string: "https://meet.example")!, kinds: [.camera],
+        isBoundToDocument: true))
+  }
+
   private func sources(
     _ request: DesktopCaptureRequest, in store: BrowserStore
   ) async -> [DesktopCaptureSource] {
@@ -93,6 +103,89 @@ struct DocumentQuestionTests {
     show(tab, in: store)
     #expect(store.sheet?.id == second.sheetID)
     #expect(answers.count == 1)
+  }
+
+  @Test func waitingQuestionsOfOtherTabsLeaveTheTabInFrontItsPlace() throws {
+    let (store, tab) = try callStore()
+    store.perform(.open(URL(string: "https://other.example")!))
+    let front = try #require(store.session.selectedSpace.selectedTab)
+    store.showCommand()
+    for _ in 0..<10 { #expect(store.requestDesktopCapture(try sharing(store, tab: tab))) }
+    #expect(!store.requestDesktopCapture(try sharing(store, tab: tab)))
+    #expect(store.sheet == nil && store.commandIsOpen)
+
+    let request = try sharing(store, tab: front)
+    #expect(store.requestDesktopCapture(request))
+    #expect(store.sheet?.id == request.sheetID && !store.commandIsOpen)
+  }
+
+  @Test func earlyClickIsNoYes() throws {
+    let (store, tab) = try callStore()
+    var time = ContinuousClock.now
+    store.now = { time }
+    var sharing: [String?] = []
+    var camera: [WebsitePermissionDecision] = []
+    store.onDesktopCaptureDecision = { _, sourceID, _ in sharing.append(sourceID) }
+    store.onWebsitePermissionDecision = { _, decision in camera.append(decision) }
+
+    let share = try self.sharing(store, tab: tab)
+    #expect(store.requestDesktopCapture(share))
+    store.setDesktopCaptureSources(["screen"], for: share.id)
+    let picker = DesktopCapturePicker(request: share, store: store).pickerContent
+    picker.onSelect("screen")
+    time += .milliseconds(499)
+    picker.onSelect("screen")
+    #expect(sharing.isEmpty && store.sheet?.id == share.sheetID)
+
+    store.perform(.open(URL(string: "https://other.example")!))
+    time += .seconds(5)
+    show(tab, in: store)
+    picker.onSelect("screen")
+    #expect(sharing.isEmpty)
+    time += .milliseconds(500)
+    store.consentDidAppear()
+    picker.onSelect("screen")
+    #expect(sharing.isEmpty)
+    time += .milliseconds(500)
+    picker.onSelect("screen")
+    #expect(sharing == ["screen"])
+
+    let request = try cameraRequest(store, tab: tab)
+    #expect(store.requestWebsitePermission(request))
+    let sheet = WebsitePermissionConsent(store: store, request: request)
+    sheet.resolve(.allow)
+    sheet.resolve(.block)
+    #expect(camera.isEmpty && store.sheet != nil)
+    time += .milliseconds(500)
+    sheet.resolve(.allow)
+    #expect(camera == [.allow])
+  }
+
+  @Test func noCountsAtOnce() throws {
+    let (store, tab) = try callStore()
+    let time = ContinuousClock.now
+    store.now = { time }
+    var answers = 0
+    store.onDesktopCaptureDecision = { _, sourceID, _ in if sourceID == nil { answers += 1 } }
+    store.onWebsitePermissionDecision = { _, decision in if decision == .dismiss { answers += 1 } }
+    let share = try sharing(store, tab: tab)
+    #expect(store.requestDesktopCapture(share))
+    DesktopCapturePicker(request: share, store: store).pickerContent.onCancel()
+    let camera = try cameraRequest(store, tab: tab)
+    #expect(store.requestWebsitePermission(camera))
+    WebsitePermissionConsent(store: store, request: camera).resolve(.dismiss)
+    #expect(answers == 2 && store.sheet == nil)
+  }
+
+  /// The store may already show the next question, which a sheet that closes itself would refuse.
+  @Test(arguments: [
+    "WebsitePermissionConsent", "ExtensionConsent", "ExternalAppConsent", "HTTPAuthSheet",
+    "DeviceChooser",
+  ])
+  func onlyTheStoreClosesAQuestion(sheet: String) throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent()
+    let source = root.appending(path: "../../Sources/ArcusisBrowser/\(sheet).swift")
+    #expect(try !String(contentsOf: source, encoding: .utf8).contains("dismiss()"))
   }
 
   @Test func questionEndsWithItsTab() throws {
@@ -206,6 +299,24 @@ struct DocumentQuestionTests {
     page.engine.reconcile()
     #expect(page.runtime.cameraAnswers == ["first": true, "second": true])
     #expect(store.sheet == nil)
+  }
+
+  @Test func hiddenCameraQuestionEndsWhenItsTabLeaves() throws {
+    let page = try CallPage(self)
+    defer { page.close() }
+    let store = page.store
+    store.perform(.open(URL(string: "https://other.example")!))
+    let front = try #require(store.session.selectedSpace.selectedTab)
+    page.engine.extensionPanel = .list(
+      profileID: store.session.selectedSpace.profileID, tabID: front.id)
+    page.askForCamera("hidden")
+    #expect(page.engine.extensionPanel != nil)
+    page.engine.reconcile()
+    #expect(page.runtime.cameraAnswers.isEmpty)
+
+    store.nativeTabClosed(page.tab.id)
+    page.engine.reconcile()
+    #expect(page.runtime.cameraAnswers == ["hidden": false])
   }
 
   /// The engine takes a question back in a task of its own, so the next one can be here first.

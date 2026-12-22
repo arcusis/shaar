@@ -1551,7 +1551,7 @@ final class BrowserEngine: PageKeyboard {
     if profileChanged || (profileLoaded && lastExtensionsProfileID != profileID) {
       refreshExtensions()
     }
-    decideMediaRequestsOfTabInFront()
+    settleHiddenMediaRequests()
     // Sync Auto-PiP visible pages when activation runs asynchronously after the PiP gate fires
     // (e.g. a profile finished loading or the user double-switched during the gate wait).
     if !alreadyReconciling {
@@ -1895,7 +1895,6 @@ final class BrowserEngine: PageKeyboard {
       events.resolveMedia(id, windowID: windowID, decision: .dismiss)
       return
     }
-    extensionPanel = nil
     let knownTabs = Set(
       store.session.spaces.flatMap(\.tabs).map(\.id) + store.session.favoritePages.map(\.tab.id))
     let outstanding = Set((store.websitePermissionRequests + hiddenMediaRequests).map(\.id))
@@ -1915,6 +1914,7 @@ final class BrowserEngine: PageKeyboard {
     case .show(let shown):
       request = shown
     }
+    if request.matches(store.session) { extensionPanel = nil }
     guard !tabsClosingChromiumNewTab.contains(request.tabID) else {
       events.resolveMedia(id, windowID: windowID, decision: .dismiss)
       return
@@ -1929,10 +1929,14 @@ final class BrowserEngine: PageKeyboard {
     return true
   }
 
-  private func decideMediaRequestsOfTabInFront() {
+  /// Decides what waited for the tab in front, and ends what waits for a tab that left.
+  private func settleHiddenMediaRequests() {
     guard let store else { return }
     let shown = hiddenMediaRequests.filter { $0.matches(store.session) }
-    hiddenMediaRequests.removeAll { $0.matches(store.session) }
+    let left = hiddenMediaRequests.filter { !$0.stays(in: store.session) }
+    let settled = Set((shown + left).map(\.id))
+    hiddenMediaRequests.removeAll { settled.contains($0.id) }
+    for request in left { events.resolveMedia(request.id, windowID: windowID, decision: .dismiss) }
     for request in shown { decideWebsitePermission(request, in: store) }
   }
 

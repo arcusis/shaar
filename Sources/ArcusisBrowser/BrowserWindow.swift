@@ -561,6 +561,7 @@ struct BrowserWindowSheets: ViewModifier {
         if store.installWaitsBehindSheet { WaitingInstallNotice() }
         sheetContent(sheet)
       }
+      .onAppear(perform: store.consentDidAppear)
     }
   }
 

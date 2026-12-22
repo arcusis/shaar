@@ -124,8 +124,9 @@ final class SimulatedFullscreenWindow {
 
   // MARK: - Overrides
 
-  /// Replaces the answers of this window only. Every other window keeps its real ones. The
-  /// replacements stay for the life of the process, which belongs to one probe.
+  /// Replaces the answers of this window only. Every other window keeps its real ones, also one
+  /// that gets the address of this window after its end. The replacements stay for the life of the
+  /// process, which belongs to one probe.
   private func overrideReports() throws {
     let state = state
     try override(#selector(getter: NSWindow.isVisible)) {
@@ -168,10 +169,9 @@ final class SimulatedFullscreenWindow {
     typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
     let method = try Self.method(selector)
     let original = unsafeBitCast(method_getImplementation(method), to: Getter.self)
-    let window = ObjectIdentifier(window)
-    let block: @convention(block) (AnyObject) -> Bool = { target in
+    let block: @convention(block) (AnyObject) -> Bool = { [weak window] target in
       let real = original(target, selector)
-      return ObjectIdentifier(target) == window ? report(real) : real
+      return target === window ? report(real) : real
     }
     method_setImplementation(method, imp_implementationWithBlock(block))
   }
@@ -180,10 +180,9 @@ final class SimulatedFullscreenWindow {
     typealias Getter = @convention(c) (AnyObject, Selector) -> UInt
     let method = try Self.method(selector)
     let original = unsafeBitCast(method_getImplementation(method), to: Getter.self)
-    let window = ObjectIdentifier(window)
-    let block: @convention(block) (AnyObject) -> UInt = { target in
+    let block: @convention(block) (AnyObject) -> UInt = { [weak window] target in
       let real = original(target, selector)
-      return ObjectIdentifier(target) == window ? report(real) : real
+      return target === window ? report(real) : real
     }
     method_setImplementation(method, imp_implementationWithBlock(block))
   }

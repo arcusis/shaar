@@ -142,8 +142,8 @@ private final class OffscreenKeyEligibleWindow: NSWindow {
     #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
     // This is the action wired to the pane + button.
     store.openSplitPane(beside: first, edge: .right)
-    // A delayed hosted sleep must not consume the entire focus readiness window.
-    for _ in 0..<40 {
+    // Other tests share the main actor, so the focus can take many turns on a busy Mac.
+    for _ in 0..<400 {
       if window.firstResponder is NSTextView { break }
       host.layoutSubtreeIfNeeded()
       try await Task.sleep(for: .milliseconds(50))

@@ -19,7 +19,7 @@ struct PrivateBrowserTab: Identifiable, Equatable {
 
 /// Connects the normal browser model to Chromium's off-the-record tab API.
 @MainActor @Observable
-final class PrivatePageSession {
+final class PrivatePageSession: PageKeyboard {
   let runtime: ARCChromiumRuntime
   let contextID: String
   let windowID: String
@@ -149,18 +149,31 @@ final class PrivatePageSession {
     return navigate(id, to: url)
   }
 
-  func focusPage(_ id: UUID) {
-    guard let store, !store.commandIsOpen, store.sheet == nil, store.pageFind == nil,
-      store.session.selectedPage?.tab.id == id,
-      let view = runtime.view(
-        forPrivateTabID: id.uuidString, windowID: windowID, contextID: contextID),
-      let window = view.window, window.isKeyWindow
-    else { return }
-    let responderView = window.firstResponder as? NSView
-    if responderView?.isDescendant(of: view) != true {
-      window.makeFirstResponder(view)
-    }
+  func pageView(for id: UUID) -> NSView? {
+    runtime.view(forPrivateTabID: id.uuidString, windowID: windowID, contextID: contextID)
+  }
+
+  func focusInEngine(_ id: UUID) {
     _ = runtime.focusPrivateTabID(id.uuidString, windowID: windowID, contextID: contextID)
+  }
+
+  /// Print and Save Page need the full engine. Lighter runtimes do not offer them.
+  var pageOutputRuntime: ARCShaarRuntime? { runtime as? ARCShaarRuntime }
+
+  func canPrint(_ id: UUID) -> Bool {
+    !isClosed && liveTabs.contains(id) && store?.session.selectedPage?.tab.id == id
+      && pageOutputRuntime?.supportsNativePrint() == true
+  }
+
+  func printPage(_ id: UUID) -> Bool {
+    pageOutputRuntime?.printPrivateTabID(
+      id.uuidString, windowID: windowID, contextID: contextID) == true
+  }
+
+  func savePage(_ id: UUID, to file: URL, format: SavePageFormat) -> Bool {
+    pageOutputRuntime?.savePage(
+      privateTabID: id.uuidString, windowID: windowID, contextID: contextID, to: file,
+      format: format.engineFormat) == true
   }
 
   func navigate(_ id: UUID, to url: URL) -> Bool {
@@ -275,6 +288,7 @@ final class PrivatePageSession {
           forPrivateWindowID: self.windowID, contextID: self.contextID)
       else { return }
       _ = ChromiumPageContainerView.restoreSelectedPage(view, tabID: selected, in: window)
+      self.takeFreeKeyboard(for: selected)
     }
   }
 
@@ -454,21 +468,25 @@ struct PrivateBrowserPage: NSViewRepresentable {
         return !session.isClosed && session.liveTabs.contains(tabID)
       },
       inspect: { [weak session] in _ = session?.openChromiumDeveloperTools(for: tabID) },
-      canPrint: { false },
-      printPage: {},
+      canPrint: { [weak session] in session?.canPrint(tabID) == true },
+      printPage: { [weak session] in _ = session?.printPage(tabID) },
       focusPage: { [weak session] in session?.focusPage(tabID) },
       pageContext: { [weak session] source in
         guard let session else { return nil }
         return PageContextActions(session: session, tabID: tabID, source: source)
       }
     )
+    view.offerKeyboard = { [weak session] in session?.takeFreeKeyboard(for: tabID) }
     let native =
       isLive
       ? session.runtime.view(
         forPrivateTabID: tabID.uuidString, windowID: session.windowID,
         contextID: session.contextID) : nil
-    _ = Self.selectPage(
+    if Self.selectPage(
       native, tabID: tabID, liveTabs: session.liveTabs, in: view, inSplit: inSplit)
+    {
+      session.focusPage(tabID)
+    }
   }
 
   @discardableResult

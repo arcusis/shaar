@@ -75,8 +75,7 @@ import UniformTypeIdentifiers
   #expect(hebrew("Could not save the page") == "לא ניתן לשמור את העמוד")
 }
 
-@Test @MainActor func savePageStaysOutOfPrivateWindowsAndUsesControlCommandS() {
-  #expect(!PrivateBrowserHost.supportsPrivateCommand(.savePage))
+@Test @MainActor func savePageUsesControlCommandS() {
   let shortcut = ShortcutCatalog.shortcut(for: .savePage)
   #expect(shortcut?.key == "s")
   #expect(shortcut?.modifiers == [.command, .control])

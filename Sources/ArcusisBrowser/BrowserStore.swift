@@ -246,6 +246,8 @@ final class BrowserStore {
 
   @ObservationIgnored private let sessionFile: SessionFile?
   @ObservationIgnored var preferences = BrowserPreferencesStore()
+  /// The Control-Tab panel of this window and the order its tabs were last used in.
+  @ObservationIgnored let tabSwitcher = TabSwitcherController()
   /// Global extensions and their browser-wide pins; nil where the engine has no extension catalog.
   @ObservationIgnored var sharedExtensions: SharedExtensionSettingsModel?
   /// Cameras and microphones for the device pickers. Unavailable until the window's engine
@@ -1233,13 +1235,8 @@ final class BrowserStore {
   func selectNumberedPage(_ number: Int) -> Bool {
     let space = session.selectedSpace
     let tabs = space.tabs
-    let orderedTabs = space.orderedTabs
     let favorites = session.favorites(for: space.profileID)
-    let pageIDs =
-      orderedTabs.map(\.id)
-      + favorites.compactMap {
-        session.favoritePage(for: $0.id)?.tab.id
-      }
+    let pageIDs = selectedSpacePageIDs
     let index = number == 9 ? pageIDs.count - 1 : number - 1
     guard pageIDs.indices.contains(index) else { return false }
     let pageID = pageIDs[index]
@@ -1258,14 +1255,19 @@ final class BrowserStore {
     return true
   }
 
-  @discardableResult
-  func selectAdjacentTab(by offset: Int) -> Bool {
+  /// Open pages of the selected Space in sidebar order: its tabs, then its open Favorites.
+  var selectedSpacePageIDs: [UUID] {
     let space = session.selectedSpace
-    let tabs = space.orderedTabs
     let favoriteIDs = session.favorites(for: space.profileID).compactMap { favorite in
       session.favoritePage(for: favorite.id)?.tab.id
     }
-    let pageIDs = tabs.map(\.id) + favoriteIDs
+    return space.orderedTabs.map(\.id) + favoriteIDs
+  }
+
+  @discardableResult
+  func selectAdjacentTab(by offset: Int) -> Bool {
+    let space = session.selectedSpace
+    let pageIDs = selectedSpacePageIDs
     guard pageIDs.count > 1, let selectedID = session.selectedPage?.tab.id,
       let index = pageIDs.firstIndex(of: selectedID)
     else { return false }

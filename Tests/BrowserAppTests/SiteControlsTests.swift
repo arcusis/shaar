@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import ChromiumBridge
 import Security
 import SwiftUI
 import Testing
@@ -49,6 +50,7 @@ private final class FakeSiteBackend: SiteControlBackend {
   var failsReads = false
   var failsWrites = false
   var performed: [SiteAction] = []
+  var performError: (any Error)?
   var suspendFirstWrite = false
   var suspendNextPermissionWrite = false
   var writeCount = 0
@@ -94,6 +96,7 @@ private final class FakeSiteBackend: SiteControlBackend {
       await withCheckedContinuation { finishAction = $0 }
     }
     if failsWrites { throw FakeFailure() }
+    if let performError { throw performError }
     performed.append(action)
   }
 
@@ -355,6 +358,15 @@ private func target(_ address: String) -> SiteControlTarget {
       == ShellL10n.format(
         "Could not complete the %@ action. Try again.",
         arguments: [.string(SiteAction.clearCookiesAndReload.title)]) && model.runningAction == nil)
+}
+
+@MainActor @Test func panelSaysThatAClearingIsNotConfirmed() async {
+  let backend = FakeSiteBackend()
+  backend.performError = ARCDataClearingError(
+    .notConfirmed, userInfo: [NSLocalizedDescriptionKey: "not confirmed"])
+  let model = SiteControlsModel(target: target("https://news.example"), backend: backend)
+  #expect(!(await model.perform(.clearCacheAndReload)))
+  #expect(model.failure == "not confirmed" && model.runningAction == nil)
 }
 
 @MainActor @Test func certificateFailureUsesLocalizedRecoveryCopy() async {

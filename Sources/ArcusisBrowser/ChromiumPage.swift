@@ -36,9 +36,10 @@ struct ChromiumPage: NSViewRepresentable {
 
   func updateNSView(_ container: ChromiumPageContainerView, context: Context) {
     container.contextMenuActions = Self.contextMenuActions(engine: engine, tabID: tabID)
+    container.offerKeyboard = { [weak engine] in engine?.takeFreeKeyboard(for: tabID) }
     if container.select(
       engine.runtime.view(forTabID: tabID.uuidString), tabID: tabID, liveTabs: engine.liveTabs),
-      container.window?.isKeyWindow == true, autofocus
+      autofocus
     {
       engine.focusPage(tabID)
     }
@@ -125,6 +126,7 @@ final class ChromiumPageContainerView: NSView {
     let home = latestLiveContainer(for: tabID)
     borrowers.setObject(borrower, forKey: tabID as NSUUID)
     borrower.contextMenuActions = home?.contextMenuActions
+    borrower.offerKeyboard = home?.offerKeyboard
     borrower.select(page, tabID: tabID, liveTabs: [tabID])
     home?.forgetLentPage(tabID)
   }
@@ -169,6 +171,19 @@ final class ChromiumPageContainerView: NSView {
       .max { $0.selectionOrder < $1.selectionOrder }
   }
 
+  /// The tab whose page or docked developer tools contain `view`.
+  static func tabID(under view: NSView) -> UUID? {
+    sequence(first: view, next: \.superview).lazy
+      .compactMap { $0 as? ChromiumPageContainerView }.first?.shownTabID
+  }
+
+  static func dockedToolsHaveKeyboard(for tabID: UUID) -> Bool {
+    guard let container = latestLiveContainer(for: tabID), let page = container.pageView,
+      let responder = container.window?.firstResponder as? NSView
+    else { return false }
+    return responder.isDescendant(of: container) && !responder.isDescendant(of: page)
+  }
+
   private(set) weak var pageView: NSView?
   private var retainedPages: [UUID: NSView] = [:]
   private var shownTabID: UUID?
@@ -179,8 +194,12 @@ final class ChromiumPageContainerView: NSView {
   private weak var nativeMenuPage: NSView?
   private var pendingFallbackContextMenuTask: Task<Void, Never>?
   var contextMenuActions: ChromiumPageContextMenuActions?
+  /// Called when the window comes into use and when the page enters it.
+  var offerKeyboard: (() -> Void)?
+  private var keyObserver: NSObjectProtocol?
 
   isolated deinit {
+    if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
     teardownRightClickMonitor()
   }
 
@@ -189,6 +208,7 @@ final class ChromiumPageContainerView: NSView {
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     teardownRightClickMonitor()
+    observeWindowInUse()
     guard window != nil else { return }
     // Chromium may present and dismiss its native menu before the fallback timer fires.
     menuTrackingObserver = NotificationCenter.default.addObserver(
@@ -202,6 +222,18 @@ final class ChromiumPageContainerView: NSView {
       self?.handlePotentialContextMenuClick(event)
       return event
     }
+  }
+
+  private func observeWindowInUse() {
+    if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+    keyObserver = window.map { window in
+      NotificationCenter.default.addObserver(
+        forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+      ) { [weak self] _ in
+        MainActor.assumeIsolated { self?.offerKeyboard?() }
+      }
+    }
+    offerKeyboard?()
   }
 
   private func teardownRightClickMonitor() {
@@ -484,6 +516,7 @@ final class ChromiumPageContainerView: NSView {
   }
 
   func dismantle() {
+    offerKeyboard = nil
     teardownRightClickMonitor()
     let owned = retainedPages.filter { $0.value.superview === self }
     Self.live.remove(self)

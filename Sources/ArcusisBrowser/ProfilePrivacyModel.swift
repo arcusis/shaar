@@ -306,7 +306,7 @@ final class ProfilePrivacyModel {
       return
     } catch {
       guard !Task.isCancelled else { return }
-      if error is ProfilePermissionDataError {
+      if error is ProfilePermissionDataError || error is ARCDataClearingError {
         failure = error.localizedDescription
       } else {
         failure = failureMessage.map(SettingsL10n.string) ?? error.localizedDescription

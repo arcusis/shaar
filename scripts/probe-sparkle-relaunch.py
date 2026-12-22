@@ -5,9 +5,9 @@
 
 """Prove that Sparkle's Install and Relaunch quits a running Shaar and launches the update.
 
-The runner installs a disposable copy of an engine-bundled Shaar.app as the old version,
-serves a signed newer copy from a loopback appcast, and launches the old app with a
-probe-only Sparkle user driver (scripts/sparkle_relaunch_driver.m) that chooses Install
+The runner installs a disposable copy of the test app (scripts/build-relaunch-test-app.sh) as
+the old version, serves a signed newer copy from a loopback appcast, and launches the old app
+with a probe-only Sparkle user driver (scripts/sparkle_relaunch_driver.m) that chooses Install
 Update and then Install and Relaunch. Each case then requires, without any external kill:
 
 - the old process exits within the bound after Install and Relaunch;
@@ -27,7 +27,8 @@ confirmation fails too.
 
 The fixtures use the engine-preview bundle identifier because only that identity honours
 ShaarDataFolderName, so the run never touches a real profile. A unique data folder, fixture
-Ed25519 key, low build numbers and the mock keychain keep each run isolated. The preference
+Ed25519 key, low build numbers and the mock keychain keep each run isolated. Only an app with the
+bridge's verification setting has the mock keychain, so the runner refuses any other. The preference
 domain and the folders a run creates are journalled first and restored afterwards; a run that
 was killed is cleaned up by the next one. Each case has one deadline and the whole run a budget, enforced
 by an alarm. Windows stay hidden. Stdlib only.
@@ -59,6 +60,9 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER_SOURCE = ROOT / "scripts/sparkle_relaunch_driver.m"
 SESSION_FIXTURE = ROOT / "Tests/Fixtures/Upgrade/session-v4.json"
+TEST_APP = ROOT / "build/Shaar Relaunch Test.app"
+# The bridge contains these names only when it was built with its verification setting.
+TEST_BUILD_NAMES = (b"ShaarUseMockKeychain", b"SHAAR_ENGINE_TESTING")
 FIXTURE_IDENTIFIER = "com.arcusis.browser.engine-preview"
 SPARKLE_NAMESPACE = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 OLD_BUILD, NEW_BUILD = 1, 2
@@ -151,6 +155,17 @@ def run(arguments: list[str], **options) -> str:
     return subprocess.run(arguments, check=True, capture_output=True, text=True, **options).stdout
 
 
+def executable_path(app: Path) -> Path:
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    return app / "Contents/MacOS" / info["CFBundleExecutable"]
+
+
+def uses_mock_keychain(app: Path) -> bool:
+    """Whether the app was built with the setting that lets it use the mock keychain."""
+    program = executable_path(app).read_bytes()
+    return all(name in program for name in TEST_BUILD_NAMES)
+
+
 def fixture_info(info: dict, *, build: int, public_key: str, data_folder: str) -> dict:
     """The Info.plist of one fixture bundle; only these keys differ from the source bundle."""
     return {
@@ -169,9 +184,8 @@ def fixture_info(info: dict, *, build: int, public_key: str, data_folder: str) -
         "SUVerifyUpdateBeforeExtraction": True,
         "SUShowReleaseNotes": False,
         "NSAppTransportSecurity": {"NSAllowsArbitraryLoads": True},
-        # The relaunched app starts through Launch Services, so the mock keychain request
-        # travels in the bundle rather than the runner's environment.
-        "LSEnvironment": {"SHAAR_ENGINE_TESTING": "1"},
+        # Both copies ask for the mock keychain themselves: Launch Services starts the new one.
+        "ShaarUseMockKeychain": True,
     }
 
 
@@ -654,10 +668,9 @@ def run_probe(old_app: Path, new_app: Path, evidence: Path, exit_bound: float,
             write_preference("SUHasLaunchedBefore", "-bool", "YES")
             # An update relaunch must never stop at the Cmd-Q confirmation.
             write_preference("settingsWarnBeforeQuit", "-bool", "YES")
-            executable = installed / "Contents/MacOS" / plistlib.loads(
-                (installed / "Contents/Info.plist").read_bytes())["CFBundleExecutable"]
+            executable = executable_path(installed)
             environment = dict(os.environ, DYLD_INSERT_LIBRARIES=str(library),
-                               SHAAR_RELAUNCH_PROBE_LOG=str(log), SHAAR_ENGINE_TESTING="1",
+                               SHAAR_RELAUNCH_PROBE_LOG=str(log),
                                SHAAR_RELAUNCH_PROBE_INTERFACE=interface)
             if guarded:
                 environment["SHAAR_RELAUNCH_PROBE_ACTIVATE"] = "1"
@@ -774,8 +787,8 @@ def run_case(case: str, options, old_app: Path, new_app: Path, evidence: Path,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--app", type=Path, default=ROOT / "build/Shaar.app",
-                        help="engine-bundled Shaar.app installed as the old version")
+    parser.add_argument("--app", type=Path, default=TEST_APP,
+                        help="test app installed as the old version")
     parser.add_argument("--new-app", type=Path,
                         help="bundle served as the update (default: the --app bundle)")
     parser.add_argument("--evidence", type=Path)
@@ -805,6 +818,9 @@ def main() -> int:
     for app in (old_app, new_app):
         if not (app / "Contents/Frameworks/Chromium Framework.framework").is_dir():
             parser.error(f"not an engine-bundled Shaar.app: {app}")
+        if not uses_mock_keychain(app):
+            parser.error(f"this app would use the login keychain: {app}; "
+                         "build the test app with scripts/build-relaunch-test-app.sh")
     running = subprocess.run(["lsappinfo", "find", f"bundleid={FIXTURE_IDENTIFIER}"],
                              capture_output=True, text=True).stdout.strip()
     if running:

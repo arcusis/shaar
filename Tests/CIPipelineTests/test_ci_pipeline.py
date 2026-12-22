@@ -1488,6 +1488,16 @@ class SwiftCoverageTests(unittest.TestCase):
     def test_split_products_cover_every_package_test_target(self):
         targets = re.findall(r'\.testTarget\(\s*name:\s*"([^"]+)"', (ROOT / "Package.swift").read_text())
         self.assertCountEqual(STAGES.SPLIT_TEST_TARGETS, targets)
+        self.assertEqual(STAGES.manifest_test_targets(ROOT), tuple(targets))
+
+    def test_coverage_executables_accepts_base_manifest_subset_of_split_targets(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            products = Path(temporary)
+            executable = products / "BrowserCoreTests.xctest/Contents/MacOS/BrowserCoreTests"
+            executable.parent.mkdir(parents=True)
+            executable.touch()
+            found = STAGES.coverage_executables(products, split_targets=("BrowserCoreTests",))
+            self.assertEqual(found, [executable])
 
     def test_coverage_merges_every_profile_and_exports_each_product_once(self):
         for targets in (("ArcusisBrowserPackageTests",), STAGES.SPLIT_TEST_TARGETS):
@@ -1561,6 +1571,11 @@ class SwiftCoverageTests(unittest.TestCase):
                                  STAGES.ATOMIC_COVERAGE_COUNTERS)
         self.assertIn("-instrprof-atomic-counter-update-all", STAGES.ATOMIC_COVERAGE_COUNTERS)
         self.assertIn("-fprofile-update=atomic", STAGES.ATOMIC_COVERAGE_COUNTERS)
+
+    def test_tests_with_a_time_limit_of_their_own_run_alone(self):
+        for name in ("workspaceFavoritePageValidationScalesWithSpaces", "workspaceSpaceDefinitionValidationScalesWithSpaces",
+                     "htmlBookmarkScannerHandlesLargeAdversarialUnclosedInput"):
+            self.assertIn(name, STAGES.SERIAL_TIMING_TESTS)
 
     def test_serial_timing_tests_exist_once_in_the_swift_sources(self):
         sources = "\n".join(path.read_text() for path in (ROOT / "Tests").rglob("*.swift"))

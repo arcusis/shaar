@@ -149,7 +149,7 @@ struct BrowserWindow: View {
       if store.commandIsOpen {
         Color.black.opacity(0.16)
           .ignoresSafeArea()
-          .onTapGesture { store.dismissCommand() }
+          .allowsHitTesting(false)
           .transition(.opacity)
       }
 
@@ -245,9 +245,9 @@ struct BrowserWindow: View {
       }
       if !isOpen && store.pageFind == nil {
         if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {
-          DispatchQueue.main.async { privatePage.focusPage(id) }
+          focusPageAfterCommand(id) { privatePage.focusPage(id) }
         } else if let engine = store.engine, let id = store.session.selectedPage?.tab.id {
-          DispatchQueue.main.async { engine.focusPage(id) }
+          focusPageAfterCommand(id) { engine.focusPage(id) }
         } else {
           pageIsFocused = true
         }
@@ -493,6 +493,7 @@ struct BrowserWindow: View {
     let anchor = UnitPoint(
       x: centerX / max(size.width, 1), y: frame.midY / max(size.height, 1))
     return CommandPanel(store: store, resultsHeight: resultsHeight)
+      .background { CommandPanelClickMonitor(store: store) }
       .frame(width: frame.width)
       .fixedSize(horizontal: false, vertical: true)
       .position(x: centerX, y: frame.midY)
@@ -502,12 +503,21 @@ struct BrowserWindow: View {
       .transition(.scale(scale: 0.94, anchor: anchor).combined(with: .opacity))
   }
 
+  /// Gives the page the keyboard, unless the click that closed the panel went to the developer
+  /// tools docked beside it.
+  private func focusPageAfterCommand(_ id: UUID, focus: @escaping @MainActor () -> Void) {
+    DispatchQueue.main.async {
+      guard !ChromiumPageContainerView.dockedToolsHaveKeyboard(for: id) else { return }
+      focus()
+    }
+  }
+
   private func dismissLibraryDrawerAndFocusPage() {
     store.closeLibraryDrawer()
     if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {
       privatePage.focusPage(id)
     } else if let engine = store.engine, let id = store.session.selectedPage?.tab.id {
-      engine.runtime.focusTabID(id.uuidString)
+      engine.focusPage(id)
     } else {
       pageIsFocused = true
     }

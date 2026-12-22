@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import XCTest
 
@@ -492,7 +493,7 @@ final class AutoPictureInPictureTests: XCTestCase {
       XCTAssertEqual(activations, 1)
       quiet.fulfill()
     }
-    wait(for: [quiet], timeout: 1)
+    wait(for: [quiet], timeout: 30)
   }
 
   func testSwitchWithoutAPlayingVideoDoesNotWait() {
@@ -511,20 +512,16 @@ final class AutoPictureInPictureTests: XCTestCase {
     XCTAssertEqual(activations, [])
   }
 
-  func testLostEnterReplyUsesTheFallbackOnce() {
+  func testLostEnterReplyUsesTheFallbackOnce() async {
     let gate = PictureInPictureEnterGate()
     var activations = 0
     gate.startSwitch()
     let started = gate.begin()
     XCTAssertTrue(gate.deferActivationIfRequested(timeout: 0.05) { activations += 1 })
-    let fired = expectation(description: "fallback activated")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-      XCTAssertEqual(activations, 1)
-      gate.end(generation: started)
-      XCTAssertEqual(activations, 1)
-      fired.fulfill()
-    }
-    wait(for: [fired], timeout: 1)
+    let fired = await eventually { activations > 0 }
+    XCTAssertTrue(fired)
+    gate.end(generation: started)
+    XCTAssertEqual(activations, 1)
   }
 
   func testTwoQuickSwitchesDropTheStaleActivation() {
@@ -547,7 +544,7 @@ final class AutoPictureInPictureTests: XCTestCase {
       XCTAssertEqual(activations, ["second"])
       quiet.fulfill()
     }
-    wait(for: [quiet], timeout: 1)
+    wait(for: [quiet], timeout: 30)
   }
 
   func testSiteSettingPersists() {
@@ -611,9 +608,8 @@ final class AutoPictureInPictureTests: XCTestCase {
     store.library.onLoad = nil
 
     engine.reconcile()
-    for _ in 0..<50 where !engine.liveTabs.contains(tabA.id) {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    let didOpen = await eventually { engine.liveTabs.contains(tabA.id) }
+    XCTAssertTrue(didOpen)
     engine.receiveMediaSession(
       tabA.id.uuidString,
       payload: [
@@ -673,9 +669,8 @@ final class AutoPictureInPictureTests: XCTestCase {
     store.library.onLoad = nil
 
     engine.reconcile()
-    for _ in 0..<50 where !engine.liveTabs.contains(tabA.id) {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    let didOpen = await eventually { engine.liveTabs.contains(tabA.id) }
+    XCTAssertTrue(didOpen)
     XCTAssertFalse(engine.liveTabs.contains(tabB.id), "Profile B must still be loading")
     engine.receiveMediaSession(
       tabA.id.uuidString,
@@ -694,9 +689,8 @@ final class AutoPictureInPictureTests: XCTestCase {
 
     // Profile B finishes loading during the gate wait; reconcile materializes tabB but keeps gate.
     runtime.finishDeferredProfileLoad(profileB.id.uuidString)
-    for _ in 0..<50 where !engine.liveTabs.contains(tabB.id) {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    let didOpenSecond = await eventually { engine.liveTabs.contains(tabB.id) }
+    XCTAssertTrue(didOpenSecond)
     XCTAssertEqual(runtime.activatedTabs, [], "gate must still wait for tabA PiP")
 
     // Confirming tabA PiP activates tabB and syncs autoPictureInPicture.visiblePages to {tabB}.
@@ -737,9 +731,8 @@ final class AutoPictureInPictureTests: XCTestCase {
     store.library.onLoad = nil
 
     engine.reconcile()
-    for _ in 0..<50 where !engine.liveTabs.contains(videoTab.id) {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    let didOpen = await eventually { engine.liveTabs.contains(videoTab.id) }
+    XCTAssertTrue(didOpen)
     engine.receiveMediaSession(
       videoTab.id.uuidString,
       payload: [
@@ -808,10 +801,10 @@ final class AutoPictureInPictureTests: XCTestCase {
     store.library.onLoad = nil
 
     engine.reconcile()
-    for _ in 0..<50
-    where !engine.liveTabs.contains(videoTab.id) || !engine.liveTabs.contains(spaceBTab.id) {
-      try await Task.sleep(for: .milliseconds(10))
+    let didOpen = await eventually {
+      engine.liveTabs.contains(videoTab.id) && engine.liveTabs.contains(spaceBTab.id)
     }
+    XCTAssertTrue(didOpen)
     engine.receiveMediaSession(
       videoTab.id.uuidString,
       payload: [

@@ -94,6 +94,54 @@ struct CommandPanelClickTests {
     #expect(fixture.store.commandIsOpen)
   }
 
+  @Test func theClickThatBringsTheWindowForwardKeepsThePanel() async throws {
+    let fixture = try PanelClickFixture()
+    defer { fixture.window.close() }
+    let monitor = try await fixture.openPanel()
+    let point = fixture.edge(of: fixture.pages[0])
+
+    fixture.window.hasKeyboard = false
+    monitor.closePanel(for: try fixture.event(.leftMouseDown, at: point))
+    #expect(fixture.store.commandIsOpen)
+
+    // After another app was in front, the window is key again before its click arrives.
+    let click = try fixture.event(.leftMouseDown, at: point)
+    fixture.takeKeyboard()
+    monitor.closePanel(for: click)
+    #expect(fixture.store.commandIsOpen)
+
+    monitor.closePanel(for: try fixture.event(.leftMouseDown, at: point))
+    #expect(!fixture.store.commandIsOpen)
+  }
+
+  @Test func theTitleBarAndTheWindowButtonsKeepThePanel() async throws {
+    let fixture = try PanelClickFixture()
+    defer { fixture.window.close() }
+    let monitor = try await fixture.openPanel()
+    let dragArea = try #require(fixture.titleBarPoints { $0 is WindowDragView }.first)
+    let button = try #require(fixture.window.standardWindowButton(.closeButton))
+    let frame = button.convert(button.bounds, to: nil)
+
+    for point in [
+      dragArea, NSPoint(x: frame.midX, y: frame.midY),
+      NSPoint(x: 1, y: fixture.window.frame.midY),
+    ] {
+      monitor.closePanel(for: try fixture.event(.leftMouseDown, at: point))
+      #expect(fixture.store.commandIsOpen)
+    }
+  }
+
+  @Test func toolbarControlsAndTheSidebarCloseThePanel() async throws {
+    let fixture = try PanelClickFixture()
+    defer { fixture.window.close() }
+    let controls = fixture.titleBarPoints { !($0 is WindowDragView) }
+    for point in [try #require(controls.first), NSPoint(x: 100, y: 300)] {
+      let monitor = try await fixture.openPanel()
+      monitor.closePanel(for: try fixture.event(.leftMouseDown, at: point))
+      #expect(!fixture.store.commandIsOpen)
+    }
+  }
+
   @Test func dockedToolsKeepTheKeyboardTheClickGaveThem() throws {
     let fixture = try PanelClickFixture()
     defer { fixture.window.close() }
@@ -113,7 +161,7 @@ struct CommandPanelClickTests {
 @MainActor
 private final class PanelClickFixture {
   let store: BrowserStore
-  let window: NSWindow
+  let window: PanelClickWindow
   let tabs: [UUID]
   private let session: PrivatePageSession
   private let runtime = PanelClickRuntime()
@@ -135,10 +183,13 @@ private final class PanelClickFixture {
       runtime: runtime, contextID: "context", windowID: "window", firstTabID: tabs[0],
       store: store)
     session.reconcile()
-    window = NSWindow(
-      contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered,
-      defer: false)
+    window = PanelClickWindow(
+      contentRect: NSRect(origin: .zero, size: size),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+      backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
+    window.titleVisibility = .hidden
+    window.titlebarAppearsTransparent = true
     window.contentView = NSHostingView(
       rootView: BrowserWindow(store: store).transaction { $0.disablesAnimations = true })
     window.contentView?.layoutSubtreeIfNeeded()
@@ -169,6 +220,18 @@ private final class PanelClickFixture {
 
   func hit(_ point: NSPoint) -> NSView? { window.contentView?.hitTest(point) }
 
+  /// Points right of the window buttons, in the middle of the title bar.
+  func titleBarPoints(where matches: (NSView) -> Bool) -> [NSPoint] {
+    let y = (window.contentLayoutRect.maxY + size.height) / 2
+    return stride(from: 90, to: size.width - 20, by: 4).map { NSPoint(x: $0, y: y) }
+      .filter { hit($0).map(matches) == true }
+  }
+
+  func takeKeyboard() {
+    window.hasKeyboard = true
+    NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+  }
+
   func pageHits() -> [NSPoint] {
     let columns = stride(from: 5, to: size.width, by: 30)
     let rows = stride(from: 5, to: size.height, by: 30)
@@ -179,10 +242,17 @@ private final class PanelClickFixture {
   func event(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
     try #require(
       NSEvent.mouseEvent(
-        with: type, location: point, modifierFlags: [], timestamp: 0,
-        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1,
-        pressure: 1))
+        with: type, location: point, modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
   }
+}
+
+/// Never shown; it only says that it has the keyboard.
+private final class PanelClickWindow: NSWindow {
+  var hasKeyboard = true
+
+  override var isKeyWindow: Bool { hasKeyboard }
 }
 
 private final class PanelClickPage: NSView {

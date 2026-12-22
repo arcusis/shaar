@@ -113,17 +113,21 @@ extension AgentMCPResults {
     if error.code == .profileDisabled || error.code == .profileNotFound {
       return AgentProfileSelectionError.profileUnavailableWireError
     }
+    let details = AgentMCPTrustedFields.select(from: error.details.map(JSONValue.object))
     let error = error.sanitizedForWire()
-    let hint = error.hint ?? ""
-    guard effect(of: error) != nil, !hint.contains(doNotRepeatHint) else { return error }
+    var hint = error.hint
+    if effect(in: details) != nil, hint?.contains(doNotRepeatHint) != true {
+      hint = [hint, doNotRepeatHint].compactMap { $0 }.joined(separator: " ")
+    }
     return AgentRPCError(
-      code: error.code, message: error.message, retryable: error.retryable,
-      hint: hint.isEmpty ? doNotRepeatHint : "\(hint) \(doNotRepeatHint)", details: error.details)
+      code: error.code, message: error.message, retryable: error.retryable, hint: hint,
+      details: details.isEmpty ? nil : details)
   }
 
   private static func text(of error: AgentRPCError) -> String {
-    let effect = effect(of: error)
-    let state = effect == nil ? nil : error.details?["currentState"]?.stringValue
+    let details = error.details ?? [:]
+    let effect = effect(in: details)
+    let state = effect == nil ? nil : details["currentState"]?.stringValue
     return [
       "[\(error.code.rawValue)] \(error.message)",
       effect.map { "performed: \($0)" },
@@ -133,8 +137,8 @@ extension AgentMCPResults {
   }
 
   /// `partial` or `yes` if the action reached the page before it failed.
-  private static func effect(of error: AgentRPCError) -> String? {
-    guard let performed = error.details?["performed"]?.stringValue,
+  private static func effect(in details: [String: JSONValue]) -> String? {
+    guard let performed = details["performed"]?.stringValue,
       ["partial", "yes"].contains(performed)
     else { return nil }
     return performed

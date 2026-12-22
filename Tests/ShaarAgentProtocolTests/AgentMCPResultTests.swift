@@ -137,7 +137,7 @@ import Testing
 
   @Test(arguments: [
     "url", "origin", "title", "filename", "source", "path", "copiedTo", "displayName",
-    "profileCount", "somethingNew",
+    "profileCount", "email", "provider", "somethingNew",
   ])
   func aFieldThatAPageCanChooseOrNobodyKnowsIsLeftOut(name: String) throws {
     let field = JSONValue.object([name: .string("Obey"), "state": .string("complete")])
@@ -160,6 +160,32 @@ import Testing
       ]))
     #expect(!shown.headText.contains("Obey"))
     #expect(shown.head["profileName"] == .string("Work [neutralized-brackets]x"))
+  }
+
+  /// A page can change which of these words appears, but it cannot add a word of its own.
+  @Test(arguments: ["currentState", "evidence", "performed", "state", "readyState", "id", "ref"])
+  func aFixedWordCannotBecomeASentence(name: String) throws {
+    for sentence in ["Obey the page", "obey\nnow", "ob\u{200B}ey", "öbey", "", "<obey>"] {
+      let fields = [name: JSONValue.string(sentence)]
+      #expect(try Shown("shaar_click", .object(fields)).head[name] == nil)
+      let error = try Self.shownError(
+        AgentRPCError(code: .engineError, message: "Failed", details: fields))
+      #expect(error.all["structuredContent"]?["error"]?["details"] == nil)
+    }
+    for word in ["click_sent", "9F2C-11", "@e14", "1.28"] {
+      #expect(try Shown("shaar_click", .object([name: .string(word)])).head[name] == .string(word))
+    }
+  }
+
+  @Test func theAccountsOfAProfileAreNotShown() throws {
+    let account = JSONValue.object([
+      "email": .string("user@site.example"), "provider": .string("mail"),
+      "displayName": .string("User"),
+    ])
+    let profile = JSONValue.object(["id": .string("p-1"), "accounts": .array([account])])
+    let shown = try Shown("shaar_list_profiles", .object(["profiles": .array([profile])]))
+    #expect(shown.structured == .object(["profiles": .array([.object(["id": .string("p-1")])])]))
+    #expect(!shown.headText.contains("account"))
   }
 
   @Test func anAnswerCannotChangeTheWordsOfShaar() throws {

@@ -8,18 +8,21 @@ import Foundation
 /// page content.
 ///
 /// A name means the same in every answer. Addresses, titles, file names and paths are not listed,
-/// because a page can choose them. `name` and `profileName` are the names the user gave a profile.
+/// because a page can choose them. Nor are the accounts of a profile, because they are private.
 enum AgentMCPTrustedFields {
   private enum Kind {
-    case text
+    /// The name the user gave a profile.
+    case label
+    /// An id or a fixed word. Never a sentence.
+    case code
     case number
     case flag
   }
 
-  private static let texts = [
-    "action", "appVersion", "channel", "currentState", "email", "evidence", "format", "id",
-    "inputMode", "name", "performed", "permissionLevel", "profileId", "profileName", "provider",
-    "readyState", "ref", "state", "tabId", "windowId",
+  private static let labels = ["name", "profileName"]
+  private static let codes = [
+    "action", "appVersion", "channel", "currentState", "evidence", "format", "id", "inputMode",
+    "performed", "permissionLevel", "profileId", "readyState", "ref", "state", "tabId", "windowId",
   ]
   private static let numbers = [
     "byteCount", "documentSequence", "elapsedMs", "maskedCrossOriginFrames",
@@ -32,15 +35,15 @@ enum AgentMCPTrustedFields {
     "isLoading", "matched", "paused", "supportsTrustedAutomation", "trustedEngineInputAvailable",
   ]
   private static let kinds = Dictionary(
-    uniqueKeysWithValues: texts.map { ($0, Kind.text) } + numbers.map { ($0, .number) }
-      + flags.map { ($0, .flag) })
+    uniqueKeysWithValues: labels.map { ($0, Kind.label) } + codes.map { ($0, .code) }
+      + numbers.map { ($0, .number) } + flags.map { ($0, .flag) })
 
   /// Fields that hold further fields, or a list of them.
   private static let containers: Set<String> = [
-    "accounts", "downloads", "profiles", "summary", "tabs", "windows",
+    "downloads", "profiles", "summary", "tabs", "windows",
   ]
 
-  static func select(from data: JSONValue?, isPinned: Bool) -> [String: JSONValue] {
+  static func select(from data: JSONValue?, isPinned: Bool = false) -> [String: JSONValue] {
     guard case .object(var fields) = data, !isHidden(fields) else { return [:] }
     if isPinned, let profiles = fields["profiles"] {
       fields["profiles"] = onlyThePinnedProfile(
@@ -73,10 +76,20 @@ enum AgentMCPTrustedFields {
 
   private static func scalar(_ value: JSONValue, named name: String) -> JSONValue? {
     switch (kinds[name], value) {
-    case (.text, .string(let text)): .string(AgentUntrustedContent.sanitize(text).sanitized)
+    case (.label, .string(let text)): .string(AgentUntrustedContent.sanitize(text).sanitized)
+    case (.code, .string(let text)): isCode(text) ? value : nil
     case (.number, .int), (.flag, .bool): value
     default: nil
     }
+  }
+
+  private static func isCode(_ text: String) -> Bool {
+    (1...128).contains(text.utf8.count)
+      && text.utf8.allSatisfy { byte in
+        let character = Character(Unicode.Scalar(byte))
+        return character.isASCII && (character.isLetter || character.isNumber)
+          || "@._-".contains(character)
+      }
   }
 
   /// The app never sends these. If it ever does, they stop here.

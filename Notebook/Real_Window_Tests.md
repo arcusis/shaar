@@ -12,10 +12,10 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `updates`: `update`, `update_window`, `upgrade_retention` (isolated because update cases swap the app bundle)
 - `files`: `upload`, `finder_drops`, `downloads`, `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media`, `sidebar_order` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
 - `opening`: `finder_open_with`, `open_from_other_apps` (the second one makes Shaar the default browser, so it runs last)
-- `windows`: `file_tab_relaunch`, `signin_popups`, `multiple_windows`
+- `windows`: `file_tab_relaunch`, `signin_popups`, `multiple_windows`, `links_and_mini_windows`
 - `tabs`: `launch_shortcuts`, `tab_order`
 - `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`
-- `keyboard`: `popup_keyboard`, `location_answers`
+- `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`
 - `temporary_pages`: one scenario, because it waits until other tabs go to sleep
 - `setup`: `setup_clicks`, `install_notice`
 - `private_commands`: `private_settings`, `private_output`
@@ -71,10 +71,11 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 
 | Scenario | Issues | Expected in 0.3.4 |
 | --- | --- | --- |
-| `finder_open_with`, `open_from_other_apps` | #4030, #3993, #4060 | An alert says that Shaar cannot open the file. Open With does not list Shaar for a PDF. |
+| `finder_open_with`, `open_from_other_apps` | #4030, #3993, #4060, #4035 | An alert says that Shaar cannot open the file. Open With does not list Shaar for a PDF. Settings shows an error although Shaar became the default browser. |
 | `file_tab_relaunch` | #4030, #3993 | Tabs with local files cannot be opened, so they cannot return after a relaunch. |
 | `signin_popups` | #3949, #4063 | The sign-in window is as large as a browser window, and the first typing does not reach it. |
 | `multiple_windows` | #3994 | Nothing fails in 0.3.4. It guards the tabs, shortcuts and return of two windows. |
+| `links_and_mini_windows` | #4031, #4032 | A link that starts Shaar opens behind the browser window. The page of a closed Mini window keeps running. |
 | `launch_shortcuts` | #4083 | Shortcuts pressed during the launch animation do nothing. Opening its tabs can lose a typed address (#4026). |
 | `tab_order` | #4086 | Control-Tab follows the sidebar after some launches and the last used tab after others. |
 | `command_panel_clicks` | #4097 | The first click only closes the command panel. |
@@ -82,8 +83,9 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `panel_return` | #4097 | A click beside the open panel only closes it. After a return by a click, typing goes to the panel. |
 | `popup_keyboard` | #4063 | A popup that the user opened gets no typing until it is clicked. |
 | `location_answers` | #4025 | After Don't Allow in the macOS question about location, the keyboard is lost. |
+| `page_keyboard` | #4033, #4034, #3994 | Shift-Command-Delete does nothing while a page has the keyboard, and Paste and Match Style is off. Command-F works. |
 | `temporary_pages` | #4081 | The tab closes at once. |
-| `setup_clicks` | #4082 | A click a few points beside a button does nothing. One click on Skip Setup in the inactive window works. |
+| `setup_clicks` | #4082, #4004 | A click a few points beside a button does nothing. One click on a control in the inactive window works. The green panel ends below the title bar. |
 | `install_notice` | #4085 | The open sheet and an ended request say nothing. |
 | `private_settings` | #4084 | Settings cannot be opened. |
 | `private_output` | #4098 | Print and Save Page As are off. |
@@ -101,6 +103,10 @@ Command-Backtick changes windows in `panel_typing`. `panel_return` comes back wi
 Hosted Macs have Reduce Motion on, and the launch animation then ends after 2 seconds instead of 8.6. A lost key looks right after so short a wait. `reduce_motion.py` therefore switches the setting off for `launch_shortcuts`, checks that macOS reports it, and puts the old value back. It refuses to run outside GitHub Actions. One case keeps the setting on.
 
 A fix can make a button larger than what is drawn. `setup_clicks` therefore measures its near misses from the text or circle in a picture of the screen, because the accessibility frame grows with the button. Each check records the frame, what is drawn, and the click.
+
+The buttons and the text field of setup accept the click that activates their window by themselves, in 0.3.4 too. No case can therefore show that macOS swallows it. The cases in the inactive window guard this.
+
+A click on a floating video lands on Shaar's own controls above it, which leave the keyboard with the browser window. A floating document does take the keyboard. `tab_order` presses Control-Tab after a click on each. In 0.3.4 no floating document appears (#3947), so that case fails there.
 
 macOS asks for Bluetooth once per app, and `payments` refuses that question. `no macOS prompt on page load` in `permissions` runs later and opens no page that asks, so it cannot show #3983. `bluetooth_question` therefore makes macOS forget the answer before each case, on GitHub Actions only.
 

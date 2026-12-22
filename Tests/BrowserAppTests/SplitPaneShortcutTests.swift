@@ -12,7 +12,7 @@ import Testing
 
 /// macOS keeps the mouse-up of a drag, so the other Split View pane is selected a moment after the
 /// drop. A shortcut in that moment belongs to the pane with the drag.
-@Suite(.serialized) @MainActor
+@Suite(.serialized, .mouseUpTurn) @MainActor
 struct SplitPaneShortcutTests {
   @Test func closeTabAfterADropClosesThePageWithTheDrag() throws {
     let fixture = try SplitShortcutFixture()

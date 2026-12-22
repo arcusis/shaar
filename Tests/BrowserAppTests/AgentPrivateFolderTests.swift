@@ -85,6 +85,16 @@
       try place.lock().close()
     }
 
+    /// Another program can delete a file at the moment between its opening and its check.
+    @Test func aFileThatIsDeletedWhileItOpensCountsAsMissing() throws {
+      let folder = try AgentPrivateFolder(at: place.root)
+      let deleted = try folder.openForAppending("lock", maxBytes: .max)
+      try FileManager.default.removeItem(at: place.file)
+      // This path opens the deleted file once more.
+      let again = "/dev/fd/\(deleted.fileDescriptor)"
+      #expect(try folder.openForReading(again, maxBytes: .max) == nil)
+    }
+
     /// Whoever waited for it would otherwise hold the lock of a file that is gone, and the next one
     /// that of a new file.
     @Test func aFileThatWasDeletedMeanwhileLocksNobodyOut() throws {

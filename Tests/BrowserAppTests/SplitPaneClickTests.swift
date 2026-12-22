@@ -12,7 +12,7 @@ import Testing
 @testable import ArcusisBrowser
 
 /// One click selects the other pane of a split and reaches its page (#4114).
-@Suite(.serialized) @MainActor
+@Suite(.serialized, .mouseUpTurn) @MainActor
 struct SplitPaneClickTests {
   @Test func theFirstClickInTheOtherPaneReachesItsPage() async throws {
     let fixture = try SplitClickFixture()

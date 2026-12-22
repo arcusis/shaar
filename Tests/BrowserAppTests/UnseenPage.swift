@@ -30,12 +30,17 @@ import SwiftUI
   let host: NSView
   private let window: NSWindow
 
-  init(_ view: some View, size: NSSize, appearance: NSAppearance.Name = .aqua) {
+  init(
+    _ view: some View, size: NSSize, appearance: NSAppearance.Name = .aqua,
+    in ownWindow: NSWindow? = nil
+  ) {
     // SwiftUI describes its elements only while something asks for them.
     NSApplication.shared.accessibilitySetValue(true, forAttribute: Self.assistiveAccess)
-    window = NSWindow(
-      contentRect: NSRect(origin: .zero, size: size), styleMask: [], backing: .buffered,
-      defer: false)
+    window =
+      ownWindow
+      ?? NSWindow(
+        contentRect: NSRect(origin: .zero, size: size), styleMask: [], backing: .buffered,
+        defer: false)
     window.isReleasedWhenClosed = false
     window.appearance = NSAppearance(named: appearance)
     host = NSHostingView(rootView: view)

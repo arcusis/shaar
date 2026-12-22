@@ -50,6 +50,7 @@
           fileURLWithPath: "/private/tmp/sh-\(UUID().uuidString.prefix(8).lowercased())")
         var configuration = AgentControlServer.Configuration(
           socketURL: folder.appendingPathComponent("s/ctl.sock"))
+        configuration.limits = AgentConnectionTests.endlessLimits
         change(&configuration)
         server = AgentControlServer(
           configuration: configuration, verifier: verifier,
@@ -80,69 +81,71 @@
       }
 
       /// `nil` if Shaar hung up without a greeting.
-      func enter() throws -> OtherEnd? {
+      func enter() async throws -> OtherEnd? {
         let other = try connect()
-        guard let greeting = try other.read(AgentGreeting.self) else { return nil }
+        guard let greeting = try await other.read(AgentGreeting.self) else { return nil }
         other.accept(greeting)
         return other
       }
 
-      func ask(_ other: OtherEnd) throws -> Bool {
-        try other.send(AgentRPCRequest(id: .int(1), method: .tabs))
-        return try other.read(AgentRPCResponse.self)?.ok == true
+      func ask(_ other: OtherEnd) async throws -> Bool {
+        try await other.send(AgentRPCRequest(id: .int(1), method: .tabs))
+        return try await other.read(AgentRPCResponse.self)?.ok == true
       }
 
-      func eventually(_ holds: () -> Bool) -> Bool {
-        for _ in 0..<1_000 {
-          if holds() { return true }
-          usleep(5_000)
+      /// The limit only keeps a broken test from waiting forever.
+      func eventually(_ holds: () -> Bool) async throws -> Bool {
+        let limit = ContinuousClock.now + .seconds(60)
+        while !holds() {
+          guard ContinuousClock.now < limit else { return false }
+          try await Task.sleep(for: .milliseconds(5))
         }
-        return false
+        return true
       }
     }
 
-    @Test func aCallerIsAnsweredAndItsEndIsNoted() throws {
+    @Test func aCallerIsAnsweredAndItsEndIsNoted() async throws {
       let place = try Place()
-      var other = try place.enter()
-      #expect(try place.ask(#require(other)))
+      var other = try await place.enter()
+      #expect(try await place.ask(#require(other)))
       #expect(place.server.connectionCount == 1)
       #expect(place.hungUp.value == 0)
       other = nil
-      #expect(place.eventually { place.server.connectionCount == 0 })
-      #expect(place.eventually { place.hungUp.value == 1 })
+      #expect(try await place.eventually { place.server.connectionCount == 0 })
+      #expect(try await place.eventually { place.hungUp.value == 1 })
     }
 
-    @Test func whoSaysNothingUsesOnlyAFewPlaces() throws {
+    @Test func whoSaysNothingUsesOnlyAFewPlaces() async throws {
       let place = try Place { $0.silentConnections = 2 }
       place.verifier.nextCallers(are: Self.proven)
-      let silent = [try place.enter(), try place.enter()]
-      #expect(try place.enter() == nil)
-      #expect(try place.ask(#require(silent[0])))
-      let next = try #require(try place.enter())
-      #expect(try place.ask(next))
+      let silent = [try await place.enter(), try await place.enter()]
+      #expect(try await place.enter() == nil)
+      #expect(try await place.ask(#require(silent[0])))
+      let next = try #require(try await place.enter())
+      #expect(try await place.ask(next))
     }
 
-    @Test func callersWithoutAProvenNameDoNotShutOutOthers() throws {
+    @Test func callersWithoutAProvenNameDoNotShutOutOthers() async throws {
       let place = try Place { $0.unprovenConnections = 1 }
-      let first = try #require(try place.enter())
-      #expect(try place.ask(first))
-      #expect(try place.enter() == nil)
+      let first = try #require(try await place.enter())
+      #expect(try await place.ask(first))
+      #expect(try await place.enter() == nil)
       place.verifier.nextCallers(are: Self.proven)
-      let proven = try #require(try place.enter())
-      #expect(try place.ask(proven))
+      let proven = try #require(try await place.enter())
+      #expect(try await place.ask(proven))
     }
 
-    @Test func thereIsAMostForEverybody() throws {
+    @Test func thereIsAMostForEverybody() async throws {
       let place = try Place { $0.connections = 2 }
       place.verifier.nextCallers(are: Self.proven)
-      let guests = [try place.enter(), try place.enter()].compactMap { $0 }
+      let guests = [try await place.enter(), try await place.enter()].compactMap { $0 }
       #expect(guests.count == 2)
-      for guest in guests { #expect(try place.ask(guest)) }
-      #expect(try place.enter() == nil)
+      for guest in guests { #expect(try await place.ask(guest)) }
+      #expect(try await place.enter() == nil)
     }
 
     /// An MCP server opens a connection for each of the eight calls it makes at once.
-    @Test func eightCallsOfOurToolAtOnceAreCarriedOutTogether() throws {
+    @Test func eightCallsOfOurToolAtOnceAreCarriedOutTogether() async throws {
       let running = Count()
       let place = try Place(handler: { _, request, _ in
         running.add()
@@ -154,11 +157,11 @@
       place.verifier.nextCallers(are: Self.ourTool)
       let calls = try (1...8).map { _ in try place.connect() }
       for (id, call) in calls.enumerated() {
-        let greeting = try call.read(AgentGreeting.self)
+        let greeting = try await call.read(AgentGreeting.self)
         call.accept(try #require(greeting, "Call \(id + 1) was turned away"))
       }
-      for call in calls { try call.send(AgentRPCRequest(id: .int(1), method: .tabs)) }
-      for call in calls { #expect(try call.read(AgentRPCResponse.self)?.ok == true) }
+      for call in calls { try await call.send(AgentRPCRequest(id: .int(1), method: .tabs)) }
+      for call in calls { #expect(try await call.read(AgentRPCResponse.self)?.ok == true) }
       #expect(running.value == 8)
     }
 
@@ -189,7 +192,7 @@
             try await tool.send(
               AgentRPCRequest(
                 id: .int(Int64(number)), method: .fill, params: ["value": .int(Int64(number))]),
-              timeout: .seconds(10))
+              timeout: .seconds(60))
           }
         }
         return try await group.reduce(into: []) { $0.append($1) }
@@ -201,7 +204,7 @@
       }
     }
 
-    @Test func stoppingCutsEverybodyOffAtOnce() throws {
+    @Test func stoppingCutsEverybodyOffAtOnce() async throws {
       let started = DispatchSemaphore(value: 0)
       let stopped = DispatchSemaphore(value: 0)
       let place = try Place(handler: { _, request, isStillTheSame in
@@ -210,18 +213,18 @@
         if Task.isCancelled, !isStillTheSame() { stopped.signal() }
         return .success(id: request.id)
       })
-      let working = try #require(try place.enter())
-      try working.send(AgentRPCRequest(id: .int(1), method: .tabs))
-      #expect(started.wait(timeout: .now() + 10) == .success)
+      let working = try #require(try await place.enter())
+      try await working.send(AgentRPCRequest(id: .int(1), method: .tabs))
+      #expect(try await started.arrives())
       let path = try #require(place.server.socketPath)
       place.server.stop()
-      #expect(stopped.wait(timeout: .now() + 10) == .success)
-      #expect(try working.isClosed())
+      #expect(try await stopped.arrives())
+      #expect(try await working.isClosed())
       #expect(place.server.socketPath == nil)
       #expect(!FileManager.default.fileExists(atPath: path))
-      #expect(place.eventually { place.server.connectionCount == 0 })
+      #expect(try await place.eventually { place.server.connectionCount == 0 })
       try place.server.start()
-      #expect(try place.enter() != nil)
+      #expect(try await place.enter() != nil)
     }
   }
 #endif

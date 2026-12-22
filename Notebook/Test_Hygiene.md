@@ -6,9 +6,9 @@ Unit stage (`scripts/ci-stage.py`, `test_commands`) runs three Swift passes, eac
 
 - `tests` runs Swift Testing in parallel (XCTest stays sequential) and skips the isolated focus test, the serial timing tests and every test whose name contains `Benchmark`.
 - `isolated-focus` runs the SwiftUI first-responder test in its own process, and the commit hook does the same. All windows of a process share one text field editor, and `WindowTextFieldFocusAnchor` takes the keyboard back only in the key window. The window in this test is never key, so next to `TextFieldFocusHandoffTests` it failed every time, with 40 turns of waiting and with 400 ([#4115](https://github.com/arcusis/shaar/issues/4115)).
-- `serial-timing` runs `SERIAL_TIMING_TESTS` alone. They compare two wall-clock timings, so other tests must not share the machine. The pass sets `SPEEDUP_BENCHMARK=1`, so the ratio assertions run only there (`BrowserTestEnvironment.assertsSpeedupRatios`). Each pass with an expected case list fails if it did not run exactly those cases once. A new timing-ratio test belongs in that tuple.
+- `serial-timing` runs `SERIAL_TIMING_TESTS` alone. They assert a time or compare two, so other tests must not share the machine: `workspaceFavoritePageValidationScalesWithSpaces` normally measures a ratio of 6 to 11, and reached 24.8 against its limit of 24 next to the whole suite (merge queue run 50960232574). The commit hook also leaves these tests out of its main run and runs them one by one afterwards, together with the focus test. The pass in CI sets `SPEEDUP_BENCHMARK=1`, so the assertions behind `BrowserTestEnvironment.assertsSpeedupRatios` run only there; the two workspace ratios and the ten second limit of the bookmark scanner are asserted in the hook too. Each pass with an expected case list fails if it did not run exactly those cases once. A new test that asserts a time belongs in that tuple (`scripts/ci_support.py`).
 
-Benchmarks only print timings. Run them with `swift test --filter Benchmark`; add `SPEEDUP_BENCHMARK=1` to assert their speedup ratios; every wall-clock ratio assertion sits behind that flag. The sanitizer stage still runs `--no-parallel`.
+Benchmarks only print timings. Run them with `swift test --filter Benchmark`; add `SPEEDUP_BENCHMARK=1` to assert their speedup ratios; their ratio assertions sit behind that flag. The sanitizer stage still runs `--no-parallel`.
 
 Render-only tests that write PNGs and assert nothing are gated by `SidebarVisualCaptureSupport.enabled` (`ARCUSIS_SIDEBAR_VISUAL_CI=1` on hosted macOS). They are not in `VISUAL_FILTERS`, so they only run when added there or filtered explicitly; do not read a green unit stage as visual proof.
 
@@ -36,5 +36,7 @@ Swift Testing starts every test at once by default. About 1900 of the 2800 tests
 - The times printed per test still include the wait for a place, because Swift Testing reports a test as started before it has one.
 - Do not repeat a durable save in a loop in a `@MainActor` test. Each `DurableFileWriter.replace` with a backup flushes to the disk three times; one test with 600 saves held the main actor for 8 to 10 seconds. Write the starting file directly and save once.
 - Wait for the event, not for a number of turns or a time. `TextFieldFocusHandoffTests` looks again each time the first responder of its window changes.
+- Everywhere else use `eventually { condition }` from `Tests/TestSupport/Eventually.swift`. It looks every 10 milliseconds and gives up after 30 seconds, so a slow machine only makes the test longer. `testObserverPublishesInsetsAfterJoiningAWindow` gave the run loop 0.1 seconds, and on a busy runner nothing ran in that time (merge queue run 50975511805).
+- Keep a fixed wait only before a check that something has *not* happened, or where the time itself is part of the test, like the hold of a dragged tab.
 
 Related: [[CI_Pipeline]], [[CI_Run_Time]], [[Test_Coverage]], [[Coverage_Determinism]].

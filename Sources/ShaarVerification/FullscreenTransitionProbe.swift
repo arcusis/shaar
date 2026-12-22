@@ -18,6 +18,9 @@ import Foundation
 /// The page, Chromium, the browser host, its window observers and its fullscreen presentation are
 /// real. The window's AppKit state and its transition are simulated, because a hidden window
 /// never animates.
+///
+/// With `--probe-separate-window` the page gets a window of its own (#4094). That window then gives
+/// the reports, and the browser window is on another Space until the page is back.
 @MainActor
 final class FullscreenTransitionProbe {
   private static let players = ["div", "video", "iframe"]
@@ -30,12 +33,18 @@ final class FullscreenTransitionProbe {
 
   private let runtime: ARCShaarRuntime
   private let host: NativeBrowserHost
-  private let store: BrowserStore
+  private var store: BrowserStore
   private let output: URL
   private let dataRoot: URL
   private let pageURL: URL
+  private let separatesWindow: Bool
+  private let usesMiniWindow: Bool
+  /// The page's own window, from its first fullscreen until it is closed.
+  private var pageWindow: SimulatedFullscreenWindow?
   private var results: [[String: Any]] = []
+  private var returns: [[String: Any]] = []
   private var onScreenWindows = 0
+  private var orderedInWindows = 0
   private var step = "launch"
   private var error: String?
   private var finished = false
@@ -54,6 +63,8 @@ final class FullscreenTransitionProbe {
       PlatformPromptProbeConfiguration.acceptsPageURL(page)
     else { throw Failure("The probe requires an authored loopback page.") }
     pageURL = page
+    usesMiniWindow = arguments.contains("--probe-mini-window")
+    separatesWindow = usesMiniWindow || arguments.contains("--probe-separate-window")
     output = URL(filePath: try value(after: "--probe-output"))
     dataRoot = URL(filePath: try value(after: "--probe-data-dir"), directoryHint: .isDirectory)
     runtime = try ARCShaarRuntime(frameworkURL: framework)
@@ -113,42 +124,92 @@ final class FullscreenTransitionProbe {
     guard let context = host.contexts.values.first(where: { $0.store === store }) else {
       throw Failure("The hidden host has no window.")
     }
+    let place = usesMiniWindow ? try openMiniWindow() : Place(context)
+    store = place.store
     // The hidden presentation does not bind fullscreen, because a hidden window cannot enter it.
-    context.htmlFullscreen.attach(to: context.window)
-    store.bindHTMLFullscreen(context.htmlFullscreen)
-    let window = try SimulatedFullscreenWindow(context.window)
+    place.present(
+      separatesWindow
+        ? HTMLFullscreenWindowController(host: try simulatedWindows(place.pageWindows))
+        : HTMLFullscreenPresentation())
+    let window = try SimulatedFullscreenWindow(place.window)
     for player in Self.players {
       for (departure, arrival) in Self.cases {
         step = "\(player)-\(departure.rawValue)"
         window.arrival = arrival
-        results.append(try await exercise(player, departure, window: window))
+        results.append(try await exercise(player, departure, browser: window, in: place))
+      }
+      if separatesWindow {
+        step = "\(player)-browserWindow"
+        returns.append(try await turnToBrowserWindow(player, browser: window, in: place))
       }
     }
   }
 
+  /// The user swipes from the page's own window to the browser window. The page has to come back
+  /// there without a floating video, although macOS draws the browser window a little later.
+  private func turnToBrowserWindow(
+    _ player: String, browser: SimulatedFullscreenWindow, in place: Place
+  ) async throws -> [String: Any] {
+    let tab = try await open(player, name: step)
+    try await click(tab, "start playback")
+    var report: [String: Any] = ["player": player]
+    report["eligible"] = await wait(seconds: 15) { self.isEligible(tab) }
+    try await click(tab, "enter fullscreen")
+    _ = await wait(seconds: 10) { self.store.isHTMLFullscreen }
+    browser.setOnScreen(true)
+    report["transitioned"] = await wait(seconds: 5) {
+      self.pageWindow.map { $0.entries == 1 && !$0.isAnimating } == true
+    }
+    browser.report(.otherSpace)
+    try await Task.sleep(for: Self.settle)
+    report["beforeSwipe"] = await page(tab)
+
+    browser.report(.covered)
+    pageWindow?.report(.otherSpace)
+    try await Task.sleep(for: .milliseconds(400))
+    browser.report(nil)
+    report["returned"] = await wait(seconds: 5) { place.fullscreen().pageWindow == nil }
+    try await Task.sleep(for: Self.settle)
+    report["afterSwipe"] = await page(tab)
+    report["appFullscreen"] = store.isHTMLFullscreen
+    report["pageIsBack"] = runtime.view(forTabID: tab.uuidString)?.window === place.window
+    try await restore(tab, browser: browser, place.fullscreen())
+    return report
+  }
+
   private func exercise(
-    _ player: String, _ departure: SimulatedDeparture, window: SimulatedFullscreenWindow
+    _ player: String, _ departure: SimulatedDeparture, browser: SimulatedFullscreenWindow,
+    in place: Place
   ) async throws -> [String: Any] {
     var report: [String: Any] = [
       "player": player, "departure": departure.rawValue,
-      "arrivalMilliseconds": window.arrival.rawValue,
+      "arrivalMilliseconds": browser.arrival.rawValue,
     ]
     let tab = try await open(player, name: step)
     try await click(tab, "start playback")
     report["eligible"] = await wait(seconds: 15) { self.isEligible(tab) }
 
-    let entries = window.entries
+    let entries = browser.entries
+    let frame = place.window.frame
+    report["beforeEntry"] = await page(tab)
     try await click(tab, "enter fullscreen")
     report["granted"] = await wait(seconds: 10) { self.store.isHTMLFullscreen }
-    window.setOnScreen(true)
+    browser.setOnScreen(true)
     report["transitioned"] = await wait(seconds: 5) {
-      window.entries == entries + 1 && !window.isAnimating
+      guard self.separatesWindow else {
+        return browser.entries == entries + 1 && !browser.isAnimating
+      }
+      return self.pageWindow.map { $0.entries == 1 && !$0.isAnimating } == true
     }
+    let window = pageWindow ?? browser
+    if separatesWindow { browser.report(.otherSpace) }
     try await Task.sleep(for: Self.settle)
     let held = await page(tab)
     report["afterTransition"] = held
     report["appFullscreen"] = store.isHTMLFullscreen
     report["windowFullscreen"] = window.isFullscreen
+    report["browserWindowUntouched"] =
+      browser.entries == entries && !browser.isFullscreen && place.window.frame == frame
 
     if held["fullscreen"] as? Bool == true {
       window.report(departure)
@@ -159,8 +220,71 @@ final class FullscreenTransitionProbe {
       report["afterDeparture"] = await page(tab)
       window.report(nil)
     }
-    try await restore(tab, window: window)
+    try await restore(tab, browser: browser, place.fullscreen())
+    report["afterReturn"] = await page(tab)
+    report["pageIsBack"] =
+      place.fullscreen().pageWindow == nil
+      && runtime.view(forTabID: tab.uuidString)?.window === place.window
     return report
+  }
+
+  /// The regular or Mini window whose pages go fullscreen.
+  @MainActor
+  private struct Place {
+    let window: NSWindow
+    let store: BrowserStore
+    let pageWindows: FullscreenPageWindows
+    let fullscreen: () -> any HTMLFullscreenPresenting
+    let present: (any HTMLFullscreenPresenting) -> Void
+
+    init(_ context: NativeBrowserContext) {
+      window = context.window
+      store = context.store
+      pageWindows = context.pageWindows
+      fullscreen = { context.htmlFullscreen }
+      present = {
+        context.htmlFullscreen = $0
+        $0.attach(to: context.window)
+        context.store.bindHTMLFullscreen($0)
+      }
+    }
+
+    init(_ mini: MiniBrowserController) {
+      window = mini.window
+      store = mini.store
+      pageWindows = mini.pageWindows
+      fullscreen = { mini.htmlFullscreen }
+      present = { mini.presentFullscreen(with: $0) }
+    }
+  }
+
+  private func openMiniWindow() throws -> Place {
+    host.perform(.newMiniWindow)
+    guard let mini = host.miniWindows.values.first else {
+      throw Failure("The host did not open a Mini window.")
+    }
+    return Place(mini)
+  }
+
+  /// The page's own windows, each simulated as soon as the browser makes it.
+  private func simulatedWindows(
+    _ pageWindows: FullscreenPageWindows
+  ) throws -> HTMLFullscreenWindowController.Host {
+    guard runtime.supportsSeparatePageWindow() else {
+      throw Failure("This engine cannot show a page in another window.")
+    }
+    var windows = pageWindows.host
+    let open = windows.openWindow
+    windows.openWindow = { [weak self] in
+      guard let self, let opened = open(),
+        let simulated = try? SimulatedFullscreenWindow(opened.window)
+      else { return nil }
+      simulated.arrival = self.results.count.isMultiple(of: 2) ? .measured : .slow
+      simulated.setOnScreen(true)
+      self.pageWindow = simulated
+      return opened
+    }
+    return windows
   }
 
   /// Each case gets a new tab, so no case inherits another page's picture-in-picture state.
@@ -179,12 +303,24 @@ final class FullscreenTransitionProbe {
   }
 
   /// Returns the window to the state the next case starts from, and stops this page's video.
-  private func restore(_ tab: UUID, window: SimulatedFullscreenWindow) async throws {
+  private func restore(
+    _ tab: UUID, browser: SimulatedFullscreenWindow, _ fullscreen: any HTMLFullscreenPresenting
+  ) async throws {
     store.exitHTMLFullscreen()
-    let left = await wait(seconds: 10) { !window.isAnimating && !window.isFullscreen }
+    if let pageWindow {
+      _ = await wait(seconds: 5) { !pageWindow.isAnimating }
+      browser.report(nil)
+    }
+    let left = await wait(seconds: 10) {
+      !browser.isAnimating && !browser.isFullscreen && fullscreen.pageWindow == nil
+    }
     guard left else { throw Failure("The window did not leave fullscreen.") }
+    for window in [browser, pageWindow].compactMap({ $0 }) {
+      window.setOnScreen(false)
+      if window.wasOrderedIn { orderedInWindows += 1 }
+    }
+    pageWindow = nil
     _ = await evaluate(tab, "(()=>{window.stopPlayback();return true})()")
-    window.setOnScreen(false)
   }
 
   private func isEligible(_ tab: UUID) -> Bool {
@@ -198,7 +334,13 @@ final class FullscreenTransitionProbe {
         continuation.resume(returning: $0)
       }
     }
-    guard submitted else { throw Failure("The trusted click to \(purpose) was rejected.") }
+    guard submitted else {
+      let visible = NSApp.windows.filter(\.isVisible).map { "\(type(of: $0))" }
+      let mounted = runtime.view(forTabID: tab.uuidString)?.window != nil
+      throw Failure(
+        "The trusted click to \(purpose) was rejected at \(step). Visible windows: \(visible)."
+          + " Page in a window: \(mounted).")
+    }
   }
 
   private func page(_ tab: UUID) async -> [String: Any] {
@@ -250,8 +392,12 @@ final class FullscreenTransitionProbe {
   private func writeReport() {
     var report: [String: Any] = [
       "probeMode": "fullscreen-transition",
+      "separateWindow": separatesWindow,
+      "miniWindow": usesMiniWindow,
       "cases": results,
+      "returns": returns,
       "onScreenWindows": onScreenWindows,
+      "orderedInWindows": orderedInWindows,
       "step": step,
     ]
     if let error { report["error"] = error }

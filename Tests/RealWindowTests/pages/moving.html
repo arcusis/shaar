@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<!-- Changes its colour every second, so a moving picture can be told from a still one. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Moving</title>
+<link rel="icon" href="data:,">
+<style>body { margin: 0; height: 100vh; }</style>
+<script src="/report.js"></script>
+<script>
+  const colours = ['rgb(220, 30, 30)', 'rgb(30, 160, 30)', 'rgb(30, 30, 220)'];
+  let step = 0;
+  const change = () => { document.body.style.background = colours[step++ % colours.length]; };
+  addEventListener('DOMContentLoaded', change);
+  setInterval(change, 1000);
+</script>
+</html>

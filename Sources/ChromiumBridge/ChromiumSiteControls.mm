@@ -6,14 +6,25 @@
 #import "ChromiumShaarFeatureTransport.h"
 #import <objc/runtime.h>
 
-// The browsing-data remover never replies for a hidden probe page, and the
-// next clear stays queued behind that task. Wait briefly, then finish through
-// DevTools. A late remover reply is ignored so the completion runs once.
-static const NSTimeInterval ARCSiteControlTimeout = 3;
+// An engine that does not answer clears the data all the same. Wait briefly, then finish
+// through DevTools. An engine that answers gets time for a large cache.
+static const NSTimeInterval ARCSilentClearingLimit = 3;
+static const NSTimeInterval ARCDataClearingLimit = 60;
+
+NSErrorDomain const ARCDataClearingErrorDomain = @"com.arcusis.browser.chromium.clearing";
+
+static NSError *ARCClearingNotConfirmed(void) {
+  NSString *message = ARCBridgeError(
+      @"Shaar could not confirm that the data was cleared. It may still be clearing.").localizedDescription;
+  return [NSError errorWithDomain:ARCDataClearingErrorDomain code:ARCDataClearingErrorNotConfirmed
+                        userInfo:@{NSLocalizedDescriptionKey: message}];
+}
 
 typedef void (^ARCSiteCompletion)(NSError *error);
 
 @interface ARCShaarRuntime (SiteControls)
+/// Seconds to wait for the engine's answer to a clearing.
+- (NSTimeInterval)shaarDataClearingLimit;
 - (void)shaarClearBrowsingDataTypes:(NSArray<NSString *> *)types
                          profileID:(NSString *)profileID
                        failureText:(NSString *)failureText
@@ -230,7 +241,7 @@ static NSMutableDictionary<NSString *, NSNumber *> *ShaarManagedCookiePolicyCach
     completion(ARCBridgeError(@"Cookies can only be cleared for a web page."));
     return;
   }
-  // The browsing-data remover never replies for this hidden probe page.
+  // Engines before ABI minor 30 do not answer SHAAR_OP_SITE_COOKIES_CLEAR.
   // Network.getCookies / deleteCookies uses the DevTools path that does reply.
   [self shaarDevToolsCall:@"Network.getCookies" params:@{@"urls": @[origin]}
               capability:SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER tabID:tabID
@@ -277,11 +288,18 @@ static NSMutableDictionary<NSString *, NSNumber *> *ShaarManagedCookiePolicyCach
   }];
 }
 
+- (NSTimeInterval)shaarDataClearingLimit {
+  return self.answersDataClearing ? ARCDataClearingLimit : ARCSilentClearingLimit;
+}
+
+/// `fallback` runs only for an engine that does not answer. An answer after the limit is
+/// ignored, so the completion runs once.
 - (void)shaarClearBrowsingDataTypes:(NSArray<NSString *> *)types
                          profileID:(NSString *)profileID
                        failureText:(NSString *)failureText
                           fallback:(void (^)(ARCSiteCompletion))fallback
                         completion:(ARCSiteCompletion)completion {
+  const BOOL answers = self.answersDataClearing;
   __block BOOL settled = NO;
   BOOL accepted = [self shaarSubmit:SHAAR_OP_BROWSING_DATA_CLEAR profileID:profileID tabID:nil
            payload:@{@"schemaVersion": @1, @"types": types}
@@ -295,11 +313,12 @@ static NSMutableDictionary<NSString *, NSNumber *> *ShaarManagedCookiePolicyCach
     else dispatch_async(dispatch_get_main_queue(), apply);
   }];
   if (!accepted || settled) return;
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(ARCSiteControlTimeout * NSEC_PER_SEC)),
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(self.shaarDataClearingLimit * NSEC_PER_SEC)),
                  dispatch_get_main_queue(), ^{
     if (settled) return;
     settled = YES;
-    fallback(completion);
+    if (answers) completion(ARCClearingNotConfirmed());
+    else fallback(completion);
   });
 }
 

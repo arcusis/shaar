@@ -21,6 +21,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_page_view_host.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_page_visibility.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/web_contents.h"
@@ -86,6 +87,8 @@ void DetachChromePresentation(Browser* browser, content::WebContents* contents,
   const NSRect frame = native_view.frame;
   contents_view->SetWebContents(nullptr);
   if (parent) {
+    // SetWebContents hid the view. It is shown again, so do not hide the page.
+    native_view.hidden = NO;
     [parent addSubview:native_view];
     native_view.frame = frame;
   }
@@ -132,19 +135,22 @@ bool HasTransparentVerificationPageHost(shaar_window* window,
 
 void ShowSelectedWebContents(content::WebContents* previous,
                              content::WebContents* selected) {
-  if (previous && previous != selected)
-    previous->UpdateWebContentsVisibility(content::Visibility::HIDDEN);
-  if (selected) {
-    NSWindow* window = selected->GetNativeView().GetNativeNSView().window;
-    content::Visibility visibility = content::Visibility::VISIBLE;
-    if (window && (!window.isVisible || window.isMiniaturized)) {
-      visibility = content::Visibility::HIDDEN;
-    } else if (window &&
-               !(window.occlusionState & NSWindowOcclusionStateVisible)) {
-      visibility = content::Visibility::OCCLUDED;
-    }
-    selected->UpdateWebContentsVisibility(visibility);
+  if (previous && previous != selected) {
+    if (PageVisibility* page = PageVisibility::Get(previous))
+      page->Dismiss();
+    else
+      previous->UpdateWebContentsVisibility(content::Visibility::HIDDEN);
   }
+  if (!selected)
+    return;
+  if (PageVisibility* page = PageVisibility::Get(selected)) {
+    page->SettlePlace();
+    return;
+  }
+  NSWindow* window = selected->GetNativeView().GetNativeNSView().window;
+  selected->UpdateWebContentsVisibility(
+      window ? WindowVisibility::DecideOnce(window)
+             : content::Visibility::VISIBLE);
 }
 
 void ActivatePageHost(shaar_window* window, Browser* browser,
@@ -157,6 +163,21 @@ void ActivatePageHost(shaar_window* window, Browser* browser,
   } else {
     ShowSelectedWebContents(previous, selected);
   }
+}
+
+void ExpectPopup(shaar_window* window, content::WebContents* contents) {
+  if (PageViewHost* host = FindHost(window, true))
+    host->ExpectPopup(contents);
+}
+
+base::ScopedClosureRunner HoldPageVisible(content::WebContents* contents) {
+  PageVisibility* page = PageVisibility::Get(contents);
+  return page ? page->Hold() : base::ScopedClosureRunner();
+}
+
+void SettlePageVisibility(content::WebContents* contents) {
+  if (PageVisibility* page = PageVisibility::Get(contents))
+    page->SettlePlace();
 }
 
 void ReleasePageHost(shaar_window* window) {
@@ -189,6 +210,12 @@ extern "C" SHAAR_EXPORT void* shaar_tab_host_view(shaar_tab* tab) {
   shaar_engine* engine =
       shaar::windows_tabs::Registry().FindWindowOwner(window);
   NSView* view = FindTabView(engine, window, tab);
+  // The app places this view in one of its windows next.
+  if (view) {
+    shaar::windows_tabs::PageVisibility::Own(
+        shaar::windows_tabs::Registry().FindWebContents(engine, window, tab))
+        .PlaceChanged();
+  }
   return (__bridge void*)view;
 }
 

@@ -25,6 +25,7 @@
 #include "base/uuid.h"
 #include "base/json/json_writer.h"
 #include "base/location.h"
+#include "base/logging.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/ref_counted_memory.h"
 #include "base/memory/weak_ptr.h"
@@ -52,6 +53,7 @@
 #include "chrome/browser/shaar/navigation/shaar_local_file_url.h"
 #include "chrome/browser/shaar/navigation/shaar_navigation.h"
 #include "chrome/browser/shaar/tab_lifecycle/shaar_tab_lifecycle.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "chrome/browser/shaar/save_prompts/shaar_save_prompts.h"
 #include "chrome/browser/ui/browser.h"
@@ -63,6 +65,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "components/sessions/core/session_id.h"
+#include "components/tabs/public/tab_interface.h"
 #include "content/browser/web_contents/web_contents_impl.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
@@ -374,6 +377,13 @@ class TabActivationObserver final : public TabStripModelObserver {
   raw_ptr<TabStripModel> model_;
 };
 
+void CloseBrowserWithoutWindow(base::WeakPtr<BrowserWindowInterface> created);
+
+void PostSoon(base::OnceClosure task) {
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
+                                                          std::move(task));
+}
+
 class LifecycleObserver final : public BrowserCollectionObserver {
  public:
   void EnsureObserving() {
@@ -392,6 +402,16 @@ class LifecycleObserver final : public BrowserCollectionObserver {
     if (browser && !tab_observers_.contains(browser))
       tab_observers_.emplace(browser,
                              std::make_unique<TabActivationObserver>(browser));
+  }
+
+  void OnBrowserCreated(BrowserWindowInterface* created) override {
+    if (!shaar::windows_tabs::IsKeptOffScreen(created->GetType()))
+      return;
+    // A Shaar window binds its browser right after creating it. Other callers
+    // still use theirs, at the latest in a task they post after this one.
+    PostSoon(base::BindOnce(
+        &PostSoon,
+        base::BindOnce(&CloseBrowserWithoutWindow, created->GetWeakPtr())));
   }
 
   void OnBrowserClosed(BrowserWindowInterface* closed) override {
@@ -622,6 +642,7 @@ Browser* CreateEngineRequestedBrowser(Profile* profile,
     shaar_window* window = WindowForNativeID(source_engine, native_id);
     if (!window)
       return nullptr;
+    shaar::windows_tabs::ExpectPopup(window, nullptr);
     shaar_scope scope = {sizeof(shaar_scope), source_profile, nullptr};
     Profile* native_profile =
         services->ResolveProfile(source_engine, source_profile);
@@ -725,6 +746,40 @@ bool IsLiveBrowser(Browser* browser) {
   return live;
 }
 
+void CloseBrowser(Browser* browser) {
+  if (TabStripModel* model = browser->GetTabStripModel()) {
+    if (!model->empty())
+      model->CloseAllTabs();
+  }
+  if (IsLiveBrowser(browser) && !browser->IsDeleteScheduled()) {
+    if (ui::BaseWindow* native_window = browser->GetWindow())
+      native_window->Close();
+  }
+}
+
+// A page must never run where nobody can see or close it.
+void CloseBrowserWithoutWindow(base::WeakPtr<BrowserWindowInterface> created) {
+  auto* browser = static_cast<Browser*>(created.get());
+  if (!browser || browser->IsDeleteScheduled() ||
+      shaar::windows_tabs::Registry().OwnsBrowser(browser))
+    return;
+  LOG(WARNING) << "Closing a browser window that no Shaar window shows";
+  CloseBrowser(browser);
+}
+
+// The page that opened `contents`: its window.opener, or else the tab whose
+// link was opened, which a new-window link does not tell the page about.
+content::WebContents* FindOpenerContents(TabStripModel* model,
+                                         content::WebContents* contents) {
+  if (content::RenderFrameHost* opener = contents->GetOpener())
+    return content::WebContents::FromRenderFrameHost(opener);
+  const int index = model->GetIndexOfWebContents(contents);
+  if (index < 0)
+    return nullptr;
+  tabs::TabInterface* opener = model->GetOpenerOfTabAt(index);
+  return opener ? opener->GetContents() : nullptr;
+}
+
 void AdoptEngineCreatedTab(Browser* browser, content::WebContents* contents) {
   if (!contents)
     return;
@@ -736,7 +791,7 @@ void AdoptEngineCreatedTab(Browser* browser, content::WebContents* contents) {
   const GURL visible_url = contents->GetVisibleURL();
   const GURL pending_url = PendingURLForContents(contents);
   content::WebContents* opener_contents =
-      content::WebContents::FromRenderFrameHost(contents->GetOpener());
+      FindOpenerContents(browser->GetTabStripModel(), contents);
   content::WebContents* active_contents =
       browser->GetTabStripModel()->GetActiveWebContents();
   const bool is_active = active_contents == contents;
@@ -1367,6 +1422,7 @@ bool AdoptPageWebContents(content::WebContents* source,
     return true;
   }
   shaar_window* destination = opener->window;
+  bool in_new_window = false;
   Browser* browser = opener->browser;
   if (is_private) {
     if (!opener_private_session ||
@@ -1406,6 +1462,7 @@ bool AdoptPageWebContents(content::WebContents* source,
       contents->reset();
       return true;
     }
+    in_new_window = true;
     shaar_scope scope = {sizeof(shaar_scope), opener_profile, nullptr};
     auto* services = shaar::EngineContext().profile_services;
     Profile* profile = services
@@ -1439,6 +1496,8 @@ bool AdoptPageWebContents(content::WebContents* source,
   const std::string destination_id = destination->id;
   content::WebContents* raw_contents = contents->get();
   const bool foreground = action == TabAdoptionAction::kAdoptForeground;
+  if (foreground && in_new_window)
+    shaar::windows_tabs::ExpectPopup(destination, raw_contents);
   PendingNativeTabInsertions().insert(raw_contents);
   browser->GetTabStripModel()->AppendWebContents(std::move(*contents),
                                                  foreground);
@@ -1689,14 +1748,7 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_window_close(
       registry.CompleteBrowserClose(engine, window, browser);
       continue;
     }
-    if (TabStripModel* model = browser->GetTabStripModel()) {
-      if (!model->empty())
-        model->CloseAllTabs();
-    }
-    if (IsLiveBrowser(browser) && !browser->IsDeleteScheduled()) {
-      if (ui::BaseWindow* native_window = browser->GetWindow())
-        native_window->Close();
-    }
+    CloseBrowser(browser);
   }
   if (registry.WindowCloseReady(engine, window))
     FinalizeWindow(window);

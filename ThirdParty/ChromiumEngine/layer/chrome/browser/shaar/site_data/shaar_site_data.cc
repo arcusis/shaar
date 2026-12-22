@@ -192,17 +192,24 @@ shaar_error_code ReturnPayload(shaar_reply_fn reply, void* context,
   return SHAAR_OK;
 }
 
+// Answers one clearing and then deletes itself. The remover only answers an
+// observer that is registered. It also answers when the profile shuts down
+// before the work is done; the engine may be released by then.
 class ClearObserver final : public content::BrowsingDataRemover::Observer {
  public:
-  ClearObserver(shaar_reply_fn reply, void* context, shaar_request_id request_id,
+  ClearObserver(content::BrowsingDataRemover* remover,
+                shaar_reply_fn reply, void* context, shaar_request_id request_id,
                 shaar_engine* engine, std::string profile_id,
                 std::string session_id,
                 std::string response)
       : reply_(reply), context_(context), request_id_(request_id),
         engine_(engine), profile_id_(std::move(profile_id)),
         session_id_(std::move(session_id)),
-        response_(std::move(response)) {}
+        response_(std::move(response)), remover_(remover) {
+    remover_->AddObserver(this);
+  }
   void OnBrowsingDataRemoverDone(uint64_t failed) override {
+    remover_->RemoveObserver(this);
     shaar_result result{};
     result.size = sizeof(result);
     result.request_id = request_id_;
@@ -213,10 +220,12 @@ class ClearObserver final : public content::BrowsingDataRemover::Observer {
     const std::string event = failed
         ? "{\"kind\":\"clearFailed\",\"schemaVersion\":1}"
         : "{\"kind\":\"clearCompleted\",\"schemaVersion\":1}";
-    shaar::EmitEvent(engine_, SHAAR_EVENT_SITE_DATA,
-        {profile_id_.data(), profile_id_.size()},
-        {session_id_.data(), session_id_.size()}, {},
-        {nullptr, 0}, {event.data(), event.size()});
+    if (shaar::EngineIsLive(engine_)) {
+      shaar::EmitEvent(engine_, SHAAR_EVENT_SITE_DATA,
+          {profile_id_.data(), profile_id_.size()},
+          {session_id_.data(), session_id_.size()}, {},
+          {nullptr, 0}, {event.data(), event.size()});
+    }
     auto callback = reply_;
     void* context = context_;
     callback(context, &result);
@@ -231,6 +240,7 @@ class ClearObserver final : public content::BrowsingDataRemover::Observer {
   std::string profile_id_;
   std::string session_id_;
   std::string response_;
+  content::BrowsingDataRemover* remover_;
 };
 
 shaar_error_code Clear(Profile* profile, const GURL* origin, uint64_t mask,
@@ -254,7 +264,7 @@ shaar_error_code Clear(Profile* profile, const GURL* origin, uint64_t mask,
     payload.Set("clearedTypes", std::move(types));
   }
   base::JSONWriter::Write(base::Value(std::move(payload)), &response);
-  auto* observer = new ClearObserver(reply, context, request_id, engine,
+  auto* observer = new ClearObserver(remover, reply, context, request_id, engine,
                                      std::move(profile_id),
                                      std::move(session_id), std::move(response));
   if (origin) {
@@ -643,6 +653,15 @@ shaar_error_code HandleSiteDataOperation(
 bool IsValidSiteDataOriginForTesting(std::string_view value) {
   GURL origin;
   return ValidOrigin(value, &origin);
+}
+
+shaar_error_code ClearSiteCookiesForTesting(
+    Profile* profile, const GURL& origin, shaar_engine* engine,
+    std::string profile_id, shaar_reply_fn reply, void* context,
+    shaar_request_id request_id, shaar_error* error) {
+  return Clear(profile, &origin, content::BrowsingDataRemover::DATA_TYPE_COOKIES,
+               base::Time(), engine, std::move(profile_id), {}, reply, context,
+               request_id, error);
 }
 
 std::string SiteSecurityLevelForTesting(std::string_view raw_url,

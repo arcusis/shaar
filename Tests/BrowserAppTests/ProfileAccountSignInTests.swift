@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -85,7 +86,7 @@ struct ProfileAccountSignInTests {
       profile: BrowserProfile(id: UUID(), name: "Work"),
       provider: .google, purpose: .signIn, visible: false)
     let primaryWindowID = flow.engine.windowID
-    let popupWindowID = try #require(flow.requestedWindow(type: "popup"))
+    let popupWindowID = try #require(flow.requestedWindow(type: "popup", userGesture: true))
     var finishCount = 0
     flow.onFinished = { _ in finishCount += 1 }
 
@@ -138,7 +139,7 @@ struct ProfileAccountSignInTests {
     defer { flow.cancel() }
 
     let mainTab = try #require(flow.store.session.selectedSpace.selectedTab)
-    let popupWindowID = try #require(flow.requestedWindow(type: "popup"))
+    let popupWindowID = try #require(flow.requestedWindow(type: "popup", userGesture: true))
     let popupTabID = UUID()
     let popupURL = "https://accounts.google.com/v3/signin/challenge"
     runtime.tabWindows[popupTabID.uuidString] = popupWindowID
@@ -303,9 +304,7 @@ struct ProfileAccountSignInTests {
   private func waitForTabOwner(
     _ router: BrowserRuntimeRouter, tabID: UUID, windowID: String
   ) async {
-    for _ in 0..<40 where router.tabOwnerWindowID(for: tabID.uuidString) != windowID {
-      try? await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { router.tabOwnerWindowID(for: tabID.uuidString) == windowID })
   }
 
   private func savePromptPayload(

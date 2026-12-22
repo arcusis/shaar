@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Choose the scenarios and builds of a real-window workflow run.
+
+A manual run names them. A pull request that only adds or changes scenario files runs those
+scenarios; any other change to the harness runs all of them.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+
+from toolchain import engine_number, engine_tag
+
+
+ROOT = Path(__file__).resolve().parents[2]
+BUILDS = ROOT / "Tests/RealWindowTests/builds.json"
+ENGINE_PIN = ROOT / "ThirdParty/ChromiumEngine/pin.json"
+HARNESS = (".github/workflows/real-window.yml", "scripts/real_window/", "Tests/RealWindowTests/")
+SCENARIO = re.compile(r"scripts/real_window/scenarios/(\w+)\.py")
+PAGE = "Tests/RealWindowTests/pages/"
+DEFAULT_RUNNER = "macos-26"
+ALLOWED_RUNNERS = ("macos-26", "xcode-27")
+
+# Fixed shards keep each macOS job well inside its time limit and isolate side effects:
+# notifications runs before permissions (so Notification Center starts before permission tests),
+# screen_sharing runs last in prompts (tccd restart), pdf_viewer runs before printing (so the
+# one-time local-network prompt #3997 is observed in pdf_viewer), and updates isolates bundle swaps.
+SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("core", ("fullscreen", "fullscreen_trace", "launch", "windows", "public_sites")),
+    ("prompts", ("dialogs", "payments", "notifications", "permissions", "screen_sharing")),
+    ("state", ("session", "profiles", "private_windows", "extensions", "clear_history",
+               "clear_site_data")),
+    ("updates", ("update", "update_window", "upgrade_retention")),
+    ("files", ("upload", "finder_drops", "downloads", "pdf_viewer", "printing",
+               "save_and_open", "certificate_and_media", "sidebar_order")),
+    ("opening", ("finder_open_with", "open_from_other_apps")),
+    ("windows", ("file_tab_relaunch", "signin_popups", "multiple_windows", "links_and_mini_windows")),
+    ("tabs", ("launch_shortcuts", "tab_order", "hidden_pages")),
+    ("panels", ("command_panel_clicks", "panel_typing", "panel_return")),
+    ("keyboard", ("popup_keyboard", "location_answers", "page_keyboard")),
+    ("temporary_pages", ("temporary_pages",)),
+    ("setup", ("setup_clicks", "install_notice", "start_inherited")),
+    ("private_commands", ("private_settings", "private_output")),
+    ("engine", ("page_menu", "bluetooth_question", "new_window_links")),
+    ("floating_video", ("pip_return_cases", "floating_video_cases")),
+    ("departures", ("departures",)),
+    ("fullscreen_rounds", ("fullscreen_rounds",)),
+    ("own_fullscreen_window", ("own_fullscreen_window",)),
+    ("space_that_closes", ("space_that_closes",)),
+    ("video_space_order", ("video_space_order",)),
+    ("loop_restart", ("jumping_clip", "loop_restart")),
+    ("intermittent", ("intermittent_rounds",)),
+    ("popup_blank_repeats", ("popup_blank_repeats",)),
+)
+
+# These test what a newer engine brings. A run of all scenarios leaves them out until pin.json names that
+# engine. A release run never does.
+NEEDS_ENGINE = {"clear_history": 71, "clear_site_data": 71, "own_fullscreen_window": 71}
+
+
+def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:
+    """Scenario names to run, or an empty list for all of them."""
+    harness = [path for path in changed if path.startswith(HARNESS)]
+    # A page is only reachable through a scenario, so it needs no run of its own.
+    others = [path for path in harness if not SCENARIO.fullmatch(path) and not path.startswith(PAGE)]
+    names = sorted({match[1] for path in harness if (match := SCENARIO.fullmatch(path))} & existing)
+    return [] if others else names
+
+
+def default_scenarios(existing: set[str], engine: int | None) -> list[str]:
+    """Everything that this engine can show. One that is left out still runs when it is named."""
+    return sorted(name for name in existing if (engine or 0) >= NEEDS_ENGINE.get(name, 0))
+
+
+def shards_for(selected: list[str], available: set[str]) -> list[dict[str, str]]:
+    """Groups selected scenarios (or all available when empty) into ordered workflow shards."""
+    wanted = set(selected) if selected else set(available)
+    unknown = wanted - available
+    if unknown:
+        raise ValueError(f"unknown scenarios: {', '.join(sorted(unknown))}")
+    assigned: set[str] = set()
+    result: list[dict[str, str]] = []
+    for name, members in SHARDS:
+        chosen = [item for item in members if item in wanted]
+        if chosen:
+            result.append({"name": name, "scenarios": ",".join(chosen)})
+            assigned.update(chosen)
+    extra = sorted(wanted - assigned)
+    if extra:
+        result.append({"name": "extra", "scenarios": ",".join(extra)})
+    return result
+
+
+def clicks_desktop_first(build: str, scenario: str, run_number: int) -> bool:
+    """Whether this job clicks the empty desktop before the app starts.
+
+    One of the two builds does in every shard, half of the shards do in every build, and the next run
+    turns it around. So the first click of a job can be told from the first click in the app.
+    """
+    position = next((number for number, (_, members) in enumerate(SHARDS) if scenario in members), len(SHARDS))
+    return (position + (build == "candidate") + run_number) % 2 == 0
+
+
+def runner_for(requested: str) -> str:
+    """Validates the runner label, defaulting empty (pull_request) input to macos-26."""
+    label = requested.strip() or DEFAULT_RUNNER
+    if label not in ALLOWED_RUNNERS:
+        raise ValueError(f"unknown runner {label!r}; expected one of {', '.join(ALLOWED_RUNNERS)}")
+    return label
+
+
+def changed_paths(base: str) -> list[str]:
+    output = subprocess.run(["git", "diff", "--name-only", "-z", f"{base}...HEAD"], cwd=ROOT,
+                            check=True, capture_output=True, text=True).stdout
+    return [path for path in output.split("\0") if path]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", default="")
+    parser.add_argument("--scenarios", default="")
+    parser.add_argument("--build", default="")
+    parser.add_argument("--runner", default="")
+    parser.add_argument("--release", default="")
+    options = parser.parse_args()
+    release = options.release == "true"
+    if release and (options.scenarios or options.build not in ("", "both")):
+        parser.error("a release run needs all scenarios and both builds")
+    existing = {path.stem for path in (ROOT / "scripts/real_window/scenarios").glob("*.py")}
+    if options.scenarios:
+        selected = [name.strip() for name in options.scenarios.split(",") if name.strip()]
+    elif options.base:
+        selected = scenarios_for(changed_paths(options.base), existing)
+    else:
+        selected = []
+    everything = sorted(existing) if release else default_scenarios(existing, engine_number(engine_tag(ENGINE_PIN)))
+    scenarios = selected or everything
+    shards = shards_for(scenarios, existing)
+    if left_out := sorted(existing - set(scenarios)) if not selected else []:
+        print(f"::notice::Not run, because the pinned engine is too old: {', '.join(left_out)}")
+    chosen = ",".join(selected)
+    full_run = not selected or set(selected) == existing
+    runner = runner_for(options.runner)
+    builds = [options.build] if options.build not in ("", "both") else list(json.loads(BUILDS.read_text()))
+    lines = [
+        f"scenarios={chosen}",
+        f"builds={json.dumps(builds)}",
+        f"shards={json.dumps(shards)}",
+        f"full_run={'true' if full_run else 'false'}",
+        f"runner={runner}",
+    ]
+    print("\n".join(lines))
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        output.write("\n".join(lines) + "\n")
+
+
+if __name__ == "__main__":
+    main()

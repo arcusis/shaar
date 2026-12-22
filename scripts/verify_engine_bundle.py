@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+from functools import partial
 import hashlib
 import importlib.util
 import json
@@ -15,6 +16,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import runpy
 import selectors
 import stat
 import subprocess
@@ -610,6 +612,17 @@ def _widevine_additions(payload, framework: Path, inventory: dict, base: str) ->
     return expected
 
 
+
+def _changed_texts(inventory: dict, resources: str) -> dict:
+    """The engine texts that name Shaar, changed by the same code as in the build."""
+    rebrand = runpy.run_path(str(SCRIPT_REPO / "scripts/rebrand-engine-framework.py"))
+    return {
+        path: partial(rebrand["rebranded_texts"], texts=texts)
+        for name, texts in rebrand["ENGINE_TEXTS"].items()
+        if (path := f"{resources}/{name}") in inventory
+    }
+
+
 def _signed_packaging(payload, framework: Path, version: str, nested: dict,
                       helper_prefix: str = "Shaar Helper"):
     """Replay rebrand-engine-framework.py and bundle-app.sh's Alerts customization."""
@@ -674,7 +687,8 @@ def _signed_packaging(payload, framework: Path, version: str, nested: dict,
         except (plistlib.InvalidFileException, TypeError, ValueError, OverflowError, RecursionError) as error:
             raise VerifyError("payload_mismatch") from error
         files[path] = raw
-    return payload.SignedPackaging(files, removed, info, localized, additions)
+    texts = _changed_texts(inventory, f"{base}/Resources")
+    return payload.SignedPackaging(files, removed, info, localized, additions, texts)
 
 
 def _base_report() -> dict[str, Any]:

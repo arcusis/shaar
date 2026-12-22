@@ -22,6 +22,10 @@ from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[2]
 MODULE = REPO / "scripts/verify_engine_bundle.py"
+sys.path.insert(0, str(REPO / "Tests/ShaarEngineSourceBuildTests"))
+
+from engine_texts_fixture import write_engine_texts  # noqa: E402
+
 spec = importlib.util.spec_from_file_location("verify_engine_bundle", MODULE)
 verifier = importlib.util.module_from_spec(spec)
 assert spec and spec.loader
@@ -300,6 +304,10 @@ class EngineBundleVerifierTests(unittest.TestCase):
         localized = resources / "base.lproj/InfoPlist.strings"
         localized.parent.mkdir()
         localized.write_bytes(plistlib.dumps({"CFBundleDisplayName": "Shaar", "keep": "value"}))
+        packaging = runpy.run_path(str(REPO / "scripts/rebrand-engine-framework.py"))
+        engine_texts = self.versioned / "Resources"
+        write_engine_texts(packaging["ENGINE_TEXTS"], engine_texts)
+        packaging["rebrand_engine_texts"](engine_texts)
         self._seal_fixture()
         signed = self.root / "signed"
         shutil.copytree(self.versioned, signed)
@@ -328,6 +336,9 @@ class EngineBundleVerifierTests(unittest.TestCase):
                     ))
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         localized.write_bytes(plistlib.dumps({"CFBundleDisplayName": "Chromium", "keep": "value"}))
+        write_engine_texts(packaging["ENGINE_TEXTS"], engine_texts)
+        texts = engine_texts / "he.lproj/locale.pak"
+        upstream_texts = texts.read_bytes()
         for name in ("Assets.car", "app.icns", "Shaar.icns"):
             (resources / name).write_bytes(b"upstream")
         pin = json.loads(self.pin_path.read_text())
@@ -341,6 +352,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
         self.assertTrue(raw["archive_metadata_verified"])
         self.assertFalse(raw["payload_match"])
         self.assertEqual(self.verify()["verification"], "passed")
+        signed_texts = texts.read_bytes()
         # Re-seal each altered fixture. Valid signatures alone cannot justify a change.
         for path, data in (
             (resources / "Shaar.icns", verifier.SHAAR_ICON.read_bytes()),
@@ -350,6 +362,8 @@ class EngineBundleVerifierTests(unittest.TestCase):
             (self.versioned / "Resources/ThirdPartyNotices/cocoa-display-LICENSE", b"wrong"),
             (self.versioned / "Resources/ThirdPartyNotices/cocoa-display-NOTICE", b"wrong"),
             (self.versioned / "_CodeSignature/extra", b"not part of signing"),
+            (texts, upstream_texts),
+            (texts, signed_texts + b"more"),
         ):
             with self.subTest(path=path):
                 original = path.read_bytes() if path.exists() else None

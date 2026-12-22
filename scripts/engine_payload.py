@@ -19,7 +19,7 @@ import stat
 import struct
 import sys
 import tarfile
-from typing import BinaryIO, Iterator, NamedTuple
+from typing import BinaryIO, Callable, Iterator, NamedTuple
 
 
 CHUNK_SIZE = 1024 * 1024
@@ -34,6 +34,7 @@ MAX_FRAMEWORK_MEMBERS = MAX_MEMBERS
 MAX_PATH_BYTES = 4096
 MAX_LOAD_COMMAND_BYTES = 16 * 1024 * 1024
 MAX_CODE_RESOURCES_SIZE = 16 * 1024 * 1024
+MAX_REWRITTEN_SIZE = 4 * 1024 * 1024
 FRAMEWORK_NAME = "Chromium Framework.framework"
 PLAIN_APERITIF_HELPERS = (
     "Chromium Helper (Aperitif).app",
@@ -826,6 +827,21 @@ class SignedPackaging(NamedTuple):
     # Added components must be disjoint from the pinned archive. None denotes
     # a required directory, every regular file has a pinned SHA-256.
     additions: dict[str, str | None]
+    # Files whose texts the bundler changes, each with the same change.
+    texts: dict[str, Callable[[bytes], bytes]] = {}
+
+    @property
+    def rewritten(self) -> set[str]:
+        return set(self.info) | set(self.localized_names) | set(self.texts)
+
+    def rewrite(self, path: str, raw: bytes) -> bytes:
+        return self.rewrite_texts(path, raw) if path in self.texts else self.rewrite_plist(path, raw)
+
+    def rewrite_texts(self, path: str, raw: bytes) -> bytes:
+        try:
+            return self.texts[path](raw)
+        except (ValueError, struct.error) as error:
+            raise PayloadError("packaging texts are malformed") from error
 
     def rewrite_plist(self, path: str, raw: bytes) -> bytes:
         try:
@@ -905,10 +921,10 @@ def compare_payload(archive: Path, framework: Path, pin: dict,
                 raise PayloadError("packaged component overlaps pinned engine")
             parents = {path.rsplit("/", 1)[0] for path in generated}
             removed = packaging.removed if packaging else set()
-            plists = set(packaging.info) | set(packaging.localized_names) if packaging else set()
+            rewritten = packaging.rewritten if packaging else set()
             results = []
             differences = []
-            for path in sorted(archive_paths | framework_paths | generated.keys() | parents | plists | additions.keys()):
+            for path in sorted(archive_paths | framework_paths | generated.keys() | parents | rewritten | additions.keys()):
                 archive_entry = selected.get(path)
                 framework_entry = framework_entries.get(path)
                 item = {"path": path}
@@ -939,8 +955,8 @@ def compare_payload(archive: Path, framework: Path, pin: dict,
                     if not framework_entry or framework_entry["kind"] != "directory":
                         raise PayloadError("packaged directory missing or invalid")
                     item.update(status="match", normalization="signed_packaging")
-                elif path in plists and (not archive_entry or archive_entry["kind"] != "file"):
-                    raise PayloadError("packaging plist missing from archive")
+                elif path in rewritten and (not archive_entry or archive_entry["kind"] != "file"):
+                    raise PayloadError("packaged file missing from archive")
                 elif archive_entry is None:
                     item.update({"status": "extra_framework_member", "framework_kind": framework_entry["kind"]})
                     if framework_entry["kind"] == "file":
@@ -1007,20 +1023,20 @@ def compare_payload(archive: Path, framework: Path, pin: dict,
                                 item.update({"normalization": "exact", "archive_sha256": hashlib.sha256(archive_data).hexdigest(),
                                              "framework_sha256": hashlib.sha256(framework_data).hexdigest()})
                                 deferred_code_resources[relative] = (archive_data, framework_data)
-                            elif relative in pending and (relative in plists or relative in (identity_map or {})):
+                            elif relative in pending and (relative in rewritten or relative in (identity_map or {})):
                                 size = selected[relative]["size"]
-                                if size > 1024 * 1024:
-                                    raise PayloadError("bundle identifier plist exceeds cap")
+                                if size > MAX_REWRITTEN_SIZE:
+                                    raise PayloadError("rewritten file exceeds cap")
                                 archive_data = _read_exact(stream, size)
                                 stream.close()
-                                framework_data = _read_framework_bytes(framework, relative, 1024 * 1024)
+                                framework_data = _read_framework_bytes(framework, relative, MAX_REWRITTEN_SIZE)
                                 item = next(item for item in results if item["path"] == relative)
-                                if packaging and relative in plists:
-                                    match = packaging.rewrite_plist(relative, archive_data) == framework_data
+                                if packaging and relative in rewritten:
+                                    match = packaging.rewrite(relative, archive_data) == framework_data
                                 else:
                                     match = _identity_rewrite_matches(archive_data, framework_data, identity_map[relative])
                                 item.update({"status": "match" if match else "mismatch",
-                                             "normalization": "signed_packaging" if relative in plists else "bundle_identifier_rewrite",
+                                             "normalization": "signed_packaging" if relative in rewritten else "bundle_identifier_rewrite",
                                              "archive_sha256": hashlib.sha256(archive_data).hexdigest(),
                                              "framework_sha256": hashlib.sha256(framework_data).hexdigest()})
                                 if match:

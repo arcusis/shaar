@@ -59,14 +59,38 @@ struct CommandPanelClickTests {
     let fixture = try PanelClickFixture()
     defer { fixture.window.close() }
     let tabs = fixture.tabs
-    for index in [0, 1] {
+    // AppKit does not promise which of the two click monitors runs first.
+    for (index, paneIsFirst) in [(0, true), (1, true), (0, false), (1, false)] {
       let monitor = try await fixture.openPanel()
-      // The pane's own click monitor can run first and must leave the open panel alone.
-      fixture.store.focusVisibleSplitPane(tabs[index])
+      let pane = try fixture.pane(index)
+      let page = fixture.pages[index]
+      let press = try fixture.event(.leftMouseDown, at: fixture.edge(of: page))
+      let before = fixture.store.session.selectedPage?.tab.id
 
-      monitor.closePanel(
-        for: try fixture.event(.leftMouseDown, at: fixture.edge(of: fixture.pages[index])))
+      if paneIsFirst { pane.focusAfterPress(on: page, ordinaryClick: true) }
+      monitor.closePanel(for: press)
+      if !paneIsFirst { pane.focusAfterPress(on: page, ordinaryClick: true) }
+      #expect(!fixture.store.commandIsOpen)
+      #expect(fixture.store.session.selectedPage?.tab.id == before)
+
+      NSApplication.shared.sendEvent(try fixture.event(.leftMouseUp, at: fixture.edge(of: page)))
+      try await Task.sleep(for: .milliseconds(50))
       #expect(fixture.store.session.selectedPage?.tab.id == tabs[index])
+    }
+  }
+
+  @Test func aClickForTheMenuSelectsTheOtherPaneAtOnce() async throws {
+    let fixture = try PanelClickFixture()
+    defer { fixture.window.close() }
+    let clicks: [(Int, NSEvent.EventType, NSEvent.ModifierFlags)] = [
+      (1, .leftMouseDown, .control), (0, .rightMouseDown, []),
+    ]
+    for (index, type, modifiers) in clicks {
+      let monitor = try await fixture.openPanel()
+      #expect(fixture.store.session.selectedPage?.tab.id != fixture.tabs[index])
+      let point = fixture.edge(of: fixture.pages[index])
+      monitor.closePanel(for: try fixture.event(type, at: point, modifiers: modifiers))
+      #expect(fixture.store.session.selectedPage?.tab.id == fixture.tabs[index])
     }
   }
 
@@ -318,6 +342,15 @@ private final class PanelClickFixture {
       ?? view.subviews.lazy.compactMap { self.clickMonitor(in: $0) }.first
   }
 
+  func pane(_ index: Int) throws -> SplitPaneFocusView {
+    try #require(window.contentView.flatMap { pane(tabs[index], in: $0) })
+  }
+
+  private func pane(_ tab: UUID, in view: NSView) -> SplitPaneFocusView? {
+    (view as? SplitPaneFocusView).flatMap { $0.tabID == tab ? $0 : nil }
+      ?? view.subviews.lazy.compactMap { self.pane(tab, in: $0) }.first
+  }
+
   /// A point of the page near its lower corner, away from the panel.
   func edge(of page: NSView) -> NSPoint {
     let frame = page.convert(page.bounds, to: nil)
@@ -358,10 +391,12 @@ private final class PanelClickFixture {
       .filter { hit($0) is PanelClickPage }
   }
 
-  func event(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
+  func event(
+    _ type: NSEvent.EventType, at point: NSPoint, modifiers: NSEvent.ModifierFlags = []
+  ) throws -> NSEvent {
     try #require(
       NSEvent.mouseEvent(
-        with: type, location: point, modifierFlags: [],
+        with: type, location: point, modifierFlags: modifiers,
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
         context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
   }
@@ -381,6 +416,9 @@ private final class PanelClickPage: NSView {
 private final class PanelClickRuntime: ARCChromiumRuntime, @unchecked Sendable {
   var pages: [String: PanelClickPage] = [:]
 
+  override func focusPrivateTabID(_ tabID: String, windowID: String, contextID: String) -> Bool {
+    true
+  }
   override func view(forPrivateTabID tabID: String, windowID: String, contextID: String) -> NSView?
   {
     pages[tabID]

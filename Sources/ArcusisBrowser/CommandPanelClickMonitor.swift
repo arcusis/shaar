@@ -77,8 +77,10 @@ final class CommandPanelClickMonitorView: NSView {
       return
     }
     store.dismissCommand()
-    // The pane's own monitor may have run first, while the open panel still held it back.
-    if let tab = ChromiumPageContainerView.tabID(under: hit) { store.focusVisibleSplitPane(tab) }
+    // After an ordinary press the pane selects itself, once the button is up (#4114).
+    if !event.isOrdinaryPress, let tab = ChromiumPageContainerView.tabID(under: hit) {
+      store.focusVisibleSplitPane(tab)
+    }
   }
 
   /// Whether the window had the keyboard when the button went down. The click that brings the whole

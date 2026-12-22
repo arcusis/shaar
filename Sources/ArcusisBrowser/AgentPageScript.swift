@@ -1,0 +1,155 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#if !SHAAR_APPSTORE
+  import Foundation
+
+  /// The scripts that Shaar runs in a page. Each is one expression.
+  enum AgentPageScript {
+    /// `document` is another one after every load.
+    static let facts = """
+      ({document: String(performance.timeOrigin), url: location.href, title: document.title,
+        state: document.readyState, width: innerWidth, height: innerHeight,
+        fullWidth: document.documentElement.scrollWidth,
+        fullHeight: document.documentElement.scrollHeight})
+      """
+
+    /// The text as it is shown, with that of the frames of the same site.
+    static let text = """
+      (() => {
+        const read = (page) => [page.body?.innerText ?? '',
+          ...[...page.querySelectorAll('iframe, frame')].map((frame) =>
+            frame.contentDocument ? read(frame.contentDocument) : '')].filter(Boolean).join('\\n\\n');
+        return read(document);
+      })()
+      """
+
+    static func isVisible(_ selector: String) -> String {
+      """
+      [...document.querySelectorAll(\(quoted(selector)))].some((element) =>
+        element.checkVisibility({visibilityProperty: true}) && element.getClientRects().length > 0)
+      """
+    }
+
+    /// The element with the focus, also in a frame or a shadow tree.
+    private static let focused = """
+      const focused = () => {
+        let element = document.activeElement;
+        for (;;) {
+          const inner = element?.shadowRoot?.activeElement ?? element?.contentDocument?.activeElement;
+          if (!inner) return element;
+          element = inner;
+        }
+      };
+      const tell = (element) => {
+        element.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
+        element.dispatchEvent(new Event('change', {bubbles: true}));
+      };
+      """
+
+    /// Selects what is in the field with the focus, so that typing replaces it. Fields that open a
+    /// picker, such as a date or a color, get their value at once. Says `type`, `done`, or what is
+    /// wrong.
+    static func fill(_ value: String) -> String {
+      """
+      (() => {
+        \(focused)
+        const field = focused(), view = field?.ownerDocument.defaultView ?? window;
+        if (field?.isContentEditable) {
+          view.getSelection().selectAllChildren(field);
+          return 'type';
+        }
+        const isArea = field instanceof view.HTMLTextAreaElement;
+        if (!isArea && !(field instanceof view.HTMLInputElement)) return 'This is no field.';
+        if (field.readOnly || field.disabled) return 'This field cannot be changed.';
+        if (['checkbox', 'radio', 'button', 'submit', 'file', 'reset', 'image'].includes(field.type)) {
+          return 'This is no field for text. Click it.';
+        }
+        if (['date', 'time', 'datetime-local', 'month', 'week', 'color', 'range'].includes(field.type)) {
+          const type = view.HTMLInputElement.prototype;
+          Object.getOwnPropertyDescriptor(type, 'value').set.call(field, \(quoted(value)));
+          tell(field);
+          return field.value === \(quoted(value)) ? 'done' : `The field shows '${field.value}' now.`;
+        }
+        field.select();
+        return 'type';
+      })()
+      """
+    }
+
+    /// Chooses in the list with the focus. Says `done` or what is wrong.
+    static func choose(_ option: String) -> String {
+      """
+      (() => {
+        \(focused)
+        const list = focused(), wanted = \(quoted(option)).trim();
+        if (list?.tagName !== 'SELECT') {
+          return 'This is no list of the browser. Click it and then its option.';
+        }
+        const options = [...list.options];
+        const option = options.find((option) => option.text.trim() === wanted)
+          ?? options.find((option) => option.value === wanted);
+        if (!option) {
+          return 'There is only: ' + options.slice(0, 50).map((option) => option.text.trim()).join(', ');
+        }
+        if (option.disabled) return 'This option cannot be chosen.';
+        option.selected = true;
+        tell(list);
+        return 'done';
+      })()
+      """
+    }
+
+    /// Scrolls what is in the middle of the page. If that is at its end, what is around it.
+    static func scroll(x: Int, y: Int) -> String {
+      """
+      (() => {
+        let element = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+        const place = (element) => element.scrollLeft + element.scrollTop;
+        for (; element; element = element.parentElement ?? element.getRootNode().host) {
+          const before = place(element);
+          element.scrollBy({left: \(x), top: \(y), behavior: 'instant'});
+          if (place(element) !== before) return true;
+        }
+        return false;
+      })()
+      """
+    }
+
+    /// Drags what the page itself lets one drag. The mouse would start a real drag on the screen of
+    /// the user. Says `false` if this is none of those.
+    static func drag(from start: CGPoint, to end: CGPoint) -> String {
+      """
+      (() => {
+        const at = (x, y) => {
+          let element = document.elementFromPoint(x, y);
+          while (element?.shadowRoot?.elementFromPoint(x, y)) {
+            const inner = element.shadowRoot.elementFromPoint(x, y);
+            if (inner === element) break;
+            element = inner;
+          }
+          return element;
+        };
+        const from = at(\(start.x), \(start.y))?.closest('[draggable=true], img, a[href]');
+        const to = at(\(end.x), \(end.y));
+        if (!from?.draggable || !to) return false;
+        const dataTransfer = new DataTransfer();
+        const send = (element, type, x, y) => element.dispatchEvent(new DragEvent(type, {
+          bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, dataTransfer}));
+        send(from, 'dragstart', \(start.x), \(start.y));
+        send(to, 'dragenter', \(end.x), \(end.y));
+        const isWelcome = !send(to, 'dragover', \(end.x), \(end.y));
+        if (isWelcome) send(to, 'drop', \(end.x), \(end.y));
+        send(from, 'dragend', \(end.x), \(end.y));
+        return true;
+      })()
+      """
+    }
+
+    /// A text of an agent as a text in a script.
+    static func quoted(_ text: String) -> String {
+      (try? JSONEncoder().encode(text)).map { String(decoding: $0, as: UTF8.self) } ?? "''"
+    }
+  }
+#endif

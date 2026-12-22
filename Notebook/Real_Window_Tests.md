@@ -165,6 +165,8 @@ macOS asks for Bluetooth once per app, and `payments` refuses that question. `no
 
 In `command_panel_clicks`, the case with two panes makes the same clicks without the panel first. If the first click is lost there too, the panel is not the cause.
 
+Three cases of the same file look at the second after a drop in the other pane. Shaar selects that pane by itself about 0.3 seconds after the drop, so a shortcut in between could act on the page the user just left (#4114). `desktop.drag_then_key()` presses Command-W or Command-L 0.1 seconds after the drop, and each round records the time. A round is `not tested` when the key came later than 0.2 seconds or when no drag started, as in 0.3.4. `desktop.drag_and_watch()` presses nothing and notes every 50 ms which pane is selected. The samples are in `*-samples.json`.
+
 `private_output` answers the questions of macOS before each key, and closes a panel that a case left open.
 
 `steps.py` holds `Case`, which names the checks and pictures of one case, and `run_cases`, which runs them one after the other so that a case that stops does not hide the next. `tabs.py` holds the steps that need to know which tab is on screen. `desktop.hold_control()` presses several keys while Control stays down.

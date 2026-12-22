@@ -73,13 +73,13 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | --- | --- | --- |
 | `finder_open_with`, `open_from_other_apps` | #4030, #3993, #4060 | An alert says that Shaar cannot open the file. Open With does not list Shaar for a PDF. |
 | `file_tab_relaunch` | #4030, #3993 | Tabs with local files cannot be opened, so they cannot return after a relaunch. |
-| `signin_popups` | #3949, #4063 | The sign-in window is smaller than the page asked, and the first typing does not reach it. |
+| `signin_popups` | #3949, #4063 | The sign-in window is as large as a browser window, and the first typing does not reach it. |
 | `multiple_windows` | #3994 | Nothing fails in 0.3.4. It guards the tabs, shortcuts and return of two windows. |
 | `launch_shortcuts` | #4083 | Shortcuts pressed during the launch animation do nothing. Opening its tabs can lose a typed address (#4026). |
 | `tab_order` | #4086 | Control-Tab follows the sidebar after some launches and the last used tab after others. |
 | `command_panel_clicks` | #4097 | The first click only closes the command panel. |
 | `panel_typing` | #4101 | After a return to a window with an open field, typing goes nowhere. |
-| `panel_return` | #4097, #4101 | Not known. The first baseline run records it. |
+| `panel_return` | #4097 | A click beside the open panel only closes it. After a return by a click, typing goes to the panel. |
 | `popup_keyboard` | #4063 | A popup that the user opened gets no typing until it is clicked. |
 | `location_answers` | #4025 | After Don't Allow in the macOS question about location, the keyboard is lost. |
 | `temporary_pages` | #4081 | The tab closes at once. |
@@ -91,6 +91,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `bluetooth_question` | #3983 | macOS asks for Bluetooth while a page loads. |
 | `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |
 | `departures`, `space_that_closes`, `pip_return_cases`, `floating_video_cases` | #4039 | After some returns the floating video stays open. This is rare. The video floats behind a sheet and when only Finder is active, and does not float for a mini window. |
+| `popup_blank_repeats` | #4093 | Some pop-ups count as hidden while they are in front, and a few stay white. |
 | `fullscreen_rounds` | #3955 | Website fullscreen ends by itself within five seconds. |
 
 A floating window in the window list is no proof that the user sees the video. On another app's fullscreen Space the list can hold only Shaar's transparent controls, which have the frame of the video but no title. `Departure.check_drawn` therefore looks for the colour of the test clip in the picture of the screen, near the lower edge of that frame, where it is shaded least, and a little higher, because the Dock can cover the edge. `Departure.check_above_dock` then compares the video's lower edge with the visible screen area.
@@ -116,6 +117,15 @@ In `command_panel_clicks`, the case with two panes makes the same clicks without
 A run where every check is `not tested` (zero passes and zero failures) also fails.
 
 A bug that does not happen every time goes in `intermittent_failures`, where a pass is accepted too. `round n` in a name stands for any round, in `known_failures` for every round. Use `intermittent_failures` for the baseline only. The candidate has no such record for a bug that must be fixed before release: its run stays red until the bug is gone.
+
+How often 0.3.4 failed in the first full run of the suite, to compare a later build with:
+
+| Issue | What happened | Rounds |
+| --- | --- | --- |
+| #4039 | The floating video stayed open after a return from another Space (`space_that_closes`) | 9 of 160 |
+| #4039 | The same with Stage Manager on (`floating_video_cases`) | 1 of 37 |
+| #4093 | A pop-up counted as hidden while it was in front (`popup_blank_repeats`) | 21 of 100 |
+| #4093 | A pop-up stayed white (`popup_blank_repeats`) | 2 of 100 |
 
 ## Evidence
 

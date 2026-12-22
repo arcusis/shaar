@@ -221,7 +221,31 @@
       "find field in two windows / typing goes on in the first window after the return": "#4101",
       "command panel and Settings / typing goes to the panel again after Settings closes": "#4101",
       "departure to an app that is already fullscreen / it stays open and keeps playing (round n)": "#4111",
-      "departure to an app that is already fullscreen / the floating video is drawn on the screen (round n)": "#4111"
+      "departure to an app that is already fullscreen / the floating video is drawn on the screen (round n)": "#4111",
+      "file tabs before relaunch / before relaunch: the local HTML tab is restored and drawn": "#4030",
+      "file tabs before relaunch / before relaunch: the local HTML tab keeps its file:// address": "#4030",
+      "file tabs before relaunch / before relaunch: the local PDF tab is restored and draws page 1": "#4030",
+      "file tabs before relaunch / before relaunch: the local PDF tab keeps its file:// address": "#4030",
+      "file tabs before relaunch / before relaunch: control tab renders while its local file still exists on disk": "#4030",
+      "file tabs after Command-Q relaunch / Command-Q: the local HTML tab is restored and drawn": "#4030",
+      "file tabs after Command-Q relaunch / Command-Q: the local HTML tab keeps its file:// address": "#4030",
+      "file tabs after Command-Q relaunch / Command-Q: the local PDF tab is restored and draws page 1": "#4030",
+      "file tabs after Command-Q relaunch / Command-Q: the local PDF tab keeps its file:// address": "#4030",
+      "file tabs after Command-Q relaunch / Command-Q: control tab renders while its local file still exists on disk": "#4030",
+      "file tabs after SIGKILL relaunch / SIGKILL: the local HTML tab is restored and drawn": "#4030",
+      "file tabs after SIGKILL relaunch / SIGKILL: the local HTML tab keeps its file:// address": "#4030",
+      "file tabs after SIGKILL relaunch / SIGKILL: the local PDF tab is restored and draws page 1": "#4030",
+      "file tabs after SIGKILL relaunch / SIGKILL: the local PDF tab keeps its file:// address": "#4030",
+      "file tabs after SIGKILL relaunch / SIGKILL: control: deleted local file tab is selected and no longer draws its old colour": "#4030",
+      "sign-in popup / the popup page has the requested size": "#3949",
+      "sign-in popup / the native popup window matches the requested size": "#3949",
+      "sign-in popup / the popup has initial keyboard focus": "#4063",
+      "sign-in popup / typing without clicking reaches the popup input": "#4063",
+      "permission microphone / Block: the sheet offers a Block button": "#4008",
+      "permission geolocation / Block: the sheet offers a Block button": "#4008",
+      "permission notifications / Block: the sheet offers a Block button": "#4008",
+      "upgrade retention v0.3.4 to candidate / microphone: permission stays granted without a new Shaar sheet after upgrade": "#4007",
+      "upgrade retention v0.3.4 to candidate / microphone: page can still use microphone after upgrade": "#4007"
     },
     "intermittent_failures": {
       "fullscreen same-origin-iframe / still fullscreen after 5 seconds (escape)": "#3955",
@@ -284,7 +308,11 @@
       "departure another Space that closes, repeated / returning closes it (round n)": "#4039",
       "Add to Chrome, then a new Space / the open sheet says that an extension waits": "#4085",
       "Add to Chrome, then a new Space, in Hebrew / the open sheet says that an extension waits": "#4085",
-      "departure Finder desktop active / returning closes picture-in-picture (round n)": "#4039"
+      "departure Finder desktop active / returning closes picture-in-picture (round n)": "#4039",
+      "departure video with Stage Manager / returning closes it (round n)": "#4039",
+      "popup blank repeats (position_over_opener) / position_over_opener: popup stays visible and drawn across 25 of 25 rounds": "#4093",
+      "popup blank repeats (position_beside_opener) / position_beside_opener: popup stays visible and drawn across 25 of 25 rounds": "#4093",
+      "popup blank repeats (size) / size: popup stays visible and drawn across 50 of 50 rounds": "#4093"
     }
   },
   "candidate": {

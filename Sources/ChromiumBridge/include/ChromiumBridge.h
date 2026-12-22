@@ -636,6 +636,22 @@ FOUNDATION_EXPORT BOOL ARCShaarShouldDropRedispatchedKeyEvent(NSWindow *receiver
 /// and must never surface Chromium's chrome-framed browser window.
 FOUNDATION_EXPORT BOOL ARCShaarShouldSuppressHiddenBrowserOrder(NSWindowOrderingMode place);
 
+/// Keeps Shaar behind another app that the person has gone to. A page may bring its tab forward
+/// for five seconds after a click. Chromium then activates the app for its hidden browser window,
+/// unless that window says that it does not depend on the app being active.
+///
+/// Chromium activates Shaar in the same way after a click on a website's notification. The person
+/// asks for Shaar with that click, so it still comes forward.
+@interface ARCActivationGuard : NSObject
+/// Whether the person has just left Shaar, and has not used a notification since.
+@property(nonatomic, readonly) BOOL keepsShaarBehind;
+- (instancetype)initWithClock:(NSTimeInterval (^)(void))clock
+                    isInFront:(BOOL (^)(void))isInFront NS_DESIGNATED_INITIALIZER;
+- (void)watchApplicationWithCenter:(NSNotificationCenter *)center;
+- (void)guardWindowClass:(nullable Class)windowClass;
+- (void)watchNotificationDelegateClass:(nullable Class)delegateClass;
+@end
+
 /// Returns YES when a borderless top-level Chromium status surface (such as the
 /// screen-sharing notification bar at NSStatusWindowLevel) must not become key or
 /// main window, so browser shortcuts and page typing stay with the browser window.

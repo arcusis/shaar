@@ -6,6 +6,9 @@ import Foundation
 
 /// Best-effort metadata from the provider's rendered account UI. An email typed into a login
 /// form or a redirect hint alone never proves that authentication succeeded.
+///
+/// Both scripts draw the photo to read it back at once, so they ask for a canvas in memory
+/// (`willReadFrequently`). A canvas of the graphics processor can come back empty.
 enum SessionAccountPage {
   static func readScript(for provider: AccountProvider) -> String {
     let selectors: (email: String, name: String, photo: String)
@@ -79,7 +82,7 @@ enum SessionAccountPage {
           try {
             const canvas = document.createElement('canvas');
             canvas.width = canvas.height = 128;
-            canvas.getContext('2d').drawImage(element, 0, 0, 128, 128);
+            canvas.getContext('2d', {willReadFrequently: true}).drawImage(element, 0, 0, 128, 128);
             photoData = canvas.toDataURL('image/png');
           } catch {}
         }
@@ -129,7 +132,7 @@ enum SessionAccountPage {
             try {
               const canvas = document.createElement('canvas');
               canvas.width = canvas.height = 128;
-              canvas.getContext('2d').drawImage(image, 0, 0, 128, 128);
+              canvas.getContext('2d', {willReadFrequently: true}).drawImage(image, 0, 0, 128, 128);
               state.result = canvas.toDataURL('image/png');
             } catch { state.result = 'unavailable'; }
           };

@@ -140,6 +140,8 @@
       "<iframe src='/pay' sandbox='allow-scripts Allow-Same-Origin'>Text</iframe>",
       "<iframe><iframe src='https://shop.example/deep'>Text</iframe></iframe>",
       "<iframe><iframe>Text</iframe></iframe>",
+      "<iframe><base target='_top'/>Text</iframe>",
+      "<iframe src='/pay'><base href='/'/>Text</iframe>",
       // The page has changed its own address since.
       "<iframe filler='https://shop.example/list'>Text</iframe>",
     ])
@@ -180,6 +182,9 @@
       "<iframe src='about:blank' filler='https://user.shop.example/'>Text</iframe>",
       "<iframe srcdoc='x' shows='about:srcdoc' filler='https://user.shop.example/'>Text</iframe>",
       "<iframe filler='data:text/html,x'>Text</iframe>",
+      // It may have written this itself, to look like the page.
+      "<iframe><base href='https://shop.example/'/>Text</iframe>",
+      "<iframe srcdoc='x' shows='about:srcdoc'><div><base href='/'/></div>Text</iframe>",
     ])
     func aFrameOfAnotherSiteIsMarked(body: String) throws {
       let tree = try tree(body)

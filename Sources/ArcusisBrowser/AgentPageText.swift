@@ -116,8 +116,18 @@
         || secretValues.contains { text.contains($0) }
     }
 
-    /// Which of the blocks hold a secret, alone or together with the ones after them.
+    /// Which of the blocks hold a secret, alone or together with the ones after them. A style sheet
+    /// can number the parts of a secret, so they are checked once more without what it writes.
     private func secretBlocks(_ blocks: [[Part]]) -> Set<Int> {
+      let isWritten = { (part: Part) in tree.nodes[part.index].kind != .styleSheetPart }
+      let written = blocks.map { $0.filter(isWritten) }
+      let rest = blocks.indices.filter { !written[$0].isEmpty }
+      let secrets = secretsAmong(blocks)
+      guard zip(blocks, written).contains(where: { $0.count != $1.count }) else { return secrets }
+      return secrets.union(secretsAmong(rest.map { written[$0] }).map { rest[$0] })
+    }
+
+    private func secretsAmong(_ blocks: [[Part]]) -> Set<Int> {
       let lines = blocks.map(Self.line)
       var secrets = Set(
         blocks.indices.filter { index in

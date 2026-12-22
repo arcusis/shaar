@@ -57,6 +57,10 @@ source_set("engine") {
     "windows_tabs/shaar_page_view_binding.mm",
     "windows_tabs/shaar_page_view_host.h",
     "windows_tabs/shaar_page_view_host.mm",
+    "windows_tabs/shaar_page_visibility.h",
+    "windows_tabs/shaar_page_visibility.mm",
+    "windows_tabs/shaar_window_cover.h",
+    "windows_tabs/shaar_window_cover.mm",
     # END Shaar windows-tabs module.
     # BEGIN Shaar navigation module.
     "navigation/shaar_local_file_url.h",
@@ -322,7 +326,12 @@ test("shaar_profiles_unittests") {
 test("shaar_windows_tabs_unittests") {
   sources = [
     "windows_tabs/shaar_windows_tabs_handlers_unittest.cc",
+    "windows_tabs/shaar_page_place_unittest.mm",
     "windows_tabs/shaar_page_view_host_unittest.mm",
+    "windows_tabs/shaar_page_visibility_unittest.mm",
+    "windows_tabs/shaar_visibility_probe_window.h",
+    "windows_tabs/shaar_visibility_probe_window.mm",
+    "windows_tabs/shaar_window_cover_unittest.mm",
   ]
   cflags_objcc = [ "-fobjc-arc" ]
   frameworks = [ "AppKit.framework" ]
@@ -367,7 +376,12 @@ test("shaar_extensions_unittests") {
     "extensions/shaar_extensions_unittest.cc",
     "extensions/shaar_global_extension_storage_unittest.cc",
   ]
-  deps = [ ":engine", "//base/test:test_support", "//testing/gtest" ]
+  deps = [
+    ":engine",
+    "//base/test:test_support",
+    "//content/test:test_support",
+    "//testing/gtest",
+  ]
 }
 # END extensions
 # BEGIN find
@@ -444,7 +458,12 @@ test("shaar_layer_unittests") {
     "testing/shaar_test_link_stubs.cc",
     "testing/shaar_test_main.cc",
     "windows_tabs/shaar_windows_tabs_handlers_unittest.cc",
+    "windows_tabs/shaar_page_place_unittest.mm",
     "windows_tabs/shaar_page_view_host_unittest.mm",
+    "windows_tabs/shaar_page_visibility_unittest.mm",
+    "windows_tabs/shaar_visibility_probe_window.h",
+    "windows_tabs/shaar_visibility_probe_window.mm",
+    "windows_tabs/shaar_window_cover_unittest.mm",
   ]
   cflags_objcc = [ "-fobjc-arc" ]
   frameworks = [

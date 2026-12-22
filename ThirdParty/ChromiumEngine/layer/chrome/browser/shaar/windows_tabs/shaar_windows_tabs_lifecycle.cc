@@ -52,6 +52,7 @@
 #include "chrome/browser/shaar/navigation/shaar_local_file_url.h"
 #include "chrome/browser/shaar/navigation/shaar_navigation.h"
 #include "chrome/browser/shaar/tab_lifecycle/shaar_tab_lifecycle.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "chrome/browser/shaar/save_prompts/shaar_save_prompts.h"
 #include "chrome/browser/ui/browser.h"
@@ -622,6 +623,7 @@ Browser* CreateEngineRequestedBrowser(Profile* profile,
     shaar_window* window = WindowForNativeID(source_engine, native_id);
     if (!window)
       return nullptr;
+    shaar::windows_tabs::ExpectPopup(window, nullptr);
     shaar_scope scope = {sizeof(shaar_scope), source_profile, nullptr};
     Profile* native_profile =
         services->ResolveProfile(source_engine, source_profile);
@@ -1367,6 +1369,7 @@ bool AdoptPageWebContents(content::WebContents* source,
     return true;
   }
   shaar_window* destination = opener->window;
+  bool in_new_window = false;
   Browser* browser = opener->browser;
   if (is_private) {
     if (!opener_private_session ||
@@ -1406,6 +1409,7 @@ bool AdoptPageWebContents(content::WebContents* source,
       contents->reset();
       return true;
     }
+    in_new_window = true;
     shaar_scope scope = {sizeof(shaar_scope), opener_profile, nullptr};
     auto* services = shaar::EngineContext().profile_services;
     Profile* profile = services
@@ -1439,6 +1443,8 @@ bool AdoptPageWebContents(content::WebContents* source,
   const std::string destination_id = destination->id;
   content::WebContents* raw_contents = contents->get();
   const bool foreground = action == TabAdoptionAction::kAdoptForeground;
+  if (foreground && in_new_window)
+    shaar::windows_tabs::ExpectPopup(destination, raw_contents);
   PendingNativeTabInsertions().insert(raw_contents);
   browser->GetTabStripModel()->AppendWebContents(std::move(*contents),
                                                  foreground);

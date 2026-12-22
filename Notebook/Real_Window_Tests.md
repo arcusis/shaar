@@ -92,8 +92,8 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `popup_keyboard` | #4063 | A popup that the user opened gets no typing until it is clicked. |
 | `location_answers` | #4025 | After Don't Allow in the macOS question about location, the keyboard is lost. |
 | `page_keyboard` | #4033, #4034, #3994 | Shift-Command-Delete does nothing while a page has the keyboard, and Paste and Match Style in the Edit menu is off. Its shortcut and Command-F work. |
-| `temporary_pages` | #4081 | The tab closes at once. |
-| `move_between_windows` | | When a tab moves to another window, the page in front of the window it leaves goes blank, if the moved page has a leave handler. Not measured yet: a page without one, and what brings the page back. |
+| `temporary_pages` | #4081, #4174 | The tab closes at once. After Shaar refused the tab of a page, the page in front is blank. |
+| `move_between_windows` | #4174 | When a tab moves to another window, the page in front of the window it leaves goes blank, if the moved page has a leave handler. Eight more seconds and a click on its tab do not bring it back. Another tab and back does. |
 | `setup_clicks` | #4082, #4004 | A click a few points beside a button does nothing. One click on a control in the inactive window works. The green panel ends below the title bar. |
 | `install_notice` | #4085 | The open sheet and an ended request say nothing. |
 | `private_settings` | #4084 | Settings cannot be opened. |

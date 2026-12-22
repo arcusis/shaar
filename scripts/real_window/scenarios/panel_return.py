@@ -6,7 +6,7 @@
 
 The click lands on the title bar or on a text field of the page. That field would take the typing if
 the panel lost the keyboard. In 0.3.4 the typing stays in the panel after every return, but a click on
-the title bar of the window in use closes the panel.
+the title bar of the window in use closes the panel. The space beside a short address is title bar too.
 """
 
 from __future__ import annotations
@@ -27,6 +27,8 @@ Place = tuple[float, float]
 TYPED = "abc"
 # Leaves the title bar and the controls at the bottom of the first window in view.
 SMALL = {"x": 264, "y": 91, "width": 760, "height": 520}
+MOVE = (60, 40)
+BESIDE = 20  # Points from the drawn control to the place of the click.
 
 
 def page_field(case: Case) -> Place:
@@ -37,10 +39,15 @@ def page_field(case: Case) -> Place:
     return place
 
 
+def around_title_bar(case: Case) -> tuple[dict, dict]:
+    """The frames of the Reload button and the address, with the empty part of the title bar between them."""
+    frames = {node.get("identifier"): node["frame"] for node in window_nodes(case, FIRST) if "frame" in node}
+    return frames["browser.chrome.reload"], frames["browser.chrome.address"]
+
+
 def title_bar(case: Case) -> Place:
     """The empty part between the Reload button and the address."""
-    frames = {node.get("identifier"): node["frame"] for node in window_nodes(case, FIRST) if "frame" in node}
-    reload, address = frames["browser.chrome.reload"], frames["browser.chrome.address"]
+    reload, address = around_title_bar(case)
     return (reload["x"] + reload["width"] + address["x"]) / 2, center(reload)[1]
 
 
@@ -129,6 +136,60 @@ def from_another_app_with_one_window(case: Case) -> None:
     case.desktop.key("escape")
 
 
+def escape_after_return(case: Case, first: int, place: Place) -> None:
+    """Escape right after the click that brought the window back, with nothing typed in between."""
+    case.desktop.click(*place)
+    if not wait_until(lambda: case.browser.window_is_front(first), 5):
+        raise BrowserError("The click did not bring the first window forward")
+    time.sleep(0.5)
+    text = field_text(case, FIRST, SEARCH)
+    case.check("control: the panel is open after the return", text == TYPED, text)
+    case.desktop.key("escape")
+    closed = bool(wait_until(lambda: field_text(case, FIRST, SEARCH) is None, 4))
+    case.look("after-escape")
+    case.check("Escape closes the panel", closed)
+
+
+def escape_after_the_page(case: Case) -> None:
+    place = page_field(case)
+    with panel_behind_a_window(case) as first:
+        escape_after_return(case, first, place)
+
+
+def escape_after_another_app(case: Case) -> None:
+    place = page_field(case)
+    type_in_panel(case)
+    with another_app_active(case, "corner"):
+        escape_after_return(case, case.browser.window()["id"], place)
+
+
+def drag_moves_window(case: Case, place: Place) -> tuple[bool, dict]:
+    """Drags from this place, and puts the window back."""
+    before = case.browser.window()["frame"]
+    wanted = {**before, "x": before["x"] + MOVE[0], "y": before["y"] + MOVE[1]}
+    case.desktop.drag(place, (place[0] + MOVE[0], place[1] + MOVE[1]))
+    moved = bool(wait_until(lambda: same_frame(case.browser.window()["frame"], wanted, 8), 3))
+    after = case.browser.window()["frame"]
+    case.look("after-the-drag")
+    case.desktop.place_window(case.browser.pid, after, before)
+    if not wait_until(lambda: same_frame(case.browser.window()["frame"], before), 5):
+        raise BrowserError("The window did not go back to its place")
+    return moved, {"from": place, "before": before, "after": after}
+
+
+def moving_the_window(case: Case) -> None:
+    """Drags right beside the Reload button, which is title bar in every build, and right beside the address."""
+    open_page(case, FIRST)
+    reload, address = around_title_bar(case)
+    row, right = center(reload)[1], reload["x"] + reload["width"]
+    if address["x"] - right < 5 * BESIDE:
+        raise BrowserError("The address is too long to have empty space beside it")
+    case.check("control: the empty title bar moves the window",
+               *drag_moves_window(case, (right + BESIDE, row)))
+    for side, x in (("left", address["x"] - BESIDE), ("right", address["x"] + address["width"] + BESIDE)):
+        case.check(f"the space {side} of a short address moves the window", *drag_moves_window(case, (x, row)))
+
+
 def in_the_window_in_use(case: Case) -> None:
     open_page(case, FIRST)
     button = center(case.browser.box(FIRST, "press"))
@@ -158,5 +219,8 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "panel after a return by the page": by_the_page,
         "panel after another app, with two windows": from_another_app,
         "panel after another app, with one window": from_another_app_with_one_window,
+        "Escape after a return by the page": escape_after_the_page,
+        "Escape after another app": escape_after_another_app,
+        "moving the window beside the address": moving_the_window,
         "panel in the window in use": in_the_window_in_use}
     run_cases(browser, evidence, {name: with_new_profile(action) for name, action in cases.items()})

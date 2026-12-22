@@ -21,7 +21,7 @@ import run as runner
 from browser import AddressLost
 import reduce_motion
 from scenarios import (bluetooth_question, command_panel_clicks, launch_shortcuts, new_window_links,
-                       open_from_other_apps, page_menu, private_output, private_settings, setup_clicks)
+                       open_from_other_apps, page_menu, panel_return, private_output, private_settings, setup_clicks)
 import steps
 import tabs
 
@@ -233,6 +233,98 @@ class PaneTests(unittest.TestCase):
     def test_a_lost_first_click_is_told_from_a_lost_second_one(self):
         self.assertEqual(self.clicks(lost_first=False), ["pass", "pass", "pass"])
         self.assertEqual(self.clicks(lost_first=True), ["fail", "pass", "pass"])
+
+
+class BothPanesTests(unittest.TestCase):
+    """What the cases for the other pane record when a page misses part of a press."""
+
+    def both(self, works, selects=True):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        case, used, clicks = make_case(directory.name), ["pane-two"], {"pane-one": 1, "pane-two": 2}
+        box = lambda _, page, name: {"x": clicks[page], "y": 0, "width": 0, "height": 0}
+
+        def act(page):
+            in_use, used[0] = used[0] == page, page if selects else used[0]
+            return {"started": True, "ended": works(page, in_use)}
+
+        with mock.patch.multiple(command_panel_clicks, box_in_pane=box, address_in_panel=lambda _: used[0]), \
+                mock.patch.object(command_panel_clicks.time, "sleep"), mock.patch.object(case, "look"):
+            command_panel_clicks.in_both_panes(case, "a press", act)
+        return [item.status for item in case.evidence.checks]
+
+    def test_each_pane_is_the_other_one_once_and_in_use_once(self):
+        seen = []
+        self.both(lambda page, in_use: seen.append((page, in_use)) or True)
+        self.assertEqual(seen, [("pane-one", False), ("pane-one", True), ("pane-two", False), ("pane-two", True)])
+
+    def test_a_fault_in_one_direction_fails_and_leaves_the_control_alone(self):
+        self.assertEqual(self.both(lambda page, in_use: True), ["pass", "pass", "pass"])
+        self.assertEqual(self.both(lambda page, in_use: in_use or page == "pane-one"), ["fail", "pass", "pass"])
+
+    def test_a_pane_that_is_not_selected_fails(self):
+        self.assertEqual(self.both(lambda *_: True, selects=False), ["pass", "fail", "pass"])
+
+
+class PressTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.case = make_case(directory.name)
+        self.case.browser.site = self.case.site = mock.Mock()
+        self.enterContext(mock.patch.multiple(command_panel_clicks, open_split_view=mock.DEFAULT,
+                                              box_in_pane=lambda *_: dict(x=0, y=0, width=100, height=20)))
+        self.enterContext(mock.patch.object(command_panel_clicks.time, "sleep"))
+
+    def result(self, scenario, reports):
+        """What the case says about a page that sends these reports."""
+        self.case.site.events = lambda page, event, since: [
+            {"data": data} for sender, kind, data in reports if (sender, kind) == (page, event)]
+        with mock.patch.object(command_panel_clicks, "in_both_panes") as both:
+            scenario(self.case)
+        return both.call_args.args[2]("pane-one")
+
+    def test_letters_in_the_page_left_behind_are_noticed(self):
+        typed = [("pane-one", "typed", {"value": "heron"[:count]}) for count in range(1, 6)]
+        click = ("pane-one", "click", {"target": "field"})
+        good = self.result(command_panel_clicks.type_in_other_pane, [click, *typed])
+        self.assertTrue(all(good.values()), good)
+        bad = self.result(command_panel_clicks.type_in_other_pane,
+                          [click, click, *typed[1:], ("pane-two", "keydown", {"key": "h"})])
+        self.assertFalse(any(bad.values()), bad)
+
+    def test_only_the_whole_sentence_counts_as_selected(self):
+        sentence = command_panel_clicks.SENTENCE
+        for texts, whole in (((sentence[:5], sentence), True), ((sentence, sentence[:5]), False), ((), False)):
+            with self.subTest(texts=texts):
+                reports = [("pane-one", "selection", {"text": text}) for text in texts]
+                self.assertEqual(self.result(command_panel_clicks.select_in_other_pane, reports),
+                                 {"whole sentence": whole})
+
+    def test_a_drag_that_ends_early_is_noticed(self):
+        reports = [("pane-one", "dragstart", {})]
+        self.assertEqual(self.result(command_panel_clicks.drag_in_other_pane, reports),
+                         {"started once": True, "dropped once": False})
+
+
+class WindowDragTests(unittest.TestCase):
+    START = {"x": 0, "y": 31, "width": 1024, "height": 677}
+
+    def drag(self, moves):
+        with tempfile.TemporaryDirectory() as directory:
+            case, frame = make_case(directory), dict(self.START)
+            case.browser.window.side_effect = lambda: {"frame": dict(frame)}
+            if moves:
+                case.desktop.drag.side_effect = lambda start, end: frame.update(
+                    x=frame["x"] + end[0] - start[0], y=frame["y"] + end[1] - start[1])
+            case.desktop.place_window.side_effect = lambda pid, now, target: frame.update(target)
+            with mock.patch.object(case, "look"), mock.patch.object(panel_return, "wait_until", lambda test, _: test()):
+                moved, _ = panel_return.drag_moves_window(case, (300, 47))
+            return moved, frame
+
+    def test_a_window_that_follows_the_drag_is_told_from_one_that_stays(self):
+        self.assertEqual(self.drag(moves=True), (True, self.START))
+        self.assertEqual(self.drag(moves=False), (False, self.START))
 
 
 class NewWindowTests(unittest.TestCase):

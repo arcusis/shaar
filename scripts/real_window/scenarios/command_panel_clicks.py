@@ -6,7 +6,8 @@
 
 0.3.4 uses up the first click: the panel closes and the button, link, page menu, selection and other
 pane do nothing. A click inside the panel and a click behind a sheet behave the same in 0.3.4.
-The first click in the other pane presses nothing in 0.3.4 without the panel either (#4114).
+The first click in the other pane presses nothing in 0.3.4 without the panel either (#4114). The cases
+for the other pane without the panel therefore judge that repair alone.
 """
 
 from __future__ import annotations
@@ -21,15 +22,16 @@ from scenarios.finder_drops import pane_address
 from steps import Case, app_nodes, run_cases, with_new_profile
 
 
-PAGE = "controls"
+PAGE, PRESS_PAGE = "controls", "panes"
 ROUNDS = 50
 PANES = ("pane-one", "pane-two")
 PANE_ROUNDS = 6  # Even, so that the last pane is clicked last.
+SENTENCE = "The heron waits at the lock gate"
 POPUP_MENU_LAYER = 101
 
 
-def open_page(case: Case, name: str = PAGE, shortcut: str = "l") -> None:
-    case.browser.open(f"/controls.html?name={name}", name, shortcut)
+def open_page(case: Case, name: str = PAGE, shortcut: str = "l", file: str = PAGE) -> None:
+    case.browser.open(f"/{file}.html?name={name}", name, shortcut)
 
 
 def panel_is_open(case: Case) -> bool:
@@ -106,16 +108,22 @@ def other_input(case: Case) -> None:
     close_panel(case)
 
     open_panel(case)
+    menu = right_click(case, PAGE, sentence)
+    case.check("a right-click shows the page's menu", all(menu.values()), menu)
+    close_panel(case)
+
+
+def right_click(case: Case, page: str, box: dict) -> dict[str, bool]:
+    """Whether the page was asked for its menu and the menu came. Closes it again."""
     started = time.monotonic()
-    case.desktop.right_click(*center(sentence))
+    case.desktop.right_click(*center(box))
     menu = wait_until(lambda: [item for item in case.desktop.windows(case.browser.pid)
                                if item["layer"] == POPUP_MENU_LAYER], 4)
     case.shoot("page-menu")
-    asked = bool(case.site.events(PAGE, "contextmenu", since=started))
-    case.check("a right-click shows the page's menu", bool(menu) and asked, {"menu": bool(menu), "page asked": asked})
+    asked = bool(case.site.events(page, "contextmenu", since=started))
     case.desktop.key("escape")
     time.sleep(0.5)
-    close_panel(case)
+    return {"menu": bool(menu), "page asked": asked}
 
 
 def address_in_panel(case: Case) -> str:
@@ -125,9 +133,9 @@ def address_in_panel(case: Case) -> str:
     return text
 
 
-def open_split_view(case: Case) -> None:
+def open_split_view(case: Case, file: str = PAGE) -> None:
     for page in PANES:
-        open_page(case, page, "t")
+        open_page(case, page, "t", file)
 
     def both_shown() -> bool:
         return all(pane_address(case, page) for page in PANES)
@@ -141,13 +149,17 @@ def open_split_view(case: Case) -> None:
     time.sleep(1)
 
 
-def button_in_pane(case: Case, page: str) -> tuple[float, float]:
+def box_in_pane(case: Case, page: str, name: str) -> dict:
     x, y = center(pane_address(case, page)["frame"])
     origin, state = case.browser.origin(page, (x, y + 150)), case.site.state(page)
     if not origin or not state:
         raise BrowserError(f"{page} does not answer")
-    local = center(state["boxes"]["press"])
-    return origin[0] + local[0], origin[1] + local[1]
+    local = state["boxes"][name]
+    return {**local, "x": local["x"] + origin[0], "y": local["y"] + origin[1]}
+
+
+def button_in_pane(case: Case, page: str) -> tuple[float, float]:
+    return center(box_in_pane(case, page, "press"))
 
 
 def click_in_pane(case: Case, page: str, place: tuple[float, float]) -> dict[str, list]:
@@ -190,6 +202,121 @@ def split_view(case: Case) -> None:
         click_in_pane(case, PANES[-1], last)
     click_other_panes(case, "without the panel", lambda: None)
     click_other_panes(case, "with the panel open", lambda: open_panel(case))
+
+
+def in_both_panes(case: Case, what: str, act: Callable[[str], dict[str, bool]]) -> None:
+    """Does the same in each pane twice: first while the other one is in use, then while it is in use itself.
+
+    The second time is the control. The click between the two ends a selection and leaves the field.
+    """
+    empty = {page: center(box_in_pane(case, page, "heading")) for page in PANES}
+    first, second, selected = [], [], []
+    case.desktop.click(*empty[PANES[-1]])
+    time.sleep(1)
+    for page in PANES:
+        first.append(act(page))
+        case.look(page)
+        selected.append(page in address_in_panel(case))
+        case.desktop.click(*empty[page])
+        time.sleep(1)
+        second.append(act(page))
+    case.check(f"{what} works in the other pane, in both directions", all_worked(first), first)
+    case.check("the pane is selected afterwards", all(selected), dict(zip(PANES, selected)))
+    case.check(f"control: {what} works in the pane in use", all_worked(second), second)
+
+
+def all_worked(results: list[dict[str, bool]]) -> bool:
+    return all(all(item.values()) for item in results)
+
+
+def type_in_other_pane(case: Case) -> None:
+    open_split_view(case, PRESS_PAGE)
+    fields = {page: center(box_in_pane(case, page, "field")) for page in PANES}
+
+    def click_and_type(page: str) -> dict[str, bool]:
+        """Types right after the click. The page left behind must get nothing."""
+        other = next(name for name in PANES if name != page)
+        started = time.monotonic()
+        case.desktop.click(*fields[page])
+        case.desktop.type("heron")
+        time.sleep(1.5)
+        typed = [item["data"]["value"] for item in case.site.events(page, "typed", since=started)]
+        clicks = [item["data"]["target"] for item in case.site.events(page, "click", since=started)]
+        return {"one click": clicks == ["field"], "all letters": len(typed) == 5 and typed[-1].endswith("heron"),
+                "none in the other page": not case.site.events(other, "keydown", since=started)}
+
+    in_both_panes(case, "a click in a field and typing right after it", click_and_type)
+
+
+def select_in_other_pane(case: Case) -> None:
+    open_split_view(case, PRESS_PAGE)
+    boxes = {page: box_in_pane(case, page, "sentence") for page in PANES}
+
+    def select(page: str) -> dict[str, bool]:
+        box, started = boxes[page], time.monotonic()
+        middle = center(box)[1]
+        case.desktop.drag((box["x"] + 1, middle), (box["x"] + box["width"] + 6, middle))
+        time.sleep(0.5)
+        texts = [item["data"]["text"].strip() for item in case.site.events(page, "selection", since=started)]
+        return {"whole sentence": texts[-1:] == [SENTENCE]}
+
+    in_both_panes(case, "selecting text", select)
+
+
+def drag_in_other_pane(case: Case) -> None:
+    open_split_view(case, PRESS_PAGE)
+    ends = {page: [center(box_in_pane(case, page, name)) for name in ("card", "basket")] for page in PANES}
+
+    def drag(page: str) -> dict[str, bool]:
+        started = time.monotonic()
+        case.desktop.drag(*ends[page])
+        case.site.wait(page, "dropped", since=started, timeout=3)
+        return {"started once": len(case.site.events(page, "dragstart", since=started)) == 1,
+                "dropped once": len(case.site.events(page, "dropped", since=started)) == 1}
+
+    in_both_panes(case, "dragging inside the page", drag)
+
+
+def right_click_in_other_pane(case: Case) -> None:
+    open_split_view(case, PRESS_PAGE)
+    boxes = {page: box_in_pane(case, page, "sentence") for page in PANES}
+    in_both_panes(case, "a right-click", lambda page: right_click(case, page, boxes[page]))
+
+
+def press_for_fullscreen(case: Case, page: str, place: tuple[float, float]) -> dict[str, bool]:
+    """One click on a button that asks for fullscreen when it goes down. Leaves fullscreen again."""
+    started = time.monotonic()
+    case.desktop.click(*place)
+    entered = bool(wait_until(lambda: (case.site.state(page) or {}).get("fullscreen") == "stage", 6))
+    time.sleep(1.5)  # The window may still be moving.
+    case.look(f"fullscreen-{page}")
+    refused = [item["data"]["message"] for item in case.site.events(page, "refused", since=started)]
+    if refused:
+        print(f"Fullscreen refused in {page}: {refused}", flush=True)
+    if (case.site.state(page) or {}).get("fullscreen"):
+        case.desktop.key("escape")
+    if not wait_until(lambda: (case.site.state(page) or {"fullscreen": "?"})["fullscreen"] is None, 10):
+        raise BrowserError(f"{page} did not leave fullscreen")
+    time.sleep(2)
+    return {"fullscreen": entered, "not refused": not refused}
+
+
+def fullscreen_with_panel(case: Case) -> None:
+    open_page(case, PRESS_PAGE, file=PRESS_PAGE)
+    place = center(case.browser.box(PRESS_PAGE, "stage"))
+    without = press_for_fullscreen(case, PRESS_PAGE, place)
+    case.check("control: the page goes fullscreen on a press without the panel", all(without.values()), without)
+    open_panel(case)
+    result = press_for_fullscreen(case, PRESS_PAGE, place)
+    result["panel closed"] = not panel_is_open(case)
+    case.check("the page goes fullscreen on the press that closes the panel", all(result.values()), result)
+    close_panel(case)
+
+
+def fullscreen_in_other_pane(case: Case) -> None:
+    open_split_view(case, PRESS_PAGE)
+    places = {page: center(box_in_pane(case, page, "stage")) for page in PANES}
+    in_both_panes(case, "fullscreen on a press", lambda page: press_for_fullscreen(case, page, places[page]))
 
 
 def console_prompt(case: Case) -> dict | None:
@@ -250,4 +377,10 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "scroll, drag and right-click with the panel open": other_input,
         "click behind a sheet": behind_a_sheet,
         "docked developer tools with the panel open": developer_tools,
-        "other pane with the panel open": with_new_profile(split_view)})
+        "other pane with the panel open": with_new_profile(split_view),
+        "typing in the other pane": with_new_profile(type_in_other_pane),
+        "selecting text in the other pane": with_new_profile(select_in_other_pane),
+        "dragging in the other pane": with_new_profile(drag_in_other_pane),
+        "right-click in the other pane": with_new_profile(right_click_in_other_pane),
+        "fullscreen on a press with the panel open": with_new_profile(fullscreen_with_panel),
+        "fullscreen on a press in the other pane": with_new_profile(fullscreen_in_other_pane)})

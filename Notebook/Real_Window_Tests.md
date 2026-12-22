@@ -78,9 +78,9 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `links_and_mini_windows` | #4031, #4032 | A link that starts Shaar opens behind the browser window. The page of a closed Mini window keeps running. |
 | `launch_shortcuts` | #4083 | Shortcuts pressed during the launch animation do nothing. Opening its tabs can lose a typed address (#4026). |
 | `tab_order` | #4086 | Control-Tab follows the sidebar after some launches and the last used tab after others. |
-| `command_panel_clicks` | #4097 | The first click only closes the command panel. |
+| `command_panel_clicks` | #4097, #4114 | The first click only closes the command panel. A press in the other Split View pane gives no click. Not known yet in 0.3.4: typing, selecting, dragging, a right-click and fullscreen in the other pane. |
 | `panel_typing` | #4101 | After a return to a window with an open field, typing goes nowhere. |
-| `panel_return` | #4097 | A click beside the open panel only closes it. After a return by a click, typing goes to the panel. |
+| `panel_return` | #4097 | A click beside the open panel only closes it. After a return by a click, typing goes to the panel. Not known yet in 0.3.4: Escape right after the return, and moving the window by the space beside the address. |
 | `popup_keyboard` | #4063 | A popup that the user opened gets no typing until it is clicked. |
 | `location_answers` | #4025 | After Don't Allow in the macOS question about location, the keyboard is lost. |
 | `page_keyboard` | #4033, #4034, #3994 | Shift-Command-Delete does nothing while a page has the keyboard, and Paste and Match Style is off. Command-F works. |

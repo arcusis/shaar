@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Scroll to the end before you allow this.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Scroll to the end before you allow this."}},"he":{"stringUnit":{"state":"translated","value":"יש לגלול עד הסוף לפני האישור."}}}},
+    "What it may do": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"What it may do"}},"he":{"stringUnit":{"state":"translated","value":"מה מותר"}}}},
+    "For how long": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"For how long"}},"he":{"stringUnit":{"state":"translated","value":"לכמה זמן"}}}},
+    "Details": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Details"}},"he":{"stringUnit":{"state":"translated","value":"פרטים"}}}},
+    "Take Over": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Take Over"}},"he":{"stringUnit":{"state":"translated","value":"נטילת שליטה"}}}},
+    "Don't Allow": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Don't Allow"}},"he":{"stringUnit":{"state":"translated","value":"לא לאפשר"}}}},
+    "Allow Once": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow Once"}},"he":{"stringUnit":{"state":"translated","value":"לאפשר פעם אחת"}}}},
+    "Allow": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow"}},"he":{"stringUnit":{"state":"translated","value":"לאפשר"}}}},
+    "Move this window so that you can see all of it.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Move this window so that you can see all of it."}},"he":{"stringUnit":{"state":"translated","value":"יש להזיז את החלון כך שכולו ייראה."}}}},
+    "Read this before you allow it.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Read this before you allow it."}},"he":{"stringUnit":{"state":"translated","value":"יש לקרוא את זה לפני האישור."}}}},
     "Allow Shaar's command line tool to control Shaar?": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow Shaar's command line tool to control Shaar?"}},"he":{"stringUnit":{"state":"translated","value":"לאפשר לכלי שורת הפקודה של Shaar לשלוט ב־Shaar?"}}}},
     "Allow the app “%@” to control Shaar?": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow the app “⁨%@⁩” to control Shaar?"}},"he":{"stringUnit":{"state":"translated","value":"לאפשר ליישום ״⁨%@⁩״ לשלוט ב־Shaar?"}}}},
     "Allow an unverified program to control Shaar?": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow an unverified program to control Shaar?"}},"he":{"stringUnit":{"state":"translated","value":"לאפשר לתוכנית לא מאומתת לשלוט ב־Shaar?"}}}},

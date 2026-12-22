@@ -56,5 +56,81 @@
         url: URL(string: url), tabTitle: tabTitle, target: target, listItemKind: kind,
         files: files, savePath: savePath, consecutiveDenials: denials)
     }
+
+    static let manyFiles = AgentApprovalRequest.action(
+      action(
+        .upload, .fileUpload,
+        files: (1...50).map {
+          AgentApprovalFileItem(path: "/Users/test/Documents/report \($0).pdf", byteSize: 42_500)
+        }))
+
+    /// Questions with this name at every place where a foreign name can stand.
+    static func named(_ name: String) -> [AgentApprovalRequest] {
+      let ourTool = client(
+        .cliWrapper, key: .pairedGrant(grantID: AgentPeerKey.stableSharedCLIBucketID),
+        name: "Shaar CLI", launcher: name)
+      let others = [
+        client(.verifiedTeamApp, name: name, team: "EXAMPLE123"),
+        client(.adHocOrUnsigned, name: name),
+      ]
+      let target = AgentActionTarget(role: "button", label: name)
+      return ([ourTool] + others).flatMap { client -> [AgentApprovalRequest] in
+        [
+          .initial(initial(client, extensions: [name])),
+          .action(action(client: client, tabTitle: name, target: target)),
+        ]
+      }
+    }
+
+    static let pictures: [(String, AgentApprovalRequest)] = [
+      ("1-our-tool", .initial(initial())),
+      ("2-signed-app", .initial(initial(signedApp, extensions: ["Example Notes"]))),
+      ("3-unverified", .initial(initial(unverified, denials: 2))),
+      ("4-send", .action(action())),
+      (
+        "5-nameless",
+        .action(
+          action(
+            .click, .unlabeledControl, client: unverified,
+            target: AgentActionTarget(role: "button")))
+      ),
+      (
+        "6-key",
+        .action(action(.press, .pageShortcut, target: AgentActionTarget(key: "Shift+3")))
+      ),
+      (
+        "7-list",
+        .action(
+          action(
+            .click, .openListItem,
+            target: AgentActionTarget(role: "row", label: "Trip to the lake"),
+            kind: .row))
+      ),
+      (
+        "8-files",
+        .action(
+          action(
+            .upload, .fileUpload, client: signedApp,
+            target: AgentActionTarget(role: "button", label: "Choose files"),
+            files: [
+              AgentApprovalFileItem(path: "/Users/test/Documents/report.pdf", byteSize: 42_500),
+              AgentApprovalFileItem(path: "/Users/test/Pictures/lake.heic", byteSize: 2_300_000),
+            ], denials: 1))
+      ),
+      (
+        "9-address",
+        .action(
+          action(
+            .open, .crossOriginNav, url: "https://other.example.test/a?code=123456",
+            tabTitle: nil, target: AgentActionTarget()))
+      ),
+      (
+        "10-password",
+        .action(
+          action(
+            .fill, .credentialOrPayment, target: AgentActionTarget(role: "textbox", label: "Card")))
+      ),
+      ("13-many-files", manyFiles),
+    ]
   }
 #endif

@@ -31,6 +31,13 @@
   struct AgentApprovalTexts {
     var language = BrowserLanguage.currentLaunchLanguage
 
+    func windowTitle(_ request: AgentApprovalRequest) -> String {
+      switch request {
+      case .initial(let request): title(request)
+      case .action(let request): title(request)
+      }
+    }
+
     // MARK: - Who asks
 
     /// The question whether a program may control Shaar.
@@ -274,6 +281,38 @@
           "Applies to this list until Shaar quits. Other lists and anything else still ask.",
           language: language)
         : ShellL10n.string("Applies once, and only to this.", language: language)
+    }
+
+    // MARK: - Headings and buttons
+
+    var levels: String { ShellL10n.string("What it may do", language: language) }
+    var lifetimes: String { ShellL10n.string("For how long", language: language) }
+    var details: String { ShellL10n.string("Details", language: language) }
+    var takeOver: String { ShellL10n.string("Take Over", language: language) }
+    var dontAllow: String { ShellL10n.string("Don't Allow", language: language) }
+
+    func allow(_ request: AgentApprovalRequest) -> String {
+      if case .action(let request) = request, !request.coversAList {
+        return ShellL10n.string("Allow Once", language: language)
+      }
+      return ShellL10n.string("Allow", language: language)
+    }
+
+    /// Marked as one piece, or a Hebrew line shows "42 kB" as "kB 42".
+    func size(_ file: AgentApprovalFileItem) -> String {
+      "\u{2068}\(PanelsL10n.byteCount(file.byteSize, language: language))\u{2069}"
+    }
+
+    /// Why "Allow" is not ready.
+    func hint(_ obstacle: AgentApprovalModel.Obstacle?) -> String {
+      switch obstacle {
+      case .notInFullView:
+        ShellL10n.string("Move this window so that you can see all of it.", language: language)
+      case .endNotSeen:
+        ShellL10n.string("Scroll to the end before you allow this.", language: language)
+      case .notInFront, nil:
+        ShellL10n.string("Read this before you allow it.", language: language)
+      }
     }
   }
 #endif

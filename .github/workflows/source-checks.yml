@@ -451,6 +451,9 @@ jobs:
   shaar-engine-simulation:
     name: Shaar engine simulation (first tab)
     needs: plan
+    concurrency:
+      group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-shaar-engine-simulation
+      cancel-in-progress: ${{ github.event_name == 'merge_group' }}
     if: needs.plan.outputs.full == 'true'
     runs-on: macos-26
     timeout-minutes: 45
@@ -660,6 +663,40 @@ jobs:
         if: always()
         with:
           stage: dead-code
+
+  # A merge queue run with a blocking failure cannot merge any more, so it does not run to its end. The
+  # failed job is over by then and keeps its log. CI required runs in a cancelled run too, and fails.
+  stop-after-python-tests:
+    name: Stop the queue run after failed Python tests
+    needs: python-tests
+    if: ${{ failure() && github.event_name == 'merge_group' && needs.python-tests.result == 'failure' && !contains(vars.CI_ADVISORY_STAGES, 'python-tests') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the other jobs of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::error::Python tests failed, so this change cannot merge. The rest of the run was stopped."
+          gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
+  stop-after-build:
+    name: Stop the queue run after a failed build or unit test
+    needs: build
+    if: ${{ failure() && github.event_name == 'merge_group' && needs.build.result == 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the other jobs of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::error::Build and unit tests failed, so this change cannot merge. The rest of the run was stopped."
+          gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   required:
     name: CI required

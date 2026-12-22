@@ -16,7 +16,7 @@
 
       deinit { try? FileManager.default.removeItem(at: root) }
 
-      func lock(_ patience: Duration = .zero) throws -> FileHandle {
+      func lock(_ patience: Duration = .zero) throws -> AgentFolderLock {
         try AgentPrivateFolder(at: root).lock("lock", patience: patience)
       }
     }
@@ -28,6 +28,36 @@
       #expect(throws: AgentPrivateFolderError.failed(errno: EWOULDBLOCK)) { try place.lock() }
       try first.close()
       try place.lock().close()
+    }
+
+    /// A child process that is just being started has a copy of every open file for a moment. This
+    /// one keeps its copy.
+    @Test func theLockIsFreeAlthoughAChildStillHasACopy() throws {
+      let lock = try place.lock()
+      let child = try startChild(keeping: lock.file.fileDescriptor)
+      defer {
+        kill(child, SIGKILL)
+        waitpid(child, nil, 0)
+      }
+      try lock.close()
+      try place.lock().close()
+    }
+
+    /// It has this one file and no other.
+    private func startChild(keeping file: Int32) throws -> pid_t {
+      var files: posix_spawn_file_actions_t?
+      var attributes: posix_spawnattr_t?
+      try #require(posix_spawn_file_actions_init(&files) == 0)
+      defer { posix_spawn_file_actions_destroy(&files) }
+      try #require(posix_spawnattr_init(&attributes) == 0)
+      defer { posix_spawnattr_destroy(&attributes) }
+      try #require(posix_spawn_file_actions_addinherit_np(&files, file) == 0)
+      try #require(posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT)) == 0)
+      var arguments = [strdup("sleep"), strdup("60"), nil]
+      defer { for argument in arguments { free(argument) } }
+      var child: pid_t = 0
+      try #require(posix_spawn(&child, "/bin/sleep", &files, &attributes, &arguments, nil) == 0)
+      return child
     }
 
     /// macOS tells one of two programs that create a file at the same moment that there is none.
@@ -59,7 +89,7 @@
     /// that of a new file.
     @Test func aFileThatWasDeletedMeanwhileLocksNobodyOut() throws {
       let first = try place.lock()
-      let lock = Mutex<FileHandle?>(nil)
+      let lock = Mutex<AgentFolderLock?>(nil)
       try withExtendedLifetime(lock) {
         let second = Meanwhile { [place] in
           let file = try place.lock(.seconds(600))

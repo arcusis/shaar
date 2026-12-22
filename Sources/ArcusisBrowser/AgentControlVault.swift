@@ -67,7 +67,9 @@
     static var lockName: String { "control.lock" }
     static var markName: String { "control.unsaved" }
 
-    func lock(patience: Duration = .milliseconds(500)) throws(AgentControlProblem) -> FileHandle {
+    func lock(
+      patience: Duration = .milliseconds(500)
+    ) throws(AgentControlProblem) -> AgentFolderLock {
       do {
         return try AgentPrivateFolder(at: folder).lock(Self.lockName, patience: patience)
       } catch {

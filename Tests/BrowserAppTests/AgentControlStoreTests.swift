@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import BrowserCore
   import Foundation
   import ShaarAgentProtocol
   import Synchronization
@@ -1041,6 +1042,18 @@
       #expect(problem.text.contains("AI control is off because"))
       #expect(!problem.text.contains("%@"))
       if case .refused = problem { #expect(problem.text.contains("-25293")) }
+    }
+
+    @Test(arguments: [
+      "AI control is off because a newer version of Shaar saved its settings. Update Shaar to use it.",
+      "AI control is off because this copy of Shaar cannot use the protected Keychain of macOS.",
+      "The last change could not be saved. It counts until you quit Shaar. If it still cannot be saved then, AI control is off at the next start.",
+      "The change was not saved because another program is using this file: %@. Close other copies of Shaar and try again. If that does not help, delete this file.",
+    ])
+    func theAppKeepsItsNameInHebrew(key: String) {
+      let text = BrowserLocalization.string(key, table: "Settings", language: .hebrew)
+      #expect(text.contains("Shaar"))
+      #expect(!text.contains("שער"))
     }
   }
 #endif

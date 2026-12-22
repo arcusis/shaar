@@ -17,13 +17,14 @@ from urllib.parse import quote
 from browser import Browser, BrowserError
 from desktop import PROMPT_OWNERS, center, same_frame, wait_until, walk
 from evidence import Evidence
-from site_server import Handler
+from site_server import Handler, listed
 from steps import Case, run_cases
 
 
 QUIET_SECONDS = 3
 REALM = "Real window test"
 USER, PASSWORD = "tester", "loopback-only"
+SIGN_IN_FOLDERS = ("protected", "refused")
 REFUSED = ("<!DOCTYPE html><title>Sign-in refused</title><h1>401: sign-in is needed</h1>"
            '<script src="/report.js"></script>').encode()
 
@@ -321,17 +322,18 @@ class SignInHandler(Handler):
     attempts: list[tuple[str, str]] = []
 
     def do_GET(self) -> None:
-        if not self.path.startswith(("/protected/", "/refused/")):
+        folder = listed(self.path.split("/")[1], SIGN_IN_FOLDERS)
+        if not folder:
             return super().do_GET()
         scheme, _, token = self.headers.get("Authorization", "").partition(" ")
         given = base64.b64decode(token).decode() if scheme == "Basic" else ""
-        self.attempts.append((self.path.split("/")[1], given))
+        self.attempts.append((folder, given))
         if given == f"{USER}:{PASSWORD}":
             return super().do_GET()
-        realm = f"{REALM} {self.path.split('/')[1]}"
         self.send_response(401)
-        for name, value in {"WWW-Authenticate": f'Basic realm="{realm}"', "Content-Type": "text/html; charset=utf-8",
-                            "Content-Length": str(len(REFUSED)), "Cache-Control": "no-store"}.items():
+        for name, value in {"WWW-Authenticate": f'Basic realm="{REALM} {folder}"',
+                            "Content-Type": "text/html; charset=utf-8", "Content-Length": str(len(REFUSED)),
+                            "Cache-Control": "no-store"}.items():
             self.send_header(name, value)
         self.end_headers()
         self.wfile.write(REFUSED)

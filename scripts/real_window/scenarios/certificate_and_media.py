@@ -28,6 +28,7 @@ class SecureSite(Site):
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj",
                         "/CN=localhost", "-keyout", key, "-out", certificate], check=True, capture_output=True)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(certificate, key)
         # The handshake belongs to the connection's own thread, so one idle client cannot block the rest.
         self.socket = context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)

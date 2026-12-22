@@ -14,12 +14,12 @@ import os
 from pathlib import Path
 import signal
 import time
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from browser import Browser, BrowserError
 from desktop import center, wait_until, walk
 from evidence import Evidence
-from site_server import Handler
+from site_server import Handler, listed
 from steps import Case
 from tabs import rows, titles as tabs
 
@@ -27,6 +27,9 @@ from tabs import rows, titles as tabs
 RESTORE = "Restore Session"
 SLEEP_SETTING = "settings-sleep-inactive-tabs"
 USER_COOKIE = "real_window_user"
+# Who signs in, and on which pages. The server refuses everything else.
+USERS = ("alice", "bob", "carol")
+SIGN_IN_PAGES = ("account", "switch", "one", "two", "private", "regular")
 # Chromium writes new cookies to disk every 30 seconds, so a kill may only lose newer ones.
 COOKIE_FLUSH_SECONDS = 40
 
@@ -48,10 +51,14 @@ class AccountHandler(Handler):
         if urlsplit(self.path).path != "/sign-in":
             super().do_POST()
             return
-        form = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+        form = dict(parse_qsl(self.rfile.read(int(self.headers["Content-Length"])).decode()))
+        user, page = listed(form.get("user"), USERS), listed(form.get("page"), SIGN_IN_PAGES)
+        if not user or not page:
+            self.send_error(400)
+            return
         self.send_response(303)
-        self.send_header("Set-Cookie", f"{USER_COOKIE}={quote(form['user'][0])}; Max-Age=604800; HttpOnly; Path=/")
-        self.send_header("Location", f"/account.html?name={quote(form['page'][0])}")
+        self.send_header("Set-Cookie", f"{USER_COOKIE}={user}; Max-Age=604800; HttpOnly; Path=/")
+        self.send_header("Location", f"/account.html?name={page}")
         self.send_header("Content-Length", "0")
         self.end_headers()
 

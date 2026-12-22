@@ -6,6 +6,8 @@ Loading validates the primary before using it. If it is damaged and a valid back
 
 `SnapshotSaveScheduler` serializes ordinary saves on a background queue without a delay; rapid Space switches coalesce for 250 ms. Tab URL/title, Favorite navigation, selection, profile/catalog edits, window focus, geometry and window lifecycle changes schedule saves. Launch, restoration and quit can write synchronously and drain pending work. A crash before a queued save completes can lose the latest change. A scheduled write runs at most once even if a flush races it, preserving the previous backup.
 
+A tab showing a `blob:` page that a http or https page made with `URL.createObjectURL` stays in the live session, because the page exists only while its document is open. `SessionFile` and `WorkspaceFile` remove those tabs when they write, and a closed window is remembered without them. For the same reason a blob tab cannot be pinned, reopened, moved to another window, put to sleep or restarted in a new renderer (#4081).
+
 ## Crash recovery
 
 Besides `workspace.json` and its `.backup`, `WorkspaceFile` keeps a ring of up to 20 rolling backups in `workspace-backups/`, named with their time, window count and tab count. Ordinary saves add one every two minutes, sooner when the tab count changes; closing a window and quitting force one, and forced backups with the same counts less than half a second apart are written once. Backups older than 24 hours are deleted because they are never offered. Pruning keeps the richest recent backup so a burst of saves after an unexpected shrink cannot evict the pre-crash session.

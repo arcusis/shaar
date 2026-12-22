@@ -1106,6 +1106,7 @@ struct BrowserSidebar: View {
         .disabled(!store.canAddTabToFavorites(tab.id, in: space.id))
         Divider()
         Button(ShellL10n.string(tab.isPinned ? "Unpin tab" : "Pin tab")) { store.togglePin(tab.id) }
+          .disabled(NavigationInput.isWebBlobURL(tab.url))
         Button(ShellL10n.string(tab.keepAlive ? "Stop keeping tab alive" : "Keep tab alive")) {
           store.setKeepAlive(!tab.keepAlive, for: tab.id)
         }

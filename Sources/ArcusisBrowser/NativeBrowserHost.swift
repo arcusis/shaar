@@ -1919,7 +1919,7 @@ final class NativeBrowserHost:
     saveGeometry(context)
     if !quitting {
       context.store.save()
-      let snapshot = workspace.workspace.window(id)
+      let snapshot = workspace.workspace.window(id)?.withoutBlobTabs()
       if Self.shouldRecordClosedWindow(
         snapshot, isPopup: wasEngineRequested || wasAuthoredPopup)
       {

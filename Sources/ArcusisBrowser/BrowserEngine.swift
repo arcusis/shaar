@@ -1144,6 +1144,11 @@ final class BrowserEngine {
         return restarted
       }
       if mode == .newRenderer {
+        // A blob page would be gone once its document closes, so it is never restarted.
+        if let url = store?.session.page(forTabID: tab)?.tab.url, NavigationInput.isWebBlobURL(url)
+        {
+          return false
+        }
         // Engine reload only accepts normal and bypass-cache. Closing the
         // native document and opening this same tab releases the renderer
         // without dropping the session entry or its site data.

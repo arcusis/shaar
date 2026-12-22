@@ -26,8 +26,9 @@ import evidence
 import run as runner
 import select_runs
 import site_server
-from scenarios import (departures, dialogs, location_answers, multiple_windows, permissions, pip_return_cases,
-                       private_windows, public_sites, save_and_open, space_that_closes, upgrade_retention)
+from scenarios import (clear_history, departures, dialogs, location_answers, multiple_windows, permissions,
+                       pip_return_cases, private_windows, public_sites, save_and_open, space_that_closes,
+                       upgrade_retention)
 
 
 class ScenarioListTests(unittest.TestCase):
@@ -44,7 +45,8 @@ class ScenarioListTests(unittest.TestCase):
         self.assertEqual(names, ["core", "prompts", "state", "updates", "files", "opening", "windows", "tabs",
                                  "panels", "keyboard", "temporary_pages", "setup", "private_commands",
                                  "engine", "floating_video", "departures", "fullscreen_rounds",
-                                 "space_that_closes", "intermittent", "popup_blank_repeats"])
+                                 "space_that_closes", "video_space_order", "intermittent",
+                                 "popup_blank_repeats"])
         prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
         self.assertLess(prompts.index("notifications"), prompts.index("permissions"))
         self.assertEqual(prompts[-1], "screen_sharing")
@@ -235,6 +237,7 @@ class FloatingVideoTests(unittest.TestCase):
     def test_only_a_failure_that_disturbs_the_next_round_starts_again(self):
         self.assertEqual(self.restarts(departures.DRAWN), 0)
         self.assertEqual(self.restarts(departures.ABOVE_DOCK), 0)
+        self.assertEqual(self.restarts(departures.STAYS_OPEN), 0)
         self.assertEqual(self.restarts("returning closes it"), 2)
 
 
@@ -314,6 +317,25 @@ class LatePromptTests(unittest.TestCase):
 
 
 class ScenarioHelperTests(unittest.TestCase):
+    def library_text(self, *children):
+        """What clear_history reads from a window with a sidebar row, a menu and these other elements."""
+        row = {"role": "AXStaticText", "value": "Page heron"}
+        menu = {"role": "AXMenuBar", "children": [{"role": "AXSheet", "children": [row]}]}
+        window = {"role": "AXWindow", "children": [row, *children]}
+        case = mock.MagicMock()
+        case.desktop.tree.return_value = {"role": "AXApplication", "children": [menu, window]}
+        return clear_history.library(case)
+
+    def test_the_library_is_read_from_its_sheet_and_not_from_the_sidebar(self):
+        self.assertEqual(self.library_text(), "")
+        footer = {"role": "AXStaticText", "value": "0 recent pages"}
+        self.assertEqual(self.library_text({"role": "AXSheet", "children": [footer]}), "0 recent pages")
+
+    def test_a_count_that_ends_in_zero_is_not_an_empty_library(self):
+        self.assertFalse(clear_history.is_empty("Page heron 10 recent pages", []))
+        self.assertFalse(clear_history.is_empty("Page heron 0 recent pages", ["Page heron"]))
+        self.assertTrue(clear_history.is_empty("History No matches 0 recent pages", ["Page heron"]))
+
     def test_classify_unexpected_prompts_catches_bluetooth_and_microphone(self):
         self.assertEqual(permissions.classify_unexpected_prompts([]),
                          {"bluetooth": [], "microphone": [], "all": []})

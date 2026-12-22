@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from browser import Browser
 from evidence import Evidence
-from scenarios.departures import VIDEO, Departure, another_space_that_closes, disturbs_the_next_round
+from scenarios.departures import VIDEO, Departure, another_space_that_closes, repeat_rounds
 
 
 ROUNDS = 160
@@ -24,12 +24,4 @@ def run(browser: Browser, evidence: Evidence) -> None:
         departure.start()
         return departure
 
-    departure = start()
-    for number in range(1, ROUNDS + 1):
-        browser.desktop.assert_no_modifiers(f"at the start of round {number} of space_that_closes")
-        first = len(evidence.checks)
-        departure.round(number, another_space_that_closes)
-        browser.desktop.assert_no_modifiers(f"at the end of round {number} of space_that_closes")
-        if disturbs_the_next_round(evidence.checks[first:]):
-            browser.start_clean()
-            departure = start()
+    repeat_rounds(browser, evidence, start, ROUNDS, another_space_that_closes)

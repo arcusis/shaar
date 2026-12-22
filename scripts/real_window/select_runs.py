@@ -34,7 +34,7 @@ ALLOWED_RUNNERS = ("macos-26", "xcode-27")
 SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("core", ("fullscreen", "fullscreen_trace", "launch", "windows", "public_sites")),
     ("prompts", ("dialogs", "payments", "notifications", "permissions", "screen_sharing")),
-    ("state", ("session", "profiles", "private_windows", "extensions")),
+    ("state", ("session", "profiles", "private_windows", "extensions", "clear_history")),
     ("updates", ("update", "update_window", "upgrade_retention")),
     ("files", ("upload", "finder_drops", "downloads", "pdf_viewer", "printing",
                "save_and_open", "certificate_and_media", "sidebar_order")),
@@ -51,6 +51,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("departures", ("departures",)),
     ("fullscreen_rounds", ("fullscreen_rounds",)),
     ("space_that_closes", ("space_that_closes",)),
+    ("video_space_order", ("video_space_order",)),
     ("intermittent", ("intermittent_rounds",)),
     ("popup_blank_repeats", ("popup_blank_repeats",)),
 )

@@ -76,8 +76,8 @@ func sessionState() -> [String: Any] {
 }
 
 /// Front to back, as the window server orders them.
-func windowList() -> [[String: Any]] {
-  let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
+func windowList(_ option: CGWindowListOption = .optionOnScreenOnly) -> [[String: Any]] {
+  let list = CGWindowListCopyWindowInfo(option, kCGNullWindowID) as? [[String: Any]]
   return (list ?? []).compactMap { info in
     guard let bounds = info[kCGWindowBounds as String] as? NSDictionary,
       let frame = CGRect(dictionaryRepresentation: bounds)
@@ -93,6 +93,34 @@ func windowList() -> [[String: Any]] {
       "frame": rectangle(frame),
     ]
   }
+}
+
+// No public API says which Spaces exist, or to which of them a window belongs.
+@_silgen_name("CGSMainConnectionID") func windowServerConnection() -> Int32
+@_silgen_name("CGSCopyManagedDisplaySpaces")
+func copyDisplaySpaces(_ connection: Int32) -> CFArray?
+@_silgen_name("CGSCopySpacesForWindows")
+func copySpaces(_ connection: Int32, _ mask: Int32, _ windows: CFArray) -> CFArray?
+
+/// Every Space of every display, in the order of Mission Control.
+func spaceList() -> [[String: Any]] {
+  let fullscreenType = 4
+  let displays = copyDisplaySpaces(windowServerConnection()) as? [[String: Any]] ?? []
+  return displays.flatMap { display -> [[String: Any]] in
+    let front = (display["Current Space"] as? [String: Any])?["ManagedSpaceID"] as? Int
+    return (display["Spaces"] as? [[String: Any]] ?? []).map { space in
+      let id = space["ManagedSpaceID"] as? Int ?? 0
+      return [
+        "id": id, "fullscreen": space["type"] as? Int == fullscreenType, "inFront": id == front,
+      ]
+    }
+  }
+}
+
+/// The Spaces of a window, also of another app. A window that was never shown has none.
+func windowSpaces(_ id: Int) -> [Int] {
+  let everySpace: Int32 = 7
+  return copySpaces(windowServerConnection(), everySpace, [id] as CFArray) as? [Int] ?? []
 }
 
 /// sRGB values at points given in screen coordinates of a full-screen capture.
@@ -436,14 +464,21 @@ func tree(
 // MARK: - Watching
 
 /// Prints one JSON line for each thing macOS reports about the app and each change in its windows.
+/// With `everywhere` it follows the Spaces too, and the app's windows that are not on the screen.
+/// It then asks nothing through accessibility, because that slows the app.
 final class Watcher {
   private let pid: pid_t
+  private let everywhere: Bool
   private let started = ProcessInfo.processInfo.systemUptime
   private var observer: AXObserver?
   private var previous: [Int: String] = [:]
+  private var previousSpaces = ""
   private var frontmost: pid_t = 0
 
-  init(pid: pid_t) { self.pid = pid }
+  init(pid: pid_t, everywhere: Bool) {
+    self.pid = pid
+    self.everywhere = everywhere
+  }
 
   func emit(_ event: String, _ details: [String: Any] = [:]) {
     var line = details
@@ -453,9 +488,12 @@ final class Watcher {
   }
 
   func run() {
+    setvbuf(stdout, nil, _IOLBF, 0)
     watchWorkspace()
-    watchAccessibility()
-    Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.poll()
+    if everywhere { pollEverywhere() } else { watchAccessibility() }
+    Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+      guard let self else { return }
+      if everywhere { pollEverywhere() } else { poll() }
     }
     emit("watching", ["pid": Int(pid)])
     RunLoop.main.run()
@@ -535,18 +573,43 @@ final class Watcher {
       // The Dock and the menu bar keep clear windows of their own in front of everything.
       if layer == 0, (window["alpha"] as? Double ?? 1) > 0.99 { front.append(rect) }
     }
+    forget(allBut: seen, event: "window left screen")
+  }
+
+  private func pollEverywhere() {
+    let spaces = spaceList()
+    let state = spaces.map { "\($0["id"]!)|\($0["fullscreen"]!)|\($0["inFront"]!)" }.joined(
+      separator: " ")
+    if state != previousSpaces { emit("Spaces", ["spaces": spaces]) }
+    previousSpaces = state
+    var seen: Set<Int> = []
+    for var window in windowList(.optionAll) where window["pid"] as? Int == Int(pid) {
+      guard let id = window["id"] as? Int, let layer = window["layer"] as? Int else { continue }
+      seen.insert(id)
+      window["owner"] = nil
+      // Each answer costs time, and only floating windows can be on several Spaces.
+      if layer != 0 { window["spaces"] = windowSpaces(id) }
+      report(id, window, first: "window exists")
+    }
+    forget(allBut: seen, event: "window closed")
+  }
+
+  private func forget(allBut seen: Set<Int>, event: String) {
     for id in previous.keys where !seen.contains(id) {
       previous[id] = nil
-      emit("window left screen", ["id": id])
+      emit(event, ["id": id])
     }
   }
 
-  private func report(_ id: Int, _ details: [String: Any]) {
+  private func report(_ id: Int, _ details: [String: Any], first: String = "window on screen") {
     let frame = details["frame"] as? [String: Double] ?? [:]
     let place = ["x", "y", "width", "height"].map { frame[$0] ?? 0 }
-    let state = "\(place)|\(details["layer"]!)|\(details["alpha"]!)|\(details["uncovered"]!)"
+    let rest = ["layer", "alpha", "uncovered", "onScreen", "spaces"].map {
+      details[$0].map { "\($0)" } ?? ""
+    }
+    let state = "\(place)|" + rest.joined(separator: "|")
     guard previous[id] != state else { return }
-    emit(previous[id] == nil ? "window on screen" : "window changed", details)
+    emit(previous[id] == nil ? first : "window changed", details)
     previous[id] = state
   }
 }
@@ -558,8 +621,8 @@ final class Watcher {
 /// - corner: a small window in the bottom right corner, to be clicked;
 /// - left-corner: the same in the bottom left corner, clear of the buttons of the setup window;
 /// - side: a right-half window with an editable text field, leaving the browser visible beside it;
-/// - space: a window in a fullscreen Space of its own.
-func showOtherApp(_ mode: String) throws {
+/// - space: a window in a fullscreen Space of its own, some time after it came to the front.
+func showOtherApp(_ mode: String, fullscreenDelay: TimeInterval) throws {
   guard let screen = NSScreen.screens.first else { throw Failure(description: "No screen") }
   let app = NSApplication.shared
   app.setActivationPolicy(.regular)
@@ -604,7 +667,9 @@ func showOtherApp(_ mode: String) throws {
     if mode == "space" {
       app.activate(ignoringOtherApps: true)
       window.makeKeyAndOrderFront(nil)
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { window.toggleFullScreen(nil) }
+      DispatchQueue.main.asyncAfter(deadline: .now() + fullscreenDelay) {
+        window.toggleFullScreen(nil)
+      }
     }
   }
   withExtendedLifetime(window) { app.run() }
@@ -632,6 +697,7 @@ func run(_ arguments: [String]) throws {
     let running = NSRunningApplication.runningApplications(withBundleIdentifier: arguments[1])
     try printJSON(running.map { Int($0.processIdentifier) })
   case ("windows", 1): try printJSON(windowList())
+  case ("spaces", 1): try printJSON(spaceList())
   case ("move", 3): try move(to: CGPoint(x: number(arguments[1]), y: number(arguments[2])))
   case ("click", 4):
     try click(
@@ -716,10 +782,12 @@ func run(_ arguments: [String]) throws {
       of: process(arguments[1]),
       at: CGRect(x: values[0], y: values[1], width: values[2], height: values[3]),
       to: CGRect(x: values[4], y: values[5], width: values[6], height: values[7]))
-  case ("other-app", 2): try showOtherApp(arguments[1])
-  case ("watch", 2):
-    setvbuf(stdout, nil, _IOLBF, 0)
-    Watcher(pid: try process(arguments[1])).run()
+  case ("other-app", 2): try showOtherApp(arguments[1], fullscreenDelay: 0.5)
+  case ("other-app", 3):
+    try showOtherApp(arguments[1], fullscreenDelay: number(arguments[2]) / 1000)
+  case ("watch", 2): Watcher(pid: try process(arguments[1]), everywhere: false).run()
+  case ("watch", 3) where arguments[2] == "everywhere":
+    Watcher(pid: try process(arguments[1]), everywhere: true).run()
   default: throw Failure(description: "Unknown command: \(arguments.joined(separator: " "))")
   }
 }

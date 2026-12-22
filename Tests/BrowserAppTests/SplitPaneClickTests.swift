@@ -33,6 +33,7 @@ struct SplitPaneClickTests {
     #expect(page.clicks == 1)
     #expect(page.cancelledPresses == 0)
     #expect(fixture.runtime.moves == 1)
+    try await fixture.wait { fixture.window.firstResponder === page }
   }
 
   @Test func aPaneThatLeavesTheWindowForgetsThePress() async throws {
@@ -61,6 +62,36 @@ struct SplitPaneClickTests {
     #expect(!ended)
     try await Task.sleep(for: .milliseconds(50))
     #expect(ended)
+  }
+
+  @Test(arguments: [true, false])
+  func activationReturnsTheKeyboardOnlyToAPageThatHadIt(_ pageHadIt: Bool) async throws {
+    let store = BrowserStore()
+    store.perform(.open(URL(string: "https://example.com")!))
+    let tab = try #require(store.session.selectedPage?.tab.id)
+    let window = SplitClickWindow()
+    let runtime = ActivationMoveRuntime(window: window)
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "window", store: store,
+      presentsNativePanels: false)
+    let container = ChromiumPageContainerView(frame: window.frame)
+    let field = SplitClickPage()
+    window.contentView?.addSubview(container)
+    window.contentView?.addSubview(field)
+    container.select(runtime.page, tabID: tab, liveTabs: [tab])
+    engine.liveTabs.insert(tab)
+    defer {
+      engine.suspensionTask?.cancel()
+      window.close()
+    }
+    let holder = pageHadIt ? runtime.page : field
+    #expect(window.makeFirstResponder(holder))
+
+    engine.reconcile()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(runtime.moves == 1)
+    #expect(runtime.page.superview === container)
+    #expect(window.firstResponder === holder)
   }
 }
 
@@ -196,5 +227,29 @@ private final class SplitClickRuntime: ARCChromiumRuntime, @unchecked Sendable {
   }
   override func focusPrivateTabID(_ tabID: String, windowID: String, contextID: String) -> Bool {
     true
+  }
+}
+
+private final class ActivationMoveRuntime: ARCChromiumRuntime, @unchecked Sendable {
+  let page: SplitClickPage
+  var moves = 0
+  private let hostWindow: NSWindow
+
+  @MainActor init(window: NSWindow) {
+    page = SplitClickPage()
+    hostWindow = window
+    super.init()
+  }
+
+  override func windowID(forTabID tabID: String) -> String? { "window" }
+  override func window(forID windowID: String) -> NSWindow? { hostWindow }
+  override func isWindowOpenID(_ windowID: String) -> Bool { true }
+  override func view(forTabID tabID: String) -> NSView? { page }
+  override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {}
+  override func focusTabID(_ tabID: String) {}
+  override func activateTabID(_ tabID: String) {
+    let page = page
+    MainActor.assumeIsolated { page.removeFromSuperview() }
+    moves += 1
   }
 }

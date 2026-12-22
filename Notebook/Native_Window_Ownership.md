@@ -55,3 +55,13 @@ Picture-in-picture windows are Chromium's own and match no managed window, so ev
 The engine does not name the owner of a floating document, hence steps 2 and 3. If several windows could be the owner, there is none and page commands stay refused: a guess could open a private window's command in a regular profile.
 
 When a floating window closes while it has the keyboard, its owner gets it back, only if Shaar is the active app and the owner is visible in the current Space. See [[Keyboard_Commands]] for what each shortcut does.
+
+## Who has the keyboard (#4016, #4063)
+
+`BrowserStore.keyboardHolder` (`PageKeyboard.swift`) is the one rule: a sheet, the side panel, the command panel, the find field, then the page. The command panel, the find field and the page all read it. `PageKeyboard.focusPage` gives the page the keyboard after a panel closed or a tab was chosen. `takeFreeKeyboard` does so only when nothing else has it, and is asked by `ChromiumPageContainerView` when its window comes into use or the page enters it, and after a page is restored. No timers and no retries.
+
+- `makeFirstResponder` accepts the outer view of a page and returns true, but no key arrives there. `keyView` finds the inner view that takes keys.
+- AppKit passes the keyboard on to the next control, often one in the sidebar, when the page that has it is hidden. A tab chosen while its window is not in use therefore releases it, and the page takes it once the window comes into use.
+- A window opened without a user gesture comes to the front without the keyboard (`mayTakeKeyboard`).
+
+`LocationQuestion` (#4025) brings Shaar back after the macOS question about location. The question leaves Shaar active until the user clicks it; then `CoreLocationAgent` becomes the active app and stays so after the answer. `locationManagerDidChangeAuthorization` reports Allow and Don't Allow alike. It, Shaar's `didResignActive` and the workspace's `didActivateApplication` arrive within milliseconds in no fixed order, so each of them checks. Shaar returns once, to the window that had the keyboard, and only when the user came to the question from Shaar and went nowhere else.

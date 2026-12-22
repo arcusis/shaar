@@ -36,9 +36,10 @@ struct ChromiumPage: NSViewRepresentable {
 
   func updateNSView(_ container: ChromiumPageContainerView, context: Context) {
     container.contextMenuActions = Self.contextMenuActions(engine: engine, tabID: tabID)
+    container.offerKeyboard = { [weak engine] in engine?.takeFreeKeyboard(for: tabID) }
     if container.select(
       engine.runtime.view(forTabID: tabID.uuidString), tabID: tabID, liveTabs: engine.liveTabs),
-      container.window?.isKeyWindow == true, autofocus
+      autofocus
     {
       engine.focusPage(tabID)
     }
@@ -157,8 +158,12 @@ final class ChromiumPageContainerView: NSView {
   private weak var nativeMenuPage: NSView?
   private var pendingFallbackContextMenuTask: Task<Void, Never>?
   var contextMenuActions: ChromiumPageContextMenuActions?
+  /// Called when the window comes into use and when the page enters it.
+  var offerKeyboard: (() -> Void)?
+  private var keyObserver: NSObjectProtocol?
 
   isolated deinit {
+    if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
     teardownRightClickMonitor()
   }
 
@@ -167,6 +172,7 @@ final class ChromiumPageContainerView: NSView {
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     teardownRightClickMonitor()
+    observeWindowInUse()
     guard window != nil else { return }
     // Chromium may present and dismiss its native menu before the fallback timer fires.
     menuTrackingObserver = NotificationCenter.default.addObserver(
@@ -180,6 +186,18 @@ final class ChromiumPageContainerView: NSView {
       self?.handlePotentialContextMenuClick(event)
       return event
     }
+  }
+
+  private func observeWindowInUse() {
+    if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+    keyObserver = window.map { window in
+      NotificationCenter.default.addObserver(
+        forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+      ) { [weak self] _ in
+        MainActor.assumeIsolated { self?.offerKeyboard?() }
+      }
+    }
+    offerKeyboard?()
   }
 
   private func teardownRightClickMonitor() {
@@ -455,6 +473,7 @@ final class ChromiumPageContainerView: NSView {
   }
 
   func dismantle() {
+    offerKeyboard = nil
     teardownRightClickMonitor()
     let owned = retainedPages.filter { $0.value.superview === self }
     Self.live.remove(self)

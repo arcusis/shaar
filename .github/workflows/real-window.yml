@@ -28,12 +28,16 @@ on:
         type: choice
         options: [macos-26, xcode-27]
         default: macos-26
+      release:
+        description: Test for a release - every scenario, both builds, nothing excused for an older engine
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}
+  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}-${{ inputs.release }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -58,7 +62,14 @@ jobs:
           SCENARIOS: ${{ inputs.scenarios }}
           BUILD: ${{ inputs.build }}
           RUNNER: ${{ inputs.runner }}
-        run: python3 scripts/real_window/select_runs.py --base "$BASE" --scenarios "$SCENARIOS" --build "$BUILD" --runner "$RUNNER"
+          RELEASE: ${{ inputs.release }}
+        run: >
+          python3 scripts/real_window/select_runs.py
+          --base "$BASE"
+          --scenarios "$SCENARIOS"
+          --build "$BUILD"
+          --runner "$RUNNER"
+          --release "$RELEASE"
   test:
     name: Real window (${{ matrix.build }} / ${{ matrix.shard.name }})
     needs: select
@@ -86,7 +97,8 @@ jobs:
         env:
           BUILD: ${{ matrix.build }}
           SCENARIOS: ${{ matrix.shard.scenarios }}
-        run: python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS"
+          RELEASE: ${{ inputs.release }}
+        run: python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS" --release "$RELEASE"
       - name: Withhold raw memory dumps
         id: withhold
         if: always()
@@ -124,9 +136,22 @@ jobs:
           BUILDS: ${{ needs.select.outputs.builds }}
           SHARDS: ${{ needs.select.outputs.shards }}
           FULL_RUN: ${{ needs.select.outputs.full_run }}
+          TEST_JOBS: ${{ needs.test.result }}
+          RELEASE: ${{ inputs.release }}
         run: >
           python3 scripts/real_window/verify_shards.py
           --artifacts build/real-window-artifacts
           --builds "$BUILDS"
           --shards "$SHARDS"
           --full-run "$FULL_RUN"
+          --test-jobs "$TEST_JOBS"
+          --release "$RELEASE"
+          --output build/real-window-result.json
+      - name: Upload the result for the release
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-real-window-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/real-window-result.json
+          if-no-files-found: error
+          retention-days: 30

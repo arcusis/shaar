@@ -17,6 +17,8 @@ from toolchain import format_toolchain_lines
 PASS, FAIL, NOT_TESTED = "pass", "fail", "not tested"
 KNOWN_FAILURE, UNEXPECTED_PASS = "known failure", "unexpected pass"
 ROUND = re.compile(r"\bround \d+")
+FIRST_CLICK = "first-run setup closes on the first click that reaches the Mac"
+FAILED_FULLSCREEN = "the failed fullscreen leaves no floating window"
 MARKS = {PASS: "pass", FAIL: "**FAIL**", NOT_TESTED: "not tested",
          KNOWN_FAILURE: "fails, as known", UNEXPECTED_PASS: "**passes, listed as broken**"}
 
@@ -61,14 +63,14 @@ class Evidence:
         path.write_text(json.dumps(value, indent=1), encoding="utf-8")
 
 
-def expected_failures(record: dict, engine: int | None) -> tuple[dict[str, str], dict[str, str]]:
+def expected_failures(record: dict, engine: int | None, release: bool = False) -> tuple[dict[str, str], dict[str, str]]:
     """What a build with this engine is known to fail: always, and only sometimes.
 
     "before_engine" holds the failures that a newer engine repairs. With that engine, or when the app does not
-    say which one it has, they are not excused.
+    say which one it has, they are not excused. A release run excuses none of them with any engine.
     """
     waiting = [failures for needed, failures in record.get("before_engine", {}).items()
-               if engine is not None and engine < int(needed)]
+               if not release and engine is not None and engine < int(needed)]
 
     def merged(name: str) -> dict[str, str]:
         return {key: issue for source in (record, *waiting) for key, issue in source.get(name, {}).items()}

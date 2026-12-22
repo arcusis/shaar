@@ -1,0 +1,283 @@
+[
+  {
+    "reason": "The runner has no camera.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "permission camera / the camera prompt",
+      "upgrade retention v0.3.4 to candidate / camera: permission stays granted after upgrade"
+    ]
+  },
+  {
+    "reason": "The runner has one display.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": ["two displays / multi-display automatic picture-in-picture"]
+  },
+  {
+    "reason": "macOS on the runner knows no position, so the page gets none after Allow.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": ["permission geolocation / Allow: the page can use it"]
+  },
+  {
+    "reason": "The runner has no com.apple.ncprefs.plist, where macOS keeps the path of the notification helper.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": ["upgrade retention v0.3.4 to candidate / notifications: ncprefs helper path refreshed after upgrade"]
+  },
+  {
+    "public_site": "YouTube",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site YouTube / fullscreen",
+      "site YouTube / a real click enters fullscreen",
+      "site YouTube / still fullscreen after 5 seconds",
+      "site YouTube / no floating window appears",
+      "site YouTube / the page fills the screen without browser controls",
+      "site YouTube / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "YouTube embedded",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site YouTube embedded / fullscreen",
+      "site YouTube embedded / a real click enters fullscreen",
+      "site YouTube embedded / still fullscreen after 5 seconds",
+      "site YouTube embedded / no floating window appears",
+      "site YouTube embedded / the page fills the screen without browser controls",
+      "site YouTube embedded / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "Vimeo page",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site Vimeo page / fullscreen",
+      "site Vimeo page / a real click enters fullscreen",
+      "site Vimeo page / still fullscreen after 5 seconds",
+      "site Vimeo page / no floating window appears",
+      "site Vimeo page / the page fills the screen without browser controls",
+      "site Vimeo page / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "Vimeo player",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site Vimeo player / fullscreen",
+      "site Vimeo player / a real click enters fullscreen",
+      "site Vimeo player / still fullscreen after 5 seconds",
+      "site Vimeo player / no floating window appears",
+      "site Vimeo player / the page fills the screen without browser controls",
+      "site Vimeo player / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "Dailymotion",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site Dailymotion / fullscreen",
+      "site Dailymotion / a real click enters fullscreen",
+      "site Dailymotion / still fullscreen after 5 seconds",
+      "site Dailymotion / no floating window appears",
+      "site Dailymotion / the page fills the screen without browser controls",
+      "site Dailymotion / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "Internet Archive",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site Internet Archive / fullscreen",
+      "site Internet Archive / a real click enters fullscreen",
+      "site Internet Archive / still fullscreen after 5 seconds",
+      "site Internet Archive / no floating window appears",
+      "site Internet Archive / the page fills the screen without browser controls",
+      "site Internet Archive / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "TED",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site TED / fullscreen",
+      "site TED / a real click enters fullscreen",
+      "site TED / still fullscreen after 5 seconds",
+      "site TED / no floating window appears",
+      "site TED / the page fills the screen without browser controls",
+      "site TED / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "Wikimedia Commons",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site Wikimedia Commons / fullscreen",
+      "site Wikimedia Commons / a real click enters fullscreen",
+      "site Wikimedia Commons / still fullscreen after 5 seconds",
+      "site Wikimedia Commons / no floating window appears",
+      "site Wikimedia Commons / the page fills the screen without browser controls",
+      "site Wikimedia Commons / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "DW news",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site DW news / fullscreen",
+      "site DW news / a real click enters fullscreen",
+      "site DW news / still fullscreen after 5 seconds",
+      "site DW news / no floating window appears",
+      "site DW news / the page fills the screen without browser controls",
+      "site DW news / Escape restores the window"
+    ]
+  },
+  {
+    "reason": "The candidate has no update feed and no release signature. The update is tested with the last release; the signed draft needs its own run.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "update 0.3.3 to 0.3.4 / About shows the new version",
+      "update 0.3.3 to 0.3.4 / Check for Updates shows the new version in a visible window",
+      "update 0.3.3 to 0.3.4 / a new process opens by itself",
+      "update 0.3.3 to 0.3.4 / control: About shows the installed version first",
+      "update 0.3.3 to 0.3.4 / the app on disk is the new version",
+      "update 0.3.3 to 0.3.4 / the automatic update notice is visible",
+      "update 0.3.3 to 0.3.4 / the new app shows its window",
+      "update 0.3.3 to 0.3.4 / the open tab comes back",
+      "update 0.3.3, close the page and quit / 0.3.3 stays open after Install and Relaunch, as the release note says (#3917)",
+      "update 0.3.3, close the page and quit / About shows the new version",
+      "update 0.3.3, close the page and quit / Check for Updates shows the new version in a visible window",
+      "update 0.3.3, close the page and quit / a new process opens by itself",
+      "update 0.3.3, close the page and quit / the app on disk is the new version",
+      "update 0.3.3, close the page and quit / the new app shows its window",
+      "update 0.3.3, close the page and quit / then Command-Q quits",
+      "update 0.3.3, close the page and quit / then Command-W closes the page",
+      "update 0.3.3, close the page and quit / then Quit in the menu quits",
+      "update 0.3.3, save the page and quit / 0.3.3 stays open after Install and Relaunch, as the release note says (#3917)",
+      "update 0.3.3, save the page and quit / About shows the new version",
+      "update 0.3.3, save the page and quit / Check for Updates shows the new version in a visible window",
+      "update 0.3.3, save the page and quit / a new process opens by itself",
+      "update 0.3.3, save the page and quit / clearing the draft field empties it before quitting",
+      "update 0.3.3, save the page and quit / the app on disk is the new version",
+      "update 0.3.3, save the page and quit / the new app shows its window",
+      "update 0.3.3, save the page and quit / then Command-Q quits",
+      "update 0.3.3, save the page and quit / then Quit in the menu quits",
+      "update the installed build / About shows the new version",
+      "update the installed build / Check for Updates shows the new version in a visible window",
+      "update the installed build / Install and Relaunch",
+      "update the installed build / a new process opens by itself",
+      "update the installed build / control: About shows the installed version first",
+      "update the installed build / the app on disk is the new version",
+      "update the installed build / the automatic update notice is visible",
+      "update the installed build / the new app shows its window",
+      "update the installed build / the open tab comes back",
+      "update the installed build with an unsaved page / About shows the new version",
+      "update the installed build with an unsaved page / Check for Updates shows the new version in a visible window",
+      "update the installed build with an unsaved page / a new process opens by itself",
+      "update the installed build with an unsaved page / the app asks about the unsaved page",
+      "update the installed build with an unsaved page / the app on disk is the new version",
+      "update the installed build with an unsaved page / the new app shows its window",
+      "update the installed build with an unsaved page / the open tab comes back",
+      "update the installed build, not now / About shows the new version",
+      "update the installed build, not now / Check for Updates shows the new version in a visible window",
+      "update the installed build, not now / Not Now keeps the app and the page open",
+      "update the installed build, not now / a new process opens by itself",
+      "update the installed build, not now / after Not Now, Command-W shows the page's question",
+      "update the installed build, not now / the app asks about the unsaved page",
+      "update the installed build, not now / the app on disk is the new version",
+      "update the installed build, not now / the new app shows its window",
+      "update the installed build, not now / the next quit shows the page's own question",
+      "update with a changed archive / Check for Updates shows the new version in a visible window",
+      "update with a changed archive / an archive that does not match its signature is refused",
+      "update with a changed archive / the app stays as it was"
+    ]
+  },
+  {
+    "reason": "The candidate has an ad hoc signature, and macOS binds permissions and the keychain entry to the signature. The signed draft needs its own run.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "upgrade retention v0.3.4 to candidate / keychain: encrypted cookie survives upgrade to candidate",
+      "upgrade retention v0.3.4 to candidate / keychain: no macOS SecurityAgent prompt appears on candidate launch",
+      "upgrade retention v0.3.4 to candidate / microphone: macOS does not re-prompt under the upgraded bundle",
+      "upgrade retention v0.3.4 to candidate / screen recording: macOS does not re-prompt after upgrade",
+      "upgrade retention v0.3.4 to candidate / screen recording: page receives a live monitor stream after upgrade",
+      "upgrade retention v0.3.4 to candidate / screen recording: picker still lists Screen after upgrade"
+    ]
+  },
+  {
+    "reason": "This exists only when the page has no keyboard after the question of macOS, as in 0.3.4.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "permission geolocation / Allow: browser shortcuts work after the macOS prompt"
+    ]
+  },
+  {
+    "reason": "0.3.4 asks with other buttons, so Not now and Block have other expected results there.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "permission geolocation / Block: the sheet offers a Block button",
+      "permission geolocation / Not now: asking again after a reload shows no second sheet",
+      "permission geolocation / Not now: still denied after a reload",
+      "permission geolocation / Not now: the site's permission is denied",
+      "permission microphone / Block: the sheet offers a Block button",
+      "permission microphone / Not now: asking again after a reload shows no second sheet",
+      "permission microphone / Not now: still denied after a reload",
+      "permission microphone / Not now: the site's permission is denied",
+      "permission notifications / Block: the sheet offers a Block button",
+      "permission notifications / Not now: asking again after a reload shows no second sheet",
+      "permission notifications / Not now: still denied after a reload",
+      "permission notifications / Not now: the site's permission is denied"
+    ]
+  },
+  {
+    "reason": "These exist only when a local file does not open, as in 0.3.4.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "Open File / a failed-tab notice clears when switching to another tab",
+      "Open File with a Hebrew name / a failed-tab notice clears when closing the failed tab"
+    ]
+  }
+]

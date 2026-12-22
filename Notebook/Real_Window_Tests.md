@@ -37,9 +37,9 @@ The workflow runs for a pull request that changes its own files, and by hand. A 
 gh workflow run real-window.yml -f scenarios=fullscreen,windows -f build=candidate -f candidate_run=<run id> -f runner=macos-26
 ```
 
-`CI required` does not wait for it. Run it with all scenarios and both builds before each release.
+`CI required` does not wait for it. A release needs a run with `-f release=true`; see "Release gate".
 
-Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.py` names that engine. A run of all scenarios leaves them out, and says so in a notice, until `ThirdParty/ChromiumEngine/pin.json` pins it. From then on they run without another change. A scenario that you name, or that a pull request changes alone, always runs. Before you pin the engine, run them against the last release and add what it fails to `builds.json`.
+Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.py` names that engine. A run of all scenarios leaves them out, and says so in a notice, until `ThirdParty/ChromiumEngine/pin.json` pins it. From then on they run without another change. A scenario that you name, or that a pull request changes alone, always runs, and a release run leaves out none. Before you pin the engine, run them against the last release and add what it fails to `builds.json`.
 
 A full run of both builds has 44 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
 
@@ -177,7 +177,7 @@ A bug that does not happen every time goes in `intermittent_failures`, where a p
 The candidate is allowed to fail two things only:
 
 - A known limit that has its own issue and does not hold up a release goes in its `known_failures`, such as #4127. The run turns red when it starts to pass.
-- `before_engine` holds what a newer engine repairs, under the number of that engine. It counts only while the tested app has an older one. The app says which one it has in `Contents/Resources/ChromiumEngine/pin.json`. With the new engine, or when the app does not say, the same failures are red. Remove the block once that engine is pinned.
+- `before_engine` holds what a newer engine repairs, under the number of that engine. It counts only while the tested app has an older one. The app says which one it has in `Contents/Resources/ChromiumEngine/pin.json`. With the new engine, when the app does not say, or in a release run, the same failures are red. Remove the block once that engine is pinned.
 
 Every other bug keeps the run of the candidate red until it is gone.
 
@@ -189,6 +189,21 @@ How often 0.3.4 failed in the first full run of the suite, to compare a later bu
 | #4039 | The same with Stage Manager on (`floating_video_cases`) | 1 of 37 |
 | #4093 | A pop-up counted as hidden while it was in front (`popup_blank_repeats`) | 21 of 100 |
 | #4093 | A pop-up stayed white (`popup_blank_repeats`) | 2 of 100 |
+
+## Release gate
+
+`release.sh --upload` needs `--real-window-run <run id>`. `scripts/real_window/release_gate.py` reads the run in two steps:
+
+- `check`, before the build. The run is a successful manual run on `production`, started with `release`, for the commit being released. The candidate's package is the one that Source checks built from that commit after the push to `production` (same SHA-256). No job and no check failed. Every check that the last release has, the candidate has too.
+- `compare`, after the build and before signing. The new bundle has the engine (the UUID that the linker sets), linker, SDK and system libraries of the tested one. `release.sh` builds its own bundle, so the released file itself is not the tested one.
+
+A run with `release` tests every scenario and both builds, also the scenarios that wait for a newer engine. Nothing in `before_engine` is excused, whatever engine the app has, and the gate refuses an app whose engine is unknown. The candidate's own `known_failures` still count. `check` names each of them with its issue, and `release.sh` shows the list again before it creates the draft, so the person who publishes knows what stays broken.
+
+`verify` writes what the gate reads, `real-window-result.json`, into the artifact `verified-real-window-<run>-<attempt>`. It is kept for 30 days. The gate reads this file and not the green mark, because GitHub also accepts a skipped job.
+
+A check of the candidate that was not tested, or that is missing, stops the release unless `Tests/RealWindowTests/not_tested.json` names it with a reason, an issue, a responsible person and a last day (`until`). After that day the entry stops the release, and so does an entry that is no longer needed. Two kinds of checks are never missing, because chance decides whether they exist: those that only a failed case has, and the first click on Skip Setup, as long as one scenario of the candidate has it. A round of `loop_restart` that misses the new start of the clip says nothing about Shaar: up to two of 20 rounds in a case are allowed without an entry, and `check` names them. One exception for entries: a public site decides whether it plays a video for a hosted runner. An entry with `public_site`, the name of a site in `public_sites.py`, may be there without being needed. It can only name checks of that site. In return, fullscreen must have held on at least three different sites in the run (YouTube and Vimeo count once each), so a day without network does not pass. A failure on any site stops the release.
+
+To see the result without building: `bash scripts/release.sh --real-window-run <run id> --check-only`, in a checkout of the release commit.
 
 ## Evidence
 

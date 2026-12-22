@@ -22,7 +22,8 @@ import traceback
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from browser import Browser
 from desktop import Desktop, DesktopError
-from evidence import Evidence, apply_known_failures, expected_failures, markdown, problems, write_report
+from evidence import (FIRST_CLICK, Evidence, apply_known_failures, expected_failures, markdown, problems,
+                      write_report)
 from select_runs import clicks_desktop_first
 from site_server import Site
 import toolchain
@@ -62,7 +63,7 @@ def judge_setup_clicks(name: str, browser: Browser, evidence: Evidence) -> None:
     lost = [item for item in browser.setup_clicks if not item["received"]]
     ignored = [item for item in browser.setup_clicks if item["received"] and not item["worked"]]
     if len(lost) < len(browser.setup_clicks):
-        evidence.check(name, "first-run setup closes on the first click that reaches the Mac", not ignored,
+        evidence.check(name, FIRST_CLICK, not ignored,
                        {"ignored by the app": ignored, "never counted by macOS": len(lost)})
 
 
@@ -144,6 +145,7 @@ def main() -> int:
     parser.add_argument("--app", type=Path, default=Path("/Applications/Shaar.app"))
     parser.add_argument("--output", type=Path, default=ROOT / "build/real-window")
     parser.add_argument("--scenarios", default="", help="comma separated; empty runs all")
+    parser.add_argument("--release", default="", help="true excuses nothing that waits for a newer engine")
     options = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true":
         parser.error("this drives the real screen and deletes the profile; it runs on GitHub Actions only")
@@ -166,7 +168,7 @@ def main() -> int:
     }
     if install_meta := load_install_meta(options.output):
         build["install"] = install_meta
-    known, intermittent = expected_failures(record, toolchain.tested_engine(build))
+    known, intermittent = expected_failures(record, toolchain.tested_engine(build), options.release == "true")
     desktop_first = clicks_desktop_first(options.build, chosen[0], int(os.environ.get("GITHUB_RUN_NUMBER", "0")))
     try:
         if desktop_first:

@@ -229,6 +229,7 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(evidence.expected_failures(record, 70), (always, sometimes))
         for engine in (71, 72, None):
             self.assertEqual(evidence.expected_failures(record, engine), ({"pane / press": "#4127"}, {}))
+        self.assertEqual(evidence.expected_failures(record, 70, release=True), ({"pane / press": "#4127"}, {}))
 
     def test_the_engine_comes_from_the_tested_app(self):
         for tag, number in (("engine-157.0.8103.51-shaar.70", 70), ("engine-157.0.8103.51-shaar.7150", 71),
@@ -662,6 +663,15 @@ class SafetyTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 install_build.download_candidate("owner/repository", 7, Path(directory))
 
+    def test_the_recorded_requirement_must_be_that_of_the_release(self):
+        recorded = install_build.REQUIREMENT.read_text().strip()
+        with patch.object(install_build.subprocess, "run") as codesign:
+            codesign.return_value.stdout = f"# designated => {recorded}\n"
+            install_build.require_recorded_requirement(Path("Shaar.app"))
+            codesign.return_value.stdout = '# designated => cdhash H"00"\n'
+            with self.assertRaisesRegex(SystemExit, "the release has cdhash"):
+                install_build.require_recorded_requirement(Path("Shaar.app"))
+
     def test_attempt_directories_sort_numerically(self):
         paths = [Path(f"ci-shipping-7-{n}/{install_build.CANDIDATE}") for n in (1, 10, 2, 9)]
         ordered = [path.parent.name for path in sorted(paths, key=install_build.attempt_number)]
@@ -785,6 +795,11 @@ TeamIdentifier=not set
         self.assertEqual(toolchain.parse_codesign(self.CI_CODESIGN), "adhoc")
         self.assertEqual(toolchain.parse_codesign(""), "unknown")
 
+    def test_the_engine_is_known_by_the_uuid_of_the_linker(self):
+        output = "Load command 9\n     cmd LC_UUID\n cmdsize 24\n    uuid 4C4C4400-5555-3144-A1DE-2E0DEEDF8A3B\n"
+        self.assertEqual(toolchain.parse_uuid(output), "4C4C4400-5555-3144-A1DE-2E0DEEDF8A3B")
+        self.assertEqual(toolchain.parse_uuid("Load command 9\n"), "unknown")
+
     def test_inspect_helper_plists_and_missing_tools_fallback(self):
         with tempfile.TemporaryDirectory() as directory:
             app = Path(directory) / "Shaar.app"
@@ -861,8 +876,8 @@ TeamIdentifier=not set
             }), encoding="utf-8")
 
             info = {
-                "baseline": verify_shards.find_build_info(root, "baseline", ["core"]),
-                "candidate": verify_shards.find_build_info(root, "candidate", ["core"]),
+                "baseline": next(iter(verify_shards.build_infos(root, "baseline", ["core"])), None),
+                "candidate": next(iter(verify_shards.build_infos(root, "candidate", ["core"])), None),
             }
             self.assertIsNotNone(info["baseline"])
             self.assertIsNone(info["candidate"])

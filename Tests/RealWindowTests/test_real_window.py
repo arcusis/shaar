@@ -5,6 +5,8 @@
 """What the scenarios of the real-window tests decide without the app. The app itself runs only in CI."""
 
 import ast
+import contextlib
+import io
 import itertools
 import json
 import os
@@ -86,6 +88,23 @@ class ScenarioListTests(unittest.TestCase):
         self.assertEqual(self.selection("engine-1.2.3-shaar.71"), (available, "true"))
         self.assertEqual(self.selection("engine-1.2.3-shaar.70", "--scenarios", "clear_history"),
                          ({"clear_history"}, "false"))
+
+    def test_a_release_run_leaves_out_no_scenario(self):
+        for tag in ("engine-1.2.3-shaar.70", "unknown"):
+            with self.subTest(tag=tag):
+                self.assertEqual(self.selection(tag, "--release", "true", "--build", "both"),
+                                 (set(runner.available_scenarios()), "true"))
+        for arguments in (("--scenarios", "clear_history"), ("--build", "candidate")):
+            with self.subTest(arguments=arguments), contextlib.redirect_stderr(io.StringIO()):
+                self.assertRaises(SystemExit, self.selection, "engine-1.2.3-shaar.70", "--release", "true", *arguments)
+
+    def test_every_step_that_judges_knows_that_it_is_a_release_run(self):
+        workflow = (select_runs.ROOT / ".github/workflows/real-window.yml").read_text(encoding="utf-8")
+        for script in ("select_runs.py", "run.py", "verify_shards.py"):
+            step = workflow[:workflow.index(f"python3 scripts/real_window/{script}")].rsplit("- ", 1)[1]
+            command = workflow[workflow.index(f"python3 scripts/real_window/{script}"):].split("\n      - ", 1)[0]
+            self.assertIn("RELEASE: ${{ inputs.release }}", step, script)
+            self.assertIn('--release "$RELEASE"', command, script)
 
     def test_subset_selects_only_needed_shards(self):
         available = set(runner.available_scenarios())

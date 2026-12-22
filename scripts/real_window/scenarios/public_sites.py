@@ -23,6 +23,7 @@ from steps import Case
 
 
 HOLD_SECONDS = 5
+ENTERS, HOLDS = "a real click enters fullscreen", f"still fullscreen after {HOLD_SECONDS} seconds"
 REFUSE = re.compile(r"^(reject|decline|refuse|deny)( all)?( cookies)?$|^(only|continue with) necessary|"
                     r"^continue without accepting", re.IGNORECASE)
 PLAY = re.compile(r"^(play|play video|play clip|watch)\b", re.IGNORECASE)
@@ -39,13 +40,15 @@ CHROME = "browser.chrome.address"
 class VideoSite:
     name: str
     url: str
+    provider: str = ""  # Only where two entries belong to one site.
 
 
 SITES = (
-    VideoSite("YouTube", "https://www.youtube.com/watch?v=aqz-KE-bpKQ"),
-    VideoSite("YouTube embedded", "{origin}/frame.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2Faqz-KE-bpKQ"),
-    VideoSite("Vimeo page", "https://vimeo.com/76979871"),
-    VideoSite("Vimeo player", "https://player.vimeo.com/video/1084537"),
+    VideoSite("YouTube", "https://www.youtube.com/watch?v=aqz-KE-bpKQ", "YouTube"),
+    VideoSite("YouTube embedded", "{origin}/frame.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2Faqz-KE-bpKQ",
+              "YouTube"),
+    VideoSite("Vimeo page", "https://vimeo.com/76979871", "Vimeo"),
+    VideoSite("Vimeo player", "https://player.vimeo.com/video/1084537", "Vimeo"),
     VideoSite("Dailymotion", "https://www.dailymotion.com/video/x7tgad0"),
     VideoSite("Internet Archive", "https://archive.org/details/BigBuckBunny_124"),
     VideoSite("TED", "https://www.ted.com/talks/tim_urban_inside_the_mind_of_a_master_procrastinator"),
@@ -180,9 +183,9 @@ class SiteCase(Case):
         front = next((child for child in tree.get("children", [])
                       if child.get("role") == "AXWindow" and child.get("main")), None) or tree
         areas = self.web_areas(front)
-        self.check("a real click enters fullscreen", self.filled_screen(), window and window["frame"])
+        self.check(ENTERS, self.filled_screen(), window and window["frame"])
         kept = self.fills_screen()
-        self.check(f"still fullscreen after {HOLD_SECONDS} seconds", kept, window and window["frame"])
+        self.check(HOLDS, kept, window and window["frame"])
         extra = [item["frame"] for item in self.browser.floating_windows()]
         self.check("no floating window appears", not extra, extra)
         if not kept:

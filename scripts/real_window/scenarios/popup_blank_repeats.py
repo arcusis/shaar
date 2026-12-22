@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import contextlib
+import os
 from pathlib import Path
 import shutil
+import statistics
 import subprocess
 import tempfile
 import time
@@ -21,6 +23,10 @@ from scenarios.fullscreen import COLOUR_TOLERANCE, is_clip
 
 OPENER_PAGE = "windows"
 SAMPLE_TIMES = (0.5, 2.0, 4.0)
+# The page loads in a process of its own, so it can be ready before the app has put its window on the
+# screen. In 600 rounds of older builds the window was there half a second after the load. Two seconds
+# leave room for a busy Mac, and a person who clicked would notice more than that.
+WINDOW_LIMIT = 2.0
 WHITE_THRESHOLD = 245
 BAND_COLOUR = (16, 96, 224)  # The band in popup.html.
 PROBE_SETTLE_SECONDS = 0.6
@@ -239,12 +245,18 @@ def failure_reasons(result: dict[str, object]) -> list[str]:
     """Every condition that this popup broke. An empty list is the only pass."""
     broken = {
         "did not load": not result["loaded"],
+        "window late": result["window_after_load_s"] is None,
         "never visible": not result["ever_visible"],
         "became hidden": bool(result["hidden_events"]),
         "white": bool(result["any_white"]),
         "not drawn": bool(result["any_not_drawn"]),
     }
     return [reason for reason, happened in broken.items() if happened]
+
+
+def new_window(browser: Browser, existing: set[int]) -> dict | None:
+    """The ordinary window on the screen that was not there before the click."""
+    return next((item for item in browser.windows() if item["id"] not in existing and item["layer"] == 0), None)
 
 
 def observe_popup(
@@ -258,32 +270,33 @@ def observe_popup(
     keep_shots: bool = False,
     save_final_as: str | None = None,
 ) -> dict[str, object]:
-    """Clicks a popup opener button and checks visibility & pixels at 0.5s, 2.0s, and 4.0s after load."""
+    """Clicks a popup opener button, measures when its window is there, and checks visibility & pixels
+    0.5s, 2.0s, and 4.0s after that. Without a window in time they count from the load, for the evidence."""
     opener_windows = [item for item in browser.windows() if item["id"] in existing and item["layer"] == 0]
     opener_window = opener_windows[0] if opener_windows else None
     started = browser.click_page(OPENER_PAGE, button)
     load_event = browser.site.wait(page, "load", since=started, timeout=8)
     load_at = time.monotonic()
+    popup_window: dict | None = wait_until(lambda: new_window(browser, existing), WINDOW_LIMIT)
+    seen_at = time.monotonic() if popup_window else None
+    watched_from = seen_at or load_at
 
     samples: list[dict[str, object]] = []
     any_white = False
     any_not_drawn = False
-    popup_window: dict | None = None
     last_shot_temp: Path | None = None
     saved_shots: list[str] = []
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp = Path(tmp_dir)
         for target_s in SAMPLE_TIMES:
-            wait_left = (load_at + target_s) - time.monotonic()
+            wait_left = (watched_from + target_s) - time.monotonic()
             if wait_left > 0:
                 time.sleep(wait_left)
-            new_windows = [item for item in browser.windows() if item["id"] not in existing and item["layer"] == 0]
-            if new_windows:
-                popup_window = new_windows[0]
+            popup_window = new_window(browser, existing) or popup_window
             shot_file = tmp / f"{label}-t{target_s:.1f}s.png"
             sample = capture_popup_state(browser, page, popup_window and popup_window["id"], started, shot_file)
-            elapsed = round(time.monotonic() - load_at, 3)
+            elapsed = round(time.monotonic() - watched_from, 3)
             sample["target_s"] = target_s
             sample["elapsed_s"] = elapsed
             any_white = any_white or bool(sample["white"])
@@ -321,6 +334,9 @@ def observe_popup(
         "page": page,
         "clicked_at": started,
         "loaded": bool(load_event),
+        "window_after_click_s": seen_at and round(seen_at - started, 3),
+        "window_after_load_s": seen_at and round(seen_at - load_at, 3),
+        "load_average": round(os.getloadavg()[0], 1),
         "state": state,
         "windows": final_windows,
         "popup_frame": popup_window and popup_window["frame"],
@@ -477,6 +493,7 @@ def run_mode(
     def broken(reason: str) -> int:
         return sum(reason in item["failed_because"] for item in failures)
 
+    delays = [item["window_after_click_s"] for item in results if item["window_after_click_s"] is not None]
     counts = {
         "passed": passed,
         "failed": len(failures),
@@ -487,6 +504,8 @@ def run_mode(
         "white_rounds": broken("white"),
         "not_drawn_rounds": broken("not drawn"),
         "not_loaded_rounds": broken("did not load"),
+        "late_window_rounds": broken("window late"),
+        "window_after_click_s": {"median": statistics.median(delays), "max": max(delays)} if delays else None,
         "not_closed_rounds": broken("did not close"),
         "overlaps_opener_rounds": sum(bool(item["overlaps_opener"]) for item in results),
         "reopened": len(reopened),
@@ -506,7 +525,9 @@ def run_mode(
         "max_duration_s": max(durations, default=0.0),
         "reopened_details": reopened,
         "not_run_details": not_run,
-        "timeline": [{key: item[key] for key in ("round", "clicked_at", "failed_because", "first_hidden_at_s")}
+        "timeline": [{key: item[key] for key in (
+            "round", "clicked_at", "window_after_click_s", "window_after_load_s", "load_average",
+            "failed_because", "first_hidden_at_s")}
                      for item in results],
         "failures": failures,
     }

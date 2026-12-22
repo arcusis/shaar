@@ -48,18 +48,20 @@ class FakeMac:
         self.origin = "http://127.0.0.1:9999"
         self.next_id = 10
         self.blank_pages = set()
+        self.window_delay = 0
         self.can_raise = True
 
     def add_window(self, page, frame):
         self.next_id += 1
         self.stack.insert(0, {"id": self.next_id, "pid": PID, "layer": 0, "alpha": 1, "frame": dict(frame),
-                              "tabs": [page], "address_panel": False})
+                              "tabs": [page], "address_panel": False,
+                              "shown_at": self.clock.now + (self.window_delay if frame == POPUP_FRAME else 0)})
         self.report(page, "load")
 
     # Desktop
 
     def windows(self, pid):
-        return list(self.stack)
+        return [item for item in self.stack if self.clock.now >= item["shown_at"]]
 
     def call(self, name, pid):
         assert name == "keyboard-window"
@@ -230,6 +232,35 @@ class PopupRoundsTests(unittest.TestCase):
         self.assertEqual(self.mac.closed, ["placed-popup"] * 5)
         self.assertEqual(self.app.starts, 1)
         self.assertEqual(self.statuses(), [evidence.PASS, evidence.PASS])
+
+    def test_a_window_that_comes_after_its_page_is_measured_and_passes(self):
+        self.mac.window_delay = 0.8
+        summary = self.run_mode()
+        self.assertEqual((summary["passed"], summary["late_window_rounds"]), (5, 0))
+        self.assertAlmostEqual(summary["window_after_click_s"]["max"], 0.8, delta=0.15)
+
+    def test_a_window_that_comes_too_late_fails_although_it_is_drawn_in_the_end(self):
+        self.mac.window_delay = repeats.WINDOW_LIMIT + 0.5
+        summary = self.run_mode(rounds=1)
+        self.assertIn("window late", summary["failures"][0]["failed_because"])
+        self.assertTrue(summary["failures"][0]["samples"][-1]["drawn"])
+        self.assertEqual(self.statuses(), [evidence.PASS, evidence.FAIL])
+
+    def test_a_late_window_that_is_blank_still_fails(self):
+        self.mac.window_delay = 0.8
+        self.mac.blank_pages.add("placed-popup")
+        summary = self.run_mode()
+        self.assertEqual((summary["failed"], summary["white_rounds"], summary["late_window_rounds"]), (5, 5, 0))
+
+    def test_a_window_that_goes_away_again_fails(self):
+        seen = self.mac.windows
+
+        def gone_after_a_second(pid):
+            return [item for item in seen(pid) if item["frame"] != POPUP_FRAME
+                    or self.mac.clock.now < item["shown_at"] + 1]
+
+        self.mac.windows = gone_after_a_second
+        self.assertIn("not drawn", self.run_mode(rounds=1)["failures"][0]["failed_because"])
 
     def test_blank_popups_fail_every_round_and_the_probes_leave_the_opener_open(self):
         self.mac.blank_pages.add("placed-popup")

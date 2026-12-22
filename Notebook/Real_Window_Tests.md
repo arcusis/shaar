@@ -25,6 +25,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `loop_restart`: `jumping_clip`, `loop_restart`
 - `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
 - `popup_blank_repeats`: one scenario with 100 popups
+- `panel_click_rounds`: a measurement that runs only when it is named
 
 Each shard installs the app into `/Applications`, then `scripts/real_window/run.py` runs its scenarios. Each scenario starts with a reset loopback server, a deleted profile and the first-run window. After the macOS jobs finish, an Ubuntu `verify` job (`scripts/real_window/verify_shards.py`) downloads all shard artifacts and checks merged completeness across every build.
 
@@ -42,6 +43,8 @@ The candidate can have another engine than the branch pins, for example in a pul
 `CI required` does not wait for it. A release needs a run with `-f release=true`; see "Release gate".
 
 Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.py` names that engine. A run of all scenarios leaves them out, and says so in a notice, until `ThirdParty/ChromiumEngine/pin.json` pins it. From then on they run without another change. A scenario that you name, or that a pull request changes alone, always runs, and a release run leaves out none. Before you pin the engine, run them against the last release and add what it fails to `builds.json`.
+
+`ONLY_BY_NAME` in `select_runs.py` names the scenarios that measure how often something rare happens. No run of all scenarios has them, also no release run.
 
 A full run of both builds has 44 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
 
@@ -183,6 +186,18 @@ macOS asks for Bluetooth once per app, and `payments` refuses that question. `no
 In `command_panel_clicks`, the case with two panes makes the same clicks without the panel first. If the first click is lost there too, the panel is not the cause.
 
 Three cases of the same file look at the second after a drop in the other pane. Shaar selects that pane by itself a moment after the drop: the sidebar showed it after 0.36 to 0.42 seconds in 12 rounds. A shortcut in between could act on the page the user just left (#4114). A build without that repair failed all 12 rounds with a shortcut, and the build with it passed them all. `desktop.drag_then_key()` presses Command-W or Command-L 0.1 seconds after the drop, and each round records the time. A round is `not tested` when the key came later than 0.2 seconds or when no drag started, as in 0.3.4. `desktop.drag_and_watch()` presses nothing and notes every 50 ms which pane is selected. The samples are in `*-samples.json`.
+
+A hosted Mac sometimes loses a click of the test tool, or only its release, and then believes that the button is held. `desktop.click()` therefore reads how often macOS counted the press and the release, from the moment the pointer is in place until both are there, at most one second:
+
+- Neither was counted: it makes the click once more.
+- Only the release is missing: it lets go once more. A second press would be a click that nobody made.
+- Both were counted: nothing is repeated, so a click that the app ignores stays a failure.
+
+If macOS does not count the repeated part either, the round or the case is "not tested" (`ClickNotCounted`). `results.md` says how many clicks were lost at first and which part, and calls more than two in one job too many. `results.json` has the counts of each, and when the tool posted the press and the release. In `fullscreen_rounds` such a stop still counts as a failed round. The first click on Skip Setup, a right-click, a click with Shift or with a shortcut, a prepared click and a drag are not repeated.
+
+A click in `command_panel_clicks` that failed is not repeated by the scenario. The test waits five more seconds and says in the result what happened: whether the panel closed, which parts of the click the page counted, and what arrived late. Every report of a page carries the counts, so a click is known even when its own report gets lost. `rounds.json` has every round, with `blur` and `focus` when the page lost the keyboard for a moment and got it back.
+
+`panel_click_rounds` makes the same clicks in ten new profiles, 500 with the panel and 500 without it. If clicks get lost without the panel too, the panel is not the cause. Runs with the same inputs share a queue on GitHub, so a second one waits for the first, and a third takes the place of the second. For runs side by side, add commas after the name: `panel_click_rounds,` and `panel_click_rounds,,` select the same.
 
 `private_output` answers the questions of macOS before each key, and closes a panel that a case left open.
 

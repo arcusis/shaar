@@ -11,6 +11,17 @@ function box(element) {
   return { x, y, width, height };
 }
 
+// Every report carries these counts, so an event is known even when its own report gets lost.
+const counted = {};
+function count(event) {
+  counted[event.type] = (counted[event.type] || 0) + 1;
+}
+for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click']) {
+  addEventListener(type, count, { capture: true, passive: true });
+}
+// Without capture only those of the window itself arrive, not those of the elements in it.
+for (const type of ['blur', 'focus']) addEventListener(type, count);
+
 function pageState(includeBoxes = true) {
   const video = document.querySelector('video');
   const state = {
@@ -22,6 +33,7 @@ function pageState(includeBoxes = true) {
     focused: document.hasFocus(),
     focus: document.activeElement && (document.activeElement.id || document.activeElement.localName),
     hidden: document.hidden, userActive: navigator.userActivation.isActive,
+    counted: { ...counted },
     video: video && {
       paused: video.paused, muted: video.muted, volume: video.volume, time: video.currentTime,
       duration: video.duration, seeking: video.seeking, readyState: video.readyState,

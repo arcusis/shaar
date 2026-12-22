@@ -49,7 +49,7 @@ class ScenarioListTests(unittest.TestCase):
                                  "panels", "keyboard", "temporary_pages", "setup", "private_commands",
                                  "engine", "floating_video", "departures", "fullscreen_rounds", "own_fullscreen_window",
                                  "space_that_closes", "video_space_order", "loop_restart", "intermittent",
-                                 "popup_blank_repeats"])
+                                 "popup_blank_repeats", "panel_click_rounds"])
         prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
         self.assertLess(prompts.index("notifications"), prompts.index("permissions"))
         self.assertEqual(prompts[-1], "screen_sharing")
@@ -61,7 +61,7 @@ class ScenarioListTests(unittest.TestCase):
         self.assertEqual(covered, available)
 
     def test_scenarios_for_a_newer_engine_wait_until_it_is_pinned(self):
-        available = set(runner.available_scenarios())
+        available = set(runner.available_scenarios()) - select_runs.ONLY_BY_NAME
         waiting = set(select_runs.NEEDS_ENGINE)
         self.assertLessEqual(waiting, available)
         for engine, left_out in ((None, waiting), (70, waiting), (71, set()), (72, set())):
@@ -83,17 +83,25 @@ class ScenarioListTests(unittest.TestCase):
         return names, result["full_run"]
 
     def test_a_full_run_follows_the_pinned_engine_and_a_named_scenario_always_runs(self):
-        available, waiting = set(runner.available_scenarios()), set(select_runs.NEEDS_ENGINE)
+        available = set(runner.available_scenarios()) - select_runs.ONLY_BY_NAME
+        waiting = set(select_runs.NEEDS_ENGINE)
         self.assertEqual(self.selection("engine-1.2.3-shaar.70"), (available - waiting, "true"))
         self.assertEqual(self.selection("engine-1.2.3-shaar.71"), (available, "true"))
         self.assertEqual(self.selection("engine-1.2.3-shaar.70", "--scenarios", "clear_history"),
                          ({"clear_history"}, "false"))
 
-    def test_a_release_run_leaves_out_no_scenario(self):
+    def test_a_measurement_runs_only_when_it_is_named(self):
+        self.assertLessEqual(select_runs.ONLY_BY_NAME, set(runner.available_scenarios()))
+        for name in select_runs.ONLY_BY_NAME:
+            for engine in (None, 71, 99):
+                self.assertNotIn(name, select_runs.default_scenarios(set(runner.available_scenarios()), engine))
+            self.assertEqual(self.selection("engine-1.2.3-shaar.71", "--scenarios", name), ({name}, "false"))
+
+    def test_a_release_run_leaves_out_no_other_scenario(self):
         for tag in ("engine-1.2.3-shaar.70", "unknown"):
             with self.subTest(tag=tag):
                 self.assertEqual(self.selection(tag, "--release", "true", "--build", "both"),
-                                 (set(runner.available_scenarios()), "true"))
+                                 (set(runner.available_scenarios()) - select_runs.ONLY_BY_NAME, "true"))
         for arguments in (("--scenarios", "clear_history"), ("--build", "candidate")):
             with self.subTest(arguments=arguments), contextlib.redirect_stderr(io.StringIO()):
                 self.assertRaises(SystemExit, self.selection, "engine-1.2.3-shaar.70", "--release", "true", *arguments)

@@ -21,9 +21,9 @@ import traceback
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from browser import Browser
-from desktop import Desktop, DesktopError
-from evidence import (FIRST_CLICK, Evidence, apply_known_failures, expected_failures, markdown, problems,
-                      write_report)
+from desktop import ClickNotCounted, Desktop, DesktopError
+from evidence import (FIRST_CLICK, MOST_LOST_CLICKS, Evidence, apply_known_failures, expected_failures,
+                      lost_clicks_text, problems, write_report)
 from select_runs import clicks_desktop_first
 from site_server import Site
 import toolchain
@@ -67,6 +67,14 @@ def judge_setup_clicks(name: str, browser: Browser, evidence: Evidence) -> None:
                        {"ignored by the app": ignored, "never counted by macOS": len(lost)})
 
 
+def report_stop(name: str, evidence: Evidence, error: Exception) -> None:
+    what = "the scenario runs to its end"
+    if isinstance(error, ClickNotCounted):
+        evidence.not_tested(name, what, str(error))
+    else:
+        evidence.check(name, what, False, f"{type(error).__name__}: {error}")
+
+
 def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
     """Each scenario starts with a new profile and the first-run window."""
     browser.ignored_clicks, browser.setup_clicks, browser.hidden_settings = [], [], ()
@@ -89,7 +97,7 @@ def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
             evidence.save(name, "9-stopped-tree.json", tree)
         except Exception:
             traceback.print_exc()
-        evidence.check(name, "the scenario runs to its end", False, f"{type(error).__name__}: {error}")
+        report_stop(name, evidence, error)
     finally:
         modifiers_stuck = False
         try:
@@ -180,10 +188,12 @@ def main() -> int:
         evidence.save("session", "first-clicks.json",
                       {"desktop clicked first": desktop_first, "clicks": browser.counted_clicks})
         checks = apply_known_failures(evidence.checks, known, intermittent)
-        write_report(options.output, build, checks)
+        report = write_report(options.output, build, checks, desktop.lost_clicks)
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(summary, "a", encoding="utf-8") as output:
-                output.write(markdown(f"Real window: {options.build}", checks, build=build))
+                output.write(report)
+        if len(desktop.lost_clicks) > MOST_LOST_CLICKS:
+            print(f"::warning::{lost_clicks_text(desktop.lost_clicks)}")
     complete = known if chosen == available else {}
     failures = problems(checks, complete)
     print("\n".join(["Problems:", *failures] if failures else ["All checks gave the expected result."]))

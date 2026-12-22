@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
@@ -19,6 +20,7 @@ KNOWN_FAILURE, UNEXPECTED_PASS = "known failure", "unexpected pass"
 ROUND = re.compile(r"\bround \d+")
 FIRST_CLICK = "first-run setup closes on the first click that reaches the Mac"
 FAILED_FULLSCREEN = "the failed fullscreen leaves no floating window"
+MOST_LOST_CLICKS = 2
 MARKS = {PASS: "pass", FAIL: "**FAIL**", NOT_TESTED: "not tested",
          KNOWN_FAILURE: "fails, as known", UNEXPECTED_PASS: "**passes, listed as broken**"}
 
@@ -123,8 +125,19 @@ def problems(checks: list[Check], known: dict[str, str]) -> list[str]:
     return found
 
 
-def markdown(title: str, checks: list[Check], build: dict | None = None) -> str:
+def lost_clicks_text(lost: list[dict]) -> str:
+    """What macOS did not take of the clicks of the test tool. Many of them make the whole job doubtful."""
+    if not lost:
+        return ""
+    parts = ", ".join(f"{part}: {number}" for part, number in sorted(Counter(item["lost"] for item in lost).items()))
+    text = f"macOS did not count {len(lost)} click{'s' * (len(lost) > 1)} of the test tool at first ({parts})."
+    return f"**{text} That is too many: this Mac loses input.**" if len(lost) > MOST_LOST_CLICKS else text
+
+
+def markdown(title: str, checks: list[Check], build: dict | None = None, lost_clicks: list[dict] | None = None) -> str:
     lines = [f"## {title}", ""]
+    if text := lost_clicks_text(lost_clicks or []):
+        lines.extend([text, ""])
     if build is not None:
         lines.extend(["### Build and toolchain", "", "| Field | Value |", "| --- | --- |"])
         for field_name, value in format_toolchain_lines(build):
@@ -136,8 +149,9 @@ def markdown(title: str, checks: list[Check], build: dict | None = None) -> str:
     return "\n".join(lines)
 
 
-def write_report(directory: Path, build: dict, checks: list[Check]) -> None:
-    (directory / "results.json").write_text(
-        json.dumps({"build": build, "checks": [asdict(item) for item in checks]}, indent=1), encoding="utf-8")
-    (directory / "results.md").write_text(
-        markdown(f"Real window: {build['name']}", checks, build=build), encoding="utf-8")
+def write_report(directory: Path, build: dict, checks: list[Check], lost_clicks: list[dict]) -> str:
+    report = {"build": build, "checks": [asdict(item) for item in checks], "lost_clicks": lost_clicks}
+    (directory / "results.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    text = markdown(f"Real window: {build['name']}", checks, build=build, lost_clicks=lost_clicks)
+    (directory / "results.md").write_text(text, encoding="utf-8")
+    return text

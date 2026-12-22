@@ -13,11 +13,14 @@ all in 0.3.4, so the cases about the moment after a drop are not tested with it.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable
+from functools import reduce
+from operator import or_
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, wait_until, walk
+from desktop import ClickNotCounted, center, wait_until, walk
 from evidence import Evidence
 from scenarios.finder_drops import pane_address
 from steps import Case, app_nodes, run_cases, with_new_profile
@@ -30,6 +33,7 @@ PANE_ROUNDS = 6  # Even, so that the last pane is clicked last.
 KEY_LIMIT = 200  # ms after a drop. Shaar may select the pane by itself from 250 ms on.
 SENTENCE = "The heron waits at the lock gate"
 POPUP_MENU_LAYER = 101
+REPORT_LIMIT, LATE_LIMIT = 2, 5  # Seconds. What arrives after the first limit is late, and the click failed.
 
 
 def open_page(case: Case, name: str = PAGE, shortcut: str = "l", file: str = PAGE) -> None:
@@ -53,29 +57,121 @@ def close_panel(case: Case) -> None:
         wait_until(lambda: not panel_is_open(case), 4)
 
 
-def click_with_panel(case: Case, place: tuple[float, float], event: str, shortcut: str) -> bool:
-    """One click with the panel open. True when the page got it once and the panel closed."""
-    open_panel(case, shortcut)
-    clicked = time.monotonic()
-    case.desktop.click(*place)
-    case.site.wait(PAGE, event, since=clicked, timeout=2)
+def watched_click(case: Case, place: tuple[float, float], event: str, name: str) -> dict:
+    """One click. It worked when no panel is open afterwards and the page reported the event once, in time."""
+    clicked, clock = time.monotonic(), time.time()
+    try:
+        mac = case.desktop.click(*place)
+    except ClickNotCounted as error:
+        case.look(name)
+        return {"worked": False, "not tested": str(error)}
+    first = case.site.wait(PAGE, event, since=clicked, timeout=REPORT_LIMIT)
     closed = bool(wait_until(lambda: not panel_is_open(case), 3))
-    return closed and len(case.site.events(PAGE, event, since=clicked)) == 1
+    arrived = len(case.site.events(PAGE, event, since=clicked))
+    result = {"worked": closed and arrived == 1, "panel closed": closed, "arrived": arrived,
+              "seconds": round(first["received"] - clicked, 2) if first else None,
+              "page counted": page_counted(case, clicked), "lost at first": mac["lost at first"],
+              "posted": {part: [round(at - clock, 2) for at in times] for part, times in mac["posted"].items()}}
+    if not result["worked"]:
+        result |= failed_click(case, name, event, clicked, clock)
+        result["what happened"] = what_happened(result)
+    return result
+
+
+def failed_click(case: Case, name: str, event: str, clicked: float, clock: float) -> dict:
+    """What the page and the Mac know about a click that failed, with everything that still arrives."""
+    keyboard = case.browser.keyboard_state()
+    case.look(name)
+    arrived = len(case.site.events(PAGE, event, since=clicked))
+    time.sleep(LATE_LIMIT)
+    reports = case.site.events(PAGE, since=clicked)
+    return {"arrived later": len([item for item in reports if item["event"] == event]) - arrived,
+            "page counted": page_counted(case, clicked), "keyboard": keyboard,
+            "button still down": case.desktop.button_down(),
+            "longest silence of the page": longest_silence(clicked, reports),
+            "reports": [timed(item, clicked, clock) for item in reports if item["event"] not in ("state", "mousemove")]}
+
+
+def page_counted(case: Case, clicked: float) -> dict[str, int]:
+    """Which events the page has counted since the click. Reports can arrive in another order than they were sent."""
+    reports = case.site.events(PAGE)
+    earlier = next((item["state"]["counted"] for item in reversed(reports) if item["received"] < clicked), {})
+    since = (Counter(item["state"]["counted"]) for item in reports if item["received"] >= clicked)
+    return dict(reduce(or_, since, Counter()) - Counter(earlier))
+
+
+def longest_silence(clicked: float, reports: list[dict]) -> float:
+    """The page reports four times a second. A long gap means that it, or its connection, stood still."""
+    times = [clicked, *(item["received"] for item in reports), time.monotonic()]
+    return round(max(later - earlier for earlier, later in zip(times, times[1:])), 2)
+
+
+def timed(report: dict, clicked: float, clock: float) -> dict:
+    """Seconds since the click, once by the page's clock and once when the report arrived."""
+    return {"event": report["event"], "target": report["data"].get("target"),
+            "in the page": round(report["at"] - clock, 2), "arrived": round(report["received"] - clicked, 2)}
+
+
+def what_happened(click: dict) -> str:
+    counted = click["page counted"]
+    facts = (
+        (not click["panel closed"], "the panel stayed open"),
+        (click["arrived"] + click["arrived later"] > 1, "the page reported it more than once"),
+        (click["arrived later"], "the report was late"),
+        (counted.get("click"), "the page counted a click, but the button reported none"),
+        (counted.get("pointerdown") and counted.get("pointerup"), "the page got press and release, but no click"),
+        (counted.get("pointerdown"), "the page got the press only"),
+        (counted.get("pointerup"), "the page got the release only"))
+    return next((text for fact, text in facts if fact), "the page got nothing of the click")
+
+
+def click_with_panel(case: Case, place: tuple[float, float], event: str, shortcut: str, name: str) -> dict:
+    open_panel(case, shortcut)
+    return {"shortcut": shortcut, **watched_click(case, place, event, name)}
+
+
+def check_rounds(case: Case, name: str, file: str, click: Callable[[int], dict]) -> None:
+    """Clicks in every round, also after one that failed. The file keeps what is known about each."""
+    rounds = []
+    try:
+        for number in range(1, ROUNDS + 1):
+            rounds.append({"round": number, **click(number)})
+            if not rounds[-1]["worked"]:
+                close_panel(case)
+    finally:
+        case.save(f"{file}.json", rounds)
+    failed = [item for item in rounds if not item["worked"] and "not tested" not in item]
+    judge(case, f"{name}, {ROUNDS} times", rounds, {
+        "failed rounds": [item["round"] for item in failed],
+        "not tested": {item["round"]: item["not tested"] for item in rounds if "not tested" in item},
+        "lost by macOS at first": dict(Counter(part for item in rounds for part in item.get("lost at first", []))),
+        "what happened": dict(Counter(item["what happened"] for item in failed)),
+        "slowest report in seconds": max((item["seconds"] for item in rounds if item["worked"]), default=None)})
+
+
+def judge(case: Case, name: str, clicks: list[dict], detail: object) -> None:
+    """A click that macOS did not take says nothing about the app: neither that it works nor that it fails."""
+    tested = [item for item in clicks if "not tested" not in item]
+    works = all(item["worked"] for item in tested)
+    if works and len(tested) < len(clicks):
+        case.not_tested(name, detail)
+    else:
+        case.check(name, works, detail)
+
+
+def press_with_panel(case: Case, button: tuple[float, float]) -> None:
+    def click(number: int) -> dict:
+        return click_with_panel(case, button, "pressed", "l" if number % 2 else "t", f"round-{number}")
+
+    check_rounds(case, "one click closes the panel and presses the button", "rounds", click)
 
 
 def one_click(case: Case) -> None:
     open_page(case)
     button, link = (center(case.browser.box(PAGE, name)) for name in ("press", "link"))
-    failed = []
-    for number in range(1, ROUNDS + 1):
-        shortcut = "l" if number % 2 else "t"
-        if not click_with_panel(case, button, "pressed", shortcut):
-            failed.append(number)
-            case.shoot(f"round-{number}")
-            close_panel(case)
-    case.check(f"one click closes the panel and presses the button, {ROUNDS} times", not failed,
-               {"failed rounds": failed})
-    case.check("one click closes the panel and follows the link", click_with_panel(case, link, "followed", "l"))
+    press_with_panel(case, button)
+    followed = click_with_panel(case, link, "followed", "l", "link")
+    judge(case, "one click closes the panel and follows the link", [followed], "" if followed["worked"] else followed)
     case.look("after-the-link")
     close_panel(case)
 

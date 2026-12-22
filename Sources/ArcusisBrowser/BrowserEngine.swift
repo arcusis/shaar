@@ -1070,27 +1070,41 @@ final class BrowserEngine: PageKeyboard {
     return owner != windowID
   }
 
+  /// The other window can take long to let go of the tab, for example while its page asks whether to
+  /// leave. After two seconds the user is told, but the tab still opens here as soon as it can.
   private func waitForTransferredTabRelease(_ id: UUID) {
     guard tabsAwaitingWindowTransfer.insert(id).inserted else { return }
     Task { @MainActor [weak self] in
-      for _ in 0..<40 {
-        guard let self, !self.isClosed,
-          self.tabsAwaitingWindowTransfer.contains(id)
-        else { return }
+      var looks = 0
+      while let self, self.stillWaitsForTransferredTab(id) {
         if self.runtime.windowID(forTabID: id.uuidString) == nil,
           self.events.router.tabOwnerWindowID(for: id.uuidString) == nil
         {
           self.tabsAwaitingWindowTransfer.remove(id)
+          self.failedTabs.remove(id)
           self.openReleasedTransferredTab(id)
           self.reconcile()
           return
         }
-        do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+        looks += 1
+        if looks == 40 {
+          self.failedTabs.insert(id)
+          self.setTabNotice(
+            ShellL10n.string("This tab could not be moved to this window."), for: id)
+        }
+        do {
+          try await Task.sleep(for: .milliseconds(looks < 40 ? 50 : 250))
+        } catch { break }
       }
-      guard let self, self.tabsAwaitingWindowTransfer.remove(id) != nil else { return }
-      self.failedTabs.insert(id)
-      self.setTabNotice(ShellL10n.string("This tab could not be moved to this window."), for: id)
+      guard let self else { return }
+      self.tabsAwaitingWindowTransfer.remove(id)
+      if self.store?.session.page(forTabID: id) == nil { self.clearTabNotice(for: id) }
     }
+  }
+
+  /// Not if the tab was closed, moved on, or opened here in another way meanwhile.
+  private func stillWaitsForTransferredTab(_ id: UUID) -> Bool {
+    !isClosed && !liveTabs.contains(id) && store?.session.page(forTabID: id) != nil
   }
 
   private func openReleasedTransferredTab(_ id: UUID) {

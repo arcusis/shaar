@@ -69,13 +69,14 @@ def report_body(launched: float = 1005.0, crashed: float = 1019.5) -> dict:
         "faultingThread": 0,
         "threads": [{
             "triggered": True, "name": "CrUtilityMain", "queue": "com.apple.main-thread",
-            "threadState": {"x": [{"value": 1, "description": "register-66ii"}]},
+            "threadState": {"x": [{"value": 1, "description": "register-66ii"}],
+                            "lr": {"value": 70_000, "description": "register-66ii"}},
             "frames": [{"imageOffset": 4096, "symbol": "ChromeMain", "symbolLocation": 8, "imageIndex": 1},
                        {"imageOffset": 12, "imageIndex": 9}],
         }],
         "usedImages": [
             {"name": "unused.dylib", "path": "/usr/lib/unused.dylib", "uuid": "0"},
-            {"name": "Chromium Framework", "uuid": "abc", "base": 1, "size": 2,
+            {"name": "Chromium Framework", "uuid": "abc", "base": 65_536, "size": 8192,
              "path": "/Users/someone/Chromium Framework.framework/Chromium Framework"}],
     }
 
@@ -136,6 +137,16 @@ class CrashReportEvidenceTests(unittest.TestCase):
         self.assertEqual([image["uuid"] for image in report["images"]], ["abc"])
         self.assertIn("Library not loaded: @rpath/Example.framework/Example", report["termination"]["reasons"])
         self.assertIn("abort() called", report["applicationSpecificInformation"]["libsystem_c.dylib"])
+
+    def test_the_crashed_thread_keeps_its_return_address_as_a_place_in_an_image(self):
+        body = report_body()
+        thread = CRASHES.public_report(body)["threads"][0]
+        self.assertEqual(thread["returnAddress"], {"imageOffset": 4464, "image": "Chromium Framework"})
+        self.assertNotIn("threadState", thread)
+        for state in ({"lr": {"value": 5}}, {"lr": {"value": "70000"}}, {"lr": 70_000}, [], None):
+            with self.subTest(state=state):
+                body["threads"][0]["threadState"] = state
+                self.assertNotIn("returnAddress", CRASHES.public_report(body)["threads"][0])
 
     def test_a_shutdown_crash_is_charged_to_the_probe_that_launched_the_process(self):
         collector = self.collector()

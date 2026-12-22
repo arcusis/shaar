@@ -20,7 +20,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import urllib.parse
@@ -29,7 +28,7 @@ import xml.etree.ElementTree as ElementTree
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import crash_names, receipt_output_path
+from probe_runner import crash_names, probe_directory, receipt_output_path
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,8 +75,7 @@ def store_version(extension_id):
 
 
 def run_case(executable, framework, port, locale, extension_id, version, shots, engine_log):
-    with tempfile.TemporaryDirectory(prefix="arcusis-engine-probe-") as temporary:
-        root = Path(temporary)
+    with probe_directory(prefix="arcusis-engine-probe-", app=executable.parents[2]) as root:
         marker = root / ".arcusis-probe"
         marker.write_text("arcusis-engine-probe-v1\n")
         marker.chmod(0o600)

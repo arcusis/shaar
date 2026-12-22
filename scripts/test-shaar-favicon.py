@@ -90,7 +90,7 @@ def main() -> None:
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        with probe_directory(prefix="shaar-favicon-") as root:
+        with probe_directory(prefix="shaar-favicon-", app=app) as root:
             data = root / "arcusis-engine-probe-favicon"
             data.mkdir(mode=0o700)
             marker = data / ".arcusis-probe"

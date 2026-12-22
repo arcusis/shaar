@@ -94,11 +94,30 @@ def public_frames(value, images: list, used: set[int]) -> list[dict]:
     return frames
 
 
+def public_return_address(thread: dict, images: list, used: set[int]) -> dict:
+    """The last call the crashed function made. It tells apart checks that end at one shared trap.
+
+    Only a position inside a listed image is kept, never the register value itself.
+    """
+    state = thread.get("threadState")
+    register = state.get("lr") if isinstance(state, dict) else None
+    address = register.get("value") if isinstance(register, dict) else None
+    if not thread.get("triggered") or type(address) is not int:
+        return {}
+    for index, image in enumerate(images):
+        base, size = (image.get("base"), image.get("size")) if isinstance(image, dict) else (None, None)
+        if type(base) is int and type(size) is int and base <= address < base + size:
+            used.add(index)
+            return {"returnAddress": {"imageOffset": address - base, "image": public_value(image.get("name"))}}
+    return {}
+
+
 def public_report(body: dict) -> dict:
     """The process, exception and stacks of a parsed .ips body, without machine or user details."""
     images = body.get("usedImages") if isinstance(body.get("usedImages"), list) else []
     used: set[int] = set()
     threads = [{**pick(thread, ("name", "queue", "triggered")),
+                **public_return_address(thread, images, used),
                 "frames": public_frames(thread.get("frames"), images, used)}
                for thread in dict_items(body.get("threads"))]
     specific = body.get("asi") if isinstance(body.get("asi"), dict) else {}

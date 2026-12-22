@@ -468,6 +468,10 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 /// Whether `window` is a picture-in-picture window of Chromium, for a video or a document.
 FOUNDATION_EXPORT BOOL ARCIsPictureInPictureWindow(NSWindow *window);
 
+/// Lets Chromium's video window appear above another app's fullscreen window.
+/// Not for picture-in-picture documents: a click on one must still activate Shaar.
+FOUNDATION_EXPORT void ARCShowVideoWindowOverFullscreenApps(NSWindow *window);
+
 /// Chromium's built-in video picture-in-picture, driven for automatic picture-in-picture and
 /// Shaar's own window controls.
 @interface ARCChromiumRuntime (PictureInPicture)

@@ -3441,20 +3441,16 @@
         "he": { "stringUnit": { "state": "translated", "value": "לא ניתן להעביר את הלשונית לחלון הזה." } }
       }
     },
-    "The extension request could not be verified for this page and profile.": {
+    "Couldn't start the installation. Try again.": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The extension request could not be verified for this page and profile."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לא ניתן לאמת את בקשת התוסף עבור הדף והפרופיל האלה."
-          }
-        }
+        "en": { "stringUnit": { "state": "translated", "value": "Couldn't start the installation. Try again." } },
+        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן להתחיל את ההתקנה. נסו שוב." } }
+      }
+    },
+    "An extension is waiting for your approval. It appears when you finish here.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "An extension is waiting for your approval. It appears when you finish here." } },
+        "he": { "stringUnit": { "state": "translated", "value": "תוסף ממתין לאישורכם. הבקשה תופיע כשתסיימו כאן." } }
       }
     },
     "This connection is not encrypted": {

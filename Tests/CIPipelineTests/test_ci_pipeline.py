@@ -1544,7 +1544,11 @@ class SwiftCoverageTests(unittest.TestCase):
         self.assertIn("--no-parallel", focus)
         self.assertIn("--no-parallel", timing)
         self.assertEqual(self.timing_environment["SPEEDUP_BENCHMARK"], "1")
-        self.assertEqual(self.other_environments, [None, None])
+        main_environment, focus_environment = self.other_environments
+        self.assertEqual({name: main_environment.get(name) for name in STAGES.PARALLEL_SWIFT_TESTS},
+                         STAGES.PARALLEL_SWIFT_TESTS)
+        self.assertNotIn("SPEEDUP_BENCHMARK", main_environment)
+        self.assertIsNone(focus_environment)
 
     def test_coverage_build_and_every_test_pass_use_atomic_profile_counters(self):
         commands = self.swift_test_commands()

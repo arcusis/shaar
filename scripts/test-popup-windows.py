@@ -86,7 +86,7 @@ class Fixture(BaseHTTPRequestHandler):
 
 def launch(executable, framework, port):
     """One hidden launch. Returns the exit code, the probe's report and the end of stderr."""
-    with probe_directory(prefix="arcusis-engine-probe-") as root:
+    with probe_directory(prefix="arcusis-engine-probe-", app=executable.parents[2]) as root:
         marker = root / ".arcusis-probe"
         marker.write_text("arcusis-engine-probe-v1\n")
         marker.chmod(0o600)

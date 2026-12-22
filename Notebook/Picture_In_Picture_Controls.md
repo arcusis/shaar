@@ -10,6 +10,12 @@ Play/pause and skipping act on `document.pictureInPictureElement` itself through
 
 The engine fixture runs with `ARDIA_BACKGROUND=picture-in-picture`, which makes Chromium's overlay transparent and click-through, and checks that leaving the playing fixture tab or its Space opens the window, returning closes it, and a site turned off stays in its tab. The controls follow the window's transparency, so they stay invisible too. The fixture presses each control: play/pause, minimize and restore, Back to Tab and the hidden skip buttons on the live canvas stream; skip back and forward (exact 10 s with the clip paused) and close on a 40 s seekable WebM clip; and it drags the interior and a corner with synthetic pointer events.
 
+## Above another app's fullscreen window
+
+macOS admits a window of a regular app to another app's fullscreen Space only when the window is non-activating and has the auxiliary behavior. Chromium's video window joins every ordinary Space but is an activating window, so only Shaar's transparent controls reached the fullscreen Space and the video was not visible there. Before it adds the controls, `ARCShowVideoWindowOverFullscreenApps` makes the video window non-activating and then auxiliary. The order matters: AppKit checks the window when its behavior changes. Clicks land on the controls, which never activated Shaar, and Back to Tab activates it explicitly in `showRequestedTab`.
+
+Picture-in-picture documents are not changed and stay behind on the ordinary Spaces. They take typing and browser shortcuts, and the click that gives them the keyboard also has to activate Shaar.
+
 Private windows retain the engine overlay without Shaar controls. Page-opened video PiP receives Shaar controls too; document PiP does not. `PictureInPictureControlsTests` render control states offscreen; synthetic events and real button target actions in the engine probe test attachment, movement, resizing, seeking and teardown without moving the physical pointer. These do not prove physical input behavior. The PR separately reports a temporary headless YouTube seek check; it is not part of the retained loopback fixture.
 
 Related: [[Automatic_Picture_In_Picture]], [[Media_Playback]], [[Engine_Source_Build]].

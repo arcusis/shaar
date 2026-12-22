@@ -24,6 +24,7 @@ from tabs import click_tabs, quit_app, row, titles, window_of_tab, window_rows
 
 
 OPENER, KEPT = "opener", "kept"
+OPENER_COLOUR = (223, 230, 238)
 TEMPORARY, LATER = "temporary", "temporary-later"
 MOVE_NOTICE = "Temporary pages cannot move between windows."
 SLEEP_MINUTES = 5
@@ -98,6 +99,24 @@ def empty_tab(case: Case) -> None:
     address = wait_for_control(case, "command-search").get("value", "")
     case.desktop.key("escape")
     case.check("the address field shows the page's address", address.startswith("blob:http"), address)
+
+
+def refused_page(case: Case) -> None:
+    """The engine puts the new tab in front before Shaar closes it. The page there must come back."""
+    check = "the page in front is on screen after Shaar refused a tab"
+    open_opener(case)
+    before = titles(case.browser)
+    if not case.check("control: the page in front is on screen first", shows_colour(case, OPENER_COLOUR, "before")):
+        return
+    clicked = case.browser.click_page(OPENER, "refused")
+    asked = case.site.wait(OPENER, "asked", since=clicked, timeout=10)
+    time.sleep(3)
+    case.look("refused")
+    now = titles(case.browser)
+    if not asked or not asked["data"]["opened"] or now != before:
+        case.not_tested(check, {"asked": asked and asked["data"], "tabs": now})
+        return
+    case.check(check, shows_colour(case, OPENER_COLOUR, "after"))
 
 
 def pin_is_off(case: Case) -> None:
@@ -261,6 +280,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "page made by a website": html_page,
         "PDF made by a website": pdf,
         "empty tab that loads a temporary page": empty_tab,
+        "page that Shaar refuses": refused_page,
         "pinning a temporary page": pin_is_off,
         "reopening after a temporary page": reopen_closed_tab,
         "window with a temporary page": reopen_window,

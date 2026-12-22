@@ -41,6 +41,33 @@ struct PageLeftBehindTests {
     #expect(first.store.session.selectedPage?.tab.id == front)
     #expect(fixture.shows(front, in: first))
   }
+
+  /// An extension's own page is one that Shaar refuses. The engine then makes the other tab active.
+  @Test(arguments: [false, true])
+  func thePageInFrontComesBackAfterARefusedTab(hasLeaveHandlers: Bool) async throws {
+    let fixture = try TwoWindows()
+    defer { fixture.cleanUp() }
+    fixture.runtime.pagesHaveLeaveHandlers = hasLeaveHandlers
+    let window = try #require(fixture.host.contexts.values.first)
+    #expect(await fixture.reaches { fixture.frontPageIsShown(in: window) })
+    let front = try #require(window.store.session.selectedPage?.tab.id)
+    let other = try #require(
+      window.store.duplicateTab(front, in: window.store.session.selectedSpaceID))
+    #expect(await fixture.reaches { fixture.shows(other, in: window) })
+    let place = try #require(
+      window.store.session.selectedSpace.tabs.firstIndex { $0.id == front })
+    #expect(window.store.selectTabByShortcutIndex(place))
+    #expect(await fixture.reaches { fixture.shows(front, in: window) })
+    await fixture.settle()
+
+    let refused = fixture.runtime.openFromPage(
+      front.uuidString, address: "chrome-extension://abcdefghijklmnopabcdefghijklmnop/welcome.html")
+    #expect(!fixture.shows(front, in: window))
+    #expect(await fixture.reaches { fixture.runtime.tabWindows[refused] == nil })
+    #expect(await fixture.reaches { fixture.shows(front, in: window) })
+    #expect(fixture.runtime.active[window.nativeID] == front.uuidString)
+    #expect(window.store.session.selectedPage?.tab.id == front)
+  }
 }
 
 @MainActor
@@ -145,6 +172,20 @@ private final class StripRuntime: ARCShaarRuntime, @unchecked Sendable {
     if active[windowID] == nil { active[windowID] = tabID }
     MainActor.assumeIsolated { pages[tabID] = NSView() }
     onTabChanged?(tabID, url, "Page", false, false, false)
+  }
+
+  /// A page opens a tab, and the engine puts it in front before the app can refuse it.
+  func openFromPage(_ opener: String, address: String) -> String {
+    let tabID = UUID().uuidString
+    guard let window = tabWindows[opener], let profile = tabProfiles[opener] else { return tabID }
+    tabWindows[tabID] = window
+    tabProfiles[tabID] = profile
+    strips[window]?.append(tabID)
+    active[window] = tabID
+    MainActor.assumeIsolated { pages[tabID] = NSView() }
+    takeOut(opener)
+    onNewTab?(tabID, profile, address, opener, true)
+    return tabID
   }
 
   override func activateTabID(_ tabID: String) {

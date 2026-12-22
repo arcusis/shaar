@@ -7,12 +7,22 @@
 <style>
   body { margin: 24px; background: #dfe6ee; font: 16px system-ui; }
   button { display: block; width: 220px; height: 36px; margin: 8px 0; }
+  iframe { display: block; width: 220px; height: 36px; border: 1px solid; }
 </style>
 <button id="html" type="button">Open a page</button>
 <button id="pdf" type="button">Open a PDF</button>
 <button id="blank" type="button">Open an empty tab first</button>
+<!-- A page of a sandboxed frame has no site of its own, so Shaar refuses its tab. -->
+<iframe id="refused" sandbox="allow-scripts allow-popups" srcdoc="<!DOCTYPE html>
+  <html style='height: 100%'>Open a page that is refused<script>
+    addEventListener('click', () => {
+      const page = URL.createObjectURL(new Blob(['Refused'], { type: 'text/html' }));
+      parent.postMessage(Boolean(open(page)), '*');
+    });
+  </script></html>"></iframe>
 <script src="/report.js"></script>
 <script>
+  addEventListener('message', event => report('asked', { opened: event.data }));
   document.title = 'Page ' + pageName;
   // The base address lets the page load /report.js and report like every other test page.
   const page = title => URL.createObjectURL(new Blob([

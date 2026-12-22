@@ -385,21 +385,26 @@ import Testing
     return Fixture(store: store, host: host, pageView: pageView, window: window)
   }
 
+  /// Looks again each time the window's first responder changes. The suite's time limit ends the wait.
   private func waitForFocusedField(
-    in window: NSWindow, host: NSView, placeholder: String
+    in window: FocusHandoffTestWindow, host: NSView, placeholder: String
   ) async throws -> NSTextField {
-    // The suite's time limit ends the wait. A count of tries would depend on the machine's load.
-    while true {
+    host.layoutSubtreeIfNeeded()
+    if let field = focusedField(in: window, placeholder: placeholder) { return field }
+    for await _ in window.responderChanges {
       host.layoutSubtreeIfNeeded()
-      if let editor = window.firstResponder as? NSTextView,
-        let field = editor.delegate as? NSTextField,
-        field.currentEditor() === editor,
-        field.placeholderString == placeholder
-      {
-        return field
-      }
-      try await Task.sleep(for: .milliseconds(25))
+      if let field = focusedField(in: window, placeholder: placeholder) { return field }
     }
+    throw CancellationError()
+  }
+
+  private func focusedField(in window: NSWindow, placeholder: String) -> NSTextField? {
+    guard let editor = window.firstResponder as? NSTextView,
+      let field = editor.delegate as? NSTextField,
+      field.currentEditor() === editor,
+      field.placeholderString == placeholder
+    else { return nil }
+    return field
   }
 
   private func pumpRunLoop(host: NSView) async {
@@ -421,11 +426,22 @@ private final class FocusablePageView: NSView {
 private class FocusHandoffTestWindow: NSWindow {
   var simulatedKey = true
   private(set) var fieldFocusCount = 0
+  let responderChanges: AsyncStream<Void>
+  private let responderChanged: AsyncStream<Void>.Continuation
+
+  override init(
+    contentRect: NSRect, styleMask: NSWindow.StyleMask, backing: NSWindow.BackingStoreType,
+    defer flag: Bool
+  ) {
+    (responderChanges, responderChanged) = AsyncStream.makeStream()
+    super.init(contentRect: contentRect, styleMask: styleMask, backing: backing, defer: flag)
+  }
 
   override var isKeyWindow: Bool { simulatedKey }
 
   override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
     if responder is NSTextField { fieldFocusCount += 1 }
+    defer { responderChanged.yield() }
     return super.makeFirstResponder(responder)
   }
 

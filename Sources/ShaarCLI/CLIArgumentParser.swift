@@ -15,7 +15,6 @@ public struct CLIArgumentParser: Sendable {
   /// `AgentParameterLimits.maxFillValueUTF8Bytes` and `ShaarCLIRunner.maxStdinBytes`).
   public static let maxFillValueUTF8Bytes: Int = 1_048_576
   /// Maximum UTF-8 byte lengths accepted for `wait` condition arguments.
-  public static let maxWaitSelectorUTF8Bytes: Int = 4_096
   public static let maxWaitTextUTF8Bytes: Int = 4_096
   public static let maxWaitURLUTF8Bytes: Int = AgentURLPolicy.maxURLLength
 
@@ -118,7 +117,7 @@ public struct CLIArgumentParser: Sendable {
       scroll <up|down|left|right|@ref> --tab <id> [--amount <px>] [--snapshot-gen <gen>]
           Scroll a direction or to an @ref (--snapshot-gen required for @ref; requires --profile)
       wait --tab <id>
-           (--selector <css> | --text <text> | --url <pattern> | --load-state complete)
+           (--text <text> | --url <pattern> | --load-state complete)
           Wait for one condition, at most 2 minutes (requires --profile)
       upload <ref> <path...> --tab <id> --snapshot-gen <gen>
           Attach local files to a file input (requires --profile)
@@ -258,13 +257,12 @@ public struct CLIArgumentParser: Sendable {
     case "wait":
       return """
         Usage: shaar wait --profile <selector> --tab <id>
-               (--selector <css> | --text <text> | --url <pattern> | --load-state complete)
+               (--text <text> | --url <pattern> | --load-state complete)
 
         Wait for exactly one condition. --timeout may be at most 2 minutes.
 
         Flags:
           --tab <id>                  Target tab ID (required)
-          --selector <css>            CSS selector to wait for
           --text <text>               Page text substring to wait for
           --url <pattern>             URL pattern to wait for
           --load-state complete       Wait until the page is loaded
@@ -646,7 +644,6 @@ public struct CLIArgumentParser: Sendable {
       method = .wait
       params["tabId"] = .string(tabId)
       switch condition {
-      case .selector(let selector): params["selector"] = .string(selector)
       case .text(let text): params["text"] = .string(text)
       case .url(let url): params["url"] = .string(url)
       case .pageLoaded: params["loadState"] = .string("complete")
@@ -1054,7 +1051,7 @@ public struct CLIArgumentParser: Sendable {
     let parsed = try scanTokens(
       args,
       boolFlags: [],
-      valueFlags: ["--tab", "--selector", "--text", "--url", "--load-state"],
+      valueFlags: ["--tab", "--text", "--url", "--load-state"],
       global: &global,
       initialEndOfOptions: endOfOptions)
     try ensureNoExtraPositionals(parsed.positionals, command: "wait")
@@ -1067,7 +1064,6 @@ public struct CLIArgumentParser: Sendable {
 
   private func waitCondition(in parsed: ScannedTokens) throws -> CLIWaitCondition {
     let texts: [(flag: String, limit: Int, condition: (String) -> CLIWaitCondition)] = [
-      ("--selector", Self.maxWaitSelectorUTF8Bytes, { .selector($0) }),
       ("--text", Self.maxWaitTextUTF8Bytes, { .text($0) }),
       ("--url", Self.maxWaitURLUTF8Bytes, { .url($0) }),
     ]
@@ -1087,7 +1083,7 @@ public struct CLIArgumentParser: Sendable {
       throw CLIArgumentError(
         code: .invalidArgument,
         message: "Command 'wait' requires exactly one condition.",
-        hint: "Pass --selector, --text, --url, or --load-state complete.")
+        hint: "Pass --text, --url, or --load-state complete.")
     }
     return condition
   }

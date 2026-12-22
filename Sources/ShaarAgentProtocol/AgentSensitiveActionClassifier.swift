@@ -65,6 +65,9 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
   public var formTextFieldCount: Int?
   /// Every visible word is part of the name. Also `true` if the element shows no words.
   public var nameMatchesVisibleText: Bool?
+  /// Every word of the name is visible, so that a long name is what the user reads. Without this
+  /// fact nobody is asked more than before, only a link may need a question.
+  public var nameAddsNothing: Bool?
   /// Another button, link or field lies inside this element, or this element lies inside another
   /// button or link, so that a click can also reach that one.
   public var containsOtherControl: Bool?
@@ -107,6 +110,7 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
     hasAnyControlFormActionOrMethodOverride: Bool? = nil,
     formTextFieldCount: Int? = nil,
     nameMatchesVisibleText: Bool? = nil,
+    nameAddsNothing: Bool? = nil,
     containsOtherControl: Bool? = nil,
     isInDialog: Bool? = nil,
     isInList: Bool? = nil,
@@ -143,6 +147,7 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
     self.hasAnyControlFormActionOrMethodOverride = hasAnyControlFormActionOrMethodOverride
     self.formTextFieldCount = formTextFieldCount
     self.nameMatchesVisibleText = nameMatchesVisibleText
+    self.nameAddsNothing = nameAddsNothing
     self.containsOtherControl = containsOtherControl
     self.isInDialog = isInDialog
     self.isInList = isInList
@@ -157,7 +162,7 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
     case isSameOriginSearchForm, hasNonSearchInputsInForm, hasHiddenInputsInForm
     case isContentEditable, tabIndex, owningFormVerified
     case hasAnyControlFormActionOrMethodOverride, formTextFieldCount
-    case nameMatchesVisibleText, containsOtherControl, isInDialog, isInList
+    case nameMatchesVisibleText, nameAddsNothing, containsOtherControl, isInDialog, isInList
     case listName
   }
 
@@ -203,6 +208,7 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
     hasAnyControlFormActionOrMethodOverride = try fact(.hasAnyControlFormActionOrMethodOverride)
     formTextFieldCount = try number(.formTextFieldCount)
     nameMatchesVisibleText = try fact(.nameMatchesVisibleText)
+    nameAddsNothing = try fact(.nameAddsNothing)
     containsOtherControl = try fact(.containsOtherControl)
     isInDialog = try fact(.isInDialog)
     isInList = try fact(.isInList)
@@ -258,7 +264,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
     }
   }
 
-  private static let purchaseCTARegex = compile(
+  static let purchaseCTARegex = compile(
     #"^pay$|^pay\s+(?:bills?|(?:the|this|my|your)\s|invoices?|with|by|for|online|here|securely|rent|fees?|fines?|balance|total|amount|in|[$€£¥₪\d])|"#
       + wordLeft
       + #"(?:buy(?:\s+now)?|purchase(?:\s+now)?|place\s+(?:my\s+|your\s+)?order|complete\s+(?:my\s+|your\s+)?order|confirm\s+(?:my\s+|your\s+)?order|confirm\s+purchase|check[\s-]*out|pay\s+now|(?:to|and|&)\s+pay|complete\s+payment|submit\s+payment|authorize\s+payment|subscribe(?:\s+now)?|start\s+subscription|upgrade\s+plan|donate(?:\s+now)?|wire\s+transfer|(?:transfer|wire)\s+(?:funds|money|payment|balance|now|[$€£¥₪]\s*\d+(?:,\d{3})*(?:[.,]\d{1,2})?|\d+(?:,\d{3})*(?:[.,]\d{1,2})?\s*(?:[$€£¥₪]|usd|eur|gbp|ils|nis))|send\s+money|order\s+now|קנה|קנו|לקנות|קנייה|קניית|רכוש|רכשו|לרכוש|רכישה|רכישת|בצעו?\s+הזמנה|אשר\s+הזמנה|השלם\s+הזמנה|תשלום|לתשלום|שלם|שלמו|לשלם|המשך\s+לתשלום|הירשם\s+למנוי|הרשם\s+למנוי|תרום|תרומה|העבירו?\s+כסף|העבר\s+כסף|בצעו?\s+העברה|לבצע\s+העברה|ביצוע\s+העברה|העברה\s+בנקאית|העברת)"#
@@ -290,7 +296,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
       + wordRight
   )
 
-  private static let oauthConsentCTARegex = compile(
+  static let oauthConsentCTARegex = compile(
     wordLeft
       + #"(?:approve(?:\s+(?:access|request|login|sign[\s-]*in))?|grant(?:\s+(?:access|permissions?))?|authorize(?:\s+(?:app|access|application))?|אשר(?:\s+(?:גישה|הרשאה|התחברות))?)"#
       + wordRight
@@ -306,7 +312,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
     wordLeft + #"submit(?:\s+form)?"# + wordRight
   )
 
-  private static let deleteCTARegex = compile(
+  static let deleteCTARegex = compile(
     wordLeft
       + #"(?:delete(?:\s+(?:permanently|account|all|forever))?|remove(?:\s+(?:permanently|all|account|item|member|user))?|permanently\s+(?:delete|remove)|erase|destroy|purge|wipe(?:\s+(?:all|data))?|empty\s+(?:trash|bin)|(?:move|send)\s+to\s+(?:trash|bin|recycle\s+bin)|discard(?:\s+(?:draft|changes|message|email|all))?|revoke(?:\s+(?:access|token|key))?|deactivate(?:\s+account)?|close\s+(?:my\s+|your\s+)?account|terminate(?:\s+account)?|cancel\s+(?:my\s+|your\s+)?(?:order|booking|reservation|appointment|transfer|payment|subscription|membership|plan)|reset\s+all|factory\s+reset|unpublish|מחקו?(?:\s+(?:לצמיתות|הכל|חשבון|טיוטה))?|למחוק|מחיקה|מחיקת|הסר(?:\s+לצמיתות)?|הסירו(?:\s+לצמיתות)?|להסיר(?:\s+לצמיתות)?|הסרה|בטל\s+(?:מנוי|טיוטה)|לבטל\s+מנוי|ביטול\s+מנוי|רוקן\s+אשפה|ריקון\s+אשפה|העבירו?\s+לאשפה|העבר\s+לאשפה|השלך\s+לאשפה|אפס\s+הכל|איפוס\s+הכל|סגור\s+חשבון|השבת\s+חשבון|בטל\s+גישה|שלול\s+גישה)"#
       + wordRight

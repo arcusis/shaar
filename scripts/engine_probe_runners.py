@@ -153,6 +153,14 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
          "Sources/ArcusisBrowser/ShortcutCatalog.swift"),
         output="receipt"),
     ProbeRunner(
+        "local-file-tabs", "test-local-file-tabs.py", 90,
+        (f"{PROBES}/LocalFileTabProbe.swift", f"{PROBES}/LocalFileTabProbeEvaluation.swift",
+         "Sources/ArcusisBrowser/FileTabAccess.swift",
+         "Sources/ArcusisBrowser/BrowserExternalDrop.swift",
+         "Sources/ArcusisBrowser/IncomingFileOpenPolicy.swift",
+         f"{LAYER}/navigation/"),
+        output="receipt"),
+    ProbeRunner(
         "server-log", "test-server-log.py", 120,
         (f"{PROBES}/ServerLogProbe.swift",
          "ThirdParty/ChromiumEngine/devtools-frontend/front_end/panels/shaar/server-log/"),

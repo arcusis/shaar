@@ -136,6 +136,7 @@ RULES = (
           "scripts/test-shaar-*.py", "scripts/test-devtools-f12-route.py",
           "scripts/test-inspector-idle-shipping.py", "scripts/test-platform-prompts.py",
           "scripts/test-beforeunload-quit.py", "scripts/test-save-page.py",
+          "scripts/test-local-file-tabs.py",
           "scripts/test-server-log.py", "scripts/test-global-extension-install.py",
           "scripts/test-payment-request.py", "scripts/test-download-bubble.py",
           "scripts/test-popup-windows.py"),

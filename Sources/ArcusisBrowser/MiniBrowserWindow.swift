@@ -14,6 +14,7 @@ final class MiniBrowserController {
   private(set) var target: BrowserStore
   private(set) var targetWindow: NSWindow
   private let htmlFullscreen = HTMLFullscreenPresentation()
+  private var windowPresenceObservers: WindowPresenceObservers?
   let profileID: UUID
   var destinationID: UUID
   private var moved = false
@@ -65,8 +66,11 @@ final class MiniBrowserController {
       htmlFullscreen.attach(to: window)
       store.bindHTMLFullscreen(htmlFullscreen)
     }
+    windowPresenceObservers = WindowPresenceObservers(window: window, engine: engine)
     engine.onClosed = { [weak self] _ in
       guard let self else { return }
+      self.windowPresenceObservers?.stop()
+      self.windowPresenceObservers = nil
       self.htmlFullscreen.detach()
       self.store.onHTMLFullscreenChanged = nil
       if !self.moved,
@@ -86,6 +90,10 @@ final class MiniBrowserController {
       }
     }
     initialized = true
+  }
+
+  isolated deinit {
+    windowPresenceObservers?.stop()
   }
 
   var destinations: [BrowserSpace] {

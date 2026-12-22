@@ -368,17 +368,45 @@
     }
 
     /// They would draw over the line above, so that a number there reads like another one.
-    @Test func marksPiledUpOnALetterCanOnlyBeRefused() {
+    @Test(arguments: [
+      ("a", "\u{301}", 8), ("a", "\u{301}\u{302}\u{303}\u{304}", 1), (" ", "\u{301}", 4),
+      ("a", "\u{301}\u{200B}", 8), ("a", "\u{33B}", 4),
+    ])
+    func marksPiledUpOnALetterCanOnlyBeRefused(letter: String, mark: String, count: Int) {
       func request(_ text: String) -> AgentSensitiveActionRequest {
         Samples.action(.fill, target: AgentActionTarget(text: text))
       }
-      let four = String(repeating: "\u{301}", count: 4)
-      #expect(request("a\(four)b\(four)").missing == 0)
-      let piled = request("a\(four)\(four)b")
-      #expect(piled.missing == 4)
-      #expect(
-        piled.target.text.map { Array($0.unicodeScalars) } == Array("a\(four)b".unicodeScalars))
-      #expect(request("a\(four)\u{200D}\(four)").missing == 4)
+      let piled = letter + String(repeating: mark, count: count)
+      let marks = piled.unicodeScalars.count {
+        [.nonspacingMark, .enclosingMark].contains($0.properties.generalCategory)
+          && !$0.properties.isDefaultIgnorableCodePoint
+      }
+      let text = "pay 500\nshalo\u{301}m x\(piled)y\n\(piled)\ne\u{301}"
+      #expect(request(text).missing == 2 * marks + 1)
+      let shown = request(text).target.text?.unicodeScalars.filter {
+        !$0.properties.isDefaultIgnorableCodePoint
+      }
+      let bare = "pay 500↵\nshalom x\(letter)y↵\n\(letter)↵\ne\u{301}"
+      #expect(shown.map { Array($0) } == Array(bare.unicodeScalars))
+    }
+
+    private static let ordinaryWords = [
+      "שָׁלוֹם שִׁירָה הַשַּׁבָּת בְּרֵאשִׁית", "בְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים אֵ֥ת הַשָּׁמַ֖יִם וְאֵ֥ת הָאָֽרֶץ׃ הַשָּׁ֑מֶשׁ",
+      "السَّلَامُ عَلَيْكُمْ مُحَمَّدٌ اللّٰهُ", "Nguyễn Thị Ngọc Ánh, Đường số 3", "ᾧ ᾅδης ᾳ",
+      "क्षेत्र हिन्दी में प्रार्थनाएँ ज़िन्दगी", "স্ত্রী বাংলা", "ஸ்ரீ தமிழ்", "സ്ത്രീ മലയാളം", "ශ්‍රී ලංකා",
+      "ที่นี่ น้ำ ผู้ใหญ่ ก็", "ຜູ້ໃຫຍ່ ນ້ຳ", "ស្ត្រី ខ្ញុំ ភ្នំពេញ សំណួរ",
+      "မြန်မာ လျှို့ဝှက် လျှော့ မြွှေး လျှောက်လွှာ ကျွန်ုပ်", "བསྒྲུབས་ བརྒྱུད་ སྤྱོད་ ཧཱུྂ", "안녕하세요 괜찮아", "が 城市",
+      "1️⃣ ❤️ 👩‍👩‍👧 🇮🇱 👍🏽", "ọ̀rọ̀ ẹ̀kọ́", "x̂ᵢ a̲",
+    ]
+
+    /// Also if their letters are taken apart into letter and marks.
+    @Test(arguments: ordinaryWords)
+    func ordinaryWordsCanBeEntered(words: String) {
+      for text in [words, words.decomposedStringWithCanonicalMapping] {
+        let request = Samples.action(.fill, target: AgentActionTarget(text: text))
+        #expect(request.missing == 0)
+        #expect(request.target.text == text)
+      }
     }
 
     /// One letter with thousands of joiners is still one letter for Swift.

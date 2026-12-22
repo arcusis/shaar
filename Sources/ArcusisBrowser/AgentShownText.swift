@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
-  import Foundation
+  import AppKit
   import ShaarAgentProtocol
 
   /// Text from a page or another program, made safe for a window the user has to trust.
@@ -97,8 +97,6 @@
   /// can stay. Line breaks and tabs are shown as signs, because one can send a message.
   struct AgentEnteredText: Equatable, Sendable {
     private static let limit = 20_000
-    /// Hebrew needs three or four, Vietnamese two. More of them would draw over the line above.
-    private static let marksPerLetter = 4
     /// They change how the letters beside them look.
     private static let joiners: Set<Unicode.Scalar> = [
       "\u{200C}", "\u{200D}", "\u{FE0E}", "\u{FE0F}",
@@ -120,12 +118,12 @@
 
     init(_ raw: String) {
       var shown = String.UnicodeScalarView()
-      var (unseen, missing, marks) = (0, 0, 0)
+      var (unseen, missing) = (0, 0)
       var previous: Unicode.Scalar?
       for character in raw {
         if let sign = Self.sign(for: character) {
           shown += sign.unicodeScalars
-          (previous, marks) = (nil, 0)
+          previous = nil
           continue
         }
         let isFlag = Self.flags.contains(character)
@@ -136,14 +134,6 @@
             unseen += 1
             if Self.canCarryAMessage(scalar), !belongsHere { missing += 1 }
             guard belongsHere || Self.joiners.contains(scalar) else { continue }
-          } else if AgentShownText.isMark(scalar) {
-            marks += 1
-            guard marks <= Self.marksPerLetter else {
-              missing += 1
-              continue
-            }
-          } else {
-            marks = 0
           }
           shown.append(scalar)
         }
@@ -152,9 +142,34 @@
         $0.properties.isWhitespace || AgentShownText.hasNoShape($0)
       }
       let rest = max(0, shown.count - Self.limit)
-      text = isBlank ? nil : String(shown.dropLast(rest)) + (rest > 0 ? "…" : "")
-      self.missing = missing + rest
+      let lines = shown.dropLast(rest).split(separator: "\n", omittingEmptySubsequences: false)
+        .map(Self.withoutPiledMarks)
+      let end = rest > 0 ? "…" : ""
+      text = isBlank ? nil : lines.map(\.text).joined(separator: "\n") + end
+      self.missing = missing + rest + lines.map(\.missing).reduce(0, +)
       self.unseen = unseen
+    }
+
+    /// Marks that are piled up draw over the lines around them, so that a number there reads like
+    /// another one. A line with such marks is shown without its marks, and they are missing.
+    private static func withoutPiledMarks(
+      _ line: Substring.UnicodeScalarView
+    ) -> (text: String, missing: Int) {
+      let text = String(line)
+      let marks = line.count(where: AgentShownText.isMark)
+      guard marks > 0, !staysInItsLine(text) else { return (text, 0) }
+      let letters = line.filter { !AgentShownText.isMark($0) }
+      return (String(String.UnicodeScalarView(letters)), marks)
+    }
+
+    /// Measured in the font of the frame. The limits leave room for the highest letters of Thai and
+    /// the lowest ones of Khmer.
+    private static func staysInItsLine(_ text: String) -> Bool {
+      let font = NSFont.preferredFont(forTextStyle: .body)
+      let line = CTLineCreateWithAttributedString(
+        NSAttributedString(string: text, attributes: [.font: font]))
+      let drawn = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+      return drawn.maxY <= font.pointSize * 1.15 && drawn.minY >= font.pointSize * -0.7
     }
 
     private static func sign(for character: Character) -> String? {

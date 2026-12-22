@@ -57,9 +57,18 @@ def require_screen(desktop: Desktop) -> dict:
     return session
 
 
+def judge_setup_clicks(name: str, browser: Browser, evidence: Evidence) -> None:
+    """A click that macOS never counted says nothing about the app. One that it counted has to work."""
+    lost = [item for item in browser.setup_clicks if not item["received"]]
+    ignored = [item for item in browser.setup_clicks if item["received"] and not item["worked"]]
+    if len(lost) < len(browser.setup_clicks):
+        evidence.check(name, "first-run setup closes on the first click that reaches the Mac", not ignored,
+                       {"ignored by the app": ignored, "never counted by macOS": len(lost)})
+
+
 def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
     """Each scenario starts with a new profile and the first-run window."""
-    browser.ignored_clicks = []
+    browser.ignored_clicks, browser.setup_clicks = [], []
     browser.site.reset()
     try:
         browser.desktop.assert_no_modifiers(f"at the start of scenario {name}")
@@ -89,8 +98,7 @@ def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
             evidence.check(name, "no modifier keys are held afterwards", False, str(modifier_error))
         if browser.ignored_clicks:
             evidence.save(name, "ignored-clicks.json", browser.ignored_clicks)
-            evidence.not_tested(name, "first-run setup closes on the first click",
-                                "the first click did nothing and was repeated; see ignored-clicks.json")
+        judge_setup_clicks(name, browser, evidence)
         try:
             if browser.running():
                 browser.bring_to_front()

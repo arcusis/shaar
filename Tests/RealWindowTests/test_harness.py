@@ -235,7 +235,8 @@ class FirstRunTests(unittest.TestCase):
     def skip(self, clicks_needed):
         desktop = mock.Mock(**{"button_down.return_value": True, "stacks.return_value": "main thread"})
         app = browser.Browser.__new__(browser.Browser)
-        app.desktop, app.pid, app.ignored_clicks, app.counted_clicks = desktop, 7, [], []
+        app.desktop, app.pid = desktop, 7
+        app.ignored_clicks, app.setup_clicks, app.counted_clicks = [], [], []
         desktop.counted_click = lambda control, x, y: desktop.click(x, y) and {"control": control}
         still_open = lambda text: {"frame": dict(x=0, y=0, width=2, height=2)} if (
             desktop.click.call_count < clicks_needed) else None
@@ -254,6 +255,36 @@ class FirstRunTests(unittest.TestCase):
     def test_every_first_click_is_kept_with_its_result(self):
         self.assertEqual([item["worked"] for item in self.skip(1).counted_clicks], [True])
         self.assertEqual([item["worked"] for item in self.skip(2).counted_clicks], [False, True])
+
+    def judged(self, *clicks):
+        """What the report says about first clicks, each given as (counted by macOS, worked)."""
+        app = mock.Mock(setup_clicks=[{"received": received, "worked": worked} for received, worked in clicks])
+        with tempfile.TemporaryDirectory() as directory:
+            noted = evidence.Evidence(Path(directory))
+            runner.judge_setup_clicks("launch", app, noted)
+        return [item.status for item in noted.checks]
+
+    def test_only_a_click_that_macos_counted_is_held_against_the_app(self):
+        self.assertEqual(self.judged((True, True)), [evidence.PASS])
+        self.assertEqual(self.judged((False, False), (True, True)), [evidence.PASS])
+        self.assertEqual(self.judged((True, False), (True, True)), [evidence.FAIL])
+        self.assertEqual(self.judged((False, False), (True, False)), [evidence.FAIL])
+
+    def test_without_a_click_that_arrived_nothing_is_claimed(self):
+        self.assertEqual(self.judged(), [])
+        self.assertEqual(self.judged((False, False), (False, False)), [])
+
+    def test_a_click_arrives_only_when_press_and_release_are_counted(self):
+        desktop = Desktop.__new__(Desktop)
+        click = {"before": {"hid": {"down": 1, "up": 1}}}
+        for down, up, expected in ((1, 1, False), (2, 1, False), (1, 2, False), (2, 2, True)):
+            counts = {"hid": {"down": down, "up": up}}
+            with self.subTest(down=down, up=up), mock.patch.object(desktop, "call", return_value=counts, create=True):
+                self.assertEqual(desktop.received(click), expected)
+
+    def test_the_click_is_judged_before_the_button_is_let_go(self):
+        order = [name for name, *_ in self.skip(2).desktop.mock_calls if name in ("received", "release")]
+        self.assertEqual(order, ["received", "release"])
 
     def test_the_counts_are_taken_around_the_click(self):
         desktop, log = Desktop.__new__(Desktop), []

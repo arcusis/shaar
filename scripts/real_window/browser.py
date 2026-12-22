@@ -38,6 +38,7 @@ class Browser:
         self.pid = 0
         self.window_id: int | None = None  # The window to drive; None means the largest one.
         self.ignored_clicks: list[dict] = []
+        self.setup_clicks: list[dict] = []  # The clicks on Skip Setup in this scenario.
         self.counted_clicks: list[dict] = []  # Every first click on Skip Setup, from the start of the job.
 
     # Life cycle
@@ -211,7 +212,9 @@ class Browser:
         place = center(self.control("Skip Setup")["frame"])
         click = self.desktop.counted_click("Skip Setup", *place)
         closed = bool(wait_until(lambda: not self.element("Skip Setup"), 10))
-        self.counted_clicks.append({**click, "worked": closed})
+        noted = {**click, "worked": closed, "received": closed or self.desktop.received(click)}
+        self.counted_clicks.append(noted)
+        self.setup_clicks.append(noted)
         return closed
 
     def click_empty_desktop(self) -> None:
@@ -223,7 +226,7 @@ class Browser:
     def skip_first_run(self) -> None:
         """Leaves first-run setup. A click that does nothing is kept in `ignored_clicks`, then repeated once.
 
-        It happens on some cold starts. The cause is not known, so the report must show it.
+        On some cold starts the hosted Mac loses the first click. run.py judges it by what macOS counted.
         """
         if not self.first_run_closes():
             self.ignored_clicks.append({"control": "Skip Setup", "buttonDown": self.desktop.button_down(),

@@ -154,6 +154,11 @@ class Desktop:
         return {"control": control, "before": before, "after": self.call("click-counts"),
                 "buttonDown": self.button_down()}
 
+    def received(self, click: dict) -> bool:
+        """Whether macOS has counted the press and the release of this click by now."""
+        before, now = click["before"]["hid"], self.call("click-counts")["hid"]
+        return now["down"] > before["down"] and now["up"] > before["up"]
+
     def button_down(self) -> bool:
         """Whether macOS thinks the left mouse button is held."""
         return self.call("button")["down"]

@@ -24,10 +24,21 @@ var sparklePackages: [Package.Dependency] = [
   .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")
 ]
 var sparkleProducts: [Target.Dependency] = [.product(name: "Sparkle", package: "Sparkle")]
+// The command line tool for AI control. The App Store variant is built without it.
+var cliProducts: [Product] = [.executable(name: "shaar", targets: ["ShaarCLI"])]
+var cliTargets: [Target] = [
+  .executableTarget(
+    name: "ShaarCLI",
+    dependencies: ["ShaarAgentProtocol"],
+    linkerSettings: [.linkedFramework("Security"), .linkedLibrary("bsm")]),
+  .testTarget(name: "ShaarCLITests", dependencies: ["ShaarAgentProtocol", "ShaarCLI"]),
+]
 if appStoreDistribution {
   distributionSwiftSettings.append(.define("SHAAR_APPSTORE"))
   sparklePackages = []
   sparkleProducts = []
+  cliProducts = []
+  cliTargets = []
 }
 
 let appDependencies: [Target.Dependency] =
@@ -44,7 +55,7 @@ let package = Package(
   name: "ArcusisBrowser",
   defaultLocalization: "en",
   platforms: [.macOS("26.0")],
-  products: [.executable(name: "ArcusisBrowser", targets: ["Shaar"])],
+  products: [.executable(name: "ArcusisBrowser", targets: ["Shaar"])] + cliProducts,
   dependencies: sparklePackages,
   targets: [
     .target(
@@ -117,5 +128,5 @@ let package = Package(
       ]),
     .testTarget(name: "ShaarEngineABITests", dependencies: ["ShaarEngineABI"]),
     .testTarget(name: "ShaarAgentProtocolTests", dependencies: ["ShaarAgentProtocol"]),
-  ]
+  ] + cliTargets
 )

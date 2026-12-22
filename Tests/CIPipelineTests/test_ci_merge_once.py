@@ -258,6 +258,51 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertNotIn("'scripts/stage-browser-resources.py'", text)
 
 
+class StoppedQueueRunTests(unittest.TestCase):
+    """A merge queue run stops at its first blocking failure, and that can never merge it."""
+
+    def section(self, job):
+        workflow = (ROOT / ".github/workflows/source-checks.yml").read_text()
+        return workflow.split(f"\n  {job}:\n", 1)[1].split("\n\n  ", 1)[0]
+
+    def test_only_a_failed_blocking_stage_of_a_queue_run_stops_it(self):
+        for stage in ("python-tests", "build"):
+            with self.subTest(stage=stage):
+                section = self.section(f"stop-after-{stage}")
+                self.assertIn(f"    needs: {stage}\n", section)
+                self.assertIn("if: ${{ failure() && github.event_name == 'merge_group' && "
+                              f"needs.{stage}.result == 'failure'", section)
+                self.assertIn('gh run cancel "$GITHUB_RUN_ID"', section)
+                # A forced cancel would also skip CI required.
+                self.assertNotIn("force", section)
+        self.assertIn("!contains(vars.CI_ADVISORY_STAGES, 'python-tests')", self.section("stop-after-python-tests"))
+        self.assertIn("build", GATE.ALWAYS_BLOCKING)
+
+    def test_only_the_two_stopping_jobs_may_change_runs(self):
+        writers = {path.name: path.read_text().count("actions: write")
+                   for path in (ROOT / ".github").rglob("*.yml") if "actions: write" in path.read_text()}
+        self.assertEqual(writers, {"source-checks.yml": 2})
+        for stage in ("python-tests", "build"):
+            self.assertIn("    permissions:\n      actions: write\n    steps:", self.section(f"stop-after-{stage}"))
+
+    def test_required_check_runs_in_a_stopped_run_and_fails(self):
+        required = self.section("required")
+        self.assertIn("    if: always()\n", required)
+        stages = required.split("needs: [", 1)[1].split("]", 1)[0].split(", ")
+        for failed in ("python-tests", "build"):
+            for others in ("cancelled", "skipped"):
+                needs = {stage: {"result": others} for stage in stages}
+                needs["plan"] = {"result": "success"}
+                needs[failed] = {"result": "failure"}
+                with self.subTest(failed=failed, others=others), tempfile.TemporaryDirectory() as directory:
+                    environment = {"CI_NEEDS": json.dumps(needs), "CI_FULL": "true", "CI_NIGHTLY": "false",
+                                   "CI_ADVISORY_STAGES": "engine,visuals,localization-captures",
+                                   "GITHUB_STEP_SUMMARY": str(Path(directory) / "summary")}
+                    with patch.dict(os.environ, environment, clear=True), redirect_stdout(io.StringIO()) as log:
+                        self.assertEqual(GATE.main(), 1)
+                    self.assertIn(f"{failed}: failure\n", log.getvalue())
+
+
 class BundleBindingTests(unittest.TestCase):
     def test_bundle_is_bound_by_the_git_tree_not_a_second_hash_of_its_files(self):
         engine = load_script("ci_engine")

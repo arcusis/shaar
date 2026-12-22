@@ -45,17 +45,18 @@
 
     /// Returns how long it took. `tab` and `read` have to refuse what the agent may not see.
     func run(
+      clock: some Clock<Duration> = ContinuousClock(),
       tab: () async throws -> Tab, read: () async throws -> AgentPage
     ) async throws -> Duration {
-      let start = ContinuousClock.now
+      let start = clock.now
       while true {
         try Task.checkCancellation()
-        if try await isMet(tab, read) { return .now - start }
-        let rest = timeout - (.now - start)
+        if try await isMet(tab, read) { return start.duration(to: clock.now) }
+        let rest = timeout - start.duration(to: clock.now)
         guard rest > .zero else {
           throw AgentControlError(.timeout, "The page did not get there in time.")
         }
-        try await Task.sleep(for: min(rest, Self.pause))
+        try await clock.sleep(for: min(rest, Self.pause))
       }
     }
 

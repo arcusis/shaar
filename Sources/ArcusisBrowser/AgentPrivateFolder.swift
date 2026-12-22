@@ -147,7 +147,12 @@
       }
       let file = FileHandle(fileDescriptor: opened, closeOnDealloc: true)
       var facts = stat()
-      guard fstat(opened, &facts) == 0, facts.st_mode & S_IFMT == S_IFREG,
+      guard fstat(opened, &facts) == 0 else {
+        throw AgentPrivateFolderError.failed(errno: errno)
+      }
+      // Somebody deleted the file since it was opened, so there is no such file any more.
+      if facts.st_nlink == 0 { return nil }
+      guard facts.st_mode & S_IFMT == S_IFREG,
         facts.st_nlink == 1, facts.st_uid == geteuid(), facts.st_size <= maxBytes,
         fchmod(opened, 0o600) == 0
       else { throw AgentPrivateFolderError.unsafeFile }

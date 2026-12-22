@@ -12,7 +12,7 @@ import Testing
 @testable import ArcusisBrowser
 
 /// The click that closes the command panel also reaches the page (#4097).
-@Suite(.serialized) @MainActor
+@Suite(.serialized, .mouseUpTurn) @MainActor
 struct CommandPanelClickTests {
   @Test(arguments: [NSEvent.EventType.leftMouseDown, .rightMouseDown, .otherMouseDown])
   func aClickOnThePageClosesThePanelAndReachesThePage(_ type: NSEvent.EventType) async throws {

@@ -357,6 +357,8 @@ class ResultFileTests(unittest.TestCase):
                 self.shard(root, "candidate", shard, self.new, digest)
             records = root / "builds.json"
             records.write_text(json.dumps({"baseline": self.released, "candidate": self.record}))
+            pin = root / "pin.json"
+            pin.write_text(json.dumps({"releaseTag": TOOLCHAIN["engine"]}))
             output = root / "out/result.json"
             arguments = ["verify_shards.py", "--artifacts", str(root), "--builds", '["baseline", "candidate"]',
                          "--shards", '[{"name": "core"}, {"name": "files"}]', "--full-run", "true",
@@ -364,7 +366,8 @@ class ResultFileTests(unittest.TestCase):
             environment = {"GITHUB_SHA": COMMIT, "GITHUB_RUN_ID": str(RUN), "GITHUB_RUN_ATTEMPT": "1",
                            "GITHUB_STEP_SUMMARY": ""}
             with mock.patch.object(sys, "argv", arguments), mock.patch.dict(os.environ, environment), \
-                    mock.patch.object(verify_shards, "BUILDS", records), contextlib.redirect_stdout(io.StringIO()):
+                    mock.patch.object(verify_shards, "BUILDS", records), \
+                    mock.patch.object(verify_shards, "ENGINE_PIN", pin), contextlib.redirect_stdout(io.StringIO()):
                 status = verify_shards.main()
             return status, json.loads(output.read_text())
 

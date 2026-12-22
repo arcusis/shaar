@@ -199,6 +199,12 @@ class Browser:
         return [node for node in walk(self.desktop.tree(self.pid))
                 if node.get("identifier", "").startswith(identifier_prefix)]
 
+    def keyboard_path(self) -> list[str]:
+        """Which elements say that they have the keyboard, from the window inwards."""
+        focused = [node for node in walk(self.desktop.tree(self.pid)) if node.get("focused")]
+        return [" ".join(filter(None, (node.get("role"), node.get("identifier") or node.get("title"))))
+                for node in focused]
+
     def control(self, text: str, timeout: float = 10) -> dict:
         node = wait_until(lambda: self.element(text), timeout)
         if not node:
@@ -264,7 +270,7 @@ class Browser:
             matched = wait_until(lambda: (self.element("command-search") or {}).get("value") == url, 2)
             if not matched:
                 got = (self.element("command-search") or {}).get("value")
-                raise AddressLost(f"command-search has {got!r}, expected {url!r}")
+                raise AddressLost(f"command-search has {got!r}, expected {url!r}. Keyboard: {self.keyboard_path()}")
         else:
             time.sleep(0.3)
         self.desktop.key("return")

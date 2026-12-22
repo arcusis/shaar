@@ -137,6 +137,7 @@ jobs:
           SHARDS: ${{ needs.select.outputs.shards }}
           FULL_RUN: ${{ needs.select.outputs.full_run }}
           TEST_JOBS: ${{ needs.test.result }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
           RELEASE: ${{ inputs.release }}
         run: >
           python3 scripts/real_window/verify_shards.py
@@ -145,6 +146,7 @@ jobs:
           --shards "$SHARDS"
           --full-run "$FULL_RUN"
           --test-jobs "$TEST_JOBS"
+          --candidate-run "$CANDIDATE_RUN"
           --release "$RELEASE"
           --output build/real-window-result.json
       - name: Upload the result for the release

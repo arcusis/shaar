@@ -206,14 +206,16 @@ struct WebKitTabsTests {
     let fixture = try WebKitTabFixture()
     let page = try await fixture.open()
     // The window is never ordered in, so nothing shows.
-    let window = NSWindow(
+    let window = WindowInUse(
       contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: .borderless,
       backing: .buffered, defer: true)
     window.isReleasedWhenClosed = false
     window.contentView?.addSubview(page.view)
-    window.makeFirstResponder(nil)
-    fixture.engine.focusTab(fixture.tab.id)
-    #expect((window.firstResponder as? NSView)?.isDescendant(of: page.view) == true)
+    for giveKeyboard in [fixture.engine.focusPage, fixture.engine.takeFreeKeyboard] {
+      window.makeFirstResponder(nil)
+      giveKeyboard(fixture.tab.id)
+      #expect((window.firstResponder as? NSView)?.isDescendant(of: page.view) == true)
+    }
   }
 
   @Test func zoomBelongsToTheTab() async throws {
@@ -523,4 +525,9 @@ struct WebKitTabsTests {
     #expect(
       WebKitPageSetup.userAgentSuffix.wholeMatch(of: /Version\/[0-9.]+ Safari\/605\.1\.15/) != nil)
   }
+}
+
+/// Never on screen, so macOS would not say that it is in use.
+private final class WindowInUse: NSWindow {
+  override var isKeyWindow: Bool { true }
 }

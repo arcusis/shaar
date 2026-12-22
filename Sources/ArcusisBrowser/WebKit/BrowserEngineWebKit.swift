@@ -11,9 +11,12 @@ extension BrowserEngine {
   /// Pages this window can show, in either engine.
   var shownTabs: Set<UUID> { liveTabs.union(webKitTabs.ids) }
 
-  func pageView(for tabID: UUID) -> NSView? {
+  func engineView(of tabID: UUID) -> NSView? {
     webKitTabs.page(tabID)?.view ?? runtime.view(forTabID: tabID.uuidString)
   }
+
+  /// The page's view if the page belongs to this window.
+  func pageView(for id: UUID) -> NSView? { ownsPage(id) ? engineView(of: id) : nil }
 
   /// Whether the selected page can run what only Chromium offers: extensions, printing and saving.
   var selectedPageIsChromium: Bool {
@@ -25,7 +28,7 @@ extension BrowserEngine {
     webKitTabs.page(tabID) != nil || runtime.windowID(forTabID: tabID.uuidString) == windowID
   }
 
-  func focusTab(_ tabID: UUID) {
+  func focusInEngine(_ tabID: UUID) {
     guard let view = webKitTabs.page(tabID)?.view else {
       runtime.focusTabID(tabID.uuidString)
       return

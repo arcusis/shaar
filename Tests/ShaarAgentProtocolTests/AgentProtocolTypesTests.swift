@@ -42,6 +42,18 @@ struct AgentProtocolTypesTests {
     #expect(AgentPermissionLevel.full.satisfies(.full))
   }
 
+  @Test func anOptionShaarDoesNotReadIsNamed() {
+    func unknown(_ method: AgentMethod, _ names: [String]) -> String? {
+      let params = Dictionary(uniqueKeysWithValues: names.map { ($0, JSONValue.bool(true)) })
+      return AgentRPCRequest(id: .int(1), method: method, params: params).unknownOption
+    }
+    for method in AgentMethod.allCases {
+      #expect(unknown(method, method.options + ["noPrompt"]) == nil)
+      #expect(unknown(method, method.options + ["newWindow"]) == "newWindow")
+    }
+    #expect(unknown(.click, ["tabId", "modifiers", "button"]) == "button")
+  }
+
   @Test func methodPermissionsAndProfileRequirementsAreComplete() throws {
     let discoveryMethods: Set<AgentMethod> = [.status, .profiles]
     let readMethods: Set<AgentMethod> = [

@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import SwiftUI
@@ -324,10 +325,6 @@ struct PrivateParityTests {
     hosting.layoutSubtreeIfNeeded()
     #expect(releasedStore != nil)
     PrivateBrowserHost.retireHostingContent(hosting)
-    for _ in 0..<100 {
-      if releasedStore == nil { return }
-      try await Task.sleep(for: .milliseconds(10))
-    }
-    #expect(releasedStore == nil)
+    #expect(await eventually { releasedStore == nil })
   }
 }

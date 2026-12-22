@@ -436,15 +436,7 @@ final class ExtensionPopupContainerView: NSView {
     {
       return
     }
-    let target = preferredResponder(in: pageView) ?? pageView
-    window.makeFirstResponder(target)
-  }
-
-  private func preferredResponder(in root: NSView) -> NSView? {
-    for subview in root.subviews {
-      if let nested = preferredResponder(in: subview) { return nested }
-    }
-    return root.acceptsFirstResponder ? root : nil
+    window.makeFirstResponder(pageView.keyView ?? pageView)
   }
 
   private func applyOpaqueBackground() {

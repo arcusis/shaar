@@ -33,7 +33,7 @@ typealias SavePromptKindsProvider = @MainActor () -> Set<SavePromptRequest.Kind>
 
 /// Owns one window's live tabs independently of its selected SwiftUI space.
 @MainActor @Observable
-final class BrowserEngine {
+final class BrowserEngine: PageKeyboard {
   static let extensionInstallRefreshDelaysMilliseconds = [250, 750, 1_500, 3_000, 4_500]
   let runtime: ARCChromiumRuntime
   let events: BrowserRuntimeEvents
@@ -228,20 +228,6 @@ final class BrowserEngine {
 
   func setMediaAccess(_ state: MediaAccessState?, for tabID: UUID) {
     if mediaAccess[tabID] != state { mediaAccess[tabID] = state }
-  }
-
-  func focusPage(_ tabID: UUID) {
-    guard !isClosed, let store, !store.commandIsOpen, store.sheet == nil,
-      store.pageFind == nil, store.libraryDrawerSection == nil, store.savePrompt == nil,
-      store.session.selectedPage?.tab.id == tabID, ownsPage(tabID),
-      let view = pageView(for: tabID), let window = view.window,
-      window.isKeyWindow
-    else { return }
-    let responderView = window.firstResponder as? NSView
-    if responderView?.isDescendant(of: view) != true {
-      window.makeFirstResponder(view)
-    }
-    focusTab(tabID)
   }
 
   func navigateCurrentPage(to url: URL) -> Bool {
@@ -752,6 +738,9 @@ final class BrowserEngine {
       }
     }
     callbacks.onInstallRequest = { [weak self] payload in self?.requestInstallation(payload) }
+    callbacks.onInstallWithdrawn = { [weak self] id in
+      self?.store?.resolveInstallation(id, accepted: false)
+    }
     callbacks.onExtensionPopup = { [weak self] payload in self?.receivedPopup(payload) }
     callbacks.onExtensionPopupClosed = { [weak self] id in
       guard let self, case .popup(let context) = self.extensionPanel, context.id == id else {
@@ -1650,6 +1639,7 @@ final class BrowserEngine {
           let window = self.runtime.window(forID: self.windowID)
         else { continue }
         _ = ChromiumPageContainerView.restoreSelectedPage(view, tabID: id, in: window)
+        self.takeFreeKeyboard(for: id)
       }
     }
   }

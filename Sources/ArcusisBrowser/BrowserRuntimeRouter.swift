@@ -17,6 +17,7 @@ final class BrowserRuntimeClient {
   var onHistoryClearing: ((UUID) -> Void)?
   var onNotice: ((String) -> Void)?
   var onInstallRequest: (([String: Any]) -> Void)?
+  var onInstallWithdrawn: ((String) -> Void)?
   var onExtensionPopup: (([String: Any]) -> Void)?
   var onExtensionPopupClosed: ((String) -> Void)?
   var onExtensionPopupSize: ((String, NSSize) -> Void)?

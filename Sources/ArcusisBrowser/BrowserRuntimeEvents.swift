@@ -148,6 +148,9 @@ final class BrowserRuntimeEvents {
       }
       receive(payload)
     }
+    runtime.onInstallDeclined = { [weak self] id, windowID, userGesture in
+      self?.installDeclined(id, windowID: windowID, userGesture: userGesture)
+    }
     runtime.onWebsiteMediaRequest = { [weak self] payload in
       guard let self, let id = payload["id"] as? String else { return }
       guard let client = self.router.claim(.media, id: id, payload: payload),
@@ -395,6 +398,16 @@ final class BrowserRuntimeEvents {
     for client in owner.map({ [$0] }) ?? router.clients {
       client.onNotice?(Self.installFailedNotice)
     }
+  }
+
+  /// The engine already ended the request: close its question without answering it. A page that
+  /// asked without a click gets no notice.
+  private func installDeclined(_ id: String?, windowID: String, userGesture: Bool) {
+    if let id, let owner = router.client(for: .installation, id: id, removing: true) {
+      owner.onInstallWithdrawn?(id)
+    }
+    guard userGesture else { return }
+    router.clients.first { $0.windowID == windowID }?.onNotice?(Self.installFailedNotice)
   }
 
   func resolveInstall(_ id: String, windowID: String, accepted: Bool) {

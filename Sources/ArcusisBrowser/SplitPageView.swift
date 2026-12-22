@@ -353,23 +353,39 @@ private struct SplitPaneFocusObserver: NSViewRepresentable {
 final class SplitPaneFocusView: NSView {
   var tabID: UUID?
   var onFocus: (() -> Void)?
+  let release = MouseReleaseWait()
   private var monitor: Any?
+
+  /// Selecting a pane moves its page out of the window and back. Chromium then cancels a press that
+  /// has not ended, and the page gets no click (#4114). So a press on the page selects its pane when
+  /// the button is up, still before Chromium can answer the click with a fullscreen request.
+  func focusAfterPress(on hit: NSView, ordinaryClick: Bool) {
+    guard ordinaryClick, pageContains(hit) else {
+      focusIfHit(hit, ordinaryClick: ordinaryClick)
+      return
+    }
+    release.run { [weak self] in self?.onFocus?() }
+  }
 
   func focusIfHit(_ hit: NSView, ordinaryClick: Bool) {
     if hit !== self && !hit.isDescendant(of: self) && !self.isDescendant(of: hit) {
-      // The embedded renderer is a sibling of the SwiftUI background. Select
-      // its pane before Chromium dispatches a fullscreen request from this click.
-      guard ordinaryClick, let tabID,
-        let container = ChromiumPageContainerView.latestLiveContainer(for: tabID),
-        let page = container.pageView, page.superview === container,
-        !page.isHiddenOrHasHiddenAncestor, hit === page || hit.isDescendant(of: page)
-      else { return }
+      guard ordinaryClick, pageContains(hit) else { return }
     }
     onFocus?()
   }
 
+  /// The embedded renderer is a sibling of the SwiftUI background.
+  private func pageContains(_ hit: NSView) -> Bool {
+    guard let tabID, let container = ChromiumPageContainerView.latestLiveContainer(for: tabID),
+      let page = container.pageView, page.superview === container,
+      !page.isHiddenOrHasHiddenAncestor
+    else { return false }
+    return hit === page || hit.isDescendant(of: page)
+  }
+
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    release.cancel()
     if let monitor {
       NSEvent.removeMonitor(monitor)
       self.monitor = nil
@@ -385,8 +401,7 @@ final class SplitPaneFocusView: NSView {
       guard window.attachedSheet == nil,
         let hit = window.contentView?.hitTest(event.locationInWindow)
       else { return event }
-      self.focusIfHit(
-        hit, ordinaryClick: event.type == .leftMouseDown && !event.modifierFlags.contains(.control))
+      self.focusAfterPress(on: hit, ordinaryClick: event.isOrdinaryPress)
       return event
     }
   }

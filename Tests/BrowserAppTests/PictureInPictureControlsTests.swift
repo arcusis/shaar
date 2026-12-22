@@ -57,6 +57,18 @@ final class PictureInPictureControlsTests: XCTestCase {
     XCTAssertEqual(left.maxX, screen.minX + Geometry.tuckedWidth)
   }
 
+  func testMovingIntoTheScreenKeepsAFrameThatFits() {
+    let screen = CGRect(x: 0, y: 60, width: 1024, height: 678)
+    let fits = CGRect(x: 728, y: 72, width: 284, height: 160)
+    XCTAssertEqual(Geometry.moved(fits, into: screen), fits)
+    let behindDock = CGRect(x: 727, y: 13, width: 284, height: 160)
+    XCTAssertEqual(
+      Geometry.moved(behindDock, into: screen), CGRect(x: 727, y: 72, width: 284, height: 160))
+    let besideDock = CGRect(x: 0, y: 60, width: 950, height: 678)
+    XCTAssertEqual(
+      Geometry.moved(fits, into: besideDock), CGRect(x: 654, y: 72, width: 284, height: 160))
+  }
+
   func testPresentationOffersSkippingOnlyWithADuration() {
     let view = PictureInPictureControlsView(frame: NSRect(x: 0, y: 0, width: 356, height: 200))
     view.presentation = .init(isPlaying: true, isLive: false)
@@ -103,6 +115,67 @@ final class PictureInPictureControlsTests: XCTestCase {
     controls.view.button(.close)?.performClick(nil)
     XCTAssertEqual(video.frame, original, "closing first returns a tucked window")
     XCTAssertEqual(commands.last, .close)
+  }
+
+  func testVideoMovesAboveTheDockWhenTheSpaceOrTheScreenAreaChanges() {
+    for announce in [DockCase.announceSpace, DockCase.announceScreenArea] {
+      let test = DockCase(video: transparentWindow())
+      defer { test.end() }
+      XCTAssertEqual(test.video.frame, test.start, "fullscreen: the whole screen is visible")
+      announce(test)()
+      XCTAssertEqual(test.video.frame, test.start, "the old screen area moves nothing")
+      test.showDock()
+      announce(test)()
+      XCTAssertEqual(test.video.frame, test.aboveDock)
+      XCTAssertEqual(test.controls.panel?.frame, test.aboveDock, "the controls follow")
+    }
+  }
+
+  func testVideoThatOpensBehindTheDockMovesAtOnce() {
+    let test = DockCase(video: transparentWindow(), dockShown: true)
+    defer { test.end() }
+    XCTAssertEqual(test.video.frame, test.aboveDock)
+  }
+
+  func testTuckedVideoStaysTuckedAndReturnsAboveTheDock() {
+    let test = DockCase(video: transparentWindow())
+    defer { test.end() }
+    test.controls.minimize()
+    let tucked = test.video.frame
+    test.showDock()
+    test.announceSpace()
+    XCTAssertEqual(test.video.frame, tucked)
+    test.controls.restore()
+    XCTAssertEqual(test.video.frame, test.aboveDock)
+  }
+
+  func testVideoStaysWhereTheUserDragsIt() {
+    let test = DockCase(video: transparentWindow())
+    defer { test.end() }
+    test.showDock()
+    test.controls.view.onGesture?(.began([]))
+    test.announceSpace()
+    XCTAssertEqual(test.video.frame, test.start, "the pointer holds the video")
+    test.controls.view.onGesture?(.changed(CGSize(width: -30, height: -5)))
+    test.controls.view.onGesture?(.ended)
+    let chosen = test.start.offsetBy(dx: -30, dy: -5)
+    test.announceSpace()
+    test.announceScreenArea()
+    XCTAssertEqual(test.video.frame, chosen)
+    test.controls.detach()
+    test.attach()
+    XCTAssertEqual(test.video.frame, chosen, "Chromium shows the same window again")
+  }
+
+  func testDetachedControlsLeaveTheVideoAlone() {
+    let test = DockCase(video: transparentWindow())
+    defer { test.end() }
+    test.controls.detach()
+    XCTAssertEqual(test.workspace.removals, 1, "nothing keeps listening for Space changes")
+    test.showDock()
+    test.announceSpace()
+    test.announceScreenArea()
+    XCTAssertEqual(test.video.frame, test.start)
   }
 
   func testPendingAttachmentStopsPollingWhenControlsDeinitialize() async throws {
@@ -309,6 +382,53 @@ final class PictureInPictureControlsTests: XCTestCase {
       }
     }
     return count
+  }
+}
+
+private final class CountingNotificationCenter: NotificationCenter, @unchecked Sendable {
+  private(set) var removals = 0
+
+  override func removeObserver(_ observer: Any) {
+    removals += 1
+    super.removeObserver(observer)
+  }
+}
+
+/// A video that opened while Shaar was in fullscreen, low on a screen whose Dock comes back later.
+@MainActor
+private final class DockCase {
+  let video: NSWindow
+  let start = CGRect(x: 727, y: 13, width: 284, height: 160)
+  let aboveDock = CGRect(x: 727, y: 72, width: 284, height: 160)
+  private(set) var controls: PictureInPictureControls!
+  let workspace = CountingNotificationCenter()
+  private var visible = CGRect(x: 0, y: 0, width: 1024, height: 768)
+
+  init(video: NSWindow, dockShown: Bool = false) {
+    self.video = video
+    video.setFrame(start, display: false)
+    if dockShown { showDock() }
+    controls = PictureInPictureControls(
+      workspaceCenter: workspace, visibleFrameForWindow: { [unowned self] _ in visible })
+    attach()
+  }
+
+  func attach() { controls.attach(to: video, tabID: UUID(), video: nil) }
+
+  func showDock() { visible = CGRect(x: 0, y: 60, width: 1024, height: 678) }
+
+  func announceSpace() {
+    workspace.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+  }
+
+  func announceScreenArea() {
+    NotificationCenter.default.post(
+      name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
+  }
+
+  func end() {
+    controls.detach()
+    video.close()
   }
 }
 

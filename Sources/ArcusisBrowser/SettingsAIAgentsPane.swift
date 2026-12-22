@@ -12,6 +12,7 @@
   struct SettingsAIAgentsPane: View {
     let profiles: [BrowserSettingsProfile]
     let model: SettingsAIAgentsModel
+    var command: SettingsShaarCommandModel?
     var activity: SettingsAIAgentsActivityModel?
     /// What extensions of a profile could do beside an agent.
     var extensionWarnings: (UUID) -> [String] = { _ in [] }
@@ -25,6 +26,7 @@
           permissionsSection
           if !model.stoppedAgents.isEmpty { stoppedAgentsSection }
         }
+        if let command { SettingsShaarCommandSection(model: command) }
         if let activity {
           SettingsAIAgentsActivitySection(profiles: profiles, model: activity)
         }

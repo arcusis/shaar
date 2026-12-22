@@ -81,6 +81,30 @@
         SettingsAIAgentsModel(store: store), activity: activity, "activity", height: 900)
     }
 
+    func testCommand() throws {
+      let root = URL(fileURLWithPath: "/private/tmp/shaar-command-pictures")
+      let personal = root.appending(path: ".local/bin")
+      let app = root.appending(path: "Shaar.app")
+      let programs = app.appending(path: "Contents/MacOS")
+      defer { try? FileManager.default.removeItem(at: root) }
+      try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: true)
+      let tool = programs.appending(path: "shaar")
+      XCTAssertTrue(
+        FileManager.default.createFile(
+          atPath: tool.path, contents: Data(), attributes: [.posixPermissions: 0o755]))
+      let installer = ShaarCommandInstaller(app: app, folders: [personal], isInPassingPlace: false)
+      let installed = SettingsShaarCommandModel(installer: installer) { _ in }
+      installed.install()
+      let store = AgentControlStore(vault: vault, channel: .stable)
+      try capture(
+        SettingsAIAgentsModel(store: store), command: installed, "command", height: 700)
+      let missing = ShaarCommandInstaller(
+        app: root.appending(path: "Other.app"), folders: [], isInPassingPlace: false)
+      try capture(
+        SettingsAIAgentsModel(store: store), command: SettingsShaarCommandModel(installer: missing),
+        "command-missing", height: 600)
+    }
+
     private func usedModel() throws -> SettingsAIAgentsModel {
       let store = AgentControlStore(vault: vault, channel: .stable)
       let ourTool = AgentPeerKey.pairedGrant(grantID: AgentPeerVerifier.sharedCLIBucketID)
@@ -106,7 +130,8 @@
     }
 
     private func capture(
-      _ model: SettingsAIAgentsModel, activity: SettingsAIAgentsActivityModel? = nil,
+      _ model: SettingsAIAgentsModel, command: SettingsShaarCommandModel? = nil,
+      activity: SettingsAIAgentsActivityModel? = nil,
       _ name: String, height: CGFloat
     ) throws {
       _ = NSApplication.shared
@@ -116,10 +141,12 @@
       for (suffix, scheme, appearance) in [
         ("light", ColorScheme.light, NSAppearance.Name.aqua), ("dark", .dark, .darkAqua),
       ] {
-        let pane = SettingsAIAgentsPane(profiles: profiles, model: model, activity: activity)
-          .background(Color(nsColor: .windowBackgroundColor))
-          .environment(\.colorScheme, scheme)
-          .settingsLocalization()
+        let pane = SettingsAIAgentsPane(
+          profiles: profiles, model: model, command: command, activity: activity
+        )
+        .background(Color(nsColor: .windowBackgroundColor))
+        .environment(\.colorScheme, scheme)
+        .settingsLocalization()
         let url = try folder.appending(path: "\(name)-\(language)-\(suffix).png")
         let image = try VisualCapture.renderOffscreen(
           pane, size: NSSize(width: 560, height: height), appearance: appearance, to: url)

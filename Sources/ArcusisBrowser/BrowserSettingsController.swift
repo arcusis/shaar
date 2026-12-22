@@ -22,6 +22,7 @@ final class BrowserSettingsState {
   #if !SHAAR_APPSTORE
     var aiAgents: SettingsAIAgentsModel?
     var aiAgentsActivity: SettingsAIAgentsActivityModel?
+    var shaarCommand: SettingsShaarCommandModel?
   #endif
   private(set) var deletingProfileID: UUID?
   private(set) var selectedProfileID: UUID?

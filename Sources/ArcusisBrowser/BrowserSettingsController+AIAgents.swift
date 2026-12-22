@@ -47,7 +47,7 @@ extension BrowserSettingsState {
     var aiAgentsPane: SettingsAIAgentsPane? {
       aiAgents.map { model in
         SettingsAIAgentsPane(
-          profiles: profiles, model: model, activity: aiAgentsActivity,
+          profiles: profiles, model: model, command: shaarCommand, activity: aiAgentsActivity,
           extensionWarnings: { [weak self] in self?.extensionWarnings(for: $0) ?? [] })
       }
     }

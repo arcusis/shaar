@@ -159,6 +159,7 @@ class AskingSiteTests(unittest.TestCase):
 
         site.RequestHandlerClass = Noting
         client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        client.minimum_version = ssl.TLSVersion.TLSv1_2
         client.check_hostname = False  # The test certificate names its host in the old way only.
         client.load_verify_locations(self.directory / "certificate.pem")
         if own:

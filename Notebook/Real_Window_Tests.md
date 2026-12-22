@@ -199,7 +199,7 @@ How often 0.3.4 failed in the first full run of the suite, to compare a later bu
 
 `verify` writes what the gate reads, `real-window-result.json`, into the artifact `verified-real-window-<run>-<attempt>`. It is kept for 30 days. The gate reads this file and not the green mark, because GitHub also accepts a skipped job.
 
-A check of the candidate that was not tested, or that is missing, stops the release unless `Tests/RealWindowTests/not_tested.json` names it with a reason, an issue, a responsible person and a last day (`until`). After that day the entry stops the release, and so does an entry that is no longer needed.
+A check of the candidate that was not tested, or that is missing, stops the release unless `Tests/RealWindowTests/not_tested.json` names it with a reason, an issue, a responsible person and a last day (`until`). After that day the entry stops the release, and so does an entry that is no longer needed. One exception: a public site decides whether it plays a video for a hosted runner. An entry with `public_site`, the name of a site in `public_sites.py`, may be there without being needed. It can only name checks of that site.
 
 To see the result without building: `bash scripts/release.sh --real-window-run <run id> --check-only`, in a checkout of the release commit.
 

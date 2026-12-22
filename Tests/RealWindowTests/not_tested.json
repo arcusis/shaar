@@ -31,14 +31,48 @@
     "checks": ["upgrade retention v0.3.4 to candidate / notifications: ncprefs helper path refreshed after upgrade"]
   },
   {
-    "reason": "YouTube and Vimeo play no video for a hosted runner. Fullscreen is tested on other public sites and on test pages.",
+    "public_site": "YouTube",
+    "reason": "YouTube often plays no video for a hosted runner. Fullscreen is tested on other public sites and on test pages.",
     "issue": "#3974",
     "person": "maintainer",
     "until": "2027-03-31",
     "checks": [
       "site YouTube / fullscreen",
+      "site YouTube / a real click enters fullscreen",
+      "site YouTube / still fullscreen after 5 seconds",
+      "site YouTube / no floating window appears",
+      "site YouTube / the page fills the screen without browser controls",
+      "site YouTube / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "YouTube embedded",
+    "reason": "YouTube often plays no video for a hosted runner. Fullscreen is tested on other public sites and on test pages.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
       "site YouTube embedded / fullscreen",
-      "site Vimeo page / fullscreen"
+      "site YouTube embedded / a real click enters fullscreen",
+      "site YouTube embedded / still fullscreen after 5 seconds",
+      "site YouTube embedded / no floating window appears",
+      "site YouTube embedded / the page fills the screen without browser controls",
+      "site YouTube embedded / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "Vimeo page",
+    "reason": "Vimeo often plays no video for a hosted runner. Fullscreen is tested on other public sites and on test pages.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site Vimeo page / fullscreen",
+      "site Vimeo page / a real click enters fullscreen",
+      "site Vimeo page / still fullscreen after 5 seconds",
+      "site Vimeo page / no floating window appears",
+      "site Vimeo page / the page fills the screen without browser controls",
+      "site Vimeo page / Escape restores the window"
     ]
   },
   {

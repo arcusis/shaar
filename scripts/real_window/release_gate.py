@@ -11,7 +11,8 @@ before anything is signed and compares the bundle that was just built with the o
 
 A check that was not tested, or that the last release has and the candidate has not, stops the
 release unless Tests/RealWindowTests/not_tested.json names it. So does an entry that is past its
-date or no longer needed.
+date or no longer needed. Only an entry for a public video site may be there without being needed,
+because the site decides whether it plays a video for a hosted runner.
 """
 
 from __future__ import annotations
@@ -74,15 +75,24 @@ def entry_problems(entry: dict, today: datetime.date) -> list[str]:
     return []
 
 
+def site_problems(entry: dict) -> list[str]:
+    """The mark for a public site covers the checks of exactly that site and nothing else."""
+    if "public_site" not in entry:
+        return []
+    return [f"not_tested.json, {check}: not a check of the public site {entry['public_site']}"
+            for check in entry.get("checks") or [] if not check.startswith(f"site {entry['public_site']} / ")]
+
+
 def coverage_problems(result: dict, allowed: list[dict], today: datetime.date) -> list[str]:
     """Compares what the candidate run left out with the list of what it may leave out."""
     left_out = {round_n(key): f"not tested ({reason[:200]})"
                 for key, reason in result["builds"]["candidate"]["not_tested"].items()}
     left_out |= dict.fromkeys(result["missing_from_candidate"], "checked for the last release, not for the candidate")
     listed = {check for entry in allowed for check in entry.get("checks") or []}
-    return [*(problem for entry in allowed for problem in entry_problems(entry, today)),
+    needed = {check for entry in allowed if "public_site" not in entry for check in entry.get("checks") or []}
+    return [*(problem for entry in allowed for problem in [*entry_problems(entry, today), *site_problems(entry)]),
             *(f"{key}: {why}" for key, why in left_out.items() if key not in listed),
-            *(f"not_tested.json, {key}: no longer needed, remove it" for key in sorted(listed - set(left_out)))]
+            *(f"not_tested.json, {key}: no longer needed, remove it" for key in sorted(needed - set(left_out)))]
 
 
 def differences(tested: dict, built: dict) -> list[str]:

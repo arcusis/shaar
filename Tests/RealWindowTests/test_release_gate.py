@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/real_window"))
 from evidence import FAIL, KNOWN_FAILURE, NOT_TESTED, PASS, Check
 import release_gate as gate
+from scenarios import public_sites
 import verify_shards
 
 
@@ -30,6 +31,7 @@ RUN, SOURCE = 7, 5
 TODAY = datetime.date(2027, 1, 10)
 PACKAGE = b"the tested package"
 CAMERA, DISPLAY = "camera / the page gets a picture", "display / the video moves"
+VIDEO = "site Vimeo page / fullscreen"
 TOOLCHAIN = {"minos": "26.0", "sdk": "26.0", "linker": "27200.0", "libs": {"AppKit": "2775.30.113"},
              "dt_xcode_build": "27C47", "dt_sdk_build": "26C57",
              "engine": "engine-1.2.3-shaar.70", "engine_uuid": "4C4C4490-5555-3144-A1D1-2F2B2B1A0001"}
@@ -183,6 +185,29 @@ class GateTests(unittest.TestCase):
         self.candidate["not_tested"] = {}
         self.assert_stops(f"{CAMERA}: no longer needed")
 
+    def test_an_entry_for_a_public_site_may_be_needed_or_not(self):
+        self.allowed.append({**ENTRY, "public_site": "Vimeo page", "checks": [VIDEO]})
+        self.assertEqual(self.run_gate()[0], 0)
+        self.candidate["not_tested"][VIDEO] = "the site plays no video"
+        self.assertEqual(self.run_gate()[0], 0)
+        self.candidate["not_tested"].pop(VIDEO)
+        self.result["missing_from_candidate"] = [VIDEO]
+        self.assertEqual(self.run_gate()[0], 0)
+
+    def test_the_mark_for_a_public_site_covers_nothing_else(self):
+        for site, check in (("Vimeo page", CAMERA), ("Vimeo page", "site Vimeo player / fullscreen"),
+                            ("Vimeo", VIDEO), ("", VIDEO), (True, VIDEO), (None, VIDEO)):
+            with self.subTest(site=site, check=check):
+                self.allowed = [ENTRY, {**ENTRY, "public_site": site, "checks": [check]}]
+                self.assert_stops(f"{check}: not a check of the public site {site}")
+
+    def test_a_marked_entry_still_ends_and_needs_every_field(self):
+        marked = {**ENTRY, "public_site": "Vimeo page", "checks": [VIDEO]}
+        self.allowed.append({**marked, "until": "2027-01-09"})
+        self.assert_stops("allowed until 2027-01-09 only")
+        self.allowed[1] = {key: value for key, value in marked.items() if key != "issue"}
+        self.assert_stops("needs checks, reason, issue, person, until")
+
     def test_an_incomplete_entry_stops(self):
         for field in (*gate.FIELDS, "checks"):
             with self.subTest(field=field):
@@ -194,6 +219,11 @@ class GateTests(unittest.TestCase):
         checks = [check for entry in entries for check in entry["checks"]]
         self.assertEqual([gate.entry_problems(entry, datetime.date.min) for entry in entries], [[]] * len(entries))
         self.assertEqual(len(checks), len(set(checks)))
+
+    def test_the_mark_in_the_repository_names_sites_that_the_scenario_visits(self):
+        marked = [entry for entry in json.loads(gate.NOT_TESTED.read_text()) if "public_site" in entry]
+        self.assertEqual([problem for entry in marked for problem in gate.site_problems(entry)], [])
+        self.assertLessEqual({entry["public_site"] for entry in marked}, {site.name for site in public_sites.SITES})
 
 
 class CompareTests(unittest.TestCase):

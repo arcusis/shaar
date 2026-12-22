@@ -234,11 +234,7 @@
       self.ownBundlePath = ownBundlePath
       let selfResolution = Self.currentProcessTeamIDResolution()
       self.allowAdHocDevSibling = expectedCLITeamID == nil && selfResolution == .unsignedOrAdHoc
-      var generated = UUID()
-      while Self.sharedCLIBucketIDs.contains(generated) {
-        generated = UUID()
-      }
-      self.adHocDevSiblingKey = generated
+      self.adHocDevSiblingKey = UUID()
     }
 
     /// Returns the CLI signing identifier pinned to `channel`.

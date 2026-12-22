@@ -256,6 +256,56 @@
       #expect(AgentPeerVerifier.resolveLauncherDisplayName(startingAt: 1) == nil)
     }
 
+    /// macOS tells nothing about a program of another user, so these programs are made up.
+    private struct Program {
+      var name: String
+      var parent: pid_t
+      var user = geteuid()
+      var realUser = getuid()
+
+      var facts: proc_bsdinfo {
+        var facts = proc_bsdinfo()
+        (facts.pbi_ppid, facts.pbi_uid, facts.pbi_ruid) = (UInt32(parent), user, realUser)
+        return facts
+      }
+    }
+
+    private func starter(of pid: pid_t, among programs: [pid_t: Program]) -> String? {
+      AgentPeerVerifier.resolveLauncherDisplayName(
+        startingAt: pid, facts: { programs[$0]?.facts },
+        path: { programs[$0].map { "/usr/local/bin/\($0.name)" } })
+    }
+
+    @Test(arguments: [\Program.user, \.realUser])
+    private func aProgramOfAnotherUserIsNeitherAskedNorNamed(
+      user: WritableKeyPath<Program, uid_t> & Sendable
+    ) {
+      let programs: [pid_t: Program] = [
+        10: Program(name: "Notes", parent: 1),
+        20: Program(name: "zsh", parent: 10),
+        30: Program(name: "shaar", parent: 20),
+      ]
+      #expect(starter(of: 30, among: programs) == "Notes")
+
+      func named(ifAnotherUserHas pid: pid_t) -> String? {
+        var programs = programs
+        programs[pid]?[keyPath: user] += 1
+        return starter(of: 30, among: programs)
+      }
+      #expect(named(ifAnotherUserHas: 30) == nil)
+      #expect(named(ifAnotherUserHas: 20) == nil)
+      #expect(named(ifAnotherUserHas: 10) == "zsh")
+    }
+
+    /// Process 1 takes over every program whose starter is gone.
+    @Test func theFirstProcessOfTheSystemIsNotNamed() {
+      let programs: [pid_t: Program] = [
+        1: Program(name: "launchd", parent: 0),
+        30: Program(name: "shaar", parent: 1),
+      ]
+      #expect(starter(of: 30, among: programs) == nil)
+    }
+
     // MARK: - Names
 
     @Test(arguments: [

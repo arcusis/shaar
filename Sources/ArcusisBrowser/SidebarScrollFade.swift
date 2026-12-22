@@ -29,7 +29,7 @@ struct SidebarScrollEdges: Equatable {
 
 /// Hides the scroll bar and softly fades the edges that have more content past them.
 /// The mask never takes hits, so wheel, keyboard, accessibility and drag autoscroll are untouched.
-private struct SidebarScrollFade: ViewModifier {
+struct SidebarScrollFade: ViewModifier {
   static let fadeHeight: CGFloat = 20
   static let fadeAnimation = Animation.easeOut(duration: 0.15)
 

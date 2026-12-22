@@ -73,13 +73,7 @@ struct PageFindBar: View {
     store.pageFind?.id == state.id
       && store.pageFind?.focusRequest == state.focusRequest
       && state.matches(store.session)
-      && !store.commandIsOpen
-      && store.sheet == nil
-      && !store.isHTMLFullscreen
-      && store.libraryDrawerSection == nil
-      && store.savePrompt == nil
-      && store.spacePendingDeletion == nil
-      && store.privatePage?.pendingHTTP == nil
+      && store.keyboardHolder == .findField
   }
 
   func updateQuery(_ query: String) {

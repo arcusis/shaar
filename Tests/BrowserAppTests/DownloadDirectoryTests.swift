@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -25,7 +26,8 @@ private final class PendingDownloadDirectoryRuntime: ARCShaarRuntime {
   }
 }
 
-private actor DownloadDirectoryCompletionSignal {
+@MainActor
+private final class DownloadDirectoryCompletionSignal {
   private(set) var cancelled: Bool?
   func finish(cancelled: Bool) { self.cancelled = cancelled }
 }
@@ -238,21 +240,18 @@ struct DownloadDirectoryTests {
     let task = Task {
       do {
         _ = try await apply(UUID(), URL(fileURLWithPath: "/tmp"))
-        await signal.finish(cancelled: false)
+        signal.finish(cancelled: false)
       } catch is CancellationError {
-        await signal.finish(cancelled: true)
+        signal.finish(cancelled: true)
       } catch {
-        await signal.finish(cancelled: false)
+        signal.finish(cancelled: false)
       }
     }
     for _ in 0..<100 where runtime.completion == nil { await Task.yield() }
     try #require(runtime.completion != nil)
     task.cancel()
-    for _ in 0..<100 {
-      if await signal.cancelled != nil { break }
-      try await Task.sleep(for: .milliseconds(10))
-    }
-    let cancelledBeforeReply = await signal.cancelled
+    #expect(await eventually { signal.cancelled != nil })
+    let cancelledBeforeReply = signal.cancelled
     runtime.completion?(URL(fileURLWithPath: "/tmp"), nil)
     await task.value
 

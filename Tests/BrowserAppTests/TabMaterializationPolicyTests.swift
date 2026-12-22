@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -29,9 +30,7 @@ struct TabMaterializationPolicyTests {
     store.library.onLoad = nil
 
     engine.reconcile()
-    for _ in 0..<100 where runtime.opened.isEmpty {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { !runtime.opened.isEmpty })
     #expect(runtime.opened == [selected.id.uuidString])
     #expect(engine.liveTabs == [selected.id])
 

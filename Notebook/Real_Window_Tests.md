@@ -1,0 +1,134 @@
+# Real window tests
+
+The other engine and app checks run a verification bundle with hidden windows, and some simulate what macOS reports. These tests run the **shipping app** in a visible window on a GitHub-hosted macOS runner, with real mouse and keyboard events (#3974).
+
+## How a run works
+
+`.github/workflows/real-window.yml` selects builds and splits the scenarios into macOS shards per build so every job finishes well within its 90-minute limit and side effects stay isolated:
+
+- `core`: `fullscreen`, `fullscreen_trace`, `launch`, `windows`, `public_sites`
+- `prompts`: `dialogs`, `payments`, `notifications`, `permissions`, `screen_sharing` (`notifications` runs before `permissions`; `screen_sharing` runs last because it restarts `tccd`)
+- `state`: `session`, `profiles`, `private_windows`, `extensions`
+- `updates`: `update`, `update_window`, `upgrade_retention` (isolated because update cases swap the app bundle)
+- `files`: `upload`, `finder_drops`, `downloads`, `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media`, `sidebar_order` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
+- `opening`: `finder_open_with`, `open_from_other_apps` (the second one makes Shaar the default browser, so it runs last)
+- `windows`: `file_tab_relaunch`, `signin_popups`, `multiple_windows`
+- `tabs`: `launch_shortcuts`, `tab_order`
+- `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`
+- `temporary_pages`: one scenario, because it waits until other tabs go to sleep
+- `setup`: `setup_clicks`, `install_notice`
+- `private_commands`: `private_settings`, `private_output`
+- `engine`: `page_menu`, `bluetooth_question`, `new_window_links`
+- `floating_video`: `pip_return_cases`, `floating_video_cases`
+- `departures`, `fullscreen_rounds`, `space_that_closes`: one scenario each, because their rounds take most of the time limit
+- `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
+- `popup_blank_repeats`: one scenario with 100 popups
+
+Each shard installs the app into `/Applications`, then `scripts/real_window/run.py` runs its scenarios. Each scenario starts with a reset loopback server, a deleted profile and the first-run window. After the macOS jobs finish, an Ubuntu `verify` job (`scripts/real_window/verify_shards.py`) downloads all shard artifacts and checks merged completeness across every build.
+
+- `baseline` is the last release, from its published disk image.
+- `candidate` is the shipping bundle of a "Source checks" run (`ci-shipping-*` artifact, kept for seven days). `Tests/RealWindowTests/builds.json` names the run; `null` means the newest successful production run. It has an ad-hoc signature, so signing, notarization and Gatekeeper are not covered.
+
+The workflow runs for a pull request that changes its own files, and by hand. A pull request that changes only scenario files runs only those scenarios; a change to shared code runs all. A manual run chooses the scenarios, the build, the candidate run and the runner (`macos-26` by default, or `xcode-27`):
+
+```sh
+gh workflow run real-window.yml -f scenarios=fullscreen,windows -f build=candidate -f candidate_run=<run id> -f runner=macos-26
+```
+
+`CI required` does not wait for it. Run it with all scenarios and both builds before each release.
+
+The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions.
+
+## What is real
+
+- `desktop.swift` posts `CGEvent`s at the HID level, so they take the same path as a mouse and keyboard.
+- Results come from outside the app: screenshots and their pixels, the window list (`CGWindowList`), the accessibility tree, and what the test page reports to a loopback server. The shipping app has no test hook.
+- Positions in a page are found by moving the mouse over it and comparing the screen position with the one the page reports. The window position that the browser tells the page is not trusted.
+- `appkit_trace.py` reads the AppKit notifications and the window state that the app receives, with `dtrace`. This works because the runners have System Integrity Protection switched off. It slows the app, so no check runs while it is on.
+
+When a website makes macOS ask for a permission, `desktop.dismiss_system_prompt()` answers Don't Allow. An open prompt takes the keyboard, and every later step would fail.
+
+On some cold starts the first click on Skip Setup does nothing. The helper repeats it once and reports "first-run setup closes on the first click" as not tested, with the app's thread stacks in `ignored-clicks.json`. The cause is not known. To tell a click that the hosted Mac loses from one that Shaar ignores, `session/first-clicks.json` holds what macOS counted before and after each first click on Skip Setup, and whether it held the button right after it. Counts that do not rise mean that the click never arrived. Half of the jobs click the empty desktop before Shaar starts (`clicks_desktop_first`), so that the click on Skip Setup is not the first one of the job. An app that does not quit fails its scenario and is then stopped, so the next scenario still runs.
+
+Command-W closes whatever has the keyboard. `browser.close_window(id)` first brings exactly that window forward, checks the window order and the keyboard, and presses nothing when either is wrong. Do not click a popup's title bar to focus it: most of it is the address field, which opens the address panel, and the app ignores Command-W while that panel is open.
+
+`popup_blank_repeats` starts each round with only the opener open, in front and visible. If it is not, the app starts again with a new profile and `popup-blank-summary.json` records why. A round that could not run is "not run": it fails the check that all rounds ran and is never counted as passed or blank. A popup page can lose its content and still show its background colour, so the check looks for a band that only the content draws.
+
+Reading the accessibility tree switches on Chromium's accessibility mode, as a screen reader does.
+
+## Add a scenario
+
+1. Add `scripts/real_window/scenarios/<name>.py` with `def run(browser: Browser, evidence: Evidence) -> None`. Register the scenario in `SHARDS` in `scripts/real_window/select_runs.py` (otherwise it falls into an `extra` shard) and update the shard test in `Tests/RealWindowTests/test_real_window.py`.
+2. Put test pages in `Tests/RealWindowTests/pages/` and include `/report.js`, which reports clicks, keys, focus, size and fullscreen.
+3. Use `browser.open`, `browser.click_page` and `browser.click_control` to act, and `check` of a `steps.Case` to record a result. Take a screenshot before, during and after.
+4. Add a control: the same steps in a case where the bug cannot happen. It shows that the check can pass.
+5. Use `not_tested` when the runner or a public site stops the test. It is never counted as a pass.
+
+## Which bugs the scenarios cover
+
+Each file starts with what 0.3.4 does in the same steps. The expected results come from the bug reports. Add them to `known_failures` only after a baseline run has shown them.
+
+| Scenario | Issues | Expected in 0.3.4 |
+| --- | --- | --- |
+| `finder_open_with`, `open_from_other_apps` | #4030, #3993, #4060 | An alert says that Shaar cannot open the file. Open With does not list Shaar for a PDF. |
+| `file_tab_relaunch` | #4030, #3993 | Tabs with local files cannot be opened, so they cannot return after a relaunch. |
+| `signin_popups` | #3949, #4063 | The sign-in window is smaller than the page asked, and the first typing does not reach it. |
+| `multiple_windows` | #3994 | Nothing fails in 0.3.4. It guards the tabs, shortcuts and return of two windows. |
+| `launch_shortcuts` | #4083 | Shortcuts pressed during the launch animation do nothing. Opening its tabs can lose a typed address (#4026). |
+| `tab_order` | #4086 | Control-Tab follows the sidebar after some launches and the last used tab after others. |
+| `command_panel_clicks` | #4097 | The first click only closes the command panel. |
+| `panel_typing` | #4101 | After a return to a window with an open field, typing goes nowhere. |
+| `panel_return` | #4097, #4101 | Not known. The first baseline run records it. |
+| `temporary_pages` | #4081 | The tab closes at once. |
+| `setup_clicks` | #4082 | A click a few points beside a button does nothing. One click on Skip Setup in the inactive window works. |
+| `install_notice` | #4085 | The open sheet and an ended request say nothing. |
+| `private_settings` | #4084 | Settings cannot be opened. |
+| `private_output` | #4098 | Print and Save Page As are off. |
+| `page_menu` | #4076 | The menu of a page lists View Page Source, and View Frame Source inside a frame. |
+| `bluetooth_question` | #3983 | macOS asks for Bluetooth while a page loads. |
+| `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |
+| `departures`, `space_that_closes`, `pip_return_cases`, `floating_video_cases` | #4039 | After some returns the floating video stays open. This is rare. The video floats behind a sheet and when only Finder is active, and does not float for a mini window. |
+| `fullscreen_rounds` | #3955 | Website fullscreen ends by itself within five seconds. |
+
+A floating window in the window list is no proof that the user sees the video. On another app's fullscreen Space the list can hold only Shaar's transparent controls, which have the frame of the video but no title. `Departure.check_drawn` therefore looks for the colour of the test clip in the picture of the screen, near the lower edge of that frame, where it is shaded least, and a little higher, because the Dock can cover the edge. `Departure.check_above_dock` then compares the video's lower edge with the visible screen area.
+
+Command-Backtick changes windows in `panel_typing`. `panel_return` comes back with a click instead.
+
+Hosted Macs have Reduce Motion on, and the launch animation then ends after 2 seconds instead of 8.6. A lost key looks right after so short a wait. `reduce_motion.py` therefore switches the setting off for `launch_shortcuts`, checks that macOS reports it, and puts the old value back. It refuses to run outside GitHub Actions. One case keeps the setting on.
+
+A fix can make a button larger than what is drawn. `setup_clicks` therefore measures its near misses from the text or circle in a picture of the screen, because the accessibility frame grows with the button. Each check records the frame, what is drawn, and the click.
+
+macOS asks for Bluetooth once per app, and `payments` refuses that question. `no macOS prompt on page load` in `permissions` runs later and opens no page that asks, so it cannot show #3983. `bluetooth_question` therefore makes macOS forget the answer before each case, on GitHub Actions only.
+
+In `command_panel_clicks`, the case with two panes makes the same clicks without the panel first. If the first click is lost there too, the panel is not the cause.
+
+`private_output` answers the questions of macOS before each key, and closes a panel that a case left open.
+
+`steps.py` holds `Case`, which names the checks and pictures of one case, and `run_cases`, which runs them one after the other so that a case that stops does not hide the next. `tabs.py` holds the steps that need to know which tab is on screen. `desktop.hold_control()` presses several keys while Control stays down.
+
+## Known failures
+
+`known_failures` in `builds.json` maps a check (`<case> / <check>`) to the issue that describes it. A listed check must fail: if it passes, degrades to `not tested`, or is never checked on a full run, the run fails. On sharded full runs, the `verify` job enforces this completeness across the merged shard results for each build. This keeps proof that a check can see its bug. Remove the entry when a build with the fix becomes the baseline.
+
+A run where every check is `not tested` (zero passes and zero failures) also fails.
+
+A bug that does not happen every time goes in `intermittent_failures`, where a pass is accepted too. `round n` in a name stands for any round, in `known_failures` for every round. Use `intermittent_failures` for the baseline only. The candidate has no such record for a bug that must be fixed before release: its run stays red until the bug is gone.
+
+## Evidence
+
+Screenshots, window lists, page events and `results.md` are uploaded for 30 days. Every `results.md` and `GITHUB_STEP_SUMMARY` starts with a `### Build and toolchain` table (and the merged summary starts with a side-by-side `## Builds and toolchains` table). Scenarios and cases also run a sticky-modifier guard (`desktop.assert_no_modifiers`) at start and end so held modifier keys fail loudly instead of corrupting later checks. The artifacts are public: use test pages and public sites only. Raw memory dumps are removed before the upload; see [[Engine_Test_Strategy]].
+
+## Limits
+
+One 1024x768 display with a virtual GPU and a virtual audio input (so `getUserMedia({ audio: true })` returns a live track), without a camera or physical speakers. Several displays, a notch, real hardware and signed-in sites are not covered.
+
+Files, printing and media:
+
+- The runner has no printer. Printing is checked through Save as PDF in the system's panel, and through the text of the saved pages. The print test page uses Arial, because macOS turns the system font into shapes when it writes a PDF.
+- There are no physical speakers. Sound is checked by decoded bytes, a rising `currentTime` and the frequency of the decoded file, not by ear.
+- Each drop from Finder has two controls: the same drop in the default browser of the Mac, and a drop of an element inside the page.
+- `finder_drops` judges "the page and its typed text are kept" apart from "the file is shown in a new tab", because a page that was never asked to open a file also keeps its text.
+- While a tab is held, places to drop on appear at the top of the sidebar and push the list down. `sidebar_order` first measures that distance, and reports a drop that misses the edge of the row as not tested.
+- The first print makes macOS ask about the local network. The helper refuses the question and keeps a picture of it.
+
+Related: [[HTML5_Fullscreen_Video]], [[Engine_Test_Strategy]], [[CI_Pipeline]].

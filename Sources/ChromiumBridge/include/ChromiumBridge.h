@@ -385,6 +385,11 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 /// save-prompt event arrives.
 - (void)resolveSavePromptRequestID:(NSString *)requestID decision:(NSString *)decision;
 - (void)resolveDesktopCaptureRequestID:(NSString *)requestID sourceID:(nullable NSString *)sourceID;
+/// `sourceID` can also be "window" or "screen", which opens the picker of macOS. The sound is
+/// that of a shared tab; engines before ABI minor 32 do not know it.
+- (void)resolveDesktopCaptureRequestID:(NSString *)requestID
+                              sourceID:(nullable NSString *)sourceID
+                           sharesSound:(BOOL)sharesSound;
 /// `outcome` is "shared" or "cancelled". The reply symbol is optional until patch 0072.
 - (void)resolveWebShareRequestID:(NSString *)requestID outcome:(NSString *)outcome;
 - (void)resolvePrintRequestID:(NSString *)requestID accepted:(BOOL)accepted;

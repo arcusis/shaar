@@ -289,7 +289,10 @@ final class BrowserStore {
   @ObservationIgnored var onInstallDecision: ((String, Bool) -> Void)?
   @ObservationIgnored
   var onWebsitePermissionDecision: ((String, WebsitePermissionDecision) -> Void)?
-  @ObservationIgnored var onDesktopCaptureDecision: ((String, String?) -> Void)?
+  /// The source and whether its sound is shared; without a source the person said no.
+  @ObservationIgnored var onDesktopCaptureDecision: ((String, String?, Bool) -> Void)?
+  /// A small window can share the tabs of the window it belongs to.
+  @ObservationIgnored var storeWithMoreTabs: (() -> BrowserStore?)?
   @ObservationIgnored var onWebShareDecision: ((String, WebShareOutcome) -> Void)?
   @ObservationIgnored var onPrintDecision: ((String, Bool) -> Void)?
   @ObservationIgnored var onExternalAppDecision: ((String, Bool) -> Void)?
@@ -464,7 +467,7 @@ final class BrowserStore {
   }
 
   var canUseLibraryDrawer: Bool {
-    sheet == nil && !commandIsOpen && consentRequests.isEmpty
+    sheet == nil && !commandIsOpen && !consentRequests.contains { $0.matches(session) }
   }
 
   @discardableResult
@@ -1846,9 +1849,10 @@ final class BrowserStore {
       sheet = nil
     }
     if let current = pageFind, !current.matches(session) { dismissPageFind() }
-    for request in consentRequests where !request.matches(session) {
+    for request in consentRequests where !request.stays(in: session) {
       resolveConsent(request.id, accepted: false)
     }
+    showConsentOfTabInFront()
   }
 
   static func preview(showCommand: Bool) -> BrowserStore {

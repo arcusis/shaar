@@ -1,0 +1,100 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#if !SHAAR_APPSTORE
+  import AppKit
+  import BrowserCore
+  import ShaarAgentProtocol
+  import SwiftUI
+  import XCTest
+
+  @testable import ArcusisBrowser
+
+  /// Pictures of Settings → AI Agents. The windows are never put on a screen.
+  /// `SHAAR_AI_AGENTS_CAPTURE` names the folder. For Hebrew, `BrowserLanguage.selection` is `he`.
+  @MainActor final class SettingsAIAgentsVisualTests: XCTestCase {
+    private let home = BrowserSettingsProfile(id: UUID(), name: "Home", spaces: [])
+    private let work = BrowserSettingsProfile(
+      id: UUID(), name: "Work", color: ProfileColorChoice(tint: .lavender), symbol: "briefcase",
+      spaces: [])
+    private let vault = AgentTestVault()
+
+    private var folder: URL {
+      get throws {
+        guard let path = ProcessInfo.processInfo.environment["SHAAR_AI_AGENTS_CAPTURE"] else {
+          throw XCTSkip("Pictures need SHAAR_AI_AGENTS_CAPTURE")
+        }
+        let folder = URL(fileURLWithPath: path)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+      }
+    }
+
+    func testPageWithAgents() throws {
+      try capture(try usedModel(), "agents", height: 900)
+    }
+
+    func testPageThatNobodyUsedYet() throws {
+      let store = AgentControlStore(vault: vault, channel: .stable)
+      try capture(SettingsAIAgentsModel(store: store), "unused", height: 420)
+    }
+
+    func testDamagedEntry() throws {
+      vault.data = Data("no entry".utf8)
+      let store = AgentControlStore(vault: vault, channel: .stable)
+      try capture(SettingsAIAgentsModel(store: store), "damaged", height: 260)
+    }
+
+    func testEntryOfANewerShaar() throws {
+      vault.data = Data(#"{"version": 99}"#.utf8)
+      let store = AgentControlStore(vault: vault, channel: .stable)
+      try capture(SettingsAIAgentsModel(store: store), "newer", height: 200)
+    }
+
+    private func usedModel() throws -> SettingsAIAgentsModel {
+      let store = AgentControlStore(vault: vault, channel: .stable)
+      let ourTool = AgentPeerKey.pairedGrant(grantID: AgentPeerVerifier.sharedCLIBucketID)
+      let editor = AgentPeerKey.pairedGrant(grantID: UUID())
+      let stopped = AgentPeerKey.pairedGrant(grantID: UUID())
+      try store.turnOn(in: home.id)
+      for (key, name, lifetime) in [
+        (ourTool, "Shaar CLI", AgentApprovalLifetime.always), (editor, "Notes", .untilQuit),
+        (stopped, "Helper", .untilQuit),
+      ] {
+        try store.allow(
+          AgentApproval(
+            peerKey: key, profileID: home.id, level: .ask, lifetime: lifetime, displayName: name,
+            trustTier: key == editor ? .verifiedTeamApp : .adHocOrUnsigned))
+      }
+      try store.stop(
+        AgentUserStop(
+          peerKey: stopped, profileID: home.id, displayName: "Helper", trustTier: .adHocOrUnsigned))
+      try store.stop(
+        AgentUserStop(
+          peerKey: ourTool, profileID: work.id, displayName: "Shaar CLI", trustTier: .cliWrapper))
+      return SettingsAIAgentsModel(store: store)
+    }
+
+    private func capture(
+      _ model: SettingsAIAgentsModel, _ name: String, height: CGFloat
+    ) throws {
+      _ = NSApplication.shared
+      let profiles = [home, work]
+      model.reload(profileIDs: profiles.map(\.id))
+      let language = BrowserLanguage.currentLaunchLanguage.localeIdentifier
+      for (suffix, scheme, appearance) in [
+        ("light", ColorScheme.light, NSAppearance.Name.aqua), ("dark", .dark, .darkAqua),
+      ] {
+        let pane = SettingsAIAgentsPane(profiles: profiles, model: model)
+          .background(Color(nsColor: .windowBackgroundColor))
+          .environment(\.colorScheme, scheme)
+          .settingsLocalization()
+        let url = try folder.appending(path: "\(name)-\(language)-\(suffix).png")
+        let image = try VisualCapture.renderOffscreen(
+          pane, size: NSSize(width: 560, height: height), appearance: appearance, to: url)
+        XCTAssertEqual(image.pixelsHigh, Int(height))
+      }
+    }
+  }
+#endif

@@ -19,6 +19,9 @@ final class BrowserSettingsState {
   let runtime: ARCChromiumRuntime?
   let sharedExtensions: SharedExtensionSettingsModel?
   let profileBackend: (any ProfileSettingsBackend)?
+  #if !SHAAR_APPSTORE
+    var aiAgents: SettingsAIAgentsModel?
+  #endif
   private(set) var deletingProfileID: UUID?
   private(set) var selectedProfileID: UUID?
   private(set) var downloadDirectoryRevision = 0
@@ -345,6 +348,7 @@ final class BrowserSettingsState {
     try workspace.validateWritableSnapshot()
     try await onClosePrivateWindowsForProfile(id)
     try await onPrepareProfileDeletion(id)
+    prepareAIControlForDeletion(of: id)
     var engineDeleted = false
     var finished = false
     defer {
@@ -352,6 +356,7 @@ final class BrowserSettingsState {
     }
     try await profileBackend.deleteProfile(id)
     engineDeleted = true
+    forgetAIControl(of: id)
     // Engine data is gone, so the profile folder must go too even when saving fails.
     var persistenceError: Error?
     do {

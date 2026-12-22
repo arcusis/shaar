@@ -135,7 +135,7 @@ extension WebKitTabs: WebKitPageDelegate {
 
   func page(_ page: WebKitPage, failed failure: WebKitPageFailure) {
     refuseRequests(from: page.tabID)
-    playback.documentChanged(page.tabID)
+    playback.pageFailed(page.tabID)
     engine?.webKitPageChanged(page)
     engine?.store?.nativeRendererGone(
       page.tabID, profileID: page.profileID, status: failure.rawValue, exitCode: 0)

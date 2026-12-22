@@ -75,7 +75,7 @@ struct WebKitBackgroundPlaybackTests {
   }
 
   @Test func thePlayerGoesWhenThePageStopsAndReturnsWhenItGoesOn() async throws {
-    let window = try await PlayingTab()
+    let window = try await PlayingTab(patience: .milliseconds(300))
     try await window.leave()
     try await window.run("clip.pause()")
     try await waitUntil("The player goes") { window.card == nil }
@@ -84,6 +84,52 @@ struct WebKitBackgroundPlaybackTests {
     try await window.press()
     try await window.run("document.title = 'Next part'")
     try await waitUntil("The player is back") { window.card?.isPlaying == true }
+  }
+
+  @Test(arguments: Gap.allCases)
+  fileprivate func thePlayerComesBackByItselfAfterAGap(_ gap: Gap) async throws {
+    let window = try await PlayingTab()
+    try await window.leave()
+    switch gap {
+    case .stops: try await window.run("clip.pause()")
+    case .nextPage:
+      try await window.fixture.show(
+        PlayingTab.html, at: "https://player.example/next", in: window.page)
+    case .waitsAfterPlay:
+      #expect(window.send(.perform(.pause)))
+      #expect(window.send(.perform(.play)))
+      try await window.run("clip.pause()")
+    }
+    try await waitUntil("The player goes") { window.card == nil }
+    try await Task.sleep(for: .milliseconds(400))
+    #expect(window.card == nil)
+
+    try await window.press()
+    try await waitUntil("The player is back") { window.card?.isPlaying == true }
+  }
+
+  @Test func aPageThatNeverPlayedIsAskedOnce() async throws {
+    let playback = WebKitBackgroundPlayback(interval: .milliseconds(100))
+    let fixture = try WebKitTabFixture(playback: playback)
+    _ = try await fixture.open(PlayingTab.html)
+    fixture.engine.reconcile()
+    fixture.store.selectPage(fixture.other.id)
+    #expect(playback.isWatching)
+    try await waitUntil("Nobody asks any more") { !playback.isWatching }
+    #expect(fixture.store.media.sessions.isEmpty)
+  }
+
+  /// Many services play a clip that is not in the document, or keep a second one that is paused.
+  @Test(arguments: [
+    "window.clip = new Audio(clip.src); document.querySelector('audio').remove(); setTimeout(() => clip.play(), 100)",
+    "window.second = new Audio(clip.src); second.play().then(() => second.pause())",
+    "navigator.mediaSession.playbackState = 'none'",
+  ])
+  func aPageThatPlaysIsFound(_ change: String) async throws {
+    let window = try await PlayingTab()
+    try await window.run(change)
+    try await Task.sleep(for: .milliseconds(300))
+    try await window.leave()
   }
 
   @Test func aNewPageInThePausedTabCanPlay() async throws {
@@ -155,12 +201,17 @@ struct WebKitBackgroundPlaybackTests {
   }
 }
 
+/// Why a page that has played off screen is silent for a while.
+private enum Gap: CaseIterable {
+  case stops, nextPage, waitsAfterPlay
+}
+
 /// A selected WebKit tab that plays a clip, and another tab.
 @MainActor
 private final class PlayingTab {
   let fixture: WebKitTabFixture
   let page: WebKitPage
-  let playback = WebKitBackgroundPlayback(interval: .milliseconds(100))
+  let playback: WebKitBackgroundPlayback
 
   var store: BrowserStore { fixture.store }
   var tab: UUID { page.tabID }
@@ -169,7 +220,8 @@ private final class PlayingTab {
     get async throws { try await page.view.evaluateJavaScript("!clip.paused") as? Bool ?? false }
   }
 
-  init() async throws {
+  init(patience: Duration = .seconds(60)) async throws {
+    playback = WebKitBackgroundPlayback(interval: .milliseconds(100), patience: patience)
     fixture = try WebKitTabFixture(playback: playback)
     page = try await fixture.open(Self.html)
     fixture.engine.reconcile()

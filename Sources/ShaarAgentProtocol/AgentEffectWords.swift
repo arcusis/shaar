@@ -43,6 +43,14 @@ enum AgentEffectWords {
     "שתף", "תשלום",
   ]
 
+  /// What cannot be taken back, or gives something away.
+  private static let heavyVerbs: Set<String> = [
+    "allow", "approve", "authorize", "bet", "bid", "buy", "charge", "deactivate", "delete",
+    "destroy", "donate", "erase", "grant", "order", "pay", "publish", "purchase", "purge", "refund",
+    "sell", "terminate", "transfer", "uninstall", "unsubscribe", "wipe", "withdraw",
+    "אשר", "אשרו", "הזמן", "העבר", "מאשר", "מחק", "משוך", "פרסם", "קנה", "רכוש", "שלם",
+  ]
+
   private static let objects: Set<String> = [
     "access", "account", "accounts", "ad", "address", "album", "all", "app", "appointment",
     "backup", "balance", "bank", "bid", "booking", "branch", "campaign", "card", "cart", "comment",
@@ -84,6 +92,10 @@ enum AgentEffectWords {
     words.contains {
       verbs.contains($0) || verbsOfButtons.contains($0) || hebrewVerbs.contains($0)
     }
+  }
+
+  static func containsHeavyVerb(_ words: some Sequence<String>) -> Bool {
+    words.contains(where: heavyVerbs.contains)
   }
 
   static func words(in text: String) -> [String] {

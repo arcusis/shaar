@@ -29,6 +29,7 @@
       facts.isCrossOriginSensitiveFrame = node.place != .page
       facts.isDestructiveStyled = isStyledAsADanger(node)
       facts.nameMatchesVisibleText = shownText.map { Self.does(name, say: $0) }
+      facts.nameAddsNothing = shownText.map { Self.does($0, say: name) }
       facts.containsOtherControl = isInsideAnotherControl(node) || containsAControl(node)
       facts.isInAlertDialog = isInAlertDialog(node)
       facts.isInDialog = isInAlertDialog(node) || isInOpenDialog(node)

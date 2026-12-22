@@ -310,7 +310,7 @@
     @Test(arguments: [
       ("plain text, שָׁלוֹם", 0), ("a\u{200B}b", 1), ("a\u{E0041}\u{E0042}", 2), ("a\u{2800}", 1),
       ("a\u{202E}b\u{202C}", 2), ("שלום\u{200F}!", 1), ("👩\u{200D}💻", 1), ("می\u{200C}خواهم", 1),
-      ("a\u{0}\u{8}", 2), ("a" + String(repeating: "\u{301}", count: 5), 0),
+      ("a\u{0}\u{8}", 2), ("a" + String(repeating: "\u{301}", count: 4), 0), ("葛\u{E0100}", 1),
       ("one\ntwo\tthree\r\n", 0), ("\u{200B}", 1), ("x\u{200B}\ny\u{200B}", 2),
     ])
     func whatCannotBeSeenIsCounted(text: String, count: Int) {
@@ -328,7 +328,7 @@
     @Test(arguments: [
       "rm \"a b\"", "a''b", "“x” ״x״ `x`", "  two  words ", "5′ 6″", "می\u{200C}خواهم",
       "👩\u{200D}💻 ❤\u{FE0F}",
-      "a" + String(repeating: "\u{301}", count: 5), "a\u{A0}b",
+      "שָּׁ֑לוֹם", "Tie\u{302}\u{301}ng Vie\u{323}\u{302}t", "葛\u{E0100}城 神\u{FE00}", "a\u{A0}b",
     ])
     func aTextToEnterIsShownExactly(text: String) {
       let request = Samples.action(.fill, target: AgentActionTarget(text: text))
@@ -357,9 +357,33 @@
       #expect(missing("Hi\u{200B}\u{202E}") == 0)
     }
 
-    /// One letter with thousands of marks is still one letter for Swift.
-    @Test func marksCountForTheLengthToo() {
-      let text = "a" + String(repeating: "\u{301}", count: 20_000)
+    /// Each of them can stand for one letter as well. A name in Chinese or Japanese needs one.
+    @Test(arguments: [
+      ("Hi😀\u{E0100}\u{FE00}\u{FE0D}\u{E01EF}", 4), ("a\u{FE00}", 1), ("葛\u{E0100}\u{E0101}", 1),
+      ("葛\u{200B}\u{E0100}", 1), ("葛\n\u{E0100}", 1), ("❤\u{FE0F}❤\u{FE0E}", 0),
+    ])
+    func signsThatSelectAFormCanOnlyBeRefused(text: String, missing: Int) {
+      #expect(
+        Samples.action(.fill, target: AgentActionTarget(text: text)).missing == missing)
+    }
+
+    /// They would draw over the line above, so that a number there reads like another one.
+    @Test func marksPiledUpOnALetterCanOnlyBeRefused() {
+      func request(_ text: String) -> AgentSensitiveActionRequest {
+        Samples.action(.fill, target: AgentActionTarget(text: text))
+      }
+      let four = String(repeating: "\u{301}", count: 4)
+      #expect(request("a\(four)b\(four)").missing == 0)
+      let piled = request("a\(four)\(four)b")
+      #expect(piled.missing == 4)
+      #expect(
+        piled.target.text.map { Array($0.unicodeScalars) } == Array("a\(four)b".unicodeScalars))
+      #expect(request("a\(four)\u{200D}\(four)").missing == 4)
+    }
+
+    /// One letter with thousands of joiners is still one letter for Swift.
+    @Test func joinersCountForTheLengthToo() {
+      let text = "a" + String(repeating: "\u{200D}", count: 20_000)
       #expect(Samples.action(.fill, target: AgentActionTarget(text: text)).missing == 1)
     }
 

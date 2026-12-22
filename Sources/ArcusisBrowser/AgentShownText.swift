@@ -70,7 +70,7 @@
       }
     }
 
-    private static func isMark(_ scalar: Unicode.Scalar) -> Bool {
+    fileprivate static func isMark(_ scalar: Unicode.Scalar) -> Bool {
       switch scalar.properties.generalCategory {
       case .nonspacingMark, .spacingMark, .enclosingMark: true
       default: false
@@ -97,6 +97,8 @@
   /// can stay. Line breaks and tabs are shown as signs, because one can send a message.
   struct AgentEnteredText: Equatable, Sendable {
     private static let limit = 20_000
+    /// Hebrew needs three or four, Vietnamese two. More of them would draw over the line above.
+    private static let marksPerLetter = 4
     /// They change how the letters beside them look.
     private static let joiners: Set<Unicode.Scalar> = [
       "\u{200C}", "\u{200D}", "\u{FE0E}", "\u{FE0F}",
@@ -118,18 +120,30 @@
 
     init(_ raw: String) {
       var shown = String.UnicodeScalarView()
-      var (unseen, tags) = (0, 0)
+      var (unseen, missing, marks) = (0, 0, 0)
+      var previous: Unicode.Scalar?
       for character in raw {
         if let sign = Self.sign(for: character) {
           shown += sign.unicodeScalars
+          (previous, marks) = (nil, 0)
           continue
         }
         let isFlag = Self.flags.contains(character)
         for scalar in character.unicodeScalars {
+          let belongsHere = isFlag || Self.selectsAForm(scalar, of: previous)
+          previous = scalar
           if AgentShownText.hasNoShape(scalar) {
             unseen += 1
-            if Self.isTag(scalar), !isFlag { tags += 1 }
-            guard isFlag || Self.joiners.contains(scalar) else { continue }
+            if Self.canCarryAMessage(scalar), !belongsHere { missing += 1 }
+            guard belongsHere || Self.joiners.contains(scalar) else { continue }
+          } else if AgentShownText.isMark(scalar) {
+            marks += 1
+            guard marks <= Self.marksPerLetter else {
+              missing += 1
+              continue
+            }
+          } else {
+            marks = 0
           }
           shown.append(scalar)
         }
@@ -139,7 +153,7 @@
       }
       let rest = max(0, shown.count - Self.limit)
       text = isBlank ? nil : String(shown.dropLast(rest)) + (rest > 0 ? "…" : "")
-      missing = rest + tags
+      self.missing = missing + rest
       self.unseen = unseen
     }
 
@@ -148,8 +162,21 @@
       return character == "\t" ? "⇥" : nil
     }
 
-    private static func isTag(_ scalar: Unicode.Scalar) -> Bool {
-      (0xE0000...0xE007F).contains(scalar.value)
+    /// "Tag" letters and the signs that select a form of a letter. Each of them can stand for one
+    /// letter of a hidden message.
+    private static func canCarryAMessage(_ scalar: Unicode.Scalar) -> Bool {
+      (0xE0000...0xE007F).contains(scalar.value) || isSelector(scalar)
+    }
+
+    private static func isSelector(_ scalar: Unicode.Scalar) -> Bool {
+      (0xFE00...0xFE0D).contains(scalar.value) || (0xE0100...0xE01EF).contains(scalar.value)
+    }
+
+    /// Chinese and Japanese names need one such sign behind a letter.
+    private static func selectsAForm(
+      _ scalar: Unicode.Scalar, of letter: Unicode.Scalar?
+    ) -> Bool {
+      isSelector(scalar) && letter?.properties.isIdeographic == true
     }
   }
 

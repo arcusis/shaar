@@ -564,9 +564,7 @@ enum NextTabShortcutRouting {
   static func offset(for event: NSEvent) -> Int? {
     guard event.type == .keyDown else { return nil }
     let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-    if event.keyCode == 48 && modifiers == .control {
-      return 1
-    } else if event.keyCode == 124 && modifiers == [.command, .option] {
+    if event.keyCode == 124 && modifiers == [.command, .option] {
       return 1
     } else if event.keyCode == 123 && modifiers == [.command, .option] {
       return -1
@@ -584,16 +582,18 @@ enum NextTabShortcutRouting {
   }
 }
 
+/// Control-Tab goes to the last used tab, Control-Shift-Tab to the one used longest ago. The
+/// host's shortcut monitor is the only caller, so the key means the same after every launch.
 @MainActor
-enum PreviousTabShortcutRouting {
+enum ControlTabRouting {
   static func matches(_ event: NSEvent) -> Bool {
-    event.type == .keyDown && event.keyCode == 48
-      && event.modifierFlags.intersection([.command, .option, .control, .shift])
-        == [.control, .shift]
+    event.type == .keyDown && event.keyCode == 48 && event.modifierFlags.contains(.control)
+      && event.modifierFlags.isDisjoint(with: [.command, .option])
   }
 
   static func route(_ event: NSEvent, store: BrowserStore) -> Bool {
     guard matches(event) else { return false }
-    return store.selectAdjacentTab(by: -1)
+    store.tabSwitcher.advance(store: store, reverse: event.modifierFlags.contains(.shift))
+    return true
   }
 }

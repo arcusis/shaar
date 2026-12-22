@@ -566,8 +566,10 @@ std::u16string ElementActionScript(int command, double value,
     const owns=element=>previous && previous.id===ownerID &&
         previous.element===element;
     let best=null, score=-1;
+    // A seek drops readyState until new data arrives, also each time a loop
+    // starts over. The video keeps its size and Chromium still accepts PiP.
     const decoded=element=>element instanceof HTMLVideoElement &&
-        element.readyState>=HTMLMediaElement.HAVE_CURRENT_DATA &&
+        (element.seeking || element.readyState>=HTMLMediaElement.HAVE_CURRENT_DATA) &&
         element.videoWidth>0 && element.videoHeight>0;
     const silent=element=>element.muted || element.volume===0;
     const seekable=element=>Number.isFinite(element.duration) &&

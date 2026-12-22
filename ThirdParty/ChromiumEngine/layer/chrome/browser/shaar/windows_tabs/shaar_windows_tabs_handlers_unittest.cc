@@ -216,6 +216,44 @@ TEST(ShaarWindowsTabsHandlersTest, ReservedWindowBindsBrowserAndClosesCleanly) {
   EXPECT_EQ(registry.FindWindowOwner(window), nullptr);
 }
 
+TEST(ShaarWindowsTabsHandlersTest, OnlyWindowsThatNeverAppearAreClosed) {
+  EXPECT_TRUE(IsKeptOffScreen(BrowserWindowInterface::TYPE_NORMAL));
+  EXPECT_TRUE(IsKeptOffScreen(BrowserWindowInterface::TYPE_APP));
+  for (const auto type : {BrowserWindowInterface::TYPE_POPUP,
+                          BrowserWindowInterface::TYPE_APP_POPUP,
+                          BrowserWindowInterface::TYPE_DEVTOOLS,
+                          BrowserWindowInterface::TYPE_PICTURE_IN_PICTURE}) {
+    EXPECT_FALSE(IsKeptOffScreen(type));
+  }
+}
+
+TEST(ShaarWindowsTabsHandlersTest, WindowOwnsItsBrowsersUntilTheyAreClosed) {
+  BrowserTabRegistryImpl registry;
+  auto* engine = reinterpret_cast<shaar_engine*>(1);
+  auto* window = reinterpret_cast<shaar_window*>(2);
+  auto* first = reinterpret_cast<Browser*>(3);
+  auto* second = reinterpret_cast<Browser*>(4);
+  auto* stray = reinterpret_cast<Browser*>(5);
+  ASSERT_TRUE(registry.ReserveWindow(engine, window, "window-a"));
+  EXPECT_FALSE(registry.OwnsBrowser(nullptr));
+  EXPECT_FALSE(registry.OwnsBrowser(first));
+  ASSERT_NE(registry.EnsureWindowState(engine, window, first, "profile-a"),
+            nullptr);
+  ASSERT_NE(registry.EnsureWindowState(engine, window, second, "profile-b"),
+            nullptr);
+  EXPECT_TRUE(registry.OwnsBrowser(first));
+  EXPECT_TRUE(registry.OwnsBrowser(second));
+  EXPECT_FALSE(registry.OwnsBrowser(stray));
+
+  ASSERT_TRUE(registry.BeginWindowClose(engine, window));
+  registry.UnbindBrowser(engine, window, first);
+  EXPECT_FALSE(registry.OwnsBrowser(first));
+  EXPECT_TRUE(registry.OwnsBrowser(second));
+  registry.CompleteBrowserClose(engine, window, second);
+  EXPECT_FALSE(registry.OwnsBrowser(second));
+  registry.UnbindWindow(engine, window);
+}
+
 TEST(ShaarWindowsTabsHandlersTest, ClosedTabCannotResolveOrReuseItsPublicID) {
   BrowserTabRegistryImpl registry;
   auto* engine = reinterpret_cast<shaar_engine*>(1);

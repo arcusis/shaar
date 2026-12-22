@@ -1,0 +1,187 @@
+diff --git a/content/app_shim_remote_cocoa/web_contents_occlusion_checker_mac.mm b/content/app_shim_remote_cocoa/web_contents_occlusion_checker_mac.mm
+index 152ae81..3771c24 100644
+--- a/content/app_shim_remote_cocoa/web_contents_occlusion_checker_mac.mm
++++ b/content/app_shim_remote_cocoa/web_contents_occlusion_checker_mac.mm
+@@ -464,9 +464,17 @@ - (void)performOcclusionStateUpdates {
+     // The fullscreen transition causes spurious occlusion notifications.
+     // See https://crbug.com/1081229 . Also, ignore windows that don't have
+     // web contentses.
+-    if (window == _windowReceivingFullscreenTransitionNotifications ||
+-        ![window containsWebContentsViewCocoa])
++    if (window == _windowReceivingFullscreenTransitionNotifications) {
+       continue;
++    }
++
++    // A web contents can leave a window for a moment while an embedder moves
++    // it to another superview. Clear the window's occlusion state so the web
++    // contents does not find a stale result when it returns.
++    if (![window containsWebContentsViewCocoa]) {
++      [window setOccluded:NO];
++      continue;
++    }
+ 
+     // `WebContentsViewCocoa` handles hidden windows. Clear their occlusion
+     // state to avoid stale results if they are shown before the next AppKit
+diff --git a/content/app_shim_remote_cocoa/web_contents_view_cocoa.h b/content/app_shim_remote_cocoa/web_contents_view_cocoa.h
+index bf34609..24c127c 100644
+--- a/content/app_shim_remote_cocoa/web_contents_view_cocoa.h
++++ b/content/app_shim_remote_cocoa/web_contents_view_cocoa.h
+@@ -5,6 +5,7 @@
+ #ifndef CONTENT_APP_SHIM_REMOTE_COCOA_WEB_CONTENTS_VIEW_COCOA_H_
+ #define CONTENT_APP_SHIM_REMOTE_COCOA_WEB_CONTENTS_VIEW_COCOA_H_
+ 
++#include "base/functional/callback_forward.h"
+ #include "base/memory/raw_ptr.h"
+ #include "content/common/content_export.h"
+ #include "content/common/web_contents_ns_view_bridge.mojom.h"
+@@ -40,6 +41,11 @@ CONTENT_EXPORT
+ // in-PWA-process instances, to limit the workaround's effect to just PWAs.
+ - (void)enableDroppedScreenShotCopier;
+ 
++// While a callback is set, this view never changes the visibility of its web
++// contents. It runs the callback when its place in a window may have changed.
++// A null callback gives the decision back to this view, which decides at once.
++- (void)setPlaceChangedCallback:(base::RepeatingClosure)callback;
++
+ // Private interface.
+ // TODO(ccameron): Document these functions.
+ - (instancetype)initWithViewsHostableView:(ui::ViewsHostableView*)v;
+diff --git a/content/app_shim_remote_cocoa/web_contents_view_cocoa.mm b/content/app_shim_remote_cocoa/web_contents_view_cocoa.mm
+index 8d7b82e..17bf6c5 100644
+--- a/content/app_shim_remote_cocoa/web_contents_view_cocoa.mm
++++ b/content/app_shim_remote_cocoa/web_contents_view_cocoa.mm
+@@ -8,6 +8,7 @@
+ 
+ #include "base/files/file_util.h"
+ #include "base/files/scoped_temp_dir.h"
++#include "base/functional/callback.h"
+ #import "base/mac/mac_util.h"
+ #include "base/strings/sys_string_conversions.h"
+ #include "base/threading/thread_restrictions.h"
+@@ -134,6 +135,9 @@ @implementation WebContentsViewCocoa {
+   NSDragOperation _dragOperation;
+ 
+   BOOL _willSetWebContentsOccludedAfterDelay;
++
++  // Set while the embedder decides the visibility of the web contents.
++  base::RepeatingClosure _placeChangedCallback;
+ }
+ 
+ + (void)initialize {
+@@ -170,6 +174,14 @@ - (void)enableDroppedScreenShotCopier {
+       std::make_unique<remote_cocoa::DroppedScreenShotCopierMac>();
+ }
+ 
++- (void)setPlaceChangedCallback:(base::RepeatingClosure)callback {
++  _placeChangedCallback = std::move(callback);
++  [self cancelDelayedSetWebContentsOccluded];
++  if (!_placeChangedCallback) {
++    [self updateWebContentsVisibility];
++  }
++}
++
+ - (void)populateDraggingInfo:(DraggingInfo*)info
+           fromNSDraggingInfo:(id<NSDraggingInfo>)nsInfo {
+   NSPoint windowPoint = [nsInfo draggingLocation];
+@@ -494,7 +506,7 @@ - (void)updateWebContentsVisibility:
+     (remote_cocoa::mojom::Visibility)visibility {
+   using remote_cocoa::mojom::Visibility;
+ 
+-  if (!_host)
++  if (!_host || _placeChangedCallback)
+     return;
+ 
+   // When a web contents is marked something other than occluded, we want
+@@ -530,6 +542,13 @@ - (void)updateWebContentsVisibility {
+   if (!_host)
+     return;
+ 
++  if (_placeChangedCallback) {
++    // The callback may set or clear `_placeChangedCallback`.
++    base::RepeatingClosure callback = _placeChangedCallback;
++    callback.Run();
++    return;
++  }
++
+   Visibility visibility = Visibility::kVisible;
+   if ([self isHiddenOrHasHiddenAncestor] || ![self window])
+     visibility = Visibility::kHidden;
+diff --git a/content/browser/web_contents/web_contents_view_mac.mm b/content/browser/web_contents/web_contents_view_mac.mm
+index 09380af..8b2f5f0 100644
+--- a/content/browser/web_contents/web_contents_view_mac.mm
++++ b/content/browser/web_contents/web_contents_view_mac.mm
+@@ -12,6 +12,7 @@
+ #include <string>
+ #include <utility>
+ 
++#include "base/apple/foundation_util.h"
+ #include "base/compiler_specific.h"
+ #include "base/containers/span.h"
+ #import "base/mac/mac_util.h"
+@@ -37,6 +38,7 @@
+ #include "content/common/web_contents_ns_view_bridge.mojom-shared.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/clipboard_types.h"
++#include "content/public/browser/shaar_page_place.h"
+ #include "content/public/browser/web_contents_delegate.h"
+ #include "content/public/browser/web_contents_view_delegate.h"
+ #include "mojo/public/cpp/bindings/pending_associated_receiver.h"
+@@ -612,6 +614,14 @@ void SetReadWritePermissionsForFile(base::File& file) {
+   web_contents_->UpdateWebContentsVisibility(visibility);
+ }
+ 
++void SetPagePlaceChangedCallback(WebContents* web_contents,
++                                 base::RepeatingClosure callback) {
++  // A test may give the web contents a view of another class.
++  [base::apple::ObjCCast<WebContentsViewCocoa>(
++      web_contents->GetNativeView().GetNativeNSView())
++      setPlaceChangedCallback:std::move(callback)];
++}
++
+ void WebContentsViewMac::SetDropData(const DropData& drop_data) {
+   [drag_dest_ setDropData:drop_data];
+ }
+diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
+index f9af149..82e03bf 100644
+--- a/content/public/browser/BUILD.gn
++++ b/content/public/browser/BUILD.gn
+@@ -155,6 +155,7 @@ source_set("browser_sources") {
+     "devtools_network_transaction_factory.h",
+     "devtools_socket_factory.h",
+     "shaar_agent_bridge.h",
++    "shaar_page_place.h",
+     "digital_credentials_cross_device.h",
+     "digital_identity_interstitial_type.h",
+     "digital_identity_provider.cc",
+diff --git a/content/public/browser/shaar_page_place.h b/content/public/browser/shaar_page_place.h
+new file mode 100644
+index 0000000..ca8be21
+--- /dev/null
++++ b/content/public/browser/shaar_page_place.h
+@@ -0,0 +1,26 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++#ifndef CONTENT_PUBLIC_BROWSER_SHAAR_PAGE_PLACE_H_
++#define CONTENT_PUBLIC_BROWSER_SHAAR_PAGE_PLACE_H_
++
++#include "base/functional/callback_forward.h"
++#include "content/common/content_export.h"
++
++namespace content {
++
++class WebContents;
++
++// Takes the decision whether a page is visible, covered or hidden away from
++// Chromium's page view, its window occlusion checker and its one-second delay.
++// The caller decides instead. `callback` runs whenever the page's native view
++// may have moved to another window or parent, or was hidden or shown. A null
++// `callback` gives the decision back to Chromium, which decides at once.
++CONTENT_EXPORT void SetPagePlaceChangedCallback(
++    WebContents* web_contents,
++    base::RepeatingClosure callback);
++
++}  // namespace content
++
++#endif  // CONTENT_PUBLIC_BROWSER_SHAAR_PAGE_PLACE_H_

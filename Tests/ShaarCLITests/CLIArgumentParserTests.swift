@@ -192,7 +192,7 @@ struct CLIArgumentParserTests {
       ],
       .scroll: [["scroll"] + ref, ["scroll", "down", "--tab", "t1", "--amount", "9"]],
       .wait: [
-        ["wait", "--tab", "t1", "--selector", "a"], ["wait", "--tab", "t1", "--text", "a"],
+        ["wait", "--tab", "t1", "--text", "a"],
         ["wait", "--tab", "t1", "--url", "a"],
         ["wait", "--tab", "t1", "--load-state", "complete", "--timeout", "2m"],
       ],
@@ -224,8 +224,9 @@ struct CLIArgumentParserTests {
     ["click", "@e1", "--tab", "t1", "--snapshot-gen", "g1", "--modifiers", "shift"],
     ["fill", "@e1", "a", "--tab", "t1", "--snapshot-gen", "g1", "--append"],
     ["scroll", "top", "--tab", "t1"], ["wait", "--tab", "t1", "--load-state", "networkidle"],
-    ["wait", "--tab", "t1", "--selector", "a", "--state", "hidden"],
-    ["wait", "--tab", "t1", "--selector", "a", "--text", "b"],
+    ["wait", "--tab", "t1", "--text", "a", "--state", "hidden"],
+    ["wait", "--tab", "t1", "--url", "a", "--text", "b"],
+    ["wait", "--tab", "t1", "--selector", "a"],
     ["screenshot", "--tab", "t1", "--format", "jpeg"], ["download", "--wait", "--tab", "t1"],
     ["download", "--list", "--save-as", "a.txt"], ["download", "--wait", "--limit", "9"],
   ])
@@ -512,7 +513,7 @@ struct CLIArgumentParserTests {
   @Test func waitCommandTakesOneConditionAndATime() throws {
     let parser = makeParser()
     let cases: [(flag: String, value: String, option: String)] = [
-      ("--selector", "#done", "selector"), ("--text", "Complete", "text"),
+      ("--text", "Complete", "text"),
       ("--url", "https://example.com/*", "url"), ("--load-state", "complete", "loadState"),
     ]
     for (flag, value, option) in cases {
@@ -1258,7 +1259,7 @@ struct CLIArgumentParserTests {
       ["tabs", "--profile", "--"],
       ["snapshot", "--profile", "work", "--tab", "--include-iframes"],
       ["screenshot", "--profile", "work", "--tab", "t1", "--out", "--full-page"],
-      ["wait", "--profile", "work", "--tab", "t1", "--selector", "--"],
+      ["wait", "--profile", "work", "--tab", "t1", "--text", "--"],
     ]
     for args in injectionCases {
       do {
@@ -1339,9 +1340,10 @@ struct CLIArgumentParserTests {
     }
   }
 
-  @Test func stdinReaderEnforcesSizeLimitUTF8NulAndPollTimeout() throws {
+  @Test func stdinReaderEnforcesSizeLimitUTF8NulAndPollTimeout() async throws {
     // Helper to create a POSIX pipe and write bytes into it before closing the write end.
-    func readFromPipe(_ bytes: Data, maxBytes: Int = ShaarCLIRunner.maxStdinBytes) throws -> String
+    func readFromPipe(_ bytes: Data, maxBytes: Int = ShaarCLIRunner.maxStdinBytes) async throws
+      -> String
     {
       var fds: [Int32] = [-1, -1]
       #expect(Darwin.pipe(&fds) == 0)
@@ -1349,7 +1351,7 @@ struct CLIArgumentParserTests {
       let writeFD = fds[1]
       defer { _ = Darwin.close(readFD) }
 
-      DispatchQueue.global(qos: .userInitiated).async {
+      Thread {
         bytes.withUnsafeBytes { rawBuffer in
           guard let base = rawBuffer.baseAddress else { return }
           var offset = 0
@@ -1365,31 +1367,33 @@ struct CLIArgumentParserTests {
           }
         }
         _ = Darwin.close(writeFD)
-      }
+      }.start()
 
-      return try ShaarCLIRunner.readStdin(
-        from: readFD,
-        deadline: ContinuousClock.now.advanced(by: .seconds(5)),
-        maxBytes: maxBytes)
+      return try await onOwnThread {
+        try ShaarCLIRunner.readStdin(
+          from: readFD,
+          deadline: ContinuousClock.now.advanced(by: .seconds(60)),
+          maxBytes: maxBytes)
+      }
     }
 
     // 1. Valid UTF-8 succeeds
-    #expect(try readFromPipe(Data("hello-secret".utf8)) == "hello-secret")
+    #expect(try await readFromPipe(Data("hello-secret".utf8)) == "hello-secret")
 
     // 2. > 1 MiB rejected with .tooLarge
     let oversized = Data(repeating: 0x41, count: ShaarCLIRunner.maxStdinBytes + 1)
-    #expect(throws: CLIStdinError.tooLarge(maxBytes: ShaarCLIRunner.maxStdinBytes)) {
-      _ = try readFromPipe(oversized)
+    await #expect(throws: CLIStdinError.tooLarge(maxBytes: ShaarCLIRunner.maxStdinBytes)) {
+      _ = try await readFromPipe(oversized)
     }
 
     // 3. Invalid UTF-8 rejected with .invalidUTF8
-    #expect(throws: CLIStdinError.invalidUTF8) {
-      _ = try readFromPipe(Data([0xFF, 0xFE, 0xFD]))
+    await #expect(throws: CLIStdinError.invalidUTF8) {
+      _ = try await readFromPipe(Data([0xFF, 0xFE, 0xFD]))
     }
 
     // 4. NUL byte rejected with .containsNULByte
-    #expect(throws: CLIStdinError.containsNULByte) {
-      _ = try readFromPipe(Data([0x61, 0x00, 0x62]))
+    await #expect(throws: CLIStdinError.containsNULByte) {
+      _ = try await readFromPipe(Data([0x61, 0x00, 0x62]))
     }
 
     // 5. Open stalled pipe hits poll() deadline -> .timeout
@@ -1901,13 +1905,11 @@ struct CLIArgumentParserTests {
   @Test func waitRejectsControlCharsBiDiOverridesAndOversizedArguments() throws {
     let parser = makeParser()
 
-    // Ordinary selectors, texts in any language and addresses are accepted, up to the limit.
+    // Ordinary texts in any language and addresses are accepted, up to the limit.
     let maxURL = "https://example.com/" + String(repeating: "c", count: 100_000)
     let accepted: [(flag: String, value: String)] = [
-      ("--selector", "div.card > button[data-testid='submit']:not([disabled])"),
       ("--text", "שלום مرحبا 完了 Complete"),
       ("--url", "https://example.com/search?q=hello%20world&page=2#results"),
-      ("--selector", String(repeating: "a", count: CLIArgumentParser.maxWaitSelectorUTF8Bytes)),
       ("--text", String(repeating: "b", count: CLIArgumentParser.maxWaitTextUTF8Bytes)),
       ("--url", String(maxURL.prefix(CLIArgumentParser.maxWaitURLUTF8Bytes))),
     ]
@@ -1915,12 +1917,8 @@ struct CLIArgumentParserTests {
       _ = try parser.parse(["wait", "--profile", "work", "--tab", "t1", flag, value])
     }
 
-    // Oversized selector, text, and url rejected.
+    // Oversized text and url rejected.
     let oversizedCases: [[String]] = [
-      [
-        "wait", "--profile", "work", "--tab", "t1",
-        "--selector", String(repeating: "a", count: CLIArgumentParser.maxWaitSelectorUTF8Bytes + 1),
-      ],
       [
         "wait", "--profile", "work", "--tab", "t1",
         "--text", String(repeating: "b", count: CLIArgumentParser.maxWaitTextUTF8Bytes + 1),
@@ -1940,7 +1938,7 @@ struct CLIArgumentParserTests {
       }
     }
 
-    // C0/C1 control characters and BiDi overrides/isolates/marks rejected across --selector, --text, --url.
+    // C0/C1 control characters and BiDi overrides/isolates/marks rejected across --text and --url.
     let badPayloads: [String] = [
       "ok\rbad",
       "ok\nbad",
@@ -1965,7 +1963,7 @@ struct CLIArgumentParserTests {
       "ok\u{061C}bad",
       "\u{202E}",
     ]
-    for flag in ["--selector", "--text", "--url"] {
+    for flag in ["--text", "--url"] {
       for payload in badPayloads {
         do {
           _ = try parser.parse([

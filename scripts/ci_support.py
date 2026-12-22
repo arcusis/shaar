@@ -26,6 +26,17 @@ LOCAL_PYTHON_TEST_JOBS = ("--jobs", "4")
 # This test runs in its own process. All windows of a process share one text field editor, so another
 # focus test takes the keyboard from its window, and a window that is never key cannot take it back.
 ISOLATED_FOCUS_TEST = "BrowserWindowSidebarTests.openingPaneCommandMakesSearchFieldFirstResponderOffscreen"
+# These assert a time or compare two, so they run with nothing else beside them.
+SERIAL_TIMING_TESTS = (
+    "selectedFavoriteValidationScalesWithFavoritePages",
+    "favoritePageValidationScalesWithFavoritePagesAndSpaces",
+    "dropSlotLookupAvoidsPerTargetSiblingMaterialization",
+    "workspaceFavoritePageValidationScalesWithSpaces",
+    "workspaceSpaceDefinitionValidationScalesWithSpaces",
+    "htmlBookmarkScannerHandlesLargeAdversarialUnclosedInput",
+)
+SERIAL_TIMING_FILTER = "|".join(SERIAL_TIMING_TESTS)
+SERIAL_RUN = "--no-parallel"
 # Swift Testing starts every test at once by default. Most app tests need the main actor, so they
 # queued for up to a minute with their time limit running (#4115). With this set, a test waits for
 # one of these places first, and its limit starts when it gets one.
@@ -33,6 +44,19 @@ PARALLEL_SWIFT_TESTS = {"SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH": "8"}
 
 
 SWIFT_SOURCE_ROOTS = ("Sources", "Tests/TestSupport")
+
+
+def github_api(path: str, timeout: int = 60) -> dict | list:
+    """What GitHub answers to this path, asked with its own command-line tool."""
+    try:
+        response = subprocess.check_output(
+            ["gh", "api", path], text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        raise ValueError(f"GitHub API request timed out after {timeout}s: {path}") from error
+    try:
+        return json.loads(response)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"GitHub API returned invalid JSON for {path}: {error}") from error
 
 
 def swift_source_files(root: Path, scope: str = "full", *, tracked: bool = True,

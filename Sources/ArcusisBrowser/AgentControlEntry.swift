@@ -35,6 +35,9 @@
     case turnOffEverywhere
     case deleteProfile(UUID)
     case allow(AgentApproval)
+    /// Changes a permission that is still there. `nil` leaves this part as it is.
+    case edit(
+      AgentApprovalKey, level: AgentPermissionLevel? = nil, lifetime: AgentApprovalLifetime? = nil)
     case forget(AgentApprovalKey)
     case forgetAll
     case stop(AgentUserStop)
@@ -50,9 +53,57 @@
     /// Such a change counts at once, even if it cannot be saved.
     var onlyTakesAway: Bool {
       switch self {
-      case .turnOn, .allow, .letBackIn: false
+      case .turnOn, .allow, .edit, .letBackIn: false
       case .turnOff, .turnOffEverywhere, .deleteProfile, .forget, .forgetAll, .stop, .recognize:
         true
+      }
+    }
+
+    /// The permission that a yes gives or changes.
+    var permission: AgentApprovalKey? {
+      switch self {
+      case .allow(let approval): approval.key
+      case .edit(let key, _, _): key
+      default: nil
+      }
+    }
+
+    var allowed: AgentApproval? {
+      if case .allow(let approval) = self { approval } else { nil }
+    }
+
+    /// Whether this edit gives the agent less than it has. Then it does not wait until it is saved.
+    func lowers(_ approval: AgentApproval) -> Bool {
+      guard case .edit(approval.key, let level, let lifetime) = self else { return false }
+      return level.map { !$0.satisfies(approval.level) } == true
+        || (lifetime == .untilQuit && approval.lifetime == .always)
+    }
+
+    /// Whether the user, by saying this later, took back a yes that is not saved yet. A stop leaves
+    /// a permission as it is, because the permission counts again after `letBackIn`.
+    func takesBack(_ yes: Self) -> Bool {
+      switch (self, yes) {
+      case (.turnOff(let profileID), .turnOn(let other)),
+        (.deleteProfile(let profileID), .turnOn(let other)):
+        profileID == other
+      case (.turnOff(let profileID), .allow), (.turnOff(let profileID), .edit),
+        (.deleteProfile(let profileID), .allow), (.deleteProfile(let profileID), .edit):
+        profileID == yes.permission?.profileID
+      case (.forget(let key), .allow), (.forget(let key), .edit): key == yes.permission
+      case (.allow, .allow), (.allow, .edit), (.edit, .allow):
+        permission == yes.permission
+      // An edit of the level and one of the duration both count.
+      case (
+        .edit(let key, let level, let lifetime), .edit(let other, let oldLevel, let oldLifetime)
+      ):
+        key == other && (level != nil || oldLevel == nil)
+          && (lifetime != nil || oldLifetime == nil)
+      case (.stop(let stop), .letBackIn(let key)):
+        stop.peerKey == key.peerKey && stop.profileID == key.profileID
+      case (.turnOffEverywhere, .turnOn), (.turnOffEverywhere, .allow), (.turnOffEverywhere, .edit),
+        (.forgetAll, .allow), (.forgetAll, .edit):
+        true
+      default: false
       }
     }
   }
@@ -152,6 +203,9 @@
       case .allow(let approval):
         apply(.forget(approval.key))
         if isOn(in: approval.profileID) { approvals.append(approval) }
+      case .edit:
+        // The store finds out first whether the permission is still there, and then allows it.
+        break
       case .forget(let key):
         approvals.removeAll { $0.key == key }
       case .forgetAll:

@@ -87,7 +87,8 @@ extension AgentSensitiveActionClassifier {
   private static let rolesThatOnlyOpen: Set<String> = ["tab", "combobox"]
 
   /// A name with more words than this is a title, such as the sender and the subject of a mail. A
-  /// link has no such limit: its long name can hide that it shows only "Pay".
+  /// link is one only if it shows its whole name, because that name can hide that the page shows
+  /// only "Pay".
   private static let maxWordsOfACommand = 6
 
   static func isClosingSign(_ text: String?) -> Bool {
@@ -174,14 +175,23 @@ extension AgentSensitiveActionClassifier {
   private static func nameShowsAnEffect(_ element: AgentElementDescriptor) -> Bool {
     let text = normalizedControlText(element)
     let isLink = AgentListItems.Kind(element) == .link
+    let mayBeATitle = !isLink || element.nameAddsNothing == true
     return text.split(separator: "\n").contains { line in
       let words = AgentEffectWords.words(in: String(line))
-      guard isLink || words.count <= maxWordsOfACommand else {
+      if mayBeATitle && words.count > maxWordsOfACommand {
         return AgentEffectWords.containsVerb(words.prefix(1))
+          || (isLink && namesAHeavyEffect(String(line), words))
       }
       return AgentEffectWords.containsVerb(words) || hasEffectWord(in: String(line))
         || matches(alertDialogAffirmativeRegex, in: String(line))
     }
+  }
+
+  /// Links are commands more often than rows are. So a payment, a deletion or a right given to
+  /// somebody counts anywhere in the name of a link.
+  private static func namesAHeavyEffect(_ line: String, _ words: [String]) -> Bool {
+    AgentEffectWords.containsHeavyVerb(words)
+      || [purchaseCTARegex, deleteCTARegex, oauthConsentCTARegex].contains { matches($0, in: line) }
   }
 
   /// An identifier such as `withdraw` or `confirmBtn` says more than the label "Next". `close` and

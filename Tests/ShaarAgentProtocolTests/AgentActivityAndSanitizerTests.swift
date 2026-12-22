@@ -15,6 +15,7 @@ struct AgentActivityAndSanitizerTests {
         timestamp: Date(timeIntervalSince1970: 1_760_000_000),
         agentID: "agent-example",
         agentDisplayName: "Example Agent",
+        trustTier: .verifiedTeamApp,
         profileID: UUID(),
         action: AgentMethod.open.rawValue,
         originHost: "example.com",
@@ -26,6 +27,17 @@ struct AgentActivityAndSanitizerTests {
       let decoded = try JSONDecoder().decode(AgentActivityRecord.self, from: data)
       #expect(decoded == record)
     }
+  }
+
+  @Test(arguments: ["", #""trustTier":"provenByMagic","#, #""trustTier":7,"#])
+  func activityRecordWithoutAKnownTrustCountsAsUnverified(trust: String) throws {
+    let json = """
+      {\(trust)"action":"open","agentDisplayName":"Example","agentID":"agent",\
+      "id":"\(UUID().uuidString)","outcome":"allowed","timestamp":0}
+      """
+    let record = try JSONDecoder().decode(AgentActivityRecord.self, from: Data(json.utf8))
+    #expect(record.trustTier == .adHocOrUnsigned)
+    #expect(record.action == "open")
   }
 
   @Test func sanitizedOriginHostStripsCredentialsPathsQueriesAndFragments() {

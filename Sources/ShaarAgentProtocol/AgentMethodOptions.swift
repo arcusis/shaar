@@ -18,7 +18,7 @@ extension AgentMethod {
     case .fill: ["tabId", "ref", "snapshotGen", "value"]
     case .press: ["tabId", "ref", "snapshotGen", "key", "modifiers"]
     case .scroll: ["tabId", "ref", "snapshotGen", "direction", "amountPx"]
-    case .wait: ["tabId", "selector", "text", "url", "loadState", "timeoutMs"]
+    case .wait: ["tabId", "text", "url", "loadState", "timeoutMs"]
     case .upload: ["tabId", "ref", "snapshotGen", "paths"]
     case .screenshot: ["tabId", "fullPage"]
     case .downloadsList: ["limit"]

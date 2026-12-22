@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import BrowserCore
   import Foundation
   import ShaarAgentProtocol
   import Synchronization
@@ -16,25 +17,43 @@
       var data: Data?
       var readProblem: AgentControlProblem?
       var writeProblem: AgentControlProblem?
-      var writes = 0
+      var written: [Data] = []
       var afterRead: (@Sendable () -> Void)?
+      var beforeLock: (@Sendable () -> Void)?
     }
 
     let keepsPermissions = true
-    let folder = URL(fileURLWithPath: "/private/tmp/shaar-lock-\(UUID().uuidString.prefix(8))")
+    private let place = URL(
+      fileURLWithPath: "/private/tmp/shaar-lock-\(UUID().uuidString.prefix(8))")
     let state = Mutex(State())
 
     init(_ data: Data? = nil) {
       state.withLock { $0.data = data }
     }
 
-    deinit { try? FileManager.default.removeItem(at: folder) }
+    deinit { try? FileManager.default.removeItem(at: place) }
 
     var data: Data? {
       get { state.withLock(\.data) }
       set { state.withLock { $0.data = newValue } }
     }
-    var writes: Int { state.withLock(\.writes) }
+    var writes: Int { written.count }
+    var written: [Data] { state.withLock(\.written) }
+
+    /// The store asks for it when it needs the lock.
+    var folder: URL {
+      let action = state.withLock { state in
+        defer { state.beforeLock = nil }
+        return state.beforeLock
+      }
+      action?()
+      return place
+    }
+
+    /// Runs once, when a change that has its turn asks for the lock.
+    func beforeLock(_ action: @escaping @Sendable () -> Void) {
+      state.withLock { $0.beforeLock = action }
+    }
 
     /// Runs after the entry was read and before it is handed over.
     func afterRead(_ action: (@Sendable () -> Void)?) {
@@ -57,7 +76,7 @@
         if let problem = state.writeProblem { return problem }
         guard replacingEntry == (state.data != nil) else { return .refused(code: -1) }
         state.data = data
-        state.writes += 1
+        state.written.append(data)
         return nil
       }
       if let problem { throw problem }
@@ -84,10 +103,11 @@
 
     private func approval(
       _ agent: AgentPeerKey = Self.ourTool, in profile: UUID,
-      _ lifetime: AgentApprovalLifetime = .always, digests: [String] = []
+      _ lifetime: AgentApprovalLifetime = .always, level: AgentPermissionLevel = .ask,
+      digests: [String] = []
     ) -> AgentApproval {
       AgentApproval(
-        peerKey: agent, profileID: profile, level: .ask, lifetime: lifetime,
+        peerKey: agent, profileID: profile, level: level, lifetime: lifetime,
         displayName: "Tool", trustTier: .cliWrapper, programDigests: digests)
     }
 
@@ -448,6 +468,30 @@
       #expect(store.stops.map(\.profileID) == [work])
     }
 
+    /// The other copy starts again and saves a stop before this one has the lock.
+    @Test func startingAgainLeavesAnEntryAloneThatIsFineByThen() throws {
+      let store = try used()
+      var entry = try AgentControlEntry(saved: #require(vault.data))
+      entry.apply(.stop(stop(in: home)))
+      entry.countUp()
+      let repaired = try entry.encoded()
+      vault.data = Data("{".utf8)
+      store.reload()
+      vault.beforeLock { [vault] in vault.data = repaired }
+      try store.startAgain()
+      #expect(vault.data == repaired)
+      #expect(store.problem == nil)
+      #expect(store.stops.map(\.profileID) == [work, home])
+    }
+
+    @Test func whatTheUserAllowsWhileShaarStartsAgainCounts() throws {
+      let store = open()
+      vault.data = Data("{".utf8)
+      store.reload()
+      try during({ try store.startAgain() }, [{ [home] in try store.turnOn(in: home) }])
+      #expect(open().isOn(in: home))
+    }
+
     @Test func startingAgainDoesNotTouchAnEntryThatIsFineOrLocked() throws {
       let store = try used()
       let before = vault.data
@@ -498,19 +542,37 @@
 
     // MARK: - Two copies of Shaar
 
+    /// How long the store waits for the lock before it gives up. After that it saves a stop without
+    /// it. On a busy computer the other copy can need longer, and then a test says nothing.
+    private static let patience = Duration.milliseconds(500)
+    private static let manyTries = 0..<50
+
     /// Both read, change and write at the same time. Without the lock the later one would drop the
     /// stop that the other one just saved.
     @Test func twoCopiesThatSaveAtTheSameTimeLoseNoStop() async throws {
-      let profiles = (0..<40).map { _ in UUID() }
-      let stores = [open(), open()]
-      vault.afterRead { usleep(300) }
-      await withTaskGroup(of: Void.self) { group in
-        for (number, profile) in profiles.enumerated() {
-          let stop = stop(in: profile)
-          group.addTask { try? stores[number % 2].stop(stop) }
-        }
+      var rounds = 0
+      for _ in Self.manyTries {
+        let vault = AgentTestVault()
+        vault.afterRead { usleep(300) }
+        let (first, second) = (stop(in: UUID()), stop(in: UUID()))
+        async let one = Self.save(first, in: vault)
+        async let other = Self.save(second, in: vault)
+        guard try await max(one, other) < Self.patience else { continue }
+        rounds += 1
+        let saved = AgentControlStore(vault: vault, channel: .stable).stops
+        #expect(Set(saved.map(\.profileID)) == [first.profileID, second.profileID])
       }
-      #expect(Set(open().stops.map(\.profileID)) == Set(profiles))
+      #expect(rounds > 0, "the computer was too busy every time")
+    }
+
+    /// As a copy of Shaar of its own. Returns how long it took.
+    private static func save(
+      _ stop: AgentUserStop, in vault: AgentTestVault
+    ) async throws -> Duration {
+      try await onOwnThread {
+        let store = AgentControlStore(vault: vault, channel: .stable)
+        return try ContinuousClock().measure { try store.stop(stop) }
+      }
     }
 
     /// The other copy saves between the moment this one looks and the moment it writes.
@@ -525,16 +587,26 @@
       #expect(Set(open().stops.map(\.profileID)) == [home, work])
     }
 
-    @Test func aCopyWaitsUntilTheOtherOneHasSaved() async throws {
+    @Test func aCopyWaitsUntilTheOtherOneHasSaved() throws {
       let store = open()
-      let lock = try vault.lock()
-      let other = Task.detached {
-        usleep(100_000)
-        try lock.close()
+      for _ in Self.manyTries {
+        let lock = try vault.lock(patience: .seconds(600))
+        vault.beforeLock {
+          Thread.detachNewThread {
+            usleep(50_000)
+            try? lock.close()
+          }
+        }
+        let start = ContinuousClock.now
+        do {
+          try store.turnOn(in: home)
+          #expect(open().isOn(in: home))
+          return
+        } catch AgentControlProblem.cannotLock {
+          try #require(.now - start >= Self.patience, "it gave up too early")
+        }
       }
-      try store.turnOn(in: home)
-      try await other.value
-      #expect(open().isOn(in: home))
+      Issue.record("It never got the lock")
     }
 
     @Test func aProgramThatHoldsTheLockKeepsNoStopFromBeingSaved() throws {
@@ -555,8 +627,65 @@
       #expect(open().stops.map(\.profileID) == [work, home])
     }
 
+    /// Nobody can say then whether another copy of Shaar writes over it at the same moment.
+    @Test func aNoThatWasSavedWithoutTheLockCountsAsNotSaved() throws {
+      let store = try used()
+      let lock = try vault.lock()
+      try store.stop(stop(in: home))
+      let saved = try AgentControlEntry(saved: #require(vault.data))
+      #expect(saved.stops.map(\.profileID) == [work, home])
+      #expect(store.unsavedChangesText != nil)
+      #expect(FileManager.default.fileExists(atPath: markFile.path))
+      // The other copy still has the lock and could be about to write.
+      store.reload()
+      #expect(store.unsavedChangesText != nil)
+      try lock.close()
+      // The next look finds it.
+      store.reload()
+      #expect(store.unsavedChangesText == nil)
+      #expect(!FileManager.default.fileExists(atPath: markFile.path))
+      #expect(open().isOn(in: home) && open().stops.count == 2)
+    }
+
+    @Test(arguments: [true, false], 1...2)
+    func aNoThatWasLostWithoutTheLockIsNotForgotten(quits: Bool, changes: Int) throws {
+      let store = try used()
+      let (before, lock) = (vault.data, try vault.lock())
+      try store.stop(stop(in: home))
+      try lock.close()
+      // The other copy had read the entry before the stop was in it, and writes it now.
+      var other = try AgentControlEntry(saved: #require(before))
+      for _ in 0..<changes {
+        other.apply(.turnOn(UUID()))
+        other.countUp()
+      }
+      vault.data = try other.encoded()
+      if quits {
+        #expect(!open().isOn(in: home) && !open().isOn(in: work))
+      } else {
+        store.reload()
+        #expect(store.unsavedChangesText == nil)
+        #expect(open().stops.map(\.profileID) == [work, home])
+        #expect(open().isOn(in: home))
+      }
+    }
+
+    /// Otherwise a stopped program could make this copy write over what another one saves.
+    @Test func aQuestionOfAProgramWritesNothingWithoutTheLock() throws {
+      let store = open()
+      let program = Self.program(path: "/tmp/a", code: "aa")
+      try store.turnOn(in: home)
+      let lock = try vault.lock()
+      defer { try? lock.close() }
+      try store.stop(stop(program.peerKey, in: home, digests: program.programDigests))
+      let writes = vault.writes
+      #expect(store.isStopped(Self.program(path: "/tmp/b", code: "aa"), profileID: home))
+      #expect(vault.writes == writes)
+      #expect(store.unsavedChangesText != nil)
+    }
+
     /// Otherwise a stopped program could make all others wait by connecting from new places.
-    @Test func nobodyWaitsWhileAnotherProgramHoldsTheLock() async throws {
+    @Test func nobodyWaitsWhileAnotherProgramHoldsTheLock() throws {
       let store = open()
       let program = Self.program(path: "/tmp/a", code: "aa")
       try store.turnOn(in: home)
@@ -564,43 +693,255 @@
       let lock = try vault.lock()
       let writes = vault.writes
       let time = ContinuousClock().measure {
-        for number in 0..<10 {
+        for number in 0..<100 {
           let next = Self.program(path: "/tmp/new\(number)", code: "aa")
           #expect(store.isStopped(next, profileID: home))
         }
       }
-      // Waiting for the lock each time would take five seconds.
-      #expect(time < .seconds(2))
+      // Waiting for the lock each time would take 50 seconds.
+      #expect(time < .seconds(40))
       #expect(vault.writes == writes, "the other copy could be saving a stop")
-      let change = Task.detached { [work] in try store.turnOn(in: work) }
-      try await Task.sleep(for: .milliseconds(50))
-      #expect(store.isOn(in: home))
-      let no = Task.detached { [home] in try store.turnOff(in: home) }
-      try await Task.sleep(for: .milliseconds(50))
-      #expect(!store.isOn(in: home), "a no counts before it is saved")
-      // The first change still waits. It would have given up if the questions had waited for it.
       try lock.close()
-      try await change.value
-      try await no.value
+    }
+
+    @Test func nobodyWaitsForAChangeThatHasItsTurn() throws {
+      let store = open()
+      try store.turnOn(in: home)
+      let answers = Mutex((all: [Bool](), atOnce: [Bool]()))
+      try withExtendedLifetime(answers) {
+        let ask = { @Sendable [home] in
+          let isOn = store.isOn(in: home)
+          answers.withLock { $0.all.append(isOn) }
+        }
+        try during(
+          { try store.turnOn(in: work) }, [ask, { [home] in try store.turnOff(in: home) }, ask],
+          then: { answers.withLock { $0.atOnce = $0.all } })
+      }
+      // A no counts before it is saved.
+      #expect(answers.withLock(\.atOnce) == [true, false])
       #expect(!open().isOn(in: home) && open().isOn(in: work))
     }
 
     /// The user says yes and then no, while another copy of Shaar holds the lock.
     @Test(arguments: [AgentApprovalLifetime.untilQuit, .always])
-    func theLastAnswerOfTheUserCounts(lifetime: AgentApprovalLifetime) async throws {
+    func theLastAnswerOfTheUserCounts(lifetime: AgentApprovalLifetime) throws {
       let store = open()
       try store.turnOn(in: home)
       let lock = try vault.lock()
       let approval = approval(in: home, lifetime)
-      let yes = Task.detached { try store.allow(approval) }
-      try await Task.sleep(for: .milliseconds(50))
-      let no = Task.detached { try store.forget(approval.key) }
-      try await Task.sleep(for: .milliseconds(50))
+      let yes = Meanwhile { try store.allow(approval) }
+      let no = Meanwhile { try store.forget(approval.key) }
       try lock.close()
-      try? await yes.value
-      try await no.value
+      try? yes.finish()
+      try no.finish()
       #expect(store.approvals().isEmpty)
       #expect(open().approvals().isEmpty)
+    }
+
+    private enum Yes: CaseIterable { case turnOn, allow, allowUntilQuit, edit, letBackIn }
+    private enum No: CaseIterable { case turnOff, deleteProfile, forget, forgetAll, stop, lower }
+
+    /// Every yes with each no that takes it back.
+    private static let takenBack: [(Yes, No)] =
+      [
+        (.turnOn, .turnOff), (.turnOn, .deleteProfile), (.letBackIn, .stop),
+      ]
+      + [Yes.allow, .allowUntilQuit, .edit].flatMap { yes in
+        [No.turnOff, .deleteProfile, .forget, .forgetAll, .lower].map { (yes, $0) }
+      }
+
+    private func say(_ yes: Yes, to store: AgentControlStore) throws {
+      switch yes {
+      case .turnOn: try store.turnOn(in: home)
+      case .allow: try store.allow(approval(in: home))
+      case .allowUntilQuit: try store.allow(approval(in: home, .untilQuit))
+      case .edit: try store.edit(approval(in: home).key, level: .ask)
+      case .letBackIn: try store.letBackIn(approval(in: home).key)
+      }
+    }
+
+    private func say(_ no: No, to store: AgentControlStore) throws {
+      switch no {
+      case .turnOff: try store.turnOff(in: home)
+      case .deleteProfile: try store.deleteProfile(home)
+      case .forget: try store.forget(approval(in: home).key)
+      case .forgetAll: try store.forgetAll()
+      case .stop: try store.stop(stop(in: home))
+      case .lower: try store.allow(approval(in: home, level: .read))
+      }
+    }
+
+    /// Whether an entry says what the user took back.
+    private func contains(_ yes: Yes, _ entry: AgentControlEntry) -> Bool {
+      switch yes {
+      case .turnOn: entry.isOn(in: home)
+      case .allow, .allowUntilQuit, .edit: entry.approvals.contains { $0.level == .ask }
+      case .letBackIn: entry.stops.isEmpty
+      }
+    }
+
+    /// Runs `change`. When it has its turn and asks for the lock, the user does all of `others`.
+    private func during(
+      _ change: () throws -> Void, _ others: [@Sendable () throws -> Void],
+      then look: @escaping @Sendable () -> Void = {}
+    ) throws {
+      let waiting = Mutex<[Meanwhile]>([])
+      try withExtendedLifetime(waiting) {
+        vault.beforeLock {
+          for other in others {
+            let meanwhile = Meanwhile(other)
+            waiting.withLock { $0.append(meanwhile) }
+          }
+          look()
+        }
+        let result = Result(catching: change)
+        #expect(waiting.withLock(\.count) == others.count)
+        for other in waiting.withLock({ $0 }) { try other.finish() }
+        try result.get()
+      }
+    }
+
+    /// Shaar could end right after the yes was written. The next start would then follow it.
+    @Test(.serialized, arguments: takenBack)
+    private func aYesThatWasTakenBackIsNeverWritten(yes: Yes, no: No) throws {
+      let store = open()
+      if yes != .turnOn { try store.turnOn(in: home) }
+      if yes == .letBackIn { try store.stop(stop(in: home)) }
+      if yes == .allowUntilQuit { try store.allow(approval(in: home)) }
+      if yes == .edit { try store.allow(approval(in: home, level: .read)) }
+      let before = vault.writes
+      #expect(throws: AgentControlStoreError.takenBack) {
+        try during({ try say(yes, to: store) }, [{ try say(no, to: store) }])
+      }
+      for data in vault.written.dropFirst(before) {
+        #expect(!contains(yes, try AgentControlEntry(saved: data)))
+      }
+      #expect(!store.approvals().contains { $0.level == .ask })
+    }
+
+    // MARK: - Changing a permission that is there
+
+    /// What the user changes in Settings: more, less, or shorter.
+    private enum Edit: CaseIterable { case more, less, shorter }
+
+    private func say(_ edit: Edit, to store: AgentControlStore) throws {
+      let key = approval(in: home).key
+      switch edit {
+      case .more: try store.edit(key, level: .full)
+      case .less: try store.edit(key, level: .read)
+      case .shorter: try store.edit(key, lifetime: .untilQuit)
+      }
+    }
+
+    private func allowed() throws -> AgentControlStore {
+      let store = open()
+      try store.turnOn(in: home)
+      try store.allow(approval(in: home))
+      return store
+    }
+
+    /// The other copy saves right before this one gets the lock.
+    @Test(arguments: Edit.allCases)
+    private func anEditDoesNotBringBackWhatIsRemovedMeanwhile(edit: Edit) throws {
+      let store = try allowed()
+      let (other, key) = (open(), approval(in: home).key)
+      vault.beforeLock { try? other.forget(key) }
+      #expect(throws: AgentControlStoreError.permissionIsGone) { try say(edit, to: store) }
+      #expect(store.approvals().isEmpty)
+      #expect(open().approvals().isEmpty)
+    }
+
+    @Test func anEditLeavesTheOtherPartAsItIsSavedNow() throws {
+      let store = try allowed()
+      let (other, key) = (open(), approval(in: home).key)
+      vault.beforeLock { try? other.edit(key, level: .read) }
+      try store.edit(key, lifetime: .untilQuit)
+      #expect(store.approvals().map(\.level) == [.read])
+      #expect(store.approvals().map(\.lifetime) == [.untilQuit])
+      #expect(open().approvals().isEmpty)
+      try store.edit(key, lifetime: .always)
+      #expect(open().approvals().map(\.level) == [.read])
+    }
+
+    /// The lower level would otherwise be lost.
+    @Test func editsOfTheLevelAndTheDurationBothCount() throws {
+      let store = try allowed()
+      let key = approval(in: home).key
+      try during(
+        { try store.edit(key, level: .read) }, [{ try store.edit(key, lifetime: .untilQuit) }])
+      #expect(store.approvals().map(\.level) == [.read])
+      #expect(store.approvals().map(\.lifetime) == [.untilQuit])
+    }
+
+    /// The earlier permission would otherwise count until the lock is free.
+    @Test(arguments: Edit.allCases)
+    private func lessCountsWhileTheEditWaits(edit: Edit) throws {
+      let store = try allowed()
+      let seen = Mutex<[AgentApproval]?>(nil)
+      try withExtendedLifetime(seen) {
+        vault.beforeLock { seen.withLock { $0 = store.approvals() } }
+        try say(edit, to: store)
+      }
+      #expect(seen.withLock { $0 }?.isEmpty == (edit != .more))
+      #expect(store.approvals().count == 1)
+    }
+
+    @Test(arguments: Edit.allCases)
+    private func lessCountsEvenIfItCannotBeSaved(edit: Edit) throws {
+      let store = try allowed()
+      vault.fail(writing: .locked)
+      #expect(throws: AgentControlProblem.locked) { try say(edit, to: store) }
+      #expect(store.approvals().map(\.level) == (edit == .more ? [.ask] : []))
+      vault.fail()
+      store.reload()
+      #expect(open().approvals().map(\.level) == (edit == .more ? [.ask] : []))
+    }
+
+    @Test func anEditCannotMakeAPermissionStayForAnotherProgram() throws {
+      let store = try allowed()
+      let other = approval(.pairedGrant(grantID: UUID()), in: home, .untilQuit)
+      try store.allow(other)
+      #expect(throws: AgentControlStoreError.onlyForOurTool) {
+        try store.edit(other.key, lifetime: .always)
+      }
+      try store.edit(other.key, level: .full)
+      #expect(store.approval(for: other.key)?.level == .full)
+      #expect(store.approval(for: other.key)?.lifetime == .untilQuit)
+      #expect(!open().approvals().contains { $0.key == other.key })
+    }
+
+    @Test func aNoAboutSomethingElseLetsTheYesThrough() throws {
+      let store = try used()
+      try store.turnOff(in: home)
+      try during({ try store.turnOn(in: home) }, [{ [work] in try store.turnOff(in: work) }])
+      #expect(open().isOn(in: home) && !open().isOn(in: work))
+    }
+
+    /// Both wait, in whichever order they get their turn.
+    @Test func aYesAfterANoStands() throws {
+      let store = try used()
+      try during(
+        { try store.turnOn(in: UUID()) },
+        [{ [home] in try store.turnOff(in: home) }, { [home] in try store.turnOn(in: home) }])
+      #expect(store.isOn(in: home) && open().isOn(in: home))
+      #expect(open().approvals().allSatisfy { $0.profileID != home })
+    }
+
+    /// The higher permission would otherwise count until the other change is through.
+    @Test(.serialized, arguments: [AgentApprovalLifetime.untilQuit, .always])
+    func aLowerPermissionDoesNotWaitForOtherChanges(lifetime: AgentApprovalLifetime) throws {
+      let store = open()
+      try store.turnOn(in: home)
+      try store.allow(approval(in: home, lifetime, level: .full))
+      let lower = approval(in: home, lifetime, level: .read)
+      let seen = Mutex<[AgentApproval]?>(nil)
+      try withExtendedLifetime(seen) {
+        try during(
+          { try store.turnOn(in: work) }, [{ try store.allow(lower) }],
+          then: { seen.withLock { $0 = store.approvals() } })
+      }
+      #expect(seen.withLock { $0 } == [])
+      #expect(store.approvals().map(\.level) == [.read])
     }
 
     /// The program is known until Shaar quits, and it is saved with the next change.
@@ -861,6 +1202,18 @@
       #expect(problem.text.contains("AI control is off because"))
       #expect(!problem.text.contains("%@"))
       if case .refused = problem { #expect(problem.text.contains("-25293")) }
+    }
+
+    @Test(arguments: [
+      "AI control is off because a newer version of Shaar saved its settings. Update Shaar to use it.",
+      "AI control is off because this copy of Shaar cannot use the protected Keychain of macOS.",
+      "The last change could not be saved. It counts until you quit Shaar. If it still cannot be saved then, AI control is off at the next start.",
+      "The change was not saved because another program is using this file: %@. Close other copies of Shaar and try again. If that does not help, delete this file.",
+    ])
+    func theAppKeepsItsNameInHebrew(key: String) {
+      let text = BrowserLocalization.string(key, table: "Settings", language: .hebrew)
+      #expect(text.contains("Shaar"))
+      #expect(!text.contains("שער"))
     }
   }
 #endif

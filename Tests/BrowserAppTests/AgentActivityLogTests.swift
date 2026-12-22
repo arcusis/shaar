@@ -38,11 +38,12 @@
 
     private static func record(
       _ action: String = "open", profile: UUID? = nil, site: String? = "example.test",
-      error: AgentErrorCode? = nil
+      error: AgentErrorCode? = nil, trust: AgentTrustTier = .verifiedTeamApp
     ) -> AgentActivityRecord {
       AgentActivityRecord(
         timestamp: Date(timeIntervalSince1970: 1_700_000_000), agentID: "agent",
-        agentDisplayName: "Example", profileID: profile, action: action, originHost: site,
+        agentDisplayName: "Example", trustTier: trust, profileID: profile, action: action,
+        originHost: site,
         outcome: error == nil ? .allowed : .blocked, errorCode: error, durationMs: 3)
     }
 
@@ -59,6 +60,13 @@
       #expect(try place.log.records(limit: 0).isEmpty)
       // Another Shaar later reads the same.
       #expect(try AgentActivityLog(folder: place.folder).records() == written)
+    }
+
+    @Test func theTrustOfThatTimeIsKept() throws {
+      let place = try Place()
+      let tiers = [AgentTrustTier.verifiedTeamApp, .adHocOrUnsigned, .cliWrapper]
+      for tier in tiers { try place.log.append(Self.record(trust: tier)) }
+      #expect(try place.log.records().map(\.trustTier) == tiers)
     }
 
     @Test func onlyTheUserCanReadIt() throws {

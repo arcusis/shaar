@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -60,9 +61,7 @@ struct PinnedTabRecoveryTests {
     defer { engine.suspensionTask?.cancel() }
     store.library.onLoad = nil
     engine.reconcile()
-    for _ in 0..<100 where runtime.opened.isEmpty {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { !runtime.opened.isEmpty })
     #expect(engine.liveTabs.contains(tab.id))
     #expect(runtime.windowID(forTabID: tab.id.uuidString) == engine.windowID)
     #expect(
@@ -118,9 +117,7 @@ struct PinnedTabRecoveryTests {
     defer { engine.suspensionTask?.cancel() }
     store.library.onLoad = nil
     engine.reconcile()
-    for _ in 0..<100 where runtime.opened.isEmpty {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { !runtime.opened.isEmpty })
     #expect(engine.notice == ShellL10n.string("This tab could not be opened. Try reloading it."))
     #expect(runtime.opened == [tab.id.uuidString])
     #expect(store.session.selectedPage?.tab == tab)
@@ -160,9 +157,7 @@ struct PinnedTabRecoveryTests {
     defer { engine.suspensionTask?.cancel() }
     store.library.onLoad = nil
     engine.reconcile()
-    for _ in 0..<100 where runtime.opened.isEmpty {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { !runtime.opened.isEmpty })
     runtime.rejectReload = true
     runtime.onRendererGone?(
       tab.id.uuidString, store.session.selectedSpace.profileID.uuidString, "renderer_gone", 0)
@@ -170,9 +165,7 @@ struct PinnedTabRecoveryTests {
     #expect(store.reloadFailedPage(failure.id))
     #expect(runtime.reloaded == [tab.id.uuidString])
     #expect(!engine.liveTabs.contains(tab.id))
-    for _ in 0..<100 where runtime.opened.count < 2 {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { runtime.opened.count >= 2 })
     #expect(runtime.opened == [tab.id.uuidString, tab.id.uuidString])
     #expect(engine.liveTabs.contains(tab.id))
     #expect(store.session.selectedPage?.tab == tab)
@@ -203,9 +196,7 @@ struct PinnedTabRecoveryTests {
     defer { engine.suspensionTask?.cancel() }
     store.library.onLoad = nil
     engine.reconcile()
-    for _ in 0..<100 where runtime.opened.isEmpty {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { !runtime.opened.isEmpty })
     runtime.destroy(tab.id)
     let failure = try #require(store.rendererFailures[tab.id])
     runtime.windowOpen = false
@@ -229,9 +220,7 @@ struct PinnedTabRecoveryTests {
     var lost = 0
     engine.onNativeWindowLost = { lost += 1 }
     engine.reconcile()
-    for _ in 0..<100 where runtime.opened.isEmpty {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { !runtime.opened.isEmpty })
     #expect(engine.notice != nil)
     #expect(!engine.liveTabs.contains(tab.id))
     #expect(lost == 0)
@@ -251,9 +240,7 @@ struct PinnedTabRecoveryTests {
     defer { engine.suspensionTask?.cancel() }
     store.library.onLoad = nil
     engine.reconcile()
-    for _ in 0..<100 where runtime.opened.isEmpty {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { !runtime.opened.isEmpty })
     #expect(runtime.opened == [tab.id.uuidString])
     runtime.destroy(tab.id)
     #expect(store.session.selectedPage?.tab == tab)

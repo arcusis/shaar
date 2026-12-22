@@ -17,30 +17,18 @@ shown by the unit-test job that only the full pipeline runs.
 """
 
 import argparse
-import json
 import re
 import subprocess
 
+from ci_support import github_api as api
+
 
 SWIFT_SECURITY_EVENTS = ("schedule", "workflow_dispatch", "push")
-API_TIMEOUT_SECONDS = 60
 SOURCE_CHECKS = "source-checks.yml"
 SOURCE_CHECKS_GATE = "CI required"
 # Present only when the full native pipeline ran in that run.
 FULL_PIPELINE_JOB = "Build and unit tests / Swift build and unit tests"
 QUEUE_BRANCH = re.compile(r"gh-readonly-queue/production/pr-[0-9]+-[0-9a-f]{40}")
-
-
-def api(path: str) -> dict | list:
-    try:
-        response = subprocess.check_output(
-            ["gh", "api", path], text=True, timeout=API_TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired as error:
-        raise ValueError(f"GitHub API request timed out after {API_TIMEOUT_SECONDS}s: {path}") from error
-    try:
-        return json.loads(response)
-    except json.JSONDecodeError as error:
-        raise ValueError(f"GitHub API returned invalid JSON for {path}: {error}") from error
 
 
 def production_runs(document: dict, revision: str, events: tuple[str, ...] = ("push",)) -> list[dict]:

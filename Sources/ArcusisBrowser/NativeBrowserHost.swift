@@ -77,10 +77,13 @@ final class NativeBrowserContext {
   let engine: BrowserEngine
   let hosting: NSHostingView<BrowserWindow>
   let contentView: NSView
-  let htmlFullscreen = HTMLFullscreenPresentation()
+  var htmlFullscreen: any HTMLFullscreenPresenting = HTMLFullscreenPresentation()
+  let pageWindows: FullscreenPageWindows
   var observers: [NSObjectProtocol] = []
   var windowPresenceObservers: WindowPresenceObservers?
   var geometryTask: Task<Void, Never>?
+  /// False for a window that a page opened without a user gesture, until the user goes there.
+  var mayTakeKeyboard = true
 
   init(
     id: UUID, nativeID: String, window: NSWindow, store: BrowserStore, engine: BrowserEngine,
@@ -93,6 +96,7 @@ final class NativeBrowserContext {
     self.engine = engine
     self.hosting = hosting
     self.contentView = contentView
+    pageWindows = FullscreenPageWindows(store: store, engine: engine)
   }
 }
 
@@ -114,6 +118,7 @@ final class NativeBrowserHost:
   private let usesPrimaryWindow: Bool
   private let keyWindow: () -> NSWindow?
   private let floatingPages = FloatingPageWindows()
+  private let locationQuestion = LocationQuestion()
   private let screens: () -> [NSRect]
   private let runOpenFilePanel: (NSOpenPanel) -> NSApplication.ModalResponse
   private let deferReveal: (@escaping () -> Void) -> Void
@@ -167,7 +172,7 @@ final class NativeBrowserHost:
     sharedExtensions: SharedExtensionSettingsModel? = nil,
     presentation: Presentation = .visible, usesPrimaryWindow: Bool = true,
     firstRunMarker: URL? = nil,
-    keyWindow: @escaping () -> NSWindow? = { NSApp.keyWindow ?? NSApp.mainWindow },
+    keyWindow: @escaping () -> NSWindow? = { NSApp?.keyWindow ?? NSApp?.mainWindow },
     screens: @escaping () -> [NSRect] = { NSScreen.screens.map(\.visibleFrame) },
     runOpenFilePanel: @escaping (NSOpenPanel) -> NSApplication.ModalResponse = { $0.runModal() },
     savePromptKinds: @escaping SavePromptKindsProvider = {
@@ -177,7 +182,7 @@ final class NativeBrowserHost:
       LaunchExperience.shared.deferReveal($0)
     },
     presentFirstRunSetup: @escaping (FirstRunSetupWindow) -> Void = { $0.show() },
-    isAppActive: @escaping () -> Bool = { NSApp.isActive },
+    isAppActive: @escaping () -> Bool = { NSApp?.isActive ?? false },
     skipLaunchAnimation: @escaping () -> Void = { LaunchExperience.shared.skip() }
   ) {
     self.events = events
@@ -245,9 +250,15 @@ final class NativeBrowserHost:
     }
   }
 
-  /// The window that browser commands act on: the key window, or the owner of a key
-  /// picture-in-picture window.
-  private var commandWindow: NSWindow? { floatingPages.commandWindow(for: keyWindow()) }
+  /// The window that browser commands act on: the key window, or the browser window behind a key
+  /// picture-in-picture window or a page's own fullscreen window.
+  private var commandWindow: NSWindow? {
+    guard let window = floatingPages.commandWindow(for: keyWindow()) else { return nil }
+    let owner =
+      contexts.values.first { $0.htmlFullscreen.pageWindow === window }?.window
+      ?? miniWindows.values.first { $0.htmlFullscreen.pageWindow === window }?.window
+    return owner ?? window
+  }
 
   private var floatingPageOwners: [FloatingPageWindows.Owner] {
     func owner(_ window: NSWindow, _ store: BrowserStore, _ engine: BrowserEngine?)
@@ -490,6 +501,7 @@ final class NativeBrowserHost:
     installMenus()
     if presentation == .visible {
       floatingPages.start()
+      locationQuestion.start()
       awaitingWorkspaceReveal = true
       let showBrowserWindows = { [weak self] in
         guard let self, !self.events.runtime.isQuitting, !self.events.router.isQuitting else {
@@ -616,10 +628,8 @@ final class NativeBrowserHost:
     if command == .newMiniWindow {
       return privateHost?.hasActiveWindow != true && miniWindowTarget != nil
     }
-    if command == .fullScreen, let mini = activeMiniWindow {
-      return MiniBrowserWindow.fullscreenExit(
-        in: mini.store, hasAttachedSheet: mini.window.attachedSheet != nil) != nil
-    }
+    if activeMiniWindow?.fullscreenExit(for: command) != nil { return true }
+    if command == .fullScreen, activeMiniWindow != nil { return false }
     if command == .nextWindow || command == .previousWindow {
       return Self.cycledWindow(
         from: keyWindow(), among: NSApp.windows.filter(\.isVisible),
@@ -755,11 +765,8 @@ final class NativeBrowserHost:
     }
     if performAppCommand(command) { return }
     bringFloatingOwnerForward()
-    if command == .fullScreen, let mini = activeMiniWindow {
-      MiniBrowserWindow.fullscreenExit(
-        in: mini.store, hasAttachedSheet: mini.window.attachedSheet != nil)?()
-      return
-    }
+    if let context = activeContext, leavePageFullscreen(for: command, in: context) { return }
+    if let exit = activeMiniWindow?.fullscreenExit(for: command) { return exit() }
     if privateHost?.hasActiveWindow == true {
       privateHost?.perform(command)
       return
@@ -782,6 +789,32 @@ final class NativeBrowserHost:
     }
     guard let context = activeContext else { return }
     perform(command, in: context)
+  }
+
+  /// Commands for the page itself. They work while it is in its own fullscreen window.
+  private static let fullscreenPageCommands: Set<BrowserMenuCommand> = [
+    .back, .forward, .reload, .hardReload, .stopLoading, .zoomIn, .zoomOut, .actualSize,
+    .fullScreen,
+  ]
+
+  /// Returns true when the command has to end a page's fullscreen, alone or before it runs (#4094).
+  private func leavePageFullscreen(
+    for command: BrowserMenuCommand, in context: NativeBrowserContext
+  ) -> Bool {
+    guard let fullscreen = context.htmlFullscreen as? HTMLFullscreenWindowController,
+      context.store.isHTMLFullscreen || fullscreen.pageWindow != nil
+    else { return false }
+    if command == .closeTab || command == .closeWindow {
+      context.store.exitHTMLFullscreen()
+      return true
+    }
+    // The browser window is behind the fullscreen one, so what a command shows there stays unseen.
+    guard fullscreen.pageWindow != nil, !Self.fullscreenPageCommands.contains(command) else {
+      return false
+    }
+    context.store.exitHTMLFullscreen()
+    fullscreen.whenPageIsBack { [weak self] in self?.perform(command) }
+    return true
   }
 
   /// Runs app-wide commands; returns false for commands that belong to a window.
@@ -1214,6 +1247,7 @@ final class NativeBrowserHost:
     if let shortcutMonitor { NSEvent.removeMonitor(shortcutMonitor) }
     shortcutMonitor = nil
     floatingPages.stop()
+    locationQuestion.stop()
     privateHost?.detach()
     privateHost = nil
     profileOnboarding?.model.cancel()
@@ -1588,6 +1622,7 @@ final class NativeBrowserHost:
         events: events, target: target.store, targetWindow: target.window, url: url,
         destination: destination, presentsWindow: presentation == .visible,
         showWindowOnInit: !awaitingWorkspaceReveal,
+        separatesFullscreenWindow: FullscreenPageWindows.areEnabled(for: events.runtime),
         savePromptKinds: savePromptKinds)
       let id = mini.engine.windowID
       miniWindows[id] = mini
@@ -1684,7 +1719,14 @@ final class NativeBrowserHost:
         await sharedExtensions.reconcile(profileID: profileID)
       }
     }
+    context.pageWindows.onKey = { [weak self] in
+      guard let self else { return }
+      do { try self.workspace.focusWindow(id) } catch { self.report(error) }
+    }
     if presentation == .visible {
+      if FullscreenPageWindows.areEnabled(for: events.runtime) {
+        context.htmlFullscreen = HTMLFullscreenWindowController(host: context.pageWindows.host)
+      }
       context.htmlFullscreen.attach(to: window)
       store.bindHTMLFullscreen(context.htmlFullscreen)
     }
@@ -1711,7 +1753,7 @@ final class NativeBrowserHost:
     if let requestedProfileID = UUID(uuidString: profile),
       let flow = accountSignIns.values.first(where: { $0.profileID == requestedProfileID })
     {
-      return flow.requestedWindow(type: type)
+      return flow.requestedWindow(type: type, userGesture: userGesture)
     }
     guard started, !events.runtime.isQuitting, ["normal", "popup", "app"].contains(type),
       let profileID = UUID(uuidString: profile),
@@ -1736,6 +1778,7 @@ final class NativeBrowserHost:
       // to this empty host only after the synchronous factory returns.
       try attach(id, source: source?.window.frame, reconcile: false, popupBounds: bounds)
       let context = contexts[id]!
+      context.mayTakeKeyboard = userGesture
       engineRequestedWindows.insert(context.nativeID)
       authoredPopupWindows.insert(context.nativeID)
       DispatchQueue.main.async { [weak self, weak context] in
@@ -1746,7 +1789,7 @@ final class NativeBrowserHost:
         }
         context.engine.reconcile()
         if self.presentation == .visible {
-          context.window.makeKeyAndOrderFront(nil)
+          context.window.showForPage(givingKeyboard: context.mayTakeKeyboard)
         }
       }
       return context.nativeID
@@ -1798,7 +1841,7 @@ final class NativeBrowserHost:
         let context = self.contexts.values.first(where: { $0.nativeID == nativeID }),
         !context.engine.isClosed
       else { return }
-      if active { context.window.makeKeyAndOrderFront(nil) } else { context.window.orderFront(nil) }
+      context.window.showForPage(givingKeyboard: active && context.mayTakeKeyboard)
     }
   }
 
@@ -1860,6 +1903,7 @@ final class NativeBrowserHost:
         [weak self, weak context] _ in
         MainActor.assumeIsolated {
           guard let self, let context else { return }
+          context.mayTakeKeyboard = true
           do { try self.workspace.focusWindow(context.id) } catch { self.report(error) }
         }
       })
@@ -2003,6 +2047,7 @@ final class NativeBrowserHost:
     context.engine.cancelFrontWindowRecheck()
     context.windowPresenceObservers?.stop()
     context.windowPresenceObservers = nil
+    context.pageWindows.stop()
     for observer in context.observers { NotificationCenter.default.removeObserver(observer) }
     context.observers.removeAll()
   }
@@ -2302,6 +2347,11 @@ final class NativeBrowserHost:
   func routeShortcut(_ event: NSEvent) -> Bool {
     guard let menu, NSApp.mainMenu === menu, NSApp.modalWindow == nil else { return false }
     if isAwaitingShortcutWindow, needsBrowserWindow(event, menu: menu) { skipLaunchAnimation() }
+    // macOS keeps the mouse-up of a drag, so the pane with the drag is selected a moment after the
+    // drop. A shortcut in between is already meant for that pane.
+    if let press = activeBrowserStore?.splitPanePress, isBrowserShortcut(event, menu: menu) {
+      press.finish()
+    }
     if let active = activeBrowser, routeTabSwitch(event, store: active.store, window: active.window)
     {
       bringFloatingOwnerForward()
@@ -2315,7 +2365,7 @@ final class NativeBrowserHost:
     if TabNumberShortcutRouting.route(event, store: store) { return true }
     return TabSwitching.isAllowed(in: store, window: window)
       && (NextTabShortcutRouting.route(event, store: store)
-        || PreviousTabShortcutRouting.route(event, store: store))
+        || ControlTabRouting.route(event, store: store))
   }
 
   /// The launch animation still hides every browser window, so no window can take a shortcut.
@@ -2324,13 +2374,21 @@ final class NativeBrowserHost:
     awaitingWorkspaceReveal && firstRunMarker == nil && keyWindow() == nil && isAppActive()
   }
 
-  private func needsBrowserWindow(_ event: NSEvent, menu: NSMenu) -> Bool {
-    if NextTabShortcutRouting.offset(for: event) != nil
-      || PreviousTabShortcutRouting.matches(event)
+  private func switchesTabs(_ event: NSEvent) -> Bool {
+    NextTabShortcutRouting.offset(for: event) != nil
+      || ControlTabRouting.matches(event)
       || TabNumberShortcutRouting.number(for: event) != nil
-    {
-      return true
-    }
+  }
+
+  /// Shaar's own commands act on the selected page. Copy and Paste act on the view that has the
+  /// keyboard, which is the pressed page already.
+  private func isBrowserShortcut(_ event: NSEvent, menu: NSMenu) -> Bool {
+    switchesTabs(event) || ShaarDevToolsShortcut.command(for: event) != nil
+      || ShortcutPageRouting.items(matching: event, in: menu).contains { $0.target === self }
+  }
+
+  private func needsBrowserWindow(_ event: NSEvent, menu: NSMenu) -> Bool {
+    if switchesTabs(event) { return true }
     // Close commands wait: nobody means to close a tab or window they cannot see yet.
     let closeCommands = [BrowserMenuCommand.closeTab, .closeWindow].map(\.rawValue)
     return ShortcutPageRouting.items(matching: event, in: menu).contains { item in

@@ -13,7 +13,8 @@ final class MiniBrowserController {
   let window: NSWindow
   private(set) var target: BrowserStore
   private(set) var targetWindow: NSWindow
-  private let htmlFullscreen = HTMLFullscreenPresentation()
+  let pageWindows: FullscreenPageWindows
+  private(set) var htmlFullscreen: any HTMLFullscreenPresenting = HTMLFullscreenPresentation()
   private var windowPresenceObservers: WindowPresenceObservers?
   let profileID: UUID
   var destinationID: UUID
@@ -24,6 +25,7 @@ final class MiniBrowserController {
   init(
     events: BrowserRuntimeEvents, target: BrowserStore, targetWindow: NSWindow, url: URL?,
     destination: UUID? = nil, presentsWindow: Bool = true, showWindowOnInit: Bool = true,
+    separatesFullscreenWindow: Bool = false,
     savePromptKinds: @escaping SavePromptKindsProvider = {
       SavePromptPreferences.browserWindowKinds()
     }
@@ -55,6 +57,7 @@ final class MiniBrowserController {
     engine = try BrowserEngine(
       events: events, windowID: id, store: store, presentsNativePanels: presentsWindow,
       savePromptKinds: savePromptKinds)
+    pageWindows = FullscreenPageWindows(store: store, engine: engine)
     let hosting = NSHostingView(rootView: MiniBrowserWindow(controller: self).shellLocalization())
     hosting.frame = content.bounds
     hosting.autoresizingMask = [.width, .height]
@@ -63,8 +66,9 @@ final class MiniBrowserController {
     window.setContentSize(NSSize(width: 680, height: 520))
     window.minSize = NSSize(width: 440, height: 320)
     if presentsWindow {
-      htmlFullscreen.attach(to: window)
-      store.bindHTMLFullscreen(htmlFullscreen)
+      presentFullscreen(
+        with: separatesFullscreenWindow
+          ? HTMLFullscreenWindowController(host: pageWindows.host) : HTMLFullscreenPresentation())
     }
     windowPresenceObservers = WindowPresenceObservers(window: window, engine: engine)
     engine.onClosed = { [weak self] _ in
@@ -72,6 +76,7 @@ final class MiniBrowserController {
       self.windowPresenceObservers?.stop()
       self.windowPresenceObservers = nil
       self.htmlFullscreen.detach()
+      self.pageWindows.stop()
       self.store.onHTMLFullscreenChanged = nil
       if !self.moved,
         let tab = self.store.session.selectedSpace.selectedTab
@@ -94,6 +99,22 @@ final class MiniBrowserController {
 
   isolated deinit {
     windowPresenceObservers?.stop()
+  }
+
+  func presentFullscreen(with presentation: any HTMLFullscreenPresenting) {
+    htmlFullscreen = presentation
+    presentation.attach(to: window)
+    store.bindHTMLFullscreen(presentation)
+  }
+
+  /// How `command` ends the page's fullscreen. The close commands do that only while the page has
+  /// its own window, because a Mini window does not answer them otherwise.
+  func fullscreenExit(for command: BrowserMenuCommand) -> (() -> Void)? {
+    let closesPageWindow =
+      (command == .closeTab || command == .closeWindow) && htmlFullscreen.pageWindow != nil
+    guard command == .fullScreen || closesPageWindow else { return nil }
+    return MiniBrowserWindow.fullscreenExit(
+      in: store, hasAttachedSheet: window.attachedSheet != nil)
   }
 
   var destinations: [BrowserSpace] {
@@ -213,7 +234,7 @@ struct MiniBrowserWindow: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      if !store.isHTMLFullscreen {
+      if !store.htmlFullscreenFillsWindow {
         HStack {
           TextField(PanelsL10n.string("Enter address"), text: $address)
             .textFieldStyle(.roundedBorder)
@@ -243,6 +264,11 @@ struct MiniBrowserWindow: View {
         Color(nsColor: .textBackgroundColor)
         if let engine, let id = store.session.selectedSpace.selectedTabID, engine.pages[id] != nil {
           ChromiumPage(engine: engine, tabID: id)
+            .overlay {
+              if store.pageWindowTabID == id {
+                PageInFullscreenPlaceholder(exit: store.exitHTMLFullscreen)
+              }
+            }
         } else {
           Text(PanelsL10n.string("Enter an address to get started")).foregroundStyle(.secondary)
         }
@@ -250,7 +276,7 @@ struct MiniBrowserWindow: View {
       .overlay { BrowserToastOverlay(message: store.toast, reduceMotion: reduceMotion) }
     }
     .overlay(alignment: .top) {
-      if let tab = store.htmlFullscreenTabID {
+      if store.htmlFullscreenFillsWindow, let tab = store.htmlFullscreenTabID {
         HTMLFullscreenHint(presented: store.htmlFullscreenPresented, exit: store.exitHTMLFullscreen)
           .id(tab)
       }

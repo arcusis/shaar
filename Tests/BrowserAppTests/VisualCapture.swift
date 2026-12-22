@@ -14,6 +14,17 @@ enum VisualCapture {
   static func render(
     _ host: NSView, to url: URL, options: Data.WritingOptions = .atomic
   ) throws -> NSBitmapImageRep {
+    let bitmap = try bitmap(of: host)
+    guard let data = bitmap.representation(using: .png, properties: [:]) else {
+      throw VisualCaptureError.encoding
+    }
+    try data.write(to: url, options: options)
+    return bitmap
+  }
+
+  /// Draws the view into memory.
+  @MainActor
+  static func bitmap(of host: NSView) throws -> NSBitmapImageRep {
     let bounds = host.bounds
     guard
       let bitmap = NSBitmapImageRep(
@@ -33,10 +44,6 @@ enum VisualCapture {
     }
     bitmap.size = bounds.size
     host.cacheDisplay(in: bounds, to: bitmap)
-    guard let data = bitmap.representation(using: .png, properties: [:]) else {
-      throw VisualCaptureError.encoding
-    }
-    try data.write(to: url, options: options)
     return bitmap
   }
 

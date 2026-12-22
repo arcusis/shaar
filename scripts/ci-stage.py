@@ -20,7 +20,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 from ci_crash_reports import CrashReportCollector
-from ci_support import ISOLATED_FOCUS_TEST, PARALLEL_SWIFT_TESTS, Commands, ROOT, output_file
+from ci_support import (
+    ISOLATED_FOCUS_TEST, PARALLEL_SWIFT_TESTS, SERIAL_RUN, SERIAL_TIMING_FILTER, SERIAL_TIMING_TESTS,
+    Commands, ROOT, output_file,
+)
 from ci_engine import (
     BUNDLE_NAME, archive_bundle, engine_shards, restore_bundle, shard_modes, shard_runners,
     validate_bundle_archive,
@@ -107,17 +110,8 @@ def save_swift_test_crash_reports(directory: Path, name: str, started: float) ->
     print(f"Swift Testing crash reports captured: {len(collector.entries)}", flush=True)
 
 
-# These compare two wall-clock timings, so they run in their own pass with nothing else on the machine.
-SERIAL_TIMING_TESTS = (
-    "selectedFavoriteValidationScalesWithFavoritePages",
-    "favoritePageValidationScalesWithFavoritePagesAndSpaces",
-    "dropSlotLookupAvoidsPerTargetSiblingMaterialization",
-)
-SERIAL_TIMING_FILTER = "|".join(SERIAL_TIMING_TESTS)
 # Benchmarks only print timings. Opt in locally with `swift test --filter Benchmark`.
 BENCHMARK_FILTER = "Benchmark"
-# The main pass runs Swift Testing in parallel. These passes stay serial.
-SERIAL_RUN = "--no-parallel"
 # Plain profile counters are a non-atomic load, add and store, so parallel tests lose increments.
 # llvm-cov derives some region counts by subtraction, so one lost increment can mark a line that
 # never ran as covered (merge queue run 50311545123, #3851). Atomic updates keep every count exact.
@@ -485,7 +479,10 @@ def run_localization_engine(checks: Commands) -> None:
 
 
 def run_sanitizer(checks: Commands, sanitizer: str) -> None:
-    environment = dict(os.environ, ASAN_OPTIONS="halt_on_error=1", TSAN_OPTIONS="halt_on_error=1")
+    # A sanitizer takes its library out of the environment (strip_env). A test that starts a child
+    # process needs it there: a child without it aborts before the test begins.
+    sanitizer_options = "halt_on_error=1:strip_env=0"
+    environment = dict(os.environ, ASAN_OPTIONS=sanitizer_options, TSAN_OPTIONS=sanitizer_options)
     run_swift_tests(
         checks, sanitizer,
         ["swift", "test", "--jobs", "2", "--no-parallel", "--force-resolved-versions",
@@ -575,11 +572,14 @@ def main() -> int:
                     # Report-only until every case has several green hosted runs: before-unload
                     # (#3917) failed merge groups 50354773418, 50358362841 and 50361739150. The
                     # budget keeps the 40-minute shipping job safe. See
-                    # Notebook/Sparkle_Relaunch_Probe.md.
-                    checks.run("sparkle-relaunch", [
-                        sys.executable, "scripts/probe-sparkle-relaunch.py", "--app", "build/Shaar.app",
-                        "--evidence", str(checks.directory / "sparkle-relaunch"),
-                        "--budget", "480", "--report-only"])
+                    # Notebook/Sparkle_Relaunch_Probe.md. Its test app is built last, when the
+                    # candidate is already archived.
+                    if not checks.run("relaunch-test-build",
+                                      ["bash", "scripts/build-relaunch-test-app.sh"]):
+                        checks.run("sparkle-relaunch", [
+                            sys.executable, "scripts/probe-sparkle-relaunch.py",
+                            "--evidence", str(checks.directory / "sparkle-relaunch"),
+                            "--budget", "480", "--report-only"])
     except Exception as error:
         record_stage_error(checks, error)
         checks.finish()

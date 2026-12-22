@@ -1,0 +1,160 @@
+name: Real window tests
+
+# Runs the shipping app in a visible window, on the runner's own desktop. "CI required" does not
+# wait for it: start it by hand before a release. See Notebook/Real_Window_Tests.md.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/real-window.yml
+      - scripts/real_window/**
+      - Tests/RealWindowTests/**
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: Source checks run whose shipping bundle is the candidate (empty uses builds.json)
+        type: string
+        default: ''
+      scenarios:
+        description: Comma separated file names from scripts/real_window/scenarios (empty runs all)
+        type: string
+        default: ''
+      build:
+        description: Which build to test
+        type: choice
+        options: [both, baseline, candidate]
+        default: both
+      runner:
+        description: macOS runner label for the test shards
+        type: choice
+        options: [macos-26, xcode-27]
+        default: macos-26
+      release:
+        description: Test for a release - every scenario, both builds, nothing excused for an older engine
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}-${{ inputs.release }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  select:
+    name: Select scenarios and builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      scenarios: ${{ steps.select.outputs.scenarios }}
+      builds: ${{ steps.select.outputs.builds }}
+      shards: ${{ steps.select.outputs.shards }}
+      full_run: ${{ steps.select.outputs.full_run }}
+      runner: ${{ steps.select.outputs.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          SCENARIOS: ${{ inputs.scenarios }}
+          BUILD: ${{ inputs.build }}
+          RUNNER: ${{ inputs.runner }}
+          RELEASE: ${{ inputs.release }}
+        run: >
+          python3 scripts/real_window/select_runs.py
+          --base "$BASE"
+          --scenarios "$SCENARIOS"
+          --build "$BUILD"
+          --runner "$RUNNER"
+          --release "$RELEASE"
+  test:
+    name: Real window (${{ matrix.build }} / ${{ matrix.shard.name }})
+    needs: select
+    runs-on: ${{ needs.select.outputs.runner }}
+    # In 0.3.4 a floating video that stays open costs 38 seconds a round, so 160 of them need about 105 minutes.
+    timeout-minutes: ${{ matrix.shard.name == 'space_that_closes' && 120 || 90 }}
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(needs.select.outputs.builds) }}
+        shard: ${{ fromJSON(needs.select.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the shipping app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ matrix.build }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+        run: python3 scripts/real_window/install_build.py --build "$BUILD" --run "$CANDIDATE_RUN"
+      - name: Drive the app on the runner's screen
+        env:
+          BUILD: ${{ matrix.build }}
+          SCENARIOS: ${{ matrix.shard.scenarios }}
+          RELEASE: ${{ inputs.release }}
+        run: python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS" --release "$RELEASE"
+      - name: Withhold raw memory dumps
+        id: withhold
+        if: always()
+        env:
+          EVIDENCE: build/real-window/
+        run: python3 scripts/ci_withhold_dumps.py "$EVIDENCE"
+      - name: Upload screenshots, window lists and results
+        if: always() && steps.withhold.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: real-window-${{ matrix.build }}-${{ matrix.shard.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/real-window/
+          if-no-files-found: error
+          retention-days: 30
+  verify:
+    name: Verify merged results
+    needs: [select, test]
+    if: ${{ !cancelled() && needs.select.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download shard artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: real-window-*
+          path: build/real-window-artifacts
+      - name: Verify merged shard results and known failures
+        env:
+          BUILDS: ${{ needs.select.outputs.builds }}
+          SHARDS: ${{ needs.select.outputs.shards }}
+          FULL_RUN: ${{ needs.select.outputs.full_run }}
+          TEST_JOBS: ${{ needs.test.result }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          RELEASE: ${{ inputs.release }}
+        run: >
+          python3 scripts/real_window/verify_shards.py
+          --artifacts build/real-window-artifacts
+          --builds "$BUILDS"
+          --shards "$SHARDS"
+          --full-run "$FULL_RUN"
+          --test-jobs "$TEST_JOBS"
+          --candidate-run "$CANDIDATE_RUN"
+          --release "$RELEASE"
+          --output build/real-window-result.json
+      - name: Upload the result for the release
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-real-window-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/real-window-result.json
+          if-no-files-found: error
+          retention-days: 30

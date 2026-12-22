@@ -59,6 +59,10 @@ final class BrowserStore {
   var permissionFrameOrigins: [UUID: URL] = [:]
   var privatePage: PrivatePageSession?
   var splitTabRecency: [UUID] = []
+  /// The last press on a Split View pane, which may still wait to select it. A new one replaces it.
+  @ObservationIgnored weak var splitPanePress: MouseReleaseWait? {
+    didSet { if oldValue !== splitPanePress { oldValue?.cancel() } }
+  }
   var pendingSplitPlacement: SplitPlacement?
   var sidebarDrag: SidebarTransfer?
   var tabDrag: TabDrag?
@@ -108,6 +112,14 @@ final class BrowserStore {
   }
   private(set) var commandFocusRequest = UUID()
 
+  /// A tab was chosen while another Space was in front. Each time counts, also for a tab that was
+  /// the selected one of its Space already.
+  struct TabArrival: Equatable {
+    let spaceID: UUID
+    private let id = UUID()
+  }
+  private(set) var tabArrival: TabArrival?
+
   var commandQuery = "" {
     didSet {
       if let keyword = commandProviderKeyword,
@@ -133,18 +145,32 @@ final class BrowserStore {
   private(set) var htmlFullscreenTabID: UUID?
   private(set) var htmlFullscreenPresented = false
   var isHTMLFullscreen: Bool { htmlFullscreenTabID != nil }
-  @ObservationIgnored private weak var fullscreenPresentation: HTMLFullscreenPresentation?
+  /// The page in fullscreen covers this window, so its sidebar and toolbar are hidden.
+  private(set) var htmlFullscreenFillsWindow = false
+  /// The tab whose page is in a fullscreen window of its own.
+  private(set) var pageWindowTabID: UUID?
+  @ObservationIgnored private weak var fullscreenPresentation: (any HTMLFullscreenPresenting)?
+  /// The window that shows the page while it is not in this one.
+  var fullscreenPageWindow: NSWindow? { fullscreenPresentation?.pageWindow }
   /// macOS is animating this window into or out of native fullscreen.
   var isFullscreenTransitioning: Bool { fullscreenPresentation?.transitioning ?? false }
 
-  func bindHTMLFullscreen(_ presentation: HTMLFullscreenPresentation) {
+  func bindHTMLFullscreen(_ presentation: any HTMLFullscreenPresenting) {
     onHTMLFullscreenChanged = { [weak presentation] in presentation?.request($0) }
     presentation.onDismiss = { [weak self] in self?.exitHTMLFullscreen() }
     presentation.onPresented = { [weak self] in self?.htmlFullscreenPresented = true }
+    presentation.onPlacementChanged = { [weak self] in self?.updateFullscreenPlacement() }
+    presentation.onLeft = { [weak self] in self?.engine?.handOffPictureInPicture() }
     fullscreenPresentation = presentation
     presentation.onTransitionEnded = { [weak self] in
       self?.engine?.fullscreenTransitionEnded()
     }
+  }
+
+  private func updateFullscreenPlacement() {
+    htmlFullscreenFillsWindow =
+      isHTMLFullscreen && fullscreenPresentation?.fillsBrowserWindow != false
+    pageWindowTabID = fullscreenPresentation?.pageWindowTabID
   }
 
   func receiveHTMLFullscreen(_ id: UUID, active: Bool) {
@@ -163,6 +189,7 @@ final class BrowserStore {
     guard current != htmlFullscreenTabID else { return }
     htmlFullscreenTabID = current
     htmlFullscreenPresented = false
+    updateFullscreenPlacement()
     onHTMLFullscreenChanged?(current != nil)
   }
 
@@ -231,6 +258,8 @@ final class BrowserStore {
 
   @ObservationIgnored private let sessionFile: SessionFile?
   @ObservationIgnored var preferences = BrowserPreferencesStore()
+  /// The Control-Tab panel of this window and the order its tabs were last used in.
+  @ObservationIgnored let tabSwitcher = TabSwitcherController()
   /// Global extensions and their browser-wide pins; nil where the engine has no extension catalog.
   @ObservationIgnored var sharedExtensions: SharedExtensionSettingsModel?
   /// Cameras and microphones for the device pickers. Unavailable until the window's engine
@@ -503,7 +532,7 @@ final class BrowserStore {
         spaceID: spaceID, profileID: expectedProfileID, tabID: tabID, in: session)
     else { return false }
     closeLibraryDrawer()
-    session.selectTab(tabID, in: spaceID)
+    showTab(tabID, in: spaceID)
     save(deferred: true)
     return true
   }
@@ -688,7 +717,7 @@ final class BrowserStore {
       if session.spaces.first(where: { $0.id == space })?.tabs.contains(where: { $0.id == tab })
         == true
       {
-        session.selectTab(tab, in: space)
+        showTab(tab, in: space)
       } else if let selected = session.page(forTabID: tab),
         case .favorite(let page) = selected,
         session.spaces.first(where: { $0.id == space })?.profileID
@@ -716,6 +745,11 @@ final class BrowserStore {
     }
     dismissCommand()
     save()
+  }
+
+  private func showTab(_ tabID: UUID, in spaceID: UUID) {
+    if session.selectedSpaceID != spaceID { tabArrival = TabArrival(spaceID: spaceID) }
+    session.selectTab(tabID, in: spaceID)
   }
 
   var canCycleSpace: Bool { session.spaces.count > 1 }
@@ -1199,7 +1233,7 @@ final class BrowserStore {
       session.selectedSpaceID != owner.id || owner.selectedTabID != id
         || owner.selectedFavoriteID != nil
     else { return true }
-    session.selectTab(id, in: owner.id)
+    showTab(id, in: owner.id)
     save(deferred: true)
     return true
   }
@@ -1218,13 +1252,8 @@ final class BrowserStore {
   func selectNumberedPage(_ number: Int) -> Bool {
     let space = session.selectedSpace
     let tabs = space.tabs
-    let orderedTabs = space.orderedTabs
     let favorites = session.favorites(for: space.profileID)
-    let pageIDs =
-      orderedTabs.map(\.id)
-      + favorites.compactMap {
-        session.favoritePage(for: $0.id)?.tab.id
-      }
+    let pageIDs = selectedSpacePageIDs
     let index = number == 9 ? pageIDs.count - 1 : number - 1
     guard pageIDs.indices.contains(index) else { return false }
     let pageID = pageIDs[index]
@@ -1243,14 +1272,19 @@ final class BrowserStore {
     return true
   }
 
-  @discardableResult
-  func selectAdjacentTab(by offset: Int) -> Bool {
+  /// Open pages of the selected Space in sidebar order: its tabs, then its open Favorites.
+  var selectedSpacePageIDs: [UUID] {
     let space = session.selectedSpace
-    let tabs = space.orderedTabs
     let favoriteIDs = session.favorites(for: space.profileID).compactMap { favorite in
       session.favoritePage(for: favorite.id)?.tab.id
     }
-    let pageIDs = tabs.map(\.id) + favoriteIDs
+    return space.orderedTabs.map(\.id) + favoriteIDs
+  }
+
+  @discardableResult
+  func selectAdjacentTab(by offset: Int) -> Bool {
+    let space = session.selectedSpace
+    let pageIDs = selectedSpacePageIDs
     guard pageIDs.count > 1, let selectedID = session.selectedPage?.tab.id,
       let index = pageIDs.firstIndex(of: selectedID)
     else { return false }

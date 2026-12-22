@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<!-- Controls at the bottom edge, clear of a panel in the middle of the window. The page is tall, so it scrolls. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Controls</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; height: 4000px; background: linear-gradient(#dfe6ee, #8fa6bd); font: 16px system-ui; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px; background: #fff; }
+  button, a, input { box-sizing: border-box; display: inline-block; width: 130px; height: 32px; }
+  p { margin: 8px 0 0; }
+</style>
+<div id="bar">
+  <button id="press" type="button">Press me</button>
+  <a id="link" href="#harbour">A link</a>
+  <input id="field" aria-label="Page field" autocomplete="off">
+  <p><span id="sentence">The heron waits at the lock gate</span></p>
+</div>
+<script src="/report.js"></script>
+<script>
+  document.title = 'Page ' + pageName;
+  const field = document.getElementById('field');
+  document.getElementById('press').addEventListener('click', () => report('pressed'));
+  document.getElementById('link').addEventListener('click', () => report('followed'));
+  field.addEventListener('input', () => report('typed', { value: field.value }));
+  addEventListener('contextmenu', () => report('contextmenu'));
+  document.addEventListener('selectionchange', () => report('selection', { text: String(getSelection()) }));
+  addEventListener('scroll', () => report('scroll', { y: scrollY }));
+</script>
+</html>

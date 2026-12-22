@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!-- Reports the cookie, the local storage and the cached file that the browser holds for this site.
+     ?keep=<value> puts the value into the cookie and the storage first. The file has a new number each
+     time the server sends it, so the same number twice comes from the cache. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Page</title>
+<link rel="icon" href="data:,">
+<style>body { margin: 24px; background: rgb(64, 128, 192); font: 24px system-ui; }</style>
+<h1 id="heading"></h1>
+<p id="kept">Asking the server</p>
+<script src="/report.js"></script>
+<script>
+  document.title = document.getElementById('heading').textContent = 'Page ' + pageName;
+  addEventListener('load', async () => {
+    const value = new URLSearchParams(location.search).get('keep');
+    if (value) {
+      await fetch(`/keep?value=${encodeURIComponent(value)}`, { cache: 'no-store' });
+      localStorage.setItem('kept', value);
+    }
+    const { cookie } = await (await fetch('/kept-cookie', { cache: 'no-store' })).json();
+    const file = Number(await (await fetch('/numbered-file')).text());
+    const kept = { cookie, storage: localStorage.getItem('kept'), file };
+    document.getElementById('kept').textContent = JSON.stringify(kept);
+    report('kept', kept);
+  });
+</script>
+</html>

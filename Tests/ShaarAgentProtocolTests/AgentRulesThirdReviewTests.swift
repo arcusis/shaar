@@ -79,6 +79,39 @@ import Testing
     }
   }
 
+  /// As mail pages have them that show every mail as a link.
+  private func title(_ name: String, isWhole: Bool? = true) -> Element {
+    var link = item(name, tag: "a", role: nil, href: "#")
+    link.nameAddsNothing = isWhole
+    return link
+  }
+
+  private func opens(_ link: Element) -> Bool {
+    AgentRules.click(link, on: Self.mail, session: Self.linksAllowed) == .harmless
+  }
+
+  @Test func aLinkThatShowsItsWholeLongNameIsATitle() {
+    let name = "Dana Levi, please send me the photos of Friday, 10:42"
+    #expect(opens(title(name)))
+    // The page could show only the last word of it.
+    #expect(!opens(title(name, isWhole: false)))
+    #expect(!opens(title(name, isWhole: nil)))
+    #expect(!opens(title("Send me the photos of Friday, please, Dana")))
+    #expect(!opens(title("Please send the photos")))
+  }
+
+  @Test(arguments: [
+    "Click here to unsubscribe from the weekly newsletter",
+    "Click here to pay the open invoice now",
+    "Yes, please transfer the whole amount today, thanks",
+    "I agree and allow access to all my mail",
+    "Open this page to remove your account for ever",
+    "לחצו כאן כדי לשלם את החשבון הפתוח שלכם",
+  ])
+  func aLongTitleWithAHeavyWordStillAsks(name: String) {
+    #expect(!opens(title(name)))
+  }
+
   @Test func theTitleOfARowMayContainSuchAWord() {
     let row = item("Unread, Dana Levi, please send me the photos of Friday, 10:42", role: "row")
     #expect(AgentRules.click(row, on: Self.mail, session: Self.rowsAllowed) == .harmless)

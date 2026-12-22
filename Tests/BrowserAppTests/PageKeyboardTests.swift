@@ -1,0 +1,375 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import BrowserCore
+import ChromiumBridge
+import SwiftUI
+import Testing
+
+@testable import ArcusisBrowser
+
+/// Typed keys reach the page that is in front. The windows are never on screen; what macOS says
+/// about the window in use is simulated, in the order in which it happens.
+@Suite(.serialized, .timeLimit(.minutes(1))) @MainActor
+struct PageKeyboardTests {
+  /// #4016: the click selects the tab while Notification Center still has the keyboard.
+  @Test func aTabChosenWhileAnotherAppIsActiveGetsTheKeyboardWhenTheWindowComesBack() async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let browser = try await fixture.browserWindow()
+    let first = try #require(browser.context.store.session.selectedPage?.tab.id)
+    browser.window.comeIntoUse()
+    let second = fixture.addTab(to: browser.context, selected: true)
+    #expect(
+      await reaches(browser) { browser.window.firstResponder === fixture.keyView(of: second) })
+
+    browser.window.inUse = false
+    browser.context.store.selectPage(first)
+    #expect(await reaches(browser) { fixture.shows(first) })
+    #expect(browser.window.firstResponder !== fixture.keyView(of: first))
+
+    browser.window.comeIntoUse()
+    #expect(browser.window.firstResponder === fixture.keyView(of: first))
+  }
+
+  /// #4063: the popup is in use before its page arrives.
+  @Test func aPopupThatTheUserOpenedGetsTheKeyboardForItsPage() async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let popup = try fixture.popup(userGesture: true)
+    #expect(await reaches(popup) { popup.window.shown == [.withKeyboard] })
+
+    let page = fixture.addTab(to: popup.context, selected: true)
+    #expect(await reaches(popup) { popup.window.firstResponder === fixture.keyView(of: page) })
+  }
+
+  @Test func aPopupWithoutAGestureComesForwardWithoutTheKeyboard() async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let popup = try fixture.popup(userGesture: false)
+    let page = fixture.addTab(to: popup.context, selected: true)
+    #expect(await reaches(popup) { fixture.shows(page) && !popup.window.shown.isEmpty })
+    fixture.runtime.onWindowShowRequest?(popup.context.nativeID, true)
+    #expect(await reaches(popup) { popup.window.shown.count == 2 })
+    #expect(popup.window.shown == [.withoutKeyboard, .withoutKeyboard])
+    #expect(popup.window.firstResponder !== fixture.keyView(of: page))
+
+    popup.window.comeIntoUse()
+    #expect(popup.window.firstResponder === fixture.keyView(of: page))
+    popup.window.inUse = false
+    fixture.runtime.onWindowShowRequest?(popup.context.nativeID, true)
+    #expect(await reaches(popup) { popup.window.shown.last == .withKeyboard })
+  }
+
+  /// AppKit accepts the outer view of a page although no key arrives there.
+  @Test func aPageWhoseOuterViewHasTheKeyboardGetsItForRealWhenTheWindowComesIntoUse()
+    async throws
+  {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let browser = try await fixture.browserWindow()
+    let page = try #require(browser.context.store.session.selectedPage?.tab.id)
+    #expect(await reaches(browser) { fixture.shows(page) })
+    fixture.runtime.showsPages = false
+    let outer = try #require(fixture.runtime.pages[page.uuidString])
+    #expect(browser.window.makeFirstResponder(outer))
+    #expect(browser.window.firstResponder === outer)
+
+    browser.window.comeIntoUse()
+    #expect(browser.window.firstResponder === fixture.keyView(of: page))
+  }
+
+  @Test func aWindowThatComesIntoUseLeavesATextFieldAlone() async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let browser = try await fixture.browserWindow()
+    let page = try #require(browser.context.store.session.selectedPage?.tab.id)
+    #expect(await reaches(browser) { fixture.shows(page) })
+    let field = NSTextField(string: "Name")
+    browser.window.contentView?.addSubview(field)
+    #expect(browser.window.makeFirstResponder(field))
+    let holder = browser.window.firstResponder
+
+    browser.window.comeIntoUse()
+    await settle(browser)
+    #expect(browser.window.firstResponder === holder)
+  }
+
+  @Test func anOpenPanelKeepsTheKeyboardWhenTheWindowComesIntoUse() async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let browser = try await fixture.browserWindow()
+    let page = try #require(browser.context.store.session.selectedPage?.tab.id)
+    #expect(await reaches(browser) { fixture.shows(page) })
+    browser.context.store.showCommand()
+    browser.window.comeIntoUse()
+    #expect(await reaches(browser) { browser.window.typesInto(CommandPanel.searchPrompt) })
+
+    browser.context.store.dismissCommand()
+    #expect(await reaches(browser) { browser.window.firstResponder === fixture.keyView(of: page) })
+  }
+
+  @Test func thePageThatChromiumMovesGetsTheKeyboardBack() async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let browser = try await fixture.browserWindow()
+    let page = try #require(browser.context.store.session.selectedPage?.tab)
+    browser.window.comeIntoUse()
+    #expect(
+      await reaches(browser) { browser.window.firstResponder === fixture.keyView(of: page.id) })
+
+    fixture.runtime.pages[page.id.uuidString]?.removeFromSuperview()
+    #expect(browser.window.firstResponder === browser.window)
+    let profile = browser.context.store.session.selectedSpace.profileID.uuidString
+    fixture.runtime.onTabActivated?(page.id.uuidString, profile)
+    #expect(
+      await reaches(browser) { browser.window.firstResponder === fixture.keyView(of: page.id) })
+  }
+
+  @Test func aPrivatePageGetsTheKeyboardWhenItsWindowComesIntoUse() async throws {
+    let tab = UUID()
+    let store = BrowserStore(
+      privateSession: try BrowserSession.privateWindow(sourceProfileID: UUID(), firstTabID: tab))
+    let runtime = KeyboardRuntime()
+    let page = PageStandIn()
+    runtime.pages[tab.uuidString] = page
+    let session = PrivatePageSession(
+      runtime: runtime, contextID: UUID().uuidString, windowID: UUID().uuidString,
+      firstTabID: tab, store: store)
+    defer { session.stopSleepingTabWatch() }
+    let window = KeyboardWindow()
+    defer { window.close() }
+    window.contentView = NSHostingView(
+      rootView: PrivateBrowserPage(session: session, tabID: tab, isLive: true))
+    window.contentView?.layoutSubtreeIfNeeded()
+    #expect(page.window === window)
+    #expect(window.firstResponder === window)
+
+    window.comeIntoUse()
+    #expect(window.firstResponder === page.keyView)
+  }
+
+  /// The page in its own fullscreen window (#4094). The displays share one Space here, so no
+  /// native fullscreen starts.
+  @Test func aPageInItsOwnWindowTakesAFreeKeyboardThereAndAfterItsReturn() async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let browser = try await fixture.browserWindow()
+    let (context, window) = browser
+    let page = try #require(context.store.session.selectedPage?.tab.id)
+    #expect(await reaches(browser) { fixture.shows(page) })
+    window.isOnScreen = true
+    window.comeIntoUse()
+    context.htmlFullscreen.detach()
+    let fullscreen = HTMLFullscreenWindowController(
+      host: context.pageWindows.host, displaysShareSpace: { true })
+    context.htmlFullscreen = fullscreen
+    fullscreen.attach(to: window)
+    context.store.bindHTMLFullscreen(fullscreen)
+    context.store.receiveHTMLFullscreen(page, active: true)
+    #expect(await reaches(browser) { fullscreen.pageWindow != nil })
+    let own = try #require(fullscreen.pageWindow as? KeyboardWindow)
+    #expect(own.firstResponder === fixture.keyView(of: page))
+
+    // The page loses the keyboard while another app is in use.
+    window.inUse = false
+    own.inUse = false
+    own.makeFirstResponder(nil)
+    own.comeIntoUse()
+    #expect(own.firstResponder === fixture.keyView(of: page))
+
+    context.store.exitHTMLFullscreen()
+    #expect(await reaches(browser) { fullscreen.pageWindow == nil && fixture.shows(page) })
+    window.inUse = false
+    window.makeFirstResponder(nil)
+    window.comeIntoUse()
+    #expect(window.firstResponder === fixture.keyView(of: page))
+  }
+
+  /// Whether the state is reached. A busy Mac can need seconds, so the time only ends a failure.
+  private func reaches(
+    _ browser: (context: NativeBrowserContext, window: KeyboardWindow),
+    _ state: @MainActor () -> Bool
+  ) async -> Bool {
+    let end = ContinuousClock.now + .seconds(10)
+    while !state(), ContinuousClock.now < end { await settle(browser) }
+    return state()
+  }
+
+  /// Lets SwiftUI and the main queue finish. The window stays off screen.
+  private func settle(_ browser: (context: NativeBrowserContext, window: KeyboardWindow)) async {
+    for _ in 0..<6 {
+      browser.window.contentView?.layoutSubtreeIfNeeded()
+      try? await Task.sleep(for: .milliseconds(25))
+    }
+  }
+}
+
+@MainActor
+private final class KeyboardFixture {
+  let root = FileManager.default.temporaryDirectory.appending(path: "keyboard-\(UUID())")
+  let runtime = KeyboardRuntime()
+  let host: NativeBrowserHost
+
+  init() throws {
+    var session = BrowserSession.fresh()
+    _ = session.open(URL(string: "https://app.example/")!)
+    host = NativeBrowserHost(
+      events: BrowserRuntimeEvents(runtime: runtime),
+      workspace: try BrowserWorkspaceStore(
+        file: WorkspaceFile(
+          url: root.appending(path: "workspace.json"),
+          legacySessionURL: root.appending(path: "session.json")),
+        initialSession: session),
+      presentation: .visible, usesPrimaryWindow: false, keyWindow: { nil },
+      screens: { [NSRect(x: 0, y: 0, width: 1600, height: 1000)] },
+      deferReveal: { _ in })
+    try host.restore()
+  }
+
+  func browserWindow() async throws -> (context: NativeBrowserContext, window: KeyboardWindow) {
+    let context = try #require(host.contexts.values.first)
+    let tab = try #require(context.store.session.selectedPage?.tab)
+    for _ in 0..<200 where runtime.tabWindows[tab.id.uuidString] == nil {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(runtime.tabWindows[tab.id.uuidString] != nil)
+    show(tab.id, url: tab.url, in: context)
+    return (context, try #require(runtime.windows[context.nativeID]))
+  }
+
+  func popup(userGesture: Bool) throws -> (context: NativeBrowserContext, window: KeyboardWindow) {
+    let source = try #require(host.contexts.values.first)
+    let profile = source.store.session.selectedSpace.profileID.uuidString
+    let id = try #require(runtime.onWindowRequest?(profile, "popup", userGesture, nil))
+    let context = try #require(host.contexts.values.first { $0.nativeID == id })
+    return (context, try #require(runtime.windows[id]))
+  }
+
+  func addTab(to context: NativeBrowserContext, selected: Bool) -> UUID {
+    let tab = UUID()
+    let url = URL(string: "https://accounts.example/\(tab)")!
+    runtime.tabWindows[tab.uuidString] = context.nativeID
+    runtime.pages[tab.uuidString] = PageStandIn()
+    let profile = context.store.session.selectedSpace.profileID.uuidString
+    runtime.onNewTab?(tab.uuidString, profile, url.absoluteString, nil, selected)
+    show(tab, url: url, in: context)
+    return tab
+  }
+
+  func shows(_ tab: UUID) -> Bool {
+    guard let page = runtime.pages[tab.uuidString] else { return false }
+    return page.window != nil && !page.isHiddenOrHasHiddenAncestor
+  }
+
+  func keyView(of tab: UUID) -> NSView? { runtime.pages[tab.uuidString]?.keyView }
+
+  func cleanUp() {
+    host.detach()
+    for window in runtime.windows.values { window.close() }
+    try? FileManager.default.removeItem(at: root)
+  }
+
+  private func show(_ tab: UUID, url: URL, in context: NativeBrowserContext) {
+    let id = tab.uuidString
+    runtime.tabWindows[id] = context.nativeID
+    runtime.tabProfiles[id] = context.store.session.selectedSpace.profileID.uuidString
+    if runtime.pages[id] == nil { runtime.pages[id] = PageStandIn() }
+    runtime.onTabChanged?(id, url.absoluteString, "Page", false, false, false)
+  }
+}
+
+/// Shaped like a page in the engine: the outer view takes no keys, the one inside does.
+private final class PageStandIn: NSView {
+  init() {
+    super.init(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    addSubview(Inner(frame: bounds))
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  private final class Inner: NSView {
+    override var acceptsFirstResponder: Bool { true }
+  }
+}
+
+private final class KeyboardWindow: NSWindow {
+  enum Showing { case withKeyboard, withoutKeyboard }
+  var inUse = false
+  var isOnScreen = false
+  private(set) var shown: [Showing] = []
+
+  init() {
+    super.init(
+      contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720),
+      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
+    isReleasedWhenClosed = false
+  }
+
+  override var isKeyWindow: Bool { inUse }
+  override var isVisible: Bool { isOnScreen }
+  override var isOnActiveSpace: Bool { isOnScreen }
+  override var occlusionState: NSWindow.OcclusionState { isOnScreen ? .visible : [] }
+
+  func comeIntoUse() {
+    inUse = true
+    NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: self)
+  }
+
+  override func makeKeyAndOrderFront(_ sender: Any?) {
+    shown.append(.withKeyboard)
+    comeIntoUse()
+  }
+
+  override func orderFront(_ sender: Any?) { shown.append(.withoutKeyboard) }
+
+  func typesInto(_ placeholder: String) -> Bool {
+    ((firstResponder as? NSTextView)?.delegate as? NSTextField)?.placeholderString == placeholder
+  }
+}
+
+private final class KeyboardRuntime: ARCShaarRuntime, @unchecked Sendable {
+  var windows: [String: KeyboardWindow] = [:]
+  var tabWindows: [String: String] = [:]
+  var tabProfiles: [String: String] = [:]
+  var pages: [String: NSView] = [:]
+  var showsPages = true
+
+  override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
+    completion(nil)
+  }
+  override func createWindowID(_ windowID: String) throws {
+    MainActor.assumeIsolated { windows[windowID] = KeyboardWindow() }
+  }
+  override func closeWindowID(_ windowID: String) -> Bool { true }
+  override func isWindowOpenID(_ windowID: String) -> Bool { windows[windowID] != nil }
+  override func window(forID windowID: String) -> NSWindow? { windows[windowID] }
+  override func hostView(forWindowID windowID: String) -> NSView? {
+    MainActor.assumeIsolated { windows[windowID]?.contentView }
+  }
+  override func windowID(forTabID tabID: String) -> String? { tabWindows[tabID] }
+  override func profileID(forTabID tabID: String) -> String? { tabProfiles[tabID] }
+  override func view(forTabID tabID: String) -> NSView? { pages[tabID] }
+  override func view(
+    forPrivateTabID tabID: String, windowID: String, contextID: String
+  ) -> NSView? { pages[tabID] }
+  override func openTabID(
+    _ tabID: String, profileID: String, windowID: String, url: String
+  ) throws {
+    tabWindows[tabID] = windowID
+    tabProfiles[tabID] = profileID
+  }
+  override func activateTabID(_ tabID: String) {}
+
+  /// Chromium refuses while the window is not in use. Otherwise it goes through the outer view to
+  /// the one that takes keys, and stays with the outer view when it does not show the page here.
+  override func focusTabID(_ tabID: String) {
+    MainActor.assumeIsolated {
+      guard let page = pages[tabID], let window = page.window, window.isKeyWindow else { return }
+      window.makeFirstResponder(page)
+      if showsPages { window.makeFirstResponder(page.keyView) }
+    }
+  }
+}

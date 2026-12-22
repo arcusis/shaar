@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import Darwin
   import Foundation
   import ShaarAgentProtocol
   import Synchronization
@@ -83,6 +84,18 @@
       }
     }
 
+    /// Reading, clearing and removing fail until somebody moves it away. The log does not delete a
+    /// folder with something in it.
+    var folderInTheWay: URL? {
+      guard let place = try? AgentPrivateFolder(ifPresentAt: folder) else { return nil }
+      return [Self.filename, Self.olderFilename].flatMap { [$0, place.draft(of: $0)] }
+        .map { folder.appendingPathComponent($0, isDirectory: false) }
+        .first { file in
+          var facts = stat()
+          return lstat(file.path, &facts) == 0 && facts.st_mode & S_IFMT == S_IFDIR
+        }
+    }
+
     // MARK: - Lines
 
     /// Only the site is kept, never the address. An agent must not learn that a profile exists
@@ -93,7 +106,7 @@
       let isHidden = hidden.contains(record.errorCode)
       return AgentActivityRecord(
         id: record.id, timestamp: record.timestamp, agentID: record.agentID,
-        agentDisplayName: record.agentDisplayName,
+        agentDisplayName: record.agentDisplayName, trustTier: record.trustTier,
         profileID: isHidden ? nil : record.profileID, action: record.action,
         originHost: isHidden ? nil : record.originHost.flatMap(site),
         outcome: record.outcome, errorCode: isHidden ? .profileNotFound : record.errorCode,

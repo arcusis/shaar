@@ -8,4 +8,6 @@ The engine fixture plays a silent canvas stream with an authored Media Session o
 
 Artwork reaches the model but is not displayed. Mute remains available even when the page exposes no Media Session actions. Offscreen `SidebarMediaPlayerVisualTests` cover light/dark card layouts and site icons. These checks do not prove physical pointer behavior.
 
+Restart Page, a refused reload of a pinned page and a move to another profile or window close the native document of a tab and open a new one. `BrowserEngine.tabsMutedByUser` remembers the user's mute, and `openNativeTab` sets it on the new document in the same turn, before its page loads. Engine 71 and older take a mute back when the first page of a tab loads, so this works from the next engine on. The sound setting of a site and extensions mute inside the engine and are not remembered.
+
 Related: [[Automatic_Picture_In_Picture]], [[Picture_In_Picture_Controls]], [[Media_Consent]], [[Engine_Interop_Boundary]].

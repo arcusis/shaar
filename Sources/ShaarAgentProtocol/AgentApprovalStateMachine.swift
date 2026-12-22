@@ -666,7 +666,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
         allowsPersistentAlwaysLifetime: effectiveAllowsAlways
       )
     )
-    grants[key] = .awaitingInitialApproval(requestID: requestID)
+    replaceState(of: key, with: .awaitingInitialApproval(requestID: requestID))
     grantTrustTiers[key] = trustTier
     // Never insert into `alwaysEligiblePeers` before `.approve`; clear stale eligibility if this
     // request does not qualify.
@@ -765,7 +765,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       }
       // Persist timed-pause recovery if it transitioned back to approved.
       if case .paused = grants[key] {
-        grants[key] = effectiveState
+        replaceState(of: key, with: effectiveState)
         prePauseGrants.removeValue(forKey: key)
         advanceGeneration()
       }
@@ -858,14 +858,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
 
     if confirmation.isExpired(at: now) {
       pendingEntries.remove(at: index)
-      if entry.isInitialApproval {
-        alwaysEligiblePeers.remove(key)
-        if case .awaitingInitialApproval(let pendingID) = grants[key],
-          pendingID == requestID
-        {
-          grants[key] = .unapproved
-        }
-      }
+      withdrawInitialQuestion(entry)
       recordAbandonment(for: entry, at: confirmation.expiresAt)
       advanceGeneration()
       return .expired
@@ -874,9 +867,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     switch decision {
     case .deny:
       pendingEntries.remove(at: index)
-      if entry.isInitialApproval {
-        alwaysEligiblePeers.remove(key)
-      }
+      withdrawInitialQuestion(entry)
       let bucket = entry.cooldownBucket
       let nextStreak = (denialStates[bucket]?.consecutiveDenials ?? 0) + 1
       let scheduleIndex = min(nextStreak - 1, Self.denialCooldownSchedule.count - 1)
@@ -889,15 +880,8 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
 
       let autoPaused = nextStreak >= Self.consecutiveDenialsAutoPauseThreshold
       if autoPaused {
-        let priorState: AgentGrantState
-        if entry.isInitialApproval {
-          priorState = .unapproved
-        } else {
-          priorState = effectiveGrantState(for: key, now: now)
-        }
-        prePauseGrants[key] = priorState
         // 3rd consecutive denial requires explicit user resume (never silently auto-resumes).
-        grants[key] = .paused(reason: .consecutiveDenials, resumeAt: nil)
+        pauseForDenials(key, now: now)
 
         if case .shared(let bucketName) = bucket {
           pausedSharedBuckets.insert(
@@ -910,11 +894,6 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
             now: now
           )
         }
-      } else if entry.isInitialApproval,
-        case .awaitingInitialApproval(let pendingID) = grants[key],
-        pendingID == requestID
-      {
-        grants[key] = .unapproved
       }
 
       advanceGeneration()
@@ -1020,7 +999,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
         )
         let grantedLifetime: AgentApprovalLifetime =
           (desiredLifetime == .always && !allowAlways) ? .untilQuit : desiredLifetime
-        grants[key] = .approved(level: grantedLevel)
+        replaceState(of: key, with: .approved(level: grantedLevel))
         grantLifetimes[key] = grantedLifetime
         grantTrustTiers[key] = entry.trustTier
         if entry.allowsPersistentAlwaysLifetime && allowAlways {
@@ -1047,18 +1026,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       return false
     }
     let entry = pendingEntries.remove(at: index)
-    let key = PeerProfileKey(
-      peerKey: entry.confirmation.peerKey,
-      profileID: entry.confirmation.profileID
-    )
-    if entry.isInitialApproval {
-      alwaysEligiblePeers.remove(key)
-      if case .awaitingInitialApproval(let pendingID) = grants[key],
-        pendingID == requestID
-      {
-        grants[key] = .unapproved
-      }
-    }
+    withdrawInitialQuestion(entry)
     recordAbandonment(for: entry, at: now ?? entry.confirmation.createdAt)
     advanceGeneration()
     return true
@@ -1073,18 +1041,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       return true
     }
     for entry in expiredEntries {
-      let key = PeerProfileKey(
-        peerKey: entry.confirmation.peerKey,
-        profileID: entry.confirmation.profileID
-      )
-      if entry.isInitialApproval {
-        alwaysEligiblePeers.remove(key)
-        if case .awaitingInitialApproval(let pendingID) = grants[key],
-          pendingID == entry.confirmation.id
-        {
-          grants[key] = .unapproved
-        }
-      }
+      withdrawInitialQuestion(entry)
       recordAbandonment(for: entry, at: entry.confirmation.expiresAt)
     }
     if !expiredEntries.isEmpty {
@@ -1096,13 +1053,15 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   /// Stops an agent until the user calls `resume`. With `keepsGrant` false the agent has to ask
   /// for access again after that.
   public mutating func stop(peerKey: AgentPeerKey, profileID: UUID, keepsGrant: Bool = true) {
-    pause(peerKey: peerKey, profileID: profileID, reason: .userStopped, resumeAt: nil)
+    pause(peerKey: peerKey, profileID: profileID, reason: .userStopped)
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
     guard !keepsGrant, case .paused = grants[key] else { return }
-    prePauseGrants[key] = .unapproved
+    prePauseGrants.removeValue(forKey: key)
     grantLifetimes.removeValue(forKey: key)
+    advanceGeneration()
   }
 
+  /// Pauses an agent. A stop by the user has no end time, so `resumeAt` does not count for it.
   public mutating func pause(
     peerKey: AgentPeerKey,
     profileID: UUID,
@@ -1112,23 +1071,10 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     guard !disabledProfiles.contains(profileID) else { return }
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
     let current = grants[key] ?? .unapproved
-    var effectiveReason = reason
-    var effectiveResumeAt = resumeAt
-    switch current {
-    case .revoked, .profileDisabled:
-      return
-    case .approved, .unapproved:
-      prePauseGrants[key] = current
-    case .awaitingInitialApproval:
-      prePauseGrants[key] = .unapproved
-    case .paused(reason: .consecutiveDenials, _) where reason != .userStopped:
-      effectiveReason = .consecutiveDenials
-      effectiveResumeAt = nil
-    case .paused:
-      break
-    }
+    let endsAt = reason == .userStopped ? nil : resumeAt
+    guard replaceState(of: key, with: .paused(reason: reason, resumeAt: endsAt)) else { return }
+    rememberStateBeforePause(current, for: key)
     removePendingEntries(peerKey: peerKey, profileID: profileID)
-    grants[key] = .paused(reason: effectiveReason, resumeAt: effectiveResumeAt)
     advanceGeneration()
   }
 
@@ -1138,9 +1084,10 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     profileID: UUID,
     cooldownBucket: AgentCooldownBucket? = nil
   ) -> Bool {
-    guard !disabledProfiles.contains(profileID) else { return false }
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    guard grants[key] != .revoked else { return false }
+    guard !disabledProfiles.contains(profileID) else {
+      return liftUserStopInDisabledProfile(key)
+    }
 
     let resolvedBucket: AgentCooldownBucket
     if let cooldownBucket {
@@ -1154,14 +1101,8 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       resolvedBucket = peerBuckets[key] ?? .peerProfile(peerKey, profileID: profileID)
     }
 
-    var didResumePeer = false
-    if case .paused = grants[key] {
-      let restored = prePauseGrants.removeValue(forKey: key) ?? .unapproved
-      grants[key] = restored
-      didResumePeer = true
-    }
-
-    guard didResumePeer else { return false }
+    guard case .paused = grants[key] else { return false }
+    restoreStateBeforePause(of: key, lifting: [.userStopped, .consecutiveDenials])
 
     if case .shared(let bucketName) = resolvedBucket {
       let sharedKey = SharedBucketProfileKey(bucketName: bucketName, profileID: profileID)
@@ -1181,8 +1122,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       }
       for siblingKey in siblingKeys {
         if case .paused(reason: .consecutiveDenials, _) = grants[siblingKey] {
-          let restored = prePauseGrants.removeValue(forKey: siblingKey) ?? .unapproved
-          grants[siblingKey] = restored
+          restoreStateBeforePause(of: siblingKey, lifting: [.consecutiveDenials])
         }
       }
     }
@@ -1204,7 +1144,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     peerAssociatedBuckets.removeValue(forKey: key)
     taintedSessions.remove(key)
     allowedSessionOriginsBySession.removeValue(forKey: key)
-    grants[key] = .revoked
+    replaceState(of: key, with: .revoked)
     advanceGeneration()
   }
 
@@ -1228,15 +1168,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       }
     }
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    if grants[key] == .revoked {
-      return false
-    }
-    switch grants[key] {
-    case .paused(reason: .consecutiveDenials, _), .paused(reason: .userStopped, _):
-      return false
-    default:
-      break
-    }
+    guard mayReplaceState(of: key, with: .approved(level: level)) else { return false }
     let effectiveTrustTier = trustTier ?? grantTrustTiers[key]
     let allowAlways = canPersistAlways(
       peerKey: peerKey,
@@ -1259,7 +1191,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     } else {
       alwaysEligiblePeers.remove(key)
     }
-    grants[key] = .approved(level: level)
+    replaceState(of: key, with: .approved(level: level))
     if let lifetime {
       grantLifetimes[key] = lifetime
     } else if grantLifetimes[key] == nil {
@@ -1314,7 +1246,8 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   }
 
   /// Removes all grants whose lifetime is `.untilQuit` (called on host quit/restart so temporary
-  /// grants never persist across launches, while `.always` grants remain intact).
+  /// grants never persist across launches, while `.always` grants remain intact). A stop by the
+  /// user stays, without the grant.
   @discardableResult
   public mutating func expireUntilQuitGrants() -> Int {
     var removed = 0
@@ -1330,13 +1263,8 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       pendingEntries.removeAll {
         $0.confirmation.peerKey == key.peerKey && $0.confirmation.profileID == key.profileID
       }
-      if case .approved = grants[key] {
-        grants.removeValue(forKey: key)
-        removed += 1
-      } else if case .paused = grants[key] {
-        grants.removeValue(forKey: key)
-        removed += 1
-      }
+      replaceState(of: key, with: .unapproved, lifting: [.consecutiveDenials])
+      removed += 1
     }
     if removed > 0 {
       advanceGeneration()
@@ -1352,16 +1280,12 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       $0.key.profileID != profileID
     }
     // Preserve active denial/abandonment cooldowns, peer bucket mappings, paused shared buckets,
-    // `.revoked`, and `.paused(reason: .consecutiveDenials, ...)` across disable/enable toggles
-    // so toggling a profile cannot reset rate limits or consecutive-denial lockouts.
+    // `.revoked`, a stop by the user, and `.paused(reason: .consecutiveDenials, ...)` across
+    // disable/enable toggles so toggling a profile cannot reset them. Every grant ends, except one
+    // that waits behind a pause for consecutive denials.
     for key in grants.keys where key.profileID == profileID {
-      if grants[key] == .revoked {
-        continue
-      }
-      if case .paused(reason: .consecutiveDenials, _) = grants[key] {
-        continue
-      }
-      grants[key] = .profileDisabled
+      if case .paused(reason: .consecutiveDenials, _) = grants[key] { continue }
+      replaceState(of: key, with: .profileDisabled)
       grantLifetimes.removeValue(forKey: key)
       grantTrustTiers.removeValue(forKey: key)
       alwaysEligiblePeers.remove(key)
@@ -1374,7 +1298,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     disabledProfiles.remove(profileID)
     for key in grants.keys where key.profileID == profileID {
       if grants[key] == .profileDisabled {
-        grants[key] = .unapproved
+        replaceState(of: key, with: .unapproved)
       }
     }
     advanceGeneration()
@@ -1408,6 +1332,88 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       $0.key.profileID != profileID
     }
     advanceGeneration()
+  }
+
+  // MARK: - Changing a Stored State
+
+  /// The one rule for which stored state may follow which. `lifting` names the pauses that the
+  /// caller is allowed to end. Only `resume` may end a stop by the user. `deleteProfile` drops
+  /// everything of the profile, so it does not ask.
+  private func mayReplaceState(
+    of key: PeerProfileKey, with next: AgentGrantState, lifting: Set<AgentPauseReason> = []
+  ) -> Bool {
+    switch grants[key] {
+    case .revoked:
+      return next == .revoked
+    case .paused(reason: .userStopped, _):
+      return next == .revoked || lifting.contains(.userStopped)
+    case .paused(reason: .consecutiveDenials, _):
+      if case .paused(reason: .userStopped, _) = next { return true }
+      return next == .revoked || lifting.contains(.consecutiveDenials)
+    case nil, .profileDisabled, .unapproved, .awaitingInitialApproval, .approved,
+      .paused(reason: .profileDisabled, _):
+      return true
+    }
+  }
+
+  /// Every change of a stored state goes through here.
+  @discardableResult
+  private mutating func replaceState(
+    of key: PeerProfileKey, with next: AgentGrantState, lifting: Set<AgentPauseReason> = []
+  ) -> Bool {
+    guard mayReplaceState(of: key, with: next, lifting: lifting) else { return false }
+    grants[key] = next
+    return true
+  }
+
+  /// Keeps what `resume` brings back. A pause that follows another pause keeps the older answer.
+  private mutating func rememberStateBeforePause(
+    _ previous: AgentGrantState, for key: PeerProfileKey
+  ) {
+    switch previous {
+    case .approved, .unapproved:
+      prePauseGrants[key] = previous
+    case .awaitingInitialApproval:
+      prePauseGrants[key] = .unapproved
+    case .paused, .revoked, .profileDisabled:
+      break
+    }
+  }
+
+  private mutating func restoreStateBeforePause(
+    of key: PeerProfileKey, lifting: Set<AgentPauseReason>
+  ) {
+    let restored = prePauseGrants.removeValue(forKey: key) ?? .unapproved
+    replaceState(of: key, with: restored, lifting: lifting)
+  }
+
+  @discardableResult
+  private mutating func pauseForDenials(_ key: PeerProfileKey, now: Date) -> Bool {
+    let current = effectiveGrantState(for: key, now: now)
+    guard replaceState(of: key, with: .paused(reason: .consecutiveDenials, resumeAt: nil)) else {
+      return false
+    }
+    rememberStateBeforePause(current, for: key)
+    return true
+  }
+
+  /// The user can allow an agent again while AI control is off in the profile. The agent then has
+  /// to ask for access once the profile is on.
+  private mutating func liftUserStopInDisabledProfile(_ key: PeerProfileKey) -> Bool {
+    guard case .paused(reason: .userStopped, _) = grants[key] else { return false }
+    replaceState(of: key, with: .profileDisabled, lifting: [.userStopped])
+    advanceGeneration()
+    return true
+  }
+
+  /// Ends the wait for an answer to a first question that is gone.
+  private mutating func withdrawInitialQuestion(_ entry: PendingEntry) {
+    guard entry.isInitialApproval else { return }
+    let key = PeerProfileKey(
+      peerKey: entry.confirmation.peerKey, profileID: entry.confirmation.profileID)
+    alwaysEligiblePeers.remove(key)
+    guard grants[key] == .awaitingInitialApproval(requestID: entry.confirmation.id) else { return }
+    replaceState(of: key, with: .unapproved)
   }
 
   // MARK: - Helpers
@@ -1558,19 +1564,8 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     }
 
     for siblingKey in siblingKeys {
-      let current = effectiveGrantState(for: siblingKey, now: now)
-      switch current {
-      case .revoked, .profileDisabled:
-        continue
-      case .approved, .unapproved:
-        prePauseGrants[siblingKey] = current
-      case .awaitingInitialApproval:
-        prePauseGrants[siblingKey] = .unapproved
-      case .paused:
-        break
-      }
+      guard pauseForDenials(siblingKey, now: now) else { continue }
       removePendingEntries(peerKey: siblingKey.peerKey, profileID: siblingKey.profileID)
-      grants[siblingKey] = .paused(reason: .consecutiveDenials, resumeAt: nil)
     }
   }
 
@@ -1681,19 +1676,8 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       if let evictIndex = pendingEntries.firstIndex(where: {
         !$0.trustTier.allowsPersistentCodeIdentityTrust
       }) {
-        let evicted = pendingEntries.remove(at: evictIndex)
-        let evictedKey = PeerProfileKey(
-          peerKey: evicted.confirmation.peerKey,
-          profileID: evicted.confirmation.profileID
-        )
-        if evicted.isInitialApproval {
-          alwaysEligiblePeers.remove(evictedKey)
-          if case .awaitingInitialApproval(let pendingID) = grants[evictedKey],
-            pendingID == evicted.confirmation.id
-          {
-            grants[evictedKey] = .unapproved
-          }
-        }
+        // No wait time: the program did nothing wrong, and the caps still apply when it asks again.
+        withdrawInitialQuestion(pendingEntries.remove(at: evictIndex))
         return nil
       }
       return .rejected(

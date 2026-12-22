@@ -532,6 +532,9 @@ struct AgentApprovalStateMachineTests {
     #expect(machine.pendingConfirmations(at: baseTime).count == 8)
     #expect(machine.grantState(for: unverified1, profileID: profileID) == .unapproved)
     #expect(machine.grantState(for: unverified2, profileID: profileID) == .unapproved)
+    // They were pushed out through no fault of their own, so they have no wait time.
+    #expect(machine.cooldownUntil(for: unverified1, profileID: profileID) == nil)
+    #expect(machine.cooldownUntil(for: unverified2, profileID: profileID) == nil)
 
     // 9th verified peer hits global cap of 8 verified peers with .approvalQueueFull.
     if case .rejected(let code, _) = machine.enqueueInitialApproval(

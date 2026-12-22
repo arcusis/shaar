@@ -21,7 +21,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `private_commands`: `private_settings`, `private_output`
 - `engine`: `page_menu`, `bluetooth_question`, `new_window_links`
 - `floating_video`: `pip_return_cases`, `floating_video_cases`
-- `departures`, `fullscreen_rounds`, `space_that_closes`: one scenario each, because their rounds take most of the time limit
+- `departures`, `fullscreen_rounds`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit
 - `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
 - `popup_blank_repeats`: one scenario with 100 popups
 
@@ -91,10 +91,13 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `bluetooth_question` | #3983 | macOS asks for Bluetooth while a page loads. |
 | `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |
 | `departures`, `space_that_closes`, `pip_return_cases`, `floating_video_cases` | #4039 | After some returns the floating video stays open. This is rare. The video floats behind a sheet and when only Finder is active, and does not float for a mini window. |
+| `video_space_order` | #4111 | The floating video is never drawn on another app's fullscreen Space. When that Space exists before the video opens, the controls are missing too. |
 | `popup_blank_repeats` | #4093 | Some pop-ups count as hidden while they are in front, and a few stay white. |
 | `fullscreen_rounds` | #3955 | Website fullscreen ends by itself within five seconds. |
 
 A floating window in the window list is no proof that the user sees the video. On another app's fullscreen Space the list can hold only Shaar's transparent controls, which have the frame of the video but no title. `Departure.check_drawn` therefore looks for the colour of the test clip in the picture of the screen, near the lower edge of that frame, where it is shaded least, and a little higher, because the Dock can cover the edge. `Departure.check_above_dock` then compares the video's lower edge with the visible screen area.
+
+`video_space_order` changes the order of two events: the other app's fullscreen Space comes into being, and the video opens. The other app goes fullscreen 0 to 500 ms after it came to the front, or before the departure. "the order of Space and video is recorded" only says that both times are known; the other checks judge the video. `round n-order.json` holds the times in milliseconds after the departure: "Space exists", "Space in front", "video exists" and "video shown", which is when macOS gave the window its first Spaces. It also lists the app's windows that are not on the screen. Compare "front Space" with "video Spaces" to see whether the video belongs to the Space that the user sees. The Spaces come from functions of macOS that are not public, through `desktop.watch(everywhere=True)`. When they give no answer, the check counts as not tested.
 
 Command-Backtick changes windows in `panel_typing`. `panel_return` comes back with a click instead.
 

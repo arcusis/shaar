@@ -27,6 +27,7 @@ OPEN_SPACE_ROUNDS = 3
 HOLD_SECONDS = 3
 DRAWN = "the floating video is drawn on the screen"
 ABOVE_DOCK = "the whole video is above the Dock"
+STAYS_OPEN = "it stays open and keeps playing"
 VIDEO = Player("departure")
 CLIP_COLUMNS, CLIP_ROWS = (0.25, 0.5, 0.75), (0.68, 0.95)  # Below the moving square of the test clip.
 
@@ -121,8 +122,27 @@ def document(browser: Browser) -> Path:
 
 
 def disturbs_the_next_round(checks: list[Check]) -> bool:
-    """Whether a check failed that leaves the video open. One that is not drawn or too low closes as usual."""
-    return any(item.status == FAIL and not item.name.startswith((DRAWN, ABOVE_DOCK)) for item in checks)
+    """Whether a check failed that leaves the video open.
+
+    A video that is missing on the other Space, not drawn or too low closes as usual. When it does not, the check
+    of the return fails too.
+    """
+    harmless = (DRAWN, ABOVE_DOCK, STAYS_OPEN)
+    return any(item.status == FAIL and not item.name.startswith(harmless) for item in checks)
+
+
+def repeat_rounds(browser: Browser, evidence: Evidence, start: Callable[[], Departure], rounds: int,
+                  leave: Callable) -> None:
+    """Starts again with a new profile when a video that stays open would make every later round fail too."""
+    departure = start()
+    for number in range(1, rounds + 1):
+        browser.desktop.assert_no_modifiers(f"at the start of round {number}")
+        first = len(evidence.checks)
+        departure.round(number, leave)
+        browser.desktop.assert_no_modifiers(f"at the end of round {number}")
+        if disturbs_the_next_round(evidence.checks[first:]):
+            browser.start_clean()
+            departure = start()
 
 
 class Departure:
@@ -173,7 +193,7 @@ class Departure:
         time.sleep(HOLD_SECONDS)
         image = self.view.shoot(f"{label}-away")
         state = self.browser.site.state(self.player.page)
-        self.view.check(f"it stays open and keeps playing ({label})",
+        self.view.check(f"{STAYS_OPEN} ({label})",
                         state and state["pictureInPicture"] and not state["video"]["paused"] and self.floating(),
                         {"events": self.events(since), "floating": self.floating()})
         self.check_drawn(label, image)
@@ -238,14 +258,19 @@ def ten_rounds(name: str, fullscreen: bool, leave: Callable) -> Callable[[Case],
     return action
 
 
+def start_beside_open_app(departure: Departure) -> None:
+    """Goes back from the Space of another app that is fullscreen, and starts the video there."""
+    departure.browser.desktop.key("left", "ctrl+fn")
+    time.sleep(2)
+    open_again(departure.browser)
+    departure.start()
+
+
 def to_an_open_fullscreen_app(case: Case) -> None:
     """The other app is fullscreen before the video floats, so macOS has to add the video to a Space that exists."""
     departure = Departure(case.browser, case.evidence, OPEN_APP, VIDEO, False)
     with case.desktop.other_app("space"):
-        case.desktop.key("left", "ctrl+fn")
-        time.sleep(2)
-        open_again(case.browser)
-        departure.start()
+        start_beside_open_app(departure)
         for number in range(1, OPEN_SPACE_ROUNDS + 1):
             departure.round(number, space_on_the_right)
 

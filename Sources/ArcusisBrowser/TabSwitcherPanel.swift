@@ -175,6 +175,15 @@ private struct TabSwitcherMonitor: NSViewRepresentable {
 }
 
 @MainActor
+enum TabSwitching {
+  /// Whether Control-Tab may change the page, or something in front of the page has the keyboard.
+  static func isAllowed(in store: BrowserStore, window: NSWindow) -> Bool {
+    !store.commandIsOpen && store.sheet == nil && store.libraryDrawerSection == nil
+      && window.attachedSheet == nil && NSApp.modalWindow == nil
+  }
+}
+
+@MainActor
 private final class TabSwitcherMonitorView: NSView {
   weak var store: BrowserStore?
   var controller: TabSwitcherController?
@@ -211,9 +220,7 @@ private final class TabSwitcherMonitorView: NSView {
   private func route(_ event: NSEvent) -> NSEvent? {
     guard let window, window.isKeyWindow, let store, let controller else { return event }
     if !controller.choices.isEmpty {
-      if store.commandIsOpen || store.sheet != nil || store.libraryDrawerSection != nil
-        || window.attachedSheet != nil || NSApp.modalWindow != nil
-      {
+      if !TabSwitching.isAllowed(in: store, window: window) {
         controller.cancel()
         return event
       }
@@ -229,8 +236,7 @@ private final class TabSwitcherMonitorView: NSView {
     guard event.type == .keyDown, event.keyCode == 48,
       event.modifierFlags.contains(.control),
       event.modifierFlags.intersection([.command, .option]).isEmpty,
-      !store.commandIsOpen, store.sheet == nil, store.libraryDrawerSection == nil,
-      window.attachedSheet == nil, NSApp.modalWindow == nil
+      TabSwitching.isAllowed(in: store, window: window)
     else { return event }
     controller.advance(store: store, reverse: event.modifierFlags.contains(.shift))
     return nil

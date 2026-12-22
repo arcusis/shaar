@@ -62,7 +62,7 @@ class RebrandEngineFrameworkTests(unittest.TestCase):
             info.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.external.target"}))
             for name in REBRAND.HELPER_IDS:
                 path = helpers / name
-                if name == "Chromium Helper.app":
+                if name == "Shaar Helper.app":
                     path.symlink_to(target, target_is_directory=True)
                     continue
                 (path / "Contents").mkdir(parents=True)
@@ -228,7 +228,7 @@ class RebrandEngineFrameworkTests(unittest.TestCase):
             )
             helpers = version / "Helpers"
             for name in REBRAND.HELPER_IDS:
-                bundle_name = "Shaar Helper (GPU).app" if name == "Chromium Helper (GPU).app" else name
+                bundle_name = "Chromium Helper (GPU).app" if name == "Shaar Helper (GPU).app" else name
                 info = helpers / bundle_name / "Contents/Info.plist"
                 info.parent.mkdir(parents=True)
                 info.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.ardia.browser"}))

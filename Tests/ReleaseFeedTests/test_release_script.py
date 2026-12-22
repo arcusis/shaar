@@ -147,6 +147,36 @@ class ReleaseScriptOptionTests(unittest.TestCase):
         self.assertIn('sign "$target"', helper_signing)
         self.assertNotIn("app_entitlements", helper_signing)
 
+    def test_loads_cdm_matches_shaar_and_legacy_utility_helpers(self):
+        for name in (
+            "Shaar Helper.app",
+            "Shaar Helper (Aperitif).app",
+            "Chromium Helper.app",
+            "Chromium Helper (Aperitif).app",
+        ):
+            with self.subTest(helper=name):
+                result = subprocess.run(
+                    ["bash", "-c", f'source "{SIGNING}"; loads_cdm "$1"', "_", name],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0)
+        for name in (
+            "Shaar Helper (GPU).app",
+            "Shaar Helper (Renderer).app",
+            "Shaar Helper (Alerts).app",
+            "Chromium Helper (Renderer).app",
+        ):
+            with self.subTest(non_cdm_helper=name):
+                result = subprocess.run(
+                    ["bash", "-c", f'source "{SIGNING}"; loads_cdm "$1"', "_", name],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(result.returncode, 0)
+
     def test_missing_signing_identity_stops_before_build(self):
         result = self._run("--notes", str(self.notes))
 

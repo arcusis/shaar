@@ -52,6 +52,7 @@ final class BrowserRuntimeClient {
   var onDocumentCommitted: ((String, String, Bool) -> Void)?
   var onTabLifecycle: ((String, String, Bool, Bool) -> Void)?
   var onNewTab: ((String, String, String, String?, Bool) -> Void)?
+  var onUnhandledFileDrop: ((String, String, [String], Bool) -> Void)?
 
   init(windowID: String, profileIDs: @escaping () -> Set<String>) {
     self.windowID = windowID

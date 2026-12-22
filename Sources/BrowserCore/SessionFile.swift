@@ -18,5 +18,7 @@ public struct SessionFile: Sendable {
   /// Reads only the primary file, without falling back or moving anything. For verification.
   public func loadPrimary() throws -> BrowserSession? { try snapshot.loadPrimary() }
 
-  public func save(_ session: BrowserSession) throws { try snapshot.save(session) }
+  public func save(_ session: BrowserSession) throws {
+    try snapshot.save(session.withoutBlobTabs())
+  }
 }

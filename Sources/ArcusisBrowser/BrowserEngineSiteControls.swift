@@ -181,3 +181,16 @@ extension BrowserEngine: SiteControlBackend {
     return allowed ? .allow : .block
   }
 }
+
+extension SitePermission {
+  var websitePermissionKind: WebsitePermissionKind? {
+    switch self {
+    case .camera: .camera
+    case .microphone: .microphone
+    case .location: .location
+    case .notifications: .notifications
+    case .midi: .midi
+    case .popups, .sound, .autoPictureInPicture: nil
+    }
+  }
+}

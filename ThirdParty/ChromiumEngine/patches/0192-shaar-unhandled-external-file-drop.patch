@@ -1,0 +1,567 @@
+diff --git a/chrome/browser/shaar/public/shaar_engine.h b/chrome/browser/shaar/public/shaar_engine.h
+index 0b11ca2..38d4ea9 100644
+--- a/chrome/browser/shaar/public/shaar_engine.h
++++ b/chrome/browser/shaar/public/shaar_engine.h
+@@ -13,7 +13,7 @@ extern "C" {
+ #endif
+ 
+ #define SHAAR_ENGINE_ABI_MAJOR 1u
+-#define SHAAR_ENGINE_ABI_MINOR 28u
++#define SHAAR_ENGINE_ABI_MINOR 29u
+ #define SHAAR_EXPORT __attribute__((visibility("default")))
+ 
+ typedef struct shaar_engine shaar_engine;
+diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h
+index 040961e..74d14e5 100644
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h
+@@ -85,6 +85,15 @@ class BrowserWebContentsDelegate : public content::WebContentsDelegate {
+   bool CanDragEnter(content::WebContents* source,
+                     const content::DropData& data,
+                     blink::DragOperationsMask operations_allowed) override;
++  uint64_t RegisterPendingExternalFileDrop(
++      content::WebContents* source,
++      content::RenderWidgetHost* target_rwh,
++      std::vector<base::FilePath> dropped_files) override;
++  void CompletePendingExternalFileDrop(content::WebContents* source,
++                                       content::RenderWidgetHost* target_rwh,
++                                       uint64_t drop_token,
++                                       bool unhandled_file_drop) override;
++  void CancelPendingExternalFileDrop(content::WebContents* source) override;
+   void CreateSmsPrompt(content::RenderFrameHost*,
+                        const std::vector<url::Origin>&,
+                        const std::string& one_time_code,
+diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+index e1eb835..4ee1830 100644
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h"
+ 
+ #include "base/check_deref.h"
++#include "base/command_line.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/notimplemented.h"
+ #include "base/trace_event/trace_event.h"
+@@ -452,6 +453,37 @@ bool BrowserWebContentsDelegate::CanDragEnter(
+   return true;
+ }
+ 
++uint64_t BrowserWebContentsDelegate::RegisterPendingExternalFileDrop(
++    content::WebContents* source,
++    content::RenderWidgetHost* target_rwh,
++    std::vector<base::FilePath> dropped_files) {
++  if (!base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++    return 0;
++  }
++  return shaar::windows_tabs::RegisterPendingExternalFileDrop(
++      source, target_rwh, std::move(dropped_files));
++}
++
++void BrowserWebContentsDelegate::CompletePendingExternalFileDrop(
++    content::WebContents* source,
++    content::RenderWidgetHost* target_rwh,
++    uint64_t drop_token,
++    bool unhandled_file_drop) {
++  if (!base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++    return;
++  }
++  shaar::windows_tabs::CompletePendingExternalFileDrop(
++      source, target_rwh, drop_token, unhandled_file_drop);
++}
++
++void BrowserWebContentsDelegate::CancelPendingExternalFileDrop(
++    content::WebContents* source) {
++  if (!base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++    return;
++  }
++  shaar::windows_tabs::CancelPendingExternalFileDrop(source);
++}
++
+ void BrowserWebContentsDelegate::CreateSmsPrompt(
+     content::RenderFrameHost*,
+     const std::vector<url::Origin>&,
+@@ -543,6 +575,13 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
+                                   std::move(navigation_handle_callback));
+   }
+ 
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder") &&
++      params.url.SchemeIsFile() &&
++      shaar::windows_tabs::HandleFileOpenURLFromTab(
++          source, params.url, params.disposition)) {
++    return nullptr;
++  }
++
+   // If the source is already split, navigate the other pane instead of
+   // creating a new tab. Return |source| so that WebContentsImpl::OpenURL()
+   // sees new_contents == this and skips the DidOpenRequestedURL notification,
+diff --git a/content/app_shim_remote_cocoa/web_contents_view_cocoa.mm b/content/app_shim_remote_cocoa/web_contents_view_cocoa.mm
+index d58fc9c..8d7b82e 100644
+--- a/content/app_shim_remote_cocoa/web_contents_view_cocoa.mm
++++ b/content/app_shim_remote_cocoa/web_contents_view_cocoa.mm
+@@ -194,6 +194,7 @@ - (void)populateDraggingInfo:(DraggingInfo*)info
+   }
+   info->operation_mask = ui::DragDropTypes::NSDragOperationToDragOperation(
+       [nsInfo draggingSourceOperationMask]);
++  info->is_external_drag = ([nsInfo draggingSource] == nil);
+ }
+ 
+ - (BOOL)allowsVibrancy {
+diff --git a/content/browser/renderer_host/render_widget_host_impl.h b/content/browser/renderer_host/render_widget_host_impl.h
+index 7c6e17e..eeed639 100644
+--- a/content/browser/renderer_host/render_widget_host_impl.h
++++ b/content/browser/renderer_host/render_widget_host_impl.h
+@@ -339,6 +339,12 @@ class CONTENT_EXPORT RenderWidgetHostImpl
+                       const gfx::PointF& screen_point,
+                       int key_modifiers,
+                       base::OnceClosure callback) override;
++  void DragTargetDropWithUnhandledFileDropCallback(
++      const DropData& drop_data,
++      const gfx::PointF& client_point,
++      const gfx::PointF& screen_point,
++      int key_modifiers,
++      base::OnceCallback<void(bool)> callback);
+   void DragSourceEndedAt(const gfx::PointF& client_pt,
+                          const gfx::PointF& screen_pt,
+                          ui::mojom::DragOperation operation,
+diff --git a/content/browser/renderer_host/render_widget_host_impl.cc b/content/browser/renderer_host/render_widget_host_impl.cc
+index f0377b9..789787b 100644
+--- a/content/browser/renderer_host/render_widget_host_impl.cc
++++ b/content/browser/renderer_host/render_widget_host_impl.cc
+@@ -2197,6 +2197,23 @@ void RenderWidgetHostImpl::DragTargetDrop(const DropData& drop_data,
+                                           const gfx::PointF& screen_point,
+                                           int key_modifiers,
+                                           base::OnceClosure callback) {
++  DragTargetDropWithUnhandledFileDropCallback(
++      drop_data, client_point, screen_point, key_modifiers,
++      base::BindOnce(
++          [](base::OnceClosure cb, bool) {
++            if (cb) {
++              std::move(cb).Run();
++            }
++          },
++          std::move(callback)));
++}
++
++void RenderWidgetHostImpl::DragTargetDropWithUnhandledFileDropCallback(
++    const DropData& drop_data,
++    const gfx::PointF& client_point,
++    const gfx::PointF& screen_point,
++    int key_modifiers,
++    base::OnceCallback<void(bool)> callback) {
+   // TODO(crbug.com/40138933): Replace with a for_frame() check.
+   if (blink_frame_widget_) {
+     DropData drop_data_with_permissions(drop_data);
+@@ -2211,6 +2228,8 @@ void RenderWidgetHostImpl::DragTargetDrop(const DropData& drop_data,
+                                GetProcess()->GetBrowserContext())),
+         ConvertWindowPointToViewport(client_point), screen_point, key_modifiers,
+         std::move(callback));
++  } else if (callback) {
++    std::move(callback).Run(false);
+   }
+ }
+ 
+diff --git a/content/browser/web_contents/web_drag_dest_mac.h b/content/browser/web_contents/web_drag_dest_mac.h
+index 316b2a9..c5b95ea 100644
+--- a/content/browser/web_contents/web_drag_dest_mac.h
++++ b/content/browser/web_contents/web_drag_dest_mac.h
+@@ -51,6 +51,7 @@ struct CONTENT_EXPORT DropContext {
+   const gfx::PointF screen_pt;
+   const int modifier_flags;
+   base::WeakPtr<RenderWidgetHostImpl> target_rwh;
++  uint64_t external_file_drop_token = 0;
+ };
+ 
+ // Given a pasteboard, returns a `DropData` filled using its contents. The types
+diff --git a/content/browser/web_contents/web_drag_dest_mac.mm b/content/browser/web_contents/web_drag_dest_mac.mm
+index 809513f..70a61f5 100644
+--- a/content/browser/web_contents/web_drag_dest_mac.mm
++++ b/content/browser/web_contents/web_drag_dest_mac.mm
+@@ -10,6 +10,7 @@
+ 
+ #include <algorithm>
+ #include <optional>
++#include <vector>
+ 
+ #include "base/apple/bridging.h"
+ #include "base/apple/foundation_util.h"
+@@ -104,6 +105,39 @@ int GetModifierFlags() {
+   return modifier_state;
+ }
+ 
++void DispatchDropToTargetRWH(content::WebContentsImpl* web_contents,
++                             content::RenderWidgetHostImpl* target_rwh,
++                             const content::DropData& drop_data,
++                             const gfx::PointF& client_pt,
++                             const gfx::PointF& screen_pt,
++                             int modifier_flags,
++                             uint64_t external_file_drop_token) {
++  if (external_file_drop_token != 0 && web_contents) {
++    base::WeakPtr<content::WebContents> weak_contents =
++        web_contents->GetWeakPtr();
++    base::WeakPtr<content::RenderWidgetHostImpl> weak_rwh =
++        target_rwh->GetWeakPtr();
++    target_rwh->DragTargetDropWithUnhandledFileDropCallback(
++        drop_data, client_pt, screen_pt, modifier_flags,
++        base::BindOnce(
++            [](base::WeakPtr<content::WebContents> contents,
++               base::WeakPtr<content::RenderWidgetHostImpl> rwh,
++               uint64_t token, bool unhandled_file_drop) {
++              if (!contents) {
++                return;
++              }
++              if (auto* delegate = contents->GetDelegate()) {
++                delegate->CompletePendingExternalFileDrop(
++                    contents.get(), rwh.get(), token, unhandled_file_drop);
++              }
++            },
++            weak_contents, weak_rwh, external_file_drop_token));
++    return;
++  }
++  target_rwh->DragTargetDrop(drop_data, client_pt, screen_pt, modifier_flags,
++                             base::DoNothing());
++}
++
+ void OnWebContentsViewDelegatePerformingDropComplete(
+     WebDragDest* drag_dest,
+     const content::DropContext context,
+@@ -196,6 +230,11 @@ - (void)setDragDelegate:(content::WebDragDestDelegate*)delegate {
+ // This ensures all state is properly reset when a drag operation fails or
+ // needs to abort, preventing state leaks and inconsistencies.
+ - (void)cleanupDragState {
++  if (_webContents) {
++    if (auto* delegate = _webContents->GetDelegate()) {
++      delegate->CancelPendingExternalFileDrop(_webContents);
++    }
++  }
+   _currentRWHForDrag.reset();
+ 
+   _dropDataUnfiltered.reset();
+@@ -242,6 +281,9 @@ - (NSDragOperation)draggingEntered:(const DraggingInfo*)info {
+   if (_webContents->ShouldIgnoreInputEvents()) {
+     return NSDragOperationNone;
+   }
++  if (auto* delegate = _webContents->GetDelegate()) {
++    delegate->CancelPendingExternalFileDrop(_webContents);
++  }
+ 
+   _canceled = false;
+ 
+@@ -368,6 +410,9 @@ - (void)draggingExited {
+   if (_webContents->ShouldIgnoreInputEvents()) {
+     return;
+   }
++  if (auto* delegate = _webContents->GetDelegate()) {
++    delegate->CancelPendingExternalFileDrop(_webContents);
++  }
+ 
+   _webContents->PreHandleDragExit();
+ 
+@@ -560,6 +605,9 @@ - (BOOL)performDragOperation:(const DraggingInfo*)info
+   if (_webContents->ShouldIgnoreInputEvents()) {
+     return NO;
+   }
++  if (auto* delegate = _webContents->GetDelegate()) {
++    delegate->CancelPendingExternalFileDrop(_webContents);
++  }
+ 
+   // Store drop info and delegate for async callback.
+   _pendingDropInfo = std::make_unique<DraggingInfo>(*info);
+@@ -676,9 +724,37 @@ - (void)dropHitTestDidCompleteForView:
+     _dropDataFiltered.swap(dropData);
+   }
+ 
++  uint64_t externalFileDropToken = 0;
++  if (_dropDataUnfiltered && info->is_external_drag &&
++      !_dropDataUnfiltered->did_originate_from_renderer &&
++      !_dropDataUnfiltered->is_from_privileged &&
++      !_dropDataUnfiltered->drag_id.has_value() && ![self didInitiateDrag] &&
++      _dropDataUnfiltered->url_infos.empty() &&
++      !_dropDataUnfiltered->filenames.empty()) {
++    if (auto* delegate = _webContents->GetDelegate()) {
++      constexpr size_t kMaxExternalDroppedFiles = 64;
++      const size_t count = std::min(_dropDataUnfiltered->filenames.size(),
++                                    kMaxExternalDroppedFiles);
++      std::vector<base::FilePath> droppedFiles;
++      droppedFiles.reserve(count);
++      for (size_t i = 0; i < count; ++i) {
++        droppedFiles.push_back(_dropDataUnfiltered->filenames[i].path);
++      }
++      externalFileDropToken = delegate->RegisterPendingExternalFileDrop(
++          _webContents, targetRWH, std::move(droppedFiles));
++    }
++  } else if (auto* delegate = _webContents->GetDelegate()) {
++    delegate->CancelPendingExternalFileDrop(_webContents);
++  }
++
+   if (webContentsViewDelegate) {
+     // Need drop data for delegate callback.
+     if (!_dropDataFiltered) {
++      if (externalFileDropToken != 0) {
++        if (auto* delegate = _webContents->GetDelegate()) {
++          delegate->CancelPendingExternalFileDrop(_webContents);
++        }
++      }
+       _dropInProgress = false;
+       base::ScopedClosureRunner end_drag_runner(std::move(_endDragRunner));
+       return;
+@@ -688,6 +764,7 @@ - (void)dropHitTestDidCompleteForView:
+                                  /*screen_pt=*/info->location_in_screen,
+                                  /*modifier_flags=*/GetModifierFlags(),
+                                  /*target_rwh=*/targetRWH->GetWeakPtr());
++    context.external_file_drop_token = externalFileDropToken;
+     content::DropData dropData = context.drop_data;
+     // _dropInProgress already set in performDragOperation.
+     webContentsViewDelegate->OnPerformingDrop(
+@@ -704,9 +781,13 @@ - (void)dropHitTestDidCompleteForView:
+     }
+     // For drops with data, send to renderer.
+     if (_dropDataFiltered) {
+-      targetRWH->DragTargetDrop(*_dropDataFiltered, transformedPoint,
+-                                info->location_in_screen, GetModifierFlags(),
+-                                base::DoNothing());
++      DispatchDropToTargetRWH(_webContents, targetRWH, *_dropDataFiltered,
++                              transformedPoint, info->location_in_screen,
++                              GetModifierFlags(), externalFileDropToken);
++    } else if (externalFileDropToken != 0) {
++      if (auto* delegate = _webContents->GetDelegate()) {
++        delegate->CancelPendingExternalFileDrop(_webContents);
++      }
+     }
+   }
+ 
+@@ -724,10 +805,16 @@ - (void)finishDropWithData:(std::optional<content::DropData>)dropData
+     if (_delegate) {
+       _delegate->OnDrop();
+     }
+-    context.target_rwh->DragTargetDrop(
+-        dropData.value(), context.client_pt, context.screen_pt,
+-        context.modifier_flags, base::DoNothing());
++    DispatchDropToTargetRWH(_webContents, context.target_rwh.get(),
++                            dropData.value(), context.client_pt,
++                            context.screen_pt, context.modifier_flags,
++                            context.external_file_drop_token);
+   } else {
++    if (context.external_file_drop_token != 0 && _webContents) {
++      if (auto* delegate = _webContents->GetDelegate()) {
++        delegate->CancelPendingExternalFileDrop(_webContents);
++      }
++    }
+     if (_delegate) {
+       _delegate->OnDragLeave();
+     }
+diff --git a/content/common/web_contents_ns_view_bridge.mojom b/content/common/web_contents_ns_view_bridge.mojom
+index aca5e10..fb929d0 100644
+--- a/content/common/web_contents_ns_view_bridge.mojom
++++ b/content/common/web_contents_ns_view_bridge.mojom
+@@ -107,6 +107,9 @@ struct DraggingInfo {
+ 
+   // The operation mask.
+   uint32 operation_mask;
++
++  // True when NSDraggingInfo.draggingSource is nil (external OS drag).
++  bool is_external_drag = false;
+ };
+ 
+ // Interface through which the NSView in another process communicates with its
+diff --git a/content/public/browser/web_contents_delegate.h b/content/public/browser/web_contents_delegate.h
+index 38efabf..5dad4c9 100644
+--- a/content/public/browser/web_contents_delegate.h
++++ b/content/public/browser/web_contents_delegate.h
+@@ -382,6 +382,25 @@ class CONTENT_EXPORT WebContentsDelegate {
+                             const DropData& data,
+                             blink::DragOperationsMask operations_allowed);
+ 
++  // Registers browser-captured external OS file paths for a pending drop
++  // dispatched to `target_rwh` and returns a single-use token (0 if ignored).
++  virtual uint64_t RegisterPendingExternalFileDrop(
++      WebContents* source,
++      RenderWidgetHost* target_rwh,
++      std::vector<base::FilePath> dropped_files) {
++    return 0;
++  }
++
++  // Consumes a registered external file drop when `target_rwh` replies to
++  // DragTargetDrop.
++  virtual void CompletePendingExternalFileDrop(WebContents* source,
++                                               RenderWidgetHost* target_rwh,
++                                               uint64_t drop_token,
++                                               bool unhandled_file_drop) {}
++
++  // Discards any pending external file drop for `source`.
++  virtual void CancelPendingExternalFileDrop(WebContents* source) {}
++
+   // Shows the repost form confirmation dialog box.
+   virtual void ShowRepostFormWarningDialog(WebContents* source) {}
+ 
+diff --git a/content/public/test/fake_frame_widget.h b/content/public/test/fake_frame_widget.h
+index 5720d00..f097a1a 100644
+--- a/content/public/test/fake_frame_widget.h
++++ b/content/public/test/fake_frame_widget.h
+@@ -56,7 +56,7 @@ class FakeFrameWidget : public blink::mojom::FrameWidget {
+                       const gfx::PointF& point_in_viewport,
+                       const gfx::PointF& screen_point,
+                       uint32_t key_modifiers,
+-                      base::OnceClosure callback) override {}
++                      DragTargetDropCallback callback) override {}
+   void DragSourceEndedAt(const gfx::PointF& client_point,
+                          const gfx::PointF& screen_point,
+                          ui::mojom::DragOperation operation,
+diff --git a/third_party/blink/public/mojom/page/widget.mojom b/third_party/blink/public/mojom/page/widget.mojom
+index c753c24..e7bdf98 100644
+--- a/third_party/blink/public/mojom/page/widget.mojom
++++ b/third_party/blink/public/mojom/page/widget.mojom
+@@ -112,7 +112,7 @@ interface FrameWidget {
+   DragTargetDrop(DragData drag_data,
+                  gfx.mojom.PointF point_in_viewport,
+                  gfx.mojom.PointF screen_point,
+-                 uint32 key_modifiers) => ();
++                 uint32 key_modifiers) => (bool unhandled_file_drop);
+ 
+   // Notifies the Widget that a drag it started has terminated, regardless of
+   // where the drop happened or if it had any effect.
+diff --git a/third_party/blink/public/web/web_frame_widget.h b/third_party/blink/public/web/web_frame_widget.h
+index 11e9b42..9ab52ca 100644
+--- a/third_party/blink/public/web/web_frame_widget.h
++++ b/third_party/blink/public/web/web_frame_widget.h
+@@ -130,7 +130,7 @@ class WebFrameWidget : public WebWidget {
+                               const gfx::PointF& point_in_viewport,
+                               const gfx::PointF& screen_point,
+                               uint32_t key_modifiers,
+-                              base::OnceClosure callback) = 0;
++                              base::OnceCallback<void(bool)> callback) = 0;
+ 
+   // Notifies the WebFrameWidget that a drag has terminated.
+   virtual void DragSourceEndedAt(const gfx::PointF& point_in_viewport,
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.h b/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
+index 2e6f813..cc3c4c8 100644
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
+@@ -968,7 +968,7 @@ class CORE_EXPORT WebFrameWidgetImpl
+                       const gfx::PointF& point_in_viewport,
+                       const gfx::PointF& screen_point,
+                       uint32_t key_modifiers,
+-                      base::OnceClosure callback) override;
++                      base::OnceCallback<void(bool)> callback) override;
+   void DragSourceSystemDragEnded() override;
+   void SetBackgroundOpaque(bool opaque) override;
+   void SetActive(bool active) override;
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+index f3aad70..ff614cb 100644
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+@@ -694,16 +694,20 @@ void WebFrameWidgetImpl::DragTargetDragLeave(
+   // FIXME: why is the drag scroll timer not stopped here?
+ }
+ 
+-void WebFrameWidgetImpl::DragTargetDrop(const WebDragData& web_drag_data,
+-                                        const gfx::PointF& point_in_viewport,
+-                                        const gfx::PointF& screen_point,
+-                                        uint32_t key_modifiers,
+-                                        base::OnceClosure callback) {
+-  base::ScopedClosureRunner callback_runner(std::move(callback));
++void WebFrameWidgetImpl::DragTargetDrop(
++    const WebDragData& web_drag_data,
++    const gfx::PointF& point_in_viewport,
++    const gfx::PointF& screen_point,
++    uint32_t key_modifiers,
++    base::OnceCallback<void(bool)> callback) {
+   base::ScopedClosureRunner runner(
+       BindOnce(&WebFrameWidgetImpl::CancelDrag, WrapWeakPersistent(this)));
+ 
+   if (ShouldIgnoreInputEvents() || !current_drag_data_) {
++    runner.RunAndReset();
++    if (callback) {
++      std::move(callback).Run(false);
++    }
+     return;
+   }
+ 
+@@ -723,6 +727,10 @@ void WebFrameWidgetImpl::DragTargetDrop(const WebDragData& web_drag_data,
+   if (drag_operation_.operation == DragOperation::kNone) {
+     // IPC RACE CONDITION: do not allow this drop.
+     DragTargetDragLeave(point_in_viewport, screen_point);
++    runner.RunAndReset();
++    if (callback) {
++      std::move(callback).Run(false);
++    }
+     return;
+   }
+ 
+@@ -730,12 +738,16 @@ void WebFrameWidgetImpl::DragTargetDrop(const WebDragData& web_drag_data,
+   DragData drag_data(current_drag_data_.Get(),
+                      ViewportToRootFrame(point_in_viewport), screen_point,
+                      operations_allowed_, web_drag_data.ForceDefaultAction());
+-  GetPage()->GetDragController().PerformDrop(
++  const bool unhandled_file_drop = GetPage()->GetDragController().PerformDrop(
+       drag_data, *local_root_->GetFrame(), drag_operation_);
+   // Drops that initiated in the browser get reported via `DragSourceEndedAt`.
+   if (!GetPage()->GetDragController().did_initiate_drag()) {
+     local_root_->GetFrame()->GetEventHandler().ReportDragEnd();
+   }
++  runner.RunAndReset();
++  if (callback) {
++    std::move(callback).Run(unhandled_file_drop);
++  }
+ }
+ 
+ void WebFrameWidgetImpl::DragSourceEndedAt(const gfx::PointF& point_in_viewport,
+diff --git a/third_party/blink/renderer/core/page/drag_controller.h b/third_party/blink/renderer/core/page/drag_controller.h
+index eb18fba..efe1ceb 100644
+--- a/third_party/blink/renderer/core/page/drag_controller.h
++++ b/third_party/blink/renderer/core/page/drag_controller.h
+@@ -94,7 +94,7 @@ class CORE_EXPORT DragController final
+ 
+   Operation DragEnteredOrUpdated(const DragData&, LocalFrame& local_root);
+   void DragExited(const DragData&, LocalFrame& local_root);
+-  void PerformDrop(DragData&,
++  bool PerformDrop(DragData&,
+                    LocalFrame& local_root,
+                    const Operation& browser_drag_operation);
+ 
+diff --git a/third_party/blink/renderer/core/page/drag_controller.cc b/third_party/blink/renderer/core/page/drag_controller.cc
+index 368a3d9..0af9cea 100644
+--- a/third_party/blink/renderer/core/page/drag_controller.cc
++++ b/third_party/blink/renderer/core/page/drag_controller.cc
+@@ -279,7 +279,7 @@ void DragController::DragExited(const DragData& drag_data,
+   file_input_element_under_mouse_ = nullptr;
+ }
+ 
+-void DragController::PerformDrop(DragData& drag_data,
++bool DragController::PerformDrop(DragData& drag_data,
+                                  LocalFrame& local_root,
+                                  const Operation& browser_drag_operation) {
+   document_under_mouse_ = local_root.DocumentAtPoint(
+@@ -322,17 +322,22 @@ void DragController::PerformDrop(DragData& drag_data,
+     if (prevented_default) {
+       document_under_mouse_ = nullptr;
+       ClearDragCaret();
+-      return;
++      return false;
+     }
+   }
+ 
+   if ((drag_destination_action_ & kDragDestinationActionEdit) &&
+       ConcludeEditDrag(drag_data)) {
+     document_under_mouse_ = nullptr;
+-    return;
++    return false;
+   }
+ 
+   if (OperationForLoad(drag_data, local_root) != DragOperation::kNone) {
++    if (!drag_data.ContainsURL(DragData::kDoNotConvertFilenames) &&
++        drag_data.ContainsFiles()) {
++      document_under_mouse_ = nullptr;
++      return true;
++    }
+     Vector<String> urls;
+     if (base::FeatureList::IsEnabled(
+             blink::features::kOpenAllUrlsOrFilesOnDrop)) {
+@@ -383,6 +388,7 @@ void DragController::PerformDrop(DragData& drag_data,
+   }
+ 
+   document_under_mouse_ = nullptr;
++  return false;
+ }
+ 
+ void DragController::MouseMovedIntoDocument(Document* new_document) {

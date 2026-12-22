@@ -80,7 +80,7 @@ def main() -> None:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         url = f"http://trackertest.org:{server.server_port}/plain"
-        with probe_directory(prefix="shaar-https-only-") as root:
+        with probe_directory(prefix="shaar-https-only-", app=app) as root:
             upgraded = launch(app, root, url, upgrade=True)
             allowed = launch(app, root, url, upgrade=False)
         server.shutdown()

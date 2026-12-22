@@ -29,7 +29,7 @@ from urllib.parse import urlsplit
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import crash_names
+from probe_runner import crash_names, remove_probe_directory
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -522,7 +522,7 @@ def main():
                 root / "Chromium", "parity-user",
                 f"http://127.0.0.1:{server.server_address[1]}/",
             )
-            shutil.rmtree(root, ignore_errors=True)
+            remove_probe_directory(root, app=options.app)
         server.shutdown()
         never_server.shutdown()
         deadline = time.monotonic() + 3

@@ -11,10 +11,8 @@ import io
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import wave
 from http.server import ThreadingHTTPServer
@@ -22,7 +20,7 @@ from http.server import ThreadingHTTPServer
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine_fixture import Fixture
-from probe_runner import receipt_output_path, verification_app_path
+from probe_runner import probe_directory, receipt_output_path, verification_app_path
 
 
 class MusicFixture(Fixture):
@@ -68,7 +66,7 @@ def main() -> None:
     app = options.app.resolve()
     if options.music_candidate:
         pin = json.loads((app / "Contents/Resources/ChromiumEngine/pin.json").read_text())
-        if pin.get("releaseTag") != "engine-157.0.8103.51-shaar.67":
+        if pin.get("releaseTag") != "engine-157.0.8103.51-shaar.68":
             parser.error("Music controls require the engine-65 verification bundle")
         framework = app / "Contents/Frameworks/Chromium Framework.framework/Chromium Framework"
         digest = hashlib.sha256()
@@ -79,9 +77,7 @@ def main() -> None:
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        temporary = tempfile.mkdtemp(prefix="arcusis-engine-probe-")
-        try:
-            root = Path(temporary)
+        with probe_directory(prefix="arcusis-engine-probe-", app=app) as root:
             marker = root / ".arcusis-probe"
             marker.write_text("arcusis-engine-probe-v1\n")
             marker.chmod(0o600)
@@ -106,28 +102,26 @@ def main() -> None:
                                                        "stderr": str(error)}) + "\n")
                 raise
             evidence = json.loads(report.read_text()) if report.exists() else None
-            receipt = {"exitCode": process.returncode, "report": evidence,
-                       "stderrTail": process.stderr[-4000:]}
-            passed = not process.returncode and bool(evidence and evidence.get("passed"))
-            if options.music_candidate:
-                passed = (passed and evidence.get("fixtureStage") == "MusicSession"
-                          and evidence.get("probeMode") == "media-session-only"
-                          and evidence.get("localFixturesPassed") is True
-                          and evidence.get("allWindowsHidden") is True
-                          and "clean quit closes the normal window and engine client"
-                          in evidence.get("checks", []))
-                receipt.update(passed=passed, releaseTag=pin["releaseTag"],
-                               frameworkSHA256=digest.hexdigest())
-            options.receipt.parent.mkdir(parents=True, exist_ok=True)
-            options.receipt.write_text(json.dumps(receipt, indent=2) + "\n")
-            print(json.dumps({"exitCode": process.returncode,
-                              "passed": passed,
-                              "error": evidence.get("error") if evidence else "missing report"},
-                             indent=2))
-            if not passed:
-                raise SystemExit(1)
-        finally:
-            shutil.rmtree(temporary, ignore_errors=True)
+        receipt = {"exitCode": process.returncode, "report": evidence,
+                   "stderrTail": process.stderr[-4000:]}
+        passed = not process.returncode and bool(evidence and evidence.get("passed"))
+        if options.music_candidate:
+            passed = (passed and evidence.get("fixtureStage") == "MusicSession"
+                      and evidence.get("probeMode") == "media-session-only"
+                      and evidence.get("localFixturesPassed") is True
+                      and evidence.get("allWindowsHidden") is True
+                      and "clean quit closes the normal window and engine client"
+                      in evidence.get("checks", []))
+            receipt.update(passed=passed, releaseTag=pin["releaseTag"],
+                           frameworkSHA256=digest.hexdigest())
+        options.receipt.parent.mkdir(parents=True, exist_ok=True)
+        options.receipt.write_text(json.dumps(receipt, indent=2) + "\n")
+        print(json.dumps({"exitCode": process.returncode,
+                          "passed": passed,
+                          "error": evidence.get("error") if evidence else "missing report"},
+                         indent=2))
+        if not passed:
+            raise SystemExit(1)
         server.shutdown()
 
 

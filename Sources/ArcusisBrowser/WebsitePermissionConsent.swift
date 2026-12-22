@@ -50,12 +50,14 @@ struct WebsitePermissionConsent: View {
         .font(.callout).foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
       HStack {
-        Button(PanelsL10n.string("Not now"), role: .cancel) { resolve(accepted: false) }
+        Button(PanelsL10n.string("Not now"), role: .cancel) { resolve(.dismiss) }
           .keyboardShortcut(.cancelAction)
         Spacer()
+        Button(PanelsL10n.string("Block"), role: .destructive) { resolve(.block) }
+          .disabled(!store.websitePermissionIsCurrent(request))
         Button(WebsitePermissionSheetCopy.allowButton(isPrivate: store.isPrivate, oneTime: oneTime))
         {
-          resolve(accepted: true)
+          resolve(.allow)
         }
         .disabled(!store.websitePermissionIsCurrent(request))
       }
@@ -97,9 +99,9 @@ struct WebsitePermissionConsent: View {
     formatter.locale = PanelsL10n.formattingLocale()
     return formatter.string(from: values) ?? values.joined(separator: ", ")
   }
-  private func resolve(accepted: Bool) {
+  private func resolve(_ decision: WebsitePermissionDecision) {
     store.resolveWebsitePermission(
-      request, accepted: accepted, pickedDevices: pickedDevices, pickedKinds: pickedKinds)
+      request, decision: decision, pickedDevices: pickedDevices, pickedKinds: pickedKinds)
     dismiss()
   }
 }

@@ -5,10 +5,14 @@
 import BrowserCore
 import ChromiumBridge
 import Foundation
+import os
 
 /// Installs the shared runtime callbacks once, before any window client is created.
 @MainActor
 final class BrowserRuntimeEvents {
+  private static let installLog = Logger(
+    subsystem: "com.arcusis.browser", category: "ExtensionInstall")
+
   let runtime: ARCChromiumRuntime
   let router = BrowserRuntimeRouter()
   var onWindowClosed: ((String, Bool) -> Void)?
@@ -19,7 +23,9 @@ final class BrowserRuntimeEvents {
   /// True while Sparkle's Install and Relaunch quits the app. Every window's engine reads it, so
   /// main, mini and sign-in windows all show Shaar's update sheet.
   var isUpdateRelaunchPending: () -> Bool = { false }
-  var onWindowRequest: (@MainActor @Sendable (String, String, Bool) -> String?)? {
+  var onWindowRequest:
+    (@MainActor @Sendable (String, String, Bool, ARCRequestedWindowBounds?) -> String?)?
+  {
     didSet { runtime.onWindowRequest = onWindowRequest }
   }
   var onWindowShowRequest: (@MainActor @Sendable (String, Bool) -> Void)? {
@@ -78,6 +84,13 @@ final class BrowserRuntimeEvents {
       self.onNewTabWillAdopt?(id, profile, opener)
       client.onNewTab?(id, profile, address, opener, foreground)
     }
+    runtime.onUnhandledFileDrop = { [weak self] windowID, tabID, urls, foreground in
+      guard let self, self.router.isQuitting == false else { return }
+      guard self.runtime.windowID(forTabID: tabID) == windowID,
+        let client = self.tabClient(tabID), client.windowID == windowID
+      else { return }
+      client.onUnhandledFileDrop?(windowID, tabID, urls, foreground)
+    }
     runtime.onFindResult = { [weak self] id, token, count, active, final in
       self?.tabClient(id)?.onFindResult?(id, token, count, active, final)
     }
@@ -125,14 +138,12 @@ final class BrowserRuntimeEvents {
       self?.router.client(for: .popup, id: id)?.onExtensionPopupSize?(id, size)
     }
     runtime.onInstallRequest = { [weak self] payload in
-      guard let self, let id = payload["requestId"] as? String else { return }
+      guard let self else { return }
+      let id = payload["requestId"] as? String ?? ""
       guard let client = self.router.claim(.installation, id: id, payload: payload),
         let receive = client.onInstallRequest
       else {
-        if let owner = self.router.client(for: .installation, id: id) {
-          _ = self.router.consume(.installation, id: id, windowID: owner.windowID)
-        }
-        self.runtime.resolveInstallRequestID(id, accepted: false)
+        self.dropInstall(payload, reason: "no window for this request")
         return
       }
       receive(payload)
@@ -359,6 +370,28 @@ final class BrowserRuntimeEvents {
     router.client(forTab: id, nativeWindowID: runtime.windowID(forTabID: id))
   }
 
+  static var installFailedNotice: String {
+    ShellL10n.string("Couldn't start the installation. Try again.")
+  }
+
+  /// Ends an install request the app cannot ask about: declines it, tells the user and logs why.
+  func dropInstall(_ payload: [String: Any], reason: String) {
+    let id = payload["requestId"] as? String ?? ""
+    let tabID = payload["tabID"] as? String ?? ""
+    let windowID = payload["windowID"] as? String ?? ""
+    Self.installLog.error(
+      "Extension install request \(id, privacy: .public) dropped: \(reason, privacy: .public) (tab \(tabID, privacy: .public), window \(windowID, privacy: .public))"
+    )
+    if !id.isEmpty {
+      _ = router.client(for: .installation, id: id, removing: true)
+      runtime.resolveInstallRequestID(id, accepted: false)
+    }
+    let owner = router.clients.first { $0.windowID == windowID }
+    for client in owner.map({ [$0] }) ?? router.clients {
+      client.onNotice?(Self.installFailedNotice)
+    }
+  }
+
   func resolveInstall(_ id: String, windowID: String, accepted: Bool) {
     guard router.consume(.installation, id: id, windowID: windowID) else { return }
     runtime.resolveInstallRequestID(id, accepted: accepted)
@@ -366,11 +399,12 @@ final class BrowserRuntimeEvents {
 
   /// `devices` names the camera and microphone the site uses; nil IDs keep the system default.
   func resolveMedia(
-    _ id: String, windowID: String, accepted: Bool, devices: MediaDeviceChoice = MediaDeviceChoice()
+    _ id: String, windowID: String, decision: WebsitePermissionDecision,
+    devices: MediaDeviceChoice = MediaDeviceChoice()
   ) {
     guard router.consume(.media, id: id, windowID: windowID) else { return }
-    runtime.resolveWebsiteMediaRequestID(
-      id, accepted: accepted, audioDeviceID: devices.microphoneID,
+    runtime.resolveWebsitePermissionRequestID(
+      id, decision: decision.rawValue, audioDeviceID: devices.microphoneID,
       videoDeviceID: devices.cameraID)
   }
 

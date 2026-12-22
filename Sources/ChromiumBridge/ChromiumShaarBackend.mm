@@ -41,6 +41,26 @@ typedef shaar_error_code (*ShaarShareReplyFunction)(const char *request_id, int 
 typedef shaar_error_code (*ShaarPrintReplyFunction)(const char *request_id, int accepted);
 typedef shaar_error_code (*ShaarExternalAppReplyFunction)(const char *request_id, int accepted);
 
+@implementation ARCRequestedWindowBounds
+- (instancetype)initWithContentSize:(NSSize)contentSize hasOrigin:(BOOL)hasOrigin
+                             origin:(NSPoint)origin {
+  if ((self = [super init])) {
+    _contentSize = contentSize;
+    _hasOrigin = hasOrigin;
+    _origin = origin;
+  }
+  return self;
+}
+@end
+
+ARCRequestedWindowBounds *ARCWindowBoundsFromRequest(const shaar_window_request *request) {
+  if (!request->has_bounds || request->width <= 0 || request->height <= 0) return nil;
+  return [[ARCRequestedWindowBounds alloc]
+      initWithContentSize:NSMakeSize(request->width, request->height)
+                hasOrigin:request->has_origin != 0
+                   origin:NSMakePoint(request->x, request->y)];
+}
+
 namespace {
 
 using ShaarSendEventIMP = void (*)(id, SEL, NSEvent *);
@@ -226,11 +246,12 @@ static NSError *ShaarResultError(const shaar_result *result, NSString *failure) 
   return [NSError errorWithDomain:@"org.arcusis.shaar.engine" code:code userInfo:info];
 }
 
-shaar_error_code ShaarWindowRequestCallback(
+shaar_error_code RequestAppWindow(
     void *context,
     shaar_bytes profile_id,
     shaar_bytes request_type,
     int user_gesture,
+    ARCRequestedWindowBounds *bounds,
     char *window_id_buffer,
     size_t buffer_capacity,
     size_t *window_id_size) {
@@ -241,12 +262,30 @@ shaar_error_code ShaarWindowRequestCallback(
   ARCShaarRuntime *runtime = (__bridge ARCShaarRuntime *)context;
   if (!runtime.onWindowRequest) return SHAAR_CANCELLED;
   NSString *windowID = runtime.onWindowRequest(
-      String(profile_id), String(request_type), YES);
+      String(profile_id), String(request_type), YES, bounds);
   NSData *bytes = [windowID dataUsingEncoding:NSUTF8StringEncoding];
   if (!bytes.length || bytes.length > buffer_capacity) return SHAAR_CANCELLED;
   std::memcpy(window_id_buffer, bytes.bytes, bytes.length);
   *window_id_size = bytes.length;
   return SHAAR_OK;
+}
+
+// Engines before ABI minor 25 call this one and send no bounds.
+shaar_error_code ShaarWindowRequestCallback(
+    void *context, shaar_bytes profile_id, shaar_bytes request_type, int user_gesture,
+    char *window_id_buffer, size_t buffer_capacity, size_t *window_id_size) {
+  return RequestAppWindow(context, profile_id, request_type, user_gesture, nil,
+                          window_id_buffer, buffer_capacity, window_id_size);
+}
+
+shaar_error_code ShaarBoundedWindowRequestCallback(
+    void *context, const shaar_window_request *request, char *window_id_buffer,
+    size_t buffer_capacity, size_t *window_id_size) {
+  if (window_id_size) *window_id_size = 0;
+  if (!request || request->size < sizeof(*request)) return SHAAR_INVALID_ARGUMENT;
+  return RequestAppWindow(context, request->profile_id, request->request_type,
+                          request->user_gesture, ARCWindowBoundsFromRequest(request),
+                          window_id_buffer, buffer_capacity, window_id_size);
 }
 
 shaar_error EmptyError() {
@@ -288,6 +327,10 @@ NSInteger HistoryQueryVisitsPerURL(NSInteger limit) {
 static const uint32_t kShaarDeviceChooserABIMinor = 13;
 // The media consent reply accepts the chosen camera and microphone from ABI minor 21.
 static const uint32_t kShaarMediaDeviceChoiceABIMinor = 21;
+// Explicit local file tab open requires ABI minor 26 and shaar_tab_open_file.
+static const uint32_t kShaarTabOpenFileABIMinor = 26;
+// The permission decision reply accepts explicit "allow", "dismiss", and "block" from ABI minor 27.
+static const uint32_t kShaarPermissionDecisionABIMinor = 27;
 // SHAAR_OP_DEVICE_CHOOSER_DECISION from patch 0069. The layer header does not
 // declare it, so the value is copied here.
 // Tests/EngineMigrationTests/test_devtools_command_ids.py compares it with the patched header.
@@ -339,6 +382,8 @@ struct Symbols {
   decltype(&shaar_window_host_resize) window_host_resize = nullptr;
   decltype(&shaar_window_native_window) window_native_window = nullptr;
   decltype(&shaar_tab_open) tab_open = nullptr;
+  // ABI 1.26 (`shaar_tab_open_file`); identical signature to `shaar_tab_open`, absent from older engines.
+  decltype(&shaar_tab_open) tab_open_file = nullptr;
   decltype(&shaar_tab_find) tab_find = nullptr;
   decltype(&shaar_tab_print) tab_print = nullptr;
   decltype(&shaar_tab_save_page) tab_save_page = nullptr;
@@ -369,6 +414,7 @@ struct Symbols {
     SHAAR_LOAD(window_host_resize, window_host_resize);
     SHAAR_LOAD(window_native_window, window_native_window);
     SHAAR_LOAD(tab_open, tab_open);
+    SHAAR_LOAD(tab_open_file, tab_open_file);
     SHAAR_LOAD(tab_print, tab_print);
     SHAAR_LOAD(tab_save_page, tab_save_page);
     SHAAR_LOAD(tab_close, tab_close);
@@ -396,6 +442,63 @@ NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
   if (!accepted || !deviceChoiceSupported) return payload;
   if (ARCValidMediaDeviceID(audioDeviceID)) payload[@"audioDeviceID"] = audioDeviceID;
   if (ARCValidMediaDeviceID(videoDeviceID)) payload[@"videoDeviceID"] = videoDeviceID;
+  return payload;
+}
+
+BOOL ARCIsAllowedLocalFileURL(NSString *url) {
+  if (![url isKindOfClass:NSString.class] || !url.length) return NO;
+  NSData *utf8 = [url dataUsingEncoding:NSUTF8StringEncoding];
+  if (!utf8 || !utf8.length || utf8.length > 2 * 1024 * 1024) return NO;
+  const unsigned char *bytes = static_cast<const unsigned char *>(utf8.bytes);
+  for (NSUInteger i = 0; i < utf8.length; ++i) {
+    if (bytes[i] <= 0x20 || bytes[i] == 0x7f) return NO;
+  }
+  NSString *rawLower = url.lowercaseString;
+  if (![rawLower hasPrefix:@"file://"]) return NO;
+  NSRange slashAfterHost = [rawLower rangeOfString:@"/"
+                                           options:0
+                                             range:NSMakeRange(7, rawLower.length - 7)];
+  if (slashAfterHost.location == NSNotFound) return NO;
+  NSString *rawPath = [rawLower substringFromIndex:slashAfterHost.location];
+  if (rawPath.length <= 1 || ![rawPath hasPrefix:@"/"] || [rawPath hasSuffix:@"/"]) return NO;
+  for (NSString *forbidden in @[@"%00", @"%2e", @"%2f", @"%5c", @"\\", @"?", @"#"]) {
+    if ([rawPath containsString:forbidden]) return NO;
+  }
+  for (NSString *segment in [rawPath componentsSeparatedByString:@"/"]) {
+    if ([segment isEqualToString:@"."] || [segment isEqualToString:@".."]) return NO;
+  }
+  NSURLComponents *components = [NSURLComponents componentsWithString:url];
+  if (!components || ![components.scheme.lowercaseString isEqualToString:@"file"]) return NO;
+  NSString *host = components.host.lowercaseString;
+  if (host.length && ![host isEqualToString:@"localhost"]) return NO;
+  if (components.user != nil || components.password != nil || components.port != nil ||
+      components.query != nil || components.fragment != nil) {
+    return NO;
+  }
+  NSString *decodedPath = components.path;
+  if (decodedPath.length <= 1 || ![decodedPath hasPrefix:@"/"] || [decodedPath hasSuffix:@"/"]) {
+    return NO;
+  }
+  for (NSString *segment in [decodedPath componentsSeparatedByString:@"/"]) {
+    if ([segment isEqualToString:@"."] || [segment isEqualToString:@".."]) return NO;
+  }
+  return components.URL != nil;
+}
+
+NSDictionary<NSString *, id> *ARCWebsitePermissionDecisionPayload(
+    NSString *requestID, NSString *decision, NSString *audioDeviceID, NSString *videoDeviceID,
+    BOOL deviceChoiceSupported, BOOL decisionSupported) {
+  BOOL accepted = [decision isEqualToString:@"allow"];
+  NSMutableDictionary *payload =
+      [ARCWebsiteMediaDecisionPayload(requestID, accepted, audioDeviceID, videoDeviceID,
+                                      deviceChoiceSupported) mutableCopy];
+  if (!decisionSupported) return payload;
+  if ([decision isEqualToString:@"allow"] || [decision isEqualToString:@"dismiss"] ||
+      [decision isEqualToString:@"block"]) {
+    payload[@"decision"] = decision;
+  } else {
+    payload[@"decision"] = @"dismiss";
+  }
   return payload;
 }
 
@@ -548,6 +651,45 @@ static const uint32_t kShaarIgnoredSaveOfferABIMinor = 22;
 static const uint32_t kShaarUnroutedCaptureCancelABIMinor = 22;
 // Engines from ABI 1.23 show a page's beforeunload prompt during a quit and take quit options.
 static const uint32_t kShaarQuitOptionsABIMinor = 23;
+// Patch 0190 adds the regular-tab automation capability (4) and commands 82..89 at ABI minor 28.
+static const uint32_t kShaarAutomationABIMinor = 28;
+// Patch 0192 adds the regular-window unhandled external OS file drop tab event at ABI minor 29.
+static const uint32_t kShaarUnhandledFileDropABIMinor = 29;
+static const NSUInteger kShaarMaxUnhandledFileDropURLs = 64;
+
+NSArray<NSString *> *ARCUnhandledFileDropURLsFromPayload(
+    NSDictionary<NSString *, id> *payload, uint32_t abiMinor, BOOL isPrivateSession) {
+  if (abiMinor < kShaarUnhandledFileDropABIMinor || isPrivateSession) return nil;
+  if (![payload isKindOfClass:NSDictionary.class]) return nil;
+  if (![payload[@"kind"] isEqualToString:@"unhandled_file_drop"]) return nil;
+  if (![payload[@"schemaVersion"] isEqual:@1]) return nil;
+  NSArray *rawURLs = payload[@"urls"];
+  if (![rawURLs isKindOfClass:NSArray.class] || !rawURLs.count) return nil;
+  const NSUInteger limit = MIN(rawURLs.count, kShaarMaxUnhandledFileDropURLs);
+  NSMutableArray<NSString *> *urls = [NSMutableArray arrayWithCapacity:limit];
+  for (NSUInteger index = 0; index < limit; ++index) {
+    id item = rawURLs[index];
+    if (![item isKindOfClass:NSString.class]) continue;
+    NSString *urlString = (NSString *)item;
+    if (!urlString.length || urlString.length > 4096) continue;
+    if ([urlString rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location !=
+        NSNotFound) {
+      continue;
+    }
+    [urls addObject:urlString];
+  }
+  return urls.count ? [urls copy] : nil;
+}
+
+BOOL ARCUnhandledFileDropForegroundFromPayload(NSDictionary<NSString *, id> *payload) {
+  if (![payload isKindOfClass:NSDictionary.class]) return YES;
+  id value = payload[@"foreground"];
+  if ([value isKindOfClass:NSNumber.class] &&
+      CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) {
+    return [value boolValue];
+  }
+  return YES;
+}
 
 /// The decision string the engine accepts. Unknown values fall back to "dismiss", and "ignore"
 /// becomes "dismiss" for an engine before ABI minor 22.
@@ -790,6 +932,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   config.event_context = (__bridge void *)self;
   config.on_window_request = ShaarWindowRequestCallback;
   config.window_request_context = (__bridge void *)self;
+  config.on_bounded_window_request = ShaarBoundedWindowRequestCallback;
   shaar_error error = EmptyError();
   // Verification builds alone enable the engine's mock keychain and test fixtures.
 #if defined(SHAAR_VERIFICATION)
@@ -1253,6 +1396,20 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     [self adoptOpenedTabFromEvent:event payload:payload profileID:profileID];
     return;
   }
+  if ([kind isEqualToString:@"unhandled_file_drop"]) {
+    if (event->session_id.size) return;
+    NSString *windowID = String(event->window_id);
+    if (!_shaarTabs[tabID] ||
+        ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
+        ![windowID isEqualToString:_shaarTabWindows[tabID]]) return;
+    NSArray<NSString *> *urls = ARCUnhandledFileDropURLsFromPayload(
+        payload, _symbols.abi_minor(), event->session_id.size != 0);
+    if (urls.count && self.onUnhandledFileDrop) {
+      self.onUnhandledFileDrop(windowID, tabID, urls,
+                               ARCUnhandledFileDropForegroundFromPayload(payload));
+    }
+    return;
+  }
   if ([kind isEqualToString:@"activated"]) {
     NSString *windowID = String(event->window_id);
     if (!_shaarTabs[tabID] ||
@@ -1311,6 +1468,15 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
         CFGetTypeID((__bridge CFTypeRef)active) == CFBooleanGetTypeID() &&
         self.onTabFullscreenChanged)
       self.onTabFullscreenChanged(tabID, [active boolValue]);
+    return;
+  }
+  if ([kind isEqualToString:@"activationRequested"]) {
+    NSString *reason = payload[@"reason"];
+    if ([payload[@"schemaVersion"] isEqual:@1] && _shaarTabs[tabID] &&
+        [profileID isEqualToString:_shaarTabProfiles[tabID]] &&
+        [String(event->window_id) isEqualToString:_shaarTabWindows[tabID]] &&
+        [reason isKindOfClass:NSString.class] && self.onTabActivationRequest)
+      self.onTabActivationRequest(tabID, reason);
     return;
   }
   if ([kind isEqualToString:@"lifecycle"]) {
@@ -1777,6 +1943,64 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
                     url:url error:error];
 }
 
+- (BOOL)supportsOpenFileTab {
+  return _symbols.abi_minor != nullptr &&
+         _symbols.abi_minor() >= kShaarTabOpenFileABIMinor &&
+         _symbols.tab_open_file != nullptr;
+}
+
+- (BOOL)openFileTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID
+                  url:(NSString *)url error:(NSError **)error {
+  if ([self isPrivateIdentity:tabID] || [self isPrivateIdentity:profileID]) {
+    if (error) *error = ShaarError(@"Private identities cannot enter regular tab ownership.");
+    return NO;
+  }
+  if (!ARCIsAllowedLocalFileURL(url)) {
+    if (error) *error = ShaarStatusError(@"Shaar could not open the tab.", SHAAR_POLICY_BLOCKED);
+    return NO;
+  }
+  if (![self isWindowOpenID:windowID]) {
+    if (error) *error = ShaarStatusError(@"Shaar window is closed.", SHAAR_NOT_FOUND);
+    return NO;
+  }
+  shaar_window *window = (shaar_window *)_shaarWindows[windowID].pointerValue;
+  shaar_profile *profile = (shaar_profile *)_shaarProfiles[profileID].pointerValue;
+  if (!window || !profile || _shaarTabs[tabID]) {
+    if (error) *error = ShaarError(@"Shaar tab scope is unavailable.");
+    return NO;
+  }
+  if (![self supportsOpenFileTab]) {
+    if (error) {
+      *error = ShaarStatusError(@"Shaar could not open the tab.", SHAAR_UNSUPPORTED_CAPABILITY);
+    }
+    return NO;
+  }
+  shaar_scope scope = {};
+  scope.size = sizeof(scope);
+  scope.profile = profile;
+  shaar_tab *tab = nullptr;
+  shaar_error nativeError = EmptyError();
+  const shaar_error_code status = _symbols.tab_open_file(
+      scope, window, Bytes(tabID), Bytes(url), 0, &tab, &nativeError);
+  if (status != SHAAR_OK || !tab) {
+    if (_shaarTesting) {
+      fprintf(stderr, "Shaar tab_open_file failed: status=%d native=%d profile=%s window=%s\n",
+              (int)status, (int)nativeError.code, profileID.UTF8String,
+              windowID.UTF8String);
+    }
+    if (error) {
+      *error = ShaarStatusError(
+          @"Shaar could not open the tab.", status != SHAAR_OK ? status : SHAAR_CHROMIUM_ERROR);
+    }
+    return NO;
+  }
+  _shaarTabs[tabID] = [NSValue valueWithPointer:tab];
+  _shaarTabWindows[tabID] = windowID;
+  _shaarTabProfiles[tabID] = profileID;
+  if (self.onTabChanged) self.onTabChanged(tabID, url, @"", url.length > 0, NO, NO);
+  return YES;
+}
+
 - (NSView *)viewForTabID:(NSString *)tabID {
   shaar_tab *tab = (shaar_tab *)_shaarTabs[tabID].pointerValue;
   return tab ? (__bridge NSView *)_symbols.tab_host_view(tab) : nil;
@@ -1870,6 +2094,10 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 
 - (BOOL)nativeGlobalExtensionsSupported {
   return _symbols.abi_minor() >= 20;
+}
+
+- (BOOL)automationSupported {
+  return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarAutomationABIMinor;
 }
 
 - (BOOL)exitFullscreenForTabID:(NSString *)tabID windowID:(NSString *)windowID
@@ -2584,41 +2812,54 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   }
 }
 
+/// Why this app cannot ask about an install request, or null when it can.
+- (const char *)installRequestProblem:(NSDictionary *)payload profileID:(NSString *)profileID
+                                tabID:(NSString *)tabID windowID:(NSString *)windowID {
+  NSString *name = payload[@"name"];
+  NSString *version = payload[@"version"];
+  NSString *sourceURL = payload[@"sourceURL"];
+  NSURL *page = [sourceURL isKindOfClass:NSString.class] ? [NSURL URLWithString:sourceURL] : nil;
+  NSString *scheme = page.scheme.lowercaseString;
+  if (![payload[@"schemaVersion"] isEqual:@1]) return "unsupported schema";
+  if (![@[@"install", @"permissions", @"re-enable", @"repair"] containsObject:payload[@"type"]])
+    return "unknown type";
+  if (![self shaarExtensionIDIsAcceptable:payload[@"id"]]) return "invalid extension ID";
+  if (![name isKindOfClass:NSString.class] || !name.length ||
+      [name lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 1024) return "invalid name";
+  if (![version isKindOfClass:NSString.class] || !version.length ||
+      [version lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 128) return "invalid version";
+  if (!page.host.length || ![@[@"http", @"https"] containsObject:scheme])
+    return "invalid source page";
+  if (![self shaarInstallList:payload[@"permissions"] maxCount:128 maxItem:8192] ||
+      ![self shaarInstallList:payload[@"hostPermissions"] maxCount:128 maxItem:8192])
+    return "invalid permissions";
+  if (!_shaarTabs[tabID]) return "unknown tab";
+  if (![profileID isEqualToString:_shaarTabProfiles[tabID]]) return "profile does not own the tab";
+  if (![windowID isEqualToString:_shaarTabWindows[tabID]]) return "window does not own the tab";
+  if (!self.onInstallRequest) return "no install handler";
+  return nullptr;
+}
+
 - (void)receiveExtensionInstallEvent:(const shaar_event *)event
                              payload:(NSDictionary *)payload
                            profileID:(NSString *)profileID
                                tabID:(NSString *)tabID {
   NSString *windowID = String(event->window_id);
   NSString *requestID = payload[@"requestId"];
-  if (![requestID isKindOfClass:NSString.class] || !requestID.length || requestID.length > 128
-      || _shaarInstallRequests[requestID]) return;
-  NSString *extensionID = payload[@"id"];
-  NSString *name = payload[@"name"];
-  NSString *version = payload[@"version"];
-  NSString *sourceURL = payload[@"sourceURL"];
-  NSString *type = payload[@"type"];
-  NSURL *page = [sourceURL isKindOfClass:NSString.class] ? [NSURL URLWithString:sourceURL] : nil;
-  NSString *scheme = page.scheme.lowercaseString;
-  BOOL usable = [payload[@"schemaVersion"] isEqual:@1]
-      && [@[@"install", @"permissions", @"re-enable", @"repair"] containsObject:type]
-      && [self shaarExtensionIDIsAcceptable:extensionID]
-      && [name isKindOfClass:NSString.class]
-      && name.length && [name lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <= 1024
-      && [version isKindOfClass:NSString.class]
-      && version.length && [version lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <= 128
-      && page.host.length
-      && ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"])
-      && [self shaarInstallList:payload[@"permissions"] maxCount:128 maxItem:8192]
-      && [self shaarInstallList:payload[@"hostPermissions"] maxCount:128 maxItem:8192]
-      && _shaarTabs[tabID]
-      && [profileID isEqualToString:_shaarTabProfiles[tabID]]
-      && [windowID isEqualToString:_shaarTabWindows[tabID]];
-  if (!usable) {
-    if (_shaarTabs[tabID] && [profileID isEqualToString:_shaarTabProfiles[tabID]]) {
-      [self shaarSubmitExtensionOperation:SHAAR_OP_EXTENSION_INSTALL_DECISION
-          profileID:profileID tabID:tabID allowsProfileOnly:NO
-          payload:@{@"schemaVersion": @1, @"consentRequestId": requestID, @"accepted": @NO}
-          completion:nil];
+  BOOL identified = [requestID isKindOfClass:NSString.class] && requestID.length &&
+      requestID.length <= 128;
+  // A repeat of a request that is still being asked must not decline it.
+  if (identified && _shaarInstallRequests[requestID]) return;
+  const char *problem = identified
+      ? [self installRequestProblem:payload profileID:profileID tabID:tabID windowID:windowID]
+      : "invalid request ID";
+  if (problem) {
+    os_log_error(ShaarRequestLog(), "Extension install request %{public}@ dropped: %{public}s "
+                 "(tab %{public}@, window %{public}@)", identified ? requestID : @"unknown",
+                 problem, tabID, windowID);
+    if (identified) [self declineUnroutedInstallRequestID:requestID profileID:profileID];
+    if (self.onNotice) {
+      self.onNotice(ARCBridgeLocalizedString(@"Couldn't start the installation. Try again."));
     }
     return;
   }
@@ -2627,8 +2868,15 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   request[@"profileID"] = profileID;
   request[@"tabID"] = tabID;
   request[@"windowID"] = windowID;
-  if (self.onInstallRequest) self.onInstallRequest(request);
-  else [self resolveInstallRequestID:requestID accepted:NO];
+  self.onInstallRequest(request);
+}
+
+/// The engine finds a declined request by ID and profile, so no tab is needed.
+- (void)declineUnroutedInstallRequestID:(NSString *)requestID profileID:(NSString *)profileID {
+  [self shaarSubmitExtensionOperation:SHAAR_OP_EXTENSION_INSTALL_DECISION
+      profileID:profileID tabID:nil allowsProfileOnly:YES
+      payload:@{@"schemaVersion": @1, @"consentRequestId": requestID, @"accepted": @NO}
+      completion:nil];
 }
 
 - (BOOL)shaarExtensionIDIsAcceptable:(NSString *)extensionID {
@@ -2658,6 +2906,13 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 - (void)resolveWebsiteMediaRequestID:(NSString *)requestID accepted:(BOOL)accepted
                        audioDeviceID:(NSString *)audioDeviceID
                        videoDeviceID:(NSString *)videoDeviceID {
+  [self resolveWebsitePermissionRequestID:requestID decision:accepted ? @"allow" : @"dismiss"
+                            audioDeviceID:audioDeviceID videoDeviceID:videoDeviceID];
+}
+
+- (void)resolveWebsitePermissionRequestID:(NSString *)requestID decision:(NSString *)decision
+                            audioDeviceID:(NSString *)audioDeviceID
+                            videoDeviceID:(NSString *)videoDeviceID {
   if (!_shaarMediaConsentAvailable) {
     if (self.onNotice) self.onNotice(@"Website media approval is unsupported by this Shaar engine.");
     return;
@@ -2666,13 +2921,18 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   if (!tabID) return;
   [_shaarMediaRequests removeObjectForKey:requestID];
   [self submitTabID:tabID operation:SHAAR_OP_MEDIA_PERMISSION_DECISION
-            payload:ARCWebsiteMediaDecisionPayload(requestID, accepted, audioDeviceID,
-                                                   videoDeviceID,
-                                                   self.websiteMediaDeviceChoiceSupported)];
+            payload:ARCWebsitePermissionDecisionPayload(requestID, decision, audioDeviceID,
+                                                        videoDeviceID,
+                                                        self.websiteMediaDeviceChoiceSupported,
+                                                        self.websitePermissionDecisionSupported)];
 }
 
 - (BOOL)websiteMediaDeviceChoiceSupported {
   return _shaarMediaConsentAvailable && _symbols.abi_minor() >= kShaarMediaDeviceChoiceABIMinor;
+}
+
+- (BOOL)websitePermissionDecisionSupported {
+  return _shaarMediaConsentAvailable && _symbols.abi_minor() >= kShaarPermissionDecisionABIMinor;
 }
 
 - (BOOL)desktopCaptureField:(id)value maxLength:(NSUInteger)maxLength {

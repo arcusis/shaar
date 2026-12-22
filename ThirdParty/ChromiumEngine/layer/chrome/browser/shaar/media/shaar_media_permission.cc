@@ -77,9 +77,10 @@ void Expire(std::string request_id) {
   auto found = Pending().find(request_id);
   if (found == Pending().end())
     return;
-  const PendingPermission& pending = found->second;
+  PendingPermission pending = std::move(found->second);
+  Pending().erase(found);
   if (!lifecycle::EngineIsReady(pending.engine)) {
-    Finish(request_id, false);
+    std::move(pending.decision).Run(false);
     return;
   }
   base::DictValue payload;
@@ -95,7 +96,7 @@ void Expire(std::string request_id) {
         {pending.tab_id.data(), pending.tab_id.size()},
         {json.data(), json.size()});
   }
-  Finish(request_id, false);
+  std::move(pending.decision).Run(false);
 }
 
 bool IsCurrentRequest(const PendingPermission& pending) {

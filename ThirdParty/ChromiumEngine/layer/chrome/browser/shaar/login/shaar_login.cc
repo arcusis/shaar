@@ -59,7 +59,8 @@ class ShaarLoginDelegate final : public content::LoginDelegate {
     auto found = Requests().find(id_);
     if (found == Requests().end())
       return;
-    const Pending& pending = found->second;
+    Pending pending = std::move(found->second);
+    Requests().erase(found);
     if (lifecycle::EngineIsReady(pending.engine)) {
       base::Value::Dict payload;
       payload.Set("schemaVersion", 1);
@@ -73,7 +74,6 @@ class ShaarLoginDelegate final : public content::LoginDelegate {
                          {pending.tab_id.data(), pending.tab_id.size()},
                          {json.data(), json.size()});
     }
-    Requests().erase(found);
   }
 
  private:

@@ -70,7 +70,7 @@ class DesktopCapturePickerPatchTests(unittest.TestCase):
     def test_expired_picker_notifies_the_app_to_dismiss_its_sheet(self):
         picker = (LAYER / "chrome/browser/shaar/media/shaar_desktop_capture.cc").read_text()
         cancel = picker[picker.index("void Cancel("):picker.index("bool IsCurrent(")]
-        self.assertIn("NotifyDismissal(found->second, prompt_id)", cancel)
+        self.assertIn("NotifyDismissal(pending, prompt_id)", cancel)
         self.assertIn('payload.Set("kind", "desktopCaptureDismissed")', picker)
         self.assertIn('payload.Set("id", prompt_id)', picker)
         self.assertIn("pending.window_id.data()", picker)

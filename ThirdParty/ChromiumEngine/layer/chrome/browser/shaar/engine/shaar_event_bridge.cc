@@ -25,6 +25,37 @@ shaar_bytes Slice(const std::string& value) {
   return {value.empty() ? nullptr : value.data(), value.size()};
 }
 
+shaar_error_code CallWindowRequest(
+    shaar_engine* engine,
+    std::string_view profile_id,
+    std::string_view request_type,
+    const std::optional<shaar::RequestedWindowBounds>& bounds,
+    char* buffer,
+    size_t capacity,
+    size_t* written) {
+  const shaar_bytes profile = {profile_id.data(), profile_id.size()};
+  const shaar_bytes type = {request_type.data(), request_type.size()};
+  if (!engine->on_bounded_window_request) {
+    return engine->on_window_request(engine->window_request_context, profile,
+                                     type, 1, buffer, capacity, written);
+  }
+  shaar_window_request request = {};
+  request.size = sizeof(request);
+  request.profile_id = profile;
+  request.request_type = type;
+  request.user_gesture = 1;
+  if (bounds) {
+    request.has_bounds = 1;
+    request.has_origin = bounds->has_origin;
+    request.x = bounds->x;
+    request.y = bounds->y;
+    request.width = bounds->width;
+    request.height = bounds->height;
+  }
+  return engine->on_bounded_window_request(
+      engine->window_request_context, &request, buffer, capacity, written);
+}
+
 }  // namespace
 
 namespace shaar {
@@ -33,18 +64,19 @@ bool RequestAppWindow(shaar_engine* engine,
                       std::string_view profile_id,
                       std::string_view request_type,
                       bool user_gesture,
+                      const std::optional<RequestedWindowBounds>& bounds,
                       std::string* window_id) {
-  if (!engine || !engine->on_window_request || !window_id ||
+  if (!engine ||
+      (!engine->on_window_request && !engine->on_bounded_window_request) ||
+      !window_id ||
       profile_id.empty() || request_type.empty() || !user_gesture ||
       !pthread_main_np())
     return false;
   char requested_id[128] = {};
   size_t requested_size = 0;
-  const shaar_error_code result = engine->on_window_request(
-      engine->window_request_context,
-      {profile_id.data(), profile_id.size()},
-      {request_type.data(), request_type.size()}, 1, requested_id,
-      sizeof(requested_id), &requested_size);
+  const shaar_error_code result =
+      CallWindowRequest(engine, profile_id, request_type, bounds, requested_id,
+                        sizeof(requested_id), &requested_size);
   if (result != SHAAR_OK || requested_size == 0 ||
       requested_size > sizeof(requested_id) ||
       std::string_view(requested_id, requested_size).find('\0') !=
@@ -61,6 +93,19 @@ shaar_error_code EmitEvent(shaar_engine* engine,
                            shaar_bytes window_id,
                            shaar_bytes tab_id,
                            shaar_bytes payload_json) {
+  return EmitEventWithAfterDelivery(engine, kind, profile_id, session_id,
+                                    window_id, tab_id, payload_json, {});
+}
+
+shaar_error_code EmitEventWithAfterDelivery(
+    shaar_engine* engine,
+    shaar_event_kind kind,
+    shaar_bytes profile_id,
+    shaar_bytes session_id,
+    shaar_bytes window_id,
+    shaar_bytes tab_id,
+    shaar_bytes payload_json,
+    std::function<void()> after_delivery) {
   if (!engine || !engine->on_event || !pthread_main_np())
     return SHAAR_NOT_READY;
   if (kind < SHAAR_EVENT_ENGINE || kind > SHAAR_EVENT_ZOOM ||
@@ -78,7 +123,8 @@ shaar_error_code EmitEvent(shaar_engine* engine,
       return SHAAR_CONFLICT;
     engine->pending_events.push_back(shaar_engine::QueuedEvent{
         kind, CopyBytes(profile_id), CopyBytes(session_id),
-        CopyBytes(window_id), CopyBytes(tab_id), CopyBytes(payload_json)});
+        CopyBytes(window_id), CopyBytes(tab_id), CopyBytes(payload_json),
+        std::move(after_delivery)});
     return SHAAR_OK;
   }
 
@@ -93,6 +139,10 @@ shaar_error_code EmitEvent(shaar_engine* engine,
   event.payload_json = payload_json;
   engine->emitting = true;
   engine->on_event(engine->event_context, &event);
+  if (after_delivery && !engine->release_requested) {
+    auto done = std::move(after_delivery);
+    done();
+  }
 
   size_t drained = 0;
   while (!engine->pending_events.empty() && !engine->release_requested &&
@@ -113,6 +163,10 @@ shaar_error_code EmitEvent(shaar_engine* engine,
     queued.tab_id = Slice(next.tab_id);
     queued.payload_json = Slice(next.payload_json);
     engine->on_event(engine->event_context, &queued);
+    if (next.after_delivery && !engine->release_requested) {
+      auto done = std::move(next.after_delivery);
+      done();
+    }
   }
   if (engine->release_requested)
     engine->pending_events.clear();

@@ -13,6 +13,15 @@
 #include "../../ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h"
 #import "ChromiumShaarReplyRegistry.h"
 
+// Build with the pinned layer header while an engine built with patch 0190
+// provides ABI 1.28 and SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION = 4.
+#if SHAAR_ENGINE_ABI_MINOR >= 28
+static constexpr NSUInteger kShaarDevToolsCapabilityAutomation =
+    SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION;
+#else
+static constexpr NSUInteger kShaarDevToolsCapabilityAutomation = 4;
+#endif
+
 namespace {
 char kShaarFrontendViews;
 char kShaarDockTabs;
@@ -139,7 +148,15 @@ NSDictionary<NSString *, NSNumber *> *ShaarDevToolsCommandIDs() {
       @"HeapProfiler.startTrackingHeapObjects": @78,
       @"HeapProfiler.stopTrackingHeapObjects": @79,
       @"DOMDebugger.getEventListeners": @80,
-      @"Profiler.enable": @81
+      @"Profiler.enable": @81,
+      @"Input.dispatchMouseEvent": @82,
+      @"Input.dispatchKeyEvent": @83,
+      @"Input.insertText": @84,
+      @"DOM.setFileInputFiles": @85,
+      @"Accessibility.enable": @86,
+      @"Accessibility.getFullAXTree": @87,
+      @"DOM.focus": @88,
+      @"DOM.scrollIntoViewIfNeeded": @89
     };
   });
   return commandIDs;
@@ -157,6 +174,10 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
                          NSUInteger operation, NSDictionary *payload,
                          void (^completion)(NSDictionary *, NSError *)) {
   static auto submit = reinterpret_cast<decltype(&shaar_submit)>(dlsym(RTLD_DEFAULT, "shaar_submit"));
+  if (!payload || ![NSJSONSerialization isValidJSONObject:payload]) {
+    if (completion) completion(nil, ShaarDevToolsError(@"Invalid DevTools request payload."));
+    return NO;
+  }
   NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
   if (!submit || !json || ![runtime privateEngineHandle]) {
     if (completion) completion(nil, ShaarDevToolsError(@"Shaar DevTools is unavailable."));
@@ -259,16 +280,55 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
               capability:(NSUInteger)capability tabID:(NSString *)tabID
                profileID:(NSString *)profileID windowID:(NSString *)windowID
               completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> *, NSError *))completion {
+  if (capability == kShaarDevToolsCapabilityAutomation && !self.automationSupported) {
+    if (completion) {
+      completion(nil, [NSError errorWithDomain:@"org.arcusis.shaar.engine.devtools"
+                                          code:SHAAR_UNSUPPORTED_CAPABILITY
+                                      userInfo:@{NSLocalizedDescriptionKey: @"Automation requires engine ABI 1.28 or newer."}]);
+    }
+    return;
+  }
   NSUInteger command = ShaarDevToolsCommandID(method);
   if (command == NSNotFound || (capability != SHAAR_DEVTOOLS_CAPABILITY_INSPECTOR &&
-                             capability != SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER)) {
-    completion(nil, ShaarDevToolsError(@"This DevTools command is unavailable."));
+                             capability != SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER &&
+                             capability != kShaarDevToolsCapabilityAutomation)) {
+    if (completion) completion(nil, ShaarDevToolsError(@"This DevTools command is unavailable."));
     return;
   }
   NSDictionary *payload = @{@"schemaVersion": @1, @"capability": @(capability),
                             @"command": @(command), @"params": params ?: @{}};
   [self shaarDevToolsSubmit:SHAAR_OP_DEVTOOLS_CALL tabID:tabID profileID:profileID
                    windowID:windowID payload:payload completion:completion];
+}
+
+- (void)automationCall:(NSString *)method params:(NSDictionary *)params tabID:(NSString *)tabID
+             profileID:(NSString *)profileID windowID:(NSString *)windowID
+            completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> *, NSError *))completion {
+  NSAssert(NSThread.isMainThread, @"Shaar DevTools automation requires the main thread");
+  if (!self.automationSupported) {
+    if (completion) {
+      completion(nil, [NSError errorWithDomain:@"org.arcusis.shaar.engine.devtools"
+                                          code:SHAAR_UNSUPPORTED_CAPABILITY
+                                      userInfo:@{NSLocalizedDescriptionKey: @"Automation requires engine ABI 1.28 or newer."}]);
+    }
+    return;
+  }
+  if (![self shaarDevToolsOwnsTabID:tabID profileID:profileID windowID:windowID]) {
+    if (completion) {
+      completion(nil, ShaarDevToolsError(@"The automation target is no longer available."));
+    }
+    return;
+  }
+  __weak ARCShaarRuntime *weakSelf = self;
+  [self shaarDevToolsCall:method params:params capability:kShaarDevToolsCapabilityAutomation
+                    tabID:tabID profileID:profileID windowID:windowID
+               completion:^(NSDictionary *result, NSError *error) {
+    if (!error && ![weakSelf shaarDevToolsOwnsTabID:tabID profileID:profileID windowID:windowID]) {
+      if (completion) completion(nil, ShaarDevToolsError(@"The automation target changed."));
+      return;
+    }
+    if (completion) completion(result, error);
+  }];
 }
 
 - (void)shaarPrivateDevToolsCall:(NSString *)method params:(NSDictionary *)params

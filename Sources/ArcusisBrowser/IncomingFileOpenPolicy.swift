@@ -10,10 +10,26 @@ enum IncomingFileOpenPolicy {
 
   static func fileURLs(from descriptor: NSAppleEventDescriptor?) -> [URL] {
     guard let descriptor else { return [] }
+    if descriptor.numberOfItems == 0 {
+      return descriptor.fileURLValue.flatMap(readableFileURL).map { [$0] } ?? []
+    }
     let count = min(descriptor.numberOfItems, maximumFiles)
-    guard count > 0 else { return [] }
     return (1...count).compactMap { descriptor.atIndex($0)?.fileURLValue }
       .compactMap(readableFileURL)
+  }
+
+  static func readableFileURLs(from urlStrings: [String]) -> [URL] {
+    urlStrings.prefix(maximumFiles)
+      .compactMap { URL(string: $0) }
+      .compactMap(readableFileURL)
+  }
+
+  /// Resolves regular-file readability off the main actor so filesystem I/O never blocks UI.
+  static func resolveReadableFileURLs(from urlStrings: [String]) async -> [URL] {
+    let candidates = Array(urlStrings.prefix(maximumFiles))
+    return await Task.detached(priority: .userInitiated) {
+      readableFileURLs(from: candidates)
+    }.value
   }
 
   static func readableFileURL(_ url: URL) -> URL? {

@@ -70,6 +70,15 @@ enum SurfaceGuard {
 
   static func note(_ name: String) { record.note(name) }
 
+  /// Called for every refused request to order a window in, with the selector used. The record
+  /// above keeps one entry per class; a probe that needs each request and its window sets this.
+  @MainActor static var onOrderIn: ((NSWindow, String) -> Void)?
+
+  @MainActor static func refuseOrderIn(_ window: NSWindow, selector: String) {
+    note(String(describing: type(of: window)))
+    onOrderIn?(window, selector)
+  }
+
   @MainActor static func allowInvisibleRendering(in window: NSWindow) {
     invisibleRenderingWindow = ObjectIdentifier(window)
   }
@@ -209,7 +218,7 @@ extension NSWindow {
       original(self, #selector(NSWindow.parityOrderFront(_:)), sender)
       return
     }
-    SurfaceGuard.note(String(describing: type(of: self)))
+    SurfaceGuard.refuseOrderIn(self, selector: "orderFront")
   }
 
   /// Ordering a window out always goes through; ordering one in is refused like orderFront.
@@ -217,7 +226,7 @@ extension NSWindow {
     _ place: NSWindow.OrderingMode, relativeTo other: Int
   ) {
     guard place == .out || SurfaceGuard.isInvisibleRenderingSurface(self) else {
-      SurfaceGuard.note(String(describing: type(of: self)))
+      SurfaceGuard.refuseOrderIn(self, selector: "orderWindow")
       return
     }
     guard
@@ -267,11 +276,11 @@ extension NSWindow {
   @objc(parity_makeKeyAndOrderFront:) fileprivate func parityMakeKeyAndOrderFront(
     _ sender: Any?
   ) {
-    SurfaceGuard.note(String(describing: type(of: self)))
+    SurfaceGuard.refuseOrderIn(self, selector: "makeKeyAndOrderFront")
   }
 
   @objc(parity_orderFrontRegardless) fileprivate func parityOrderFrontRegardless() {
-    SurfaceGuard.note(String(describing: type(of: self)))
+    SurfaceGuard.refuseOrderIn(self, selector: "orderFrontRegardless")
   }
 
   @objc(parity_makeKey) fileprivate func parityMakeKey() {

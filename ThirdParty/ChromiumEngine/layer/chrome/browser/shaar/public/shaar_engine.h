@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define SHAAR_ENGINE_ABI_MAJOR 1u
-#define SHAAR_ENGINE_ABI_MINOR 24u
+#define SHAAR_ENGINE_ABI_MINOR 27u
 #define SHAAR_EXPORT __attribute__((visibility("default")))
 
 typedef struct shaar_engine shaar_engine;
@@ -111,6 +111,31 @@ typedef shaar_error_code (*shaar_window_request_fn)(
     size_t buffer_capacity,
     size_t *window_id_size);
 
+/* ABI minor 25: a window request with the bounds a page gave window.open().
+ * Bounds are density-independent pixels in Chromium's screen coordinates: the
+ * origin is the primary display's top-left corner and y grows downwards. */
+typedef struct {
+  uint32_t size;
+  shaar_bytes profile_id;
+  shaar_bytes request_type;
+  int user_gesture;
+  int has_bounds;    /* width and height are the page's content size */
+  int has_origin;    /* x and y are the window's outer top-left corner */
+  int32_t x;
+  int32_t y;
+  int32_t width;
+  int32_t height;
+} shaar_window_request;
+
+/* Same contract as shaar_window_request_fn. The request and its strings are
+ * borrowed until the callback returns. */
+typedef shaar_error_code (*shaar_bounded_window_request_fn)(
+    void *context,
+    const shaar_window_request *request,
+    char *window_id_buffer,
+    size_t buffer_capacity,
+    size_t *window_id_size);
+
 typedef struct {
   uint32_t size;
   uint32_t requested_major;
@@ -122,6 +147,9 @@ typedef struct {
   /* ABI minor 13: optional embedder callback for user-initiated windows. */
   shaar_window_request_fn on_window_request;
   void *window_request_context;
+  /* ABI minor 25: optional, replaces on_window_request when set. It receives
+   * window_request_context too. */
+  shaar_bounded_window_request_fn on_bounded_window_request;
 } shaar_config;
 
 /* Exactly one pointer is set for a scoped operation. */
@@ -274,7 +302,9 @@ typedef enum {
   /* args {schemaVersion, id, accepted}. ABI 1.21 adds optional audioDeviceID
      and videoDeviceID: raw capture device IDs the user chose. They apply when
      the page's constraints allow that device; otherwise Chromium's choice
-     stands. Older engines reject the extra fields. */
+     stands. ABI 1.27 adds optional decision ("allow", "dismiss", or "block")
+     so "Not now" dismisses without saving a block while "Block" persists one.
+     Older engines reject the extra fields. */
   SHAAR_OP_MEDIA_PERMISSION_DECISION = 1108,
   /* ABI 1.22: regular profile scope with no window or tab, args
      {schemaVersion, promptID}. Cancels that profile's pending screen-sharing
@@ -549,6 +579,10 @@ SHAAR_EXPORT void *shaar_window_native_window(shaar_window *); /* borrowed NSWin
 SHAAR_EXPORT shaar_error_code shaar_tab_open(
     shaar_scope, shaar_window *, shaar_bytes tab_id, shaar_bytes url,
     int foreground, shaar_tab **out, shaar_error *error);
+/* Opens a local file:// regular file explicitly requested by the host. */
+SHAAR_EXPORT shaar_error_code shaar_tab_open_file(
+    shaar_scope, shaar_window *, shaar_bytes tab_id, shaar_bytes url,
+    int foreground, shaar_tab **out, shaar_error *error);
 /* Resolve a tab identity previously emitted by a Shaar tab-opened event. */
 SHAAR_EXPORT shaar_error_code shaar_tab_find(
     shaar_engine *, shaar_bytes window_id, shaar_bytes tab_id,
@@ -645,6 +679,11 @@ SHAAR_EXPORT shaar_error_code shaar_test_quit_dialog_audit(
     shaar_bytes *out_json, shaar_error *);
 SHAAR_EXPORT shaar_error_code shaar_test_quit_dialog_release(
     shaar_engine *, shaar_scope, shaar_window *, shaar_tab *, shaar_error *);
+/* Verification-only numeric audit of off-the-record browser state. Requires
+ * SHAAR_ENGINE_TESTING=1 and a marked verification data root. Audit JSON is
+ * borrowed until the next call on this thread. */
+SHAAR_EXPORT shaar_error_code shaar_test_private_runtime_audit(
+    shaar_engine *, shaar_bytes *out_json, shaar_error *);
 
 /* args_json includes schemaVersion. Immediate failure has no later callback;
  * accepted requests complete once. A result payload is empty on error. */

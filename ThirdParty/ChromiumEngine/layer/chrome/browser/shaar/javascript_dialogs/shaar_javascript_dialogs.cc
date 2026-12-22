@@ -137,8 +137,10 @@ void Expire(std::string id) {
   auto it = Pending().find(id);
   if (it == Pending().end())
     return;
-  EmitDismiss(id, it->second);
-  Finish(id, SuppressedDialogAccepted(it->second.type), {});
+  PendingDialog pending = std::move(it->second);
+  Pending().erase(it);
+  EmitDismiss(id, pending);
+  std::move(pending.callback).Run(SuppressedDialogAccepted(pending.type), {});
 }
 
 void ReplyLater(shaar_request_id request_id, shaar_reply_fn reply,

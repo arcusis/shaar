@@ -123,6 +123,16 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
          f"{LAYER}/payments/"),
         output="receipt"),
     ProbeRunner(
+        "download-bubble", "test-download-bubble.py", 60,
+        (f"{PROBES}/DownloadBubbleProbe.swift", f"{PROBES}/ProbeSurfaceGuard.swift",
+         f"{LAYER}/downloads/"),
+        output="receipt"),
+    ProbeRunner(
+        "popup-windows", "test-popup-windows.py", 60,
+        (f"{PROBES}/PopupWindowProbe.swift", "Sources/ArcusisBrowser/BrowserChromeLayout.swift",
+         "Sources/ArcusisBrowser/NativeWindowPlacement.swift", f"{LAYER}/media/"),
+        output="receipt"),
+    ProbeRunner(
         "favicon", "test-shaar-favicon.py", 60,
         (f"{PROBES}/ShaarFirstTabProbe.swift", "Sources/ArcusisBrowser/FaviconCache.swift",
          "Sources/ArcusisBrowser/BrowserStoreFavicons.swift")),
@@ -141,6 +151,14 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
         "save-page", "test-save-page.py", 240,
         (f"{PROBES}/SavePageProbe.swift", "Sources/ArcusisBrowser/SavePageCommand.swift",
          "Sources/ArcusisBrowser/ShortcutCatalog.swift"),
+        output="receipt"),
+    ProbeRunner(
+        "local-file-tabs", "test-local-file-tabs.py", 90,
+        (f"{PROBES}/LocalFileTabProbe.swift", f"{PROBES}/LocalFileTabProbeEvaluation.swift",
+         "Sources/ArcusisBrowser/FileTabAccess.swift",
+         "Sources/ArcusisBrowser/BrowserExternalDrop.swift",
+         "Sources/ArcusisBrowser/IncomingFileOpenPolicy.swift",
+         f"{LAYER}/navigation/"),
         output="receipt"),
     ProbeRunner(
         "server-log", "test-server-log.py", 120,

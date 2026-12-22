@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import ChromiumBridge
 
 /// Shaar's controls for Chromium's video picture-in-picture window. Chromium draws the video
 /// and keeps playing it; a transparent child panel above it adds close, minimize, back to
@@ -74,6 +75,8 @@ final class PictureInPictureControls {
     detach()
     self.tabID = tabID
     videoWindow = window
+    // Before the panel, which copies the window's behavior.
+    ARCShowVideoWindowOverFullscreenApps(window)
     let panel = makePanel(over: window)
     self.panel = panel
     update(video)

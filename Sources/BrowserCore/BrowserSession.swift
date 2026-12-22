@@ -390,7 +390,7 @@ public struct BrowserSession: Codable, Equatable, Sendable {
         profileIDs.contains(space.profileID)
           && !space.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
           && (space.selectedTabID == nil || space.tabs.contains { $0.id == space.selectedTabID })
-          && space.tabs.allSatisfy { Self.isPersistableTabURL($0.url) }
+          && space.tabs.allSatisfy(Self.canHoldTab)
       })
     else { throw SessionError.invalidState }
     let favoritesByID = Dictionary(uniqueKeysWithValues: favorites.map { ($0.id, $0) })
@@ -491,6 +491,7 @@ public struct BrowserSession: Codable, Equatable, Sendable {
       tab.folderID = nil
       tab.isPinned = pinned ?? tab.isPinned
     }
+    guard Self.canHoldTab(tab) else { return false }
     if let targetID {
       guard let target = spaces[destination].tabs.first(where: { $0.id == targetID }),
         target.isPinned == tab.isPinned, target.folderID == tab.folderID
@@ -662,14 +663,19 @@ public struct BrowserSession: Codable, Equatable, Sendable {
   }
 
   @discardableResult
-  public mutating func open(_ url: URL, fileBookmark: Data? = nil) -> UUID? {
+  public mutating func open(
+    _ url: URL, fileBookmark: Data? = nil, foreground: Bool = true
+  ) -> UUID? {
     guard NavigationInput.isWebURL(url) || NavigationInput.isLocalFileURL(url),
       let index = spaces.firstIndex(where: { $0.id == selectedSpaceID })
     else { return nil }
     let tab = BrowserTab(url: url, fileBookmark: fileBookmark)
     spaces[index].tabs.append(tab)
-    spaces[index].selectedTabID = tab.id
-    spaces[index].selectedFavoriteID = nil
+    if foreground || (spaces[index].selectedTabID == nil && spaces[index].selectedFavoriteID == nil)
+    {
+      spaces[index].selectedTabID = tab.id
+      spaces[index].selectedFavoriteID = nil
+    }
     return tab.id
   }
 
@@ -690,14 +696,8 @@ public struct BrowserSession: Codable, Equatable, Sendable {
     let splitPeer = spaces[index].splits.first { $0.tabIDs.contains(tabID) }?.tabIDs.first {
       $0 != tabID
     }
-    closedTabs.append(
-      ClosedBrowserTab(
-        tab: spaces[index].tabs[tabIndex], spaceID: spaces[index].id,
-        profileID: spaces[index].profileID, index: tabIndex))
-    if closedTabs.filter({ $0.spaceID == spaces[index].id }).count > Self.closedTabLimitPerSpace,
-      let oldest = closedTabs.firstIndex(where: { $0.spaceID == spaces[index].id })
-    {
-      closedTabs.remove(at: oldest)
+    if !NavigationInput.isWebBlobURL(spaces[index].tabs[tabIndex].url) {
+      recordClosedTab(at: tabIndex, inSpaceAt: index)
     }
     spaces[index].tabs.remove(at: tabIndex)
     spaces[index].reconcileSplits()
@@ -708,6 +708,27 @@ public struct BrowserSession: Codable, Equatable, Sendable {
       let fallbackFolder = spaces[index].selectedTab?.folderID
       spaces[index].expandFolderPath(fallbackFolder)
     }
+  }
+
+  private mutating func recordClosedTab(at tabIndex: Int, inSpaceAt index: Int) {
+    closedTabs.append(
+      ClosedBrowserTab(
+        tab: spaces[index].tabs[tabIndex], spaceID: spaces[index].id,
+        profileID: spaces[index].profileID, index: tabIndex))
+    if closedTabs.filter({ $0.spaceID == spaces[index].id }).count > Self.closedTabLimitPerSpace,
+      let oldest = closedTabs.firstIndex(where: { $0.spaceID == spaces[index].id })
+    {
+      closedTabs.remove(at: oldest)
+    }
+  }
+
+  /// The session to write to disk. A later launch cannot open a blob page again.
+  func withoutBlobTabs() -> BrowserSession {
+    var saved = self
+    for tab in spaces.flatMap(\.tabs) where NavigationInput.isWebBlobURL(tab.url) {
+      saved.closeTab(tab.id)
+    }
+    return saved
   }
 
   /// Moves one tab between window sessions while preserving its identity and document record.
@@ -772,6 +793,7 @@ public struct BrowserSession: Codable, Equatable, Sendable {
     guard let space = spaces.firstIndex(where: { $0.tabs.contains { $0.id == id } }),
       let tab = spaces[space].tabs.firstIndex(where: { $0.id == id }),
       Self.isPersistableURL(url)
+        || (NavigationInput.isWebBlobURL(url) && !spaces[space].tabs[tab].isPinned)
         || (NavigationInput.isLocalFileURL(url)
           && NavigationInput.isLocalFileURL(spaces[space].tabs[tab].url))
     else { return false }
@@ -793,7 +815,7 @@ public struct BrowserSession: Codable, Equatable, Sendable {
   public mutating func insertNativeTab(
     _ tab: BrowserTab, profileID: UUID, openerID: UUID?, foreground: Bool
   ) -> UUID? {
-    guard Self.isPersistableURL(tab.url),
+    guard Self.canHoldTab(tab), !NavigationInput.isLocalFileURL(tab.url),
       !closedTabs.contains(where: { $0.id == tab.id }),
       !spaces.contains(where: { $0.tabs.contains { $0.id == tab.id } }),
       !favoritePages.contains(where: { $0.tab.id == tab.id })
@@ -833,6 +855,11 @@ public struct BrowserSession: Codable, Equatable, Sendable {
   /// Ordinary tabs may also hold a local file; favorites and native popups stay web-only.
   static func isPersistableTabURL(_ url: URL) -> Bool {
     isPersistableURL(url) || NavigationInput.isLocalFileURL(url)
+  }
+
+  /// An open tab may also show a blob page, but a pin must be able to load again.
+  private static func canHoldTab(_ tab: BrowserTab) -> Bool {
+    isPersistableTabURL(tab.url) || (NavigationInput.isWebBlobURL(tab.url) && !tab.isPinned)
   }
 
   /// Stores a fresh bookmark for a local-file tab; false when the tab is not one or nothing changed.

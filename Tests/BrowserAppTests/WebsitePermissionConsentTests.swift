@@ -38,7 +38,7 @@ struct WebsitePermissionConsentTests {
     let store = store()
     let request = try request(store)
     var decisions: [Bool] = []
-    store.onWebsitePermissionDecision = { _, accepted in decisions.append(accepted) }
+    store.onWebsitePermissionDecision = { _, decision in decisions.append(decision.isAllowed) }
     #expect(store.requestWebsitePermission(request))
     store.cycleSpace(by: 1)
     store.resolveWebsitePermission(request.id, accepted: true)
@@ -58,7 +58,9 @@ struct WebsitePermissionConsentTests {
         kind: .install, permissions: []))
     var mediaDecisions: [Bool] = []
     var installDecisions: [Bool] = []
-    store.onWebsitePermissionDecision = { _, accepted in mediaDecisions.append(accepted) }
+    store.onWebsitePermissionDecision = { _, decision in
+      mediaDecisions.append(decision.isAllowed)
+    }
     store.onInstallDecision = { _, accepted in installDecisions.append(accepted) }
     #expect(store.requestInstallation(install))
     #expect(store.requestWebsitePermission(media))
@@ -74,7 +76,9 @@ struct WebsitePermissionConsentTests {
     let first = try request(store)
     let second = try request(store, id: "p2")
     var decisions: [String] = []
-    store.onWebsitePermissionDecision = { id, accepted in decisions.append("\(id):\(accepted)") }
+    store.onWebsitePermissionDecision = { id, decision in
+      decisions.append("\(id):\(decision.isAllowed)")
+    }
     #expect(store.requestWebsitePermission(first))
     #expect(store.requestWebsitePermission(second))
     store.sheet = nil
@@ -87,7 +91,7 @@ struct WebsitePermissionConsentTests {
     let store = store()
     let request = try request(store)
     var decisions: [Bool] = []
-    store.onWebsitePermissionDecision = { _, accepted in decisions.append(accepted) }
+    store.onWebsitePermissionDecision = { _, decision in decisions.append(decision.isAllowed) }
     #expect(store.requestWebsitePermission(request))
     store.resolveWebsitePermission(request.id, accepted: false)
     store.resolveWebsitePermission(request.id, accepted: true)
@@ -175,7 +179,7 @@ struct WebsitePermissionConsentTests {
     #expect(WebsitePermissionSheetCopy.allowButton(isPrivate: false, oneTime: false) == "Allow")
     store.rememberPermissionFrame(tab.id, frameID: try #require(request.frameID))
     var decisions: [Bool] = []
-    store.onWebsitePermissionDecision = { _, accepted in decisions.append(accepted) }
+    store.onWebsitePermissionDecision = { _, decision in decisions.append(decision.isAllowed) }
     #expect(store.requestWebsitePermission(request))
     #expect(store.websitePermissionIsCurrent(request))
     store.resolveWebsitePermission(request.id, accepted: true)
@@ -194,7 +198,7 @@ struct WebsitePermissionConsentTests {
     let replacement = String(repeating: "a", count: 32)
     store.rememberPermissionFrame(tab.id, frameID: try #require(request.frameID))
     var decisions: [Bool] = []
-    store.onWebsitePermissionDecision = { _, accepted in decisions.append(accepted) }
+    store.onWebsitePermissionDecision = { _, decision in decisions.append(decision.isAllowed) }
     #expect(store.requestWebsitePermission(request))
     store.nativeTabChanged(tab.id, url: tab.url, title: "Renamed")
     #expect(store.websitePermissionIsCurrent(request))
@@ -894,5 +898,158 @@ struct WebsitePermissionConsentTests {
     send(["schemaVersion": 1, "kind": "clearCompleted"])
     send(["schemaVersion": 1, "kind": "settingsChanged"], profile: UUID().uuidString)
     #expect(receivedProfiles == [profileID])
+  }
+
+  @Test func notNowDismissesWhileBlockPersistsAndAutoBlocksFollowUpRequests() throws {
+    final class RecordingDecisionRuntime: ARCChromiumRuntime {
+      var resolved: [(String, String)] = []
+      var persistedSettings: [(String, String, String)] = []
+
+      override func resolveWebsitePermissionRequestID(
+        _ requestID: String, decision: String, audioDeviceID: String?, videoDeviceID: String?
+      ) {
+        resolved.append((requestID, decision))
+      }
+
+      override func setSiteSetting(
+        _ type: String, value: String, origin: String, profileID: String,
+        completion: @escaping @MainActor (Error?) -> Void
+      ) {
+        persistedSettings.append((type, value, origin))
+        completion(nil)
+      }
+    }
+
+    let store = store()
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    let profileID = store.session.selectedSpace.profileID
+    let runtime = RecordingDecisionRuntime()
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engine = try BrowserEngine(events: events, store: store)
+    defer { engine.suspensionTask?.cancel() }
+    engine.memoryPressureSource?.cancel()
+    engine.memoryPressureSource = nil
+    engine.reconcile()
+    _ = events.router.bindTab(tab.id.uuidString, windowID: engine.windowID)
+
+    let makePayload: (String, [String]) -> [String: Any] = { id, kinds in
+      [
+        "schemaVersion": 1,
+        "kind": "websiteMediaRequested",
+        "id": id,
+        "windowID": engine.windowID,
+        "profileID": profileID.uuidString,
+        "tabID": tab.id.uuidString,
+        "pageURL": tab.url.absoluteString,
+        "origin": "https://meet.google.com",
+        "permissions": kinds,
+      ]
+    }
+
+    // "Not now" dismisses without saving a block, so a subsequent request still prompts.
+    runtime.onWebsiteMediaRequest?(makePayload("mic-1", ["microphone"]))
+    #expect(store.sheet?.id == "permission-mic-1")
+    store.resolveWebsitePermission("mic-1", decision: .dismiss)
+    #expect(runtime.resolved.contains { $0.0 == "mic-1" && $0.1 == "dismiss" })
+    #expect(runtime.persistedSettings.isEmpty)
+
+    // Next request prompts again, and choosing "Block" persists "block" and stops re-prompting.
+    runtime.onWebsiteMediaRequest?(makePayload("mic-2", ["microphone"]))
+    #expect(store.sheet?.id == "permission-mic-2")
+    store.resolveWebsitePermission("mic-2", decision: .block)
+    #expect(runtime.resolved.contains { $0.0 == "mic-2" && $0.1 == "block" })
+    #expect(runtime.persistedSettings.contains { $0.0 == "microphone" && $0.1 == "block" })
+
+    runtime.onWebsiteMediaRequest?(makePayload("mic-3", ["microphone"]))
+    #expect(store.sheet == nil)
+    #expect(runtime.resolved.contains { $0.0 == "mic-3" && $0.1 == "block" })
+  }
+
+  @Test func blockInPrivateWindowDoesNotPersistSiteSetting() throws {
+    final class RecordingDecisionRuntime: ARCChromiumRuntime {
+      var resolved: [(String, String)] = []
+      var persistedSettings: [(String, String, String)] = []
+
+      override func resolveWebsitePermissionRequestID(
+        _ requestID: String, decision: String, audioDeviceID: String?, videoDeviceID: String?
+      ) {
+        resolved.append((requestID, decision))
+      }
+
+      override func setSiteSetting(
+        _ type: String, value: String, origin: String, profileID: String,
+        completion: @escaping @MainActor (Error?) -> Void
+      ) {
+        persistedSettings.append((type, value, origin))
+        completion(nil)
+      }
+    }
+
+    let first = UUID()
+    let session = try BrowserSession.privateWindow(sourceProfileID: UUID(), firstTabID: first)
+    let store = BrowserStore(privateSession: session)
+    store.perform(.open(URL(string: "https://meet.google.com/private")!))
+    let tab = try #require(store.session.selectedPage?.tab)
+    let profileID = store.session.selectedSpace.profileID
+    let runtime = RecordingDecisionRuntime()
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engine = try BrowserEngine(events: events, store: store)
+    defer { engine.suspensionTask?.cancel() }
+    engine.memoryPressureSource?.cancel()
+    engine.memoryPressureSource = nil
+    engine.reconcile()
+    _ = events.router.bindTab(tab.id.uuidString, windowID: engine.windowID)
+
+    let payload: [String: Any] = [
+      "schemaVersion": 1,
+      "kind": "websiteMediaRequested",
+      "id": "priv-mic-1",
+      "windowID": engine.windowID,
+      "profileID": profileID.uuidString,
+      "tabID": tab.id.uuidString,
+      "pageURL": tab.url.absoluteString,
+      "origin": "https://meet.google.com",
+      "permissions": ["microphone"],
+    ]
+    runtime.onWebsiteMediaRequest?(payload)
+    #expect(store.sheet?.id == "permission-priv-mic-1")
+    store.resolveWebsitePermission("priv-mic-1", decision: .block)
+    #expect(runtime.resolved.contains { $0.0 == "priv-mic-1" && $0.1 == "block" })
+    #expect(runtime.persistedSettings.isEmpty)
+  }
+
+  @Test func staleBlockIsDowngradedToDismiss() throws {
+    let store = store()
+    let request = try request(store, id: "stale-block")
+    var decisions: [WebsitePermissionDecision] = []
+    store.onWebsitePermissionDecision = { _, decision in decisions.append(decision) }
+    #expect(store.requestWebsitePermission(request))
+    store.cycleSpace(by: 1)
+    store.resolveWebsitePermission(request.id, decision: .block)
+    #expect(decisions == [.dismiss])
+    #expect(store.websitePermissionRequests.isEmpty)
+  }
+
+  @Test func permissionDecisionPayloadGatesDecisionOnABIMinor27() {
+    let dismissNew = ARCWebsitePermissionDecisionPayload("p1", "dismiss", nil, nil, true, true)
+    #expect(dismissNew["accepted"] as? Bool == false)
+    #expect(dismissNew["decision"] as? String == "dismiss")
+
+    let blockNew = ARCWebsitePermissionDecisionPayload("p2", "block", nil, nil, true, true)
+    #expect(blockNew["accepted"] as? Bool == false)
+    #expect(blockNew["decision"] as? String == "block")
+
+    let allowNew = ARCWebsitePermissionDecisionPayload("p3", "allow", "mic-1", nil, true, true)
+    #expect(allowNew["accepted"] as? Bool == true)
+    #expect(allowNew["decision"] as? String == "allow")
+    #expect(allowNew["audioDeviceID"] as? String == "mic-1")
+
+    let olderEngine = ARCWebsitePermissionDecisionPayload("p4", "block", nil, nil, true, false)
+    #expect(olderEngine["accepted"] as? Bool == false)
+    #expect(olderEngine["decision"] == nil)
+
+    let unknown = ARCWebsitePermissionDecisionPayload("p5", "other", nil, nil, true, true)
+    #expect(unknown["accepted"] as? Bool == false)
+    #expect(unknown["decision"] as? String == "dismiss")
   }
 }

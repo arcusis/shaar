@@ -79,7 +79,7 @@ final class NativeBrowserContext {
   let contentView: NSView
   let htmlFullscreen = HTMLFullscreenPresentation()
   var observers: [NSObjectProtocol] = []
-  var workspaceObservers: [NSObjectProtocol] = []
+  var windowPresenceObservers: WindowPresenceObservers?
   var geometryTask: Task<Void, Never>?
 
   init(
@@ -98,7 +98,9 @@ final class NativeBrowserContext {
 
 /// The same host manages production windows and hidden disposable test windows.
 @MainActor
-final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
+final class NativeBrowserHost:
+  NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate
+{
   enum Presentation { case visible, hiddenProbe }
 
   let events: BrowserRuntimeEvents
@@ -130,12 +132,15 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private var miniWindowOrder: [String] = []
   private(set) var accountSignIns: [String: ProfileAccountSignIn] = [:]
   private(set) var profileOnboarding: ProfileOnboardingWindow?
-  private(set) var firstRunSetup: FirstRunSetupWindow?
+  var firstRunSetup: FirstRunSetupWindow?
   private let firstRunMarker: URL?
   private var awaitingWorkspaceReveal = false
-  private var pendingURLs: [URL] = []
+  private(set) var pendingURLs: [URL] = []
   private(set) var pendingFileURLs: [URL] = []
   private var claimedPrimary = false
+  private var applicationDelegateInstalled = false
+  private weak var installedApplication: NSApplication?
+  private weak var previousApplicationDelegate: (any NSApplicationDelegate)?
   private var reopenHandlerInstalled = false
   private var fileOpenHandlerInstalled = false
   private var started = false
@@ -413,13 +418,18 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           context.engine.downloads.items(in: profileID).contains { $0.state == .downloading }
         } ?? false
       },
+      showSettings: { [weak self] in
+        // No profile: Settings receives nothing from the private window.
+        self?.settingsController?.show(for: nil)
+      },
       sourceProfileID: { [weak self] in
         self?.privateWindowSourceProfileID()
       })
     self.privateHost = privateHost
     privateHost.installCallbacks()
-    events.onWindowRequest = { [weak self] profile, type, userGesture in
-      self?.requestedWindow(profile: profile, type: type, userGesture: userGesture)
+    events.onWindowRequest = { [weak self] profile, type, userGesture, bounds in
+      self?.requestedWindow(
+        profile: profile, type: type, userGesture: userGesture, bounds: bounds)
     }
     events.onTabClosed = { [weak self] _, windowID in
       self?.closeEmptyAuthoredPopup(windowID: windowID)
@@ -1181,6 +1191,14 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   func detach() {
+    if applicationDelegateInstalled {
+      if installedApplication?.delegate === self {
+        installedApplication?.delegate = previousApplicationDelegate
+      }
+      installedApplication = nil
+      previousApplicationDelegate = nil
+      applicationDelegateInstalled = false
+    }
     if fileOpenHandlerInstalled {
       NSAppleEventManager.shared().removeEventHandler(
         forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEOpenDocuments))
@@ -1337,6 +1355,19 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
   }
 
+  /// Claim `NSApp.delegate` after Chromium creates `NSApp` and before `finishLaunching` installs
+  /// AppKit's core Apple-event handler, so `kAEOpenDocuments` routes here instead of
+  /// `NSDocumentController`.
+  func installApplicationDelegate(on application: NSApplication? = NSApp) {
+    guard let application else { return }
+    if !applicationDelegateInstalled {
+      previousApplicationDelegate = application.delegate
+    }
+    application.delegate = self
+    installedApplication = application
+    applicationDelegateInstalled = true
+  }
+
   /// Install after Chromium starts so Dock reopen cannot create an unmanaged blank window.
   func installReopenHandler() {
     NSAppleEventManager.shared().setEventHandler(
@@ -1346,7 +1377,55 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   @objc func handleReopen(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+    reopenApplication()
+  }
+
+  func applicationShouldHandleReopen(
+    _ sender: NSApplication, hasVisibleWindows flag: Bool
+  ) -> Bool {
+    if firstRunSetup != nil || LaunchExperience.shared.isPresenting {
+      reopenApplication()
+      return false
+    }
+    guard !flag else { return true }
+    reopenApplication()
+    return false
+  }
+
+  func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
+    false
+  }
+
+  func application(_ application: NSApplication, open urls: [URL]) {
+    guard !startupFailed, !events.runtime.isQuitting else { return }
+    for url in urls.prefix(IncomingFileOpenPolicy.maximumFiles) {
+      if url.isFileURL {
+        guard let fileURL = IncomingFileOpenPolicy.readableFileURL(url) else { continue }
+        receiveFileURL(fileURL)
+      } else if let webURL = IncomingURLPolicy.url(from: url.absoluteString) {
+        receiveExternalURL(webURL)
+      }
+    }
+  }
+
+  static func presentWindowForReopen(
+    _ window: NSWindow, presentation: Presentation,
+    deminiaturize: (NSWindow) -> Void = { $0.deminiaturize(nil) },
+    makeKeyAndOrderFront: (NSWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
+  ) {
+    guard presentation == .visible else { return }
+    if window.isMiniaturized { deminiaturize(window) }
+    makeKeyAndOrderFront(window)
+  }
+
+  private func reopenApplication() {
     guard started, !startupFailed, !events.runtime.isQuitting else { return }
+    if firstRunSetup != nil || LaunchExperience.shared.isPresenting {
+      if let setup = firstRunSetup {
+        Self.presentWindowForReopen(setup.window, presentation: presentation)
+      }
+      return
+    }
     do {
       let context: NativeBrowserContext
       if let existing = workspace.workspace.focusedWindowID.flatMap({ contexts[$0] })
@@ -1360,10 +1439,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         // Ignore the retired new-window preference when recovering the main window.
         context.store.sidebarIsVisible = true
       }
-      if presentation == .visible {
-        if context.window.isMiniaturized { context.window.deminiaturize(nil) }
-        context.window.makeKeyAndOrderFront(nil)
-      }
+      Self.presentWindowForReopen(context.window, presentation: presentation)
     } catch { report(error) }
   }
 
@@ -1371,6 +1447,18 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     guard let text = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
       let url = IncomingURLPolicy.url(from: text)
     else { return }
+    receiveExternalURL(url)
+  }
+
+  @objc func handleOpenDocuments(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+    for url in IncomingFileOpenPolicy.fileURLs(
+      from: event.paramDescriptor(forKeyword: keyDirectObject))
+    {
+      receiveFileURL(url)
+    }
+  }
+
+  private func receiveExternalURL(_ url: URL) {
     if !started {
       pendingURLs.append(url)
       return
@@ -1378,15 +1466,11 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     openExternalURL(url)
   }
 
-  @objc func handleOpenDocuments(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
-    for url in IncomingFileOpenPolicy.fileURLs(
-      from: event.paramDescriptor(forKeyword: keyDirectObject))
-    {
-      if started {
-        openFileURL(url)
-      } else {
-        pendingFileURLs.append(url)
-      }
+  private func receiveFileURL(_ fileURL: URL) {
+    if started {
+      openFileURL(fileURL)
+    } else {
+      pendingFileURLs.append(fileURL)
     }
   }
 
@@ -1398,6 +1482,15 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     for url in urls {
       guard let fileURL = IncomingFileOpenPolicy.readableFileURL(url) else { continue }
       open(fileURL)
+    }
+  }
+
+  static func openValidatedDroppedFiles(
+    _ fileURLs: [URL], isPrivate: Bool, foreground: Bool = true, in store: BrowserStore
+  ) {
+    guard !isPrivate, !store.isPrivate else { return }
+    for fileURL in fileURLs.prefix(IncomingFileOpenPolicy.maximumFiles) {
+      _ = store.openValidatedLocalFile(fileURL, foreground: foreground)
     }
   }
 
@@ -1439,6 +1532,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
     context.store.perform(.open(fileURL))
     if presentation == .visible && !awaitingWorkspaceReveal {
+      if context.window.isMiniaturized { context.window.deminiaturize(nil) }
       context.window.makeKeyAndOrderFront(nil)
     }
   }
@@ -1519,12 +1613,15 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   private func attach(
-    _ id: UUID, source: NSRect?, reconcile: Bool = true, nativeWindowID: String? = nil
+    _ id: UUID, source: NSRect?, reconcile: Bool = true, nativeWindowID: String? = nil,
+    popupBounds: ARCRequestedWindowBounds? = nil
   ) throws {
     guard let store = workspace.stores[id], let record = workspace.workspace.window(id) else {
       throw WorkspaceError.unknownWindow
     }
     store.usePreferences(preferences)
+    // Chromium's popup has an address row and no tab strip; the sidebar is Shaar's tab strip.
+    if popupBounds != nil { store.sidebarIsVisible = false }
     store.sharedExtensions = sharedExtensions
     let runtime = events.runtime
     store.mediaDevices = MediaDeviceCatalog.forEngine(runtime)
@@ -1556,8 +1653,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     window.titlebarAppearsTransparent = true
     window.styleMask.insert(.fullSizeContentView)
     window.isMovable = true
-    let frame = NativeWindowPlacement.frame(
-      saved: record.geometry, source: source, screens: screens())
+    let frame =
+      popupBounds.map { popupFrame($0, window: window, source: source) }
+      ?? NativeWindowPlacement.frame(saved: record.geometry, source: source, screens: screens())
     window.minSize = NSSize(width: min(760, frame.width), height: min(520, frame.height))
     window.setFrame(frame, display: false)
     hosting.frame = content.bounds
@@ -1594,7 +1692,19 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     if reconcile { engine.reconcile() }
   }
 
-  private func requestedWindow(profile: String, type: String, userGesture: Bool) -> String? {
+  private func popupFrame(
+    _ bounds: ARCRequestedWindowBounds, window: NSWindow, source: NSRect?
+  ) -> NSRect {
+    let titlebarHeight = window.frame.height - window.contentLayoutRect.height
+    return NativeWindowPlacement.popupFrame(
+      bounds, chrome: BrowserChromeLayout.popupChromeSize(titlebarHeight: titlebarHeight),
+      source: source, screens: screens(),
+      primaryDisplayTop: NSScreen.screens.first?.frame.maxY ?? screens().first?.maxY ?? 0)
+  }
+
+  private func requestedWindow(
+    profile: String, type: String, userGesture: Bool, bounds: ARCRequestedWindowBounds?
+  ) -> String? {
     // Allow managed popup windows (for example extension passkey confirmation popups
     // opened by an MV3 service worker) even without a Blink user gesture.
     guard userGesture || type == "popup" else { return nil }
@@ -1624,7 +1734,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       workspace.stores[id]?.perform(.space(spaceID))
       // Do not prepare/open any profile here: Chromium attaches its new Browser
       // to this empty host only after the synchronous factory returns.
-      try attach(id, source: source?.window.frame, reconcile: false)
+      try attach(id, source: source?.window.frame, reconcile: false, popupBounds: bounds)
       let context = contexts[id]!
       engineRequestedWindows.insert(context.nativeID)
       authoredPopupWindows.insert(context.nativeID)
@@ -1751,25 +1861,10 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         MainActor.assumeIsolated {
           guard let self, let context else { return }
           do { try self.workspace.focusWindow(context.id) } catch { self.report(error) }
-          context.engine.handOffPictureInPicture()
         }
       })
-    for name in [
-      NSWindow.didResignKeyNotification, NSWindow.didMiniaturizeNotification,
-      NSWindow.didDeminiaturizeNotification, NSWindow.didChangeOcclusionStateNotification,
-    ] {
-      context.observers.append(
-        center.addObserver(forName: name, object: context.window, queue: .main) {
-          [weak context] _ in
-          MainActor.assumeIsolated { context?.engine.handOffPictureInPicture() }
-        })
-    }
-    context.workspaceObservers.append(
-      NSWorkspace.shared.notificationCenter.addObserver(
-        forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
-      ) { [weak context] _ in
-        MainActor.assumeIsolated { context?.engine.handOffPictureInPicture() }
-      })
+    context.windowPresenceObservers = WindowPresenceObservers(
+      window: context.window, engine: context.engine)
     for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
       context.observers.append(
         center.addObserver(forName: name, object: context.window, queue: .main) {
@@ -1794,11 +1889,11 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       workspace.workspace.window(context.id) != nil
     else { return }
     let frame = context.htmlFullscreen.restoreFrame ?? context.window.frame
-    do {
-      try workspace.setGeometry(
-        WorkspaceWindowGeometry(
-          x: frame.minX, y: frame.minY, width: frame.width, height: frame.height), for: context.id)
-    } catch { report(error) }
+    let geometry = WorkspaceWindowGeometry(
+      x: frame.minX, y: frame.minY, width: frame.width, height: frame.height)
+    // A popup can be smaller than the smallest window Shaar restores.
+    guard geometry.isValid else { return }
+    do { try workspace.setGeometry(geometry, for: context.id) } catch { report(error) }
   }
 
   private func closed(_ id: UUID, quitting: Bool) {
@@ -1822,7 +1917,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     saveGeometry(context)
     if !quitting {
       context.store.save()
-      let snapshot = workspace.workspace.window(id)
+      let snapshot = workspace.workspace.window(id)?.withoutBlobTabs()
       if Self.shouldRecordClosedWindow(
         snapshot, isPopup: wasEngineRequested || wasAuthoredPopup)
       {
@@ -1904,11 +1999,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     context.geometryTask?.cancel()
     context.geometryTask = nil
     context.engine.windowPresenceRecheck?.cancel()
+    context.engine.spaceReturnRecheck?.cancel()
+    context.engine.cancelFrontWindowRecheck()
+    context.windowPresenceObservers?.stop()
+    context.windowPresenceObservers = nil
     for observer in context.observers { NotificationCenter.default.removeObserver(observer) }
     context.observers.removeAll()
-    let workspaceCenter = NSWorkspace.shared.notificationCenter
-    for observer in context.workspaceObservers { workspaceCenter.removeObserver(observer) }
-    context.workspaceObservers.removeAll()
   }
 
   /// Asks where to save the selected page, then has the engine save that same tab.
@@ -2296,6 +2392,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           host?.installMainBundleUpdater()
         #endif
         do {
+          host?.installApplicationDelegate()
           try host?.restore()
           host?.installReopenHandler()
         } catch {

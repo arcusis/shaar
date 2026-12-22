@@ -5,6 +5,15 @@
 import BrowserCore
 import Foundation
 
+/// Why a request never reaches the user. The raw value is for logs.
+enum ConsentRejection: String {
+  case notConsent = "not a consent request"
+  case pageCrashed = "page crashed"
+  case pageChanged = "page or profile is no longer selected"
+  case queueFull = "too many waiting requests"
+  case alreadyQueued = "already waiting"
+}
+
 extension BrowserStore {
   var installationRequests: [ExtensionInstallRequest] {
     consentRequests.compactMap {
@@ -308,7 +317,22 @@ extension BrowserStore {
   }
 
   func resolveWebsitePermission(_ id: String, accepted: Bool) {
-    resolveConsent("permission-\(id)", accepted: accepted)
+    resolveWebsitePermission(id, decision: accepted ? .allow : .dismiss)
+  }
+
+  func resolveWebsitePermission(_ id: String, decision: WebsitePermissionDecision) {
+    let sheetID = "permission-\(id)"
+    guard let request = consentRequests.first(where: { $0.id == sheetID }),
+      case .websitePermission(let permission) = request
+    else { return }
+    let presented = sheet?.id == sheetID && presentedConsentID == sheetID
+    consentRequests.removeAll { $0.id == sheetID }
+    if presentedConsentID == sheetID { presentedConsentID = nil }
+    if presented { sheet = nil }
+    let effective: WebsitePermissionDecision =
+      presented && websitePermissionIsCurrent(permission) ? decision : .dismiss
+    onWebsitePermissionDecision?(permission.id, effective)
+    presentNextConsent()
   }
 
   @discardableResult
@@ -481,11 +505,23 @@ extension BrowserStore {
     savePromptPageURL = nil
   }
 
+  /// True while another sheet covers the window and an install request waits behind it.
+  var installWaitsBehindSheet: Bool {
+    guard let sheet else { return false }
+    return installationRequests.contains { BrowserSheet.extensionInstall($0).id != sheet.id }
+  }
+
+  func consentRejection(for request: BrowserSheet) -> ConsentRejection? {
+    guard request.isConsent, let tab = request.tabID else { return .notConsent }
+    if rendererFailures[tab] != nil { return .pageCrashed }
+    if !request.matches(session) { return .pageChanged }
+    if consentRequests.count >= 10 { return .queueFull }
+    if consentRequests.contains(where: { $0.id == request.id }) { return .alreadyQueued }
+    return nil
+  }
+
   private func enqueueConsent(_ request: BrowserSheet) -> Bool {
-    guard request.isConsent, let tab = request.tabID, rendererFailures[tab] == nil,
-      request.matches(session), consentRequests.count < 10,
-      !consentRequests.contains(where: { $0.id == request.id })
-    else { return false }
+    guard consentRejection(for: request) == nil else { return false }
     consentRequests.append(request)
     dismissCommand()
     dismissPageFind()
@@ -508,7 +544,8 @@ extension BrowserStore {
     if case .externalApp(let external) = request { allow = allow && external.canOpen }
     switch request {
     case .extensionInstall(let request): onInstallDecision?(request.id, allow)
-    case .websitePermission(let request): onWebsitePermissionDecision?(request.id, allow)
+    case .websitePermission(let request):
+      onWebsitePermissionDecision?(request.id, allow ? .allow : .dismiss)
     case .desktopCapture(let request):
       desktopCaptureSources[request.id] = nil
       onDesktopCaptureDecision?(request.id, nil)

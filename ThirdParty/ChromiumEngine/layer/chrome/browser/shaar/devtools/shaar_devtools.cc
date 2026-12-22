@@ -1418,7 +1418,10 @@ bool RequestNodeFrontend(Profile* profile,
         }, id), base::Seconds(15));
     return true;
   }
-  pending.pop_back();
+  std::erase_if(PendingNodeFrontends(),
+                [id](const PendingNodeFrontend& entry) {
+                  return entry.id == id;
+                });
   return false;
 }
 
@@ -1440,14 +1443,15 @@ bool OpenPendingNodeFrontend(content::WebContents* contents,
   });
   if (found == pending.end())
     return false;
+  PendingNodeFrontend entry = std::move(*found);
+  pending.erase(found);
   content::NavigationController::LoadURLParams params(url);
   params.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
   contents->GetController().LoadURLWithParams(params);
   DevToolsUIBindings* bindings = DevToolsUIBindings::ForWebContents(contents);
   if (!bindings)
     return false;
-  bindings->AttachTo(found->host);
-  pending.erase(found);
+  bindings->AttachTo(entry.host);
   return true;
 }
 

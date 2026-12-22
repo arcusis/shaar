@@ -1,0 +1,2039 @@
+diff --git a/chrome/browser/shaar/devtools/shaar_devtools.cc b/chrome/browser/shaar/devtools/shaar_devtools.cc
+index 42df30c..3d6a8d1 100644
+--- a/chrome/browser/shaar/devtools/shaar_devtools.cc
++++ b/chrome/browser/shaar/devtools/shaar_devtools.cc
+@@ -13,9 +13,11 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ #include <limits.h>
++#include <sys/stat.h>
+ 
+ #include <cstdio>
+ #include <algorithm>
++#include <cmath>
+ #include <cstdlib>
+ #include <cstring>
+ #include <initializer_list>
+@@ -30,11 +32,13 @@
+ #include <vector>
+ 
+ #include "base/base64.h"
++#include "base/files/file_path.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/containers/span.h"
+ #include "base/json/json_reader.h"
+ #include "base/json/json_writer.h"
++#include "base/path_service.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/memory/weak_ptr.h"
+ #include "base/no_destructor.h"
+@@ -49,13 +53,16 @@
+ #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
+ #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
+ #include "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.h"
++#include "chrome/common/chrome_paths.h"
+ #include "chrome/common/pref_names.h"
+ #include "components/prefs/pref_service.h"
+ #include "base/values.h"
+ #include "content/browser/renderer_host/render_widget_host_impl.h"
+ #include "content/browser/renderer_host/render_widget_host_view_base.h"
++#include "content/public/browser/browser_context.h"
+ #include "content/public/browser/devtools_agent_host.h"
+ #include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/render_widget_host_view.h"
+@@ -82,6 +89,12 @@ constexpr size_t kMaxHeapSnapshotBytes = 64 * 1024 * 1024;
+ constexpr int kInspector = 1;
+ constexpr int kDeveloper = 2;
+ constexpr int kPanel = 3;
++constexpr int kAutomation = 4;
++constexpr size_t kMaxAutomationInsertTextBytes = 65536;
++constexpr size_t kMaxAutomationFileInputCount = 32;
++constexpr size_t kMaxAutomationFilePathBytes = 4096;
++constexpr size_t kMaxAutomationPendingRequests = 64;
++constexpr size_t kMaxAutomationEphemeralClientsPerHost = 1;
+ constexpr base::TimeDelta kProbeCaptureTimeout = base::Seconds(12);
+ constexpr base::TimeDelta kProbeCaptureLeaseWait = base::Seconds(2);
+ constexpr base::TimeDelta kProbeCaptureLeaseRetry = base::Milliseconds(25);
+@@ -91,6 +104,26 @@ constexpr base::TimeDelta kProbeClickCommitDelay = base::Milliseconds(600);
+ constexpr base::TimeDelta kProbeClickLeaseHold = base::Milliseconds(50);
+ constexpr base::TimeDelta kStoreCalloutDismissDelay = base::Milliseconds(400);
+ 
++bool AutomationWebContentsAllowed(content::WebContents* contents) {
++  if (!contents)
++    return false;
++  content::BrowserContext* browser_context = contents->GetBrowserContext();
++  if (!browser_context || browser_context->IsOffTheRecord())
++    return false;
++  if (contents->GetWebUI())
++    return false;
++  content::RenderFrameHost* frame = contents->GetPrimaryMainFrame();
++  if (!frame || frame->IsErrorDocument() || frame->GetWebUI() ||
++      !frame->IsRenderFrameLive())
++    return false;
++  if (auto* entry = contents->GetController().GetLastCommittedEntry();
++      entry && entry->IsViewSourceMode())
++    return false;
++  return AutomationURLAllowed(contents->GetLastCommittedURL()) &&
++         AutomationURLAllowed(contents->GetVisibleURL()) &&
++         AutomationURLAllowed(frame->GetLastCommittedURL());
++}
++
+ class RuntimeServices final : public DevToolsRuntimeServices {
+ public:
+   bool ResolveTarget(shaar_engine *engine, shaar_scope scope,
+@@ -140,6 +173,11 @@ public:
+         (operation == SHAAR_OP_DEVTOOLS_CONTROL_ENABLE ||
+          operation == SHAAR_OP_DEVTOOLS_CONTROL_DISABLE))
+       return false;
++    if (operation == SHAAR_OP_DEVTOOLS_CALL && capability == kAutomation) {
++      if (scope.private_session != nullptr)
++        return false;
++      return AutomationWebContentsAllowed(contents);
++    }
+     return operation != SHAAR_OP_DEVTOOLS_CALL || capability == kInspector ||
+            capability == kDeveloper || capability == kPanel;
+   }
+@@ -154,6 +192,7 @@ struct CommandEntry {
+   const char* method;
+   bool inspector;
+   bool developer;
++  bool automation = false;
+ };
+ 
+ constexpr CommandEntry kCommands[] = {
+@@ -164,10 +203,10 @@ constexpr CommandEntry kCommands[] = {
+      true},
+     {SHAAR_DEVTOOLS_RUNTIME_RELEASE_OBJECT_GROUP, "Runtime.releaseObjectGroup",
+      true, true},
+-    {SHAAR_DEVTOOLS_DOM_ENABLE, "DOM.enable", true, false},
+-    {SHAAR_DEVTOOLS_DOM_GET_DOCUMENT, "DOM.getDocument", true, false},
++    {SHAAR_DEVTOOLS_DOM_ENABLE, "DOM.enable", true, false, true},
++    {SHAAR_DEVTOOLS_DOM_GET_DOCUMENT, "DOM.getDocument", true, false, true},
+     {SHAAR_DEVTOOLS_DOM_REQUEST_NODE, "DOM.requestNode", true, false},
+-    {SHAAR_DEVTOOLS_DOM_GET_BOX_MODEL, "DOM.getBoxModel", true, false},
++    {SHAAR_DEVTOOLS_DOM_GET_BOX_MODEL, "DOM.getBoxModel", true, false, true},
+     {SHAAR_DEVTOOLS_CSS_ENABLE, "CSS.enable", true, true},
+     {SHAAR_DEVTOOLS_CSS_GET_PLATFORM_FONTS_FOR_NODE,
+      "CSS.getPlatformFontsForNode", true, false},
+@@ -184,7 +223,7 @@ constexpr CommandEntry kCommands[] = {
+     {SHAAR_DEVTOOLS_PAGE_GET_RESOURCE_CONTENT, "Page.getResourceContent", true,
+      false},
+     {SHAAR_DEVTOOLS_PAGE_CAPTURE_SCREENSHOT, "Page.captureScreenshot", true,
+-     true},
++     true, true},
+     {SHAAR_DEVTOOLS_OVERLAY_ENABLE, "Overlay.enable", true, true},
+     {SHAAR_DEVTOOLS_OVERLAY_DISABLE, "Overlay.disable", true, true},
+     {SHAAR_DEVTOOLS_OVERLAY_SET_SHOW_GRID_OVERLAYS,
+@@ -193,7 +232,7 @@ constexpr CommandEntry kCommands[] = {
+      "Overlay.setShowFlexOverlays", true, false},
+     {SHAAR_DEVTOOLS_OVERLAY_GET_GRID_HIGHLIGHT_OBJECTS_FOR_TEST,
+      "Overlay.getGridHighlightObjectsForTest", true, false},
+-    {SHAAR_DEVTOOLS_DOM_DESCRIBE_NODE, "DOM.describeNode", true, false},
++    {SHAAR_DEVTOOLS_DOM_DESCRIBE_NODE, "DOM.describeNode", true, false, true},
+     {SHAAR_DEVTOOLS_ACCESSIBILITY_GET_PARTIAL_AX_TREE,
+      "Accessibility.getPartialAXTree", true, false},
+     {SHAAR_DEVTOOLS_EMULATION_SET_DEVICE_METRICS_OVERRIDE,
+@@ -285,6 +324,20 @@ constexpr CommandEntry kCommands[] = {
+     {SHAAR_DEVTOOLS_DOM_RESOLVE_NODE, "DOM.resolveNode", true, false},
+     {SHAAR_DEVTOOLS_RUNTIME_CALL_FUNCTION_ON, "Runtime.callFunctionOn", true, false},
+     {SHAAR_DEVTOOLS_DOM_GET_OUTER_HTML, "DOM.getOuterHTML", true, false},
++    {SHAAR_DEVTOOLS_INPUT_DISPATCH_MOUSE_EVENT, "Input.dispatchMouseEvent",
++     false, false, true},
++    {SHAAR_DEVTOOLS_INPUT_DISPATCH_KEY_EVENT, "Input.dispatchKeyEvent",
++     false, false, true},
++    {SHAAR_DEVTOOLS_INPUT_INSERT_TEXT, "Input.insertText", false, false, true},
++    {SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES, "DOM.setFileInputFiles",
++     false, false, true},
++    {SHAAR_DEVTOOLS_ACCESSIBILITY_ENABLE, "Accessibility.enable",
++     false, false, true},
++    {SHAAR_DEVTOOLS_ACCESSIBILITY_GET_FULL_AX_TREE,
++     "Accessibility.getFullAXTree", false, false, true},
++    {SHAAR_DEVTOOLS_DOM_FOCUS, "DOM.focus", false, false, true},
++    {SHAAR_DEVTOOLS_DOM_SCROLL_INTO_VIEW_IF_NEEDED,
++     "DOM.scrollIntoViewIfNeeded", false, false, true},
+ };
+ 
+ struct ReplyContext {
+@@ -920,6 +973,264 @@ bool OptionalBoolean(const base::DictValue& params, std::string_view key) {
+   return !params.Find(key) || params.FindBool(key).has_value();
+ }
+ 
++bool OptionalBoundedInteger(const base::DictValue& params,
++                            std::string_view key,
++                            int min_value,
++                            int max_value) {
++  const base::Value* value = params.Find(key);
++  if (!value)
++    return true;
++  if (!value->is_int())
++    return false;
++  const int number = value->GetInt();
++  return number >= min_value && number <= max_value;
++}
++
++bool FiniteNumericInRange(const base::Value* value,
++                          double min_value,
++                          double max_value) {
++  if (!value || (!value->is_int() && !value->is_double()))
++    return false;
++  const double number = value->GetDouble();
++  return std::isfinite(number) && number >= min_value && number <= max_value;
++}
++
++bool OptionalFiniteNumeric(const base::DictValue& params,
++                           std::string_view key,
++                           double min_value,
++                           double max_value) {
++  const base::Value* value = params.Find(key);
++  return !value || FiniteNumericInRange(value, min_value, max_value);
++}
++
++bool OptionalBoundedString(const base::DictValue& params,
++                           std::string_view key,
++                           size_t max_bytes) {
++  const base::Value* value = params.Find(key);
++  if (!value)
++    return true;
++  return value->is_string() && value->GetString().size() <= max_bytes;
++}
++
++bool OptionalNonEmptyBoundedString(const base::DictValue& params,
++                                   std::string_view key,
++                                   size_t max_bytes) {
++  const base::Value* value = params.Find(key);
++  if (!value)
++    return true;
++  return value->is_string() && !value->GetString().empty() &&
++         value->GetString().size() <= max_bytes;
++}
++
++bool ValidMouseEventType(std::string_view type) {
++  return type == "mousePressed" || type == "mouseReleased" ||
++         type == "mouseMoved" || type == "mouseWheel";
++}
++
++bool ValidMouseButton(std::string_view button) {
++  return button == "none" || button == "left" || button == "middle" ||
++         button == "right";
++}
++
++bool ValidPointerType(std::string_view pointer_type) {
++  return pointer_type == "mouse" || pointer_type == "pen";
++}
++
++bool ValidKeyEventType(std::string_view type) {
++  return type == "keyDown" || type == "keyUp" || type == "rawKeyDown" ||
++         type == "char";
++}
++
++bool ValidScreenshotFormat(std::string_view format) {
++  return format == "jpeg" || format == "png" || format == "webp";
++}
++
++bool EqualsASCIIFold(std::string_view a, std::string_view b) {
++  auto fold = [](char ch) {
++    const unsigned char c = static_cast<unsigned char>(ch);
++    return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c - 'A' + 'a')
++                                  : c;
++  };
++  return std::equal(a.begin(), a.end(), b.begin(), b.end(),
++                    [&](char lhs, char rhs) { return fold(lhs) == fold(rhs); });
++}
++
++bool IsUnconditionalClipboardKey(std::string_view value) {
++  return EqualsASCIIFold(value, "copy") || EqualsASCIIFold(value, "paste") ||
++         EqualsASCIIFold(value, "cut");
++}
++
++bool IsCtrlClipboardKeyString(std::string_view value) {
++  return EqualsASCIIFold(value, "c") || EqualsASCIIFold(value, "v") ||
++         EqualsASCIIFold(value, "x") || value == "\x03" || value == "\x16" ||
++         value == "\x18" || EqualsASCIIFold(value, "keyc") ||
++         EqualsASCIIFold(value, "keyv") || EqualsASCIIFold(value, "keyx") ||
++         EqualsASCIIFold(value, "insert") ||
++         EqualsASCIIFold(value, "u+0043") || EqualsASCIIFold(value, "u+0056") ||
++         EqualsASCIIFold(value, "u+0058");
++}
++
++bool IsShiftClipboardKeyString(std::string_view value) {
++  return EqualsASCIIFold(value, "insert") || EqualsASCIIFold(value, "delete") ||
++         EqualsASCIIFold(value, "u+007f");
++}
++
++bool IsCtrlClipboardVirtualKey(int code) {
++  return code == 45 || code == 67 || code == 86 || code == 88;
++}
++
++bool IsCtrlClipboardNativeVirtualKey(int code) {
++  return IsCtrlClipboardVirtualKey(code) || code == 7 || code == 8 ||
++         code == 9 || code == 114 || code == 117;
++}
++
++bool IsShiftClipboardVirtualKey(int code) {
++  return code == 45 || code == 46;
++}
++
++bool IsShiftClipboardNativeVirtualKey(int code) {
++  return IsShiftClipboardVirtualKey(code) || code == 114 || code == 117;
++}
++
++bool AutomationKeyEventAllowed(const base::DictValue& params) {
++  for (const char* field : {"key", "code", "keyIdentifier"}) {
++    if (const std::string* value = params.FindString(field);
++        value && IsUnconditionalClipboardKey(*value)) {
++      return false;
++    }
++  }
++  const int modifiers = params.FindInt("modifiers").value_or(0);
++  // Disallow all Meta/Command shortcuts (e.g. Cmd+C / Cmd+V / Cmd+X).
++  if ((modifiers & 4) != 0)
++    return false;
++  if ((modifiers & 2) != 0) {
++    for (const char* field :
++         {"key", "code", "text", "unmodifiedText", "keyIdentifier"}) {
++      if (const std::string* value = params.FindString(field);
++          value && IsCtrlClipboardKeyString(*value)) {
++        return false;
++      }
++    }
++    if (const auto vk = params.FindInt("windowsVirtualKeyCode");
++        vk && IsCtrlClipboardVirtualKey(*vk)) {
++      return false;
++    }
++    if (const auto nvk = params.FindInt("nativeVirtualKeyCode");
++        nvk && IsCtrlClipboardNativeVirtualKey(*nvk)) {
++      return false;
++    }
++  }
++  if ((modifiers & 8) != 0) {
++    for (const char* field : {"key", "code", "keyIdentifier"}) {
++      if (const std::string* value = params.FindString(field);
++          value && IsShiftClipboardKeyString(*value)) {
++        return false;
++      }
++    }
++    if (const auto vk = params.FindInt("windowsVirtualKeyCode");
++        vk && IsShiftClipboardVirtualKey(*vk)) {
++      return false;
++    }
++    if (const auto nvk = params.FindInt("nativeVirtualKeyCode");
++        nvk && IsShiftClipboardNativeVirtualKey(*nvk)) {
++      return false;
++    }
++  }
++  return true;
++}
++
++bool ValidScrollRect(const base::DictValue& params) {
++  const base::Value* value = params.Find("rect");
++  if (!value)
++    return true;
++  const base::DictValue* rect = value->GetIfDict();
++  if (!rect || !ParamsHaveOnly(*rect, {"x", "y", "width", "height"}))
++    return false;
++  return FiniteNumericInRange(rect->Find("x"), -1e6, 1e6) &&
++         FiniteNumericInRange(rect->Find("y"), -1e6, 1e6) &&
++         FiniteNumericInRange(rect->Find("width"), 0.0, 1e6) &&
++         FiniteNumericInRange(rect->Find("height"), 0.0, 1e6);
++}
++
++bool ValidScreenshotClip(const base::DictValue& params) {
++  const base::Value* value = params.Find("clip");
++  if (!value)
++    return true;
++  const base::DictValue* clip = value->GetIfDict();
++  if (!clip ||
++      !ParamsHaveOnly(*clip, {"x", "y", "width", "height", "scale"}))
++    return false;
++  const base::Value* width = clip->Find("width");
++  const base::Value* height = clip->Find("height");
++  if (!FiniteNumericInRange(clip->Find("x"), -1e6, 1e6) ||
++      !FiniteNumericInRange(clip->Find("y"), -1e6, 1e6) ||
++      !FiniteNumericInRange(width, 0.0, 16384.0) || width->GetDouble() <= 0.0 ||
++      !FiniteNumericInRange(height, 0.0, 16384.0) ||
++      height->GetDouble() <= 0.0) {
++    return false;
++  }
++  double scale_value = 1.0;
++  if (const base::Value* scale = clip->Find("scale")) {
++    if (!FiniteNumericInRange(scale, 0.0, 4.0) || scale->GetDouble() <= 0.0)
++      return false;
++    scale_value = scale->GetDouble();
++  }
++  return width->GetDouble() * scale_value <= 16384.0 &&
++         height->GetDouble() * scale_value <= 16384.0;
++}
++
++bool ValidAutomationFilePath(const std::string& path) {
++  if (path.size() <= 1 || path.size() > kMaxAutomationFilePathBytes ||
++      path.front() != '/' || path.back() == '/')
++    return false;
++  for (unsigned char ch : path) {
++    if (ch < 0x20 || ch == 0x7F)
++      return false;
++  }
++  const std::string_view path_view(path);
++  size_t pos = 1;
++  while (pos < path_view.size()) {
++    size_t next = path_view.find('/', pos);
++    if (next == std::string_view::npos)
++      next = path_view.size();
++    const std::string_view segment = path_view.substr(pos, next - pos);
++    if (segment.empty() || segment == "." || segment == "..")
++      return false;
++    pos = next + 1;
++  }
++  return true;
++}
++
++bool PathIsSameOrUnder(const base::FilePath& candidate,
++                       const base::FilePath& root) {
++  if (root.empty())
++    return false;
++  return candidate == root || root.IsParent(candidate);
++}
++
++std::optional<std::string> ResolveCanonicalPath(const std::string& path) {
++  char* resolved = realpath(path.c_str(), nullptr);
++  if (!resolved)
++    return std::nullopt;
++  std::string canonical(resolved);
++  std::free(resolved);
++  return canonical;
++}
++
++bool FileInputFilesAreValid(const base::DictValue& params) {
++  const base::Value* value = params.Find("files");
++  if (!value)
++    return true;
++  const base::ListValue* files = value->GetIfList();
++  if (!files || files->empty() || files->size() > kMaxAutomationFileInputCount)
++    return false;
++  for (const base::Value& item : *files) {
++    if (!item.is_string() || !ValidAutomationFilePath(item.GetString()))
++      return false;
++  }
++  return true;
++}
++
+ bool ValidateParams(shaar_devtools_command command,
+                     const base::DictValue& params) {
+   switch (command) {
+@@ -1123,6 +1434,79 @@ bool ValidateParams(shaar_devtools_command command,
+     case SHAAR_DEVTOOLS_NETWORK_DELETE_COOKIES:
+       return ParamsHaveOnly(params,
+                             {"name", "url", "domain", "path", "partitionKey"});
++    case SHAAR_DEVTOOLS_INPUT_DISPATCH_MOUSE_EVENT: {
++      if (!ParamsHaveOnly(params, {"type", "x", "y", "modifiers", "timestamp",
++                                   "button", "buttons", "clickCount", "deltaX",
++                                   "deltaY", "pointerType"}))
++        return false;
++      if (const base::Value* type = params.Find("type")) {
++        if (!type->is_string() || !ValidMouseEventType(type->GetString()))
++          return false;
++      }
++      if (const base::Value* button = params.Find("button")) {
++        if (!button->is_string() || !ValidMouseButton(button->GetString()))
++          return false;
++      }
++      if (const base::Value* pointer = params.Find("pointerType")) {
++        if (!pointer->is_string() || !ValidPointerType(pointer->GetString()))
++          return false;
++      }
++      return OptionalFiniteNumeric(params, "x", -1e6, 1e6) &&
++             OptionalFiniteNumeric(params, "y", -1e6, 1e6) &&
++             OptionalBoundedInteger(params, "modifiers", 0, 15) &&
++             OptionalFiniteNumeric(params, "timestamp", 0.0, 1e15) &&
++             OptionalBoundedInteger(params, "buttons", 0, 7) &&
++             OptionalBoundedInteger(params, "clickCount", 0, 3) &&
++             OptionalFiniteNumeric(params, "deltaX", -1e6, 1e6) &&
++             OptionalFiniteNumeric(params, "deltaY", -1e6, 1e6);
++    }
++    case SHAAR_DEVTOOLS_INPUT_DISPATCH_KEY_EVENT: {
++      if (!ParamsHaveOnly(params, {"type", "modifiers", "timestamp", "text",
++                                   "unmodifiedText", "keyIdentifier", "code",
++                                   "key", "windowsVirtualKeyCode",
++                                   "nativeVirtualKeyCode", "autoRepeat",
++                                   "isKeypad", "location"}))
++        return false;
++      if (const base::Value* type = params.Find("type")) {
++        if (!type->is_string() || !ValidKeyEventType(type->GetString()))
++          return false;
++      }
++      return OptionalBoundedInteger(params, "modifiers", 0, 15) &&
++             OptionalFiniteNumeric(params, "timestamp", 0.0, 1e15) &&
++             OptionalBoundedString(params, "text", 256) &&
++             OptionalBoundedString(params, "unmodifiedText", 256) &&
++             OptionalBoundedString(params, "keyIdentifier", 256) &&
++             OptionalBoundedString(params, "code", 256) &&
++             OptionalBoundedString(params, "key", 256) &&
++             OptionalBoundedInteger(params, "windowsVirtualKeyCode", 0, 255) &&
++             OptionalBoundedInteger(params, "nativeVirtualKeyCode", 0, 255) &&
++             OptionalBoolean(params, "autoRepeat") &&
++             OptionalBoolean(params, "isKeypad") &&
++             OptionalBoundedInteger(params, "location", 0, 3) &&
++             AutomationKeyEventAllowed(params);
++    }
++    case SHAAR_DEVTOOLS_INPUT_INSERT_TEXT:
++      return ParamsHaveOnly(params, {"text"}) &&
++             OptionalBoundedString(params, "text", kMaxAutomationInsertTextBytes);
++    case SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES:
++      return ParamsHaveOnly(params, {"files", "backendNodeId"}) &&
++             OptionalBoundedInteger(params, "backendNodeId", 1, INT_MAX) &&
++             FileInputFilesAreValid(params);
++    case SHAAR_DEVTOOLS_ACCESSIBILITY_ENABLE:
++      return ParamsHaveOnly(params, {});
++    case SHAAR_DEVTOOLS_ACCESSIBILITY_GET_FULL_AX_TREE:
++      return ParamsHaveOnly(params, {"depth", "frameId"}) &&
++             OptionalBoundedInteger(params, "depth", 1, 64) &&
++             OptionalNonEmptyBoundedString(params, "frameId", 256);
++    case SHAAR_DEVTOOLS_DOM_FOCUS:
++      return ParamsHaveOnly(params, {"nodeId", "backendNodeId"}) &&
++             OptionalBoundedInteger(params, "nodeId", 1, INT_MAX) &&
++             OptionalBoundedInteger(params, "backendNodeId", 1, INT_MAX);
++    case SHAAR_DEVTOOLS_DOM_SCROLL_INTO_VIEW_IF_NEEDED:
++      return ParamsHaveOnly(params, {"nodeId", "backendNodeId", "rect"}) &&
++             OptionalBoundedInteger(params, "nodeId", 1, INT_MAX) &&
++             OptionalBoundedInteger(params, "backendNodeId", 1, INT_MAX) &&
++             ValidScrollRect(params);
+   }
+   return false;
+ }
+@@ -1149,6 +1533,50 @@ bool HasNumericValue(const base::DictValue& params,
+   return value && (value->is_int() || value->is_double());
+ }
+ 
++bool ValidateAutomationParams(shaar_devtools_command command,
++                              const base::DictValue& params) {
++  switch (command) {
++    case SHAAR_DEVTOOLS_DOM_ENABLE:
++      return ParamsHaveOnly(params, {});
++    case SHAAR_DEVTOOLS_DOM_GET_DOCUMENT:
++      return ParamsHaveOnly(params, {"depth", "pierce"}) &&
++             OptionalBoundedInteger(params, "depth", 0, 64) &&
++             OptionalBoolean(params, "pierce");
++    case SHAAR_DEVTOOLS_DOM_GET_BOX_MODEL:
++      return ParamsHaveOnly(params, {"nodeId", "backendNodeId"}) &&
++             (HasRequiredInteger(params, "nodeId") ||
++              HasRequiredInteger(params, "backendNodeId")) &&
++             OptionalBoundedInteger(params, "nodeId", 1, INT_MAX) &&
++             OptionalBoundedInteger(params, "backendNodeId", 1, INT_MAX);
++    case SHAAR_DEVTOOLS_PAGE_CAPTURE_SCREENSHOT: {
++      if (!ParamsHaveOnly(params, {"format", "quality", "clip", "fromSurface",
++                                   "captureBeyondViewport",
++                                   "optimizeForSpeed"}))
++        return false;
++      if (const base::Value* format = params.Find("format")) {
++        if (!format->is_string() || !ValidScreenshotFormat(format->GetString()))
++          return false;
++      }
++      return OptionalBoundedInteger(params, "quality", 0, 100) &&
++             ValidScreenshotClip(params) &&
++             OptionalBoolean(params, "fromSurface") &&
++             OptionalBoolean(params, "captureBeyondViewport") &&
++             OptionalBoolean(params, "optimizeForSpeed");
++    }
++    case SHAAR_DEVTOOLS_DOM_DESCRIBE_NODE:
++      return ParamsHaveOnly(params,
++                            {"nodeId", "backendNodeId", "depth", "pierce"}) &&
++             (HasRequiredInteger(params, "nodeId") ||
++              HasRequiredInteger(params, "backendNodeId")) &&
++             OptionalBoundedInteger(params, "nodeId", 1, INT_MAX) &&
++             OptionalBoundedInteger(params, "backendNodeId", 1, INT_MAX) &&
++             OptionalBoundedInteger(params, "depth", 0, 64) &&
++             OptionalBoolean(params, "pierce");
++    default:
++      return true;
++  }
++}
++
+ bool HasRequiredFields(shaar_devtools_command command,
+                        const base::DictValue& params) {
+   switch (command) {
+@@ -1278,6 +1706,21 @@ bool HasRequiredFields(shaar_devtools_command command,
+       return HasRequiredString(params, "name") &&
+              (HasRequiredString(params, "url") ||
+               HasRequiredString(params, "domain"));
++    case SHAAR_DEVTOOLS_INPUT_DISPATCH_MOUSE_EVENT:
++      return HasRequiredString(params, "type") &&
++             HasNumericValue(params, "x") &&
++             HasNumericValue(params, "y");
++    case SHAAR_DEVTOOLS_INPUT_DISPATCH_KEY_EVENT:
++      return HasRequiredString(params, "type");
++    case SHAAR_DEVTOOLS_INPUT_INSERT_TEXT:
++      return HasRequiredString(params, "text");
++    case SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES:
++      return params.FindList("files") != nullptr &&
++             HasRequiredInteger(params, "backendNodeId");
++    case SHAAR_DEVTOOLS_DOM_FOCUS:
++    case SHAAR_DEVTOOLS_DOM_SCROLL_INTO_VIEW_IF_NEEDED:
++      return HasRequiredInteger(params, "nodeId") ||
++             HasRequiredInteger(params, "backendNodeId");
+     default:
+       return true;
+   }
+@@ -1649,8 +2092,246 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
+   base::WeakPtrFactory<ProtocolClient> weak_factory_{this};
+ };
+ 
++class AutomationProtocolClient;
++auto& AutomationProtocolClients() {
++  static base::NoDestructor<
++      std::map<content::DevToolsAgentHost*, AutomationProtocolClient*>>
++      clients;
++  return *clients;
++}
++
++auto& EphemeralAutomationClientCounts() {
++  static base::NoDestructor<std::map<content::DevToolsAgentHost*, size_t>>
++      counts;
++  return *counts;
++}
++
++void DecrementEphemeralAutomationClientCount(content::DevToolsAgentHost* host) {
++  auto& counts = EphemeralAutomationClientCounts();
++  auto it = counts.find(host);
++  if (it == counts.end())
++    return;
++  if (it->second <= 1) {
++    counts.erase(it);
++  } else {
++    --it->second;
++  }
++}
++
++// Dedicated CDP client for SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION. Kept isolated
++// from ProtocolClients() so automation never shares Inspector/Developer session
++// state, Runtime.enable contexts, heap snapshot state, or DOM panel event
++// routing. Persistent sessions keep MayReadLocalFiles() and
++// MayWriteLocalFiles() permanently false. Because Chromium's DOMHandler
++// captures client->MayReadLocalFiles() during AttachSession() to authorize
++// DOM.setFileInputFiles, command 85 uses an ephemeral single-request client
++// that detaches asynchronously upon reply, timeout, or target close.
++class AutomationProtocolClient final : public content::DevToolsAgentHostClient {
++ public:
++  AutomationProtocolClient(scoped_refptr<content::DevToolsAgentHost> host,
++                           bool allow_file_input,
++                           bool ephemeral)
++      : host_(std::move(host)),
++        allow_file_input_(allow_file_input),
++        ephemeral_(ephemeral) {}
++
++  ~AutomationProtocolClient() override {
++    if (counted_ephemeral_) {
++      counted_ephemeral_ = false;
++      DecrementEphemeralAutomationClientCount(host_.get());
++    }
++    if (attached_) {
++      attached_ = false;
++      host_->DetachClient(this);
++    }
++  }
++
++  bool Attach() {
++    attached_ = host_->AttachClient(this);
++    return attached_;
++  }
++
++  void MarkCountedEphemeral() { counted_ephemeral_ = true; }
++
++  bool MayAttachToURL(const GURL& url, bool is_webui) override {
++    return !is_webui && AutomationURLAllowed(url);
++  }
++
++  bool MayAttachToRenderFrameHost(content::RenderFrameHost* frame) override {
++    if (!frame || frame->IsErrorDocument() || frame->GetWebUI() ||
++        !frame->IsRenderFrameLive())
++      return false;
++    content::WebContents* contents =
++        content::WebContents::FromRenderFrameHost(frame);
++    if (!contents || contents != host_->GetWebContents())
++      return false;
++    const GURL& frame_url = frame->GetLastCommittedURL();
++    if (!frame_url.is_empty() && !AutomationURLAllowed(frame_url))
++      return false;
++    return AutomationWebContentsAllowed(contents);
++  }
++
++  bool MayReadLocalFiles() override { return allow_file_input_; }
++
++  bool MayWriteLocalFiles() override { return false; }
++
++  bool Submit(ReplyContext request, const std::string& json) {
++    if (closing_ || retiring_ || pending_.size() >= kMaxAutomationPendingRequests)
++      return false;
++    if (ephemeral_ && (active_ || !pending_.empty()))
++      return false;
++    auto parsed = base::JSONReader::Read(json, base::JSON_PARSE_RFC);
++    if (!parsed || !parsed->is_dict() ||
++        parsed->GetDict().FindInt("id") != static_cast<int>(request.request_id))
++      return false;
++    pending_.push_back({request, json});
++    if (!active_)
++      StartNext();
++    return true;
++  }
++
++  void DispatchProtocolMessage(content::DevToolsAgentHost*,
++                               base::span<const uint8_t> message) override {
++    if (closing_ || retiring_)
++      return;
++    const std::string_view input(reinterpret_cast<const char*>(message.data()),
++                                 message.size());
++    auto parsed = base::JSONReader::Read(input, base::JSON_PARSE_RFC);
++    if (!parsed || !parsed->is_dict()) {
++      if (active_ && !pending_.empty())
++        Finish(SHAAR_CHROMIUM_ERROR, {}, "invalid protocol response");
++      return;
++    }
++    const auto& dict = parsed->GetDict();
++    if (dict.FindString("method"))
++      return;
++    if (!active_ || pending_.empty())
++      return;
++    if (dict.FindInt("id") !=
++        static_cast<int>(pending_.front().request.request_id))
++      return;
++    if (const auto* error = dict.FindDict("error")) {
++      const auto* detail = error->FindString("message");
++      Finish(SHAAR_CHROMIUM_ERROR, {},
++             detail && !detail->empty() ? *detail : "protocol command failed");
++      return;
++    }
++    const auto* result = dict.FindDict("result");
++    if (!result) {
++      Finish(SHAAR_CHROMIUM_ERROR, {}, "protocol response has no result");
++      return;
++    }
++    Finish(SHAAR_OK, SuccessPayload(*result), {});
++  }
++
++  void AgentHostClosed(content::DevToolsAgentHost*) override {
++    attached_ = false;
++    Close();
++  }
++
++  void Close() {
++    CloseWithError(SHAAR_NOT_FOUND, "DevTools target closed");
++  }
++
++ private:
++  struct Pending {
++    ReplyContext request;
++    std::string json;
++  };
++
++  void CloseWithError(shaar_error_code code, std::string message) {
++    if (closing_)
++      return;
++    closing_ = true;
++    active_ = false;
++    timer_.Stop();
++    if (counted_ephemeral_) {
++      counted_ephemeral_ = false;
++      DecrementEphemeralAutomationClientCount(host_.get());
++    } else if (!ephemeral_) {
++      auto it = AutomationProtocolClients().find(host_.get());
++      if (it != AutomationProtocolClients().end() && it->second == this)
++        AutomationProtocolClients().erase(it);
++    }
++    if (attached_) {
++      attached_ = false;
++      host_->DetachClient(this);
++    }
++    auto pending = std::move(pending_);
++    for (auto& request : pending) {
++      Reply(request.request, code, {}, message);
++    }
++    delete this;
++  }
++
++  static std::string SuccessPayload(const base::DictValue& result) {
++    base::DictValue wrapped;
++    wrapped.Set("schemaVersion", 1);
++    wrapped.Set("result", result.Clone());
++    std::string output;
++    base::JSONWriter::Write(base::Value(std::move(wrapped)), &output);
++    return output;
++  }
++
++  void StartNext() {
++    if (closing_ || retiring_ || active_ || pending_.empty())
++      return;
++    if (!AutomationWebContentsAllowed(host_->GetWebContents())) {
++      CloseWithError(
++          SHAAR_POLICY_BLOCKED,
++          "DevTools automation requires a committed http or https page");
++      return;
++    }
++    active_ = true;
++    timer_.Start(FROM_HERE, base::Seconds(15), this,
++                 &AutomationProtocolClient::OnTimeout);
++    const std::string json = pending_.front().json;
++    host_->DispatchProtocolMessage(this, base::as_byte_span(json));
++  }
++
++  void OnTimeout() {
++    if (closing_ || retiring_ || !active_ || pending_.empty())
++      return;
++    Finish(SHAAR_NOT_READY, {}, "DevTools automation request timed out");
++  }
++
++  void Finish(shaar_error_code code, std::string payload, std::string message) {
++    if (closing_ || retiring_ || pending_.empty())
++      return;
++    timer_.Stop();
++    const ReplyContext request = pending_.front().request;
++    pending_.pop_front();
++    active_ = false;
++    auto weak = weak_factory_.GetWeakPtr();
++    Reply(request, code, std::move(payload), std::move(message));
++    if (!weak || closing_)
++      return;
++    if (ephemeral_) {
++      retiring_ = true;
++      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++          FROM_HERE, base::BindOnce(&AutomationProtocolClient::Close, weak));
++      return;
++    }
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE,
++        base::BindOnce(&AutomationProtocolClient::StartNext, weak));
++  }
++
++  scoped_refptr<content::DevToolsAgentHost> host_;
++  const bool allow_file_input_;
++  const bool ephemeral_;
++  std::deque<Pending> pending_;
++  base::OneShotTimer timer_;
++  bool closing_ = false;
++  bool retiring_ = false;
++  bool active_ = false;
++  bool attached_ = false;
++  bool counted_ephemeral_ = false;
++  base::WeakPtrFactory<AutomationProtocolClient> weak_factory_{this};
++};
++
+ bool KnownDevToolsCommand(int id) {
+-  return id >= 1 && id <= SHAAR_DEVTOOLS_PROFILER_ENABLE;
++  return id >= 1 && id <= SHAAR_DEVTOOLS_DOM_SCROLL_INTO_VIEW_IF_NEEDED;
+ }
+ 
+ shaar_error_code DecodeOperation(shaar_operation operation,
+@@ -1684,7 +2365,8 @@ shaar_error_code DecodeOperation(shaar_operation operation,
+   }
+   const int cap = *root.FindInt("capability");
+   const int id = *root.FindInt("command");
+-  if ((cap != kInspector && cap != kDeveloper) || !KnownDevToolsCommand(id)) {
++  if ((cap != kInspector && cap != kDeveloper && cap != kAutomation) ||
++      !KnownDevToolsCommand(id)) {
+     *reason = "unknown DevTools capability or command";
+     return SHAAR_INVALID_ARGUMENT;
+   }
+@@ -1710,7 +2392,9 @@ shaar_error_code DecodeOperation(shaar_operation operation,
+       return SHAAR_INVALID_ARGUMENT;
+     }
+   }
+-  if (!ValidateParams(*command, *root.FindDict("params"))) {
++  if (!ValidateParams(*command, *root.FindDict("params")) ||
++      (*capability == SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION &&
++       !ValidateAutomationParams(*command, *root.FindDict("params")))) {
+     *reason = "DevTools command parameters are invalid";
+     return SHAAR_INVALID_ARGUMENT;
+   }
+@@ -1733,6 +2417,10 @@ shaar_error_code DecodeOperation(shaar_operation operation,
+     }
+   }
+   *params = root.FindDict("params")->Clone();
++  if (*command == SHAAR_DEVTOOLS_ACCESSIBILITY_GET_FULL_AX_TREE &&
++      !params->Find("depth")) {
++    params->Set("depth", 64);
++  }
+   return SHAAR_OK;
+ }
+ 
+@@ -1908,18 +2596,127 @@ void CloseProtocolSessionForTesting(content::DevToolsAgentHost* host) {
+     it->second->Close();
+ }
+ 
++bool StartAutomationProtocolRequest(
++    scoped_refptr<content::DevToolsAgentHost> host,
++    shaar_request_id request_id,
++    shaar_reply_fn reply,
++    void* reply_context,
++    const std::string& request_json,
++    bool allow_file_input) {
++  if (!host)
++    return false;
++  if (allow_file_input) {
++    auto& counts = EphemeralAutomationClientCounts();
++    const auto existing = counts.find(host.get());
++    if (existing != counts.end() &&
++        existing->second >= kMaxAutomationEphemeralClientsPerHost) {
++      return false;
++    }
++    auto* client = new AutomationProtocolClient(
++        host, /*allow_file_input=*/true, /*ephemeral=*/true);
++    if (!client->Attach()) {
++      delete client;
++      return false;
++    }
++    ++counts[host.get()];
++    client->MarkCountedEphemeral();
++    if (!client->Submit({request_id, reply, reply_context}, request_json)) {
++      client->Close();
++      return false;
++    }
++    return true;
++  }
++  auto it = AutomationProtocolClients().find(host.get());
++  AutomationProtocolClient* client =
++      it == AutomationProtocolClients().end() ? nullptr : it->second;
++  bool created = false;
++  if (!client) {
++    client = new AutomationProtocolClient(
++        host, /*allow_file_input=*/false, /*ephemeral=*/false);
++    if (!client->Attach()) {
++      delete client;
++      return false;
++    }
++    AutomationProtocolClients()[host.get()] = client;
++    created = true;
++  }
++  if (!client->Submit({request_id, reply, reply_context}, request_json)) {
++    if (created)
++      client->Close();
++    return false;
++  }
++  return true;
++}
++
++void CloseAutomationProtocolSessionForTesting(content::DevToolsAgentHost* host) {
++  const auto it = AutomationProtocolClients().find(host);
++  if (it != AutomationProtocolClients().end())
++    it->second->Close();
++}
++
+ const char* ProtocolMethod(shaar_devtools_capability capability,
+                            shaar_devtools_command command) {
+   for (const auto& entry : kCommands) {
+     if (entry.command != command)
+       continue;
+     if ((capability == SHAAR_DEVTOOLS_CAPABILITY_INSPECTOR && entry.inspector) ||
+-        (capability == SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER && entry.developer))
++        (capability == SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER && entry.developer) ||
++        (capability == SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION && entry.automation))
+       return entry.method;
+   }
+   return nullptr;
+ }
+ 
++bool AutomationURLAllowed(const GURL& url) {
++  return url.is_valid() && url.SchemeIsHTTPOrHTTPS() && url.has_host() &&
++         !url.has_username() && !url.has_password();
++}
++
++bool AutomationFileInputPathAllowed(const std::string& path,
++                                    content::WebContents* contents) {
++  if (!ValidAutomationFilePath(path))
++    return false;
++  struct stat st {};
++  if (lstat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
++    return false;
++  const std::optional<std::string> canonical = ResolveCanonicalPath(path);
++  if (!canonical || *canonical != path)
++    return false;
++  const base::FilePath candidate = base::FilePath::FromUTF8Unsafe(*canonical);
++  if (PathIsSameOrUnder(candidate, base::FilePath("/dev")) ||
++      PathIsSameOrUnder(candidate, base::FilePath("/private/dev"))) {
++    return false;
++  }
++  base::FilePath user_data_dir;
++  if (base::PathService::Get(chrome::DIR_USER_DATA, &user_data_dir) &&
++      !user_data_dir.empty()) {
++    if (PathIsSameOrUnder(candidate, user_data_dir))
++      return false;
++    if (const auto canonical_root =
++            ResolveCanonicalPath(user_data_dir.AsUTF8Unsafe());
++        canonical_root &&
++        PathIsSameOrUnder(candidate,
++                          base::FilePath::FromUTF8Unsafe(*canonical_root))) {
++      return false;
++    }
++  }
++  if (contents && contents->GetBrowserContext()) {
++    const base::FilePath profile_dir = contents->GetBrowserContext()->GetPath();
++    if (!profile_dir.empty()) {
++      if (PathIsSameOrUnder(candidate, profile_dir))
++        return false;
++      if (const auto canonical_profile =
++              ResolveCanonicalPath(profile_dir.AsUTF8Unsafe());
++          canonical_profile &&
++          PathIsSameOrUnder(
++              candidate, base::FilePath::FromUTF8Unsafe(*canonical_profile))) {
++        return false;
++      }
++    }
++  }
++  return true;
++}
++
+ bool IsValidTargetIdentity(shaar_scope scope,
+                            std::string_view registered_tab_id,
+                            const DevToolsTargetIdentity& identity) {
+@@ -1983,10 +2780,13 @@ bool PolicyAllowsOperation(DevToolsRuntimeServices* runtime,
+       operation == SHAAR_OP_DEVTOOLS_VIEWPORT_ACTION ||
+       operation == SHAAR_OP_DEVTOOLS_VIEWPORT_FRAME;
+   if ((operation == SHAAR_OP_DEVTOOLS_CALL && capability != kInspector &&
+-       capability != kDeveloper) ||
++       capability != kDeveloper && capability != kAutomation) ||
+       (panel_operation && capability != kPanel) ||
+       (!panel_operation && operation != SHAAR_OP_DEVTOOLS_CALL && capability != 0))
+     return false;
++  if (operation == SHAAR_OP_DEVTOOLS_CALL && capability == kAutomation &&
++      scope.private_session != nullptr)
++    return false;
+   return runtime->IsOperationAllowed(engine, scope, contents, operation,
+                                      capability);
+ }
+@@ -2316,11 +3116,8 @@ shaar_error_code HandleDevToolsOperation(
+     if (!context->devtools_runtime)
+       return Fail(error, SHAAR_NOT_READY,
+                   "DevTools runtime services are unavailable");
+-    Profile* target_profile =
+-        contents->GetBrowserContext()
+-            ? Profile::FromBrowserContext(contents->GetBrowserContext())
+-            : nullptr;
+-    if (!target_profile || !target_profile->IsOffTheRecord())
++    content::BrowserContext* target_context = contents->GetBrowserContext();
++    if (!target_context || !target_context->IsOffTheRecord())
+       return Fail(error, SHAAR_WRONG_SESSION,
+                   "DevTools tab is outside private scope");
+   }
+@@ -2729,6 +3526,27 @@ shaar_error_code HandleDevToolsOperation(
+     if (decode_status != SHAAR_OK)
+       return Fail(error, decode_status, reason.c_str());
+     capability = static_cast<int>(parsed_capability);
++    if (capability == kAutomation) {
++      if (scope.private_session != nullptr)
++        return Fail(error, SHAAR_PRIVATE_DISALLOWED,
++                    "DevTools automation is not allowed in private sessions");
++      if (!AutomationWebContentsAllowed(contents))
++        return Fail(error, SHAAR_POLICY_BLOCKED,
++                    "DevTools automation requires a committed http or https page");
++      if (parsed_command == SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES) {
++        const base::ListValue* files = params.FindList("files");
++        if (!files || files->empty())
++          return Fail(error, SHAAR_INVALID_ARGUMENT,
++                      "DevTools automation file input requires files");
++        for (const base::Value& item : *files) {
++          if (!item.is_string() ||
++              !AutomationFileInputPathAllowed(item.GetString(), contents)) {
++            return Fail(error, SHAAR_POLICY_BLOCKED,
++                        "DevTools automation file input path is not allowed");
++          }
++        }
++      }
++    }
+   }
+   if (!PolicyAllowsOperation(context->devtools_runtime, engine, scope,
+                               contents, operation, capability))
+@@ -2776,10 +3594,16 @@ shaar_error_code HandleDevToolsOperation(
+           weak_contents->GetPrimaryMainFrame()->GetDevToolsFrameToken().ToString() != main_frame_id)
+         return Fail(error, SHAAR_NOT_READY, "visibility probe target changed");
+     }
+-    if (!StartProtocolRequest(std::move(host), request_id, reply,
+-                              reply_context, protocol_request,
+-                              std::move(main_frame_id),
+-                              std::move(visibility_lease))) {
++    const bool started = (capability == kAutomation)
++        ? StartAutomationProtocolRequest(
++              std::move(host), request_id, reply, reply_context,
++              protocol_request,
++              parsed_command == SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES)
++        : StartProtocolRequest(std::move(host), request_id, reply,
++                               reply_context, protocol_request,
++                               std::move(main_frame_id),
++                               std::move(visibility_lease));
++    if (!started) {
+       return Fail(error, SHAAR_NOT_READY, "DevTools protocol attach was denied");
+     }
+     return SHAAR_OK;
+diff --git a/chrome/browser/shaar/devtools/shaar_devtools.h b/chrome/browser/shaar/devtools/shaar_devtools.h
+index d8db43c..f56fbc4 100644
+--- a/chrome/browser/shaar/devtools/shaar_devtools.h
++++ b/chrome/browser/shaar/devtools/shaar_devtools.h
+@@ -61,6 +61,12 @@ bool PolicyAllowsOperation(DevToolsRuntimeServices* runtime,
+                            content::WebContents* contents,
+                            shaar_operation operation,
+                            int capability);
++// Automation commands are restricted to committed http and https pages.
++bool AutomationURLAllowed(const GURL& url);
++// Validates that a file input path is a canonical regular file outside /dev
++// and browser profile/user-data directories.
++bool AutomationFileInputPathAllowed(const std::string& path,
++                                    content::WebContents* contents);
+ // Strict testing-only click schema and policy. Selectors are fixture element IDs.
+ bool ParseProbeClickArguments(shaar_bytes args_json,
+                               int* x,
+@@ -118,6 +124,16 @@ void EnableProtocolDOMForPanel(content::DevToolsAgentHost* host);
+ // Closes a synthetic target that does not emit AgentHostClosed in tests.
+ void CloseProtocolSessionForTesting(content::DevToolsAgentHost* host);
+ 
++// Isolated protocol client for SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION.
++bool StartAutomationProtocolRequest(
++    scoped_refptr<content::DevToolsAgentHost> host,
++    shaar_request_id request_id,
++    shaar_reply_fn reply,
++    void* reply_context,
++    const std::string& request_json,
++    bool allow_file_input = false);
++void CloseAutomationProtocolSessionForTesting(content::DevToolsAgentHost* host);
++
+ // Selects the page protocol target for the scoped tab, including OTR tabs.
+ scoped_refptr<content::DevToolsAgentHost> ProtocolAgentHostFor(
+     content::WebContents* contents);
+diff --git a/chrome/browser/shaar/devtools/shaar_devtools_unittest.cc b/chrome/browser/shaar/devtools/shaar_devtools_unittest.cc
+index 0f35de6..6b67426 100644
+--- a/chrome/browser/shaar/devtools/shaar_devtools_unittest.cc
++++ b/chrome/browser/shaar/devtools/shaar_devtools_unittest.cc
+@@ -7,12 +7,17 @@
+ #include "chrome/browser/shaar/devtools/shaar_devtools_panel.h"
+ #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
+ 
++#include <algorithm>
+ #include <memory>
+ #include <optional>
+ #include <string>
++#include <utility>
+ #include <vector>
+ 
+ #include "base/containers/span.h"
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
++#include "base/files/scoped_temp_dir.h"
+ #include "base/scoped_environment_variable_override.h"
+ #include "base/functional/bind.h"
+ #include "base/json/json_reader.h"
+@@ -27,8 +32,10 @@
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/visibility.h"
+ #include "content/public/test/mock_devtools_agent_host.h"
++#include "content/public/test/navigation_simulator.h"
+ #include "content/public/test/test_browser_context.h"
+ #include "content/public/test/test_renderer_host.h"
++#include "net/base/net_errors.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "url/gurl.h"
+ 
+@@ -724,8 +731,8 @@ TEST(ShaarDevToolsTest, RenderingOverlayCommandsAreDeveloperOnly) {
+       Bytes(R"({"schemaVersion":1,"capability":1,"command":66,"params":{"result":true}})"),
+       66, &output, &reason));
+   EXPECT_EQ(SHAAR_INVALID_ARGUMENT, EncodeProtocolRequest(
+-      Bytes(R"({"schemaVersion":1,"capability":2,"command":82,"params":{}})"),
+-      82, &output, &reason));
++      Bytes(R"({"schemaVersion":1,"capability":2,"command":90,"params":{}})"),
++      90, &output, &reason));
+   EXPECT_EQ("unknown DevTools capability or command", reason);
+ }
+ 
+@@ -748,7 +755,7 @@ TEST(ShaarDevToolsTest, CacheDisabledIsDeveloperOnlyAndCommand69) {
+            R"({"schemaVersion":1,"capability":1,"command":69,"params":{"cacheDisabled":true}})",
+            R"({"schemaVersion":1,"capability":2,"command":69,"params":{}})",
+            R"({"schemaVersion":1,"capability":2,"command":69,"params":{"cacheDisabled":true,"extra":1}})",
+-           R"({"schemaVersion":1,"capability":2,"command":82,"params":{"cacheDisabled":true}})"}) {
++           R"({"schemaVersion":1,"capability":2,"command":90,"params":{"cacheDisabled":true}})"}) {
+     std::string rejected;
+     std::string rejectReason;
+     EXPECT_NE(SHAAR_OK, EncodeProtocolRequest(Bytes(args), 44, &rejected, &rejectReason));
+@@ -805,8 +812,8 @@ TEST(ShaarDevToolsTest, IdleOverrideIsDeveloperOnly) {
+       Bytes(R"({"schemaVersion":1,"capability":1,"command":70,"params":{"isUserActive":true,"isScreenUnlocked":true}})"),
+       70, &output, &reason));
+   EXPECT_EQ(SHAAR_INVALID_ARGUMENT, EncodeProtocolRequest(
+-      Bytes(R"({"schemaVersion":1,"capability":2,"command":82,"params":{}})"),
+-      82, &output, &reason));
++      Bytes(R"({"schemaVersion":1,"capability":2,"command":90,"params":{}})"),
++      90, &output, &reason));
+   EXPECT_EQ("unknown DevTools capability or command", reason);
+ }
+ 
+@@ -1721,11 +1728,833 @@ TEST(ShaarDevToolsTest, ProfilerEnableIsDeveloperOnlyAndCommand81) {
+       Bytes(R"({"schemaVersion":1,"capability":2,"command":81,"params":{"extra":true}})"),
+       81, &output, &reason));
+   EXPECT_EQ(SHAAR_INVALID_ARGUMENT, EncodeProtocolRequest(
+-      Bytes(R"({"schemaVersion":1,"capability":2,"command":82,"params":{}})"),
+-      82, &output, &reason));
++      Bytes(R"({"schemaVersion":1,"capability":2,"command":90,"params":{}})"),
++      90, &output, &reason));
+   EXPECT_EQ("unknown DevTools capability or command", reason);
+ }
+ 
++TEST(ShaarDevToolsTest, AutomationCapabilityAllowsCommands82Through89AndBlocksPrivileged) {
++  EXPECT_STREQ("DOM.enable",
++               ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION,
++                              SHAAR_DEVTOOLS_DOM_ENABLE));
++  EXPECT_STREQ("DOM.getDocument",
++               ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION,
++                              SHAAR_DEVTOOLS_DOM_GET_DOCUMENT));
++  EXPECT_STREQ("DOM.getBoxModel",
++               ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION,
++                              SHAAR_DEVTOOLS_DOM_GET_BOX_MODEL));
++  EXPECT_STREQ("Page.captureScreenshot",
++               ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION,
++                              SHAAR_DEVTOOLS_PAGE_CAPTURE_SCREENSHOT));
++  EXPECT_STREQ("DOM.describeNode",
++               ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION,
++                              SHAAR_DEVTOOLS_DOM_DESCRIBE_NODE));
++  EXPECT_STREQ("Input.dispatchMouseEvent",
++               ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION,
++                              SHAAR_DEVTOOLS_INPUT_DISPATCH_MOUSE_EVENT));
++  EXPECT_STREQ("Input.dispatchKeyEvent",
++               ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION,
++                              SHAAR_DEVTOOLS_INPUT_DISPATCH_KEY_EVENT));
++  EXPECT_STREQ("Input.insertText",
++               ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION,
++                              SHAAR_DEVTOOLS_INPUT_INSERT_TEXT));
++  EXPECT_STREQ("DOM.setFileInputFiles",
++               ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION,
++                              SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES));
++  EXPECT_STREQ("Accessibility.enable",
++               ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION,
++                              SHAAR_DEVTOOLS_ACCESSIBILITY_ENABLE));
++  EXPECT_STREQ("Accessibility.getFullAXTree",
++               ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION,
++                              SHAAR_DEVTOOLS_ACCESSIBILITY_GET_FULL_AX_TREE));
++  EXPECT_STREQ("DOM.focus",
++               ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION,
++                              SHAAR_DEVTOOLS_DOM_FOCUS));
++  EXPECT_STREQ("DOM.scrollIntoViewIfNeeded",
++               ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION,
++                              SHAAR_DEVTOOLS_DOM_SCROLL_INTO_VIEW_IF_NEEDED));
++
++  for (shaar_devtools_command cmd : {
++           SHAAR_DEVTOOLS_INPUT_DISPATCH_MOUSE_EVENT,
++           SHAAR_DEVTOOLS_INPUT_DISPATCH_KEY_EVENT,
++           SHAAR_DEVTOOLS_INPUT_INSERT_TEXT,
++           SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES,
++           SHAAR_DEVTOOLS_ACCESSIBILITY_ENABLE,
++           SHAAR_DEVTOOLS_ACCESSIBILITY_GET_FULL_AX_TREE,
++           SHAAR_DEVTOOLS_DOM_FOCUS,
++           SHAAR_DEVTOOLS_DOM_SCROLL_INTO_VIEW_IF_NEEDED}) {
++    EXPECT_EQ(nullptr, ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_INSPECTOR, cmd));
++    EXPECT_EQ(nullptr, ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER, cmd));
++  }
++
++  for (shaar_devtools_command blocked : {
++           SHAAR_DEVTOOLS_RUNTIME_EVALUATE,
++           SHAAR_DEVTOOLS_RUNTIME_CALL_FUNCTION_ON,
++           SHAAR_DEVTOOLS_ACCESSIBILITY_GET_PARTIAL_AX_TREE,
++           SHAAR_DEVTOOLS_NETWORK_GET_COOKIES,
++           SHAAR_DEVTOOLS_NETWORK_SET_COOKIE,
++           SHAAR_DEVTOOLS_NETWORK_DELETE_COOKIES,
++           SHAAR_DEVTOOLS_HEAP_PROFILER_TAKE_HEAP_SNAPSHOT,
++           SHAAR_DEVTOOLS_DOM_SET_OUTER_HTML}) {
++    EXPECT_EQ(nullptr,
++              ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION, blocked));
++  }
++  EXPECT_STREQ("Accessibility.getPartialAXTree",
++               ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_INSPECTOR,
++                              SHAAR_DEVTOOLS_ACCESSIBILITY_GET_PARTIAL_AX_TREE));
++  EXPECT_EQ(nullptr,
++            ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER,
++                           SHAAR_DEVTOOLS_ACCESSIBILITY_GET_PARTIAL_AX_TREE));
++
++  std::string output;
++  std::string reason;
++  EXPECT_EQ(
++      SHAAR_UNSUPPORTED_CAPABILITY,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":1,"params":{"expression":"1"}})json"),
++          1, &output, &reason));
++  EXPECT_EQ(
++      SHAAR_UNSUPPORTED_CAPABILITY,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":25,"params":{"backendNodeId":7,"fetchRelatives":true}})json"),
++          25, &output, &reason));
++  EXPECT_EQ(
++      SHAAR_UNSUPPORTED_CAPABILITY,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":41,"params":{}})json"),
++          41, &output, &reason));
++  EXPECT_EQ(
++      SHAAR_INVALID_ARGUMENT,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":90,"params":{}})json"),
++          90, &output, &reason));
++  EXPECT_EQ("unknown DevTools capability or command", reason);
++
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":86,"params":{}})json"),
++          86, &output, &reason)) << reason;
++  EXPECT_NE(std::string::npos, output.find("Accessibility.enable"));
++  EXPECT_EQ(
++      SHAAR_INVALID_ARGUMENT,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":86,"params":{"extra":true}})json"),
++          86, &output, &reason));
++
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":87,"params":{"depth":3,"frameId":"frame-1"}})json"),
++          87, &output, &reason)) << reason;
++  EXPECT_NE(std::string::npos, output.find("Accessibility.getFullAXTree"));
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":87,"params":{"depth":64}})json"),
++          87, &output, &reason)) << reason;
++  // Omitted depth defaults to the explicit cap of 64.
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":87,"params":{}})json"),
++          87, &output, &reason)) << reason;
++  EXPECT_NE(std::string::npos, output.find("\"depth\":64"));
++  for (const std::string invalid : {
++           R"json({"schemaVersion":1,"capability":4,"command":87,"params":{"unknown":1}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":87,"params":{"depth":0}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":87,"params":{"depth":65}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":87,"params":{"frameId":""}})json"}) {
++    EXPECT_EQ(SHAAR_INVALID_ARGUMENT,
++              EncodeProtocolRequest(Bytes(invalid), 87, &output, &reason))
++        << invalid;
++  }
++
++  // Pre-existing read commands exposed to automation forbid objectId, bound
++  // depth, and validate finite screenshot clip bounds.
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":5,"params":{}})json"),
++          5, &output, &reason)) << reason;
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":6,"params":{"depth":2,"pierce":true}})json"),
++          6, &output, &reason)) << reason;
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":8,"params":{"backendNodeId":7}})json"),
++          8, &output, &reason)) << reason;
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":18,"params":{"format":"png","clip":{"x":0,"y":0,"width":100,"height":50,"scale":1}}})json"),
++          18, &output, &reason)) << reason;
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":24,"params":{"backendNodeId":7,"depth":2}})json"),
++          24, &output, &reason)) << reason;
++  for (const std::string invalid : {
++           R"json({"schemaVersion":1,"capability":4,"command":5,"params":{"extra":true}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":6,"params":{"depth":-1}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":6,"params":{"depth":65}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":8,"params":{"objectId":"obj-1"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":18,"params":{"format":"bmp"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":18,"params":{"clip":{"x":0,"y":0,"width":0,"height":50}}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":18,"params":{"clip":{"x":0,"y":0,"width":100,"height":50,"scale":5}}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":18,"params":{"clip":{"x":0,"y":0,"width":10000,"height":100,"scale":2}}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":24,"params":{"objectId":"obj-1"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":24,"params":{"backendNodeId":7,"depth":-1}})json"}) {
++    EXPECT_EQ(SHAAR_INVALID_ARGUMENT,
++              EncodeProtocolRequest(Bytes(invalid), 18, &output, &reason))
++        << invalid;
++  }
++
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":88,"params":{"backendNodeId":12}})json"),
++          88, &output, &reason)) << reason;
++  EXPECT_NE(std::string::npos, output.find("DOM.focus"));
++  for (const std::string invalid : {
++           R"json({"schemaVersion":1,"capability":4,"command":88,"params":{}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":88,"params":{"objectId":"obj-1"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":88,"params":{"nodeId":0}})json"}) {
++    EXPECT_EQ(SHAAR_INVALID_ARGUMENT,
++              EncodeProtocolRequest(Bytes(invalid), 88, &output, &reason))
++        << invalid;
++  }
++
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":89,"params":{"nodeId":9}})json"),
++          89, &output, &reason)) << reason;
++  EXPECT_NE(std::string::npos, output.find("DOM.scrollIntoViewIfNeeded"));
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":89,"params":{"backendNodeId":9,"rect":{"x":1,"y":2,"width":10,"height":20}}})json"),
++          89, &output, &reason)) << reason;
++  for (const std::string invalid : {
++           R"json({"schemaVersion":1,"capability":4,"command":89,"params":{}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":89,"params":{"objectId":"obj-1"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":89,"params":{"nodeId":9,"rect":{"x":1,"y":2,"width":-1,"height":20}}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":89,"params":{"nodeId":9,"rect":{"x":1,"y":2,"width":10,"height":20,"extra":1}}})json"}) {
++    EXPECT_EQ(SHAAR_INVALID_ARGUMENT,
++              EncodeProtocolRequest(Bytes(invalid), 89, &output, &reason))
++        << invalid;
++  }
++}
++
++TEST(ShaarDevToolsTest, AutomationFileInputValidationRejectsUnsafePaths) {
++  std::string output;
++  std::string reason;
++  for (const std::string valid : {
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/tmp/upload.txt"],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/tmp/report..v2.pdf","/tmp/b.png"],"backendNodeId":42}})json"}) {
++    EXPECT_EQ(SHAAR_OK, EncodeProtocolRequest(Bytes(valid), 85, &output, &reason))
++        << valid << " (" << reason << ")";
++    EXPECT_NE(std::string::npos, output.find("DOM.setFileInputFiles"));
++  }
++
++  for (const std::string invalid : {
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/tmp/upload.txt"],"nodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":[],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/tmp/a.txt"]}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/tmp/doc.pdf"],"objectId":"obj-1"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["relative/file.txt"],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/tmp//a.txt"],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["//tmp/a.txt"],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/tmp/./a.txt"],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/tmp/."],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/tmp/../etc/passwd"],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/tmp/.."],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/../secret"],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/tmp/bad\u0000name.txt"],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/tmp/bad\nname.txt"],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/tmp/bad\tname.txt"],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/tmp/bad\u007fname.txt"],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/"],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":[123],"backendNodeId":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"files":["/tmp/a.txt"],"backendNodeId":7,"extra":true}})json"}) {
++    EXPECT_EQ(SHAAR_INVALID_ARGUMENT,
++              EncodeProtocolRequest(Bytes(invalid), 85, &output, &reason))
++        << invalid;
++  }
++
++  std::string too_many =
++      R"json({"schemaVersion":1,"capability":4,"command":85,"params":{"backendNodeId":7,"files":[)json";
++  for (int i = 0; i < 33; ++i) {
++    if (i > 0)
++      too_many += ",";
++    too_many += "\"/tmp/file" + std::to_string(i) + ".txt\"";
++  }
++  too_many += "]}}";
++  EXPECT_EQ(SHAAR_INVALID_ARGUMENT,
++            EncodeProtocolRequest(Bytes(too_many), 85, &output, &reason));
++}
++
++TEST(ShaarDevToolsTest, AutomationInputCommandsValidateKeysAndRequiredFields) {
++  std::string output;
++  std::string reason;
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":82,"params":{"type":"mousePressed","x":120.5,"y":44,"button":"left","buttons":1,"clickCount":1,"modifiers":0,"pointerType":"mouse"}})json"),
++          82, &output, &reason)) << reason;
++  EXPECT_NE(std::string::npos, output.find("Input.dispatchMouseEvent"));
++  for (const std::string invalid : {
++           R"json({"schemaVersion":1,"capability":4,"command":82,"params":{"x":10,"y":20}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":82,"params":{"type":"mousePressed","y":20}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":82,"params":{"type":"mousePressed","x":10}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":82,"params":{"type":"mousePressed","x":10,"y":20,"unknown":1}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":82,"params":{"type":"click","x":10,"y":20}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":82,"params":{"type":"mousePressed","x":10,"y":20,"button":"back"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":82,"params":{"type":"mousePressed","x":10,"y":20,"button":"forward"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":82,"params":{"type":"mousePressed","x":10,"y":20,"modifiers":16}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":82,"params":{"type":"mousePressed","x":10,"y":20,"clickCount":4}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":82,"params":{"type":"mousePressed","x":10,"y":20,"buttons":8}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":82,"params":{"type":"mousePressed","x":10000000,"y":20}})json"}) {
++    EXPECT_EQ(SHAAR_INVALID_ARGUMENT,
++              EncodeProtocolRequest(Bytes(invalid), 82, &output, &reason))
++        << invalid;
++  }
++
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","key":"Enter","code":"Enter","windowsVirtualKeyCode":13,"nativeVirtualKeyCode":36,"autoRepeat":false,"isKeypad":false,"location":0}})json"),
++          83, &output, &reason)) << reason;
++  EXPECT_NE(std::string::npos, output.find("Input.dispatchKeyEvent"));
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","key":"a","modifiers":2}})json"),
++          83, &output, &reason)) << reason;
++  for (const std::string invalid : {
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"key":"Enter"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","extra":true}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","commands":["Paste"]}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","isSystemKey":true}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":16}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":4,"key":"v","code":"KeyV","windowsVirtualKeyCode":86}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":4,"key":"c"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"key":"v"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"code":"KeyC"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"windowsVirtualKeyCode":88}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"key":"Insert"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":8,"key":"Insert"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":0,"key":"Paste"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":0,"code":"Copy"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":0,"keyIdentifier":"cut"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":8,"key":"Delete"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":8,"keyIdentifier":"u+007f"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":8,"windowsVirtualKeyCode":46}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":8,"nativeVirtualKeyCode":117}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"nativeVirtualKeyCode":9}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"nativeVirtualKeyCode":8}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"nativeVirtualKeyCode":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"nativeVirtualKeyCode":114}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"keyIdentifier":"u+0056"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","windowsVirtualKeyCode":256}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","location":4}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"press"}})json"}) {
++    EXPECT_EQ(SHAAR_INVALID_ARGUMENT,
++              EncodeProtocolRequest(Bytes(invalid), 83, &output, &reason))
++        << invalid;
++  }
++
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":84,"params":{"text":"hello world"}})json"),
++          84, &output, &reason)) << reason;
++  EXPECT_NE(std::string::npos, output.find("Input.insertText"));
++  for (const std::string invalid : {
++           R"json({"schemaVersion":1,"capability":4,"command":84,"params":{}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":84,"params":{"text":""}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":84,"params":{"text":"hi","extra":1}})json"}) {
++    EXPECT_EQ(SHAAR_INVALID_ARGUMENT,
++              EncodeProtocolRequest(Bytes(invalid), 84, &output, &reason))
++        << invalid;
++  }
++  const std::string oversized =
++      std::string(R"json({"schemaVersion":1,"capability":4,"command":84,"params":{"text":")json") +
++      std::string(65537, 'a') + R"json("}})json";
++  EXPECT_EQ(SHAAR_INVALID_ARGUMENT,
++            EncodeProtocolRequest(Bytes(oversized), 84, &output, &reason));
++}
++
++TEST(ShaarDevToolsTest, AutomationURLPolicyAllowsOnlyHTTPAndHTTPS) {
++  EXPECT_TRUE(AutomationURLAllowed(GURL("http://example.test/")));
++  EXPECT_TRUE(AutomationURLAllowed(GURL("https://example.test/path?q=1")));
++  EXPECT_TRUE(AutomationURLAllowed(GURL("http://127.0.0.1:8080/")));
++  for (const char* blocked : {
++           "https://user:pass@example.test/",
++           "https://user@example.test/",
++           "chrome://settings/",
++           "shaar://settings/",
++           "chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html",
++           "devtools://devtools/bundled/inspector.html",
++           "file:///tmp/test.html",
++           "data:text/html,<h1>hi</h1>",
++           "javascript:alert(1)",
++           "blob:https://example.test/1234",
++           "about:blank",
++           ""}) {
++    EXPECT_FALSE(AutomationURLAllowed(GURL(blocked))) << blocked;
++  }
++}
++
++TEST_F(ShaarPrivateDevToolsPageTargetTest,
++       AutomationRejectsPrivateSessionWithPrivateDisallowed) {
++  NavigateAndCommit(GURL("https://example.test/"));
++  shaar::windows_tabs::BrowserTabRegistryImpl registry;
++  auto* engine = reinterpret_cast<shaar_engine*>(1);
++  auto* window = reinterpret_cast<shaar_window*>(2);
++  auto* tab = reinterpret_cast<shaar_tab*>(3);
++  auto* browser = reinterpret_cast<Browser*>(4);
++  registry.BindWindow(engine, window, browser);
++  registry.BindTab(engine, window, tab, "tab-a", browser, web_contents());
++  FakeDevToolsRuntime runtime;
++  runtime.session_id = "private-a";
++  shaar::ShaarEngineContext context{};
++  context.browser_tabs = &registry;
++  context.devtools_runtime = &runtime;
++  shaar_scope private_scope{sizeof(shaar_scope), nullptr,
++                            reinterpret_cast<shaar_private_session*>(5)};
++  CapturedReply captured;
++  shaar_error error{};
++  error.size = sizeof(error);
++  EXPECT_EQ(
++      SHAAR_PRIVATE_DISALLOWED,
++      HandleDevToolsOperation(
++          &context, engine, private_scope, window, tab,
++          SHAAR_OP_DEVTOOLS_CALL,
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":84,"params":{"text":"hello"}})json"),
++          44, &CaptureReply, &captured, &error));
++  EXPECT_EQ(SHAAR_PRIVATE_DISALLOWED, error.code);
++  EXPECT_EQ(0u, captured.request_id);
++
++  auto* previous = shaar::EngineContext().devtools_runtime;
++  BindRuntimeServices();
++  auto* live_runtime = shaar::EngineContext().devtools_runtime;
++  EXPECT_FALSE(PolicyAllowsOperation(live_runtime, engine, private_scope,
++                                     web_contents(), SHAAR_OP_DEVTOOLS_CALL,
++                                     SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION));
++  shaar_scope regular_scope{sizeof(shaar_scope),
++                            reinterpret_cast<shaar_profile*>(6), nullptr};
++  EXPECT_FALSE(PolicyAllowsOperation(live_runtime, engine, regular_scope,
++                                     web_contents(), SHAAR_OP_DEVTOOLS_CALL,
++                                     SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION));
++  shaar::SetDevToolsRuntimeServices(previous);
++}
++
++class ShaarRegularDevToolsAutomationTest
++    : public content::RenderViewHostTestHarness {};
++
++TEST_F(ShaarRegularDevToolsAutomationTest,
++       RuntimeServicesEnforcesCommittedHTTPOrHTTPSForAutomation) {
++  auto* previous = shaar::EngineContext().devtools_runtime;
++  BindRuntimeServices();
++  auto* runtime = shaar::EngineContext().devtools_runtime;
++  auto* engine = reinterpret_cast<shaar_engine*>(1);
++  shaar_scope regular{sizeof(shaar_scope),
++                      reinterpret_cast<shaar_profile*>(2), nullptr};
++  shaar_scope private_scope{sizeof(shaar_scope), nullptr,
++                            reinterpret_cast<shaar_private_session*>(3)};
++
++  NavigateAndCommit(GURL("https://example.test/"));
++  EXPECT_TRUE(PolicyAllowsOperation(runtime, engine, regular, web_contents(),
++                                    SHAAR_OP_DEVTOOLS_CALL,
++                                    SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION));
++  EXPECT_FALSE(PolicyAllowsOperation(runtime, engine, private_scope,
++                                     web_contents(), SHAAR_OP_DEVTOOLS_CALL,
++                                     SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION));
++
++  NavigateAndCommit(GURL("http://127.0.0.1:8080/"));
++  EXPECT_TRUE(PolicyAllowsOperation(runtime, engine, regular, web_contents(),
++                                    SHAAR_OP_DEVTOOLS_CALL,
++                                    SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION));
++
++  NavigateAndCommit(GURL("about:blank"));
++  EXPECT_FALSE(PolicyAllowsOperation(runtime, engine, regular, web_contents(),
++                                     SHAAR_OP_DEVTOOLS_CALL,
++                                     SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION));
++
++  NavigateAndCommit(GURL("data:text/html,hello"));
++  EXPECT_FALSE(PolicyAllowsOperation(runtime, engine, regular, web_contents(),
++                                     SHAAR_OP_DEVTOOLS_CALL,
++                                     SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION));
++
++  NavigateAndCommit(GURL("view-source:https://example.test/"));
++  EXPECT_FALSE(PolicyAllowsOperation(runtime, engine, regular, web_contents(),
++                                     SHAAR_OP_DEVTOOLS_CALL,
++                                     SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION));
++
++  content::NavigationSimulator::NavigateAndFailFromBrowser(
++      web_contents(), GURL("https://example.test/error"),
++      net::ERR_NAME_NOT_RESOLVED);
++  ASSERT_TRUE(main_rfh()->IsErrorDocument());
++  EXPECT_FALSE(PolicyAllowsOperation(runtime, engine, regular, web_contents(),
++                                     SHAAR_OP_DEVTOOLS_CALL,
++                                     SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION));
++  shaar::SetDevToolsRuntimeServices(previous);
++}
++
++TEST_F(ShaarRegularDevToolsAutomationTest,
++       AutomationFileInputPathAllowedEnforcesRegularCanonicalOutsideProfileAndDev) {
++  NavigateAndCommit(GURL("https://example.test/"));
++  base::ScopedTempDir temp;
++  ASSERT_TRUE(temp.CreateUniqueTempDir());
++  const base::FilePath canonical_dir = base::MakeAbsoluteFilePath(temp.GetPath());
++  ASSERT_FALSE(canonical_dir.empty());
++
++  const base::FilePath regular_file = canonical_dir.AppendASCII("upload.txt");
++  ASSERT_TRUE(base::WriteFile(regular_file, "hello"));
++  EXPECT_TRUE(AutomationFileInputPathAllowed(regular_file.AsUTF8Unsafe(),
++                                             web_contents()));
++
++  const base::FilePath linked_file = canonical_dir.AppendASCII("linked.txt");
++  ASSERT_TRUE(base::CreateSymbolicLink(regular_file, linked_file));
++  EXPECT_FALSE(AutomationFileInputPathAllowed(linked_file.AsUTF8Unsafe(),
++                                              web_contents()));
++  EXPECT_FALSE(AutomationFileInputPathAllowed(canonical_dir.AsUTF8Unsafe(),
++                                              web_contents()));
++  EXPECT_FALSE(AutomationFileInputPathAllowed(
++      canonical_dir.AppendASCII("missing.txt").AsUTF8Unsafe(), web_contents()));
++  EXPECT_FALSE(AutomationFileInputPathAllowed("/dev/null", web_contents()));
++
++  const base::FilePath profile_dir =
++      base::MakeAbsoluteFilePath(browser_context()->GetPath());
++  ASSERT_FALSE(profile_dir.empty());
++  const base::FilePath profile_secret = profile_dir.AppendASCII("Cookies");
++  ASSERT_TRUE(base::WriteFile(profile_secret, "secret"));
++  EXPECT_FALSE(AutomationFileInputPathAllowed(profile_secret.AsUTF8Unsafe(),
++                                              web_contents()));
++}
++
++class MultiClientAutomationHost final : public content::MockDevToolsAgentHost {
++ public:
++  explicit MultiClientAutomationHost(content::WebContents* contents,
++                                     bool synchronous_reply = false,
++                                     bool auto_reply = true,
++                                     std::string result_json = "{}")
++      : contents_(contents),
++        synchronous_reply_(synchronous_reply),
++        auto_reply_(auto_reply),
++        result_json_(std::move(result_json)) {}
++
++  content::WebContents* GetWebContents() override { return contents_; }
++
++  bool AttachClient(content::DevToolsAgentHostClient* client) override {
++    attached_clients.push_back(client);
++    last_attached = client;
++    return true;
++  }
++
++  bool DetachClient(content::DevToolsAgentHostClient* client) override {
++    std::erase(attached_clients, client);
++    if (last_attached == client)
++      last_attached = nullptr;
++    ++detach_count;
++    return true;
++  }
++
++  void DispatchProtocolMessage(content::DevToolsAgentHostClient* client,
++                               base::span<const uint8_t> message) override {
++    last_request.assign(reinterpret_cast<const char*>(message.data()),
++                        message.size());
++    auto parsed = base::JSONReader::Read(last_request, base::JSON_PARSE_RFC);
++    ASSERT_TRUE(parsed && parsed->is_dict());
++    const int id = parsed->GetDict().FindInt("id").value_or(0);
++    const std::string reply =
++        "{\"id\":" + std::to_string(id) + ",\"result\":" + result_json_ + "}";
++    if (!auto_reply_) {
++      deferred_replies.push_back({client, reply});
++      return;
++    }
++    if (synchronous_reply_) {
++      Deliver(client, reply);
++      return;
++    }
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE, base::BindOnce(&MultiClientAutomationHost::Deliver,
++                                  base::WrapRefCounted(this), client, reply));
++  }
++
++  void DeliverNextDeferred() {
++    ASSERT_FALSE(deferred_replies.empty());
++    auto next = std::move(deferred_replies.front());
++    deferred_replies.erase(deferred_replies.begin());
++    Deliver(next.first, std::move(next.second));
++  }
++
++  void CloseHost() {
++    auto clients = attached_clients;
++    attached_clients.clear();
++    last_attached = nullptr;
++    for (auto* client : clients) {
++      client->AgentHostClosed(this);
++    }
++  }
++
++  std::vector<content::DevToolsAgentHostClient*> attached_clients;
++  content::DevToolsAgentHostClient* last_attached = nullptr;
++  std::vector<std::pair<content::DevToolsAgentHostClient*, std::string>>
++      deferred_replies;
++  std::string last_request;
++  int detach_count = 0;
++
++ private:
++  ~MultiClientAutomationHost() override = default;
++
++  void Deliver(content::DevToolsAgentHostClient* client, std::string reply) {
++    if (std::find(attached_clients.begin(), attached_clients.end(), client) ==
++        attached_clients.end())
++      return;
++    client->DispatchProtocolMessage(this, base::as_byte_span(reply));
++  }
++
++  content::WebContents* contents_;
++  const bool synchronous_reply_;
++  const bool auto_reply_;
++  const std::string result_json_;
++};
++
++TEST_F(ShaarRegularDevToolsAutomationTest,
++       AutomationProtocolClientEnforcesAttachPolicyAndIsolatesFromProtocolClients) {
++  NavigateAndCommit(GURL("https://example.test/"));
++  auto host = base::MakeRefCounted<MultiClientAutomationHost>(web_contents());
++  CapturedReply protocol_reply;
++  CapturedReply automation_reply;
++  ASSERT_TRUE(StartProtocolRequest(
++      host, 10, &CaptureReply, &protocol_reply,
++      R"json({"id":10,"method":"DOM.getDocument","params":{}})json"));
++  content::DevToolsAgentHostClient* protocol_client = host->last_attached;
++  ASSERT_NE(nullptr, protocol_client);
++
++  ASSERT_TRUE(StartAutomationProtocolRequest(
++      host, 84, &CaptureReply, &automation_reply,
++      R"json({"id":84,"method":"Input.insertText","params":{"text":"hi"}})json"));
++  content::DevToolsAgentHostClient* automation_client = host->last_attached;
++  ASSERT_NE(nullptr, automation_client);
++  EXPECT_NE(protocol_client, automation_client);
++  EXPECT_EQ(2u, host->attached_clients.size());
++
++  EXPECT_TRUE(
++      automation_client->MayAttachToURL(GURL("https://example.test/"), false));
++  EXPECT_TRUE(
++      automation_client->MayAttachToURL(GURL("http://127.0.0.1:8080/"), false));
++  EXPECT_FALSE(automation_client->MayAttachToURL(
++      GURL("https://user:pass@example.test/"), false));
++  EXPECT_FALSE(
++      automation_client->MayAttachToURL(GURL("https://example.test/"), true));
++  EXPECT_FALSE(
++      automation_client->MayAttachToURL(GURL("chrome://settings/"), true));
++  EXPECT_FALSE(
++      automation_client->MayAttachToURL(GURL("shaar://settings/"), false));
++  EXPECT_FALSE(
++      automation_client->MayAttachToURL(GURL("file:///tmp/a.html"), false));
++  EXPECT_TRUE(automation_client->MayAttachToRenderFrameHost(main_rfh()));
++  EXPECT_FALSE(automation_client->MayAttachToRenderFrameHost(nullptr));
++  EXPECT_FALSE(automation_client->MayReadLocalFiles());
++  EXPECT_FALSE(automation_client->MayWriteLocalFiles());
++
++  task_environment()->RunUntilIdle();
++  EXPECT_EQ(SHAAR_OK, protocol_reply.code);
++  EXPECT_EQ(SHAAR_OK, automation_reply.code);
++
++  // Ephemeral file-input client allows MayReadLocalFiles() only for command 85,
++  // keeps MayWriteLocalFiles() false, enforces concurrency cap, and detaches.
++  CapturedReply upload_reply;
++  ASSERT_TRUE(StartAutomationProtocolRequest(
++      host, 85, &CaptureReply, &upload_reply,
++      R"json({"id":85,"method":"DOM.setFileInputFiles","params":{"files":["/tmp/a.txt"],"backendNodeId":7}})json",
++      /*allow_file_input=*/true));
++  content::DevToolsAgentHostClient* upload_client = host->last_attached;
++  EXPECT_NE(automation_client, upload_client);
++  EXPECT_TRUE(upload_client->MayReadLocalFiles());
++  EXPECT_FALSE(upload_client->MayWriteLocalFiles());
++  EXPECT_FALSE(upload_client->MayAttachToURL(GURL("file:///tmp/a.txt"), false));
++
++  // Second concurrent ephemeral file-input request on same host is rejected.
++  CapturedReply overlapping_upload;
++  EXPECT_FALSE(StartAutomationProtocolRequest(
++      host, 86, &CaptureReply, &overlapping_upload,
++      R"json({"id":86,"method":"DOM.setFileInputFiles","params":{"files":["/tmp/b.txt"],"backendNodeId":7}})json",
++      /*allow_file_input=*/true));
++
++  task_environment()->RunUntilIdle();
++  EXPECT_EQ(SHAAR_OK, upload_reply.code);
++  EXPECT_EQ(1, host->detach_count);
++  EXPECT_EQ(nullptr, host->last_attached);
++  EXPECT_EQ(2u, host->attached_clients.size());
++
++  // Failed Submit() on a newly created persistent client detaches cleanly.
++  auto bad_host =
++      base::MakeRefCounted<MultiClientAutomationHost>(web_contents());
++  CapturedReply bad_reply;
++  EXPECT_FALSE(StartAutomationProtocolRequest(
++      bad_host, 99, &CaptureReply, &bad_reply, "not-valid-json"));
++  EXPECT_TRUE(bad_host->attached_clients.empty());
++  EXPECT_EQ(1, bad_host->detach_count);
++
++  // Queue cap rejects the 65th pending request on a persistent client.
++  auto capped_host = base::MakeRefCounted<MultiClientAutomationHost>(
++      web_contents(), /*synchronous_reply=*/false, /*auto_reply=*/false);
++  std::vector<CapturedReply> queued_replies(65);
++  for (int i = 1; i <= 64; ++i) {
++    ASSERT_TRUE(StartAutomationProtocolRequest(
++        capped_host, i, &CaptureReply, &queued_replies[i - 1],
++        "{\"id\":" + std::to_string(i) +
++            ",\"method\":\"Input.insertText\",\"params\":{\"text\":\"a\"}}"));
++  }
++  EXPECT_FALSE(StartAutomationProtocolRequest(
++      capped_host, 65, &CaptureReply, &queued_replies[64],
++      R"json({"id":65,"method":"Input.insertText","params":{"text":"a"}})json"));
++  CloseAutomationProtocolSessionForTesting(capped_host.get());
++  task_environment()->RunUntilIdle();
++  EXPECT_TRUE(capped_host->attached_clients.empty());
++  EXPECT_EQ(SHAAR_NOT_FOUND, queued_replies[0].code);
++  EXPECT_EQ(SHAAR_NOT_FOUND, queued_replies[63].code);
++
++  CloseProtocolSessionForTesting(host.get());
++  EXPECT_EQ(1u, host->attached_clients.size());
++  EXPECT_EQ(automation_client, host->attached_clients.front());
++  CloseAutomationProtocolSessionForTesting(host.get());
++  EXPECT_TRUE(host->attached_clients.empty());
++}
++
++TEST_F(ShaarRegularDevToolsAutomationTest,
++       AutomationEphemeralSynchronousReplyAndAgentHostClosedAreSafe) {
++  NavigateAndCommit(GURL("https://example.test/"));
++  // Synchronous CDP reply on ephemeral command 85 must defer Close()/detach.
++  auto sync_host = base::MakeRefCounted<MultiClientAutomationHost>(
++      web_contents(), /*synchronous_reply=*/true, /*auto_reply=*/true);
++  CapturedReply sync_reply;
++  ASSERT_TRUE(StartAutomationProtocolRequest(
++      sync_host, 85, &CaptureReply, &sync_reply,
++      R"json({"id":85,"method":"DOM.setFileInputFiles","params":{"files":["/tmp/a.txt"],"backendNodeId":7}})json",
++      /*allow_file_input=*/true));
++  EXPECT_EQ(0, sync_host->detach_count);
++  task_environment()->RunUntilIdle();
++  EXPECT_EQ(SHAAR_OK, sync_reply.code);
++  EXPECT_EQ(1, sync_host->detach_count);
++  EXPECT_TRUE(sync_host->attached_clients.empty());
++
++  // AgentHostClosed during an active ephemeral request and queued persistent
++  // requests replies SHAAR_NOT_FOUND cleanly without UAF.
++  auto manual_host = base::MakeRefCounted<MultiClientAutomationHost>(
++      web_contents(), /*synchronous_reply=*/false, /*auto_reply=*/false);
++  CapturedReply queued_first;
++  CapturedReply queued_second;
++  CapturedReply active_ephemeral;
++  ASSERT_TRUE(StartAutomationProtocolRequest(
++      manual_host, 1, &CaptureReply, &queued_first,
++      R"json({"id":1,"method":"Input.insertText","params":{"text":"a"}})json"));
++  ASSERT_TRUE(StartAutomationProtocolRequest(
++      manual_host, 2, &CaptureReply, &queued_second,
++      R"json({"id":2,"method":"Input.insertText","params":{"text":"b"}})json"));
++  ASSERT_TRUE(StartAutomationProtocolRequest(
++      manual_host, 3, &CaptureReply, &active_ephemeral,
++      R"json({"id":3,"method":"DOM.setFileInputFiles","params":{"files":["/tmp/a.txt"],"backendNodeId":7}})json",
++      /*allow_file_input=*/true));
++  manual_host->CloseHost();
++  task_environment()->RunUntilIdle();
++  EXPECT_EQ(SHAAR_NOT_FOUND, queued_first.code);
++  EXPECT_EQ(SHAAR_NOT_FOUND, queued_second.code);
++  EXPECT_EQ(SHAAR_NOT_FOUND, active_ephemeral.code);
++  EXPECT_TRUE(manual_host->attached_clients.empty());
++}
++
++TEST_F(ShaarRegularDevToolsAutomationTest,
++       AutomationMidQueueNavigationBlocksQueuedRequestsAndDetaches) {
++  auto run_mid_queue_case = [&](auto navigate_away) {
++    NavigateAndCommit(GURL("https://example.test/"));
++    auto host = base::MakeRefCounted<MultiClientAutomationHost>(
++        web_contents(), /*synchronous_reply=*/false, /*auto_reply=*/false);
++    CapturedReply first;
++    CapturedReply second;
++    ASSERT_TRUE(StartAutomationProtocolRequest(
++        host, 1, &CaptureReply, &first,
++        R"json({"id":1,"method":"Input.insertText","params":{"text":"one"}})json"));
++    ASSERT_TRUE(StartAutomationProtocolRequest(
++        host, 2, &CaptureReply, &second,
++        R"json({"id":2,"method":"Input.insertText","params":{"text":"two"}})json"));
++    content::DevToolsAgentHostClient* client = host->last_attached;
++    ASSERT_NE(nullptr, client);
++    EXPECT_TRUE(client->MayAttachToRenderFrameHost(main_rfh()));
++
++    navigate_away();
++    EXPECT_FALSE(client->MayAttachToRenderFrameHost(main_rfh()));
++
++    host->DeliverNextDeferred();
++    task_environment()->RunUntilIdle();
++    EXPECT_EQ(SHAAR_OK, first.code);
++    EXPECT_EQ(SHAAR_POLICY_BLOCKED, second.code);
++    EXPECT_TRUE(host->attached_clients.empty());
++    EXPECT_EQ(1, host->detach_count);
++  };
++
++  run_mid_queue_case([&] { NavigateAndCommit(GURL("about:blank")); });
++  run_mid_queue_case(
++      [&] { NavigateAndCommit(GURL("view-source:https://example.test/")); });
++  run_mid_queue_case([&] {
++    content::NavigationSimulator::NavigateAndFailFromBrowser(
++        web_contents(), GURL("https://example.test/fail"),
++        net::ERR_NAME_NOT_RESOLVED);
++    ASSERT_TRUE(main_rfh()->IsErrorDocument());
++  });
++}
++
++TEST_F(ShaarRegularDevToolsAutomationTest,
++       AutomationDispatchRoundtripInsertTextAndFullAXTree) {
++  NavigateAndCommit(GURL("https://example.test/"));
++  std::string insert_request;
++  std::string reason;
++  ASSERT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":84,"params":{"text":"hello world"}})json"),
++          84, &insert_request, &reason)) << reason;
++  auto insert_host = base::MakeRefCounted<MultiClientAutomationHost>(
++      web_contents(), /*synchronous_reply=*/false, /*auto_reply=*/true);
++  CapturedReply insert_reply;
++  ASSERT_TRUE(StartAutomationProtocolRequest(insert_host, 84, &CaptureReply,
++                                             &insert_reply, insert_request));
++  EXPECT_NE(std::string::npos,
++            insert_host->last_request.find("Input.insertText"));
++  EXPECT_NE(std::string::npos, insert_host->last_request.find("hello world"));
++  task_environment()->RunUntilIdle();
++  CloseAutomationProtocolSessionForTesting(insert_host.get());
++  EXPECT_EQ(SHAAR_OK, insert_reply.code);
++
++  std::string ax_request;
++  ASSERT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":87,"params":{"depth":2}})json"),
++          87, &ax_request, &reason)) << reason;
++  auto ax_host = base::MakeRefCounted<MultiClientAutomationHost>(
++      web_contents(), /*synchronous_reply=*/false, /*auto_reply=*/true,
++      R"json({"nodes":[{"nodeId":"1","role":{"value":"RootWebArea"}}]})json");
++  CapturedReply ax_reply;
++  ASSERT_TRUE(StartAutomationProtocolRequest(ax_host, 87, &CaptureReply,
++                                             &ax_reply, ax_request));
++  EXPECT_NE(std::string::npos,
++            ax_host->last_request.find("Accessibility.getFullAXTree"));
++  task_environment()->RunUntilIdle();
++  CloseAutomationProtocolSessionForTesting(ax_host.get());
++  EXPECT_EQ(SHAAR_OK, ax_reply.code);
++  EXPECT_NE(std::string::npos, ax_reply.payload.find("RootWebArea"));
++}
++
+ TEST(ShaarDevToolsPanelTest, ParsedScriptsProjectOnlyOwnedScriptIdentity) {
+   std::string output;
+   EXPECT_TRUE(ProjectPhase2EventForTesting(
+diff --git a/chrome/browser/shaar/public/shaar_engine.h b/chrome/browser/shaar/public/shaar_engine.h
+index d218ce7..0b11ca2 100644
+--- a/chrome/browser/shaar/public/shaar_engine.h
++++ b/chrome/browser/shaar/public/shaar_engine.h
+@@ -13,7 +13,7 @@ extern "C" {
+ #endif
+ 
+ #define SHAAR_ENGINE_ABI_MAJOR 1u
+-#define SHAAR_ENGINE_ABI_MINOR 27u
++#define SHAAR_ENGINE_ABI_MINOR 28u
+ #define SHAAR_EXPORT __attribute__((visibility("default")))
+ 
+ typedef struct shaar_engine shaar_engine;
+@@ -361,7 +361,8 @@ enum { SHAAR_MODULE_DEVICE_CHOOSER = 1600 };
+ typedef enum {
+   SHAAR_DEVTOOLS_CAPABILITY_INSPECTOR = 1,
+   SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER = 2,
+-  SHAAR_DEVTOOLS_CAPABILITY_DEVTOOLS_PANEL = 3
++  SHAAR_DEVTOOLS_CAPABILITY_DEVTOOLS_PANEL = 3,
++  SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION = 4
+ } shaar_devtools_capability;
+ 
+ typedef enum {
+@@ -517,7 +518,15 @@ typedef enum {
+   SHAAR_DEVTOOLS_HEAP_PROFILER_START_TRACKING_HEAP_OBJECTS = 78,
+   SHAAR_DEVTOOLS_HEAP_PROFILER_STOP_TRACKING_HEAP_OBJECTS = 79,
+   SHAAR_DEVTOOLS_DOM_DEBUGGER_GET_EVENT_LISTENERS = 80,
+-  SHAAR_DEVTOOLS_PROFILER_ENABLE = 81
++  SHAAR_DEVTOOLS_PROFILER_ENABLE = 81,
++  SHAAR_DEVTOOLS_INPUT_DISPATCH_MOUSE_EVENT = 82,
++  SHAAR_DEVTOOLS_INPUT_DISPATCH_KEY_EVENT = 83,
++  SHAAR_DEVTOOLS_INPUT_INSERT_TEXT = 84,
++  SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES = 85,
++  SHAAR_DEVTOOLS_ACCESSIBILITY_ENABLE = 86,
++  SHAAR_DEVTOOLS_ACCESSIBILITY_GET_FULL_AX_TREE = 87,
++  SHAAR_DEVTOOLS_DOM_FOCUS = 88,
++  SHAAR_DEVTOOLS_DOM_SCROLL_INTO_VIEW_IF_NEEDED = 89
+ } shaar_devtools_command;
+ typedef enum { SHAAR_MODULE_DEVTOOLS = 1202 } shaar_devtools_module_id;
+ // END devtools command and module IDs.

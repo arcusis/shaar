@@ -27,6 +27,7 @@ final class PrivateBrowserHost {
   private let presentsWindows: Bool
   private let preferences: BrowserPreferencesStore
   private let profileIsDownloading: (UUID) -> Bool
+  private let showSettings: () -> Void
   private let reportError: (Error) -> Void
   private var owners: [String: Owner] = [:]
   private var contextsBySource: [String: String] = [:]
@@ -43,6 +44,7 @@ final class PrivateBrowserHost {
     toggleFullScreen: @escaping (NSWindow) -> Void = { $0.toggleFullScreen(nil) },
     preferences: BrowserPreferencesStore = BrowserPreferencesStore(),
     profileIsDownloading: @escaping (UUID) -> Bool = { _ in false },
+    showSettings: @escaping () -> Void = {},
     reportError: @escaping (Error) -> Void = { NSApp.presentError($0) },
     sourceProfileID: @escaping () -> String?
   ) {
@@ -52,6 +54,7 @@ final class PrivateBrowserHost {
     self.toggleFullScreen = toggleFullScreen
     self.preferences = preferences
     self.profileIsDownloading = profileIsDownloading
+    self.showSettings = showSettings
     self.reportError = reportError
     self.sourceProfileID = sourceProfileID
   }
@@ -331,7 +334,7 @@ final class PrivateBrowserHost {
 
   static func supportsPrivateCommand(_ command: BrowserMenuCommand) -> Bool {
     switch command {
-    case .bookmarkPage, .bookmarks, .history, .downloads, .extensions, .settings,
+    case .bookmarkPage, .bookmarks, .history, .downloads, .extensions,
       .newMiniWindow, .checkForUpdates, .print, .savePage, .newSpace, .editSpace:
       false
     default: true
@@ -461,6 +464,7 @@ final class PrivateBrowserHost {
     case .bringAllToFront:
       for item in owners.values { item.window.orderFront(nil) }
       owner.window.makeKeyAndOrderFront(nil)
+    case .settings: showSettings()
     default: break
     }
   }

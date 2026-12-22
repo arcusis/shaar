@@ -45,8 +45,14 @@ UNIT_COVERAGE_EXCLUDES = {
     ("ShaarVerification", "SavePageProbe.swift"),
     ("ShaarVerification", "ServerLogProbe.swift"),
     ("ShaarVerification", "GlobalExtensionInstallProbe.swift"),
+    # Local file tab verification needs a staged engine with ABI minor 26 (shaar_tab_open_file).
+    ("ShaarVerification", "LocalFileTabProbe.swift"),
     # Payment sheets need a staged engine, a loopback checkout page and an invisible surface.
     ("ShaarVerification", "PaymentProbe.swift"),
+    # Watching for Chromium's download windows needs a staged engine and loopback downloads.
+    ("ShaarVerification", "DownloadBubbleProbe.swift"),
+    # Popup bounds and Document Picture-in-Picture need an engine with ABI minor 25.
+    ("ShaarVerification", "PopupWindowProbe.swift"),
     # The surface guard swizzles AppKit window ordering for a whole hidden engine run.
     ("ShaarVerification", "ProbeSurfaceGuard.swift"),
     # Fullscreen during a native transition needs a staged engine and a window whose AppKit state

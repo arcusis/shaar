@@ -161,7 +161,7 @@ struct MediaDeviceChoiceTests {
     store.setMediaDevice(
       "mic-1", for: .microphone, origin: "https://meet.example", profileID: profile)
     var decisions: [Bool] = []
-    store.onWebsitePermissionDecision = { _, accepted in decisions.append(accepted) }
+    store.onWebsitePermissionDecision = { _, decision in decisions.append(decision.isAllowed) }
     #expect(store.requestWebsitePermission(request))
 
     store.resolveWebsitePermission(

@@ -76,6 +76,9 @@ enum ShaarVerificationMain {
     if CommandLine.arguments.contains("--probe-save-page") {
       exit(SavePageProbe.run(arguments: CommandLine.arguments))
     }
+    if CommandLine.arguments.contains("--probe-local-file-tabs") {
+      exit(LocalFileTabProbe.run(arguments: CommandLine.arguments))
+    }
     if CommandLine.arguments.contains("--probe-server-log") {
       exit(ServerLogProbe.run(arguments: CommandLine.arguments))
     }
@@ -90,6 +93,12 @@ enum ShaarVerificationMain {
     }
     if CommandLine.arguments.contains("--probe-payments") {
       exit(PaymentProbe.run(arguments: CommandLine.arguments))
+    }
+    if CommandLine.arguments.contains("--probe-download-bubble") {
+      exit(DownloadBubbleProbe.run(arguments: CommandLine.arguments))
+    }
+    if CommandLine.arguments.contains("--probe-popup-windows") {
+      exit(PopupWindowProbe.run(arguments: CommandLine.arguments))
     }
     if CommandLine.arguments.contains("--probe-fullscreen-transition") {
       exit(FullscreenTransitionProbe.run(arguments: CommandLine.arguments))

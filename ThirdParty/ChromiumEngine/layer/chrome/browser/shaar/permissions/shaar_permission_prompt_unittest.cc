@@ -60,25 +60,29 @@ TEST(ShaarPermissionPromptTest, FrameBindingFailsWhenTheFrameChanges) {
 }
 
 TEST(ShaarPermissionPromptTest, PrivateGrantsDoNotPersist) {
-  EXPECT_EQ(PersistenceFor(false, true, true, false, false),
+  EXPECT_EQ(PersistenceFor(PermissionDecision::kDismiss, true, true, false, false),
+            GrantPersistence::kDismiss);
+  EXPECT_EQ(PersistenceFor(PermissionDecision::kBlock, true, true, false, false),
             GrantPersistence::kDeny);
-  EXPECT_EQ(PersistenceFor(true, false, true, false, false),
-            GrantPersistence::kDeny);
-  EXPECT_EQ(PersistenceFor(true, true, true, false, false),
+  EXPECT_EQ(PersistenceFor(PermissionDecision::kAllow, false, true, false, false),
+            GrantPersistence::kDismiss);
+  EXPECT_EQ(PersistenceFor(PermissionDecision::kBlock, false, true, false, false),
+            GrantPersistence::kDismiss);
+  EXPECT_EQ(PersistenceFor(PermissionDecision::kAllow, true, true, false, false),
             GrantPersistence::kThisVisit);
-  EXPECT_EQ(PersistenceFor(true, true, true, true, false),
+  EXPECT_EQ(PersistenceFor(PermissionDecision::kAllow, true, true, true, false),
             GrantPersistence::kThisVisit);
-  EXPECT_EQ(PersistenceFor(true, true, true, false, true),
+  EXPECT_EQ(PersistenceFor(PermissionDecision::kAllow, true, true, false, true),
             GrantPersistence::kPrivateProtocol);
-  EXPECT_NE(PersistenceFor(true, true, true, false, true),
+  EXPECT_NE(PersistenceFor(PermissionDecision::kAllow, true, true, false, true),
             GrantPersistence::kProfile);
-  EXPECT_NE(PersistenceFor(true, true, true, false, true),
+  EXPECT_NE(PersistenceFor(PermissionDecision::kAllow, true, true, false, true),
             GrantPersistence::kThisVisit);
-  EXPECT_EQ(PersistenceFor(true, true, false, true, false),
+  EXPECT_EQ(PersistenceFor(PermissionDecision::kAllow, true, false, true, false),
             GrantPersistence::kThisVisit);
-  EXPECT_EQ(PersistenceFor(true, true, false, false, false),
+  EXPECT_EQ(PersistenceFor(PermissionDecision::kAllow, true, false, false, false),
             GrantPersistence::kProfile);
-  EXPECT_EQ(PersistenceFor(true, true, false, false, true),
+  EXPECT_EQ(PersistenceFor(PermissionDecision::kAllow, true, false, false, true),
             GrantPersistence::kProfile);
 }
 
@@ -109,28 +113,31 @@ TEST(ShaarPermissionPromptTest, ReloadOrDetachDropsTheRequest) {
 }
 
 TEST(ShaarPermissionPromptTest, PrivateProfileGrantIsNotPersisted) {
+  EXPECT_FALSE(GrantIsPersisted(GrantPersistence::kDismiss));
   EXPECT_FALSE(GrantIsPersisted(GrantPersistence::kDeny));
   EXPECT_FALSE(GrantIsPersisted(GrantPersistence::kThisVisit));
   EXPECT_FALSE(GrantIsPersisted(GrantPersistence::kPrivateProtocol));
   EXPECT_TRUE(GrantIsPersisted(GrantPersistence::kProfile));
 
-  EXPECT_FALSE(
-      GrantIsPersisted(PersistenceFor(true, true, true, false, false)));
-  EXPECT_FALSE(
-      GrantIsPersisted(PersistenceFor(true, true, true, true, false)));
-  EXPECT_FALSE(
-      GrantIsPersisted(PersistenceFor(true, true, true, false, true)));
-  EXPECT_FALSE(
-      GrantIsPersisted(PersistenceFor(true, true, true, true, true)));
-  EXPECT_FALSE(
-      GrantIsPersisted(PersistenceFor(false, true, true, false, false)));
+  EXPECT_FALSE(GrantIsPersisted(
+      PersistenceFor(PermissionDecision::kAllow, true, true, false, false)));
+  EXPECT_FALSE(GrantIsPersisted(
+      PersistenceFor(PermissionDecision::kAllow, true, true, true, false)));
+  EXPECT_FALSE(GrantIsPersisted(
+      PersistenceFor(PermissionDecision::kAllow, true, true, false, true)));
+  EXPECT_FALSE(GrantIsPersisted(
+      PersistenceFor(PermissionDecision::kAllow, true, true, true, true)));
+  EXPECT_FALSE(GrantIsPersisted(
+      PersistenceFor(PermissionDecision::kDismiss, true, true, false, false)));
+  EXPECT_FALSE(GrantIsPersisted(
+      PersistenceFor(PermissionDecision::kBlock, true, true, false, false)));
 
-  EXPECT_FALSE(
-      GrantIsPersisted(PersistenceFor(true, true, false, true, false)));
-  EXPECT_TRUE(
-      GrantIsPersisted(PersistenceFor(true, true, false, false, false)));
-  EXPECT_TRUE(
-      GrantIsPersisted(PersistenceFor(true, true, false, false, true)));
+  EXPECT_FALSE(GrantIsPersisted(
+      PersistenceFor(PermissionDecision::kAllow, true, false, true, false)));
+  EXPECT_TRUE(GrantIsPersisted(
+      PersistenceFor(PermissionDecision::kAllow, true, false, false, false)));
+  EXPECT_TRUE(GrantIsPersisted(
+      PersistenceFor(PermissionDecision::kAllow, true, false, false, true)));
 }
 
 TEST(ShaarPermissionPromptTest, AppendedPermissionWasNotShownAndCannotBeGranted) {
@@ -197,8 +204,8 @@ TEST(ShaarPermissionPromptTest, OTRDecisionLeavesParentPermissionStoresAlone) {
   ::testing::StrictMock<::permissions::MockPermissionPromptDelegate> delegate;
   EXPECT_CALL(delegate, AcceptThisTime(::testing::_)).Times(1);
   const GrantPersistence location_persistence = DecideGrant(
-      &delegate, true, true, otr->IsOffTheRecord(), false, false,
-      std::monostate{});
+      &delegate, PermissionDecision::kAllow, true, otr->IsOffTheRecord(), false,
+      false, std::monostate{});
   ASSERT_EQ(location_persistence, GrantPersistence::kThisVisit);
 
   EXPECT_EQ(parent_settings->GetDefaultContentSetting(type),
@@ -213,11 +220,27 @@ TEST(ShaarPermissionPromptTest, OTRDecisionLeavesParentPermissionStoresAlone) {
 
   EXPECT_CALL(delegate, Accept(::testing::_)).Times(1);
   const GrantPersistence protocol_persistence = DecideGrant(
-      &delegate, true, true, otr->IsOffTheRecord(), false, true,
-      std::monostate{});
+      &delegate, PermissionDecision::kAllow, true, otr->IsOffTheRecord(), false,
+      true, std::monostate{});
   ASSERT_EQ(protocol_persistence, GrantPersistence::kPrivateProtocol);
   EXPECT_EQ(parent_registry->GetHandlersFor("web+shaartest").size(),
             parent_protocol_handlers_before);
+}
+
+TEST(ShaarPermissionPromptTest, NotNowDismissesWhileBlockDenies) {
+  ::testing::StrictMock<::permissions::MockPermissionPromptDelegate> delegate;
+  EXPECT_CALL(delegate, Dismiss(::testing::_)).Times(2);
+  EXPECT_CALL(delegate, Deny(::testing::_)).Times(1);
+
+  EXPECT_EQ(DecideGrant(&delegate, PermissionDecision::kDismiss, true, false,
+                        false, false, std::monostate{}),
+            GrantPersistence::kDismiss);
+  EXPECT_EQ(DecideGrant(&delegate, PermissionDecision::kBlock, false, false,
+                        false, false, std::monostate{}),
+            GrantPersistence::kDismiss);
+  EXPECT_EQ(DecideGrant(&delegate, PermissionDecision::kBlock, true, false,
+                        false, false, std::monostate{}),
+            GrantPersistence::kDeny);
 }
 
 }  // namespace

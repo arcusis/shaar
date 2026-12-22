@@ -41,16 +41,82 @@ extension BrowserEngine {
   /// Opens picture-in-picture for pages that leave the screen and closes it for pages that
   /// return. Runs before native selection changes and after every window report.
   func handOffPictureInPicture() {
-    guard !isClosed, let store else { return }
-    windowPresence.update(
-      WindowReport(runtime.window(forID: windowID)),
-      isTransitioning: store.isFullscreenTransitioning)
-    scheduleWindowPresenceRecheck()
+    _ = evaluateWindowPresence()
+  }
+
+  @discardableResult
+  private func evaluateWindowPresence() -> Bool {
+    guard !isClosed, let store else {
+      cancelFrontWindowRecheck()
+      return false
+    }
+    let visibleLive = store.visiblePageIDs.intersection(liveTabs)
     let capturing = Set(mediaAccess.compactMap { $0.value.isCapturing ? $0.key : nil })
+    let checkFrontWindow = needsFrontWindowCheck(visibleLive: visibleLive, capturing: capturing)
+    let window = runtime.window(forID: windowID)
+    let report =
+      windowReport?(window) ?? WindowReport(window, checkFrontWindow: checkFrontWindow)
+    windowPresence.update(report, isTransitioning: store.isFullscreenTransitioning)
+    scheduleWindowPresenceRecheck()
+    if windowPresence.isOnScreen {
+      spaceReturnRecheck?.cancel()
+      spaceReturnRecheck = nil
+    }
+    let canContinueRecheck = shouldContinueFrontWindowRecheck(
+      after: report, visibleLive: visibleLive, capturing: capturing)
+    if !canContinueRecheck {
+      cancelFrontWindowRecheck()
+    }
     autoPictureInPicture.visiblePagesChanged(
-      to: windowPresence.isOnScreen ? store.visiblePageIDs.intersection(liveTabs) : [],
+      to: windowPresence.isOnScreen ? visibleLive : [],
       sessions: store.media.sessions, capturingPages: capturing,
       allowed: { store.automaticPictureInPictureAllowed(forTab: $0) })
+    return canContinueRecheck
+  }
+
+  func cancelFrontWindowRecheck() {
+    frontWindowRecheckGeneration &+= 1
+    frontWindowRecheck?.cancel()
+    frontWindowRecheck = nil
+  }
+
+  private func shouldContinueFrontWindowRecheck(
+    after report: WindowReport, visibleLive: Set<UUID>, capturing: Set<UUID>
+  ) -> Bool {
+    guard !isClosed, windowPresence.isOnScreen,
+      report.isOrderedIn, !report.isMiniaturized, !report.isKey,
+      report.isDrawn, report.isOnActiveSpace,
+      !report.hasOtherDisplays, !report.hasNormalWindowInFront
+    else { return false }
+    return needsFrontWindowCheck(visibleLive: visibleLive, capturing: capturing)
+  }
+
+  /// Only inspect WindowServer z-order when picture-in-picture is open or a currently visible
+  /// live page is eligible to enter it.
+  func needsFrontWindowCheck(visibleLive: Set<UUID>, capturing: Set<UUID>) -> Bool {
+    guard let store else { return false }
+    if !autoPictureInPicture.openPages.isEmpty { return true }
+    if !capturing.isDisjoint(with: visibleLive) { return true }
+    return visibleLive.contains { id in
+      guard let session = store.media.sessions[id] else { return false }
+      return session.prefersPlaybackControls && session.hasVideo && session.pictureInPicture == nil
+    }
+  }
+
+  /// Handles `NSWindow.didResignKeyNotification`, scheduling bounded short-step rechecks when a
+  /// newly activated app's window may not yet be committed to WindowServer.
+  func windowResignedKey() {
+    if evaluateWindowPresence() { scheduleFrontWindowRecheck() }
+  }
+
+  /// Handles Space and active-application changes, with one bounded recheck when an automatic
+  /// picture-in-picture window is open and macOS has not yet revealed this window's Space, or
+  /// bounded short-step rechecks when another app just activated before committing its normal
+  /// window to WindowServer.
+  func spaceOrActivationChanged(appActivated: Bool = false) {
+    let canContinueRecheck = evaluateWindowPresence()
+    scheduleSpaceReturnRecheck()
+    if appActivated, canContinueRecheck { scheduleFrontWindowRecheck() }
   }
 
   func fullscreenTransitionEnded() {
@@ -66,6 +132,41 @@ extension BrowserEngine {
     windowPresenceRecheck = Task { [weak self] in
       do { try await Task.sleep(for: WindowPresence.settleTime) } catch { return }
       self?.handOffPictureInPicture()
+    }
+  }
+
+  /// macOS can activate Finder or Shaar before it reveals this window's Space, so check once
+  /// more after the transition settles without taking the keyboard from any other app.
+  private func scheduleSpaceReturnRecheck() {
+    spaceReturnRecheck?.cancel()
+    spaceReturnRecheck = nil
+    guard !isClosed, !windowPresence.isOnScreen, !autoPictureInPicture.openPages.isEmpty,
+      let window = runtime.window(forID: windowID), window.isVisible, !window.isMiniaturized
+    else { return }
+    spaceReturnRecheck = Task { [weak self] in
+      do { try await Task.sleep(for: WindowPresence.spaceReturnRecheckDelay) } catch { return }
+      self?.spaceReturnRecheck = nil
+      self?.handOffPictureInPicture()
+    }
+  }
+
+  /// macOS can deliver `didResignKeyNotification` and `didActivateApplicationNotification` before
+  /// a newly launched app's normal window commits to WindowServer. Check on short 50 ms steps up
+  /// to 600 ms (12 steps), stopping immediately as soon as a front window appears, the page is
+  /// hidden, or this window regains key, departs or closes.
+  private func scheduleFrontWindowRecheck() {
+    cancelFrontWindowRecheck()
+    let generation = frontWindowRecheckGeneration
+    frontWindowRecheck = Task { [weak self] in
+      for _ in 0..<WindowPresence.frontWindowRecheckMaxSteps {
+        do { try await Task.sleep(for: WindowPresence.frontWindowRecheckInterval) } catch { return }
+        guard let self, !Task.isCancelled, self.frontWindowRecheckGeneration == generation
+        else { return }
+        guard self.evaluateWindowPresence() else { break }
+      }
+      if let self, self.frontWindowRecheckGeneration == generation {
+        self.frontWindowRecheck = nil
+      }
     }
   }
 

@@ -4,6 +4,7 @@
 
 import ChromiumBridge
 import ObjectiveC
+import ShaarEngineC
 import XCTest
 
 @testable import ArcusisBrowser
@@ -66,11 +67,140 @@ final class ShaarRuntimeOverridesTests: XCTestCase {
   func testShaarOverridesWindowAndTabHosting() {
     for selector in [
       "createWindowID:error:", "closeWindowID:",
-      "openTabID:profileID:windowID:url:error:", "closeTabID:",
+      "openTabID:profileID:windowID:url:error:",
+      "openFileTabID:profileID:windowID:url:error:", "supportsOpenFileTab",
+      "closeTabID:",
       "hostViewForWindowID:", "viewForTabID:", "activateTabID:",
     ] {
       assertShaarOverrides(selector)
     }
+  }
+
+  func testOpenFileTabValidationAndCapabilityGuards() {
+    let base = ARCChromiumRuntime()
+    XCTAssertFalse(base.supportsOpenFileTab)
+    XCTAssertThrowsError(
+      try base.openFileTabID(
+        UUID().uuidString, profileID: UUID().uuidString, windowID: "w",
+        url: "file:///tmp/page.html"))
+
+    let hebrewWithMarks = "\u{05E9}\u{05C1}\u{05B8}\u{05DC}\u{05D5}\u{05B9}\u{05DD}"
+    let hebrewNFC = hebrewWithMarks.precomposedStringWithCanonicalMapping
+    let hebrewNFD = hebrewWithMarks.decomposedStringWithCanonicalMapping
+    let mixedUnicode = "שלום-caf\u{00E9}"
+    let mixedNFC = mixedUnicode.precomposedStringWithCanonicalMapping
+    let mixedNFD = mixedUnicode.decomposedStringWithCanonicalMapping
+    XCTAssertNotEqual(Array(mixedNFC.utf8), Array(mixedNFD.utf8))
+    let allowedFileNames = [
+      "report%2Epdf",
+      "a%2Fb.html",
+      "100%report.html",
+      "note#1.html",
+      "question?.html",
+      "a+b.html",
+      "quote\"and'page.html",
+      "doc-\u{1F4C4}-\u{1F600}.html",
+      "\(hebrewNFC).html",
+      "\(hebrewNFD).html",
+      "\(mixedNFC).html",
+      "\(mixedNFD).html",
+    ]
+    for allowed in [
+      "file:///tmp/page.html",
+      "FILE:///tmp/report.pdf",
+      "file://localhost/tmp/page.html",
+      "file://LOCALHOST/tmp/.hidden.html",
+      "file:///tmp/my%20page.html",
+      "file:///tmp/%D7%A9%D7%9C%D7%95%D7%9D%20page.html",
+      "file:///tmp/report%252Epdf",
+      "file:///tmp/a%252Fb.html",
+      "file:///tmp/100%25report.html",
+      "file:///tmp/note%231.html",
+      "file:///tmp/question%3F.html",
+      "file:///tmp/a+b.html",
+      "file:///tmp/quote%22and'page.html",
+    ] + allowedFileNames.map({ URL(fileURLWithPath: "/tmp/\($0)").absoluteString }) {
+      XCTAssertTrue(ARCIsAllowedLocalFileURL(allowed), allowed)
+    }
+    for rejected in [
+      "",
+      "https://example.com/page.html",
+      "about:blank",
+      "file:/tmp/page.html",
+      "file://",
+      "file:///",
+      "file:///tmp/folder/",
+      "file://evil.example/tmp/page.html",
+      "file://user@localhost/tmp/page.html",
+      "file://localhost:8080/tmp/page.html",
+      "file:///tmp/page.html?x=1",
+      "file:///tmp/page.html#section",
+      "file:///tmp/./page.html",
+      "file:///tmp/../etc/passwd",
+      "file:///tmp/%2e/page.html",
+      "file:///tmp/%2e%2e/etc/passwd",
+      "file:///tmp/a%2fb.html",
+      "file:///tmp/a%5cb.html",
+      "file:///tmp/a%00.html",
+      "file:///tmp/a\\b.html",
+      "file:///tmp/space name.html",
+      "file:///tmp/line\nbreak.html",
+    ] {
+      XCTAssertFalse(ARCIsAllowedLocalFileURL(rejected), rejected)
+    }
+
+    let shaar = OpenFileCapabilityTestRuntime()
+    XCTAssertFalse(shaar.supportsOpenFileTab)
+    let tabID = UUID().uuidString
+    let profileID = UUID().uuidString
+    let windowID = "regular-window"
+    shaar.openWindowIDs = [windowID]
+    let windows = NSMutableDictionary()
+    windows[windowID] = NSValue(pointer: UnsafeMutableRawPointer(bitPattern: 1))
+    let profiles = NSMutableDictionary()
+    profiles[profileID] = NSValue(pointer: UnsafeMutableRawPointer(bitPattern: 2))
+    let tabs = NSMutableDictionary()
+    shaar.setValue(windows, forKey: "_shaarWindows")
+    shaar.setValue(profiles, forKey: "_shaarProfiles")
+    shaar.setValue(tabs, forKey: "_shaarTabs")
+
+    do {
+      try shaar.openFileTabID(
+        tabID, profileID: profileID, windowID: windowID, url: "https://example.com/")
+      XCTFail("Non-file URL must be rejected")
+    } catch let error as NSError {
+      XCTAssertEqual(error.code, Int(SHAAR_POLICY_BLOCKED.rawValue))
+    }
+
+    do {
+      try shaar.openFileTabID(
+        tabID, profileID: profileID, windowID: "missing-window", url: "file:///tmp/page.html")
+      XCTFail("Missing window must be rejected")
+    } catch let error as NSError {
+      XCTAssertEqual(error.code, Int(SHAAR_NOT_FOUND.rawValue))
+    }
+
+    do {
+      try shaar.openFileTabID(
+        tabID, profileID: UUID().uuidString, windowID: windowID, url: "file:///tmp/page.html")
+      XCTFail("Missing profile must be rejected")
+    } catch {
+      XCTAssertNotNil(error)
+    }
+
+    do {
+      try shaar.openFileTabID(
+        tabID, profileID: profileID, windowID: windowID, url: "file:///tmp/page.html")
+      XCTFail("Missing ABI 26 symbol must fail without falling back")
+    } catch let error as NSError {
+      XCTAssertEqual(error.code, Int(SHAAR_UNSUPPORTED_CAPABILITY.rawValue))
+    }
+    XCTAssertEqual(tabs.count, 0)
+
+    tabs[tabID] = NSValue(pointer: UnsafeMutableRawPointer(bitPattern: 3))
+    XCTAssertThrowsError(
+      try shaar.openFileTabID(
+        tabID, profileID: profileID, windowID: windowID, url: "file:///tmp/page.html"))
   }
 
   func testShaarOverridesNavigation() {
@@ -148,6 +278,7 @@ final class ShaarRuntimeOverridesTests: XCTestCase {
       "importHistoryRows:source:profileID:completion:",
       "nativeTabIDForID:",
       "resolveExternalAppRequestID:accepted:",
+      "resolveWebsitePermissionRequestID:decision:audioDeviceID:videoDeviceID:",
       "resolveDesktopCaptureRequestID:sourceID:",
       "resolveWebShareRequestID:outcome:",
     ] {
@@ -263,5 +394,13 @@ final class ShaarRuntimeOverridesTests: XCTestCase {
     let shaar = class_getInstanceMethod(ARCShaarRuntime.self, selector)
     XCTAssertNotNil(shaar)
     XCTAssertTrue(ARCShaarRuntime.instancesRespond(to: selector), "Shaar must implement \(name)")
+  }
+}
+
+private final class OpenFileCapabilityTestRuntime: ARCShaarRuntime {
+  var openWindowIDs: Set<String> = []
+
+  override func isWindowOpenID(_ windowID: String) -> Bool {
+    openWindowIDs.contains(windowID)
   }
 }

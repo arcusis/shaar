@@ -13,12 +13,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import crash_names, read_report as load_report, receipt_output_path
+from probe_runner import (
+    crash_names, probe_directory, read_report as load_report, receipt_output_path,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,13 +71,12 @@ def main():
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        root = Path(tempfile.mkdtemp(prefix="arcusis-engine-probe-"))
         result = None
         report = {}
         shots = {}
         timed_out = False
         stderr = ""
-        try:
+        with probe_directory(prefix="arcusis-engine-probe-", app=options.app) as root:
             marker = root / ".arcusis-probe"
             marker.write_text("arcusis-engine-probe-v1\n")
             marker.chmod(0o600)
@@ -107,8 +107,6 @@ def main():
                     destination = evidence / f"{name}-chromium-dock.png"
                     shutil.copyfile(source, destination)
                     shots[name] = str(destination.relative_to(ROOT))
-        finally:
-            shutil.rmtree(root, ignore_errors=True)
         server.shutdown()
     crashes = sorted(crash_names() - before)
     exit_code = None if timed_out or result is None else result.returncode

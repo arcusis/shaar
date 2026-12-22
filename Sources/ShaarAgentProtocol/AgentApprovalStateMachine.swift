@@ -211,6 +211,12 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     }
   }
 
+  /// What the user has allowed a program in one profile until Shaar quits.
+  private struct SessionAllowances: Equatable, Sendable {
+    var sites: Set<String> = []
+    var lists: Set<AgentListItems> = []
+  }
+
   private struct PeerProfileKey: Hashable, Sendable {
     let peerKey: AgentPeerKey
     let profileID: UUID
@@ -252,7 +258,11 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   private var abandonmentStates: [AgentCooldownBucket: PeerAbandonmentState]
   private var pausedSharedBuckets: Set<SharedBucketProfileKey>
   private var pendingEntries: [PendingEntry]
-  private var sessionKnowledge: [PeerProfileKey: AgentSessionKnowledge]
+  /// What a program has read, over all profiles, because it has one memory. Nothing removes this
+  /// while Shaar runs: a program does not forget when a permission ends.
+  private var readSites: [AgentPeerKey: Set<String>]
+  private var peersWithUnknownReads: Set<AgentPeerKey>
+  private var sessionAllowances: [PeerProfileKey: SessionAllowances]
 
   public init(initialGeneration: UInt64 = 0) {
     self.generation = initialGeneration
@@ -268,7 +278,9 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     self.abandonmentStates = [:]
     self.pausedSharedBuckets = []
     self.pendingEntries = []
-    self.sessionKnowledge = [:]
+    self.readSites = [:]
+    self.peersWithUnknownReads = []
+    self.sessionAllowances = [:]
   }
 
   // MARK: - Queries
@@ -382,18 +394,16 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   /// Remembers that the agent has read something of a site in this session. Without a site nobody
   /// can tell any more what was read, and the rules ask accordingly.
   ///
-  /// A site that was read may not be opened again without a question for that reason alone. That
-  /// takes `registerAllowedSessionOrigin`.
+  /// The profile does not matter. What was read in one profile can leave through another.
   public mutating func markReadUntrustedContent(
     peerKey: AgentPeerKey,
-    profileID: UUID,
     sourceOrigin: String? = nil
   ) {
-    let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    let site = sourceOrigin.flatMap(Self.normalizedSite)
-    var knowledge = sessionKnowledge[key] ?? .nothingRead
-    knowledge.readSites = site.flatMap { knowledge.readSites?.union([$0]) }
-    sessionKnowledge[key] = knowledge
+    if let site = sourceOrigin.flatMap(Self.normalizedSite) {
+      readSites[peerKey, default: []].insert(site)
+    } else {
+      peersWithUnknownReads.insert(peerKey)
+    }
   }
 
   /// Registers an origin explicitly opened or approved for `(peerKey, profileID)` in this session.
@@ -404,23 +414,26 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   ) {
     guard let site = Self.normalizedSite(origin) else { return }
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    sessionKnowledge[key, default: .nothingRead].allowedSites.insert(site)
+    sessionAllowances[key, default: SessionAllowances()].sites.insert(site)
   }
 
-  /// Remembers that the user allowed the agent to open the items of the lists on a site.
-  public mutating func registerAllowedLists(
-    on origin: String,
+  /// Remembers that the user allowed the agent to open the items of a list.
+  public mutating func registerAllowedList(
+    _ items: AgentListItems,
     peerKey: AgentPeerKey,
     profileID: UUID
   ) {
-    guard let site = Self.normalizedSite(origin) else { return }
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    sessionKnowledge[key, default: .nothingRead].sitesWithAllowedLists.insert(site)
+    sessionAllowances[key, default: SessionAllowances()].lists.insert(items)
   }
 
   /// What the rules for sensitive actions need to know about this session.
   public func sessionKnowledge(peerKey: AgentPeerKey, profileID: UUID) -> AgentSessionKnowledge {
-    sessionKnowledge[PeerProfileKey(peerKey: peerKey, profileID: profileID)] ?? .nothingRead
+    let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
+    let allowances = sessionAllowances[key] ?? SessionAllowances()
+    return AgentSessionKnowledge(
+      readSites: peersWithUnknownReads.contains(peerKey) ? nil : readSites[peerKey] ?? [],
+      allowedSites: allowances.sites, allowedLists: allowances.lists)
   }
 
   private static func normalizedSite(_ origin: String) -> String? {
@@ -1156,7 +1169,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     alwaysEligiblePeers.remove(key)
     peerBuckets.removeValue(forKey: key)
     peerAssociatedBuckets.removeValue(forKey: key)
-    sessionKnowledge.removeValue(forKey: key)
+    sessionAllowances.removeValue(forKey: key)
     replaceState(of: key, with: .revoked)
     advanceGeneration()
   }
@@ -1271,7 +1284,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       peerBuckets.removeValue(forKey: key)
       peerAssociatedBuckets.removeValue(forKey: key)
       prePauseGrants.removeValue(forKey: key)
-      sessionKnowledge.removeValue(forKey: key)
+      sessionAllowances.removeValue(forKey: key)
       pendingEntries.removeAll {
         $0.confirmation.peerKey == key.peerKey && $0.confirmation.profileID == key.profileID
       }
@@ -1287,7 +1300,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   public mutating func disableProfile(_ profileID: UUID) {
     disabledProfiles.insert(profileID)
     pendingEntries.removeAll { $0.confirmation.profileID == profileID }
-    sessionKnowledge = sessionKnowledge.filter { $0.key.profileID != profileID }
+    sessionAllowances = sessionAllowances.filter { $0.key.profileID != profileID }
     // Preserve active denial/abandonment cooldowns, peer bucket mappings, paused shared buckets,
     // `.revoked`, a stop by the user, and `.paused(reason: .consecutiveDenials, ...)` across
     // disable/enable toggles so toggling a profile cannot reset them. Every grant ends, except one
@@ -1336,7 +1349,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       }
       return true
     }
-    sessionKnowledge = sessionKnowledge.filter { $0.key.profileID != profileID }
+    sessionAllowances = sessionAllowances.filter { $0.key.profileID != profileID }
     advanceGeneration()
   }
 

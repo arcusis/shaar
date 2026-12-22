@@ -1127,7 +1127,7 @@ struct AgentApprovalStateMachineTests {
     machine.enableProfile(profileID)
     #expect(machine.sessionKnowledge(peerKey: peer, profileID: profileID) == .nothingRead)
     machine.markReadUntrustedContent(
-      peerKey: peer, profileID: profileID, sourceOrigin: "https://mailbox.example.test")
+      peerKey: peer, sourceOrigin: "https://mailbox.example.test")
     #expect(
       machine.sessionKnowledge(peerKey: peer, profileID: profileID)
         == AgentSessionKnowledge(readSites: ["https://mailbox.example.test"]))
@@ -1139,17 +1139,17 @@ struct AgentApprovalStateMachineTests {
           readSites: ["https://mailbox.example.test"],
           allowedSites: ["https://mailbox.example.test"]))
 
-    // [F5c] disableProfile clears session taint & allowed origins for that profile.
+    // Turning a profile off ends what was allowed there, but nobody forgets what was read.
+    let onlyRead = AgentSessionKnowledge(readSites: ["https://mailbox.example.test"])
     machine.disableProfile(profileID)
-    #expect(machine.sessionKnowledge(peerKey: peer, profileID: profileID) == .nothingRead)
+    #expect(machine.sessionKnowledge(peerKey: peer, profileID: profileID) == onlyRead)
 
-    // [F5c] expireUntilQuitGrants clears pending confirmations, taint, and allowed origins for
-    // expired .untilQuit grants.
+    // The same holds for permissions that end when Shaar quits.
     machine.enableProfile(profileID)
     let cliPeer = pairedPeer()
     machine.setLevel(peerKey: cliPeer, profileID: profileID, level: .ask, lifetime: .untilQuit)
     machine.markReadUntrustedContent(
-      peerKey: cliPeer, profileID: profileID, sourceOrigin: "https://mailbox.example.test")
+      peerKey: cliPeer, sourceOrigin: "https://mailbox.example.test")
     machine.registerAllowedSessionOrigin(
       "https://mailbox.example.test", peerKey: cliPeer, profileID: profileID)
     _ = machine.enqueueActionConfirmation(
@@ -1166,14 +1166,14 @@ struct AgentApprovalStateMachineTests {
     #expect(machine.pendingConfirmations(at: baseTime).count == 1)
     #expect(machine.expireUntilQuitGrants() == 1)
     #expect(machine.pendingConfirmations(at: baseTime).isEmpty)
-    #expect(machine.sessionKnowledge(peerKey: cliPeer, profileID: profileID) == .nothingRead)
+    #expect(machine.sessionKnowledge(peerKey: cliPeer, profileID: profileID) == onlyRead)
   }
 
   @Test func aSessionRemembersEverySiteThatWasReadUntilOneIsUnknown() {
     var machine = AgentApprovalStateMachine()
     let (peer, other, profileID) = (verifiedPeer(1), verifiedPeer(2), UUID())
     func read(_ site: String?) {
-      machine.markReadUntrustedContent(peerKey: peer, profileID: profileID, sourceOrigin: site)
+      machine.markReadUntrustedContent(peerKey: peer, sourceOrigin: site)
     }
     var knowledge: AgentSessionKnowledge {
       machine.sessionKnowledge(peerKey: peer, profileID: profileID)
@@ -1186,18 +1186,60 @@ struct AgentApprovalStateMachineTests {
     read("https://a.example")
     #expect(knowledge.readSites == nil)
     #expect(machine.sessionKnowledge(peerKey: other, profileID: profileID) == .nothingRead)
-    #expect(machine.sessionKnowledge(peerKey: peer, profileID: UUID()) == .nothingRead)
   }
 
-  @Test func theListsOfASiteStayAllowedOnlyForThisSession() {
+  @Test func whatWasReadInOneProfileIsKnownInEveryOther() {
+    var machine = AgentApprovalStateMachine()
+    let (peer, profileID, otherProfile) = (verifiedPeer(1), UUID(), UUID())
+    machine.markReadUntrustedContent(peerKey: peer, sourceOrigin: "https://mail.example")
+    machine.registerAllowedSessionOrigin(
+      "https://a.example", peerKey: peer, profileID: profileID)
+    let knowledge = machine.sessionKnowledge(peerKey: peer, profileID: otherProfile)
+    #expect(knowledge == AgentSessionKnowledge(readSites: ["https://mail.example"]))
+  }
+
+  @Test func noEndOfAPermissionRemovesWhatWasRead() {
+    let (peer, profileID) = (verifiedPeer(1), UUID())
+    let changes: [(inout AgentApprovalStateMachine) -> Void] = [
+      { $0.revoke(peerKey: peer, profileID: profileID) },
+      {
+        $0.revoke(peerKey: peer, profileID: profileID)
+        $0.setLevel(peerKey: peer, profileID: profileID, level: .full)
+      },
+      { $0.disableProfile(profileID) },
+      {
+        $0.disableProfile(profileID)
+        $0.enableProfile(profileID)
+      },
+      { $0.deleteProfile(profileID) }, { _ = $0.expireUntilQuitGrants() },
+    ]
+    for site in ["https://mail.example", nil] {
+      for change in changes {
+        var machine = AgentApprovalStateMachine()
+        machine.setLevel(peerKey: peer, profileID: profileID, level: .ask, lifetime: .untilQuit)
+        machine.markReadUntrustedContent(peerKey: peer, sourceOrigin: site)
+        machine.registerAllowedSessionOrigin(
+          "https://a.example", peerKey: peer, profileID: profileID)
+        machine.registerAllowedList(
+          AgentListItems(site: "https://a.example", kind: .row), peerKey: peer, profileID: profileID
+        )
+        change(&machine)
+        #expect(
+          machine.sessionKnowledge(peerKey: peer, profileID: profileID)
+            == AgentSessionKnowledge(readSites: site.map { [$0] }))
+      }
+    }
+  }
+
+  @Test func aListStaysAllowedOnlyForThisSessionAndProfile() {
     var machine = AgentApprovalStateMachine()
     let (peer, profileID) = (verifiedPeer(1), UUID())
-    machine.registerAllowedLists(
-      on: "https://Mail.example", peerKey: peer, profileID: profileID)
-    let knowledge = machine.sessionKnowledge(peerKey: peer, profileID: profileID)
-    #expect(knowledge.sitesWithAllowedLists == ["https://mail.example"])
-    #expect(knowledge.allowedSites.isEmpty)
-    #expect(knowledge.readSites == [])
+    let mails = AgentListItems(site: "https://mail.example", kind: .row, listName: "Inbox")
+    machine.registerAllowedList(mails, peerKey: peer, profileID: profileID)
+    #expect(
+      machine.sessionKnowledge(peerKey: peer, profileID: profileID)
+        == AgentSessionKnowledge(readSites: [], allowedLists: [mails]))
+    #expect(machine.sessionKnowledge(peerKey: peer, profileID: UUID()) == .nothingRead)
     machine.revoke(peerKey: peer, profileID: profileID)
     #expect(machine.sessionKnowledge(peerKey: peer, profileID: profileID) == .nothingRead)
   }
@@ -1808,7 +1850,7 @@ struct AgentApprovalStateMachineTests {
     var taintMachine = AgentApprovalStateMachine()
     let taintPeer = verifiedPeer(77)
     taintMachine.markReadUntrustedContent(
-      peerKey: taintPeer, profileID: profileID, sourceOrigin: "https://untrusted.example.test")
+      peerKey: taintPeer, sourceOrigin: "https://untrusted.example.test")
     #expect(
       taintMachine.sessionKnowledge(peerKey: taintPeer, profileID: profileID)
         == AgentSessionKnowledge(readSites: ["https://untrusted.example.test"]))

@@ -161,13 +161,14 @@ struct AgentUserStopStateTests {
     [(name: String, leadsOut: Bool, apply: @Sendable (inout Stopped) -> Void)] = [
       (
         "markReadUntrustedContent", false,
-        { $0.machine.markReadUntrustedContent(peerKey: $0.peer, profileID: $0.profileID) }
+        { $0.machine.markReadUntrustedContent(peerKey: $0.peer) }
       ),
       (
-        "registerAllowedLists", false,
+        "registerAllowedList", false,
         {
-          $0.machine.registerAllowedLists(
-            on: "https://a.example", peerKey: $0.peer, profileID: $0.profileID)
+          $0.machine.registerAllowedList(
+            AgentListItems(site: "https://a.example", kind: .row), peerKey: $0.peer,
+            profileID: $0.profileID)
         }
       ),
       (

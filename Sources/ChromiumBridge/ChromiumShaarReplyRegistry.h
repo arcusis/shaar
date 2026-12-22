@@ -70,7 +70,8 @@ inline NSDictionary *ShaarPayloadObject(const shaar_result *result) {
 }
 
 inline ShaarReplyRegistry &ShaarReplies() {
-  static ShaarReplyRegistry registry;
+  // Never destroyed: the process can end while a runtime still goes away on the main thread.
+  static ShaarReplyRegistry &registry = *new ShaarReplyRegistry;
   return registry;
 }
 

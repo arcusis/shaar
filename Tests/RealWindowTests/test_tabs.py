@@ -15,8 +15,10 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/real_window"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from desktop import Desktop
 import evidence
+from fake_desktop import fake_desktop
 import run as runner
 from browser import AddressLost
 import reduce_motion
@@ -40,7 +42,7 @@ class Pages:
 
 
 def make_case(directory, visible=None, **desktop):
-    app = mock.Mock(desktop=mock.Mock(spec=Desktop, **desktop), site=Pages(visible), pid=7)
+    app = mock.Mock(desktop=fake_desktop(**desktop), site=Pages(visible), pid=7)
     return steps.Case(app, evidence.Evidence(Path(directory)), "tabs")
 
 

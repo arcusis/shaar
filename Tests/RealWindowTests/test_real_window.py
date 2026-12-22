@@ -23,9 +23,11 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts/real_window"
 sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import desktop
-from desktop import REFUSALS, Desktop, DesktopError
+from desktop import REFUSALS, DesktopError
 import evidence
+from fake_desktop import fake_desktop
 import run as runner
 import select_runs
 import site_server
@@ -207,7 +209,7 @@ class PipReturnCasesTests(unittest.TestCase):
     def test_two_displays_records_not_tested_on_single_display_runner(self):
         with tempfile.TemporaryDirectory() as directory:
             ev = evidence.Evidence(Path(directory))
-            desktop = mock.Mock(spec=Desktop)
+            desktop = fake_desktop()
             desktop.session.return_value = {
                 "screens": [{"frame": {"x": 0, "y": 0, "width": 1024, "height": 768}, "scale": 1}],
             }
@@ -222,7 +224,7 @@ class PipReturnCasesTests(unittest.TestCase):
     def finder_departure(self, frontmost="Finder"):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        app = mock.Mock(info={"CFBundleName": "Shaar"}, desktop=mock.MagicMock(spec=Desktop))
+        app = mock.Mock(info={"CFBundleName": "Shaar"}, desktop=fake_desktop(mock.MagicMock))
         app.desktop.session.return_value = {"frontmostPID": 3, "frontmost": frontmost}
         app.floating_windows.return_value = []
         ev = evidence.Evidence(Path(directory.name))
@@ -313,7 +315,7 @@ class FloatingVideoTests(unittest.TestCase):
     def status(self, pixel, titles, covered=None, dock_from=None):
         with tempfile.TemporaryDirectory() as directory:
             ev = evidence.Evidence(Path(directory))
-            desktop = mock.Mock(spec=Desktop)
+            desktop = fake_desktop()
             def pixels(_, points):
                 behind_the_dock = dock_from is not None and points[0][1] >= dock_from
                 return [[108, 86, 72]] * 3 if behind_the_dock else [covered or pixel, pixel, pixel]
@@ -346,7 +348,7 @@ class FloatingVideoTests(unittest.TestCase):
     def above_dock(self, *tops):
         """The results for a video at this place, on the screen of a hosted runner."""
         with tempfile.TemporaryDirectory() as directory:
-            ev, app = evidence.Evidence(Path(directory)), mock.Mock(desktop=mock.Mock(spec=Desktop))
+            ev, app = evidence.Evidence(Path(directory)), mock.Mock(desktop=fake_desktop())
             app.desktop.visible_area.return_value = {"x": 0, "y": 31, "width": 1024, "height": 674}
             app.floating_windows.return_value = [{"frame": {**self.FRAME, "y": top}} for top in tops]
             departures.Departure(app, ev, "x", departures.VIDEO, False).check_above_dock("round 1")
@@ -364,7 +366,7 @@ class FloatingVideoTests(unittest.TestCase):
     def restarts(self, failed_check):
         """How often the repeated departure starts again when this check fails in both rounds."""
         with tempfile.TemporaryDirectory() as directory:
-            ev, app = evidence.Evidence(Path(directory)), mock.Mock(desktop=mock.Mock(spec=Desktop))
+            ev, app = evidence.Evidence(Path(directory)), mock.Mock(desktop=fake_desktop())
             departure = mock.Mock()
             departure.round.side_effect = lambda number, _: ev.check("x", f"{failed_check} (round {number})", False)
             with mock.patch.multiple(space_that_closes, ROUNDS=2, Departure=mock.Mock(return_value=departure)):
@@ -591,6 +593,16 @@ class ScenarioHelperTests(unittest.TestCase):
                         and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
                     with self.subTest(file=path.name, key=node.args[0].value):
                         self.assertIn(node.args[0].value, desktop.KEYS)
+
+    def test_the_fake_desktop_refuses_an_unknown_key(self):
+        """A scenario can take its key from a variable, which the test above does not see."""
+        place = (1, 2)
+        for method, arguments in (("key", ("nokey", "cmd")), ("keys", (("left", "nokey"), "cmd", 0)),
+                                  ("hold_control", ("tab", "nokey")), ("hold_command", ("nokey",)),
+                                  ("click_and_key", (*place, "nokey", "cmd")),
+                                  ("drag_then_key", (place, place, "nokey", "cmd"))):
+            with self.subTest(method=method), self.assertRaisesRegex(KeyError, "nokey"):
+                getattr(fake_desktop(), method)(*arguments)
 
     def test_permissions_expected_after_choice_and_cross_signature_helper(self):
         self.assertEqual(permissions.expected_after_choice("Not now", ["Not now", "Block", "Allow"]), ("prompt", True))

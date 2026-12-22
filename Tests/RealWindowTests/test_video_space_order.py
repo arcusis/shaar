@@ -15,8 +15,9 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/real_window"))
-from desktop import Desktop
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evidence
+from fake_desktop import fake_desktop
 from scenarios import departures, video_space_order
 import space_order
 
@@ -113,7 +114,7 @@ class ScenarioTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.evidence = evidence.Evidence(Path(directory.name))
-        self.desktop = mock.MagicMock(spec=Desktop)
+        self.desktop = fake_desktop(mock.MagicMock)
         self.desktop.windows.return_value = [{"owner": "WindowManager"}]
         self.browser = mock.Mock(desktop=self.desktop)
 

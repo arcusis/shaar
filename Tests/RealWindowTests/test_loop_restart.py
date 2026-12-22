@@ -15,9 +15,11 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/real_window"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from browser import BrowserError
 from desktop import Desktop, DesktopError
 import evidence
+from fake_desktop import fake_desktop
 from scenarios import departures, loop_restart
 
 NOW = 1000.0
@@ -34,7 +36,7 @@ class LoopRestartTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.evidence = evidence.Evidence(Path(directory.name))
-        self.desktop = mock.MagicMock(spec=Desktop)
+        self.desktop = fake_desktop(mock.MagicMock)
         self.browser = mock.Mock(desktop=self.desktop)
         self.departure = loop_restart.LoopDeparture(self.browser, self.evidence, "x", loop_restart.SHORT_CLIP, False)
         self.clock = 0.0

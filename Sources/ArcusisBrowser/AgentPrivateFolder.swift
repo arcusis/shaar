@@ -14,6 +14,17 @@
     case failed(errno: Int32)
   }
 
+  /// Holds other copies of Shaar off until it is closed. It also ends with the process.
+  struct AgentFolderLock: Sendable {
+    let file: FileHandle
+
+    func close() throws {
+      // Closing is not enough: a child process that is just being started still has a copy.
+      flock(file.fileDescriptor, LOCK_UN)
+      try file.close()
+    }
+  }
+
   /// An open folder of the user that nobody else can open. It never follows a link.
   final class AgentPrivateFolder {
     /// For a file that somebody else is just creating.
@@ -57,16 +68,15 @@
       try rename(draft, to: name)
     }
 
-    /// Holds other copies of Shaar off until the result is closed. The lock also ends with the
-    /// process. Any program of the user can hold it, so this waits only for a moment.
+    /// Any program of the user can hold the lock, so this waits only for a moment.
     /// What is in the file does not matter.
-    func lock(_ name: String, patience: Duration) throws -> FileHandle {
+    func lock(_ name: String, patience: Duration) throws -> AgentFolderLock {
       let end = ContinuousClock.now + patience
       while true {
         let file = try create(name, 0, maxBytes: .max)
         if flock(file.fileDescriptor, LOCK_EX | LOCK_NB) == 0 {
           // Somebody could have deleted the file meanwhile. Its lock would hold nobody off.
-          if isStill(name, file) { return file }
+          if isStill(name, file) { return AgentFolderLock(file: file) }
         } else if errno != EWOULDBLOCK, errno != EINTR {
           throw AgentPrivateFolderError.failed(errno: errno)
         }

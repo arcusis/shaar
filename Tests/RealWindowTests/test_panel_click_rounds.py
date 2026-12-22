@@ -15,8 +15,10 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/real_window"))
-from desktop import ClickNotCounted, Desktop
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from desktop import ClickNotCounted
 import evidence
+from fake_desktop import fake_desktop
 from scenarios import command_panel_clicks as clicks
 from scenarios import panel_click_rounds
 from site_server import Site
@@ -51,7 +53,7 @@ class ClickTests(unittest.TestCase):
         self.site.reports, self.site.changed = [], threading.Condition()
         self.page, self.panel_open = Page(self.site), False
         self.page.report("load")
-        self.desktop = mock.Mock(spec=Desktop)
+        self.desktop = fake_desktop()
         self.desktop.button_down.return_value = False
         app = mock.Mock(desktop=self.desktop, site=self.site)
         app.keyboard_state.return_value = {"active": True}

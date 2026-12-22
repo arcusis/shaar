@@ -14,10 +14,11 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "real_window"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from browser import BrowserError
 import evidence
-from desktop import Desktop
+from fake_desktop import fake_desktop
 from scenarios import links_and_mini_windows, open_from_other_apps, page_keyboard, setup_clicks, tab_order
 import steps
 
@@ -30,7 +31,7 @@ class FixCaseTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.enterContext(mock.patch("time.sleep"))
-        app = mock.Mock(desktop=mock.Mock(spec=Desktop), pid=7)
+        app = mock.Mock(desktop=fake_desktop(), pid=7)
         self.case = steps.Case(app, evidence.Evidence(Path(directory.name)), "case")
         self.case.look = self.case.shoot = mock.Mock(return_value=Path("picture.png"))
 

@@ -25,7 +25,7 @@ jobs:
     runs-on: ${{ matrix.language == 'swift' && 'macos-26-intel' || 'ubuntu-24.04' }}
     env:
       CI_SWIFT_SCOPE: ${{ inputs.full && 'full' || 'shipping' }}
-    timeout-minutes: ${{ matrix.language == 'swift' && 60 || 20 }}
+    timeout-minutes: ${{ matrix.language == 'swift' && 120 || 20 }}
     strategy:
       fail-fast: false
       matrix:

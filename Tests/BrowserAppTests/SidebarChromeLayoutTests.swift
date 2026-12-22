@@ -304,7 +304,7 @@ final class SidebarChromeLayoutTests: XCTestCase {
     for (phase, tabID) in [("initial-restored-last", lastTab.id)] {
       guard
         await mounted.waitUntil({
-          isVisible(measurements.ordinaryRevealFrames, selectedID: tabID)
+          isVisible(onScreen(measurements, in: mounted), selectedID: tabID)
         })
       else {
         try recordRevealFailure(root: root, phase: "ordinary-initial-restored-last")
@@ -320,8 +320,8 @@ final class SidebarChromeLayoutTests: XCTestCase {
     store.perform(.tab(space: spaceID, tab: firstTab.id))
     guard
       await mounted.waitUntil({
-        isVisible(measurements.ordinaryRevealFrames, selectedID: firstTab.id)
-          && measurements.ordinaryRevealFrames.selected.minY < 100
+        isVisible(onScreen(measurements, in: mounted), selectedID: firstTab.id)
+          && onScreen(measurements, in: mounted).selected.minY < 100
       })
     else {
       try recordRevealFailure(root: root, phase: "ordinary-programmatic-first")
@@ -337,8 +337,8 @@ final class SidebarChromeLayoutTests: XCTestCase {
     store.perform(.tab(space: spaceID, tab: lastTab.id))
     guard
       await mounted.waitUntil({
-        isVisible(measurements.ordinaryRevealFrames, selectedID: lastTab.id)
-          && measurements.ordinaryRevealFrames.selected.minY > 0
+        isVisible(onScreen(measurements, in: mounted), selectedID: lastTab.id)
+          && onScreen(measurements, in: mounted).selected.minY > 0
       })
     else {
       try recordRevealFailure(root: root, phase: "ordinary-programmatic-last")
@@ -495,6 +495,15 @@ final class SidebarChromeLayoutTests: XCTestCase {
 
   private func stableID(_ value: Int) -> UUID {
     UUID(uuidString: String(format: "30000000-0000-0000-0000-%012d", value))!
+  }
+
+  /// The row reports its place in the list, wherever the list stands.
+  private func onScreen(
+    _ measurements: CaptureMeasurements, in mounted: MountedChromeSidebar
+  ) -> SidebarRevealFrames {
+    var frames = measurements.ordinaryRevealFrames
+    frames.selected.origin.y -= mounted.scrollView?.contentView.bounds.minY ?? 0
+    return frames
   }
 
   private func isVisible(_ frames: SidebarRevealFrames, selectedID: UUID) -> Bool {

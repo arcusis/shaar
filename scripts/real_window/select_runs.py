@@ -60,11 +60,14 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("loop_restart", ("jumping_clip", "loop_restart")),
     ("intermittent", ("intermittent_rounds",)),
     ("popup_blank_repeats", ("popup_blank_repeats",)),
+    ("panel_click_rounds", ("panel_click_rounds",)),
 )
 
 # These test what a newer engine brings. A run of all scenarios leaves them out until pin.json names that
 # engine. A release run never does.
 NEEDS_ENGINE = {"clear_history": 71, "clear_site_data": 71, "own_fullscreen_window": 71}
+# These measure how often something rare happens. No run of all scenarios has them, also no release run.
+ONLY_BY_NAME = {"panel_click_rounds"}
 
 
 def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:
@@ -78,7 +81,7 @@ def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:
 
 def default_scenarios(existing: set[str], engine: int | None) -> list[str]:
     """Everything that this engine can show. One that is left out still runs when it is named."""
-    return sorted(name for name in existing if (engine or 0) >= NEEDS_ENGINE.get(name, 0))
+    return sorted(name for name in existing - ONLY_BY_NAME if (engine or 0) >= NEEDS_ENGINE.get(name, 0))
 
 
 def shards_for(selected: list[str], available: set[str]) -> list[dict[str, str]]:
@@ -142,13 +145,14 @@ def main() -> None:
         selected = scenarios_for(changed_paths(options.base), existing)
     else:
         selected = []
-    everything = sorted(existing) if release else default_scenarios(existing, engine_number(engine_tag(ENGINE_PIN)))
+    complete = existing - ONLY_BY_NAME
+    everything = sorted(complete) if release else default_scenarios(existing, engine_number(engine_tag(ENGINE_PIN)))
     scenarios = selected or everything
     shards = shards_for(scenarios, existing)
-    if left_out := sorted(existing - set(scenarios)) if not selected else []:
+    if left_out := sorted(complete - set(scenarios)) if not selected else []:
         print(f"::notice::Not run, because the pinned engine is too old: {', '.join(left_out)}")
     chosen = ",".join(selected)
-    full_run = not selected or set(selected) == existing
+    full_run = not selected or set(selected) >= complete
     runner = runner_for(options.runner)
     builds = [options.build] if options.build not in ("", "both") else list(json.loads(BUILDS.read_text()))
     lines = [

@@ -187,24 +187,61 @@ func move(to target: CGPoint) throws {
 /// How often macOS counted the left button going down and up since login. The count of the session
 /// includes events that reached it, so a click that does not raise it never arrived.
 func clickCounts() -> [String: [String: UInt32]] {
-  func counts(_ state: CGEventSourceStateID) -> [String: UInt32] {
-    [
-      "down": CGEventSource.counterForEventType(state, eventType: .leftMouseDown),
-      "up": CGEventSource.counterForEventType(state, eventType: .leftMouseUp),
-    ]
-  }
-  return ["hid": counts(.hidSystemState), "combined": counts(.combinedSessionState)]
+  ["hid": clickCounts(.hidSystemState), "combined": clickCounts(.combinedSessionState)]
 }
 
-func click(_ point: CGPoint, count: Int) throws {
+func clickCounts(_ state: CGEventSourceStateID) -> [String: UInt32] {
+  [
+    "down": CGEventSource.counterForEventType(state, eventType: .leftMouseDown),
+    "up": CGEventSource.counterForEventType(state, eventType: .leftMouseUp),
+  ]
+}
+
+/// Notes when each press ("down") and release ("up") was posted, and how many of them macOS counted.
+/// Take one when the pointer is in place, right before the press.
+final class ButtonRecord {
+  private let before = clickCounts(.hidSystemState)
+  private var posted: [String: [Double]] = ["down": [], "up": []]
+
+  func post(_ type: CGEventType, _ point: CGPoint, clicks: Int64 = 1) throws {
+    try mouse(type, point, clicks: clicks)
+    posted[type == .leftMouseDown ? "down" : "up"]?.append(Date().timeIntervalSince1970)
+  }
+
+  /// Waits up to one second for the counts, and no longer than they need.
+  func finish() -> [String: Any] {
+    let deadline = Date().addingTimeInterval(1)
+    while !everythingCounted, Date() < deadline { usleep(10_000) }
+    return ["down": counted("down"), "up": counted("up"), "posted": posted]
+  }
+
+  private var everythingCounted: Bool {
+    posted.allSatisfy { counted($0.key) >= $0.value.count }
+  }
+
+  private func counted(_ part: String) -> Int {
+    Int(clickCounts(.hidSystemState)[part, default: 0] &- before[part, default: 0])
+  }
+}
+
+func click(_ point: CGPoint, count: Int) throws -> [String: Any] {
   try move(to: point)
   usleep(80_000)
+  let record = ButtonRecord()
   for number in 1...count {
-    try mouse(.leftMouseDown, point, clicks: Int64(number))
+    try record.post(.leftMouseDown, point, clicks: Int64(number))
     usleep(60_000)
-    try mouse(.leftMouseUp, point, clicks: Int64(number))
+    try record.post(.leftMouseUp, point, clicks: Int64(number))
     usleep(90_000)
   }
+  return record.finish()
+}
+
+/// Lets go of the button where the pointer is.
+func release() throws -> [String: Any] {
+  let record = ButtonRecord()
+  try record.post(.leftMouseUp, CGEvent(source: nil)?.location ?? .zero)
+  return record.finish()
 }
 
 /// Waits with the pointer in place until a line arrives. Without one, it does not click.
@@ -836,8 +873,10 @@ func run(_ arguments: [String]) throws {
   case ("spaces", 1): try printJSON(spaceList())
   case ("move", 3): try move(to: CGPoint(x: number(arguments[1]), y: number(arguments[2])))
   case ("click", 4):
-    try click(
-      CGPoint(x: number(arguments[1]), y: number(arguments[2])), count: Int(number(arguments[3])))
+    try printJSON(
+      click(
+        CGPoint(x: number(arguments[1]), y: number(arguments[2])), count: Int(number(arguments[3])))
+    )
   case ("click-when-told", 3):
     try clickWhenTold(CGPoint(x: number(arguments[1]), y: number(arguments[2])))
   case ("right-click", 3):
@@ -853,7 +892,7 @@ func run(_ arguments: [String]) throws {
   case ("click-counts", 1):
     try printJSON(clickCounts())
   case ("release", 1):
-    try mouse(.leftMouseUp, CGEvent(source: nil)?.location ?? .zero)
+    try printJSON(release())
   case ("drag", 5):
     try drag(
       from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),

@@ -14,7 +14,7 @@ import subprocess
 import time
 
 from browser import Browser, BrowserError
-from desktop import PROMPT_OWNERS, DesktopError, center, wait_until, walk
+from desktop import PROMPT_OWNERS, ClickNotCounted, DesktopError, center, wait_until, walk
 from evidence import Evidence
 
 
@@ -44,6 +44,13 @@ class Case:
 
     def not_tested(self, name: str, reason: object) -> None:
         self.evidence.not_tested(self.name, name, reason)
+
+    def stopped(self, error: Exception) -> None:
+        name = "the case runs to its end"
+        if isinstance(error, ClickNotCounted):
+            self.not_tested(name, str(error))
+        else:
+            self.check(name, False, str(error))
 
     def path(self, file: str) -> Path:
         return self.evidence.path(self.name, file)
@@ -111,7 +118,7 @@ def run_cases(browser: Browser, evidence: Evidence, cases: dict[str, Callable[[C
             action(case)
         except (BrowserError, DesktopError, subprocess.SubprocessError) as error:
             case.look("stopped")
-            case.check("the case runs to its end", False, str(error))
+            case.stopped(error)
             case.recover()
         finally:
             try:

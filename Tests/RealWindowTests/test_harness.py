@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -174,6 +175,43 @@ class SiteTests(unittest.TestCase):
         for page in pages:
             with self.subTest(page=page.name):
                 self.assertIn('src="/report.js"', page.read_text(encoding="utf-8"))
+
+
+class PageNameTests(unittest.TestCase):
+    """Two scripts of a page share their names. A page that declares one of report.js again does not run at all."""
+
+    PAGES = ROOT / "Tests/RealWindowTests/pages"
+    # The names between the keyword and the value: one, or several in brackets.
+    DECLARED = re.compile(r"\b(?:const|let|var|class|function)\s+(\w+|[{\[][^=]*[}\]])")
+
+    def names(self, script):
+        code = re.sub(r"(?m)^\s*//.*$", "", script)
+        return {name for found in self.DECLARED.findall(code) for name in re.findall(r"\w+", found)}
+
+    def shared_names(self, report):
+        """What report.js declares for the whole page. In a block, a function or a loop the line starts otherwise."""
+        return self.names("\n".join(line for line in report.splitlines() if self.DECLARED.match(line)))
+
+    def test_no_page_declares_a_name_of_the_report_script(self):
+        shared = self.shared_names((self.PAGES / "report.js").read_text(encoding="utf-8"))
+        self.assertEqual(shared, {"pageName", "box", "pageState", "report"})
+        scripts = [path for path in self.PAGES.iterdir() if path.suffix in (".html", ".js")]
+        # A worker has its own names.
+        for path in sorted(set(scripts) - {self.PAGES / "report.js", self.PAGES / "notifications-worker.js"}):
+            with self.subTest(page=path.name):
+                self.assertEqual(self.names(path.read_text(encoding="utf-8")) & shared, set())
+
+    def test_no_function_stands_in_a_block_of_the_report_script(self):
+        """The whole page would know its name, unlike that of a const."""
+        report = (self.PAGES / "report.js").read_text(encoding="utf-8")
+        self.assertNotRegex(report, r"(?m)^[ \t]+(?:async )?function\b")
+
+    def test_every_way_to_declare_a_name_is_found(self):
+        for script in ("const count = 1;", "let count;", "function count() {}", "class count {}",
+                       "const { other, count } = page;", "var [count] = list;"):
+            with self.subTest(script=script):
+                self.assertIn("count", self.names(script))
+        self.assertEqual(self.names("// const count\ncount(); report.count = 1; for (const type of []) {}"), {"type"})
 
 
 class PrintedPageTests(unittest.TestCase):

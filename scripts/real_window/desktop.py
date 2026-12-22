@@ -33,6 +33,10 @@ class DesktopError(RuntimeError):
     """macOS refused the request, so nothing can be concluded about the app."""
 
 
+class ClickNotCounted(DesktopError):
+    """macOS took a click of the test tool not even the second time. That is no failure of the app."""
+
+
 def require_hosted_runner() -> None:
     """Settings of macOS may change on a Mac that is deleted after the run, and on no other."""
     if os.environ.get("GITHUB_ACTIONS") != "true":
@@ -83,6 +87,7 @@ class Desktop:
     def __init__(self, build_directory: Path):
         build_directory.mkdir(parents=True, exist_ok=True)
         self.helper = build_directory / "desktop"
+        self.lost_clicks: list[dict] = []  # What macOS did not count at first, from the start of the job.
         subprocess.run(["swiftc", "-O", "-swift-version", "5", "-o", self.helper, HELPER_SOURCE], check=True)
 
     def before_key(self) -> None:
@@ -131,8 +136,26 @@ class Desktop:
         """Windows on screen, front to back."""
         return [item for item in self.call("windows") if pid is None or item["pid"] == pid]
 
-    def click(self, x: float, y: float, count: int = 1) -> None:
-        self.call("click", x, y, count)
+    def click(self, x: float, y: float, count: int = 1) -> dict:
+        """Repeats once what macOS did not count, and says what that was.
+
+        A press that macOS counted is never repeated, so a click that the app ignores stays ignored.
+        """
+        known = len(self.lost_clicks)
+        counted = self.call("click", x, y, count)
+        if not counted["down"]:
+            counted = self.repeat("the whole click", counted, "click", x, y, count)
+        if counted["up"] < counted["down"]:
+            again = self.repeat("the release", counted, "release")
+            counted = counted | {"up": counted["up"] + again["up"]}
+        if min(counted["down"], counted["up"]) < count:
+            raise ClickNotCounted(f"macOS did not count a click at {x:.0f}, {y:.0f}: {counted}")
+        return counted | {"lost at first": [item["lost"] for item in self.lost_clicks[known:]]}
+
+    def repeat(self, lost: str, counted: dict, *arguments: object) -> dict:
+        again = self.call(*arguments)
+        self.lost_clicks.append({"lost": lost, **counted, "repeated": again})
+        return again
 
     @contextlib.contextmanager
     def prepared_click(self, x: float, y: float) -> Iterator[Callable]:
@@ -165,9 +188,9 @@ class Desktop:
         self.call("move", x, y)
 
     def counted_click(self, control: str, x: float, y: float) -> dict:
-        """One click, with what macOS counted around it and whether it holds the button afterwards."""
+        """One click that is never repeated, with what macOS counted and whether it holds the button afterwards."""
         before = self.call("click-counts")
-        self.click(x, y)
+        self.call("click", x, y, 1)
         return {"control": control, "before": before, "after": self.call("click-counts"),
                 "buttonDown": self.button_down()}
 

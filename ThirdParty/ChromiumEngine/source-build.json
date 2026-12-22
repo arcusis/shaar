@@ -773,6 +773,10 @@
       "sha256": "dca89517bbc33a990314090516bd6156f4db67c3633026709fe818b5c53002f6"
     },
     {
+      "file": "ThirdParty/ChromiumEngine/patches/0194-shaar-install-declined-abi.patch",
+      "sha256": "48bf455b7c5a5f3050da8c4ab899ebcec0bb5228c6bc8634371cc52be5b26940"
+    },
+    {
       "file": "ThirdParty/ChromiumEngine/patches/0198-shaar-page-visibility-owner.patch",
       "sha256": "65c94408cedd4fb5c1c92a9bba8f06a67f1be7a926841479e033c98945a75dc1"
     }

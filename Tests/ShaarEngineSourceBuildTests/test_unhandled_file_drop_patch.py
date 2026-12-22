@@ -51,6 +51,8 @@ def reconstruct_patched_layer(directory: Path) -> None:
                 capture_output=True,
                 text=True,
             )
+        if entry["file"] == PATCH_REL:
+            break
 
 
 class UnhandledFileDropPatchTests(unittest.TestCase):

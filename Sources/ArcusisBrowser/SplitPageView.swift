@@ -401,9 +401,7 @@ final class SplitPaneFocusView: NSView {
       guard window.attachedSheet == nil,
         let hit = window.contentView?.hitTest(event.locationInWindow)
       else { return event }
-      self.focusAfterPress(
-        on: hit,
-        ordinaryClick: event.type == .leftMouseDown && !event.modifierFlags.contains(.control))
+      self.focusAfterPress(on: hit, ordinaryClick: event.isOrdinaryPress)
       return event
     }
   }

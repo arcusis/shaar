@@ -4,6 +4,11 @@
 
 import AppKit
 
+extension NSEvent {
+  /// A left press that does not open a menu, as a Control-click does.
+  var isOrdinaryPress: Bool { type == .leftMouseDown && !modifierFlags.contains(.control) }
+}
+
 /// Runs an action once the left mouse button is up and the click has reached its view.
 @MainActor
 final class MouseReleaseWait {

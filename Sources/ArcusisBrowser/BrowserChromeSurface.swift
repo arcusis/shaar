@@ -99,7 +99,9 @@ struct BrowserChromeSurface: View {
         .frame(minWidth: 8, maxWidth: .infinity, maxHeight: .infinity)
       if store.selectedSplit == nil {
         PageAddressField(store: store)
-          .frame(maxWidth: 520)
+          .frame(maxWidth: 520, maxHeight: .infinity)
+          // The space around a short address moves the window too.
+          .background { WindowDragRegion() }
           .layoutPriority(1)
         WindowDragRegion()
           .frame(minWidth: 8, maxWidth: .infinity, maxHeight: .infinity)

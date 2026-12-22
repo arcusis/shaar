@@ -8,7 +8,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 
 - `core`: `fullscreen`, `fullscreen_trace`, `launch`, `windows`, `public_sites`
 - `prompts`: `dialogs`, `payments`, `notifications`, `permissions`, `screen_sharing` (`notifications` runs before `permissions`; `screen_sharing` runs last because it restarts `tccd`)
-- `state`: `session`, `profiles`, `private_windows`, `extensions`
+- `state`: `session`, `profiles`, `private_windows`, `extensions`, `clear_history`
 - `updates`: `update`, `update_window`, `upgrade_retention` (isolated because update cases swap the app bundle)
 - `files`: `upload`, `finder_drops`, `downloads`, `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media`, `sidebar_order` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
 - `opening`: `finder_open_with`, `open_from_other_apps` (the second one makes Shaar the default browser, so it runs last)
@@ -89,6 +89,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `private_output` | #4098 | Print and Save Page As are off. |
 | `page_menu` | #4076 | The menu of a page lists View Page Source, and View Frame Source inside a frame. |
 | `bluetooth_question` | #3983 | macOS asks for Bluetooth while a page loads. |
+| `clear_history` | #4121 | Settings says that the history could not be cleared, and the Library still lists every page. The local file of the second case does not open (#4030). |
 | `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |
 | `departures`, `space_that_closes`, `pip_return_cases`, `floating_video_cases` | #4039 | After some returns the floating video stays open. This is rare. The video floats behind a sheet and when only Finder is active, and does not float for a mini window. |
 | `popup_blank_repeats` | #4093 | Some pop-ups count as hidden while they are in front, and a few stay white. |

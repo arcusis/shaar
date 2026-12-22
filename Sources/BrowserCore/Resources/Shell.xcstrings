@@ -2,6 +2,9 @@
   "sourceLanguage": "en",
   "strings": {
     "Scroll to the end before you allow this.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Scroll to the end before you allow this."}},"he":{"stringUnit":{"state":"translated","value":"יש לגלול עד הסוף לפני האישור."}}}},
+    "Show Page": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Show Page"}},"he":{"stringUnit":{"state":"translated","value":"הצגת הדף"}}}},
+    "Show the page before you allow this.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Show the page before you allow this."}},"he":{"stringUnit":{"state":"translated","value":"יש להציג את הדף לפני האישור."}}}},
+    "This question hides the page. Move it aside, make the window of the page smaller, or leave full screen.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This question hides the page. Move it aside, make the window of the page smaller, or leave full screen."}},"he":{"stringUnit":{"state":"translated","value":"השאלה מסתירה את הדף. יש להזיז אותה הצידה, להקטין את חלון הדף או לצאת ממסך מלא."}}}},
     "What it may do": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"What it may do"}},"he":{"stringUnit":{"state":"translated","value":"מה מותר"}}}},
     "For how long": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"For how long"}},"he":{"stringUnit":{"state":"translated","value":"לכמה זמן"}}}},
     "Details": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Details"}},"he":{"stringUnit":{"state":"translated","value":"פרטים"}}}},

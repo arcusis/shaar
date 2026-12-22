@@ -73,16 +73,22 @@
 
     let model: AgentApprovalModel
     let window: NSWindow
+    private let page: AgentQuestionPage?
     private let app: AgentQuestionApp
     private let notifications: NotificationCenter
     private var observers: [NSObjectProtocol] = []
     private var isPresented = false
     private var isEndInSight = false
     private var wasEndSeen = false
+    private var wasPageSeen = false
+    private var askedForPage = false
+    private var watch: Task<Void, Never>?
     private var contentHeight: CGFloat = 0
 
+    /// - Parameter page: Without it, a question that needs a page can only be answered with no.
     init(
       request: AgentApprovalRequest,
+      page: AgentQuestionPage?,
       texts: AgentApprovalTexts = AgentApprovalTexts(),
       app: AgentQuestionApp = .live,
       now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
@@ -94,6 +100,7 @@
         styleMask: [.titled, .closable], backing: .buffered, defer: true)
       model = AgentApprovalModel(request: request, now: now)
       window = panel
+      self.page = page
       self.app = app
       self.notifications = notifications
       super.init()
@@ -124,6 +131,7 @@
       window.contentView = NSHostingView(
         rootView: AgentApprovalView(
           model: model, texts: texts, onAllow: { [weak self] in self?.allow() },
+          onShowPage: { [weak self] in self?.showPage() },
           onHeightChange: { [weak self] in self?.fit(to: $0) },
           onEndInSight: { [weak self] in self?.scrolled(isEndInSight: $0) }
         ))
@@ -140,6 +148,7 @@
       observe(NSApplication.didBecomeActiveNotification) { $0.present() }
       observe(NSApplication.didChangeScreenParametersNotification) { $0.returnToScreen() }
       AgentWaitingQuestions.add(self, app.mark)
+      if page != nil { watch = watchPage() }
       app.isActive() ? present() : app.requestAttention()
     }
 
@@ -165,6 +174,7 @@
       AgentWaitingQuestions.remove(self, app.mark)
       observers.forEach(notifications.removeObserver)
       observers = []
+      watch?.cancel()
       window.delegate = nil
       window.orderOut(nil)
     }
@@ -206,6 +216,7 @@
 
     /// Looks at the window again. "Allow" depends on what is true now, not on what was announced.
     func update() {
+      guard page?.isUnchanged() != false else { return model.endBecausePageChanged() }
       model.update(obstacle)
     }
 
@@ -214,7 +225,54 @@
       guard let screen = app.screen(window), screen.contains(window.frame) else {
         return .notInFullView
       }
-      return isEndSeen ? nil : .endNotSeen
+      return isEndSeen ? pageObstacle : .endNotSeen
+    }
+
+    // MARK: - The page
+
+    /// The page has to be seen once while the question is in front, and not under the question. If
+    /// it changes after that, the question is void.
+    private var pageObstacle: AgentApprovalModel.Obstacle? {
+      guard model.request.needsPage, !wasPageSeen else { return nil }
+      guard let page, page.window() != nil, page.isOnScreen() else { return .pageNotSeen }
+      guard !hides(page) else { return askedForPage ? .pageHidden : .pageNotSeen }
+      wasPageSeen = true
+      return nil
+    }
+
+    private func hides(_ page: AgentQuestionPage) -> Bool {
+      page.window()?.frame.intersects(window.frame) == true
+    }
+
+    /// The page does not say when it appears or changes.
+    private func watchPage() -> Task<Void, Never> {
+      Task { [weak self] in
+        while !Task.isCancelled {
+          try? await Task.sleep(for: .milliseconds(200))
+          self?.update()
+        }
+      }
+    }
+
+    /// The only thing that selects a tab, scrolls, or moves the window of a page.
+    func showPage() {
+      update()
+      guard model.decision == nil, let page else { return }
+      askedForPage = true
+      page.show()
+      if hides(page) { moveAside(page) }
+      update()
+    }
+
+    private func moveAside(_ page: AgentQuestionPage) {
+      // Nothing can stand beside a window in full screen, and its size belongs to macOS.
+      guard let pageWindow = page.window(), !pageWindow.styleMask.contains(.fullScreen),
+        let screen = app.screen(pageWindow)
+      else { return }
+      let frames = AgentQuestionPage.sideBySide(
+        question: window.frame, page: pageWindow.frame, in: screen, margin: Self.margin)
+      if frames.page != pageWindow.frame { pageWindow.setFrame(frames.page, display: true) }
+      window.setFrame(frames.question, display: true)
     }
 
     /// Somebody who saw three of fifty files did not see the question. Its end has to be in sight

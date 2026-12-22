@@ -31,11 +31,18 @@
     private(set) var appearances = 0
     private(set) var marks: [Int] = []
     private(set) var decisions: [AgentApprovalDecision] = []
+    private let page: AgentTestPage?
     private(set) var controller: AgentApprovalWindowController!
 
-    init(_ request: AgentApprovalRequest, language: BrowserLanguage = .english) {
+    init(
+      _ request: AgentApprovalRequest,
+      page: AgentTestPage? = AgentTestPage(isOnScreen: true),
+      language: BrowserLanguage = .english
+    ) {
+      self.page = page
       controller = AgentApprovalWindowController(
-        request: request, texts: AgentApprovalTexts(language: language), app: app,
+        request: request, page: page?.closures, texts: AgentApprovalTexts(language: language),
+        app: app,
         now: { [clock] in clock.now }, notifications: notifications,
         onDecision: { [weak self] in self?.decisions.append($0) })
     }
@@ -261,7 +268,8 @@
       let app = AgentTestQuestion(.action(Samples.action())).app
       autoreleasepool {
         let controller = AgentApprovalWindowController(
-          request: .action(Samples.action()), app: app, onDecision: { decisions.append($0) })
+          request: .action(Samples.action()), page: nil, app: app,
+          onDecision: { decisions.append($0) })
         #expect(controller.model.decision == nil)
       }
       #expect(decisions == [.withdrawn])
@@ -442,12 +450,19 @@
     func pictures() throws {
       let folder = URL(
         fileURLWithPath: ProcessInfo.processInfo.environment["SHAAR_APPROVAL_CAPTURE"] ?? "")
-      for (name, request) in Samples.pictures {
+      let whole = AgentTestPage(
+        isOnScreen: false, frame: NSRect(x: 0, y: 0, width: 1_440, height: 900))
+      whole.window.isInFullScreen = true
+      let pages = ["11-show-page": AgentTestPage(isOnScreen: false), "12-full-screen": whole]
+      let waiting = pages.keys.sorted().map { ($0, AgentApprovalRequest.action(Samples.action())) }
+      for (name, request) in Samples.pictures + waiting {
         for language in [BrowserLanguage.english, .hebrew] {
           for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let question = AgentTestQuestion(request, language: language)
+            let page = pages[name] ?? AgentTestPage(isOnScreen: true)
+            let question = AgentTestQuestion(request, page: page, language: language)
             question.window.appearance = NSAppearance(named: appearance)
             question.controller.show()
+            if page === whole { question.controller.showPage() }
             question.pass()
             question.layOut()
             question.layOut()

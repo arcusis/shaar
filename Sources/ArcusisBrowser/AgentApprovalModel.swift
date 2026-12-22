@@ -18,6 +18,9 @@
       case notInFront
       case notInFullView
       case endNotSeen
+      case pageNotSeen
+      /// "Show Page" could not place the question beside the page. The user has to do it.
+      case pageHidden
     }
 
     static let readingTime = Duration.seconds(AgentProtocolConstants.approvalArmingDelaySeconds)
@@ -123,6 +126,7 @@
     func deny() { finish(.denied) }
     /// Not an answer of the user, so it is no yes, and it does not count as a no either.
     func withdraw() { finish(.withdrawn) }
+    func endBecausePageChanged() { finish(.pageChanged) }
 
     func takeOver() {
       guard case .action(let request) = request, request.allowsTakeOver else { return }

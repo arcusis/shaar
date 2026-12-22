@@ -12,6 +12,7 @@
     @Bindable var model: AgentApprovalModel
     let texts: AgentApprovalTexts
     let onAllow: () -> Void
+    let onShowPage: () -> Void
     /// The height that shows everything without scrolling.
     let onHeightChange: (CGFloat) -> Void
     let onEndInSight: (Bool) -> Void
@@ -56,7 +57,8 @@
           AgentInitialQuestion(
             request: request, texts: texts, level: $model.level, lifetime: $model.lifetime)
         case .action(let request):
-          AgentActionQuestion(request: request, texts: texts, onTakeOver: model.takeOver)
+          AgentActionQuestion(
+            request: request, texts: texts, onShowPage: onShowPage, onTakeOver: model.takeOver)
         }
         if let denials = texts.earlierDenials(model.request.consecutiveDenials) {
           AgentNote(text: denials, symbol: "hand.raised.fill")
@@ -182,6 +184,7 @@
   private struct AgentActionQuestion: View {
     let request: AgentSensitiveActionRequest
     let texts: AgentApprovalTexts
+    let onShowPage: () -> Void
     let onTakeOver: () -> Void
 
     var body: some View {
@@ -227,7 +230,12 @@
       if let title = request.tabTitle {
         Text(texts.tab(title)).font(.callout).foregroundStyle(.secondary)
       }
-      if request.allowsTakeOver { Button(texts.takeOver, action: onTakeOver) }
+      if request.needsPage || request.allowsTakeOver {
+        HStack(spacing: 8) {
+          if request.needsPage { Button(texts.showPage, action: onShowPage) }
+          if request.allowsTakeOver { Button(texts.takeOver, action: onTakeOver) }
+        }
+      }
     }
 
     private var hasContent: Bool {

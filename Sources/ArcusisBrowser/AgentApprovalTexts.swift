@@ -288,6 +288,7 @@
     var levels: String { ShellL10n.string("What it may do", language: language) }
     var lifetimes: String { ShellL10n.string("For how long", language: language) }
     var details: String { ShellL10n.string("Details", language: language) }
+    var showPage: String { ShellL10n.string("Show Page", language: language) }
     var takeOver: String { ShellL10n.string("Take Over", language: language) }
     var dontAllow: String { ShellL10n.string("Don't Allow", language: language) }
 
@@ -310,6 +311,12 @@
         ShellL10n.string("Move this window so that you can see all of it.", language: language)
       case .endNotSeen:
         ShellL10n.string("Scroll to the end before you allow this.", language: language)
+      case .pageNotSeen:
+        ShellL10n.string("Show the page before you allow this.", language: language)
+      case .pageHidden:
+        ShellL10n.string(
+          "This question hides the page. Move it aside, make the window of the page smaller, or leave full screen.",
+          language: language)
       case .notInFront, nil:
         ShellL10n.string("Read this before you allow it.", language: language)
       }

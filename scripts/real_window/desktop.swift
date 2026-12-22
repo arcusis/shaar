@@ -281,6 +281,34 @@ func drag(from start: CGPoint, to target: CGPoint, waitForRelease: Bool = false)
   try mouse(.leftMouseUp, target)
 }
 
+/// Presses the key a moment after the drop, faster than two calls of this tool can. Gives the time of
+/// both, on the clock that Python calls monotonic.
+func drag(
+  from start: CGPoint, to target: CGPoint, thenKey code: CGKeyCode, flags: CGEventFlags
+) throws -> [String: Double] {
+  try drag(from: start, to: target)
+  let released = ProcessInfo.processInfo.systemUptime
+  usleep(100_000)
+  let pressed = ProcessInfo.processInfo.systemUptime
+  try pressKey(code, flags: flags)
+  return ["released": released, "pressed": pressed]
+}
+
+/// Notes every 50 ms for one second after the drop which of these buttons are selected.
+func drag(
+  from start: CGPoint, to target: CGPoint, watching labels: [String], of pid: pid_t
+) throws -> [String: Any] {
+  let watch = SelectionWatch(pid: pid, labels: labels)
+  try drag(from: start, to: target)
+  let released = ProcessInfo.processInfo.systemUptime
+  let samples = (0...20).map { number in
+    let wait = released + Double(number) * 0.05 - ProcessInfo.processInfo.systemUptime
+    if wait > 0 { usleep(UInt32(wait * 1_000_000)) }
+    return watch.sample(since: released)
+  }
+  return ["released": released, "samples": samples]
+}
+
 /// Turns the wheel over a point. A negative amount moves down the page.
 func scroll(at point: CGPoint, pixels amount: Int) throws {
   try move(to: point)
@@ -405,6 +433,47 @@ func describe(_ element: AXUIElement) -> [String: Any] {
   }
   if let rect = frame(of: element) { result["frame"] = rectangle(rect) }
   return result
+}
+
+/// Reads whether buttons are selected without going through all of the app's elements each time.
+final class SelectionWatch {
+  private let application: AXUIElement
+  private var buttons: [String: AXUIElement] = [:]
+  private let labels: [String]
+
+  init(pid: pid_t, labels: [String]) {
+    application = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(application, 5)
+    self.labels = labels
+    for label in labels { buttons[label] = find(label) }
+  }
+
+  /// Both times are in ms. They are far apart when the app was busy.
+  func sample(since start: TimeInterval) -> [String: Any] {
+    func now() -> Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
+    let asked = now()
+    let found = labels.filter { label in
+      if !isButton(buttons[label], label) { buttons[label] = find(label) }
+      return buttons[label] != nil
+    }
+    let selected = found.filter { attribute(buttons[$0]!, kAXSelectedAttribute) as? Bool == true }
+    return ["asked": asked, "answered": now(), "found": found, "selected": selected]
+  }
+
+  private func isButton(_ element: AXUIElement?, _ label: String) -> Bool {
+    guard let element else { return false }
+    return attribute(element, kAXDescriptionAttribute) as? String == label
+      && attribute(element, kAXRoleAttribute) as? String == kAXButtonRole
+  }
+
+  private func find(_ label: String) -> AXUIElement? {
+    var waiting = attribute(application, kAXWindowsAttribute) as? [AXUIElement] ?? []
+    while let element = waiting.popLast() {
+      if isButton(element, label) { return element }
+      waiting += attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+    }
+    return nil
+  }
 }
 
 /// The app's windows with this frame, front to back.
@@ -756,6 +825,18 @@ func run(_ arguments: [String]) throws {
     try drag(
       from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
       to: CGPoint(x: number(arguments[3]), y: number(arguments[4])), waitForRelease: true)
+  case ("drag-key", 7):
+    try printJSON(
+      drag(
+        from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
+        to: CGPoint(x: number(arguments[3]), y: number(arguments[4])),
+        thenKey: CGKeyCode(number(arguments[5])), flags: modifierFlags(arguments[6])))
+  case ("drag-watch", 7...):
+    try printJSON(
+      drag(
+        from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
+        to: CGPoint(x: number(arguments[3]), y: number(arguments[4])),
+        watching: Array(arguments.dropFirst(6)), of: process(arguments[5])))
   case ("scroll", 4):
     try scroll(
       at: CGPoint(x: number(arguments[1]), y: number(arguments[2])),

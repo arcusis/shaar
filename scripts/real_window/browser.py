@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import contextlib
 import os
 from pathlib import Path
@@ -73,9 +74,13 @@ class Browser:
         """Whether this build has the hidden setting. An older one ignores it without a word."""
         return name.encode() in (self.app / "Contents/MacOS" / self.info["CFBundleExecutable"]).read_bytes()
 
-    def launch(self) -> None:
+    def launch(self, start: Callable[[], object] | None = None) -> None:
+        """Starts the app as Finder does, or in the given way, and waits for its window."""
         self.window_id = None
-        subprocess.run(["open", "-a", self.app], check=True)
+        if start:
+            start()
+        else:
+            subprocess.run(["open", "-a", self.app], check=True)
         self.pid = wait_until(self.running, 30)
         if not self.pid or not wait_until(self.window, 60):
             raise BrowserError("The app showed no window")

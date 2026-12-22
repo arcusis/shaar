@@ -7,16 +7,17 @@
 0.3.4 uses up the first click: the panel closes and the button, link, page menu, selection and other
 pane do nothing. A click inside the panel and a click behind a sheet behave the same in 0.3.4.
 The first click in the other pane presses nothing in 0.3.4 without the panel either (#4114). The cases
-for the other pane without the panel therefore judge that repair alone.
+for the other pane without the panel therefore judge that repair alone. A drag does not start there at
+all in 0.3.4, so the cases about the moment after a drop are not tested with it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, wait_until
+from desktop import center, wait_until, walk
 from evidence import Evidence
 from scenarios.finder_drops import pane_address
 from steps import Case, app_nodes, run_cases, with_new_profile
@@ -26,6 +27,7 @@ PAGE, PRESS_PAGE = "controls", "panes"
 ROUNDS = 50
 PANES = ("pane-one", "pane-two")
 PANE_ROUNDS = 6  # Even, so that the last pane is clicked last.
+KEY_LIMIT = 200  # ms after a drop. Shaar may select the pane by itself from 250 ms on.
 SENTENCE = "The heron waits at the lock gate"
 POPUP_MENU_LAYER = 101
 
@@ -128,13 +130,18 @@ def right_click(case: Case, page: str, box: dict) -> dict[str, bool]:
 
 def address_in_panel(case: Case) -> str:
     open_panel(case)
+    return read_and_close_panel(case)
+
+
+def read_and_close_panel(case: Case) -> str:
     text = (case.browser.element("command-search") or {}).get("value", "")
     close_panel(case)
     return text
 
 
-def open_split_view(case: Case, file: str = PAGE) -> None:
-    for page in PANES:
+def open_split_view(case: Case, file: str = PAGE, missing: Iterable[str] = PANES) -> None:
+    """Opens the missing pages. The page that is open already must be the tab in use."""
+    for page in missing:
         open_page(case, page, "t", file)
 
     def both_shown() -> bool:
@@ -265,16 +272,112 @@ def select_in_other_pane(case: Case) -> None:
 
 def drag_in_other_pane(case: Case) -> None:
     open_split_view(case, PRESS_PAGE)
-    ends = {page: [center(box_in_pane(case, page, name)) for name in ("card", "basket")] for page in PANES}
+    ends = {page: drag_ends(case, page) for page in PANES}
 
     def drag(page: str) -> dict[str, bool]:
         started = time.monotonic()
         case.desktop.drag(*ends[page])
         case.site.wait(page, "dropped", since=started, timeout=3)
+        time.sleep(1)  # Shaar selects the pane a moment after a drop. The picture and the check come after that.
         return {"started once": len(case.site.events(page, "dragstart", since=started)) == 1,
                 "dropped once": len(case.site.events(page, "dropped", since=started)) == 1}
 
     in_both_panes(case, "dragging inside the page", drag)
+
+
+def drag_ends(case: Case, page: str) -> list[tuple[float, float]]:
+    return [center(box_in_pane(case, page, name)) for name in ("card", "basket")]
+
+
+def after_drops(case: Case, what: str, drag: Callable[..., dict],
+                judge: Callable[[str, dict], tuple[bool, dict]]) -> None:
+    """Drags in the pane that is not in use, from pane to pane, and judges what happens right after the drop.
+
+    A round in which no drag started or the key came too late shows nothing, so it is not tested.
+    """
+    for number in range(1, PANE_ROUNDS + 1):
+        page, other = PANES[number % 2], PANES[(number + 1) % 2]
+        if missing := [name for name in PANES if not pane_address(case, name)]:
+            open_split_view(case, PRESS_PAGE, missing)
+        ends = drag_ends(case, page)
+        case.desktop.click(*center(box_in_pane(case, other, "heading")))
+        time.sleep(1)
+        started = time.monotonic()
+        times = drag(*ends)
+        passed, seen = judge(page, times)
+        dropped = next((item["received"] for item in case.site.events(page, "dropped", since=started)), None)
+        key = after_ms(times, times.get("pressed"))
+        detail = {"dragged in": page, "page saw the drop after ms": after_ms(times, dropped), "key after ms": key,
+                  **seen}
+        name = f"{what} (round {number})"
+        if not case.site.events(page, "dragstart", since=started):
+            case.not_tested(name, {"reason": "no drag started", **detail})
+        elif key is not None and key > KEY_LIMIT:
+            case.not_tested(name, {"reason": "the key came too late", **detail})
+        else:
+            case.check(name, passed, detail)
+
+
+def after_ms(times: dict, moment: float | None) -> int | None:
+    """Milliseconds from the release of the button to this moment."""
+    return None if moment is None else round((moment - times["released"]) * 1000)
+
+
+def close_after_drop(case: Case) -> None:
+    def judge(page: str, _: dict) -> tuple[bool, dict]:
+        time.sleep(1)
+        now = time.monotonic()
+        left = [name for name in PANES if case.site.wait(name, "state", since=now, timeout=2)]
+        case.look(f"left-{'-and-'.join(left) or 'nothing'}")
+        return left == [name for name in PANES if name != page], {"left": left}
+
+    after_drops(case, "Command-W right after a drop closes the page with the drag",
+                lambda *ends: case.desktop.drag_then_key(*ends, "w", "cmd"), judge)
+
+
+def address_after_drop(case: Case) -> None:
+    def judge(page: str, _: dict) -> tuple[bool, dict]:
+        wait_until(lambda: panel_is_open(case), 6)
+        time.sleep(0.4)
+        case.look(f"address-{page}")
+        first = read_and_close_panel(case)
+        again = address_in_panel(case)
+        return page in first and page in again, {"address": first, "address when asked again": again}
+
+    after_drops(case, "Command-L right after a drop shows the address of the page with the drag",
+                lambda *ends: case.desktop.drag_then_key(*ends, "l", "cmd"), judge)
+
+
+def selection_after_drop(case: Case) -> None:
+    """Records which pane is selected in the second after the drop, without a key that could change it."""
+    def judge(page: str, times: dict) -> tuple[bool, dict]:
+        case.save(f"{case.shots + 1:02}-{page}-samples.json", times)
+        case.look(page)
+        first, back = selection_moments(times["samples"], sidebar_label(page))
+        return first is not None and back is None and selected_panes(case) == [page], {
+            "selected after ms": first, "not selected again after ms": back}
+
+    after_drops(case, "the pane is selected within a second after the drop and stays selected",
+                lambda *ends: case.desktop.drag_and_watch(*ends, case.browser.pid, *map(sidebar_label, PANES)),
+                judge)
+
+
+def sidebar_label(page: str) -> str:
+    """What the page's button in the sidebar says."""
+    return f"Page {page}"
+
+
+def selection_moments(samples: list[dict], name: str) -> tuple[int | None, int | None]:
+    """When the button was first seen selected, and when it was first seen without that afterwards."""
+    states = [(item["answered"], name in item["selected"]) for item in samples if name in item["found"]]
+    first = next((ms for ms, selected in states if selected), None)
+    back = next((ms for ms, selected in states if first is not None and ms > first and not selected), None)
+    return first, back
+
+
+def selected_panes(case: Case) -> list[str]:
+    chosen = {node.get("label") for node in walk(case.desktop.tree(case.browser.pid)) if node.get("selected")}
+    return [page for page in PANES if sidebar_label(page) in chosen]
 
 
 def right_click_in_other_pane(case: Case) -> None:
@@ -381,6 +484,9 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "typing in the other pane": with_new_profile(type_in_other_pane),
         "selecting text in the other pane": with_new_profile(select_in_other_pane),
         "dragging in the other pane": with_new_profile(drag_in_other_pane),
+        "Command-W right after a drop": with_new_profile(close_after_drop),
+        "Command-L right after a drop": with_new_profile(address_after_drop),
+        "the second after a drop": with_new_profile(selection_after_drop),
         "right-click in the other pane": with_new_profile(right_click_in_other_pane),
         "fullscreen on a press with the panel open": with_new_profile(fullscreen_with_panel),
         "fullscreen on a press in the other pane": with_new_profile(fullscreen_in_other_pane)})

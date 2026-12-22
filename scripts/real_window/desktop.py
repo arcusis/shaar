@@ -203,6 +203,21 @@ class Desktop:
             if hand.wait(30):
                 raise DesktopError("drag: the system refused the input")
 
+    def drag_then_key(self, start: tuple[float, float], target: tuple[float, float], name: str, modifiers: str) -> dict:
+        """Presses the shortcut 0.1 seconds after the drop. Returns when the button went up and the key went down."""
+        return self._drag_and_tell("drag-key", *start, *target, KEYS[name], modifiers)
+
+    def drag_and_watch(self, start: tuple[float, float], target: tuple[float, float], pid: int, *labels: str) -> dict:
+        """Notes for one second after the drop which of the app's buttons with these labels are selected."""
+        return self._drag_and_tell("drag-watch", *start, *target, pid, *labels)
+
+    def _drag_and_tell(self, *arguments: object) -> dict:
+        with self._hand([self.helper, *map(str, arguments)]) as hand:
+            said, _ = hand.communicate(timeout=60)
+            if hand.returncode:
+                raise DesktopError(f"{arguments[0]}: the system refused the input")
+        return json.loads(said)
+
     @contextlib.contextmanager
     def _hand(self, command: list) -> Iterator[subprocess.Popen]:
         """A helper that holds the mouse button. When the drag fails, it ends and the button is let go."""

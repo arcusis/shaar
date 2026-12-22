@@ -23,7 +23,7 @@ from browser import Browser, BrowserError
 from desktop import center, static_text, wait_until
 from evidence import Evidence
 from scenarios.departures import another_app, another_space_that_closes, covered, minimized
-from scenarios.session import close_settings, find, nodes, open_settings, reveal
+from scenarios.session import close_settings, find, nodes, open_settings, press, reveal
 from steps import Case, run_cases, with_new_profile
 
 
@@ -134,7 +134,11 @@ def split_view(case: Case) -> None:
     case.look("split")
     for page in pages:
         check_draws(case, page, f"in Split View ({page})")
-    case.desktop.key("=", "ctrl+shift")
+    # Control-Shift-= only adds a pane.
+    press(case.browser, "Pane options")
+    press(case.browser, "Separate from Split", "AXMenuItem")
+    case.check("Separate from Split ends Split View",
+               bool(wait_until(lambda: not case.browser.element("Pane options"), 8)))
     time.sleep(CHANGE_SECONDS)
     case.look("no-split")
     seen = {page: watch(case, page) for page in pages}
@@ -205,7 +209,9 @@ def account_window(case: Case) -> None:
     else:
         case.look("account-window")
         case.not_tested(drawn, "the provider's page did not load")
-    case.check("the account window closes", case.browser.close_window(window["id"]))
+    press(case.browser, "Cancel", "AXButton")
+    case.check("Cancel closes the account window",
+               bool(wait_until(lambda: all(item["id"] != window["id"] for item in case.browser.windows()), 6)))
     close_settings(case.browser)
 
 

@@ -99,17 +99,37 @@ class HiddenPagesTests(unittest.TestCase):
                 hidden_pages.counts_behind_another_tab(self.case)
                 self.assertEqual(self.statuses()[-1], expected)
 
-    def test_after_split_view_exactly_one_page_draws(self):
+    def run_split_view(self, right, ends=True):
+        """Control-Shift-= opens the split, and Separate from Split in the pane menu ends it."""
         shown = {"left": (False, 60), "right": (False, 60)}
+        self.site.pages = {**shown, "left": (True, 0)}
+        panes = []
+
+        def open_split(*_):
+            self.site.pages = shown
+            panes.append("Pane options")
+
+        def press(_, name, *_roles):
+            if name == "Separate from Split" and ends:
+                self.site.pages = {**shown, "right": right}
+                panes.clear()
+
+        self.browser.desktop.key.side_effect = open_split
+        self.browser.element.side_effect = lambda name: name in panes
+        self.case.look = mock.Mock()
+        with mock.patch.object(hidden_pages, "press", press):
+            hidden_pages.split_view(self.case)
+
+    def test_after_split_view_exactly_one_page_draws(self):
         for right, expected in (((True, 0), evidence.PASS), ((False, 60), evidence.FAIL), ((True, 1), evidence.FAIL)):
             with self.subTest(right=right):
-                views = iter(({**shown, "left": (True, 0)}, shown, {**shown, "right": right}))
-                self.site.pages = next(views)
-                self.browser.desktop.key.side_effect = lambda *_: setattr(self.site, "pages", next(views))
-                self.case.look = mock.Mock()
-                hidden_pages.split_view(self.case)
+                self.run_split_view(right)
                 self.assertEqual(self.statuses()[-1], expected)
                 self.assertEqual(self.statuses()[-4:-1], [evidence.PASS] * 3)
+
+    def test_a_split_that_stays_open_fails(self):
+        self.run_split_view((True, 0), ends=False)
+        self.assertEqual(self.statuses()[-2:], [evidence.FAIL] * 2)
 
     def test_a_shortcut_that_hides_nothing_stops_the_case(self):
         self.browser.windows.return_value = [{"id": 1}]

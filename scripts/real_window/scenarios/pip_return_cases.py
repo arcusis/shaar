@@ -28,6 +28,7 @@ from scenarios.departures import (
     another_space_that_closes,
 )
 from scenarios.fullscreen_rounds import Place, open_player
+from space_order import app_times, read_log
 from steps import Case, run_cases, with_new_profile
 
 
@@ -133,14 +134,60 @@ def side_by_side_other_app(browser: Browser, evidence: Evidence) -> None:
             )
 
 
-def check_not_activated(browser: Browser, evidence: Evidence, check: tuple[str, str], finder: int,
-                        first: dict, last: dict) -> None:
-    """Compares the active app at the first look after the return with the one after the video closed."""
-    if first["frontmostPID"] == browser.pid:
-        evidence.not_tested(*check, "Shaar was the active app at the first look after the other app ended")
-        return
-    evidence.check(*check, last["frontmostPID"] == finder,
-                   {"first look": first["frontmost"], "after closing": last["frontmost"]})
+def activate_finder(browser: Browser, finder: int) -> bool:
+    """Makes Finder the active app. It has no window, so nothing else changes."""
+    def active() -> bool:
+        return browser.desktop.session()["frontmostPID"] == finder
+
+    browser.desktop.activate(finder)
+    if not wait_until(active, 2):
+        subprocess.run(["osascript", "-e", 'tell application "Finder" to activate'], check=True)
+    return bool(wait_until(active, 5))
+
+
+def record_return(departure: Departure, label: str, returned: float) -> dict:
+    """Which app became active at what time, and when the page was visible again, in milliseconds."""
+    left = time.time() - (time.monotonic() - returned)  # The watcher and the page have the time of day.
+    visible = next((item["ms"] for item in departure.page_reports(left) if item["ms"] >= 0
+                    and item["event"] == "visibilitychange" and not item["state"]["hidden"]), None)
+    found = {"apps": app_times(read_log(departure.log.read_text(encoding="utf-8")), left),
+             "page visible": visible, "page": departure.events(returned)}
+    departure.view.save(f"{label}-return.json", found)
+    return found
+
+
+def check_not_activated(departure: Departure, label: str, finder_was_active: bool, found: dict) -> None:
+    """The video closes once the page is visible again. If Shaar is only active before that, something else did it."""
+    view, name = departure.view, f"closing picture-in-picture does not activate Shaar ({label})"
+    shaar = departure.browser.info["CFBundleName"]
+    activated = [item["ms"] for item in found["apps"] if (item["app"], item["event"]) == (shaar, "active")]
+    visible = found["page visible"]
+    if not finder_was_active:
+        view.not_tested(name, "Finder did not become the active app before the return")
+    elif activated and (visible is None or max(activated) < visible):
+        view.not_tested(name, f"Shaar was active before its page was visible again: {found}")
+    else:
+        frontmost = departure.browser.desktop.session()["frontmost"]
+        view.check(name, not activated and frontmost == "Finder", {**found, "frontmost": frontmost})
+
+
+def return_to_finder(departure: Departure, label: str, other: subprocess.Popen, finder: int) -> None:
+    """Finder is active before the other app ends. Otherwise macOS has to choose the next app, and chooses Shaar."""
+    browser, returned = departure.browser, time.monotonic()
+    finder_was_active = activate_finder(browser, finder)
+    other.terminate()
+    other.wait(10)
+    closed = wait_until(lambda: not departure.floating(), 8)
+    time.sleep(1)
+    departure.view.shoot(f"{label}-back")
+    state = browser.site.state(VIDEO.page)
+    found = record_return(departure, label, returned)
+    departure.view.check(
+        f"returning closes picture-in-picture ({label})",
+        bool(closed and state and not state["pictureInPicture"] and not departure.floating()),
+        {**found, "floating": departure.floating(), "keyboard": browser.keyboard_window()},
+    )
+    check_not_activated(departure, label, finder_was_active, found)
 
 
 def finder_desktop_only(browser: Browser, evidence: Evidence) -> None:
@@ -151,9 +198,6 @@ def finder_desktop_only(browser: Browser, evidence: Evidence) -> None:
     Shaar (the desktop backdrop is excluded by `.excludeDesktopElements` and sits at `layer < 0`).
     `WindowReport.hasNormalWindowInFront` is therefore false while Shaar is drawn on the active
     Space, so Shaar counts as on screen and closes PiP without taking activation from Finder.
-
-    When the other app ends, macOS itself can make Shaar the active app, also in 0.3.4. When Shaar is
-    active at the first look after that, nobody can tell which of the two did it, so the round says nothing.
     """
     departure = Departure(browser, evidence, "Finder desktop active", VIDEO, False)
     departure.start()
@@ -162,10 +206,7 @@ def finder_desktop_only(browser: Browser, evidence: Evidence) -> None:
         label = f"round {number}"
         finder_windows = normal_finder_windows(browser)
         departure.view.check(f"Finder has no normal window in front ({label})", not finder_windows, finder_windows)
-        browser.desktop.activate(finder)
-        if not wait_until(lambda: browser.desktop.session()["frontmostPID"] == finder, 2):
-            subprocess.run(["osascript", "-e", 'tell application "Finder" to activate'], check=True)
-        activated = wait_until(lambda: browser.desktop.session()["frontmostPID"] == finder, 5)
+        activated = activate_finder(browser, finder)
         time.sleep(2)
         departure.view.shoot(f"{label}-finder-before")
         state = browser.site.state(VIDEO.page)
@@ -175,30 +216,12 @@ def finder_desktop_only(browser: Browser, evidence: Evidence) -> None:
             {"frontmost": browser.desktop.session()["frontmost"], "floating": departure.floating()},
         )
 
-        started = time.monotonic()
-        with browser.desktop.other_app("space") as other:
-            departure.check_away(label, started, "leaving to another Space")
-            returned = time.monotonic()
-            other.terminate()
-            other.wait(10)
-            session_return = browser.desktop.session()
-            keyboard_return = browser.keyboard_window()
-            closed = wait_until(lambda: not departure.floating(), 8)
-            time.sleep(1)
-            departure.view.shoot(f"{label}-back")
-            state = browser.site.state(VIDEO.page)
-            session_back = browser.desktop.session()
-            keyboard_back = browser.keyboard_window()
-            departure.view.check(
-                f"returning closes picture-in-picture ({label})",
-                bool(closed and state and not state["pictureInPicture"] and not departure.floating()),
-                {"events": departure.events(returned), "floating": departure.floating(),
-                 "frontmost": session_back["frontmost"],
-                 "frontmostOnReturn": session_return["frontmost"],
-                 "keyboard": {"onReturn": keyboard_return, "back": keyboard_back}},
-            )
-            check = departure.view.name, f"closing picture-in-picture does not activate Shaar ({label})"
-            check_not_activated(browser, evidence, check, finder, session_return, session_back)
+        departure.log = departure.view.path(f"{label}-macos.jsonl")
+        with browser.desktop.watch(browser.pid, departure.log, everywhere=True):
+            started = time.monotonic()
+            with browser.desktop.other_app("space") as other:
+                departure.check_away(label, started, "leaving to another Space")
+                return_to_finder(departure, label, other, finder)
 
 
 def two_displays(browser: Browser, evidence: Evidence) -> None:

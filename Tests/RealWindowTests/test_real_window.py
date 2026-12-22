@@ -12,6 +12,7 @@ from pathlib import Path
 import plistlib
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from unittest.mock import patch
@@ -164,18 +165,59 @@ class PipReturnCasesTests(unittest.TestCase):
                              ("two displays", "multi-display automatic picture-in-picture", evidence.NOT_TESTED))
             self.assertEqual(check.detail, "runner has only 1 display")
 
-    def test_only_a_round_that_starts_with_finder_says_what_closing_the_video_does(self):
-        finder, shaar = ({"frontmostPID": pid, "frontmost": name} for pid, name in ((3, "Finder"), (7, "Shaar")))
+    def finder_departure(self, frontmost="Finder"):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        app = mock.Mock(info={"CFBundleName": "Shaar"}, desktop=mock.MagicMock(spec=Desktop))
+        app.desktop.session.return_value = {"frontmostPID": 3, "frontmost": frontmost}
+        app.floating_windows.return_value = []
+        ev = evidence.Evidence(Path(directory.name))
+        return pip_return_cases.Departure(app, ev, "Finder", pip_return_cases.VIDEO, False), ev
 
-        def status(first, last):
-            with tempfile.TemporaryDirectory() as directory:
-                ev = evidence.Evidence(Path(directory))
-                pip_return_cases.check_not_activated(mock.Mock(pid=7), ev, ("finder", "closing"), 3, first, last)
-                return ev.checks[0].status
+    def test_shaar_must_not_become_active_once_its_page_is_visible_again(self):
+        def status(*activated, visible=100, finder_first=True, frontmost="Finder"):
+            departure, ev = self.finder_departure(frontmost)
+            apps = [{"ms": 0, "app": "Finder", "event": "active"}, {"ms": 5, "app": "desktop", "event": "ended"},
+                    *({"ms": ms, "app": "Shaar", "event": "active"} for ms in activated)]
+            pip_return_cases.check_not_activated(departure, "round 1", finder_first,
+                                                 {"apps": apps, "page visible": visible})
+            return ev.checks[0].status
 
-        self.assertEqual(status(finder, finder), evidence.PASS)
-        self.assertEqual(status(finder, shaar), evidence.FAIL)
-        self.assertEqual(status(shaar, shaar), evidence.NOT_TESTED)
+        self.assertEqual(status(), evidence.PASS)
+        self.assertEqual(status(frontmost="Shaar"), evidence.FAIL)
+        self.assertEqual(status(400), evidence.FAIL)
+        self.assertEqual(status(6, 400), evidence.FAIL)
+        self.assertEqual(status(6), evidence.NOT_TESTED)
+        self.assertEqual(status(6, visible=None), evidence.NOT_TESTED)
+        self.assertEqual(status(finder_first=False), evidence.NOT_TESTED)
+
+    def test_finder_is_active_before_the_other_app_ends(self):
+        departure, ev = self.finder_departure()
+        now = time.time()
+        log = [{"time": now - 5, "event": "NSWorkspaceDidActivateApplicationNotification", "app": "desktop"},
+               {"time": now + 5, "event": "NSWorkspaceDidActivateApplicationNotification", "app": "Finder"},
+               {"time": now + 5, "event": "Spaces", "spaces": []},
+               {"time": now + 6, "event": "NSWorkspaceDidTerminateApplicationNotification", "app": "desktop"}]
+        departure.log = departure.view.path("round 1-macos.jsonl")
+        departure.log.parent.mkdir(parents=True)
+        departure.log.write_text("".join(json.dumps(item) + "\n" for item in log))
+        site = departure.browser.site
+        site.state.return_value = {"pictureInPicture": False}
+        site.events.return_value = [
+            {"at": now + at, "received": 0, "event": "visibilitychange", "data": {}, "state": {"hidden": hidden}}
+            for at, hidden in ((6, True), (7, False))]
+        departure.browser.keyboard_window.return_value = None
+        order = mock.Mock()
+        order.attach_mock(departure.browser.desktop.activate, "activate")
+        with mock.patch.object(pip_return_cases.time, "sleep"), mock.patch.object(departure.view, "shoot"):
+            pip_return_cases.return_to_finder(departure, "round 1", order.other, 3)
+        self.assertEqual(order.mock_calls[:2], [mock.call.activate(3), mock.call.other.terminate()])
+        self.assertEqual([check.status for check in ev.checks], [evidence.PASS, evidence.PASS])
+        found = json.loads(departure.view.path("round 1-return.json").read_text())
+        self.assertEqual([(item["app"], item["event"]) for item in found["apps"]],
+                         [("Finder", "active"), ("desktop", "ended")])
+        self.assertAlmostEqual(found["apps"][0]["ms"], 5000, delta=500)
+        self.assertAlmostEqual(found["page visible"], 7000, delta=500)
 
     def test_mini_window_space_return_uses_place_video_page_name(self):
         with tempfile.TemporaryDirectory() as directory:

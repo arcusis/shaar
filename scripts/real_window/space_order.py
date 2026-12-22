@@ -15,11 +15,20 @@ import json
 
 
 VIDEO_TITLE = "Picture in Picture"
+APP_EVENTS = {"NSWorkspaceDidActivateApplicationNotification": "active",
+              "NSWorkspaceDidDeactivateApplicationNotification": "no longer active",
+              "NSWorkspaceDidTerminateApplicationNotification": "ended"}
 
 
 def read_log(text: str) -> list[dict]:
     """The watcher still writes, so the last line can be incomplete."""
     return [json.loads(line) for line in text[:text.rfind("\n") + 1].splitlines()]
+
+
+def app_times(log: list[dict], since: float) -> list[dict]:
+    """Which app became active or ended, in milliseconds after this time."""
+    return [{"ms": round((item["time"] - since) * 1000), "app": item["app"], "event": APP_EVENTS[item["event"]]}
+            for item in log if item["event"] in APP_EVENTS and item["time"] >= since]
 
 
 def fullscreen_spaces(item: dict) -> set[int]:

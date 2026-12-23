@@ -58,25 +58,40 @@ enum CommandText {
 
   /// True when the query is empty or any field contains it, ignoring case.
   static func matches(_ query: String, _ field: String) -> Bool {
-    query.isEmpty || field.localizedStandardContains(query)
+    query.isEmpty || contains(field, query)
   }
 
   static func matches(_ query: String, _ fields: (String, String)) -> Bool {
-    query.isEmpty || fields.0.localizedStandardContains(query)
-      || fields.1.localizedStandardContains(query)
+    query.isEmpty || contains(fields.0, query) || contains(fields.1, query)
   }
 
   static func matches(_ query: String, _ fields: (String, String, String)) -> Bool {
-    query.isEmpty || fields.0.localizedStandardContains(query)
-      || fields.1.localizedStandardContains(query)
-      || fields.2.localizedStandardContains(query)
+    query.isEmpty || contains(fields.0, query) || contains(fields.1, query)
+      || contains(fields.2, query)
   }
 
   static func matches(_ query: String, _ fields: (String, String, String, String)) -> Bool {
-    query.isEmpty || fields.0.localizedStandardContains(query)
-      || fields.1.localizedStandardContains(query)
-      || fields.2.localizedStandardContains(query)
-      || fields.3.localizedStandardContains(query)
+    query.isEmpty || contains(fields.0, query) || contains(fields.1, query)
+      || contains(fields.2, query) || contains(fields.3, query)
+  }
+
+  /// Many fields are empty, and a localized search is not free even then.
+  private static func contains(_ field: String, _ query: String) -> Bool {
+    !field.isEmpty && field.localizedStandardContains(query)
+  }
+}
+
+extension Sequence {
+  /// The first `limit` elements that match, asking about each element once. A lazy filter with a
+  /// prefix asks again each time the result is counted, indexed or copied.
+  func firstMatches(_ limit: Int, where matches: (Element) -> Bool) -> [Element] {
+    var found: [Element] = []
+    guard limit > 0 else { return found }
+    for element in self where matches(element) {
+      found.append(element)
+      if found.count == limit { break }
+    }
+    return found
   }
 }
 

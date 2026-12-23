@@ -19,6 +19,8 @@ Demote and Remove from All Profiles forget the opt-outs of that ID, so a later p
 
 Reconcile cost: `SharedExtensionSettingsModel.reconcile(profileID:)` refreshes only that profile (`refresh(profileID:)`) and rebuilds the rows from the other profiles' last list; only `reload()` lists every profile. Each list carries a per-profile ticket so a slow older answer cannot replace a newer one.
 
+The switch of one extension in one profile also lists only that profile again (`setEnabled`), not all of them.
+
 ## Shared storage for global extensions (#3797)
 
 Signing in once must work in every regular profile, Space and window. The storage contract is therefore split by scope:

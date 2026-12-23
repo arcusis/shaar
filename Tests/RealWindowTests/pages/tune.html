@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<!-- A page with sound. A click on the picture starts it, and the next click stops it. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Page</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 24px; background: rgb(224, 96, 16); font: 24px system-ui; }
+  #clip { display: block; width: 480px; height: 270px; background: #000; }
+</style>
+<h1 id="heading"></h1>
+<video id="clip" src="/audible-clip.webm" loop playsinline disablepictureinpicture></video>
+<script>
+  document.title = 'Page ' + new URLSearchParams(location.search).get('name');
+  document.getElementById('heading').textContent = document.title;
+  const clip = document.getElementById('clip');
+  clip.addEventListener('click', () => clip.paused ? clip.play() : clip.pause());
+</script>
+<script src="/report.js"></script>
+</html>

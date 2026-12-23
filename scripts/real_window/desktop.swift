@@ -7,6 +7,7 @@
 
 import AppKit
 import ApplicationServices
+import CoreAudio
 
 struct Failure: Error, CustomStringConvertible { let description: String }
 
@@ -121,6 +122,48 @@ func spaceList() -> [[String: Any]] {
 func windowSpaces(_ id: Int) -> [Int] {
   let everySpace: Int32 = 7
   return copySpaces(windowServerConnection(), everySpace, [id] as CFArray) as? [Int] ?? []
+}
+
+// MARK: - Sound
+
+func audioAddress(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+  AudioObjectPropertyAddress(
+    mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+    mElement: kAudioObjectPropertyElementMain)
+}
+
+func audioNumber(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32? {
+  var address = audioAddress(selector)
+  var value: UInt32 = 0
+  var size = UInt32(MemoryLayout<UInt32>.size)
+  let status = AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value)
+  return status == noErr ? value : nil
+}
+
+/// The programs that send sound to a device now. A program can send silence, but one that is muted
+/// by itself sends nothing at all.
+func soundingPrograms() throws -> [[String: Any]] {
+  let system = AudioObjectID(kAudioObjectSystemObject)
+  var address = audioAddress(kAudioHardwarePropertyProcessObjectList)
+  var size: UInt32 = 0
+  guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else {
+    throw Failure(description: "macOS does not say which programs play sound")
+  }
+  var objects = [AudioObjectID](
+    repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.stride)
+  guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &objects) == noErr else {
+    throw Failure(description: "macOS does not say which programs play sound")
+  }
+  return objects.compactMap { object in
+    guard audioNumber(object, kAudioProcessPropertyIsRunningOutput) == 1,
+      let number = audioNumber(object, kAudioProcessPropertyPID)
+    else { return nil }
+    let pid = pid_t(bitPattern: number)
+    var path = [CChar](repeating: 0, count: 4096)
+    let length = Int(proc_pidpath(pid, &path, UInt32(path.count)))
+    let bytes = path.prefix(max(0, length)).map { UInt8(bitPattern: $0) }
+    return ["pid": Int(pid), "path": String(decoding: bytes, as: UTF8.self)]
+  }
 }
 
 /// sRGB values at points given in screen coordinates of a full-screen capture.
@@ -964,6 +1007,7 @@ func run(_ arguments: [String]) throws {
       CGPoint(x: values[$0], y: values[$0 + 1])
     }
     try printJSON(pixels(in: arguments[1], at: points))
+  case ("sounding", 1): try printJSON(soundingPrograms())
   case ("activate", 2):
     let application = NSRunningApplication(processIdentifier: try process(arguments[1]))
     try printJSON(["activated": application?.activate() ?? false])

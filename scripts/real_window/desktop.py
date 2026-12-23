@@ -290,6 +290,10 @@ class Desktop:
         self.before_key()
         self.call("type", text)
 
+    def sounding(self) -> list[dict]:
+        """The programs that send sound to a device now, each with its number and its path."""
+        return self.call("sounding")
+
     def activate(self, pid: int) -> None:
         self.call("activate", pid)
 

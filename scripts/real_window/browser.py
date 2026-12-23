@@ -114,6 +114,10 @@ class Browser:
         if not wait_until(lambda: not self.running(), 20):
             raise BrowserError("The app could not be stopped, so the next scenario cannot start clean")
 
+    def is_heard(self) -> bool:
+        """Whether the app sends sound to a device. Its helpers inside the bundle do that. A muted tab sends none."""
+        return any(Path(item["path"]).is_relative_to(self.app.resolve()) for item in self.desktop.sounding())
+
     # Windows and controls
 
     def windows(self) -> list[dict]:

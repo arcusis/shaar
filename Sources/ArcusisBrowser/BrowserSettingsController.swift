@@ -20,8 +20,6 @@ final class BrowserSettingsState {
   let sharedExtensions: SharedExtensionSettingsModel?
   let profileBackend: (any ProfileSettingsBackend)?
   #if !SHAAR_APPSTORE
-    var aiAgents: SettingsAIAgentsModel?
-    var aiAgentsActivity: SettingsAIAgentsActivityModel?
     var shaarCommand: SettingsShaarCommandModel?
   #endif
   private(set) var deletingProfileID: UUID?
@@ -349,7 +347,6 @@ final class BrowserSettingsState {
     try draft.deleteProfile(id, movingSpacesTo: destinationID)
     try workspace.validateWritableSnapshot()
     try await onClosePrivateWindowsForProfile(id)
-    try await prepareAIControlForDeletion(of: id)
     try await onPrepareProfileDeletion(id)
     var engineDeleted = false
     var finished = false
@@ -358,7 +355,6 @@ final class BrowserSettingsState {
     }
     try await profileBackend.deleteProfile(id)
     engineDeleted = true
-    forgetAIControl(of: id)
     // Engine data is gone, so the profile folder must go too even when saving fails.
     var persistenceError: Error?
     do {
@@ -373,7 +369,6 @@ final class BrowserSettingsState {
     } catch {
       persistenceError = error
     }
-    await clearLateAgentActivity(of: id)
     await removeDeletedProfileDirectory(profileDirectory)
     if let persistenceError { throw persistenceError }
   }
@@ -491,7 +486,7 @@ private struct BrowserSettingsRoot: View {
       selectedTabID: { state.selectedTabID(for: $0) },
       profileBackend: state.profileBackend,
       clearHistory: state.runtime.map { runtime in
-        { profileID in try await state.clearHistory(runtime: runtime, profileID: profileID) }
+        { profileID in try await SettingsHistory.clear(runtime: runtime, profileID: profileID) }
       },
       httpsOnlyModeEnabled: { state.preferences.httpsOnlyModeEnabled(for: $0) },
       onSetHttpsOnlyMode: { profileID, enabled in

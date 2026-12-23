@@ -553,7 +553,7 @@ final class SharedExtensionSettingsModel {
       try await adapter.manage(
         profileID: profileID, action: .setEnabled(extensionID, enabled))
       error = nil
-      await reload()
+      await refresh(profileID: profileID)
     } catch is CancellationError {
       return
     } catch {

@@ -9,7 +9,8 @@ import Testing
 
 @testable import ArcusisBrowser
 
-@Suite(.serialized, .timeLimit(.minutes(1))) @MainActor struct TextFieldFocusHandoffTests {
+@Suite(.serialized, .keyboardTurn, .timeLimit(.minutes(1))) @MainActor
+struct TextFieldFocusHandoffTests {
   @Test func findBarReclaimsAndRetainsFocusFromChromiumPageOffscreen() async throws {
     let fixture = makeFixture()
     defer { fixture.cleanUp() }

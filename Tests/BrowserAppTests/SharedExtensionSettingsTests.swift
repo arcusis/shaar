@@ -516,8 +516,11 @@ struct SharedExtensionSettingsTests {
     #expect(row.name == "Example")
     #expect(row.profiles[first]?.enabled == true)
     #expect(row.profiles[second]?.enabled == false)
+    let listsBefore = await transport.calls.count { $0.1 == .list }
     await model.setEnabled(true, extensionID: row.id, profileID: second)
     let calls = await transport.calls
+    // Only the profile that changed is listed again.
+    #expect(calls.count { $0.1 == .list } == listsBefore + 1)
     let mutations = calls.filter { call in
       guard call.1 == .manage,
         let args = try? JSONSerialization.jsonObject(with: call.2) as? [String: Any]

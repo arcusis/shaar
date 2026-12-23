@@ -7,6 +7,8 @@ import BrowserCore
 import SwiftUI
 
 struct LibrarySpacesOverview: View {
+  static let cardWidth: CGFloat = 280
+
   static func spaceSelectionTraits(isSelected: Bool) -> AccessibilityTraits {
     isSelected ? .isSelected : []
   }
@@ -20,6 +22,8 @@ struct LibrarySpacesOverview: View {
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
+  @State private var selection = LibraryTabSelection()
+  @State private var edgeScroll: LibraryEdgeScroll
 
   init(
     store: BrowserStore,
@@ -27,8 +31,10 @@ struct LibrarySpacesOverview: View {
     onSelectSpace: @escaping (UUID) -> Void,
     onSelectTab: @escaping (UUID, UUID) -> Void,
     onEditSpace: @escaping (UUID) -> Void,
-    onCreateSpace: @escaping () -> Void
+    onCreateSpace: @escaping () -> Void,
+    edgeScroll: LibraryEdgeScroll = LibraryEdgeScroll()
   ) {
+    _edgeScroll = State(initialValue: edgeScroll)
     self.store = store
     self.query = query
     self.onSelectSpace = onSelectSpace
@@ -44,7 +50,7 @@ struct LibrarySpacesOverview: View {
           ForEach(visibleSpaces) { space in
             spaceCard(space)
               .id("\(space.id)-\(query)")
-              .frame(width: 280, height: max(0, geometry.size.height - 24))
+              .frame(width: Self.cardWidth, height: max(0, geometry.size.height - 24))
           }
           Button(action: onCreateSpace) {
             Label(PanelsL10n.string("New Space"), systemImage: "plus")
@@ -55,11 +61,16 @@ struct LibrarySpacesOverview: View {
           }
           .buttonStyle(.plain)
           .accessibilityLabel(PanelsL10n.string("New Space"))
-          .frame(width: 280, height: max(0, geometry.size.height - 24))
+          .frame(width: Self.cardWidth, height: max(0, geometry.size.height - 24))
           .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 8)
+        // macOS scrolls the strip at its edges only while something under the pointer takes the
+        // drag. This covers the gaps between the cards; a drop there changes nothing.
+        .dropDestination(for: SidebarTransfer.self) { _, _ in false }
+        .onDropSessionUpdated { edgeScroll.follow($0.phase, over: "strip") }
+        .background(LibraryEdgeScrollAnchor(edgeScroll: edgeScroll).accessibilityHidden(true))
       }
       .scrollIndicators(.visible)
       .accessibilityLabel(PanelsL10n.string("Spaces"))
@@ -73,7 +84,8 @@ struct LibrarySpacesOverview: View {
 
   private func spaceCard(_ card: LibrarySpaceCard) -> some View {
     LibrarySpaceCardView(
-      store: store, card: card, onSelectSpace: onSelectSpace,
+      store: store, card: card, selection: selection, edgeScroll: edgeScroll,
+      onSelectSpace: onSelectSpace,
       onSelectTab: onSelectTab, onEditSpace: onEditSpace,
       reduceMotion: reduceMotion, colorScheme: colorScheme)
   }
@@ -82,6 +94,8 @@ struct LibrarySpacesOverview: View {
 private struct LibrarySpaceCardView: View {
   let store: BrowserStore
   let card: LibrarySpaceCard
+  let selection: LibraryTabSelection
+  let edgeScroll: LibraryEdgeScroll
   let onSelectSpace: (UUID) -> Void
   let onSelectTab: (UUID, UUID) -> Void
   let onEditSpace: (UUID) -> Void
@@ -98,6 +112,11 @@ private struct LibrarySpaceCardView: View {
       footer
     }
     .background(cardBackground)
+    .modifier(
+      LibrarySpaceDropTarget(
+        store: store, spaceID: card.space.id, selection: selection, edgeScroll: edgeScroll,
+        reduceMotion: reduceMotion)
+    )
     .accessibilityElement(children: .contain)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isSelected)
@@ -128,15 +147,20 @@ private struct LibrarySpaceCardView: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .accessibilityElement(children: .combine)
     } else {
-      LibrarySpaceItemsView(store: store, card: card, tint: tint, onSelectTab: onSelectTab)
+      LibrarySpaceItemsView(
+        store: store, card: card, tint: tint, selection: selection, onSelectTab: onSelectTab)
     }
   }
 
   private var footer: some View {
     HStack {
-      Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
-        .accessibilityHidden(true)
-      Spacer()
+      HStack {
+        Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+        Spacer()
+      }
+      .contentShape(Rectangle())
+      .draggable(store.beginSpaceDrag(card.space.id))
+      .accessibilityHidden(true)
       Menu {
         SpaceMenuContent(store: store, space: card.space)
       } label: {
@@ -203,6 +227,7 @@ private struct LibrarySpaceCardHeader: View {
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
+      .draggable(store.beginSpaceDrag(space.id))
       .help(PanelsL10n.format("Select %@", .string(space.name)))
       .accessibilityLabel(
         PanelsL10n.format("Select Space %@, Profile %@", .string(space.name), .string(profileName))
@@ -237,6 +262,7 @@ private struct LibrarySpaceItemsView: View {
   let store: BrowserStore
   let card: LibrarySpaceCard
   let tint: Color
+  let selection: LibraryTabSelection
   let onSelectTab: (UUID, UUID) -> Void
   @State private var collapsedFolders: Set<UUID> = []
 
@@ -307,6 +333,16 @@ private struct LibrarySpaceItemsView: View {
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
+      .draggable(
+        store.beginSidebarDrag(
+          .folder(
+            sessionID: store.dragSessionID, sourceSpaceID: card.space.id, folderID: folder.id))
+      )
+      .contextMenu {
+        LibraryMoveToSpaceMenu(store: store, space: card.space) { target in
+          store.moveFolder(folder.id, from: card.space.id, to: target)
+        }
+      }
       .accessibilityLabel(PanelsL10n.format("Folder: %@", .string(folder.name)))
       .accessibilityValue(
         PanelsL10n.string(collapsedFolders.contains(folder.id) ? "Collapsed" : "Expanded"))
@@ -320,47 +356,98 @@ private struct LibrarySpaceItemsView: View {
     let selected =
       store.session.selectedSpaceID == space.id
       && space.selectedFavoriteID == nil && space.selectedTabID == tab.id
+    let marked = selection.tabIDs.contains(tab.id)
     return Button {
-      guard
-        LibrarySpacesOverviewModel.canSelectTab(
-          spaceID: space.id, profileID: space.profileID, tabID: tab.id, in: store.session)
-      else { return }
-      onSelectTab(space.id, tab.id)
+      press(tab)
     } label: {
-      HStack(spacing: 9) {
-        if let favicon = store.favicon(for: tab, profileID: space.profileID) {
-          Image(nsImage: favicon).resizable().scaledToFit().frame(width: 16, height: 16)
-        } else {
-          Image(systemName: tab.isPinned ? "pin.fill" : "globe")
-            .font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 16)
-        }
-        VStack(alignment: .leading, spacing: 2) {
-          Text(
-            tab.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-              ? tab.url.absoluteString : tab.title
-          )
-          .font(.system(size: 14)).lineLimit(1)
-        }
-        Spacer(minLength: 0)
-        if selected {
-          Image(systemName: "checkmark.circle.fill")
-            .font(.system(size: 13)).foregroundStyle(tint).accessibilityLabel(
-              PanelsL10n.string("Selected"))
-        }
-      }
-      .padding(.leading, min(CGFloat(depth) * 13, 52))
-      .padding(.horizontal, 9)
-      .padding(.vertical, 7)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(selected ? tint.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 9))
-      .contentShape(RoundedRectangle(cornerRadius: 9))
+      tabLabel(tab, selected: selected)
+        .padding(.leading, min(CGFloat(depth) * 13, 52))
+        .background(rowFill(selected: selected, marked: marked), in: rowShape)
+        .contentShape(rowShape)
     }
     .buttonStyle(.plain)
+    .draggable(
+      store.beginSidebarDrag(
+        .tab(sessionID: store.dragSessionID, sourceSpaceID: space.id, tabID: tab.id))
+    ) {
+      dragPreview(tab)
+    }
+    .contextMenu {
+      LibraryTabMenu(store: store, space: space, tabID: tab.id, selection: selection)
+    }
     .help("\(tab.title)\n\(tab.url.absoluteString)")
     .accessibilityLabel(
       LibrarySpaceItemsAccessibility.tabLabel(title: tab.title, address: tab.url.absoluteString)
     )
-    .accessibilityAddTraits(selected ? .isSelected : [])
+    .accessibilityAddTraits(selected || marked ? .isSelected : [])
+  }
+
+  private var rowShape: RoundedRectangle { RoundedRectangle(cornerRadius: 9) }
+
+  private func rowFill(selected: Bool, marked: Bool) -> Color {
+    if marked { return Color.accentColor.opacity(0.16) }
+    return selected ? tint.opacity(0.12) : .clear
+  }
+
+  /// Command and Shift mark tabs, as in any list; a plain click goes to the tab.
+  private func press(_ tab: BrowserTab) {
+    let modifiers = NSEvent.modifierFlags
+    if modifiers.contains(.command) { return selection.toggle(tab.id) }
+    if modifiers.contains(.shift) { return selection.extend(to: tab.id, in: visibleTabIDs) }
+    let space = card.space
+    guard
+      LibrarySpacesOverviewModel.canSelectTab(
+        spaceID: space.id, profileID: space.profileID, tabID: tab.id, in: store.session)
+    else { return }
+    onSelectTab(space.id, tab.id)
+  }
+
+  private var visibleTabIDs: [UUID] {
+    visibleItems.compactMap { item in
+      if case .tab(let tab, _) = item { return tab.id }
+      return nil
+    }
+  }
+
+  private func dragPreview(_ tab: BrowserTab) -> some View {
+    let count = selection.moving(tab.id).count
+    return HStack(spacing: 4) {
+      tabLabel(tab, selected: false)
+      if count > 1 {
+        Text(ShellL10n.plural("%d tabs", count: count))
+          .font(.system(size: 11, weight: .semibold))
+          .padding(.trailing, 9)
+      }
+    }
+    .frame(width: 262)
+    .background(.regularMaterial, in: rowShape)
+  }
+
+  private func tabLabel(_ tab: BrowserTab, selected: Bool) -> some View {
+    HStack(spacing: 9) {
+      if let favicon = store.favicon(for: tab, profileID: card.space.profileID) {
+        Image(nsImage: favicon).resizable().scaledToFit().frame(width: 16, height: 16)
+      } else {
+        Image(systemName: tab.isPinned ? "pin.fill" : "globe")
+          .font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 16)
+      }
+      VStack(alignment: .leading, spacing: 2) {
+        Text(
+          tab.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? tab.url.absoluteString : tab.title
+        )
+        .font(.system(size: 14)).lineLimit(1)
+      }
+      Spacer(minLength: 0)
+      if selected {
+        Image(systemName: "checkmark.circle.fill")
+          .font(.system(size: 13)).foregroundStyle(tint).accessibilityLabel(
+            PanelsL10n.string("Selected"))
+      }
+    }
+    .padding(.horizontal, 9)
+    .padding(.vertical, 7)
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 

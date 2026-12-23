@@ -131,6 +131,11 @@ struct BrowserLibraryDrawer: View {
         .padding(.horizontal, 24)
         .padding(.top, 14)
         .padding(.bottom, 10)
+      if let notice = store.sidebarNotice {
+        Text(notice).font(.caption).fixedSize(horizontal: false, vertical: true)
+          .padding(.horizontal, 24)
+          .padding(.bottom, 6)
+      }
       let expectedProfiles = Dictionary(
         uniqueKeysWithValues: store.session.spaces.map { ($0.id, $0.profileID) })
       LibrarySpacesOverview(

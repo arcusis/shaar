@@ -145,12 +145,17 @@ class Desktop:
         counted = self.call("click", x, y, count)
         if not counted["down"]:
             counted = self.repeat("the whole click", counted, "click", x, y, count)
-        if counted["up"] < counted["down"]:
-            again = self.repeat("the release", counted, "release")
-            counted = counted | {"up": counted["up"] + again["up"]}
+        counted = self.let_go(counted)
         if min(counted["down"], counted["up"]) < count:
             raise ClickNotCounted(f"macOS did not count a click at {x:.0f}, {y:.0f}: {counted}")
         return counted | {"lost at first": [item["lost"] for item in self.lost_clicks[known:]]}
+
+    def let_go(self, counted: dict) -> dict:
+        """Repeats the release where the pointer is, if macOS counted only the press."""
+        if counted["up"] >= counted["down"]:
+            return counted
+        again = self.repeat("the release", counted, "release")
+        return counted | {"up": counted["up"] + again["up"]}
 
     def repeat(self, lost: str, counted: dict, *arguments: object) -> dict:
         again = self.call(*arguments)
@@ -179,6 +184,9 @@ class Desktop:
 
     def shift_click(self, x: float, y: float) -> None:
         self.call("shift-click", x, y)
+
+    def command_click(self, x: float, y: float) -> None:
+        self.call("command-click", x, y)
 
     def click_and_key(self, x: float, y: float, name: str, modifiers: str = "") -> None:
         """Presses the shortcut at the moment the click ends."""
@@ -213,19 +221,41 @@ class Desktop:
                                 capture_output=True, text=True, timeout=60)
         return result.stdout or result.stderr
 
-    def drag(self, start: tuple[float, float], target: tuple[float, float], during: Callable | None = None) -> None:
+    def drag(self, start: tuple[float, float], target: tuple[float, float], during: Callable | None = None) -> dict:
         """Calls during while the button is down and the pointer rests on the target."""
+        return self.drag_on(start, target, during and (lambda go: during()))
+
+    def drag_on(self, start: tuple[float, float], target: tuple[float, float],
+                during: Callable[[Callable[[float, float], None]], object] | None) -> dict:
+        """The same, but during gets a function that takes the pointer to another place, with the button down.
+
+        Gives what macOS counted. If it lost the release, it still holds the button, so the release is repeated.
+        """
+        known = len(self.lost_clicks)
         command = [self.helper, "drag", *map(str, (*start, *target))]
         with self._hand([*command, "hold"] if during else command) as hand:
             if during:
-                ready, _, _ = select.select([hand.stdout], [], [], 15)
-                line = hand.stdout.readline() if ready else ""
-                if line.strip() != "held":
-                    raise DesktopError(f"drag: helper did not reach hold state ({line!r})")
-                during()
+                def wait_for(word: str) -> None:
+                    ready, _, _ = select.select([hand.stdout], [], [], 15)
+                    line = hand.stdout.readline() if ready else ""
+                    if line.strip() != word:
+                        raise DesktopError(f"drag: helper did not reach hold state ({line!r})")
+
+                def go(x: float, y: float) -> None:
+                    hand.stdin.write(f"{x} {y}\n")
+                    hand.stdin.flush()
+                    wait_for("there")
+
+                wait_for("held")
+                during(go)
                 hand.stdin.close()
             if hand.wait(30):
                 raise DesktopError("drag: the system refused the input")
+            counted = json.loads(hand.stdout.read())
+        counted = self.let_go(counted)
+        if not counted["down"] or not counted["up"]:
+            raise ClickNotCounted(f"macOS did not count a drag from {start} to {target}: {counted}")
+        return counted | {"lost at first": [item["lost"] for item in self.lost_clicks[known:]]}
 
     def drag_then_key(self, start: tuple[float, float], target: tuple[float, float], name: str, modifiers: str) -> dict:
         """Presses the shortcut 0.1 seconds after the drop. Returns when the button went up and the key went down."""
@@ -234,6 +264,11 @@ class Desktop:
     def drag_and_watch(self, start: tuple[float, float], target: tuple[float, float], pid: int, *labels: str) -> dict:
         """Notes for one second after the drop which of the app's buttons with these labels are selected."""
         return self._drag_and_tell("drag-watch", *start, *target, pid, *labels)
+
+    def time_answers(self, pid: int, start: tuple[float, float], first: tuple[float, float],
+                     second: tuple[float, float], seconds: float, held: bool) -> list[float]:
+        """How many ms the app's main thread took for each answer while the pointer moved to and fro."""
+        return self.call("time-answers", pid, *start, *first, *second, seconds, "held" if held else "free")
 
     def _drag_and_tell(self, *arguments: object) -> dict:
         with self._hand([self.helper, *map(str, arguments)]) as hand:

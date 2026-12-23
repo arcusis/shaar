@@ -307,21 +307,21 @@ func rightClick(_ point: CGPoint) throws {
   usleep(80_000)
 }
 
-/// Holds Shift down during one click.
-func shiftClick(_ point: CGPoint) throws {
-  func shift(down: Bool) throws {
-    let event = CGEvent(keyboardEventSource: eventSource, virtualKey: 56, keyDown: down)
+/// Holds a modifier key down during one click.
+func click(_ point: CGPoint, holding modifier: CGEventFlags, key: CGKeyCode) throws {
+  func press(down: Bool) throws {
+    let event = CGEvent(keyboardEventSource: eventSource, virtualKey: key, keyDown: down)
     event?.type = .flagsChanged
-    event?.flags = down ? .maskShift : []
+    event?.flags = down ? modifier : []
     try post(event)
     usleep(80_000)
   }
   try move(to: point)
-  try shift(down: true)
-  defer { try? shift(down: false) }
-  try mouse(.leftMouseDown, point, flags: .maskShift)
+  try press(down: true)
+  defer { try? press(down: false) }
+  try mouse(.leftMouseDown, point, flags: modifier)
   usleep(60_000)
-  try mouse(.leftMouseUp, point, flags: .maskShift)
+  try mouse(.leftMouseUp, point, flags: modifier)
   usleep(90_000)
 }
 
@@ -335,12 +335,8 @@ func click(_ point: CGPoint, thenKey code: CGKeyCode, flags: CGEventFlags) throw
   try pressKey(code, flags: flags)
 }
 
-/// Holds the button down on the way, as a hand does, and rests before it lets go.
-func drag(from start: CGPoint, to target: CGPoint, waitForRelease: Bool = false) throws {
-  try move(to: start)
-  usleep(200_000)
-  try mouse(.leftMouseDown, start)
-  usleep(400_000)
+/// Moves in small steps with the button down.
+func dragOn(from start: CGPoint, to target: CGPoint) throws {
   for step in 1...40 {
     let part = Double(step) / 40
     try mouse(
@@ -348,6 +344,21 @@ func drag(from start: CGPoint, to target: CGPoint, waitForRelease: Bool = false)
       CGPoint(x: start.x + (target.x - start.x) * part, y: start.y + (target.y - start.y) * part))
     usleep(25_000)
   }
+}
+
+/// Holds the button down on the way, as a hand does, and rests before it lets go. With `waitForRelease`
+/// it rests until its input ends. For each line "x y" that it reads until then, it goes on to that place.
+@discardableResult
+func drag(
+  from start: CGPoint, to target: CGPoint, waitForRelease: Bool = false
+) throws -> ButtonRecord {
+  try move(to: start)
+  usleep(200_000)
+  let record = ButtonRecord()
+  try record.post(.leftMouseDown, start)
+  usleep(400_000)
+  try dragOn(from: start, to: target)
+  var place = target
   // A hand is never quite still, and the target answers each movement before it accepts the drop.
   for step in 1...30 {
     try mouse(.leftMouseDragged, CGPoint(x: target.x + Double(step % 3), y: target.y))
@@ -356,9 +367,55 @@ func drag(from start: CGPoint, to target: CGPoint, waitForRelease: Bool = false)
   if waitForRelease {
     setvbuf(stdout, nil, _IOLBF, 0)
     FileHandle.standardOutput.write(Data("held\n".utf8))
-    _ = FileHandle.standardInput.readDataToEndOfFile()
+    while let line = readLine() {
+      let next = try line.split(separator: " ").map { try number(String($0)) }
+      guard next.count == 2 else { throw Failure(description: "Not a place: \(line)") }
+      try dragOn(from: place, to: CGPoint(x: next[0], y: next[1]))
+      place = CGPoint(x: next[0], y: next[1])
+      print("there")
+      fflush(stdout)
+    }
   }
-  try mouse(.leftMouseUp, target)
+  try record.post(.leftMouseUp, place)
+  return record
+}
+
+/// Moves to and fro between two places for some seconds, with the button down or up, and lets go where it
+/// began. Gives how many ms the app took each time to answer a small question. Its main thread answers,
+/// so a long time is one in which the app could draw nothing either.
+func timeAnswers(
+  of pid: pid_t, from start: CGPoint, between places: (CGPoint, CGPoint), seconds: Double,
+  held: Bool
+) throws -> [Double] {
+  let application = AXUIElementCreateApplication(pid)
+  AXUIElementSetMessagingTimeout(application, 5)
+  try move(to: start)
+  if held { try mouse(.leftMouseDown, start) }
+  usleep(400_000)
+  let steps = Int(seconds / 0.016)
+  let finished = DispatchSemaphore(value: 0)
+  Thread.detachNewThread {
+    for step in 0..<steps {
+      let part = (1 - cos(Double(step) / 60 * .pi)) / 2
+      let point = CGPoint(
+        x: places.0.x + (places.1.x - places.0.x) * part,
+        y: places.0.y + (places.1.y - places.0.y) * part)
+      try? mouse(held ? .leftMouseDragged : .mouseMoved, point)
+      usleep(16_000)
+    }
+    finished.signal()
+  }
+  var answers: [Double] = []
+  while finished.wait(timeout: .now() + 0.004) == .timedOut {
+    let asked = ProcessInfo.processInfo.systemUptime
+    _ = attribute(application, kAXFocusedWindowAttribute)
+    answers.append((ProcessInfo.processInfo.systemUptime - asked) * 1000)
+  }
+  if held {
+    try dragOn(from: places.0, to: start)
+    try mouse(.leftMouseUp, start)
+  }
+  return answers
 }
 
 /// Presses the key a moment after the drop, faster than two calls of this tool can. Gives the time of
@@ -936,7 +993,11 @@ func run(_ arguments: [String]) throws {
   case ("right-click", 3):
     try rightClick(CGPoint(x: number(arguments[1]), y: number(arguments[2])))
   case ("shift-click", 3):
-    try shiftClick(CGPoint(x: number(arguments[1]), y: number(arguments[2])))
+    try click(
+      CGPoint(x: number(arguments[1]), y: number(arguments[2])), holding: .maskShift, key: 56)
+  case ("command-click", 3):
+    try click(
+      CGPoint(x: number(arguments[1]), y: number(arguments[2])), holding: .maskCommand, key: 55)
   case ("click-key", 5):
     try click(
       CGPoint(x: number(arguments[1]), y: number(arguments[2])),
@@ -948,13 +1009,17 @@ func run(_ arguments: [String]) throws {
   case ("release", 1):
     try printJSON(release())
   case ("drag", 5):
-    try drag(
-      from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
-      to: CGPoint(x: number(arguments[3]), y: number(arguments[4])))
+    try printJSON(
+      drag(
+        from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
+        to: CGPoint(x: number(arguments[3]), y: number(arguments[4]))
+      ).finish())
   case ("drag", 6) where arguments[5] == "hold":
-    try drag(
-      from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
-      to: CGPoint(x: number(arguments[3]), y: number(arguments[4])), waitForRelease: true)
+    try printJSON(
+      drag(
+        from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
+        to: CGPoint(x: number(arguments[3]), y: number(arguments[4])), waitForRelease: true
+      ).finish())
   case ("drag-key", 7):
     try printJSON(
       drag(
@@ -967,6 +1032,13 @@ func run(_ arguments: [String]) throws {
         from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
         to: CGPoint(x: number(arguments[3]), y: number(arguments[4])),
         watching: Array(arguments.dropFirst(6)), of: process(arguments[5])))
+  case ("time-answers", 10):
+    let values = try arguments[2...8].map(number)
+    try printJSON(
+      timeAnswers(
+        of: process(arguments[1]), from: CGPoint(x: values[0], y: values[1]),
+        between: (CGPoint(x: values[2], y: values[3]), CGPoint(x: values[4], y: values[5])),
+        seconds: values[6], held: arguments[9] == "held"))
   case ("scroll", 4):
     try scroll(
       at: CGPoint(x: number(arguments[1]), y: number(arguments[2])),

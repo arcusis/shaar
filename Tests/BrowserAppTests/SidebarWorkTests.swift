@@ -19,7 +19,10 @@ final class CountedSidebar {
   private let host: NSHostingView<AnyView>
 
   /// Half of the tabs stand in the first Space, and the others are spread over the rest.
-  init(tabCount: Int, spaceCount: Int = 30, reduceMotion: Bool = false) throws {
+  init(
+    tabCount: Int, spaceCount: Int = 30, reduceMotion: Bool = false,
+    pagerState: SpacePagerState? = nil
+  ) throws {
     _ = NSApplication.shared
     let profileID = UUID()
     let others = max(1, tabCount / 2 / max(1, spaceCount - 1))
@@ -31,7 +34,7 @@ final class CountedSidebar {
       session: try BrowserSession(
         profiles: [BrowserProfile(id: profileID, name: "Work")], spaces: spaces,
         selectedSpaceID: spaces[0].id))
-    let view = BrowserSidebar(store: store)
+    let view = BrowserSidebar(store: store, pagerState: pagerState)
       .environment(\.sidebarWork, work)
       .environment(
         \.browserChromeAccessibilityOverrides,
@@ -99,7 +102,7 @@ final class CountedSidebar {
     return Cost(lists: work.lists, rows: work.rows, milliseconds: first)
   }
 
-  private static var threadMilliseconds: Double {
+  static var threadMilliseconds: Double {
     Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e6
   }
 }
@@ -165,6 +168,47 @@ struct SidebarWorkTests {
     #expect(await sidebar.cost { store.closeTab(tab.id) }.rows == 0)
   }
 
+  @Test func aChangeInOneSpaceBuildsTheListOfThatSpace() async throws {
+    let sidebar = try await sidebar()
+    defer { sidebar.close() }
+    let store = sidebar.store
+    let spaces = store.session.spaces
+    for space in [spaces[0], spaces[2]] {
+      let tab = space.tabs[2]
+      let title = await sidebar.cost {
+        _ = store.session.updateTab(tab.id, url: tab.url, title: "New title")
+      }
+      #expect(title.lists == 1)
+    }
+    let selection = await sidebar.cost {
+      store.perform(.tab(space: spaces[0].id, tab: spaces[0].tabs[6].id))
+    }
+    #expect(selection.lists == 1)
+    let sleep = await sidebar.cost { store.noteTabSleeping(spaces[0].tabs[6].id) }
+    #expect(sleep.lists == 0)
+  }
+
+  @Test func aSwitchOfTheSpaceBuildsTheTwoListsItMovesBetween() async throws {
+    let sidebar = try await sidebar()
+    defer { sidebar.close() }
+    let store = sidebar.store
+    let cost = await sidebar.cost { store.perform(.space(store.session.spaces[2].id)) }
+    #expect(cost.lists == 2)
+    #expect(cost.rows == 2)
+  }
+
+  @Test func aSwipeBetweenSpacesBuildsNoList() async throws {
+    let pager = SpacePagerState()
+    let sidebar = try CountedSidebar(tabCount: 24, spaceCount: 4, pagerState: pager)
+    defer { sidebar.close() }
+    let cost = await sidebar.cost {
+      pager.begin()
+      pager.move(delta: -40, timestamp: 1, index: 0, count: 4)
+    }
+    #expect(pager.offset != 0)
+    #expect(cost.lists == 0)
+  }
+
   @Test func aDragOverTheListBuildsNoRow() async throws {
     let sidebar = try await sidebar()
     defer { sidebar.close() }
@@ -188,13 +232,14 @@ struct SidebarWorkBenchmark {
   @Test(.enabled(if: tabCount != nil))
   func sidebarChangeBenchmark() async throws {
     let tabCount = try #require(Self.tabCount)
-    let start = ContinuousClock.now
-    let sidebar = try CountedSidebar(tabCount: tabCount)
+    let pager = SpacePagerState()
+    let start = CountedSidebar.threadMilliseconds
+    let sidebar = try CountedSidebar(tabCount: tabCount, pagerState: pager)
     defer { sidebar.close() }
-    let opened = await sidebar.cost(of: {})
+    await sidebar.settle()
     print(
-      "SIDEBAR tabs=\(tabCount) open lists=\(sidebar.work.lists) \(opened) \(start.duration(to: .now))"
-    )
+      "SIDEBAR tabs=\(tabCount) start: lists=\(sidebar.work.lists) rows=\(sidebar.work.rows)"
+        + " ms=\(CountedSidebar.threadMilliseconds - start)")
     let store = sidebar.store
     let home = store.session.selectedSpace
     let hidden = store.session.spaces[7]
@@ -269,8 +314,9 @@ struct SidebarWorkBenchmark {
       (
         "move",
         {
-          store.moveTab(ordinary[5].id, from: home.id, to: home.id, before: ordinary[2].id)
-          store.moveTab(ordinary[6].id, from: home.id, to: home.id, before: ordinary[3].id)
+          number += 1
+          let before = number.isMultiple(of: 2) ? ordinary[2].id : ordinary[6].id
+          store.moveTab(ordinary[5].id, from: home.id, to: home.id, before: before)
         }
       ),
       (
@@ -290,6 +336,14 @@ struct SidebarWorkBenchmark {
         "drag starts",
         { _ = store.beginTabDrag(ordinary[1].id, spaceID: home.id, fromSplitPane: false) }
       ),
+      (
+        "swipe step",
+        {
+          number += 1
+          pager.move(delta: -3, timestamp: Double(number), index: 0, count: 30)
+        }
+      ),
+      ("swipe back", { pager.finish(store: store, cancelled: true) }),
       (
         "switch Space",
         {

@@ -13,6 +13,7 @@ final class SidebarWork {
   /// Tab, split and folder rows whose content was built again.
   var rows = 0
 
+  func countList() { lists += 1 }
   func countRow() { rows += 1 }
 }
 

@@ -42,6 +42,15 @@ final class SidebarDropTargets {
     }
   }
 
+  /// The button went up. The drop itself arrives after the end of its session, so what the hold
+  /// has reached by now is kept for it.
+  func release(over tab: UUID, session: DropSession.ID) {
+    guard hoverSession == session, hoverTab == tab else { return }
+    let isReady = makesFolder(over: tab)
+    cancelHover()
+    if isReady { folderReady = tab }
+  }
+
   /// A drop can reach the main actor before the hover task resumes after its deadline.
   func makesFolder(over tab: UUID) -> Bool {
     folderReady == tab
@@ -146,12 +155,10 @@ struct SidebarTabDrop: ViewModifier {
       } else if tab.isPinned, !joinsSplit, let drag = store.tabDrag, drag.tabID != tab.id {
         targets.scheduleFolder(over: tab.id)
       }
-    case .exiting, .ended(.cancel), .ended(.forbidden), .dataTransferCompleted:
+    case .exiting, .ended(.cancel), .ended(.forbidden):
       targets.endHover(over: tab.id, session: drop.id)
-    case .ended:
-      // Transfer decoding can finish after isTargeted becomes false. Keep the offer
-      // until the action consumes it, or this session completes/cancels.
-      break
+    case .dataTransferCompleted, .ended:
+      targets.release(over: tab.id, session: drop.id)
     @unknown default:
       targets.cancelHover()
     }
@@ -173,7 +180,7 @@ private struct SidebarTabDropOffer: View {
 
   var body: some View {
     ZStack(alignment: .top) {
-      if targets.folderReady == tabID {
+      if targets.folderReady == tabID, targets.tab == tabID {
         SidebarDropHint(
           title: ShellL10n.string("Create folder"), symbol: "folder.badge.plus", isTargeted: true)
       } else if targets.tab == tabID {

@@ -216,6 +216,9 @@ private final class OffscreenSidebarMount {
     let accepted =
       !operation.isEmpty && receiver.prepareForDragOperation(info)
       && receiver.performDragOperation(info)
+    // AppKit tells the receiver the end of a real drag right after the drop.
+    receiver.concludeDragOperation(info)
+    receiver.draggingEnded(info)
     if let isDone {
       #expect(await eventually(isDone))
     } else {
@@ -406,6 +409,28 @@ extension SidebarDnDProbeTests {
       #expect(store.session == before)
       #expect(store.favoritesDropIsRefused)
     }
+  }
+
+  /// The drop arrives after the release. Only the time until the release counts as holding.
+  @Test func nativeShortHoldOverAPinnedTabMakesASplit() async throws {
+    let store = BrowserStore()
+    let space = store.session.selectedSpaceID
+    let first = store.session.open(URL(string: "https://first.example")!)!
+    let second = store.session.open(URL(string: "https://second.example")!)!
+    store.togglePin(first)
+    store.togglePin(second)
+    let mounted = OffscreenSidebarMount(store: store)
+    defer { mounted.close() }
+    try await mounted.settle()
+    let target = try #require(mounted.receivers.first { abs($0.bounds.height - 34) < 1 })
+    store.tabDrag = TabDrag(tabID: second, fromSplitPane: false)
+    let transfer = SidebarTransfer.tab(
+      sessionID: store.dragSessionID, sourceSpaceID: space, tabID: second)
+    #expect(
+      try await mounted.drop(
+        transfer, on: target, busyMainActor: true,
+        until: { !store.session.selectedSpace.splits.isEmpty }))
+    #expect(store.session.selectedSpace.folders.isEmpty)
   }
 
   @Test func restartProbePhase() async throws {

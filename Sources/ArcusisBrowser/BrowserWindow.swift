@@ -568,12 +568,18 @@ struct BrowserWindowSheets: ViewModifier {
 
   func body(content: Content) -> some View {
     content.sheet(item: selection, onDismiss: store.sheetDidDismiss) { sheet in
-      VStack(spacing: 0) {
-        if store.installWaitsBehindSheet { WaitingInstallNotice() }
-        sheetContent(sheet)
-      }
-      .onAppear(perform: store.consentDidAppear)
+      presented(sheet)
     }
+  }
+
+  /// A sheet has a window of its own, which does not take over the direction of this one.
+  func presented(_ sheet: BrowserSheet) -> some View {
+    VStack(spacing: 0) {
+      if store.installWaitsBehindSheet { WaitingInstallNotice() }
+      sheetContent(sheet)
+    }
+    .onAppear(perform: store.consentDidAppear)
+    .shellLocalization()
   }
 
   @ViewBuilder private func sheetContent(_ sheet: BrowserSheet) -> some View {

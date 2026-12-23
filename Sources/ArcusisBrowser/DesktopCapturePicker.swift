@@ -267,6 +267,7 @@ struct DesktopCapturePickerContent: View {
       Text(request.displayOrigin)
         .font(.callout).foregroundStyle(.secondary)
         .textSelection(.enabled)
+        .environment(\.layoutDirection, .leftToRight)
       if let note {
         Text(note).font(.callout).foregroundStyle(.secondary)
       }

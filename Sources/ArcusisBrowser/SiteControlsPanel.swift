@@ -66,7 +66,9 @@ struct SiteControlsButton: View {
             self.opened = nil
             engine.toggleInspector(for: opened.model.target)
           }),
-        maxHeight: opened.maxHeight)
+        maxHeight: opened.maxHeight
+      )
+      .shellLocalization()
     }
     .closesSiteControls(of: store, isOpen: opened != nil) { opened = nil }
   }

@@ -91,7 +91,7 @@ struct ExtensionToolbar: View {
       ),
       arrowEdge: .top
     ) {
-      ExtensionManagerPanel(engine: engine, store: store)
+      ExtensionManagerPanel(engine: engine, store: store).shellLocalization()
     }
     .task(id: store.session.selectedSpace.profileID) { extensionModel.refresh() }
   }

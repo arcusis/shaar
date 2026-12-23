@@ -345,12 +345,14 @@ public struct BrowserSession: Codable, Equatable, Sendable {
   }
 
   /// A window-local model for an off-the-record profile. It must never be passed to a SessionFile.
-  public static func privateWindow(sourceProfileID: UUID, firstTabID: UUID) throws -> BrowserSession
-  {
-    let profile = BrowserProfile(id: sourceProfileID, name: "Private", symbol: "eye.slash")
+  public static func privateWindow(
+    sourceProfileID: UUID, firstTabID: UUID, language: BrowserLanguage = .currentLaunchLanguage
+  ) throws -> BrowserSession {
+    let name = BrowserLocalization.string("Private", table: "Core", language: language)
+    let profile = BrowserProfile(id: sourceProfileID, name: name, symbol: "eye.slash")
     let first = BrowserTab(id: firstTabID, url: URL(string: "about:blank")!)
     let space = BrowserSpace(
-      profileID: sourceProfileID, name: "Private", symbol: "eye.slash",
+      profileID: sourceProfileID, name: name, symbol: "eye.slash",
       tint: .lavender, tabs: [first], selectedTabID: firstTabID)
     return try BrowserSession(
       profiles: [profile], spaces: [space], selectedSpaceID: space.id)

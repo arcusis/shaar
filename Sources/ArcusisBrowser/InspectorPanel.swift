@@ -121,7 +121,9 @@ struct InspectorPanel: View {
         .buttonStyle(.plain)
         .help(presentation.title)
         .accessibilityLabel(presentation.title)
-        .popover(isPresented: $showsAgentBridge) { AgentBridgeControls(model: bridge) }
+        .popover(isPresented: $showsAgentBridge) {
+          AgentBridgeControls(model: bridge).inspectorLocalization()
+        }
       }
       InspectorIconButton(
         InspectorL10n.string("Pick an element"), symbol: "cursorarrow.rays"

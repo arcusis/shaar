@@ -197,6 +197,16 @@
         }
       }
     },
+    "Private": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פרטי"
+          }
+        }
+      }
+    },
     "Work": {
       "localizations": {
         "he": {

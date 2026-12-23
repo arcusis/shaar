@@ -50,6 +50,20 @@ struct HebrewPanelsTests {
       .contains("רשימה מלאה של האתרים שהתוסף יכול לגשת אליהם"))
   }
 
+  @Test func theProfileLineReadsTheSameInPanelsAndWindow() {
+    #expect(
+      BrowserLocalization.string("%@ profile", table: "Panels", language: .hebrew)
+        == BrowserLocalization.string("%@ profile", table: "Shell", language: .hebrew))
+  }
+
+  /// The inserted texts do not count for the direction of the line, so the line has to say it.
+  @Test(arguments: ["%@ %@", "%@?", "%@ · %@"])
+  func panelTextsWithoutLettersReadFromRightToLeft(key: String) {
+    #expect(
+      BrowserLocalization.string(key, table: "Panels", language: .hebrew) == "\u{200F}\(key)")
+    #expect(BrowserLocalization.string(key, table: "Panels", language: .english) == key)
+  }
+
   @Test func importPreviewSourceAndItemTypesHaveHebrewLabels() {
     #expect(
       BrowserLocalization.format(

@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = {"HebrewLocalizationVisualTests": 7, "InspectorLocalizationVisualTests": 1,
-          "InspectorDockWidthTests": 2}
+          "InspectorDockWidthTests": 2, "SheetDirectionTests": 3}
 
 
 def child_environment():
@@ -72,7 +72,9 @@ def expected_captures():
              "v02-save-password.png", "v02-save-card.png", "v02-save-address.png",
              "v02-extensions.png", "v02-extension-consent.png",
              "v02-protocol-handler.png", "v02-device-picker.png",
-             "v02-device-picker-bluetooth.png", "v02-device-picker-serial.png"}
+             "v02-device-picker-bluetooth.png", "v02-device-picker-serial.png",
+             "sheet-permission.png", "sheet-downloads.png", "sheet-library.png", "sheet-share.png",
+             "sheet-leave-page.png", "sheet-delete-profile.png"}
     for scheme in ("light", "dark"):
         for panel in ("design", "css", "component", "accessibility", "assets", "notes", "overview",
                       "vitals", "network", "console", "storage", "simulations", "report"):

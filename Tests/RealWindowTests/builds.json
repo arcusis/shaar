@@ -176,6 +176,8 @@
       "200 tabs without Reduce Motion / the selected tab is in full view after the launch, clear of the faded edges": "#4143",
       "30 tabs with Reduce Motion / closing a tab leaves the list where it is": "#4143",
       "200 tabs with Reduce Motion / closing a tab leaves the list where it is": "#4143",
+      "Tidy and Clear / Tidy leaves the pinned tabs in their place": "#4237",
+      "drops on rows / a tab held over a pinned one makes a folder, and typing names it": "#4237",
       "Control-Tab after every launch / Control-Tab goes to the last used tab and back, also after 10 new launches": "#4086",
       "Control-Tab while the panel is open / Control-Tab does not change the page behind the open panel": "#4086",
       "printing from a private window / Command-P opens the print panel": "#4098",

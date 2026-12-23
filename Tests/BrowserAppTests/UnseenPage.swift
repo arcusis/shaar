@@ -28,12 +28,16 @@ import SwiftUI
   private static let fonts: [(size: CGFloat, line: CGFloat)] = [(13, 16), (11, 14), (10, 13)]
 
   let host: NSView
+  /// How long a step may take to come to rest. No other test goes on meanwhile, so a page without
+  /// animations should take less.
+  private let pause: TimeInterval
   private let window: NSWindow
 
   init(
     _ view: some View, size: NSSize, appearance: NSAppearance.Name = .aqua,
-    in ownWindow: NSWindow? = nil
+    in ownWindow: NSWindow? = nil, pause: TimeInterval = 0.05
   ) {
+    self.pause = pause
     // SwiftUI describes its elements only while something asks for them.
     NSApplication.shared.accessibilitySetValue(true, forAttribute: Self.assistiveAccess)
     window =
@@ -58,7 +62,7 @@ import SwiftUI
   func settle() {
     host.layoutSubtreeIfNeeded()
     window.displayIfNeeded()
-    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    RunLoop.current.run(until: Date().addingTimeInterval(pause))
     host.layoutSubtreeIfNeeded()
   }
 
@@ -84,6 +88,28 @@ import SwiftUI
     // A switch answers "no" and changes all the same.
     _ = element.node.accessibilityPerformPress()
     settle()
+  }
+
+  /// Chooses from the menu of a right click, or from a menu in it. The menu is made, but never shown.
+  func choose(_ path: String..., fromMenuOf element: Element) -> Bool {
+    let place = NSPoint(x: element.frame.midX, y: element.frame.midY)
+    guard
+      let click = NSEvent.mouseEvent(
+        with: .rightMouseDown, location: place, modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1),
+      var menu = host.menu(for: click)
+    else { return false }
+    for title in path.dropLast() {
+      menu.update()
+      guard let inner = menu.item(withTitle: title)?.submenu else { return false }
+      menu = inner
+    }
+    menu.update()
+    let index = menu.indexOfItem(withTitle: path.last ?? "")
+    guard index >= 0, menu.item(at: index)?.isEnabled == true else { return false }
+    menu.performActionForItem(at: index)
+    settle()
+    return true
   }
 
   private func elements(below parent: Any) -> [Element] {

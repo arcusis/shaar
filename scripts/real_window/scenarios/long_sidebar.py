@@ -200,6 +200,7 @@ def two_fingers(case: Case) -> None:
         case.check(f"a trackpad gesture {name} moves the list", moved(before, after) >= 100,
                    {"moved": moved(before, after), "rows": list(after.visible().items())[:2]})
     check_place_after_swipes(case, swipe, back)
+    check_place_after_far_jump(case)
 
 
 def check_place_after_swipes(case: Case, *swipes: list[tuple[int, int]]) -> None:
@@ -216,6 +217,39 @@ def check_place_after_swipes(case: Case, *swipes: list[tuple[int, int]]) -> None
             raise BrowserError("The swipe did not go to another Space")
     case.shoot("back-in-the-space")
     check_unmoved(case, "a swipe to the next Space and back leaves the list where it is", before, look_at(case))
+
+
+def lists_in_tree(case: Case) -> set[str]:
+    """The Spaces whose tabs VoiceOver and other programs find, by the names that `with_tabs` gives."""
+    labels = [node.get("label", "") for node in walk(case.desktop.tree(case.browser.pid))
+              if node.get("identifier", "").startswith(ROW)]
+    return {label.split("Page ")[-1].split("-")[0] for label in labels if "Page " in label}
+
+
+def switch_to(case: Case, space: str) -> None:
+    button = case.desktop.find(case.browser.pid, label=f"Switch to {space}")
+    if not button:
+        raise BrowserError(f"The sidebar has no button for the Space {space}")
+    case.desktop.click(*center(button["frame"]))
+    time.sleep(1.5)
+
+
+def check_place_after_far_jump(case: Case) -> None:
+    """The list of a Space that is not next to the one in front is not kept, and is built again (twice here)."""
+    first = next(node["label"] for node in walk(case.desktop.tree(case.browser.pid))
+                 if node.get("label", "").startswith("Switch to "))
+    home = first.removeprefix("Switch to ")
+    before = look_at(case)
+    case.check("only the tabs of the Space in front are in the accessibility tree",
+               lists_in_tree(case) == {"tab"}, sorted(lists_in_tree(case)))
+    for visit in ("first", "second"):
+        switch_to(case, "Garden")
+        case.shoot(f"far-space-{visit}")
+        if not any("garden" in label for label in look_at(case).visible()):
+            raise BrowserError("The click did not go to the far Space")
+        switch_to(case, home)
+        check_unmoved(case, f"a click on a far Space and back leaves the list where it is ({visit} visit)",
+                      before, look_at(case))
 
 
 def jump_and_turn(count: int, mixed: bool) -> Callable[[Case], None]:

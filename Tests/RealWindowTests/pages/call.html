@@ -136,15 +136,19 @@
     const reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader();
     let frames = 0;
     let told = 0;
+    let shown = [0, 0, 0];
     for (;;) {
       const { value: frame, done } = await reader.read();
       if (done) return;
       frames += 1;
-      if (performance.now() - told > 200) {
+      const { displayWidth: width, displayHeight: height } = frame;
+      pixel.drawImage(frame, width / 2, height / 2, 1, 1, 0, 0, 1, 1);
+      const colour = [...pixel.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      // Two frames can come close together, the first with the old colour. The new one must not get lost.
+      const changed = colour.some((value, index) => Math.abs(value - shown[index]) > 60);
+      if (changed || performance.now() - told > 200) {
         told = performance.now();
-        const { displayWidth: width, displayHeight: height } = frame;
-        pixel.drawImage(frame, width / 2, height / 2, 1, 1, 0, 0, 1, 1);
-        const colour = [...pixel.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+        shown = colour;
         report('frame', { track: track.id, frames, width, height, colour });
       }
       frame.close();

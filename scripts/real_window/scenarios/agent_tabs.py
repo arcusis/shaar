@@ -454,13 +454,30 @@ def sidebar_ids(case: Case) -> set[str]:
     return {node["identifier"].removeprefix(ROW) for node in case.browser.elements(ROW)}
 
 
+def close_while_waiting(case: Case, tool: AgentTool, tab: str) -> None:
+    commands = {
+        "for the console": ("console", "--tab", tab, "--contains", "never written", "--wait", 30_000),
+        "for a text": ("wait", "--tab", tab, "--text", "never written", "--timeout", 30_000),
+    }
+    with ThreadPoolExecutor() as pool:
+        replies = {name: pool.submit(tool.reply, *words) for name, words in commands.items()}
+        time.sleep(2)  # Both wait before the tab closes.
+        tool.ask("tab", "close", tab)
+        closed = time.monotonic()
+        answers = {name: reply.result() for name, reply in replies.items()}
+    seconds = round(time.monotonic() - closed, 1)
+    for name, answer in answers.items():
+        case.check(f"who waits {name} is told that the tab has closed", error_code(answer) == "tabNotFound", answer)
+    case.check("nobody waits for a closed tab", seconds < 5, seconds)
+
+
 def close_and_go(case: Case) -> None:
     tool, behind, _ = two_tabs(case)
     gone = tool.ask("goto", "--tab", behind, f"{case.site.origin}/titled.html?name=next")
     case.check("a tab behind goes to an address", "name=next" in gone["url"] and not gone["isLoading"], gone)
     back = tool.ask("back", "--tab", behind)
     case.check("it goes back", f"name={BEHIND}" in back["url"], back)
-    tool.ask("tab", "close", behind)
+    close_while_waiting(case, tool, behind)
     case.check("a closed tab leaves the sidebar", wait_until(lambda: behind not in sidebar_ids(case), 5))
     check_still_in_front(case, "the user still sees the other tab")
 

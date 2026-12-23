@@ -195,7 +195,8 @@ class ScenarioTests(unittest.TestCase):
         check, saved = self.record(log)
         self.assertEqual((check.name, check.status), (f"{video_space_order.RECORDED} (round 1)", evidence.PASS))
         self.assertAlmostEqual(saved["Space exists"], 600, delta=300)
-        self.assertEqual(saved["Space exists"] - saved["video shown"], 200)
+        # Each of the two is rounded to a millisecond by itself.
+        self.assertAlmostEqual(saved["Space exists"] - saved["video shown"], 200, delta=1)
         self.assertEqual([item["id"] for item in saved["off screen"]], [VIDEO])
 
     def test_a_round_without_a_space_or_video_counts_as_not_tested(self):

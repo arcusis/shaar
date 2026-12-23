@@ -37,12 +37,16 @@ class Sidebar:
                               "children": rows}]}
 
     def drag(self, start, target, during):
+        self.drag_on(start, target, lambda go: during())
+
+    def drag_on(self, start, target, during):
         name = self.lists[self.front][int((start[1] - 100) // 38)]
         self.held, self.down = True, 20
-        during()
-        place = (target[1] - 120) / 38
+        places = [target]
+        during(lambda *place: places.append(place))
+        place = (places[-1][1] - 120) / 38
         self.held, self.down = False, 0
-        if start != target and self.takes:
+        if self.takes and name != dict(enumerate(self.lists[self.front])).get(int(place)):
             next(names for names in self.lists.values() if name in names).remove(name)
             self.lists[self.front].insert(int(place), name)
 
@@ -63,7 +67,7 @@ class MixedSidebar:
     def __init__(self, height):
         self.height, self.offset, self.down = height, 0, 0
         self.pinned, self.folder = [*range(1, 9)], [*range(20, 28)]
-        self.loose, self.split, self.pointers = [*range(9, 20), 28, 29, 30], None, []
+        self.loose, self.splits, self.pointers = [*range(9, 20), 28, 29, 30], [], []
 
     def places(self):
         """Points from the start of the list to the upper edge of each tab."""
@@ -75,6 +79,8 @@ class MixedSidebar:
         rows = [{"identifier": f"sidebar-tab-select-{number}", "label": f"Page tab-{number:03}",
                  "frame": {"x": 10, "y": 107 + self.down + place - self.offset, "width": 180, "height": 34}}
                 for number, place in self.places().items()]
+        rows += [{"label": "Split View, 2 tabs", "children": [{"label": f"Page tab-{number:03}"} for number in split]}
+                 for split in self.splits]
         return {"children": [{"role": "AXScrollArea", "children": rows,
                               "frame": {"x": 10, "y": 107, "width": 180, "height": self.height}}]}
 
@@ -86,20 +92,21 @@ class MixedSidebar:
         return next(((number, below) for number, place in self.places().items()
                      if 0 <= (below := y - 107 - self.down - place + self.offset) < 34), (None, 0))
 
-    def drag(self, start, target, during):
+    def drag_on(self, start, target, during):
+        """The release counts where the pointer is then, and the list has moved under it."""
         held, _ = self.at(start[1])
         self.down = 36
-        during()
-        number, below = self.at(target[1])
-        inside = 107 + 36 <= target[1] < 107 + self.height
+        places = [target]
+        during(lambda *place: places.append(place))
+        number, below = self.at(places[-1][1])
         self.down = 0
-        if start == target or not inside:
+        if number in (None, held):
             return
         if below < 10:
             self.loose.remove(held)
             self.loose.insert(self.loose.index(number), held)
         else:
-            self.split = {held, number}
+            self.splits.append([number, held])
 
     def move(self, x, y):
         self.pointers.append(self.at(y)[0])
@@ -112,11 +119,10 @@ class SidebarDropsTests(unittest.TestCase):
         self.enterContext(mock.patch("time.sleep"))
         self.enterContext(mock.patch.object(sidebar_drops, "start_with"))
         sidebar, desktop = MixedSidebar(height), fake_desktop()
-        for name in ("tree", "scroll", "drag", "move"):
+        for name in ("tree", "scroll", "drag_on", "move"):
             getattr(desktop, name).side_effect = getattr(sidebar, name)
         app = mock.Mock(desktop=desktop, pid=7)
         app.window.return_value = {"frame": {"x": 0, "y": 30, "width": 1024, "height": 678}}
-        app.element.side_effect = lambda _: sidebar.split
         case = steps.Case(app, evidence.Evidence(Path(directory.name)), "drops")
         self.enterContext(mock.patch.object(case, "look"))
         return sidebar, case
@@ -125,8 +131,27 @@ class SidebarDropsTests(unittest.TestCase):
         for height in (400, 534, 900):
             sidebar, case = self.mixed(height)
             sidebar_drops.drops_on_loose_tabs(case)
-            self.assertEqual([item.status for item in case.evidence.checks], ["pass"] * 4, height)
-            self.assertEqual(len(sidebar.split & {*sidebar_drops.LOOSE}), 2)
+            self.assertEqual([item.status for item in case.evidence.checks], ["pass"] * 3, height)
+            self.assertEqual(len(sidebar.splits), 1)
+
+    def test_a_tab_let_go_where_it_was_taken_makes_a_split_with_the_row_that_stands_there_now(self):
+        sidebar, case = self.mixed(534)
+        first = sidebar_drops.bring_loose(case)[2]
+        with mock.patch.object(sidebar_drops, "aim"):
+            sidebar_drops.push(case, lambda shown: shown.row(first))
+        self.assertEqual(sidebar.splits, [[first - 1, first]])
+
+    def test_another_split_does_not_count(self):
+        sidebar, case = self.mixed(534)
+        sidebar.splits.append([1, 2])
+        with mock.patch.object(sidebar_drops, "drop_on_row"):
+            sidebar_drops.drops_on_loose_tabs(case)
+        self.assertEqual(case.evidence.checks[-1].status, "fail")
+
+    def test_a_row_out_of_view_is_never_a_target(self):
+        _, case = self.mixed(534)
+        with self.assertRaisesRegex(BrowserError, "does not show"):
+            sidebar_drops.place(case, 20)
 
     def test_the_pointer_goes_between_the_ends_of_what_is_in_view(self):
         sidebar, case = self.mixed(534)
@@ -145,6 +170,7 @@ class SidebarDropsTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         desktop = fake_desktop()
         desktop.tree.side_effect, desktop.drag.side_effect = sidebar.tree, sidebar.drag
+        desktop.drag_on.side_effect = sidebar.drag_on
         desktop.trackpad.side_effect = sidebar.trackpad
         app = mock.Mock(desktop=desktop, pid=7)
         app.window.return_value = {"frame": {"x": 0, "y": 30, "width": 900, "height": 700}}

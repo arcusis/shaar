@@ -64,7 +64,7 @@ class PromptCase(Case):
         loaded = self.site.wait(page, "load", since=started, timeout=12)
         field = None if loaded else self.browser.element("command-search")
         lost = field and not field.get("value")
-        self.check("Command-T: the typed address is not lost", not lost)
+        self.judge_typing(url, not lost)
         if lost:
             self.shoot("address-lost")
             self.desktop.key("escape")
@@ -74,6 +74,9 @@ class PromptCase(Case):
         if not loaded:
             raise BrowserError(f"{page} did not load")
         time.sleep(1)
+
+    def judge_typing(self, url: str, arrived: bool) -> None:
+        self.check("Command-T: the typed address is not lost", arrived)
 
     def sheet(self) -> dict | None:
         return self.desktop.sheet(self.browser.pid)

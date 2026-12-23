@@ -166,6 +166,13 @@ class UpdateCase(PromptCase):
         self.save(f"{path.stem}-windows.json", self.desktop.windows())
         return path
 
+    def judge_typing(self, url: str, arrived: bool) -> None:
+        """What 0.3.4 loses before the update is only written down, like every other address that it loses there."""
+        if self.browser.lost_addresses is None:
+            super().judge_typing(url, arrived)
+        elif not arrived:
+            self.browser.lost_addresses.append({"typed": url, "in the field": ""})
+
     def patient(self, seconds: float) -> float:
         return seconds + self.browser.patience
 

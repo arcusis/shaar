@@ -1,16 +1,13 @@
 # Mac App Store preview
 
-Run from this directory in a Python virtual environment with Pillow (including
-libraqm), fonttools, brotli and the packages in `../sound/requirements.txt`.
+Run from this directory in a Python virtual environment with the packages in
+`../sound/requirements.txt`.
 Set `SOUND_DIR` to the directory containing both approved preview masters.
 The hidden App Store probe uses Apple silicon, Xcode, OpenSSL 3 and FFmpeg
 with libvpx and libx264.
 
-Pillow wheels load FriBiDi for libraqm at run time. With Homebrew, set
-`DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib` if `PIL.features.check("raqm")`
-is false. macOS drops `DYLD_*` variables when it starts the system `/bin/bash`,
-so for Hebrew run the Python steps of `render.sh` directly or from a Bash that
-is not in `/bin`. `atlas.py` and `typeplates.py` refuse Hebrew without libraqm.
+`Typeset.swift` draws the type plates and the shared screen of the review call
+with Core Text and Core Graphics.
 
 Run `bash render.sh --locale he` for Hebrew picture. Use `--captured` after
 the locale option to reuse a reviewed capture. The two locales have separate

@@ -60,8 +60,8 @@ contracts look for it. Run it with Node 22, as CI does: Playwright 1.58 hangs wh
 browser on Node 26, so the script refuses Node 25 and later. The contracts themselves run on any
 current Node.
 
-Optional tooling has its own hash-pinned requirements: `Resources/Installer/requirements.txt` (DMG layout), `marketing/requirements.txt` (website
-screenshots) and `marketing/appstore/requirements.txt` (App Store preview fonts). Install one with
+Optional tooling has its own hash-pinned requirements: `Resources/Installer/requirements.txt` (DMG
+layout) and `marketing/appstore/requirements.txt` (App Store preview fonts). Install one with
 `.venv/bin/python -m pip install --require-hashes --only-binary=:all: -r <file>`.
 
 `bash scripts/test-engine.sh` downloads the pinned engine and builds its own

@@ -2,13 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { accessibilityStandards } from "../src/a11y";
+import { startBrowser, stopBrowser } from "./browser";
 
 const defaultUrl = "http://localhost:8787/";
 const localOrigin = /^http:\/\/(localhost|127\.0\.0\.1):\d+$/;
@@ -38,16 +35,6 @@ function resolveTarget(): string {
     throw new Error(`Accessibility checks require a local preview URL such as ${defaultUrl}`);
   }
   return target.href;
-}
-
-async function readDebuggingPort(profile: string, browser: ChildProcess): Promise<number> {
-  const file = join(profile, "DevToolsActivePort");
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (browser.exitCode !== null) throw new Error("The browser exited before it was ready.");
-    if (existsSync(file)) return Number(readFileSync(file, "utf8").split("\n")[0]);
-    await delay(100);
-  }
-  throw new Error("Timed out waiting for the browser debugging port.");
 }
 
 type PageTarget = { type: string; webSocketDebuggerUrl: string };
@@ -141,75 +128,25 @@ async function runAxe(session: DevToolsSession, url: string) {
   const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
   await session.send("Page.enable");
   const loaded = session.waitForEvent("Page.loadEventFired", 30_000);
-  await session.send("Page.navigate", { url });
+  const { errorText } = await session.send("Page.navigate", { url });
+  if (errorText) throw new Error(`The browser could not open ${url}: ${errorText}`);
   await loaded;
   await session.evaluate(`${axe}\n'axe ready'`);
   return JSON.parse(await session.evaluate(axeRunExpression()));
 }
 
-function signalBrowserGroup(browser: ChildProcess, signal: NodeJS.Signals | 0): boolean {
-  if (!browser.pid) return false;
-  try {
-    // Negative pid targets the process group, which holds Chrome's helper processes.
-    process.kill(-browser.pid, signal);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function waitForBrowserGroupExit(browser: ChildProcess, timeoutMs: number) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (!signalBrowserGroup(browser, 0)) return true;
-    await delay(100);
-  }
-  return false;
-}
-
-// Chrome's helper processes keep writing to the profile after the main process exits,
-// so stop the whole group and wait for it before the profile is deleted.
-async function stopBrowser(browser: ChildProcess) {
-  signalBrowserGroup(browser, "SIGTERM");
-  if (await waitForBrowserGroupExit(browser, 5_000)) return;
-  signalBrowserGroup(browser, "SIGKILL");
-  await waitForBrowserGroupExit(browser, 5_000);
-}
-
-// A leftover temp directory must not fail a run whose accessibility result is clean.
-function removeProfile(profile: string) {
-  try {
-    rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
-  } catch (error) {
-    console.warn(`Could not remove the temporary browser profile ${profile}: ${error}`);
-  }
-}
-
 async function main() {
   const url = resolveTarget();
-  const profile = mkdtempSync(join(tmpdir(), "shaar-a11y-"));
-  const browser = spawn(
-    resolveBrowser(),
-    [
-      "--headless=new",
-      "--remote-debugging-port=0",
-      `--user-data-dir=${profile}`,
-      "--no-first-run",
-      "--no-default-browser-check",
-      "about:blank",
-    ],
-    { stdio: "ignore", detached: true },
-  );
+  const browser = await startBrowser(resolveBrowser());
   try {
-    const port = await readDebuggingPort(profile, browser);
-    const session = await DevToolsSession.connect(await pageSocketUrl(port));
+    const session = await DevToolsSession.connect(await pageSocketUrl(browser.port));
     const report = await runAxe(session, url);
     session.close();
     console.log(JSON.stringify(report, null, 2));
+    if (!report.passes) throw new Error("The accessibility check found nothing to check.");
     if (report.violations.length) process.exitCode = 1;
   } finally {
     await stopBrowser(browser);
-    removeProfile(profile);
   }
 }
 

@@ -229,13 +229,12 @@ final class BrowserWorkspaceStore {
       guard workspace.catalog.profiles.contains(where: { $0.id == id }) else { return }
       try workspace.deleteProfile(id, movingSpacesTo: nil)
     }
-    let session = await succeeds { try self.file?.removeLegacySession() }
-    guard copies, session else { throw SavedCopiesError() }
+    guard copies else { throw SavedCopiesError() }
   }
 
   /// Removes the closed tabs of a profile from the archive, and applies a change that the
-  /// workspace already has to its older copies. Each place is tried even if another fails; false
-  /// says that something is left.
+  /// workspace already has to its older copies. The session file of the first versions is deleted.
+  /// Each place is tried even if another fails; false says that something is left.
   private func updateSavedCopies(
     ofProfile profileID: UUID, lastWindow: WorkspaceWindow?,
     _ change: @escaping @Sendable (inout BrowserWorkspace) throws -> Void
@@ -245,7 +244,8 @@ final class BrowserWorkspaceStore {
     let window = file.map { $0.loadLastClosedWindow() == lastWindow } ?? true
     let archive = await succeeds { try await self.closedTabArchive?.remove(profileID: profileID) }
     let olderCopies = await updateOlderCopies(change)
-    return window && archive && olderCopies
+    let session = await succeeds { try self.file?.removeLegacySession() }
+    return window && archive && olderCopies && session
   }
 
   /// The copy before the last save, and the rolling backups.

@@ -183,8 +183,8 @@ final class DeletedProfileFilesTests {
     let count = file.listBackups().count
     try await manager.clearClosedTabs(ofProfile: deleted)
 
-    let oldSession: Set<String> = ["session.json", "session.json.backup"]
-    #expect(try files(with: Self.closedPage).subtracting(oldSession) == [])
+    #expect(try files(with: Self.closedPage) == [])
+    #expect(!FileManager.default.fileExists(atPath: file.legacySessionURL.path))
     let open = try files(with: Self.openPage)
     #expect(open.isSuperset(of: ["workspace.json", "workspace.json.backup"]))
     #expect(open.count { $0.hasPrefix("workspace-backups/") } == count)

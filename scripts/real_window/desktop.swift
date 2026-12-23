@@ -557,7 +557,17 @@ func hold(_ modifier: CGEventFlags, key: CGKeyCode, pressing codes: [CGKeyCode])
   }
 }
 
-func type(_ text: String) throws {
+/// How often macOS counted a key going down and up since login.
+func keyCounts() -> (down: UInt32, up: UInt32) {
+  (
+    CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown),
+    CGEventSource.counterForEventType(.hidSystemState, eventType: .keyUp)
+  )
+}
+
+/// Tells how many letters macOS counted, and how long after the last one was sent.
+func type(_ text: String) throws -> [String: Any] {
+  let before = keyCounts()
   for character in text {
     let units = Array(String(character).utf16)
     for down in [true, false] {
@@ -568,8 +578,18 @@ func type(_ text: String) throws {
       usleep(12_000)
     }
   }
-  // Give the HID event tap time to deliver the last keyUp before the event source is torn down.
+  // Events that macOS has not taken yet can get lost when this tool ends, so it waits for them.
+  let sent = Date()
+  func counted() -> (down: Int, up: Int) {
+    let now = keyCounts()
+    return (Int(now.down &- before.down), Int(now.up &- before.up))
+  }
+  while min(counted().down, counted().up) < text.count, Date().timeIntervalSince(sent) < 1 {
+    usleep(5_000)
+  }
+  let waited = Int(Date().timeIntervalSince(sent) * 1000)
   usleep(50_000)
+  return ["letters": text.count, "down": counted().down, "up": counted().up, "ms": waited]
 }
 
 // MARK: - Accessibility
@@ -1227,7 +1247,7 @@ func run(_ arguments: [String]) throws {
   case ("hold-command", 2...):
     try hold(
       .maskCommand, key: 55, pressing: arguments.dropFirst().map { CGKeyCode(try number($0)) })
-  case ("type", 2): try type(arguments[1])
+  case ("type", 2): try printJSON(type(arguments[1]))
   case ("tree", 3):
     var budget = 6000
     let application = AXUIElementCreateApplication(try process(arguments[1]))

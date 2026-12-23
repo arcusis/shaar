@@ -348,6 +348,68 @@ struct TextFieldFocusHandoffTests {
       in: window, host: fixture.host, placeholder: CommandPanel.searchPrompt)
   }
 
+  /// History and titles that arrive while somebody types write nothing into the
+  /// field: neither between two letters nor after the last one.
+  @Test(arguments: [1, 7, 100])
+  func everyLetterStaysWhileResultsArriveLate(burst: Int) async throws {
+    let fixture = makeFixture()
+    defer { fixture.cleanUp() }
+    let store = fixture.store
+    let profile = store.session.selectedSpace.profileID
+    for number in 0..<300 {
+      _ = store.session.open(URL(string: "https://tab.example/engine.html?name=\(number)")!)
+    }
+    let page = try #require(store.session.selectedPage?.tab)
+    var version = 0
+    store.library.onLoad = { _, _, done in
+      let rows: [[String: Any]] = (0..<200).map { row in
+        let address = "http://127.0.0.1:49168/engine.html?name=player&row=\(row)"
+        return ["u": address, "t": "Page \(version)", "n": 1, "v": [1_766_000_000_000 + version]]
+      }
+      done(.success(rows))
+    }
+    func lateChange() {
+      version += 1
+      store.library.refresh(profile, section: .history)
+      store.nativeTabChanged(page.id, url: page.url, title: "Title \(version)")
+    }
+
+    store.showCommand()
+    let field = try await waitForFocusedField(
+      in: fixture.window, host: fixture.host, placeholder: CommandPanel.searchPrompt)
+    let address = "http://127.0.0.1:49168/engine.html?name=player&colour=8ecae6"
+    var typed = ""
+    for letter in address {
+      try press(letter, in: fixture.window)
+      typed.append(letter)
+      #expect(field.currentEditor()?.string == typed && store.commandQuery == typed)
+      guard typed.count.isMultiple(of: burst) else { continue }
+      lateChange()
+      fixture.host.layoutSubtreeIfNeeded()
+      try await Task.sleep(for: .milliseconds(2))
+      #expect(field.currentEditor()?.string == typed && store.commandQuery == typed)
+    }
+    for _ in 0..<3 {
+      lateChange()
+      await pumpRunLoop(host: fixture.host)
+    }
+    #expect(store.library.history[profile]?.first?.title == "Page \(version)")
+    #expect(store.session.selectedPage?.tab.title == "Title \(version)")
+    #expect(!store.results.isEmpty)
+    #expect(field.stringValue == address && store.commandQuery == address)
+  }
+
+  /// A key as macOS delivers it to the window in front.
+  private func press(_ letter: Character, in window: NSWindow) throws {
+    for type in [NSEvent.EventType.keyDown, .keyUp] {
+      let event = NSEvent.keyEvent(
+        with: type, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, characters: String(letter),
+        charactersIgnoringModifiers: String(letter), isARepeat: false, keyCode: 0)
+      window.sendEvent(try #require(event))
+    }
+  }
+
   private struct Fixture {
     let store: BrowserStore
     let host: NSHostingView<BrowserWindow>

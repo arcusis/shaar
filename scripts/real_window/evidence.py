@@ -181,9 +181,13 @@ def short_report(title: str, jobs: dict[str, list[Check]], build: dict | None = 
     return "\n".join([*lines, "Every check is in `results.md` in the artifact of its job.", ""])
 
 
-def write_report(directory: Path, build: dict, checks: list[Check], lost_clicks: list[dict]) -> str:
-    report = {"build": build, "checks": [asdict(item) for item in checks], "lost_clicks": lost_clicks}
+def write_report(directory: Path, build: dict, checks: list[Check], lost_clicks: list[dict],
+                 typing: list[str] | None = None) -> str:
+    report = {"build": build, "checks": [asdict(item) for item in checks], "lost_clicks": lost_clicks,
+              "typing": typing or []}
     (directory / "results.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     text = markdown(f"Real window: {build['name']}", checks, build=build, lost_clicks=lost_clicks)
+    if typing:
+        text += "\n".join(["", "### Letters that came late or never", "", *(f"- {note}" for note in typing), ""])
     (directory / "results.md").write_text(text, encoding="utf-8")
     return text

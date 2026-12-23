@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import JavaScriptCore
@@ -112,8 +113,7 @@ private final class PendingInspectorAuditRuntime: ARCChromiumRuntime {
       summary: "Image is missing alt text")
     let audit = inspector.details.audit
     audit.select(finding)
-    for _ in 0..<100 where runtime.selectionReply == nil { await Task.yield() }
-    try #require(runtime.selectionReply != nil)
+    try #require(await eventually { runtime.selectionReply != nil })
 
     audit.cancel()
     let callsBeforeReply = runtime.followUpCalls
@@ -168,19 +168,17 @@ private final class PendingInspectorAuditRuntime: ARCChromiumRuntime {
     let audit = inspector.details.audit
 
     audit.run()
-    for _ in 0..<100 where runtime.replies.count < 1 { await Task.yield() }
-    try #require(runtime.replies.count == 1)
+    try #require(await eventually { runtime.replies.count == 1 })
     audit.cancel()
     audit.run()
-    for _ in 0..<100 where runtime.replies.count < 2 { await Task.yield() }
-    try #require(runtime.replies.count == 2)
+    try #require(await eventually { runtime.replies.count == 2 })
 
     runtime.complete(0)
     for _ in 0..<100 where audit.busy { await Task.yield() }
     #expect(audit.busy)
 
     runtime.complete(1)
-    for _ in 0..<100 where audit.report == nil { await Task.yield() }
+    #expect(await eventually { audit.report != nil })
     #expect(!audit.busy)
     #expect(audit.report?.violations == 0)
   }

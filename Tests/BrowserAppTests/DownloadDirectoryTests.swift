@@ -88,11 +88,9 @@ struct DownloadDirectoryTests {
       })
 
     let olderUpdate = Task { await state.applyDownloadDirectory(olderDirectory, for: profile) }
-    for _ in 0..<100 where acknowledgements.count < 1 { await Task.yield() }
-    try #require(acknowledgements.count == 1)
+    try #require(await eventually { acknowledgements.count == 1 })
     let newerUpdate = Task { await state.applyDownloadDirectory(newerDirectory, for: profile) }
-    for _ in 0..<100 where acknowledgements.count < 2 { await Task.yield() }
-    try #require(acknowledgements.count == 2)
+    try #require(await eventually { acknowledgements.count == 2 })
 
     acknowledgements[1].resume(returning: newerDirectory)
     #expect(await newerUpdate.value)
@@ -183,8 +181,7 @@ struct DownloadDirectoryTests {
       })
 
     let update = Task { await state.applyDownloadDirectory(root, for: profile) }
-    for _ in 0..<100 where acknowledgement == nil { await Task.yield() }
-    try #require(acknowledgement != nil)
+    try #require(await eventually { acknowledgement != nil })
     try workspace.deleteProfile(profile, movingSpacesTo: destination)
     acknowledgement?.resume(returning: root)
 
@@ -247,8 +244,7 @@ struct DownloadDirectoryTests {
         signal.finish(cancelled: false)
       }
     }
-    for _ in 0..<100 where runtime.completion == nil { await Task.yield() }
-    try #require(runtime.completion != nil)
+    try #require(await eventually { runtime.completion != nil })
     task.cancel()
     #expect(await eventually { signal.cancelled != nil })
     let cancelledBeforeReply = signal.cancelled

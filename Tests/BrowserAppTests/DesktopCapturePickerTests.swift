@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import Foundation
 import ScreenCaptureKit
 import SwiftUI
@@ -197,11 +198,9 @@ struct DesktopCapturePickerTests {
     )
 
     let first = Task { await picker.loadSources() }
-    for _ in 0..<100 where pending.count < 1 { await Task.yield() }
-    #expect(pending.count == 1)
+    #expect(await eventually { pending.count == 1 })
     let second = Task { await picker.loadSources() }
-    for _ in 0..<100 where pending.count < 2 { await Task.yield() }
-    #expect(pending.count == 2)
+    #expect(await eventually { pending.count == 2 })
 
     let newest = DesktopCaptureSource(id: "screen:2:0", name: "Newest", kind: .display)
     pending[1].resume(returning: [newest])

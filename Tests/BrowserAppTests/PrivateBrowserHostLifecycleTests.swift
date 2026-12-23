@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -304,9 +305,7 @@ struct PrivateBrowserHostLifecycleTests {
     host?.detach()
     host = nil
     completion(true, nil)
-    for _ in 0..<300 where runtime.releasedContexts.count < 3 {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { runtime.releasedContexts.count >= 3 })
 
     #expect(runtime.windows.isEmpty)
     #expect(runtime.releasedContexts == [contextID, contextID, contextID])
@@ -328,9 +327,7 @@ struct PrivateBrowserHostLifecycleTests {
     host?.detach()
     completion(true, nil)
     host = nil
-    for _ in 0..<300 where runtime.releasedContexts.count < 3 {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { runtime.releasedContexts.count >= 3 })
 
     #expect(runtime.windows.isEmpty)
     #expect(runtime.releasedContexts == [contextID, contextID, contextID])
@@ -413,9 +410,7 @@ struct PrivateBrowserHostLifecycleTests {
     let owner = try #require(host.ownedWindows.first)
     runtime.onPrivateWindowClosed?(owner.contextID, owner.windowID)
 
-    for _ in 0..<150 where runtime.releasedContexts.count < 2 {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { runtime.releasedContexts.count >= 2 })
     #expect(runtime.releasedContexts == [owner.contextID, owner.contextID])
     #expect(host.windowCount == 0)
     host.detach()

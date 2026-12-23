@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Testing
 
@@ -109,8 +110,7 @@ struct DeveloperSimulationMonitorTests {
       runtime.holdNextCheck = true
       let check = Task { await model.checkInspectorMedia() }
       defer { check.cancel() }
-      for _ in 0..<100 where runtime.pending == nil { await Task.yield() }
-      try #require(runtime.pending != nil)
+      try #require(await eventually { runtime.pending != nil })
       switch change {
       case .reschedule: model.schedule()
       case .commit: model.update(target: model.target, committed: true)
@@ -159,8 +159,7 @@ private final class SimulationFixture {
   }
 
   func settle() async throws {
-    for _ in 0..<200 where model.applying { await Task.yield() }
-    try #require(!model.applying)
+    try #require(await eventually { !model.applying })
     try #require(model.failure == nil)
   }
 

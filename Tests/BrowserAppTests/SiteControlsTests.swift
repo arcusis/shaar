@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Security
 import SwiftUI
@@ -180,8 +181,7 @@ private func target(_ address: String) -> SiteControlTarget {
   await model.load()
   backend.suspendNextRead = true
   let refresh = Task { await model.load() }
-  for _ in 0..<100 where backend.finishRead == nil { await Task.yield() }
-  #expect(backend.finishRead != nil)
+  #expect(await eventually { backend.finishRead != nil })
 
   await model.setPermission(.camera, allowed: true)
   #expect(model.permissionValues[.camera] == .allow)
@@ -195,8 +195,7 @@ private func target(_ address: String) -> SiteControlTarget {
   let model = SiteControlsModel(target: target("https://mail.example"), backend: backend)
   backend.suspendNextRead = true
   let load = Task { await model.load() }
-  for _ in 0..<100 where backend.finishRead == nil { await Task.yield() }
-  #expect(backend.finishRead != nil)
+  #expect(await eventually { backend.finishRead != nil })
 
   load.cancel()
   backend.finishRead?.resume()
@@ -211,8 +210,7 @@ private func target(_ address: String) -> SiteControlTarget {
   let model = SiteControlsModel(target: target("https://mail.example"), backend: backend)
   backend.suspendNextAction = true
   let action = Task { await model.perform(.reload) }
-  for _ in 0..<100 where backend.finishAction == nil { await Task.yield() }
-  #expect(backend.finishAction != nil)
+  #expect(await eventually { backend.finishAction != nil })
 
   action.cancel()
   backend.finishAction?.resume()
@@ -229,8 +227,7 @@ private func target(_ address: String) -> SiteControlTarget {
   await model.load()
   backend.suspendNextPermissionWrite = true
   let write = Task { await model.setPermission(.camera, allowed: true) }
-  for _ in 0..<100 where !model.savingPermissions.contains(.camera) { await Task.yield() }
-  #expect(model.savingPermissions.contains(.camera))
+  #expect(await eventually { model.savingPermissions.contains(.camera) })
 
   write.cancel()
   await write.value
@@ -245,8 +242,7 @@ private func target(_ address: String) -> SiteControlTarget {
   let model = SiteControlsModel(target: target("https://mail.example"), backend: backend)
   backend.suspendNextRead = true
   let older = Task { await model.load() }
-  for _ in 0..<100 where backend.finishRead == nil { await Task.yield() }
-  #expect(backend.finishRead != nil)
+  #expect(await eventually { backend.finishRead != nil })
 
   backend.values[.camera] = .allow
   await model.load()
@@ -262,8 +258,7 @@ private func target(_ address: String) -> SiteControlTarget {
   let model = SiteControlsModel(target: target("https://mail.example"), backend: backend)
   await model.load()
   let write = Task { await model.setPermission(.camera, allowed: true) }
-  for _ in 0..<100 where backend.finishFirstWrite == nil { await Task.yield() }
-  #expect(backend.finishFirstWrite != nil)
+  #expect(await eventually { backend.finishFirstWrite != nil })
 
   await model.load()
   #expect(model.permissionValues[.camera] == .allow)
@@ -282,8 +277,7 @@ private func target(_ address: String) -> SiteControlTarget {
   backend.suspendFirstWrite = true
   backend.failsWrites = true
   let write = Task { await model.setPermission(.camera, allowed: true) }
-  for _ in 0..<100 where backend.finishFirstWrite == nil { await Task.yield() }
-  #expect(backend.finishFirstWrite != nil)
+  #expect(await eventually { backend.finishFirstWrite != nil })
   #expect(model.permissionValues[.camera] == .allow)
 
   write.cancel()
@@ -301,8 +295,7 @@ private func target(_ address: String) -> SiteControlTarget {
   backend.failsWrites = true
   let model = SiteControlsModel(target: target("https://mail.example"), backend: backend)
   let action = Task { await model.perform(.reload) }
-  for _ in 0..<100 where backend.finishAction == nil { await Task.yield() }
-  #expect(backend.finishAction != nil)
+  #expect(await eventually { backend.finishAction != nil })
 
   action.cancel()
   backend.finishAction?.resume()
@@ -320,8 +313,7 @@ private func target(_ address: String) -> SiteControlTarget {
   await model.load()
 
   let first = Task { await model.setPermission(.camera, allowed: true) }
-  for _ in 0..<100 where backend.finishFirstWrite == nil { await Task.yield() }
-  #expect(backend.finishFirstWrite != nil)
+  #expect(await eventually { backend.finishFirstWrite != nil })
   await model.setPermission(.camera, allowed: false)
   #expect(backend.writeCount == 1)
   #expect(model.permissionValues[.camera] == .allow)

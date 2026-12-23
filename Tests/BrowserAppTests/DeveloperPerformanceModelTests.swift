@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -79,12 +80,10 @@ struct DeveloperPerformanceModelTests {
     simulation.darkMode = true
 
     model.set(simulation)
-    for _ in 0..<100 where runtime.pending == nil { await Task.yield() }
-    try #require(runtime.pending != nil)
+    try #require(await eventually { runtime.pending != nil })
 
     model.close()
-    for _ in 0..<100 where model.applying { await Task.yield() }
-    #expect(!model.applying)
+    #expect(await eventually { !model.applying })
     runtime.complete(with: ["result": ["value": "fixture-agent"]])
     engine.suspensionTask?.cancel()
   }
@@ -126,8 +125,7 @@ struct DeveloperPerformanceModelTests {
         return false
       }
     }
-    for _ in 0..<100 where runtime.pending == nil { await Task.yield() }
-    try #require(runtime.pending != nil)
+    try #require(await eventually { runtime.pending != nil })
 
     model.close()
     runtime.complete(with: ["result": [:]])

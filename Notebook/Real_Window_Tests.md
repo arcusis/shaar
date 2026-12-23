@@ -13,7 +13,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `files`: `upload`, `finder_drops`, `downloads`, `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media`, `sidebar_order` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
 - `opening`: `finder_open_with`, `open_from_other_apps` (the second one makes Shaar the default browser, so it runs last)
 - `windows`: `file_tab_relaunch`, `signin_popups`, `multiple_windows`, `links_and_mini_windows`, `move_between_windows`
-- `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`, `long_sidebar`
+- `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`, `long_sidebar`, `sidebar_drops`
 - `spaces_overview`: one scenario, which starts the app with saved sessions and drags slowly
 - `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`, `site_controls_low_screen`
 - `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`
@@ -92,6 +92,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `links_and_mini_windows` | #4031, #4032 | A link that starts Shaar opens behind the browser window. The page of a closed Mini window keeps running. |
 | `long_sidebar` | #4143 | A trackpad gesture whose first point goes slightly to the side does not move the list at all. A gesture right after a Space swipe ends at the start of the list. A swipe to the next Space and back brings the selected tab into view again, so the list loses its place. With 200 tabs the selected one stands in the faded lower edge after the launch. With Reduce Motion, closing a tab moves the list to another place. The wheel does reach the last tab; the wrong height of the list was only measured offscreen. |
 | `spaces_overview` | none | Nothing in the overview can be dragged and its rows have no menu, so every check of a move fails. |
+| `sidebar_drops` | #4143 | Not run against 0.3.4 yet. It guards drops on rows, on the button of a far Space and after the Space changed while a tab was held, and Tidy and Clear in a list that was built again. If neither the keyboard nor a swipe changes the Space during a drag, it reports that as not tested. |
 | `launch_shortcuts` | #4083 | Shortcuts pressed during the launch animation do nothing. Opening its tabs can lose a typed address (#4026). |
 | `tab_order` | #4086 | Control-Tab follows the sidebar after some launches and the last used tab after others. It can also change while the app is open. |
 | `command_panel_clicks` | #4097, #4114 | The first click only closes the command panel. A press in the other Split View pane gives no click, and typing, selecting, dragging and fullscreen (#4127) do not work there. A right-click does. |

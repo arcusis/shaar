@@ -796,3 +796,45 @@ extension SidebarDnDProbeTests {
     #expect(store.session == before)
   }
 }
+
+extension SidebarDnDProbeTests {
+  /// The Space changes while a tab is held, until the list that the tab came from is not built any
+  /// more. The drop then goes to a list that was not there when the drag began.
+  @Test(arguments: [false, true])
+  func aHeldTabCanBeDroppedAfterItsListIsGone(onTheDot: Bool) async throws {
+    let store = BrowserStore(
+      sessionFile: nil, session: try CountedSidebar.session(tabCount: 40, spaceCount: 8))
+    let mounted = OffscreenSidebarMount(store: store)
+    defer { mounted.close() }
+    try await mounted.settle()
+    let spaces = store.session.spaces
+    let tab = spaces[0].tabs[6].id
+    let source = try #require(mounted.host.firstDescendant(of: NSScrollView.self))
+    let held = store.beginTabDrag(tab, spaceID: spaces[0].id, fromSplitPane: false)
+    for number in [1, 2, 5] {
+      store.perform(.space(spaces[number].id))
+      try await mounted.settle()
+    }
+    #expect(source.window == nil)
+
+    let target = onTheDot ? spaces[7].id : spaces[5].id
+    let shown = mounted.receivers.filter {
+      let frame = $0.convert($0.bounds, to: mounted.host)
+      return mounted.host.bounds.contains(frame)
+        && (onTheDot
+          ? frame.minY > 600 && abs(frame.height - 30) < 1 : abs(frame.height - 34) < 1)
+    }.sorted {
+      $0.convert(NSPoint.zero, to: mounted.host).x < $1.convert(NSPoint.zero, to: mounted.host).x
+    }
+    let receiver = try #require(onTheDot ? shown.last : shown.first)
+    let accepted = try await mounted.drop(
+      held, on: receiver,
+      point: NSPoint(x: 10, y: receiver.isFlipped ? 3 : receiver.bounds.maxY - 3),
+      until: {
+        store.session.spaces.first { $0.id == target }?.tabs.contains { $0.id == tab } == true
+      })
+    #expect(accepted)
+    #expect(store.session.spaces[0].tabs.contains { $0.id == tab } == false)
+    try store.session.validate()
+  }
+}

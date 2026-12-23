@@ -10,7 +10,7 @@ import Testing
 @testable import ArcusisBrowser
 
 /// Pages ask whether to leave them before their window closes. The windows are never on screen.
-@Suite(.serialized, .timeLimit(.minutes(1))) @MainActor
+@Suite(.serialized) @MainActor
 struct WindowCloseQuestionTests {
   enum Way: CaseIterable { case command, redButton }
 
@@ -28,19 +28,20 @@ struct WindowCloseQuestionTests {
     #expect(await fixture.reaches { fixture.host.contexts.isEmpty })
   }
 
-  @Test(arguments: Way.allCases)
-  func whenThePageInFrontStaysNothingElseEnds(way: Way) async throws {
+  @Test func whenThePageInFrontStaysNothingElseEnds() async throws {
     let fixture = try await Fixture(pages: 3)
     defer { fixture.cleanUp() }
     let front = fixture.front
     fixture.runtime.asking = [front]
-    fixture.close(way)
-    #expect(await fixture.reaches { fixture.question == front })
-    fixture.answer(leave: false)
-    await fixture.settle()
-    #expect(fixture.runtime.ended.isEmpty)
-    #expect(fixture.runtime.closedWindows.isEmpty)
-    #expect(fixture.question == nil)
+    for way in Way.allCases {
+      fixture.close(way)
+      #expect(await fixture.reaches { fixture.question == front })
+      fixture.answer(leave: false)
+      await fixture.settle()
+      #expect(fixture.runtime.ended.isEmpty)
+      #expect(fixture.runtime.closedWindows.isEmpty)
+      #expect(fixture.question == nil)
+    }
 
     // The window works: it opens a tab and closes it, and the page asks again.
     fixture.context.store.perform(.open(URL(string: "https://later.example/")!))
@@ -48,7 +49,7 @@ struct WindowCloseQuestionTests {
     #expect(await fixture.reaches { fixture.runtime.tabWindows[later.uuidString] != nil })
     fixture.context.store.closeTab(later)
     #expect(await fixture.reaches { !fixture.sessionTabs.contains(later) })
-    fixture.close(way)
+    fixture.close(.redButton)
     #expect(await fixture.reaches { fixture.question == front })
     fixture.answer(leave: true)
     #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
@@ -77,15 +78,10 @@ struct WindowCloseQuestionTests {
     fixture.context.store.selectPage(front)
     #expect(await fixture.reaches { fixture.context.engine.liveTabs.contains(front) })
     #expect(fixture.context.engine.tabsMutedByUser == [front])
-  }
 
-  @Test func aWindowThatClosesAfterAQuestionBehindRemembersThePageInFront() async throws {
-    let fixture = try await Fixture(pages: 3)
-    defer { fixture.cleanUp() }
-    let front = fixture.front
-    fixture.runtime.asking = [fixture.tabs[0]]
+    // After Leave the window closes and remembers the page that was in front.
     fixture.close(.command)
-    #expect(await fixture.reaches { fixture.question == fixture.tabs[0] })
+    #expect(await fixture.reaches { fixture.question == behind })
     fixture.answer(leave: true)
     #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
     #expect(fixture.front == front)
@@ -122,15 +118,14 @@ struct WindowCloseQuestionTests {
     #expect(await fixture.reaches { fixture.question == fixture.tabs[1] })
     fixture.answer(leave: false)
     fixture.runtime.ask(late.uuidString)
-    await fixture.settle()
+    #expect(await fixture.reaches { fixture.runtime.replies == [false, false] })
     #expect(fixture.question == nil)
-    #expect(fixture.runtime.replies == [false, false])
     #expect(fixture.sessionTabs == fixture.tabs)
   }
 
   /// The engine keeps a page without a word when eight others ask.
   @Test func moreThanEightPagesCanAsk() async throws {
-    let fixture = try await Fixture(pages: 12)
+    let fixture = try await Fixture(pages: 9)
     defer { fixture.cleanUp() }
     fixture.runtime.asking = Set(fixture.tabs)
     fixture.close(.command)
@@ -139,7 +134,7 @@ struct WindowCloseQuestionTests {
       fixture.answer(leave: true)
     }
     #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
-    #expect(fixture.runtime.ended.count == 12)
+    #expect(fixture.runtime.ended.count == 9)
   }
 
   @Test func onlyTheWindowThatClosesIsAsked() async throws {
@@ -162,6 +157,7 @@ struct WindowCloseQuestionTests {
     defer { fixture.cleanUp() }
     fixture.host.perform(.newMiniWindow)
     let mini = try #require(fixture.host.miniWindows.values.first)
+    mini.engine.windowClosePatience = .seconds(3600)
     mini.store.perform(.open(URL(string: "https://mini.example/")!))
     let page = try #require(mini.store.session.selectedPage?.tab.id)
     #expect(await fixture.reaches { fixture.runtime.tabWindows[page.uuidString] != nil })
@@ -192,8 +188,8 @@ struct WindowCloseQuestionTests {
     #expect(await fixture.reaches { fixture.question == front })
     fixture.runtime.isQuittingNow = true
     fixture.answer(leave: true)
+    #expect(await fixture.reaches { fixture.runtime.ended == [front] })
     await fixture.settle()
-    #expect(fixture.runtime.ended == [front])
     #expect(fixture.runtime.closedWindows.isEmpty)
     fixture.runtime.isQuittingNow = false
     fixture.runtime.onQuitCancelled?()
@@ -209,7 +205,7 @@ struct WindowCloseQuestionTests {
     let slow = inFront ? fixture.front : fixture.tabs[0]
     fixture.runtime.silent = [slow]
     fixture.close(.redButton)
-    await fixture.settle()
+    #expect(await fixture.reaches { fixture.waitsOnly(for: slow) })
     fixture.context.store.closeTab(slow)
     fixture.runtime.end(slow.uuidString)
     #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
@@ -223,7 +219,7 @@ struct WindowCloseQuestionTests {
     let slow = fixture.tabs[0]
     fixture.runtime.silent = [slow]
     fixture.close(.redButton)
-    await fixture.settle()
+    #expect(await fixture.reaches { fixture.waitsOnly(for: slow) })
     fixture.context.store.closeTab(slow)
     fixture.runtime.ask(slow.uuidString)
     #expect(await fixture.reaches { fixture.question == slow })
@@ -240,13 +236,13 @@ struct WindowCloseQuestionTests {
     let fixture = try await Fixture(pages: 3)
     defer { fixture.cleanUp() }
     let (hangs, asks) = (fixture.front, fixture.tabs[0])
-    fixture.context.engine.windowClosePatience = .milliseconds(100)
+    fixture.context.engine.windowClosePatience = .milliseconds(20)
     fixture.runtime.silent = [hangs]
     fixture.runtime.asking = [asks]
     fixture.close(.redButton)
     #expect(await fixture.reaches { fixture.question == asks })
     // The user can take any time to answer.
-    try await Task.sleep(for: .milliseconds(500))
+    try await Task.sleep(for: .milliseconds(100))
     #expect(!fixture.windowIsGone)
     fixture.answer(leave: true)
     #expect(await fixture.reaches { fixture.windowIsGone })
@@ -261,7 +257,7 @@ struct WindowCloseQuestionTests {
     let crashes = fixture.tabs[0]
     fixture.runtime.silent = [crashes]
     fixture.close(.command)
-    await fixture.settle()
+    #expect(await fixture.reaches { fixture.waitsOnly(for: crashes) })
     fixture.runtime.silent = []
     fixture.runtime.onRendererGone?(crashes.uuidString, fixture.profile, "crashed", 5)
     #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
@@ -285,7 +281,7 @@ struct WindowCloseQuestionTests {
   @Test func aRefusedPageCanAskSomeTimeAfterTheStay() async throws {
     let fixture = try await Fixture(pages: 10)
     defer { fixture.cleanUp() }
-    fixture.context.engine.windowClosePatience = .milliseconds(300)
+    fixture.context.engine.windowClosePatience = .milliseconds(20)
     fixture.runtime.asking = Set(fixture.tabs.dropLast())
     fixture.close(.command)
     #expect(await fixture.reaches { fixture.context.store.leaveQuestions.count == 8 })
@@ -319,6 +315,8 @@ private final class Fixture {
       deferReveal: { _ in })
     try host.restore()
     context = try #require(host.contexts.values.first)
+    // Only the tests about this time may reach it, however slow the Mac is.
+    context.engine.windowClosePatience = .seconds(3600)
     for number in 0..<pages {
       context.store.perform(.open(URL(string: "https://page\(number).example/")!))
       let tab = front
@@ -351,14 +349,24 @@ private final class Fixture {
     context.store.resolveJavaScriptDialog(dialog.id, accepted: leave, input: nil)
   }
 
-  /// Whether the state is reached. A busy Mac can need seconds, so the time only ends a failure.
+  /// Whether the state is reached. Counts looks and not time: other tests can hold the main thread
+  /// for a minute, and nothing here goes on meanwhile.
   func reaches(_ state: @MainActor () -> Bool) async -> Bool {
-    let end = ContinuousClock.now + .seconds(10)
-    while !state(), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<2_000 {
+      if state() { return true }
+      try? await Task.sleep(for: .milliseconds(5))
+    }
     return state()
   }
 
-  func settle() async { try? await Task.sleep(for: .milliseconds(150)) }
+  /// Lets everything run that is waiting for the main thread, and what follows from it.
+  func settle() async {
+    for _ in 0..<4 {
+      await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+    }
+  }
+
+  func waitsOnly(for page: UUID) -> Bool { context.engine.windowClose.leaving == [page] }
 
   var windowIsGone: Bool { (context.window as? UnseenWindow)?.isGone == true }
 

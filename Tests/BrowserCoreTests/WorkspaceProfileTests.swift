@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import Foundation
 import Testing
 
@@ -73,20 +74,7 @@ import Testing
   private func validationScaling(_ session: (Int) throws -> BrowserSession) throws -> Double {
     let small = try BrowserWorkspace(session: session(250))
     let large = try BrowserWorkspace(session: session(2_000))
-    return try fastestValidation(of: large) / fastestValidation(of: small)
-  }
-
-  /// The quickest of several validation passes, which discards scheduling noise.
-  private func fastestValidation(of workspace: BrowserWorkspace) throws -> Double {
-    let clock = ContinuousClock()
-    var fastest = Double.infinity
-    for _ in 0..<5 {
-      let elapsed = try clock.measure { try workspace.validate() }
-      let seconds =
-        Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
-      fastest = min(fastest, seconds)
-    }
-    return fastest
+    return try fastestRun { try large.validate() } / fastestRun { try small.validate() }
   }
 
   @Test func invalidProfileEditsAreTransactional() throws {

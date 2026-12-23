@@ -74,7 +74,7 @@ class Cards:
         self.marked = rows[rows.index(self.marked[0]):rows.index(self.row_at(x, y)) + 1]
 
     def drag(self, start, target, during):
-        self.drag_on(start, target, lambda go: during())
+        return self.drag_on(start, target, lambda go: during())
 
     def drag_on(self, start, target, during):
         source, row = self.at(start[0]), self.row_at(*start)
@@ -85,8 +85,9 @@ class Cards:
             self.offset += self.scrolls
         during(lambda x, y: place.__setitem__(slice(None), (x, y)))
         self.line = None
+        counted = {"down": 1, "up": 1, "lost at first": []}
         if not self.works:
-            return
+            return counted
         to = self.at(place[0])
         if row is None:
             order = [name for name in self.spaces if name != source]
@@ -99,6 +100,7 @@ class Cards:
             moving = self.marked if row in self.marked else rows[rows.index(FOLDER):] if row == FOLDER else [row]
             self.spaces[to] = self.spaces[to] + moving
             self.spaces[source] = [name for name in rows if name not in moving]
+        return counted
 
     def half(self, x):
         return x < self.card(self.at(x)) + 140
@@ -116,6 +118,7 @@ print("held", flush=True)
 for line in sys.stdin:
     open(sys.argv[-1], "a").write(line)
     print("there", flush=True)
+print('{"down": 1, "up": 1}')
 """
 
 
@@ -129,7 +132,7 @@ class HeldDragTests(unittest.TestCase):
                 self.assertEqual(command[1:], ["drag", "1", "2", "3", "4", "hold"])
                 return started([sys.executable, "-c", HAND, places], **options)
 
-            desktop.helper = "helper"
+            desktop.helper, desktop.lost_clicks = "helper", []
             with mock.patch("desktop.subprocess.Popen", hand):
                 desktop.drag_on((1, 2), (3, 4), lambda go: (go(5, 6), go(7.5, 8)))
                 self.assertEqual(places.read_text(), "5 6\n7.5 8\n")
@@ -179,8 +182,14 @@ class SpacesOverviewTests(unittest.TestCase):
         self.assertEqual(order["the line is only on that side of the card (by its title)"], "fail")
 
     def test_the_cards_are_read_from_right_to_left_in_hebrew(self):
-        with mock.patch.object(spaces_overview, "in_hebrew"):
+        with mock.patch.object(spaces_overview, "in_language"):
             self.assertEqual(set(self.run_case(spaces_overview.hebrew, Cards(hebrew=True)).values()), {"pass"})
+
+    def test_the_control_in_english_makes_the_same_drags_after_a_new_start(self):
+        with mock.patch.object(spaces_overview, "in_language") as start:
+            found = self.run_case(spaces_overview.new_start, Cards())
+        self.assertEqual(list(found.values()), ["pass"] * 3)
+        self.assertEqual(start.call_args.args[1:], ("en", spaces_overview.ENGLISH))
 
     def test_a_strip_that_does_not_scroll_is_a_failure_and_no_drop_is_judged(self):
         for scrolls, statuses in ((0, ["fail", "not tested"]), (8 * STEP, ["pass", "pass"])):

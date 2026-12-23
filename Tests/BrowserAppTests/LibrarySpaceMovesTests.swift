@@ -292,6 +292,27 @@ struct LibrarySpaceMovesTests {
     }
   }
 
+  /// As in Hebrew: the first card stands on the right, and "after" is on the left.
+  @Test func dropsWorkFromRightToLeft() async throws {
+    let fixture = try LibraryMovesFixture()
+    let (source, shared, foreign) = (fixture.source, fixture.shared, fixture.foreign)
+    let store = fixture.store
+    let mounted = OffscreenOverviewMount(store: store, direction: .rightToLeft)
+    defer { mounted.close() }
+    try await mounted.settle()
+    let card: CGFloat = 1_000 - 24 - 304 - 280  // The left edge of the second card.
+
+    #expect(try mounted.drop(fixture.transfer(fixture.tabs[1]), at: card + 140))
+    #expect(await eventually { store.session.spaces[1].tabs.map(\.id) == [fixture.tabs[1]] })
+
+    let item = SidebarTransfer.space(sessionID: store.dragSessionID, spaceID: source)
+    #expect(try mounted.drop(item, at: card + 230))
+    try await mounted.settle()
+    #expect(store.session.spaces.map(\.id) == [source, shared, foreign])
+    #expect(try mounted.drop(item, at: card + 50))
+    #expect(await eventually { store.session.spaces.map(\.id) == [shared, source, foreign] })
+  }
+
   @Test func dropWorksTheSameWithReduceMotion() async throws {
     let fixture = try LibraryMovesFixture()
     let mounted = OffscreenOverviewMount(
@@ -315,11 +336,15 @@ final class OffscreenOverviewMount {
   private let host: NSHostingView<AnyView>
   private let window: NSWindow
 
-  convenience init(store: BrowserStore, edgeScroll: LibraryEdgeScroll = LibraryEdgeScroll()) {
+  convenience init(
+    store: BrowserStore, edgeScroll: LibraryEdgeScroll = LibraryEdgeScroll(),
+    direction: LayoutDirection = .leftToRight
+  ) {
     self.init(
       LibrarySpacesOverview(
         store: store, query: "", onSelectSpace: { _ in }, onSelectTab: { _, _ in },
-        onEditSpace: { _ in }, onCreateSpace: {}, edgeScroll: edgeScroll))
+        onEditSpace: { _ in }, onCreateSpace: {}, edgeScroll: edgeScroll
+      ).environment(\.layoutDirection, direction))
   }
 
   init(_ view: some View) {

@@ -136,6 +136,7 @@ class Cards(Case):
 
     texts = ENGLISH
     patience = 10.0  # Seconds until the sidebar and the overview can be read.
+    button: dict = {}  # What macOS counted of the last drag. A release that it counted and the app missed is a bug.
 
     def overview(self) -> Overview:
         return Overview(app_nodes(self), self.texts)
@@ -189,8 +190,8 @@ class Cards(Case):
         """Drops on the card. Gives whether its left and its right edge had a line while the button was down."""
         before = self.edges(self.shoot(f"{name}-before"), space)
         held: list[list[int]] = []
-        self.desktop.drag(start, self.drop_place(space, part),
-                          lambda: held.extend(self.edges(self.shoot(f"{name}-held"), space)))
+        self.button = self.desktop.drag(start, self.drop_place(space, part),
+                                        lambda: held.extend(self.edges(self.shoot(f"{name}-held"), space)))
         self.settle()
         self.look(f"{name}-after")
         left, right = (sum(abs(one - other) for one, other in zip(old, new)) > CHANGED
@@ -234,7 +235,7 @@ def check_moved(case: Cards, what: str, names: list[str], source: str, target: s
     shown = case.overview()
     left, arrived = list(shown.rows(source)), list(shown.rows(target))
     case.check(what, [name for name in arrived if name in names] == names and not set(names) & set(left),
-               {source: left, target: arrived})
+               {source: left, target: arrived, "button": case.button})
 
 
 # The cases
@@ -400,32 +401,48 @@ def many_tabs(case: Cards) -> None:
 
 
 @contextlib.contextmanager
-def in_hebrew(case: Cards) -> Iterator[None]:
-    """Starts the app again in Hebrew, as the setting of macOS for one app does, and takes the setting back."""
+def in_language(case: Cards, language: str, texts: dict[str, str]) -> Iterator[None]:
+    """Starts the app again in a language, as the setting of macOS for one app does, and takes the setting back."""
     require_hosted_runner()
     setting = [case.browser.info["CFBundleIdentifier"], "AppleLanguages"]
     quit_app(case)
-    subprocess.run(["defaults", "write", *setting, "-array", "he"], check=True)
+    subprocess.run(["defaults", "write", *setting, "-array", language], check=True)
     try:
         case.browser.launch()
         if not comes_on_screen(case, IN_FRONT, 20):
-            raise BrowserError("The app did not start again in Hebrew")
+            raise BrowserError(f"The app did not start again in the language {language}")
         time.sleep(1)
-        case.texts = HEBREW
+        case.texts = texts
         yield
     finally:
         subprocess.run(["defaults", "delete", *setting], check=True)
 
 
+def move_three(case: Cards) -> None:
+    """One tab after the other. The first drag after a start and the later ones have to work alike."""
+    for number in (1, 2, 3):
+        case.drag_to(case.row(HARBOUR, name_of(number)), MEADOW, f"tab-{number}")
+        check_moved(case, f"tab {number} of 3 goes to the card on which it is dropped", [name_of(number)],
+                    HARBOUR, MEADOW)
+
+
+def new_start(case: Cards) -> None:
+    """The control for Hebrew: the same start and the same drags in English."""
+    start_saved(case, three_spaces, IN_FRONT)
+    with in_language(case, "en", ENGLISH):
+        case.open_overview()
+        case.look("overview")
+        move_three(case)
+
+
 def hebrew(case: Cards) -> None:
     start_saved(case, three_spaces, IN_FRONT)
-    with in_hebrew(case):
+    with in_language(case, "he", HEBREW):
         case.open_overview()
         case.look("overview")
         shown = case.overview().order()
         case.check("the first Space is on the right", shown == [OFFICE, MEADOW, HARBOUR], shown)
-        case.drag_to(case.row(HARBOUR, name_of(1)), MEADOW, "tab")
-        check_moved(case, "a tab goes to the card on which it is dropped", [name_of(1)], HARBOUR, MEADOW)
+        move_three(case)
         title = case.overview().title(HARBOUR)
         start = title["x"] + title["width"] - 40, center(title)[1]
         check_space_drag(case, start, "by its title", 0.2, [OFFICE, HARBOUR, MEADOW])
@@ -439,5 +456,6 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "move with the menus": menus,
         "drag along 30 Spaces": long_strip,
         "move among 3000 tabs": many_tabs,
+        "move after a new start": new_start,
         "move in Hebrew": hebrew,
     }, Cards)

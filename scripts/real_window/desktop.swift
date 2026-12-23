@@ -348,10 +348,14 @@ func dragOn(from start: CGPoint, to target: CGPoint) throws {
 
 /// Holds the button down on the way, as a hand does, and rests before it lets go. With `waitForRelease`
 /// it rests until its input ends. For each line "x y" that it reads until then, it goes on to that place.
-func drag(from start: CGPoint, to target: CGPoint, waitForRelease: Bool = false) throws {
+@discardableResult
+func drag(
+  from start: CGPoint, to target: CGPoint, waitForRelease: Bool = false
+) throws -> ButtonRecord {
   try move(to: start)
   usleep(200_000)
-  try mouse(.leftMouseDown, start)
+  let record = ButtonRecord()
+  try record.post(.leftMouseDown, start)
   usleep(400_000)
   try dragOn(from: start, to: target)
   var place = target
@@ -372,7 +376,8 @@ func drag(from start: CGPoint, to target: CGPoint, waitForRelease: Bool = false)
       fflush(stdout)
     }
   }
-  try mouse(.leftMouseUp, place)
+  try record.post(.leftMouseUp, place)
+  return record
 }
 
 /// Moves to and fro between two places for some seconds, with the button down or up, and lets go where it
@@ -993,13 +998,17 @@ func run(_ arguments: [String]) throws {
   case ("release", 1):
     try printJSON(release())
   case ("drag", 5):
-    try drag(
-      from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
-      to: CGPoint(x: number(arguments[3]), y: number(arguments[4])))
+    try printJSON(
+      drag(
+        from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
+        to: CGPoint(x: number(arguments[3]), y: number(arguments[4]))
+      ).finish())
   case ("drag", 6) where arguments[5] == "hold":
-    try drag(
-      from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
-      to: CGPoint(x: number(arguments[3]), y: number(arguments[4])), waitForRelease: true)
+    try printJSON(
+      drag(
+        from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
+        to: CGPoint(x: number(arguments[3]), y: number(arguments[4])), waitForRelease: true
+      ).finish())
   case ("drag-key", 7):
     try printJSON(
       drag(

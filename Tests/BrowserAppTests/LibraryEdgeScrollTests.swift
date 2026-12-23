@@ -5,6 +5,7 @@
 import AppKit
 import BrowserCore
 import BrowserTestSupport
+import SwiftUI
 import Testing
 
 @testable import ArcusisBrowser
@@ -16,7 +17,7 @@ struct LibraryEdgeScrollTests {
   static let middle = NSPoint(x: 500, y: 300)
 
   private func overview(
-    _ edgeScroll: LibraryEdgeScroll
+    _ edgeScroll: LibraryEdgeScroll, direction: LayoutDirection = .leftToRight
   ) async throws -> (OffscreenOverviewMount, SidebarTransfer, BrowserStore) {
     let profile = BrowserProfile(name: "Scale")
     let spaces = (0..<30).map {
@@ -27,7 +28,8 @@ struct LibraryEdgeScrollTests {
     let store = BrowserStore(
       session: try BrowserSession(
         profiles: [profile], spaces: spaces, selectedSpaceID: spaces[0].id))
-    let mounted = OffscreenOverviewMount(store: store, edgeScroll: edgeScroll)
+    let mounted = OffscreenOverviewMount(
+      store: store, edgeScroll: edgeScroll, direction: direction)
     try await mounted.settle()
     let item = SidebarTransfer.tab(
       sessionID: store.dragSessionID, sourceSpaceID: spaces[0].id, tabID: spaces[0].tabs[0].id)
@@ -68,6 +70,23 @@ struct LibraryEdgeScrollTests {
     for _ in 0..<400 { edgeScroll.step(1.0 / 60, pointer: Self.right) }
     try await mounted.settle()
     #expect(try mounted.drop(item, at: 1_000 - 24 - 280 - 24 - 140))
+    #expect(await eventually { store.session.spaces[29].tabs.last?.id == tab })
+  }
+
+  /// As in Hebrew: the strip starts at its right end, and the last Space is on the left.
+  @Test func heldDragReachesTheLastSpaceFromRightToLeft() async throws {
+    var isDown = true
+    let edgeScroll = LibraryEdgeScroll(pointer: { _ in Self.left }, isButtonDown: { isDown })
+    let (mounted, item, store) = try await overview(edgeScroll, direction: .rightToLeft)
+    defer { mounted.close() }
+    let tab = store.session.spaces[0].tabs[0].id
+    #expect(try offset(edgeScroll) > 8_000)
+    try mounted.hold(item, at: Self.left)
+    #expect(await eventually { (try? offset(edgeScroll)) == 0 })
+    isDown = false
+    try await mounted.settle()
+    #expect(try offset(edgeScroll) == 0)
+    #expect(try mounted.drop(item, at: 24 + 280 + 24 + 140))
     #expect(await eventually { store.session.spaces[29].tabs.last?.id == tab })
   }
 

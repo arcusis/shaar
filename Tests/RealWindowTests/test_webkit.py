@@ -308,6 +308,16 @@ class ProtectedVideoTests(unittest.TestCase):
                 self.assertEqual(webkit_protected_video.plays_without_shaar(case, "short"), plays)
                 self.assertEqual(case.not_tested.called, not plays)
 
+    def test_a_live_stream_plays_only_while_its_time_goes_on(self):
+        now = 1797996600.0
+        looks = {(now, now + 3): 1, (now, now): 1, (0, now): 1, (now + 3, now + 6): 0}
+        for ((before, after), frames), plays in zip(looks.items(), (True, False, False, False)):
+            case = mock.Mock()
+            case.site.state.side_effect = [{"video": {**clip(time), "frames": frames}} for time in (before, after)]
+            with self.subTest(before=before, after=after, frames=frames), \
+                    mock.patch.object(webkit_protected_video.time, "sleep"):
+                self.assertEqual(bool(webkit_protected_video.live_plays(case, "live")), plays)
+
 
 class PublicMusicTests(unittest.TestCase):
     def test_the_track_and_its_time_come_from_the_words_of_the_page(self):

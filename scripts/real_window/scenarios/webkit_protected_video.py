@@ -61,6 +61,18 @@ def played(case: Case, page: str) -> dict | None:
     return video if plays else None
 
 
+def live_plays(case: Case, page: str) -> dict | None:
+    """The clip once its time goes on. A live stream counts from the time of day and jumps there at its start, so one
+    look at the time says nothing."""
+    before = clip(case, page)
+    time.sleep(PLAYED_SECONDS)
+    after = clip(case, page)
+    if not before or not after:
+        return None
+    went_on = 1 <= after["time"] - before["time"] <= 3 * PLAYED_SECONDS
+    return after if went_on and after.get("frames") != 0 else None
+
+
 def start(case: Case, page: str, origin: str, engine: str, file: str = FILE, **query: str) -> None:
     open_url(case, page_url(origin, page, file, **query), page)
     check_engine(case, f"the page is in {engine}", page, engine)
@@ -73,7 +85,7 @@ def plays_without_shaar(case: Case, stream: str) -> bool:
     file, query = (LIVE_FILE, {}) if stream == LIVE else (FILE, {"stream": stream})
     started = time.monotonic()
     with webkit_control.shown(case.desktop.helper.parent, page_url(case.site.origin, page, file, **query)):
-        plays = wait_until(lambda: played(case, page), STREAM_SECONDS, 1)
+        plays = wait_until(lambda: (live_plays if stream == LIVE else played)(case, page), STREAM_SECONDS, 1)
         case.shoot(page)
         video = plays or clip(case, page)
     case.save(f"{page}.json", {"plays": bool(plays), "video": video, "stages": stages(case, page, started),

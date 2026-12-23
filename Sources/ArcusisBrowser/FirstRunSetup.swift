@@ -28,10 +28,9 @@ enum FirstRunState {
     let marker = directory.appending(path: "first-run-pending")
     let workspace = directory.appending(path: "workspace.json")
     let legacySession = directory.appending(path: "session.json")
-    if !FileManager.default.fileExists(atPath: workspace.path),
-      !FileManager.default.fileExists(atPath: legacySession.path),
-      !FileManager.default.fileExists(atPath: marker.path)
-    {
+    // A damaged workspace file is moved aside, and until the next save only its backup is there.
+    let known = [workspace, workspace.appendingPathExtension("backup"), legacySession, marker]
+    if !known.contains(where: { FileManager.default.fileExists(atPath: $0.path) }) {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       try Data().write(to: marker, options: .atomic)
     }

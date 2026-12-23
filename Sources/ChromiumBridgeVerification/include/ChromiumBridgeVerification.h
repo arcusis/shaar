@@ -98,20 +98,19 @@ FOUNDATION_EXPORT BOOL ARCProbeTrustedTextFieldAllowed(NSString * _Nullable elem
     NS_SWIFT_UI_ACTOR;
 @end
 
-/// The bridge's fail-safe for a quit that stalls. The test decides when its time is over.
+/// The bridge's fail-safe for a quit that stalls, with a clock that the test moves by hand.
 @interface ARCQuitFailSafeProbe : NSObject
 @property(nonatomic, readonly) NSUInteger endCount;
+- (instancetype)initWithPages:(NSUInteger)pages;
 - (void)quit;
 - (void)askToLeave:(NSString *)question;
 - (void)answer:(NSString *)question leave:(BOOL)leave;
 /// The question was answered without the app, for example by an agent.
 - (void)dismiss:(NSString *)question;
+/// Ends the page that asks, or the next one.
 - (void)endTab;
 - (void)cancelQuit;
-/// Runs every timer that was started so far.
-- (void)passTime;
-/// Sets the timers that were started so far aside. The result runs them.
-- (void (^)(void))holdTimers;
+- (void)passSeconds:(NSTimeInterval)seconds;
 @end
 
 @interface ARCShaarRuntime (UnroutedCaptureProbe)

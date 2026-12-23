@@ -26,6 +26,7 @@ KEYS = {
 }
 
 Moves = list[tuple[int, int]]
+LATE_KEYS = 50  # ms. The tool used to end this long after the last key, whether macOS had it or not.
 PROMPT_OWNERS = ("UserNotificationCenter", "CoreServicesUIAgent", "universalAccessAuthWarn")
 REFUSALS = ("Don\u2019t Allow", "Don't Allow", "Deny", "Cancel")
 
@@ -92,6 +93,7 @@ class Desktop:
         build_directory.mkdir(parents=True, exist_ok=True)
         self.helper = build_directory / "desktop"
         self.lost_clicks: list[dict] = []  # What macOS did not count at first, from the start of the job.
+        self.typing: list[str] = []  # Typing that macOS or the app took late or not at all, from the start of the job.
         subprocess.run(["swiftc", "-O", "-swift-version", "5", "-o", self.helper, HELPER_SOURCE], check=True)
 
     def before_key(self) -> None:
@@ -326,9 +328,15 @@ class Desktop:
         """The same with Command, as for changing the app with Command-Tab."""
         self.call("hold-command", *(KEYS[name] for name in names))
 
-    def type(self, text: str) -> None:
+    def type(self, text: str) -> str:
+        """Says how many letters macOS counted. Fewer than all, or some only late, is also a note for the report."""
         self.before_key()
-        self.call("type", text)
+        counted = self.call("type", text)
+        taken = min(counted["down"], counted["up"])
+        said = f"macOS counted {taken} of {counted['letters']} letters, {counted['ms']} ms after the last was sent"
+        if taken < counted["letters"] or counted["ms"] > LATE_KEYS:
+            self.typing.append(f"{said}: {text!r}")
+        return said
 
     def sounding(self) -> list[dict]:
         """The programs that send sound to a device now, each with its number and its path."""

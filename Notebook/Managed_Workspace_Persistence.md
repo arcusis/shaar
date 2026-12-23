@@ -10,10 +10,16 @@ Every persisted model change schedules a save. Ordinary saves run on a backgroun
 
 Quit intent is shared by the native bridge, event router and managed host. A host
 Quit or native `engine.quitRequested`/`engine.willShutDown` notification checkpoints
-the workspace before teardown. Tab removal and navigation/selection updates are
-ignored during that teardown, and window closure retains its saved record even
-when an individual native callback lacks the quitting flag. Cancellation clears
-the guard so later explicit user closes still update the session.
+the workspace before teardown. Tab removal is ignored during that teardown, and
+window closure retains its saved record even when an individual native callback
+lacks the quitting flag. Cancellation clears the guard so later explicit user
+closes still update the session.
+
+`BrowserRuntimeEvents` keeps the last navigation report of each tab and the last
+native selection of each window while a quit runs. Cancellation hands them to
+the windows; a quit that goes through never does. Before that they were dropped,
+and a page that ended loading while another page asked whether to leave it
+showed "Stop Loading" for good.
 
 The November 6 follow-up reproduced `windows: []` with the actual hidden host and
 file writer when teardown delivered a window-close callback without that flag.

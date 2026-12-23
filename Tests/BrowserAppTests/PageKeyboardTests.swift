@@ -218,14 +218,15 @@ struct PageKeyboardTests {
     #expect(window.firstResponder === fixture.keyView(of: page))
   }
 
-  /// Whether the state is reached. A busy Mac can need seconds, so the time only ends a failure.
+  /// Whether the state is reached.
   private func reaches(
     _ browser: (context: NativeBrowserContext, window: KeyboardWindow),
     _ state: @MainActor () -> Bool
   ) async -> Bool {
-    let end = ContinuousClock.now + .seconds(10)
-    while !state(), ContinuousClock.now < end { await settle(browser) }
-    return state()
+    await eventually {
+      browser.window.contentView?.layoutSubtreeIfNeeded()
+      return state()
+    }
   }
 
   /// Lets SwiftUI and the main queue finish. The window stays off screen.

@@ -516,7 +516,7 @@ class BrowserHelperTests(unittest.TestCase):
         app.desktop, app.lost_addresses, app.pid = mock.Mock(), [], 7
         app.desktop.tree.return_value = {}
         lost = "http://a/?name=t"
-        values = iter([lost, lost, *[second] * 4])
+        values = iter([*[lost] * 4, *[second] * 4])
         with mock.patch.object(app, "element", lambda *_: {"value": next(values)}), \
                 mock.patch.object(app, "click_control"), mock.patch.object(app, "keyboard_path"), \
                 mock.patch("browser.wait_until", lambda condition, timeout: condition()):

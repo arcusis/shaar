@@ -21,6 +21,7 @@ from site_server import Site
 
 
 TOOLTIP_LAYER = 103
+LATE_LETTERS = 10  # Seconds to go on looking for the rest of a typed address.
 TEXT_ATTRIBUTES = ("title", "label", "value", "identifier")
 
 
@@ -277,28 +278,41 @@ class Browser:
         self.type_address(url, verify)
 
     def type_address(self, url: str, verify: bool = True) -> None:
-        """Types into the open command panel and presses Return."""
-        self.desktop.type(url)
-        if verify:
-            if not self.address_is(url) and not self.type_again(url):
-                got = (self.element("command-search") or {}).get("value")
-                raise AddressLost(f"command-search has {got!r}, expected {url!r}. Keyboard: {self.keyboard_path()}")
-        else:
+        """Types into the open command panel and presses Return. Letters that come late are only noted."""
+        counted = self.desktop.type(url)
+        if not verify:
             time.sleep(0.3)
+        elif not self.address_comes(url, counted):
+            if self.lost_addresses is None:
+                raise self.address_lost(url, counted)
+            self.type_again(url)
         self.desktop.key("return")
 
-    def address_is(self, url: str) -> bool:
-        return bool(wait_until(lambda: (self.element("command-search") or {}).get("value") == url, 2))
+    def typed_address(self) -> str | None:
+        return (self.element("command-search") or {}).get("value")
 
-    def type_again(self, url: str) -> bool:
-        """Types the address once more when the scenario allows it, and notes what the field had. Never by itself."""
-        if self.lost_addresses is None:
+    def address_comes(self, url: str, counted: str) -> bool:
+        """Whether the field gets the whole address, if need be late."""
+        if wait_until(lambda: self.typed_address() == url, 2):
+            return True
+        early = self.typed_address()
+        if early != url and not wait_until(lambda: self.typed_address() == url, LATE_LETTERS):
             return False
-        self.lost_addresses.append({"typed": url, "in the field": (self.element("command-search") or {}).get("value")})
+        self.desktop.typing.append(f"command-search had {early!r} after 2 seconds, and {url!r} later. {counted}")
+        return True
+
+    def address_lost(self, url: str, counted: str) -> AddressLost:
+        return AddressLost(f"command-search has {self.typed_address()!r}, expected {url!r}. The rest never came, also not "
+                           f"in {LATE_LETTERS} more seconds. {counted}. Keyboard: {self.keyboard_path()}")
+
+    def type_again(self, url: str) -> None:
+        """Types the address once more, for a scenario that allows it, and notes what the field had."""
+        self.lost_addresses.append({"typed": url, "in the field": self.typed_address()})
         self.click_control("command-search")
         self.desktop.key("a", "cmd")
-        self.desktop.type(url)
-        return self.address_is(url)
+        counted = self.desktop.type(url)
+        if not self.address_comes(url, counted):
+            raise self.address_lost(url, counted)
 
     def open(self, path: str, page: str, shortcut: str = "t") -> dict:
         """Opens a test page and waits until it reports."""

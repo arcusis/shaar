@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import queue
+import re
 import signal
 import subprocess
 import threading
@@ -60,6 +61,10 @@ TEXT_READING_FILTER = "|".join(TEXT_READING_TESTS)
 # one of these places first, and its limit starts when it gets one.
 PARALLEL_SWIFT_TESTS = {"SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH": "8"}
 
+SWIFT_START = re.compile(r"^(?:\S+ )?Test run started\.$", re.MULTILINE)
+SWIFT_SUMMARY = re.compile(
+    r"^(?:\S+ )?Test run with ([0-9]+) tests?(?: in [0-9]+ suites?)? (?:passed|failed)\b", re.MULTILINE)
+
 
 SWIFT_SOURCE_ROOTS = ("Sources", "Tests/TestSupport")
 
@@ -75,6 +80,14 @@ def github_api(path: str, timeout: int = 60) -> dict | list:
         return json.loads(response)
     except json.JSONDecodeError as error:
         raise ValueError(f"GitHub API returned invalid JSON for {path}: {error}") from error
+
+
+def require_complete_swift_runs(output: str) -> None:
+    """Every test bundle says when its run starts and when it ends. A test can end the process with
+    code 0, for example when it stops the main run loop, and `swift test` then reports success."""
+    started, ended = len(SWIFT_START.findall(output)), len(SWIFT_SUMMARY.findall(output))
+    if started != ended:
+        raise ValueError(f"Swift Testing started {started} test runs, but {ended} came to their end")
 
 
 def swift_source_files(root: Path, scope: str = "full", *, tracked: bool = True,

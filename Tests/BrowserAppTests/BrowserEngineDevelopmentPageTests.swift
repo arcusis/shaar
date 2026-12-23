@@ -13,11 +13,7 @@ import Testing
 @Suite @MainActor
 struct BrowserEngineDevelopmentPageTests {
   private func waitForReplies(_ count: Int, from runtime: DevelopmentProbeRuntime) async throws {
-    for _ in 0..<100 {
-      if runtime.replies.count >= count { return }
-      try await Task.sleep(for: .milliseconds(50))
-    }
-    try #require(runtime.replies.count >= count)
+    try #require(await eventually { runtime.replies.count >= count })
   }
 
   @Test func reloadAtSameURLIgnoresThePreviousFrameworkProbe() async throws {

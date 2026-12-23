@@ -77,12 +77,10 @@ private final class PrivateInspectorRuntime: ARCChromiumRuntime {
     let audit = try #require(session.inspectors[tabID]?.details.audit)
 
     audit.run()
-    for _ in 0..<100 where runtime.pendingAuditReplies.count < 1 { await Task.yield() }
-    #expect(runtime.pendingAuditReplies.count == 1)
+    #expect(await eventually { runtime.pendingAuditReplies.count == 1 })
     audit.cancel()
     audit.run()
-    for _ in 0..<100 where runtime.pendingAuditReplies.count < 2 { await Task.yield() }
-    #expect(runtime.pendingAuditReplies.count == 2)
+    #expect(await eventually { runtime.pendingAuditReplies.count == 2 })
 
     let reply: [String: Any] = [
       "result": [

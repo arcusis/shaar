@@ -307,9 +307,7 @@ struct PrivateParityTests {
     hosting.frame = NSRect(x: 0, y: 0, width: 800, height: 700)
     hosting.layoutSubtreeIfNeeded()
     #expect(hosting.fittingSize.height > 0)
-    for _ in 0..<100 where runtime.statusRequests.isEmpty {
-      await Task.yield()
-    }
+    #expect(await eventually { !runtime.statusRequests.isEmpty })
     #expect(runtime.statusRequests == [page.contextID])
     withExtendedLifetime(page) {}
   }

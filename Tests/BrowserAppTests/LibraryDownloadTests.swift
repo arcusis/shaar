@@ -508,8 +508,9 @@ struct LibraryDownloadTests {
       }
       task.cancel()
       #expect(task.isCancelled)
-      for _ in 0..<100 where !returned { await Task.yield() }
-      #expect(returned, "Cancellation must resume the thumbnail task without a generator callback.")
+      #expect(
+        await eventually { returned },
+        "Cancellation must resume the thumbnail task without a generator callback.")
       completion(nil, CancellationError())
       await waiter.value
     }
@@ -639,10 +640,7 @@ struct LibraryDownloadTests {
         mediaOnly: true, downloads: model), size: NSSize(width: 300, height: 520),
       appearance: .aqua, to: URL(filePath: "/tmp/folder-media.png"), settleMilliseconds: 1200)
     try FileManager.default.removeItem(at: pdf)
-    for _ in 0..<40 where model.libraryItems(in: profile.id).count != 1 {
-      try await Task.sleep(for: .milliseconds(50))
-    }
-    #expect(model.libraryItems(in: profile.id).count == 1)
+    #expect(await eventually { model.libraryItems(in: profile.id).count == 1 })
   }
 
   private func makePNGFixture() throws -> Data {

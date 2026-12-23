@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -29,9 +30,7 @@ struct CodeCleanupRegressionTests {
     }
 
     model.set(DeveloperSimulation(darkMode: true))
-    for _ in 0..<200 where model.applying { await Task.yield() }
-
-    #expect(!model.applying)
+    #expect(await eventually { !model.applying })
     #expect(
       model.failure == InspectorToolsL10n.string("Could not apply developer settings. Try again."))
   }

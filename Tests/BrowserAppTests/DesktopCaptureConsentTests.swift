@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -127,8 +128,7 @@ struct DesktopCaptureConsentTests {
         return await withCheckedContinuation { providerContinuation = $0 }
       })
     let load = Task { await picker.loadSources() }
-    for _ in 0..<100 where !providerStarted { await Task.yield() }
-    #expect(providerStarted)
+    #expect(await eventually { providerStarted })
 
     load.cancel()
     let screen = DesktopCaptureSource(id: "screen:1:0", name: "Main Display", kind: .display)

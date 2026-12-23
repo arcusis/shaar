@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import ChromiumBridgeVerification
 import Foundation
@@ -19,8 +20,7 @@ struct ProfilePrivacyTests {
     let model = ProfilePrivacyModel(profileID: profileID, backend: backend)
 
     let clearing = Task { await model.clear(siteData: true) }
-    for _ in 0..<100 where backend.loadContinuation == nil { await Task.yield() }
-    #expect(backend.loadContinuation != nil)
+    #expect(await eventually { backend.loadContinuation != nil })
     #expect(model.busy)
     #expect(model.busyMessage == SettingsL10n.string("Clearing site data…"))
     backend.loadContinuation?.resume()
@@ -31,7 +31,7 @@ struct ProfilePrivacyTests {
   @Test func clearingWaitsForAnEngineThatAnswers() async throws {
     let runtime = ClearingRuntime()
     let clearing = Task { try await runtime.clearCache(forProfileID: UUID().uuidString) }
-    for _ in 0..<100 where runtime.answer == nil { await Task.yield() }
+    #expect(await eventually { runtime.answer != nil })
     let answer = try #require(runtime.answer)
 
     answer(["complete": true], nil)
@@ -151,8 +151,7 @@ struct ProfilePrivacyTests {
     let runtime = PendingProfileLoadRuntime()
     let backend = EngineProfileSettings(runtime: runtime) { _ in nil }
     let load = Task { try await backend.loadProfile(UUID()) }
-    for _ in 0..<100 where runtime.completion == nil { await Task.yield() }
-    try #require(runtime.completion != nil)
+    try #require(await eventually { runtime.completion != nil })
 
     var returned = false
     let observer = Task {
@@ -160,8 +159,7 @@ struct ProfilePrivacyTests {
       returned = true
     }
     load.cancel()
-    for _ in 0..<100 where !returned { await Task.yield() }
-    let resumedOnCancellation = returned
+    let resumedOnCancellation = await eventually { returned }
     runtime.completion?(nil)
     await observer.value
 
@@ -174,8 +172,7 @@ struct ProfilePrivacyTests {
     backend.delayedProfile = profile
     let model = ProfilePrivacyModel(profileID: profile, backend: backend)
     let load = Task { await model.load() }
-    for _ in 0..<100 where backend.loadContinuation == nil { await Task.yield() }
-    try #require(backend.loadContinuation != nil)
+    try #require(await eventually { backend.loadContinuation != nil })
 
     load.cancel()
     backend.loadContinuation?.resume()
@@ -253,8 +250,7 @@ struct ProfilePrivacyTests {
     backend.suspendedProfile = id
     let model = ProfilePrivacyModel(profileID: id, backend: backend)
     let load = Task { await model.load() }
-    for _ in 0..<100 where !model.busy { await Task.yield() }
-    #expect(model.busy)
+    #expect(await eventually { model.busy })
 
     load.cancel()
     await load.value

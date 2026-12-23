@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import SwiftUI
 import Testing
@@ -232,10 +233,7 @@ private final class KeyboardFixture {
   func browserWindow() async throws -> (context: NativeBrowserContext, window: KeyboardWindow) {
     let context = try #require(host.contexts.values.first)
     let tab = try #require(context.store.session.selectedPage?.tab)
-    for _ in 0..<200 where runtime.tabWindows[tab.id.uuidString] == nil {
-      try await Task.sleep(for: .milliseconds(10))
-    }
-    try #require(runtime.tabWindows[tab.id.uuidString] != nil)
+    try #require(await eventually { runtime.tabWindows[tab.id.uuidString] != nil })
     show(tab.id, url: tab.url, in: context)
     return (context, try #require(runtime.windows[context.nativeID]))
   }

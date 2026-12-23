@@ -1,6 +1,6 @@
 <!DOCTYPE html>
-<!-- Links to as many titled pages as ?count= says. Link n opens "Page open-<n>". Their place follows from the number,
-     because a box for each of them in every report would be too much. -->
+<!-- Links to as many pages as ?count= says. Link n opens the page open-<n>, a titled one or that of ?link=. Their
+     place follows from the number, because a box for each of them in every report would be too much. -->
 <html lang="en">
 <meta charset="utf-8">
 <title>Page links</title>
@@ -12,10 +12,11 @@
 <div id="links"></div>
 <script src="/report.js"></script>
 <script>
-  const count = Number(new URLSearchParams(location.search).get('count'));
-  document.getElementById('links').append(...Array.from({ length: count }, (_, number) => {
+  const wishes = new URLSearchParams(location.search);
+  const target = wishes.get('link') || '/titled.html?';
+  document.getElementById('links').append(...Array.from({ length: Number(wishes.get('count')) }, (_, number) => {
     const link = document.createElement('a');
-    link.href = `/titled.html?name=open-${number}`;
+    link.href = `${target}name=open-${number}`;
     link.textContent = number;
     return link;
   }));

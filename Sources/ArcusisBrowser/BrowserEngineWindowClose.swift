@@ -50,7 +50,18 @@ extension BrowserEngine {
 
   /// The question names only the site, so its page comes to the front.
   func leaveQuestionShown(_ id: UUID) {
-    if windowClose.close != nil { store?.selectPage(id) }
+    guard windowClose.close != nil || runtime.isQuitting else { return }
+    windowClose.front = windowClose.front ?? store?.session.selectedPage?.tab.id
+    store?.selectPage(id)
+    guard runtime.isQuitting else { return }
+    // A quit stops everything else that would show the selected page.
+    runtime.activateTabID(id.uuidString)
+    restorePagesAfterActivation(of: id)
+  }
+
+  /// The window opens again, or the app starts again, with the page that was in front.
+  func showPageFromBeforeClosing() {
+    if let front = windowClose.front { store?.selectPage(front) }
   }
 
   /// Notes that a page ended. True when its window closes, so the session has to keep the tab. A tab
@@ -97,7 +108,7 @@ extension BrowserEngine {
     guard !runtime.isQuitting else { return forgetWindowClose() }
     guard !liveTabs.isEmpty else {
       windowClose.silence?.cancel()
-      if let front = windowClose.front { store?.selectPage(front) }
+      showPageFromBeforeClosing()
       if !close() { keepWindow() }
       return
     }

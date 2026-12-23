@@ -357,6 +357,7 @@ final class BrowserEngine: PageKeyboard {
         self.store?.dismissSavePrompt(prompt.id)
       }
       self.savePromptPresenter.close()
+      if quitting { self.showPageFromBeforeClosing() }
       self.inFlightPermissionLookups.removeAll()
       self.hiddenMediaRequests.removeAll()
       self.isClosed = true
@@ -1780,7 +1781,7 @@ final class BrowserEngine: PageKeyboard {
 
   /// Asking for a page takes the one before it out of the window, so every page of a split goes
   /// back to its place.
-  private func restorePagesAfterActivation(of shown: UUID) {
+  func restorePagesAfterActivation(of shown: UUID) {
     DispatchQueue.main.async { [weak self] in
       guard let self, !self.isClosed, self.chromiumPageToShow == shown, let store = self.store
       else { return }

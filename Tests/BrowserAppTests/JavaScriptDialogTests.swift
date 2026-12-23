@@ -50,6 +50,23 @@ struct JavaScriptDialogTests {
     _ = JavaScriptDialogSheet(request: request, store: store).body
   }
 
+  /// Somebody can be typing when the question comes up, and Return means Leave.
+  @Test func leaveTakesNoYesInItsFirstMoment() throws {
+    let store = openedStore()
+    let request = try request(store, kind: .beforeUnload)
+    let shown = ContinuousClock.now
+    store.now = { shown }
+    var answers: [Bool] = []
+    store.onJavaScriptDialogDecision = { _, accepted, _ in answers.append(accepted) }
+    #expect(store.requestJavaScriptDialog(request))
+    let sheet = JavaScriptDialogSheet(request: request, store: store)
+    sheet.resolve(accepted: true)
+    #expect(answers.isEmpty && store.sheet?.id == request.sheetID)
+    store.now = { shown + .milliseconds(500) }
+    sheet.resolve(accepted: true)
+    #expect(answers == [true])
+  }
+
   @Test func beforeUnloadDialogMatchesItsOutgoingTabDuringNavigation() throws {
     let store = openedStore()
     let request = try request(store, kind: .beforeUnload)

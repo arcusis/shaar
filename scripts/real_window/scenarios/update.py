@@ -333,6 +333,7 @@ def close_and_quit_old_release(steps: Steps) -> None:
     browser.close_tab()
     if find(browser, "Leave", "AXButton", timeout=5):
         steps.shoot("page-question")
+        time.sleep(0.6)  # The sheet takes no yes in its first half second.
         press(browser, "Leave", "AXButton")
         time.sleep(1)
     steps.shoot("closing-the-page")
@@ -356,6 +357,7 @@ def accept_with_unsaved_page(steps: Steps) -> None:
     old = browser.running()
     press(browser, RELAUNCH, "AXButton")
     if update_sheet(steps):
+        time.sleep(0.6)  # The sheet takes no yes in its first half second.
         press(browser, RELAUNCH, "AXButton")
     check_new_app(steps, old, wait_for_new_app(browser, old), "Unsaved page")
 
@@ -383,6 +385,7 @@ def postpone_with_unsaved_page(steps: Steps) -> None:
     steps.shoot("later-quit")
     steps.check("the next quit shows the page's own question", leave)
     if leave:
+        time.sleep(0.6)  # The sheet takes no yes in its first half second.
         press(browser, "Leave", "AXButton")
     check_new_app(steps, old, wait_for_new_app(browser, old), None)
 

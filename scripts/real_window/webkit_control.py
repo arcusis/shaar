@@ -37,11 +37,14 @@ def build(directory: Path) -> Path:
 
 
 @contextlib.contextmanager
-def shown(directory: Path, address: str, hides_after: float | None = None) -> Iterator[int]:
+def shown(directory: Path, address: str, hides_after: float | None = None,
+          goes_fullscreen: bool = False) -> Iterator[int]:
     """Shows the page in front of everything, and presses its Play button. The window may leave the screen later.
+    Or the page goes fullscreen and comes back.
 
     Gives the process id of its app."""
-    app = subprocess.Popen([build(directory), address, *([] if hides_after is None else [str(hides_after)])])
+    option = "fullscreen" if goes_fullscreen else hides_after
+    app = subprocess.Popen([build(directory), address, *([] if option is None else [str(option)])])
     try:
         yield app.pid
     finally:

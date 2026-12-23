@@ -48,6 +48,13 @@ class PageEngineTests(unittest.TestCase):
                 mock.patch("page_engine.shown_engine", side_effect=["chromium", "webkit"]):
             self.assertFalse(page_engine.check_engine(case, "stays", "player", "chromium"))
 
+    def test_a_page_counts_as_not_tested_only_where_a_plain_window_is_empty_too(self):
+        for plain_is_drawn, reports in ((True, "check"), (False, "not_tested")):
+            case = self.case_with_picture({"player": 0})
+            with mock.patch("page_engine.time.sleep"), mock.patch("page_engine.shown_engine", return_value="webkit"):
+                self.assertFalse(page_engine.check_engine(case, "is back", "player", "webkit", lambda: plain_is_drawn))
+            self.assertEqual([call[0] for call in case.method_calls if call[0] in ("check", "not_tested")], [reports])
+
     def case_with_picture(self, columns):
         """Every page reports that it is visible. The picture shows it in this many of the four columns."""
         colours = {page: (10 * number, 200, 100) for number, page in enumerate(columns, 1)}

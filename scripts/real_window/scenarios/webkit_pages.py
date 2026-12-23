@@ -17,8 +17,8 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, same_frame, wait_until
 from evidence import Evidence
-from page_engine import (CHROMIUM, WEBKIT, check_engine, check_text, open_ordinary, open_player, open_url, page_url,
-                         reload, shows_sentence, with_player_site)
+from page_engine import (CHROMIUM, WEBKIT, check_engine, check_text, coloured, is_drawn, open_ordinary, open_player,
+                         open_url, page_url, reload, shows_sentence, with_player_site)
 from scenarios.dialogs import PromptCase
 from scenarios.downloads import PAGE as DOWNLOADS, same_name_twice
 from scenarios.fullscreen import FullscreenCase, Player, is_clip
@@ -27,6 +27,7 @@ from scenarios.session import (close_settings, find, nodes, open_settings, press
                                tabs, text_of)
 from steps import Case, run_cases, with_new_profile
 from tabs import close_row, quit_app, row_with
+import webkit_control
 
 
 ENGINES = {CHROMIUM: open_ordinary, WEBKIT: open_player}
@@ -403,8 +404,22 @@ def key_in_fullscreen(key: str, modifiers: str = "") -> Callable[[Case], None]:
             case.check("the address field opens", address_field_opens(case))
         case.look("afterwards")
         case.browser.close_address_field()
-        check_engine(case, "the page is still there", page, WEBKIT)
+        check_engine(case, "the page is still there", page, WEBKIT, lambda: plain_page_comes_back(case))
     return action
+
+
+def plain_page_comes_back(case: Case) -> bool:
+    """Whether a plain WebKit window shows this page again after fullscreen. True when that cannot be said."""
+    page = "plain-fullscreen"
+    address = page_url(case.site.origin, page, "player.html")
+    with webkit_control.shown(case.desktop.helper.parent, address, goes_fullscreen=True) as pid:
+        entered = wait_until(lambda: (case.site.state(page) or {}).get("fullscreen"), 20)
+        left = entered and wait_until(lambda: (case.site.state(page) or {"fullscreen": True})["fullscreen"] is None, 10)
+        time.sleep(3)
+        window = next((item for item in case.desktop.windows(pid) if item["title"] == "Plain WebKit"), None)
+        comes_back = not (left and window) or is_drawn(coloured(case, "plain-window", window["frame"], page)[page])
+    case.browser.bring_to_front()
+    return comes_back
 
 
 def address_field_opens(case: Case) -> bool:

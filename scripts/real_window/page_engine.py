@@ -95,8 +95,12 @@ def pictured(case: Case, name: str, *pages: str) -> dict[str, Points]:
     window = case.browser.window()
     if not window:
         raise BrowserError("The app has no window")
+    return coloured(case, name, window["frame"], *pages)
+
+
+def coloured(case: Case, name: str, frame: dict, *pages: str) -> dict[str, Points]:
     states = {page: case.site.state(page) for page in pages}
-    points = grid(window["frame"], *GRID)
+    points = grid(frame, *GRID)
     pixels = case.desktop.pixels(case.shoot(name), points)
     return {page: {point for point, pixel in zip(points, pixels) if has_colour(pixel, state)}
             for page, state in states.items()}
@@ -136,11 +140,17 @@ def is_drawn(points: Points) -> bool:
     return share(points) >= LEAST_SHARE
 
 
-def check_engine(case: Case, check: str, page: str, expected: str) -> bool:
-    """The page is on screen in this engine, and still is after the time that a change would take."""
+def check_engine(case: Case, check: str, page: str, expected: str,
+                 plain_page_is_drawn: Callable[[], bool] | None = None) -> bool:
+    """The page is on screen in this engine, and still is after the time that a change would take.
+
+    A Mac that does not draw a plain WebKit page after the same steps says nothing about Shaar."""
     wait_until(lambda: shown_engine(case, page) == expected, 15, 0.3)
     time.sleep(SETTLE_SECONDS)
     shown, points = shown_engine(case, page), pictured(case, "on-screen", page)[page]
+    if plain_page_is_drawn and shown == expected and not is_drawn(points) and not plain_page_is_drawn():
+        case.not_tested(check, "a plain WebKit window does not show the page on this Mac either")
+        return False
     return case.check(check, shown == expected and is_drawn(points),
                       {"expected": expected, "shown": shown, "share of the window in the picture": share(points)})
 

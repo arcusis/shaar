@@ -17,7 +17,7 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, wait_until
 from evidence import Evidence
-from scenarios.long_sidebar import List, look_at, name_of, start_with, switch_to, turn_until
+from scenarios.long_sidebar import LAST_OF_MIXED, List, look_at, name_of, start_with, switch_to, turn_until
 from steps import Case, run_cases
 from tabs import CLOSE_BUTTON
 
@@ -25,6 +25,8 @@ from tabs import CLOSE_BUTTON
 HOME, FAR = "Personal", "Garden"
 COUNT, SELECTED = 30, 10
 LAST_PINNED, FIRST_TODAY = 4, 9  # Tabs 1 to 8 are pinned, and 5 to 8 of them stand in a folder.
+LOOSE = [*range(FIRST_TODAY, 20), *range(LAST_OF_MIXED + 1, COUNT + 1)]  # The list shows them in this order.
+NEEDED = 8  # Loose tabs in view. The middle ones stay in view when the list moves down for a drag.
 # Points below the upper edge of a row: a line above it, both tabs together, and a line below it.
 ABOVE, MIDDLE = 4, 17
 
@@ -50,6 +52,19 @@ def bring(case: Case, *numbers: int, pixels: int = -120) -> None:
     shown = turn_until(case, pixels, lambda now: all(now.shows(now.row(number)) for number in numbers))
     if not all(shown.shows(shown.row(number)) for number in numbers):
         raise BrowserError(f"The list does not show {[page(number) for number in numbers]} together")
+
+
+def loose_in_view(shown: List) -> list[int]:
+    """These tabs stand right under each other: no folder or heading is between them."""
+    return [number for number in LOOSE if shown.shows(shown.row(number))]
+
+
+def bring_loose(case: Case) -> list[int]:
+    """Turns the wheel until enough loose tabs are in full view. How many fit depends on the screen."""
+    found = loose_in_view(turn_until(case, -120, lambda now: len(loose_in_view(now)) >= NEEDED))
+    if len(found) < NEEDED:
+        raise BrowserError(f"The list shows only {[page(number) for number in found]} of the loose tabs together")
+    return found
 
 
 def to_the_top(case: Case) -> None:
@@ -89,19 +104,24 @@ def over(case: Case, number: int, below: float) -> tuple[float, float]:
     return x, middle - MIDDLE + push(case, lambda shown: shown.row(number)) + below
 
 
-def drops_on_rows(case: Case) -> None:
-    start_with(case, COUNT, SELECTED, mixed=True)
-    # Far enough down that the rows aimed at stay in view when the list moves down for the drag.
-    bring(case, 11, 20)
-    drop(case, "above", 14, over(case, 12, ABOVE))
+def drops_on_loose_tabs(case: Case) -> None:
+    found = bring_loose(case)
+    middle = len(found) // 2
+    first, second, third, fourth = found[middle - 2:middle + 2]
+    drop(case, "above", third, over(case, first, ABOVE))
     now = order(case)
-    places = [now.index(page(number)) if page(number) in now else -1 for number in (14, 12, 13)]
+    places = [now.index(page(number)) if page(number) in now else -1 for number in (third, first, second)]
     case.check("a tab dropped on the upper edge of a row stands above it",
                places[0] >= 0 and places == list(range(places[0], places[0] + 3)), now)
 
-    drop(case, "split", 15, over(case, 13, MIDDLE))
+    drop(case, "split", fourth, over(case, second, MIDDLE))
     case.check("a tab dropped on the middle of a row makes a split of both",
                case.browser.element("Split View, 2 tabs"), order(case))
+
+
+def drops_on_rows(case: Case) -> None:
+    start_with(case, COUNT, SELECTED, mixed=True)
+    drops_on_loose_tabs(case)
 
     to_the_top(case)
     bring(case, LAST_PINNED, FIRST_TODAY)
@@ -205,8 +225,8 @@ def pointed(case: Case) -> list[str]:
 def pointer_over_moving_lists(case: Case) -> None:
     """The list moves away under a pointer that rests, and then the pointer goes to another row."""
     start_with(case, COUNT, SELECTED, mixed=True)
-    bring(case, 11, 20)
-    row, other = place(case, 15), place(case, 12)
+    found = bring_loose(case)
+    row, other = place(case, found[-1]), place(case, found[0])
     case.desktop.move(*row)
     time.sleep(0.5)
     if not pointed(case):

@@ -284,23 +284,28 @@ struct HTMLFullscreenWindowHostTests {
     let fixture = try Fixture()
     defer { fixture.cleanUp() }
     _ = try fixture.showWebKitFullscreen(.notInFullscreen)
-    var leftToAppKit = 0
-    let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { _ in
-      leftToAppKit += 1
-      return nil
-    }
-    defer { monitor.map(NSEvent.removeMonitor) }
-    NSApp.sendEvent(try closeTabKey())
-    #expect(leftToAppKit == 1)
+    #expect(!fixture.host.routeFullscreenShortcut(try closeTabKey()))
     #expect(fixture.store.session.page(forTabID: fixture.tab) != nil)
   }
 
-  private func closeTabKey() throws -> NSEvent {
+  /// The tab switcher waits for the release of Control, which AppKit could drop.
+  @Test func controlTabWhileThePageEntersGoesToAppKit() throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    _ = try fixture.showWebKitFullscreen(.enteringFullscreen)
+    #expect(!fixture.host.routeFullscreenShortcut(try keyDown("\t", keyCode: 48, .control)))
+  }
+
+  private func closeTabKey() throws -> NSEvent { try keyDown("w", keyCode: 13, .command) }
+
+  private func keyDown(
+    _ key: String, keyCode: UInt16, _ modifiers: NSEvent.ModifierFlags
+  ) throws -> NSEvent {
     try #require(
       NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,
-        context: nil, characters: "w", charactersIgnoringModifiers: "w", isARepeat: false,
-        keyCode: 13))
+        with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
+        context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+        keyCode: keyCode))
   }
 
   @Test func webKitFullscreenEndsWithItsOwnCommand() async throws {

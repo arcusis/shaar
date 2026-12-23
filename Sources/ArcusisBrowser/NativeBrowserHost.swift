@@ -2478,8 +2478,10 @@ final class NativeBrowserHost:
   }
 
   /// While WebKit's window goes into fullscreen, AppKit drops most keys before it asks the monitor.
-  private func routeFullscreenShortcut(_ event: NSEvent) -> Bool {
-    contexts.values.contains { $0.engine.webKitTabs.hasFullscreenPage } && routeShortcut(event)
+  /// The tab switcher also needs the release of Control, which could be dropped as well.
+  func routeFullscreenShortcut(_ event: NSEvent) -> Bool {
+    contexts.values.contains { $0.engine.webKitTabs.hasFullscreenPage }
+      && !ControlTabRouting.matches(event) && routeShortcut(event)
   }
 
   /// Runs the shortcut and returns true when Shaar handles it.

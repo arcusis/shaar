@@ -70,13 +70,21 @@
             if let values, error == nil {
               answer.resume(returning: Reply(values: values))
             } else {
-              answer.resume(throwing: error ?? AgentError(.pageError, "The page did not answer."))
+              answer.resume(throwing: self.reason(error, in: target))
             }
           }
         }
       } onCancel: {
         answer.resume(throwing: CancellationError())
       }.values
+    }
+
+    /// Shaar itself refuses a call for a tab that is gone, and that error does not say why.
+    private func reason(_ error: (any Error)?, in target: AgentEngineTarget) -> any Error {
+      let error = error ?? AgentError(.pageError, "The page did not answer.")
+      let isVague = [.internalError, .pageError].contains(AgentError(error).code)
+      let isThere = runtime.windowID(forTabID: target.tabID) == target.windowID
+      return isVague && !isThere ? AgentError.tabIsGone : error
     }
   }
 

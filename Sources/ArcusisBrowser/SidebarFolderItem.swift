@@ -1,0 +1,155 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import BrowserCore
+import SwiftUI
+
+/// One folder row of the tab list. It is built again only when something in it changed.
+struct SidebarFolderItem: View, Equatable {
+  let store: BrowserStore
+  let folder: BrowserFolder
+  let spaceID: UUID
+  let indentation: CGFloat
+  /// Whether the page on screen is in this folder or below it.
+  let isActive: Bool
+  let hasContents: Bool
+  let path: String
+  let targets: SidebarDropTargets
+  let drafts: SidebarFolderDrafts
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
+  @Environment(\.sidebarWork) private var work
+
+  nonisolated static func == (old: Self, new: Self) -> Bool {
+    old.store === new.store && old.folder == new.folder && old.spaceID == new.spaceID
+      && old.indentation == new.indentation && old.isActive == new.isActive
+      && old.hasContents == new.hasContents && old.path == new.path
+      && old.targets === new.targets && old.drafts === new.drafts
+  }
+
+  private var sidebarReduceMotion: Bool {
+    accessibilityOverrides.reduceMotionEnabled(systemSetting: reduceMotion)
+  }
+
+  var body: some View {
+    let _ = work?.countRow()
+    Button {
+      store.toggleFolder(folder.id, in: spaceID)
+    } label: {
+      label
+    }
+    .padding(.leading, indentation)
+    .sidebarPageMotion(id: folder.id, reduceMotion: sidebarReduceMotion)
+    .accessibilityLabel(
+      ShellL10n.format(
+        "%@, %@",
+        arguments: [
+          .string(folder.name),
+          .string(ShellL10n.string(folder.isCollapsed ? "collapsed" : "expanded")),
+        ])
+    )
+    .help(path)
+    .draggable(
+      store.beginSidebarDrag(
+        .folder(sessionID: store.dragSessionID, sourceSpaceID: spaceID, folderID: folder.id))
+    )
+    .dropDestination(for: SidebarTransfer.self) { items, _ in
+      guard items.count == 1, let item = items.first else { return false }
+      return store.acceptSidebarDrop(
+        item, into: spaceID, pinned: folder.isPinned, folderID: folder.id)
+    } isTargeted: { targeted in
+      targets.folder = targets.folder.updatingTarget(folder.id, isActive: targeted)
+    }
+    .background { SidebarFolderDropOffer(folderID: folder.id, targets: targets) }
+    .contextMenu {
+      SidebarFolderMenu(store: store, folder: folder, spaceID: spaceID, drafts: drafts)
+    }
+  }
+
+  private var label: some View {
+    HStack(spacing: 8) {
+      Image(systemName: folder.isCollapsed ? "chevron.forward" : "chevron.down").font(
+        .system(size: 9, weight: .semibold)
+      )
+      .frame(width: 10)
+      Image(systemName: folder.isCollapsed ? "folder" : "folder.fill").font(.system(size: 12))
+      VStack(alignment: .leading, spacing: 2) {
+        Text(folder.name).font(.system(size: 13, weight: isActive ? .semibold : .regular))
+          .lineLimit(1)
+        if !hasContents {
+          ShellL10n.text("Drop tabs here").font(.system(size: 10)).foregroundStyle(.secondary)
+        }
+      }
+      Spacer(minLength: 0)
+      if folder.isCollapsed && isActive {
+        Circle().fill(Color.accentColor).frame(width: 5, height: 5)
+      }
+    }
+    .padding(.vertical, 8).padding(.horizontal, 10).contentShape(Rectangle())
+  }
+}
+
+private struct SidebarFolderDropOffer: View {
+  let folderID: UUID
+  let targets: SidebarDropTargets
+
+  var body: some View {
+    RoundedRectangle(cornerRadius: 6)
+      .fill(targets.folder == folderID ? Color.accentColor.opacity(0.16) : .clear)
+  }
+}
+
+/// The menu of a folder row. It reads the store when it is opened, so the row does not have to.
+private struct SidebarFolderMenu: View {
+  let store: BrowserStore
+  let folder: BrowserFolder
+  let spaceID: UUID
+  let drafts: SidebarFolderDrafts
+
+  var body: some View {
+    if let space = store.session.spaces.first(where: { $0.id == spaceID }) { content(in: space) }
+  }
+
+  @ViewBuilder
+  private func content(in space: BrowserSpace) -> some View {
+    let siblings = SidebarFolderReorder.siblings(of: folder, in: space)
+    Button(ShellL10n.string("Edit folder…")) {
+      store.showFolderEditor(.edit(spaceID: space.id, folderID: folder.id))
+    }
+    Button(ShellL10n.string("New Folder Inside")) {
+      drafts.begin(
+        parentID: folder.id, section: folder.isPinned ? .pinned : .today, in: store.session)
+    }
+    Divider()
+    Button(ShellL10n.string("Move up")) { shiftFolder(in: space, by: -1) }.disabled(
+      siblings.first?.id == folder.id)
+    Button(ShellL10n.string("Move down")) { shiftFolder(in: space, by: 1) }.disabled(
+      siblings.last?.id == folder.id)
+    if folder.parentID != nil {
+      Button(ShellL10n.string("Move out one level")) {
+        let parent = space.folders.first { $0.id == folder.parentID }
+        store.moveFolder(folder.id, from: space.id, to: space.id, parentID: parent?.parentID)
+      }
+    }
+    Menu(ShellL10n.string("Move to Space")) {
+      let destinations = store.session.spaces.filter {
+        $0.id != space.id && $0.profileID == space.profileID
+      }
+      if destinations.isEmpty { ShellL10n.text("No other spaces share this profile") }
+      ForEach(destinations) { target in
+        Button(target.name) { store.moveFolder(folder.id, from: space.id, to: target.id) }
+      }
+    }
+  }
+
+  private func shiftFolder(in space: BrowserSpace, by offset: Int) {
+    let siblings = SidebarFolderReorder.siblings(of: folder, in: space)
+    guard let index = siblings.firstIndex(where: { $0.id == folder.id }),
+      siblings.indices.contains(index + offset)
+    else { return }
+    let before = siblings.insertionAnchor(movingIndex: index, by: offset)
+    store.moveFolder(
+      folder.id, from: space.id, to: space.id, parentID: folder.parentID, before: before)
+  }
+}

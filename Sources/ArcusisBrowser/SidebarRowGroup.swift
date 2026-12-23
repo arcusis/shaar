@@ -15,6 +15,8 @@ struct SidebarRowGroup: Identifiable, Equatable {
   static let rowSpacing: CGFloat = 4
   static let rowPitch = rowHeight + rowSpacing
 
+  static func indentation(_ depth: Int) -> CGFloat { CGFloat(min(depth, 12)) * 10 }
+
   let id: String
   private(set) var items: [PinnedSidebarItem]
   let isRun: Bool

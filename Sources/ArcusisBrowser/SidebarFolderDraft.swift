@@ -34,3 +34,26 @@ struct SidebarFolderDraft: Equatable {
     return route.matches(session)
   }
 }
+
+/// The folder that is being named. Rows and menus begin one without the sidebar being drawn again.
+@MainActor @Observable
+final class SidebarFolderDrafts {
+  var current: SidebarFolderDraft?
+  /// Changes each time the name field should have the keyboard, also for the same folder.
+  private(set) var focusRequests = 0
+
+  init(current: SidebarFolderDraft? = nil) {
+    self.current = current
+  }
+
+  func begin(_ draft: SidebarFolderDraft) {
+    current = draft
+    focusRequests += 1
+  }
+
+  func begin(parentID: UUID?, section: SidebarSection = .pinned, in session: BrowserSession) {
+    let route = FolderEditorRoute.create(spaceID: session.selectedSpaceID, parentID: parentID)
+    guard route.matches(session) else { return }
+    begin(SidebarFolderDraft(route: route, section: section))
+  }
+}

@@ -146,7 +146,10 @@
         \(at)
         const say = (element) =>
           (element.ariaLabel || element.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 100);
-        const top = at(\(point.x), \(point.y)).element, control = top?.closest('label')?.control;
+        const top = at(\(point.x), \(point.y)).element;
+        // A link or a button in a label is pressed itself.
+        const own = top?.closest('a[href], button, input, select, textarea, summary, label');
+        const control = own?.localName === 'label' ? own.control : null;
         let named = top;
         while (named && !say(named) && named.parentElement !== named.ownerDocument.body) {
           named = named.parentElement;

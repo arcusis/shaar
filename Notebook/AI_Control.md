@@ -34,8 +34,8 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 - "Stop AI in this tab" ends what runs there. Every later command for this tab gets `stoppedByUser` until the user allows it again in the same menu, also one to close its window. A tab that is closed and brought back is free again.
 - A page an agent works in acts as if it were in front. The engine ends that by itself 30 seconds after the last command, also after Stop and when AI control goes off (`kAutomationIdleLimit` in the patch for background automation, test `EndsAfterThirtySecondsWithoutACommand`). It knows nothing of an agent that only waits, so the app tells it again every 20 seconds for as long as the wait lasts.
 - Nothing takes away a question that the user looks at: while a window shows one, no agent selects or moves a tab there.
-- A click on an element presses nothing if something else covers it, such as a cookie banner, and says what lies there. It counts as the element if the point is on something inside it or on its label. A click on a point always happens.
-- `fill`, `choose`, `type` and `press` compare the element with the focus to the one that was named, because some pages move the focus on. Scripts do not know the numbers of the engine, so tag, id, name, type and value are compared.
+- A click on an element presses nothing if something else covers it, such as a cookie banner, and says what lies there. It counts as the element if the point is on something inside it or on its label. The mouse goes there before the look, because a menu can open under it, and an element under a bar at the edge is brought to the middle once. A click on a point always happens.
+- `fill`, `choose`, `type` and `press` compare the element with the focus to the one that was named, because some pages move the focus on. Scripts do not know the numbers of the engine, so tag, id, name, type and value are compared, and then the element with the focus in the accessibility tree, because two fields can look the same.
 - A pressed mouse button is always released, also when the agent hangs up.
 
 ## Limits

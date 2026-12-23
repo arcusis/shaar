@@ -12,10 +12,12 @@
 
     private var number: Int? { raw["backendNodeId"] as? Int }
 
-    /// Also what is in a shadow tree or a frame.
+    /// Also what is in a shadow tree or a frame, and what a style draws before or after a text.
     private var children: [AgentPageNode] {
       let inner = (raw["contentDocument"] as? [String: Any]).map { [$0] } ?? []
-      return (["shadowRoots", "children"].flatMap { raw[$0] as? [[String: Any]] ?? [] } + inner)
+      return
+        (["shadowRoots", "pseudoElements", "children"].flatMap { raw[$0] as? [[String: Any]] ?? [] }
+        + inner)
         .map(AgentPageNode.init)
     }
 

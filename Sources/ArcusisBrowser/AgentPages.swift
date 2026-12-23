@@ -58,13 +58,13 @@
 
     /// A click on a point goes to whatever is there. One on an element goes to nothing else.
     private func click(_ request: AgentRequest, on page: AgentPageInput) async throws {
-      let place =
-        if let element = try await element("ref", of: request, on: page) {
-          try await page.pressPlace(of: element)
-        } else {
-          try Self.point(request)
-        }
-      try await page.click(place, count: request.number("count") ?? 1)
+      let count = request.number("count") ?? 1
+      if let element = try await element("ref", of: request, on: page) {
+        return try await page.click(page.moveOnto(element), count: count)
+      }
+      let point = try Self.point(request)
+      try await page.hover(point)
+      try await page.click(point, count: count)
     }
 
     private static func point(_ request: AgentRequest) throws -> CGPoint {

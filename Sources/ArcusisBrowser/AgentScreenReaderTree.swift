@@ -39,6 +39,11 @@
       nodes.values.filter { ["iframe", "iframepresentational"].contains($0.role) }
         .compactMap(\.element)
     }
+
+    /// The element with the focus.
+    var focused: [Int] {
+      nodes.values.filter { $0.states.contains("focused") }.compactMap(\.element)
+    }
   }
 
   extension AgentScreenReaderTree.Node {

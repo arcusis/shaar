@@ -7,6 +7,16 @@
   import Foundation
   import ShaarAgentProtocol
 
+  /// What can be seen of an element.
+  private struct VisiblePart {
+    let box: CGRect
+    /// The visible part of the page.
+    let page: CGRect
+    let scrolled: CGPoint
+
+    var middle: CGPoint { CGPoint(x: box.midX, y: box.midY) }
+  }
+
   /// Does the steps of a command in one page.
   @MainActor
   struct AgentPageInput {
@@ -115,29 +125,44 @@
     /// The middle of what can be seen of an element, after scrolling to it.
     func place(of element: Int) async throws -> CGPoint {
       try await show(element)
-      let part = try await visiblePart(of: element).box
-      return CGPoint(x: part.midX, y: part.midY)
+      return try await visiblePart(of: element).middle
     }
 
-    /// A point where the mouse reaches the element itself. Fails if something else covers it.
-    func pressPlace(of element: Int) async throws -> CGPoint {
+    /// Moves the mouse to a point where it reaches the element itself. Fails if something else
+    /// covers it, also in the middle of the page, away from bars at the edges.
+    func moveOnto(_ element: Int) async throws -> CGPoint {
       try await show(element)
-      let part = try await visiblePart(of: element)
       let node = try await describe(element)
+      let part = try await visiblePart(of: element)
+      let first = try await moveOnto(node, in: part)
+      if let point = first.point { return point }
+      let way = Int(part.middle.y - part.page.midY)
+      if try await run(AgentPageScript.scroll(x: 0, y: way)).boolValue == true,
+        let point = try await moveOnto(node, in: visiblePart(of: element)).point
+      {
+        return point
+      }
+      throw AgentError(
+        .notVisible, "Nothing was pressed, because this lies over the element: \(first.cover)")
+    }
+
+    /// The mouse comes first and the look after it, because a menu can open under the mouse.
+    private func moveOnto(
+      _ node: AgentPageNode, in part: VisiblePart
+    ) async throws -> (point: CGPoint?, cover: String) {
       var cover: String?
       for point in Self.points(in: part.box) {
+        try await hover(point)
         let top = try await self.element(
           at: CGPoint(x: point.x + part.scrolled.x, y: point.y + part.scrolled.y))
         let seen = try await run(AgentPageScript.seen(at: point))
         try check(seen)
         let isInside = top.map { node.holds($0) } ?? false
         // Many pages hide a box to tick and show its label instead.
-        if isInside || seen["control"]?.stringValue == node.signature { return point }
+        if isInside || seen["control"]?.stringValue == node.signature { return (point, "") }
         cover = cover ?? seen["name"]?.stringValue
       }
-      throw AgentError(
-        .notVisible,
-        "Nothing was pressed, because this lies over the element: \(cover ?? "nothing")")
+      return (nil, cover ?? "nothing")
     }
 
     /// The middle, and near the corners: the middle of a link over two lines is not on the link.
@@ -159,7 +184,7 @@
       }
     }
 
-    private func visiblePart(of element: Int) async throws -> (box: CGRect, scrolled: CGPoint) {
+    private func visiblePart(of element: Int) async throws -> VisiblePart {
       let reply = try await call(.boxOfElement, ["backendNodeId": element])
       let corners = ((reply["model"] as? [String: Any])?["border"] as? [NSNumber] ?? [])
         .map(\.doubleValue)
@@ -174,28 +199,27 @@
       let box = CGRect(
         x: across.min()!, y: down.min()!, width: across.max()! - across.min()!,
         height: down.max()! - down.min()!)
-      let seen = box.intersection(
-        CGRect(x: 0, y: 0, width: number("width"), height: number("height")))
+      let page = CGRect(x: 0, y: 0, width: number("width"), height: number("height"))
+      let seen = box.intersection(page)
       guard !seen.isEmpty else {
         throw AgentError(.notVisible, "This element is not in the visible part of the page.")
       }
-      return (seen, CGPoint(x: number("scrollX"), y: number("scrollY")))
+      return VisiblePart(
+        box: seen, page: page, scrolled: CGPoint(x: number("scrollX"), y: number("scrollY")))
     }
 
     func hover(_ point: CGPoint) async throws { try await mouse("mouseMoved", point) }
 
+    /// The mouse is there already.
     func click(_ point: CGPoint, count: Int) async throws {
-      try await hover(point)
       for number in 1...min(max(count, 1), 3) { try await press(from: point, to: point, number) }
     }
 
     func drag(_ element: Int, to goal: Int) async throws {
       try await show(goal)
-      let start = try await pressPlace(of: element)
-      let part = try await visiblePart(of: goal).box
-      let end = CGPoint(x: part.midX, y: part.midY)
+      let start = try await moveOnto(element)
+      let end = try await visiblePart(of: goal).middle
       if try await run(AgentPageScript.drag(from: start, to: end)).boolValue == true { return }
-      try await hover(start)
       try await press(from: start, to: end, 1) {
         for step in 1...10 {
           let part = Double(step) / 10
@@ -291,7 +315,11 @@
       let node = try await describe(element)
       let answer = try await run(AgentPageScript.focusedElements)
       try check(answer)
-      guard answer["focused"]?.arrayValue?.contains(.string(node.signature)) == true else {
+      let isLikeIt = answer["focused"]?.arrayValue?.contains(.string(node.signature)) == true
+      // Two fields can look the same to a script, such as those for the digits of a code.
+      guard isLikeIt,
+        try await trees().values.contains(where: { $0.focused.contains(where: node.holds) })
+      else {
         throw AgentError(
           .pageError,
           "The page moved the focus to another element, so nothing was written. "

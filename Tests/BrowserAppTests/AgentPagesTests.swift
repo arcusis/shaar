@@ -25,7 +25,6 @@
     var scriptResult: Any = "type"
     var replies: [AgentEngineCommand: [String: Any]] = [
       .boxOfElement: ["model": ["border": [10, 20, 50, 20, 50, 40, 10, 40]]],
-      .describeElement: ["node": ["backendNodeId": 5, "nodeName": "BUTTON"]],
       .elementAtPoint: ["backendNodeId": 5],
       .picture: ["data": FakeAgentEngine.picture(width: 1600, height: 1200)],
     ]
@@ -33,6 +32,8 @@
     /// What the page says is at a point.
     var seen: [String: Any] = [:]
     var focused = ["button||||"]
+    /// The page moves the focus from any element to this one.
+    var focusGoesTo: Int?
     /// Called before the engine answers.
     var onCall: (@MainActor (Call) async throws -> Void)?
 
@@ -55,11 +56,20 @@
           FakeScreenReaderNode(
             role: "RootWebArea", element: 1,
             children: [
-              FakeScreenReaderNode(role: "button", name: "Send", element: 5),
-              FakeScreenReaderNode(role: "textbox", name: "Mail", element: 6),
+              FakeScreenReaderNode(
+                role: "button", name: "Send", element: 5, properties: ["focused": focus == 5]),
+              FakeScreenReaderNode(
+                role: "textbox", name: "Mail", element: 6, properties: ["focused": focus == 6]),
             ]))
+      case .describeElement where replies[command] == nil:
+        return ["node": ["backendNodeId": params["backendNodeId"], "nodeName": "BUTTON"]]
       default: return replies[command] ?? [:]
       }
+    }
+
+    private var focus: Int? {
+      let last = params(of: .focusElement).last?["backendNodeId"] as? Int
+      return last == nil ? nil : focusGoesTo ?? last
     }
 
     static func picture(width: Int, height: Int) -> String {
@@ -79,7 +89,7 @@
       if script == AgentPageScript.focusedElements {
         return ["document": document, "focused": focused]
       }
-      if script.contains("closest('label')") {
+      if script.contains("signature(control)") {
         return seen.merging(["document": document]) { $1 }
       }
       return scriptResult
@@ -111,6 +121,8 @@
     private func mouse() -> [String] {
       engine.params(of: .mouse).map { "\($0["type"]!) \($0["x"]!),\($0["y"]!)" }
     }
+
+    private func presses() -> Int { mouse().filter { $0.hasPrefix("mousePressed") }.count }
 
     private func code(_ work: () async throws -> JSONValue) async -> AgentErrorCode? {
       do {
@@ -167,12 +179,42 @@
       #expect(await code { try await ask(.drag, ["ref": "e1", "to": "e2"]) } == .notVisible)
       engine.failures = [.elementAtPoint]
       #expect(await code { try await ask(.click, ["ref": "e1"]) } == .notVisible)
-      #expect(mouse().isEmpty)
+      #expect(presses() == 0)
       let place = engine.params(of: .elementAtPoint).first
       #expect(place?["x"] as? Int == 30 && place?["y"] as? Int == 130)
       // Who names a point means whatever is there.
       try await ask(.click, ["point": "30,30"])
-      #expect(mouse().count == 3)
+      #expect(presses() == 1)
+    }
+
+    @Test func looksAfterTheMouseIsThere() async throws {
+      try await ask(.snapshot)
+      engine.onCall = { [engine] in
+        if $0.params["type"] as? String == "mouseMoved" {
+          engine.replies[.elementAtPoint] = ["backendNodeId": 7]
+        }
+      }
+      #expect(await code { try await ask(.click, ["ref": "e1"]) } == .notVisible)
+      #expect(presses() == 0)
+    }
+
+    @Test func bringsAnElementOutFromUnderABarOnce() async throws {
+      try await ask(.snapshot)
+      engine.scriptResult = true
+      engine.replies[.elementAtPoint] = ["backendNodeId": 7]
+      func scrolls() -> [String] {
+        engine.params(of: .script).compactMap { $0["expression"] as? String }
+          .filter { $0.contains("scrollBy") }
+      }
+      #expect(await code { try await ask(.click, ["ref": "e1"]) } == .notVisible)
+      #expect(scrolls().count == 1 && scrolls()[0].contains("top: -270"))
+      engine.onCall = { [engine] in
+        if ($0.params["expression"] as? String)?.contains("scrollBy") == true {
+          engine.replies[.elementAtPoint] = ["backendNodeId": 5]
+        }
+      }
+      try await ask(.click, ["ref": "e1"])
+      #expect(scrolls().count == 2 && presses() == 1)
     }
 
     @Test func pressesWhatIsInAnElementAndItsLabel() async throws {
@@ -182,7 +224,13 @@
         "node": ["backendNodeId": 5, "children": [["backendNodeId": 7]]]
       ]
       try await ask(.click, ["ref": "e1"])
-      #expect(mouse().count == 3)
+      #expect(presses() == 1)
+      // An icon that a style draws has a number of its own.
+      engine.replies[.describeElement] = [
+        "node": ["backendNodeId": 5, "pseudoElements": [["backendNodeId": 7]]]
+      ]
+      try await ask(.click, ["ref": "e1"])
+      #expect(presses() == 2)
       engine.replies[.describeElement] = [
         "node": [
           "backendNodeId": 5, "nodeName": "INPUT", "attributes": ["id", "a", "type", "radio"],
@@ -190,7 +238,7 @@
       ]
       engine.seen = ["control": "input|a||radio|"]
       try await ask(.click, ["ref": "e1"])
-      #expect(mouse().count == 6)
+      #expect(presses() == 3)
       engine.seen = ["control": "input|b||radio|"]
       #expect(await code { try await ask(.click, ["ref": "e1"]) } == .notVisible)
     }
@@ -214,10 +262,10 @@
         engine.onCall = { [engine] in if $0.command == moment { engine.document = "2" } }
         #expect(await code { try await ask(.click, ["ref": "e1"]) } == .elementNotFound)
       }
-      #expect(mouse().isEmpty)
+      #expect(presses() == 0)
     }
 
-    @Test(arguments: [AgentMethod.click, .drag]) func releasesTheButton(
+    @Test(.timeLimit(.minutes(1)), arguments: [AgentMethod.click, .drag]) func releasesTheButton(
       method: AgentMethod
     ) async throws {
       try await ask(.snapshot)
@@ -232,7 +280,8 @@
       for await _ in news { break }
       work.cancel()
       await #expect(throws: CancellationError.self) { try await work.value }
-      while mouse().last != "mouseReleased 30.0,30.0" { await Task.yield() }
+      for _ in 0..<1_000 where mouse().last != "mouseReleased 30.0,30.0" { await Task.yield() }
+      #expect(mouse().last == "mouseReleased 30.0,30.0")
     }
 
     @Test func clicksAPoint() async throws {
@@ -282,6 +331,10 @@
       engine.focused = ["my-field||||", "button||||"]
       try await ask(.fill, ["ref": "e1", "value": "a"])
       #expect(engine.params(of: .insertText).count == 1)
+      // Two fields that look the same to a script.
+      engine.focusGoesTo = 6
+      #expect(await code { try await ask(.fill, ["ref": "e1", "value": "a"]) } == .pageError)
+      #expect(engine.params(of: .insertText).count == 1)
     }
 
     @Test func typesKeyByKey() async throws {
@@ -320,7 +373,7 @@
       #expect(engine.params(of: .mouse)[5]["buttons"] as? Int == 1)
       engine.scriptResult = true
       try await ask(.drag, ["ref": "e1", "to": "e2"])
-      #expect(mouse().count == 13)
+      #expect(presses() == 1)
     }
 
     @Test func takesPictures() async throws {

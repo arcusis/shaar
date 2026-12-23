@@ -5,7 +5,7 @@
     "Open streaming services in the macOS web engine": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open streaming services in the macOS web engine"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת שירותי סטרימינג במנוע האינטרנט של macOS"}}}},
     "Some streaming services do not play protected video in Chromium. Extensions and Picture in Picture do not work in the macOS web engine.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Some streaming services do not play protected video in Chromium. Extensions and Picture in Picture do not work in the macOS web engine."}},"he":{"stringUnit":{"state":"translated","value":"חלק משירותי הסטרימינג לא מציגים וידאו מוגן ב-Chromium. תוספים ותמונה בתוך תמונה לא פועלים במנוע האינטרנט של macOS."}}}},
     "Some streaming services do not play protected video in Chromium. Extensions do not work in the macOS web engine.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Some streaming services do not play protected video in Chromium. Extensions do not work in the macOS web engine."}},"he":{"stringUnit":{"state":"translated","value":"חלק משירותי הסטרימינג לא מציגים וידאו מוגן ב-Chromium. תוספים לא פועלים במנוע האינטרנט של macOS."}}}},
-    "Your sites": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your sites"}},"he":{"stringUnit":{"state":"translated","value":"האתרים שלך"}}}},
+    "Your sites": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your sites"}},"he":{"stringUnit":{"state":"translated","value":"האתרים שלכם"}}}},
     "macOS web engine": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"macOS web engine"}},"he":{"stringUnit":{"state":"translated","value":"מנוע האינטרנט של macOS"}}}},
     "Add a website": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Add a website"}},"he":{"stringUnit":{"state":"translated","value":"הוספת אתר"}}}},
     "Add": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Add"}},"he":{"stringUnit":{"state":"translated","value":"הוספה"}}}},
@@ -20,14 +20,14 @@
     "Could not delete the profile. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not delete the profile. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן למחוק את הפרופיל. נסו שוב."}}}},
     "Could not create this profile. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not create this profile. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן ליצור את הפרופיל. כדאי לנסות שוב."}}}},
     "Could not set this app as the default browser.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not set this app as the default browser."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן להגדיר את היישום כדפדפן ברירת המחדל."}}}},
-    "Share Page…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Share Page…"}},"he":{"stringUnit":{"state":"translated","value":"שיתוף העמוד…"}}}},
+    "Share Page…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Share Page…"}},"he":{"stringUnit":{"state":"translated","value":"שיתוף הדף…"}}}},
     "Open source": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open source"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת קוד המקור"}}}},
     "Open File…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open File…"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת קובץ…"}}}},
     "Copy for agent": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy for agent"}},"he":{"stringUnit":{"state":"translated","value":"העתקה לסוכן"}}}},
     "Developer": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Developer"}},"he":{"stringUnit":{"state":"translated","value":"פיתוח"}}}},
     "Sleeping tabs": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Sleeping tabs"}},"he":{"stringUnit":{"state":"translated","value":"לשוניות רדומות"}}}},
     "Sleep inactive tabs": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Sleep inactive tabs"}},"he":{"stringUnit":{"state":"translated","value":"הרדמת לשוניות לא פעילות"}}}},
-    "Inactive tabs are discarded after": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Inactive tabs are discarded after"}},"he":{"stringUnit":{"state":"translated","value":"לשוניות לא פעילות מושלכות אחרי"}}}},
+    "Inactive tabs are discarded after": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Inactive tabs are discarded after"}},"he":{"stringUnit":{"state":"translated","value":"הרדמת לשוניות לא פעילות אחרי"}}}},
     "5 minutes": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"5 minutes"}},"he":{"stringUnit":{"state":"translated","value":"5 דקות"}}}},
     "15 minutes": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"15 minutes"}},"he":{"stringUnit":{"state":"translated","value":"15 דקות"}}}},
     "30 minutes": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"30 minutes"}},"he":{"stringUnit":{"state":"translated","value":"30 דקות"}}}},
@@ -72,7 +72,7 @@
     "Public pages use HTTPS. A site that does not support HTTPS shows a warning instead of loading. This profile applies the change the next time it opens.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"דפים ציבוריים נטענים ב-HTTPS. אתר שאינו תומך ב-HTTPS מציג אזהרה במקום להיטען. הפרופיל הזה יחיל את השינוי בפתיחה הבאה."}}}},
     "Autofill": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"מילוי אוטומטי"}}}},
     "Offer to save cards and addresses": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"הצעה לשמור כרטיסים וכתובות"}}}},
-    "Asks to save a card or address after you submit a form. Applies to every profile. Passwords are left to your password manager, such as Bitwarden.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"מוצגת הצעה לשמור כרטיס או כתובת אחרי שליחת טופס. חל על כל הפרופילים. סיסמאות נשארות בטיפול מנהל הסיסמאות שלך, כמו Bitwarden."}}}},
+    "Asks to save a card or address after you submit a form. Applies to every profile. Passwords are left to your password manager, such as Bitwarden.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"מוצגת הצעה לשמור כרטיס או כתובת אחרי שליחת טופס. חל על כל הפרופילים. סיסמאות נשארות בטיפול מנהל הסיסמאות שלכם, כמו Bitwarden."}}}},
     "Referrers": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"פרטי הדף המפנה"}}}},
     "WebRTC local IP exposure": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"חשיפת כתובת IP מקומית ב-WebRTC"}}}},
     "Engine controlled": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"בשליטת המנוע"}}}},
@@ -86,7 +86,7 @@
     "Deleting…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "מוחק…"}}}},
     "Autoplay": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הפעלה אוטומטית"}}}},
     "Images": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "תמונות"}}}},
-    "Clipboard": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לוח ההעתקה"}}}},
+    "Clipboard": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לוח"}}}},
     "Automatic Downloads": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הורדות אוטומטיות"}}}},
     "Cookies": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "קובצי Cookie"}}}},
     "Sensors": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "חיישנים"}}}},
@@ -115,11 +115,11 @@
     "Clear Cache…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ניקוי מטמון…"}}}},
     "Website Data": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "נתוני אתרים"}}}},
     "Reset permissions for %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "איפוס ההרשאות עבור %@"}}}},
-    "Only the selected profile is affected. Clearing site data signs you out of websites. Cache clearing keeps your sign-ins.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הפעולה משפיעה רק על הפרופיל שנבחר. ניקוי נתוני אתרים מנתק אותך מאתרים. ניקוי המטמון שומר על החיבורים לחשבונות."}}}},
+    "Only the selected profile is affected. Clearing site data signs you out of websites. Cache clearing keeps your sign-ins.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הפעולה משפיעה רק על הפרופיל שנבחר. ניקוי נתוני אתרים מנתק אתכם מאתרים. ניקוי המטמון שומר על החיבורים לחשבונות."}}}},
     "Block Third-Party Cookies": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "חסימת קובצי Cookie של צד שלישי"}}}},
     "Unavailable in this engine": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא זמין במנוע הזה"}}}},
-    "This engine cannot read or change the third-party cookie policy. Your cookie policy has not been changed.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "המנוע הזה לא יכול לקרוא או לשנות את מדיניות קובצי ה-Cookie של צד שלישי. המדיניות שלך לא שונתה."}}}},
-    "This cookie policy is managed by your organization.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "מדיניות קובצי ה-Cookie הזו מנוהלת על ידי הארגון שלך."}}}},
+    "This engine cannot read or change the third-party cookie policy. Your cookie policy has not been changed.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "המנוע הזה לא יכול לקרוא או לשנות את מדיניות קובצי ה-Cookie של צד שלישי. המדיניות שלכם לא שונתה."}}}},
+    "This cookie policy is managed by your organization.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "מדיניות קובצי ה-Cookie הזו מנוהלת על ידי הארגון שלכם."}}}},
     "Refresh": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "רענון"}}}},
     "Clearing cache…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ניקוי המטמון…"}}}},
     "Clearing site data…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ניקוי נתוני האתר…"}}}},
@@ -130,7 +130,7 @@
     "Updating third-party cookie setting…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "עדכון הגדרת קובצי Cookie של צד שלישי…"}}}},
     "Site Permissions": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הרשאות אתרים"}}}},
     "Loading site permissions": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "טעינת הרשאות אתרים"}}}},
-    "Review site exceptions for this profile. Resetting removes saved choices and restores defaults. Wildcard and managed rules are not listed by this engine.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "אפשר לבדוק חריגות של אתרים בפרופיל הזה. האיפוס מסיר בחירות שמורות ומשחזר ברירות מחדל. המנוע הזה לא מציג כללי תווים כלליים וכללים מנוהלים."}}}},
+    "Review site exceptions for this profile. Resetting removes saved choices and restores defaults. Wildcard and managed rules are not listed by this engine.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "אפשר לבדוק חריגות של אתרים בפרופיל הזה. האיפוס מסיר בחירות שמורות ומשחזר ברירות מחדל. המנוע הזה לא מציג כללים עם תווים כלליים וכללים מנוהלים."}}}},
     "Clear site data for this profile?": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לנקות את נתוני האתרים בפרופיל הזה?"}}}},
     "Clear cache for this profile?": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לנקות את המטמון בפרופיל הזה?"}}}},
     "Clear Site Data": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ניקוי נתוני אתרים"}}}},
@@ -140,15 +140,15 @@
     "Later": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Later"}},"he":{"stringUnit":{"state":"translated","value":"מאוחר יותר"}}}},
     "Restart Shaar": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Restart Shaar"}},"he":{"stringUnit":{"state":"translated","value":"הפעלה מחדש של Shaar"}}}},
     "Restart Shaar to apply": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Restart Shaar to apply"}},"he":{"stringUnit":{"state":"translated","value":"יש להפעיל מחדש את Shaar כדי להחיל את השינוי"}}}},
-    "Your tabs could not be saved. Shaar has not restarted.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your tabs could not be saved. Shaar has not restarted."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לשמור את הלשוניות שלך. Shaar לא הופעל מחדש."}}}},
-    "Your windows and tabs will be restored.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your windows and tabs will be restored."}},"he":{"stringUnit":{"state":"translated","value":"החלונות והלשוניות שלך ישוחזרו."}}}},
+    "Your tabs could not be saved. Shaar has not restarted.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your tabs could not be saved. Shaar has not restarted."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לשמור את הלשוניות שלכם. Shaar לא הופעל מחדש."}}}},
+    "Your windows and tabs will be restored.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your windows and tabs will be restored."}},"he":{"stringUnit":{"state":"translated","value":"החלונות והלשוניות שלכם ישוחזרו."}}}},
     "Microsoft — personal": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "Microsoft — אישי"}}}},
     "Microsoft — work or school": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "Microsoft — עבודה או לימודים"}}}},
 
     "Icon": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "סמל"}}}},
     "Color": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "צבע"}}}},
     "Account": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "חשבון"}}}},
-    "Each profile can connect one account per provider. For another account from the same provider, create another profile.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "אפשר לחבר חשבון אחד מכל ספק. כדי להשתמש בחשבון נוסף מאותו ספק, יש ליצור פרופיל נוסף."}}}},
+    "Each profile can connect one account per provider. For another account from the same provider, create another profile.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "בכל פרופיל אפשר לחבר חשבון אחד מכל ספק. כדי להשתמש בחשבון נוסף מאותו ספק, יש ליצור פרופיל נוסף."}}}},
     "Add Account": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הוספת חשבון"}}}},
     "Optional. Sign in on the provider’s own page, or connect later in Settings > Profiles.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא חובה. אפשר להתחבר בדף של ספק החשבון, או מאוחר יותר בהגדרות > פרופילים."}}}},
     "Personal or Google Workspace": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "חשבון אישי או Google Workspace"}}}},
@@ -361,7 +361,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "חלון ממוזער"
+            "value": "חלון מיני"
           }
         }
       }
@@ -441,7 +441,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "המראה של המערכת תואם למראה ב‑Mac."
+            "value": "האפשרות „מערכת” מתאימה את המראה למראה של ה‑Mac."
           }
         }
       }
@@ -501,7 +501,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "הדפים שביקרת בהם והלשוניות הסגורות של הפרופיל הזה יימחקו. הלשוניות הפתוחות יישארו פתוחות."
+            "value": "הדפים שביקרתם בהם והלשוניות הסגורות של הפרופיל הזה יימחקו. הלשוניות הפתוחות יישארו פתוחות."
           }
         }
       }
@@ -714,7 +714,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "אתרים יכולים להשתמש רק בהרשאות ש‑macOS מאפשרת. אם בקשת אתר חסומה כאן, יש לשנות זאת בהגדרות המערכת."
+            "value": "אתרים יכולים להשתמש רק בהרשאות ש‑macOS מאפשר. אם בקשת אתר חסומה כאן, יש לשנות זאת בהגדרות המערכת."
           }
         }
       }
@@ -822,10 +822,10 @@
     "Could not make the extension profile-only. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן להגביל את התוסף לפרופיל. נסו שוב."}}}},
     "Sync All Profiles": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "סנכרון כל הפרופילים"}}}},
     "Installed in Profile": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "מותקנים בפרופיל"}}}},
-    "Global extensions install in every profile automatically and share one toolbar pin. Use Make Global in the list below to add one. You can turn any extension on or off per profile.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "תוספים גלובליים מותקנים אוטומטית בכל הפרופילים ומשתפים סיכה אחת בסרגל הכלים. כדי להוסיף תוסף, בחרו בהפיכה לגלובלי ברשימה שלמטה. אפשר להפעיל או לכבות כל תוסף בנפרד בכל פרופיל."}}}},
+    "Global extensions install in every profile automatically and share one toolbar pin. Use Make Global in the list below to add one. You can turn any extension on or off per profile.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "תוספים גלובליים מותקנים אוטומטית בכל הפרופילים, וההצמדה שלהם לסרגל הכלים משותפת. כדי להוסיף תוסף, בחרו בהפיכה לגלובלי ברשימה שלמטה. אפשר להפעיל או לכבות כל תוסף בנפרד בכל פרופיל."}}}},
     "Developer mode": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "מצב מפתח"}}}},
     "Load unpacked…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "טעינת תוסף לא ארוז…"}}}},
-    "Load an unpacked Manifest V3 extension from a folder on this Mac.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "טענו תוסף Manifest V3 לא ארוז מתיקייה במק הזה."}}}},
+    "Load an unpacked Manifest V3 extension from a folder on this Mac.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "טענו תוסף Manifest V3 לא ארוז מתיקייה ב‑Mac הזה."}}}},
     "Turn on Developer mode to load an unpacked extension.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הפעילו מצב מפתח כדי לטעון תוסף לא ארוז."}}}},
     "Choose a folder that contains a Manifest V3 extension.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "בחרו תיקייה שמכילה תוסף Manifest V3."}}}},
     "Choose an unpacked extension folder.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "בחרו תיקייה של תוסף לא ארוז."}}}},
@@ -1473,7 +1473,7 @@
     "Save Page As…": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Save Page As…" } },
-        "he": { "stringUnit": { "state": "translated", "value": "שמירת העמוד בשם…" } }
+        "he": { "stringUnit": { "state": "translated", "value": "שמירת הדף בשם…" } }
       }
     },
     "Print…": {
@@ -1989,7 +1989,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "חלון ממוזער חדש"
+            "value": "חלון מיני חדש"
           }
         }
       }
@@ -2209,7 +2209,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "הסתרת האחרות"
+            "value": "הסתרת האחרים"
           }
         }
       }
@@ -2940,7 +2940,7 @@
     "AI Agents": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "AI Agents"}}, "he": {"stringUnit": {"state": "translated", "value": "סוכני AI"}}}},
     "Let AI agents use Shaar": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Let AI agents use Shaar"}}, "he": {"stringUnit": {"state": "translated", "value": "לאפשר לסוכני AI להשתמש ב-Shaar"}}}},
     "AI programs that run on this Mac can then read and use the open tabs of all your profiles, with your logins. Shaar does not ask you before a step, also not before something is sent or bought. You set the rules in your AI program. Private windows stay closed to it.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "AI programs that run on this Mac can then read and use the open tabs of all your profiles, with your logins. Shaar does not ask you before a step, also not before something is sent or bought. You set the rules in your AI program. Private windows stay closed to it."}}, "he": {"stringUnit": {"state": "translated", "value": "תוכנות AI שפועלות ב-Mac הזה יוכלו לקרוא את הלשוניות הפתוחות בכל הפרופילים שלכם ולהשתמש בהן, עם החשבונות שאתם מחוברים אליהם. הדפדפן Shaar אינו שואל אתכם לפני פעולה, גם לא לפני שליחה או קנייה. את הכללים קובעים בתוכנת ה-AI שלכם. חלונות פרטיים נשארים סגורים בפניה."}}}},
-    "Agents cannot reach this copy of Shaar. If another copy is open, quit it. Then turn this off and on again.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Agents cannot reach this copy of Shaar. If another copy is open, quit it. Then turn this off and on again."}}, "he": {"stringUnit": {"state": "translated", "value": "סוכנים אינם יכולים להגיע לעותק הזה של Shaar. אם פתוח עותק נוסף, יש לצאת ממנו. אחר כך יש לכבות את האפשרות הזאת ולהפעיל אותה שוב."}}}},
+    "Agents cannot reach this copy of Shaar. If another copy is open, quit it. Then turn this off and on again.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Agents cannot reach this copy of Shaar. If another copy is open, quit it. Then turn this off and on again."}}, "he": {"stringUnit": {"state": "translated", "value": "סוכנים אינם יכולים להגיע לעותק הזה של Shaar. אם פתוח עותק נוסף, יש לצאת ממנו. לאחר מכן יש לכבות את האפשרות הזאת ולהפעיל אותה שוב."}}}},
     "AI programs": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "AI programs"}}, "he": {"stringUnit": {"state": "translated", "value": "תוכנות AI"}}}},
     "No AI program that Shaar knows was found on this Mac.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "No AI program that Shaar knows was found on this Mac."}}, "he": {"stringUnit": {"state": "translated", "value": "לא נמצאה ב-Mac הזה תוכנת AI מוכרת."}}}},
     "Connect also lets the program use Shaar without asking you each time.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Connect also lets the program use Shaar without asking you each time."}}, "he": {"stringUnit": {"state": "translated", "value": "החיבור גם מאפשר לתוכנה להשתמש ב-Shaar בלי לשאול אתכם בכל פעם."}}}},
@@ -2955,7 +2955,7 @@
     "The command %@ was not found on this Mac.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "The command %@ was not found on this Mac."}}, "he": {"stringUnit": {"state": "translated", "value": "הפקודה ⁨%@⁩ לא נמצאה ב-Mac הזה."}}}},
     "It wrote: %@": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "It wrote: %@"}}, "he": {"stringUnit": {"state": "translated", "value": "הודעת התוכנה: ⁨%@⁩"}}}},
     "Shaar cannot read %@ and left it as it is.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Shaar cannot read %@ and left it as it is."}}, "he": {"stringUnit": {"state": "translated", "value": "אין אפשרות לקרוא את הקובץ ⁨%@⁩. הוא נשאר כפי שהיה."}}}},
-    "You do not have permission to change %@. Shaar left it as it is.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "You do not have permission to change %@. Shaar left it as it is."}}, "he": {"stringUnit": {"state": "translated", "value": "אין לך הרשאה לשנות את הקובץ ⁨%@⁩. הוא נשאר כפי שהיה."}}}},
+    "You do not have permission to change %@. Shaar left it as it is.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "You do not have permission to change %@. Shaar left it as it is."}}, "he": {"stringUnit": {"state": "translated", "value": "אין לכם הרשאה לשנות את הקובץ ⁨%@⁩. הוא נשאר כפי שהיה."}}}},
     "%@ is a link to a file that is missing. Shaar left it as it is.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ is a link to a file that is missing. Shaar left it as it is."}}, "he": {"stringUnit": {"state": "translated", "value": "הקובץ ⁨%@⁩ הוא קישור לקובץ חסר. הוא נשאר כפי שהיה."}}}},
     "The shaar command": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "The shaar command"}}, "he": {"stringUnit": {"state": "translated", "value": "הפקודה ⁦shaar⁩"}}}},
     "Setup for AI apps (MCP)": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Setup for AI apps (MCP)"}}, "he": {"stringUnit": {"state": "translated", "value": "הגדרה ליישומי ⁦AI (MCP)⁩"}}}},
@@ -2971,7 +2971,7 @@
     "Belongs to another copy of Shaar": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Belongs to another copy of Shaar"}}, "he": {"stringUnit": {"state": "translated", "value": "שייכת לעותק אחר של Shaar"}}}},
     "Name already in use": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Name already in use"}}, "he": {"stringUnit": {"state": "translated", "value": "השם כבר בשימוש"}}}},
     "This copy of Shaar does not contain the command.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "This copy of Shaar does not contain the command."}}, "he": {"stringUnit": {"state": "translated", "value": "העותק הזה של Shaar אינו כולל את הפקודה."}}}},
-    "Move Shaar to your Applications folder and open it from there. Then you can install the command.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Move Shaar to your Applications folder and open it from there. Then you can install the command."}}, "he": {"stringUnit": {"state": "translated", "value": "יש להעביר את Shaar לתיקיית היישומים ולפתוח אותו משם. אחר כך אפשר להתקין את הפקודה."}}}},
+    "Move Shaar to your Applications folder and open it from there. Then you can install the command.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Move Shaar to your Applications folder and open it from there. Then you can install the command."}}, "he": {"stringUnit": {"state": "translated", "value": "יש להעביר את Shaar לתיקיית היישומים ולפתוח אותו משם. לאחר מכן אפשר להתקין את הפקודה."}}}},
     "Another program already uses the name shaar. Shaar does not change it. Remove or rename it if you want this command.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Another program already uses the name shaar. Shaar does not change it. Remove or rename it if you want this command."}}, "he": {"stringUnit": {"state": "translated", "value": "תוכנה אחרת כבר משתמשת בשם ⁦shaar⁩. הדפדפן Shaar אינו משנה אותה. כדי להתקין את הפקודה הזאת יש להסיר אותה או לשנות את שמה."}}}},
     "Only an administrator of this Mac can change or remove the command here: %@": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Only an administrator of this Mac can change or remove the command here: %@"}}, "he": {"stringUnit": {"state": "translated", "value": "רק מנהל של ה-Mac הזה יכול לשנות או להסיר את הפקודה כאן: ⁨%@⁩"}}}}
   },

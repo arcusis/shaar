@@ -142,7 +142,7 @@
     "Sign In": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Sign In" } },
-        "he": { "stringUnit": { "state": "translated", "value": "כניסה" } }
+        "he": { "stringUnit": { "state": "translated", "value": "התחברות" } }
       }
     },
     "The selected file could not be read. Try another file.": {
@@ -646,7 +646,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "אישור הפעם"
+            "value": "אישור חד־פעמי"
           }
         }
       }
@@ -656,7 +656,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "לאשר את %@?"
+            "value": "לאשר %@?"
           }
         }
       }
@@ -812,7 +812,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "שתף"
+            "value": "שיתוף"
           }
         }
       }
@@ -1312,7 +1312,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "נכשלה"
+            "value": "נקטעה"
           }
         }
       }
@@ -1342,7 +1342,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "טעינת עוד"
+            "value": "טעינת פריטים נוספים"
           }
         }
       }
@@ -1452,7 +1452,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "תיקייה חדשה בתוך…"
+            "value": "תיקייה חדשה בתוך התיקייה…"
           }
         }
       }
@@ -1772,7 +1772,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "לשוניות ומרחבים אחרים שמשתפים פרופיל זה ישתפו גם את ההרשאה. ייתכן ש‑macOS תבקש הרשאה נוספת."
+            "value": "לשוניות ומרחבים אחרים שמשתפים פרופיל זה ישתפו גם את ההרשאה. ייתכן ש‑macOS יבקש הרשאה נוספת."
           }
         }
       }
@@ -2312,7 +2312,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "לתוסף הזה יש אפשרות:"
+            "value": "התוסף הזה יכול:"
           }
         }
       }
@@ -2592,7 +2592,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "האתר ישמור את ההרשאה הזאת בפרופיל עד לשינוי שלה."
+            "value": "הרשאת האתר תישמר בפרופיל הזה עד שתשנו אותה."
           }
         }
       }
@@ -3064,7 +3064,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ מתוך %@"
+            "value": "%@ מ־%@"
           }
         }
       }
@@ -3326,7 +3326,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "חלון ממוזער"
+            "value": "חלון מיני"
           }
         }
       }
@@ -3516,7 +3516,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "גישה ללוח הגזירים"
+            "value": "גישה ללוח"
           }
         }
       }
@@ -3526,7 +3526,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "קובצי Cookie באתרים אחרים"
+            "value": "שימוש בקובצי Cookie בין אתרים"
           }
         }
       }
@@ -3556,7 +3556,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "לדעת את המיקום שלך"
+            "value": "לדעת את המיקום שלכם"
           }
         }
       }
@@ -3616,7 +3616,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "לפתוח ולמקם חלונות במסכים שלך"
+            "value": "לפתוח ולמקם חלונות במסכים שלכם"
           }
         }
       }
@@ -3636,7 +3636,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "לראות טקסט ותמונות שהעתקת"
+            "value": "לראות טקסט ותמונות שהעתקתם"
           }
         }
       }
@@ -3696,7 +3696,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "להשתמש במצלמה שלך"
+            "value": "להשתמש במצלמה שלכם"
           }
         }
       }
@@ -3706,7 +3706,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "להשתמש במיקרופון שלך"
+            "value": "להשתמש במיקרופון שלכם"
           }
         }
       }

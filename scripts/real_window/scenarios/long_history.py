@@ -42,7 +42,7 @@ LOAD_MORE, LOAD_FAILED, NO_MATCHES = "Load more", "Could not load this Library s
 
 OPEN, CLOSED, IN_WINDOW = "heron", ("ibis", "jackdaw"), "kingfisher"
 SENTENCE = {"en": "This deletes the visited pages and the closed tabs of this profile. Open tabs stay open.",
-            "he": "הדפים שביקרת בהם והלשוניות הסגורות של הפרופיל הזה יימחקו. הלשוניות הפתוחות יישארו פתוחות."}
+            "he": "הדפים שביקרתם בהם והלשוניות הסגורות של הפרופיל הזה יימחקו. הלשוניות הפתוחות יישארו פתוחות."}
 CLEAR = {"en": "Clear History", "he": "מחיקת ההיסטוריה"}
 CLEARED = {"en": "History cleared.", "he": "ההיסטוריה נמחקה."}
 NOTHING_CLOSED = {"en": "No recently closed tabs", "he": "אין לשוניות שנסגרו לאחרונה"}

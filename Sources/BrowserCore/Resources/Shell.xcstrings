@@ -32,8 +32,8 @@
     "Duplicate Tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Duplicate Tab"}},"he":{"stringUnit":{"state":"translated","value":"שכפול לשונית"}}}},
     "Close Other Tabs": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Close Other Tabs"}},"he":{"stringUnit":{"state":"translated","value":"סגירת לשוניות אחרות"}}}},
     "Inspect": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Inspect"}},"he":{"stringUnit":{"state":"translated","value":"בדיקה"}}}},
-    "Could not load private cookie settings.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not load private cookie settings."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לטעון את הגדרות העוגיות בגלישה פרטית."}}}},
-    "Could not update private cookie settings. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not update private cookie settings. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לעדכן את הגדרות העוגיות בגלישה פרטית. כדאי לנסות שוב."}}}},
+    "Could not load private cookie settings.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not load private cookie settings."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לטעון את הגדרות קובצי ה-Cookie בגלישה פרטית."}}}},
+    "Could not update private cookie settings. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not update private cookie settings. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לעדכן את הגדרות קובצי ה-Cookie בגלישה פרטית. כדאי לנסות שוב."}}}},
     "Could not load this profile. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not load this profile. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לטעון את הפרופיל. כדאי לנסות שוב."}}}},
     "Previous Window": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Previous Window"}},"he":{"stringUnit":{"state":"translated","value":"החלון הקודם"}}}},
     "Next Window": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Next Window"}},"he":{"stringUnit":{"state":"translated","value":"החלון הבא"}}}},
@@ -133,7 +133,7 @@
     "DOM search could not be completed": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"DOM search could not be completed"}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן להשלים את החיפוש ב-DOM"}}}},
     "Connect server log file…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Connect server log file…"}},"he":{"stringUnit":{"state":"translated","value":"חיבור לקובץ יומן השרת…"}}}},
     "Disconnect server log": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Disconnect server log"}},"he":{"stringUnit":{"state":"translated","value":"ניתוק יומן השרת"}}}},
-    "Individual cookies are unavailable for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Individual cookies are unavailable for this site"}},"he":{"stringUnit":{"state":"translated","value":"ניהול עוגיות בודדות אינו זמין לאתר זה"}}}},
+    "Individual cookies are unavailable for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Individual cookies are unavailable for this site"}},"he":{"stringUnit":{"state":"translated","value":"ניהול קובצי Cookie בודדים אינו זמין לאתר זה"}}}},
     "Domain": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Domain"}},"he":{"stringUnit":{"state":"translated","value":"דומיין"}}}},
     "Flags": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Flags"}},"he":{"stringUnit":{"state":"translated","value":"מאפיינים"}}}},
     "Secure": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Secure"}},"he":{"stringUnit":{"state":"translated","value":"מאובטח"}}}},
@@ -141,7 +141,7 @@
     "Lax": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Lax"}},"he":{"stringUnit":{"state":"translated","value":"מקל"}}}},
     "Strict": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Strict"}},"he":{"stringUnit":{"state":"translated","value":"מחמיר"}}}},
     "None": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"None"}},"he":{"stringUnit":{"state":"translated","value":"ללא"}}}},
-    "Cookies are scoped to this page": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Cookies are scoped to this page"}},"he":{"stringUnit":{"state":"translated","value":"העוגיות משויכות לדף הזה"}}}},
+    "Cookies are scoped to this page": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Cookies are scoped to this page"}},"he":{"stringUnit":{"state":"translated","value":"קובצי ה-Cookie משויכים לדף הזה"}}}},
     "The selected page has changed.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"The selected page has changed."}},"he":{"stringUnit":{"state":"translated","value":"הדף הנבחר השתנה."}}}},
     "Elements": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Elements"}},"he":{"stringUnit":{"state":"translated","value":"אלמנטים"}}}},
     "Components": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Components"}},"he":{"stringUnit":{"state":"translated","value":"רכיבים"}}}},
@@ -302,7 +302,7 @@
     "The browser data folder is not accessible.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"אין גישה לתיקיית נתוני הדפדפן."}}}},
     "The browser engine could not be loaded.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"לא ניתן לטעון את מנוע הדפדפן."}}}},
     "An unexpected error occurred.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"אירעה שגיאה בלתי צפויה."}}}},
-    "Pinned": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Pinned"}},"he":{"stringUnit":{"state":"translated","value":"נעוצים"}}}},
+    "Pinned": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Pinned"}},"he":{"stringUnit":{"state":"translated","value":"נעוצות"}}}},
     "Single tabs only": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Single tabs only"}},"he":{"stringUnit":{"state":"translated","value":"לשוניות בודדות בלבד"}}}},
     "Drop tabs here": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Drop tabs here"}},"he":{"stringUnit":{"state":"translated","value":"יש לגרור לכאן לשוניות"}}}},
     "Drag split stack": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Drag split stack"}},"he":{"stringUnit":{"state":"translated","value":"גרירת ערימת תצוגה מפוצלת"}}}},
@@ -312,12 +312,12 @@
     "More Spaces": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"More Spaces"}},"he":{"stringUnit":{"state":"translated","value":"מרחבים נוספים"}}}},
     "Show site controls for this page": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Show site controls for this page"}},"he":{"stringUnit":{"state":"translated","value":"הצגת בקרות האתר עבור הדף הזה"}}}},
     "In progress": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"In progress"}},"he":{"stringUnit":{"state":"translated","value":"בתהליך"}}}},
-    "Add extensions from the Chrome Web Store": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Add extensions from the Chrome Web Store"}},"he":{"stringUnit":{"state":"translated","value":"הוספת תוספים מחנות Chrome Web Store"}}}},
-    "Allow or block microphone access for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or block microphone access for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור או חסימה של גישה למיקרופון באתר הזה"}}}},
-    "Allow or block camera access for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or block camera access for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור או חסימה של גישה למצלמה באתר הזה"}}}},
-    "Allow or block location access for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or block location access for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור או חסימה של גישה למיקום באתר הזה"}}}},
+    "Add extensions from the Chrome Web Store": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Add extensions from the Chrome Web Store"}},"he":{"stringUnit":{"state":"translated","value":"הוספת תוספים מחנות האינטרנט של Chrome"}}}},
+    "Allow or block microphone access for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or block microphone access for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור או חסימה של גישת האתר הזה למיקרופון"}}}},
+    "Allow or block camera access for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or block camera access for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור או חסימה של גישת האתר הזה למצלמה"}}}},
+    "Allow or block location access for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or block location access for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור או חסימה של גישת האתר הזה למיקום"}}}},
     "Allow or block notifications for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or block notifications for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור או חסימה של התראות מהאתר הזה"}}}},
-    "Allow or block MIDI device access for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or block MIDI device access for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור או חסימה של גישה להתקני MIDI באתר הזה"}}}},
+    "Allow or block MIDI device access for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or block MIDI device access for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור או חסימה של גישת האתר הזה להתקני MIDI"}}}},
     "Allow or block pop-ups and redirects for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or block pop-ups and redirects for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור או חסימה של חלונות קופצים והפניות באתר הזה"}}}},
     "Allow or mute sound for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or mute sound for this site"}},"he":{"stringUnit":{"state":"translated","value":"הפעלה או השתקה של צליל באתר הזה"}}}},
     "Allow or block automatic picture-in-picture for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or block automatic picture-in-picture for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור או חסימה של תמונה בתוך תמונה אוטומטית באתר הזה"}}}},
@@ -464,7 +464,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "יש כאן מקום לרעיון הבא שלך."
+            "value": "יש כאן מקום לרעיון הבא שלכם."
           }
         }
       }
@@ -710,7 +710,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "תמונה אוטומטית בתוך תמונה"
+            "value": "תמונה בתוך תמונה אוטומטית"
           }
         }
       }
@@ -1906,7 +1906,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "חלון ממוזער חדש"
+            "value": "חלון מיני חדש"
           }
         }
       }
@@ -2576,7 +2576,7 @@
     "Your windows and tabs will be saved.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Your windows and tabs will be saved." } },
-        "he": { "stringUnit": { "state": "translated", "value": "החלונות והלשוניות שלך יישמרו." } }
+        "he": { "stringUnit": { "state": "translated", "value": "החלונות והלשוניות שלכם יישמרו." } }
       }
     },
     "Quit Shaar": {
@@ -2964,7 +2964,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "שיתוף העמוד…"
+            "value": "שיתוף הדף…"
           }
         }
       }
@@ -2978,7 +2978,7 @@
     "Save Page As…": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Save Page As…" } },
-        "he": { "stringUnit": { "state": "translated", "value": "שמירת העמוד בשם…" } }
+        "he": { "stringUnit": { "state": "translated", "value": "שמירת הדף בשם…" } }
       }
     },
     "Format:": {
@@ -3002,7 +3002,7 @@
     "Could not save the page": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Could not save the page" } },
-        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן לשמור את העמוד" } }
+        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן לשמור את הדף" } }
       }
     },
     "Could not open print panel": {
@@ -3492,7 +3492,7 @@
     "Pinned tabs cannot move between windows.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Pinned tabs cannot move between windows." } },
-        "he": { "stringUnit": { "state": "translated", "value": "אי אפשר להעביר לשוניות מוצמדות בין חלונות." } }
+        "he": { "stringUnit": { "state": "translated", "value": "אי אפשר להעביר לשוניות נעוצות בין חלונות." } }
       }
     },
     "Temporary pages cannot move between windows.": {
@@ -3510,7 +3510,7 @@
     "Tabs cannot be dropped into the pinned section from another window.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Tabs cannot be dropped into the pinned section from another window." } },
-        "he": { "stringUnit": { "state": "translated", "value": "אי אפשר לשחרר לשוניות בחלק המוצמד מחלון אחר." } }
+        "he": { "stringUnit": { "state": "translated", "value": "אי אפשר לגרור לשוניות מחלון אחר אל הלשוניות הנעוצות." } }
       }
     },
     "This tab could not be moved to this window.": {
@@ -3904,7 +3904,7 @@
     "Reload (Command-R)": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Reload (Command-R)" } },
-        "he": { "stringUnit": { "state": "translated", "value": "רענון (Command-R)" } }
+        "he": { "stringUnit": { "state": "translated", "value": "טעינה מחדש (Command-R)" } }
       }
     },
     "Reload this page in a new renderer process": {
@@ -4028,7 +4028,7 @@
       }
     },
     "A little more private.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"A little more private."}},"he":{"stringUnit":{"state":"translated","value":"קצת יותר פרטיות."}}}},
-    "Your browsing history stays out of this Mac’s saved history. Private windows for the same profile share temporary site data until the last one closes.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your browsing history stays out of this Mac’s saved history. Private windows for the same profile share temporary site data until the last one closes."}},"he":{"stringUnit":{"state":"translated","value":"היסטוריית הגלישה שלך לא נשמרת בהיסטוריה של ה‑Mac הזה. חלונות פרטיים של אותו פרופיל משתפים נתוני אתר זמניים עד לסגירת החלון הפרטי האחרון."}}}},
+    "Your browsing history stays out of this Mac’s saved history. Private windows for the same profile share temporary site data until the last one closes.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your browsing history stays out of this Mac’s saved history. Private windows for the same profile share temporary site data until the last one closes."}},"he":{"stringUnit":{"state":"translated","value":"היסטוריית הגלישה שלכם לא נשמרת בהיסטוריה של ה‑Mac הזה. חלונות פרטיים של אותו פרופיל משתפים נתוני אתר זמניים עד לסגירת החלון הפרטי האחרון."}}}},
     "Search with %1$@ or enter address": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Search with %1$@ or enter address"}},"he":{"stringUnit":{"state":"translated","value":"חיפוש באמצעות %1$@ או הזנת כתובת"}}}},
     "selected search engine": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"selected search engine"}},"he":{"stringUnit":{"state":"translated","value":"מנוע החיפוש שנבחר"}}}},
     "Private search with %1$@": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Private search with %1$@"}},"he":{"stringUnit":{"state":"translated","value":"חיפוש פרטי באמצעות %1$@"}}}},
@@ -4038,7 +4038,7 @@
     "HTTPS first for addresses opened here": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"HTTPS first for addresses opened here"}},"he":{"stringUnit":{"state":"translated","value":"ניסיון HTTPS תחילה לכתובות שנפתחו כאן"}}}},
     "Permission requests denied; autofill and password saving off": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Permission requests denied; autofill and password saving off"}},"he":{"stringUnit":{"state":"translated","value":"בקשות להרשאות נדחות; מילוי אוטומטי ושמירת סיסמאות מושבתים"}}}},
     "Know the limits": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Know the limits"}},"he":{"stringUnit":{"state":"translated","value":"חשוב להכיר את המגבלות"}}}},
-    "Private browsing does not hide your IP address or activity from websites, your employer, or your internet provider. Downloads remain on disk.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Private browsing does not hide your IP address or activity from websites, your employer, or your internet provider. Downloads remain on disk."}},"he":{"stringUnit":{"state":"translated","value":"הגלישה הפרטית לא מסתירה את כתובת ה‑IP או הפעילות שלך מאתרים, מהמעסיק או מספק האינטרנט שלך. הורדות נשמרות בדיסק."}}}},
+    "Private browsing does not hide your IP address or activity from websites, your employer, or your internet provider. Downloads remain on disk.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Private browsing does not hide your IP address or activity from websites, your employer, or your internet provider. Downloads remain on disk."}},"he":{"stringUnit":{"state":"translated","value":"הגלישה הפרטית לא מסתירה את כתובת ה‑IP או הפעילות שלכם מאתרים, מהמעסיק או מספק האינטרנט שלכם. הורדות נשמרות בדיסק."}}}},
     "This engine cannot enforce a global cookie/storage block across redirects, page links, or every frame. Tracker and third-party request blocking, forced HTTPS across page links and redirects, referrer trimming, WebRTC IP limits, and disabling already permitted private extensions are unavailable.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This engine cannot enforce a global cookie/storage block across redirects, page links, or every frame. Tracker and third-party request blocking, forced HTTPS across page links and redirects, referrer trimming, WebRTC IP limits, and disabling already permitted private extensions are unavailable."}},"he":{"stringUnit":{"state":"translated","value":"מנוע זה לא יכול לאכוף חסימה כללית של קובצי Cookie ואחסון בכל ההפניות, הקישורים בדפים או המסגרות. חסימת עוקבים ובקשות של צד שלישי, כפיית HTTPS בקישורים ובהפניות, צמצום פרטי הדף המפנה, הגבלת חשיפת כתובת ה‑IP ב‑WebRTC והשבתת תוספים פרטיים שכבר אושרו אינם זמינים."}}}},
     "This connection would use HTTP": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This connection would use HTTP"}},"he":{"stringUnit":{"state":"translated","value":"החיבור הזה ישתמש ב‑HTTP"}}}},
     "Try HTTPS": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Try HTTPS"}},"he":{"stringUnit":{"state":"translated","value":"ניסיון להתחבר באמצעות HTTPS"}}}},

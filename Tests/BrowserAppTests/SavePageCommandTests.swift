@@ -68,11 +68,11 @@ import UniformTypeIdentifiers
   func hebrew(_ key: String) -> String {
     BrowserLocalization.string(key, table: "Shell", language: .hebrew)
   }
-  #expect(hebrew("Save Page As…") == "שמירת העמוד בשם…")
+  #expect(hebrew("Save Page As…") == "שמירת הדף בשם…")
   #expect(hebrew("Format:") == "פורמט:")
   #expect(hebrew("Web Page, Single File") == "דף אינטרנט, קובץ יחיד")
   #expect(hebrew("Web Page, HTML Only") == "דף אינטרנט, HTML בלבד")
-  #expect(hebrew("Could not save the page") == "לא ניתן לשמור את העמוד")
+  #expect(hebrew("Could not save the page") == "לא ניתן לשמור את הדף")
 }
 
 @Test @MainActor func savePageUsesControlCommandS() {

@@ -165,7 +165,7 @@ struct LibraryDownloadTests {
     )
     .replacingOccurrences(of: "\u{2068}", with: "")
     .replacingOccurrences(of: "\u{2069}", with: "")
-    #expect(hebrew == "PDF מתוך example.test")
+    #expect(hebrew == "PDF מ־example.test")
     #expect(
       LibraryDownloadsView.subtitle(kind: "PDF", source: "הורדה", language: .hebrew) == "PDF")
     #expect(

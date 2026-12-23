@@ -73,7 +73,7 @@ import Testing
       SidebarTabTitle.accessibilityLabel(
         title: "News", address: "https://news.example", isSleeping: false, isPinned: true,
         language: .hebrew)
-        == "News, \u{2068}נעוצים\u{2069}")
+        == "News, \u{2068}נעוצות\u{2069}")
   }
 
   @Test func restingRowShowsTheFullDevToolsTitle() async throws {
@@ -107,7 +107,7 @@ import Testing
       (BrowserLanguage.english, "Film, Pinned, macOS web engine"),
       (
         .hebrew,
-        "\u{2068}Film, \u{2068}נעוצים\u{2069}\u{2069}, "
+        "\u{2068}Film, \u{2068}נעוצות\u{2069}\u{2069}, "
           + "\u{2068}מנוע האינטרנט של macOS\u{2069}"
       ),
     ] {

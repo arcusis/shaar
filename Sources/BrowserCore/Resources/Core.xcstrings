@@ -102,7 +102,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "חיפוש %@ עבור „%@”"
+            "value": "חיפוש ב־%@: „%@”"
           }
         }
       }
@@ -422,7 +422,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "זה לצד זה"
+            "value": "זו לצד זו"
           }
         }
       }

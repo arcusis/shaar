@@ -12,5 +12,15 @@
   const change = () => { document.body.style.background = colours[step++ % colours.length]; };
   addEventListener('DOMContentLoaded', change);
   setInterval(change, 1000);
+
+  // With ?tone the first click starts a quiet tone, for a check of shared sound.
+  function startTone() {
+    const context = new AudioContext();
+    const volume = new GainNode(context, { gain: 0.2 });
+    const tone = new OscillatorNode(context, { frequency: 440 });
+    tone.connect(volume).connect(context.destination);
+    tone.start();
+  }
+  if (new URLSearchParams(location.search).has('tone')) addEventListener('click', startTone, { once: true });
 </script>
 </html>

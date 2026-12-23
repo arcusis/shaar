@@ -128,19 +128,19 @@ def share_whole_screen(case: PromptCase, label: str) -> float | None:
     return started
 
 
-def keyboard_while_sharing(case: PromptCase, label: str) -> None:
+def keyboard_while_sharing(case: PromptCase, label: str, page: str = PAGE) -> None:
     """Someone in a call goes on typing in the page and opening tabs."""
     case.check(f"{label}: browser shortcuts work", case.browser.address_field_opens())
     case.browser.give_keyboard_back()  # A click on the page.
-    case.check(f"{label}: typed keys reach the page after a click on it", keyboard_reaches(case, PAGE))
+    case.check(f"{label}: typed keys reach the page after a click on it", keyboard_reaches(case, page))
     case.check(f"{label}: browser shortcuts work after a click on the page", case.browser.address_field_opens())
 
 
-def stop_from_the_bar(case: PromptCase, label: str) -> None:
+def stop_from_the_bar(case: PromptCase, label: str, page: str = PAGE) -> None:
     """The bar at the bottom of the screen belongs to the browser, so the page must be told."""
     started = time.monotonic()
     case.browser.click_control("Stop sharing")
-    ended = case.site.wait(PAGE, "share-ended", since=started, timeout=5)
+    ended = case.site.wait(page, "share-ended", since=started, timeout=5)
     case.shoot(f"{label}, stopped from the bar")
     case.check(f"{label}: Stop sharing in the bar ends the stream", ended)
     case.check(f"{label}: browser shortcuts work after sharing", case.browser.address_field_opens())

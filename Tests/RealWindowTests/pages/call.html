@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<!-- One side of a call. The caller sends a picture that it paints itself and what it shares, the other side
+     reports what really arrives: colour, frames, sound and the route. It also works in a tab behind another. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Call</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; background: #eef2e6; font: 16px system-ui; }
+  button { height: 36px; margin: 4px 8px 4px 0; padding: 0 12px; }
+  input { width: 300px; height: 28px; font: inherit; }
+  video { display: block; width: 320px; height: 180px; margin-top: 8px; background: #000; }
+  #block { position: fixed; left: calc(50% - 240px); top: calc(50% - 80px); width: 300px; height: 160px; z-index: 1; }
+</style>
+<button id="join" type="button">Join</button>
+<button id="share" type="button">Share</button>
+<button id="share-sound" type="button">Share with sound</button>
+<button id="share-late" type="button">Share after 3 seconds</button>
+<button id="share-own" type="button">Share this tab</button>
+<button id="microphone-and-share" type="button">Microphone and share</button>
+<button id="stop" type="button">Stop</button>
+<p><input id="note" aria-label="Note"></p>
+<p id="result">Not in the call</p>
+<div id="block" hidden></div>
+<video id="shared" muted autoplay playsinline></video>
+<audio id="sound" autoplay></audio>
+<script src="/report.js"></script>
+<script>
+  const parameters = new URLSearchParams(location.search);
+  const isCaller = parameters.get('side') === 'caller';
+  const channel = new BroadcastChannel(`call-${parameters.get('room')}`);
+  const colours = ['#dc1e1e', '#1ea01e', '#1e1edc'];
+  const element = id => document.getElementById(id);
+  const show = text => { element('result').textContent = text; };
+
+  document.title = `Page ${pageName}`;
+
+  let connection = null;
+  let shared = null;
+  let sharedSenders = [];
+
+  const colourNow = () => colours[Math.floor(performance.now() / 1000) % colours.length];
+
+  // The middle of the screen changes colour, for a check of the shared screen from this same page.
+  setInterval(() => { element('block').style.background = colourNow(); }, 200);
+
+  // Meeting pages change their address without loading anew, also while a question is open.
+  let steps = 0;
+  function changeAddress() {
+    const address = new URL(location.href);
+    address.searchParams.set('step', ++steps);
+    history.replaceState(null, '', address);
+  }
+
+  function paintedCamera() {
+    const canvas = document.createElement('canvas');
+    Object.assign(canvas, { width: 320, height: 180 });
+    const context = canvas.getContext('2d');
+    const paint = () => {
+      context.fillStyle = colourNow();
+      context.fillRect(0, 0, canvas.width, canvas.height);
+    };
+    paint();
+    setInterval(paint, 200);
+    return canvas.captureStream(10);
+  }
+
+  // Signals. Both sides are pages of one site, so they need no server for them.
+
+  const send = message => channel.postMessage(JSON.parse(JSON.stringify(message)));
+
+  async function offer() {
+    await connection.setLocalDescription();
+    send({ description: connection.localDescription });
+  }
+
+  async function receive({ description, candidate, ready }) {
+    if (ready && isCaller) return startCalling();
+    if (!connection) return;
+    if (candidate) return connection.addIceCandidate(candidate);
+    if (!description) return;
+    await connection.setRemoteDescription(description);
+    if (description.type !== 'offer') return;
+    await connection.setLocalDescription();
+    send({ description: connection.localDescription });
+  }
+
+  let received = Promise.resolve();
+  channel.addEventListener('message', ({ data }) => {
+    received = received.then(() => receive(data))
+      .catch(error => report('call-error', { error: error.name, message: error.message }));
+  });
+
+  // The servers of call_servers.py. With `relay` (udp or tcp) the call may only go through them.
+  function configuration() {
+    const address = `127.0.0.1:${parameters.get('port')}`;
+    const relay = parameters.get('relay');
+    if (!relay) return { iceServers: [{ urls: `stun:${address}` }] };
+    const server = { urls: `turn:${address}?transport=${relay}`, username: 'caller', credential: 'loopback' };
+    return { iceTransportPolicy: 'relay', iceServers: [server] };
+  }
+
+  function connect() {
+    connection = new RTCPeerConnection(configuration());
+    connection.addEventListener('icecandidate', ({ candidate }) => { if (candidate) send({ candidate }); });
+    connection.addEventListener('connectionstatechange', async () => {
+      show(`Call: ${connection.connectionState}`);
+      const { connectionState: state } = connection;
+      report('call-state', { state, route: state === 'connected' ? await route() : null });
+    });
+    connection.addEventListener('track', ({ track }) => receiveTrack(track));
+  }
+
+  async function selectedRoute() {
+    const stats = [...(await connection.getStats()).values()];
+    const transport = stats.find(item => item.type === 'transport' && item.selectedCandidatePairId);
+    const pair = stats.find(item => item.id === transport?.selectedCandidatePairId);
+    const local = stats.find(item => item.id === pair?.localCandidateId);
+    return local && { type: local.candidateType, protocol: local.relayProtocol || local.protocol };
+  }
+
+  // The statistics can name the route a moment after the call stands.
+  async function route() {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const found = await selectedRoute();
+      if (found) return found;
+      await new Promise(done => setTimeout(done, 250));
+    }
+    return null;
+  }
+
+  // What the other side sees and hears
+
+  async function watchPicture(track) {
+    const pixel = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
+    const reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader();
+    let frames = 0;
+    let told = 0;
+    for (;;) {
+      const { value: frame, done } = await reader.read();
+      if (done) return;
+      frames += 1;
+      if (performance.now() - told > 200) {
+        told = performance.now();
+        const { displayWidth: width, displayHeight: height } = frame;
+        pixel.drawImage(frame, width / 2, height / 2, 1, 1, 0, 0, 1, 1);
+        const colour = [...pixel.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+        report('frame', { track: track.id, frames, width, height, colour });
+      }
+      frame.close();
+    }
+  }
+
+  async function watchSound(track, receiver) {
+    while (track.readyState === 'live' && !track.muted) {
+      const inbound = [...(await receiver.getStats()).values()].find(item => item.type === 'inbound-rtp');
+      report('sound', { track: track.id, energy: inbound?.totalAudioEnergy ?? 0 });
+      await new Promise(done => setTimeout(done, 500));
+    }
+  }
+
+  function receiveTrack(track) {
+    report('track', { kind: track.kind, track: track.id });
+    track.addEventListener('mute', () => report('track-mute', { kind: track.kind, track: track.id }));
+    if (track.kind === 'video') {
+      element('shared').srcObject = new MediaStream([track]);
+      watchPicture(track);
+      return;
+    }
+    const receiver = connection.getReceivers().find(item => item.track === track);
+    element('sound').srcObject = new MediaStream([track]);
+    track.addEventListener('unmute', () => watchSound(track, receiver));
+    watchSound(track, receiver);
+  }
+
+  // What the caller sends
+
+  async function startCalling() {
+    if (connection) return;
+    connect();
+    connection.addEventListener('negotiationneeded', offer);
+    const camera = paintedCamera();
+    connection.addTrack(camera.getVideoTracks()[0], camera);
+  }
+
+  function endSharing(reason) {
+    if (!shared) return;
+    shared.getTracks().forEach(track => track.stop());
+    shared = null;
+    sharedSenders.forEach(sender => connection?.removeTrack(sender));
+    sharedSenders = [];
+    element('block').hidden = true;
+    show('Stopped');
+    report(reason);
+  }
+
+  async function share(options) {
+    changeAddress();
+    setTimeout(changeAddress, 500);
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia(options);
+      shared = stream;
+      const [picture] = stream.getVideoTracks();
+      picture.addEventListener('ended', () => endSharing('share-ended'));
+      sharedSenders = stream.getTracks().map(track => connection.addTrack(track, stream));
+      const { displaySurface: surface } = picture.getSettings();
+      element('block').hidden = surface !== 'monitor';
+      show(`Sharing: ${picture.label}`);
+      report('shared', { surface, sound: stream.getAudioTracks().length > 0 });
+    } catch (error) {
+      show(`${error.name}: ${error.message}`);
+      report('share-refused', { error: error.name, message: error.message });
+    }
+  }
+
+  async function askForMicrophone() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach(track => track.stop());
+      report('microphone', { given: true });
+    } catch (error) {
+      report('microphone', { given: false, error: error.name });
+    }
+  }
+
+  element('join').addEventListener('click', () => {
+    show('Waiting for the other side');
+    if (isCaller) return;
+    connect();
+    send({ ready: true });
+  });
+  element('share').addEventListener('click', () => share({ video: true }));
+  element('share-sound').addEventListener('click', () => share({ video: true, audio: true }));
+  element('share-late').addEventListener('click', () => setTimeout(() => share({ video: true }), 3000));
+  element('share-own').addEventListener('click', () => share({ video: true, preferCurrentTab: true }));
+  element('microphone-and-share').addEventListener('click', () => {
+    askForMicrophone();
+    share({ video: true });
+  });
+  element('stop').addEventListener('click', () => endSharing('share-stopped'));
+</script>
+</html>

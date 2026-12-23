@@ -150,7 +150,7 @@ extension BrowserStore {
   @discardableResult
   func deleteHistoryEntry(_ address: String, profileID: UUID) -> Bool {
     guard mayUseLibrary(profileID),
-      library.history[profileID]?.contains(where: { $0.address == address }) == true
+      library.historyEntry(address, profile: profileID) != nil
     else { return false }
     return library.mutate(.deleteHistory(address), profile: profileID) { _ in }
   }
@@ -169,7 +169,7 @@ extension BrowserStore {
   @discardableResult
   func openHistoryEntry(_ address: String, profileID: UUID) -> Bool {
     guard mayUseLibrary(profileID),
-      let entry = library.history[profileID]?.first(where: { $0.address == address }),
+      let entry = library.historyEntry(address, profile: profileID),
       let url = entry.destination
     else { return false }
     if case .library = sheet { sheet = nil }

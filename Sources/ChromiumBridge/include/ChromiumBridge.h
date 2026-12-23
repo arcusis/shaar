@@ -250,6 +250,9 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 - (void)bookmarksForProfileID:(NSString *)profileID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 - (void)applyBookmarkOperation:(NSDictionary *)operation profileID:(NSString *)profileID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 - (void)historyForProfileID:(NSString *)profileID limit:(NSInteger)limit completion:(void (NS_SWIFT_UI_ACTOR ^)(NSArray<NSDictionary *> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Searches titles and addresses in the whole history of the profile. Nil or an empty search lists the newest addresses.
+- (void)historyForProfileID:(NSString *)profileID matching:(nullable NSString *)search limit:(NSInteger)limit
+  completion:(void (NS_SWIFT_UI_ACTOR ^)(NSArray<NSDictionary *> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 - (void)deleteHistoryURL:(NSString *)url profileID:(NSString *)profileID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 /// Whether the loaded engine can delete the whole history of a profile with one request.
 @property(nonatomic, readonly) BOOL clearsWholeHistory;

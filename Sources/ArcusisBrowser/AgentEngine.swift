@@ -81,12 +81,19 @@
   }
 
   extension AgentError {
+    private static let engine = "org.arcusis.shaar.engine.devtools"
+
+    /// Whether the engine does not allow this. The numbers are those of `shaar_error_code`.
+    static func isRefusal(_ error: NSError) -> Bool {
+      error.domain == engine && error.code == 8
+    }
+
     /// What an agent is told about any error, also one of the engine.
     init(_ error: any Error) {
       switch error {
       case let error as AgentError: self = error
       case is CancellationError: self.init(.timeout, "This was stopped before it was done.")
-      case let error as NSError where error.domain == "org.arcusis.shaar.engine.devtools":
+      case let error as NSError where error.domain == Self.engine:
         self = Self.ofEngine(error)
       default: self.init(.internalError, error.localizedDescription)
       }

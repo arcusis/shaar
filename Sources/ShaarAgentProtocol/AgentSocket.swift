@@ -34,13 +34,18 @@ public struct AgentSocket: Sendable {
   }
 
   /// `nil` if nobody listens there.
-  public static func connect(to path: String) -> AgentSocket? {
+  public static func connect(to path: String) -> AgentSocket? { try? open(path) }
+
+  /// Says why there is no connection.
+  public static func open(_ path: String) throws(POSIXError) -> AgentSocket {
+    errno = 0
     let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
-    guard descriptor >= 0 else { return nil }
-    let isThere = withAddress(path) { Darwin.connect(descriptor, $0, $1) } == 0
+    let isThere =
+      descriptor >= 0 && withAddress(path) { Darwin.connect(descriptor, $0, $1) } == 0
+    let problem = POSIXErrorCode(rawValue: errno) ?? .ENOENT
     if isThere, let connection = AgentSocket(connected: descriptor) { return connection }
-    Darwin.close(descriptor)
-    return nil
+    if descriptor >= 0 { Darwin.close(descriptor) }
+    throw POSIXError(problem)
   }
 
   /// The descriptor that takes callers. `nil` if another Shaar listens there or it cannot be made.

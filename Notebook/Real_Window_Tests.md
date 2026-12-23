@@ -19,7 +19,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`, `site_controls_low_screen`
 - `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`
 - `temporary_pages`: one scenario, because it waits until other tabs go to sleep
-- `setup`: `setup_clicks`, `install_notice`, `start_inherited`
+- `setup`: `setup_clicks`, `install_notice`, `start_inherited`, `ai_agents`
 - `calls`: `call_with_sharing`
 - `private_commands`: `private_settings`, `private_output`
 - `engine`: `page_menu`, `bluetooth_question`, `passkey_window`, `new_window_links`
@@ -115,6 +115,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `bluetooth_question` | #3983 | macOS asks for Bluetooth while a page loads. |
 | `passkey_window` | #296 | 0.3.4 has not been measured. In the app of `production`, a page that asks for a passkey opens a window that names the site, and Cancel or Escape closes it and tells the page no (run 51221090329). No passkey is made or used. The hosted Mac has no Bluetooth, so the QR code for a phone is not tested, and `not_tested.json` names that check. |
 | `start_inherited` | #3999 | Every way to start works, also when the program that starts the app leaves a pipe, a file or sockets open in it. |
+| `ai_agents` | #4236 | The app has no tool `shaar` and no page "AI Agents", so only the first check runs, and it fails. The scenario needs a build with `SHAAR_BUNDLE_TOOL=true`. Claude Code and Codex are stand-ins from `Tests/RealWindowTests/stand_ins` with a home folder of their own. |
 | `clear_history` | #4121 | Settings says that the history could not be cleared, and the Library still lists every page. The local file of the second case does not open (#4030). |
 | `clear_site_data` | #4122 | Without an open page, Settings says that the cache and the site data could not be cleared. What a new tab finds afterwards has not been measured yet. |
 | `long_history` | none yet | The search in the Library finds only loaded pages, and Load more ends with an error. No file keeps the closed tabs, and Clear History leaves Recently Closed as it was. Read in the code, not run yet. |

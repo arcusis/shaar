@@ -153,12 +153,18 @@ def dragging(case: Case, page: Page) -> None:
 
 
 def uploading(case: Case, page: Page) -> None:
-    with tempfile.NamedTemporaryFile(prefix="agent-", suffix=".txt") as paper:
-        started = time.monotonic()
-        page.ask("upload", "--ref", page.ref("Add a file"), paper.name)
-        files = case.site.wait(PAGE, "files", since=started, timeout=5)
-        case.check("a file goes into the hidden field of its button",
-                   bool(files) and files["data"]["names"] == [paper.name.rsplit("/", 1)[-1]], files)
+    """Two files, because a field does not tell the page about the same one twice."""
+    with tempfile.TemporaryDirectory(prefix="agent-", dir=Path.home().resolve()) as folder:
+        plain, letter, link = (Path(folder) / name for name in ("plain.txt", "letter.txt", "link.txt"))
+        plain.write_text("plain", encoding="utf-8")
+        letter.write_text("letter", encoding="utf-8")
+        link.symlink_to(letter)
+        for name, place, arrives in (("a file goes into the hidden field of its button", plain, plain),
+                                     ("a file behind a link goes there too", link, letter)):
+            started = time.monotonic()
+            page.ask("upload", "--ref", page.ref("Add a file"), str(place))
+            files = case.site.wait(PAGE, "files", since=started, timeout=5)
+            case.check(name, bool(files) and files["data"]["names"] == [arrives.name], files)
 
 
 STEPS = {"reading": reading, "fields": fields, "clicks": clicks, "a frame of another site": foreign_frame,

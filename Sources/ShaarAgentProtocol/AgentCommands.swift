@@ -21,17 +21,15 @@ extension AgentCommand {
     Option(name: name, kind: .choice(choices), summary: summary, isRequired: isRequired)
   }
 
-  private static let tab = text("tab", "The id of the tab, from tab list.", isRequired: true)
-  private static let window = text("window", "The id of the window.", isRequired: true)
-  private static let element = text(
-    "ref", "The element, as the last snapshot of this tab names it, such as e14.",
-    isRequired: true)
-  private static let anElement = text("ref", "An element of the last snapshot, such as e14.")
-  private static let profile = text("profile", "The id or name of a profile.")
-  private static let timeout = number("timeout", "Give up after this many milliseconds.")
+  private static let tab = text("tab", "Id of the tab.", isRequired: true)
+  private static let window = text("window", "Id of the window.", isRequired: true)
+  private static let element = text("ref", "Such as e14, from a snapshot.", isRequired: true)
+  private static let anElement = text("ref", "Such as e14, from a snapshot.")
+  private static let profile = text("profile", "Id or name.")
+  private static let timeout = number("timeout", "In milliseconds.")
 
   private static let after = number(
-    "after", "Only what is newer than this number from an earlier answer.")
+    "after", "Only newer than this number.")
 
   public static let all: [AgentCommand] = [
     .init(.status, "status", "Say whether Shaar runs and lets agents in.", onlyReads: true),

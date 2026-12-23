@@ -60,6 +60,7 @@ final class WebKitPage: NSObject {
   private var fullscreenLimit: Task<Void, Never>?
   var longestFullscreenExit: Duration = .seconds(2)
   private var hasAskedToLeave = false
+  private var keepsPageAfterFullscreen = true
   /// The address of the page on screen, or of the first one while it loads.
   private var pageAddress: URL
   /// The address that Shaar asked for, shown until its load ends or the page starts another one.
@@ -171,7 +172,7 @@ final class WebKitPage: NSObject {
     view.uiDelegate = nil
     guard view.isInFullscreen else { return endPage() }
     view.setAllMediaPlaybackSuspended(true, completionHandler: nil)
-    leaveFullscreen { self.endPage() }
+    leaveFullscreen(keepsPage: false) { self.endPage() }
   }
 
   var isLeavingFullscreen: Bool { afterFullscreen != nil }
@@ -179,8 +180,9 @@ final class WebKitPage: NSObject {
   /// Runs the action once WebKit has put the view back. After a request while the view still enters
   /// fullscreen no window has the keyboard, so it waits until the view is there. A view that never
   /// arrives holds nothing up for longer than the limit.
-  func leaveFullscreen(then action: @escaping () -> Void) {
+  func leaveFullscreen(keepsPage: Bool = true, then action: @escaping () -> Void) {
     afterFullscreen = action
+    keepsPageAfterFullscreen = keepsPage
     hasAskedToLeave = false
     startFullscreenLimit()
     fullscreenEnd = view.observe(\.fullscreenState, options: .initial) { _, _ in
@@ -205,9 +207,19 @@ final class WebKitPage: NSObject {
     case .inFullscreen where !hasAskedToLeave:
       hasAskedToLeave = true
       startFullscreenLimit()
-      view.closeAllMediaPresentations(completionHandler: nil)
+      askToLeaveFullscreen()
     case .notInFullscreen: endOfFullscreen()
     default: break
+    }
+  }
+
+  /// A page that goes on leaves as with Escape. The other call reports the end before WebKit has put
+  /// the view back, which is good enough only for a page that ends.
+  private func askToLeaveFullscreen() {
+    if keepsPageAfterFullscreen, let window = view.window {
+      window.cancelOperation(nil)
+    } else {
+      view.closeAllMediaPresentations(completionHandler: nil)
     }
   }
 

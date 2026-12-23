@@ -226,8 +226,10 @@ struct HTMLFullscreenWindowHostTests {
     defer { fixture.cleanUp() }
     let view = try fixture.showWebKitFullscreen()
     #expect(fixture.host.activeContext === fixture.context)
+    let webKitWindow = try #require(view.window as? OnScreenWindowDouble)
     fixture.host.perform(command)
-    try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
+    try await waitUntil("The page leaves as with Escape") { webKitWindow.escapes == 1 }
+    #expect(view.requests == 0, "WebKit would report the end before the view is back")
     #expect(!fixture.store.commandIsOpen)
     view.move(to: .notInFullscreen)
     try await waitUntil("The address field opens") { fixture.store.commandIsOpen }
@@ -259,8 +261,9 @@ struct HTMLFullscreenWindowHostTests {
     defer { fixture.cleanUp() }
     let view = try fixture.showWebKitFullscreen()
     fixture.host.perform(.zoomIn)
+    let webKitWindow = try #require(view.window as? OnScreenWindowDouble)
     fixture.host.perform(.fullScreen)
-    try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
+    try await waitUntil("The page leaves as with Escape") { webKitWindow.escapes == 1 }
     view.move(to: .notInFullscreen)
     try await waitUntil("The browser window has the keyboard") {
       fixture.key === fixture.context.window

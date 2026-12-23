@@ -332,7 +332,10 @@ def close_in_fullscreen(seconds: float) -> Callable[[Case], None]:
         case.check("the page ends", stopped)
         case.check("no window fills the screen", not fills_screen(case), fills_screen(case))
         if heard:
-            case.check("no sound goes on", not webkit_sound(case), webkit_sound(case))
+            # macOS reports the end of the sound a little after the end of the page.
+            asked = time.monotonic()
+            silent = wait_until(lambda: not webkit_sound(case), 3)
+            case.check("no sound goes on", silent, {"seconds until silent": round(time.monotonic() - asked, 1)})
         else:
             case.not_tested("no sound goes on", "macOS did not report the sound of the video before")
         case.desktop.key("l", "cmd")

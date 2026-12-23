@@ -5,6 +5,10 @@
 import BrowserCore
 import Foundation
 import Observation
+import os
+
+/// Something that the user removed is still in a file beside the workspace.
+struct SavedCopiesError: Error {}
 
 /// One in-process writer coordinates all normal window models. Native window lifecycle is separate.
 @MainActor @Observable
@@ -213,8 +217,54 @@ final class BrowserWorkspaceStore {
 
   func deleteProfile(_ id: UUID, movingSpacesTo destinationID: UUID?) throws {
     try workspace.deleteProfile(id, movingSpacesTo: destinationID)
-    if maySave { closedTabArchive?.forget(profileID: id) }
     saveAndBroadcast()
+  }
+
+  /// Takes a deleted profile out of everything that is kept beside the workspace file. Each place
+  /// is tried even if another fails; then `SavedCopiesError` says that something is left.
+  func forgetDeletedProfile(_ id: UUID) async throws {
+    guard maySave else { return }
+    let lastWindow = lastClosedWindow?.withoutProfile(id)
+    saveLastClosedWindow(lastWindow)
+    let removed = [
+      file.map { $0.loadLastClosedWindow() == lastWindow } ?? true,
+      await succeeds { try await self.closedTabArchive?.remove(profileID: id) },
+      await updateOlderCopies { workspace in
+        guard workspace.catalog.profiles.contains(where: { $0.id == id }) else { return }
+        try workspace.deleteProfile(id, movingSpacesTo: nil)
+      },
+      await succeeds { try self.file?.removeLegacySession() },
+    ]
+    guard removed.allSatisfy(\.self) else { throw SavedCopiesError() }
+  }
+
+  /// Applies a change that the workspace already has to the copy before the last save and to the
+  /// rolling backups.
+  private func updateOlderCopies(
+    _ change: @escaping @Sendable (inout BrowserWorkspace) throws -> Void
+  ) async -> Bool {
+    guard let file else { return true }
+    // The first write ends all older ones, the second replaces the copy before the last save.
+    let savedTwice = writeSnapshot() && writeSnapshot()
+    let changed = await succeeds {
+      try await self.snapshotScheduler.perform { try file.changeBackups(change) }
+    }
+    if recoverableSessionBackup != nil {
+      recoverableSessionBackup = latestRecoverableBackup()
+      syncRecoveryBannerToStores()
+    }
+    return savedTwice && changed
+  }
+
+  private func succeeds(_ work: () async throws -> Void) async -> Bool {
+    do {
+      try await work()
+      return true
+    } catch {
+      Logger(subsystem: "com.arcusis.browser", category: "workspace").error(
+        "A saved copy could not be changed: \(error.localizedDescription, privacy: .private)")
+      return false
+    }
   }
 
   /// Forgets the closed tabs of a profile: in the archive, in Recently Closed of each window, and

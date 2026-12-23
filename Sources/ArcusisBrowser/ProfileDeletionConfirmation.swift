@@ -14,6 +14,7 @@ struct ProfileDeletionConfirmation: View {
   @State private var destinationID: UUID?
   @State private var removeSpaces: Bool
   @State private var deleting = false
+  @State private var deleted = false
   @State private var deletionFailure: String?
 
   init(
@@ -65,7 +66,8 @@ struct ProfileDeletionConfirmation: View {
       if let deletionFailure { Text(deletionFailure).foregroundStyle(.red) }
       HStack {
         Spacer()
-        Button(SettingsL10n.string("Cancel"), role: .cancel) { onDismiss() }.disabled(deleting)
+        Button(SettingsL10n.string(deleted ? "Done" : "Cancel"), role: .cancel) { onDismiss() }
+          .disabled(deleting)
         Button(SettingsL10n.string(deleting ? "Deleting…" : "Delete"), role: .destructive) {
           let destination = removeSpaces ? nil : destinationID
           deleting = true
@@ -74,12 +76,17 @@ struct ProfileDeletionConfirmation: View {
             do {
               try await onDeleteProfile(profile.id, destination)
               onDismiss()
+            } catch is SavedCopiesError {
+              deleted = true
+              deletionFailure = SettingsL10n.string(
+                "The profile was deleted, but some saved copies of its windows could not be removed."
+              )
             } catch {
               deletionFailure = SettingsL10n.string("Could not delete the profile. Try again.")
             }
             deleting = false
           }
-        }.disabled(deleting || (!removeSpaces && destinationID == nil))
+        }.disabled(deleting || deleted || (!removeSpaces && destinationID == nil))
       }
     }.padding(24).frame(width: 420)
       .interactiveDismissDisabled(deleting)

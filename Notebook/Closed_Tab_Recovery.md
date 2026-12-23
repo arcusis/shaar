@@ -16,4 +16,6 @@ When a whole window closes, all its tabs except the pinned ones go to the archiv
 
 Clear History also takes the tabs of the profile out of the window that was closed last (`last-closed-window.json`), because Shift-Command-T offers that window when no closed tab is left. The rolling backups of the workspace are not changed: for up to 24 hours they hold the tabs that were open and the last 25 closed ones of each Space, and only Restore Previous Session brings them back.
 
+Deleting a profile takes it out of every file beside the workspace: the window that was closed last, `workspace.json.backup`, the rolling backups and the archive. The other profiles stay in them. A backup from which it cannot be taken out is deleted, and so is `session.json` of the first versions while `workspace.json` can be read. When the Spaces move to another profile, only `workspace.json` and its backup have their tabs. Each file is tried even if another fails, and Settings then says that something is left. `workspace.json.damaged` is not changed, because it may be the only copy of what other profiles lost.
+
 Related: [[Managed_Workspace_Persistence]], [[Renderer_Recovery]].

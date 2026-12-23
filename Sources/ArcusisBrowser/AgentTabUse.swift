@@ -1,0 +1,180 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#if !SHAAR_APPSTORE
+  import Foundation
+  import Observation
+  import ShaarAgentProtocol
+
+  /// Which tabs agents work in, and what the pages there ask. The sidebar shows a sign on such a
+  /// tab, it does not go to sleep, and the user can take it back.
+  @MainActor
+  @Observable
+  final class AgentTabUse {
+    static let shared = AgentTabUse()
+
+    /// The name of the agent for every tab that one uses or used a short while ago. Empty if the
+    /// agent did not say its name.
+    private(set) var names: [UUID: String] = [:]
+    /// Tabs the user took back.
+    private(set) var stopped: Set<UUID> = []
+
+    private struct Dialog {
+      let request: JavaScriptDialogRequest
+      var isShown: Bool
+      let answer: (Bool, String?) -> Void
+
+      var error: AgentError {
+        let words = "\(request.kind.rawValue): \(request.message)"
+        return AgentError(
+          .dialogOpen, "\(words). Answer it with shaar dialog --tab \(request.tabID.uuidString).")
+      }
+    }
+
+    /// What runs in a tab or waits for its turn there.
+    private struct Work {
+      let cancel: () -> Void
+      var reason: AgentError?
+    }
+
+    @ObservationIgnored private var dialogs: [UUID: Dialog] = [:]
+    @ObservationIgnored private var work: [UUID: [UUID: Work]] = [:]
+    @ObservationIgnored private let turns = AgentTurns<UUID>()
+    @ObservationIgnored private var ends: [UUID: Task<Void, Never>] = [:]
+    /// An agent thinks between two commands. The sign must not come and go.
+    @ObservationIgnored private let lasting: Duration
+
+    init(lasting: Duration = .seconds(120)) { self.lasting = lasting }
+
+    /// Does one thing in a tab, after everything that came earlier. A dialog of the page or the
+    /// user ends it, also while it waits.
+    func run<Value: Sendable>(
+      in tab: UUID, by agent: String?, _ thing: @escaping @MainActor () async throws -> Value
+    ) async throws -> Value {
+      try check(tab)
+      let id = UUID()
+      let task = Task {
+        try await turns.run(tab) { [self] in
+          try check(tab)
+          mark(tab, by: agent)
+          return try await thing()
+        }
+      }
+      work[tab, default: [:]][id] = Work { task.cancel() }
+      defer {
+        work[tab]?[id] = nil
+        if work[tab]?.isEmpty == true { work[tab] = nil }
+        // Without a name the user ended this.
+        if names[tab] != nil { mark(tab, by: agent) }
+      }
+      do {
+        return try await withTaskCancellationHandler {
+          try await task.value
+        } onCancel: {
+          task.cancel()
+        }
+      } catch {
+        throw work[tab]?[id]?.reason ?? error
+      }
+    }
+
+    /// Fails if nothing can be done in the tab now.
+    func check(_ tab: UUID) throws {
+      if stopped.contains(tab) { throw Self.takenBack }
+      if let dialog = dialogs[tab] { throw dialog.error }
+    }
+
+    func mark(_ tab: UUID, by agent: String?) {
+      let name = agent.map { String($0.prefix(40)) } ?? names[tab] ?? ""
+      if names[tab] != name { names[tab] = name }
+      ends[tab]?.cancel()
+      ends[tab] = Task { [weak self, lasting] in
+        do { try await Task.sleep(for: lasting) } catch { return }
+        guard let self, work[tab] == nil else { return }
+        forget(tab)
+      }
+    }
+
+    private func forget(_ tab: UUID) {
+      ends.removeValue(forKey: tab)?.cancel()
+      names[tab] = nil
+      // Nobody sees this dialog and nobody will answer it. The page would wait for ever.
+      if let dialog = dialogs[tab], !dialog.isShown { answer(dialog, false, nil) }
+    }
+
+    private func end(_ tab: UUID, for reason: AgentError) {
+      for id in (work[tab] ?? [:]).keys {
+        work[tab]?[id]?.reason = reason
+        work[tab]?[id]?.cancel()
+      }
+    }
+  }
+
+  // What the user does.
+  extension AgentTabUse {
+    private static let takenBack = AgentError(
+      .stoppedByUser, "The user took this tab back. Ask the user, or work in another tab.")
+
+    func stop(_ tab: UUID) {
+      stopped.insert(tab)
+      end(tab, for: Self.takenBack)
+      forget(tab)
+    }
+
+    func allow(_ tab: UUID) { stopped.remove(tab) }
+
+    /// Called when AI control is switched off.
+    func endAll() {
+      for tab in Set(names.keys).union(work.keys) {
+        end(tab, for: AgentError(.switchedOff, "The user switched AI control off."))
+        forget(tab)
+      }
+      stopped = []
+    }
+  }
+
+  // What the pages ask.
+  extension AgentTabUse {
+    /// Keeps the dialog of a page for an agent. False if there is no agent and no window shows it.
+    func keep(
+      _ request: JavaScriptDialogRequest, isShown: Bool,
+      answer: @escaping (Bool, String?) -> Void
+    ) -> Bool {
+      guard isShown || names[request.tabID] != nil else { return false }
+      let dialog = Dialog(request: request, isShown: isShown, answer: answer)
+      dialogs[request.tabID] = dialog
+      end(request.tabID, for: dialog.error)
+      return true
+    }
+
+    /// The dialog of this tab that no window shows yet.
+    func hiddenDialog(in tab: UUID) -> JavaScriptDialogRequest? {
+      dialogs[tab].flatMap { $0.isShown ? nil : $0.request }
+    }
+
+    func dialogIsShown(in tab: UUID) { dialogs[tab]?.isShown = true }
+
+    /// The dialog was answered, or its page is gone.
+    func forgetDialog(_ id: String) {
+      dialogs = dialogs.filter { $0.value.request.id != id }
+    }
+
+    /// Gives what was answered, or nil if this tab shows no dialog.
+    func answerDialog(
+      in tab: UUID, accepting isAccepted: Bool, text: String?
+    ) -> JavaScriptDialogRequest? {
+      guard let dialog = dialogs[tab] else { return nil }
+      // An alert has only one button.
+      let accepts = isAccepted || dialog.request.kind == .alert
+      let input = dialog.request.kind == .prompt ? text ?? dialog.request.defaultPrompt : nil
+      answer(dialog, accepts, accepts ? input : nil)
+      return dialog.request
+    }
+
+    private func answer(_ dialog: Dialog, _ isAccepted: Bool, _ input: String?) {
+      dialogs[dialog.request.tabID] = nil
+      dialog.answer(isAccepted, input)
+    }
+  }
+#endif

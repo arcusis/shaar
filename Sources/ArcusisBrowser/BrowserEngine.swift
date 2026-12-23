@@ -562,6 +562,7 @@ final class BrowserEngine: PageKeyboard {
       self.events.resolvePrint(id, windowID: self.windowID, accepted: accepted)
     }
     store.onJavaScriptDialogDecision = { [weak self] id, accepted, input in
+      self?.dialogEnded(id)
       guard let self else { return }
       self.events.resolveJavaScriptDialog(
         id, windowID: self.windowID, accepted: accepted, input: input)
@@ -625,7 +626,7 @@ final class BrowserEngine: PageKeyboard {
       request.isUpdateRelaunch =
         request.kind == .beforeUnload && self.events.runtime.isQuitting
         && self.events.isUpdateRelaunchPending()
-      guard store.requestJavaScriptDialog(request) else {
+      guard self.offerDialog(request) else {
         self.events.resolveJavaScriptDialog(
           id, windowID: self.windowID, accepted: false, input: nil)
         return
@@ -634,8 +635,9 @@ final class BrowserEngine: PageKeyboard {
         self.onQuitPromptPresented?()
       }
     }
-    callbacks.onJavaScriptDialogDismissed = { [weak store] id in
-      store?.dismissJavaScriptDialog(id)
+    callbacks.onJavaScriptDialogDismissed = { [weak self] id in
+      self?.dialogEnded(id)
+      self?.store?.dismissJavaScriptDialog(id)
     }
     callbacks.onWebsiteMediaRequest = { [weak self] payload in
       self?.requestWebsitePermission(payload)
@@ -1312,6 +1314,9 @@ final class BrowserEngine: PageKeyboard {
       extensionPanel = nil
       lastSpaceID = session.selectedSpaceID
       lastTabID = session.selectedPage?.tab.id
+      #if !SHAAR_APPSTORE
+        if let lastTabID { showHiddenDialog(in: lastTabID) }
+      #endif
     }
     let wantedTabs = Set(
       session.spaces.flatMap { $0.tabs.map(\.id) } + session.favoritePages.map { $0.tab.id })

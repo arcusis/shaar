@@ -130,12 +130,13 @@ extension BrowserStore {
     presentNextConsent()
   }
 
-  func dismissJavaScriptDialog(_ id: String) {
+  /// Takes a dialog away that was answered elsewhere. A page that is left stays on its way out.
+  func dismissJavaScriptDialog(_ id: String, leavesPage: Bool = false) {
     let sheetID = "javascript-dialog-\(id)"
     guard let request = consentRequests.first(where: { $0.id == sheetID }),
       case .javascriptDialog(let dialog) = request
     else { return }
-    if dialog.kind == .beforeUnload { requestedTabCloses.remove(dialog.tabID) }
+    if dialog.kind == .beforeUnload && !leavesPage { requestedTabCloses.remove(dialog.tabID) }
     consentRequests.removeAll { $0.id == sheetID }
     if presentedConsentID == sheetID {
       presentedConsentID = nil

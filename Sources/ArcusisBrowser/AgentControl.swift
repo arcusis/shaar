@@ -32,12 +32,14 @@
 
     @ObservationIgnored private let path: String?
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let inUse: AgentTabUse
     @ObservationIgnored private var service: AgentService?
     @ObservationIgnored private var server: AgentServer?
 
-    init(path: String?, defaults: UserDefaults = .standard) {
+    init(path: String?, defaults: UserDefaults = .standard, inUse: AgentTabUse = .shared) {
       self.path = path
       self.defaults = defaults
+      self.inUse = inUse
       isOn = defaults.bool(forKey: Self.key)
     }
 
@@ -53,11 +55,17 @@
       update()
     }
 
+    private func stopListening() {
+      guard let server else { return }
+      server.stop()
+      self.server = nil
+      isListening = false
+      inUse.endAll()
+    }
+
     private func update() {
       guard isOn, let service, let path else {
-        server?.stop()
-        server = nil
-        isListening = false
+        stopListening()
         return
       }
       guard server == nil else { return }

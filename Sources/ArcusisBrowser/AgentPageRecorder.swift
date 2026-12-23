@@ -16,7 +16,7 @@
     private let patience: Duration
     private var leaseID: Int?
     private var isOver = false
-    private var question: Task<Bool, Never>?
+    private var check: Task<Bool, Never>?
     private(set) var lastUse = ContinuousClock.now
 
     init(
@@ -30,8 +30,8 @@
     }
 
     /// Also right while it records: the engine ends a recording when the tab moves to another
-    /// window, and this begins a new one. Says whether the page still runs.
-    func start(in target: AgentEngineTarget) async throws -> Bool {
+    /// window, and this begins a new one.
+    func start(in target: AgentEngineTarget) async throws {
       self.target = target
       lastUse = .now
       let reply = try await ask(.open, [:])
@@ -41,10 +41,10 @@
         throw CancellationError()
       }
       record.begin(leaseID ?? 0)
+      guard record.isCatchingUp else { return }
       // The engine reports what was in the console before it gives this answer.
-      let isRunning = await pageRuns()
+      _ = await wait(for: ask(Self.plainScript))
       record.caughtUp()
-      return isRunning
     }
 
     /// At once, so that it also works when Shaar quits.
@@ -64,32 +64,51 @@
       record.add(event)
     }
 
-    /// A page that stands still at the statement `debugger` runs scripts, but gets no messages.
-    /// All who want to know share one question.
-    func pageRuns() async -> Bool {
-      if let question { return await question.value }
-      let asked = Task { await askPage() }
-      question = asked
-      defer { question = nil }
-      return await asked.value
+    /// Whether the page stands at the statement `debugger`. It then runs scripts, but gets no
+    /// messages. A page that runs no scripts either is only busy or shows a dialog.
+    /// All who want to know share one check.
+    func standsStill() async -> Bool {
+      if let check { return await check.value }
+      let started = Task { await checkPage() }
+      check = started
+      defer { check = nil }
+      return await started.value
     }
 
-    private func askPage() async -> Bool {
-      let (answers, answer) = AsyncStream.makeStream(of: Bool.self)
-      let script = """
-        new Promise(done=>{const{port1,port2}=new MessageChannel();port1.onmessage=done;\
-        port2.postMessage(0)}).then(()=>0)
-        """
+    private func checkPage() async -> Bool {
+      guard await wait(for: ask(Self.plainScript)) == true else { return false }
+      let message = ask(Self.messageScript, isPromise: true)
+      guard await wait(for: message) == nil else { return false }
+      // The page may have become busy after the first script. Then the message comes soon after
+      // the second one.
+      guard await wait(for: ask(Self.plainScript)) == true else { return false }
+      return await wait(for: message) == nil
+    }
+
+    private static let plainScript = "0"
+    private static let messageScript = """
+      new Promise(done=>{const{port1,port2}=new MessageChannel();port1.onmessage=done;\
+      port2.postMessage(0)}).then(()=>0)
+      """
+
+    @MainActor private final class Reply { var isSuccess: Bool? }
+
+    private func ask(_ script: String, isPromise: Bool = false) -> Reply {
+      let reply = Reply()
       runtime.developerCall(
-        "Runtime.evaluate", params: ["expression": script, "awaitPromise": true],
+        "Runtime.evaluate", params: ["expression": script, "awaitPromise": isPromise],
         tabID: target.tabID, profileID: target.profileID, windowID: target.windowID
-      ) { _, _ in answer.yield(true) }
-      Task { [patience] in
-        try? await Task.sleep(for: patience)
-        answer.yield(false)
+      ) { _, error in reply.isSuccess = error == nil }
+      return reply
+    }
+
+    /// Nothing if there is no reply in time.
+    private func wait(for reply: Reply) async -> Bool? {
+      let deadline = ContinuousClock.now + patience
+      while reply.isSuccess == nil, ContinuousClock.now < deadline {
+        try? await Task.sleep(for: .milliseconds(10))
       }
-      for await isRunning in answers { return isRunning }
-      return false
+      return reply.isSuccess
     }
 
     struct Content {

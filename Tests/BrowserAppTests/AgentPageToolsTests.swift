@@ -262,7 +262,7 @@
     }
 
     @Test func aPageThatStandsStillIsLetGo() async throws {
-      let tools = tools(patience: .milliseconds(50))
+      let tools = tools(patience: .milliseconds(500))
       try await record(Self.first, with: tools)
       runtime.standsStill = true
       for number in 0..<30 { runtime.send(2, ["text": "Uncaught \(number)"], to: "A") }
@@ -271,13 +271,51 @@
         AgentRequest(.console, ["contains": "never", "wait": 20_000]), in: Self.first)
       let answers = try await [one, two]
       #expect(answers.map { texts(in: $0).count } == [30, 0])
-      #expect(answers.allSatisfy { $0["note"] != nil })
       #expect(runtime.closed == [1])
       #expect(runtime.questions == 2)
+      #expect(answers.filter { $0["note"] != nil }.count == 1)
+      runtime.standsStill = false
+      let later = try await tools.answer(AgentRequest(.console), in: Self.first)
+      #expect(later["note"] == nil)
+    }
+
+    @Test func aSlowScriptDoesNotEndTheRecording() async throws {
+      let tools = tools(idleTime: .seconds(2), patience: .milliseconds(150))
+      try await record(Self.first, with: tools)
+      runtime.log("before", in: "A")
+      runtime.scriptTime = .milliseconds(1_200)
+      async let script = tools.answer(AgentRequest(.eval, ["script": "slow()"]), in: Self.first)
+      try await waitUntil { runtime.scripts == ["slow()"] }
+      let during = try await tools.answer(AgentRequest(.console), in: Self.first)
+      _ = try await script
+      let after = try await tools.answer(AgentRequest(.console), in: Self.first)
+      for answer in [during, after] {
+        #expect(texts(in: answer) == ["before"])
+        #expect(answer["note"] == nil)
+        #expect(answer["isIncomplete"] == nil)
+      }
+      #expect(runtime.closed.isEmpty)
+    }
+
+    /// Busy from the start, or only once the first question is answered.
+    @Test(arguments: [0, 1]) func aBusyPageKeepsItsRecording(answers: Int) async throws {
+      let tools = tools(patience: .milliseconds(100))
+      try await record(Self.first, with: tools)
+      runtime.log("before", in: "A")
+      runtime.answersUntilBusy = answers
+      let during = try await tools.answer(AgentRequest(.console), in: Self.first)
+      runtime.answersUntilBusy = nil
+      runtime.log("after", in: "A")
+      let after = try await tools.answer(AgentRequest(.console), in: Self.first)
+      #expect(texts(in: during) == ["before"])
+      #expect(texts(in: after) == ["before", "after"])
+      #expect(after["note"] == nil)
+      #expect(after["isIncomplete"] == nil)
+      #expect(runtime.closed.isEmpty)
     }
 
     @Test func aPageThatStopsLaterIsLetGoWithoutACommand() async throws {
-      let tools = tools(idleTime: .seconds(4), patience: .milliseconds(10))
+      let tools = tools(idleTime: .seconds(4), patience: .milliseconds(300))
       try await record(Self.first, with: tools)
       runtime.standsStill = true
       try await waitUntil { runtime.closed == [1] }
@@ -337,7 +375,12 @@
     var scriptAnswer: [String: Any] = [:]
     /// What the console of a page holds when a recording begins.
     var held: [String] = []
+    /// At the statement `debugger`: scripts run, messages do not come.
     var standsStill = false
+    var scriptTime = Duration.zero
+    /// After so many scripts the page is busy and runs no others. It is not while this is nil.
+    var answersUntilBusy: Int?
+    private var lastScript: Task<Void, Never>?
     var bodies: [String: String] = [:]
     var resources: [String: String] = [:]
     var refuses = false
@@ -393,12 +436,18 @@
       windowID: String, completion: @escaping Completion
     ) {
       let script = params["expression"] as? String ?? ""
-      if script.contains("MessageChannel") {
-        questions += 1
-        if !standsStill { completion([:], nil) }
-      } else {
-        scripts.append(script)
-        completion(scriptAnswer, nil)
+      let isMessage = script.contains("MessageChannel")
+      if isMessage { questions += 1 } else if script != "0" { scripts.append(script) }
+      if isMessage, standsStill { return }
+      let (time, answer) = isMessage || script == "0" ? (.zero, [:]) : (scriptTime, scriptAnswer)
+      // The engine takes one script after the other in each tab.
+      let earlier = lastScript
+      lastScript = Task {
+        await earlier?.value
+        if time > .zero { try? await Task.sleep(for: time) }
+        while answersUntilBusy == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+        answersUntilBusy = answersUntilBusy.map { $0 - 1 }
+        completion(answer, nil)
       }
     }
 

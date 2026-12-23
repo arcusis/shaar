@@ -56,7 +56,7 @@
     /// Whether the tab was never recorded before.
     private var isFirst: Bool
     /// The engine still reports what the console held before.
-    private var isCatchingUp = false
+    private(set) var isCatchingUp = false
     private var earlierNumber: Int?
 
     /// Goes on from the last number of an earlier recording of the same tab, if there was one.

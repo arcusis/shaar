@@ -29,6 +29,8 @@
     private var lastNumbers: [String: Int] = [:]
     /// The tabs whose last recording ended because the page did not run any more.
     private var stoodStill: Set<String> = []
+    /// How many scripts of agents run in each tab. The engine takes one after the other.
+    private var runningScripts: [String: Int] = [:]
 
     init(
       engine: any AgentEngine, runtime: ARCChromiumRuntime, texts: AgentLongTexts,
@@ -75,8 +77,18 @@
         ?? AgentPageRecorder(
           runtime: runtime, target: target, after: lastNumbers[tab], patience: patience)
       if recorders.updateValue(recorder, forKey: tab) == nil { watch(recorder, in: tab) }
-      if !(try await recorder.start(in: target)) { end(recorder, in: tab, stoodStill: true) }
+      try await recorder.start(in: target)
+      await endIfStandingStill(recorder, in: tab)
       return recorder
+    }
+
+    /// While a script of an agent runs, nobody can tell, and the recording goes on.
+    private func endIfStandingStill(_ recorder: AgentPageRecorder, in tab: String) async {
+      guard runningScripts[tab, default: 0] == 0, await recorder.standsStill(),
+        isRecording(tab, recorder)
+      else { return }
+      end(recorder, in: tab)
+      stoodStill.insert(tab)
     }
 
     private func isRecording(_ tab: String, _ recorder: AgentPageRecorder) -> Bool {
@@ -91,24 +103,23 @@
           try? await Task.sleep(for: min(.seconds(5), idleTime / 4))
           guard let self, isRecording(tab, recorder) else { return }
           if recorder.lastUse + idleTime <= .now { return end(recorder, in: tab) }
-          if !(await recorder.pageRuns()) { return end(recorder, in: tab, stoodStill: true) }
+          await endIfStandingStill(recorder, in: tab)
         }
       }
     }
 
-    private func end(
-      _ recorder: AgentPageRecorder, in tab: String, stoodStill isStill: Bool = false
-    ) {
+    private func end(_ recorder: AgentPageRecorder, in tab: String) {
       guard isRecording(tab, recorder) else { return }
       recorders[tab] = nil
       lastNumbers[tab] = recorder.record.lastNumber
-      if isStill { stoodStill.insert(tab) } else { stoodStill.remove(tab) }
       recorder.stop()
     }
 
     // MARK: Script
 
     private func run(_ script: String, in target: AgentEngineTarget) async throws -> JSONValue {
+      runningScripts[target.tabID, default: 0] += 1
+      defer { runningScripts[target.tabID, default: 0] -= 1 }
       let reply = try await engine.call(
         .script,
         [
@@ -231,7 +242,7 @@
       ]
       if part.leftOut > 0 { answer["leftOut"] = .int(Int64(part.leftOut)) }
       if recorder.record.isIncomplete(after: after) { answer["isIncomplete"] = true }
-      if stoodStill.contains(target.tabID) {
+      if stoodStill.remove(target.tabID) != nil {
         answer["note"] = .string(Self.stoodStillNote)
       }
       return .object(answer)

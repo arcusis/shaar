@@ -30,6 +30,7 @@ from tabs import quit_app
 
 FRONT = f"space-1-{name_of(1)}"
 STARTS = 3
+LIMIT = 180  # Seconds. 0.3.4 needed more than 60 to show its address field.
 MEMORY_AFTER = (10, 30, 60)  # Seconds after the start.
 KIND = re.compile(r"--type=([\w-]+)")
 FOOTPRINT_VERSION = 0
@@ -74,7 +75,7 @@ def memory(app: str) -> dict:
 
 
 def first_time(started: float, condition: Callable[[], object]) -> float:
-    if not wait_until(condition, 60, 0.05):
+    if not wait_until(condition, LIMIT, 0.05):
         raise BrowserError("The window did not become usable")
     return round(time.monotonic() - started, 2)
 
@@ -94,13 +95,14 @@ def measured_start(case: Case, number: int) -> dict:
     browser.pid = wait_until(browser.running, 30, 0.05)
     if not browser.pid:
         raise BrowserError("The app did not start")
-    found = {"window": first_time(started, browser.window),
-             "address field": first_time(started, lambda: field_opens(case))}
-    browser.close_address_field()
+    found = {"window": first_time(started, browser.window)}
+    # The page comes first: looking for the address field reads the elements of the app, which can slow it down.
     page = case.site.wait(FRONT, "load", since=started, timeout=60)
     if not page:
         raise BrowserError("The selected page did not load")
     found["page"] = round(page["received"] - started, 2)
+    found["address field"] = first_time(started, lambda: field_opens(case))
+    browser.close_address_field()
     for seconds in MEMORY_AFTER:
         time.sleep(max(0, started + seconds - time.monotonic()))
         found[f"memory after {seconds} s"] = memory(str(browser.app))

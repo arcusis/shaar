@@ -6,6 +6,10 @@
 
 A saved tab has no page until it is used. The cases start with saved tabs that were never opened and look at what the
 pages report: which of them load, and which are on screen.
+
+The waiting times come from the pages too. Reading the elements of the app can slow it down, so each size is measured
+twice: in a process whose elements nobody has read, and in one where they were read before. 1,000 tabs in 2 Spaces
+and in 20 tell whether the number of Spaces matters. A wait of more than five seconds leaves a sample of the app.
 """
 
 from __future__ import annotations
@@ -14,15 +18,17 @@ from collections.abc import Callable
 import json
 import re
 import subprocess
+import threading
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, wait_until
+from desktop import center, wait_until, walk
 from evidence import Evidence
 from scenarios.long_sidebar import copies, name_of, new_id, start_saved
 from scenarios.move_between_windows import is_drawn
 from scenarios.session import choose_menu, find, kill, press
 from scenarios.temporary_pages import SLEEP_MINUTES, drag_to_window, is_beside, side_by_side
+import speed
 from steps import Case, run_cases
 from tabs import check_on_screen, click_tabs, comes_on_screen, quit_app, row, window_of_tab, window_rows
 
@@ -30,11 +36,14 @@ from tabs import check_on_screen, click_tabs, comes_on_screen, quit_app, row, wi
 PROFILES, SPACES, TABS_PER_SPACE = 10, 30, 100
 FRONT, OTHER, MOVED, TARGET = "front", "other", "moved", "target"
 PINNED, KEPT, ASKS = "pinned", "kept", "asks"
-UNOPENED = [f"unopened-{number}" for number in range(1, 9)]
+UNOPENED = [f"unopened-{number}" for number in range(1, 5)]  # So few that the list does not scroll.
 BUSY = [f"busy-{number:02}" for number in range(1, 21)]
 QUIET_SECONDS = 10  # A page that should not open gets this long to do it.
 SAVE_SECONDS = 3
 KILLS = 3
+RELOAD_SECONDS = 10  # Every busy page loads itself again in less.
+MAXIMUM_WAIT = 5  # Seconds until the page of a tab or a Space is on screen.
+NEXT_SPACE, PREVIOUS_SPACE = ("]", "ctrl+alt"), ("[", "ctrl+alt")
 # The app writes changes that never pause after two seconds. The rest is for the write and a slow Mac.
 MAXIMUM_LOST_SECONDS = 3
 PAUSE = 0.25  # After a pause this long 0.3.4 writes too, and the case shows nothing.
@@ -47,15 +56,15 @@ def selected_space(session: dict) -> dict:
     return next(space for space in session["spaces"] if space["id"] == session["selectedSpaceID"])
 
 
-def with_profiles(session: dict, profiles: int) -> dict:
-    """30 Spaces with 100 tabs each, spread over this many profiles. The first tab of the first Space is in front."""
+def with_profiles(session: dict, profiles: int, spaces: int = SPACES, tabs_per_space: int = TABS_PER_SPACE) -> dict:
+    """Equal Spaces, spread over this many profiles. The first tab of the first Space is in front."""
     first = selected_space(session)
     tab, profile = first["tabs"][0], next(item for item in session["profiles"] if item["id"] == first["profileID"])
     session["profiles"] = [profile] + [{**profile, "id": new_id(), "name": f"Profile {number}"}
                                        for number in range(2, profiles + 1)]
     session["spaces"] = []
-    for number in range(1, SPACES + 1):
-        tabs = copies(tab, [f"space-{number}-{name_of(position)}" for position in range(1, TABS_PER_SPACE + 1)])
+    for number in range(1, spaces + 1):
+        tabs = copies(tab, [f"space-{number}-{name_of(position)}" for position in range(1, tabs_per_space + 1)])
         session["spaces"].append({
             **first, "id": new_id(), "name": f"Space {number}", "folders": [], "tabs": tabs,
             "profileID": session["profiles"][(number - 1) % profiles]["id"], "selectedTabID": tabs[0]["id"]})
@@ -98,30 +107,114 @@ def loaded_pages(case: Case, since: float = 0) -> set[str]:
         return {item["page"] for item in case.site.reports if item["event"] == "load" and item["received"] >= since}
 
 
+# Waiting times. Nothing before a measurement reads the elements of the app.
+
+def page_after_key(case: Case, name: str, key: tuple[str, str], page: str) -> dict:
+    """From a shortcut to the moment when the page says that it is in view."""
+    wait = speed.Wait(case, name)
+    case.desktop.key(*key)
+    while not (shown := speed.seen(case, page, wait.started)) and wait.passed() < speed.LIMIT:
+        wait.sample_when_stuck()
+        time.sleep(0.05)
+    return wait.result(shown)
+
+
+def read_elements(case: Case, name: str) -> dict:
+    """How long the app takes to tell all its elements. That can last longer than the helper waits."""
+    sample = threading.Timer(speed.STUCK, speed.keep_sample, (case, name))
+    started = time.monotonic()
+    sample.start()
+    try:
+        elements = sum(1 for _ in walk(case.desktop.tree(case.browser.pid)))
+    except subprocess.TimeoutExpired:
+        elements = None
+    sample.cancel()
+    sample.join()
+    return {"seconds": round(time.monotonic() - started, 2), "elements": elements}
+
+
+def one_round(case: Case, name: str) -> dict[str, dict]:
+    """A new page, the next Space, a new page there, and back. Ends early when something never came."""
+    steps = {
+        "new page": lambda: speed.page_wait(case, f"{name}-1"),
+        "next Space": lambda: page_after_key(case, f"{name}-next", NEXT_SPACE, f"space-2-{name_of(1)}"),
+        "new page there": lambda: speed.page_wait(case, f"{name}-2"),
+        "back to the first Space": lambda: page_after_key(case, f"{name}-back", PREVIOUS_SPACE, f"{name}-1")}
+    found = {}
+    for step, measure in steps.items():
+        found[step] = measure()
+        if not found[step]["seconds"]:
+            break
+    return found
+
+
+def start_and_wait(case: Case, page: str) -> dict:
+    """From the start of the app to its page, and whether the app then came to rest."""
+    started = time.monotonic()
+    case.browser.launch()
+    loaded = case.site.wait(page, "load", since=started, timeout=speed.LIMIT)
+    if not loaded:
+        raise BrowserError(f"The app did not start with Page {page}")
+    return {"seconds": round(loaded["received"] - started, 2), "at rest after it": speed.wait_for_calm(case)}
+
+
+def waiting_times(profiles: int, spaces: int, tabs_per_space: int) -> Callable[[Case], None]:
+    def action(case: Case) -> None:
+        first = f"space-1-{name_of(1)}"
+        start_saved(case, lambda session: with_profiles(session, profiles, spaces, tabs_per_space), first)
+        speed.wait_for_calm(case)
+        quit_app(case)
+        case.path("").mkdir(parents=True, exist_ok=True)
+        saved = case.browser.data_directories()[0] / "workspace.json"
+        session = saved.read_bytes()
+        found: dict[str, dict] = {}
+        for name in ("untouched", "read"):
+            saved.write_bytes(session)
+            times = found[name] = {"start": start_and_wait(case, first)}
+            if name == "read":
+                times["reading the elements"] = read_elements(case, "reading")
+                speed.wait_for_calm(case)
+            times |= one_round(case, name)
+            case.shoot(f"{name}-end")
+            case.save("waits.json", found)
+            if name == "read":
+                times["reading them again"] = read_elements(case, "reading-again")
+                case.save("waits.json", found)
+            if not case.browser.quit():  # It can stand still. The next process gets the first file anyway.
+                case.browser.stop()
+        for name, times in found.items():
+            seconds = {step: times.get(step, {}).get("seconds") for step in (*times, "back to the first Space")}
+            case.check(f"measured: seconds that a person waits, elements {name}", None not in seconds.values(), seconds)
+    return action
+
+
 # 3,000 saved tabs
 
 def start_with_all(case: Case) -> None:
-    first, second, next_space = (f"space-{space}-{name_of(tab)}" for space, tab in ((1, 1), (1, 3), (2, 1)))
+    first, second, next_space = (f"space-{space}-{name_of(tab)}" for space, tab in ((1, 1), (1, 2), (2, 1)))
     started = time.monotonic()
     start_saved(case, lambda session: with_profiles(session, PROFILES), first)
     known = [tab["id"] for tab in saved_tabs(saved_sessions(case)[0])]
     time.sleep(QUIET_SECONDS)
-    case.look("started")
     # The first page of a new profile is loaded before the saved session is made.
     expected = {name_of(1), first}
-    case.check("only the selected page opens at the start", loaded_pages(case, started) == expected,
-               sorted(loaded_pages(case, started) - {name_of(1)}))
-    click_tabs(case, second)
+
+    def check_opened(name: str, *pages: str) -> None:
+        opened = loaded_pages(case, started)
+        case.check(name, opened == expected | {*pages}, sorted(opened - {name_of(1)}))
+
+    check_opened("only the selected page opens at the start")
+    waits = {"second tab": page_after_key(case, "second-tab", ("2", "cmd"), second)}
     time.sleep(2)
-    case.check("a click on a tab opens only its page", loaded_pages(case, started) == expected | {second},
-               sorted(loaded_pages(case, started) - {name_of(1)}))
-    choose_menu(case.browser, "Spaces", "Next space")
-    check_on_screen(case, "the next Space, which has another profile, shows its page", next_space, [second, next_space])
+    check_opened("the change to a tab opens only its page", second)
+    waits["next Space"] = page_after_key(case, "next-space", NEXT_SPACE, next_space)
     time.sleep(2)
+    check_opened("a change of the Space opens only its selected page", second, next_space)
+    case.save("waits.json", waits)
+    seconds = {step: wait["seconds"] for step, wait in waits.items()}
+    case.check(f"the page of another tab and of the next Space comes within {MAXIMUM_WAIT} seconds",
+               all(found is not None and found <= MAXIMUM_WAIT for found in seconds.values()), seconds)
     case.look("next-space")
-    case.check("a change of the Space opens only its selected page",
-               loaded_pages(case, started) == expected | {second, next_space},
-               sorted(loaded_pages(case, started) - {name_of(1)}))
     quit_app(case)
     now = [tab["id"] for tab in saved_tabs(saved_sessions(case)[0])]
     case.check("all 3,000 tabs are saved in their order",
@@ -346,8 +439,10 @@ def newest_saved(sessions: list[dict]) -> float:
     return max((int(match[1]) / 1000 for match in found if match), default=0)
 
 
-def load_times(case: Case, since: float) -> list[float]:
-    return sorted(item["received"] for name in BUSY for item in case.site.events(name, "load", since=since))
+def change_times(case: Case, since: float) -> list[float]:
+    """When a busy page got a new title. Each one makes the app save."""
+    return sorted(item["received"] for name in BUSY for event in ("load", "title")
+                  for item in case.site.events(name, event, since=since))
 
 
 def kill_while_loading(case: Case) -> None:
@@ -357,17 +452,17 @@ def kill_while_loading(case: Case) -> None:
     for number in range(KILLS):
         if number:
             case.browser.launch()
-        if not wait_until(lambda: set(BUSY) <= loaded_pages(case, since=time.monotonic() - 5), 60, 0.5):
+        if not wait_until(lambda: set(BUSY) <= loaded_pages(case, since=time.monotonic() - RELOAD_SECONDS), 60, 0.5):
             raise BrowserError("The pages did not load again and again")
         time.sleep(10 + 0.7 * number)  # Not always the same moment between two writes.
         case.shoot(f"loading-{number + 1}")
-        pauses.append(round(longest_pause(load_times(case, time.monotonic() - 5)), 2))
+        pauses.append(round(longest_pause(change_times(case, time.monotonic() - 5)), 2))
         killed = time.time()
         kill(case.browser)
         sessions = saved_sessions(case)
         lost.append(round(killed - newest_saved(sessions), 2))
         kept = kept and {tab["id"] for tab in saved_tabs(sessions[0])} == tabs
-    found = {"seconds lost": lost, "longest pause between two loads": pauses}
+    found = {"seconds lost": lost, "longest pause between two changes": pauses}
     case.save("lost.json", found)
     case.check("no tab is lost when the app is killed", kept)
     check = f"at most {MAXIMUM_LOST_SECONDS} seconds are lost when the app is killed while pages load"
@@ -382,6 +477,9 @@ def kill_while_loading(case: Case) -> None:
 def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {
         "start with 3000 saved tabs": start_with_all,
+        "waiting times with 1000 tabs in 2 Spaces": waiting_times(2, 2, 500),
+        "waiting times with 1000 tabs in 20 Spaces": waiting_times(2, 20, 50),
+        "waiting times with 3000 tabs in 30 Spaces": waiting_times(PROFILES, SPACES, TABS_PER_SPACE),
         "a tab that was never opened moves to a second window": move_and_close(leave_unopened),
         "an open tab moves to a second window": move_and_close(leave_open),
         "a sleeping tab moves to a second window": move_and_close(let_sleep),

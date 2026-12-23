@@ -40,6 +40,12 @@ class SavedSessionTests(unittest.TestCase):
             self.assertEqual(many_tabs.selected_space(session)["selectedTabID"], tabs[0]["id"])
             self.assertTrue(tabs[0]["url"].endswith(f"name={profile_start.FRONT}"))
 
+    def test_the_same_number_of_tabs_in_few_or_many_spaces(self):
+        for spaces, each in ((2, 500), (20, 50)):
+            session = many_tabs.with_profiles(new_session(), 2, spaces, each)
+            self.assertEqual([len(session["profiles"]), len(session["spaces"]), len(many_tabs.saved_tabs(session))],
+                             [2, spaces, 1000])
+
     def test_pinned_tabs_stand_first_and_the_first_other_tab_is_in_front(self):
         space = many_tabs.selected_space(many_tabs.with_pages("front", "other", pinned=("pin",))(new_session()))
         self.assertEqual([(tab["title"], tab["isPinned"]) for tab in space["tabs"]],
@@ -108,7 +114,7 @@ class ManyTabsTests(unittest.TestCase):
         self.case.evidence.checks.clear()
         with mock.patch.multiple(many_tabs, start_saved=mock.DEFAULT, kill=mock.DEFAULT,
                                  loaded_pages=mock.Mock(return_value=set(many_tabs.BUSY)),
-                                 load_times=mock.Mock(return_value=[0, pause]),
+                                 change_times=mock.Mock(return_value=[0, pause]),
                                  comes_on_screen=mock.Mock(return_value=True)), \
                 mock.patch("time.time", return_value=100):
             many_tabs.kill_while_loading(self.case)
@@ -127,6 +133,94 @@ class ManyTabsTests(unittest.TestCase):
                                   {"page": "front", "event": "load", "received": 5},
                                   {"page": "other", "event": "state", "received": 6}]
         self.assertEqual(many_tabs.loaded_pages(self.case, since=2), {"front"})
+
+
+class WaitingTimeTests(unittest.TestCase):
+    """The app is made up: it answers a key by a report of the page, or never."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+        app = mock.Mock(desktop=fake_desktop(), pid=7)
+        app.data_directories.return_value = [self.folder]
+        self.case = steps.Case(app, evidence.Evidence(self.folder), "waits")
+        self.case.desktop.stacks = mock.Mock(return_value="main thread")
+        self.enterContext(mock.patch.object(many_tabs.speed, "processor_seconds", return_value=0))
+        self.enterContext(mock.patch.multiple(many_tabs.speed, STUCK=0.1, LIMIT=0.5))
+
+    def answer(self, seconds, hidden=False):
+        def events(page, event=None, since=0):
+            shown = {"received": since + seconds, "state": {"hidden": hidden}}
+            return [shown] if many_tabs.time.monotonic() >= shown["received"] else []
+        self.case.site.events.side_effect = events
+
+    def wait(self):
+        return many_tabs.page_after_key(self.case, "next", many_tabs.NEXT_SPACE, "space-2-tab-001")
+
+    def test_a_quick_page_leaves_no_sample(self):
+        self.answer(0.02)
+        self.assertEqual(self.wait()["seconds"], 0.02)
+        self.case.desktop.key.assert_called_once_with("]", "ctrl+alt")
+        self.case.desktop.stacks.assert_not_called()
+
+    def test_a_slow_page_leaves_one_sample_and_its_time(self):
+        self.answer(0.3)
+        self.assertEqual(self.wait()["seconds"], 0.3)
+        self.case.desktop.stacks.assert_called_once_with(7)
+        self.assertEqual(self.case.path("slow-next.txt").read_text(), "main thread")
+
+    def test_a_page_that_stays_hidden_has_no_time(self):
+        self.answer(0, hidden=True)
+        self.assertIsNone(self.wait()["seconds"])
+
+    def test_a_round_ends_when_a_page_never_comes(self):
+        self.answer(0, hidden=True)
+        with mock.patch.object(many_tabs.speed, "page_wait", return_value={"seconds": 1}):
+            self.assertEqual(list(many_tabs.one_round(self.case, "read")), ["new page", "next Space"])
+
+    def test_reading_that_takes_too_long_leaves_a_sample(self):
+        def tree(pid):
+            many_tabs.time.sleep(0.3)
+            raise many_tabs.subprocess.TimeoutExpired("tree", 0.3)
+        self.case.desktop.tree.side_effect = tree
+        found = many_tabs.read_elements(self.case, "reading")
+        self.assertIsNone(found["elements"])
+        self.assertGreaterEqual(found["seconds"], 0.3)
+        self.case.desktop.stacks.assert_called_once_with(7)
+
+    def measure(self, answers):
+        """Runs the whole case. Tells in which order things happened."""
+        order = []
+        (self.folder / "workspace.json").write_text("the saved session")
+        self.case.browser.launch.side_effect = lambda: order.append((self.folder / "workspace.json").read_text())
+        self.case.browser.quit.return_value = True
+        self.case.site.wait.side_effect = lambda *_, since, **__: {"received": since + 1}
+
+        def one_round(case, name):
+            order.append(name)
+            (self.folder / "workspace.json").write_text("changed")
+            return answers
+
+        def read(case, name):
+            order.append(name)
+            return {"seconds": 2, "elements": 60}
+
+        with mock.patch.multiple(many_tabs, start_saved=mock.DEFAULT, quit_app=mock.DEFAULT,
+                                 one_round=one_round, read_elements=read), \
+                mock.patch.object(many_tabs.speed, "wait_for_calm", return_value=True), \
+                mock.patch.object(self.case, "shoot"):
+            many_tabs.waiting_times(2, 2, 500)(self.case)
+        return order, [item.status for item in self.case.evidence.checks]
+
+    def test_the_first_process_is_measured_before_anything_reads_its_elements(self):
+        order, statuses = self.measure({"back to the first Space": {"seconds": 1}})
+        self.assertEqual(order, ["the saved session", "untouched",
+                                 "the saved session", "reading", "read", "reading-again"])
+        self.assertEqual(statuses, ["pass", "pass"])
+
+    def test_a_round_that_ended_early_is_not_measured(self):
+        self.assertEqual(self.measure({"new page": {"seconds": None}})[1], ["fail", "fail"])
 
 
 class ProfileStartTests(unittest.TestCase):

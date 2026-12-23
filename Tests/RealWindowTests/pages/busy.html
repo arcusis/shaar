@@ -1,6 +1,7 @@
 <!DOCTYPE html>
-<!-- Loads itself again every second, also behind another tab. Its title says when it did. A worker keeps the time,
-     because the timers of a hidden page wait for each other. -->
+<!-- Changes its title twice a second and loads itself again after some seconds, also behind another tab. The title
+     says when it changed. Each page has a moment and a number of changes of its own, so that many of these pages
+     together never pause. A worker keeps the time, because the timers of hidden pages wait for each other. -->
 <html lang="en">
 <meta charset="utf-8">
 <title>Page</title>
@@ -8,11 +9,23 @@
 <h1 id="heading"></h1>
 <script>
   const address = new URL(location.href);
-  document.title = `Page ${address.searchParams.get('name')} at ${Date.now()}`;
-  document.getElementById('heading').textContent = document.title;
+  const number = Number(address.searchParams.get('name').match(/\d+$/)[0]);
+  const step = 500;
+  let changesLeft = 6 + number % 8;
+  function showTime() {
+    document.title = `Page ${address.searchParams.get('name')} at ${Date.now()}`;
+    document.getElementById('heading').textContent = document.title;
+  }
+  showTime();
   address.searchParams.set('turn', Number(address.searchParams.get('turn')) + 1);
-  const clock = new Worker(URL.createObjectURL(new Blob(['setTimeout(() => postMessage(0), 1000)'])));
-  clock.onmessage = () => location.replace(address);
+  const wait = (number * 25 + step - Date.now() % step) % step;
+  const clock = new Worker(URL.createObjectURL(new Blob(
+    [`setTimeout(() => setInterval(() => postMessage(0), ${step}), ${wait})`])));
+  clock.onmessage = () => {
+    if (!changesLeft--) return location.replace(address);
+    showTime();
+    report('title');
+  };
 </script>
 <script src="/report.js"></script>
 </html>

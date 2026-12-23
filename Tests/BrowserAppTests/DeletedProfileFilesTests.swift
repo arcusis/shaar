@@ -86,6 +86,14 @@ final class DeletedProfileFilesTests {
       })
   }
 
+  /// When the older copies with the text were made. A changed copy keeps its time. On a busy Mac a
+  /// test takes so long that a save adds a copy, so the tests do not count them.
+  private func olderCopies(with text: String) throws -> Set<Date> {
+    let names = try files(with: text)
+    return Set(
+      file.listBackups().filter { names.contains("workspace-backups/\($0.id)") }.map(\.timestamp))
+  }
+
   @Test(arguments: [false, true])
   func noFileHoldsADeletedProfile(movingSpaces: Bool) async throws {
     try await browse()
@@ -96,25 +104,31 @@ final class DeletedProfileFilesTests {
         "session.json.backup", "closed-tabs.sqlite",
       ]))
     #expect(before.contains { $0.hasPrefix("workspace-backups/") })
+    let copies = try olderCopies(with: Self.openPage)
+    #expect(!copies.isEmpty)
 
     try await delete(movingSpaces: movingSpaces)
 
     #expect(try files(with: Self.closedPage) == [])
     #expect(try files(with: deleted.uuidString) == [])
     let moved: Set<String> = movingSpaces ? ["workspace.json", "workspace.json.backup"] : []
-    #expect(try files(with: Self.openPage) == moved)
+    let left = try files(with: Self.openPage).filter { !$0.hasPrefix("workspace-backups/") }
+    #expect(left == moved)
+    // The pages belong to the other profile after the move, so a later copy may hold them.
+    let holding = try olderCopies(with: Self.openPage)
+    #expect(movingSpaces ? holding.isDisjoint(with: copies) : holding.isEmpty)
     #expect(manager.stores.values.allSatisfy { !$0.reopenLastClosedTab() })
     #expect(!FileManager.default.fileExists(atPath: file.legacySessionURL.path))
   }
 
   @Test func theOtherProfileKeepsItsOlderCopies() async throws {
     try await browse()
-    let count = file.listBackups().count
+    let copies = try olderCopies(with: Self.otherPage)
     try await delete(movingSpaces: false)
 
-    let backups = file.listBackups()
-    #expect(!backups.isEmpty && backups.count == count)
-    for backup in backups {
+    #expect(!copies.isEmpty)
+    #expect(try olderCopies(with: Self.otherPage).isSuperset(of: copies))
+    for backup in file.listBackups() {
       let saved = try file.loadBackup(at: backup.url)
       #expect(saved.totalTabCount == backup.tabCount)
       #expect(saved.catalog.profiles.map(\.id) == [other])
@@ -180,14 +194,15 @@ final class DeletedProfileFilesTests {
 
   @Test func clearHistoryReachesTheOlderCopies() async throws {
     try await browse()
-    let count = file.listBackups().count
+    let copies = try olderCopies(with: Self.openPage)
     try await manager.clearClosedTabs(ofProfile: deleted)
 
     #expect(try files(with: Self.closedPage) == [])
     #expect(!FileManager.default.fileExists(atPath: file.legacySessionURL.path))
     let open = try files(with: Self.openPage)
     #expect(open.isSuperset(of: ["workspace.json", "workspace.json.backup"]))
-    #expect(open.count { $0.hasPrefix("workspace-backups/") } == count)
+    #expect(!copies.isEmpty)
+    #expect(try olderCopies(with: Self.openPage).isSuperset(of: copies))
   }
 
   @Test func clearHistorySaysWhenAnOlderCopyStays() async throws {

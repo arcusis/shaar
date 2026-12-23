@@ -384,7 +384,7 @@ class ResultFileTests(unittest.TestCase):
             pin.write_text(json.dumps({"releaseTag": TOOLCHAIN["engine"]}))
             output = root / "out/result.json"
             arguments = ["verify_shards.py", "--artifacts", str(root), "--builds", '["baseline", "candidate"]',
-                         "--shards", '[{"name": "core"}, {"name": "files"}]', "--full-run", "true",
+                         "--shards", '[{"name": "core", "scenarios": "a"}, {"name": "files", "scenarios": "b"}]', "--full-run", "true",
                          "--release", self.release, "--test-jobs", self.test_jobs, "--output", str(output)]
             environment = {"GITHUB_SHA": COMMIT, "GITHUB_RUN_ID": str(RUN), "GITHUB_RUN_ATTEMPT": "1",
                            "GITHUB_STEP_SUMMARY": ""}

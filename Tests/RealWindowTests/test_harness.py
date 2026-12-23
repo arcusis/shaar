@@ -130,6 +130,31 @@ class VerdictTests(unittest.TestCase):
                          ["popup / size: listed as a known failure but not tested"])
 
 
+class ShortReportTests(unittest.TestCase):
+    """What the page of the run shows."""
+
+    def test_it_counts_everything_and_names_only_what_failed_or_was_not_tested(self):
+        Check = evidence.Check
+        text = evidence.short_report("Merged", {
+            "core": [Check("launch", "opens", evidence.PASS), Check("popup", "size", evidence.KNOWN_FAILURE),
+                     Check("video", "plays", evidence.NOT_TESTED, "no sound"), Check("tab", "closes", evidence.PASS)],
+            "files": [Check("drop", "arrives", evidence.FAIL), Check("print", "works", evidence.UNEXPECTED_PASS)]})
+        self.assertIn("| core | 0 | 0 | 1 | 1 | 2 |", text)
+        self.assertIn("| files | 1 | 1 | 0 | 0 | 0 |", text)
+        order = [text.index(row) for row in ("| drop | arrives |", "| print | works |", "| video | plays |")]
+        self.assertEqual(order, sorted(order))
+        for shown_elsewhere in ("opens", "size", "closes"):
+            self.assertNotIn(shown_elsewhere, text)
+
+    def test_github_can_show_it_also_when_everything_fails(self):
+        checks = [evidence.Check("a case with a long name " * 4, f"a check with a long name (round {number})" * 2,
+                                 evidence.FAIL, "x" * 1000) for number in range(6000)]
+        text = evidence.short_report("Merged", {"core": checks})
+        self.assertLess(len(text.encode()), 1024 * 1024 / 2)
+        self.assertIn("| core | 6000 | 0 | 0 | 0 | 0 |", text)
+        self.assertIn("5500 more failed or were not tested.", text)
+
+
 class SiteTests(unittest.TestCase):
     def setUp(self):
         self.site = site_server.Site()
@@ -279,6 +304,37 @@ class SelectionTests(unittest.TestCase):
         for engine in (71, 72, None):
             self.assertEqual(evidence.expected_failures(record, engine), ({"pane / press": "#4127"}, {}))
         self.assertEqual(evidence.expected_failures(record, 70, release=True), ({"pane / press": "#4127"}, {}))
+
+    def verdict_of_a_full_run(self, scenarios, checks):
+        """The verify job for a 0.3.4 with one failure that belongs to the scenario "muted"."""
+        record = {"known_failures": {"popup / size": "#3949"},
+                  "only_with_scenario": {"muted": {"known_failures": {"slept / silent": "#4155"}}}}
+        with tempfile.TemporaryDirectory() as directory:
+            shard = Path(directory) / "real-window-baseline-core-10-1"
+            shard.mkdir()
+            (shard / "results.json").write_text(json.dumps({"checks": [
+                {"case": "popup", "name": "size", "status": evidence.KNOWN_FAILURE}, *checks]}), encoding="utf-8")
+            return verify_shards.verify_build(Path(directory), "baseline", ["core"], record, full_run=True,
+                                              scenarios=scenarios)[1]
+
+    def test_a_failure_of_a_scenario_that_did_not_run_is_not_missed(self):
+        self.assertEqual(self.verdict_of_a_full_run({"windows"}, []), [])
+
+    def test_a_failure_of_a_scenario_that_ran_must_be_checked(self):
+        never = ["slept / silent: listed as a known failure but never checked"]
+        failed = {"case": "slept", "name": "silent", "status": evidence.KNOWN_FAILURE}
+        self.assertEqual(self.verdict_of_a_full_run({"windows", "muted"}, []), never)
+        self.assertEqual(self.verdict_of_a_full_run({"windows", "muted"}, [failed]), [])
+
+    def test_only_scenarios_that_a_full_run_can_leave_out_have_failures_of_their_own(self):
+        for build, record in json.loads(verify_shards.BUILDS.read_text(encoding="utf-8")).items():
+            for scenario, failures in record.get("only_with_scenario", {}).items():
+                self.assertIn(scenario, {*select_runs.NEEDS_ENGINE, *select_runs.ONLY_BY_NAME})
+                source = (runner.SCENARIOS / f"{scenario}.py").read_text(encoding="utf-8")
+                for key in failures["known_failures"]:
+                    with self.subTest(build=build, check=key):
+                        self.assertIn(f'"{key.split(" / ")[0]}"', source)
+                        self.assertIn(key, evidence.expected_failures(record, None)[0])
 
     def test_the_engine_comes_from_the_tested_app(self):
         for tag, number in (("engine-157.0.8103.51-shaar.70", 70), ("engine-157.0.8103.51-shaar.7150", 71),
@@ -744,6 +800,20 @@ class SafetyTests(unittest.TestCase):
         with patch.object(install_build, "gh", fake_gh):
             self.assertEqual(install_build.newest_production_run("owner/repo"), 199)
 
+    def test_the_candidate_is_the_requested_run_or_the_recorded_one_or_the_newest(self):
+        with patch.object(install_build, "newest_production_run", return_value=199) as newest:
+            self.assertEqual(install_build.candidate_run("owner/repo", {"run": 42}, "7"), 7)
+            self.assertEqual(install_build.candidate_run("owner/repo", {"run": 42}, ""), 42)
+            newest.assert_not_called()
+            self.assertEqual(install_build.candidate_run("owner/repo", {"run": None}, ""), 199)
+
+    def test_a_job_never_chooses_the_candidate_by_itself(self):
+        environment = {**os.environ, "GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "owner/repo"}
+        done = subprocess.run([sys.executable, SCRIPTS / "install_build.py", "--build", "candidate", "--run", ""],
+                              env=environment, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("a candidate needs --run", done.stderr)
+
 
 class ToolchainReportingTests(unittest.TestCase):
     RELEASE_VTOOL = """
@@ -952,7 +1022,7 @@ TeamIdentifier=not set
             pin, summary, output = root / "pin.json", root / "summary.md", root / "result.json"
             pin.write_text(json.dumps({"releaseTag": pinned}), encoding="utf-8")
             command = ["verify_shards.py", "--artifacts", str(root / "artifacts"), "--builds", '["candidate"]',
-                       "--shards", '[{"name": "core"}]', "--output", str(output), *arguments]
+                       "--shards", '[{"name": "core", "scenarios": "launch"}]', "--output", str(output), *arguments]
             environment = {"GITHUB_SHA": "abc", "GITHUB_RUN_ID": "10", "GITHUB_RUN_ATTEMPT": "1",
                            "GITHUB_STEP_SUMMARY": str(summary)}
             with (patch.object(sys, "argv", command), patch.dict(os.environ, environment),
@@ -996,9 +1066,9 @@ TeamIdentifier=not set
             self.assertEqual(verify_shards.find_shard_result(root, "candidate", "core", single_artifact=True),
                              root / "results.json")
             self.assertIsNone(verify_shards.find_shard_result(root, "baseline", "core", single_artifact=True))
-            merged, issues = verify_shards.verify_build(
+            jobs, issues = verify_shards.verify_build(
                 root, "candidate", ["core"], {"known_failures": {}}, full_run=False, single_artifact=True)
-            self.assertEqual(len(merged), 1)
+            self.assertEqual(len(jobs["core"]), 1)
             self.assertEqual(issues, [])
 
 

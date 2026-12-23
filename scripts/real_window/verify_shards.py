@@ -7,7 +7,8 @@
 
 Each shard enforces per-shard failures and unexpected passes. On a full run, this script merges
 all shard results.json files per build and verifies that every expected shard reported and every
-failure that Tests/RealWindowTests/builds.json lists for the build and its engine was checked and failed.
+failure that Tests/RealWindowTests/builds.json lists for the build and its engine was checked and failed. A failure
+that is listed for a scenario counts only if the run had that scenario.
 
 A candidate with another engine than the branch pins says nothing about that engine. The run says so at the top,
 and it fails unless somebody chose the candidate.
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from collections.abc import Collection
 import json
 import os
 from pathlib import Path
@@ -26,7 +28,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from evidence import (FAILED_FULLSCREEN, FIRST_CLICK, KNOWN_FAILURE, NOT_TESTED, PASS, Check, expected_failures,
-                      issue_for, markdown, problems, round_n)
+                      issue_for, problems, round_n, short_report)
 from scenarios.public_sites import ENTERS, HOLDS, SITES
 from select_runs import ENGINE_PIN
 from toolchain import UNKNOWN, engine_tag, format_toolchain_lines, tested_engine
@@ -66,7 +68,7 @@ def package_of(info: dict) -> dict:
 
 
 def package_problems(infos: list[dict]) -> list[str]:
-    """Every shard installs the build by itself, and a newer one can appear in between."""
+    """Every shard installs the build by itself, so each says which one it got."""
     packages = {json.dumps(package_of(info), sort_keys=True) for info in infos}
     return ["the shards did not test the same package"] if len(packages) > 1 else []
 
@@ -172,18 +174,22 @@ def find_shard_result(artifacts: Path, build: str, shard: str, single_artifact: 
 
 def verify_build(artifacts: Path, build: str, shard_names: list[str], record: dict,
                  full_run: bool, single_artifact: bool = False,
-                 engine: int | None = None, release: bool = False) -> tuple[list[Check], list[str]]:
-    merged: list[Check] = []
+                 engine: int | None = None, release: bool = False,
+                 scenarios: Collection[str] | None = None) -> tuple[dict[str, list[Check]], list[str]]:
+    """The checks of each shard, and why they do not count as a success."""
+    jobs: dict[str, list[Check]] = {}
     missing: list[str] = []
     for shard in shard_names:
         result = find_shard_result(artifacts, build, shard, single_artifact=single_artifact)
+        jobs[shard] = load_checks(result) if result else []
         if not result:
             missing.append(f"shard {shard}: missing results.json")
-            continue
-        merged.extend(load_checks(result))
-    known = expected_failures(record, engine, release)[0] if full_run else {}
-    issues = [*missing, *problems(merged, known)]
-    return merged, issues
+    known = expected_failures(record, engine, release, scenarios)[0] if full_run else {}
+    return jobs, [*missing, *problems(all_checks(jobs), known)]
+
+
+def all_checks(jobs: dict[str, list[Check]]) -> list[Check]:
+    return [item for checks in jobs.values() for item in checks]
 
 
 def write_result(path: Path, result: dict) -> None:
@@ -205,7 +211,9 @@ def main() -> int:
     options = parser.parse_args()
 
     builds: list[str] = json.loads(options.builds)
-    shard_names = [item["name"] for item in json.loads(options.shards)]
+    shards = json.loads(options.shards)
+    shard_names = [item["name"] for item in shards]
+    scenarios = {name for item in shards for name in item["scenarios"].split(",")}
     full_run = options.full_run.lower() == "true"
     release = options.release == "true"
     records = json.loads(BUILDS.read_text(encoding="utf-8"))
@@ -221,8 +229,10 @@ def main() -> int:
         infos = build_infos(options.artifacts, build, shard_names, single_artifact=single_artifact)
         builds_info[build] = next(iter(infos), None)
         engine = tested_engine(builds_info[build])
-        merged, issues = verify_build(options.artifacts, build, shard_names, records[build], full_run,
-                                      single_artifact=single_artifact, engine=engine, release=release)
+        jobs, issues = verify_build(options.artifacts, build, shard_names, records[build], full_run,
+                                    single_artifact=single_artifact, engine=engine, release=release,
+                                    scenarios=scenarios)
+        merged = all_checks(jobs)
         excused = excused_failures(merged, records[build], engine, release)
         issues += package_problems(infos)
         if build == "candidate":
@@ -237,7 +247,7 @@ def main() -> int:
                 print(f"  - {line}")
         else:
             print(f"[{build}] All {len(merged)} merged checks across {len(shard_names)} shards gave the expected result.")
-        check_sections.append(markdown(f"Real window merged ({build})", merged))
+        check_sections.append(short_report(f"Real window merged ({build})", jobs))
 
     if options.output:
         write_result(options.output, {

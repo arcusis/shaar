@@ -29,7 +29,7 @@ from scenarios.session import (close_settings, find, nodes, open_settings, pin_t
                                reveal, tabs)
 from site_server import Handler
 from steps import Case, run_cases, wait_for_control
-from tabs import quit_app, row
+from tabs import quit_app, row, rows
 
 
 START, PLAYER = "start", "player"
@@ -108,8 +108,9 @@ def link_in_new_tab(case: Case) -> None:
     case.desktop.right_click(*center(case.browser.box(START, "link")))
     press(case.browser, "Open Link in New Tab", "AXMenuItem")
     case.check("one tab opens", bool(wait_until(lambda: len(tabs(case.browser)) == count + 1, 8)), tabs(case.browser))
-    # The page moves to the other engine while its tab is hidden, and loads there once the tab is selected.
-    press(case.browser, SITE, "AXButton")
+    # The page moves to the other engine while its tab is hidden. Its row shows the address first, then the title.
+    hidden = next(node for node in rows(case.browser) if f"Page {START}" not in node.get("label", ""))
+    case.desktop.click(*center(hidden["frame"]))
     check_engine(case, "the new tab is in the macOS web engine once it is selected", PLAYER, WEBKIT)
     case.desktop.click(*center(row(case, START)["frame"]))
     check_engine(case, "the first tab stays in Chromium", START, CHROMIUM)

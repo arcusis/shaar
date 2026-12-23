@@ -39,6 +39,21 @@ struct SnapshotSaveSchedulerTests {
     #expect(await eventually { FileManager.default.fileExists(atPath: url.path) })
   }
 
+  @Test func changesThatNeverPauseAreStillWritten() async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let scheduler = SnapshotSaveScheduler(
+      deferredDelay: .seconds(60), maximumDelay: .milliseconds(50))
+    var changes = 0
+    let written = await eventually {
+      changes += 1
+      scheduler.schedule({ try Data("change".utf8).write(to: url) }, completion: { _ in })
+      return FileManager.default.fileExists(atPath: url.path)
+    }
+    #expect(written)
+    #expect(changes > 1)
+  }
+
   @Test func flushNeverRepeatsAWriteThatAlreadyRan() async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }

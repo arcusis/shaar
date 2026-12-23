@@ -7,17 +7,25 @@ import Foundation
 /// Serializes writes off the main thread and replaces snapshots that have not started yet.
 ///
 /// Each write flushes to the storage device, which takes milliseconds, so ordinary changes never
-/// wait for it. Deferred changes, such as rapid Space switches, also coalesce.
+/// wait for it. Deferred changes, such as rapid Space switches, also coalesce, but changes that
+/// never pause are still written once per `maximumDelay`.
 @MainActor
 final class SnapshotSaveScheduler {
   private let queue = DispatchQueue(label: "browser.snapshot.persistence", qos: .utility)
   private let deferredDelay: DispatchTimeInterval
+  private let maximumDelay: DispatchTimeInterval
+  /// When the oldest deferred change must be written, however many changes follow it.
+  private var deadline: DispatchTime?
   private var pending: DispatchWorkItem?
   private var pendingWrite: SnapshotWrite?
   private var generation = 0
 
-  init(deferredDelay: DispatchTimeInterval = .milliseconds(250)) {
+  init(
+    deferredDelay: DispatchTimeInterval = .milliseconds(250),
+    maximumDelay: DispatchTimeInterval = .seconds(2)
+  ) {
     self.deferredDelay = deferredDelay
+    self.maximumDelay = maximumDelay
   }
 
   func schedule(
@@ -33,13 +41,18 @@ final class SnapshotSaveScheduler {
       guard let self, self.generation == current else { return }
       self.pending = nil
       self.pendingWrite = nil
+      self.deadline = nil
       completion(failure)
     }
     pending = item
     pendingWrite = snapshotWrite
-    if deferred {
-      queue.asyncAfter(deadline: .now() + deferredDelay, execute: item)
+    let now = DispatchTime.now()
+    let latest = deadline ?? now + maximumDelay
+    if deferred, now < latest {
+      deadline = latest
+      queue.asyncAfter(deadline: min(now + deferredDelay, latest), execute: item)
     } else {
+      deadline = nil
       queue.async(execute: item)
     }
   }
@@ -66,6 +79,7 @@ final class SnapshotSaveScheduler {
     pending?.cancel()
     pending = nil
     self.pendingWrite = nil
+    deadline = nil
     try queue.sync { try pendingWrite.run() }
   }
 
@@ -73,6 +87,7 @@ final class SnapshotSaveScheduler {
     pending?.cancel()
     pending = nil
     pendingWrite = nil
+    deadline = nil
     generation += 1
     try queue.sync(execute: write)
   }

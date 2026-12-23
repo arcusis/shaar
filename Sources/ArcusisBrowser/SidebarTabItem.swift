@@ -74,6 +74,7 @@ private struct SidebarTabItemContent: View, Equatable {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
   @Environment(\.sidebarWork) private var work
+  @Environment(\.sidebarPointer) private var pointer
   @State private var isHovered = false
 
   nonisolated static func == (old: Self, new: Self) -> Bool {
@@ -137,6 +138,15 @@ private struct SidebarTabItemContent: View, Equatable {
     )
   }
 
+  private func pointerMoved(inside: Bool) {
+    isHovered = inside
+    if inside {
+      pointer?.enter(model.tab.id) { [isHovered = $isHovered] in isHovered.wrappedValue = false }
+    } else {
+      pointer?.leave(model.tab.id)
+    }
+  }
+
   private func tabRow(_ tab: BrowserTab) -> some View {
     SidebarTabRow(
       tabID: tab.id,
@@ -149,7 +159,7 @@ private struct SidebarTabItemContent: View, Equatable {
       isSleeping: isSleeping,
       onSelect: { store.perform(.tab(space: model.spaceID, tab: tab.id)) },
       onClose: { store.closeTab(tab.id) },
-      onHoverChanged: { isHovered = $0 }
+      onHoverChanged: pointerMoved
     )
     .sidebarPageMotion(id: tab.id, reduceMotion: sidebarReduceMotion)
     .draggable(store.beginTabDrag(tab.id, spaceID: model.spaceID, fromSplitPane: false))

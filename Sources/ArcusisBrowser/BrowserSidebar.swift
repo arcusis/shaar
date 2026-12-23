@@ -52,6 +52,7 @@ struct BrowserSidebar: View {
   @State private var folderDraft: SidebarFolderDraft?
   @State private var folderDrafts = SidebarFolderDrafts()
   @State private var scrollPlaces = SidebarScrollPlaces()
+  @State private var pointer = SidebarPointer()
   let previewRecentDownloads: [BrowserDownload]?
 
   private var sidebarReduceMotion: Bool {
@@ -215,6 +216,7 @@ struct BrowserSidebar: View {
     .accessibilityElement(children: .contain)
     .accessibilityLabel(Self.accessibilityGroupLabel())
     .environment(\.sidebarMotionNamespace, sidebarMotionNamespace)
+    .environment(\.sidebarPointer, pointer)
     .animation(sidebarMotion, value: sidebarLayoutKey)
     .buttonStyle(.plain)
     .padding(.horizontal, 10)

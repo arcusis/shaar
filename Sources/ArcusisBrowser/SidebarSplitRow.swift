@@ -61,6 +61,7 @@ struct SidebarSplitRow: View {
   var onStackDrag: (() -> SidebarTransfer)? = nil
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
+  @Environment(\.sidebarPointer) private var pointer
   @State private var hoveredID: UUID?
 
   var body: some View {
@@ -133,6 +134,13 @@ struct SidebarSplitRow: View {
     }
     .onHover { inside in
       hoveredID = hoveredID.updatingTarget(segment.id, isActive: inside)
+      if inside {
+        pointer?.enter(segment.id) { [id = segment.id, hoveredID = $hoveredID] in
+          hoveredID.wrappedValue = hoveredID.wrappedValue.updatingTarget(id, isActive: false)
+        }
+      } else {
+        pointer?.leave(segment.id)
+      }
     }
     .help(agent ?? segment.title)
     .accessibilityElement(children: .combine)

@@ -19,6 +19,7 @@ from desktop import center, wait_until
 from evidence import Evidence
 from scenarios.long_sidebar import look_at, name_of, start_with, switch_to
 from steps import Case, run_cases
+from tabs import CLOSE_BUTTON
 
 
 HOME, FAR = "Personal", "Garden"
@@ -170,6 +171,36 @@ def drop_after_the_space_changed(change: Callable[[Case, tuple[float, float]], N
     return action
 
 
+def pointed(case: Case) -> list[str]:
+    """The rows in view that show their close button, which only a row under the pointer does."""
+    area = look_at(case).frame
+    return [node["identifier"] for node in case.browser.elements(CLOSE_BUTTON)
+            if "frame" in node and area["x"] <= node["frame"]["x"] < area["x"] + area["width"]]
+
+
+def pointer_over_moving_lists(case: Case) -> None:
+    """The list moves away under a pointer that rests, and then the pointer goes to another row."""
+    start_with(case, COUNT, SELECTED, mixed=True)
+    row, other = place(case, 12), place(case, FIRST_TODAY)
+    case.desktop.move(*row)
+    time.sleep(0.5)
+    if not pointed(case):
+        raise BrowserError("The row under the pointer shows no close button")
+    for step, action in {
+            "after the Space changed": lambda: case.desktop.key("]", "ctrl+alt"),
+            "back in the first Space": lambda: case.desktop.key("[", "ctrl+alt"),
+            "after fast scrolling": lambda: case.desktop.scroll(*other, -2000)}.items():
+        action()
+        time.sleep(1)
+        case.desktop.move(*other)
+        time.sleep(0.5)
+        case.look(step.replace(" ", "-"))
+        found = pointed(case)
+        case.check(f"at most one row looks pointed at {step}", len(found) <= 1, found)
+        case.desktop.move(*row)
+        time.sleep(0.5)
+
+
 def tidy_and_clear(case: Case) -> None:
     """After the list was gone and built again, because its questions belong to it."""
     start_with(case, COUNT, SELECTED, mixed=True)
@@ -199,4 +230,5 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "a drop on a far dot": drop_on_a_far_dot,
         "the keyboard changes the Space while a tab is held": drop_after_the_space_changed(with_the_keyboard),
         "a swipe changes the Space while a tab is held": drop_after_the_space_changed(with_two_fingers),
+        "the pointer over lists that move": pointer_over_moving_lists,
         "Tidy and Clear": tidy_and_clear})

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<!-- A bar that stays at the top and a list that opens under the mouse, for the clicks of AI agents. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Agent bars</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; height: 4000px; background: rgb(240, 226, 214); font: 20px/28px system-ui; }
+  #bar { position: fixed; inset: 0 0 auto; height: 80px; z-index: 1; background: rgb(120, 90, 60); color: white; }
+  #below, #cities { position: absolute; left: 24px; top: 1500px; }
+  #cities { top: 1700px; width: 200px; height: 40px; }
+  #list { position: absolute; inset: 0; height: 120px; background: white; }
+</style>
+<div id="bar">Always at the top</div>
+<button id="below">Under the bar</button>
+<div id="cities" onmouseover="list.hidden = false"><button id="city">Choose a city</button><div id="list" hidden>Haifa and Eilat</div></div>
+<script src="/report.js"></script>
+</html>

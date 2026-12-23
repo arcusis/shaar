@@ -39,6 +39,10 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 - `fill`, `choose`, `type` and `press` compare the element with the focus to the one that was named, because some pages move the focus on. Scripts do not know the numbers of the engine, so tag, id, name, type and value are compared, and then the element with the focus in the accessibility tree, because two fields can look the same.
 - A pressed mouse button is always released, also when the agent hangs up.
 
+## Real windows
+
+The unit tests use a stand-in for the engine. The scenario `agent_pages` asks the real one, see [[Real_Window_Tests]]. It has not run yet. It needs the commands for tabs and for scripts.
+
 ## Limits
 
 - The engine passes on an alert or a question only from the tab in front. In a tab behind an alert is closed and a question gets a no at once, and nobody hears of it, neither the agent nor the user. The question whether to leave a page is not affected.

@@ -110,7 +110,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `page_menu` | #4076 | The menu of a page lists View Page Source, and View Frame Source inside a frame. |
 | `bluetooth_question` | #3983 | macOS asks for Bluetooth while a page loads. |
 | `passkey_window` | #296 | 0.3.4 has not been measured. In the app of `production`, a page that asks for a passkey opens a window that names the site, and Cancel or Escape closes it and tells the page no (run 51221090329). No passkey is made or used. The hosted Mac has no Bluetooth, so the QR code for a phone is not tested, and `not_tested.json` names that check. |
-| `start_inherited` | #3999 | Every way to start works, but the app keeps the sockets that it inherited from the program that started it. |
+| `start_inherited` | #3999 | Every way to start works, also when the program that starts the app leaves a pipe, a file or sockets open in it. |
 | `clear_history` | #4121 | Settings says that the history could not be cleared, and the Library still lists every page. The local file of the second case does not open (#4030). |
 | `clear_site_data` | #4122 | Without an open page, Settings says that the cache and the site data could not be cleared. What a new tab finds afterwards has not been measured yet. |
 | `long_history` | none yet | The search in the Library finds only loaded pages, and Load more ends with an error. No file keeps the closed tabs, and Clear History leaves Recently Closed as it was. Read in the code, not run yet. |

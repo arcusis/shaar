@@ -14,8 +14,6 @@
       "fullscreen whole-page / still fullscreen after 5 seconds (site button)": "#3955",
       "fullscreen own-picture-in-picture-handler / still fullscreen after 5 seconds (escape)": "#3955",
       "fullscreen own-picture-in-picture-handler / still fullscreen after 5 seconds (site button)": "#3955",
-      "start with sockets / the other end sees that standard input and output is closed": "#3999",
-      "start with sockets / the other end sees that a socket with a higher number is closed": "#3999",
       "popup with a position / the popup page has the size it asked for": "#3949",
       "popup with a position / the popup is where the page asked": "#3949",
       "popup with a size / the popup page has the size it asked for": "#3949",

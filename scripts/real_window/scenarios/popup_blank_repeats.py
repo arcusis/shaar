@@ -19,6 +19,7 @@ from browser import Browser, BrowserError
 from desktop import DesktopError, center, near_colour, overlap, wait_until
 from evidence import Evidence
 from scenarios.fullscreen import COLOUR_TOLERANCE, is_clip
+from site_server import in_page_order
 
 
 OPENER_PAGE = "windows"
@@ -58,11 +59,6 @@ def sample_points(frame: dict) -> list[tuple[float, float]]:
         (cx, frame["y"] + frame["height"] * 0.65),
         (cx, frame["y"] + frame["height"] * 0.90),
     ]
-
-
-def in_page_order(events: list[dict]) -> list[dict]:
-    """Reports in the order the page made them; two requests can overtake each other on the way."""
-    return sorted(events, key=lambda item: item.get("at", 0))
 
 
 def hidden_after_visible(events: list[dict]) -> list[dict]:

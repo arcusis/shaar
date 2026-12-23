@@ -143,6 +143,13 @@ class SiteTests(unittest.TestCase):
         self.assertIsNone(self.site.wait("player", "click", since=time.monotonic(), timeout=0.1))
         self.assertEqual(self.site.events("other"), [])
 
+    def test_reports_that_arrive_the_other_way_round_keep_the_order_of_the_page(self):
+        for at, fullscreen in ((20.066, None), (20.0, "player")):
+            self.site.receive({"page": "player", "event": "fullscreenchange", "at": at,
+                               "state": {"fullscreen": fullscreen}})
+        self.assertEqual(self.site.wait("player", "fullscreenchange")["state"]["fullscreen"], "player")
+        self.assertEqual([item["at"] for item in self.site.events("player")], [20.0, 20.066])
+
     def test_reset_clears_traffic_and_restores_handler(self):
         body = json.dumps({"page": "player", "event": "click", "data": {}, "state": {}}).encode()
         urlopen(Request(self.site.origin + "/report", body)).close()

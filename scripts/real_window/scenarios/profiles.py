@@ -2,23 +2,44 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""First-run setup by mouse, then a second profile and Spaces that keep their sign-ins apart."""
+"""First-run setup by mouse, then a second profile and Spaces that keep their sign-ins apart.
+
+At last a profile is deleted, with a page that would ask before it closes. A word that stands only in the addresses and
+titles of its pages must be in no file afterwards. In 0.3.4 the older copies of the windows keep it, and an open Mini
+window keeps the whole profile.
+"""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from pathlib import Path
+import tempfile
 import time
 
-from browser import Browser
+from browser import Browser, BrowserError
 from desktop import wait_until
 from evidence import Evidence
+from saved_data import files_with, read_json
 from site_server import Handler
+from scenarios.ai_agents import page_texts
+from scenarios.close_window_question import QUESTION, write
+from scenarios.dialogs import PromptCase
+from scenarios.links_and_mini_windows import open_link
+from scenarios.open_from_other_apps import mini_windows
 from scenarios.session import (AccountHandler, Steps, close_settings, find, is_user, open_account, open_settings,
-                               press, sign_in, text_of)
+                               press, press_in_settings, sign_in, text_of)
+from steps import Case, run_cases
+from tabs import quit_app
 
 
 FIRST_SPACE, SECOND_SPACE, SHARED_SPACE = "Reading", "Office", "Errands"
 SECOND_PROFILE = "Second person"
 HEADER = "sidebar-space-header-menu"
+REMOVE_SPACES = "Remove Spaces and close their tabs"  # Moved ones would open their pages again, in the other profile.
+WORD = "marbletern"
+# Where an app keeps its files. The rest of the Library belongs to others, and macOS asks before it lets anyone in.
+LIBRARY = ("Application Support/Arcusis Browser", "Caches", "Cookies", "HTTPStorages", "Logs", "Preferences",
+           "Saved Application State", "WebKit")
 
 
 def replace_text(browser: Browser, text: str) -> None:
@@ -149,6 +170,97 @@ def after_relaunch(steps: Steps) -> None:
         steps.check(f"after a relaunch \u201c{space}\u201d is signed in as {user}", is_user(state, user), state)
 
 
+# Deleting a profile
+
+def delete_in_settings(case: Case, name: str = "") -> None:
+    """Deletes the profile that Settings shows, with its Spaces, up to the last click. With a name, only this one."""
+    press_in_settings(case.browser, "settings.deleteProfile")
+    press(case.browser, "Move Spaces", "AXPopUpButton")
+    press(case.browser, REMOVE_SPACES, "AXMenuItem")
+    case.look("question")
+    if name and f"Delete {name}?" not in page_texts(case):
+        raise BrowserError(f"Settings would not delete {name}")
+    press(case.browser, "Delete", "AXButton")
+
+
+def files_of_pages(since: float) -> list[str]:
+    places = [Path.home() / "Library" / name for name in LIBRARY] + [Path(tempfile.gettempdir())]
+    return [str(path) for place in places for path in files_with(WORD, place, since)]
+
+
+def fill_profile(case: PromptCase, mini: bool) -> None:
+    """A closed tab, an open one, one that asks before it closes, and maybe a Mini window, all in the second profile."""
+    closed, kept, draft = (f"{WORD}-{name}" for name in ("closed", "open", "draft"))
+    case.browser.open(f"/titled.html?name={closed}", closed)
+    case.browser.close_tab()
+    case.browser.open(f"/titled.html?name={kept}", kept)
+    time.sleep(3)  # A copy of the windows is saved when there are more tabs than two seconds ago.
+    case.browser.open(f"/leave.html?name={draft}&title=Page%20{draft}", draft)
+    write(case, draft)
+    window = case.browser.window()["id"]
+    if mini:
+        started = open_link(case, f"{WORD}-mini")
+        if not case.site.wait(f"{WORD}-mini", "load", since=started, timeout=20) or not wait_until(
+                lambda: mini_windows(case), 10):
+            raise BrowserError("The link opened no Mini window")
+        case.browser.bring_window_forward(window)
+
+
+def wait_for_deletion(case: Case, seconds: float = 30) -> tuple[bool, bool]:
+    """Whether the sheet in Settings closes, and whether a page asks meanwhile or shortly after."""
+    asked = False
+
+    def ended() -> bool:
+        nonlocal asked
+        texts = page_texts(case)
+        asked = asked or QUESTION in texts
+        return not texts & {"Delete", "Deleting\u2026"}
+
+    done = bool(wait_until(ended, seconds, 0.2))
+    return done, asked or bool(wait_until(lambda: QUESTION in page_texts(case), 3, 0.2))
+
+
+def profile_names(case: Case) -> list[str]:
+    workspace = read_json(case.browser.data_directories()[0] / "workspace.json")
+    return [profile["name"] for profile in workspace["catalog"]["profiles"]]
+
+
+def deleted_profile(mini: bool) -> Callable[[PromptCase], None]:
+    def action(case: PromptCase) -> None:
+        since = time.time()
+        case.browser.start_clean()
+        create_profile(case)
+        create_space(case, SECOND_SPACE, SECOND_PROFILE)
+        fill_profile(case, mini)
+        case.look("before")
+        before = files_of_pages(since)
+        case.save("files-before.json", before)
+        if not case.check("control: older copies of the windows and the engine have pages of the profile",
+                          all(any(part in path for path in before) for part in ("/workspace-backups/", "/Chromium/")),
+                          before):
+            return
+        open_settings(case.browser, "profiles")
+        press(case.browser, SECOND_PROFILE)
+        delete_in_settings(case, SECOND_PROFILE)
+        done, asked = wait_for_deletion(case)
+        case.look("deleted")
+        case.check("no page asks whether to leave", not asked)
+        names = profile_names(case)
+        if not case.check("the profile is gone", done and SECOND_PROFILE not in names,
+                          {"the sheet closed": done, "profiles": names}):
+            return
+        if mini:
+            case.check("its Mini window closes", wait_until(lambda: not mini_windows(case), 5))
+        close_settings(case.browser)
+        time.sleep(12)  # For ten seconds Shaar deletes what the engine writes once more.
+        while_running = files_of_pages(since)
+        quit_app(case)
+        left = files_of_pages(since)
+        case.check("no file has anything of its pages", not while_running and not left,
+                   {"while Shaar runs": while_running, "after it quit": left})
+    return action
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     browser.site.RequestHandlerClass = AccountHandler
     try:
@@ -159,3 +271,5 @@ def run(browser: Browser, evidence: Evidence) -> None:
         after_relaunch(steps)
     finally:
         browser.site.RequestHandlerClass = Handler
+    run_cases(browser, evidence, {"a deleted profile": deleted_profile(mini=False),
+                                  "a deleted profile with a Mini window": deleted_profile(mini=True)}, PromptCase)

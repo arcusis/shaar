@@ -12,6 +12,7 @@ and the settings of the runner's own programs must stay as they were.
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -20,7 +21,9 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 
+from agent_tool import AgentTool
 from browser import Browser, BrowserError
 from desktop import wait_until
 from evidence import Evidence
@@ -38,7 +41,7 @@ ENGLISH = ("Let AI agents use Shaar", "AI programs", "Not connected", "Connect")
 HEBREW = ("לאפשר לסוכני AI להשתמש ב-Shaar", "תוכנות AI", "לא מחוברת", "חיבור")
 ISOLATES = dict.fromkeys(map(ord, "\u2066\u2067\u2068\u2069"))
 NAMES = ("heron", "ibis")
-SWITCHED_OFF = 3  # The tool's exit code when nobody answers it.
+SWITCHED_OFF = 3  # The tool's exit code when nobody answers it, or when the switch goes off meanwhile.
 OF_THE_RUNNER = (".agents", ".claude", ".claude.json", ".codex", ".cursor", ".gemini")
 
 CLAUDE_RULES = """{
@@ -211,6 +214,17 @@ def check_switch(case: Case, shot: str, on: bool) -> None:
                wait_until(answers, 8, 0.5), told)
 
 
+def switch_off_while_waiting(case: Case, tab: str) -> None:
+    with ThreadPoolExecutor() as pool:
+        waiting = pool.submit(ask, case.browser, "console", "--tab", tab, "--contains", "never written",
+                              "--wait", "30000")
+        time.sleep(2)  # It waits before the switch goes off.
+        press(case.browser, SWITCH, "AXCheckBox", "AXSwitch")
+        told = waiting.result()
+    case.check("who waits is told that the user switched AI control off",
+               told["code"] == SWITCHED_OFF and told["problem"].startswith("switchedOff:"), told)
+
+
 def the_switch(case: Case, programs: Programs) -> None:
     start(case, programs)
     open_tabs(case, NAMES)
@@ -220,7 +234,7 @@ def the_switch(case: Case, programs: Programs) -> None:
     check_switch(case, "on", True)
     warned = [text for text in page_texts(case) if text.startswith(NOT_LISTENING)]
     case.check("the page does not warn that agents cannot reach Shaar", not warned, warned)
-    press(case.browser, SWITCH, "AXCheckBox", "AXSwitch")
+    switch_off_while_waiting(case, AgentTool(case.browser).tab(NAMES[0]))
     check_switch(case, "off again", False)
     close_settings(case.browser)
 

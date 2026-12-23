@@ -79,7 +79,9 @@ def picture_size(answer: dict) -> tuple[int, int]:
 
 def reading(case: Case, page: Page) -> None:
     outline = page.ask("snapshot")["snapshot"]
-    case.path("outline.txt").write_text(outline, encoding="utf-8")
+    path = case.path("outline.txt")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(outline, encoding="utf-8")
     for name in ("Send letter", "Mail", "Size", "Remember me", "our very long terms", "Inner button"):
         case.check(f"the snapshot has {name}", name in outline, outline)
     case.check("the text has the words of the page", "Please read these words" in str(page.ask("text")))

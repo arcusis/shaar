@@ -75,7 +75,7 @@ class ScenarioListTests(unittest.TestCase):
         shards = select_runs.shards_for([], available)
         names = [item["name"] for item in shards]
         self.assertEqual(names, ["core", "prompts", "state", "updates", "files", "opening", "windows", "tabs",
-                                 "panels", "keyboard", "temporary_pages", "setup", "private_commands",
+                                 "panels", "keyboard", "temporary_pages", "setup", "calls", "private_commands",
                                  "engine", "page_requests", "muted_tabs", "floating_video", "departures", "fullscreen_rounds",
                                  "own_fullscreen_window", "space_that_closes", "video_space_order", "loop_restart",
                                  "intermittent", "popup_blank_repeats", "panel_click_rounds"])
@@ -93,7 +93,8 @@ class ScenarioListTests(unittest.TestCase):
         available = set(runner.available_scenarios()) - select_runs.ONLY_BY_NAME
         waiting = set(select_runs.NEEDS_ENGINE)
         self.assertLessEqual(waiting, available)
-        for engine, left_out in ((None, waiting), (70, waiting), (71, {"certificate_choice", "muted_tabs"}), (72, set())):
+        needs_72 = {"certificate_choice", "muted_tabs", "call_with_sharing"}
+        for engine, left_out in ((None, waiting), (70, waiting), (71, needs_72), (72, set())):
             with self.subTest(engine=engine):
                 chosen = select_runs.default_scenarios(available, engine)
                 self.assertEqual(available - set(chosen), left_out)

@@ -3389,11 +3389,13 @@ static void ProbeCancelNativeHold(ARCShaarRuntime *runtime, NSString *tabID,
 @end
 
 @interface ARCShaarRuntime (QuitFailSafeProbe)
-- (void)armQuitFailSafe;
+- (void)startQuitFailSafe;
 @end
 
 @interface ARCQuitFailSafeRuntime : ARCShaarRuntime
-@property(nonatomic, readonly) NSMutableArray<dispatch_block_t> *timers;
+@property(nonatomic) NSTimeInterval now;
+/// The checks that wait, each with the time at which it is due.
+@property(nonatomic, readonly) NSMutableArray<NSDictionary *> *timers;
 @property(nonatomic, readonly) NSUInteger endCount;
 @end
 
@@ -3402,7 +3404,9 @@ static void ProbeCancelNativeHold(ARCShaarRuntime *runtime, NSString *tabID,
   if ((self = [super init])) _timers = [NSMutableArray array];
   return self;
 }
-- (void)afterQuitDelay:(dispatch_block_t)check { [_timers addObject:check]; }
+- (void)after:(NSTimeInterval)delay run:(dispatch_block_t)check {
+  [_timers addObject:@{@"due": @(_now + delay), @"check": check}];
+}
 - (void)endStalledQuit { _endCount += 1; }
 - (BOOL)shaarSubmit:(shaar_operation)operation profileID:(NSString *)profileID
               tabID:(NSString *)tabID payload:(NSDictionary *)payload
@@ -3411,22 +3415,32 @@ static void ProbeCancelNativeHold(ARCShaarRuntime *runtime, NSString *tabID,
 }
 @end
 
-static NSString *const kQuitProbeTab = @"OWNED-TAB";
 static NSString *const kQuitProbeProfile = @"OWNED-PROFILE";
 static NSString *const kQuitProbeWindow = @"OWNED-WINDOW";
 
 @implementation ARCQuitFailSafeProbe {
   ARCQuitFailSafeRuntime *_runtime;
+  NSMutableArray<NSString *> *_tabIDs;
 }
 
-- (instancetype)init {
+- (instancetype)initWithPages:(NSUInteger)pages {
   if (!(self = [super init])) return nil;
   _runtime = [ARCQuitFailSafeRuntime new];
   _runtime.onJavaScriptDialogRequest = ^(NSDictionary *request) {};
-  [self setObject:[@{kQuitProbeTab: [NSValue valueWithPointer:(void *)1]} mutableCopy]
-             ivar:"_shaarTabs"];
-  [self setObject:[@{kQuitProbeTab: kQuitProbeProfile} mutableCopy] ivar:"_shaarTabProfiles"];
-  [self setObject:[@{kQuitProbeTab: kQuitProbeWindow} mutableCopy] ivar:"_shaarTabWindows"];
+  _tabIDs = [NSMutableArray array];
+  NSMutableDictionary *tabs = [NSMutableDictionary dictionary];
+  NSMutableDictionary *profiles = [NSMutableDictionary dictionary];
+  NSMutableDictionary *windows = [NSMutableDictionary dictionary];
+  for (NSUInteger page = 0; page < pages; page++) {
+    NSString *tabID = NSUUID.UUID.UUIDString;
+    [_tabIDs addObject:tabID];
+    tabs[tabID] = [NSValue valueWithPointer:(void *)1];
+    profiles[tabID] = kQuitProbeProfile;
+    windows[tabID] = kQuitProbeWindow;
+  }
+  [self setObject:tabs ivar:"_shaarTabs"];
+  [self setObject:profiles ivar:"_shaarTabProfiles"];
+  [self setObject:windows ivar:"_shaarTabWindows"];
   [self setObject:[NSMutableDictionary dictionary] ivar:"_shaarJavaScriptDialogRequests"];
   [self setObject:[NSMutableSet set] ivar:"_shaarBeforeUnloadRequests"];
   auto address = static_cast<uint8_t *>((__bridge void *)_runtime);
@@ -3445,12 +3459,13 @@ static NSString *const kQuitProbeWindow = @"OWNED-WINDOW";
 
 - (void)sendKind:(shaar_event_kind)kind payload:(NSDictionary *)payload {
   NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+  NSString *tabID = _tabIDs.firstObject ?: @"";
   shaar_event event = {};
   event.size = sizeof(event);
   event.kind = kind;
   event.profile_id = {kQuitProbeProfile.UTF8String, kQuitProbeProfile.length};
   event.window_id = {kQuitProbeWindow.UTF8String, kQuitProbeWindow.length};
-  event.tab_id = {kQuitProbeTab.UTF8String, kQuitProbeTab.length};
+  event.tab_id = {tabID.UTF8String, tabID.length};
   event.payload_json = {(const char *)data.bytes, data.length};
   [_runtime receiveEvent:&event];
 }
@@ -3459,7 +3474,7 @@ static NSString *const kQuitProbeWindow = @"OWNED-WINDOW";
 
 - (void)quit {
   [self sendKind:SHAAR_EVENT_ENGINE payload:@{@"kind": @"engine.quitRequested"}];
-  [_runtime armQuitFailSafe];
+  [_runtime startQuitFailSafe];
 }
 
 - (void)askToLeave:(NSString *)question {
@@ -3479,19 +3494,20 @@ static NSString *const kQuitProbeWindow = @"OWNED-WINDOW";
 
 - (void)endTab {
   [self sendKind:SHAAR_EVENT_TAB payload:@{@"kind": @"closed"}];
+  [_tabIDs removeObjectAtIndex:0];
 }
 
 - (void)cancelQuit {
   [self sendKind:SHAAR_EVENT_ENGINE payload:@{@"kind": @"engine.quitCancelled"}];
 }
 
-- (void)passTime { [self holdTimers](); }
-
-- (void (^)(void))holdTimers {
-  NSArray<dispatch_block_t> *due = [_runtime.timers copy];
-  [_runtime.timers removeAllObjects];
-  return ^{
-    for (dispatch_block_t check in due) check();
-  };
+- (void)passSeconds:(NSTimeInterval)seconds {
+  _runtime.now += seconds;
+  for (NSDictionary *timer in [_runtime.timers copy]) {
+    if ([timer[@"due"] doubleValue] > _runtime.now) continue;
+    [_runtime.timers removeObject:timer];
+    dispatch_block_t check = timer[@"check"];
+    check();
+  }
 }
 @end

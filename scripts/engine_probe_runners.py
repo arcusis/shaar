@@ -173,6 +173,7 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
     ProbeRunner(
         "fullscreen", "test-fullscreen.py", 240,
         (f"{PROBES}/FullscreenProbe.swift", f"{PROBES}/FullscreenTransitionProbe.swift",
+         f"{PROBES}/FullscreenPrivateWindowCases.swift",
          f"{PROBES}/SimulatedFullscreenWindow.swift", f"{PROBES}/HiddenWindowOrderGuard.swift",
          "Sources/ArcusisBrowser/HTMLFullscreenPresentation.swift",
          "Sources/ArcusisBrowser/HTMLFullscreenWindowController.swift",

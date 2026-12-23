@@ -122,6 +122,7 @@ class RunnerSelectionTests(unittest.TestCase):
             "ThirdParty/ChromiumEngine/devtools-frontend/front_end/panels/shaar/server-log/"
             "server-log.ts": ["server-log"],
             "Sources/ArcusisBrowser/HTMLFullscreenPresentation.swift": ["fullscreen"],
+            "Sources/ShaarVerification/FullscreenPrivateWindowCases.swift": ["fullscreen"],
             "Sources/ArcusisBrowser/BrowserEngineMedia.swift": ["fullscreen"],
         }
         for path, expected in cases.items():

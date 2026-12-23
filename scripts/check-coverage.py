@@ -61,6 +61,8 @@ UNIT_COVERAGE_EXCLUDES = {
     # Fullscreen during a native transition needs a staged engine and a window whose AppKit state
     # the probe replaces.
     ("ShaarVerification", "FullscreenTransitionProbe.swift"),
+    # The second file of FullscreenTransitionProbe.
+    ("ShaarVerification", "FullscreenPrivateWindowCases.swift"),
     ("ShaarVerification", "SimulatedFullscreenWindow.swift"),
     # The screen-sharing picker and unrouted-cancel proof needs a staged engine (ABI minor 22).
     ("ShaarVerification", "PlatformPromptProbe.swift"),

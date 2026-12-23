@@ -4,6 +4,7 @@
 
 """Tests for the scenarios of the macOS web engine (#4096), and that nothing is deleted outside a runner."""
 
+from http.client import HTTPConnection
 import itertools
 import json
 import os
@@ -196,6 +197,12 @@ class PageEngineTests(unittest.TestCase):
             with urlopen(f"{site.origin}/redirect?{urlencode({'to': page})}", timeout=5) as answer:
                 self.assertEqual(answer.url, page)
                 self.assertIn(b"/report.js", answer.read())
+            connection = HTTPConnection("127.0.0.1", site.server_port, timeout=5)
+            self.addCleanup(connection.close)
+            connection.request("GET", "/redirect?" + urlencode({"to": f"{page}\r\nX-Added: yes"}))
+            answer = connection.getresponse()
+            self.assertEqual(answer.status, 302)
+            self.assertIsNone(answer.getheader("X-Added"), "a line break in the address adds no header")
         finally:
             site.shutdown()
             site.server_close()

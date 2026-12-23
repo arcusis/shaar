@@ -44,7 +44,7 @@ class RedirectHandler(Handler):
         if urlsplit(self.path).path != "/redirect":
             return super().do_GET()
         self.send_response(302)
-        self.send_header("Location", self.query()["to"])
+        self.send_header("Location", self.query()["to"].replace("\r", "").replace("\n", ""))
         self.send_header("Content-Length", "0")
         self.end_headers()
 

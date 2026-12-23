@@ -29,6 +29,9 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
 - `popup_blank_repeats`: one scenario with 100 popups
 - `panel_click_rounds`: a measurement that runs only when it is named
+- `webkit_change`: `webkit_failed_pages`, `webkit_engine_change`
+- `webkit_pages`: one scenario, because each of its cases starts with a new profile
+- `webkit_video`: `webkit_protected_video`, `webkit_public_sites`, `webkit_public_music`. They run only when they are named, because they need public servers that others run
 
 Each shard installs the app into `/Applications`, then `scripts/real_window/run.py` runs its scenarios. Each scenario starts with a reset loopback server, a deleted profile and the first-run window. After the macOS jobs finish, an Ubuntu `verify` job (`scripts/real_window/verify_shards.py`) downloads all shard artifacts and checks merged completeness across every build.
 
@@ -47,11 +50,11 @@ The candidate can have another engine than the branch pins, for example in a pul
 
 Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.py` names that engine. A run of all scenarios leaves them out, and says so in a notice, until `ThirdParty/ChromiumEngine/pin.json` pins it. From then on they run without another change. A scenario that you name, or that a pull request changes alone, always runs, and a release run leaves out none. Before you pin the engine, run them against the last release and add what it fails to `builds.json`.
 
-`ONLY_BY_NAME` in `select_runs.py` names the scenarios that measure how often something rare happens. No run of all scenarios has them, also no release run.
+`ONLY_BY_NAME` in `select_runs.py` names the scenarios that measure how often something rare happens, and those that need public servers of others. No run of all scenarios has them, also no release run.
 
-A full run of both builds has 44 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
+A full run of both builds has 48 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
 
-The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions.
+The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions. A single case called from a Python shell refuses too: files outside a run's own folder, such as those in Downloads, are deleted only through `desktop.remove`, and a unit test finds every other call that deletes.
 
 ## What is real
 
@@ -121,10 +124,13 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `video_space_order` | #4111 | The floating video is never drawn on another app's fullscreen Space. When that Space exists before the video opens, the controls are missing too. |
 | `loop_restart` | #4135 | On another Space the floating video is never drawn (#4111). No video opened in 5 of 80 rounds. The candidate with engine 70 failed in 2 of 80. |
 | `jumping_clip` | #4135 | No video opens while the clip jumps, in 4 of 4 rounds. With engine 70 it is the same. With a test build of engine 71 the video opened in 4 of 4. |
+| `webkit_protected_video` | #4096 | Settings has no "Your sites" section, so every case stops there. With the web engine of macOS, on a real Mac with macOS 27.3: a short FairPlay test stream plays with its licence and not without it. A film plays for three minutes, after a jump, in fullscreen and in a background tab, and the next title plays on behind another tab and behind Split View. Not measured: macOS 26, the notice with "Open in Safari", and the live stream in another player, because its page had a fault that is repaired since. A film with several keys cannot be tested with the public stream for it: a plain WebKit page gets both licences and usable keys and still does not play it. A hosted Mac is a virtual machine and did not play the streams, so there the cases end as not tested. The scenario needs no account and says nothing about a streaming service. |
 | `popup_blank_repeats` | #4093 | Some pop-ups count as hidden while they are in front, and a few stay white. |
 | `hidden_pages` | #4093 | Not measured yet. With engine 71 a page that nobody can see draws nothing, in all seven ways to lose sight of it. |
 | `fullscreen_rounds` | #3955 | Website fullscreen ends by itself within five seconds. |
 | `own_fullscreen_window` | #4094 | The page fills the browser window, and fullscreen ends by itself (#3955). There is no setting for a window of its own. |
+| `webkit_public_music` | #4096 | Settings has no "Your sites" section, so the case stops there. With the web engine of macOS, on a real Mac with macOS 27.3: a public set of free tracks played without an account and went on through four changes of track during 150 seconds in a background tab. The tracks are not protected. |
+| `webkit_engine_change`, `webkit_failed_pages`, `webkit_pages`, `webkit_public_sites` | #4096 | Settings has no "Your sites" section, so nearly every case stops there. Clear Cache and Clear Site Data report a failure while no page is open; `webkit_pages` measures whether the engine answers later. |
 
 A floating window in the window list is no proof that the user sees the video. On another app's fullscreen Space the list can hold only Shaar's transparent controls, which have the frame of the video but no title. `Departure.check_drawn` therefore looks for the colour of the test clip in the picture of the screen, near the lower edge of that frame, where it is shaded least, and a little higher, because the Dock can cover the edge. `Departure.check_above_dock` then compares the video's lower edge with the visible screen area.
 
@@ -181,6 +187,8 @@ Not covered are two displays, a page with docked developer tools, and a swipe on
 `playback.py` measures sound and picture from the reports of the page, four times a second: by how much the video fell behind the clock within three seconds (at most 0.5 s), and how long nothing new was decoded (at most 1 s each for sound and picture). The measurement covers at least these three seconds. For "the button in the browser window" it starts when the page is visible again, because the page was out of sight before. These limits are estimates; compare them with the values of the control in the first run. The runner has no speakers, so nobody hears whether the sound arrives.
 
 In "two quick swipes" the second swipe has to come before the first is over. In the first runs nothing came of it, and the time at which it was sent was not recorded. The case now sends both in one go and tries three pauses. It counts only when the browser window was in sight and the page is still fullscreen. When the page is back in the browser window each time, which is right too, "the page stays fullscreen" counts as not tested, with the Spaces that macOS reported. macOS has no public way to fake a trackpad, so a swipe is the keyboard shortcut for the next Space. The browser allows a second request for fullscreen only shortly after a click or a key, and one click allows one request. If the app ends the fullscreen again, the page asks once more and the browser refuses that with "Permissions check failed". So these cases count as not tested only when no request got through.
+
+The `webkit_*` scenarios need a local page that belongs in the macOS web engine. The app has no test hook and no local entry in its list for that. The test server answers under two names, which are two sites for the browser: `page_engine.py` adds `127.0.0.1` by hand under Your sites in Settings, and `localhost` stays in Chromium as the control. It also switches off "Always use secure connections", because the server has no certificate. `report.js` names the engine in every report. The built-in list needs real addresses, so `webkit_public_sites` opens each public page once, plays nothing and reads the engine from the notice. `webkit_failed_pages` types https addresses that cannot be loaded. While secure connections are required, a good page needs a certificate that macOS trusts, so that case opens `example.com` and `example.org`, each once. Playback on a streaming service, sign-in, folders, Favorites, moving a tab to another window and a second profile are not covered.
 
 Command-Backtick changes windows in `panel_typing`. `panel_return` comes back with a click instead.
 

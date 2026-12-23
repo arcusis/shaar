@@ -28,6 +28,7 @@ import desktop
 from desktop import REFUSALS, DesktopError
 import evidence
 from fake_desktop import fake_desktop
+import install_build
 import run as runner
 import select_runs
 import site_server
@@ -74,9 +75,12 @@ class ScenarioListTests(unittest.TestCase):
         available = set(runner.available_scenarios())
         shards = select_runs.shards_for([], available)
         names = [item["name"] for item in shards]
-        self.assertEqual(names, ["core", "prompts", "state", "updates", "files", "opening", "windows", "tabs",
-                                 "panels", "keyboard", "temporary_pages", "setup", "calls", "private_commands",
-                                 "engine", "page_requests", "muted_tabs", "floating_video", "departures", "fullscreen_rounds",
+        self.assertEqual(names, ["core", "prompts", "state", "updates", "files", "opening", "windows",
+                                 "close_window_question", "tabs",
+                                 "spaces_overview", "panels", "keyboard", "temporary_pages", "setup",
+                                 "calls", "private_commands", "engine", "page_requests", "muted_tabs",
+                                 "agents",
+                                 "floating_video", "departures", "fullscreen_rounds",
                                  "own_fullscreen_window", "space_that_closes", "video_space_order", "loop_restart",
                                  "intermittent", "popup_blank_repeats", "webkit_change", "webkit_pages",
                                  "webkit_video", "panel_click_rounds"])
@@ -100,16 +104,20 @@ class ScenarioListTests(unittest.TestCase):
                 chosen = select_runs.default_scenarios(available, engine)
                 self.assertEqual(available - set(chosen), left_out)
 
-    def selection(self, tag, *arguments):
-        """What the workflow gets from select_runs.py while this engine is pinned."""
+    def outputs(self, tag, *arguments):
+        """What the workflow gets from select_runs.py while this engine is pinned and run 199 is the newest."""
         with tempfile.TemporaryDirectory() as directory:
             pin, output = Path(directory) / "pin.json", Path(directory) / "output"
             pin.write_text(json.dumps({"releaseTag": tag}), encoding="utf-8")
             with (mock.patch.object(select_runs, "ENGINE_PIN", pin), mock.patch("builtins.print"),
-                  mock.patch.dict("os.environ", GITHUB_OUTPUT=str(output)),
+                  mock.patch.dict("os.environ", GITHUB_OUTPUT=str(output), GITHUB_REPOSITORY="owner/repo"),
+                  mock.patch.object(install_build, "newest_production_run", return_value=199),
                   mock.patch("sys.argv", ["select_runs.py", *arguments])):
                 select_runs.main()
-            result = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+            return dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+
+    def selection(self, tag, *arguments):
+        result = self.outputs(tag, *arguments)
         names = {name for item in json.loads(result["shards"]) for name in item["scenarios"].split(",")}
         return names, result["full_run"]
 
@@ -136,6 +144,22 @@ class ScenarioListTests(unittest.TestCase):
         for arguments in (("--scenarios", "clear_history"), ("--build", "candidate")):
             with self.subTest(arguments=arguments), contextlib.redirect_stderr(io.StringIO()):
                 self.assertRaises(SystemExit, self.selection, "engine-1.2.3-shaar.70", "--release", "true", *arguments)
+
+    def test_the_candidate_is_chosen_once_for_all_jobs(self):
+        tag = "engine-1.2.3-shaar.71"
+        for arguments, run in (((), "199"), (("--candidate-run", "7"), "7"), (("--build", "candidate"), "199"),
+                               (("--build", "baseline"), "")):
+            with self.subTest(arguments=arguments):
+                self.assertEqual(self.outputs(tag, *arguments)["candidate_run"], run)
+        workflow = (select_runs.ROOT / ".github/workflows/real-window.yml").read_text(encoding="utf-8")
+        select, rest = workflow.split("\n  select:\n", 1)[1].split("\n  test:\n", 1)
+        test, verify = rest.split("\n  verify:\n", 1)
+        self.assertIn("candidate_run: ${{ steps.select.outputs.candidate_run }}", select)
+        self.assertIn('--candidate-run "$CANDIDATE_RUN"', select)
+        self.assertIn("CANDIDATE_RUN: ${{ needs.select.outputs.candidate_run }}", test)
+        self.assertNotIn("inputs.candidate_run", test)
+        # verify asks whether a person chose the candidate, so it gets what that person typed.
+        self.assertIn("CANDIDATE_RUN: ${{ inputs.candidate_run }}", verify)
 
     def test_every_step_that_judges_knows_that_it_is_a_release_run(self):
         workflow = (select_runs.ROOT / ".github/workflows/real-window.yml").read_text(encoding="utf-8")

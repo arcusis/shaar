@@ -1783,6 +1783,38 @@
         }
       }
     },
+    "Move left": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move left"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "העברה שמאלה"
+          }
+        }
+      }
+    },
+    "Move right": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move right"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "העברה ימינה"
+          }
+        }
+      }
+    },
     "Move up": {
       "localizations": {
         "en": {
@@ -2991,6 +3023,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "חיפוש בלשוניות, במרחבים או באינטרנט"
+          }
+        }
+      }
+    },
+    "Select Tab": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select Tab"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בחירת הלשונית"
+          }
+        }
+      }
+    },
+    "Deselect Tab": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deselect Tab"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ביטול בחירת הלשונית"
           }
         }
       }

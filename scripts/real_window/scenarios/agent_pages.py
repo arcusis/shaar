@@ -1,0 +1,230 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Reading pages and acting on them for AI agents, through the tool in the app.
+
+0.3.4 does not have it. The unit tests use a stand-in for the engine, so this is where the engine itself answers. The
+first case works in a tab that was never shown; the others in the tab in front.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+import re
+import struct
+import tempfile
+import time
+
+from agent_tool import SETTING, AgentTool
+from browser import Browser, BrowserError
+from desktop import center, wait_until
+from evidence import Evidence
+from steps import Case, run_cases, with_new_profile
+
+
+PAGE = "curlew"
+FILE = "agent-pages.html"
+
+
+class Page:
+    """One tab, used by its refs."""
+
+    def __init__(self, case: Case, tool: AgentTool, tab: str):
+        self.case, self.tool, self.tab = case, tool, tab
+
+    def ask(self, command: str, *words: object) -> dict:
+        return self.tool.ask(command, "--tab", self.tab, *words)
+
+    def error(self, command: str, *words: object) -> dict:
+        return self.tool.reply(command, "--tab", self.tab, *words).get("error", {})
+
+    def ref(self, name: str) -> str:
+        """The ref of the element whose line in a new snapshot has this name."""
+        outline = self.ask("snapshot")["snapshot"]
+        line = next((line for line in outline.splitlines() if f'"{name}"' in line and "[e" in line), "")
+        found = re.search(r"\[(e\d+)\]", line)
+        if not found:
+            raise BrowserError(f"The snapshot has no {name!r}: {outline[:2000]}")
+        return found[1]
+
+    def arrives(self, target: str, *words: object, event: str = "click", page: str = PAGE) -> bool:
+        """Clicks, and tells whether the page saw it on this element."""
+        started = time.monotonic()
+        self.ask("click", *words)
+        found = self.case.site.wait(page, event, since=started, timeout=5)
+        return bool(found) and found["data"]["target"] == target and found["data"]["trusted"]
+
+
+def shown_page(case: Case, file: str = FILE) -> Page:
+    case.browser.open(f"/{file}?name={PAGE}", PAGE, "l")
+    tool = AgentTool(case.browser)
+    return Page(case, tool, tool.tab(PAGE))
+
+
+def hidden_page(case: Case) -> Page:
+    """In a tab that nobody has looked at yet."""
+    tool = AgentTool(case.browser)
+    tab = tool.ask("tab", "open", f"{case.site.origin}/{FILE}?name={PAGE}")["id"]
+    page = Page(case, tool, tab)
+    page.ask("wait", "--load")
+    return page
+
+
+def picture_size(answer: dict) -> tuple[int, int]:
+    """The tool saves the picture and answers with its path. Width and height stand at the same place in every PNG."""
+    return struct.unpack(">II", Path(answer["path"]).read_bytes()[16:24])
+
+
+def reading(case: Case, page: Page) -> None:
+    outline = page.ask("snapshot")["snapshot"]
+    path = case.path("outline.txt")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(outline, encoding="utf-8")
+    for name in ("Send letter", "Mail", "Size", "Remember me", "our very long terms", "Inner button"):
+        case.check(f"the snapshot has {name}", name in outline, outline)
+    case.check("the text has the words of the page", "Please read these words" in str(page.ask("text")))
+    state = case.site.state(PAGE)
+    size = picture_size(page.ask("screenshot"))
+    case.check("a picture has one dot for each point", size == (state["innerWidth"], state["innerHeight"]),
+               {"picture": size, "page": [state["innerWidth"], state["innerHeight"]]})
+
+
+def fields(case: Case, page: Page) -> None:
+    def value(name: str, key: str = "value") -> object:
+        return page.tool.value(page.tab, f"document.getElementById('{name}').{key}")
+
+    answer = page.ask("fill", "--ref", page.ref("Mail"), "new שלום")
+    case.check("the answer shows the field", 'value="new שלום"' in answer.get("element", ""), answer)
+    case.check("fill replaces what was there", value("mail") == "new שלום", value("mail"))
+    page.ask("type", "--ref", page.ref("Mail"), "!")
+    page.ask("press", "Backspace")
+    page.ask("press", "Backspace")
+    case.check("keys arrive one by one", value("mail") == "new שלו", value("mail"))
+    page.ask("fill", "--ref", page.ref("Day"), "2026-12-23")
+    case.check("a date is filled in", value("day") == "2026-12-23", value("day"))
+    answer = page.ask("choose", "--ref", page.ref("Size"), "Large")
+    case.check("the answer shows the choice", "Large" in answer.get("element", ""), answer)
+    case.check("an option is chosen", value("size") == "Large", value("size"))
+    for number in range(1, 7):
+        page.ask("fill", "--ref", page.ref(f"Digit {number}"), number)
+    page.ask("fill", "--ref", page.ref("Digit 3"), 9)
+    digits = page.tool.value(page.tab, "[...code.children].map(field => field.value).join('')")
+    case.check("each of six equal fields gets its own digit", digits == "129456", digits)
+    answer = page.ask("click", "--ref", page.ref("Remember me"))
+    case.check("the answer says that the box is ticked", answer.get("element", "").endswith(" checked"), answer)
+    case.check("a box is ticked through its label", value("hides-its-box", "checked") is True)
+
+
+def clicks(case: Case, page: Page) -> None:
+    send = page.ref("Send letter")
+    case.check("a click arrives", page.arrives("send", "--ref", send))
+    case.check("a double click arrives", page.arrives("send", "--ref", send, "--count", 2, event="dblclick"))
+    case.check("a link over two lines is hit", page.arrives("link", "--ref", page.ref("our very long terms")))
+    case.check("a button that is only a drawn icon is hit", page.arrives("icon", "--ref", page.ref("Open menu")))
+    case.check("a button in a frame of the same site is hit",
+               page.arrives("inner", "--ref", page.ref("Inner button"), page=f"{PAGE}-same"))
+
+    started = time.monotonic()
+    error = page.error("click", "--ref", page.ref("Buy now"))
+    case.check("a covered button is not pressed, and the answer says what lies there",
+               error.get("code") == "notVisible" and "We use cookies" in error.get("message", ""), error)
+    time.sleep(1)
+    case.check("nothing else got that click", not case.site.events(PAGE, "mousedown", since=started))
+
+
+def foreign_frame(case: Case, page: Page) -> None:
+    frame = case.site.state(PAGE)["boxes"]["foreign"]
+    inner = case.site.state(f"{PAGE}-foreign")
+    if not case.check("control: the frame of another site is there", inner):
+        return
+    x, y = center(inner["boxes"]["inner"])
+    point = f"{round(frame['x'] + 4 + x)},{round(frame['y'] + 4 + y)}"
+    case.check("a click on a point reaches a frame of another site",
+               page.arrives("inner", "--point", point, page=f"{PAGE}-foreign"))
+
+
+def dragging(case: Case, page: Page) -> None:
+    started = time.monotonic()
+    page.ask("drag", "--ref", page.ref("Goods"), "--to", page.ref("Basket"))
+    drop = case.site.wait(PAGE, "drop", since=started, timeout=5)
+    case.check("what is dragged arrives", bool(drop) and drop["data"]["text"] == "goods", drop)
+
+
+def uploading(case: Case, page: Page) -> None:
+    with tempfile.NamedTemporaryFile(prefix="agent-", suffix=".txt") as paper:
+        started = time.monotonic()
+        page.ask("upload", "--ref", page.ref("Add a file"), paper.name)
+        files = case.site.wait(PAGE, "files", since=started, timeout=5)
+        case.check("a file goes into the hidden field of its button",
+                   bool(files) and files["data"]["names"] == [paper.name.rsplit("/", 1)[-1]], files)
+
+
+STEPS = {"reading": reading, "fields": fields, "clicks": clicks, "a frame of another site": foreign_frame,
+         "dragging": dragging, "uploading": uploading}
+
+
+def all_steps(open_page: Callable[[Case], Page]) -> Callable[[Case], None]:
+    def action(case: Case) -> None:
+        page = open_page(case)
+        for step in STEPS.values():
+            step(case, page)
+        case.look("afterwards")
+    return action
+
+
+def zoomed(case: Case) -> None:
+    page = shown_page(case)
+    before = case.site.state(PAGE)["innerWidth"]
+    for _ in range(4):  # 110, 125, 150, 175 percent.
+        case.desktop.key("=", "cmd")
+        time.sleep(0.5)
+    if not case.check("control: the page is larger",
+                      wait_until(lambda: case.site.state(PAGE)["innerWidth"] < before * 0.8, 5)):
+        return
+    case.look("zoomed")
+    clicks(case, page)
+
+
+def bars(case: Case) -> None:
+    page = shown_page(case, "agent-bars.html")
+    below = page.ref("Under the bar")
+    page.ask("eval", "scrollTo(0, 1480)")
+    state = case.site.state(PAGE)["boxes"]
+    if case.check("control: the button is under the bar", 0 <= state["below"]["y"] < state["bar"]["height"], state):
+        case.check("a button under a bar at the top is hit", page.arrives("below", "--ref", below))
+        case.look("bar")
+
+    started = time.monotonic()
+    error = page.error("click", "--ref", page.ref("Choose a city"))
+    case.check("a list that opens under the mouse is seen before the press",
+               error.get("code") == "notVisible" and "Haifa and Eilat" in error.get("message", ""), error)
+    time.sleep(1)
+    case.check("nothing in that list is pressed", not case.site.events(PAGE, "mousedown", since=started))
+
+
+def alert(case: Case) -> None:
+    page = shown_page(case)
+    started = time.monotonic()
+    error = page.error("click", "--ref", page.ref("Ask first"))
+    seconds = round(time.monotonic() - started, 1)
+    case.look("alert")
+    case.check("a click that opens an alert says so at once", error.get("code") == "dialogOpen" and seconds < 5,
+               {"error": error, "seconds": seconds})
+    page.ask("dialog", "accept")
+    case.check("the page goes on afterwards", page.arrives("send", "--ref", page.ref("Send letter")))
+
+
+def run(browser: Browser, evidence: Evidence) -> None:
+    if not AgentTool(browser).path.is_file():
+        evidence.not_tested("agent pages", "AI agents can use a page", "this build has no AI control")
+        return
+    browser.hidden_settings = (SETTING,)
+    run_cases(browser, evidence, {f"agent, {name}": with_new_profile(action) for name, action in {
+        "a tab that was never shown": all_steps(hidden_page),
+        "the tab in front": all_steps(shown_page),
+        "a page with larger letters": zoomed,
+        "bars and lists over a button": bars,
+        "an alert": alert,
+    }.items()})

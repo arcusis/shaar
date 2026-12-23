@@ -64,6 +64,7 @@
 - [[Engine_ABI_Conventions]]
 - [[AI_Control]]
 - [[Agent_Background_Pages]]
+- [[Agent_Page_Record]]
 - [[Engine_Shaar_Layer_Design]]
 - [[Engine_Module_lifecycle]]
 - [[Engine_Module_profiles]]

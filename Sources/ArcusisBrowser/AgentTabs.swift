@@ -59,8 +59,19 @@
       try await turn(in: place(of: tab).tab.id, by: agent) { [self] id in
         let target = try await loadedPage(id)
         try await actAsInFront(target)
-        return try await work(target)
+        return try await addNews(of: id, to: work(target))
       }
+    }
+
+    /// The answer to a step also says what only Shaar knows: the tabs that the page opened, and
+    /// whether it loads now.
+    private func addNews(of tab: UUID, to answer: JSONValue) -> JSONValue {
+      guard case .object(var facts) = answer, facts["done"] != nil else { return answer }
+      let opened = inUse.takeOpened(by: tab)
+      if !opened.isEmpty { facts["openedTabs"] = .array(opened.map { .string($0.uuidString) }) }
+      let page = (try? place(of: tab))?.context.engine.pages[tab]
+      if page?.loading == true { facts["isLoading"] = true }
+      return .object(facts)
     }
 
     func watch(

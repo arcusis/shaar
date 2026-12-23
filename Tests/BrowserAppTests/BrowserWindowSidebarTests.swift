@@ -16,7 +16,7 @@ private final class OffscreenKeyEligibleWindow: NSWindow {
 
 // VisualCapture spins the main run loop. Keep its render pass out of the command
 // field's first-responder transition, even when the suite runs in parallel.
-@Suite(.serialized) @MainActor struct BrowserWindowSidebarTests {
+@Suite(.serialized, .keyboardTurn) @MainActor struct BrowserWindowSidebarTests {
   @Test func pinnedSidebarGroupIsAHeading() {
     #expect(BrowserSidebar.pinnedSectionHeadingTraits == .isHeader)
   }

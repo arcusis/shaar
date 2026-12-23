@@ -4,18 +4,14 @@
 
 """Starts from Finder and from other programs, with whatever those leave open in the app (#3999).
 
-At its start the app closes the sockets it inherited. macOS stops a program that closes a file that belongs to
-the system, so after each way to start, the app must show its window, load a page and still run later.
-
-0.3.4 does not have this code. It passes every start, but keeps the sockets, so the two checks that say
-"is closed" are known failures there. The control starts a program that keeps them as well.
+A program can leave a pipe, a file or sockets open in the app that it starts. After each way to start, the app
+must show its window, load a page and still run later.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 import contextlib
-from dataclasses import dataclass, field
 import fcntl
 import os
 from pathlib import Path
@@ -25,7 +21,7 @@ import subprocess
 import time
 
 from browser import Browser
-from desktop import center, wait_until
+from desktop import center
 from evidence import Evidence
 from scenarios.fullscreen import is_clip
 from steps import Case, run_cases, with_new_profile
@@ -33,52 +29,23 @@ from steps import Case, run_cases, with_new_profile
 
 RUNS_FOR = 20
 HIGHER_NUMBER = 64
-KEEPS_EVERYTHING = ["/bin/sleep", "60"]
-STANDARD, OTHER = "standard input and output", "a socket with a higher number"
 # macOS writes them for the user, or for the whole Mac.
 CRASH_REPORTS = (Path.home() / "Library/Logs/DiagnosticReports", Path("/Library/Logs/DiagnosticReports"))
 PIPE_AND_FILE = '"$0" 2>"$1" | cat >"$2"'  # Its output is a pipe, its errors go into a file.
 
 
-@dataclass
-class Sockets:
-    """Two pairs of connected sockets. The program that is started gets one end of each, the test keeps the other."""
-
-    program: list[str]
-    ends: dict[str, socket.socket] = field(default_factory=dict)
-    process: subprocess.Popen | None = None
-
-    def start(self) -> None:
-        self.ends[STANDARD], standard = socket.socketpair()
-        self.ends[OTHER], other = socket.socketpair()
-        with standard, other:
-            higher = fcntl.fcntl(other, fcntl.F_DUPFD, HIGHER_NUMBER)
-            try:
-                self.process = subprocess.Popen(self.program, stdin=standard, stdout=standard,
-                                                stderr=subprocess.DEVNULL, pass_fds=[higher])
-            finally:
-                os.close(higher)
-
-    def close(self) -> None:
-        for end in self.ends.values():
-            end.close()
-
-    def check_closed(self, case: Case) -> None:
-        for name, end in self.ends.items():
-            case.check(f"the other end sees that {name} is closed", wait_until(lambda: is_closed(end), 5))
-
-
-def is_closed(end: socket.socket) -> bool:
-    """Whether nobody has the other end any more. Reads away what was written before."""
-    end.setblocking(False)
-    try:
-        while end.recv(65536):
-            pass
-    except BlockingIOError:
-        return False
-    except ConnectionResetError:
-        pass
-    return True
+@contextlib.contextmanager
+def open_sockets() -> Iterator[Callable[[list[str]], subprocess.Popen]]:
+    """Starts a program with one end of two pairs of connected sockets. The other ends stay open here."""
+    standard_end, standard = socket.socketpair()
+    other_end, other = socket.socketpair()
+    with standard_end, standard, other_end, other:
+        higher = fcntl.fcntl(other, fcntl.F_DUPFD, HIGHER_NUMBER)
+        try:
+            yield lambda command: subprocess.Popen(command, stdin=standard, stdout=standard,
+                                                   stderr=subprocess.DEVNULL, pass_fds=[higher])
+        finally:
+            os.close(higher)
 
 
 def program(browser: Browser) -> str:
@@ -161,25 +128,11 @@ def from_a_shell(case: Case) -> None:
 
 def with_sockets(case: Case) -> None:
     quit_app(case)
-    with contextlib.closing(Sockets([program(case.browser)])) as sockets:
+    with open_sockets() as start:
         with keeps_running(case):
-            case.browser.launch(sockets.start)
-            sockets.check_closed(case)
+            case.browser.launch(lambda: start([program(case.browser)]))
             check_works(case, "with-sockets")
         quit_app(case)
-
-
-def control(case: Case) -> None:
-    """The same start of a program that closes nothing. Both sockets have to stay open."""
-    with contextlib.closing(Sockets(KEEPS_EVERYTHING)) as sockets:
-        sockets.start()
-        time.sleep(2)
-        try:
-            for name, end in sockets.ends.items():
-                case.check(f"{name} stays open", not is_closed(end))
-        finally:
-            sockets.process.kill()
-            sockets.process.wait(10)
 
 
 CASES: dict[str, Callable[[Case], None]] = {
@@ -187,7 +140,6 @@ CASES: dict[str, Callable[[Case], None]] = {
     "start with open after quitting": with_new_profile(opened_again),
     "start from a shell with a pipe and a file": with_new_profile(from_a_shell),
     "start with sockets": with_new_profile(with_sockets),
-    "program that keeps its sockets": control,
 }
 
 

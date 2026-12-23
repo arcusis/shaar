@@ -6,6 +6,7 @@
 
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -76,6 +77,29 @@ class LostClickTests(unittest.TestCase):
         with self.assertRaises(ClickNotCounted):
             self.click(counted(1, 1), count=2)
         self.assertEqual(len(self.calls), 1)
+
+    def drag(self, counts, *answers):
+        """One drag. The helper prints these counts, and macOS answers the repeated release with the next ones."""
+        started, self.desktop.helper = subprocess.Popen, "helper"
+        with (mock.patch("desktop.subprocess.Popen", lambda command, **options: started(
+                [sys.executable, "-c", f"print({json.dumps(json.dumps(counts))})"], **options)),
+              mock.patch.object(self.desktop, "call", mock.Mock(side_effect=answers)) as call):
+            try:
+                return self.desktop.drag((1, 2), (3, 4))
+            finally:
+                self.calls = [made.args for made in call.call_args_list]
+
+    def test_a_drag_whose_release_got_lost_lets_go_once_more(self):
+        """macOS believes that the button is held, so the thing would hang on the pointer until the next release."""
+        self.assertEqual(self.drag(counted(1, 1))["lost at first"], [])
+        self.assertEqual((self.calls, self.lost()), ([], []))
+        result = self.drag(counted(1, 0), counted(0, 1))
+        self.assertEqual((result["up"], result["lost at first"], self.calls), (1, ["the release"], [RELEASE]))
+
+    def test_a_drag_that_macos_did_not_count_is_not_judged(self):
+        for answers in ([counted(0, 0)], [counted(0, 1)], [counted(1, 0), counted(0, 0)]):
+            with self.subTest(answers=answers), self.assertRaises(ClickNotCounted):
+                self.drag(*answers)
 
     def test_the_first_click_on_the_setup_is_judged_as_it_came(self):
         answers = {"click-counts": {}, "click": counted(0, 0), "button": {"down": False}}

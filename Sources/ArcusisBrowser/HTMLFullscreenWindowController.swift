@@ -15,6 +15,8 @@ protocol HTMLFullscreenPresenting: AnyObject {
   var onPlacementChanged: (() -> Void)? { get set }
   /// The user left the page's own window, and the page does not come back for it.
   var onLeft: (() -> Void)? { get set }
+  /// The user pressed the close button of the browser window.
+  var onCloseRequest: (() -> Void)? { get set }
   var transitioning: Bool { get }
   /// The frame of the browser window without the fullscreen, if that changed it.
   var restoreFrame: NSRect? { get }
@@ -85,6 +87,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   var onTransitionEnded: (() -> Void)?
   var onPlacementChanged: (() -> Void)?
   var onLeft: (() -> Void)?
+  var onCloseRequest: (() -> Void)?
   var transitioning: Bool {
     if browserIsAnimating || isReturning || state.isMoving { return true }
     return browserWindow.map { state.mayReturn(surroundings(of: $0)) } ?? false
@@ -143,6 +146,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     onTransitionEnded = nil
     onPlacementChanged = nil
     onLeft = nil
+    onCloseRequest = nil
   }
 
   func request(_ active: Bool) {
@@ -335,9 +339,13 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     pageWindow != nil && notification.object as? NSWindow === pageWindow
   }
 
-  /// Command-W, Shift-Command-W and the close button end the fullscreen, not the tab.
+  /// Command-W, Shift-Command-W and the close button of the page's window end the fullscreen, not
+  /// the tab. The browser window asks its pages first.
   func windowShouldClose(_ sender: NSWindow) -> Bool {
-    guard sender === pageWindow else { return true }
+    guard sender === pageWindow else {
+      onCloseRequest?()
+      return onCloseRequest == nil
+    }
     onDismiss?()
     return false
   }

@@ -88,6 +88,8 @@ final class NativeBrowserContext {
   var openedOver: UUID?
   /// True for a window that a page opened for an agent, until the user goes there.
   var staysBehind = false
+  /// True for a window that comes behind only when the user has left fullscreen.
+  var waitsForFullscreen = false
 
   init(
     id: UUID, nativeID: String, window: NSWindow, store: BrowserStore, engine: BrowserEngine,
@@ -121,6 +123,7 @@ final class NativeBrowserHost:
   private let presentation: Presentation
   private let usesPrimaryWindow: Bool
   private let keyWindow: () -> NSWindow?
+  private var fullscreenEnd: FullscreenEndObserver?
   private let floatingPages = FloatingPageWindows()
   private let locationQuestion = LocationQuestion()
   private let screens: () -> [NSRect]
@@ -627,13 +630,33 @@ final class NativeBrowserHost:
     return context
   }
 
-  private func placeBehind(_ context: NativeBrowserContext) {
+  func placeBehind(_ context: NativeBrowserContext) {
     let front = workspace.workspace.focusedWindowID.flatMap { contexts[$0] }
+    context.waitsForFullscreen = isInFullscreen(front)
+    guard !context.waitsForFullscreen else { return watchFullscreen() }
     if let front, front !== context, front.window.isVisible {
       context.window.order(.below, relativeTo: front.window.windowNumber)
     } else {
       context.window.orderBack(nil)
     }
+  }
+
+  /// During fullscreen macOS gives each window that comes on the screen a space of its own and goes
+  /// there, also when it comes behind another one.
+  private func isInFullscreen(_ front: NativeBrowserContext?) -> Bool {
+    if front?.htmlFullscreen.transitioning == true { return true }
+    return [front?.window, keyWindow()].contains { $0?.styleMask.contains(.fullScreen) == true }
+  }
+
+  private func watchFullscreen() {
+    guard fullscreenEnd == nil else { return }
+    fullscreenEnd = FullscreenEndObserver { [weak self] in self?.showWaitingWindows() }
+  }
+
+  private func showWaitingWindows() {
+    guard !events.runtime.isQuitting else { return }
+    for context in contexts.values where context.waitsForFullscreen { placeBehind(context) }
+    if !contexts.values.contains(where: \.waitsForFullscreen) { fullscreenEnd = nil }
   }
 
   private func showForPage(_ context: NativeBrowserContext, givingKeyboard: Bool) {
@@ -643,6 +666,7 @@ final class NativeBrowserHost:
 
   func bringForward(_ context: NativeBrowserContext) {
     guard presentation == .visible else { return }
+    context.waitsForFullscreen = false
     if context.window.isMiniaturized { context.window.deminiaturize(nil) }
     NSApp.activate()
     context.window.makeKeyAndOrderFront(nil)
@@ -1323,6 +1347,9 @@ final class NativeBrowserHost:
     // installer keeps waiting and installs the update when the app next quits; until then, quits
     // are ordinary again.
     updateRelaunchPending = false
+    for engine in contexts.values.map(\.engine) + miniWindows.values.map(\.engine) {
+      engine.quitCancelled()
+    }
   }
 
   func detach() {
@@ -1834,6 +1861,9 @@ final class NativeBrowserHost:
         context.htmlFullscreen = HTMLFullscreenWindowController(host: context.pageWindows.host)
       }
       context.htmlFullscreen.attach(to: window)
+      context.htmlFullscreen.onCloseRequest = { [weak self, weak context] in
+        if let context { self?.requestCloseWindow(context) }
+      }
       store.bindHTMLFullscreen(context.htmlFullscreen)
     }
     observe(context)
@@ -2026,6 +2056,7 @@ final class NativeBrowserHost:
           guard let self, let context else { return }
           context.mayTakeKeyboard = true
           context.staysBehind = false
+          context.waitsForFullscreen = false
           do { try self.workspace.focusWindow(context.id) } catch { self.report(error) }
         }
       })
@@ -2132,14 +2163,14 @@ final class NativeBrowserHost:
     }
   }
 
+  /// Every page can ask whether to leave it, so the window can still be open when this returns.
   func requestCloseWindow(_ context: NativeBrowserContext) {
-    #if !SHAAR_APPSTORE
-      // The engine answers for the pages of a window that closes, whatever the user says.
-      guard !context.engine.showHiddenDialogs() else { return }
-    #endif
-    appClosingWindows.insert(context.id)
-    if !events.runtime.closeWindowID(context.nativeID) {
-      appClosingWindows.remove(context.id)
+    context.engine.closeWindow { [weak self, weak context] in
+      guard let self, let context else { return true }
+      self.appClosingWindows.insert(context.id)
+      if self.events.runtime.closeWindowID(context.nativeID) { return true }
+      self.appClosingWindows.remove(context.id)
+      return false
     }
   }
 

@@ -6,8 +6,8 @@
 """Install the shipping app that a real-window run tests.
 
 A release comes from its published disk image. A candidate comes from the shipping stage of a
-"Source checks" run, which is the unsigned form of what a release ships. Without a run number it is
-the newest successful one on production. Both are checked against their published SHA-256.
+"Source checks" run, which is the unsigned form of what a release ships. select_runs.py chooses that run
+once for all jobs. Both are checked against their published SHA-256.
 """
 
 from __future__ import annotations
@@ -70,6 +70,11 @@ def newest_production_run(repository: str) -> int:
         if has_shipping_artifact(repository, run_id):
             return run_id
     raise SystemExit("No recent successful production run uploaded a ci-shipping candidate artifact")
+
+
+def candidate_run(repository: str, record: dict, requested: str) -> int:
+    """The run that somebody asked for, else the recorded one, else the newest on production."""
+    return int(requested or record["run"] or newest_production_run(repository))
 
 
 def attempt_number(path: Path) -> int:
@@ -149,7 +154,7 @@ def write_install_meta(path: Path, meta: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", required=True, help="a name in Tests/RealWindowTests/builds.json")
-    parser.add_argument("--run", default="", help="take the candidate from this run instead")
+    parser.add_argument("--run", default="", help="the Source checks run that has the candidate")
     parser.add_argument("--applications", type=Path, default=Path("/Applications"))
     parser.add_argument("--meta", type=Path,
                         default=Path(os.environ.get("REAL_WINDOW_META", str(DEFAULT_META))),
@@ -159,13 +164,15 @@ def main() -> None:
         parser.error("this installs into Applications; it runs on GitHub Actions only")
     repository = os.environ["GITHUB_REPOSITORY"]
     build = json.loads(BUILDS.read_text())[options.build]
+    if "release" not in build and not options.run:
+        parser.error("a candidate needs --run")
     with tempfile.TemporaryDirectory() as directory:
         if "release" in build:
             source = f"release {build['release']}"
             package = download_release(repository, build["release"], Path(directory))
             meta: dict = {"build": options.build, "source": source, "release": build["release"]}
         else:
-            run = int(options.run or build["run"] or newest_production_run(repository))
+            run = int(options.run)
             metadata = candidate_metadata(repository, run)
             sha = metadata.get("headSha", "")
             branch = metadata.get("headBranch", "")

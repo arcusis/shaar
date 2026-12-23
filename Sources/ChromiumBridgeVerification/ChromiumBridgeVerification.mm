@@ -60,6 +60,27 @@ NSDictionary *ARCProbeShaarPayloadObjectForTesting(NSData *payload) {
 }
 @end
 
+@interface ARCDialogProbeRuntime : ARCShaarRuntime
+@property(nonatomic, readonly) NSMutableArray<NSDictionary *> *answers;
+@end
+
+@implementation ARCDialogProbeRuntime
+- (instancetype)init {
+  if ((self = [super init])) _answers = [NSMutableArray array];
+  return self;
+}
+- (shaar_tab *)engineTabForID:(NSString *)tabID windowID:(NSString *)windowID {
+  return (shaar_tab *)2;
+}
+- (shaar_error_code)submitScope:(shaar_scope)scope window:(shaar_window *)window
+                            tab:(shaar_tab *)tab operation:(shaar_operation)operation
+                           json:(NSData *)json reply:(id)reply error:(shaar_error *)error {
+  if (operation == SHAAR_OP_JAVASCRIPT_DIALOG_REPLY)
+    [_answers addObject:[NSJSONSerialization JSONObjectWithData:json options:0 error:nil]];
+  return SHAAR_OK;
+}
+@end
+
 @interface ARCPrivateMediaProbeRuntime : ARCShaarRuntime
 @end
 
@@ -331,6 +352,41 @@ NSDictionary *ARCProbeShaarSavePromptDispatch(
   }
   return @{@"requestCount": @(requests.count), @"dismissCount": @(dismissals.count),
            @"id": requests.count ? requests.firstObject[@"id"] ?: @"" : @""};
+}
+
+NSDictionary *ARCProbeJavaScriptDialogDispatch(NSString *tabID, NSString *windowID) {
+  ARCDialogProbeRuntime *runtime = [ARCDialogProbeRuntime new];
+  Ivar available = class_getInstanceVariable(runtime.class, "_shaarJavaScriptDialogsAvailable");
+  if (available) {
+    void *address = (__bridge void *)runtime;
+    *reinterpret_cast<BOOL *>(static_cast<uint8_t *>(address) + ivar_getOffset(available)) = YES;
+  }
+  __block NSUInteger requests = 0;
+  runtime.onJavaScriptDialogRequest = ^(NSDictionary *request) { requests += 1; };
+  NSString *ownedTab = @"OWNED-TAB", *profileID = @"OWNED-PROFILE", *ownedWindow = @"OWNED-WINDOW";
+  NSValue *handle = [NSValue valueWithPointer:(void *)1];
+  NSDictionary<NSString *, NSDictionary *> *state = @{
+    @"_shaarTabs": @{ownedTab: handle}, @"_shaarTabProfiles": @{ownedTab: profileID},
+    @"_shaarTabWindows": @{ownedTab: ownedWindow}, @"_shaarProfiles": @{profileID: handle},
+    @"_shaarWindows": @{ownedWindow: handle, @"OTHER-WINDOW": handle},
+    @"_shaarJavaScriptDialogRequests": @{},
+  };
+  for (NSString *name in state)
+    object_setIvar(runtime, class_getInstanceVariable(runtime.class, name.UTF8String),
+                   [state[name] mutableCopy]);
+  NSData *data = [NSJSONSerialization dataWithJSONObject:@{
+    @"schemaVersion": @1, @"kind": @"javascriptDialogRequested", @"id": @"question",
+    @"dialogType": @"confirm",
+  } options:0 error:nil];
+  shaar_event event = {};
+  event.size = sizeof(event);
+  event.kind = SHAAR_EVENT_JAVASCRIPT_DIALOG;
+  event.profile_id = {profileID.UTF8String, profileID.length};
+  event.window_id = {windowID.UTF8String, windowID.length};
+  event.tab_id = {tabID.UTF8String, tabID.length};
+  event.payload_json = {(const char *)data.bytes, data.length};
+  [runtime receiveEvent:&event];
+  return @{@"requestCount": @(requests), @"answers": runtime.answers};
 }
 
 NSDictionary *ARCProbeDesktopCaptureEventDispatch(NSDictionary *payload, BOOL validOwner) {

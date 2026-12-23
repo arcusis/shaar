@@ -93,6 +93,32 @@
       #expect(fixture.selected == new)
     }
 
+    @Test func theAnswerToAStepNamesTheTabsThatThePageOpened() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      var new: UUID?
+      let answer = try await fixture.use(fixture.behind, by: "Helper") { _ in
+        new = try fixture.runtime.openFromPage(fixture.behind)
+        return ["done": true]
+      }
+      #expect(answer == ["done": true, "openedTabs": [.string(try #require(new).uuidString)]])
+      #expect(
+        try await fixture.use(fixture.behind, by: "Helper") { _ in ["done": true] }
+          == ["done": true])
+      #expect(try await fixture.use(fixture.behind) { _ in "text" } == "text")
+    }
+
+    @Test func theAnswerToAStepSaysThatThePageLoads() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let answer = try await fixture.use(fixture.behind) { _ in
+        fixture.runtime.onTabChanged?(
+          fixture.behind.uuidString, "https://next.example", "Next", true, false, false)
+        return ["done": true]
+      }
+      #expect(answer == ["done": true, "isLoading": true])
+    }
+
     @Test func whatThePageInFrontOpensComesToTheFront() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }
@@ -406,13 +432,85 @@
       defer { fixture.cleanUp() }
       _ = try await fixture.use(fixture.behind, by: "Helper")
       fixture.showDialog("beforeUnload", "Leave?", in: fixture.behind)
+      fixture.runtime.asking = [fixture.behind]
       fixture.host.perform(.closeWindow)
-      #expect(fixture.store.sheet != nil)
+      #expect(await eventually { fixture.store.sheet != nil })
       #expect(fixture.runtime.closing.isEmpty)
       fixture.store.resolveJavaScriptDialog("d1", accepted: true, input: nil)
       #expect(fixture.runtime.answers.map(\.isAccepted) == [true])
+      fixture.runtime.asking = []
+      fixture.runtime.closeTabID(fixture.behind.uuidString)
+      #expect(await eventually { fixture.runtime.closing.count == 1 })
+    }
+
+    @Test func theUserWhoClosesTheWindowIsAskedForAPageBehind() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let engine = try #require(fixture.host.contexts.values.first).engine
+      _ = try await fixture.use(fixture.behind, by: "Helper")
+      fixture.runtime.asking = [fixture.behind]
       fixture.host.perform(.closeWindow)
-      #expect(fixture.runtime.closing.count == 1)
+      #expect(await eventually { engine.windowClose.leaving == [fixture.behind] })
+      fixture.showDialog("beforeUnload", "Leave?", in: fixture.behind)
+      #expect(fixture.store.sheet != nil)
+      #expect(fixture.store.session.selectedPage?.tab.id == fixture.behind)
+    }
+
+    @Test func aWindowStaysWhenTheAgentKeepsAPageOfIt() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let context = try #require(fixture.host.contexts.values.first)
+      context.engine.windowClosePatience = .milliseconds(50)
+      _ = try await fixture.use(fixture.behind, by: "Helper")
+      fixture.runtime.asking = [fixture.behind]
+      let window = JSONValue.string(context.id.uuidString)
+      let close = Task { try await fixture.ask(.windowClose, ["window": window]) }
+      #expect(await eventually { context.engine.windowClose.leaving == [fixture.behind] })
+      fixture.showDialog("beforeUnload", "Leave?", in: fixture.behind)
+      #expect(await code(of: close) == .dialogOpen)
+      #expect(fixture.store.sheet == nil)
+      try await Task.sleep(for: .milliseconds(300))
+      #expect(context.engine.windowClose.leaving == [fixture.behind])
+      #expect(fixture.runtime.closing.isEmpty)
+      _ = try await fixture.ask(.dialog, ["tab": fixture.id(fixture.behind), "answer": "dismiss"])
+      #expect(context.engine.windowClose.close == nil)
+      #expect(fixture.runtime.closing.isEmpty)
+      #expect(await eventually { context.engine.liveTabs.contains(fixture.front) })
+    }
+
+    @Test func anAnswerThatIsTooLongLeavesTheDialogOpen() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      _ = try await fixture.use(fixture.behind, by: "Helper")
+      fixture.showDialog("prompt", "Name?", in: fixture.behind)
+      func answer(_ count: Int) async throws -> JSONValue {
+        let text = JSONValue.string(String(repeating: "a", count: count))
+        return try await fixture.ask(
+          .dialog, ["tab": fixture.id(fixture.behind), "answer": "accept", "text": text])
+      }
+      let refused = Task { try await answer(4097) }
+      #expect(await code(of: refused) == .invalidArgument)
+      #expect(fixture.runtime.answers.isEmpty)
+      _ = try await answer(4096)
+      #expect(fixture.runtime.answers.map(\.isAccepted) == [true])
+    }
+
+    @Test func aWindowStaysWhenTheEngineTakesTheQuestionOfAnAgentBack() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let context = try #require(fixture.host.contexts.values.first)
+      context.engine.windowClosePatience = .milliseconds(50)
+      _ = try await fixture.use(fixture.behind, by: "Helper")
+      fixture.runtime.asking = [fixture.behind]
+      let window = JSONValue.string(context.id.uuidString)
+      let close = Task { try await fixture.ask(.windowClose, ["window": window]) }
+      #expect(await eventually { context.engine.windowClose.leaving == [fixture.behind] })
+      fixture.showDialog("beforeUnload", "Leave?", in: fixture.behind)
+      #expect(await code(of: close) == .dialogOpen)
+      fixture.runtime.onJavaScriptDialogDismissed?("d1")
+      #expect(context.engine.windowClose.close == nil)
+      #expect(await eventually { context.engine.liveTabs.contains(fixture.front) })
+      #expect(fixture.runtime.closing.isEmpty)
     }
 
     @Test func aPageBehindThatNoAgentUsesGetsANoAtOnce() async throws {

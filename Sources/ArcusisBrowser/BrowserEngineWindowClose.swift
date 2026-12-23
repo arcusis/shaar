@@ -1,0 +1,156 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import Foundation
+
+/// A window that closes ends its pages first, as closing their tabs does, so each one can ask whether
+/// to leave. Chromium shows no such question once it counts the window as closing.
+struct WindowClose {
+  /// Closes the empty window. False when the engine refuses.
+  var close: (() -> Bool)?
+  /// The page that was in front, which the closed window shows when it is opened again.
+  var front: UUID?
+  /// Pages that were told to end. One can answer late, after another page kept the window.
+  var leaving: Set<UUID> = []
+  /// Pages that asked. Chromium keeps a page without a word when eight others ask already.
+  var asked: Set<UUID> = []
+  /// Pages that ended. Their tabs stay in the session, and open again when the window stays.
+  var ended: Set<UUID> = []
+  /// A page asked since the last look, so its answer can still be on the way.
+  var hasJustAsked = false
+  var silence: Task<Void, Never>?
+}
+
+extension BrowserEngine {
+  /// Closes the window when no page wants to stay. The pages in front are asked before any other ends.
+  func closeWindow(_ close: @escaping () -> Bool) {
+    guard windowClose.close == nil else {
+      if store?.leaveQuestions.isEmpty != false { endNextPages() }
+      return
+    }
+    windowClose.close = close
+    windowClose.front = store?.session.selectedPage?.tab.id
+    endNextPages()
+  }
+
+  /// Whether the page may ask. After one Stay the others do not ask any more.
+  func mayAsk(_ request: JavaScriptDialogRequest) -> Bool {
+    if request.kind == .beforeUnload { windowClose.hasJustAsked = true }
+    guard request.kind == .beforeUnload, windowClose.leaving.contains(request.tabID),
+      !runtime.isQuitting
+    else { return true }
+    if windowClose.close != nil {
+      windowClose.asked.insert(request.tabID)
+      return true
+    }
+    windowClose.leaving.remove(request.tabID)
+    return false
+  }
+
+  /// The question names only the site, so its page comes to the front.
+  func leaveQuestionShown(_ id: UUID) {
+    if windowClose.close != nil { store?.selectPage(id) }
+  }
+
+  /// Notes that a page ended. True when its window closes, so the session has to keep the tab. A tab
+  /// that the user closed by itself meanwhile is not kept.
+  func endedWithWindow(_ id: UUID) -> Bool {
+    let endedWithWindow = windowClose.leaving.remove(id) != nil
+    guard windowClose.close != nil else {
+      if endedWithWindow { scheduleReconcileAfterEngineCallback() }
+      return endedWithWindow
+    }
+    if endedWithWindow { windowClose.ended.insert(id) }
+    let hadAsked = windowClose.asked.remove(id) != nil
+    if windowClose.leaving.isEmpty || (hadAsked && windowClose.asked.isEmpty) {
+      DispatchQueue.main.async { [weak self] in self?.endNextPages() }
+    }
+    waitForPages()
+    return endedWithWindow
+  }
+
+  /// A page whose process ended cannot answer any more.
+  func crashedWithWindow(_ id: UUID) -> Bool {
+    guard windowClose.close != nil, windowClose.leaving.contains(id) else { return false }
+    DispatchQueue.main.async { [weak self] in
+      if self?.windowClose.leaving.contains(id) == true { self?.endPage(id) }
+    }
+    return true
+  }
+
+  /// One page stays, so the window and every page that has not ended yet stay too.
+  func pageStays(_ id: UUID) {
+    windowClose.leaving.remove(id)
+    if windowClose.close != nil { keepWindow() }
+  }
+
+  /// A window that was closing when the quit started is as before.
+  func quitCancelled() {
+    forgetWindowClose()
+    scheduleReconcileAfterEngineCallback()
+  }
+
+  private func endNextPages() {
+    guard let close = windowClose.close, !isClosed else { return }
+    // A quit asks every page itself. When it is cancelled, the window is as before.
+    guard !runtime.isQuitting else { return forgetWindowClose() }
+    guard !liveTabs.isEmpty else {
+      windowClose.silence?.cancel()
+      if let front = windowClose.front { store?.selectPage(front) }
+      if !close() { keepWindow() }
+      return
+    }
+    let front = windowClose.ended.isEmpty ? store?.visiblePageIDs.intersection(liveTabs) ?? [] : []
+    endPages(front.isEmpty ? liveTabs : front)
+  }
+
+  private func endPages(_ pages: Set<UUID>) {
+    windowClose.leaving.formUnion(pages)
+    for id in pages { endPage(id) }
+    showQuestionsOfClosingPages()
+    waitForPages()
+  }
+
+  /// Chromium ends a page that hangs after a second, but not while developer tools look at it.
+  private func waitForPages() {
+    windowClose.silence?.cancel()
+    windowClose.silence = Task { [weak self, windowClosePatience] in
+      try? await Task.sleep(for: windowClosePatience)
+      if !Task.isCancelled { self?.nothingEnded() }
+    }
+  }
+
+  private func nothingEnded() {
+    guard windowClose.close != nil else {
+      // The engine refused these pages without a word. Their next question is one of its own.
+      windowClose.leaving = []
+      return
+    }
+    guard !isClosed, !runtime.isQuitting else { return }
+    let isAsking = store?.leaveQuestions.isEmpty == false || agentIsAskedToLeave
+    guard !isAsking, !windowClose.hasJustAsked else {
+      windowClose.hasJustAsked = isAsking
+      return waitForPages()
+    }
+    let untold = liveTabs.subtracting(windowClose.leaving)
+    guard untold.isEmpty else { return endPages(untold) }
+    if let front = windowClose.front { store?.selectPage(front) }
+    runtime.window(forID: windowID)?.close()
+  }
+
+  private func keepWindow() {
+    forgetWindowClose()
+    for question in store?.leaveQuestions ?? []
+    where windowClose.leaving.remove(question.tabID) != nil {
+      store?.resolveJavaScriptDialog(question.id, accepted: false, input: nil)
+    }
+    scheduleReconcileAfterEngineCallback()
+    if !windowClose.leaving.isEmpty { waitForPages() }
+  }
+
+  private func forgetWindowClose() {
+    windowClose.silence?.cancel()
+    windowClose = WindowClose(leaving: windowClose.leaving)
+  }
+}

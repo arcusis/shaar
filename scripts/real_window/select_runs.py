@@ -7,6 +7,8 @@
 
 A manual run names them. A pull request that only adds or changes scenario files runs those
 scenarios; any other change to the harness runs all of them.
+
+The candidate is chosen here too. Every job installs it by itself, and production can get a newer one meanwhile.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from install_build import candidate_run
 from toolchain import engine_number, engine_tag
 
 
@@ -45,7 +48,9 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("opening", ("finder_open_with", "open_from_other_apps")),
     ("windows", ("file_tab_relaunch", "signin_popups", "multiple_windows", "links_and_mini_windows",
                  "move_between_windows")),
+    ("close_window_question", ("close_window_question", "close_window_time")),
     ("tabs", ("launch_shortcuts", "tab_order", "hidden_pages", "long_sidebar")),
+    ("spaces_overview", ("spaces_overview",)),
     ("panels", ("command_panel_clicks", "panel_typing", "panel_return", "site_controls_low_screen")),
     ("keyboard", ("popup_keyboard", "location_answers", "page_keyboard")),
     ("temporary_pages", ("temporary_pages",)),
@@ -55,6 +60,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("engine", ("page_menu", "bluetooth_question", "passkey_window", "new_window_links")),
     ("page_requests", ("tab_comes_forward", "certificate_choice")),
     ("muted_tabs", ("muted_tabs",)),
+    ("agents", ("agent_pages", "agent_tabs", "agent_page_tools")),
     ("floating_video", ("pip_return_cases", "floating_video_cases")),
     ("departures", ("departures",)),
     ("fullscreen_rounds", ("fullscreen_rounds",)),
@@ -144,6 +150,7 @@ def main() -> None:
     parser.add_argument("--build", default="")
     parser.add_argument("--runner", default="")
     parser.add_argument("--release", default="")
+    parser.add_argument("--candidate-run", default="")
     options = parser.parse_args()
     release = options.release == "true"
     if release and (options.scenarios or options.build not in ("", "both")):
@@ -164,13 +171,17 @@ def main() -> None:
     chosen = ",".join(selected)
     full_run = not selected or set(selected) >= complete
     runner = runner_for(options.runner)
-    builds = [options.build] if options.build not in ("", "both") else list(json.loads(BUILDS.read_text()))
+    records = json.loads(BUILDS.read_text())
+    builds = [options.build] if options.build not in ("", "both") else list(records)
+    candidate = (candidate_run(os.environ["GITHUB_REPOSITORY"], records["candidate"], options.candidate_run)
+                 if "candidate" in builds else "")
     lines = [
         f"scenarios={chosen}",
         f"builds={json.dumps(builds)}",
         f"shards={json.dumps(shards)}",
         f"full_run={'true' if full_run else 'false'}",
         f"runner={runner}",
+        f"candidate_run={candidate}",
     ]
     print("\n".join(lines))
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

@@ -13,7 +13,9 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `files`: `upload`, `finder_drops`, `downloads`, `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media`, `sidebar_order` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
 - `opening`: `finder_open_with`, `open_from_other_apps` (the second one makes Shaar the default browser, so it runs last)
 - `windows`: `file_tab_relaunch`, `signin_popups`, `multiple_windows`, `links_and_mini_windows`, `move_between_windows`
+- `close_window_question`: `close_window_question`, `close_window_time` (the first starts each of its 22 cases with a new profile, the second opens 100 pages one after the other)
 - `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`, `long_sidebar`
+- `spaces_overview`: one scenario, which starts the app with saved sessions and drags slowly
 - `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`, `site_controls_low_screen`
 - `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`
 - `temporary_pages`: one scenario, because it waits until other tabs go to sleep
@@ -23,6 +25,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `engine`: `page_menu`, `bluetooth_question`, `passkey_window`, `new_window_links`
 - `page_requests`: `tab_comes_forward`, `certificate_choice` (the second one makes a certificate and a keychain for the run and deletes the keychain afterwards)
 - `muted_tabs`: one scenario, because it waits until a tab goes to sleep
+- `agents`: `agent_pages`, `agent_tabs`, `agent_page_tools` (the last one takes about 15 minutes, because it waits until a recording ends; `agent_tabs` waits up to nine minutes for a tab to sleep)
 - `floating_video`: `pip_return_cases`, `floating_video_cases`
 - `departures`, `fullscreen_rounds`, `own_fullscreen_window`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit. `space_that_closes` may take 120 minutes instead of 90: on some Macs macOS puts Finder in front after every return, the video of 0.3.4 then never closes, and each round takes 38 seconds instead of eight
 - `loop_restart`: `jumping_clip`, `loop_restart`
@@ -36,7 +39,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 Each shard installs the app into `/Applications`, then `scripts/real_window/run.py` runs its scenarios. Each scenario starts with a reset loopback server, a deleted profile and the first-run window. After the macOS jobs finish, an Ubuntu `verify` job (`scripts/real_window/verify_shards.py`) downloads all shard artifacts and checks merged completeness across every build.
 
 - `baseline` is the last release, from its published disk image.
-- `candidate` is the shipping bundle of a "Source checks" run (`ci-shipping-*` artifact, kept for seven days). `Tests/RealWindowTests/builds.json` names the run; `null` means the newest successful production run. It has an ad-hoc signature, so signing, notarization and Gatekeeper are not covered.
+- `candidate` is the shipping bundle of a "Source checks" run (`ci-shipping-*` artifact, kept for seven days). `Tests/RealWindowTests/builds.json` names the run; `null` means the newest successful production run. The `select` job chooses the run once, so all jobs test the same app. It has an ad-hoc signature, so signing, notarization and Gatekeeper are not covered.
 
 The workflow runs for a pull request that changes its own files, and by hand. A pull request that changes only scenario files runs only those scenarios; a change to shared code runs all. A manual run chooses the scenarios, the build, the candidate run and the runner (`macos-26` by default, or `xcode-27`):
 
@@ -52,7 +55,7 @@ Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.p
 
 `ONLY_BY_NAME` in `select_runs.py` names the scenarios that measure how often something rare happens, and those that need public servers of others. No run of all scenarios has them, also no release run.
 
-A full run of both builds has 48 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
+A full run of both builds has 54 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
 
 The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions. A single case called from a Python shell refuses too: files outside a run's own folder, such as those in Downloads, are deleted only through `desktop.remove`, and a unit test finds every other call that deletes.
 
@@ -91,8 +94,11 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `file_tab_relaunch` | #4030, #3993 | Tabs with local files cannot be opened, so they cannot return after a relaunch. |
 | `signin_popups` | #3949, #4063 | The sign-in window is as large as a browser window, and the first typing does not reach it. |
 | `multiple_windows` | #3994 | Nothing fails in 0.3.4. It guards the tabs, shortcuts and return of two windows. |
+| `close_window_question` | none yet | Not measured yet. A window with a page that asks whether to leave is closed with Shift-Command-W, its red button, and Command-W on its last tab, and a Mini window with its red button. After Stay the window must work and the page must have its text. After Leave the window and its pages must be gone. A window with a page that hangs must close, also with the developer tools open. A window without typed text is the control. |
+| `close_window_time` | none yet | Not measured yet. The time from Shift-Command-W until a window without a question is off the screen, five times with one open page and once with 100. It sets no limit; compare `times.json` of two builds. |
 | `links_and_mini_windows` | #4031, #4032 | A link that starts Shaar opens behind the browser window. The page of a closed Mini window keeps running. |
 | `long_sidebar` | #4143 | A trackpad gesture whose first point goes slightly to the side does not move the list at all. A gesture right after a Space swipe ends at the start of the list. A swipe to the next Space and back brings the selected tab into view again, so the list loses its place. With 200 tabs the selected one stands in the faded lower edge after the launch. With Reduce Motion, closing a tab moves the list to another place. The wheel does reach the last tab; the wrong height of the list was only measured offscreen. |
+| `spaces_overview` | none | Nothing in the overview can be dragged and its rows have no menu, so every check of a move fails. |
 | `launch_shortcuts` | #4083 | Shortcuts pressed during the launch animation do nothing. Opening its tabs can lose a typed address (#4026). |
 | `tab_order` | #4086 | Control-Tab follows the sidebar after some launches and the last used tab after others. It can also change while the app is open. |
 | `command_panel_clicks` | #4097, #4114 | The first click only closes the command panel. A press in the other Split View pane gives no click, and typing, selecting, dragging and fullscreen (#4127) do not work there. A right-click does. |
@@ -111,7 +117,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `page_menu` | #4076 | The menu of a page lists View Page Source, and View Frame Source inside a frame. |
 | `bluetooth_question` | #3983 | macOS asks for Bluetooth while a page loads. |
 | `passkey_window` | #296 | 0.3.4 has not been measured. In the app of `production`, a page that asks for a passkey opens a window that names the site, and Cancel or Escape closes it and tells the page no (run 51221090329). No passkey is made or used. The hosted Mac has no Bluetooth, so the QR code for a phone is not tested, and `not_tested.json` names that check. |
-| `start_inherited` | #3999 | Every way to start works, but the app keeps the sockets that it inherited from the program that started it. |
+| `start_inherited` | #3999 | Every way to start works, also when the program that starts the app leaves a pipe, a file or sockets open in it. |
 | `clear_history` | #4121 | Settings says that the history could not be cleared, and the Library still lists every page. The local file of the second case does not open (#4030). |
 | `clear_site_data` | #4122 | Without an open page, Settings says that the cache and the site data could not be cleared. What a new tab finds afterwards has not been measured yet. |
 | `long_history` | none yet | The search in the Library finds only loaded pages, and Load more ends with an error. No file keeps the closed tabs, and Clear History leaves Recently Closed as it was. Read in the code, not run yet. |
@@ -131,6 +137,9 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `own_fullscreen_window` | #4094 | The page fills the browser window, and fullscreen ends by itself (#3955). There is no setting for a window of its own. |
 | `webkit_public_music` | #4096 | Settings has no "Your sites" section, so the case stops there. With the web engine of macOS, on a real Mac with macOS 27.3: a public set of free tracks played without an account and went on through four changes of track during 150 seconds in a background tab. The tracks are not protected. |
 | `webkit_engine_change`, `webkit_failed_pages`, `webkit_pages`, `webkit_public_sites` | #4096 | Settings has no "Your sites" section, so nearly every case stops there. Clear Cache and Clear Site Data report a failure while no page is open; `webkit_pages` measures whether the engine answers later. |
+| `agent_pages` | none | 0.3.4 has no AI control, so nothing is tested. |
+| `agent_tabs` | none | 0.3.4 has no AI control, so nothing is tested. A page that an agent uses reports that it is visible although it is behind, so the scenario looks at the colour on the screen. |
+| `agent_page_tools` | none | 0.3.4 has no AI control, so nothing is tested. In a build with AI control a page that runs `debugger` may stop while an agent reads its console, but has to go on by itself within 15 seconds ([[Agent_Page_Record]]). |
 
 A floating window in the window list is no proof that the user sees the video. On another app's fullscreen Space the list can hold only Shaar's transparent controls, which have the frame of the video but no title. `Departure.check_drawn` therefore looks for the colour of the test clip in the picture of the screen, near the lower edge of that frame, where it is shaded least, and a little higher, because the Dock can cover the edge. `Departure.check_above_dock` then compares the video's lower edge with the visible screen area.
 
@@ -147,6 +156,8 @@ A round without a floating video leaves one of two traces. If "page became activ
 `jumping_clip` shows it. When its clip starts again, the page lets it jump every 4 ms for two seconds, and the user leaves for another app as soon as that begins. A jump takes longer than 4 ms, so the clip has no data from before the departure until long after the browser has asked. In the first run there was no moment with data in any of the 12 rounds. "the clip has no data from leaving until the video floats" compares the page's own record of every jump with the time of the floating video, and counts as not tested when there was data in more than 5% of that time. Its detail says whether the request was accepted, refused or not seen. Two controls must pass in every build: the same departure while nothing jumps, and a case in which the user stays. There, jumps alone must open nothing, and the page must be able to open its video itself in the middle of them. So the jumps are not the reason when a video opens or stays closed.
 
 The test server keeps what the pages report until the scenario ends. A new profile does not clear it. If an earlier case used a page with the same name, `site.events()` and `site.wait()` need `since`, or they find the reports of that case.
+
+`spaces_overview` moves tabs, a folder and Spaces between the cards of the overview, with a picture before, during and after each drag. The outline of a card and the line beside it are read from these pictures. For "drag along 30 Spaces" the pointer rests 4 points inside the edge of the strip until a later card is in sight, then it goes back to the middle and drops there. "move after a new start" is the control for "move in Hebrew": both start the app again in a language and drag the same three tabs one after the other. The result of each move has what macOS counted of the button. If it counted the release and the tab did not move, the app is at fault. "move among 3000 tabs" has no limit. The pointer goes to and fro over two cards for ten seconds, first free and then with a tab, while the helper asks the app a small question again and again. The app's main thread answers, so a long answer is a time in which it could draw nothing either. It is not the frame time itself. The first look at the element tree takes more than ten seconds there, so this case waits up to 90 seconds for the sidebar and writes down how long it took. Compare the numbers only with another build in the same run; before the overview had drags, only those of the free pointer mean something.
 
 `hidden_pages` asks the opposite of `popup_blank_repeats`: whether a page stops drawing when nobody can see it. The page counts its own pictures and reports them four times a second. Chromium asks a hidden page for none, so the count stands still for four seconds. One control page counts with a timer, goes on behind another tab and has to be noticed. The window to connect an account shows the provider's own page, which reports nothing, so the scenario counts the colours in its picture. If that page does not load, the check counts as not tested. Display sleep is not covered, because the screen of the hosted Mac has to stay on. In the first run with engine 71 a hidden page drew no picture in four seconds, and a visible one drew between 179 and 225.
 
@@ -212,7 +223,9 @@ A hosted Mac sometimes loses a click of the test tool, or only its release, and 
 - Only the release is missing: it lets go once more. A second press would be a click that nobody made.
 - Both were counted: nothing is repeated, so a click that the app ignores stays a failure.
 
-If macOS does not count the repeated part either, the round or the case is "not tested" (`ClickNotCounted`). `results.md` says how many clicks were lost at first and which part, and calls more than two in one job too many. `results.json` has the counts of each, and when the tool posted the press and the release. In `fullscreen_rounds` such a stop still counts as a failed round. The first click on Skip Setup, a right-click, a click with Shift or with a shortcut, a prepared click and a drag are not repeated.
+If macOS does not count the repeated part either, the round or the case is "not tested" (`ClickNotCounted`). `results.md` says how many clicks were lost at first and which part, and calls more than two in one job too many. `results.json` has the counts of each, and when the tool posted the press and the release. In `fullscreen_rounds` such a stop still counts as a failed round. The first click on Skip Setup, a right-click, a click with Shift or with a shortcut, a prepared click, `drag_then_key()` and `drag_and_watch()` are not repeated.
+
+`desktop.drag()` and `desktop.drag_on()` count the same way. If only the release is missing, they let go once more where the pointer is. Without that, the dragged thing stays on the pointer until the next release, and drops there. In run 51225091334 this happened to the first drag in Hebrew of `spaces_overview`: the tab went to its card with the release of the next drag. That run had no counts for drags yet.
 
 A click in `command_panel_clicks` that failed is not repeated by the scenario. The test waits five more seconds and says in the result what happened: whether the panel closed, which parts of the click the page counted, and what arrived late. Every report of a page carries the counts, so a click is known even when its own report gets lost. `rounds.json` has every round, with `blur` and `focus` when the page lost the keyboard for a moment and got it back.
 
@@ -225,6 +238,8 @@ A click in `command_panel_clicks` that failed is not repeated by the scenario. T
 ## Known failures
 
 `known_failures` in `builds.json` maps a check (`<case> / <check>`) to the issue that describes it. A listed check must fail: if it passes, degrades to `not tested`, or is never checked on a full run, the run fails. On sharded full runs, the `verify` job enforces this completeness across the merged shard results for each build. This keeps proof that a check can see its bug. Remove the entry when a build with the fix becomes the baseline.
+
+`only_with_scenario` holds the known failures of a scenario that a full run can leave out, such as `muted_tabs` while its engine is not pinned. They count only in a run that has the scenario.
 
 A run where every check is `not tested` (zero passes and zero failures) also fails.
 
@@ -264,7 +279,7 @@ To see the result without building: `bash scripts/release.sh --real-window-run <
 
 ## Evidence
 
-Screenshots, window lists, page events and `results.md` are uploaded for 30 days. Every `results.md` and `GITHUB_STEP_SUMMARY` starts with a `### Build and toolchain` table (and the merged summary starts with a side-by-side `## Builds and toolchains` table). Scenarios and cases also run a sticky-modifier guard (`desktop.assert_no_modifiers`) at start and end so held modifier keys fail loudly instead of corrupting later checks. The artifacts are public: use test pages and public sites only. Raw memory dumps are removed before the upload; see [[Engine_Test_Strategy]].
+Screenshots, window lists, page events and `results.md` are uploaded for 30 days. GitHub shows no summary over 1024 KB, so `GITHUB_STEP_SUMMARY` has only the number of checks of each job by result, and those that failed or were not tested. Every `results.md` and `GITHUB_STEP_SUMMARY` starts with a `### Build and toolchain` table (and the merged summary starts with a side-by-side `## Builds and toolchains` table). Scenarios and cases also run a sticky-modifier guard (`desktop.assert_no_modifiers`) at start and end so held modifier keys fail loudly instead of corrupting later checks. The artifacts are public: use test pages and public sites only. Raw memory dumps are removed before the upload; see [[Engine_Test_Strategy]].
 
 ## Limits
 

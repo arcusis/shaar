@@ -45,12 +45,16 @@ jobs:
     name: Select scenarios and builds
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       scenarios: ${{ steps.select.outputs.scenarios }}
       builds: ${{ steps.select.outputs.builds }}
       shards: ${{ steps.select.outputs.shards }}
       full_run: ${{ steps.select.outputs.full_run }}
       runner: ${{ steps.select.outputs.runner }}
+      candidate_run: ${{ steps.select.outputs.candidate_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -58,11 +62,13 @@ jobs:
           fetch-depth: 0
       - id: select
         env:
+          GH_TOKEN: ${{ github.token }}
           BASE: ${{ github.event.pull_request.base.sha }}
           SCENARIOS: ${{ inputs.scenarios }}
           BUILD: ${{ inputs.build }}
           RUNNER: ${{ inputs.runner }}
           RELEASE: ${{ inputs.release }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
         run: >
           python3 scripts/real_window/select_runs.py
           --base "$BASE"
@@ -70,6 +76,7 @@ jobs:
           --build "$BUILD"
           --runner "$RUNNER"
           --release "$RELEASE"
+          --candidate-run "$CANDIDATE_RUN"
   test:
     name: Real window (${{ matrix.build }} / ${{ matrix.shard.name }})
     needs: select
@@ -92,7 +99,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD: ${{ matrix.build }}
-          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          CANDIDATE_RUN: ${{ needs.select.outputs.candidate_run }}
         run: python3 scripts/real_window/install_build.py --build "$BUILD" --run "$CANDIDATE_RUN"
       - name: Drive the app on the runner's screen
         env:

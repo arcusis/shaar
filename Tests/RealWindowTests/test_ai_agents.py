@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/real_window"))
 
@@ -86,6 +87,17 @@ class Answers(unittest.TestCase):
         self.assertTrue(ai_agents.lists_the_tabs({"code": 0, "answer": both, "problem": ""}))
         self.assertFalse(ai_agents.lists_the_tabs({"code": 0, "answer": "Page heron", "problem": ""}))
         self.assertFalse(ai_agents.lists_the_tabs({"code": 1, "answer": both, "problem": ""}))
+
+
+    def test_who_waits_has_to_be_told_that_it_went_off(self) -> None:
+        for problem, expected in (("switchedOff: The user switched AI control off.\n", True),
+                                  ("notRunning: Shaar closed the connection.\n", False)):
+            case, told = mock.Mock(), {"code": 3, "answer": "", "problem": problem}
+            with self.subTest(problem), mock.patch.object(ai_agents, "ask", return_value=told), \
+                    mock.patch.object(ai_agents, "press") as press, mock.patch("time.sleep"):
+                ai_agents.switch_off_while_waiting(case, "T")
+                press.assert_called_once()
+                self.assertEqual(case.check.call_args.args[1], expected)
 
 
 class Guide(unittest.TestCase):

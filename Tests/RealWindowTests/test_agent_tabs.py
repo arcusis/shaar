@@ -63,6 +63,15 @@ class AgentTabsTests(unittest.TestCase):
                 self.assertEqual(self.results()["Stop ends a script"], "pass")
                 self.choose.assert_called_with(self.case, scenario.BEHIND, scenario.STOP)
 
+    def test_who_waits_for_a_closed_tab_has_to_be_told(self):
+        gone = {"error": {"code": "tabNotFound"}}
+        self.tool.reply.side_effect = lambda first, *_: {"result": {"messages": []}} if first == "console" else gone
+        scenario.close_while_waiting(self.case, self.tool, "B")
+        self.tool.ask.assert_called_once_with("tab", "close", "B")
+        self.assertEqual(self.results(), {
+            "who waits for the console is told that the tab has closed": "fail",
+            "who waits for a text is told that the tab has closed": "pass", "nobody waits for a closed tab": "pass"})
+
     def test_a_page_that_goes_on_as_if_in_front_fails(self):
         self.tool.value.return_value = ["visible", True]
         with mock.patch.object(scenario, "ENGINE_LETS_GO", 0):

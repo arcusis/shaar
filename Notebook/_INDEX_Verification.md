@@ -5,6 +5,7 @@
 - [[Private_Fixture_Readiness]]
 - [[CI_Pipeline_Design]]
 - [[CI_Pipeline]]
+- [[CI_Xcode]]
 - [[Commit_Gates]]
 - [[Content_Leak_Checks]]
 - [[Security_Posture]]

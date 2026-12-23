@@ -37,7 +37,9 @@ jobs:
       - uses: ./.github/actions/ci-setup
         if: matrix.language == 'swift'
         with:
+          # CodeQL cannot trace Swift 6.4 or any build on macOS 27, so it keeps the Xcode of the image.
           mode: codeql
+          xcode: image
           products: build/swiftpm/codeql
       - name: Plan native Swift compiler commands before tracing
         if: matrix.language == 'swift' && !inputs.full

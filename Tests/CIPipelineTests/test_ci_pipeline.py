@@ -4,6 +4,7 @@
 
 import hashlib
 import importlib.util
+import contextlib
 import io
 import json
 import os
@@ -313,7 +314,11 @@ class PipelineGateTests(unittest.TestCase):
         self.assertTrue(PLAN.needs_shipping_probe_guard(["Sources/ArcusisBrowser/BrowserEngine.swift"]))
         self.assertTrue(PLAN.needs_shipping_probe_guard(["Sources/ChromiumBridge/PrivateAPI.inc"]))
         self.assertTrue(PLAN.needs_shipping_probe_guard(["Package.swift"]))
-        self.assertFalse(PLAN.needs_shipping_probe_guard(["Sources/ChromiumBridgeVerification/ChromiumBridgeVerification.mm"]))
+        # CodeQL compiles the verification code as well, and the job proves that it still can.
+        self.assertTrue(PLAN.needs_shipping_probe_guard(["Sources/ChromiumBridgeVerification/ChromiumBridgeVerification.mm"]))
+        self.assertTrue(PLAN.needs_shipping_probe_guard(["Sources/ShaarVerification/main.swift"]))
+        self.assertTrue(PLAN.needs_shipping_probe_guard(["scripts/codeql-build.py"]))
+        self.assertTrue(PLAN.needs_shipping_probe_guard([".github/workflows/source-checks.yml"]))
         self.assertFalse(PLAN.needs_shipping_probe_guard(["Notebook/Engine_Shaar_Layer_Design.md"]))
         workflow = (ROOT / ".github" / "workflows" / "source-checks.yml").read_text()
         self.assertIn("shipping-probe-guard:\n", workflow)
@@ -581,6 +586,7 @@ class PipelineGateTests(unittest.TestCase):
                 command.return_value.stdout = b"Sources/App.swift\0"
                 PLAN.main()
             self.assertIn("full=false", (root / "output").read_text())
+            self.assertIn(f"xcode_runner={PLAN.load_pin().runner}\n", (root / "output").read_text())
             self.assertIn("Draft pull request: **True**", (root / "summary").read_text())
 
     def test_website_gate_rejects_unexpected_skip_or_missing_result(self):
@@ -1692,7 +1698,8 @@ class SwiftCoverageTests(unittest.TestCase):
     def test_unit_stage_runs_the_main_pass_in_parallel_and_timing_tests_alone(self):
         main, focus, timing = self.swift_test_commands()
         self.assertNotIn("--no-parallel", main)
-        for skipped in (STAGES.ISOLATED_FOCUS_TEST, STAGES.SERIAL_TIMING_FILTER, STAGES.BENCHMARK_FILTER):
+        for skipped in (STAGES.ISOLATED_FOCUS_TEST, STAGES.SERIAL_TIMING_FILTER, STAGES.BENCHMARK_FILTER,
+                        STAGES.TEXT_READING_FILTER):
             self.assertIn(skipped, main[main.index("--skip") :])
         self.assertEqual(focus[focus.index("--filter") + 1], STAGES.ISOLATED_FOCUS_TEST)
         self.assertEqual(timing[timing.index("--filter") + 1], STAGES.SERIAL_TIMING_FILTER)
@@ -1722,9 +1729,38 @@ class SwiftCoverageTests(unittest.TestCase):
                      "htmlBookmarkScannerHandlesLargeAdversarialUnclosedInput"):
             self.assertIn(name, STAGES.SERIAL_TIMING_TESTS)
 
-    def test_serial_timing_tests_exist_once_in_the_swift_sources(self):
+    def run_text_stage(self, *cases: tuple[str, str]) -> list[str]:
+        """Runs the stage with a report of these cases and their results. Returns its test command."""
+        with tempfile.TemporaryDirectory() as temporary:
+            checks = Mock(directory=Path(temporary))
+            for report in ("swift-swift-testing.xml", "xctest.xml"):
+                names = [(name, tag) for name, tag in cases if name.startswith("test") == (report == "xctest.xml")]
+                body = "".join(f'<testcase name="{name if name.startswith("test") else name + "()"}">{tag}</testcase>'
+                               for name, tag in names)
+                (Path(temporary) / report).write_text(f"<testsuite>{body}</testsuite>")
+            with (patch.object(STAGES, "build_swift_tests", return_value=0),
+                  patch.object(STAGES, "run_swift_tests", return_value=0) as run):
+                STAGES.run_text_reading_tests(checks)
+            return run.call_args.args[2]
+
+    def test_every_test_that_reads_text_has_to_run_in_its_own_job(self):
+        ran = [(name, "") for name in STAGES.TEXT_READING_TESTS]
+        command = self.run_text_stage(*ran)
+        self.assertEqual(command[command.index("--filter") + 1], STAGES.TEXT_READING_FILTER)
+        for incomplete in (ran[1:], [*ran[:-1], (ran[-1][0], "<skipped/>")], [*ran, ("another", "")]):
+            with self.assertRaisesRegex(RuntimeError, "did not run exactly once each"):
+                self.run_text_stage(*incomplete)
+
+    def test_the_job_for_text_blocks_a_merge_and_runs_on_macos_26(self):
+        """It is a job of "Build and tests". The picture shards are only advisory."""
+        build = (ROOT / ".github/workflows/ci-build.yml").read_text()
+        job = build[build.index("  text:\n"):build.index("  base:\n")]
+        self.assertIn("runs-on: macos-26\n", job)
+        self.assertIn("ci-stage.py text\n", job)
+
+    def test_tests_that_the_stages_name_exist_once_in_the_swift_sources(self):
         sources = "\n".join(path.read_text() for path in (ROOT / "Tests").rglob("*.swift"))
-        for name in STAGES.SERIAL_TIMING_TESTS:
+        for name in (*STAGES.SERIAL_TIMING_TESTS, *STAGES.TEXT_READING_TESTS):
             with self.subTest(test=name):
                 self.assertEqual(len(re.findall(rf"func {name}\(", sources)), 1)
 
@@ -1930,6 +1966,7 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertIn("--no-parallel", command)
         self.assertLess(command.index("--jobs"), command.index("--no-parallel"))
         self.assertEqual(command[command.index("--sanitize") + 1], "thread")
+        self.assertEqual(command[command.index("--skip") + 1], STAGES.TEXT_READING_FILTER)
 
     def test_sanitizers_stay_loaded_in_the_child_process_of_a_test(self):
         with patch.object(STAGES, "run_swift_tests") as run:
@@ -2074,20 +2111,8 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 30)
         self.assertEqual(stalled, [None])
         child = int(log.split()[0])
-        self.assertTrue(self.ends_soon(child), "the child still runs")
+        self.assertTrue(process_exits(child, seconds=20), "the child still runs")
         self.assertIn("No output for 1 seconds; stopping hung.", log)
-
-    @staticmethod
-    def ends_soon(process_id: int, seconds: float = 20) -> bool:
-        """The parent was stopped too, so macOS clears its child away, on a busy Mac a moment later."""
-        deadline = time.monotonic() + seconds
-        while time.monotonic() < deadline:
-            try:
-                os.kill(process_id, 0)
-            except ProcessLookupError:
-                return True
-            time.sleep(0.05)
-        return False
 
     def test_failed_stall_diagnostics_keep_the_log_and_the_stall_status(self):
         from ci_support import Commands, STALLED_STATUS
@@ -2187,6 +2212,60 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertEqual([command[1] for command in samples], ["12", "13"])
         self.assertEqual(samples[0][2:4], ["3", "-file"])
         self.assertEqual(Path(samples[0][4]).name, "swift-test-stall-12.txt")
+
+    def build_with(self, *commands):
+        """Run the real build helper with the given Python programs in place of the Swift build."""
+        from ci_support import Commands
+        starts = iter(commands)
+        real_run = Commands.run
+
+        def run(checks, name, _arguments, **options):
+            return real_run(checks, name, [sys.executable, "-c", next(starts)], **options)
+
+        with (tempfile.TemporaryDirectory() as directory, patch("ci_support.ROOT", Path(directory)),
+              patch.object(Commands, "run", run), patch.object(STAGES, "SWIFT_BUILD_STALL_SECONDS", 1),
+              patch.object(STAGES, "sample_stalled") as sample,
+              contextlib.redirect_stdout(io.StringIO()) as printed):
+            checks = Commands("stalled-build")
+            status = STAGES.build_swift_tests(checks, "build", ["--jobs", "2"])
+            logs = sorted(path.name for path in checks.directory.glob("*.log"))
+        return SimpleNamespace(status=status, results=[(item["name"], item["status"]) for item in checks.results],
+                               logs=logs, samples=sample.call_count, printed=printed.getvalue())
+
+    def test_a_build_that_stands_still_is_sampled_and_started_once_more(self):
+        still = "import time; time.sleep(60)"
+        repaired = self.build_with(still, "print('built')")
+        self.assertEqual((repaired.status, repaired.results, repaired.samples), (0, [("build-again", 0)], 1))
+        self.assertEqual(repaired.logs, ["build-again.log", "build.log"])
+        self.assertIn("::warning title=The Swift build stood still::build was stopped", repaired.printed)
+        twice = self.build_with(still, still)
+        self.assertEqual((twice.status, twice.results, twice.samples), (124, [("build-again", 124)], 2))
+
+    def test_a_build_that_fails_or_works_is_not_repeated(self):
+        for program, status in (("raise SystemExit(3)", 3), ("print('built')", 0)):
+            with self.subTest(status=status):
+                built = self.build_with(program)
+                self.assertEqual((built.status, built.results, built.samples), (status, [("build", status)], 0))
+                self.assertNotIn("::warning", built.printed)
+
+    def test_every_build_of_the_test_targets_is_watched(self):
+        source = (ROOT / "scripts/ci-stage.py").read_text()
+        self.assertEqual(source.count('"swift", "build"'), 1)
+
+    def test_dead_code_scan_reads_the_index_of_the_watched_build(self):
+        checks = Mock()
+        checks.directory = Path("/tmp/dead-code")
+        checks.run.return_value = 0
+        STAGES.run_dead_code(checks)
+        build, scan = checks.run.call_args_list
+        self.assertEqual(build.args[1][:3], ["swift", "build", "--build-tests"])
+        self.assertEqual(build.kwargs["stall_seconds"], STAGES.SWIFT_BUILD_STALL_SECONDS)
+        self.assertEqual(scan.args[1][scan.args[1].index("--index-store-path") + 1], str(STAGES.ROOT / ".build/out"))
+        self.assertNotIn("--", scan.args[1])
+        checks.run.reset_mock()
+        checks.run.return_value = 1
+        STAGES.run_dead_code(checks)
+        self.assertEqual(checks.run.call_count, 1)
 
     def test_swift_test_runs_are_stopped_when_they_stall(self):
         checks = Mock()

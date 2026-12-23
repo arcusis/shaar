@@ -37,6 +37,23 @@ SERIAL_TIMING_TESTS = (
 )
 SERIAL_TIMING_FILTER = "|".join(SERIAL_TIMING_TESTS)
 SERIAL_RUN = "--no-parallel"
+# These read the text of a picture (`VisualTextRecognition`). The hosted Macs with macOS 27 cannot do
+# that, so in CI they run on macOS 26, in a job of their own. See Notebook/CI_Xcode.md.
+TEXT_READING_TESTS = (
+    "bookmarkEditorShowsWarningAfterProfileSwitch",
+    "developmentLabelShowsDetectedFrameworkAndPort",
+    "emptyProfileShowsDownloadsEmptyState",
+    "libraryPanelShowsStaleProfileStateAfterSpaceSwitch",
+    "longTitleDoesNotWidenTheRow",
+    "oomFailureShowsRecoveryMessageAndReloadAction",
+    "restingRowShowsTheFullDevToolsTitle",
+    "selectedResultRowShowsItsTitleSubtitleAndActionHint",
+    "siteControlCenterRendersOffscreenInLightAndDark",
+    "testDeveloperModeRefusalRendersInLightAndDark",
+    "testExtensionDetailsShowsInlinePrivateWindowsDisabledStatusWithoutToggle",
+    "testSidebarFooterShowsPlayerForHiddenPlayingTab",
+)
+TEXT_READING_FILTER = "|".join(TEXT_READING_TESTS)
 # Swift Testing starts every test at once by default. Most app tests need the main actor, so they
 # queued for up to a minute with their time limit running (#4115). With this set, a test waits for
 # one of these places first, and its limit starts when it gets one.

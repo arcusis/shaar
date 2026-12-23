@@ -57,6 +57,7 @@ jobs:
       iterations: ${{ steps.plan.outputs.iterations }}
       queue_pr: ${{ steps.plan.outputs.queue_pr }}
       engine_probes: ${{ steps.plan.outputs.engine_probes }}
+      xcode_runner: ${{ steps.plan.outputs.xcode_runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -151,7 +152,7 @@ jobs:
     name: Fast gates
     needs: plan
     if: needs.plan.outputs.queue_verified != 'true'
-    runs-on: ${{ needs.plan.outputs.abi_contract == 'true' && 'macos-26' || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.plan.outputs.abi_contract == 'true' && needs.plan.outputs.xcode_runner || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -202,7 +203,7 @@ jobs:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-python-tests
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
     if: needs.plan.outputs.full == 'true'
-    runs-on: macos-26
+    runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -252,15 +253,16 @@ jobs:
     uses: ./.github/workflows/ci-build.yml
     with:
       base_sha: ${{ needs.plan.outputs.base }}
+      runner: ${{ needs.plan.outputs.xcode_runner }}
 
   basic-browsing:
     name: Normal window browsing smoke
     needs: [plan, engine-bundle]
-    if: needs.plan.outputs.full == 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    if: needs.plan.outputs.full == 'true' && contains(fromJSON('["pull_request", "merge_group", "workflow_dispatch"]'), github.event_name)
     concurrency:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-basic-browsing
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
-    runs-on: macos-26
+    runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 35
     permissions:
       actions: read
@@ -308,8 +310,10 @@ jobs:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-visuals-${{ matrix.shard }}
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
     if: needs.plan.outputs.full == 'true'
+    # The hosted Macs with macOS 27 cannot read the text of a picture. See Notebook/CI_Xcode.md.
     runs-on: macos-26
-    timeout-minutes: 20
+    # Long enough for a build that stood still and was started once more.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -322,6 +326,7 @@ jobs:
       - uses: ./.github/actions/ci-setup
         with:
           mode: visual
+          xcode: image
       - name: Run assigned hosted visual filters
         env:
           VISUAL_SHARD: ${{ matrix.shard }}
@@ -339,7 +344,7 @@ jobs:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-localization-captures
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
     if: needs.plan.outputs.full == 'true'
-    runs-on: macos-26
+    runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -363,7 +368,7 @@ jobs:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-localization
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
     if: needs.plan.outputs.full == 'true'
-    runs-on: macos-26
+    runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 90
     permissions:
       actions: read
@@ -405,6 +410,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/ci-engine-bundle.yml
     with:
+      runner: ${{ needs.plan.outputs.xcode_runner }}
       iterations: ${{ fromJSON(needs.plan.outputs.iterations || '1') }}
 
   engine:
@@ -422,6 +428,7 @@ jobs:
       iterations: ${{ fromJSON(needs.plan.outputs.iterations || '1') }}
       shards: ${{ needs.engine-bundle.outputs.shards }}
       runners: ${{ needs.plan.outputs.engine_probes }}
+      bundle_toolchain: ${{ needs.engine-bundle.outputs.toolchain }}
 
   private-window:
     name: Private-window engine check
@@ -455,7 +462,7 @@ jobs:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-shaar-engine-simulation
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
     if: needs.plan.outputs.full == 'true'
-    runs-on: macos-26
+    runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -567,7 +574,10 @@ jobs:
   shipping-probe-guard:
     name: Shipping executable excludes verification probes
     needs: plan
-    if: github.event_name == 'pull_request' && needs.plan.outputs.shipping_guard == 'true'
+    if: needs.plan.outputs.shipping_guard == 'true'
+    # Stays on macOS 26 and the Xcode of that image on purpose. CodeQL cannot use a newer Swift and
+    # runs only after the merge, so this job is what tells a pull request that its code still builds
+    # there. Move it only together with CodeQL.
     runs-on: macos-26
     timeout-minutes: 40
     steps:
@@ -577,11 +587,14 @@ jobs:
       - uses: ./.github/actions/ci-setup
         with:
           mode: shipping
+          xcode: image
           products: build/swiftpm/default
       - name: Build shipping bundle and run assert_no_verification_code
         env:
           SHAAR_BUNDLE_SWIFT_JOBS: '4'
         run: bash scripts/bundle-app.sh --with-engine
+      - name: Build everything that CodeQL compiles, with its own command
+        run: .venv/bin/python scripts/codeql-build.py full
 
   shipping:
     name: Shipping bundle
@@ -596,6 +609,8 @@ jobs:
       attestations: write
       id-token: write
     uses: ./.github/workflows/ci-shipping.yml
+    with:
+      runner: ${{ needs.plan.outputs.xcode_runner }}
 
   codeql:
     name: CodeQL
@@ -614,7 +629,7 @@ jobs:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-sanitizers-${{ matrix.sanitizer }}
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deep_checks)
-    runs-on: macos-26
+    runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -644,7 +659,7 @@ jobs:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-dead-code
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deep_checks)
-    runs-on: macos-26
+    runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -714,8 +729,8 @@ jobs:
           CI_FULL: ${{ needs.plan.outputs.full }}
           CI_QUEUE_VERIFIED: ${{ needs.plan.outputs.queue_verified }}
           CI_WEBSITE: ${{ needs.plan.outputs.website }}
-          CI_BROWSING: ${{ needs.plan.outputs.full == 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
-          CI_SHIPPING_GUARD: ${{ needs.plan.outputs.shipping_guard == 'true' && github.event_name == 'pull_request' }}
+          CI_BROWSING: ${{ needs.plan.outputs.full == 'true' && contains(fromJSON('["pull_request", "merge_group", "workflow_dispatch"]'), github.event_name) }}
+          CI_SHIPPING_GUARD: ${{ needs.plan.outputs.shipping_guard == 'true' }}
           CI_NIGHTLY: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deep_checks) }}
           CI_ADVISORY_STAGES: ${{ vars.CI_ADVISORY_STAGES }}
         run: python3 scripts/ci-gate.py

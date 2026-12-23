@@ -1,6 +1,11 @@
 name: Shipping bundle
 on:
   workflow_call:
+    inputs:
+      runner:
+        description: Runner with the Xcode of .github/xcode.json
+        type: string
+        required: true
 permissions:
   contents: read
   attestations: write
@@ -8,24 +13,14 @@ permissions:
 jobs:
   bundle:
     name: Release bundle builds without verification code
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 40
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Require release Xcode build (27C47)
-        run: |
-          xcodebuild -version
-          build=$(xcodebuild -version | awk '/Build version/ {print $3}')
-          if [[ "$build" != "27C47" ]]; then
-            echo "::error::Expected Xcode build 27C47, got ${build:-unknown}"
-            exit 1
-          fi
       - uses: ./.github/actions/ci-setup
         with:
           mode: shipping

@@ -9,7 +9,9 @@ engine lets a page run its leave handlers before the tab ends, so both kinds of 
 the case also measures what brings it back.
 
 A page with unsaved text asks before it leaves its window. The person takes longer to answer than the two seconds that
-Shaar waits before it says that the tab could not be moved.
+Shaar waits before it says that the tab could not be moved. After Leave the tab opens in the new window, after Stay it
+is where it was, with its text. When no question comes, the case goes on and says whether the tab shows it later and
+whether the app still quits: a page that nobody can answer would keep the app open.
 """
 
 from __future__ import annotations
@@ -20,8 +22,8 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, near_colour, wait_until
 from evidence import Evidence
-from scenarios.close_window_question import LEAVE, QUESTION, write
-from scenarios.dialogs import PromptCase
+from scenarios.close_window_question import LEAVE, QUESTION, STAY, TEXT, has_text, write
+from scenarios.dialogs import PromptCase, texts
 from scenarios.temporary_pages import LEFT, drag_to_window, is_beside, side_by_side
 from steps import Case, run_cases, with_new_profile
 from tabs import check_on_screen, row
@@ -30,7 +32,7 @@ from tabs import check_on_screen, row
 MOVED, FRONT, OTHER, TARGET = "moved", "front", "other", "target"
 PAGE_COLOUR = (224, 96, 16)
 LATER_SECONDS = 8
-ANSWER_SECONDS = 5  # After the drop.
+LOOKS = (1, 3, 6)  # Seconds after the drop. The answer comes after the last look.
 NOTICE = "This tab could not be moved to this window."
 
 
@@ -58,17 +60,23 @@ def what_brings_it_back(case: Case) -> dict[str, bool]:
     return helped
 
 
+def open_target(case: Case) -> int:
+    """Opens the window that gets the tab beside the first one, and gives the first one."""
+    first = case.browser.window()["id"]
+    case.browser.open_window("cmd")
+    case.browser.open(f"/titled.html?name={TARGET}", TARGET, "l")
+    if not side_by_side(case, first, case.browser.window_id):
+        raise BrowserError("The two windows did not go side by side")
+    time.sleep(1)
+    return first
+
+
 def move(page: str) -> Callable[[Case], None]:
     def action(case: Case) -> None:
         case.browser.open(f"/titled.html?name={OTHER}", OTHER, "l")
         case.browser.open(f"/{page}?name={MOVED}", MOVED)
         case.browser.open(f"/titled.html?name={FRONT}", FRONT)
-        first = case.browser.window()["id"]
-        case.browser.open_window("cmd")
-        case.browser.open(f"/titled.html?name={TARGET}", TARGET, "l")
-        if not side_by_side(case, first, case.browser.window_id):
-            raise BrowserError("The two windows did not go side by side")
-        time.sleep(1)
+        open_target(case)
         if not case.check("control: the page in front is on screen before the move", is_drawn(case, "before")):
             return
         drag_to_window(case, MOVED, TARGET)
@@ -80,37 +88,83 @@ def move(page: str) -> Callable[[Case], None]:
     return action
 
 
-def late_answer(case: PromptCase) -> None:
+def drop_page_that_asks(case: PromptCase, *, behind: bool = False) -> tuple[int, bool]:
+    """Gives the window that the tab leaves, and whether the question is on screen after the last look."""
     case.browser.open(f"/titled.html?name={OTHER}", OTHER, "l")
     case.browser.open(f"/leave.html?name={MOVED}&title=Page%20{MOVED}", MOVED)
     write(case, MOVED)
-    first = case.browser.window()["id"]
-    case.browser.open_window("cmd")
-    case.browser.open(f"/titled.html?name={TARGET}", TARGET, "l")
-    if not side_by_side(case, first, case.browser.window_id):
-        raise BrowserError("The two windows did not go side by side")
-    time.sleep(1)
+    if behind:
+        case.browser.open(f"/titled.html?name={FRONT}", FRONT)
+    first = open_target(case)
     drag_to_window(case, MOVED, TARGET)
     dropped = time.monotonic()
-    asked = case.wait_sheet(QUESTION, ANSWER_SECONDS)
-    if not case.check("control: the page asks whether to leave", asked):
-        return
-    time.sleep(max(0, dropped + ANSWER_SECONDS - time.monotonic()))
-    case.look("before-the-answer")
-    case.save("before-the-answer.json", {"notice": bool(case.browser.element(NOTICE)),
-                                         "seconds": round(time.monotonic() - dropped, 1)})
-    answered = case.press(LEAVE)
-    loaded = bool(case.site.wait(MOVED, "load", since=answered, timeout=15))
-    case.check("after a late answer the tab opens in its new window", loaded and is_beside(case, MOVED, TARGET),
-               {"loaded": loaded})
+    for seconds in LOOKS:
+        time.sleep(max(0, dropped + seconds - time.monotonic()))
+        case.look(f"after-{seconds}-seconds")
+    asks = case.check("the page asks whether to leave", case.wait_sheet(QUESTION, 2),
+                      {"notice": bool(case.browser.element(NOTICE))})
+    if not asks:
+        without_question(case)
+    return first, asks
+
+
+def without_question(case: PromptCase) -> None:
+    """Whether the person can still get at the question, and whether the app quits."""
     case.desktop.click(*center(row(case, MOVED)["frame"]))
-    check_on_screen(case, "a click on the tab shows its page", MOVED, [MOVED, TARGET, OTHER])
+    later = bool(case.wait_sheet(QUESTION, 3))
+    case.look("selected")
+    case.save("selected.json", {"question": later})
+    case.browser.bring_to_front()
+    case.desktop.key("q", "cmd")
+    ended = wait_until(lambda: not case.browser.running() or case.sheet(), 15)
+    case.look("command-q")
+    case.check("Command-Q quits or asks", ended)
+    if case.browser.running():
+        case.browser.start_clean()
+
+
+def late_answer(behind: bool) -> Callable[[PromptCase], None]:
+    def action(case: PromptCase) -> None:
+        _, asks = drop_page_that_asks(case, behind=behind)
+        if not asks:
+            return
+        answered = case.press(LEAVE)
+        loaded = bool(case.site.wait(MOVED, "load", since=answered, timeout=15))
+        case.check("after a late answer the tab opens in its new window", loaded and is_beside(case, MOVED, TARGET),
+                   {"loaded": loaded})
+        case.desktop.click(*center(row(case, MOVED)["frame"]))
+        check_on_screen(case, "a click on the tab shows its page", MOVED, [MOVED, TARGET, OTHER, FRONT])
+        case.look("after-the-answer")
+        case.check("nothing says any more that the tab could not be moved", not case.browser.element(NOTICE))
+    return action
+
+
+def page_stays(case: PromptCase) -> None:
+    first, asks = drop_page_that_asks(case)
+    if not asks:
+        return
+    case.press(STAY)
+    time.sleep(2)
     case.look("after-the-answer")
-    case.check("nothing says any more that the tab could not be moved", not case.browser.element(NOTICE))
+    case.check("after Stay the tab is in its old window",
+               is_beside(case, MOVED, OTHER) and not is_beside(case, MOVED, TARGET))
+    case.browser.bring_window_forward(first)
+    found = has_text(case, MOVED)
+    case.check("after Stay the page has its text", found == TEXT, found)
+    case.desktop.key("q", "cmd")
+    asks_again = case.wait_sheet(QUESTION, 10)
+    case.look("command-q")
+    if case.check("Command-Q asks again", asks_again, texts(case.sheet() or {})):
+        time.sleep(0.6)  # The sheet takes no yes in its first half second.
+        case.press(LEAVE)
+    case.check("the app quits after Leave", wait_until(lambda: not case.browser.running(), 20))
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
     cases = {"a page with a leave handler moves": move("titled.html"),
              "a page without a leave handler moves": move("quiet.html")}
     run_cases(browser, evidence, {name: with_new_profile(action) for name, action in cases.items()})
-    run_cases(browser, evidence, {"a page that asks moves": with_new_profile(late_answer)}, PromptCase)
+    run_cases(browser, evidence, {name: with_new_profile(action) for name, action in {
+        "a page that asks moves": late_answer(behind=False),
+        "a page that asks moves from behind": late_answer(behind=True),
+        "a page that asks stays": page_stays}.items()}, PromptCase)

@@ -36,28 +36,51 @@ class MoveBetweenWindowsTests(unittest.TestCase):
         case.desktop.pixels.return_value = [list(scenario.PAGE_COLOUR)]
         self.assertTrue(scenario.is_drawn(case, "after"))
 
-    def answer_late(self, *, sheet=True, loaded=True, notice=False):
-        """Which checks pass when the page asks or not, loads after the answer or not, and the notice stays or goes."""
-        case = mock.MagicMock(**{"wait_sheet.return_value": sheet, "site.wait.return_value": loaded,
+    def drive(self, action, *, sheets, loaded=True, notice=False, beside=(True,), text=scenario.TEXT, ends=True):
+        """The checks of a case and whether they pass. `sheets`: when a question comes. `beside`: where the row is."""
+        case = mock.MagicMock(**{"wait_sheet.side_effect": list(sheets), "site.wait.return_value": loaded,
                                  "browser.element.return_value": notice, "press.return_value": 0,
+                                 "sheet.return_value": {}, "browser.running.return_value": not ends,
                                  "check.side_effect": lambda name, passed, detail="": bool(passed)})
+        clock = mock.Mock(**{"monotonic.return_value": 0})
         with mock.patch.multiple(scenario, write=mock.DEFAULT, side_by_side=mock.DEFAULT, drag_to_window=mock.DEFAULT,
-                                 is_beside=mock.DEFAULT, row=mock.Mock(return_value={"frame": scenario.LEFT}),
-                                 check_on_screen=mock.DEFAULT), mock.patch("time.sleep") as sleep:
-            scenario.late_answer(case)
-        passed = [bool(call.args[1]) for call in case.check.call_args_list]
-        return passed, [call.args[0] for call in sleep.call_args_list]
+                                 is_beside=mock.Mock(side_effect=list(beside)), time=clock,
+                                 has_text=mock.Mock(return_value=text), check_on_screen=mock.DEFAULT,
+                                 wait_until=lambda ready, *_: ready(),
+                                 row=mock.Mock(return_value={"frame": scenario.LEFT})):
+            action(case)
+        self.waits = [call.args[0] for call in clock.sleep.call_args_list]
+        self.case = case
+        return {call.args[0]: bool(call.args[1]) for call in case.check.call_args_list}
 
-    def test_a_late_answer_comes_after_five_seconds(self):
-        passed, slept = self.answer_late()
-        self.assertEqual(passed, [True] * 3)
-        self.assertAlmostEqual(slept[-1], scenario.ANSWER_SECONDS, delta=0.5)
+    def test_the_answer_comes_after_three_looks(self):
+        checks = self.drive(scenario.late_answer(behind=False), sheets=[True])
+        self.assertTrue(all(checks.values()), checks)
+        self.assertEqual(len(checks), 3)
+        self.assertEqual(self.waits[-3:], [1, 3, 6])
+        self.case.press.assert_called_once_with(scenario.LEAVE)
 
     def test_a_tab_that_stays_empty_or_keeps_its_notice_fails(self):
-        self.assertEqual(self.answer_late(loaded=False, notice=True)[0], [True, False, False])
+        checks = self.drive(scenario.late_answer(behind=True), sheets=[True], loaded=False, notice=True)
+        self.assertEqual([name for name, passed in checks.items() if not passed],
+                         ["after a late answer the tab opens in its new window",
+                          "nothing says any more that the tab could not be moved"])
 
-    def test_a_page_that_does_not_ask_shows_nothing(self):
-        self.assertEqual(self.answer_late(sheet=None)[0], [False])
+    def test_without_a_question_the_case_says_whether_the_app_quits(self):
+        for ends in (True, False):
+            checks = self.drive(scenario.late_answer(behind=False), sheets=[None, None], ends=ends)
+            self.assertEqual(checks, {"the page asks whether to leave": False, "Command-Q quits or asks": ends})
+            self.assertEqual(self.case.browser.start_clean.called, not ends)
+
+    def test_after_stay_the_tab_and_its_text_are_where_they_were(self):
+        checks = self.drive(scenario.page_stays, sheets=[True, True], beside=[True, False])
+        self.assertTrue(all(checks.values()), checks)
+        self.assertEqual([call.args[0] for call in self.case.press.call_args_list], [scenario.STAY, scenario.LEAVE])
+
+    def test_a_tab_that_moved_after_stay_or_lost_its_text_fails(self):
+        checks = self.drive(scenario.page_stays, sheets=[True, True], beside=[False], text="")
+        self.assertFalse(checks["after Stay the tab is in its old window"])
+        self.assertFalse(checks["after Stay the page has its text"])
 
     def test_the_control_page_has_no_leave_handler(self):
         pages = Path(__file__).parent / "pages"

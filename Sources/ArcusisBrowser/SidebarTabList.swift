@@ -27,7 +27,7 @@ struct SidebarTabList: View, Equatable {
   @State private var targets = SidebarDropTargets()
   @State private var confirmsClearing = false
   @State private var tidyInProgress = false
-  @FocusState private var folderNameIsFocused: Bool
+  @FocusState private var focusedDraft: SidebarFolderDraft.Place?
 
   nonisolated static func == (old: Self, new: Self) -> Bool {
     old.store === new.store && old.space == new.space && old.isFront == new.isFront
@@ -156,12 +156,10 @@ struct SidebarTabList: View, Equatable {
     }
     .onChange(of: isFront, initial: true) { _, isFront in
       targets.cancelHover()
-      if isFront {
-        drafts.focusName = { [focus = $folderNameIsFocused] in focus.wrappedValue = true }
-      }
+      if isFront { drafts.focus = $focusedDraft }
     }
     .onAppear {
-      if draft != nil { folderNameIsFocused = true }
+      if let draft { focusedDraft = draft.place }
     }
     .onDisappear { targets.cancelHover() }
   }
@@ -233,10 +231,10 @@ struct SidebarTabList: View, Equatable {
   }
 
   private func commitFolderDraft() {
-    guard let draft, draft.isValid(in: store.session),
+    guard let draft = drafts.current, draft.isValid(in: store.session),
       commitFolder(draft)
     else { return }
-    drafts.set?(nil)
+    drafts.end()
   }
 
   private func commitFolder(_ draft: SidebarFolderDraft) -> Bool {
@@ -256,23 +254,20 @@ struct SidebarTabList: View, Equatable {
       Image(systemName: "folder").font(.system(size: 12)).foregroundStyle(.secondary)
       TextField(
         ShellL10n.string("Untitled"),
+        // When the field ends it writes what it can read here, so that has to be the name of now.
         text: Binding(
-          get: { draft?.name ?? "" },
-          set: { name in
-            guard var draft else { return }
-            draft.name = name
-            drafts.set?(draft)
-          }
+          get: { drafts.current?.name ?? "" },
+          set: { drafts.rename($0) }
         )
       )
       .font(.system(size: 13))
       .textFieldStyle(.plain)
       .accessibilityLabel(PanelsL10n.string("Folder name"))
-      .focused($folderNameIsFocused)
+      .focused($focusedDraft, equals: draft?.place)
       .onSubmit(commitFolderDraft)
-      .onExitCommand { drafts.set?(nil) }
+      .onExitCommand { drafts.end() }
       Button(role: .cancel) {
-        drafts.set?(nil)
+        drafts.end()
       } label: {
         Image(systemName: "xmark")
       }

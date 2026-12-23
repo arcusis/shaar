@@ -181,6 +181,15 @@ private final class OffscreenSidebarMount {
     #expect(!window.isVisible && !window.isKeyWindow)
   }
 
+  /// Waits in one go: `eventually` can lose its whole time to other tests.
+  func givesTheKeyboardToAField() -> Bool {
+    for _ in 0..<40 where !(window.firstResponder is NSTextView) {
+      host.layoutSubtreeIfNeeded()
+      RunLoop.current.run(until: Date().addingTimeInterval(0.025))
+    }
+    return window.firstResponder is NSTextView
+  }
+
   func drop(
     _ item: SidebarTransfer, on receiver: NSView, hold: Duration = .zero,
     busyMainActor: Bool = false, point: CGPoint? = nil,
@@ -375,6 +384,7 @@ extension SidebarDnDProbeTests {
       try await mounted.drop(
         transfer, on: target, hold: .milliseconds(750), busyMainActor: busyMainActor,
         until: { !store.session.selectedSpace.folders.isEmpty }))
+    #expect(mounted.givesTheKeyboardToAField(), "Its name")
     let folder = try #require(store.session.selectedSpace.folders.first)
     #expect(store.session.selectedSpace.tabs.allSatisfy { $0.folderID == folder.id })
     #expect(store.session.selectedSpace.splits.isEmpty)

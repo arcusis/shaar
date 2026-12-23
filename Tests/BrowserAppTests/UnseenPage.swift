@@ -86,6 +86,28 @@ import SwiftUI
     settle()
   }
 
+  /// Chooses from the menu of a right click, or from a menu in it. The menu is made, but never shown.
+  func choose(_ path: String..., fromMenuOf element: Element) -> Bool {
+    let place = NSPoint(x: element.frame.midX, y: element.frame.midY)
+    guard
+      let click = NSEvent.mouseEvent(
+        with: .rightMouseDown, location: place, modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1),
+      var menu = host.menu(for: click)
+    else { return false }
+    for title in path.dropLast() {
+      menu.update()
+      guard let inner = menu.item(withTitle: title)?.submenu else { return false }
+      menu = inner
+    }
+    menu.update()
+    let index = menu.indexOfItem(withTitle: path.last ?? "")
+    guard index >= 0, menu.item(at: index)?.isEnabled == true else { return false }
+    menu.performActionForItem(at: index)
+    settle()
+    return true
+  }
+
   private func elements(below parent: Any) -> [Element] {
     guard let node = Self.node(parent) else { return [] }
     let children = (node.accessibilityChildren() ?? []).flatMap(elements(below:))

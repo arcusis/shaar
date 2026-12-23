@@ -50,7 +50,7 @@ struct BrowserSidebar: View {
   @State private var targetedSpace: UUID?
   @State private var recentDownloads: RecentDownloadsPresentation
   @State private var folderDraft: SidebarFolderDraft?
-  @State private var folderDrafts = SidebarFolderDrafts()
+  @State private var folderDrafts: SidebarFolderDrafts
   @State private var scrollPlaces = SidebarScrollPlaces()
   @State private var pointer = SidebarPointer()
   let previewRecentDownloads: [BrowserDownload]?
@@ -84,6 +84,7 @@ struct BrowserSidebar: View {
     _recentDownloads = State(
       initialValue: RecentDownloadsPresentation(profileID: store.session.selectedSpace.profileID))
     _folderDraft = State(initialValue: previewFolderDraft)
+    _folderDrafts = State(initialValue: SidebarFolderDrafts(previewFolderDraft))
   }
 
   var body: some View {
@@ -238,10 +239,10 @@ struct BrowserSidebar: View {
     )
     .zIndex(1)
     .onAppear {
-      folderDrafts.set = { [draft = $folderDraft] in draft.wrappedValue = $0 }
+      folderDrafts.shown = $folderDraft
     }
     .onChange(of: store.session.selectedSpaceID) { _, _ in
-      folderDraft = nil
+      folderDrafts.end()
     }
   }
 

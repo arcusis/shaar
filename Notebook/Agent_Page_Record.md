@@ -29,6 +29,6 @@
 
 ## Real windows
 
-The unit tests use a stand-in for the engine. The scenario `agent_page_tools` asks the real one, see [[Real_Window_Tests]]. It has not run yet. It needs the commands for tabs and for a click.
+The unit tests use a stand-in for the engine. The scenario `agent_page_tools` asks the real one, see [[Real_Window_Tests]]. All of it passed in run 51247540126.
 
 Related: [[Shaar_DevTools_Panel_Stream]], [[Agent_Background_Pages]], [[AI_Control]].

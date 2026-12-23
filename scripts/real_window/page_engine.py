@@ -179,10 +179,16 @@ def require_secure_connections(case: Case, required: bool) -> None:
         press_in_settings(case.browser, SECURE_ONLY)
 
 
+def typed_site(case: Case) -> str | None:
+    return (case.browser.element(NEW_SITE) or {}).get("value")
+
+
 def add_site(case: Case, site: str = SITE) -> None:
     """Types the site into Your sites. A site that is added there opens in the macOS web engine."""
     case.desktop.click(*center(reveal(case.browser, NEW_SITE)["frame"]))
     case.desktop.type(site)
+    if not wait_until(lambda: typed_site(case) == site, 5):
+        raise BrowserError(f"The field for a new site shows {typed_site(case)!r} and not {site!r}")
     case.desktop.key("return")
     reveal(case.browser, f"Remove {site}", "AXButton")
     case.look("your-sites")

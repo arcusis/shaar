@@ -308,10 +308,9 @@ private final class PanelClickFixture {
 
   /// The panel's text editor, once it has the keyboard.
   func searchEditor() async throws -> NSTextView {
-    let deadline = ContinuousClock.now + .seconds(10)
-    while ContinuousClock.now < deadline, focusedSearchEditor == nil {
+    _ = await eventually {
       window.contentView?.layoutSubtreeIfNeeded()
-      try await Task.sleep(for: .milliseconds(10))
+      return focusedSearchEditor != nil
     }
     return try #require(focusedSearchEditor)
   }

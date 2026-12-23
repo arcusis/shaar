@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserTestSupport
 import CoreGraphics
 import Foundation
 import SwiftUI
@@ -93,14 +94,11 @@ final class MountedChromeSidebar {
   }
 
   func waitUntil(_ condition: () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + .seconds(5)
-    while ContinuousClock.now < deadline {
+    await eventually {
       window.displayIfNeeded()
       host.layoutSubtreeIfNeeded()
-      if condition() { return true }
-      try? await Task.sleep(for: .milliseconds(16))
+      return condition()
     }
-    return false
   }
 
   func capture(to url: URL, requiredText: [String] = [], textBands: [Range<Int>] = []) async throws
@@ -110,10 +108,9 @@ final class MountedChromeSidebar {
     var entry: [String: Any] = ["file": url.lastPathComponent]
     var stage = "layout"
     do {
-      let deadline = ContinuousClock.now + .seconds(5)
       let minimumSettle = ContinuousClock.now + .milliseconds(250)
       var settled = 0
-      while ContinuousClock.now < deadline, settled < 3 {
+      let isSettled = await eventually {
         window.displayIfNeeded()
         host.layoutSubtreeIfNeeded()
         if host.window === window, window.contentView === host,
@@ -123,9 +120,9 @@ final class MountedChromeSidebar {
         } else {
           settled = 0
         }
-        try await Task.sleep(for: .milliseconds(16))
+        return settled == 3
       }
-      guard settled == 3 else { throw SidebarVisualCaptureError.layoutTimeout }
+      guard isSettled else { throw SidebarVisualCaptureError.layoutTimeout }
       stage = "render"
       let bitmap = try VisualCapture.render(host, to: url)
       guard let image = bitmap.cgImage else { throw SidebarVisualCaptureError.emptyImage }

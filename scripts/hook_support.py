@@ -4,6 +4,7 @@
 
 """Worktree-scoped installation, prior-hook chaining and exact content checks."""
 
+import io
 import os
 from pathlib import Path
 import shutil
@@ -12,6 +13,7 @@ import sys
 
 from ci_support import (
     ISOLATED_FOCUS_TEST, LOCAL_PYTHON_TEST_JOBS, PARALLEL_SWIFT_TESTS, SERIAL_RUN, SERIAL_TIMING_FILTER,
+    follow, require_complete_swift_runs,
 )
 from git_content import detached_environment, git, object_id, push_base, push_updates, snapshot
 from hook_test_selection import APP, CORE, SWIFT_SUITES, Selection, select_suites
@@ -183,6 +185,16 @@ def swift_test_commands(selection: Selection) -> list[list[str]]:
              *(argument for name in alone for argument in ("--filter", name))]]
 
 
+def run_swift_command(command: list[str], root: Path, environment: dict[str, str]) -> int:
+    output = io.StringIO()
+    process = subprocess.Popen(command, cwd=root, env=environment, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    status = follow(process, output, "swift test", None, None)
+    if not status:
+        require_complete_swift_runs(output.getvalue())
+    return status
+
+
 def run_swift_tests(root: Path, selection: Selection) -> int:
     """Swift builds are too slow to repeat in a snapshot, so the working tree builds and must match the index."""
     if not selection.runs_swift:
@@ -197,7 +209,7 @@ def run_swift_tests(root: Path, selection: Selection) -> int:
     # check Sparkle out into this checkout's index, so the build runs without them.
     environment = {**detached_environment(root), **PARALLEL_SWIFT_TESTS}
     for command in swift_test_commands(selection):
-        status = subprocess.run(command, cwd=root, env=environment).returncode
+        status = run_swift_command(command, root, environment)
         if status:
             return status
     return 0

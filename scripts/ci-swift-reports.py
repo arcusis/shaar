@@ -11,14 +11,14 @@ from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
+from ci_support import SWIFT_SUMMARY, require_complete_swift_runs
+
 
 CASE_EVENT = re.compile(r"^Test Case '(.+)' (started|passed|failed|skipped)(?: \(([^()]*) seconds\))?\.$")
 SUITE_END = re.compile(r"^Test Suite '(?:All tests|Selected tests)' (?:passed|failed) at ")
 TOTAL = re.compile(r"^\s*Executed ([0-9]+) tests?\b")
 SWIFT_TEST_TOTAL = re.compile(r"Test run with ([0-9]+) tests?\b")
 XCTEST_MARKER = re.compile(r"^[ \t]*(?:Test (?:Case|Suite)\b|Executed [0-9]+ tests?\b)", re.MULTILINE)
-SWIFT_SUMMARY = re.compile(
-    r"^(?:[✔✘] )?Test run with ([0-9]+) tests?(?: in [0-9]+ suites?)? (?:passed|failed)\b", re.MULTILINE)
 
 
 def case_identity(label: str) -> tuple[str, str]:
@@ -74,6 +74,7 @@ def xctest_cases(text: str, *, allow_empty: bool = False) -> list[ET.Element]:
 
 def write_reports(log: Path, directory: Path) -> None:
     text = log.read_text()
+    require_complete_swift_runs(text)
     # Split test products can omit XCTest entirely for a Swift Testing filter.
     # Any XCTest evidence still requires its complete, balanced transcript.
     expected_native_count = sum(int(match.group(1)) for match in SWIFT_TEST_TOTAL.finditer(text))

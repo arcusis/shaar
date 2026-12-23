@@ -11,7 +11,7 @@ import WebKit
 @testable import ArcusisBrowser
 
 /// The sidebar player for a WebKit page that is not on screen. The clip has no sound in it.
-@Suite(.serialized) @MainActor
+@Suite(.serialized, .playsMedia) @MainActor
 struct WebKitBackgroundPlaybackTests {
   @Test func aPlayingPageGetsAPlayerOnlyWhileItIsOffScreen() async throws {
     let window = try await PlayingTab()

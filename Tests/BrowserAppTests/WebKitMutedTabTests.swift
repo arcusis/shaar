@@ -11,7 +11,7 @@ import WebKit
 @testable import ArcusisBrowser
 
 /// Where WebKit cannot mute a page, sound in a tab that the user muted waits for a press on play.
-@Suite(.serialized) @MainActor
+@Suite(.serialized, .playsMedia) @MainActor
 struct WebKitMutedTabTests {
   private static let player = URL(string: "https://player.example/watch")!
   private static let ordinary = URL(string: "https://earlier.example/")!

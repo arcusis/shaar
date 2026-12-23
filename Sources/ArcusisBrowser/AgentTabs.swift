@@ -13,6 +13,10 @@
   final class AgentTabs: AgentTabAccess {
     weak var browser: NativeBrowserHost?
     let inUse: AgentTabUse
+    /// How long to wait for a page that loads before the first command in it.
+    var loadPatience = Duration.seconds(15)
+    /// The page of each tab that was still loading after this time. It is not waited for again.
+    private var neverLoaded: [UUID: UUID?] = [:]
     /// The engine lets a page go 30 seconds after the last command that it knows of, and it knows
     /// nothing of an agent that only waits.
     var reminder = Duration.seconds(20)
@@ -100,16 +104,30 @@
     /// The page of a tab once there is something to work with.
     private func loadedPage(_ id: UUID) async throws -> AgentEngineTarget {
       let place = try await wake(id)
-      let page = place.context.engine
-      // A page that loads for long can be worked with, as far as it is there.
-      _ = try await AgentPatience.wait(.seconds(15)) {
-        place.hasCrashed || !page.holds(id) || page.pages[id].map { !$0.loading } == true
-      }
-      guard page.holds(id) else { return try await loadedPage(id) }
+      try await waitForPage(of: id, in: place)
+      guard place.context.engine.holds(id) else { return try await loadedPage(id) }
       guard !place.hasCrashed else {
         throw AgentError(.pageError, "This page has crashed. Reload it with shaar reload.")
       }
       return place.target
+    }
+
+    /// A page that loads for long can be worked with, as far as it is there.
+    private func waitForPage(of id: UUID, in place: AgentTabPlace) async throws {
+      let engine = place.context.engine
+      if let known = neverLoaded[id], let page = engine.pages[id],
+        page.loading, page.documentID == known
+      {
+        return
+      }
+      let isLoaded = try await AgentPatience.wait(loadPatience) {
+        place.hasCrashed || !engine.holds(id) || engine.pages[id].map { !$0.loading } == true
+      }
+      if isLoaded {
+        neverLoaded.removeValue(forKey: id)
+      } else {
+        neverLoaded.updateValue(engine.pages[id]?.documentID, forKey: id)
+      }
     }
 
     /// Gives a tab its page without showing it: a tab that was never shown has none yet, and one

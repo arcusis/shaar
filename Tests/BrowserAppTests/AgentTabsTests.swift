@@ -229,6 +229,28 @@
       #expect(ContinuousClock.now - start < .seconds(10))
     }
 
+    @Test func aPageThatNeverEndsLoadingIsWaitedForOnce() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      fixture.runtime.finishesLoading = false
+      fixture.tabs.loadPatience = .milliseconds(50)
+      _ = try await fixture.use(fixture.behind)
+      fixture.tabs.loadPatience = .seconds(20)
+      let start = ContinuousClock.now
+      _ = try await fixture.use(fixture.behind)
+      #expect(ContinuousClock.now - start < .seconds(10))
+
+      fixture.runtime.onDocumentCommitted?(
+        fixture.behind.uuidString, fixture.profile.id.uuidString, false)
+      let commands = fixture.engine.commands.count
+      let next = Task { try await fixture.use(fixture.behind) }
+      try await Task.sleep(for: .milliseconds(200))
+      #expect(fixture.engine.commands.count == commands)
+      fixture.runtime.onTabChanged?(
+        fixture.behind.uuidString, "https://next.example", "Page", false, false, false)
+      _ = try await next.value
+    }
+
     @Test func aTabThatMovesIsWaitedForInItsNewWindow() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

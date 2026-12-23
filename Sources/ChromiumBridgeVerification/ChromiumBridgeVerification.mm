@@ -3331,3 +3331,111 @@ static void ProbeCancelNativeHold(ARCShaarRuntime *runtime, NSString *tabID,
   return minor ? minor() : 0;
 }
 @end
+
+@interface ARCShaarRuntime (QuitFailSafeProbe)
+- (void)armQuitFailSafe;
+@end
+
+@interface ARCQuitFailSafeRuntime : ARCShaarRuntime
+@property(nonatomic, readonly) NSMutableArray<dispatch_block_t> *timers;
+@property(nonatomic, readonly) NSUInteger endCount;
+@end
+
+@implementation ARCQuitFailSafeRuntime
+- (instancetype)init {
+  if ((self = [super init])) _timers = [NSMutableArray array];
+  return self;
+}
+- (void)afterQuitDelay:(dispatch_block_t)check { [_timers addObject:check]; }
+- (void)endStalledQuit { _endCount += 1; }
+- (BOOL)shaarSubmit:(shaar_operation)operation profileID:(NSString *)profileID
+              tabID:(NSString *)tabID payload:(NSDictionary *)payload
+         completion:(void (^)(NSDictionary *, NSError *))completion {
+  return YES;
+}
+@end
+
+static NSString *const kQuitProbeTab = @"OWNED-TAB";
+static NSString *const kQuitProbeProfile = @"OWNED-PROFILE";
+static NSString *const kQuitProbeWindow = @"OWNED-WINDOW";
+
+@implementation ARCQuitFailSafeProbe {
+  ARCQuitFailSafeRuntime *_runtime;
+}
+
+- (instancetype)init {
+  if (!(self = [super init])) return nil;
+  _runtime = [ARCQuitFailSafeRuntime new];
+  _runtime.onJavaScriptDialogRequest = ^(NSDictionary *request) {};
+  [self setObject:[@{kQuitProbeTab: [NSValue valueWithPointer:(void *)1]} mutableCopy]
+             ivar:"_shaarTabs"];
+  [self setObject:[@{kQuitProbeTab: kQuitProbeProfile} mutableCopy] ivar:"_shaarTabProfiles"];
+  [self setObject:[@{kQuitProbeTab: kQuitProbeWindow} mutableCopy] ivar:"_shaarTabWindows"];
+  [self setObject:[NSMutableDictionary dictionary] ivar:"_shaarJavaScriptDialogRequests"];
+  [self setObject:[NSMutableSet set] ivar:"_shaarBeforeUnloadRequests"];
+  auto address = static_cast<uint8_t *>((__bridge void *)_runtime);
+  Class owner = ARCShaarRuntime.class;
+  *reinterpret_cast<BOOL *>(address + ivar_getOffset(
+      class_getInstanceVariable(owner, "_shaarJavaScriptDialogsAvailable"))) = YES;
+  // The fail-safe only asks whether there is an engine.
+  *reinterpret_cast<void **>(address + ivar_getOffset(
+      class_getInstanceVariable(owner, "_shaarEngine"))) = (void *)1;
+  return self;
+}
+
+- (void)setObject:(id)object ivar:(const char *)name {
+  object_setIvar(_runtime, class_getInstanceVariable(ARCShaarRuntime.class, name), object);
+}
+
+- (void)sendKind:(shaar_event_kind)kind payload:(NSDictionary *)payload {
+  NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+  shaar_event event = {};
+  event.size = sizeof(event);
+  event.kind = kind;
+  event.profile_id = {kQuitProbeProfile.UTF8String, kQuitProbeProfile.length};
+  event.window_id = {kQuitProbeWindow.UTF8String, kQuitProbeWindow.length};
+  event.tab_id = {kQuitProbeTab.UTF8String, kQuitProbeTab.length};
+  event.payload_json = {(const char *)data.bytes, data.length};
+  [_runtime receiveEvent:&event];
+}
+
+- (NSUInteger)endCount { return _runtime.endCount; }
+
+- (void)quit {
+  [self sendKind:SHAAR_EVENT_ENGINE payload:@{@"kind": @"engine.quitRequested"}];
+  [_runtime armQuitFailSafe];
+}
+
+- (void)askToLeave:(NSString *)question {
+  [self sendKind:SHAAR_EVENT_JAVASCRIPT_DIALOG
+         payload:@{@"kind": @"javascriptDialogRequested", @"schemaVersion": @1,
+                   @"id": question, @"dialogType": @"beforeUnload"}];
+}
+
+- (void)answer:(NSString *)question leave:(BOOL)leave {
+  [_runtime resolveJavaScriptDialogRequestID:question accepted:leave input:nil];
+}
+
+- (void)dismiss:(NSString *)question {
+  [self sendKind:SHAAR_EVENT_JAVASCRIPT_DIALOG
+         payload:@{@"kind": @"javascriptDialogDismissed", @"schemaVersion": @1, @"id": question}];
+}
+
+- (void)endTab {
+  [self sendKind:SHAAR_EVENT_TAB payload:@{@"kind": @"closed"}];
+}
+
+- (void)cancelQuit {
+  [self sendKind:SHAAR_EVENT_ENGINE payload:@{@"kind": @"engine.quitCancelled"}];
+}
+
+- (void)passTime { [self holdTimers](); }
+
+- (void (^)(void))holdTimers {
+  NSArray<dispatch_block_t> *due = [_runtime.timers copy];
+  [_runtime.timers removeAllObjects];
+  return ^{
+    for (dispatch_block_t check in due) check();
+  };
+}
+@end

@@ -61,14 +61,13 @@ class BridgeTests(unittest.TestCase):
                       (BRIDGE / "ChromiumBridge.mm").read_text())
 
     def test_fail_safe_waits_for_the_answer_and_rearms_after_leave(self):
-        timer = body(BACKEND, "- (void)armQuitFailSafe {")
+        timer = body(BACKEND, "- (void)endQuitIfStalled:")
         self.assertLess(timer.index("_shaarBeforeUnloadRequests.count) return;"),
-                        timer.index("_exit(0)"))
+                        timer.index("[self endStalledQuit]"))
         resolve = body(BACKEND, "- (void)resolveJavaScriptDialogRequestID:")
         self.assertIn("[_shaarBeforeUnloadRequests removeObject:requestID]", resolve)
-        self.assertIn("beforeUnload && accepted && _shaarQuitting && _shaarQuitFailSafeArmed",
-                      resolve)
-        self.assertIn("_shaarQuitFailSafeArmed = NO;",
+        self.assertIn("if (beforeUnload) [self leaveQuestionAnswered:accepted];", resolve)
+        self.assertIn("[self stopQuitFailSafe];",
                       BACKEND[BACKEND.index('"engine.quitCancelled"'):])
         self.assertIn("[_shaarBeforeUnloadRequests addObject:requestID]", BACKEND)
 

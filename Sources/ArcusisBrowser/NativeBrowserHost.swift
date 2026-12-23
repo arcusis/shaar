@@ -1224,6 +1224,9 @@ final class NativeBrowserHost:
     // installer keeps waiting and installs the update when the app next quits; until then, quits
     // are ordinary again.
     updateRelaunchPending = false
+    for engine in contexts.values.map(\.engine) + miniWindows.values.map(\.engine) {
+      engine.quitCancelled()
+    }
   }
 
   func detach() {
@@ -1734,6 +1737,9 @@ final class NativeBrowserHost:
         context.htmlFullscreen = HTMLFullscreenWindowController(host: context.pageWindows.host)
       }
       context.htmlFullscreen.attach(to: window)
+      context.htmlFullscreen.onCloseRequest = { [weak self, weak context] in
+        if let context { self?.requestCloseWindow(context) }
+      }
       store.bindHTMLFullscreen(context.htmlFullscreen)
     }
     observe(context)
@@ -2017,10 +2023,14 @@ final class NativeBrowserHost:
     }
   }
 
+  /// Every page can ask whether to leave it, so the window can still be open when this returns.
   private func requestCloseWindow(_ context: NativeBrowserContext) {
-    appClosingWindows.insert(context.id)
-    if !events.runtime.closeWindowID(context.nativeID) {
-      appClosingWindows.remove(context.id)
+    context.engine.closeWindow { [weak self, weak context] in
+      guard let self, let context else { return true }
+      self.appClosingWindows.insert(context.id)
+      if self.events.runtime.closeWindowID(context.nativeID) { return true }
+      self.appClosingWindows.remove(context.id)
+      return false
     }
   }
 

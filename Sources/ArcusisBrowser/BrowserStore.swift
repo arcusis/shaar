@@ -283,6 +283,8 @@ final class BrowserStore {
   @ObservationIgnored var onTransferTabFromAnotherWindow:
     ((UUID, UUID, UUID, UUID, UUID?, Bool?, UUID?) -> Bool)?
   @ObservationIgnored var onCloseTab: ((UUID) -> Void)?
+  @ObservationIgnored var onPageStays: ((UUID) -> Void)?
+  @ObservationIgnored var onLeaveQuestionShown: ((UUID) -> Void)?
   /// The host's menu commands for the launcher's Actions; nil hides Actions.
   @ObservationIgnored var launcherActions: LauncherActions?
   @ObservationIgnored private var commandSectionsCache: CommandSectionsCache?

@@ -1,0 +1,456 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import BrowserCore
+import ChromiumBridge
+import Testing
+
+@testable import ArcusisBrowser
+
+/// Pages ask whether to leave them before their window closes. The windows are never on screen.
+@Suite(.serialized, .timeLimit(.minutes(1))) @MainActor
+struct WindowCloseQuestionTests {
+  enum Way: CaseIterable { case command, redButton }
+
+  @Test(arguments: Way.allCases)
+  func aWindowWithoutQuestionsClosesAndKeepsItsTabs(way: Way) async throws {
+    let fixture = try await Fixture(pages: 3)
+    defer { fixture.cleanUp() }
+    let front = fixture.front
+    fixture.close(way)
+    #expect(await fixture.reaches { fixture.runtime.closedWindows == [fixture.context.nativeID] })
+    // A page that has not ended would run on without its window.
+    #expect(fixture.runtime.pagesAtClose == 0)
+    #expect(fixture.context.store.session.selectedSpace.tabs.map(\.id) == fixture.tabs)
+    #expect(fixture.front == front)
+    #expect(await fixture.reaches { fixture.host.contexts.isEmpty })
+  }
+
+  @Test(arguments: Way.allCases)
+  func whenThePageInFrontStaysNothingElseEnds(way: Way) async throws {
+    let fixture = try await Fixture(pages: 3)
+    defer { fixture.cleanUp() }
+    let front = fixture.front
+    fixture.runtime.asking = [front]
+    fixture.close(way)
+    #expect(await fixture.reaches { fixture.question == front })
+    fixture.answer(leave: false)
+    await fixture.settle()
+    #expect(fixture.runtime.ended.isEmpty)
+    #expect(fixture.runtime.closedWindows.isEmpty)
+    #expect(fixture.question == nil)
+
+    // The window works: it opens a tab and closes it, and the page asks again.
+    fixture.context.store.perform(.open(URL(string: "https://later.example/")!))
+    let later = fixture.front
+    #expect(await fixture.reaches { fixture.runtime.tabWindows[later.uuidString] != nil })
+    fixture.context.store.closeTab(later)
+    #expect(await fixture.reaches { !fixture.sessionTabs.contains(later) })
+    fixture.close(way)
+    #expect(await fixture.reaches { fixture.question == front })
+    fixture.answer(leave: true)
+    #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
+    #expect(fixture.runtime.pagesAtClose == 0)
+    #expect(fixture.sessionTabs == fixture.tabs)
+  }
+
+  @Test func aPageBehindComesToTheFrontWithItsQuestion() async throws {
+    let fixture = try await Fixture(pages: 3)
+    defer { fixture.cleanUp() }
+    let (front, behind) = (fixture.front, fixture.tabs[0])
+    fixture.context.engine.tabsMutedByUser = [front]
+    fixture.runtime.asking = [behind]
+    fixture.close(.command)
+    #expect(await fixture.reaches { fixture.question == behind })
+    #expect(fixture.front == behind)
+    fixture.answer(leave: false)
+    await fixture.settle()
+    #expect(fixture.runtime.closedWindows.isEmpty)
+    #expect(fixture.front == behind)
+    #expect(fixture.runtime.tabWindows[behind.uuidString] != nil)
+    #expect(fixture.sessionTabs == fixture.tabs)
+
+    // The page that ended without a question opens again, muted as before.
+    #expect(!fixture.context.engine.liveTabs.contains(front))
+    fixture.context.store.selectPage(front)
+    #expect(await fixture.reaches { fixture.context.engine.liveTabs.contains(front) })
+    #expect(fixture.context.engine.tabsMutedByUser == [front])
+  }
+
+  @Test func aWindowThatClosesAfterAQuestionBehindRemembersThePageInFront() async throws {
+    let fixture = try await Fixture(pages: 3)
+    defer { fixture.cleanUp() }
+    let front = fixture.front
+    fixture.runtime.asking = [fixture.tabs[0]]
+    fixture.close(.command)
+    #expect(await fixture.reaches { fixture.question == fixture.tabs[0] })
+    fixture.answer(leave: true)
+    #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
+    #expect(fixture.front == front)
+    #expect(fixture.sessionTabs == fixture.tabs)
+    #expect(fixture.runtime.pagesAtClose == 0)
+  }
+
+  @Test func oneStayEndsTheOtherQuestionsAndKeepsTheirPages() async throws {
+    let fixture = try await Fixture(pages: 4)
+    defer { fixture.cleanUp() }
+    fixture.runtime.asking = Set(fixture.tabs.dropLast())
+    fixture.close(.command)
+    #expect(await fixture.reaches { fixture.context.store.leaveQuestions.count == 3 })
+    // The engine makes another page active whenever one ends. The question's page stays in front.
+    let shown = try #require(fixture.question)
+    let other = try #require(fixture.tabs.first { $0 != shown })
+    fixture.runtime.onTabActivated?(other.uuidString, fixture.profile)
+    #expect(fixture.front == shown)
+    fixture.answer(leave: false)
+    await fixture.settle()
+    #expect(fixture.question == nil)
+    #expect(fixture.context.store.leaveQuestions.isEmpty)
+    #expect(fixture.runtime.ended == [fixture.tabs[3]])
+    #expect(fixture.runtime.closedWindows.isEmpty)
+  }
+
+  @Test func aPageThatAsksAfterTheStayIsKeptWithoutAQuestion() async throws {
+    let fixture = try await Fixture(pages: 3)
+    defer { fixture.cleanUp() }
+    let late = fixture.tabs[0]
+    fixture.runtime.asking = [fixture.tabs[1]]
+    fixture.runtime.silent = [late]
+    fixture.close(.command)
+    #expect(await fixture.reaches { fixture.question == fixture.tabs[1] })
+    fixture.answer(leave: false)
+    fixture.runtime.ask(late.uuidString)
+    await fixture.settle()
+    #expect(fixture.question == nil)
+    #expect(fixture.runtime.replies == [false, false])
+    #expect(fixture.sessionTabs == fixture.tabs)
+  }
+
+  /// The engine keeps a page without a word when eight others ask.
+  @Test func moreThanEightPagesCanAsk() async throws {
+    let fixture = try await Fixture(pages: 12)
+    defer { fixture.cleanUp() }
+    fixture.runtime.asking = Set(fixture.tabs)
+    fixture.close(.command)
+    for _ in fixture.tabs {
+      #expect(await fixture.reaches { fixture.question != nil })
+      fixture.answer(leave: true)
+    }
+    #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
+    #expect(fixture.runtime.ended.count == 12)
+  }
+
+  @Test func onlyTheWindowThatClosesIsAsked() async throws {
+    let fixture = try await Fixture(pages: 2)
+    defer { fixture.cleanUp() }
+    let otherID = try fixture.host.newWindow(from: fixture.context.id)
+    let other = try #require(fixture.host.contexts[otherID])
+    other.store.perform(.open(URL(string: "https://other.example/")!))
+    let page = try #require(other.store.session.selectedPage?.tab.id)
+    #expect(await fixture.reaches { fixture.runtime.tabWindows[page.uuidString] != nil })
+    fixture.runtime.asking = [page]
+    fixture.close(.redButton)
+    #expect(await fixture.reaches { fixture.runtime.closedWindows == [fixture.context.nativeID] })
+    #expect(!fixture.runtime.ended.contains(page))
+    #expect(other.store.sheet == nil)
+  }
+
+  @Test func aCancelledQuitLeavesTheWindowAsBefore() async throws {
+    let fixture = try await Fixture(pages: 2)
+    defer { fixture.cleanUp() }
+    let (front, behind) = (fixture.front, fixture.tabs[0])
+    fixture.runtime.asking = [front]
+    fixture.close(.command)
+    #expect(await fixture.reaches { fixture.question == front })
+    fixture.runtime.isQuittingNow = true
+    fixture.answer(leave: true)
+    await fixture.settle()
+    #expect(fixture.runtime.ended == [front])
+    #expect(fixture.runtime.closedWindows.isEmpty)
+    fixture.runtime.isQuittingNow = false
+    fixture.runtime.onQuitCancelled?()
+    #expect(await fixture.reaches { fixture.context.engine.liveTabs == [front, behind] })
+    #expect(fixture.front == front)
+  }
+
+  /// The user closes the tab of a page that takes long. The window waits only for the others.
+  @Test(arguments: [true, false])
+  func aTabThatIsClosedMeanwhileDoesNotHoldTheWindow(inFront: Bool) async throws {
+    let fixture = try await Fixture(pages: 3)
+    defer { fixture.cleanUp() }
+    let slow = inFront ? fixture.front : fixture.tabs[0]
+    fixture.runtime.silent = [slow]
+    fixture.close(.redButton)
+    await fixture.settle()
+    fixture.context.store.closeTab(slow)
+    fixture.runtime.end(slow.uuidString)
+    #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
+    #expect(fixture.runtime.pagesAtClose == 0)
+    #expect(fixture.sessionTabs == fixture.tabs.filter { $0 != slow })
+  }
+
+  @Test func aStayInATabThatIsClosedMeanwhileKeepsTheWindow() async throws {
+    let fixture = try await Fixture(pages: 3)
+    defer { fixture.cleanUp() }
+    let slow = fixture.tabs[0]
+    fixture.runtime.silent = [slow]
+    fixture.close(.redButton)
+    await fixture.settle()
+    fixture.context.store.closeTab(slow)
+    fixture.runtime.ask(slow.uuidString)
+    #expect(await fixture.reaches { fixture.question == slow })
+    #expect(fixture.front == slow)
+    fixture.answer(leave: false)
+    await fixture.settle()
+    #expect(fixture.context.engine.windowClose.close == nil)
+    #expect(fixture.context.engine.windowClose.ended.isEmpty)
+    #expect(fixture.sessionTabs == fixture.tabs)
+  }
+
+  /// With developer tools open, the engine waits without end for a page that hangs.
+  @Test func aPageThatHangsDoesNotHoldTheWindow() async throws {
+    let fixture = try await Fixture(pages: 3)
+    defer { fixture.cleanUp() }
+    let (hangs, asks) = (fixture.front, fixture.tabs[0])
+    fixture.context.engine.windowClosePatience = .milliseconds(100)
+    fixture.runtime.silent = [hangs]
+    fixture.runtime.asking = [asks]
+    fixture.close(.redButton)
+    #expect(await fixture.reaches { fixture.question == asks })
+    // The user can take any time to answer.
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(!fixture.windowIsGone)
+    fixture.answer(leave: true)
+    #expect(await fixture.reaches { fixture.windowIsGone })
+    #expect(fixture.runtime.ended.contains(asks))
+    #expect(fixture.front == hangs)
+    #expect(fixture.sessionTabs == fixture.tabs)
+  }
+
+  @Test func aPageThatCrashesDoesNotHoldTheWindow() async throws {
+    let fixture = try await Fixture(pages: 3)
+    defer { fixture.cleanUp() }
+    let crashes = fixture.tabs[0]
+    fixture.runtime.silent = [crashes]
+    fixture.close(.command)
+    await fixture.settle()
+    fixture.runtime.silent = []
+    fixture.runtime.onRendererGone?(crashes.uuidString, fixture.profile, "crashed", 5)
+    #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
+    #expect(fixture.sessionTabs == fixture.tabs)
+  }
+
+  @Test func aPageThatEndedWithItsWindowDidNotFail() async throws {
+    let fixture = try await Fixture(pages: 2)
+    defer { fixture.cleanUp() }
+    fixture.runtime.reportsProcessEnd = true
+    fixture.runtime.asking = [fixture.tabs[0]]
+    fixture.close(.command)
+    #expect(await fixture.reaches { fixture.question == fixture.tabs[0] })
+    fixture.answer(leave: false)
+    await fixture.settle()
+    #expect(fixture.context.store.rendererFailures.isEmpty)
+    #expect(fixture.runtime.told == [fixture.tabs[1], fixture.tabs[0]])
+  }
+
+  /// The engine refused the ninth page. Later its own question must reach the user.
+  @Test func aRefusedPageCanAskSomeTimeAfterTheStay() async throws {
+    let fixture = try await Fixture(pages: 10)
+    defer { fixture.cleanUp() }
+    fixture.context.engine.windowClosePatience = .milliseconds(300)
+    fixture.runtime.asking = Set(fixture.tabs.dropLast())
+    fixture.close(.command)
+    #expect(await fixture.reaches { fixture.context.store.leaveQuestions.count == 8 })
+    fixture.answer(leave: false)
+    let refused = try #require(fixture.context.engine.windowClose.leaving.first)
+    #expect(await fixture.reaches { fixture.context.engine.windowClose.leaving.isEmpty })
+    fixture.runtime.ask(refused.uuidString)
+    #expect(await fixture.reaches { fixture.context.store.leaveQuestions.count == 1 })
+  }
+}
+
+@MainActor
+private final class Fixture {
+  let root = FileManager.default.temporaryDirectory.appending(path: "window-close-\(UUID())")
+  let runtime = AskingRuntime()
+  let host: NativeBrowserHost
+  let context: NativeBrowserContext
+  private(set) var tabs: [UUID] = []
+
+  init(pages: Int) async throws {
+    _ = NSApplication.shared
+    host = NativeBrowserHost(
+      events: BrowserRuntimeEvents(runtime: runtime),
+      workspace: try BrowserWorkspaceStore(
+        file: WorkspaceFile(
+          url: root.appending(path: "workspace.json"),
+          legacySessionURL: root.appending(path: "session.json")),
+        initialSession: .fresh()),
+      presentation: .visible, usesPrimaryWindow: false, keyWindow: { nil },
+      screens: { [NSRect(x: 0, y: 0, width: 1600, height: 1000)] },
+      deferReveal: { _ in })
+    try host.restore()
+    context = try #require(host.contexts.values.first)
+    for number in 0..<pages {
+      context.store.perform(.open(URL(string: "https://page\(number).example/")!))
+      let tab = front
+      #expect(await reaches { runtime.tabWindows[tab.uuidString] != nil })
+    }
+    tabs = sessionTabs
+    #expect(context.engine.liveTabs == Set(tabs) && tabs.count == pages)
+  }
+
+  var front: UUID { context.store.session.selectedPage!.tab.id }
+  var profile: String { context.store.session.selectedSpace.profileID.uuidString }
+  var sessionTabs: [UUID] { context.store.session.selectedSpace.tabs.map(\.id) }
+
+  /// The page whose question is on screen.
+  var question: UUID? {
+    guard case .javascriptDialog(let dialog) = context.store.sheet else { return nil }
+    return dialog.tabID
+  }
+
+  func close(_ way: WindowCloseQuestionTests.Way) {
+    switch way {
+    case .command:
+      context.store.launcherActions?.run(BrowserMenuCommand.closeWindow.rawValue)
+    case .redButton: context.window.performClose(nil)
+    }
+  }
+
+  func answer(leave: Bool) {
+    guard case .javascriptDialog(let dialog) = context.store.sheet else { return }
+    context.store.resolveJavaScriptDialog(dialog.id, accepted: leave, input: nil)
+  }
+
+  /// Whether the state is reached. A busy Mac can need seconds, so the time only ends a failure.
+  func reaches(_ state: @MainActor () -> Bool) async -> Bool {
+    let end = ContinuousClock.now + .seconds(10)
+    while !state(), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+    return state()
+  }
+
+  func settle() async { try? await Task.sleep(for: .milliseconds(150)) }
+
+  var windowIsGone: Bool { (context.window as? UnseenWindow)?.isGone == true }
+
+  func cleanUp() {
+    host.detach()
+    for window in runtime.windows.values { window.close() }
+    try? FileManager.default.removeItem(at: root)
+  }
+}
+
+private final class UnseenWindow: NSWindow {
+  override func makeKeyAndOrderFront(_ sender: Any?) {}
+  override func orderFront(_ sender: Any?) {}
+  private(set) var isGone = false
+  override func close() {
+    isGone = true
+    super.close()
+  }
+}
+
+/// Ends a page as the engine does: at once, or after its question was answered with Leave.
+private final class AskingRuntime: ARCShaarRuntime, @unchecked Sendable {
+  static let openQuestions = 8
+  var windows: [String: NSWindow] = [:]
+  var tabWindows: [String: String] = [:]
+  var tabProfiles: [String: String] = [:]
+  var asking: Set<UUID> = []
+  /// Pages that take their time and have not answered yet.
+  var silent: Set<UUID> = []
+  var ended: [UUID] = []
+  var closedWindows: [String] = []
+  var pagesAtClose: Int?
+  var replies: [Bool] = []
+  var reportsProcessEnd = false
+  /// Pages that were told to end, once for each time.
+  var told: [UUID] = []
+  nonisolated(unsafe) var isQuittingNow = false
+  private var questions: [String: String] = [:]
+
+  override var isQuitting: Bool { isQuittingNow }
+  override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
+    completion(nil)
+  }
+  override func createWindowID(_ windowID: String) throws {
+    MainActor.assumeIsolated {
+      let window = UnseenWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720),
+        styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
+      window.isReleasedWhenClosed = false
+      windows[windowID] = window
+    }
+  }
+  override func isWindowOpenID(_ windowID: String) -> Bool { windows[windowID] != nil }
+  override func window(forID windowID: String) -> NSWindow? { windows[windowID] }
+  override func hostView(forWindowID windowID: String) -> NSView? {
+    MainActor.assumeIsolated { windows[windowID]?.contentView }
+  }
+  override func closeWindowID(_ windowID: String) -> Bool {
+    closedWindows.append(windowID)
+    pagesAtClose = tabWindows.values.count { $0 == windowID }
+    DispatchQueue.main.async { [self] in windows[windowID]?.close() }
+    return true
+  }
+  override func windowID(forTabID tabID: String) -> String? { tabWindows[tabID] }
+  override func profileID(forTabID tabID: String) -> String? { tabProfiles[tabID] }
+  override func activateTabID(_ tabID: String) {}
+
+  override func openTabID(
+    _ tabID: String, profileID: String, windowID: String, url: String
+  ) throws {
+    tabWindows[tabID] = windowID
+    tabProfiles[tabID] = profileID
+    onTabChanged?(tabID, url, "Page", false, false, false)
+  }
+
+  override func closeTabID(_ tabID: String) {
+    guard let id = UUID(uuidString: tabID), tabWindows[tabID] != nil, !silent.contains(id),
+      !questions.values.contains(tabID)
+    else { return }
+    told.append(id)
+    guard asking.contains(id) else {
+      let profile = tabProfiles[tabID] ?? ""
+      if reportsProcessEnd {
+        MainActor.assumeIsolated { onRendererGone?(tabID, profile, "killed", 0) }
+      }
+      return end(tabID)
+    }
+    if questions.count < Self.openQuestions { ask(tabID) }
+  }
+
+  func ask(_ tabID: String) {
+    let question = UUID().uuidString
+    questions[question] = tabID
+    DispatchQueue.main.async { [self] in
+      onJavaScriptDialogRequest?([
+        "schemaVersion": 1, "id": question, "windowID": tabWindows[tabID] ?? "",
+        "profileID": tabProfiles[tabID] ?? "", "tabID": tabID, "pageURL": "https://page.example/",
+        "origin": "https://page.example", "dialogType": "beforeUnload", "message": "",
+        "defaultPrompt": "",
+      ])
+    }
+  }
+
+  override func resolveJavaScriptDialogRequestID(
+    _ requestID: String, accepted: Bool, input: String?
+  ) {
+    replies.append(accepted)
+    guard let tabID = questions.removeValue(forKey: requestID), accepted else { return }
+    end(tabID)
+  }
+
+  func end(_ tabID: String) {
+    DispatchQueue.main.async { [self] in
+      guard let window = tabWindows.removeValue(forKey: tabID), let id = UUID(uuidString: tabID)
+      else { return }
+      tabProfiles[tabID] = nil
+      ended.append(id)
+      onTabClosed?(tabID, window)
+    }
+  }
+}

@@ -1130,11 +1130,15 @@ final class BrowserStore {
     return reloadCurrentPage()
   }
 
+  /// Counts what the user asked for, not a page that reloads itself.
+  private(set) var reloadCount = 0
+
   @discardableResult
   func reloadCurrentPage(_ mode: PageReloadMode = .normal) -> Bool {
     guard canReloadCurrentPage, let tab = session.selectedPage?.tab else { return false }
     dismissPageFind()
     engine?.extensionPanel = nil
+    reloadCount += 1
     let previous = rendererFailures[tab.id]
     if var failure = previous {
       failure.reloading = true

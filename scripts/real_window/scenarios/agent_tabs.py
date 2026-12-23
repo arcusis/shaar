@@ -11,15 +11,17 @@ that an agent uses believes that it is in front, so its own word does not count 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import json
+import subprocess
 import time
 
 from agent_tool import SETTING, AgentTool
 from browser import Browser, BrowserError
-from desktop import center, wait_until
+from desktop import center, same_frame, wait_until
 from evidence import Evidence
 from scenarios.save_and_open import shows_colour
 from steps import Case, run_cases, with_new_profile
-from tabs import ROW, row
+from tabs import CLOSE_BUTTON, ROW, quit_app, row
 
 
 FRONT, BEHIND = "front", "behind"
@@ -30,6 +32,7 @@ SIZE = "[innerWidth, innerHeight]"
 WAIT_SECONDS = 4
 IN_FRONT = "[document.visibilityState, document.hasFocus()]"
 ENGINE_LETS_GO = 45  # Seconds. The engine ends it 30 seconds after the last command.
+SLEEP_MINUTES = 5
 
 
 def page(case: Case, name: str) -> str:
@@ -59,6 +62,16 @@ def two_tabs(case: Case) -> tuple[AgentTool, str, str]:
     return tool, tool.tab(BEHIND), tool.tab(FRONT)
 
 
+def add(tool: AgentTool, tab: str, html: str) -> None:
+    tool.value(tab, f"document.body.insertAdjacentHTML('beforeend', {json.dumps(html)})")
+
+
+def click_on(tool: AgentTool, tab: str, element: str) -> None:
+    x, y = tool.value(tab, f"(() => {{ const box = document.getElementById('{element}').getBoundingClientRect();"
+                           " return [box.x + box.width / 2, box.y + box.height / 2] })()")
+    tool.ask("click", "--tab", tab, "--point", f"{round(x)},{round(y)}")
+
+
 def check_can_be_used(case: Case, tool: AgentTool, tab: str, front: str, name: str) -> None:
     """The page has a size, a click by its name arrives, and the user goes on seeing the other tab."""
     size, size_in_front = tool.value(tab, SIZE), tool.value(front, SIZE)
@@ -66,9 +79,7 @@ def check_can_be_used(case: Case, tool: AgentTool, tab: str, front: str, name: s
                {"behind": size, "in front": size_in_front})
     snapshot = tool.ask("snapshot", "--tab", tab, "--interactive")
     case.save("snapshot.json", snapshot)
-    x, y = tool.value(tab, "(() => { const box = document.getElementById('write').getBoundingClientRect();"
-                           " return [box.x + box.width / 2, box.y + box.height / 2] })()")
-    tool.ask("click", "--tab", tab, "--point", f"{round(x)},{round(y)}")
+    click_on(tool, tab, "write")
     messages = tool.messages(tab, "--contains", "written-by-a-click", "--wait", 5_000)
     case.check(f"a click in {name} arrives", len(messages) == 1, messages)
     picture = tool.reply("screenshot", "--tab", tab)
@@ -159,6 +170,7 @@ def sign_and_stop(case: Case) -> None:
     case.look("sign")
     case.check("the tab in use has the sign", wait_until(lambda: has_sign(case, BEHIND), 5))
     case.check("the other tab has none", not has_sign(case, FRONT))
+    heard = tool.ask("console", "--tab", behind)["next"]
     check_stop(case, tool, behind)
     case.check("the sign goes", wait_until(lambda: not has_sign(case, BEHIND), 5))
     window = tool.ask("window", "list")[0]["id"]
@@ -171,6 +183,134 @@ def sign_and_stop(case: Case) -> None:
     choose_in_menu(case, BEHIND, ALLOW)
     case.check("the user can allow it again", tool.value(behind, "1 + 1") == 2)
     case.check("what waited never ran", tool.value(behind, "window.wasReached === undefined") is True)
+    console = tool.ask("console", "--tab", behind, "--after", heard)
+    case.check("nobody recorded the page after Stop", console.get("isIncomplete") is True, console)
+
+
+def favorite(case: Case) -> None:
+    tool, _, _ = two_tabs(case)
+    choose_in_menu(case, BEHIND, "Add to Favorites")
+    tab = tool.tab(BEHIND)
+    tool.value(tab, "1")
+    tile = next((node for node in case.browser.elements("") if f"name={BEHIND}" in node.get("label", "")), None)
+    if not case.check("the favorite is in the sidebar", tile):
+        return
+    case.desktop.right_click(*center(tile["frame"]))
+    time.sleep(0.5)
+    case.look("menu")
+    case.browser.click_control(STOP)
+    refused = tool.reply("eval", "--tab", tab, "1")
+    case.check("a favorite can be taken back in its menu", error_code(refused) == "stoppedByUser", refused)
+
+
+def long_wait(case: Case) -> None:
+    """The engine lets a page behind go after 30 seconds without a command, and it would stop drawing."""
+    tool, behind, _ = two_tabs(case)
+    tool.value(behind, "setTimeout(() => requestAnimationFrame(() => document.body.append('drawn late')), 40000), 1")
+    reply = tool.reply("wait", "--tab", behind, "--text", "drawn late", "--timeout", 60_000)
+    case.check("a page behind draws for as long as an agent waits", "result" in reply, reply)
+
+
+def is_selected(tool: AgentTool, tab: str) -> bool:
+    return next(item for item in tool.ask("tab", "list") if item["id"] == tab)["isSelected"]
+
+
+def check_window_in_use(case: Case, window: int, name: str) -> None:
+    """The new window is there, and the user goes on in the old one."""
+    listed = [item["id"] for item in case.browser.large_windows()]
+    case.check(f"{name} does not come to the front", listed[:1] == [window], listed)
+    case.check(f"{name} leaves the keyboard where it is", case.browser.address_field_opens())
+
+
+def opens_behind(case: Case) -> None:
+    tool, behind, _ = two_tabs(case)
+    add(tool, behind, f'<p><a id="link" target="_blank" href="{page(case, "linked")}">Link</a></p>')
+    click_on(tool, behind, "link")
+    case.check("a link in a tab behind opens its tab behind", not is_selected(tool, tool.tab("linked")))
+    check_still_in_front(case, "the user still sees the other tab after the link")
+
+    window = case.browser.window()["id"]
+    small = f"open('{page(case, 'popup')}', '', 'width=500,height=400')"
+    add(tool, behind, f'<p><button id="popup" onclick="{small}">Window</button></p>')
+    click_on(tool, behind, "popup")
+    case.check("the agent finds the page of the new window", tool.tab("popup"))
+    time.sleep(1.5)
+    case.look("popup")
+    check_window_in_use(case, window, "a window that a page behind opens")
+
+
+def file_window(case: Case) -> None:
+    tool, behind, _ = two_tabs(case)
+    before = [item["id"] for item in case.browser.windows()]
+    add(tool, behind, '<p><input id="file" type="file"></p>')
+    click_on(tool, behind, "file")
+    time.sleep(3)
+    case.look("file-window")
+    after = [item["id"] for item in case.browser.windows()]
+    case.check("the file window of a page behind does not come over the window in use", after == before,
+               {"before": before, "after": after})
+
+
+def leaving(case: Case) -> None:
+    tool, behind, _ = two_tabs(case)
+    tool.value(behind, "addEventListener('beforeunload', event => event.preventDefault()), 1")
+    click_on(tool, behind, "write")  # A page that nobody touched may not ask.
+    asked = tool.reply("tab", "close", behind)
+    case.check("the agent is asked whether to leave", error_code(asked) == "dialogOpen", asked)
+    case.look("asked-behind")
+    case.check("the window in use shows no question", not case.browser.element("Leave"))
+    check_still_in_front(case, "the user still sees the other tab while the page asks")
+    tool.ask("dialog", "--tab", behind, "dismiss")
+    case.check("the page stays", tool.value(behind, "1 + 1") == 2)
+
+    found = row(case, BEHIND)
+    case.desktop.move(*center(found["frame"]))
+    case.browser.click_control(CLOSE_BUTTON + found["identifier"].removeprefix(ROW))
+    shown = wait_until(lambda: case.browser.element("Leave"), 5)
+    case.look("asked-the-user")
+    if case.check("the user who closes the tab is asked", shown):
+        case.browser.click_control("Leave")
+        case.check("the tab closes", wait_until(lambda: behind not in sidebar_ids(case), 5))
+
+
+def fullscreen(case: Case) -> None:
+    tool, _, _ = two_tabs(case)
+    window = case.browser.window()["id"]
+    case.desktop.key("f", "cmd+ctrl")
+    if not wait_until(lambda: same_frame(case.browser.window()["frame"], case.desktop.screen()), 8):
+        raise BrowserError("The window did not go fullscreen")
+    time.sleep(2)
+    try:
+        tool.ask("window", "open", "--url", page(case, "second"))
+        time.sleep(2)
+        case.look("window-in-fullscreen")
+        check_window_in_use(case, window, "a window that an agent opens during fullscreen")
+        check_still_in_front(case, "the user still sees the fullscreen window")
+    finally:
+        case.desktop.key("f", "cmd+ctrl")
+        time.sleep(2)
+
+
+def sleeping(case: Case) -> None:
+    quit_app(case)
+    subprocess.run(["defaults", "write", case.browser.info["CFBundleIdentifier"],
+                    "settingsSleepTimeoutMinutes", "-int", str(SLEEP_MINUTES)], check=True)
+    case.browser.launch()
+    tool, behind, _ = two_tabs(case)
+
+    def sleeps() -> bool:
+        return "Sleeping" in row(case, BEHIND)["label"]
+
+    if not wait_until(sleeps, (SLEEP_MINUTES + 4) * 60, 5):
+        case.not_tested("a tab that sleeps can be used", "the tab did not go to sleep")
+        return
+    case.look("asleep")
+    started = time.monotonic()
+    answer = tool.reply("eval", "--tab", behind, "1 + 1")
+    case.check("a tab that sleeps can be used", answer.get("result", {}).get("value") == 2,
+               {"answer": answer, "seconds": round(time.monotonic() - started, 1)})
+    case.check("it is awake", wait_until(lambda: not sleeps(), 5))
+    check_still_in_front(case, "the user still sees the other tab after it woke")
 
 
 def dialog_behind(case: Case) -> None:
@@ -229,8 +369,15 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "a tab that was never shown": never_shown,
         "two tabs at the same time": at_the_same_time,
         "the sign and Stop": sign_and_stop,
+        "Stop in a favorite": favorite,
         "a page after Stop": lets_go,
+        "a long wait": long_wait,
         "a dialog behind": dialog_behind,
+        "what a page behind opens": opens_behind,
+        "a file window behind": file_window,
+        "leaving a page behind": leaving,
         "windows": windows,
+        "a window during fullscreen": fullscreen,
         "going and closing": close_and_go,
+        "a tab that sleeps": sleeping,
     }.items()})

@@ -24,7 +24,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `engine`: `page_menu`, `bluetooth_question`, `passkey_window`, `new_window_links`
 - `page_requests`: `tab_comes_forward`, `certificate_choice` (the second one makes a certificate and a keychain for the run and deletes the keychain afterwards)
 - `muted_tabs`: one scenario, because it waits until a tab goes to sleep
-- `agents`: `agent_pages`, `agent_tabs`, `agent_page_tools` (the last one takes about 15 minutes, because it waits until a recording ends)
+- `agents`: `agent_pages`, `agent_tabs`, `agent_page_tools` (the last one takes about 15 minutes, because it waits until a recording ends; `agent_tabs` waits up to nine minutes for a tab to sleep)
 - `floating_video`: `pip_return_cases`, `floating_video_cases`
 - `departures`, `fullscreen_rounds`, `own_fullscreen_window`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit. `space_that_closes` may take 120 minutes instead of 90: on some Macs macOS puts Finder in front after every return, the video of 0.3.4 then never closes, and each round takes 38 seconds instead of eight
 - `loop_restart`: `jumping_clip`, `loop_restart`

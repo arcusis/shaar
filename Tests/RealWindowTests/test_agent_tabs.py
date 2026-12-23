@@ -73,6 +73,41 @@ class AgentTabsTests(unittest.TestCase):
                     scenario.lets_go(self.case)
                     self.assertEqual(self.results()["after Stop the page soon knows that it is behind"], expected)
 
+    def test_a_window_that_comes_to_the_front_fails(self):
+        self.case.browser.address_field_opens.return_value = True
+        for order, expected in (([1, 2], "pass"), ([2, 1], "fail"), ([], "fail")):
+            with self.subTest(order=order):
+                self.case.evidence.checks.clear()
+                self.case.browser.large_windows.return_value = [{"id": number} for number in order]
+                scenario.check_window_in_use(self.case, 1, "it")
+                self.assertEqual(self.results(), {"it does not come to the front": expected,
+                                                  "it leaves the keyboard where it is": "pass"})
+
+    def test_a_question_over_the_window_in_use_fails(self):
+        self.tool.value.side_effect = lambda _, script: [10, 10] if "Rect" in script else 2
+        self.tool.reply.return_value = {"error": {"code": "dialogOpen", "message": "Leave?"}}
+        found = {"identifier": f"{scenario.ROW}B", "frame": {"x": 0, "y": 0, "width": 10, "height": 10}}
+        with (mock.patch.object(scenario, "row", return_value=found),
+              mock.patch.object(scenario, "check_still_in_front"),
+              mock.patch.object(scenario, "sidebar_ids", return_value=set())):
+            for covers, expected in ((None, "pass"), ({"title": "Leave"}, "fail")):
+                with self.subTest(covers=covers):
+                    self.case.evidence.checks.clear()
+                    self.case.browser.element.side_effect = [covers, {"title": "Leave"}]
+                    scenario.leaving(self.case)
+                    results = self.results()
+                    self.assertEqual(results.pop("the window in use shows no question"), expected)
+                    self.assertEqual(set(results.values()), {"pass"})
+
+    def test_a_file_window_in_front_fails(self):
+        self.tool.value.return_value = [10, 10]
+        for after, expected in (([1], "pass"), ([2, 1], "fail")):
+            with self.subTest(after=after):
+                self.case.evidence.checks.clear()
+                self.case.browser.windows.side_effect = [[{"id": 1}], [{"id": number} for number in after]]
+                scenario.file_window(self.case)
+                self.assertEqual(list(self.results().values()), [expected])
+
     def test_two_tabs_that_wait_for_each_other_fail(self):
         self.tool.value.return_value = "done"
         for seconds, together, one_tab in (((4, 8), "pass", "pass"), ((8, 8), "fail", "pass"), ((4, 4), "pass", "fail")):

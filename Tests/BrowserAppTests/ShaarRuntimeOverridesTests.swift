@@ -274,6 +274,7 @@ final class ShaarRuntimeOverridesTests: XCTestCase {
       "bookmarksForProfileID:completion:",
       "applyBookmarkOperation:profileID:completion:",
       "historyForProfileID:limit:completion:",
+      "historyForProfileID:matching:limit:completion:",
       "deleteHistoryURL:profileID:completion:",
       "clearHistoryForProfileID:completion:",
       "importHistoryRows:source:profileID:completion:",

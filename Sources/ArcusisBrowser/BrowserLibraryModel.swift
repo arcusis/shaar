@@ -43,6 +43,9 @@ enum LibraryHistoryRows {
 
 @MainActor @Observable
 final class BrowserLibraryModel {
+  /// The most addresses that the engine lists in one answer.
+  static let historyLimit = 5_000
+
   private(set) var bookmarks: [UUID: BookmarkTree] = [:]
   private(set) var history: [UUID: [BrowserHistoryEntry]] = [:]
   private(set) var notices: [LibraryKey: String] = [:]
@@ -50,6 +53,7 @@ final class BrowserLibraryModel {
   private(set) var loading: Set<LibraryKey> = []
   private(set) var mutating: Set<LibraryKey> = []
   private(set) var historyLimits: [UUID: Int] = [:]
+  let historySearch = HistorySearch()
   @ObservationIgnored var onLoad:
     ((LibraryKey, Int, @escaping @MainActor (Result<Any, Error>) -> Void) -> Void)?
   @ObservationIgnored var onMutation:
@@ -93,6 +97,7 @@ final class BrowserLibraryModel {
     generations[key] = token
     loading.insert(key)
     notices[key] = nil
+    if section == .history { historySearch.repeatSearch(in: profile) }
     let limit = historyLimits[profile] ?? 500
     guard let onLoad else {
       loading.remove(key)
@@ -159,14 +164,20 @@ final class BrowserLibraryModel {
   }
 
   func hasMoreHistory(_ profile: UUID) -> Bool {
-    (history[profile]?.count ?? 0) >= (historyLimits[profile] ?? 500)
-      && (historyLimits[profile] ?? 500) < Int(Int32.max)
+    let limit = historyLimits[profile] ?? 500
+    return limit < Self.historyLimit && (history[profile]?.count ?? 0) >= limit
+  }
+
+  /// A page from the loaded rows or from the current search of the whole history.
+  func historyEntry(_ address: String, profile: UUID) -> BrowserHistoryEntry? {
+    history[profile]?.first { $0.address == address }
+      ?? historySearch.matches(in: profile).first { $0.address == address }
   }
 
   func loadMoreHistory(_ profile: UUID) {
     let key = LibraryKey(profileID: profile, section: .history)
     guard !loading.contains(key), hasMoreHistory(profile) else { return }
-    historyLimits[profile] = min((historyLimits[profile] ?? 500) * 2, Int(Int32.max))
+    historyLimits[profile] = min((historyLimits[profile] ?? 500) * 2, Self.historyLimit)
     refresh(profile, section: .history)
   }
 

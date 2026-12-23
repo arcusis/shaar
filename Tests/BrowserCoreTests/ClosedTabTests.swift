@@ -149,6 +149,23 @@ import Testing
   #expect(result.title == "archive.example")
 }
 
+@Test func aClosedTabWithoutItsSpaceGoesOnlyToASpaceOfItsProfile() throws {
+  var session = BrowserSession.fresh()
+  let profile = session.selectedSpace.profileID
+  let page = BrowserTab(url: URL(string: "https://example.com/")!, title: "Page")
+  let added = session.addSpace(name: "Separate account")
+  session.selectSpace(try #require(added))
+  #expect(session.selectedSpace.profileID != profile)
+
+  let unknown = session.reopen(
+    ClosedBrowserTab(tab: page, spaceID: UUID(), profileID: UUID(), index: 0))
+  #expect(unknown == nil)
+  let known = session.reopen(
+    ClosedBrowserTab(tab: page, spaceID: UUID(), profileID: profile, index: 0))
+  #expect(session.selectedSpace.profileID == profile)
+  #expect(session.selectedSpace.selectedTabID == known && known != nil)
+}
+
 @Test func v2MigrationPreservesFoldersSelectionsAndOriginalFileUntilSave() throws {
   let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: root) }

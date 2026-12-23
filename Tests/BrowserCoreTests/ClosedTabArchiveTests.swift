@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import CSQLite
 import Foundation
 import Testing
 
@@ -14,6 +15,14 @@ import Testing
     ClosedBrowserTab(
       tab: BrowserTab(url: URL(string: "https://example.com/\(name)")!, title: name),
       spaceID: space, profileID: profile, index: 2)
+  }
+
+  /// Changes the file from outside, as another version of the app could have done.
+  private func change(_ sql: String) throws {
+    var database: OpaquePointer?
+    defer { sqlite3_close(database) }
+    try #require(sqlite3_open(file.path, &database) == SQLITE_OK)
+    try #require(sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK)
   }
 
   @Test func closedTabsSurviveARestartWithDateAndSpace() async throws {
@@ -89,6 +98,49 @@ import Testing
     let archive = ClosedTabArchive(url: file)
     archive.record(tab("later", space: UUID(), profile: UUID()))
     #expect(try await archive.tabs().map(\.closed.tab.title) == ["later"])
+  }
+
+  @Test func aRowThatCannotBeReadDoesNotHideTheOthers() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let archive = ClosedTabArchive(url: file)
+    archive.record(tab("readable", space: UUID(), profile: UUID()))
+    _ = try await archive.tabs()
+    try change(
+      """
+      INSERT INTO closed_tabs VALUES ('empty', 'space', 'profile', 1, x'');
+      INSERT INTO closed_tabs VALUES ('other', 'space', 'profile', 2, '{"tab": 1}');
+      """)
+    #expect(try await archive.tabs().map(\.closed.tab.title) == ["readable"])
+  }
+
+  @Test func aWindowIsKeptAsAWholeOrNotAtAll() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let archive = ClosedTabArchive(url: file)
+    let (space, refused, profile) = (UUID(), UUID(), UUID())
+    _ = try await archive.tabs()
+    try change(
+      """
+      CREATE TRIGGER refuse BEFORE INSERT ON closed_tabs WHEN NEW.space = '\(refused.uuidString)'
+      BEGIN SELECT RAISE(ABORT, 'refused'); END
+      """)
+    archive.record([
+      tab("first", space: space, profile: profile), tab("second", space: refused, profile: profile),
+    ])
+    #expect(try await archive.tabs().isEmpty)
+    archive.record(tab("later", space: space, profile: profile))
+    #expect(try await archive.tabs().map(\.closed.tab.title) == ["later"])
+  }
+
+  @Test func theFileIsNeverReachedThroughALink() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let target = folder.appending(path: "target")
+    try Data("untouched".utf8).write(to: target)
+    try FileManager.default.createSymbolicLink(at: file, withDestinationURL: target)
+    let archive = ClosedTabArchive(url: file)
+    archive.record(tab("page", space: UUID(), profile: UUID()))
+    await #expect(throws: (any Error).self) { try await archive.tabs() }
+    #expect(try Data(contentsOf: target) == Data("untouched".utf8))
   }
 
   @Test func thousandsOfTabsAreRecordedWithoutHoldingUpTheCaller() async throws {

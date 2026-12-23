@@ -107,6 +107,9 @@ import Testing
     #expect(items.map(\.title) == ["Home", "Newer"])
     #expect(items.map(\.closedTab) == [nil, newer])
     #expect(items[1].visit?.title == "Visited" && items[1].date == newer.closedAt)
+    // The archive lists the tab that was closed last first.
+    let newestFirst = timeline(source([], [newer, older]))
+    #expect(newestFirst.sections.flatMap(\.items).map(\.closedTab) == [newer])
   }
 
   @Test func aSpaceShowsItsClosedTabsAndThePagesOfItsProfile() throws {
@@ -157,6 +160,32 @@ import Testing
     }
     #expect(found("report") == 2 && found("report annual") == 1)
     #expect(found("resume") == 1 && found("דוח") == 1 && found("missing") == 0)
+  }
+
+  @Test func pagesWithoutAWebsiteOrAReadableAddressAreFoundToo() throws {
+    let all = source(
+      [try visit("https://example.com/%FF", now, title: "Old encoding")],
+      [closed("file:///Users/Shared/notes.html", now, title: "Notes")])
+    #expect(timeline(all).websites == ["example.com"])
+    #expect(
+      addresses(timeline(all, HistoryTimelineFilter(query: "notes.html")))
+        == ["file:///Users/Shared/notes.html"])
+    #expect(
+      addresses(timeline(all, HistoryTimelineFilter(query: "%ff"))) == ["https://example.com/%FF"])
+  }
+
+  @Test func aClosedFileWithoutATitleIsListedWithItsName() {
+    let result = timeline(source([], [closed("file:///Users/Shared/notes.html", now, title: " ")]))
+    #expect(result.sections.first?.items.first?.title == "notes.html")
+  }
+
+  @Test func eachSectionIsKnownByItsPeriod() throws {
+    let result = timeline(
+      source([
+        try visit("https://example.com/a", now),
+        try visit("https://example.com/b", date(2026, 12, 22)),
+      ]))
+    #expect(result.sections.map(\.id) == [.today, .yesterday])
   }
 
   @Test func tensOfThousandsOfPagesFocusedBenchmark() throws {

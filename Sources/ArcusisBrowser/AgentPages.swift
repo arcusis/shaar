@@ -24,19 +24,25 @@
       let page = AgentPageInput(
         engine: engine, target: target, document: names[target.tabID]?.document)
       switch request.method {
-      case .click: try await click(request, on: page)
       case .snapshot: return try await snapshot(isShort: request.isSet("interactive"), of: page)
       case .text: return texts.shorten(try await page.run(AgentPageScript.text).stringValue ?? "")
       case .screenshot: return try await page.picture(isWhole: request.isSet("fullPage"))
-      case .wait: try await page.wait(for: AgentPageWait(request))
-      default: try await act(request, on: page)
+      case .wait:
+        try await page.wait(for: AgentPageWait(request))
+        return ["done": true]
+      default:
+        let before = try await page.run(AgentPageScript.facts)
+        let element = try await element("ref", of: request, on: page)
+        try await act(request, on: element, of: page)
+        return try await news(after: request, on: element, of: page, since: before)
       }
-      return ["done": true]
     }
 
-    private func act(_ request: AgentRequest, on page: AgentPageInput) async throws {
-      let element = try await self.element("ref", of: request, on: page)
+    private func act(
+      _ request: AgentRequest, on element: Int?, of page: AgentPageInput
+    ) async throws {
       switch (request.method, element) {
+      case (.click, _): try await click(request, on: element, of: page)
       case (.hover, let element?): try await page.hover(page.place(of: element))
       case (.fill, let element?): try await page.fill(element, with: request.text("value") ?? "")
       case (.type, _): try await page.type(request.text("text") ?? "", into: element)
@@ -57,9 +63,11 @@
     }
 
     /// A click on a point goes to whatever is there. One on an element goes to nothing else.
-    private func click(_ request: AgentRequest, on page: AgentPageInput) async throws {
+    private func click(
+      _ request: AgentRequest, on element: Int?, of page: AgentPageInput
+    ) async throws {
       let count = request.number("count") ?? 1
-      if let element = try await element("ref", of: request, on: page) {
+      if let element {
         return try await page.click(page.moveOnto(element), count: count)
       }
       let point = try Self.point(request)
@@ -76,21 +84,76 @@
       return CGPoint(x: x, y: y)
     }
 
+    // MARK: - After a step
+
+    /// What can be seen of the step at once, so that an agent does not need a snapshot after each.
+    /// Nothing is waited for: what the page does later is not in here.
+    private func news(
+      after request: AgentRequest, on element: Int?, of page: AgentPageInput,
+      since before: JSONValue
+    ) async throws -> JSONValue {
+      var news: [String: JSONValue] = ["done": true]
+      let facts = try? await page.run(AgentPageScript.facts)
+      // A dialog or the user may have ended this.
+      try Task.checkCancellation()
+      guard let facts else { return .object(news) }
+      let isSamePage = facts["document"] == before["document"]
+      for name in ["url", "title"] where !isSamePage || facts[name] != before[name] {
+        news[name] = facts[name]
+      }
+      if isSamePage, try await changes(request.method, element, of: page) {
+        news["element"] = try await line(
+          of: element, on: page, facts["document"]?.stringValue ?? "")
+      }
+      return .object(news)
+    }
+
+    /// Whether the step can change what is in an element or whether it is ticked or open.
+    private func changes(
+      _ method: AgentMethod, _ element: Int?, of page: AgentPageInput
+    ) async throws -> Bool {
+      switch method {
+      case .fill, .type, .choose: true
+      case .click:
+        if let element { (try? await page.hasState(element)) == true } else { false }
+      default: false
+      }
+    }
+
+    /// The element, or the one with the focus, as a snapshot would write it now.
+    private func line(
+      of element: Int?, on page: AgentPageInput, _ document: String
+    ) async throws -> JSONValue? {
+      let trees = try? await page.trees()
+      try Task.checkCancellation()
+      guard let trees else { return nil }
+      var outline = AgentOutline(trees: trees, isShort: true, names: names(document, of: page))
+      guard let line = outline.line(of: element) else { return nil }
+      self.names[page.target.tabID] = outline.names
+      return texts.shorten(line)
+    }
+
     // MARK: - Names of elements
 
     private func snapshot(isShort: Bool, of page: AgentPageInput) async throws -> JSONValue {
       let facts = try await page.run(AgentPageScript.facts)
       let document = facts["document"]?.stringValue ?? ""
       let trees = try await page.trees()
-      var names = self.names[page.target.tabID] ?? AgentElementNames()
-      if names.document != document { names.start(document) }
-      var outline = AgentOutline(trees: trees, isShort: isShort, names: names)
+      var outline = AgentOutline(
+        trees: trees, isShort: isShort, names: names(document, of: page))
       outline.write()
       self.names[page.target.tabID] = outline.names
       return [
         "url": facts["url"] ?? "", "title": facts["title"] ?? "",
         "snapshot": texts.shorten(outline.lines.joined(separator: "\n")),
       ]
+    }
+
+    /// The names in this document. In another one, all begin anew.
+    private func names(_ document: String, of page: AgentPageInput) -> AgentElementNames {
+      var names = self.names[page.target.tabID] ?? AgentElementNames()
+      if names.document != document { names.start(document) }
+      return names
     }
 
     private func element(

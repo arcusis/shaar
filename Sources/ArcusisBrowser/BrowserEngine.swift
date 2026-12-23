@@ -953,6 +953,7 @@ final class BrowserEngine: PageKeyboard {
           foreground: foreground && !isKeptBehind) ?? false
       self.adoptingEngineTab = false
       if accepted {
+        if let openerID { self.tellAgent(id, openedBy: openerID) }
         self.scheduleReconcileAfterEngineCallback()
       } else {
         self.liveTabs.remove(id)

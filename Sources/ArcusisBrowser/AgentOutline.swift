@@ -42,6 +42,18 @@
       write(root, of: page, depth: 0, around: nil)
     }
 
+    /// Only the line of this element, or of the one with the focus.
+    mutating func line(of element: Int?) -> String? {
+      let node = trees.values.lazy.flatMap(\.nodes.values).first {
+        guard let element else {
+          return $0.states.contains("focused") && Self.controls.contains($0.role)
+        }
+        return $0.element == element && !$0.isIgnored
+      }
+      guard let node, line(for: node, depth: 0, around: nil) else { return nil }
+      return lines.popLast().map { String($0.dropFirst(2)) }
+    }
+
     /// - Parameter around: The nearest node that was written or could be clicked.
     private mutating func write(
       _ id: String, of tree: AgentScreenReaderTree, depth: Int,

@@ -41,6 +41,14 @@
 
     private var tag: String { (raw["nodeName"] as? String ?? "").lowercased() }
 
+    var hasState: Bool {
+      let type = attributes["type"]?.lowercased() ?? ""
+      return tag == "summary" || tag == "input" && ["checkbox", "radio"].contains(type)
+        || ["aria-checked", "aria-expanded", "aria-pressed", "aria-selected"].contains {
+          attributes[$0] != nil
+        }
+    }
+
     /// The same as `AgentPageScript.signature` says, because scripts do not know the numbers.
     var signature: String {
       ([tag] + ["id", "name", "type", "value"].map { attributes[$0] ?? "" }).joined(separator: "|")

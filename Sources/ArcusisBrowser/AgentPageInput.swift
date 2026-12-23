@@ -68,6 +68,11 @@
       return AgentPageNode(try await call(.describeElement, params)["node"])
     }
 
+    /// Whether a click can tick this element, open it or the like.
+    func hasState(_ element: Int) async throws -> Bool {
+      AgentPageNode(try await call(.describeElement, ["backendNodeId": element])["node"]).hasState
+    }
+
     /// The page under 0, and every frame that the engine can read under the number of its element.
     func trees() async throws -> [Int: AgentScreenReaderTree] {
       try await call(.enableAccessibilityTree)

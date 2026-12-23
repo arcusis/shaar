@@ -95,7 +95,8 @@ def fields(case: Case, page: Page) -> None:
     def value(name: str, key: str = "value") -> object:
         return page.tool.value(page.tab, f"document.getElementById('{name}').{key}")
 
-    page.ask("fill", "--ref", page.ref("Mail"), "new שלום")
+    answer = page.ask("fill", "--ref", page.ref("Mail"), "new שלום")
+    case.check("the answer shows the field", 'value="new שלום"' in answer.get("element", ""), answer)
     case.check("fill replaces what was there", value("mail") == "new שלום", value("mail"))
     page.ask("type", "--ref", page.ref("Mail"), "!")
     page.ask("press", "Backspace")
@@ -103,14 +104,16 @@ def fields(case: Case, page: Page) -> None:
     case.check("keys arrive one by one", value("mail") == "new שלו", value("mail"))
     page.ask("fill", "--ref", page.ref("Day"), "2026-12-23")
     case.check("a date is filled in", value("day") == "2026-12-23", value("day"))
-    page.ask("choose", "--ref", page.ref("Size"), "Large")
+    answer = page.ask("choose", "--ref", page.ref("Size"), "Large")
+    case.check("the answer shows the choice", "Large" in answer.get("element", ""), answer)
     case.check("an option is chosen", value("size") == "Large", value("size"))
     for number in range(1, 7):
         page.ask("fill", "--ref", page.ref(f"Digit {number}"), number)
     page.ask("fill", "--ref", page.ref("Digit 3"), 9)
     digits = page.tool.value(page.tab, "[...code.children].map(field => field.value).join('')")
     case.check("each of six equal fields gets its own digit", digits == "129456", digits)
-    page.ask("click", "--ref", page.ref("Remember me"))
+    answer = page.ask("click", "--ref", page.ref("Remember me"))
+    case.check("the answer says that the box is ticked", answer.get("element", "").endswith(" checked"), answer)
     case.check("a box is ticked through its label", value("hides-its-box", "checked") is True)
 
 

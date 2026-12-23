@@ -892,7 +892,8 @@ final class NativeBrowserHost:
     return true
   }
 
-  /// The same for a page that WebKit shows in a window of its own. Close Tab closes it from there.
+  /// The same for a page that WebKit shows in a window of its own. Close Tab closes that page, also
+  /// when another tab came to the front behind it.
   private func leaveWebKitFullscreen(
     for command: BrowserMenuCommand, in context: NativeBrowserContext
   ) -> Bool {
@@ -900,9 +901,12 @@ final class NativeBrowserHost:
     // A second press belongs to the tab that is still closing, not to the next one.
     if command == .closeTab, tabs.isLeavingFullscreen { return true }
     guard let page = tabs.fullscreenPage(withKeyboardIn: keyWindow(), of: context.window),
-      command == .fullScreen
-        || command != .closeTab && !Self.fullscreenPageCommands.contains(command)
+      command == .fullScreen || !Self.fullscreenPageCommands.contains(command)
     else { return false }
+    if command == .closeTab {
+      context.store.closeTab(page.tabID)
+      return true
+    }
     page.leaveFullscreen { [weak self, weak context, weak page] in
       // WebKit gives the keyboard back only after it has said that fullscreen ended.
       context?.window.makeKeyAndOrderFront(nil)

@@ -280,6 +280,19 @@ struct HTMLFullscreenWindowHostTests {
     view.move(to: .notInFullscreen)
     try await waitUntil("The page ends") { view.emptied == 1 }
   }
+
+  @Test func closeTabClosesThePageInFullscreenAndNotTheTabInFront() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let view = try fixture.showWebKitFullscreen()
+    let opened = fixture.store.session.open(URL(string: "https://localhost:3000/next")!)
+    let next = try #require(opened)
+    #expect(fixture.store.session.selectedPage?.tab.id == next)
+    fixture.host.perform(.closeTab)
+    #expect(fixture.store.session.page(forTabID: next) != nil)
+    #expect(fixture.store.session.page(forTabID: fixture.tab) == nil)
+    try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
+  }
 }
 
 enum WayOut: CaseIterable {

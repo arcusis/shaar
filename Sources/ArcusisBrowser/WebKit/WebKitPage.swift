@@ -182,14 +182,20 @@ final class WebKitPage: NSObject {
   func leaveFullscreen(then action: @escaping () -> Void) {
     afterFullscreen = action
     hasAskedToLeave = false
-    fullscreenLimit?.cancel()
-    fullscreenLimit = Task {
-      guard (try? await Task.sleep(for: longestFullscreenExit)) != nil else { return }
-      endOfFullscreen()
-    }
+    startFullscreenLimit()
     fullscreenEnd = view.observe(\.fullscreenState, options: .initial) { _, _ in
       // WebKit reports the state in the middle of its own work with the view.
       Task { @MainActor in self.continueLeavingFullscreen() }
+    }
+  }
+
+  /// The way in and the way out each have the whole limit. WebKit can crash when it loses the view
+  /// on the way out.
+  private func startFullscreenLimit() {
+    fullscreenLimit?.cancel()
+    fullscreenLimit = Task { [limit = longestFullscreenExit] in
+      try? await Task.sleep(for: limit)
+      if !Task.isCancelled { endOfFullscreen() }
     }
   }
 
@@ -198,6 +204,7 @@ final class WebKitPage: NSObject {
     switch view.fullscreenState {
     case .inFullscreen where !hasAskedToLeave:
       hasAskedToLeave = true
+      startFullscreenLimit()
       view.closeAllMediaPresentations(completionHandler: nil)
     case .notInFullscreen: endOfFullscreen()
     default: break

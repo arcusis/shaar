@@ -55,6 +55,23 @@ struct WebKitFullscreenTests {
     #expect(view.requests == 1)
   }
 
+  @Test func theWayOutHasALimitOfItsOwn() async throws {
+    let view = FullscreenView(state: .enteringFullscreen)
+    let webKitWindow = NSView()
+    webKitWindow.addSubview(view)
+    let page = try page(view, limit: .milliseconds(300))
+    page.close()
+    page.longestFullscreenExit = .seconds(600)
+    view.move(to: .inFullscreen)
+    try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
+    view.move(to: .exitingFullscreen)
+    try await Task.sleep(for: .milliseconds(600))
+    #expect(view.superview === webKitWindow)
+    #expect(view.emptied == 0)
+    view.move(to: .notInFullscreen)
+    try await waitUntil("The page ends") { view.emptied == 1 }
+  }
+
   @Test func aPageOutsideFullscreenEndsAtOnce() throws {
     let view = FullscreenView(state: .notInFullscreen)
     let container = NSView()

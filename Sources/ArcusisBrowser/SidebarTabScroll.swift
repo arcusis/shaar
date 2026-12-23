@@ -36,11 +36,13 @@ final class SidebarScrollTracker {
   private(set) var shownArrival: BrowserStore.TabArrival?
 
   /// The list is built again when its Space comes near. It has the place where it was left then,
-  /// and shows its selected tab only when that is news.
+  /// and shows its selected tab only when that is news, or when the list went away before it could.
   func appeared(selecting tabID: UUID?, arrival: BrowserStore.TabArrival?) -> Bool {
     personIsScrolling = false
     isOnItsWay = false
-    return tabID != shownTabID || (arrival != nil && arrival != shownArrival)
+    let waited = reveal != nil
+    dropReveal()
+    return waited || tabID != shownTabID || (arrival != nil && arrival != shownArrival)
   }
 
   func noteShown(_ tabID: UUID?, arrival: BrowserStore.TabArrival?) {
@@ -80,6 +82,12 @@ final class SidebarScrollTracker {
   func groupsChanged(to groups: [SidebarRowGroup]) {
     self.groups = groups
     isOnItsWay = false
+  }
+
+  /// What still waits must not run on the list that is built later: it moves the one that is gone.
+  func disappeared() {
+    revealTimer?.cancel()
+    reveal?.isDue = false
   }
 
   func groupMoved(_ id: String, to top: CGFloat?) {
@@ -208,6 +216,7 @@ struct SidebarTabScroll<Content: View>: View {
       .onAppear {
         if tracker.appeared(selecting: selectedTabID, arrival: arrival) { scheduleReveal(proxy) }
       }
+      .onDisappear { tracker.disappeared() }
       .onChange(of: selectedTabID) { _, _ in scheduleReveal(proxy) }
       .onChange(of: arrival) { _, arrival in
         if arrival != nil { scheduleReveal(proxy) }

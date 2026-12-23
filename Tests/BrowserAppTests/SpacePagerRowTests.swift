@@ -59,13 +59,29 @@ struct SpacePagerRowTests {
     row.update(ids: ids, front: ids[9], passed: 2)
     #expect(shown(row) == [0: 9, 1: 10, 2: 11, 3: 12])
     let place = row.pages.first { $0.id == ids[12] }?.place
-    row.endSwipe()
+    row.endSwipe(switches: true)
     // They stay while the row comes to rest, also when something else is drawn.
     for _ in 1...2 {
       row.update(ids: ids, front: ids[12], passed: 0)
       #expect(row.frontPlace == place)
       #expect(shown(row) == [-3: 9, -2: 10, -1: 11, 0: 12, 1: 13])
     }
+  }
+
+  /// The row slides back from Space 11, in view when the fingers left it.
+  @Test(arguments: [9, 10])
+  func aSwipeThatGoesBackKeepsWhatIsInView(end: Int) {
+    var row = row(at: 9)
+    row.beginSwipe()
+    row.update(ids: ids, front: ids[9], passed: 2)
+    row.endSwipe(switches: end != 9)
+    for _ in 1...2 {
+      row.update(ids: ids, front: ids[end], passed: 0)
+      #expect(Set(shown(row).values).isSuperset(of: [9, 10, 11, 12]))
+    }
+    row.beginSwipe()
+    row.update(ids: ids, front: ids[end], passed: 0)
+    #expect(row.pages.count == 3)
   }
 
   @Test func aClosedSpaceLeavesNoPage() {

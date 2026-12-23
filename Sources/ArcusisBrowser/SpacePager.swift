@@ -51,7 +51,7 @@ final class SpacePagerState {
       : SpacePagerDecision.targetIndex(
         index: index, count: spaces.count, offset: rawOffset, velocity: velocity, width: width)
     let animation: Animation? = reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)
-    if target != index { row.endSwipe() }
+    row.endSwipe(switches: target != index)
     withAnimation(animation) {
       offset = 0
       if target != index { store.cycleSpace(by: target - index) }
@@ -83,7 +83,7 @@ struct SpacePagerRow {
   /// The list a far switch came from. It stands where a neighbour of the new one belongs, and
   /// stays until the next swipe or switch.
   private var left: Page?
-  /// What a swipe passed. It is still in view while the row comes to rest.
+  /// What was built when a swipe ended. It can be in view while the row comes to rest.
   private var passedIDs: Set<UUID> = []
   private var isEndOfSwipe = false
 
@@ -93,7 +93,10 @@ struct SpacePagerRow {
     isEndOfSwipe = false
   }
 
-  mutating func endSwipe() { isEndOfSwipe = true }
+  mutating func endSwipe(switches: Bool) {
+    passedIDs = Set(pages.map(\.id))
+    isEndOfSwipe = switches
+  }
 
   mutating func update(ids: [UUID], front: UUID, passed: Int) {
     guard let index = ids.firstIndex(of: front) else {
@@ -103,14 +106,14 @@ struct SpacePagerRow {
     let shown = (index + passed - 1)...(index + passed + 1)
     if let old = self.front, old != front {
       left = nil
-      passedIDs = []
+      if !isEndOfSwipe { passedIDs = [] }
       let steps = index - (ids.firstIndex(of: old) ?? index)
       if abs(steps) > 1, !isEndOfSwipe {
         left = Page(id: old, place: frontPlace)
         frontPlace += steps.signum()
       } else {
         frontPlace += steps
-        passedIDs = Set(ids[min(index, index - steps)...max(index, index - steps)])
+        passedIDs.formUnion(ids[min(index, index - steps)...max(index, index - steps)])
       }
       isEndOfSwipe = false
     }

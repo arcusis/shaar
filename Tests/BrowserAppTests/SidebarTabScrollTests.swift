@@ -229,35 +229,49 @@ struct SidebarTabScrollTests {
   }
 
   /// The list of a Space that is far from the one in front is gone, and is built again later.
-  @Test(arguments: [false, true], [1, 8])
-  func aListComesBackWhereItWas(reduceMotion: Bool, otherSpaces: Int) async throws {
-    let sidebar = try OffscreenSidebar(
-      tabCount: 60, reduceMotion: reduceMotion, otherSpaces: otherSpaces)
+  @Test(arguments: [false, true])
+  func aListThatIsBuiltAgainStandsWhereItWas(reduceMotion: Bool) async throws {
+    let sidebar = try OffscreenSidebar(tabCount: 60, reduceMotion: reduceMotion, otherSpaces: 8)
     defer { sidebar.close() }
     let store = sidebar.store
-    let home = store.session.spaces[0].id
+    let spaces = store.session.spaces.map(\.id)
     await sidebar.waitForTheFirstReveal()
     await sidebar.scroll(to: 600)
     let list = sidebar.list
-    for visit in 1...3 {
-      for space in store.session.spaces.suffix(2) where space.id != home {
-        store.perform(.space(space.id))
-        await sidebar.wait(.milliseconds(400))
+    for tabsComeInAbove in [false, true] {
+      for id in [spaces[5], spaces[7]] {
+        store.perform(.space(id))
+        await sidebar.wait(.milliseconds(50))
       }
-      if visit == 3 {
-        // Tabs that come in above while the list is away.
+      if tabsComeInAbove {
         for tab in sidebar.tabs[50...52] {
           let moved = store.session.moveTab(
-            tab.id, from: home, to: home, before: sidebar.tabs[1].id)
+            tab.id, from: spaces[0], to: spaces[0], before: sidebar.tabs[1].id)
           #expect(moved)
         }
       }
-      await sidebar.wait(.milliseconds(100))
-      store.perform(.space(home))
-      await sidebar.wait(.milliseconds(800))
-      #expect(sidebar.offset == 600, "visit \(visit)")
+      store.perform(.space(spaces[0]))
+      // Longer than the list waits before it moves on its own.
+      await sidebar.wait(.milliseconds(700))
+      #expect(sidebar.offset == 600)
     }
-    #expect((sidebar.list === list) == (otherSpaces == 1))
+    #expect(sidebar.list !== list)
+  }
+
+  @Test func aTabChosenRightBeforeLeavingIsShownLater() async throws {
+    let sidebar = try OffscreenSidebar(tabCount: 60, reduceMotion: true, otherSpaces: 8)
+    defer { sidebar.close() }
+    let store = sidebar.store
+    let spaces = store.session.spaces.map(\.id)
+    await sidebar.waitForTheFirstReveal()
+    sidebar.select(sidebar.tabs[50])
+    for id in [spaces[4], spaces[7]] {
+      _ = sidebar.list
+      store.perform(.space(id))
+    }
+    await sidebar.wait(.milliseconds(300))
+    store.perform(.space(spaces[0]))
+    #expect(await eventually { sidebar.showsInFull(sidebar.tabs[50]) })
   }
 
   @Test(arguments: [0, 40], [1, 8])
@@ -336,6 +350,20 @@ struct SidebarScrollTrackerTests {
     #expect(tracker.offsetRevealing(rowTop: 119) == 99)
     #expect(tracker.offsetRevealing(rowTop: 447) == 101)
     #expect(tracker.offsetRevealing(rowTop: 5) == 0)
+  }
+
+  @Test func aRevealThatItsListDidNotLiveToSeeIsAskedForAgain() async {
+    let tracker = tracker(offset: 0)
+    var movedTheOldList = false
+    tracker.noteShown(tab.id, arrival: nil)
+    tracker.scheduleReveal(of: tab.id) { _ in movedTheOldList = true }
+    tracker.disappeared()
+    try? await Task.sleep(for: .milliseconds(100))
+    place(tracker, at: 900)
+    #expect(tracker.appeared(selecting: tab.id, arrival: nil))
+    #expect(!movedTheOldList)
+    #expect(tracker.offset == 0)
+    #expect(!tracker.appeared(selecting: tab.id, arrival: nil))
   }
 
   @Test func aRevealWaitsUntilTheRowHasAPlace() async {

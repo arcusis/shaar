@@ -17,14 +17,14 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, wait_until
 from evidence import Evidence
-from scenarios.long_sidebar import look_at, name_of, start_with, switch_to
+from scenarios.long_sidebar import List, look_at, name_of, start_with, switch_to, turn_until
 from steps import Case, run_cases
 from tabs import CLOSE_BUTTON
 
 
 HOME, FAR = "Personal", "Garden"
 COUNT, SELECTED = 30, 10
-PINNED, FIRST_TODAY = 2, 9  # Tabs 1 to 8 are pinned, and 5 to 8 of them stand in a folder.
+LAST_PINNED, FIRST_TODAY = 4, 9  # Tabs 1 to 8 are pinned, and 5 to 8 of them stand in a folder.
 # Points below the upper edge of a row: a line above it, both tabs together, and a line below it.
 ABOVE, MIDDLE = 4, 17
 
@@ -45,16 +45,30 @@ def place(case: Case, number: int) -> tuple[float, float]:
     return center(row)
 
 
-def push(case: Case) -> float:
-    """How far the list moves down while a tab is held. The tab is let go where it was, which changes nothing."""
-    names, before, held = order(case), look_at(case), []
-    start = place(case, FIRST_TODAY)
-    case.desktop.drag(start, start, lambda: held.append(look_at(case)))
+def bring(case: Case, *numbers: int, pixels: int = -120) -> None:
+    """Turns the wheel until these tabs are in full view together. Rows below the edge are not in the tree."""
+    shown = turn_until(case, pixels, lambda now: all(now.shows(now.row(number)) for number in numbers))
+    if not all(shown.shows(shown.row(number)) for number in numbers):
+        raise BrowserError(f"The list does not show {[page(number) for number in numbers]} together")
+
+
+def to_the_top(case: Case) -> None:
+    turn_until(case, 400, lambda shown: False)
+
+
+def first_row(shown: List) -> dict:
+    return min(shown.rows.values(), key=lambda frame: frame["y"])
+
+
+def push(case: Case, row: Callable[[List], dict | None]) -> float:
+    """How far the list moves down while this tab is held. It is let go where it was, which changes nothing."""
+    names, before, held = order(case), row(look_at(case)), []
+    case.desktop.drag(center(before), center(before), lambda: held.append(row(look_at(case))))
     time.sleep(1)
     case.check("control: a tab let go in its place stays there", order(case) == names)
-    if not held[0].row(FIRST_TODAY):
+    if not held[0]:
         raise BrowserError("The tab list cannot be read while a tab is held")
-    return held[0].row(FIRST_TODAY)["y"] - before.row(FIRST_TODAY)["y"]
+    return held[0]["y"] - before["y"]
 
 
 def drop(case: Case, name: str, number: int, target: tuple[float, float],
@@ -72,28 +86,33 @@ def drop(case: Case, name: str, number: int, target: tuple[float, float],
 
 def over(case: Case, number: int, below: float) -> tuple[float, float]:
     x, middle = place(case, number)
-    return x, middle - MIDDLE + push(case) + below
+    return x, middle - MIDDLE + push(case, lambda shown: shown.row(number)) + below
 
 
 def drops_on_rows(case: Case) -> None:
     start_with(case, COUNT, SELECTED, mixed=True)
-    drop(case, "above", 12, over(case, 10, ABOVE))
+    # Far enough down that the rows aimed at stay in view when the list moves down for the drag.
+    bring(case, 11, 20)
+    drop(case, "above", 14, over(case, 12, ABOVE))
     now = order(case)
-    places = [now.index(page(number)) if page(number) in now else -1 for number in (12, 10, 11)]
+    places = [now.index(page(number)) if page(number) in now else -1 for number in (14, 12, 13)]
     case.check("a tab dropped on the upper edge of a row stands above it",
                places[0] >= 0 and places == list(range(places[0], places[0] + 3)), now)
 
-    drop(case, "split", 13, over(case, 11, MIDDLE))
+    drop(case, "split", 15, over(case, 13, MIDDLE))
     case.check("a tab dropped on the middle of a row makes a split of both",
                case.browser.element("Split View, 2 tabs"), order(case))
 
-    drop(case, "folder", 14, over(case, PINNED, MIDDLE), lambda: time.sleep(1))
+    to_the_top(case)
+    bring(case, LAST_PINNED, FIRST_TODAY)
+    drop(case, "folder", FIRST_TODAY, over(case, LAST_PINNED, MIDDLE), lambda: time.sleep(1))
     case.desktop.type("Held")
     case.desktop.key("return")
     time.sleep(1)
     case.look("folder-named")
     names = labels_with(case, "Held")
     case.check("a tab held over a pinned one makes a folder, and typing names it", names, names)
+    check_field_is_closed(case, "after a tab was held")
 
 
 def labels_with(case: Case, text: str) -> list[str]:
@@ -101,11 +120,18 @@ def labels_with(case: Case, text: str) -> list[str]:
             if text in str(node.get(key))]
 
 
+def check_field_is_closed(case: Case, when: str) -> None:
+    """A field that stays open would make a second folder with the next Return."""
+    fields = labels_with(case, "Folder name")
+    case.check(f"Return closes the name field of a folder ({when})", not fields, fields)
+
+
 def name_new_folders(case: Case) -> None:
     """Types right after the click, in the first Space and in another one."""
     start_with(case, COUNT, SELECTED, mixed=True)
     for name, space in (("Alpha", HOME), ("Beta", FAR)):
         switch_to(case, space)
+        to_the_top(case)
         case.browser.click_control("sidebar-pinned-new-folder")
         time.sleep(0.5)
         case.desktop.type(name)
@@ -114,19 +140,22 @@ def name_new_folders(case: Case) -> None:
         case.look(f"folder-{name}")
         names = labels_with(case, name)
         case.check(f"the name of a new folder can be typed at once ({space})", names, names)
+        check_field_is_closed(case, space)
 
 
 def moved(case: Case, check: str, number: int) -> None:
-    """The tab is in the far Space and not in the first one."""
-    switch_to(case, FAR)
-    far = order(case)
-    switch_to(case, HOME)
-    home = order(case)
-    case.check(check, page(number) in far and page(number) not in home, {FAR: far, HOME: home})
+    """The tab is in the far Space and not in the first one, however far down it stands."""
+    found = {}
+    for space in (FAR, HOME):
+        switch_to(case, space)
+        to_the_top(case)
+        found[space] = bool(turn_until(case, -400, lambda shown: shown.row(number)).row(number))
+    case.check(check, found == {FAR: True, HOME: False}, found)
 
 
 def drop_on_a_far_dot(case: Case) -> None:
     start_with(case, COUNT, SELECTED, mixed=True)
+    bring(case, FIRST_TODAY)
     drop(case, "dot", FIRST_TODAY, center(case.browser.control(f"Switch to {FAR}")["frame"]))
     moved(case, "a tab dropped on the button of a far Space moves there", FIRST_TODAY)
 
@@ -135,40 +164,35 @@ def far_is_in_front(case: Case) -> bool:
     return bool(wait_until(lambda: any(FAR.lower() in name for name in order(case)), 3, 0.3))
 
 
-def with_the_keyboard(case: Case, _: tuple[float, float]) -> None:
-    for _ in range(2):
-        case.desktop.key("]", "ctrl+alt")
-        time.sleep(1)
-
-
 def with_two_fingers(case: Case, pointer: tuple[float, float]) -> None:
     for _ in range(2):
         case.desktop.trackpad(*pointer, ([(-30, 0)] * 10, []))
         time.sleep(1.5)
 
 
-def drop_after_the_space_changed(change: Callable[[Case, tuple[float, float]], None]) -> Callable[[Case], None]:
-    def action(case: Case) -> None:
-        start_with(case, COUNT, SELECTED, mixed=True)
-        down = push(case)
-        switch_to(case, FAR)
-        first = min(look_at(case).rows.values(), key=lambda frame: frame["y"])
-        target = center(first)[0], first["y"] + down + ABOVE
-        switch_to(case, HOME)
-        changed = []
+def drop_after_the_space_changed(case: Case) -> None:
+    """The pointer rests where the first row of the far Space will be. A shortcut does nothing during a drag."""
+    start_with(case, COUNT, SELECTED, mixed=True)
+    switch_to(case, FAR)
+    # The hints that come with a drag move each list by its own distance.
+    down = push(case, first_row)
+    first = first_row(look_at(case))
+    target = center(first)[0], first["y"] + down + ABOVE
+    switch_to(case, HOME)
+    bring(case, FIRST_TODAY)
+    changed = []
 
-        def during() -> None:
-            change(case, target)
-            changed.append(far_is_in_front(case))
+    def during() -> None:
+        with_two_fingers(case, target)
+        changed.append(far_is_in_front(case))
 
-        drop(case, "far", FIRST_TODAY, target, during)
-        check = "a held tab can be dropped in another Space after the list it came from is gone"
-        if changed != [True]:
-            case.not_tested(check, "The Space did not change while a tab was held")
-            return
-        case.check("the tab stands in the list of the far Space at once", page(FIRST_TODAY) in order(case), order(case))
-        moved(case, check, FIRST_TODAY)
-    return action
+    drop(case, "far", FIRST_TODAY, target, during)
+    check = "a held tab can be dropped in another Space after the list it came from is gone"
+    if changed != [True]:
+        case.not_tested(check, "The Space did not change while a tab was held")
+        return
+    case.check("the tab stands in the list of the far Space at once", page(FIRST_TODAY) in order(case), order(case))
+    moved(case, check, FIRST_TODAY)
 
 
 def pointed(case: Case) -> list[str]:
@@ -181,7 +205,8 @@ def pointed(case: Case) -> list[str]:
 def pointer_over_moving_lists(case: Case) -> None:
     """The list moves away under a pointer that rests, and then the pointer goes to another row."""
     start_with(case, COUNT, SELECTED, mixed=True)
-    row, other = place(case, 12), place(case, FIRST_TODAY)
+    bring(case, 11, 20)
+    row, other = place(case, 15), place(case, 12)
     case.desktop.move(*row)
     time.sleep(0.5)
     if not pointed(case):
@@ -206,6 +231,7 @@ def tidy_and_clear(case: Case) -> None:
     start_with(case, COUNT, SELECTED, mixed=True)
     switch_to(case, FAR)
     switch_to(case, HOME)
+    to_the_top(case)
     before = order(case)
     case.browser.click_control("Tidy")
     time.sleep(5)
@@ -228,7 +254,6 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "drops on rows": drops_on_rows,
         "names of new folders": name_new_folders,
         "a drop on a far dot": drop_on_a_far_dot,
-        "the keyboard changes the Space while a tab is held": drop_after_the_space_changed(with_the_keyboard),
-        "a swipe changes the Space while a tab is held": drop_after_the_space_changed(with_two_fingers),
+        "a swipe changes the Space while a tab is held": drop_after_the_space_changed,
         "the pointer over lists that move": pointer_over_moving_lists,
         "Tidy and Clear": tidy_and_clear})

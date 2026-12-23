@@ -45,7 +45,7 @@ class Sidebar:
             next(names for names in self.lists.values() if name in names).remove(name)
             self.lists[self.front].insert(int(place), name)
 
-    def key(self, name, modifiers=""):
+    def trackpad(self, x, y, moves):
         if self.held and self.changes:
             self.front = "Garden"
 
@@ -59,16 +59,15 @@ class SidebarDropsTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         desktop = fake_desktop()
         desktop.tree.side_effect, desktop.drag.side_effect = sidebar.tree, sidebar.drag
-        desktop.key.side_effect = sidebar.key
+        desktop.trackpad.side_effect = sidebar.trackpad
         app = mock.Mock(desktop=desktop, pid=7)
         app.window.return_value = {"frame": {"x": 0, "y": 30, "width": 900, "height": 700}}
         case = steps.Case(app, evidence.Evidence(Path(directory.name)), "drops")
-        action = sidebar_drops.drop_after_the_space_changed(sidebar_drops.with_the_keyboard)
         with mock.patch("time.sleep"), \
                 mock.patch.object(sidebar_drops, "wait_until", lambda found, *_: found()), \
                 mock.patch.multiple(sidebar_drops, start_with=mock.DEFAULT, switch_to=sidebar.switch_to), \
                 mock.patch.object(case, "look"):
-            action(case)
+            sidebar_drops.drop_after_the_space_changed(case)
         return [item.status for item in case.evidence.checks]
 
     def test_a_held_tab_arrives_in_the_far_space(self):

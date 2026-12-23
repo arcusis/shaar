@@ -69,6 +69,28 @@ def new_panel(answers=True):
     return App(top=61, height=646, name=90, end=190, answers=answers, scrolls=True)
 
 
+class KeyApp(App):
+    """The panel above a page that notes its keys. The faulty one leaves the panel open and lets the key through."""
+
+    def __init__(self, closes=True, swallows=True, stays_deaf=False):
+        super().__init__(top=61, height=646, name=90, end=190, scrolls=True)
+        self.closes, self.swallows, self.stays_deaf = closes, swallows, stays_deaf
+        self.shown, self.was_shown, self.events = False, False, []
+
+    def tree(self, pid):
+        return super().tree(pid) if self.shown else {"children": []}
+
+    def show(self, *_):
+        self.shown = self.was_shown = True
+
+    def key(self, name, modifiers=""):
+        if modifiers == "cmd":
+            self.events.append("load")
+        elif not (self.shown and self.swallows) and not (self.was_shown and self.stays_deaf):
+            self.events.append("keydown")
+        self.shown = self.shown and not self.closes
+
+
 class SiteControlsLowScreenTests(unittest.TestCase):
     def setUp(self):
         for module in (scenario, site_controls):
@@ -90,6 +112,43 @@ class SiteControlsLowScreenTests(unittest.TestCase):
             record = evidence.Evidence(Path(directory))
             scenario.reach_the_last_entry(steps.Case(browser, record, "case"))
         return {check.name: check.status for check in record.checks}
+
+    def key_results(self, app, action):
+        def new_events(page, kind, since):
+            found, app.events = [{"data": {"key": "Escape"}} for event in app.events if event == kind], []
+            return found
+
+        self.replace(scenario, "open_page", mock.Mock())
+        browser = mock.Mock(desktop=app, pid=1)
+        browser.click_control.side_effect = app.show
+        browser.site.origin = f"http://{SITE}"
+        browser.site.events.side_effect = new_events
+        browser.site.wait.side_effect = lambda page, kind, since, timeout: new_events(page, kind, since)
+        browser.keyboard_state.return_value = {}
+        with tempfile.TemporaryDirectory() as directory, mock.patch("builtins.print"):
+            record = evidence.Evidence(Path(directory))
+            action(steps.Case(browser, record, "case"))
+        return [check.status == evidence.PASS for check in record.checks]
+
+    def test_escape_has_to_close_the_panel_and_only_the_next_one_is_for_the_page(self):
+        for action in (scenario.escape_from_the_page, scenario.escape_from_the_panel):
+            for app, expected in ((KeyApp(), [True, True, True]),
+                                  (KeyApp(closes=False, swallows=False), [False, False, True]),
+                                  (KeyApp(swallows=False), [True, False, True]),
+                                  (KeyApp(stays_deaf=True), [True, True, False])):
+                with self.subTest(action=action.__name__, app=vars(app)):
+                    self.assertEqual(self.key_results(app, action), expected)
+
+    def test_a_reload_has_to_close_the_panel(self):
+        for app, expected in ((KeyApp(), [True, True]), (KeyApp(closes=False), [True, False])):
+            with self.subTest(expected=expected):
+                self.assertEqual(self.key_results(app, scenario.reload_from_the_keyboard), expected)
+
+    def test_a_page_that_never_notes_escape_proves_nothing(self):
+        app = KeyApp()
+        app.was_shown = app.stays_deaf = True
+        with self.assertRaises(BrowserError):
+            self.key_results(app, scenario.escape_from_the_page)
 
     def test_the_panel_of_0_3_4_loses_both_ends(self):
         app = old_panel()

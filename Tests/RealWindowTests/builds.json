@@ -312,7 +312,18 @@
       "departure another app, while the clip jumps / leaving opens picture-in-picture (round n)": "#4135",
       "departure another app, while the clip jumps / it stays open and keeps playing (round n)": "#4135",
       "departure another app, while the clip jumps / the floating video is drawn on the screen (round n)": "#4135",
-      "another app is in front / the app in front stays in front": "#4173"
+      "another app is in front / the app in front stays in front": "#4173",
+      "site controls at the top of the screen / the name of the site is in the panel": "#4182",
+      "site controls at the top of the screen / the wheel brings the last entry into the panel": "#4182",
+      "site controls near the lower edge / the name of the site is in the panel": "#4182",
+      "site controls near the lower edge / the wheel brings the last entry into the panel": "#4182",
+      "site controls in Hebrew / the name of the site is in the panel": "#4182",
+      "site controls in Hebrew / the wheel brings the last entry into the panel": "#4182",
+      "Escape with the keyboard in the page / Escape closes the panel": "#4211",
+      "Escape with the keyboard in the page / the page does not get that Escape": "#4211",
+      "Escape after a click in the site controls / Escape closes the panel": "#4211",
+      "Escape after a click in the site controls / the page does not get that Escape": "#4211",
+      "Command-R with the site controls open / Command-R closes the panel": "#4211"
     },
     "intermittent_failures": {
       "Settings from a floating video of a private window / the window has the keyboard after the floating video closed": "#3986",

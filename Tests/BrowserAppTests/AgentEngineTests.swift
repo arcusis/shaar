@@ -35,6 +35,22 @@
       #expect(await code(of: silent) == .pageError)
     }
 
+    /// A tab can close or change its window before Shaar asks again and while the engine works.
+    @Test(arguments: [nil, "other"]) func whoAsksATabThatIsGoneIsToldSo(window: String?) async {
+      let vague = NSError(domain: "com.arcusis.browser.chromium", code: 1)
+      let runtime = RuntimeThatAnswers { $0(nil, vague) }
+      let engine = ChromiumAgentEngine(runtime: runtime)
+      #expect(await code(of: engine) == .internalError)
+      runtime.home = window
+      #expect(await code(of: engine) == .tabNotFound)
+      // What the engine says clearly stays.
+      let closing = RuntimeThatAnswers {
+        $0(nil, NSError(domain: "org.arcusis.shaar.engine.devtools", code: 14))
+      }
+      closing.home = window
+      #expect(await code(of: ChromiumAgentEngine(runtime: closing)) == .notRunning)
+    }
+
     private func code(of engine: ChromiumAgentEngine) async -> AgentErrorCode? {
       do {
         _ = try await engine.call(.pageTree, [:], in: Self.target)
@@ -91,11 +107,14 @@
 
     private let answer: (@escaping Completion) -> Void
     private(set) var calls: [[String]] = []
+    var home: String? = "W"
 
     init(answer: @escaping (@escaping Completion) -> Void) {
       self.answer = answer
       super.init()
     }
+
+    override func windowID(forTabID tabID: String) -> String? { home }
 
     override func automationCall(
       _ method: String, params: [AnyHashable: Any], tabID: String, profileID: String,

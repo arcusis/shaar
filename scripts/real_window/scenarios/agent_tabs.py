@@ -373,7 +373,7 @@ def fullscreen(case: Case) -> None:
         second = tool.tab("second")
         size = tool.value(second, SIZE)
         case.check("the agent can use its page meanwhile", min(size) > 0, size)
-        tool.value(second, "setTimeout(() => alert('Unseen'), 0), 1")
+        tool.value(second, "setTimeout(() => alert('Unseen'), 200), 1")
         check_still_in_front(case, "a message of that page leaves the user in fullscreen")
         tool.ask("dialog", "--tab", second, "accept")
     finally:

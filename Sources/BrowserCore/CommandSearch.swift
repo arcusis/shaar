@@ -493,9 +493,10 @@ public enum CommandSearch {
     for entry in history where entry.profileID == profileID {
       guard let url = entry.destination else { continue }
       let address = url.absoluteString.lowercased()
-      let withoutScheme = address.replacingOccurrences(
-        of: #"^https?://"#, with: "", options: .regularExpression)
-      guard address.hasPrefix(prefix) || withoutScheme.hasPrefix(prefix) else { continue }
+      let scheme = ["https://", "http://"].first(where: address.hasPrefix) ?? ""
+      guard address.hasPrefix(prefix) || address.dropFirst(scheme.count).hasPrefix(prefix) else {
+        continue
+      }
       if match.map({ entry.lastVisit > $0.lastVisit }) ?? true {
         match = (url, entry.lastVisit)
       }

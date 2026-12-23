@@ -13,4 +13,11 @@ public enum BrowserTestEnvironment {
   public static var assertsSpeedupRatios: Bool {
     ProcessInfo.processInfo.environment["SPEEDUP_BENCHMARK"] == "1"
   }
+
+  /// Real media opens the sound output, and wireless headphones then leave the device they play from.
+  public static func playsMedia(
+    in environment: [String: String] = ProcessInfo.processInfo.environment
+  ) -> Bool {
+    environment["GITHUB_ACTIONS"] == "true" || environment["SHAAR_MEDIA_TESTS"] == "1"
+  }
 }

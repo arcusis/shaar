@@ -35,20 +35,17 @@ struct SidebarFolderDraft: Equatable {
   }
 }
 
-/// The folder that is being named. Rows and menus begin one without the sidebar being drawn again.
-@MainActor @Observable
+/// Lets rows and menus name a folder. The sidebar keeps the draft itself, as state of the view: the
+/// field gets the keyboard only when it is asked for in the same step that opens it.
+/// The closures hold bindings and not the views, which would keep a closed window and its store.
+@MainActor
 final class SidebarFolderDrafts {
-  var current: SidebarFolderDraft?
-  /// Changes each time the name field should have the keyboard, also for the same folder.
-  private(set) var focusRequests = 0
-
-  init(current: SidebarFolderDraft? = nil) {
-    self.current = current
-  }
+  var set: ((SidebarFolderDraft?) -> Void)?
+  var focusName: (() -> Void)?
 
   func begin(_ draft: SidebarFolderDraft) {
-    current = draft
-    focusRequests += 1
+    set?(draft)
+    focusName?()
   }
 
   func begin(parentID: UUID?, section: SidebarSection = .pinned, in session: BrowserSession) {

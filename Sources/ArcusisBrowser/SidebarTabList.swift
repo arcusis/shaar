@@ -16,6 +16,8 @@ struct SidebarTabList: View, Equatable {
   /// The page on screen, when this Space is in front.
   let selectedPageID: UUID?
   let arrival: BrowserStore.TabArrival?
+  /// The folder being named in this Space.
+  let draft: SidebarFolderDraft?
   let drafts: SidebarFolderDrafts
   let tracker: SidebarScrollTracker
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -30,7 +32,7 @@ struct SidebarTabList: View, Equatable {
   nonisolated static func == (old: Self, new: Self) -> Bool {
     old.store === new.store && old.space == new.space && old.isFront == new.isFront
       && old.selectedPageID == new.selectedPageID && old.arrival == new.arrival
-      && old.drafts === new.drafts && old.tracker === new.tracker
+      && old.draft == new.draft && old.drafts === new.drafts && old.tracker === new.tracker
   }
 
   private var sidebarReduceMotion: Bool {
@@ -40,9 +42,6 @@ struct SidebarTabList: View, Equatable {
   private var sidebarReduceTransparency: Bool {
     reduceTransparency || accessibilityOverrides.reduceTransparency == true
   }
-
-  /// The folder being named here. Only the Space in front looks, so typing leaves the others alone.
-  private var draft: SidebarFolderDraft? { isFront ? drafts.current : nil }
 
   var body: some View {
     let _ = work?.countList()
@@ -155,10 +154,12 @@ struct SidebarTabList: View, Equatable {
             viewport: CGRect(origin: .zero, size: geometry.size)))
       }
     }
-    .onChange(of: draft == nil ? 0 : drafts.focusRequests) { _, request in
-      if request > 0 { folderNameIsFocused = true }
+    .onChange(of: isFront, initial: true) { _, isFront in
+      targets.cancelHover()
+      if isFront {
+        drafts.focusName = { [focus = $folderNameIsFocused] in focus.wrappedValue = true }
+      }
     }
-    .onChange(of: isFront) { _, _ in targets.cancelHover() }
     .onAppear {
       if draft != nil { folderNameIsFocused = true }
     }
@@ -235,7 +236,7 @@ struct SidebarTabList: View, Equatable {
     guard let draft, draft.isValid(in: store.session),
       commitFolder(draft)
     else { return }
-    drafts.current = nil
+    drafts.set?(nil)
   }
 
   private func commitFolder(_ draft: SidebarFolderDraft) -> Bool {
@@ -257,7 +258,11 @@ struct SidebarTabList: View, Equatable {
         ShellL10n.string("Untitled"),
         text: Binding(
           get: { draft?.name ?? "" },
-          set: { drafts.current?.name = $0 }
+          set: { name in
+            guard var draft else { return }
+            draft.name = name
+            drafts.set?(draft)
+          }
         )
       )
       .font(.system(size: 13))
@@ -265,9 +270,9 @@ struct SidebarTabList: View, Equatable {
       .accessibilityLabel(PanelsL10n.string("Folder name"))
       .focused($folderNameIsFocused)
       .onSubmit(commitFolderDraft)
-      .onExitCommand { drafts.current = nil }
+      .onExitCommand { drafts.set?(nil) }
       Button(role: .cancel) {
-        drafts.current = nil
+        drafts.set?(nil)
       } label: {
         Image(systemName: "xmark")
       }

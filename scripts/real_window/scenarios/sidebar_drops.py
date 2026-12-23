@@ -91,9 +91,28 @@ def drops_on_rows(case: Case) -> None:
     case.desktop.key("return")
     time.sleep(1)
     case.look("folder-named")
-    names = [str(node.get(key)) for node in case.browser.elements("") for key in ("label", "value", "title")
-             if "Held" in str(node.get(key))]
+    names = labels_with(case, "Held")
     case.check("a tab held over a pinned one makes a folder, and typing names it", names, names)
+
+
+def labels_with(case: Case, text: str) -> list[str]:
+    return [str(node.get(key)) for node in case.browser.elements("") for key in ("label", "value", "title")
+            if text in str(node.get(key))]
+
+
+def name_new_folders(case: Case) -> None:
+    """Types right after the click, in the first Space and in another one."""
+    start_with(case, COUNT, SELECTED, mixed=True)
+    for name, space in (("Alpha", HOME), ("Beta", FAR)):
+        switch_to(case, space)
+        case.browser.click_control("sidebar-pinned-new-folder")
+        time.sleep(0.5)
+        case.desktop.type(name)
+        case.desktop.key("return")
+        time.sleep(1)
+        case.look(f"folder-{name}")
+        names = labels_with(case, name)
+        case.check(f"the name of a new folder can be typed at once ({space})", names, names)
 
 
 def moved(case: Case, check: str, number: int) -> None:
@@ -176,6 +195,7 @@ def tidy_and_clear(case: Case) -> None:
 def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {
         "drops on rows": drops_on_rows,
+        "names of new folders": name_new_folders,
         "a drop on a far dot": drop_on_a_far_dot,
         "the keyboard changes the Space while a tab is held": drop_after_the_space_changed(with_the_keyboard),
         "a swipe changes the Space while a tab is held": drop_after_the_space_changed(with_two_fingers),

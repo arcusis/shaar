@@ -49,7 +49,8 @@ struct BrowserSidebar: View {
   @State private var pagerState: SpacePagerState
   @State private var targetedSpace: UUID?
   @State private var recentDownloads: RecentDownloadsPresentation
-  @State private var folderDrafts: SidebarFolderDrafts
+  @State private var folderDraft: SidebarFolderDraft?
+  @State private var folderDrafts = SidebarFolderDrafts()
   @State private var scrollPlaces = SidebarScrollPlaces()
   let previewRecentDownloads: [BrowserDownload]?
 
@@ -81,7 +82,7 @@ struct BrowserSidebar: View {
     _pagerState = State(initialValue: pagerState ?? SpacePagerState())
     _recentDownloads = State(
       initialValue: RecentDownloadsPresentation(profileID: store.session.selectedSpace.profileID))
-    _folderDrafts = State(initialValue: SidebarFolderDrafts(current: previewFolderDraft))
+    _folderDraft = State(initialValue: previewFolderDraft)
   }
 
   var body: some View {
@@ -168,7 +169,9 @@ struct BrowserSidebar: View {
           selectedPageID: space.id == store.session.selectedSpaceID
             ? store.session.selectedPage?.tab.id : nil,
           arrival: store.tabArrival?.spaceID == space.id ? store.tabArrival : nil,
-          drafts: folderDrafts, tracker: scrollPlaces.tracker(for: space.id)
+          draft: folderDraft?.spaceID == space.id ? folderDraft : nil,
+          drafts: folderDrafts,
+          tracker: scrollPlaces.tracker(for: space.id)
         )
         .equatable()
       }
@@ -230,8 +233,11 @@ struct BrowserSidebar: View {
       value: store.session.selectedSpaceID
     )
     .zIndex(1)
+    .onAppear {
+      folderDrafts.set = { [draft = $folderDraft] in draft.wrappedValue = $0 }
+    }
     .onChange(of: store.session.selectedSpaceID) { _, _ in
-      folderDrafts.current = nil
+      folderDraft = nil
     }
   }
 

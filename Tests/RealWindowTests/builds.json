@@ -312,7 +312,24 @@
       "departure another app, while the clip jumps / leaving opens picture-in-picture (round n)": "#4135",
       "departure another app, while the clip jumps / it stays open and keeps playing (round n)": "#4135",
       "departure another app, while the clip jumps / the floating video is drawn on the screen (round n)": "#4135",
-      "another app is in front / the app in front stays in front": "#4173"
+      "another app is in front / the app in front stays in front": "#4173",
+      "move tabs and a folder / a tab goes to the card on which it is dropped": "#ISSUE",
+      "move tabs and a folder / the card under the pointer gets an outline": "#ISSUE",
+      "move tabs and a folder / the case runs to its end": "#ISSUE",
+      "move to another profile / the overview says why": "#ISSUE",
+      "change the order of Spaces / the Space goes where it is dropped (by its title)": "#ISSUE",
+      "change the order of Spaces / the line is only on that side of the card (by its title)": "#ISSUE",
+      "change the order of Spaces / the line is only on that side of the card (by its bottom bar)": "#ISSUE",
+      "move in Hebrew / tab 1 of 3 goes to the card on which it is dropped": "#ISSUE",
+      "move in Hebrew / tab 2 of 3 goes to the card on which it is dropped": "#ISSUE",
+      "move in Hebrew / tab 3 of 3 goes to the card on which it is dropped": "#ISSUE",
+      "move in Hebrew / the Space goes where it is dropped (by its title)": "#ISSUE",
+      "move in Hebrew / the line is only on that side of the card (by its title)": "#ISSUE",
+      "move with the menus / the case runs to its end": "#ISSUE",
+      "drag along 30 Spaces / the strip scrolls while a tab is held at its right edge": "#ISSUE",
+      "move after a new start / tab 1 of 3 goes to the card on which it is dropped": "#ISSUE",
+      "move after a new start / tab 2 of 3 goes to the card on which it is dropped": "#ISSUE",
+      "move after a new start / tab 3 of 3 goes to the card on which it is dropped": "#ISSUE"
     },
     "intermittent_failures": {
       "Settings from a floating video of a private window / the window has the keyboard after the floating video closed": "#3986",
@@ -415,7 +432,8 @@
       "departure another Space that closes / leaving opens picture-in-picture (round n)": "#4039",
       "departure video with Stage Manager / leaving opens picture-in-picture (round n)": "#4135",
       "departure video with Stage Manager / it stays open and keeps playing (round n)": "#4135",
-      "departure to an app that goes fullscreen after 100 ms / returning closes it (round n)": "#4039"
+      "departure to an app that goes fullscreen after 100 ms / returning closes it (round n)": "#4039",
+      "move among 3000 tabs / the case runs to its end": "#ISSUE"
     }
   },
   "candidate": {

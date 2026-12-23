@@ -68,8 +68,7 @@ struct SiteControlsButton: View {
           }),
         maxHeight: opened.maxHeight)
     }
-    .onChange(of: store.session.selectedPage?.tab.id) { opened = nil }
-    .onChange(of: store.session.selectedPage?.tab.url) { opened = nil }
+    .closesSiteControls(of: store, isOpen: opened != nil) { opened = nil }
   }
 
   private func open() {

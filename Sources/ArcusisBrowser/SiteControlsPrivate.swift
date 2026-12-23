@@ -119,8 +119,7 @@ struct PrivateSiteControlsButton: View {
     .popover(item: $model, arrowEdge: .top) { model in
       PrivateSiteControlsPanel(model: model)
     }
-    .onChange(of: store?.selectedTabID) { model = nil }
-    .onChange(of: store?.selectedTab?.url) { model = nil }
+    .closesSiteControls(of: store, isOpen: model != nil) { model = nil }
   }
 }
 

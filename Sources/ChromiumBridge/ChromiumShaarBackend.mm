@@ -2587,6 +2587,11 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 
 - (void)historyForProfileID:(NSString *)profileID limit:(NSInteger)limit
                  completion:(void (^)(NSArray<NSDictionary *> *, NSError *))completion {
+  [self historyForProfileID:profileID matching:nil limit:limit completion:completion];
+}
+
+- (void)historyForProfileID:(NSString *)profileID matching:(NSString *)search limit:(NSInteger)limit
+                 completion:(void (^)(NSArray<NSDictionary *> *, NSError *))completion {
   if (limit < 1 || limit > 5000) {
     completion(nil, ShaarError(@"Invalid Shaar history limit."));
     return;
@@ -2594,9 +2599,10 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   // The engine rejects queries that fill its maxUrls * maxVisitsPerUrl bound.
   // Preserve the caller's URL limit and leave bounded room for repeated visits.
   NSInteger visitsPerURL = HistoryQueryVisitsPerURL(limit);
-  [self submitProfileID:profileID operation:SHAAR_OP_HISTORY_QUERY
-                payload:@{@"schemaVersion": @1, @"maxUrls": @(limit),
-                          @"maxVisitsPerUrl": @(visitsPerURL)}
+  NSMutableDictionary *payload = [@{@"schemaVersion": @1, @"maxUrls": @(limit),
+                                    @"maxVisitsPerUrl": @(visitsPerURL)} mutableCopy];
+  if (search.length) payload[@"search"] = search;
+  [self submitProfileID:profileID operation:SHAAR_OP_HISTORY_QUERY payload:payload
              completion:^(NSDictionary *result, NSError *error) {
     NSArray *entries = result[@"entries"];
     if (error || ![entries isKindOfClass:NSArray.class]) {

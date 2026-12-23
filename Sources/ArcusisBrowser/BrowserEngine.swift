@@ -451,6 +451,21 @@ final class BrowserEngine: PageKeyboard {
         }
       }
     }
+    store.library.historySearch.onSearch = { [weak self] profile, query, completion in
+      guard let self, !self.isClosed else {
+        completion(.failure(LibraryDataError.invalidHistory))
+        return
+      }
+      self.runtime.history(
+        forProfileID: profile.uuidString, matching: query, limit: BrowserLibraryModel.historyLimit
+      ) { rows, error in
+        guard let rows = rows as? [[String: Any]] else {
+          completion(.failure(error ?? LibraryDataError.invalidHistory))
+          return
+        }
+        completion(.success(rows))
+      }
+    }
     store.library.onMutation = { [weak self] profile, mutation, completion in
       guard let self, !self.isClosed else {
         completion(PanelsL10n.string("The browser engine is unavailable."))

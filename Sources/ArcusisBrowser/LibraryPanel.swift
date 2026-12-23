@@ -135,7 +135,9 @@ struct LibraryPanel: View {
   }
 
   var body: some View {
-    let history = LibraryPanelSearch.history(store.library.history[profileID] ?? [], query: query)
+    let history = store.library.historySearch.adding(
+      to: LibraryPanelSearch.history(store.library.history[profileID] ?? [], query: query),
+      in: profileID, for: query)
     let visibleBookmarks = bookmarks
     let filteredBookmarks = LibraryPanelFilteredRows {
       section == .bookmarks ? visibleBookmarks : []
@@ -267,6 +269,10 @@ struct LibraryPanel: View {
     ) {
       importPreviewSheet
     }
+    .onChange(of: query) { _, query in
+      if section == .history { store.library.historySearch.search(query, in: profileID) }
+    }
+    .onDisappear { store.library.historySearch.stop() }
     .onChange(of: section) { _, section in
       query = ""
       if ownsContext { store.library.refresh(profileID, section: section) }

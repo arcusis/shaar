@@ -224,6 +224,8 @@ final class BrowserStore {
   private(set) var pageFind: PageFindState?
   private(set) var rendererFailures: [UUID: RendererFailure] = [:]
   @ObservationIgnored var requestedTabCloses: Set<UUID> = []
+  @ObservationIgnored private var isClosingTabGroup = false
+  @ObservationIgnored private var tabGroupNeedsSave = false
   var sheet: BrowserSheet? {
     didSet {
       if sheet != nil { closeLibraryDrawer() }
@@ -798,7 +800,18 @@ final class BrowserStore {
     guard session.selectedSpaceID == spaceID,
       let space = session.spaces.first(where: { $0.id == spaceID })
     else { return }
-    for tab in space.tabs where !tab.isPinned { closeTab(tab.id) }
+    closeTabs(space.tabs.filter { !$0.isPinned })
+  }
+
+  /// Closes a group of tabs with one save. A save after each would also open the next selected
+  /// page, only for the group to close it again.
+  private func closeTabs(_ tabs: [BrowserTab]) {
+    isClosingTabGroup = true
+    for tab in tabs { closeTab(tab.id) }
+    isClosingTabGroup = false
+    guard tabGroupNeedsSave else { return }
+    tabGroupNeedsSave = false
+    save()
   }
 
   func canDuplicateTabURL(_ url: URL) -> Bool {
@@ -834,7 +847,7 @@ final class BrowserStore {
       space.tabs.contains(where: { $0.id == tabID })
     else { return 0 }
     let targets = space.tabs.filter { !$0.isPinned && $0.id != tabID }
-    for tab in targets { closeTab(tab.id) }
+    closeTabs(targets)
     return targets.count
   }
 
@@ -1785,6 +1798,10 @@ final class BrowserStore {
   }
 
   func save(deferred: Bool = false) {
+    guard !isClosingTabGroup else {
+      tabGroupNeedsSave = true
+      return
+    }
     recordSplitTabSelection()
     reconcileTransientState()
     defer { onSessionChanged?() }

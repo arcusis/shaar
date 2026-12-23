@@ -12,7 +12,8 @@
 
     struct Message: Entry {
       let number: Int
-      let time: Date
+      /// None for what the console held before the recording: the engine does not say when it was.
+      let time: Date?
       let level: String
       let text: String
       let stack: [AgentPageEvent.Details.Frame]
@@ -51,14 +52,24 @@
     private(set) var lastNumber: Int
     /// Something with a number up to this one is missing.
     private var gap = 0
-    private var leaseID: Int?
+    private var leaseID = 0
+    /// Whether the tab was never recorded before.
+    private var isFirst: Bool
+    /// The engine still reports what the console held before.
+    private var isCatchingUp = false
+    private var earlierNumber: Int?
 
-    init(after lastNumber: Int = 0) { self.lastNumber = lastNumber }
+    /// Goes on from the last number of an earlier recording of the same tab, if there was one.
+    init(after lastNumber: Int? = nil) {
+      self.lastNumber = lastNumber ?? 0
+      isFirst = lastNumber == nil
+    }
 
     func isIncomplete(after number: Int?) -> Bool { (number ?? 0) < gap }
 
     mutating func add(_ event: AgentPageEvent, at time: Date = Date()) {
-      startOver(with: event.leaseID)
+      begin(event.leaseID)
+      guard event.leaseID == leaseID else { return }
       let details = event.details
       switch event.kind {
       case .consoleCall, .logEntry: addMessage(details, level: details.level ?? "log", at: time)
@@ -76,11 +87,22 @@
       }
     }
 
-    /// A new recording begins with everything the console of the page still holds.
-    private mutating func startOver(with leaseID: Int) {
-      guard self.leaseID != leaseID else { return }
+    /// A new recording begins with everything the console of the page still holds. After an earlier
+    /// one it all gets the last number, so that it is not new to those who know that number.
+    mutating func begin(_ leaseID: Int) {
+      guard leaseID > self.leaseID else { return }
+      if self.leaseID > 0 { isFirst = false }
       self.leaseID = leaseID
+      isCatchingUp = true
+      earlierNumber = isFirst ? nil : lastNumber
       messages = []
+    }
+
+    /// From here on everything is new. What happened between two recordings is missing.
+    mutating func caughtUp() {
+      guard isCatchingUp else { return }
+      isCatchingUp = false
+      if !isFirst { gap = newNumber() }
     }
 
     private mutating func newNumber() -> Int {
@@ -93,7 +115,8 @@
     ) {
       messages.append(
         Message(
-          number: newNumber(), time: time, level: level, text: details.text ?? "",
+          number: isCatchingUp ? earlierNumber ?? newNumber() : newNumber(),
+          time: isCatchingUp ? nil : time, level: level, text: details.text ?? "",
           stack: details.stack ?? [], isCut: details.truncated ?? false))
       forgetOldest(of: \.messages)
     }
@@ -145,7 +168,7 @@
     func part<Row: Entry>(
       of rows: KeyPath<Self, [Row]>, after: Int?, limit: Int, where matches: (Row) -> Bool
     ) -> Part<Row> {
-      let found = self[keyPath: rows].filter { $0.number > after ?? 0 && matches($0) }
+      let found = self[keyPath: rows].filter { $0.number > after ?? -1 && matches($0) }
       let shown = after == nil ? found.suffix(limit) : found.prefix(limit)
       let leftOut = found.count - shown.count
       let next = after != nil && leftOut > 0 ? shown.last?.number : nil

@@ -38,6 +38,8 @@
       return part(of: whole, from: 0)
     }
 
+    func forgetAll() { kept = [] }
+
     /// Answers the command `more`.
     func answer(_ request: AgentRequest) throws -> JSONValue {
       guard let whole = kept.first(where: { $0.id == request.text("id") }) else {

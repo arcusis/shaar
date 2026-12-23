@@ -7,7 +7,7 @@ What the engine source says (patches `0017` to `0059` on `shaar_devtools_panel.c
 - A tab has one recording. Opening it again answers with the same `leaseID`. It ends when the tab closes or moves to another window; the next open then gives a new `leaseID`.
 - A new recording begins with what the console of the page still holds.
 - Events have no time. Texts are cut at 4 KB, and at most 256 events wait at once; an events-dropped notice says that some are gone. It does not end the recording.
-- An uncaught error only says "Uncaught" and where it was, not its message.
+- An uncaught error only says "Uncaught" and where it was. The message is in `exceptionDetails.exception.description`, which the branch for `Runtime.exceptionThrown` in `shaar_devtools_panel.cc` does not copy.
 - Values of the headers with cookies and sign-in data are replaced before they reach the app.
 - The content of an answer can be read up to 1 MB, for requests since the last page load. That leaves out the page itself.
 - Only the main page and frames in its process are covered.

@@ -17,10 +17,12 @@
     private let runtime = RecordingRuntime()
     private let texts = AgentLongTexts(partLength: 40)
 
-    private func tools(idleTime: Duration = .seconds(300)) -> AgentPageTools {
+    private func tools(
+      idleTime: Duration = .seconds(300), patience: Duration = .seconds(20)
+    ) -> AgentPageTools {
       AgentPageTools(
         engine: ChromiumAgentEngine(runtime: runtime), runtime: runtime, texts: texts,
-        idleTime: idleTime)
+        idleTime: idleTime, patience: patience)
     }
 
     private func record(_ target: AgentEngineTarget, with tools: AgentPageTools) async throws {
@@ -137,14 +139,28 @@
       #expect(texts(in: answer) == ["bad"])
     }
 
-    @Test func anUncaughtErrorGetsItsTextFromThePage() async throws {
+    @Test func anUncaughtErrorSaysWhereItWas() async throws {
       let tools = tools()
       try await record(Self.first, with: tools)
-      runtime.pageErrors = ["Uncaught Error: broken"]
-      runtime.send(2, ["text": "Uncaught"], to: "A")
-      runtime.send(2, ["text": "Uncaught"], to: "A")
+      let place = ["function": "f", "source": "https://frame.test/f.js:1"]
+      runtime.send(2, ["text": "Uncaught", "stack": [place]], to: "A")
       let answer = try await tools.answer(AgentRequest(.console), in: Self.first)
-      #expect(texts(in: answer) == ["Uncaught Error: broken", "Uncaught"])
+      #expect(texts(in: answer) == ["Uncaught"])
+      #expect(answer["messages"]?[0]?["stack"]?[0] == "f https://frame.test/f.js:1")
+      #expect(runtime.questions == 2)
+    }
+
+    @Test func whatWasThereBeforeIsMarkedAndHasNoTime() async throws {
+      let tools = tools()
+      runtime.held = ["old"]
+      try await record(Self.first, with: tools)
+      runtime.log("new", in: "A")
+      let answer = try await tools.answer(AgentRequest(.console), in: Self.first)
+      let rows = answer["messages"]?.arrayValue ?? []
+      #expect(texts(in: answer) == ["old", "new"])
+      #expect(rows.map { $0["isEarlier"] } == [true, nil])
+      #expect(rows.map { $0["time"] == nil } == [true, false])
+      #expect(answer["isIncomplete"] == nil)
     }
 
     // MARK: Network
@@ -198,6 +214,21 @@
       }
     }
 
+    @Test func aRedirectHasNoContentOfItsOwn() async throws {
+      let tools = tools()
+      try await record(Self.first, with: tools)
+      for address in ["https://a.test/old", "https://a.test/new"] {
+        runtime.send(4, ["requestID": "7", "url": address, "method": "GET"], to: "A")
+      }
+      runtime.bodies = ["7": "content of new"]
+      await #expect(throws: AgentError.self) {
+        try await tools.answer(AgentRequest(.network, ["request": "1"]), in: Self.first)
+      }
+      let content = try await tools.answer(
+        AgentRequest(.network, ["request": "2"]), in: Self.first)
+      #expect(content["content"] == "content of new")
+    }
+
     // MARK: Recording
 
     @Test func recordingEndsWhenNobodyUsesTheTabAndCanBeginAgain() async throws {
@@ -207,11 +238,78 @@
       try await waitUntil { runtime.closed == [1] }
       runtime.log("nobody listens", in: "A")
 
-      try await record(Self.first, with: tools)
+      runtime.held = ["before", "nobody listens"]
+      let first = try await tools.answer(AgentRequest(.console, ["after": 1]), in: Self.first)
+      #expect(texts(in: first) == [])
+      #expect(first["isIncomplete"] == true)
       runtime.log("again", in: "A")
+      let new = AgentRequest(.console, ["after": first["next"] ?? .null])
+      let second = try await tools.answer(new, in: Self.first)
+      #expect(texts(in: second) == ["again"])
+      #expect(second["isIncomplete"] == nil)
+      let all = try await tools.answer(AgentRequest(.console), in: Self.first)
+      #expect(texts(in: all) == ["before", "nobody listens", "again"])
+    }
+
+    @Test func aMoveToAnotherWindowIsAPauseToo() async throws {
+      let tools = tools()
+      try await record(Self.first, with: tools)
+      runtime.log("before", in: "A")
+      runtime.endLease(of: "A")
       let answer = try await tools.answer(
-        AgentRequest(.console, ["after": 1]), in: Self.first)
-      #expect(texts(in: answer) == ["again"])
+        AgentRequest(.network, ["after": 1]), in: Self.first)
+      #expect(answer["isIncomplete"] == true)
+    }
+
+    @Test func aPageThatStandsStillIsLetGo() async throws {
+      let tools = tools(patience: .milliseconds(50))
+      try await record(Self.first, with: tools)
+      runtime.standsStill = true
+      for number in 0..<30 { runtime.send(2, ["text": "Uncaught \(number)"], to: "A") }
+      async let one = tools.answer(AgentRequest(.console, ["wait": 20_000]), in: Self.first)
+      async let two = tools.answer(
+        AgentRequest(.console, ["contains": "never", "wait": 20_000]), in: Self.first)
+      let answers = try await [one, two]
+      #expect(answers.map { texts(in: $0).count } == [30, 0])
+      #expect(answers.allSatisfy { $0["note"] != nil })
+      #expect(runtime.closed == [1])
+      #expect(runtime.questions == 2)
+    }
+
+    @Test func aPageThatStopsLaterIsLetGoWithoutACommand() async throws {
+      let tools = tools(idleTime: .seconds(4), patience: .milliseconds(10))
+      try await record(Self.first, with: tools)
+      runtime.standsStill = true
+      try await waitUntil { runtime.closed == [1] }
+      runtime.standsStill = false
+      let answer = try await tools.answer(AgentRequest(.console), in: Self.first)
+      #expect(answer["note"] != nil)
+    }
+
+    @Test func switchingOffEndsAllRecordingsAndForgetsLongTexts() async throws {
+      let tools = tools()
+      let long = texts.shorten(String(repeating: "x", count: 100))
+      let path = FileManager.default.temporaryDirectory
+        .appending(path: "s\(UUID().uuidString.prefix(8))/control.sock").path
+      let name = "AgentPageToolsTests.\(UUID().uuidString)"
+      let defaults = try #require(UserDefaults(suiteName: name))
+      defer { defaults.removePersistentDomain(forName: name) }
+      let control = AgentControl(path: path, defaults: defaults)
+      control.start(
+        AgentService(tabs: FakeAgentTabs(), page: tools, tools: tools, texts: texts))
+      control.isOn = true
+      try await record(Self.first, with: tools)
+      try await record(Self.second, with: tools)
+      control.isOn = false
+      #expect(runtime.closed.sorted() == [1, 2])
+      #expect(throws: AgentError.self) {
+        try texts.answer(AgentRequest(.more, long["more"]?.objectValue ?? [:]))
+      }
+
+      control.isOn = true
+      try await record(Self.first, with: tools)
+      control.end()
+      #expect(runtime.closed.sorted() == [1, 2, 3])
     }
 
     @Test func aTabThatCannotBeRecordedIsAnError() async {
@@ -237,15 +335,21 @@
     typealias Completion = @MainActor @Sendable ([String: Any]?, (any Error)?) -> Void
 
     var scriptAnswer: [String: Any] = [:]
-    var pageErrors: [String] = []
+    /// What the console of a page holds when a recording begins.
+    var held: [String] = []
+    var standsStill = false
     var bodies: [String: String] = [:]
     var resources: [String: String] = [:]
     var refuses = false
     private(set) var scripts: [String] = []
     private(set) var closed: [Int] = []
+    private(set) var questions = 0
     private(set) var asked: [ARCPageRecordOperation] = []
     private var leases: [String: Int] = [:]
     private var lastLease = 0
+
+    /// As when the tab moves to another window.
+    func endLease(of tab: String) { leases[tab] = nil }
 
     func log(_ text: String, level: String = "log", in tab: String) {
       send(1, ["text": text, "level": level], to: tab)
@@ -271,6 +375,7 @@
         if leases[tabID] == nil {
           lastLease += 1
           leases[tabID] = lastLease
+          for text in held { log(text, in: tabID) }
         }
         completion(["leaseID": leases[tabID] ?? 0], nil)
       case .close:
@@ -288,11 +393,9 @@
       windowID: String, completion: @escaping Completion
     ) {
       let script = params["expression"] as? String ?? ""
-      if script.contains("?.take(") {
-        let text = pageErrors.isEmpty ? nil : pageErrors.removeFirst()
-        completion(["result": text.map { ["value": $0] } ?? [:]], nil)
-      } else if script.isEmpty || script.contains("__shaarPageErrorsV1") {
-        completion(["identifier": "1"], nil)
+      if script.contains("MessageChannel") {
+        questions += 1
+        if !standsStill { completion([:], nil) }
       } else {
         scripts.append(script)
         completion(scriptAnswer, nil)

@@ -138,19 +138,29 @@
       #expect(record.isIncomplete(after: seen))
     }
 
-    @Test func aNewRecordingBringsTheMessagesAgainButKeepsTheRequests() throws {
+    @Test func aNewRecordingBringsTheMessagesAgainButNotAsNew() throws {
       var record = try Self.record([
         (1, #"{"text":"old"}"#), (4, #"{"requestID":"1","url":"https://a.test/"}"#),
       ])
+      record.caughtUp()
       record.add(try Self.event(1, #"{"text":"old"}"#, lease: 2))
-      #expect(record.messages.map(\.number) == [3])
+      record.add(try Self.event(1, #"{"text":"of the ended one"}"#, lease: 1))
+      record.caughtUp()
+      record.add(try Self.event(1, #"{"text":"new"}"#, lease: 2))
+      #expect(record.messages.map(\.text) == ["old", "new"])
+      #expect(record.messages.map { $0.time == nil } == [true, false])
+      #expect(Self.messages(record, after: 2).rows.map(\.text) == ["new"])
+      #expect(record.isIncomplete(after: 2))
+      #expect(!record.isIncomplete(after: record.lastNumber))
       #expect(record.requests.count == 1)
     }
 
     @Test func numbersGoOnFromAnEarlierRecord() throws {
       var record = AgentPageRecord(after: 40)
+      record.begin(1)
+      record.caughtUp()
       record.add(try Self.event(1, #"{"text":"a"}"#))
-      #expect(Self.messages(record, after: 40).rows.map(\.number) == [41])
+      #expect(Self.messages(record, after: 40).rows.map(\.number) == [42])
     }
   }
 #endif

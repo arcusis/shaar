@@ -15,25 +15,30 @@
     private static let longestWait = 60_000
     private static let usualLimit = 100
     private static let addressLength = 500
+    private static let stoodStillNote =
+      "The page stood still while it was recorded, so the recording was ended. A page that runs "
+      + "the statement debugger does that. The next console or network command records again."
 
     private let texts: AgentLongTexts
     private let engine: any AgentEngine
     private let runtime: ARCChromiumRuntime
     private let idleTime: Duration
+    private let patience: Duration
     private var recorders: [String: AgentPageRecorder] = [:]
-    private var endings: [String: Task<Void, Never>] = [:]
-    private var stopping: [String: Task<Void, Never>] = [:]
-    /// Numbers go on from here when a tab is recorded again.
-    private var lastNumber = 0
+    /// The last number of each tab whose recording ended. The next one goes on from there.
+    private var lastNumbers: [String: Int] = [:]
+    /// The tabs whose last recording ended because the page did not run any more.
+    private var stoodStill: Set<String> = []
 
     init(
       engine: any AgentEngine, runtime: ARCChromiumRuntime, texts: AgentLongTexts,
-      idleTime: Duration = .seconds(300)
+      idleTime: Duration = .seconds(300), patience: Duration = .seconds(3)
     ) {
       self.engine = engine
       self.runtime = runtime
       self.texts = texts
       self.idleTime = idleTime
+      self.patience = patience
       runtime.onDevToolsPanelEvent = { [weak self] tab, _, _, payload, _ in
         self?.recorders[tab]?.receive(payload)
       }
@@ -52,40 +57,53 @@
       }
     }
 
+    /// Ends all recordings.
+    func stop() {
+      for (tab, recorder) in recorders { end(recorder, in: tab) }
+    }
+
     // MARK: Recording
 
     /// Only `console` and `network` begin a recording: a page that runs the statement `debugger`
     /// stands still during one.
     private func recorder(for target: AgentEngineTarget) async throws -> AgentPageRecorder {
+      // AI control may be off by now.
+      try Task.checkCancellation()
       let tab = target.tabID
-      // Else the end of the old recording would also end the new one.
-      await stopping[tab]?.value
       let recorder =
-        recorders[tab] ?? AgentPageRecorder(runtime: runtime, target: target, after: lastNumber)
-      // Before it starts, because what the page did already comes at once.
-      recorders[tab] = recorder
-      endLater(tab)
-      try await recorder.start(in: target)
+        recorders[tab]
+        ?? AgentPageRecorder(
+          runtime: runtime, target: target, after: lastNumbers[tab], patience: patience)
+      if recorders.updateValue(recorder, forKey: tab) == nil { watch(recorder, in: tab) }
+      if !(try await recorder.start(in: target)) { end(recorder, in: tab, stoodStill: true) }
       return recorder
     }
 
-    private func endLater(_ tab: String) {
-      endings[tab]?.cancel()
-      endings[tab] = Task { [weak self, idleTime] in
-        try? await Task.sleep(for: idleTime)
-        guard !Task.isCancelled else { return }
-        self?.end(tab)
+    private func isRecording(_ tab: String, _ recorder: AgentPageRecorder) -> Bool {
+      recorders[tab] === recorder
+    }
+
+    /// Ends the recording when nobody asks any more, or when the page stands still: it is a tab of
+    /// the user.
+    private func watch(_ recorder: AgentPageRecorder, in tab: String) {
+      Task { [weak self, idleTime] in
+        while true {
+          try? await Task.sleep(for: min(.seconds(5), idleTime / 4))
+          guard let self, isRecording(tab, recorder) else { return }
+          if recorder.lastUse + idleTime <= .now { return end(recorder, in: tab) }
+          if !(await recorder.pageRuns()) { return end(recorder, in: tab, stoodStill: true) }
+        }
       }
     }
 
-    private func end(_ tab: String) {
-      endings[tab] = nil
-      guard let recorder = recorders.removeValue(forKey: tab) else { return }
-      lastNumber = max(lastNumber, recorder.record.lastNumber)
-      stopping[tab] = Task {
-        await recorder.stop()
-        stopping[tab] = nil
-      }
+    private func end(
+      _ recorder: AgentPageRecorder, in tab: String, stoodStill isStill: Bool = false
+    ) {
+      guard isRecording(tab, recorder) else { return }
+      recorders[tab] = nil
+      lastNumbers[tab] = recorder.record.lastNumber
+      if isStill { stoodStill.insert(tab) } else { stoodStill.remove(tab) }
+      recorder.stop()
     }
 
     // MARK: Script
@@ -129,26 +147,24 @@
       _ request: AgentRequest, in target: AgentEngineTarget
     ) async throws -> JSONValue {
       let recorder = try await recorder(for: target)
-      await recorder.catchUp()
       let wait = min(request.number("wait") ?? 0, Self.longestWait)
       let after = request.number("after")
       let words = request.text("contains")
       let onlyProblems = request.isSet("errors")
-      let read = {
+      let read = { after in
         recorder.record.part(of: \.messages, after: after, limit: Self.limit(of: request)) {
           (!onlyProblems || $0.isProblem)
             && (words.map($0.text.localizedCaseInsensitiveContains) ?? true)
         }
       }
-      var part = read()
+      var part = read(after)
       let deadline = ContinuousClock.now + .milliseconds(wait)
-      while part.rows.isEmpty, ContinuousClock.now < deadline {
+      while part.rows.isEmpty, ContinuousClock.now < deadline, isRecording(target.tabID, recorder) {
+        let seen = part.next
         try await Task.sleep(for: .milliseconds(50))
-        part = read()
+        part = read(seen)
       }
-      return Self.describe(
-        part, as: "messages", isIncomplete: recorder.record.isIncomplete(after: after),
-        row: Self.describe)
+      return describe(part, as: "messages", of: recorder, in: target, after: after, Self.describe)
     }
 
     // MARK: Network
@@ -157,15 +173,12 @@
       _ request: AgentRequest, in target: AgentEngineTarget
     ) async throws -> JSONValue {
       let recorder = try await recorder(for: target)
-      await recorder.catchUp()
       let after = request.number("after")
       let words = request.text("contains")
       let part = recorder.record.part(
         of: \.requests, after: after, limit: Self.limit(of: request)
       ) { words.map($0.address.localizedCaseInsensitiveContains) ?? true }
-      return Self.describe(
-        part, as: "requests", isIncomplete: recorder.record.isIncomplete(after: after),
-        row: Self.describe)
+      return describe(part, as: "requests", of: recorder, in: target, after: after, Self.describe)
     }
 
     private func content(
@@ -175,6 +188,9 @@
       let requests = recorder.record.requests
       guard let request = requests.first(where: { String($0.number) == id }) else {
         throw AgentError(.invalidArgument, "There is no request \(id) in this tab.")
+      }
+      guard request.state != .redirected else {
+        throw AgentError(.pageError, "A redirect has no content. See the request after it.")
       }
       let content = try await content(of: request, from: recorder)
       return [
@@ -206,23 +222,27 @@
       max(1, request.number("limit") ?? usualLimit)
     }
 
-    private static func describe<Row>(
-      _ part: AgentPageRecord.Part<Row>, as name: String, isIncomplete: Bool,
-      row: (Row) -> [String: JSONValue]
+    private func describe<Row>(
+      _ part: AgentPageRecord.Part<Row>, as name: String, of recorder: AgentPageRecorder,
+      in target: AgentEngineTarget, after: Int?, _ row: (Row) -> [String: JSONValue]
     ) -> JSONValue {
       var answer: [String: JSONValue] = [
         name: .array(part.rows.map { .object(row($0)) }), "next": .int(Int64(part.next)),
       ]
       if part.leftOut > 0 { answer["leftOut"] = .int(Int64(part.leftOut)) }
-      if isIncomplete { answer["isIncomplete"] = true }
+      if recorder.record.isIncomplete(after: after) { answer["isIncomplete"] = true }
+      if stoodStill.contains(target.tabID) {
+        answer["note"] = .string(Self.stoodStillNote)
+      }
       return .object(answer)
     }
 
     private static func describe(_ message: AgentPageRecord.Message) -> [String: JSONValue] {
       var row: [String: JSONValue] = [
-        "number": .int(Int64(message.number)), "time": time(message.time),
-        "level": .string(message.level), "text": .string(message.text),
+        "number": .int(Int64(message.number)), "level": .string(message.level),
+        "text": .string(message.text),
       ]
+      if let date = message.time { row["time"] = time(date) } else { row["isEarlier"] = true }
       if !message.stack.isEmpty {
         row["stack"] = .array(message.stack.map { .string("\($0.function) \($0.source)") })
       }

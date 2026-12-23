@@ -13,56 +13,83 @@
     private(set) var record: AgentPageRecord
     private let runtime: ARCChromiumRuntime
     private var target: AgentEngineTarget
+    private let patience: Duration
     private var leaseID: Int?
-    private var errorScriptID: String?
-    private var preparation: Task<Void, Never>?
-    /// The last uncaught error whose text is still asked for.
-    private var lastError: Task<Void, Never>?
+    private var isOver = false
+    private var question: Task<Bool, Never>?
+    private(set) var lastUse = ContinuousClock.now
 
-    init(runtime: ARCChromiumRuntime, target: AgentEngineTarget, after lastNumber: Int) {
+    init(
+      runtime: ARCChromiumRuntime, target: AgentEngineTarget, after lastNumber: Int?,
+      patience: Duration
+    ) {
       self.runtime = runtime
       self.target = target
+      self.patience = patience
       record = AgentPageRecord(after: lastNumber)
     }
 
     /// Also right while it records: the engine ends a recording when the tab moves to another
-    /// window, and this begins a new one.
-    func start(in target: AgentEngineTarget) async throws {
+    /// window, and this begins a new one. Says whether the page still runs.
+    func start(in target: AgentEngineTarget) async throws -> Bool {
       self.target = target
+      lastUse = .now
       let reply = try await ask(.open, [:])
       leaseID = reply["leaseID"] as? Int
-      if preparation == nil { preparation = Task { await installErrorScript() } }
-    }
-
-    /// Waits until everything the page did so far is in the record.
-    func catchUp() async {
-      await preparation?.value
-      await lastError?.value
-    }
-
-    func stop() async {
-      await preparation?.value
-      if let errorScriptID {
-        _ = try? await call(
-          "Page.removeScriptToEvaluateOnNewDocument", ["identifier": errorScriptID])
+      guard !isOver else {
+        stop()
+        throw CancellationError()
       }
-      _ = try? await evaluate(AgentPageErrorScript.dispose)
-      if let leaseID { _ = try? await ask(.close, ["leaseID": leaseID]) }
+      record.begin(leaseID ?? 0)
+      // The engine reports what was in the console before it gives this answer.
+      let isRunning = await pageRuns()
+      record.caughtUp()
+      return isRunning
+    }
+
+    /// At once, so that it also works when Shaar quits.
+    func stop() {
+      isOver = true
+      guard let leaseID else { return }
+      runtime.pageRecordRequest(
+        .close, payload: ["leaseID": leaseID], tabID: target.tabID, profileID: target.profileID,
+        windowID: target.windowID
+      ) { _, _ in }
     }
 
     func receive(_ payload: Data) {
-      let decoder = JSONDecoder()
-      guard let event = try? decoder.decode(AgentPageEvent.self, from: payload) else { return }
-      guard event.kind == .exception else { return record.add(event) }
-      let time = Date()
-      let earlier = lastError
-      lastError = Task {
-        await earlier?.value
-        var event = event
-        let script = AgentPageErrorScript.take(event.details.text)
-        if let text = try? await evaluate(script) as? String { event.details.text = text }
-        record.add(event, at: time)
+      guard let event = try? JSONDecoder().decode(AgentPageEvent.self, from: payload) else {
+        return
       }
+      record.add(event)
+    }
+
+    /// A page that stands still at the statement `debugger` runs scripts, but gets no messages.
+    /// All who want to know share one question.
+    func pageRuns() async -> Bool {
+      if let question { return await question.value }
+      let asked = Task { await askPage() }
+      question = asked
+      defer { question = nil }
+      return await asked.value
+    }
+
+    private func askPage() async -> Bool {
+      let (answers, answer) = AsyncStream.makeStream(of: Bool.self)
+      let script = """
+        new Promise(done=>{const{port1,port2}=new MessageChannel();port1.onmessage=done;\
+        port2.postMessage(0)}).then(()=>0)
+        """
+      runtime.developerCall(
+        "Runtime.evaluate", params: ["expression": script, "awaitPromise": true],
+        tabID: target.tabID, profileID: target.profileID, windowID: target.windowID
+      ) { _, _ in answer.yield(true) }
+      Task { [patience] in
+        try? await Task.sleep(for: patience)
+        answer.yield(false)
+      }
+      for await isRunning in answers { return isRunning }
+      return false
     }
 
     struct Content {
@@ -93,30 +120,11 @@
       return Content(text: text, isBase64: answer["base64Encoded"] as? Bool ?? false)
     }
 
-    private func installErrorScript() async {
-      let reply = try? await call(
-        "Page.addScriptToEvaluateOnNewDocument", ["source": AgentPageErrorScript.install])
-      errorScriptID = reply?["identifier"] as? String
-      _ = try? await evaluate(AgentPageErrorScript.install)
-    }
-
-    private func evaluate(_ script: String) async throws -> Any? {
-      let reply = try await call(
-        "Runtime.evaluate", ["expression": script, "returnByValue": true, "timeout": 1_000])
-      return (reply["result"] as? [String: Any])?["value"]
-    }
-
     private func ask(
       _ operation: ARCPageRecordOperation, _ payload: [String: Any]
     ) async throws -> [String: Any] {
       try await runtime.pageRecordRequest(
         operation, payload: payload, tabID: target.tabID, profileID: target.profileID,
-        windowID: target.windowID)
-    }
-
-    private func call(_ method: String, _ params: [String: Any]) async throws -> [String: Any] {
-      try await runtime.developerCall(
-        method, params: params, tabID: target.tabID, profileID: target.profileID,
         windowID: target.windowID)
     }
 

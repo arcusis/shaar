@@ -44,7 +44,7 @@
     let kind: Kind
     /// Each recording has its own number.
     let leaseID: Int
-    var details: Details
+    let details: Details
 
     private enum CodingKeys: String, CodingKey {
       case kind = "eventID"

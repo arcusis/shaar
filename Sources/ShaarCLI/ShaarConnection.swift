@@ -10,12 +10,11 @@ struct ShaarConnection: Sendable {
   let path: String?
 
   func answer(_ request: AgentRequest) async -> AgentResponse {
-    guard let path, let socket = AgentSocket.connect(to: path) else {
-      return AgentResponse(
-        AgentError(
-          .notRunning,
-          "Shaar does not run, or AI control is off. The user can turn it on in Settings > AI Agents."
-        ))
+    let socket: AgentSocket
+    do {
+      socket = try AgentSocket.open(path ?? "")
+    } catch {
+      return AgentResponse(Self.explain(error))
     }
     let line = await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
@@ -31,5 +30,19 @@ struct ShaarConnection: Sendable {
       return AgentResponse(AgentError(.notRunning, "Shaar closed the connection."))
     }
     return response
+  }
+
+  private static func explain(_ problem: POSIXError) -> AgentError {
+    guard [.EPERM, .EACCES].contains(problem.code) else {
+      return AgentError(
+        .notRunning,
+        "Shaar does not run, or AI control is off. The user can turn it on in Settings > AI Agents."
+      )
+    }
+    return AgentError(
+      .notAllowed,
+      "This command may not connect to Shaar. The sandbox of your AI program is in the way, not "
+        + "Shaar. Use the tools of Shaar over MCP instead. If they are missing, ask the user to "
+        + "connect the program in Shaar, in Settings > AI Agents.")
   }
 }

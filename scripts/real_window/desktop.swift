@@ -568,7 +568,17 @@ func hold(_ modifier: CGEventFlags, key: CGKeyCode, pressing codes: [CGKeyCode])
   }
 }
 
-func type(_ text: String) throws {
+/// How often macOS counted a key going down and up since login.
+func keyCounts() -> (down: UInt32, up: UInt32) {
+  (
+    CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown),
+    CGEventSource.counterForEventType(.hidSystemState, eventType: .keyUp)
+  )
+}
+
+/// Tells how many letters macOS counted, and how long after the last one was sent.
+func type(_ text: String) throws -> [String: Any] {
+  let before = keyCounts()
   for character in text {
     let units = Array(String(character).utf16)
     for down in [true, false] {
@@ -579,45 +589,221 @@ func type(_ text: String) throws {
       usleep(12_000)
     }
   }
-  // Give the HID event tap time to deliver the last keyUp before the event source is torn down.
+  // Events that macOS has not taken yet can get lost when this tool ends, so it waits for them.
+  let sent = Date()
+  func counted() -> (down: Int, up: Int) {
+    let now = keyCounts()
+    return (Int(now.down &- before.down), Int(now.up &- before.up))
+  }
+  while min(counted().down, counted().up) < text.count, Date().timeIntervalSince(sent) < 1 {
+    usleep(5_000)
+  }
+  let waited = Int(Date().timeIntervalSince(sent) * 1000)
   usleep(50_000)
+  return ["letters": text.count, "down": counted().down, "up": counted().up, "ms": waited]
 }
 
 // MARK: - Accessibility
 
+/// Questions that the app did not answer in time. What was read then is not the whole truth.
+var unanswered = 0
+
 func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
   var value: AnyObject?
-  return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+  let result = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+  if result == .cannotComplete { unanswered += 1 }
+  return result == .success ? value : nil
 }
 
-func frame(of element: AXUIElement) -> CGRect? {
-  guard let value = attribute(element, "AXFrame"), CFGetTypeID(value) == AXValueGetTypeID() else {
-    return nil
-  }
+func frame(of element: AXUIElement) -> CGRect? { rectangle(in: attribute(element, "AXFrame")) }
+
+func rectangle(in value: AnyObject?) -> CGRect? {
+  guard let value, CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
   var rect = CGRect.zero
   guard AXValueGetValue(value as! AXValue, .cgRect, &rect) else { return nil }
   // An element without a real place on screen has no frame that a test could click.
   return [rect.minX, rect.minY, rect.width, rect.height].allSatisfy(\.isFinite) ? rect : nil
 }
 
-func describe(_ element: AXUIElement) -> [String: Any] {
+func describe(_ element: AXUIElement) -> [String: Any] { describe { attribute(element, $0) } }
+
+func describe(_ attribute: (String) -> AnyObject?) -> [String: Any] {
   var result: [String: Any] = [:]
   for (key, name) in [
     ("role", kAXRoleAttribute), ("subrole", kAXSubroleAttribute), ("title", kAXTitleAttribute),
     ("label", kAXDescriptionAttribute), ("identifier", kAXIdentifierAttribute),
   ] {
-    if let text = attribute(element, name) as? String, !text.isEmpty { result[key] = text }
+    if let text = attribute(name) as? String, !text.isEmpty { result[key] = text }
   }
-  let value = attribute(element, kAXValueAttribute)
+  let value = attribute(kAXValueAttribute)
   if let text = value as? String, !text.isEmpty { result["value"] = String(text.prefix(300)) }
   for (key, name) in [
     ("focused", kAXFocusedAttribute), ("main", kAXMainAttribute), ("fullScreen", "AXFullScreen"),
     ("enabled", kAXEnabledAttribute), ("selected", kAXSelectedAttribute),
   ] {
-    if let flag = attribute(element, name) as? Bool { result[key] = flag }
+    if let flag = attribute(name) as? Bool { result[key] = flag }
   }
-  if let rect = frame(of: element) { result["frame"] = rectangle(rect) }
+  if let rect = rectangle(in: attribute("AXFrame")) { result["frame"] = rectangle(rect) }
   return result
+}
+
+// MARK: - Parts of a large tree
+
+protocol ReadableElement {
+  /// All these attributes with one question to the app, or nil when it does not answer.
+  func values(_ names: [String]) -> [String: AnyObject]?
+  func children(in value: AnyObject?) -> [Self]
+}
+
+struct AppElement: ReadableElement {
+  let element: AXUIElement
+
+  func values(_ names: [String]) -> [String: AnyObject]? {
+    var found: CFArray?
+    let result = AXUIElementCopyMultipleAttributeValues(element, names as CFArray, [], &found)
+    guard result != .cannotComplete else { return nil }
+    let pairs = zip(names, found as? [AnyObject] ?? []).filter { !Self.isError($0.1) }
+    return Dictionary(uniqueKeysWithValues: pairs.map { ($0.0, $0.1) })
+  }
+
+  func children(in value: AnyObject?) -> [AppElement] {
+    (value as? [AXUIElement] ?? []).map(AppElement.init)
+  }
+
+  /// An attribute that the element does not have comes back as an error in the place of its value.
+  private static func isError(_ value: AnyObject) -> Bool {
+    CFGetTypeID(value) == AXValueGetTypeID() && AXValueGetType(value as! AXValue) == .axError
+  }
+}
+
+/// The windows, each with only those elements whose identifier or label starts in one of the wanted
+/// ways.
+///
+/// An element costs one question, and `tree` needs about fifteen. Web pages, the menu bar and what
+/// lies beside the window, such as the lists of far Spaces, are left out. The reading ends when the
+/// app leaves three questions without an answer, or at the time limit, and says so.
+struct PartsReader<Element: ReadableElement> {
+  static var names: [String] {
+    [
+      kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+      kAXIdentifierAttribute, kAXValueAttribute, kAXFocusedAttribute, kAXMainAttribute,
+      "AXFullScreen", kAXEnabledAttribute, kAXSelectedAttribute, "AXFrame", kAXChildrenAttribute,
+    ]
+  }
+
+  let wanted: [String]
+  let deadline: Date
+  private(set) var asked = 0
+  private(set) var unanswered = 0
+
+  init(wanted: [String], seconds: TimeInterval) {
+    self.wanted = wanted
+    deadline = Date(timeIntervalSinceNow: seconds)
+  }
+
+  mutating func read(_ application: Element) -> [String: Any] {
+    var windows: [[String: Any]] = []
+    for window in application.children(in: ask(application)?[kAXChildrenAttribute]) {
+      guard let values = ask(window), values[kAXRoleAttribute] as? String == kAXWindowRole else {
+        continue
+      }
+      var shown = describe { values[$0] }
+      shown["children"] = found(in: window, values, rectangle(in: values["AXFrame"]))
+      windows.append(shown)
+    }
+    let whole = unanswered == 0 && Date() < deadline
+    return ["children": windows, "asked": asked, "unanswered": unanswered, "whole": whole]
+  }
+
+  private mutating func ask(_ element: Element) -> [String: AnyObject]? {
+    guard unanswered < 3, Date() < deadline else { return nil }
+    asked += 1
+    let values = element.values(Self.names)
+    if values == nil { unanswered += 1 }
+    return values
+  }
+
+  private mutating func found(
+    in window: Element, _ values: [String: AnyObject], _ frame: CGRect?
+  ) -> [[String: Any]] {
+    var matches: [[String: Any]] = []
+    var waiting = Array(window.children(in: values[kAXChildrenAttribute]).reversed())
+    while let element = waiting.popLast() {
+      guard let values = ask(element), values[kAXRoleAttribute] as? String != "AXWebArea" else {
+        continue
+      }
+      if let frame, let place = rectangle(in: values["AXFrame"]), !place.isEmpty,
+        !place.intersects(frame)
+      {
+        continue
+      }
+      let texts = [kAXIdentifierAttribute, kAXDescriptionAttribute, kAXTitleAttribute]
+        .map { values[$0] as? String ?? "" }
+      if wanted.contains(where: { start in texts.contains { $0.hasPrefix(start) } }) {
+        matches.append(describe { values[$0] })
+      }
+      waiting += element.children(in: values[kAXChildrenAttribute]).reversed()
+    }
+    return matches
+  }
+}
+
+/// A window made up in memory, with the lists of many Spaces side by side and a large web page.
+/// It lets a test run the reading above without an app, also with one that stops answering.
+final class MadeUpElement: ReadableElement {
+  static var answers = Int.max
+  private let attributes: [String: AnyObject]
+
+  init(
+    _ role: String, _ frame: CGRect, identifier: String = "", label: String = "",
+    children: [MadeUpElement] = []
+  ) {
+    var place = frame
+    attributes = [
+      kAXRoleAttribute: role as NSString, kAXIdentifierAttribute: identifier as NSString,
+      kAXDescriptionAttribute: label as NSString, "AXFrame": AXValueCreate(.cgRect, &place)!,
+      kAXChildrenAttribute: children as NSArray,
+    ]
+  }
+
+  func values(_ names: [String]) -> [String: AnyObject]? {
+    guard Self.answers > 0 else { return nil }
+    Self.answers -= 1
+    return attributes.filter { names.contains($0.key) }
+  }
+
+  func children(in value: AnyObject?) -> [MadeUpElement] { value as? [MadeUpElement] ?? [] }
+
+  static func app(spaces: Int, tabs: Int) -> MadeUpElement {
+    let screen = CGRect(x: 0, y: 31, width: 1024, height: 677)
+    let lists = (0..<spaces).map { space in
+      let place = CGRect(x: 10 + 180 * space, y: 145, width: 180, height: 496)
+      let rows = (0..<tabs).map { tab in
+        MadeUpElement(
+          kAXButtonRole, CGRect(x: place.minX, y: 151 + 38 * Double(tab), width: 180, height: 34),
+          identifier: "row-\(space)-\(tab)", label: "Page \(space)-\(tab)")
+      }
+      let content = place.union(
+        CGRect(x: place.minX, y: 151, width: 180, height: 38 * Double(tabs)))
+      return MadeUpElement(
+        kAXScrollAreaRole, place, children: [MadeUpElement(kAXGroupRole, content, children: rows)])
+    }
+    let words = (0..<5000).map { _ in
+      MadeUpElement(kAXStaticTextRole, screen, identifier: "row-web")
+    }
+    let window = MadeUpElement(
+      kAXWindowRole, screen,
+      children: [
+        MadeUpElement(
+          kAXMenuButtonRole, CGRect(x: 9, y: 120, width: 86, height: 18), identifier: "header"),
+        MadeUpElement(
+          kAXGroupRole, CGRect(x: 10, y: 67, width: 180 * spaces, height: 631), children: lists),
+        MadeUpElement("AXWebArea", screen, children: words),
+      ])
+    return MadeUpElement(
+      kAXApplicationRole, screen,
+      children: [MadeUpElement(kAXMenuBarRole, screen, children: words), window])
+  }
 }
 
 /// Reads whether buttons are selected without going through all of the app's elements each time.
@@ -1076,18 +1262,35 @@ func run(_ arguments: [String]) throws {
   case ("hold-command", 2...):
     try hold(
       .maskCommand, key: 55, pressing: arguments.dropFirst().map { CGKeyCode(try number($0)) })
-  case ("type", 2): try type(arguments[1])
+  case ("type", 2): try printJSON(type(arguments[1]))
   case ("tree", 3):
     var budget = 6000
     let application = AXUIElementCreateApplication(try process(arguments[1]))
     AXUIElementSetMessagingTimeout(application, 5)
-    try printJSON(tree(application, depth: Int(number(arguments[2])), budget: &budget))
+    let read = try tree(application, depth: Int(number(arguments[2])), budget: &budget)
+    try printJSON(read.merging(["unanswered": unanswered]) { $1 })
   case ("tree", 4) where arguments[3] == "menu-bar":
     var budget = 6000
     let application = AXUIElementCreateApplication(try process(arguments[1]))
     AXUIElementSetMessagingTimeout(application, 5)
+    let read = try tree(
+      application, depth: Int(number(arguments[2])), budget: &budget, includeMenuBar: true)
+    try printJSON(read.merging(["unanswered": unanswered]) { $1 })
+  case ("parts", 3...):
+    let application = AXUIElementCreateApplication(try process(arguments[1]))
+    AXUIElementSetMessagingTimeout(application, 5)
+    var reader = PartsReader<AppElement>(wanted: Array(arguments.dropFirst(2)), seconds: 40)
+    try printJSON(reader.read(AppElement(element: application)))
+  case ("parts-check", 5...):
+    MadeUpElement.answers = Int(try number(arguments[3]))
+    var reader = PartsReader<MadeUpElement>(wanted: Array(arguments.dropFirst(4)), seconds: 40)
     try printJSON(
-      tree(application, depth: Int(number(arguments[2])), budget: &budget, includeMenuBar: true))
+      reader.read(.app(spaces: Int(number(arguments[1])), tabs: Int(number(arguments[2])))))
+  case ("answers", 2):
+    let application = AXUIElementCreateApplication(try process(arguments[1]))
+    AXUIElementSetMessagingTimeout(application, 5)
+    _ = attribute(application, kAXRoleAttribute)
+    try printJSON(["answers": unanswered == 0])
   case ("sheet", 2):
     var budget = 6000
     let application = AXUIElementCreateApplication(try process(arguments[1]))

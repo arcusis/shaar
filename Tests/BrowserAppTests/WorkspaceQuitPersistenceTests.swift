@@ -58,6 +58,102 @@ struct WorkspaceQuitPersistenceTests {
     #expect(heard == [profileID])
   }
 
+  /// A page can end loading while another one asks whether to leave it.
+  @Test func aCancelledQuitHandsOverTheLastReportOfEachTab() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    let context = try #require(fixture.host.contexts.values.first)
+    let tab = try #require(context.store.session.selectedPage?.tab.id)
+    fixture.report(tab, "https://example.com/ordinary", "", loading: true)
+    #expect(context.engine.pages[tab]?.loading == true)
+    fixture.runtime.holdsQuit = true
+    fixture.host.perform(.quit)
+
+    let before = context.store.session
+    fixture.report(tab, "https://example.com/between", "Between", loading: true)
+    fixture.report(tab, "https://example.com/arrived", "Arrived", loading: false, back: true)
+    #expect(context.engine.pages[tab]?.loading == true)
+    #expect(context.store.session == before)
+
+    var reports = 0
+    let client = try #require(
+      fixture.host.events.router.client(
+        forTab: tab.uuidString, nativeWindowID: context.nativeID))
+    let receive = client.onTabChanged
+    client.onTabChanged = {
+      reports += 1
+      receive?($0, $1, $2, $3, $4, $5)
+    }
+    fixture.runtime.cancelHeldQuit()
+    #expect(reports == 1)
+    #expect(context.engine.pages[tab]?.loading == false)
+    #expect(context.engine.pages[tab]?.canGoBack == true)
+    let page = try #require(context.store.session.page(forTabID: tab)?.tab)
+    #expect(page.url.absoluteString == "https://example.com/arrived")
+    #expect(page.title == "Arrived")
+
+    fixture.runtime.reportQuit()
+    fixture.runtime.cancelHeldQuit()
+    #expect(reports == 1, "An old report does not come again")
+  }
+
+  @Test func aCancelledQuitSaysNothingAboutAClosedTab() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    let context = try #require(fixture.host.contexts.values.first)
+    let tab = try #require(context.store.session.selectedPage?.tab.id)
+    let client = try #require(
+      fixture.host.events.router.client(
+        forTab: tab.uuidString, nativeWindowID: context.nativeID))
+    var reports = 0
+    client.onTabChanged = { _, _, _, _, _, _ in reports += 1 }
+    client.onTabActivated = { _, _ in reports += 1 }
+    fixture.runtime.holdsQuit = true
+    fixture.host.perform(.quit)
+
+    fixture.report(tab, "about:blank", "", loading: false)
+    fixture.runtime.onTabActivated?(
+      tab.uuidString, context.store.session.selectedSpace.profileID.uuidString)
+    fixture.runtime.onTabClosed?(tab.uuidString, context.nativeID)
+    // The same tab is there again, so only the forgetting keeps the reports away.
+    #expect(fixture.host.events.router.bindTab(tab.uuidString, windowID: context.nativeID))
+    fixture.runtime.cancelHeldQuit()
+    #expect(reports == 0)
+  }
+
+  @Test func aCancelledQuitShowsTheTabThatTheEngineSelected() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    let context = try #require(fixture.host.contexts.values.first)
+    let selected = try #require(context.store.session.selectedPage?.tab.id)
+    let other = try #require(
+      context.store.session.selectedSpace.tabs.first { $0.id != selected }?.id)
+    let profile = context.store.session.selectedSpace.profileID.uuidString
+    fixture.runtime.holdsQuit = true
+    fixture.host.perform(.quit)
+
+    fixture.runtime.onTabActivated?(other.uuidString, profile)
+    #expect(context.store.session.selectedPage?.tab.id == selected)
+    fixture.runtime.cancelHeldQuit()
+    #expect(context.store.session.selectedPage?.tab.id == other)
+  }
+
+  @Test func aQuitThatGoesThroughSavesNoReport() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    let context = try #require(fixture.host.contexts.values.first)
+    let tab = try #require(context.store.session.selectedPage?.tab.id)
+    let before = context.store.session
+    fixture.runtime.holdsQuit = true
+    fixture.host.perform(.quit)
+
+    fixture.report(tab, "about:blank", "", loading: false)
+    fixture.runtime.onTabClosed?(tab.uuidString, context.nativeID)
+    fixture.runtime.onWindowClosed?(context.nativeID, false)
+    try fixture.workspace.flushSaves()
+    #expect(try fixture.file.load()?.windows.map(\.session) == [before])
+  }
+
   @Test func appKitCloseRetiresWindowBeforeSavedTabCanReload() throws {
     let fixture = try QuitWorkspaceFixture(additionalWindow: true)
     defer { fixture.cleanUp() }
@@ -364,10 +460,16 @@ private final class QuitWorkspaceFixture {
       for tab in context.store.session.spaces.flatMap(\.tabs) {
         context.engine.liveTabs.insert(tab.id)
         runtime.tabWindows[tab.id.uuidString] = context.nativeID
+        runtime.tabProfiles[tab.id.uuidString] =
+          context.store.session.profileID(forTabID: tab.id)?.uuidString
         #expect(host.events.router.bindTab(tab.id.uuidString, windowID: context.nativeID))
       }
     }
     #expect(workspace.persistSnapshot())
+  }
+
+  func report(_ tab: UUID, _ url: String, _ title: String, loading: Bool, back: Bool = false) {
+    runtime.onTabChanged?(tab.uuidString, url, title, loading, back, false)
   }
 
   /// The engine asks the selected page's beforeunload question, as it does during a quit.
@@ -404,6 +506,7 @@ private final class QuitWorkspaceFixture {
 private final class WorkspaceQuitRuntime: ARCShaarRuntime, @unchecked Sendable {
   var windows: [String: NSWindow] = [:]
   var tabWindows: [String: String] = [:]
+  var tabProfiles: [String: String] = [:]
   var createdWindowIDs: [String] = []
   var closedWindowIDs: [String] = []
   var reportsWindowsOpen = true
@@ -439,6 +542,7 @@ private final class WorkspaceQuitRuntime: ARCShaarRuntime, @unchecked Sendable {
     MainActor.assumeIsolated { windows[windowID]?.contentView }
   }
   override func windowID(forTabID tabID: String) -> String? { tabWindows[tabID] }
+  override func profileID(forTabID tabID: String) -> String? { tabProfiles[tabID] }
   override func quit() {
     MainActor.assumeIsolated {
       quitCount += 1

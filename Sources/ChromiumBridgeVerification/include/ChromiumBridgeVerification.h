@@ -98,6 +98,21 @@ FOUNDATION_EXPORT BOOL ARCProbeTrustedTextFieldAllowed(NSString * _Nullable elem
     NS_SWIFT_UI_ACTOR;
 @end
 
+/// The bridge's fail-safe for a quit that stalls, with a clock that the test moves by hand.
+@interface ARCQuitFailSafeProbe : NSObject
+@property(nonatomic, readonly) NSUInteger endCount;
+- (instancetype)initWithPages:(NSUInteger)pages;
+- (void)quit;
+- (void)askToLeave:(NSString *)question;
+- (void)answer:(NSString *)question leave:(BOOL)leave;
+/// The question was answered without the app, for example by an agent.
+- (void)dismiss:(NSString *)question;
+/// Ends the page that asks, or the next one.
+- (void)endTab;
+- (void)cancelQuit;
+- (void)passSeconds:(NSTimeInterval)seconds;
+@end
+
 @interface ARCShaarRuntime (UnroutedCaptureProbe)
 /// Whether the loaded engine cancels a screen-sharing request by prompt ID (ABI minor 22).
 @property(nonatomic, readonly) BOOL probeUnroutedCaptureCancelSupported;

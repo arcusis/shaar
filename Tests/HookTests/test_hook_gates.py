@@ -22,8 +22,6 @@ import hook_support
 import hook_test_selection
 from repository_fixture import TemporaryRepository
 
-REAL_RUN = subprocess.run
-
 AT = "@"
 USERS = "/" + "Users" + "/"
 
@@ -290,11 +288,11 @@ class SwiftTestRunnerTests(RepositoryCase):
         with patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
                 patch.object(hook_support, "unstaged_swift_inputs", return_value=[]), \
                 patch.object(hook_support, "detached_environment", return_value={}), \
-                patch.object(hook_support.subprocess, "run", return_value=Mock(returncode=4)) as run:
+                patch.object(hook_support, "run_swift_command", return_value=4) as run:
             self.assertEqual(hook_support.run_swift_tests(self.root, chosen), 4)
         run.assert_called_once_with(["swift", "test", "--filter", r"^BrowserAppTests\.", "--filter", r"^BrowserCoreTests\.",
                                      "--skip", hook_support.ISOLATED_FOCUS_TEST,
-                                     "--skip", hook_support.SERIAL_TIMING_FILTER], cwd=self.root, env=ANY)
+                                     "--skip", hook_support.SERIAL_TIMING_FILTER], self.root, ANY)
 
     def test_focus_and_timing_tests_still_run_but_one_by_one_after_the_others(self):
         focus, timing = hook_support.ISOLATED_FOCUS_TEST, hook_support.SERIAL_TIMING_FILTER
@@ -306,16 +304,12 @@ class SwiftTestRunnerTests(RepositoryCase):
                 with patch.object(hook_support, "unstaged_swift_inputs", return_value=[]), \
                         patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
                         patch.object(hook_support, "detached_environment", return_value={}), \
-                        patch.object(hook_support.subprocess, "run", return_value=Mock(returncode=0)) as run:
+                        patch.object(hook_support, "run_swift_command", return_value=0) as run:
                     self.assertEqual(hook_support.run_swift_tests(self.root, selection), 0)
                 main, *others = [call.args[0] for call in run.call_args_list]
                 filters = [argument for name in separate for argument in ("--filter", name)]
                 self.assertEqual(others, [["swift", "test", "--skip-build", "--no-parallel", *filters]] if separate else [])
                 self.assertEqual([main[index + 1] for index, argument in enumerate(main) if argument == "--skip"], separate)
-
-    @staticmethod
-    def only_git_runs(arguments, **options):
-        return REAL_RUN(arguments, **options) if arguments[0] == "git" else Mock(returncode=0)
 
     def test_swift_runs_without_the_hook_git_environment(self):
         hook_environment = {"GIT_DIR": str(self.root / ".git"), "GIT_INDEX_FILE": str(self.root / ".git/index.lock"),
@@ -323,10 +317,10 @@ class SwiftTestRunnerTests(RepositoryCase):
         with patch.dict(hook_support.os.environ, hook_environment), \
                 patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
                 patch.object(hook_support, "unstaged_swift_inputs", return_value=[]), \
-                patch.object(hook_support.subprocess, "run", side_effect=self.only_git_runs) as run:
+                patch.object(hook_support, "run_swift_command", return_value=0) as run:
             hook_support.run_swift_tests(self.root, hook_test_selection.Selection(swift_suites=("ShaarEngineABITests",)))
         self.assertEqual(run.call_args.args[0], ["swift", "test", "--filter", r"^ShaarEngineABITests\."])
-        environment = run.call_args.kwargs["env"]
+        environment = run.call_args.args[2]
         self.assertFalse({"GIT_DIR", "GIT_INDEX_FILE", "GIT_PREFIX"} & set(environment))
         self.assertEqual(environment["PATH"], hook_environment["PATH"])
 
@@ -334,16 +328,16 @@ class SwiftTestRunnerTests(RepositoryCase):
         with patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
                 patch.object(hook_support, "unstaged_swift_inputs", return_value=[]), \
                 patch.object(hook_support, "detached_environment", return_value={"PATH": "/usr/bin"}), \
-                patch.object(hook_support.subprocess, "run", return_value=Mock(returncode=0)) as run:
+                patch.object(hook_support, "run_swift_command", return_value=0) as run:
             hook_support.run_swift_tests(self.root, hook_test_selection.Selection(swift_full=True))
         for call in run.call_args_list:
-            self.assertEqual(call.kwargs["env"], {"PATH": "/usr/bin", **hook_support.PARALLEL_SWIFT_TESTS})
+            self.assertEqual(call.args[2], {"PATH": "/usr/bin", **hook_support.PARALLEL_SWIFT_TESTS})
 
     def test_shared_swift_change_runs_the_whole_swift_suite(self):
         with patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
                 patch.object(hook_support, "unstaged_swift_inputs", return_value=[]), \
                 patch.object(hook_support, "detached_environment", return_value={}), \
-                patch.object(hook_support.subprocess, "run", return_value=Mock(returncode=0)) as run:
+                patch.object(hook_support, "run_swift_command", return_value=0) as run:
             hook_support.run_swift_tests(self.root, hook_test_selection.Selection(swift_full=True))
         self.assertEqual(run.call_args_list[0].args[0], [
             "swift", "test", "--skip", hook_support.ISOLATED_FOCUS_TEST, "--skip", hook_support.SERIAL_TIMING_FILTER])
@@ -361,6 +355,23 @@ class SwiftTestRunnerTests(RepositoryCase):
         with patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
                 self.assertRaisesRegex(ValueError, "2 unstaged"):
             hook_support.run_swift_tests(self.root, chosen)
+
+    def run_command(self, script: str) -> int:
+        with patch("sys.stdout", new=io.StringIO()) as shown:
+            status = hook_support.run_swift_command([sys.executable, "-c", script], self.root, dict(os.environ))
+        self.assertIn("Test run started.", shown.getvalue())
+        return status
+
+    def test_a_test_process_that_ends_early_fails_although_its_code_is_zero(self):
+        start = "print('◇ Test run started.')\n"
+        end = "print('✔ Test run with 2 tests in 1 suite passed after 0.1 seconds.')\n"
+        self.assertEqual(self.run_command(start + end + start + end), 0)
+        for script in (start, start + end + start, start + start + end):
+            with self.subTest(script=script), self.assertRaisesRegex(ValueError, "came to their end"):
+                self.run_command(script)
+
+    def test_a_failed_test_run_keeps_its_own_code(self):
+        self.assertEqual(self.run_command("print('Test run started.'); raise SystemExit(3)"), 3)
 
 
 class PushBaseTests(RepositoryCase):

@@ -5,6 +5,7 @@
 #if !SHAAR_APPSTORE
   import AppKit
   import Observation
+  import ShaarAgentProtocol
   import SwiftUI
 
   @MainActor @Observable
@@ -19,7 +20,7 @@
     private(set) var changeFailed = false
     private(set) var copied: Copied?
 
-    private let installer: ShaarCommandInstaller
+    let installer: ShaarCommandInstaller
     private let copy: @MainActor (String) -> Void
 
     init(
@@ -73,8 +74,8 @@
     }
 
     func copySetup() {
-      guard canCopySetup, let setup = try? installer.setupForAIApps() else { return }
-      copy(setup)
+      guard canCopySetup else { return }
+      copy(AIProgramPlaces.entry(tool: installer.tool.path))
       copied = .setup
     }
 
@@ -113,7 +114,7 @@
 
     static var footer: String {
       SettingsL10n.string(
-        "An agent uses the shaar command in a terminal, or the setup that you paste into its settings. It can do nothing without your permission."
+        "An agent uses the shaar command in a terminal, or the setup that you paste into its settings."
       )
     }
 

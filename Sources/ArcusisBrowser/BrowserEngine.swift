@@ -690,6 +690,11 @@ final class BrowserEngine: PageKeyboard {
       request.isUpdateRelaunch =
         request.kind == .beforeUnload && self.events.runtime.isQuitting
         && self.events.isUpdateRelaunchPending()
+      if request.kind == .beforeUnload, self.deletingProfiles.contains(request.profileID) {
+        self.events.resolveJavaScriptDialog(
+          id, windowID: self.windowID, accepted: true, input: nil)
+        return
+      }
       if request.kind == .beforeUnload { self.tabEngines[request.tabID]?.leaveDialogID = id }
       guard self.mayAsk(request), self.offerDialog(request) else {
         self.leaveDialogAnswered(id, accepted: false)
@@ -1043,6 +1048,8 @@ final class BrowserEngine: PageKeyboard {
   /// Close all live tabs owned by a profile before Chromium deletes the profile.
   func prepareForProfileDeletion(_ profileID: UUID) async {
     deletingProfiles.insert(profileID)
+    store?.leavePages(ofProfile: profileID)
+    leavePagesOfAgents(inProfile: profileID)
     await webKitTabs.endProfile(profileID)
     if lastActivatedProfileID == profileID { lastActivatedProfileID = nil }
     if lastExtensionsProfileID == profileID { lastExtensionsProfileID = nil }

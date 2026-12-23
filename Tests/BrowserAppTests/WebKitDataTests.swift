@@ -216,31 +216,39 @@ struct WebKitDataTests {
   // MARK: The host
 
   @Test func deletingAProfileRemovesItsStoreAndKeepsTheOthers() async throws {
-    let stores = WebKitStores()
     let deleted = UUID()
     let kept = UUID()
-    for id in [deleted, kept] {
-      let cookie = HTTPCookie(properties: [
-        .name: "session", .value: "1", .domain: "player.example", .path: "/",
-        .expires: Date(timeIntervalSinceNow: 3_600),
-      ])
-      await stores.store(forProfile: id).httpCookieStore.setCookie(try #require(cookie))
-    }
+    try await saveWebKitCookies(forProfiles: [deleted, kept])
     let preferences = BrowserPreferencesStore()
     preferences.updateWebKit { $0.storesToRemove = [deleted, kept] }
-    for _ in 0..<100 where !preferences.webKit.storesToRemove.isEmpty {
-      await WebKitProfileData().removeDeletedStores(noting: preferences) { $0 == kept }
-      try await Task.sleep(for: .milliseconds(50))
-    }
+    try await removeDeletedWebKitStores(noting: preferences) { $0 == kept }
     let saved = await WKWebsiteDataStore.allDataStoreIdentifiers
     #expect(!saved.contains(deleted))
     #expect(saved.contains(kept))
     preferences.updateWebKit { $0.storesToRemove = [kept] }
-    for _ in 0..<100 where !preferences.webKit.storesToRemove.isEmpty {
-      await WebKitProfileData().removeDeletedStores(noting: preferences) { _ in false }
-      try await Task.sleep(for: .milliseconds(50))
-    }
+    try await removeDeletedWebKitStores(noting: preferences) { _ in false }
     #expect(await !WKWebsiteDataStore.allDataStoreIdentifiers.contains(kept))
+  }
+
+  /// The app ends after the profile is deleted and before WebKit lets go of its data.
+  @Test func theStoreOfADeletedProfileGoesAfterARestart() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(path: "preferences.json")
+    let deleted = UUID()
+    try await saveWebKitCookies(forProfiles: [deleted])
+    let before = BrowserPreferencesStore(fileURL: file)
+    before.updateWebKit { $0.storesToRemove.insert(deleted) }
+    try before.removeProfile(deleted)
+    let inUse = WebKitProfileData(removeStore: { _ in throw CocoaError(.fileWriteUnknown) })
+    await inUse.removeDeletedStores(noting: before) { _ in false }
+    #expect(await WKWebsiteDataStore.allDataStoreIdentifiers.contains(deleted))
+
+    let after = BrowserPreferencesStore(fileURL: file)
+    #expect(after.webKit.storesToRemove == [deleted])
+    try await removeDeletedWebKitStores(noting: after) { _ in false }
+    #expect(await !WKWebsiteDataStore.allDataStoreIdentifiers.contains(deleted))
+    #expect(BrowserPreferencesStore(fileURL: file).webKit.storesToRemove.isEmpty)
   }
 }
 

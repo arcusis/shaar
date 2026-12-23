@@ -511,6 +511,26 @@ class BrowserHelperTests(unittest.TestCase):
                 app.enter_address("http://127.0.0.1/Save-Page-cancelled")
         desktop.key.assert_called_once_with("t", "cmd")
 
+    def typed_twice(self, second):
+        app = browser.Browser.__new__(browser.Browser)
+        app.desktop, app.lost_addresses, app.pid = mock.Mock(), [], 7
+        app.desktop.tree.return_value = {}
+        lost = "http://a/?name=t"
+        values = iter([*[lost] * 4, *[second] * 4])
+        with mock.patch.object(app, "element", lambda *_: {"value": next(values)}), \
+                mock.patch.object(app, "click_control"), mock.patch.object(app, "keyboard_path"), \
+                mock.patch("browser.wait_until", lambda condition, timeout: condition()):
+            try:
+                app.type_address("http://a/?name=two")
+            finally:
+                self.assertEqual(app.lost_addresses, [{"typed": "http://a/?name=two", "in the field": lost}])
+        return [call.args[0] for call in app.desktop.key.call_args_list]
+
+    def test_an_address_is_typed_once_more_only_when_the_scenario_allows_it(self):
+        self.assertEqual(self.typed_twice("http://a/?name=two"), ["a", "return"])
+        with self.assertRaises(browser.AddressLost):
+            self.typed_twice("http://a/?name=tw")
+
     def test_enter_address_without_verify_allows_empty_field_for_dialog_check(self):
         desktop = mock.Mock()
         app = browser.Browser.__new__(browser.Browser)
@@ -590,6 +610,43 @@ class HelperTests(unittest.TestCase):
             result = Desktop(Path(directory)).call("json-check")
         self.assertEqual(result["list"], ["inf", "-inf", "nan", 1.5])
         self.assertIs(result["nested"][0]["flag"], True)
+
+    def test_parts_of_a_large_tree_are_read_with_few_questions(self):
+        """20 Spaces with 200 tabs each and a page with 5,000 words, all made up in memory."""
+        with tempfile.TemporaryDirectory() as directory:
+            desktop = Desktop(Path(directory))
+            some = desktop.call("parts-check", 20, 200, 100000, "header", "Page 0-")
+            stuck = desktop.call("parts-check", 20, 200, 100, "")
+        found = some["children"][0]["children"]
+        self.assertEqual([node["identifier"] for node in found[:3]], ["header", "row-0-0", "row-0-1"])
+        self.assertTrue(all(node["frame"]["y"] < 31 + 677 for node in found))
+        self.assertTrue(some["whole"])
+        self.assertLess(some["asked"], 1300, "The lists beside the window, the menu bar and the web page cost nothing")
+        self.assertFalse(stuck["whole"])
+        self.assertEqual((stuck["asked"], stuck["unanswered"]), (103, 3))
+
+    def reading(self, *answers, patience=0.0):
+        """What the helper says one after the other. The last answer repeats."""
+        desktop = mock.Mock(spec=Desktop, patience={7: patience})
+        said = iter(answers)
+        last = answers[-1]
+        desktop.call.side_effect = lambda *arguments, **_: next(said, last)
+        return desktop, lambda: Desktop._read(desktop, 7, "parts", 7, "")
+
+    def test_an_app_with_patience_is_read_again_until_it_answered_everything(self):
+        whole = {"whole": True, "children": [1]}
+        desktop, read = self.reading({"answers": False}, {"answers": True}, {"whole": False}, {"answers": True}, whole,
+                                     patience=5)
+        self.assertEqual(read(), whole)
+        self.assertEqual([call.args[0] for call in desktop.call.call_args_list],
+                         ["answers", "answers", "parts", "answers", "parts"])
+
+    def test_half_a_reading_is_never_taken_for_the_whole(self):
+        for patience, answers in ((0, [{"whole": False}]), (0.2, [{"answers": False}]),
+                                  (0.2, [{"answers": True}, {"unanswered": 2}, {"answers": False}])):
+            _, read = self.reading(*answers, patience=patience)
+            with self.assertRaises(DesktopError):
+                read()
 
     def test_modifiers_command_returns_hid_and_combined_lists(self):
         with tempfile.TemporaryDirectory() as directory:

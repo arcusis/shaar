@@ -18,6 +18,14 @@ public struct SessionFile: Sendable {
   /// Reads only the primary file, without falling back or moving anything. For verification.
   public func loadPrimary() throws -> BrowserSession? { try snapshot.loadPrimary() }
 
+  /// Removes the file and the copy before its last save.
+  func remove() throws {
+    let files = FileManager.default
+    for file in [url, snapshot.backupURL] where files.fileExists(atPath: file.path) {
+      try files.removeItem(at: file)
+    }
+  }
+
   public func save(_ session: BrowserSession) throws {
     try snapshot.save(session.withoutBlobTabs())
   }

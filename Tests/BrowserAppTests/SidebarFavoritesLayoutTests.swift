@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import SwiftUI
 import XCTest
 
@@ -291,13 +292,10 @@ private final class MountedFavoritesSidebar {
   }
 
   func waitUntil(_ condition: () -> Bool) async -> Bool {
-    let deadline = Date(timeIntervalSinceNow: 1)
-    while Date() < deadline {
+    await eventually {
       host.layoutSubtreeIfNeeded()
-      if condition() { return true }
-      try? await Task.sleep(for: .milliseconds(10))
+      return condition()
     }
-    return false
   }
 
   func capture(to url: URL) throws {

@@ -19,6 +19,7 @@ import time
 
 HELPER_SOURCE = Path(__file__).with_name("desktop.swift")
 KEYS = {
+    "b": 11, "d": 2,
     "return": 36, "tab": 48, "space": 49, "backspace": 51, "escape": 53, "a": 0, "f": 3, "l": 37, "q": 12, "t": 17,
     "w": 13, "g": 5, "h": 4, "j": 38, "n": 45, "o": 31, "p": 35, "r": 15, "s": 1, "0": 29, "=": 24, "-": 27,
     "end": 119, "down": 125, "2": 19, "i": 34, "`": 50, "comma": 43, "m": 46, "left": 123, "right": 124, "[": 33, "]": 30,
@@ -26,6 +27,7 @@ KEYS = {
 }
 
 Moves = list[tuple[int, int]]
+LATE_KEYS = 50  # ms. The tool used to end this long after the last key, whether macOS had it or not.
 PROMPT_OWNERS = ("UserNotificationCenter", "CoreServicesUIAgent", "universalAccessAuthWarn")
 REFUSALS = ("Don\u2019t Allow", "Don't Allow", "Deny", "Cancel")
 
@@ -94,17 +96,22 @@ def static_text(node: dict) -> str:
 
 
 class Desktop:
+    # Extra seconds for processes that at times answer nothing. A scenario sets a table of its own.
+    patience: dict[int, float] = {}
+
     def __init__(self, build_directory: Path):
         build_directory.mkdir(parents=True, exist_ok=True)
         self.helper = build_directory / "desktop"
         self.lost_clicks: list[dict] = []  # What macOS did not count at first, from the start of the job.
+        self.typing: list[str] = []  # Typing that macOS or the app took late or not at all, from the start of the job.
         subprocess.run(["swiftc", "-O", "-swift-version", "5", "-o", self.helper, HELPER_SOURCE], check=True)
 
     def before_key(self) -> None:
         """Nothing. A case can put its own step here, such as answering a question of macOS."""
 
-    def call(self, *arguments: object):
-        done = subprocess.run([self.helper, *map(str, arguments)], capture_output=True, text=True, timeout=60)
+    def call(self, *arguments: object, timeout: float = 60):
+        done = subprocess.run([self.helper, *map(str, arguments)], capture_output=True, text=True,
+                              timeout=timeout)
         if done.returncode:
             raise DesktopError(f"{arguments[0]}: {done.stderr.strip()}")
         return json.loads(done.stdout) if done.stdout else None
@@ -335,9 +342,15 @@ class Desktop:
         """The same with Command, as for changing the app with Command-Tab."""
         self.call("hold-command", *(KEYS[name] for name in names))
 
-    def type(self, text: str) -> None:
+    def type(self, text: str) -> str:
+        """Says how many letters macOS counted. Fewer than all, or some only late, is also a note for the report."""
         self.before_key()
-        self.call("type", text)
+        counted = self.call("type", text)
+        taken = min(counted["down"], counted["up"])
+        said = f"macOS counted {taken} of {counted['letters']} letters, {counted['ms']} ms after the last was sent"
+        if taken < counted["letters"] or counted["ms"] > LATE_KEYS:
+            self.typing.append(f"{said}: {text!r}")
+        return said
 
     def sounding(self) -> list[dict]:
         """The programs that send sound to a device now, each with its number and its path."""
@@ -355,9 +368,28 @@ class Desktop:
         self.call("place", pid, *(item[key] for item in (frame, target) for key in ("x", "y", "width", "height")))
 
     def tree(self, pid: int, depth: int = 40, include_menu_bar: bool = False) -> dict:
-        if include_menu_bar:
-            return self.call("tree", pid, depth, "menu-bar")
-        return self.call("tree", pid, depth)
+        return self._read(pid, "tree", pid, depth, *["menu-bar"] * include_menu_bar)
+
+    def parts(self, pid: int, *identifiers: str) -> dict:
+        """The app's windows, each with a flat list of the elements whose identifier or label starts in one of these
+        ways. An empty text means all of them.
+
+        Much quicker than the whole tree. Leaves out web pages and what lies beside the window.
+        """
+        return self._read(pid, "parts", pid, *identifiers)
+
+    def _read(self, pid: int, *arguments: object) -> dict:
+        """Reads once. An app with patience has to answer first, and is read again when it stopped in between."""
+        patience = self.patience.get(pid, 0)
+        deadline = time.monotonic() + patience
+        while True:
+            answers = not patience or wait_until(lambda: self.call("answers", pid)["answers"],
+                                                 deadline - time.monotonic(), 0.5)
+            read = self.call(*arguments, timeout=60 + patience) if answers else {"whole": False}
+            if read.get("whole", not patience or not read.get("unanswered")):
+                return read
+            if time.monotonic() >= deadline:
+                raise DesktopError("The app left questions about its elements without an answer")
 
     def sheet(self, pid: int) -> dict | None:
         """The app's open sheet. Reads no web page: one in the macOS web engine cannot answer while its question is

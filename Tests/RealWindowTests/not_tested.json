@@ -240,6 +240,8 @@
     "person": "maintainer",
     "until": "2027-03-31",
     "checks": [
+      "update with much data, first start / macOS asks for the Keychain no more often than with 0.3.4",
+      "update with much data, in use / macOS asks for the Keychain no more often than with 0.3.4",
       "upgrade retention v0.3.4 to candidate / keychain: encrypted cookie survives upgrade to candidate",
       "upgrade retention v0.3.4 to candidate / keychain: no macOS SecurityAgent prompt appears on candidate launch",
       "upgrade retention v0.3.4 to candidate / microphone: macOS does not re-prompt under the upgraded bundle",

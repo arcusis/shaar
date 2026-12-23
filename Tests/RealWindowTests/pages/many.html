@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<!-- Links to as many titled pages as ?count= says. Link n opens "Page open-<n>". Their place follows from the number,
+     because a box for each of them in every report would be too much. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Page links</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 24px; background: rgb(223, 230, 238); font: 11px system-ui; }
+  #links { display: grid; grid-template-columns: repeat(25, 30px); grid-auto-rows: 30px; }
+</style>
+<div id="links"></div>
+<script src="/report.js"></script>
+<script>
+  const count = Number(new URLSearchParams(location.search).get('count'));
+  document.getElementById('links').append(...Array.from({ length: count }, (_, number) => {
+    const link = document.createElement('a');
+    link.href = `/titled.html?name=open-${number}`;
+    link.textContent = number;
+    return link;
+  }));
+</script>
+</html>

@@ -1,0 +1,82 @@
+{
+  "folders": [
+    {
+      "id": "4B693E94-980D-4057-83BD-05D049418750",
+      "isCollapsed": false,
+      "isPinned": true,
+      "name": "Always"
+    }
+  ],
+  "id": "2EECE691-775D-4C71-9989-B049AD455CB3",
+  "name": "Space 03",
+  "profileID": "271EB52D-92EB-4936-9892-0898DA39E540",
+  "selectedTabID": "7BC559DA-BDBA-4F39-A1D7-9D731965CF83",
+  "splits": [
+    {
+      "id": "EE86F486-C782-45C4-93EF-1F340566F4FF",
+      "root": {
+        "axis": "columns",
+        "children": [
+          {
+            "pane": "6E6C418A-95F1-4E44-99D6-FEC296D5AEE3"
+          },
+          {
+            "pane": "7BC559DA-BDBA-4F39-A1D7-9D731965CF83"
+          }
+        ],
+        "weights": [
+          0.4,
+          0.6
+        ]
+      }
+    }
+  ],
+  "symbol": "leaf",
+  "tabs": [
+    {
+      "id": "1AFD318E-B3CA-48AE-87D0-B6A90C5CDCF2",
+      "isPinned": true,
+      "title": "Page s03-t01",
+      "url": "http://127.0.0.1:49168/titled.html?name=s03-t01"
+    },
+    {
+      "id": "AF7D2BA3-B08A-4E9D-B9BF-D95A310CBE2C",
+      "isPinned": true,
+      "title": "Page s03-t02",
+      "url": "http://127.0.0.1:49168/titled.html?name=s03-t02"
+    },
+    {
+      "folderID": "4B693E94-980D-4057-83BD-05D049418750",
+      "id": "E6A5C962-04E2-4A97-9892-AB70C2390795",
+      "isPinned": true,
+      "title": "Page s03-t03",
+      "url": "http://127.0.0.1:49168/titled.html?name=s03-t03"
+    },
+    {
+      "folderID": "4B693E94-980D-4057-83BD-05D049418750",
+      "id": "1B10A6D6-32E6-4BF5-AEED-EFC322BA0782",
+      "isPinned": true,
+      "title": "Page s03-t04",
+      "url": "http://127.0.0.1:49168/titled.html?name=s03-t04"
+    },
+    {
+      "id": "6E6C418A-95F1-4E44-99D6-FEC296D5AEE3",
+      "isPinned": false,
+      "title": "Page s03-t05",
+      "url": "http://127.0.0.1:49168/titled.html?name=s03-t05"
+    },
+    {
+      "id": "7BC559DA-BDBA-4F39-A1D7-9D731965CF83",
+      "isPinned": false,
+      "title": "Page s03-t06",
+      "url": "http://127.0.0.1:49168/titled.html?name=s03-t06"
+    },
+    {
+      "id": "74E05674-1BC3-42BF-9078-6168E01DEEF7",
+      "isPinned": false,
+      "title": "Page s03-t07",
+      "url": "http://127.0.0.1:49168/titled.html?name=s03-t07"
+    }
+  ],
+  "tint": "forest"
+}

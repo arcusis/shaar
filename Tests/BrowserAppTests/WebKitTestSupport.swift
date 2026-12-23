@@ -110,6 +110,30 @@ final class WebKitTabFixture {
   }
 }
 
+/// Gives each profile a lasting store with something in it.
+@MainActor
+func saveWebKitCookies(forProfiles profiles: [UUID]) async throws {
+  let stores = WebKitStores()
+  for id in profiles {
+    let cookie = HTTPCookie(properties: [
+      .name: "session", .value: "1", .domain: "player.example", .path: "/",
+      .expires: Date(timeIntervalSinceNow: 3_600),
+    ])
+    await stores.store(forProfile: id).httpCookieStore.setCookie(try #require(cookie))
+  }
+}
+
+/// WebKit lets go of a store a moment after its last use, so this tries again.
+@MainActor
+func removeDeletedWebKitStores(
+  noting preferences: BrowserPreferencesStore, profileExists: (UUID) -> Bool
+) async throws {
+  for _ in 0..<100 where !preferences.webKit.storesToRemove.isEmpty {
+    await WebKitProfileData().removeDeletedStores(noting: preferences, profileExists: profileExists)
+    try await Task.sleep(for: .milliseconds(50))
+  }
+}
+
 class WebKitTestRuntime: ARCChromiumRuntime {
   nonisolated(unsafe) var opened: [String] = []
   nonisolated(unsafe) var activated: [String] = []

@@ -6,6 +6,7 @@ import AppKit
 import BrowserCore
 import ChromiumBridge
 import Testing
+import WebKit
 
 @testable import ArcusisBrowser
 
@@ -312,6 +313,66 @@ struct WindowCloseQuestionTests {
     fixture.runtime.ask(refused.uuidString)
     #expect(await fixture.reaches { fixture.context.store.leaveQuestions.count == 1 })
   }
+
+  @Test func theProfileOfAPageIsDeletedWithoutAQuestion() async throws {
+    let fixture = try await Fixture(pages: 3)
+    defer { fixture.cleanUp() }
+    let front = fixture.front
+    fixture.runtime.asking = Set(fixture.tabs)
+    fixture.context.store.closeTab(front)
+    #expect(await fixture.reaches { fixture.question == front })
+    let profile = fixture.context.store.session.selectedSpace.profileID
+    await fixture.context.engine.prepareForProfileDeletion(profile)
+    #expect(fixture.question == nil)
+    #expect(!fixture.runtime.replies.contains(false))
+    #expect(Set(fixture.runtime.ended) == Set(fixture.tabs))
+  }
+
+  /// What the macOS web engine saved is no part of the folder that Chromium deletes.
+  @Test func theDataOfTheMacOSWebEngineGoesWithItsProfile() async throws {
+    let fixture = try await Fixture(pages: 1)
+    defer { fixture.cleanUp() }
+    let settings = try #require(fixture.host.settingsController?.state)
+    let deleted = fixture.context.store.session.selectedSpace.profileID
+    let kept = try #require(settings.profiles.first { $0.id != deleted }).id
+    try await saveWebKitCookies(forProfiles: [deleted, kept])
+
+    try await settings.deleteProfile(deleted, movingSpacesTo: kept)
+    #expect(fixture.runtime.deletedProfiles == [deleted.uuidString])
+    try await removeDeletedWebKitStores(noting: fixture.host.preferences) { $0 == kept }
+    let saved = await WKWebsiteDataStore.allDataStoreIdentifiers
+    #expect(!saved.contains(deleted))
+    #expect(saved.contains(kept))
+
+    fixture.host.preferences.updateWebKit { $0.storesToRemove = [kept] }
+    try await removeDeletedWebKitStores(noting: fixture.host.preferences) { _ in false }
+  }
+
+  /// The engine deletes no profile that still has a page or a window.
+  @Test func aMiniWindowDoesNotStopTheDeletionOfItsProfile() async throws {
+    let fixture = try await Fixture(pages: 1)
+    defer { fixture.cleanUp() }
+    fixture.host.perform(.newMiniWindow)
+    let mini = try #require(fixture.host.miniWindows.values.first)
+    mini.store.perform(.open(URL(string: "https://mini.example/")!))
+    let page = try #require(mini.store.session.selectedPage?.tab.id)
+    #expect(await fixture.reaches { fixture.runtime.tabWindows[page.uuidString] != nil })
+    fixture.runtime.asking = [page]
+    let settings = try #require(fixture.host.settingsController?.state)
+    let other = try #require(settings.profiles.first { $0.id != mini.profileID })
+    let deletion = Task {
+      try await settings.deleteProfile(mini.profileID, movingSpacesTo: other.id)
+    }
+    #expect(await fixture.reaches { fixture.runtime.closedWindows == [mini.engine.windowID] })
+    #expect(fixture.runtime.deletedProfiles.isEmpty)
+    fixture.runtime.onWindowClosed?(mini.engine.windowID, false)
+    try await deletion.value
+    #expect(fixture.runtime.deletedProfiles == [mini.profileID.uuidString])
+    #expect(fixture.runtime.pagesAtClose == 0)
+    #expect(fixture.host.miniWindows.isEmpty)
+    #expect(mini.store.leaveQuestions.isEmpty)
+    #expect(!settings.profiles.contains { $0.id == mini.profileID })
+  }
 }
 
 @MainActor
@@ -422,6 +483,7 @@ private final class AskingRuntime: ARCShaarRuntime, @unchecked Sendable {
   var pagesAtClose: Int?
   var replies: [Bool] = []
   var reportsProcessEnd = false
+  var deletedProfiles: [String] = []
   /// Pages that were told to end, once for each time.
   var told: [UUID] = []
   nonisolated(unsafe) var isQuittingNow = false
@@ -429,6 +491,18 @@ private final class AskingRuntime: ARCShaarRuntime, @unchecked Sendable {
 
   override var isQuitting: Bool { isQuittingNow }
   override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
+    completion(nil)
+  }
+  override func profileDataDirectory(forProfileID profileID: String) -> URL? {
+    FileManager.default.temporaryDirectory.appending(path: "window-close-profile-\(profileID)")
+  }
+  @MainActor override func deleteEngineProfileID(
+    _ profileID: String, completion: @escaping @MainActor (Error?) -> Void
+  ) {
+    guard !tabProfiles.values.contains(profileID) else {
+      return completion(CocoaError(.featureUnsupported))
+    }
+    deletedProfiles.append(profileID)
     completion(nil)
   }
   override func createWindowID(_ windowID: String) throws {
@@ -482,6 +556,7 @@ private final class AskingRuntime: ARCShaarRuntime, @unchecked Sendable {
     let question = UUID().uuidString
     questions[question] = tabID
     DispatchQueue.main.async { [self] in
+      guard tabWindows[tabID] != nil else { return }
       onJavaScriptDialogRequest?([
         "schemaVersion": 1, "id": question, "windowID": tabWindows[tabID] ?? "",
         "profileID": tabProfiles[tabID] ?? "", "tabID": tabID, "pageURL": "https://page.example/",

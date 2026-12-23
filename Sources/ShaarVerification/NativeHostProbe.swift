@@ -386,7 +386,7 @@ final class NativeHostProbe {
           profiles: store.session.profiles.filter { bases.map(\.profileID).contains($0.id) },
           spaces: spaces, selectedSpaceID: spaces[0].id))
     }
-    let legacy = try Data(contentsOf: file.legacySessionURL)
+    let legacy = phase == "initial" ? try Data(contentsOf: file.legacySessionURL) : nil
     let manager = try BrowserWorkspaceStore(file: file)
     let host = NativeBrowserHost(
       events: primary.events, workspace: manager, presentation: .hiddenProbe,
@@ -396,7 +396,15 @@ final class NativeHostProbe {
     self.host = host
     host.onClosed = { [weak self] id, quitting in self?.closures[id] = quitting }
     try host.restore()
-    if ProcessInfo.processInfo.environment["SHAAR_SKIP_PROFILE_DELETION"] != "1" {
+    if let legacy {
+      try manager.flushSaves()
+      try expect(
+        try Data(contentsOf: file.legacySessionURL) == legacy,
+        "production host start retains the original legacy session bytes")
+    }
+    let deletesProfiles =
+      ProcessInfo.processInfo.environment["SHAAR_SKIP_PROFILE_DELETION"] != "1"
+    if deletesProfiles {
       checks += try await ProfileDeletionProbe(host: host, fixture: fixture).run()
     }
     if ProcessInfo.processInfo.environment["SHAAR_SKIP_PROFILE_ONBOARDING"] != "1" {
@@ -879,8 +887,8 @@ final class NativeHostProbe {
       manager.workspace.focusedWindowID == secondID && (try file.load()) == manager.workspace,
       "owned focus notifications and geometry persist in the managed snapshot")
     try expect(
-      try Data(contentsOf: file.legacySessionURL) == legacy,
-      "production host path retains the original legacy session bytes")
+      FileManager.default.fileExists(atPath: file.legacySessionURL.path) != deletesProfiles,
+      "only the deletion of a profile removes the legacy session")
     try expect(
       host.contexts.values.allSatisfy { !$0.window.isVisible },
       "production host fixture keeps every native window hidden")

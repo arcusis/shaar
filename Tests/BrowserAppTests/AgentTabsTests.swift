@@ -513,6 +513,21 @@
       #expect(fixture.runtime.closing.isEmpty)
     }
 
+    @Test func noAgentIsAskedAboutThePagesOfADeletedProfile() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let engine = try #require(fixture.host.contexts.values.first).engine
+      _ = try await fixture.use(fixture.behind, by: "Helper")
+      fixture.showDialog("beforeUnload", "Leave?", in: fixture.behind)
+      #expect(fixture.runtime.answers.isEmpty)
+      fixture.runtime.asking = [fixture.behind]
+      await engine.prepareForProfileDeletion(fixture.profile.id)
+      #expect(fixture.runtime.answers.map(\.isAccepted) == [true])
+      fixture.showDialog("beforeUnload", "Leave?", in: fixture.behind)
+      #expect(fixture.runtime.answers.map(\.isAccepted) == [true, true])
+      #expect(fixture.store.sheet == nil)
+    }
+
     @Test func aPageBehindThatNoAgentUsesGetsANoAtOnce() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

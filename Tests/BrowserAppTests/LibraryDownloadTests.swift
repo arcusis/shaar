@@ -714,12 +714,13 @@ struct LibraryDownloadTests {
     try await Task.sleep(for: .milliseconds(settleMilliseconds))
     host.layoutSubtreeIfNeeded()
     var bitmap = try VisualCapture.render(host, to: url)
-    let deadline = ContinuousClock.now.advanced(by: .seconds(8))
-    while let ready, !ready(bitmap), ContinuousClock.now < deadline {
-      try await Task.sleep(for: .milliseconds(25))
-      host.layoutSubtreeIfNeeded()
-      window.displayIfNeeded()
-      bitmap = try VisualCapture.render(host, to: url)
+    if let ready {
+      _ = try await eventually {
+        host.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        bitmap = try VisualCapture.render(host, to: url)
+        return ready(bitmap)
+      }
     }
     return bitmap
   }

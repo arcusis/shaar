@@ -119,8 +119,13 @@ class AgentTabsTests(unittest.TestCase):
         self.case.browser.element.side_effect = lambda name: next(
             (node for node in nodes if node.get("identifier") == name), None)
         self.tool.reply.return_value = STOPPED
+        order = mock.Mock()
+        for name, step in (("click", self.case.browser.click_control), ("wait", scenario.time.sleep),
+                           ("ask", self.tool.reply)):
+            order.attach_mock(step, name)
         scenario.favorite(self.case)
         self.case.desktop.right_click.assert_called_once_with(100, 90)
+        self.assertEqual([step[0] for step in order.mock_calls[-3:]], ["click", "wait", "ask"])
         self.assertEqual(set(self.results().values()), {"pass"})
         nodes[3]["frame"]["y"] = 217
         self.assertIsNone(scenario.favorite_tile(self.case))

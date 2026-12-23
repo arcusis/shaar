@@ -35,14 +35,16 @@ final class BrowserRuntimeEvents {
     didSet { runtime.onDevToolsOpenURLRequest = onDevToolsOpenURLRequest }
   }
   var onNewTabWillAdopt: ((String, String, String?) -> Void)?
+  /// The last report about each tab while a quit runs. Pages that are torn down report too, and that
+  /// must not reach the saved session, so a window gets these only when the quit is cancelled.
+  private var heldChanges: [String: () -> Void] = [:]
+  /// The tab that the engine selected last in each window while a quit runs.
+  private var heldActivations: [String: (tab: String, profile: String)] = [:]
 
   init(runtime: ARCChromiumRuntime) {
     self.runtime = runtime
     runtime.onQuitRequested = { [weak self] in self?.prepareForQuit() }
-    runtime.onQuitCancelled = { [weak self] in
-      self?.router.cancelQuit()
-      self?.onQuitCancelled?()
-    }
+    runtime.onQuitCancelled = { [weak self] in self?.quitCancelled() }
     runtime.onWindowClosed = { [weak self] id, quitting in
       self?.windowClosed(id, quitting: quitting)
     }
@@ -53,16 +55,26 @@ final class BrowserRuntimeEvents {
       for client in self?.router.clients ?? [] { client.onNotice?(message) }
     }
     runtime.onTabChanged = { [weak self] id, address, title, loading, back, forward in
-      guard self?.router.isQuitting == false else { return }
-      self?.tabClient(id)?.onTabChanged?(id, address, title, loading, back, forward)
+      guard let self else { return }
+      let report: () -> Void = { [weak self] in
+        self?.tabClient(id)?.onTabChanged?(id, address, title, loading, back, forward)
+      }
+      if self.router.isQuitting { self.heldChanges[id] = report } else { report() }
     }
     runtime.onTabClosed = { [weak self] id, windowID in
+      self?.forgetHeldReports(of: id)
       self?.router.tabClosed(id, windowID: windowID)
       self?.onTabClosed?(id, windowID)
     }
     runtime.onTabActivated = { [weak self] id, profile in
-      guard self?.router.isQuitting == false else { return }
-      self?.tabClient(id)?.onTabActivated?(id, profile)
+      guard let self else { return }
+      guard !self.router.isQuitting else {
+        if let window = self.runtime.windowID(forTabID: id) {
+          self.heldActivations[window] = (id, profile)
+        }
+        return
+      }
+      self.tabClient(id)?.onTabActivated?(id, profile)
     }
     runtime.onRendererGone = { [weak self] id, profile, status, code in
       self?.tabClient(id)?.onRendererGone?(id, profile, status, code)
@@ -366,6 +378,22 @@ final class BrowserRuntimeEvents {
 
   func historyClearing(profileID: UUID) {
     for client in router.clients { client.onHistoryClearing?(profileID) }
+  }
+
+  /// The windows learn what happened to their tabs while the quit was open.
+  private func quitCancelled() {
+    router.cancelQuit()
+    onQuitCancelled?()
+    let (changes, activations) = (heldChanges.values, heldActivations.values)
+    heldChanges = [:]
+    heldActivations = [:]
+    for report in changes { report() }
+    for (tab, profile) in activations { tabClient(tab)?.onTabActivated?(tab, profile) }
+  }
+
+  private func forgetHeldReports(of tab: String) {
+    heldChanges[tab] = nil
+    heldActivations = heldActivations.filter { $0.value.tab != tab }
   }
 
   private func tabClient(_ id: String) -> BrowserRuntimeClient? {

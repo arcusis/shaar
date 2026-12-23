@@ -445,7 +445,7 @@ class DeletingTests(unittest.TestCase):
     def test_only_the_guarded_helper_deletes(self):
         # Each of these is inside a run's own folder, or behind require_hosted_runner().
         known = {"desktop.py": 2, "appkit_trace.py": 2, "notifications.py": 1, "location_answers.py": 1,
-                 "long_sidebar.py": 1}
+                 "long_sidebar.py": 1, "large_upgrade.py": 3}
         direct = re.compile(r"\brmtree\(|\.unlink\(|\.rmdir\(|\bos\.(remove|unlink)\(|[\"']rm[\"']")
         found = {path.name: len(direct.findall(path.read_text())) for path in SCRIPTS.rglob("*.py")}
         self.assertEqual({name: count for name, count in found.items() if count}, known)

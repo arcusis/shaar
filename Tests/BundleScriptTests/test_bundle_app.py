@@ -48,7 +48,7 @@ class BundleAppTests(unittest.TestCase):
         shutil.copy2(SCRIPT, self.root / "scripts" / "bundle-app.sh")
         for name in (
             "release-config.sh", "release_feed.py", "engine-signing.sh",
-            "check-shipping-harness.py",
+            "check-shipping-harness.py", "stage-engine-framework.sh", "swap-test-engine.sh",
         ):
             shutil.copy2(REPO / "scripts" / name, self.root / "scripts" / name)
         shutil.copy2(REPO / "scripts" / "stage-browser-resources.py", self.root / "scripts")
@@ -197,12 +197,12 @@ class BundleAppTests(unittest.TestCase):
         path.write_text("#!/bin/bash\nset -euo pipefail\n" + body)
         path.chmod(0o755)
 
-    def _run(self, *args, env=None):
+    def _run(self, *args, env=None, script="bundle-app.sh"):
         environment = self.env if env is None else env
         for name in ("codesign", "security"):
             self.assertEqual(Path(shutil.which(name, path=environment["PATH"])), self.tools / name)
         return subprocess.run(
-            ["bash", str(self.root / "scripts" / "bundle-app.sh"), *args],
+            ["bash", str(self.root / "scripts" / script), *args],
             cwd=self.root,
             env=environment,
             capture_output=True,
@@ -903,6 +903,48 @@ class BundleAppTests(unittest.TestCase):
         self.assertTrue(
             (self.root / "build/Shaar Verification.app/Contents/Frameworks/Chromium Framework.framework").is_dir()
         )
+
+    def _files(self, app):
+        """Every file, link and mode of the app."""
+        return {str(path.relative_to(app)): (path.lstat().st_mode, os.readlink(path) if path.is_symlink()
+                                             else path.read_bytes() if path.is_file() else None)
+                for path in app.rglob("*")}
+
+    def test_swapped_test_engine_gives_the_same_bundle_without_a_swift_build(self):
+        self._bundle_the_tool()
+        app = self.root / "build/Shaar Verification.app"
+        library = self.framework / "Versions/Current/Libraries/libengine.dylib"
+        built = self._run("--with-engine", "--verification", env={**self.env, "SHAAR_TEST_SHAAR_ENGINE": "1"})
+        self.assertEqual(built.returncode, 0, built.stderr)
+        expected = self._files(app)
+
+        library.write_text("shipping library")
+        leftover = self.framework / "Versions/Current/Libraries/only-in-the-shipping-engine.dylib"
+        leftover.write_text("shipping library")
+        self.assertEqual(self._run("--with-engine", "--verification").returncode, 0)
+        self.assertNotEqual(self._files(app), expected)
+
+        library.write_text("stub library")
+        leftover.unlink()
+        self.log.unlink()
+        swapped = self._run(script="swap-test-engine.sh")
+        self.assertEqual(swapped.returncode, 0, swapped.stderr)
+        self.assertEqual(self._files(app), expected)
+        log = self._log()
+        self.assertIn("fetch-shaar-test-engine\n", log)
+        self.assertNotIn("swift build", log)
+        framework = "codesign --force --timestamp=none --sign - build/Shaar Verification.app/Contents/Frameworks/" \
+                    "Chromium Framework.framework\n"
+        whole = "codesign --force --timestamp=none --sign - build/Shaar Verification.app\n"
+        checked = "codesign --verify --deep --strict build/Shaar Verification.app\n"
+        self.assertLess(log.index(framework), log.index(whole))
+        self.assertLess(log.index(whole), log.index(checked))
+
+    def test_test_engine_is_not_swapped_into_a_missing_bundle(self):
+        result = self._run(script="swap-test-engine.sh")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no verification bundle with an engine", result.stderr)
+        self.assertEqual(self._log(), "")
 
     def test_verification_requires_engine_and_never_carries_updates(self):
         for args in (("--verification",), ("--with-engine", "--with-updates", "--verification")):

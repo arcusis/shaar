@@ -2713,6 +2713,24 @@ class EngineTransferTests(unittest.TestCase):
             self.assertFalse((evidence / "bundle.json").exists())
             self.assertFalse((evidence / "verification.tar.gz").exists())
 
+    def test_first_tab_check_swaps_the_engine_of_the_shared_bundle_or_builds_its_own(self):
+        for shared, name in ((True, "swap-test-engine"), (False, "verification-build")):
+            checks = SimpleNamespace(run=Mock(return_value=0))
+            with (self.subTest(shared=shared), patch.object(STAGES, "require_hosted_mac"),
+                  patch.object(STAGES, "take_shared_verification_bundle", return_value=shared)):
+                STAGES.prepare_shaar_engine_bundle(checks)
+                [call] = checks.run.call_args_list
+                self.assertEqual(call.args[0], name)
+        self.assertEqual(call.kwargs["env"]["SHAAR_TEST_SHAAR_ENGINE"], "1")
+        workflow = (ROOT / ".github/workflows/source-checks.yml").read_text()
+        job = workflow.split("\n  shaar-engine-simulation:\n", 1)[1].split("\n\n  ", 1)[0]
+        self.assertIn("needs: [plan, engine-bundle]", job)
+        self.assertIn("if: ${{ !cancelled() && needs.plan.outputs.full == 'true' && "
+                      "needs.engine-bundle.result != 'cancelled' }}", job)
+        download = job.split("- name: Download shared exact-source verification bundle", 1)[1]
+        self.assertIn("continue-on-error: true", download.split("- name:", 1)[0])
+        self.assertIn("ci-stage.py shaar-engine-simulation", download)
+
     def test_normal_browsing_continues_when_shared_bundle_artifact_download_fails(self):
         workflow = (ROOT / ".github/workflows/source-checks.yml").read_text()
         basic_browsing = workflow.split("  basic-browsing:\n", 1)[1].split("\n  coverage:\n", 1)[0]

@@ -2,28 +2,40 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""How long a window takes to close when no page asks, with one open page, with 100 and with 300.
+"""How long a window takes to close, and a quit to ask, with one open page, with 100 and with 300.
 
-It measures and sets no limit. Compare the times of two builds from the same kind of runner. Every page says when it
-ends, so the times also tell the end of the pages from what the app does afterwards.
+Closing a window has no limit here. Compare the times of two builds from the same kind of runner. Every page says when
+it ends, so the times also tell the end of the pages from what the app does afterwards.
+
+A quit asks every page first. The app ends itself after 3.5 seconds in which nothing happens, so the question of the
+last page has to come before that, or its text would be gone.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 import time
+from urllib.parse import quote
 
 from browser import Browser, BrowserError
 from desktop import wait_until
 from evidence import Evidence
+from scenarios.close_window_question import QUESTION, STAY, TEXT, has_text, write
+from scenarios.dialogs import PromptCase
 from site_server import Site
 from steps import Case, run_cases, with_new_profile
-from tabs import open_page
+from tabs import comes_on_screen, open_page
 
 
 SHORT_ROUNDS, MANY = 5, (100, 300)
 LINKS = "links"
 COLUMNS, CELL = 25, 30  # As in many.html.
+ASKS = "asks"
+TITLED = "/titled.html?"
+# The pages of each quit, and how many milliseconds each of the others thinks when it is asked. With 300 pages the page
+# with the text is then reached long after 3.5 seconds, on a fast Mac too.
+QUITS = {1: 0, 100: 1, 300: 30}
+AFTER_CANCEL = 5  # Longer than the time after which a quit without progress ends the app.
 TRIES = 3  # A click can get lost while the app is busy with the pages before.
 
 
@@ -33,9 +45,9 @@ def open_pages(site: Site) -> set[str]:
     return {page for page, when in loaded.items() if ended.get(page, 0) < when}
 
 
-def open_many(case: Case, count: int) -> None:
+def open_many(case: Case, count: int, kind: str = TITLED) -> None:
     """One page in front with a link to each of the others. A Command-click opens one behind, without waiting for it."""
-    open_page(case, f"/many.html?name={LINKS}&count={count - 1}", LINKS, "l")
+    open_page(case, f"/many.html?name={LINKS}&count={count - 1}&link={quote(kind, safe='')}", LINKS, "l")
     links = case.browser.box(LINKS, "links")
     wanted = {f"open-{number}": number for number in range(count - 1)}
     for _ in range(TRIES):
@@ -84,6 +96,98 @@ def many_pages(count: int) -> Callable[[Case], None]:
     return action
 
 
+# Command-Q
+
+def go_to_other_space(case: PromptCase) -> None:
+    """A new profile has two Spaces. The last one comes before the first."""
+    case.desktop.key("[", "ctrl+alt")
+    time.sleep(1)
+
+
+def open_page_that_asks(case: PromptCase) -> None:
+    """The last page of all, with text, in the other Space. Then the Space of the others is in front again.
+
+    The other Space has a profile of its own. Chromium asks the pages of the profile that was used first before those
+    of the next one. Within a profile the order is chance.
+    """
+    go_to_other_space(case)
+    open_page(case, f"/leave.html?name={ASKS}&title=Page%20{ASKS}", ASKS, "l")
+    write(case, ASKS)
+    go_to_other_space(case)
+    if not wait_until(lambda: (case.site.state(ASKS) or {}).get("hidden"), 10):
+        raise BrowserError("The page that asks did not go behind")
+
+
+def question_time(case: PromptCase) -> dict:
+    """Seconds from Command-Q until a sheet is on screen, or None when the app ends without one or does nothing.
+
+    The sheet is a window of its own. A look at the elements of the app would hold it up. Every page also says when it
+    was told, which is before its question.
+    """
+    before = {item["id"] for item in case.browser.windows()}
+
+    def outcome() -> str | None:
+        if any(item["id"] not in before and item["layer"] == 0 for item in case.browser.windows()):
+            return "asks"
+        return None if case.browser.running() else "ended"
+
+    case.browser.bring_to_front()
+    started = time.monotonic()
+    case.desktop.key("q", "cmd")
+    found = wait_until(outcome, 60, 0.02) or "does nothing"
+    seconds = round(time.monotonic() - started, 2)
+    told = {page: round(when - started, 2) for page, when in case.site.latest("beforeunload", since=started).items()}
+    return {"question": seconds if found == "asks" else None, "app": found, "ended after": seconds if found == "ended"
+            else None, "pages told": len(told), "first page": min(told.values(), default=None),
+            "page with the text": told.get(ASKS)}
+
+
+def require_last(count: int, taken: dict) -> None:
+    """The time says nothing when the page with the text did not have to wait for the others."""
+    if taken["question"] is not None and taken["pages told"] <= count // 2:
+        raise BrowserError(f"The question came after only {taken['pages told']} of {count} pages were told")
+
+
+def quit_and_cancel(count: int, thinks: int) -> Callable[[PromptCase], None]:
+    def action(case: PromptCase) -> None:
+        if count > 1:  # The others hear that they are to end, and do not ask.
+            open_many(case, count - 1, f"/leave.html?wait={thinks}&")
+        open_page_that_asks(case)
+        if len(open_pages(case.site)) != count:
+            raise BrowserError(f"{len(open_pages(case.site))} of {count} pages are open")
+        case.look("before")
+        taken = question_time(case)
+        case.save("quit.json", taken)
+        case.look("question")
+        require_last(count, taken)
+        if case.check("the question comes before the app ends", taken["question"] is not None, taken):
+            check_cancel(case)
+        case.browser.stop()
+    return action
+
+
+def check_cancel(case: PromptCase) -> None:
+    if not case.check("the page with the text asks whether to leave", case.wait_sheet(QUESTION, 60)):
+        return
+    time.sleep(0.6)  # The sheet takes no yes in its first half second.
+    cancelled = case.press(STAY)
+    time.sleep(AFTER_CANCEL)
+    case.look("stayed")
+    if not case.check("the app still runs after Cancel", case.browser.running()):
+        return
+    ended = sorted(case.site.latest("pagehide", since=cancelled))
+    case.check("no page ends after Cancel", not ended, ended)
+    # It asked from behind, and its question names only the site.
+    if not case.check("the page that asks is in front", comes_on_screen(case, ASKS)):
+        go_to_other_space(case)
+    found = has_text(case, ASKS, behind_a_tab=False)
+    case.check("the page that asks has its text", found == TEXT, found)
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
+    # First, because each of these cases forgets the reports of its pages at its end.
+    quits = {f"Command-Q with {count} open page{'s' if count > 1 else ''}":
+             with_new_profile(quit_and_cancel(count, thinks)) for count, thinks in QUITS.items()}
+    run_cases(browser, evidence, quits, PromptCase)
     run_cases(browser, evidence, {"one open page": with_new_profile(one_page)}
               | {f"{count} open pages": with_new_profile(many_pages(count)) for count in MANY})

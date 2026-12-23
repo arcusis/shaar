@@ -219,6 +219,72 @@ struct WindowCloseQuestionTests {
     #expect(fixture.front == front)
   }
 
+  /// The question names only the site, so the user has to see which page asks.
+  @Test(arguments: [false, true])
+  func theQuestionOfAQuitBringsItsPageToTheFront(leave: Bool) async throws {
+    let fixture = try await Fixture(pages: 2)
+    defer { fixture.cleanUp() }
+    let (store, runtime, front) = (fixture.context.store, fixture.runtime, fixture.front)
+    let (space, other) = (store.session.selectedSpaceID, try #require(store.session.spaces.last).id)
+    #expect(space != other)
+    store.perform(.space(other))
+    store.perform(.open(URL(string: "https://asks.example/")!))
+    let asks = fixture.front
+    #expect(await fixture.reaches { runtime.tabWindows[asks.uuidString] != nil })
+    store.perform(.space(space))
+    #expect(fixture.front == front)
+
+    runtime.isQuittingNow = true
+    runtime.onQuitRequested?()
+    runtime.ask(asks.uuidString)
+    #expect(await fixture.reaches { fixture.question == asks })
+    await fixture.settle()
+    #expect(fixture.front == asks && store.session.selectedSpaceID == other)
+    #expect(runtime.activated.last == asks.uuidString)
+
+    fixture.answer(leave: leave)
+    if leave {
+      runtime.onWindowClosed?(fixture.context.nativeID, true)
+    } else {
+      runtime.isQuittingNow = false
+      runtime.onQuitCancelled?()
+    }
+    await fixture.settle()
+    #expect(fixture.front == (leave ? front : asks))
+  }
+
+  /// A page of the macOS web engine is no page of Chromium, which shows the one that asks.
+  @Test(arguments: [false, true])
+  func theQuestionOfAQuitComesOverAPageOfTheMacOSWebEngine(leave: Bool) async throws {
+    let fixture = try await Fixture(pages: 1)
+    defer { fixture.cleanUp() }
+    let (store, runtime, asks) = (fixture.context.store, fixture.runtime, fixture.front)
+    let view = try fixture.openWebKitPage()
+    let front = fixture.front
+    await fixture.settle()
+    #expect(front != asks && fixture.context.engine.liveTabs == [asks])
+    runtime.activated = []
+
+    runtime.isQuittingNow = true
+    runtime.onQuitRequested?()
+    runtime.ask(asks.uuidString)
+    #expect(await fixture.reaches { fixture.question == asks })
+    await fixture.settle()
+    #expect(fixture.front == asks && runtime.activated == [asks.uuidString])
+
+    fixture.answer(leave: leave)
+    if leave {
+      runtime.onWindowClosed?(fixture.context.nativeID, true)
+    } else {
+      runtime.isQuittingNow = false
+      runtime.onQuitCancelled?()
+    }
+    await fixture.settle()
+    #expect(fixture.front == (leave ? front : asks))
+    #expect((view.emptied == 1) == leave)
+    #expect(store.session.page(forTabID: front) != nil)
+  }
+
   /// The user closes the tab of a page that takes long. The window waits only for the others.
   @Test(arguments: [true, false])
   func aTabThatIsClosedMeanwhileDoesNotHoldTheWindow(inFront: Bool) async throws {
@@ -408,6 +474,20 @@ private final class Fixture {
     #expect(context.engine.liveTabs == Set(tabs) && tabs.count == pages)
   }
 
+  /// Opens a tab in front whose page WebKit has.
+  func openWebKitPage() throws -> FullscreenView {
+    let address = try #require(URL(string: "https://player.example/"))
+    let opened = context.store.session.open(address)
+    let tab = try #require(opened)
+    let view = FullscreenView(state: .notInFullscreen)
+    context.engine.webKitTabs.add(
+      WebKitPage(
+        tabID: tab, profileID: context.store.session.selectedSpace.profileID, address: address,
+        view: view))
+    context.store.save()
+    return view
+  }
+
   var front: UUID { context.store.session.selectedPage!.tab.id }
   var profile: String { context.store.session.selectedSpace.profileID.uuidString }
   var sessionTabs: [UUID] { context.store.session.selectedSpace.tabs.map(\.id) }
@@ -527,7 +607,8 @@ private final class AskingRuntime: ARCShaarRuntime, @unchecked Sendable {
   }
   override func windowID(forTabID tabID: String) -> String? { tabWindows[tabID] }
   override func profileID(forTabID tabID: String) -> String? { tabProfiles[tabID] }
-  override func activateTabID(_ tabID: String) {}
+  var activated: [String] = []
+  override func activateTabID(_ tabID: String) { activated.append(tabID) }
 
   override func openTabID(
     _ tabID: String, profileID: String, windowID: String, url: String

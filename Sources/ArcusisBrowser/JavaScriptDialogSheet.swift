@@ -175,7 +175,9 @@ struct JavaScriptDialogSheet: View {
       ? ShellL10n.string("Leave") : ShellL10n.string("OK")
   }
 
-  private func resolve(accepted: Bool) {
+  func resolve(accepted: Bool) {
+    // Return can be meant for the text that somebody was just typing.
+    guard !accepted || request.kind != .beforeUnload || store.consentTakesYes else { return }
     store.resolveJavaScriptDialog(
       request.id, accepted: accepted,
       input: request.kind == .prompt && accepted ? input : nil)

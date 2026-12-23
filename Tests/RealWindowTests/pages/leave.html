@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!-- Asks before it closes while its field holds text, as a page with unsaved changes does. A click into the field
-     reports what it holds. ?title= gives the tab a name of its own. -->
+     reports what it holds. ?title= gives the tab a name of its own, and ?wait= lets it think that many milliseconds
+     before it closes, also when it has nothing to ask. -->
 <html lang="en">
 <meta charset="utf-8">
 <title>Unsaved page</title>
@@ -10,13 +11,20 @@
 <input id="draft" aria-label="Draft">
 <script src="/report.js"></script>
 <script>
-document.title = new URLSearchParams(location.search).get('title') || document.title;
+const wishes = new URLSearchParams(location.search);
+document.title = wishes.get('title') || document.title;
 const draft = document.querySelector('#draft');
 draft.addEventListener('click', () => report('text', { value: draft.value }));
-const ask = event => { report('beforeunload'); event.preventDefault(); };
+const wait = Number(wishes.get('wait'));
+const ask = event => {
+  report('beforeunload');
+  for (const end = performance.now() + wait; performance.now() < end;);
+  if (draft.value) event.preventDefault();
+};
+if (wait) addEventListener('beforeunload', ask);
 draft.addEventListener('input', () => {
   report('draft', { value: draft.value });
-  if (draft.value) addEventListener('beforeunload', ask); else removeEventListener('beforeunload', ask);
+  if (draft.value || wait) addEventListener('beforeunload', ask); else removeEventListener('beforeunload', ask);
 });
 </script>
 </html>

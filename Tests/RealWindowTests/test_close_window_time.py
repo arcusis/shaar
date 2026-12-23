@@ -23,7 +23,8 @@ from site_server import Site
 from steps import Case
 
 WINDOW, OTHER = 7, 8
-PAGE = (Path(__file__).parent / "pages/many.html").read_text(encoding="utf-8")
+PAGES = Path(__file__).parent / "pages"
+PAGE = (PAGES / "many.html").read_text(encoding="utf-8")
 
 
 class CloseWindowTimeTests(unittest.TestCase):
@@ -80,7 +81,8 @@ class CloseWindowTimeTests(unittest.TestCase):
 
     def test_the_page_has_its_links_where_they_are_clicked(self):
         self.assertIn(f"repeat({scenario.COLUMNS}, {scenario.CELL}px); grid-auto-rows: {scenario.CELL}px", PAGE)
-        self.assertTrue(re.search(r"titled\.html\?name=open-\$\{number\}", PAGE))
+        self.assertIn(f"wishes.get('link') || '{scenario.TITLED}'", PAGE)
+        self.assertIn("link.href = `${target}name=open-${number}`", PAGE)
 
     def test_the_time_ends_when_this_window_is_gone(self):
         self.browser.windows.side_effect = [[{"id": WINDOW}, {"id": OTHER}], [{"id": WINDOW}], [{"id": OTHER}]]
@@ -109,6 +111,152 @@ class CloseWindowTimeTests(unittest.TestCase):
         self.assertFalse(self.passes(scenario.one_page, *times[1:], None))
         self.assertTrue(self.passes(scenario.many_pages(100), 900))
         self.assertFalse(self.passes(scenario.many_pages(100), None))
+
+
+class QuitTests(unittest.TestCase):
+    """An app with a page that asks, and what it does after Command-Q and after Cancel."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.site = Site()
+        self.addCleanup(self.site.server_close)
+        self.addCleanup(self.site.shutdown)
+        self.browser = mock.Mock(desktop=fake_desktop(), site=self.site)
+        self.browser.running.return_value = 1
+        self.shown = [{"id": WINDOW, "layer": 0}]
+        self.browser.windows.side_effect = lambda: list(self.shown)
+        self.case = scenario.PromptCase(self.browser, evidence.Evidence(Path(directory.name)), "case")
+        self.case.look = self.case.save = mock.Mock()
+        self.results = {}
+        self.case.check = lambda name, passed, detail="": self.results.setdefault(name, bool(passed))
+        self.case.wait_sheet = mock.Mock(return_value={"role": "AXSheet"})
+        self.case.press = mock.Mock(side_effect=lambda _: time.monotonic())
+
+    def report(self, page, event, **state):
+        self.site.receive({"page": page, "event": event, "state": state})
+
+    def after_command_q(self, action):
+        known = self.browser.desktop.key.side_effect
+
+        def key(name, modifiers=""):
+            known(name, modifiers)
+            if (name, modifiers) == ("q", "cmd"):
+                action()
+        self.browser.desktop.key.side_effect = key
+
+    def ask(self):
+        self.report("open-0", "beforeunload")
+        self.report(scenario.ASKS, "beforeunload")
+        self.shown.append({"id": OTHER, "layer": 0})
+
+    def end(self):
+        self.shown.clear()
+        self.browser.running.return_value = 0
+
+    def test_the_time_ends_with_the_sheet(self):
+        self.after_command_q(self.ask)
+        taken = scenario.question_time(self.case)
+        self.assertEqual((taken["app"], taken["ended after"], taken["pages told"]), ("asks", None, 2))
+        self.assertGreaterEqual(taken["question"], taken["page with the text"])
+
+    def test_an_app_that_ends_has_not_asked(self):
+        self.after_command_q(self.end)
+        taken = scenario.question_time(self.case)
+        self.assertEqual((taken["app"], taken["question"], taken["pages told"]), ("ended", None, 0))
+        self.assertIsNotNone(taken["ended after"])
+
+    def test_a_tooltip_is_no_question(self):
+        self.after_command_q(lambda: self.shown.append({"id": OTHER, "layer": 101}))
+        with mock.patch.object(scenario, "wait_until", side_effect=lambda condition, *_: condition()):
+            self.assertEqual(scenario.question_time(self.case)["app"], "does nothing")
+
+    def failed(self, after_quit, count=2, after_cancel=lambda: None, text=scenario.TEXT, in_front=True):
+        self.after_command_q(after_quit)
+
+        def open_many(case, others, kind):
+            self.assertEqual((others, kind), (count - 1, "/leave.html?wait=20&"))
+            for number in range(others):
+                self.report(f"open-{number}", "load")
+
+        def press(_):
+            pressed = time.monotonic()
+            after_cancel()
+            return pressed
+
+        self.case.press.side_effect = press
+        with mock.patch.multiple(scenario, open_many=open_many, comes_on_screen=lambda *_: in_front,
+                                 open_page_that_asks=lambda case: self.report(scenario.ASKS, "load"),
+                                 has_text=lambda *_, **__: text, AFTER_CANCEL=0), \
+                mock.patch.object(scenario.time, "sleep"):
+            scenario.quit_and_cancel(count, 20)(self.case)
+        self.browser.stop.assert_called_once_with()
+        return [name for name, passed in self.results.items() if not passed]
+
+    def test_a_quit_that_asks_and_is_cancelled_passes(self):
+        self.assertEqual(self.failed(self.ask), [])
+        self.case.press.assert_called_once_with(scenario.STAY)
+        self.assertEqual(len(self.results), 6)
+
+    def test_one_page_is_the_control(self):
+        self.assertEqual(self.failed(self.ask, count=1), [])
+
+    def test_an_app_that_is_gone_without_a_question_fails(self):
+        self.assertEqual(self.failed(self.end), ["the question comes before the app ends"])
+        self.case.press.assert_not_called()
+
+    def test_an_app_that_ends_after_cancel_fails(self):
+        self.assertEqual(self.failed(self.ask, after_cancel=self.end), ["the app still runs after Cancel"])
+
+    def test_a_page_that_ends_after_cancel_fails(self):
+        self.assertEqual(self.failed(self.ask, after_cancel=lambda: self.report("open-0", "pagehide")),
+                         ["no page ends after Cancel"])
+
+    def test_lost_text_fails(self):
+        self.assertEqual(self.failed(self.ask, text=""), ["the page that asks has its text"])
+
+    def test_a_page_that_asks_from_behind_fails_and_its_text_is_still_looked_for(self):
+        self.assertEqual(self.failed(self.ask, in_front=False), ["the page that asks is in front"])
+        self.assertIn("the page that asks has its text", self.results)
+
+    def test_a_sheet_without_the_question_fails(self):
+        self.case.wait_sheet.return_value = None
+        self.assertEqual(self.failed(self.ask), ["the page with the text asks whether to leave"])
+
+    def test_the_page_that_asks_is_the_last_one_and_in_the_other_space(self):
+        def steps(hidden):
+            order = mock.Mock()
+            order.attach_mock(self.browser.desktop.key, "key")
+            self.site.state = lambda page: {"hidden": hidden}
+            with mock.patch.multiple(scenario, open_page=order.open_page, write=order.write), \
+                    mock.patch.object(scenario.time, "sleep"), \
+                    mock.patch.object(scenario, "wait_until", side_effect=lambda condition, *_: condition()):
+                scenario.open_page_that_asks(self.case)
+            return [call[0] if call[0] != "key" else call.args[0] for call in order.mock_calls]
+        self.assertEqual(steps(True), ["[", "open_page", "write", "["])
+        with self.assertRaises(BrowserError):
+            steps(False)
+
+    def test_pages_that_are_missing_stop_the_case(self):
+        with mock.patch.multiple(scenario, open_many=mock.Mock(), open_page_that_asks=mock.Mock()), \
+                self.assertRaisesRegex(BrowserError, "0 of 100"):
+            scenario.quit_and_cancel(100, 1)(self.case)
+
+    def test_a_question_that_did_not_wait_for_the_other_pages_stops_the_case(self):
+        with self.assertRaisesRegex(BrowserError, "only 2 of 300 pages"):
+            self.failed(self.ask, count=300)
+        self.assertEqual(self.results, {})
+
+    def test_the_other_pages_hear_that_they_are_to_end_and_ask_only_with_text(self):
+        page = (PAGES / "leave.html").read_text(encoding="utf-8")
+        self.assertIn("const wait = Number(wishes.get('wait'));", page)
+        self.assertIn("if (wait) addEventListener('beforeunload', ask);", page)
+        self.assertIn("if (draft.value) event.preventDefault();", page)
+
+    def test_the_old_app_is_too_late_with_300_pages(self):
+        """0.3.4 ends itself 3.5 seconds after Command-Q. The case needs more than half of its pages to be told."""
+        self.assertGreater(300 // 2 * scenario.QUITS[300], 3_500)
+        self.assertLess(300 * scenario.QUITS[300], 30_000)  # The most that the new app gives its pages.
 
 
 if __name__ == "__main__":

@@ -70,6 +70,21 @@
       #expect(await answer.error?.code == .notRunning)
     }
 
+    @Test func whoWaitsAtTheEndIsToldTheReason() async throws {
+      let (events, news) = AsyncStream<Void>.makeStream()
+      let server = try #require(
+        AgentServer(path: path) { _ in
+          news.yield()
+          try? await Task.sleep(for: .seconds(600))
+          return AgentResponse(.null)
+        })
+      async let answer = ShaarConnection(path: path).answer(AgentRequest(.wait))
+      var iterator = events.makeAsyncIterator()
+      _ = await iterator.next()
+      server.stop(because: .isSwitchedOff)
+      #expect(await answer.error == .isSwitchedOff)
+    }
+
     @Test func theNextOneCanListenAtOnce() throws {
       for _ in 0..<50 {
         let server = try #require(AgentServer(path: path) { _ in AgentResponse(.null) })

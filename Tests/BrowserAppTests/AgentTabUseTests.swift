@@ -123,6 +123,20 @@
       #expect(use.names.isEmpty && use.stopped.isEmpty)
     }
 
+    @Test(arguments: [AgentErrorCode.stoppedByUser, .switchedOff])
+    func whatIsDoneInTheSameMomentAsTheEndSaysWhyItEnded(_ code: AgentErrorCode) async {
+      let use = AgentTabUse()
+      let watch = Task {
+        try await use.watch(in: tab, by: nil) {
+          if code == .stoppedByUser { use.stop(tab) } else { use.endAll() }
+          return "nothing was found"
+        }
+      }
+      let result = await watch.result
+      let error = #expect(throws: AgentError.self) { try result.get() }
+      #expect(error?.code == code)
+    }
+
     @Test func namesTheAgentOnTheSign() {
       #expect(AgentTabSign.text(name: "Helper").contains("Helper"))
       #expect(AgentTabSign.text(name: "") == ShellL10n.string("An AI agent is using this tab"))

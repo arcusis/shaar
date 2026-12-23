@@ -38,12 +38,13 @@
 
     deinit { stop() }
 
-    /// Ends all work at once, also what waits for its turn. Nobody gets an answer any more.
-    func stop() {
+    /// Ends all work at once, also what waits for its turn. Who still waits for an answer is only
+    /// told the reason.
+    func stop(because reason: AgentError? = nil) {
       // Only once: after that the place may belong to the next one.
       guard !callers.isCancelled else { return }
       callers.cancel()
-      calls.endAll()
+      calls.endAll(because: reason)
       // The system may close it later. The next one would take it for another copy of Shaar.
       unlink(path)
     }
@@ -53,6 +54,7 @@
   private final class AgentCalls: Sendable {
     private struct State {
       var isOver = false
+      var reason: AgentError?
       var last = 0
       var connections: [Int: AgentSocket] = [:]
     }
@@ -60,6 +62,7 @@
     private let state = Mutex(State())
 
     var isOver: Bool { state.withLock(\.isOver) }
+    var reason: AgentError? { state.withLock(\.reason) }
 
     /// `nil` if AI control has just been switched off.
     func add(_ connection: AgentSocket) -> Int? {
@@ -77,10 +80,11 @@
       state.withLock { $0.connections.removeValue(forKey: number)?.close() }
     }
 
-    func endAll() {
+    func endAll(because reason: AgentError?) {
       state.withLock { state in
         state.isOver = true
-        for connection in state.connections.values { connection.hangUp() }
+        state.reason = reason
+        for connection in state.connections.values { connection.stopReading() }
       }
     }
   }
@@ -100,7 +104,10 @@
       guard let number = calls.add(connection) else { return connection.close() }
       queue.async {
         // A line can still be there after the end.
-        guard let line = connection.readLine(), !calls.isOver else { return calls.close(number) }
+        guard let line = connection.readLine(), !calls.isOver else {
+          sayWhyItIsOver()
+          return calls.close(number)
+        }
         work(on: line, number, answer)
       }
     }
@@ -113,6 +120,7 @@
         fileDescriptor: connection.descriptor, queue: queue)
       hangUp.setEventHandler {
         work.cancel()
+        sayWhyItIsOver()
         hangUp.cancel()
       }
       hangUp.setCancelHandler { calls.close(number) }
@@ -125,6 +133,11 @@
           hangUp.cancel()
         }
       }
+    }
+
+    /// Only on the queue of this call, so that it never gets into an answer.
+    private func sayWhyItIsOver() {
+      if let reason = calls.reason { _ = connection.send(AgentResponse(reason)) }
     }
 
     private static func reply(

@@ -22,14 +22,15 @@ public struct AgentSocket: Sendable {
 
   public let descriptor: Int32
 
-  /// Takes over a connection that is open already. `nil` if it is from another user.
+  /// Takes over a connection that is open already. `nil` if it is from another user, or if the
+  /// other end has gone: the system does not set the option then, and a word to it would end Shaar.
   public init?(connected descriptor: Int32) {
     var user = uid_t.max
     var group = gid_t.max
     guard getpeereid(descriptor, &user, &group) == 0, user == geteuid() else { return nil }
     var isOn: Int32 = 1
-    setsockopt(
-      descriptor, SOL_SOCKET, SO_NOSIGPIPE, &isOn, socklen_t(MemoryLayout<Int32>.size))
+    let size = socklen_t(MemoryLayout<Int32>.size)
+    guard setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &isOn, size) == 0 else { return nil }
     self.descriptor = descriptor
   }
 
@@ -123,6 +124,9 @@ public struct AgentSocket: Sendable {
 
   /// Wakes whoever waits for a line.
   public func hangUp() { shutdown(descriptor, SHUT_RDWR) }
+
+  /// Does the same, but the other end can still be told something.
+  public func stopReading() { shutdown(descriptor, SHUT_RD) }
 
   public func close() { Darwin.close(descriptor) }
 }

@@ -93,15 +93,14 @@
         // Without a name the user ended this.
         if names[tab] != nil { mark(tab, by: agent) }
       }
-      do {
-        return try await withTaskCancellationHandler {
-          try await task.value
-        } onCancel: {
-          task.cancel()
-        }
-      } catch {
-        throw work[tab]?[id]?.reason ?? error
+      let result = await withTaskCancellationHandler {
+        await task.result
+      } onCancel: {
+        task.cancel()
       }
+      // The work may be done in the same moment, such as a wait whose recording ends with it.
+      if let reason = work[tab]?[id]?.reason { throw reason }
+      return try result.get()
     }
 
     /// Knows during the work that an agent closes these tabs and not the user.
@@ -173,10 +172,10 @@
       if !stopped.isSubset(of: open) { stopped.formIntersection(open) }
     }
 
-    /// Called when AI control is switched off.
-    func endAll() {
+    /// Called when AI control goes off or Shaar quits.
+    func endAll(for reason: AgentError = .isSwitchedOff) {
       for tab in Set(names.keys).union(work.keys) {
-        end(tab, for: AgentError(.switchedOff, "The user switched AI control off."))
+        end(tab, for: reason)
         forget(tab)
       }
       stopped = []

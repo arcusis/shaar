@@ -40,6 +40,19 @@ extension BrowserEngine {
     #endif
   }
 
+  /// The user has confirmed that everything of this profile goes, so no agent is asked either.
+  func leavePagesOfAgents(inProfile profileID: UUID) {
+    #if !SHAAR_APPSTORE
+      let asking = liveTabs.filter {
+        let question = AgentTabUse.shared.hiddenDialog(in: $0)
+        return question?.kind == .beforeUnload && question?.profileID == profileID
+      }
+      for tab in asking {
+        _ = AgentTabUse.shared.answerDialog(in: tab, accepting: true, text: nil)
+      }
+    #endif
+  }
+
   /// Whether a page of the closing window asks the agent that works there.
   var agentIsAskedToLeave: Bool {
     #if SHAAR_APPSTORE

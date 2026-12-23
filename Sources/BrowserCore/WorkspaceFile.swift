@@ -205,6 +205,47 @@ public struct WorkspaceFile: Sendable {
     }
   }
 
+  /// Takes something out of every rolling backup, so that no older copy keeps what the user
+  /// removed. A backup that cannot be read or changed is deleted. All are tried; the last failure
+  /// is thrown at the end.
+  public func changeBackups(_ change: (inout BrowserWorkspace) throws -> Void) throws {
+    var failure: Error?
+    backupIndex.update(loading: listBackups) { backups in
+      backups = listBackups().compactMap { backup in
+        do {
+          return try changed(backup, by: change)
+        } catch {
+          failure = error
+          return backup
+        }
+      }
+    }
+    if let failure { throw failure }
+  }
+
+  /// The backup after the change, under a name with its new tab count. Nil if it was deleted.
+  private func changed(
+    _ backup: SessionBackup, by change: (inout BrowserWorkspace) throws -> Void
+  ) throws -> SessionBackup? {
+    guard let old = try? loadBackup(at: backup.url), let new = try? old.applying(change),
+      new.totalTabCount > 0
+    else {
+      try FileManager.default.removeItem(at: backup.url)
+      return nil
+    }
+    guard new != old else { return backup }
+    let written = try writeBackup(new, tabCount: new.totalTabCount, now: backup.timestamp)
+    if written.id != backup.id { try FileManager.default.removeItem(at: backup.url) }
+    return written
+  }
+
+  /// Deletes the session file of the first versions. Everything in it was taken over long ago,
+  /// but it stays while the workspace file cannot be read.
+  public func removeLegacySession() throws {
+    guard try snapshot.loadPrimary() != nil else { throw WorkspaceError.invalidState }
+    try SessionFile(url: legacySessionURL).remove()
+  }
+
   private func recordRollingBackupIfNeeded(
     _ workspace: BrowserWorkspace, force: Bool, now: Date = Date()
   ) {
@@ -298,6 +339,16 @@ public struct WorkspaceFile: Sendable {
       timestamp: Date(timeIntervalSince1970: Double(epochMs) / 1000.0),
       windowCount: windowCount,
       tabCount: tabCount)
+  }
+}
+
+extension BrowserWorkspace {
+  fileprivate func applying(_ change: (inout BrowserWorkspace) throws -> Void) throws
+    -> BrowserWorkspace
+  {
+    var changed = self
+    try change(&changed)
+    return changed
   }
 }
 

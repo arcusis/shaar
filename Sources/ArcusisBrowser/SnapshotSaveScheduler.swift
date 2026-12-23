@@ -91,6 +91,14 @@ final class SnapshotSaveScheduler {
     generation += 1
     try queue.sync(execute: write)
   }
+
+  /// Changes other saved files between two writes. Unlike a write, a later change of the
+  /// workspace does not replace it.
+  func perform(_ work: @escaping @Sendable () throws -> Void) async throws {
+    try await withCheckedThrowingContinuation { continuation in
+      queue.async { continuation.resume(with: Result(catching: work)) }
+    }
+  }
 }
 
 /// One snapshot write that runs at most once, from its scheduled work item or from a flush.

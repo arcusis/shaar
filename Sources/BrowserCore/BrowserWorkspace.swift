@@ -56,6 +56,27 @@ public struct WorkspaceWindow: Codable, Identifiable, Equatable, Sendable {
     saved.session.closedTabs.removeAll { $0.profileID == profileID }
     return saved.tabsOfItsOwn.isEmpty ? nil : saved
   }
+
+  /// The window to keep after a profile is deleted: without its Spaces, Favorites, tabs and name.
+  /// Nil if no tab of its own is left.
+  public func withoutProfile(_ profileID: UUID) -> WorkspaceWindow? {
+    let spaces = session.spaces.filter { $0.profileID != profileID }
+    let favorites = session.favorites.filter { $0.profileID != profileID }
+    let favoriteIDs = Set(favorites.map(\.id))
+    let selected = spaces.first { $0.id == session.selectedSpaceID } ?? spaces.first
+    guard let selected,
+      var kept = try? BrowserSession(
+        profiles: session.profiles.filter { $0.id != profileID }, spaces: spaces,
+        selectedSpaceID: selected.id, favorites: favorites,
+        favoritePages: session.favoritePages.filter { favoriteIDs.contains($0.favoriteID) })
+    else { return nil }
+    kept.closedTabs = session.closedTabs.filter { $0.profileID != profileID }
+    var saved = self
+    saved.session = kept
+    let tabIDs = Set(spaces.flatMap(\.tabs).map(\.id))
+    saved.pins = pins.filter { tabIDs.contains($0.tabID) }
+    return saved.tabsOfItsOwn.isEmpty ? nil : saved
+  }
 }
 
 public struct WorkspaceWindowGeometry: Codable, Equatable, Sendable {

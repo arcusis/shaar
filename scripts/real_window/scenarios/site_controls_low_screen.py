@@ -9,6 +9,9 @@ Element trees of 0.3.4 from other scenarios show that macOS makes the panel as l
 contents at both ends: the name of the site at the top, Developer Tools and Inspect Element at the bottom. So the
 first and the last entry should fail there. Reload is not cut off and should work.
 
+With engine 72 the panel has two more rows, for apps on this Mac and for the local network, and is 86 points longer.
+Reload then lies below the edge of so low a screen as well, and the wheel has to bring it into view.
+
 The panel also has to close with Escape, wherever the keyboard is, and on a reload that the user asks for. The page
 notes every key that it gets: none while the panel is open, and Escape again once it is closed.
 """
@@ -21,7 +24,7 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, wait_until
 from evidence import Evidence
-from site_controls import BUTTON, body, click_entry, entry, inside, open_panel, panel, shown_panel
+from site_controls import BUTTON, body, click_entry, entry, inside, open_panel, panel, scroll_to, shown_panel
 from steps import Case, run_cases, wait_for_control, with_new_profile
 from tabs import open_page, quit_app
 
@@ -100,10 +103,13 @@ def in_hebrew(case: Case) -> None:
 
 
 def reload_works(case: Case) -> None:
-    """The control: an entry that the low screen does not cut off, with the same steps."""
+    """The control: an entry that 0.3.4 does not cut off, with the same steps."""
     open_page(case, PATH, PAGE, "l")
     open_panel(case)
     case.look("panel")
+    before, _ = entry(shown_panel(case), RELOAD)
+    after, _ = scroll_to(case, RELOAD)
+    print(f"MEASURED {case.name}: Reload is at {before['y']}, and the wheel moved it to {after['y']}", flush=True)
     started = time.monotonic()
     if click_what_is_shown(case, "Reload is in the panel", RELOAD):
         case.check("a click on Reload loads the page again", case.site.wait(PAGE, "load", since=started, timeout=15))

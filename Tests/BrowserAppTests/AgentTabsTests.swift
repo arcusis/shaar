@@ -73,6 +73,34 @@
       #expect(fixture.runtime.activated.last == fixture.front.uuidString)
     }
 
+    @Test func whatAPageBehindOpensStaysBehind() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      _ = try await fixture.use(fixture.behind, by: "Helper")
+      let activated = fixture.runtime.activated.count
+      let new = try fixture.runtime.openFromPage(fixture.behind)
+      #expect(fixture.selected == fixture.front)
+      // The engine is told to show the page of the user again.
+      #expect(await eventually { fixture.runtime.activated.count > activated })
+      #expect(fixture.runtime.activated.last == fixture.front.uuidString)
+      let listed = try await fixture.ask(.tabList).arrayValue?.compactMap {
+        $0["id"]?.stringValue
+      }
+      #expect(listed?.contains(new.uuidString) == true)
+
+      fixture.store.selectPage(new)
+      #expect(await eventually { fixture.runtime.activated.last == new.uuidString })
+      #expect(fixture.selected == new)
+    }
+
+    @Test func whatThePageInFrontOpensComesToTheFront() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      _ = try await fixture.use(fixture.front, by: "Helper")
+      let new = try fixture.runtime.openFromPage(fixture.front)
+      #expect(fixture.selected == new)
+    }
+
     @Test func givesATabThatWasNeverShownItsPageWithoutShowingIt() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

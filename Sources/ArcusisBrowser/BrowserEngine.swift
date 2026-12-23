@@ -95,6 +95,8 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored var liveTabs: Set<UUID> = []
   /// Tabs that need their page although nobody has shown them yet.
   @ObservationIgnored private var tabsToOpenBehind: Set<UUID> = []
+  /// Tabs that a page behind opened for an agent. The engine puts them in front once.
+  @ObservationIgnored private var tabsKeptBehind: Set<UUID> = []
   /// Tabs whose close call is on the stack.
   @ObservationIgnored private var closesInFlight: Set<UUID> = []
   /// Tabs being closed after Chromium navigated them to its internal New Tab page
@@ -915,18 +917,22 @@ final class BrowserEngine: PageKeyboard {
         return
       }
       self.liveTabs.insert(id)
+      let openerID = opener.flatMap(UUID.init(uuidString:))
+      let isKeptBehind = foreground && openerID.map(self.isUsedBehind) == true
+      if isKeptBehind { self.tabsKeptBehind.insert(id) }
       // nativeTabOpened saves, and that save reconciles. Doing it here calls
       // place-tabs while Chromium is still notifying the insertion.
       self.adoptingEngineTab = true
       let accepted =
         self.store?.nativeTabOpened(
-          BrowserTab(id: id, url: url), profileID: profile,
-          openerID: opener.flatMap(UUID.init(uuidString:)), foreground: foreground) ?? false
+          BrowserTab(id: id, url: url), profileID: profile, openerID: openerID,
+          foreground: foreground && !isKeptBehind) ?? false
       self.adoptingEngineTab = false
       if accepted {
         self.scheduleReconcileAfterEngineCallback()
       } else {
         self.liveTabs.remove(id)
+        self.tabsKeptBehind.remove(id)
         self.refusedEngineTabs.insert(id)
         self.discardAdoptedTabAfterEngineCallback(identity)
       }
@@ -1292,8 +1298,9 @@ final class BrowserEngine: PageKeyboard {
     }
   }
 
-  /// The engine had put the refused tab in front. When that tab ends, the engine makes another one
-  /// active and does not say so, and the selected page is no longer in our window.
+  /// The engine had put a tab in front that is refused or stays behind. When a refused tab ends, the
+  /// engine makes another one active and does not say so, and the selected page is no longer in our
+  /// window.
   private func bringSelectedPageBack() {
     lastActivatedTabID = nil
     scheduleReconcileAfterEngineCallback()
@@ -1525,10 +1532,15 @@ final class BrowserEngine: PageKeyboard {
     guard !isClosed, runtime.windowID(forTabID: id.uuidString) == windowID,
       liveTabs.contains(id), store?.session.profileID(forTabID: id) == profile
     else { return }
+    let isKeptBehind = tabsKeptBehind.remove(id) != nil
     // Reconciliation requests activation, whose acknowledgment comes back here.
     // An already-selected tab must not start another reconcile/activate cycle.
     if store?.session.selectedPage?.tab.id == id {
       restoreSelectedPageAfterActivation(id)
+      return
+    }
+    if isKeptBehind {
+      bringSelectedPageBack()
       return
     }
     receivingNativeSelection = true

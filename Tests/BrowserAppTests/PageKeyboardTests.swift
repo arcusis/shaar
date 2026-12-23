@@ -63,6 +63,35 @@ struct PageKeyboardTests {
     #expect(await reaches(popup) { popup.window.shown.last == .withKeyboard })
   }
 
+  #if !SHAAR_APPSTORE
+    @Test(arguments: [false, true])
+    func aPopupOfAnAgentStaysBehindUnlessTheUserSeesItsPage(isSeen: Bool) async throws {
+      let fixture = try KeyboardFixture()
+      defer { fixture.cleanUp() }
+      let browser = try await fixture.browserWindow()
+      browser.window.comeIntoUse()
+      let opener = fixture.addTab(to: browser.context, selected: isSeen)
+      #expect(await reaches(browser) { fixture.shows(opener) == isSeen })
+
+      AgentTabUse.shared.mark(opener, by: "Helper")
+      let popup = try fixture.popup(userGesture: true)
+      _ = fixture.addTab(to: popup.context, selected: true, opener: opener)
+      AgentTabUse.shared.stop(opener)
+      AgentTabUse.shared.allow(opener)
+      fixture.runtime.onWindowShowRequest?(popup.context.nativeID, true)
+      #expect(await reaches(popup) { popup.window.shown.count == 2 })
+      let expected: KeyboardWindow.Showing = isSeen ? .withKeyboard : .behind
+      #expect(popup.window.shown == [expected, expected])
+      let inUse = fixture.host.workspace.workspace.focusedWindowID
+      #expect(inUse == (isSeen ? popup.context.id : browser.context.id))
+
+      popup.window.comeIntoUse()
+      fixture.runtime.onWindowShowRequest?(popup.context.nativeID, true)
+      #expect(await reaches(popup) { popup.window.shown.count == 3 })
+      #expect(popup.window.shown.last == .withKeyboard)
+    }
+  #endif
+
   /// AppKit accepts the outer view of a page although no key arrives there.
   @Test func aPageWhoseOuterViewHasTheKeyboardGetsItForRealWhenTheWindowComesIntoUse()
     async throws
@@ -248,13 +277,16 @@ private final class KeyboardFixture {
     return (context, try #require(runtime.windows[id]))
   }
 
-  func addTab(to context: NativeBrowserContext, selected: Bool) -> UUID {
+  func addTab(
+    to context: NativeBrowserContext, selected: Bool, opener: UUID? = nil
+  ) -> UUID {
     let tab = UUID()
     let url = URL(string: "https://accounts.example/\(tab)")!
     runtime.tabWindows[tab.uuidString] = context.nativeID
     runtime.pages[tab.uuidString] = PageStandIn()
     let profile = context.store.session.selectedSpace.profileID.uuidString
-    runtime.onNewTab?(tab.uuidString, profile, url.absoluteString, nil, selected)
+    runtime.onNewTab?(
+      tab.uuidString, profile, url.absoluteString, opener?.uuidString, selected)
     show(tab, url: url, in: context)
     return tab
   }
@@ -296,7 +328,7 @@ private final class PageStandIn: NSView {
 }
 
 private final class KeyboardWindow: NSWindow {
-  enum Showing { case withKeyboard, withoutKeyboard }
+  enum Showing { case withKeyboard, withoutKeyboard, behind }
   var inUse = false
   var isOnScreen = false
   private(set) var shown: [Showing] = []
@@ -324,6 +356,7 @@ private final class KeyboardWindow: NSWindow {
   }
 
   override func orderFront(_ sender: Any?) { shown.append(.withoutKeyboard) }
+  override func orderBack(_ sender: Any?) { shown.append(.behind) }
 
   func typesInto(_ placeholder: String) -> Bool {
     ((firstResponder as? NSTextView)?.delegate as? NSTextField)?.placeholderString == placeholder

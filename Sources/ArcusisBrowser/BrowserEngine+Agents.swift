@@ -35,6 +35,14 @@ extension BrowserEngine {
     #endif
   }
 
+  /// Whether an agent works in this tab of this window while the user sees another one there.
+  func isUsedBehind(_ tab: UUID) -> Bool {
+    guard let store, isUsedByAgent(tab), store.session.page(forTabID: tab) != nil else {
+      return false
+    }
+    return !store.visiblePageIDs.contains(tab)
+  }
+
   #if !SHAAR_APPSTORE
     /// Whether the tab is still in this window.
     func holds(_ tab: UUID) -> Bool { !isClosed && store?.session.page(forTabID: tab) != nil }

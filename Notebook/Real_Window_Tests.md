@@ -36,6 +36,8 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `webkit_change`: `webkit_failed_pages`, `webkit_engine_change`
 - `webkit_pages`: one scenario, because each of its cases starts with a new profile
 - `webkit_video`: `webkit_protected_video`, `webkit_public_sites`, `webkit_public_music`. They run only when they are named, because they need public servers that others run
+- `many_tabs`: one scenario, because it waits until a tab goes to sleep
+- `profile_start`: a measurement that runs only when it is named
 
 Each shard installs the app into `/Applications`, then `scripts/real_window/run.py` runs its scenarios. Each scenario starts with a reset loopback server, a deleted profile and the first-run window. After the macOS jobs finish, an Ubuntu `verify` job (`scripts/real_window/verify_shards.py`) downloads all shard artifacts and checks merged completeness across every build.
 
@@ -54,9 +56,9 @@ The candidate can have another engine than the branch pins, for example in a pul
 
 Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.py` names that engine. A run of all scenarios leaves them out, and says so in a notice, until `ThirdParty/ChromiumEngine/pin.json` pins it. From then on they run without another change. A scenario that you name, or that a pull request changes alone, always runs, and a release run leaves out none. Before you pin the engine, run them against the last release and add what it fails to `builds.json`.
 
-`ONLY_BY_NAME` in `select_runs.py` names the scenarios that measure how often something rare happens, and those that need public servers of others. No run of all scenarios has them, also no release run.
+`ONLY_BY_NAME` in `select_runs.py` names the scenarios that only measure, and those that need public servers of others. No run of all scenarios has them, also no release run.
 
-A full run of both builds has 60 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
+A full run of both builds has 62 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
 
 The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions. A single case called from a Python shell refuses too: files outside a run's own folder, such as those in Downloads, are deleted only through `desktop.remove`, and a unit test finds every other call that deletes.
 
@@ -84,6 +86,14 @@ Reading the accessibility tree switches on Chromium's accessibility mode, as a s
 3. Use `browser.open`, `browser.click_page` and `browser.click_control` to act, and `check` of a `steps.Case` to record a result. Take a screenshot before, during and after.
 4. Add a control: the same steps in a case where the bug cannot happen. It shows that the check can pass.
 5. Use `not_tested` when the runner or a public site stops the test. It is never counted as a pass.
+
+## Many tabs and the start with many profiles
+
+`many_tabs` starts from a saved session of 10 profiles, 30 Spaces and 3,000 tabs, or of a few tabs that were never opened. What the test pages report tells which of them load. For the kill, 20 kept-alive pages (`busy.html`) change their title twice a second, load themselves again after a few seconds and carry the time in their title, so the saved file says how old it is. A worker keeps their time, because the timers of hidden pages wait for each other. Each page has its own moment in the half second and its own number of changes: pages that all loaded once a second kept in step and left pauses of 1.5 to 1.9 seconds, in which the app could save. When there was a pause anyway, the check is not tested.
+
+`many_tabs` also measures how long a person waits for a new page and for the page of another Space, with 1,000 tabs in 2 Spaces, 1,000 in 20 and 3,000 in 30. The times come from the pages, and `speed.py` takes a sample of the app (`slow-*.txt`) once a wait is longer than five seconds. Reading the elements of the app can slow it down. So the first process of each size is measured with its elements unread, and a second one after they were read. `waits.json` has all times, also those of the reading. A long time fails nothing there, only a missing one does. The case with 3,000 tabs does fail when a page needs more than five seconds.
+
+`profile_start` compares starts with 10 profiles and with one, with the same 3,000 tabs: the time until the window is there, until the page has loaded and until Command-L opens the address field after that, and the memory of all processes of the app after 10, 30 and 60 seconds. Memory is the physical footprint, as in Activity Monitor. The profiles have no extensions, so real ones cost more. Run both with `-f scenarios=many_tabs,profile_start`.
 
 ## Which bugs the scenarios cover
 
@@ -130,6 +140,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `certificate_choice` | none yet | A site asks for a certificate. The choice is a window that never comes on the screen, and the page waits. With nothing to choose the page loads. Once the choice is shown, the test chooses in one case and cancels in the other, and the site notes what it received. The pictures `choice` have to show the whole long name of the site. |
 | `muted_tabs` | #4155 | A tab that the user muted must stay silent after another page, Restart Page, a move to another window and sleep. Through engine 71 it is heard again after a page of another site and after sleep, and the player offers Mute again. Not measured yet: Restart Page and the move. macOS is asked which programs send sound, so nobody has to listen. Pointing at Mute in the player opens the volume below it, and the button moves 20 points up, away from the pointer. The test follows it and keeps both places. |
 | `call_with_sharing` | – | A page that changes its address during a call, or asks some seconds after the click, is refused. Needs the next engine. The buttons of the picker of macOS are not in the accessibility tree: the test chooses a window by a click on it, and "Share Entire Screen" by its place, after a look at its colour. The log of macOS (`tccd`) shows whether the app asked for access to the screen; a missing question shows nothing, because macOS asks only once. |
+| `many_tabs` | #4174, #4249 | When an open tab moves to a second window, the page in front of the first window goes away, also when the second window closes. With 3,000 tabs in 30 Spaces another tab comes after 4 to 10 seconds and the next Space after 9 to 18. After Command-T the address field can still be empty two seconds after the typing; Return then opens no new page, and that time is missing. A kill while pages load without a pause loses about 14 seconds. |
 | `departures`, `space_that_closes`, `pip_return_cases`, `floating_video_cases` | #4039 | After some returns the floating video stays open. This is rare. The video floats behind a sheet and when only Finder is active, and does not float for a mini window. |
 | `video_space_order` | #4111 | The floating video is never drawn on another app's fullscreen Space. When that Space exists before the video opens, the controls are missing too. |
 | `loop_restart` | #4135 | On another Space the floating video is never drawn (#4111). No video opened in 5 of 80 rounds. The candidate with engine 70 failed in 2 of 80. |
@@ -142,9 +153,9 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `webkit_public_sites` | #4096 | Settings has no "Your sites" section, so every case stops there. |
 | `webkit_public_music` | #4096 | Settings has no "Your sites" section, so the case stops there. With the web engine of macOS, on a real Mac with macOS 27.3: a public set of free tracks played without an account and went on through four changes of track during 150 seconds in a background tab. The tracks are not protected. |
 | `webkit_engine_change`, `webkit_failed_pages`, `webkit_pages` | #4238, #4122 | Settings has no "Your sites" section. One check says so, and the cases that need it do not run. Clear Cache and Clear Site Data report a failure while no page is open, and the engine did not answer later either, in 210 seconds. |
-| `agent_pages` | none | 0.3.4 has no AI control, so nothing is tested. |
-| `agent_tabs` | none | 0.3.4 has no AI control, so nothing is tested. A page that an agent uses reports that it is visible although it is behind, so the scenario looks at the colour on the screen. |
-| `agent_page_tools` | none | 0.3.4 has no AI control, so nothing is tested. In a build with AI control a page that runs `debugger` may stop while an agent reads its console, but has to go on by itself within 15 seconds ([[Agent_Page_Record]]). |
+| `agent_pages` | #4245 | The app has no tool `shaar`, so only the first check runs, and it fails. |
+| `agent_tabs` | #4245 | The app has no tool `shaar`, so only the first check runs, and it fails. A page that an agent uses reports that it is visible although it is behind, so the scenario looks at the colour on the screen. |
+| `agent_page_tools` | #4245 | The app has no tool `shaar`, so only the first check runs, and it fails. In a build with AI control a page that runs `debugger` may stop while an agent reads its console, but has to go on by itself within 15 seconds ([[Agent_Page_Record]]). |
 
 A floating window in the window list is no proof that the user sees the video. On another app's fullscreen Space the list can hold only Shaar's transparent controls, which have the frame of the video but no title. `Departure.check_drawn` therefore looks for the colour of the test clip in the picture of the screen, near the lower edge of that frame, where it is shaded least, and a little higher, because the Dock can cover the edge. `Departure.check_above_dock` then compares the video's lower edge with the visible screen area.
 

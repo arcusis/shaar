@@ -11,6 +11,7 @@ import subprocess
 
 from browser import Browser, BrowserError
 from desktop import wait_until
+from evidence import Evidence
 
 
 SETTING = "AIControlIsOn"
@@ -20,6 +21,10 @@ LONGEST_ANSWER = 90  # Seconds. The engine waits 35 for a promise.
 class AgentTool:
     def __init__(self, browser: Browser, agent: str = "first agent"):
         self.path, self.agent = browser.app / "Contents/MacOS/shaar", agent
+
+    def is_in_app(self, evidence: Evidence, scenario: str) -> bool:
+        """The first check of a scenario. 0.3.4 has no tool, so it fails there and nothing else runs."""
+        return evidence.check(scenario, "the app contains the tool shaar", self.path.is_file())
 
     def reply(self, *words: object) -> dict:
         """The whole answer: a "result" or an "error"."""

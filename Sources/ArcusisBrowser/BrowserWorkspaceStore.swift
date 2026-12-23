@@ -468,8 +468,9 @@ final class BrowserWorkspaceStore {
         session: session,
         notice: ShellL10n.string("This window is closed; its changes will not be saved."))
     }
+    let change: WorkspaceChange
     do {
-      try workspace.updateWindow(id, session: session)
+      change = try workspace.updateWindow(id, session: session)
     } catch {
       // A rejected identity/profile mutation must not reach the native engine.
       return ManagedSessionSaveResult(
@@ -477,7 +478,7 @@ final class BrowserWorkspaceStore {
         notice: ShellL10n.format(
           "The window change was rejected. %@", arguments: [.string(error.localizedDescription)]))
     }
-    scheduleSnapshot(deferred: deferred)
+    scheduleSnapshot(deferred: deferred, change: change)
     if !deferred { broadcast(excluding: id) }
     return ManagedSessionSaveResult(
       session: workspace.window(id)?.session ?? session, notice: storageNotice)
@@ -503,10 +504,11 @@ final class BrowserWorkspaceStore {
     }
   }
 
-  /// Every change is flushed to disk off the main thread; deferred changes also coalesce.
-  private func scheduleSnapshot(deferred: Bool) {
+  /// Every change is flushed to disk off the main thread; deferred changes also coalesce. A page
+  /// change removes no tab, so it leaves every saved icon in use.
+  private func scheduleSnapshot(deferred: Bool, change: WorkspaceChange = .structure) {
     guard maySave else { return }
-    faviconCache?.retain(workspace.faviconItemIDs)
+    if change == .structure { faviconCache?.retain(workspace.faviconItemIDs) }
     guard let file else { return }
     let snapshot = workspace
     snapshotScheduler.schedule(

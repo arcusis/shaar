@@ -409,10 +409,7 @@ public struct BrowserSession: Codable, Equatable, Sendable {
       }), favoritePageFavoriteIDs.isSubset(of: Set(favoriteIDs)),
       favoritePages.allSatisfy({ page in
         guard let favorite = favoritesByID[page.favoriteID] else { return false }
-        return page.tab.isPinned == false && page.tab.folderID == nil
-          && Self.isPersistableURL(page.tab.url)
-          && !page.tab.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-          && spaceProfileIDs.contains(favorite.profileID)
+        return Self.canHoldFavoritePage(page.tab) && spaceProfileIDs.contains(favorite.profileID)
       }),
       spaces.allSatisfy({ space in
         space.selectedFavoriteID.map { id in
@@ -865,8 +862,13 @@ public struct BrowserSession: Codable, Equatable, Sendable {
   }
 
   /// An open tab may also show a blob page, but a pin must be able to load again.
-  private static func canHoldTab(_ tab: BrowserTab) -> Bool {
+  static func canHoldTab(_ tab: BrowserTab) -> Bool {
     isPersistableTabURL(tab.url) || (NavigationInput.isWebBlobURL(tab.url) && !tab.isPinned)
+  }
+
+  static func canHoldFavoritePage(_ tab: BrowserTab) -> Bool {
+    !tab.isPinned && tab.folderID == nil && isPersistableURL(tab.url)
+      && !tab.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
   /// Stores a fresh bookmark for a local-file tab; false when the tab is not one or nothing changed.

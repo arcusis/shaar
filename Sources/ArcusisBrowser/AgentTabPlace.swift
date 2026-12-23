@@ -31,7 +31,7 @@
   extension AgentTabs {
     func openBrowser() throws -> NativeBrowserHost {
       guard let browser, !browser.events.runtime.isQuitting else {
-        throw AgentError(.notRunning, "Shaar is closing.")
+        throw AgentError.isClosing
       }
       return browser
     }

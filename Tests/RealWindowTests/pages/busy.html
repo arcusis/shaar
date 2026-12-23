@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!-- Changes its title twice a second and loads itself again after some seconds, also behind another tab. The title
+     says when it changed. Each page has a moment and a number of changes of its own, so that many of these pages
+     together never pause. A worker keeps the time, because the timers of hidden pages wait for each other. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Page</title>
+<link rel="icon" href="data:,">
+<h1 id="heading"></h1>
+<script>
+  const address = new URL(location.href);
+  const number = Number(address.searchParams.get('name').match(/\d+$/)[0]);
+  const step = 500;
+  let changesLeft = 6 + number % 8;
+  function showTime() {
+    document.title = `Page ${address.searchParams.get('name')} at ${Date.now()}`;
+    document.getElementById('heading').textContent = document.title;
+  }
+  showTime();
+  address.searchParams.set('turn', Number(address.searchParams.get('turn')) + 1);
+  const wait = (number * 25 + step - Date.now() % step) % step;
+  const clock = new Worker(URL.createObjectURL(new Blob(
+    [`setTimeout(() => setInterval(() => postMessage(0), ${step}), ${wait})`])));
+  clock.onmessage = () => {
+    if (!changesLeft--) return location.replace(address);
+    showTime();
+    report('title');
+  };
+</script>
+<script src="/report.js"></script>
+</html>

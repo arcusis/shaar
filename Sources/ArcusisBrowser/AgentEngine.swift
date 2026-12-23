@@ -81,6 +81,11 @@
   }
 
   extension AgentError {
+    static let isSwitchedOff = AgentError(.switchedOff, "The user switched AI control off.")
+    static let isClosing = AgentError(.notRunning, "Shaar is closing.")
+    static let tabIsGone = AgentError(
+      .tabNotFound, "This tab has moved or closed. List the tabs again.")
+
     private static let engine = "org.arcusis.shaar.engine.devtools"
 
     /// Whether the engine does not allow this. The numbers are those of `shaar_error_code`.
@@ -107,10 +112,10 @@
           .timeout,
           "The page did not answer in time. It may have happened all the same, so look "
             + "before you repeat it.")
-      case 4, 5, 6: AgentError(.tabNotFound, "This tab has moved or closed. List the tabs again.")
+      case 4, 5, 6: .tabIsGone
       case 7, 8, 9: AgentError(.unsupported, "Shaar cannot work on this kind of page.")
       case 11: AgentError(CancellationError())
-      case 14: AgentError(.notRunning, "Shaar is closing.")
+      case 14: .isClosing
       case 15: AgentError(.unsupported, "This version of Shaar cannot do this.")
       default: AgentError(.pageError, "The page did not accept this. \(error.localizedDescription)")
       }

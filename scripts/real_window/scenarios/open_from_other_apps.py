@@ -198,16 +198,21 @@ def mini_windows(case: Case) -> list[dict]:
     return [item for item in case.browser.ordinary_windows() if item["title"] == MINI_WINDOW]
 
 
+def press_red_button(case: Case, window: int) -> None:
+    """Clicks the red button of this mini window."""
+    case.browser.bring_window_forward(window)
+    button = next((node for shown in case.desktop.tree(case.browser.pid).get("children", [])
+                   if shown.get("title") == MINI_WINDOW for node in walk(shown)
+                   if node.get("subrole") == "AXCloseButton" and "frame" in node), None)
+    if not button:
+        raise BrowserError("The mini window has no close button")
+    case.desktop.click(*center(button["frame"]))
+
+
 def close_mini_windows(case: Case) -> None:
-    """Links from other apps open in mini windows. This clicks their red buttons, one after the other."""
+    """Links from other apps open in mini windows. This closes them, one after the other."""
     for window in mini_windows(case):
-        case.browser.bring_window_forward(window["id"])
-        button = next((node for shown in case.desktop.tree(case.browser.pid).get("children", [])
-                       if shown.get("title") == MINI_WINDOW for node in walk(shown)
-                       if node.get("subrole") == "AXCloseButton" and "frame" in node), None)
-        if not button:
-            raise BrowserError("The mini window has no close button")
-        case.desktop.click(*center(button["frame"]))
+        press_red_button(case, window["id"])
         if not wait_until(lambda: all(item["id"] != window["id"] for item in mini_windows(case)), 6):
             raise BrowserError("The mini window did not close")
     case.browser.bring_to_front()

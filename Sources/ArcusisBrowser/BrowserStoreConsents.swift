@@ -29,6 +29,13 @@ extension BrowserStore {
     }
   }
 
+  var leaveQuestions: [JavaScriptDialogRequest] {
+    consentRequests.compactMap {
+      if case .javascriptDialog(let request) = $0, request.kind == .beforeUnload { return request }
+      return nil
+    }
+  }
+
   var externalAppRequests: [ExternalAppRequest] {
     consentRequests.compactMap {
       if case .externalApp(let request) = $0 { return request }
@@ -118,9 +125,7 @@ extension BrowserStore {
       presented && dialog.matches(session)
       && rendererFailures[dialog.tabID] == nil
     let allowed = isCurrent && accepted
-    if dialog.kind == .beforeUnload && !allowed {
-      requestedTabCloses.remove(dialog.tabID)
-    }
+    if dialog.kind == .beforeUnload && !allowed { pageStays(dialog.tabID) }
     // The engine answers Leave for this prompt and every other one of the quit, and dismisses them.
     if allowed && dialog.isUpdateRelaunch && onInstallUpdateAnyway?() == true {
       presentNextConsent()
@@ -130,18 +135,24 @@ extension BrowserStore {
     presentNextConsent()
   }
 
+  /// The user kept the page, or its question ended without an answer.
+  func pageStays(_ id: UUID) {
+    requestedTabCloses.remove(id)
+    onPageStays?(id)
+  }
+
   /// Takes a dialog away that was answered elsewhere. A page that is left stays on its way out.
   func dismissJavaScriptDialog(_ id: String, leavesPage: Bool = false) {
     let sheetID = "javascript-dialog-\(id)"
     guard let request = consentRequests.first(where: { $0.id == sheetID }),
       case .javascriptDialog(let dialog) = request
     else { return }
-    if dialog.kind == .beforeUnload && !leavesPage { requestedTabCloses.remove(dialog.tabID) }
     consentRequests.removeAll { $0.id == sheetID }
     if presentedConsentID == sheetID {
       presentedConsentID = nil
       sheet = nil
     }
+    if dialog.kind == .beforeUnload && !leavesPage { pageStays(dialog.tabID) }
     presentNextConsent()
   }
 
@@ -557,7 +568,7 @@ extension BrowserStore {
     case .webShare(let request): onWebShareDecision?(request.id, .cancelled)
     case .print(let request): onPrintDecision?(request.id, false)
     case .javascriptDialog(let request):
-      if request.kind == .beforeUnload { requestedTabCloses.remove(request.tabID) }
+      if request.kind == .beforeUnload { pageStays(request.tabID) }
       onJavaScriptDialogDecision?(request.id, request.kind == .alert, nil)
     case .externalApp(let request): onExternalAppDecision?(request.id, allow)
     case .deviceChooser(let request): onDeviceChooserDecision?(request, nil)
@@ -573,6 +584,9 @@ extension BrowserStore {
     presentedConsentID = request.id
     sheet = request
     consentDidAppear()
+    if case .javascriptDialog(let dialog) = request, dialog.kind == .beforeUnload {
+      onLeaveQuestionShown?(dialog.tabID)
+    }
   }
 
   func consentDidAppear() { consentShownAt = now() }

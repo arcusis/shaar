@@ -129,6 +129,9 @@ FOUNDATION_EXPORT NSDictionary *ARCProbePrivateShaarMediaEventDispatch(
 /// Injects save-prompt events for fixture tab OWNED-TAB. `abiReady` stands in for minor 12.
 FOUNDATION_EXPORT NSDictionary *ARCProbeShaarSavePromptDispatch(
   NSArray<NSDictionary *> *payloads, NSString *tabID, BOOL abiReady);
+/// Sends the dialog of a page into a runtime that owns OWNED-TAB in OWNED-WINDOW and also knows
+/// OTHER-WINDOW. `answers` holds what the runtime tells the engine by itself.
+FOUNDATION_EXPORT NSDictionary *ARCProbeJavaScriptDialogDispatch(NSString *tabID, NSString *windowID);
 FOUNDATION_EXPORT NSDictionary *ARCProbeDesktopCaptureEventDispatch(
     NSDictionary *payload, BOOL validOwner);
 FOUNDATION_EXPORT NSDictionary *ARCProbeWebShareEventDispatch(

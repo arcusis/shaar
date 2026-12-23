@@ -99,6 +99,9 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored private var tabsKeptBehind: Set<UUID> = []
   /// Tabs whose close call is on the stack.
   @ObservationIgnored private var closesInFlight: Set<UUID> = []
+  @ObservationIgnored var windowClose = WindowClose()
+  /// How long a closing window waits when no page ends and nobody is asked.
+  @ObservationIgnored var windowClosePatience: Duration = .seconds(3)
   /// Tabs being closed after Chromium navigated them to its internal New Tab page
   /// (for example, "Back to safety" on an interstitial with no earlier history entry).
   @ObservationIgnored private var tabsClosingChromiumNewTab: Set<UUID> = []
@@ -388,6 +391,7 @@ final class BrowserEngine: PageKeyboard {
       {
         return
       }
+      if self.crashedWithWindow(tab) { return }
       self.pages[tab]?.loading = false
       if self.store?.session.profileID(forTabID: tab) == profile {
         self.store?.receiveHTMLFullscreen(tab, active: false)
@@ -604,6 +608,8 @@ final class BrowserEngine: PageKeyboard {
       self.events.resolveJavaScriptDialog(
         id, windowID: self.windowID, accepted: accepted, input: input)
     }
+    store.onPageStays = { [weak self] id in self?.pageStays(id) }
+    store.onLeaveQuestionShown = { [weak self] id in self?.leaveQuestionShown(id) }
     store.onInstallUpdateAnyway = { [weak self] in
       // A quit cancelled while the sheet was open must not start a new one; the sheet then
       // sends its plain answer.
@@ -663,7 +669,7 @@ final class BrowserEngine: PageKeyboard {
       request.isUpdateRelaunch =
         request.kind == .beforeUnload && self.events.runtime.isQuitting
         && self.events.isUpdateRelaunchPending()
-      guard self.offerDialog(request) else {
+      guard self.mayAsk(request), self.offerDialog(request) else {
         self.events.resolveJavaScriptDialog(
           id, windowID: self.windowID, accepted: false, input: nil)
         return
@@ -796,10 +802,9 @@ final class BrowserEngine: PageKeyboard {
     store.onCloseTab = { [weak self] id in
       guard let self else { return }
       self.clearTabNotice(for: id)
+      self.windowClose.leaving.remove(id)
       if self.liveTabs.contains(id) {
-        self.closesInFlight.insert(id)
-        self.runtime.closeTabID(id.uuidString)
-        self.closesInFlight.remove(id)
+        self.endPage(id)
       } else {
         self.store?.nativeTabClosed(id)
       }
@@ -898,9 +903,10 @@ final class BrowserEngine: PageKeyboard {
         self.store?.dismissSavePrompt(prompt.id)
         self.savePromptPresenter.close()
       }
-      // Restart Page keeps the session entry. A normal close still deletes an
-      // unpinned tab and archives a pin.
-      if !self.tabsRestartingRenderer.contains(id) {
+      // Restart Page and a closing window keep the session entry. A normal close still
+      // deletes an unpinned tab and archives a pin.
+      let endedWithWindow = self.endedWithWindow(id)
+      if !self.tabsRestartingRenderer.contains(id), !endedWithWindow {
         self.store?.nativeTabClosed(id)
         if let store = self.store, store.session.page(forTabID: id)?.tab.isPinned == true,
           let profile = store.session.profileID(forTabID: id)
@@ -912,7 +918,9 @@ final class BrowserEngine: PageKeyboard {
           store.nativeRendererGone(id, profileID: profile, status: "native_tab_closed", exitCode: 0)
         }
       }
-      if !self.tabsAwaitingReload.contains(id), self.store?.rendererFailures[id] == nil {
+      if !self.tabsAwaitingReload.contains(id), !endedWithWindow,
+        self.store?.rendererFailures[id] == nil
+      {
         self.tabsMutedByUser.remove(id)
       }
       self.scheduleReloadRecreation(id)
@@ -1300,8 +1308,14 @@ final class BrowserEngine: PageKeyboard {
     return liveTabs.contains(tab) || loadingProfiles.contains(profile)
   }
 
+  func endPage(_ id: UUID) {
+    closesInFlight.insert(id)
+    runtime.closeTabID(id.uuidString)
+    closesInFlight.remove(id)
+  }
+
   /// Places tabs after InsertDetachedTabAt releases its reentrancy guard.
-  private func scheduleReconcileAfterEngineCallback() {
+  func scheduleReconcileAfterEngineCallback() {
     guard !reconcileAfterAdoption else { return }
     reconcileAfterAdoption = true
     DispatchQueue.main.async { [weak self] in
@@ -1406,7 +1420,8 @@ final class BrowserEngine: PageKeyboard {
     }
     for space in session.spaces
     where loadedProfiles.contains(space.profileID) && !deletingProfiles.contains(space.profileID) {
-      for tab in space.tabs where !failedTabs.contains(tab.id) {
+      for tab in space.tabs
+      where !failedTabs.contains(tab.id) && !windowClose.ended.contains(tab.id) {
         guard !tabsAwaitingProfileReassignment.contains(tab.id) else { continue }
         let nativeOwner = runtime.windowID(forTabID: tab.id.uuidString)
         let routedOwner = events.router.tabOwnerWindowID(for: tab.id.uuidString)
@@ -1438,9 +1453,9 @@ final class BrowserEngine: PageKeyboard {
     where loadedProfiles.contains(favorite.profileID)
       && !deletingProfiles.contains(favorite.profileID)
     {
-      guard let page = favoritePages[favorite.id], !failedTabs.contains(page.tab.id) else {
-        continue
-      }
+      guard let page = favoritePages[favorite.id], !failedTabs.contains(page.tab.id),
+        !windowClose.ended.contains(page.tab.id)
+      else { continue }
       let decision = TabMaterializationPolicy.decision(
         isSelected: session.selectedSpace.selectedFavoriteID == favorite.id,
         isLive: liveTabs.contains(page.tab.id),
@@ -1563,6 +1578,8 @@ final class BrowserEngine: PageKeyboard {
       restoreSelectedPageAfterActivation(id)
       return
     }
+    // While a window ends its pages, Chromium makes the next one active each time.
+    guard windowClose.close == nil else { return }
     if isKeptBehind {
       bringSelectedPageBack()
       return

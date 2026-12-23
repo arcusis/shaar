@@ -15,11 +15,12 @@
 
     private let callers: any DispatchSourceRead
     private let calls = AgentCalls()
-    private let isClosed = DispatchGroup()
+    private let path: String
 
     /// `nil` if another copy of Shaar listens there or the place cannot be made.
     init?(path: String, answer: @escaping Answer) {
       guard let listener = AgentSocket.listen(at: path) else { return nil }
+      self.path = path
       callers = DispatchSource.makeReadSource(
         fileDescriptor: listener, queue: DispatchQueue(label: "com.arcusis.browser.agents"))
       callers.setEventHandler { [calls] in
@@ -31,11 +32,7 @@
         }
         AgentCall(connection, in: calls).start(answer)
       }
-      isClosed.enter()
-      callers.setCancelHandler { [isClosed] in
-        close(listener)
-        isClosed.leave()
-      }
+      callers.setCancelHandler { close(listener) }
       callers.activate()
     }
 
@@ -43,10 +40,12 @@
 
     /// Ends all work at once, also what waits for its turn. Nobody gets an answer any more.
     func stop() {
+      // Only once: after that the place may belong to the next one.
+      guard !callers.isCancelled else { return }
       callers.cancel()
       calls.endAll()
-      // The next one would take this for another copy of Shaar while the place is still open.
-      _ = isClosed.wait(timeout: .now() + 1)
+      // The system may close it later. The next one would take it for another copy of Shaar.
+      unlink(path)
     }
   }
 

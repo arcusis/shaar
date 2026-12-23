@@ -172,6 +172,29 @@ class AskingSiteTests(unittest.TestCase):
     def own_certificate(self):
         return self.certificate, self.directory / "person.key"
 
+    WRAPPED = {"x": 304, "y": 662, "width": 566, "height": 38}  # Its letters are at 665 to 676 and at 690 to 699.
+
+    def leave_warning(self, loading):
+        case, site = mock.Mock(), mock.Mock(origin="https://localhost:1", **{"events.return_value": []})
+        case.browser.control.return_value = {"frame": self.WRAPPED}
+        case.browser.element.side_effect = lambda text: loading and text == "Stop Loading"
+        case.browser.windows.return_value = []
+        case.check.side_effect = lambda name, passed, detail=None: bool(passed)
+        with mock.patch.multiple(certificate_choice, wait_for_control=mock.DEFAULT, LOAD_SECONDS=0,
+                                 wait_until=lambda ready, *_: ready()), \
+                mock.patch.object(certificate_choice.time, "sleep"):
+            certificate_choice.visit(case, site)
+        return case
+
+    def test_a_link_in_two_lines_is_pressed_in_its_first_line(self):
+        x, y = self.leave_warning(loading=True).desktop.click.call_args.args
+        self.assertTrue(304 < x < 511 and 665 <= y <= 676, (x, y))
+        self.assertEqual(certificate_choice.start_of_link({"x": 312, "y": 614, "width": 180, "height": 17}), (332, 622.5))
+
+    def test_a_warning_that_stays_is_not_a_missing_question(self):
+        with self.assertRaisesRegex(BrowserError, "still there"):
+            self.leave_warning(loading=False)
+
     def test_the_site_asks_and_receives_the_certificate(self):
         answer, received = self.visit(certificate_choice.AskingSite(self.directory, self.certificate),
                                       *self.own_certificate())

@@ -655,18 +655,24 @@ class ScenarioTests(unittest.TestCase):
         self.assertIsNone(self.browser.lost_addresses)
         self.assertEqual(self.statuses(), [evidence.PASS])
 
-    def test_an_address_that_a_page_loses_counts_only_after_the_update(self):
-        for noted, expected in (([], []), (None, [evidence.FAIL])):
+    def lose_an_address(self, *_):
+        """Command-T opens an empty panel, and the page loads at the second try."""
+        self.browser.element.return_value = {"value": ""}
+        self.case.site.wait = mock.Mock(side_effect=[None, {"data": {}}])
+        self.case.open("http://a/", "a")
+
+    def test_a_lost_address_is_red_in_every_step_except_the_two_of_0_3_4_before_the_update(self):
+        line = "Command-T: the typed address is not lost"
+        for name, action in large_upgrade.CASES.items():  # The same for the new app and for the build to compare.
             self.case.evidence.checks.clear()
-            self.browser.lost_addresses = noted
-            self.browser.element.return_value = {"value": ""}
-            self.browser.enter_address = mock.Mock()
-            self.case.site.wait = mock.Mock(side_effect=[None, {"data": {}}])
-            with self.subTest(noted=noted), mock.patch.object(self.case, "shoot"):
-                self.case.open("http://a/", "a")
-            self.assertEqual(self.statuses(), expected)
-            self.assertEqual(noted, noted and [{"typed": "http://a/", "in the field": ""}])
-            self.assertEqual(self.browser.enter_address.call_count, 2)
+            before = name.endswith(("0.3.4 makes it", "0.3.4 shows it"))
+            step = large_upgrade.noting_lost_addresses(self.lose_an_address) if before else self.lose_an_address
+            with self.subTest(name=name):
+                self.assertEqual(action.__name__ == "noted", before)
+                step(self.case, self.update)
+                failed = [check.name for check in self.case.evidence.checks if check.status == evidence.FAIL]
+                self.assertEqual(failed, [] if before else [line])
+                self.assertIsNone(self.browser.lost_addresses)
 
     def test_only_what_0_3_4_does_before_the_update_may_be_typed_twice(self):
         noted = [name for name, action in large_upgrade.CASES.items() if action.__name__ == "noted"]

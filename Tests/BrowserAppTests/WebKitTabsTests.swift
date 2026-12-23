@@ -197,9 +197,17 @@ struct WebKitTabsTests {
     let page = try await fixture.open()
     _ = try await page.view.evaluateJavaScript("\(script); 0")
     try await Task.sleep(for: .milliseconds(300))
+    // WebKit names the address of a load before the app refuses it. The user never sees that one.
+    let tab = try #require(fixture.store.session.selectedPage?.tab)
+    #expect(tab.url.absoluteString == "https://player.example/")
+    #expect(tab.title == "Player")
+    try await waitUntil(
+      "The refused load is over, WebKit is at \(page.view.url?.absoluteString ?? "no address")"
+    ) {
+      page.view.url?.absoluteString == "https://player.example/"
+    }
     #expect(page.view.title == "Player")
-    #expect(fixture.store.session.selectedPage?.tab.title == "Player")
-    #expect(page.view.url?.absoluteString == "https://player.example/")
+    #expect(fixture.store.session.selectedPage?.tab.url == tab.url)
   }
 
   @Test func focusReturnsToThePage() async throws {

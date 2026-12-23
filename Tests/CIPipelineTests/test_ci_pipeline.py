@@ -1781,6 +1781,8 @@ class SwiftCoverageTests(unittest.TestCase):
 
 
 class SwiftReportTests(unittest.TestCase):
+    START = "◇ Test run started.\n"
+
     def transcript(self, state="passed"):
         return ("Test Suite 'All tests' started at now.\n"
                 "Test Case '-[Fixture.Cases sample]' started.\n"
@@ -1793,7 +1795,7 @@ class SwiftReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             log = directory / "tests.log"
-            log.write_text(self.transcript() + self.transcript("skipped") + "Test run with 1 test passed\n")
+            log.write_text(self.transcript() + self.transcript("skipped") + self.START + "Test run with 1 test passed\n")
             native = directory / "swift-swift-testing.xml"
             native.write_text('<testsuite tests="1"><testcase name="native"/></testsuite>')
             (directory / "swift.xml").write_text('<testsuite tests="2"/>')
@@ -1854,7 +1856,7 @@ class SwiftReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             log = directory / "isolated-focus.log"
-            log.write_text(empty + "Test run with 1 test passed\n")
+            log.write_text(empty + self.START + "Test run with 1 test passed\n")
             native = directory / "swift-swift-testing.xml"
             native.write_text('<testsuite tests="1"><testcase name="focus"/></testsuite>')
             SWIFT_REPORTS.write_reports(log, directory)
@@ -1887,7 +1889,7 @@ class SwiftReportTests(unittest.TestCase):
             directory = Path(temporary)
             log = directory / "tests.log"
             (directory / "swift-swift-testing.xml").write_text('<testsuite><testcase name="one"/></testsuite>')
-            summary = "✔ Test run with 1 test in 1 suite passed after 0.123 seconds.\n"
+            summary = self.START + "✔ Test run with 1 test in 1 suite passed after 0.123 seconds.\n"
             for text in ("", "Test run with 1 test", "Test run with 0 tests passed\n",
                          "Test Suite 'Selected tests' started at now.\n" + summary,
                          "Test Case '-[Fixture.Cases sample]' started.\n" + summary,
@@ -1906,7 +1908,7 @@ class SwiftReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             log = directory / "tests.log"
-            log.write_text(self.transcript() + "Test run with 1 test passed\n")
+            log.write_text(self.transcript() + self.START + "Test run with 1 test passed\n")
             (directory / "swift-swift-testing.xml").write_text('<testsuite tests="1"/>')
             with self.assertRaisesRegex(
                 ValueError, "log reports 1 tests but native XML contains 0 cases"
@@ -1917,7 +1919,7 @@ class SwiftReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             log = directory / "tests.log"
-            log.write_text(self.transcript() + "Test run with 1 test passed\n")
+            log.write_text(self.transcript() + self.START + "Test run with 1 test passed\n")
             with self.assertRaisesRegex(ValueError, "native JUnit"):
                 SWIFT_REPORTS.write_reports(log, directory)
 
@@ -1927,7 +1929,7 @@ class SwiftReportTests(unittest.TestCase):
             log = directory / "tests.log"
             log.write_text(
                 self.transcript()
-                + "✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.\n"
+                + self.START + "✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.\n"
             )
             SWIFT_REPORTS.write_reports(log, directory)
             suite = ET.parse(directory / "xctest.xml").getroot()
@@ -1938,7 +1940,7 @@ class SwiftReportTests(unittest.TestCase):
         empty = ("Test Suite 'Selected tests' started at now.\n"
                  "Test Suite 'Selected tests' passed at now.\n"
                  " Executed 0 tests, with 0 failures in 0.000 seconds\n"
-                 "✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.\n")
+                 + self.START + "✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.\n")
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             log = directory / "tests.log"
@@ -1950,9 +1952,21 @@ class SwiftReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             log = directory / "tests.log"
-            log.write_text(self.transcript() + "Test run with 1 test passed\n")
+            log.write_text(self.transcript() + self.START + "Test run with 1 test passed\n")
             (directory / "swift-swift-testing.xml").write_text('<testsuite tests="0"/>')
             with self.assertRaisesRegex(ValueError, "contains no test cases"):
+                SWIFT_REPORTS.write_reports(log, directory)
+
+    def test_a_bundle_that_ends_early_fails_beside_one_that_ends_well(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            log = directory / "tests.log"
+            (directory / "swift-swift-testing.xml").write_text('<testsuite><testcase name="one"/></testsuite>')
+            complete = self.START + "✔ Test run with 1 test in 1 suite passed after 0.123 seconds.\n"
+            log.write_text(complete)
+            SWIFT_REPORTS.write_reports(log, directory)
+            log.write_text(self.START + "◇ Test endsTheProcess() started.\n" + complete)
+            with self.assertRaisesRegex(ValueError, "started 2 test runs, but 1 came to their end"):
                 SWIFT_REPORTS.write_reports(log, directory)
 
 

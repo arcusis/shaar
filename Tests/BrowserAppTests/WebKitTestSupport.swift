@@ -69,7 +69,7 @@ final class WebKitTabFixture {
   }
 
   /// One temporary store per profile, shared like the lasting one.
-  private static func temporaryStores() -> WebKitStores {
+  static func temporaryStores() -> WebKitStores {
     var stores: [UUID: WKWebsiteDataStore] = [:]
     return WebKitStores { profileID in
       let store = stores[profileID] ?? .nonPersistent()

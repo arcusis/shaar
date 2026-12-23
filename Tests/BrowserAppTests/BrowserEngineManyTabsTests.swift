@@ -29,6 +29,41 @@ import Testing
     #expect(runtime.opened == [selected.id.uuidString])
   }
 
+  /// Chromium knows nothing about these tabs, so no question about them could ever end.
+  @Test func savedTabsOfTheMacOSWebEngineWaitUntilTheyAreSelected() async throws {
+    let store = BrowserStore(session: try Self.session(spaces: 30, tabsPerSpace: 100))
+    let runtime = CountingTabRuntime()
+    let webKitTabs = WebKitTabs(isEnabled: true, stores: WebKitTabFixture.temporaryStores())
+    let engine = try Self.engine(store: store, runtime: runtime, webKitTabs: webKitTabs)
+    defer {
+      Self.stop(engine)
+      webKitTabs.closeAll()
+    }
+    let space = store.session.spaces[0]
+    let address = try #require(URL(string: "https://player.example/"))
+    store.preferences.choosePageEngine(
+      .webKit, forSite: "player.example", profileID: space.profileID)
+    let saved = (0..<100).compactMap { _ in store.session.open(address) }
+    #expect(saved.count == 100)
+    store.perform(.tab(space: space.id, tab: space.tabs[0].id))
+    engine.reconcile()
+    #expect(await eventually { runtime.opened.count == 1 })
+    try await Task.sleep(for: .milliseconds(20))
+    runtime.ownerQuestions = 0
+    engine.reconcile()
+    #expect(runtime.ownerQuestions < 10)
+    #expect(!saved.contains { webKitTabs.page($0) != nil })
+
+    store.perform(.tab(space: space.id, tab: saved[50]))
+    engine.reconcile()
+    #expect(await eventually { webKitTabs.page(saved[50]) != nil })
+    runtime.ownerQuestions = 0
+    engine.reconcile()
+    #expect(runtime.ownerQuestions < 10)
+    #expect(saved.filter { webKitTabs.page($0) != nil } == [saved[50]])
+    #expect(runtime.opened == [space.tabs[0].id.uuidString])
+  }
+
   @Test func aTabHeldByAnotherWindowIsStillAwaited() async throws {
     let store = BrowserStore(session: try Self.session(spaces: 1, tabsPerSpace: 3))
     let runtime = CountingTabRuntime()
@@ -59,12 +94,13 @@ import Testing
     return try BrowserSession(profiles: [profile], spaces: spaces, selectedSpaceID: spaces[0].id)
   }
 
-  private static func engine(store: BrowserStore, runtime: ARCChromiumRuntime) throws
-    -> BrowserEngine
-  {
+  private static func engine(
+    store: BrowserStore, runtime: ARCChromiumRuntime, webKitTabs: WebKitTabs = WebKitTabs()
+  ) throws -> BrowserEngine {
     let engine = try BrowserEngine(
       events: BrowserRuntimeEvents(runtime: runtime), windowID: "window", store: store,
-      presentsNativePanels: false, lazyPinnedTabs: true)
+      presentsNativePanels: false, lazyPinnedTabs: true,
+      webKitTabs: webKitTabs)
     store.library.onLoad = nil
     return engine
   }

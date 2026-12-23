@@ -96,7 +96,7 @@ def point_at_button(case: Case) -> dict:
     return steady_button(case)
 
 
-def press_in_player(case: Case, wanted: str) -> None:
+def press_in_player(case: Case, wanted: str, where: str = "") -> None:
     """Only a button that then offers the opposite was really pressed."""
     button = point_at_button(case)
     if button.get("label") != wanted:
@@ -104,7 +104,7 @@ def press_in_player(case: Case, wanted: str) -> None:
     case.desktop.click(*center(button["frame"]))
     opposite = OPPOSITE[wanted]
     label = wait_until(lambda: player_button(case).get("label") == opposite, 5, 0.3) and opposite
-    if not case.check(f"control: {wanted} is pressed, and the player offers {opposite}", label == opposite,
+    if not case.check(f"control: {wanted} is pressed, and the player offers {opposite}{where}", label == opposite,
                       player_button(case).get("label")):
         raise BrowserError(f"{wanted} was not pressed")
 

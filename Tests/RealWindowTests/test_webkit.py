@@ -65,6 +65,10 @@ class PageEngineTests(unittest.TestCase):
             with mock.patch("page_engine.time.sleep"), mock.patch("page_engine.shown_engine", return_value="webkit"):
                 self.assertEqual(page_engine.check_engine(case, "shown", "player", "webkit"), passed, columns)
 
+    def test_a_tab_keeps_its_name_when_its_page_is_not_open_yet(self):
+        self.assertEqual(webkit_engine_change.without_sign(["Page player, macOS web engine", "Page start"]),
+                         ["Page player", "Page start"])
+
     def test_a_page_stays_only_where_the_picture_showed_it(self):
         before = page_engine.pictured(self.case_with_picture({"left": 2, "right": 2}), "before", "left", "right")
         self.assertTrue(webkit_engine_change.is_beside(before["left"], before["right"], axis=0))

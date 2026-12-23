@@ -261,6 +261,11 @@ def copies(case: Case) -> list[str]:
     return [text for text in tabs(case.browser) if f"Page {PLAYER}" in text]
 
 
+def without_sign(titles: list[str]) -> list[str]:
+    """After a restart a tab has no engine, and so no sign for it, until its page is opened."""
+    return [title.removesuffix(", macOS web engine") for title in titles]
+
+
 def opened_again(case: Case) -> None:
     open_player(case, PLAYER, shortcut="l")
     check_engine(case, "the page is in the macOS web engine", PLAYER, WEBKIT)
@@ -284,7 +289,7 @@ def opened_again(case: Case) -> None:
     time.sleep(3)
     case.look("restarted")
     after = tabs(case.browser)
-    case.check("a restart keeps the tabs", after == before, {"before": before, "after": after})
+    case.check("a restart keeps the tabs", without_sign(after) == without_sign(before), {"before": before, "after": after})
     case.desktop.click(*center(row(case, PLAYER)["frame"]))
     check_engine(case, "after a restart the page is in the macOS web engine", PLAYER, WEBKIT)
 

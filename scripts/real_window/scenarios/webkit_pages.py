@@ -22,6 +22,7 @@ from page_engine import (CHROMIUM, WEBKIT, check_engine, open_ordinary, open_pla
 from scenarios.dialogs import PromptCase
 from scenarios.downloads import PAGE as DOWNLOADS, same_name_twice
 from scenarios.fullscreen import FullscreenCase, Player, is_clip
+from scenarios.muted_tabs import OPPOSITE, press_in_player
 from scenarios.session import (close_settings, find, nodes, open_settings, press, press_in_settings, press_key,
                                tabs, text_of)
 from steps import Case, run_cases, with_new_profile
@@ -408,10 +409,8 @@ def sidebar_player(case: Case) -> None:
         leave_for(case, f"away-from-{engine}")
         case.check(f"leaving the tab does not pause the clip in {engine}",
                    not case.site.events(page, "pause", since=left))
-        for action in ("Mute", "Unmute"):
-            case.check(f"the player offers {action} in {engine}",
-                       bool(wait_until(lambda: case.browser.element(action), 5)))
-            case.browser.click_control("sidebar-media-mute")
+        for action in OPPOSITE:
+            press_in_player(case, action, f" in {engine}")
         pause_and_go_on(case, engine, page)
 
         press_card(case, "pause", page)

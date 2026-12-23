@@ -15,6 +15,8 @@ from scenarios import move_between_windows as scenario
 
 
 class MoveBetweenWindowsTests(unittest.TestCase):
+    header = ()  # What the header of the sidebar says, one after the other.
+
     def brings_back(self, *drawn):
         """What helps when the page is drawn or not after each step."""
         with mock.patch.multiple(scenario, is_drawn=mock.Mock(return_value=drawn[0]), time=mock.Mock(**{
@@ -46,7 +48,8 @@ class MoveBetweenWindowsTests(unittest.TestCase):
         with mock.patch.multiple(scenario, write=mock.DEFAULT, side_by_side=mock.DEFAULT, drag_to_window=mock.DEFAULT,
                                  is_beside=mock.Mock(side_effect=list(beside)), time=clock,
                                  has_text=mock.Mock(return_value=text), check_on_screen=mock.DEFAULT,
-                                 wait_until=lambda ready, *_: ready(),
+                                 wait_until=lambda ready, *_: ready(), press=mock.DEFAULT,
+                                 text_of=mock.Mock(side_effect=list(self.header)),
                                  row=mock.Mock(return_value={"frame": scenario.LEFT})):
             action(case)
         self.waits = [call.args[0] for call in clock.sleep.call_args_list]
@@ -81,6 +84,21 @@ class MoveBetweenWindowsTests(unittest.TestCase):
         checks = self.drive(scenario.page_stays, sheets=[True, True], beside=[False], text="")
         self.assertFalse(checks["after Stay the tab is in its old window"])
         self.assertFalse(checks["after Stay the page has its text"])
+
+    def test_a_deleted_space_asks_nobody_and_the_app_quits(self):
+        self.header = ["Work, Profile: Work"] * 9
+        checks = self.drive(scenario.deleted_space, sheets=[None])
+        self.assertEqual([name for name, passed in checks.items() if not passed], ["its page ended"])
+        checks = self.drive(scenario.deleted_space, sheets=[True], ends=False)
+        self.assertFalse(checks["nobody is asked about the page of a deleted Space"])
+
+    def test_another_profile_only_after_leave(self):
+        self.header = ["Personal, Profile: Personal"] * 2 + ["Personal, Profile: Work"] * 2
+        checks = self.drive(scenario.other_profile, sheets=[True, True])
+        self.assertTrue(all(checks.values()), checks)
+        self.assertEqual(len(checks), 5)
+        checks = self.drive(scenario.other_profile, sheets=[None], ends=False)
+        self.assertFalse(any(checks.values()))
 
     def test_the_control_page_has_no_leave_handler(self):
         pages = Path(__file__).parent / "pages"

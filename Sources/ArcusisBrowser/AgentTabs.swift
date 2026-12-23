@@ -43,7 +43,7 @@
       case .tabList: try tabs(request)
       case .tabOpen: try await openTab(request)
       case .tabSelect: try selectTab(request)
-      case .tabMove: try moveTab(request)
+      case .tabMove: try await moveTab(request)
       case .tabClose: try await closeTab(request)
       case .goto, .back, .forward, .reload: try await navigate(request)
       case .dialog: try answerDialog(request)

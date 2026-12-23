@@ -28,6 +28,7 @@ OPENER_COLOUR = (223, 230, 238)
 TEMPORARY, LATER = "temporary", "temporary-later"
 MOVE_NOTICE = "Temporary pages cannot move between windows."
 SLEEP_MINUTES = 5
+SETTLE_SECONDS = 1.5  # After a drop.
 # Side by side. The page of the left window must not lie under the sidebar of the right one.
 LEFT = {"x": 0, "y": 31, "width": 760, "height": 677}
 RIGHT = {"x": 770, "y": 31, "width": 760, "height": 677}
@@ -204,7 +205,7 @@ def drag_to_window(case: Case, name: str, target: str) -> None:
     last = tab_rows(case, target)[-1]["frame"]
     place = center(last)[0], last["y"] + last["height"] + 24
     case.desktop.drag(center(row(case, name)["frame"]), place, lambda: case.shoot(f"held-{name}"))
-    time.sleep(1.5)
+    time.sleep(SETTLE_SECONDS)
 
 
 def is_beside(case: Case, name: str, target: str) -> bool:

@@ -99,7 +99,7 @@
       }
     }
 
-    func moveTab(_ request: AgentRequest) throws -> JSONValue {
+    func moveTab(_ request: AgentRequest) async throws -> JSONValue {
       let place = try freePlace(request)
       guard let source = place.space else {
         throw AgentError(.unsupported, "A favorite stays in its profile and cannot be moved.")
@@ -118,7 +118,7 @@
         if window.id == place.context.id {
           window.store.moveTab(place.tab.id, from: source.id, to: space.id, before: next)
         } else {
-          try move(place, from: source, to: space, of: window, before: next)
+          try await move(place, from: source, to: space, of: window, before: next)
         }
       guard isMoved else {
         throw AgentError(.unsupported, "The tab is there already, or this window shows a question.")
@@ -129,14 +129,21 @@
     private func move(
       _ place: AgentTabPlace, from source: BrowserSpace, to space: BrowserSpace,
       of window: NativeBrowserContext, before next: UUID?
-    ) throws -> Bool {
+    ) async throws -> Bool {
       guard !place.tab.isPinned else {
         throw AgentError(
           .unsupported, "A pinned tab stays in its window. It can only change space.")
       }
-      return window.store.onTransferTabFromAnotherWindow?(
-        place.context.store.dragSessionID, place.tab.id, source.id, space.id, next, nil, nil)
-        ?? false
+      var isMoved = false
+      try await close(
+        [place.tab.id],
+        by: {
+          isMoved =
+            window.store.onTransferTabFromAnotherWindow?(
+              place.context.store.dragSessionID, place.tab.id, source.id, space.id, next, nil, nil)
+            ?? false
+        }, until: { !isMoved || window.store.session.page(forTabID: place.tab.id) != nil })
+      return isMoved
     }
 
     /// Pinned tabs and the others are two lists, and a tab stays in its own.

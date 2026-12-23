@@ -38,6 +38,20 @@ One thing cannot be right without the engine: a page that has nothing to ask end
 
 A way to ask all pages of one window first and to close only after every page answered Leave, as the quit does for all windows. In Chromium 157 `UnloadController::RunBeforeUnloadForShutdown` asks the pages of one browser without closing any, and `ResetBeforeUnloadForShutdown` takes that back. A Shaar window has one hidden browser for each profile, so the engine would ask them one after the other and remember for each window how far it is. `shaar_window_close` would mark the window as closing only after the last answer, `FindBeforeUnloadTab` would then need no change, and a Stay would be reported with an event like `engine.quitCancelled`, but with the window's id. The app then needs neither the order of pages nor a memory of ended tabs.
 
+## Moving a tab, and changing its Space
+
+A tab that moves to another window loads its page again there, so the page here ends and can ask first. Until 0.3.4 the tab left the list of its window before the engine heard about it. The question then belonged to no tab, the app answered Stay without showing it, and the page ran on where nobody could reach it. The new window waited for it, and because the page answered Stay to every quit as well, Shaar could only be forced to quit.
+
+`BrowserEngine.leavePages` ends the pages while their tabs are still in the list. `BrowserWorkspaceStore` changes the lists afterwards:
+
+- A tab moves to another window, by hand or by an agent, when its page has ended. After Stay it is where it was, with its text.
+- A Space gets another profile when all its pages have ended, in every window. One Stay keeps the profile, and the pages that ended load again.
+- A page that asks comes to the front with its question, and so does its window. An agent that moves a tab gets the question itself, as when it closes one.
+- When a page neither ends nor asks for `windowClosePatience`, the tab stays and the window to which it should move says so. If the page ends after all, its tab stays in the list and loads again.
+- The pages of a deleted Space get Leave without a question, because the user has confirmed that the Space goes with its tabs.
+
+A page whose tab is in no list of its window gets Leave in any case, and during a quit also a page whose window or tab the app does not know. Its text cannot be reached any more, and a Stay would cancel every quit. The fail-safe cannot do this: a Stay is an answer, so the quit is cancelled and not stalled.
+
 ## Verification
 
 `scripts/test-beforeunload-quit.py` (registry runner `beforeunload-quit`) launches the hidden host once per case: routes `cmd-q`, `dock` (`NSApp.terminate`, which the Dock's Quit reaches) and `apple-event` (a `kAEQuitApplication` event sent to the app's own process), with the asking page selected or in a background tab, in English and Hebrew. The page gets user activation from a trusted click. The probe answers the first prompt Stay, which must cancel the quit and keep the page, and the second Leave, which must end the engine loop with the tab still in the saved workspace. It records the localized title and buttons and renders the sheet offscreen. The fail-safe timer is off in testing mode, so the probe does not cover it; `test_beforeunload_quit_source.py` checks its source.

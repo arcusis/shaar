@@ -57,7 +57,7 @@ class JumpingSidebar:
         self.told, self.picture = told, picture
         self.offset, self.selected, self.clicked = 0, None, []
 
-    def answer(self, *command):
+    def answer(self, *command, timeout=60):
         match command:
             case ("key", 18, "cmd"):
                 self.offset, self.selected = 18, 1

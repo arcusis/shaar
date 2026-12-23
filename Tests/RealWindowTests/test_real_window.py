@@ -659,9 +659,11 @@ class ScenarioHelperTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             noted = evidence.Evidence(Path(directory))
             case = dialogs.PromptCase(mock.MagicMock(), noted, "upgrade")
-            with mock.patch.object(upgrade_retention, "share_screen", return_value=shared) as share:
+            case.press = mock.Mock()
+            with mock.patch.object(upgrade_retention, "share_screen", return_value=shared) as share, \
+                    mock.patch.object(upgrade_retention, "open_share_sheet") as sheet:
                 upgrade_retention.verify_screen_recording_after_upgrade(case, shared_before, signatures)
-                self.tried_to_share = share.called
+                self.tried_to_share, self.only_opened = share.called, sheet.called and case.press.call_args.args
         return {item.name: item.status for item in noted.checks}
 
     def test_the_first_question_about_the_screen_is_not_blamed_on_the_upgrade(self):
@@ -677,7 +679,7 @@ class ScenarioHelperTests(unittest.TestCase):
         # Also when it could share: then the list of what is not tested would not hold for every run.
         self.assertEqual(self.after_the_upgrade((None, {"state": "live"}), v034=release, candidate="adhoc"),
                          dict.fromkeys(names, "not tested"))
-        self.assertFalse(self.tried_to_share)
+        self.assertEqual((self.tried_to_share, self.only_opened), (False, ("Cancel",)))
         self.assertEqual(self.after_the_upgrade((None, {"state": "live"}), v034=release, candidate=release),
                          dict.fromkeys(names, "pass"))
         for candidate in (release, "Developer ID Application: Someone else", "unknown"):

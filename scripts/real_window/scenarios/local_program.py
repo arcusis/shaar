@@ -30,7 +30,7 @@ from scenarios.dialogs import PromptCase, run_prompt_cases, texts
 from scenarios.permissions import allow_system_prompt
 from scenarios.private_windows import close_window, open_private_window, open_privately
 from site_server import ROOT, Handler, Site
-from tabs import quit_app
+from tabs import quit_app, typing_again
 
 
 GREETING = "The harbour app is here"
@@ -198,23 +198,28 @@ def local_page(programs: Programs) -> Callable[[PromptCase], None]:
     return action
 
 
+def ask_privately(case: PromptCase, programs: Programs) -> None:
+    open_privately(case, address_of(PAGE, "private-local", programs[THIS_MAC]), "private-local")
+    found = outcome(case, programs[THIS_MAC], "private-local", case.click_page("private-local", "ask"))
+    case.check("control: a page from this Mac reaches the program", is_right(found, True), found)
+    for kind, program in programs.items():
+        page = f"private-{kind.name}"
+        open_privately(case, address_of(PUBLIC_PAGE, page, program), page)
+        started = case.click_page(page, "ask")
+        case.check(f"{kind.name}: a private window asks nothing", case.no_sheet())
+        found = outcome(case, program, page, started)
+        case.look(page)
+        case.check(f"{kind.name}: the page gets an error", is_right(found, False), found)
+
+
 def private_window(programs: Programs) -> Callable[[PromptCase], None]:
     def action(case: PromptCase) -> None:
         case.browser.start_clean()
         open_private_window(case)
         case.browser.window_id = case.browser.ordinary_windows()[0]["id"]
         try:
-            open_privately(case, address_of(PAGE, "private-local", programs[THIS_MAC]), "private-local")
-            found = outcome(case, programs[THIS_MAC], "private-local", case.click_page("private-local", "ask"))
-            case.check("control: a page from this Mac reaches the program", is_right(found, True), found)
-            for kind, program in programs.items():
-                page = f"private-{kind.name}"
-                open_privately(case, address_of(PUBLIC_PAGE, page, program), page)
-                started = case.click_page(page, "ask")
-                case.check(f"{kind.name}: a private window asks nothing", case.no_sheet())
-                found = outcome(case, program, page, started)
-                case.look(page)
-                case.check(f"{kind.name}: the page gets an error", is_right(found, False), found)
+            with typing_again(case):
+                ask_privately(case, programs)
             close_window(case)
         finally:
             case.browser.window_id = None

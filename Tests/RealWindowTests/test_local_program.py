@@ -132,6 +132,16 @@ class LocalProgramTests(unittest.TestCase):
         self.assertEqual(self.failed(action, [GREETED, REFUSED, REFUSED]),
                          ["this-mac: a private window asks nothing", "local-network: a private window asks nothing"])
 
+    def test_an_address_that_a_private_window_loses_does_not_hide_the_other_checks(self):
+        def lose_one(*_):
+            self.case.browser.lost_addresses[:] = [{"typed": "http://a/"}]
+
+        action = local_program.private_window({THIS_MAC: self.program, LOCAL_NETWORK: self.program})
+        self.case.no_sheet = mock.Mock(side_effect=lambda: lose_one() or True)
+        self.assertEqual(self.failed(action, [GREETED, REFUSED, SILENT]),
+                         ["local-network: the page gets an error", "the address panel takes every typed address"])
+        self.assertIsNone(self.case.browser.lost_addresses)
+
     def test_allow_for_this_mac_may_not_answer_for_the_local_network(self):
         action = local_program.separate_questions({THIS_MAC: self.program, LOCAL_NETWORK: self.program})
         self.case.wait_sheet = mock.Mock(side_effect=[{"role": "AXSheet"}, None])

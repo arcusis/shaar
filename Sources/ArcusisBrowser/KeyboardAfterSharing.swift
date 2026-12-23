@@ -19,8 +19,17 @@ final class KeyboardAfterSharing {
       NSApp.isActive && NSWorkspace.shared.frontmostApplication == .current
     }
     var keyWindow: @MainActor () -> NSWindow? = { NSApp.keyWindow }
-    var comeForward: @MainActor () -> Void = { KeyboardAfterSharing.comeForward() }
-    var watchesPicker = true
+    var comeForward: @MainActor () -> Void = {
+      KeyboardAfterSharing.comeForward(from: NSWorkspace.shared.frontmostApplication)
+    }
+    var watchPicker: @MainActor (any SCContentSharingPickerObserver) -> Void = {
+      SCContentSharingPicker.shared.add($0)
+    }
+    var leavePicker: @MainActor (any SCContentSharingPickerObserver) -> Void = {
+      SCContentSharingPicker.shared.remove($0)
+    }
+    /// Tells which program comes to the front.
+    var programs = NSWorkspace.shared.notificationCenter
   }
 
   private weak var window: NSWindow?
@@ -36,11 +45,10 @@ final class KeyboardAfterSharing {
     forget()
     guard let window, app.isActive() else { return }
     self.window = window
-    guard app.watchesPicker else { return }
     let observer = PickerObserver { [weak self] in self?.pickerEnded() }
-    SCContentSharingPicker.shared.add(observer)
+    app.watchPicker(observer)
     self.observer = observer
-    activations = NSWorkspace.shared.notificationCenter.addObserver(
+    activations = app.programs.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
     ) { [weak self] note in
       let key = NSWorkspace.applicationUserInfoKey
@@ -62,11 +70,11 @@ final class KeyboardAfterSharing {
   }
 
   /// macOS ignores a plain `activate()` here. It agrees if the request names the program in front.
-  private static func comeForward() {
-    guard let front = NSWorkspace.shared.frontmostApplication, front != .current,
-      front.activationPolicy != .regular
-    else { return }
-    NSRunningApplication.current.activate(from: front, options: [])
+  static func comeForward(
+    from front: NSRunningApplication?, as own: NSRunningApplication = .current
+  ) {
+    guard let front, front != own, front.activationPolicy != .regular else { return }
+    own.activate(from: front, options: [])
   }
 
   /// Control Center may come to the front a moment after the picker said that it ended.
@@ -98,9 +106,9 @@ final class KeyboardAfterSharing {
     returning?.cancel()
     returning = nil
     window = nil
-    if let observer { SCContentSharingPicker.shared.remove(observer) }
+    if let observer { app.leavePicker(observer) }
     observer = nil
-    if let activations { NSWorkspace.shared.notificationCenter.removeObserver(activations) }
+    if let activations { app.programs.removeObserver(activations) }
     activations = nil
   }
 }

@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserTestSupport
+import ScreenCaptureKit
 import Testing
 
 @testable import ArcusisBrowser
@@ -27,6 +28,27 @@ struct KeyboardAfterSharingTests {
     }
   }
 
+  /// A program that macOS could name as the one in front.
+  private final class Program: NSRunningApplication {
+    private let policy: NSApplication.ActivationPolicy
+    private(set) var cameForwardFrom: [NSRunningApplication] = []
+    override var activationPolicy: NSApplication.ActivationPolicy { policy }
+
+    init(_ policy: NSApplication.ActivationPolicy) {
+      self.policy = policy
+      super.init()
+    }
+
+    override func isEqual(_ object: Any?) -> Bool { object as AnyObject? === self }
+
+    override func activate(
+      from application: NSRunningApplication, options: NSApplication.ActivationOptions = []
+    ) -> Bool {
+      cameForwardFrom.append(application)
+      return true
+    }
+  }
+
   /// An app whose keyboard the picker of macOS took.
   @MainActor
   private final class Fixture {
@@ -36,11 +58,17 @@ struct KeyboardAfterSharingTests {
     /// How often macOS says no before it lets the app come back.
     var refusals = 0
     private(set) var requests = 0
+    /// Who hears of the end of the picker.
+    private(set) var observers: [any SCContentSharingPickerObserver] = []
+    let programs = NotificationCenter()
 
     lazy var keyboard = KeyboardAfterSharing(
       app: .init(
         isActive: { [unowned self] in isActive }, keyWindow: { [unowned self] in keyWindow },
-        comeForward: { [unowned self] in comeForward() }, watchesPicker: false))
+        comeForward: { [unowned self] in comeForward() },
+        watchPicker: { [unowned self] in observers.append($0) },
+        leavePicker: { [weak self] gone in self?.observers.removeAll { $0 === gone } },
+        programs: programs))
 
     init() { window.onTake = { [unowned self] in if isActive { keyWindow = window } } }
 
@@ -54,6 +82,12 @@ struct KeyboardAfterSharingTests {
       isActive = false
       keyWindow = nil
     }
+
+    func bringForward(_ program: NSRunningApplication) {
+      programs.post(
+        name: NSWorkspace.didActivateApplicationNotification, object: nil,
+        userInfo: [NSWorkspace.applicationUserInfoKey: program])
+    }
   }
 
   @Test func givesTheKeyboardBackWhenThePickerEnds() async {
@@ -64,6 +98,7 @@ struct KeyboardAfterSharingTests {
     fixture.keyboard.pickerEnded()
     #expect(await eventually { fixture.keyWindow === fixture.window })
     #expect(fixture.isActive)
+    #expect(await eventually { fixture.observers.isEmpty })
   }
 
   @Test func looksOnceMoreWhenTheFirstRequestDidNotHelp() async {
@@ -73,6 +108,7 @@ struct KeyboardAfterSharingTests {
     fixture.keyboard.pickerEnded()
     #expect(await eventually { fixture.keyWindow === fixture.window })
     #expect(fixture.requests == 2)
+    #expect(await eventually { fixture.observers.isEmpty })
   }
 
   @Test func leavesTheUserInAnotherApp() async throws {
@@ -105,6 +141,52 @@ struct KeyboardAfterSharingTests {
     try await Task.sleep(for: .milliseconds(300))
     #expect(fixture.keyWindow === other)
     #expect(fixture.window.takes == 0)
+  }
+
+  enum End: CaseIterable { case choice, cancel, failure }
+
+  @Test(arguments: End.allCases)
+  func hearsEveryEndOfThePickerAndThenStopsListening(_ end: End) async throws {
+    let fixture = Fixture()
+    fixture.openPicker()
+    let observer = try #require(fixture.observers.first)
+    let picker = SCContentSharingPicker.shared
+    switch end {
+    case .choice: observer.contentSharingPicker(picker, didUpdateWith: SCContentFilter(), for: nil)
+    case .cancel: observer.contentSharingPicker(picker, didCancelFor: nil)
+    case .failure: observer.contentSharingPickerStartDidFailWithError(CancellationError())
+    }
+    #expect(await eventually { fixture.keyWindow === fixture.window })
+    #expect(await eventually { fixture.observers.isEmpty })
+  }
+
+  @Test func listensOnceWhenThePickerOpensAgain() {
+    let fixture = Fixture()
+    fixture.openPicker()
+    fixture.isActive = true
+    fixture.openPicker()
+    #expect(fixture.observers.count == 1)
+  }
+
+  @Test func onlyAnOrdinaryProgramInFrontEndsTheWaiting() {
+    let fixture = Fixture()
+    fixture.openPicker()
+    fixture.bringForward(Program(.accessory))
+    fixture.bringForward(.current)
+    #expect(fixture.observers.count == 1)
+    fixture.bringForward(Program(.regular))
+    #expect(fixture.observers.isEmpty)
+  }
+
+  @Test func comesForwardOnlyFromAProgramThatIsNotOrdinary() {
+    let own = Program(.regular)
+    let controlCenter = Program(.accessory)
+    KeyboardAfterSharing.comeForward(from: nil, as: own)
+    KeyboardAfterSharing.comeForward(from: own, as: own)
+    KeyboardAfterSharing.comeForward(from: Program(.regular), as: own)
+    #expect(own.cameForwardFrom.isEmpty)
+    KeyboardAfterSharing.comeForward(from: controlCenter, as: own)
+    #expect(own.cameForwardFrom == [controlCenter])
   }
 
   @Test func onlyAWindowOrAScreenOpensThePickerOfMacOS() {

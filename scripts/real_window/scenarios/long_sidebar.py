@@ -79,7 +79,11 @@ def with_tabs(session: dict, count: int, selected: int, mixed: bool) -> dict:
 
 
 def start_with(case: Case, count: int, selected: int, mixed: bool = False) -> None:
-    """Starts the app with a saved session of so many tabs. Opening them by hand would take ten minutes.
+    start_saved(case, lambda session: with_tabs(session, count, selected, mixed), name_of(selected))
+
+
+def start_saved(case: Case, change: Callable[[dict], dict], shown: str) -> None:
+    """Starts the app with a changed session, whose page `shown` is on screen. Opening many tabs takes minutes.
 
     The app takes over session.json, the file of its first versions, when there is no newer one.
     """
@@ -90,10 +94,10 @@ def start_with(case: Case, count: int, selected: int, mixed: bool = False) -> No
     session = json.loads((folder / "workspace.json").read_text())["windows"][0]["session"]
     for file in folder.glob("workspace.json*"):
         file.unlink()
-    (folder / "session.json").write_text(json.dumps(with_tabs(session, count, selected, mixed)))
+    (folder / "session.json").write_text(json.dumps(change(session)))
     case.browser.launch()
-    if not comes_on_screen(case, name_of(selected), 20):
-        raise BrowserError(f"The app did not start with Page {name_of(selected)}")
+    if not comes_on_screen(case, shown, 20):
+        raise BrowserError(f"The app did not start with Page {shown}")
     time.sleep(1)
 
 

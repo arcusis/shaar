@@ -14,6 +14,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `opening`: `finder_open_with`, `open_from_other_apps` (the second one makes Shaar the default browser, so it runs last)
 - `windows`: `file_tab_relaunch`, `signin_popups`, `multiple_windows`, `links_and_mini_windows`, `move_between_windows`
 - `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`, `long_sidebar`
+- `spaces_overview`: one scenario, which starts the app with saved sessions and drags slowly
 - `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`, `site_controls_low_screen`
 - `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`
 - `temporary_pages`: one scenario, because it waits until other tabs go to sleep
@@ -48,7 +49,7 @@ Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.p
 
 `ONLY_BY_NAME` in `select_runs.py` names the scenarios that measure how often something rare happens. No run of all scenarios has them, also no release run.
 
-A full run of both builds has 44 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
+A full run of both builds has 50 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
 
 The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions.
 
@@ -89,6 +90,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `multiple_windows` | #3994 | Nothing fails in 0.3.4. It guards the tabs, shortcuts and return of two windows. |
 | `links_and_mini_windows` | #4031, #4032 | A link that starts Shaar opens behind the browser window. The page of a closed Mini window keeps running. |
 | `long_sidebar` | #4143 | A trackpad gesture whose first point goes slightly to the side does not move the list at all. A gesture right after a Space swipe ends at the start of the list. A swipe to the next Space and back brings the selected tab into view again, so the list loses its place. With 200 tabs the selected one stands in the faded lower edge after the launch. With Reduce Motion, closing a tab moves the list to another place. The wheel does reach the last tab; the wrong height of the list was only measured offscreen. |
+| `spaces_overview` | none | Nothing in the overview can be dragged and its rows have no menu, so every check of a move fails. |
 | `launch_shortcuts` | #4083 | Shortcuts pressed during the launch animation do nothing. Opening its tabs can lose a typed address (#4026). |
 | `tab_order` | #4086 | Control-Tab follows the sidebar after some launches and the last used tab after others. It can also change while the app is open. |
 | `command_panel_clicks` | #4097, #4114 | The first click only closes the command panel. A press in the other Split View pane gives no click, and typing, selecting, dragging and fullscreen (#4127) do not work there. A right-click does. |
@@ -138,6 +140,8 @@ A round without a floating video leaves one of two traces. If "page became activ
 `jumping_clip` shows it. When its clip starts again, the page lets it jump every 4 ms for two seconds, and the user leaves for another app as soon as that begins. A jump takes longer than 4 ms, so the clip has no data from before the departure until long after the browser has asked. In the first run there was no moment with data in any of the 12 rounds. "the clip has no data from leaving until the video floats" compares the page's own record of every jump with the time of the floating video, and counts as not tested when there was data in more than 5% of that time. Its detail says whether the request was accepted, refused or not seen. Two controls must pass in every build: the same departure while nothing jumps, and a case in which the user stays. There, jumps alone must open nothing, and the page must be able to open its video itself in the middle of them. So the jumps are not the reason when a video opens or stays closed.
 
 The test server keeps what the pages report until the scenario ends. A new profile does not clear it. If an earlier case used a page with the same name, `site.events()` and `site.wait()` need `since`, or they find the reports of that case.
+
+`spaces_overview` moves tabs, a folder and Spaces between the cards of the overview, with a picture before, during and after each drag. The outline of a card and the line beside it are read from these pictures. For "drag along 30 Spaces" the pointer rests 4 points inside the edge of the strip until a later card is in sight, then it goes back to the middle and drops there. "move among 3000 tabs" has no limit. The pointer goes to and fro over two cards for ten seconds, first free and then with a tab, while the helper asks the app a small question again and again. The app's main thread answers, so a long answer is a time in which it could draw nothing either. It is not the frame time itself. The first look at the element tree takes more than ten seconds there, so this case waits up to 90 seconds for the sidebar and writes down how long it took. Compare the numbers only with another build in the same run; before the overview had drags, only those of the free pointer mean something.
 
 `hidden_pages` asks the opposite of `popup_blank_repeats`: whether a page stops drawing when nobody can see it. The page counts its own pictures and reports them four times a second. Chromium asks a hidden page for none, so the count stands still for four seconds. One control page counts with a timer, goes on behind another tab and has to be noticed. The window to connect an account shows the provider's own page, which reports nothing, so the scenario counts the colours in its picture. If that page does not load, the check counts as not tested. Display sleep is not covered, because the screen of the hosted Mac has to stay on. In the first run with engine 71 a hidden page drew no picture in four seconds, and a visible one drew between 179 and 225.
 

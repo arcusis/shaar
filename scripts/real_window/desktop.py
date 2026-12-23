@@ -180,6 +180,9 @@ class Desktop:
     def shift_click(self, x: float, y: float) -> None:
         self.call("shift-click", x, y)
 
+    def command_click(self, x: float, y: float) -> None:
+        self.call("command-click", x, y)
+
     def click_and_key(self, x: float, y: float, name: str, modifiers: str = "") -> None:
         """Presses the shortcut at the moment the click ends."""
         self.call("click-key", x, y, KEYS[name], modifiers)
@@ -215,14 +218,27 @@ class Desktop:
 
     def drag(self, start: tuple[float, float], target: tuple[float, float], during: Callable | None = None) -> None:
         """Calls during while the button is down and the pointer rests on the target."""
+        self.drag_on(start, target, during and (lambda go: during()))
+
+    def drag_on(self, start: tuple[float, float], target: tuple[float, float],
+                during: Callable[[Callable[[float, float], None]], object] | None) -> None:
+        """The same, but during gets a function that takes the pointer to another place, with the button down."""
         command = [self.helper, "drag", *map(str, (*start, *target))]
         with self._hand([*command, "hold"] if during else command) as hand:
             if during:
-                ready, _, _ = select.select([hand.stdout], [], [], 15)
-                line = hand.stdout.readline() if ready else ""
-                if line.strip() != "held":
-                    raise DesktopError(f"drag: helper did not reach hold state ({line!r})")
-                during()
+                def wait_for(word: str) -> None:
+                    ready, _, _ = select.select([hand.stdout], [], [], 15)
+                    line = hand.stdout.readline() if ready else ""
+                    if line.strip() != word:
+                        raise DesktopError(f"drag: helper did not reach hold state ({line!r})")
+
+                def go(x: float, y: float) -> None:
+                    hand.stdin.write(f"{x} {y}\n")
+                    hand.stdin.flush()
+                    wait_for("there")
+
+                wait_for("held")
+                during(go)
                 hand.stdin.close()
             if hand.wait(30):
                 raise DesktopError("drag: the system refused the input")
@@ -234,6 +250,11 @@ class Desktop:
     def drag_and_watch(self, start: tuple[float, float], target: tuple[float, float], pid: int, *labels: str) -> dict:
         """Notes for one second after the drop which of the app's buttons with these labels are selected."""
         return self._drag_and_tell("drag-watch", *start, *target, pid, *labels)
+
+    def time_answers(self, pid: int, start: tuple[float, float], first: tuple[float, float],
+                     second: tuple[float, float], seconds: float, held: bool) -> list[float]:
+        """How many ms the app's main thread took for each answer while the pointer moved to and fro."""
+        return self.call("time-answers", pid, *start, *first, *second, seconds, "held" if held else "free")
 
     def _drag_and_tell(self, *arguments: object) -> dict:
         with self._hand([self.helper, *map(str, arguments)]) as hand:

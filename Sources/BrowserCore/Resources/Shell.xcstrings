@@ -15,8 +15,8 @@
     "Open this site in the macOS web engine, which can play protected video": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open this site in the macOS web engine, which can play protected video"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת האתר הזה במנוע האינטרנט של macOS, שיכול להציג וידאו מוגן"}}}},
     "This tab was muted. Sound starts when you press play.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This tab was muted. Sound starts when you press play."}},"he":{"stringUnit":{"state":"translated","value":"הלשונית הזאת הושתקה. הצליל יתחיל כשתלחצו על הפעלה."}}}},
     "Use Chromium for This Site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Use Chromium for This Site"}},"he":{"stringUnit":{"state":"translated","value":"מעבר ל-Chromium באתר הזה"}}}},
-    "Allow or block access to apps on this Mac for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or block access to apps on this Mac for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור או חסימה של גישה ליישומים ב‑Mac הזה באתר הזה"}}}},
-    "Allow or block access to your local network for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or block access to your local network for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור או חסימה של גישה לרשת המקומית באתר הזה"}}}},
+    "Allow or block access to apps on this Mac for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or block access to apps on this Mac for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור או חסימה של גישת האתר הזה ליישומים ב‑Mac הזה"}}}},
+    "Allow or block access to your local network for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow or block access to your local network for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור או חסימה של גישת האתר הזה לרשת המקומית"}}}},
     "Apps on This Mac": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Apps on This Mac"}},"he":{"stringUnit":{"state":"translated","value":"יישומים ב‑Mac הזה"}}}},
     "Copy as Plain Text": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy as Plain Text"}},"he":{"stringUnit":{"state":"translated","value":"העתקה כטקסט פשוט"}}}},
     "Copy as Markdown": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy as Markdown"}},"he":{"stringUnit":{"state":"translated","value":"העתקה בפורמט Markdown"}}}},
@@ -2494,7 +2494,7 @@
     "A download is still running": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "A download is still running" } },
-        "he": { "stringUnit": { "state": "translated", "value": "הורדה עדיין פעילה" } }
+        "he": { "stringUnit": { "state": "translated", "value": "יש הורדה שעדיין פעילה" } }
       }
     },
     "Downloads are still running": {

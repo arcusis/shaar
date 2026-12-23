@@ -159,21 +159,30 @@ def check_keyboard_is_back(case: PromptCase, label: str) -> None:
 
 # The whole screen
 
-def share_whole_screen(case: PromptCase, label: str) -> float | None:
-    """Chooses the screen in the sheet, or in the picker of macOS that newer builds open. Returns when."""
-    sheet = open_picker(case, f"{label}, picker")
-    if SCREEN in texts(sheet):
+def choose_whole_screen(case: PromptCase, label: str, sheet: dict) -> float | None:
+    """Chooses the screen in the sheet, or in the picker of macOS that newer builds open. Returns when, or None when
+    the sheet offers no screen."""
+    offered = texts(sheet)
+    if SCREEN in offered:
         started = open_picker_of_macos(case, label, SCREEN)
         click_screen_button(case, label)
         rest_pointer(case)
         check_keyboard_is_back(case, label)
-    elif screens := [item for item in texts(sheet) if item.startswith("Screen: ")]:
-        started = case.press(screens[0])
-        print(f"      note  {label}: macOS asked: {allow_system_prompt(case, label, 8)}", flush=True)
-    else:
+        return started
+    screen = next((item for item in offered if item.startswith("Screen: ")), None)
+    return case.press(screen) if screen else None
+
+
+def share_whole_screen(case: PromptCase, label: str) -> float | None:
+    """Shares the screen and answers macOS. Returns the time of the click."""
+    sheet = open_picker(case, f"{label}, picker")
+    started = choose_whole_screen(case, label, sheet)
+    if started is None:
         case.not_tested("sharing the screen", {"macOS gives the app no screen access": texts(sheet)})
         case.press("Cancel")
         return None
+    if SCREEN not in texts(sheet):  # The picker of macOS needs no permission.
+        print(f"      note  {label}: macOS asked: {allow_system_prompt(case, label, 8)}", flush=True)
     shared = case.site.wait(PAGE, "shared", since=started, timeout=8)
     case.shoot(f"{label}, shared")
     case.check(f"{label}: the page receives a stream", shared, (shared or {}).get("data"))

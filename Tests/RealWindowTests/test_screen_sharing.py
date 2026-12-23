@@ -13,7 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/real_window"))
 from browser import BrowserError
 import evidence
-from scenarios import screen_sharing as scenario
+from scenarios import screen_sharing as scenario, upgrade_retention
 from scenarios.dialogs import PromptCase
 
 
@@ -56,6 +56,32 @@ class WholeScreenTests(unittest.TestCase):
         checks = self.share("Screen: Main Display", "Tab: Sharing", "Cancel")
         self.assertEqual((self.pressed, self.clicks), (["Screen: Main Display"], []))
         self.assertEqual(checks, {"first time: the page receives a stream": evidence.PASS})
+
+    def after_an_update(self, *entries):
+        """What the upgrade test gets from a sheet with these entries, and what it pressed."""
+        pressed, frame = [], {"x": 0, "y": 0, "width": 9, "height": 9}
+        with tempfile.TemporaryDirectory() as directory:
+            case = PromptCase(mock.Mock(), evidence.Evidence(Path(directory)), "case")
+            case.desktop.visible_area.return_value = {"x": 0, "y": 31, "width": 1024, "height": 677}
+            case.desktop.windows.return_value = [PICKER]
+            case.desktop.pixels.return_value = [list(scenario.SCREEN_BUTTON_COLOUR)]
+            case.browser.keyboard_state.return_value = {}
+            case.site.wait.return_value = {"data": {"state": "live"}}
+            sheet = {"children": [{"title": entry, "frame": frame} for entry in entries]}
+            with mock.patch.multiple(upgrade_retention, tab_count=lambda _: 1,
+                                     allow_system_prompt=lambda *_, **__: None), \
+                    mock.patch.object(scenario, "wait_until", lambda condition, *_: condition()), \
+                    mock.patch.multiple(case, press=lambda title: pressed.append(title) or 1.0, gone=lambda: True,
+                                        open=mock.DEFAULT, click_page=mock.DEFAULT, look=mock.DEFAULT,
+                                        shoot=mock.DEFAULT, expect_sheet=mock.Mock(return_value=sheet)), \
+                    mock.patch.object(scenario.time, "sleep"), mock.patch("builtins.print"):
+                return upgrade_retention.share_screen(case, "candidate"), pressed, case.desktop.click.call_count
+
+    def test_the_upgrade_test_shares_in_the_way_of_each_build(self):
+        live = (None, {"state": "live"})
+        self.assertEqual(self.after_an_update("Screen: Main Display", "Cancel"), (live, ["Screen: Main Display"], 0))
+        self.assertEqual(self.after_an_update("Entire Screen\u2026", "Cancel"), (live, ["Entire Screen\u2026"], 1))
+        self.assertEqual(self.after_an_update("Tab: Sharing", "Cancel"), (None, ["Cancel"], 0))
 
     def test_no_stream_and_no_keyboard_are_failures(self):
         checks = self.share("Entire Screen\u2026", stream=False, keyboard=False)

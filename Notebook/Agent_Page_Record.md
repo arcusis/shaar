@@ -26,19 +26,8 @@
 - A script runs in the main page. The engine stops one that keeps the page busy for 15 seconds, and gives up on a promise after 35 seconds. Read in the engine source, not measured.
 - The statement `debugger` in a page stops it for about ten seconds, until the recording ends, see [[Shaar_DevTools_Panel_Stream]].
 
-## To try on real windows
+## Real windows
 
-The unit tests use a stand-in for the engine. These need the real one:
-
-1. `eval` with a value, a promise, an error, `while(true){}` and a promise that never ends.
-2. `console` for messages from before the recording, an uncaught error, a rejected promise, and an error right after a page load. The errors must say where they were.
-3. `console --wait` ends when a click in the page writes a message.
-4. `network` for a page, a script, a redirect, a failed request and a socket, each listed once. The content of the page itself and of a script.
-5. Two agents in one tab and one in a tab in the background at the same time.
-6. A tab moves to another window between two commands. Nothing is lost for good.
-7. A page that runs `debugger`: `eval` and a click must work before the first `console`. After it the page must go on by itself within 15 seconds, and the next answer must say why. With the Developer Tools open it must always stop.
-8. Five minutes without `console` or `network`: the next answer has `isIncomplete`.
-9. A private window gives nothing.
-10. A script that takes five seconds, and a page that is busy for four seconds while it loads: nothing recorded is lost.
+The unit tests use a stand-in for the engine. The scenario `agent_page_tools` asks the real one, see [[Real_Window_Tests]]. It has not run yet. It needs the commands for tabs and for a click.
 
 Related: [[Shaar_DevTools_Panel_Stream]], [[Agent_Background_Pages]], [[AI_Control]].

@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<!-- A page that looks for developer tools, as some sites do: "debugger" stops it while somebody listens. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Page that stops</title>
+<link rel="icon" href="data:,">
+<style>body { margin: 24px; background: rgb(232, 214, 214); font: 20px system-ui; }</style>
+<button id="press">Press</button>
+<script src="/report.js"></script>
+<script>
+  setInterval(() => { debugger; }, 500);
+</script>
+</html>

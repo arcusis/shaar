@@ -56,7 +56,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("engine", ("page_menu", "bluetooth_question", "passkey_window", "new_window_links")),
     ("page_requests", ("tab_comes_forward", "certificate_choice")),
     ("muted_tabs", ("muted_tabs",)),
-    ("agents", ("agent_pages",)),
+    ("agents", ("agent_pages", "agent_page_tools")),
     ("floating_video", ("pip_return_cases", "floating_video_cases")),
     ("departures", ("departures",)),
     ("fullscreen_rounds", ("fullscreen_rounds",)),

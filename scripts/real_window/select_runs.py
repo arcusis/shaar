@@ -7,6 +7,8 @@
 
 A manual run names them. A pull request that only adds or changes scenario files runs those
 scenarios; any other change to the harness runs all of them.
+
+The candidate is chosen here too. Every job installs it by itself, and production can get a newer one meanwhile.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from install_build import candidate_run
 from toolchain import engine_number, engine_tag
 
 
@@ -140,6 +143,7 @@ def main() -> None:
     parser.add_argument("--build", default="")
     parser.add_argument("--runner", default="")
     parser.add_argument("--release", default="")
+    parser.add_argument("--candidate-run", default="")
     options = parser.parse_args()
     release = options.release == "true"
     if release and (options.scenarios or options.build not in ("", "both")):
@@ -160,13 +164,17 @@ def main() -> None:
     chosen = ",".join(selected)
     full_run = not selected or set(selected) >= complete
     runner = runner_for(options.runner)
-    builds = [options.build] if options.build not in ("", "both") else list(json.loads(BUILDS.read_text()))
+    records = json.loads(BUILDS.read_text())
+    builds = [options.build] if options.build not in ("", "both") else list(records)
+    candidate = (candidate_run(os.environ["GITHUB_REPOSITORY"], records["candidate"], options.candidate_run)
+                 if "candidate" in builds else "")
     lines = [
         f"scenarios={chosen}",
         f"builds={json.dumps(builds)}",
         f"shards={json.dumps(shards)}",
         f"full_run={'true' if full_run else 'false'}",
         f"runner={runner}",
+        f"candidate_run={candidate}",
     ]
     print("\n".join(lines))
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
@@ -21,6 +22,8 @@ ROUND = re.compile(r"\bround \d+")
 FIRST_CLICK = "first-run setup closes on the first click that reaches the Mac"
 FAILED_FULLSCREEN = "the failed fullscreen leaves no floating window"
 MOST_LOST_CLICKS = 2
+# GitHub shows no summary over 1024 KB. A run in which everything fails must still say so.
+MOST_ROWS = 500
 MARKS = {PASS: "pass", FAIL: "**FAIL**", NOT_TESTED: "not tested",
          KNOWN_FAILURE: "fails, as known", UNEXPECTED_PASS: "**passes, listed as broken**"}
 
@@ -65,17 +68,23 @@ class Evidence:
         path.write_text(json.dumps(value, indent=1), encoding="utf-8")
 
 
-def expected_failures(record: dict, engine: int | None, release: bool = False) -> tuple[dict[str, str], dict[str, str]]:
+def expected_failures(record: dict, engine: int | None, release: bool = False,
+                      scenarios: Collection[str] | None = None) -> tuple[dict[str, str], dict[str, str]]:
     """What a build with this engine is known to fail: always, and only sometimes.
 
     "before_engine" holds the failures that a newer engine repairs. With that engine, or when the app does not
     say which one it has, they are not excused. A release run excuses none of them with any engine.
+
+    "only_with_scenario" holds the failures of scenarios that not every full run has. With `scenarios`, only those
+    of the named ones count.
     """
+    chosen = [failures for name, failures in record.get("only_with_scenario", {}).items()
+              if scenarios is None or name in scenarios]
     waiting = [failures for needed, failures in record.get("before_engine", {}).items()
                if not release and engine is not None and engine < int(needed)]
 
     def merged(name: str) -> dict[str, str]:
-        return {key: issue for source in (record, *waiting) for key, issue in source.get(name, {}).items()}
+        return {key: issue for source in (record, *chosen, *waiting) for key, issue in source.get(name, {}).items()}
 
     return merged("known_failures"), merged("intermittent_failures")
 
@@ -134,7 +143,7 @@ def lost_clicks_text(lost: list[dict]) -> str:
     return f"**{text} That is too many: this Mac loses input.**" if len(lost) > MOST_LOST_CLICKS else text
 
 
-def markdown(title: str, checks: list[Check], build: dict | None = None, lost_clicks: list[dict] | None = None) -> str:
+def heading(title: str, build: dict | None, lost_clicks: list[dict] | None) -> list[str]:
     lines = [f"## {title}", ""]
     if text := lost_clicks_text(lost_clicks or []):
         lines.extend([text, ""])
@@ -143,10 +152,33 @@ def markdown(title: str, checks: list[Check], build: dict | None = None, lost_cl
         for field_name, value in format_toolchain_lines(build):
             lines.append(f"| {field_name} | {str(value).replace('|', '/')} |")
         lines.append("")
+    return lines
+
+
+def table(checks: list[Check]) -> list[str]:
     rows = [f"| {item.case} | {item.name} | {MARKS[item.status]} | {item.detail.replace('|', '/')[:300]} |"
             for item in checks]
-    lines.extend(["| Case | Check | Result | Observed |", "| --- | --- | --- | --- |", *rows, ""])
-    return "\n".join(lines)
+    return ["| Case | Check | Result | Observed |", "| --- | --- | --- | --- |", *rows, ""]
+
+
+def markdown(title: str, checks: list[Check], build: dict | None = None, lost_clicks: list[dict] | None = None) -> str:
+    return "\n".join([*heading(title, build, lost_clicks), *table(checks)])
+
+
+def short_report(title: str, jobs: dict[str, list[Check]], build: dict | None = None,
+                 lost_clicks: list[dict] | None = None) -> str:
+    """For the page of the run: how many checks of each job ended how, and those that failed or were not tested."""
+    statuses = (FAIL, UNEXPECTED_PASS, NOT_TESTED, KNOWN_FAILURE, PASS)
+    lines = [*heading(title, build, lost_clicks),
+             f"| Job | {' | '.join(statuses)} |", f"| --- |{' ---: |' * len(statuses)}"]
+    for job, checks in jobs.items():
+        counts = Counter(item.status for item in checks)
+        lines.append(f"| {job} | {' | '.join(str(counts[status]) for status in statuses)} |")
+    shown = [item for status in statuses[:3] for checks in jobs.values() for item in checks if item.status == status]
+    lines += ["", *(table(shown[:MOST_ROWS]) if shown else [])]
+    if len(shown) > MOST_ROWS:
+        lines += [f"{len(shown) - MOST_ROWS} more failed or were not tested.", ""]
+    return "\n".join([*lines, "Every check is in `results.md` in the artifact of its job.", ""])
 
 
 def write_report(directory: Path, build: dict, checks: list[Check], lost_clicks: list[dict]) -> str:

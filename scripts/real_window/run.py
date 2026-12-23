@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from browser import Browser
 from desktop import ClickNotCounted, Desktop, DesktopError
 from evidence import (FIRST_CLICK, MOST_LOST_CLICKS, Evidence, apply_known_failures, expected_failures,
-                      lost_clicks_text, problems, write_report)
+                      lost_clicks_text, problems, short_report, write_report)
 from select_runs import clicks_desktop_first
 from site_server import Site
 import toolchain
@@ -188,10 +188,11 @@ def main() -> int:
         evidence.save("session", "first-clicks.json",
                       {"desktop clicked first": desktop_first, "clicks": browser.counted_clicks})
         checks = apply_known_failures(evidence.checks, known, intermittent)
-        report = write_report(options.output, build, checks, desktop.lost_clicks)
+        write_report(options.output, build, checks, desktop.lost_clicks)
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(summary, "a", encoding="utf-8") as output:
-                output.write(report)
+                output.write(short_report(f"Real window: {options.build}", {", ".join(chosen): checks}, build=build,
+                                          lost_clicks=desktop.lost_clicks))
         if len(desktop.lost_clicks) > MOST_LOST_CLICKS:
             print(f"::warning::{lost_clicks_text(desktop.lost_clicks)}")
     complete = known if chosen == available else {}

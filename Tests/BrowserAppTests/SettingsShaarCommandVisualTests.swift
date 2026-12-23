@@ -5,6 +5,7 @@
 #if !SHAAR_APPSTORE
   import AppKit
   import BrowserCore
+  import ShaarAgentProtocol
   import SwiftUI
   import XCTest
 
@@ -48,12 +49,82 @@
       copyButtons.first.map(page.press)
       XCTAssertEqual(copied, [ShaarCommandInstaller.searchPathLine])
       try press(string("Copy"), in: page)
-      XCTAssertEqual(copied.last, try installer.setupForAIApps())
+      XCTAssertEqual(copied.last, AIProgramPlaces.entry(tool: installer.tool.path))
       XCTAssertNotNil(page.button(string("Copied")))
 
       try press(string("Remove Command"), in: page)
       XCTAssertEqual(installer.state(), .notInstalled)
       assertShows([string("Not installed")], in: page)
+    }
+
+    func testTheSwitchAndThePrograms() async throws {
+      let home = root.appending(path: "home")
+      for folder in [".cursor", ".codex"] {
+        try FileManager.default.createDirectory(
+          at: home.appending(path: folder), withIntermediateDirectories: true)
+      }
+      let installer = try installer()
+      let programs = SettingsAIProgramsModel(
+        tool: "/Applications/Shaar.app/Contents/MacOS/shaar",
+        places: AIProgramPlaces(home: home, environment: [:]))
+      let command = SettingsShaarCommandModel(installer: installer) { _ in }
+      func openPage(isOn: Bool) throws -> UnseenPage {
+        try open(
+          SettingsAIAgentsPane(
+            isOn: .constant(isOn), isListening: false, programs: programs, command: command),
+          height: 780)
+      }
+      let off = try openPage(isOn: false)
+      defer { off.close() }
+      let footer = SettingsAIProgramsSection.footer(for: [.codex, .cursor])
+      assertShows([SettingsAIAgentsPane.switchFooter, footer, "Cursor", "Codex"], in: off)
+      XCTAssertFalse(off.has(SettingsAIAgentsPane.notListening))
+      XCTAssertFalse(off.has("Antigravity"))
+      XCTAssertEqual(off.button(SettingsAIProgramsSection.connect)?.isEnabled, true)
+      try save(off.host, as: "page-off")
+
+      await programs.connect(.cursor)
+      let on = try openPage(isOn: true)
+      defer { on.close() }
+      assertShows(
+        [
+          SettingsAIAgentsPane.notListening, SettingsAIProgramsSection.connected,
+          SettingsAIProgramsSection.isConnected(.cursor),
+        ], in: on)
+      try save(on.host, as: "page-on")
+    }
+
+    /// Only looks at the page. Nothing in it is pressed, because it has the real programs.
+    func testThePageIsInSettings() throws {
+      let controller = BrowserSettingsController(
+        workspace: try BrowserWorkspaceStore(initialSession: .fresh()),
+        preferences: BrowserPreferencesStore(), presentation: .hiddenProbe)
+      let page = UnseenPage(
+        BrowserSettingsRoot(state: controller.state, initialSection: .aiAgents)
+          .settingsLocalization(),
+        size: NSSize(width: 820, height: 780))
+      defer { page.close() }
+      assertShows(
+        [SettingsAIAgentsPane.switchFooter, SettingsShaarCommandSection.footer], in: page)
+      try save(page.host, as: "settings")
+    }
+
+    func testACopyThatDoesNotStayConnectsNothing() throws {
+      let home = root.appending(path: "home")
+      try FileManager.default.createDirectory(
+        at: home.appending(path: ".cursor"), withIntermediateDirectories: true)
+      let programs = SettingsAIProgramsModel(
+        tool: "/Volumes/Shaar/Shaar.app/Contents/MacOS/shaar",
+        places: AIProgramPlaces(home: home, environment: [:]))
+      let moving = ShaarCommandInstaller(
+        app: root.appending(path: "Shaar.app"), folders: [personal], isInPassingPlace: true)
+      let page = try open(
+        SettingsAIAgentsPane(
+          isOn: .constant(true), isListening: true, programs: programs,
+          command: SettingsShaarCommandModel(installer: moving) { _ in }), height: 780)
+      defer { page.close() }
+      XCTAssertNil(page.button(SettingsAIProgramsSection.connect))
+      assertShows([try XCTUnwrap(moving.state().explanation)], in: page)
     }
 
     func testACommandThatCannotBeInstalledSaysWhy() throws {
@@ -103,12 +174,16 @@
     // MARK: - Opening the page
 
     private func open(_ command: SettingsShaarCommandModel) throws -> UnseenPage {
+      try open(
+        Form { SettingsShaarCommandSection(model: command) }.formStyle(.grouped), height: 400)
+    }
+
+    private func open(_ view: some View, height: CGFloat) throws -> UnseenPage {
       let page = UnseenPage(
-        Form { SettingsShaarCommandSection(model: command) }
-          .formStyle(.grouped)
+        view
           .background(Color(nsColor: .windowBackgroundColor))
           .settingsLocalization(),
-        size: NSSize(width: 560, height: 400))
+        size: NSSize(width: 560, height: height))
       let picture = try VisualCapture.bitmap(of: page.host)
       XCTAssertEqual(page.invisibleTexts(in: picture), [])
       XCTAssertEqual(page.cutOffTexts, [])

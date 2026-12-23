@@ -23,8 +23,8 @@ enum ShaarMain {
   private static func serve(_ connection: ShaarConnection) async {
     let server = AgentMCPServer(
       version: app?.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
-      instructions: AgentGuide.text, send: { write($0, to: .standardOutput) },
-      execute: connection.answer)
+      instructions: AgentGuide.short, guide: AgentGuide.text,
+      send: { write($0, to: .standardOutput) }, execute: connection.answer)
     let lines = AsyncStream<Data> { continuation in
       Thread.detachNewThread {
         while let line = readLine() { continuation.yield(Data(line.utf8)) }

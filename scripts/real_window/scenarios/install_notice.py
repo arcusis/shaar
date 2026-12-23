@@ -19,7 +19,7 @@ from desktop import center, wait_until
 from evidence import Evidence
 from scenarios.extensions import CONSENT, NAME, STORE, open_store
 from scenarios.session import close_settings, open_settings
-from steps import Case, run_cases, wait_for_control
+from steps import Case, run_cases, use_language, wait_for_control
 from tabs import comes_on_screen, quit_app
 
 
@@ -160,9 +160,7 @@ def leaving_the_page(case: Case) -> None:
 def start_in_hebrew(case: Case) -> None:
     """Starts the app in Hebrew, as its own language setting does after a restart."""
     quit_app(case)
-    app = case.browser.info["CFBundleIdentifier"]
-    subprocess.run(["defaults", "write", app, "BrowserLanguage.selection", "he"], check=True)
-    subprocess.run(["defaults", "write", app, "AppleLanguages", "-array", "he"], check=True)
+    use_language(case.browser, "he")
     case.browser.launch()
 
 

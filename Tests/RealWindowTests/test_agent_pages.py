@@ -81,6 +81,25 @@ class AgentPagesTests(unittest.TestCase):
                     self.assertEqual(self.results()["control: the button is under the bar"], expected)
                     self.assertEqual("a button under a bar at the top is hit" in self.results(), expected == "pass")
 
+    def test_a_file_behind_a_link_has_to_arrive_as_itself(self):
+        for resolved, wrong in ((True, set()), (False, {"a file behind a link goes there too"})):
+            with self.subTest(resolved=resolved), tempfile.TemporaryDirectory() as home, \
+                    mock.patch.object(scenario.Path, "home", return_value=Path(home)), \
+                    mock.patch.object(self.page, "ref", return_value="e1"):
+                self.case.evidence.checks.clear()
+                names = []
+
+                def upload(*words):
+                    place = Path(words[-1])
+                    names.append((place.resolve(strict=True) if resolved else place).name)
+
+                self.tool.ask.side_effect = upload
+                self.case.site.wait.side_effect = lambda *_, **__: {"data": {"names": names[-1:]}}
+                scenario.uploading(self.case, self.page)
+                self.assertEqual(len(names), 2)
+                self.assertEqual({item.name for item in self.case.evidence.checks if item.status != "pass"}, wrong)
+                self.assertEqual(list(Path(home).iterdir()), [])
+
     def test_it_reads_the_size_of_a_picture(self):
         picture = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 800, 600)
         with tempfile.NamedTemporaryFile(suffix=".png") as file:

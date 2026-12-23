@@ -20,7 +20,11 @@ final class BrowserSettingsState {
   let sharedExtensions: SharedExtensionSettingsModel?
   let profileBackend: (any ProfileSettingsBackend)?
   #if !SHAAR_APPSTORE
-    var shaarCommand: SettingsShaarCommandModel?
+    let agentControl = AgentControl.shared
+    // Made when the page opens for the first time, because they look at files of other programs.
+    @ObservationIgnored private(set) lazy var shaarCommand = SettingsShaarCommandModel()
+    @ObservationIgnored private(set) lazy var aiPrograms = SettingsAIProgramsModel(
+      tool: shaarCommand.installer.tool.path)
   #endif
   private(set) var deletingProfileID: UUID?
   private(set) var selectedProfileID: UUID?
@@ -457,12 +461,30 @@ enum DownloadDirectoryPolicy {
   }
 }
 
-private struct BrowserSettingsRoot: View {
+struct BrowserSettingsRoot: View {
   let state: BrowserSettingsState
   var initialSection: BrowserSettingsSection = .general
   var confirmsClearHistoryOnAppear = false
 
   var body: some View {
+    #if SHAAR_APPSTORE
+      settings
+    #else
+      settings.withAIAgents(aiAgents)
+    #endif
+  }
+
+  #if !SHAAR_APPSTORE
+    private func aiAgents() -> SettingsAIAgentsPane {
+      SettingsAIAgentsPane(
+        isOn: Binding(
+          get: { state.agentControl.isOn }, set: { state.agentControl.isOn = $0 }),
+        isListening: state.agentControl.isListening, programs: state.aiPrograms,
+        command: state.shaarCommand)
+    }
+  #endif
+
+  private var settings: BrowserSettingsView {
     BrowserSettingsView(
       profiles: state.profiles, searchEngines: state.searchEngines,
       selectedProfileID: Binding(

@@ -41,10 +41,14 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 - The answer to a step says what is known at once, so that an agent needs no snapshot after each: the line of the element after `fill`, `type`, `choose` and a click that ticks or opens something, the address and title if they changed, that the page loads, and the tabs it opened. Nothing is waited for. What a page does later is not in there.
 - `fill`, `choose`, `type` and `press` compare the element with the focus to the one that was named, because some pages move the focus on. Scripts do not know the numbers of the engine, so tag, id, name, type and value are compared, and then the element with the focus in the accessibility tree, because two fields can look the same.
 - A pressed mouse button is always released, also when the agent hangs up.
+- Codex keeps commands in a terminal away from the socket with its sandbox (`EPERM`). The tool answers `notAllowed` then and names the tools over MCP. There is no way around the sandbox. An MCP server runs outside of it.
+- Codex repeats the instructions of an MCP server with every tool, and cuts off a list of tools that is too long. So the instructions are a few sentences, and the guide is a tool of its own, `shaar_guide`. A test holds the size of both together.
+- An entry in the settings of another program is written without a space after its name (`"allow":[`). So the objects and lists that Shaar made can be told from empty ones of the user and go away with the entry. A file that was not there before stays as `{}`. The list of allowed tools of Cursor stays when it is empty, because an empty one means something there.
+- An app does not know the folders that the shell of the user knows, so Connect in Settings first looks in the usual ones. Only if the program is in none of them, it asks the login shell once for its `PATH`, in the background and for at most five seconds (`pathOfShell`). `shaar setup` does not: an interactive shell would take the terminal away from it, and it has the `PATH` of that terminal anyway.
 
 ## Real windows
 
-The unit tests use a stand-in for the engine. The scenarios `agent_tabs`, `agent_pages` and `agent_page_tools` ask the real one, see [[Real_Window_Tests]]. In run 51247540126 reading, filling, clicking and pictures worked in the tab in front and in a tab that was never shown, also with larger letters, under bars and in frames. Dragging and uploading have not run yet, because the snapshot gave no name to what is dragged.
+The unit tests use a stand-in for the engine. The scenarios `agent_tabs`, `agent_pages` and `agent_page_tools` ask the real one, see [[Real_Window_Tests]]. In run 51247540126 reading, filling, clicking and pictures worked in the tab in front and in a tab that was never shown, also with larger letters, under bars and in frames. In run 51261618666 dragging worked too. Uploading did not: the engine takes only the real path of a file, and the folder for temporary files lies behind a link. The app gives the real path now (`realPlace`), and this has not run in a real window yet.
 
 ## Limits
 

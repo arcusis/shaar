@@ -25,8 +25,8 @@ import Testing
     _ execute: @escaping AgentMCPServer.Execute = { _ in AgentResponse("done") }
   ) -> AgentMCPServer {
     AgentMCPServer(
-      version: "1.2", instructions: "Guide", send: { [program] in program.take($0) },
-      execute: execute)
+      version: "1.2", instructions: "Short", guide: "Guide",
+      send: { [program] in program.take($0) }, execute: execute)
   }
 
   private func say(_ text: String, to server: AgentMCPServer) async {
@@ -41,7 +41,7 @@ import Testing
     let result = program.answers.first?["result"]
     #expect(result?["protocolVersion"] == "2025-06-18")
     #expect(result?["serverInfo"] == ["name": "shaar", "version": "1.2"])
-    #expect(result?["instructions"] == "Guide")
+    #expect(result?["instructions"] == "Short")
   }
 
   @Test func offersTheNewestVersionToAnUnknownOne() async {
@@ -55,7 +55,7 @@ import Testing
   @Test func listsEveryCommandAsATool() async throws {
     await say(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, to: server())
     let tools = try #require(program.answers.first?["result"]?["tools"]?.arrayValue)
-    #expect(tools.count == AgentMethod.allCases.count)
+    #expect(tools.count == AgentMethod.allCases.count + 1)
     let upload = try #require(tools.first { $0["name"] == "shaar_upload" })
     #expect(upload["inputSchema"]?["required"] == ["tab", "ref", "files"])
     #expect(upload["inputSchema"]?["properties"]?["files"]?["items"] == ["type": "string"])
@@ -74,6 +74,11 @@ import Testing
       #"{"id":2,"method":"tools/call","params":{"name":"shaar_back","arguments":{"tab":"t"}}}"#,
       to: server)
     #expect(program.answers.last?["result"]?["content"]?[0]?["text"] == "agent: example\ntab: t")
+  }
+
+  @Test func givesTheGuideToWhoAsks() async {
+    await say(#"{"id":1,"method":"tools/call","params":{"name":"shaar_guide"}}"#, to: server())
+    #expect(program.answers.last?["result"]?["content"]?[0]?["text"] == "Guide")
   }
 
   @Test func givesAPictureAsAPicture() async {

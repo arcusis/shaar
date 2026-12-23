@@ -150,7 +150,7 @@ import Testing
   #expect(
     BrowserLocalization.string(
       "Agent control requires a web page.", table: "Shell", language: .hebrew)
-      == "שליטת סוכן זמינה רק בדפי אינטרנט.")
+      == "שליטה באמצעות סוכני AI זמינה רק בדפי אינטרנט.")
   #expect(
     BrowserLocalization.format(
       "Local agent %d", table: "Shell", language: .hebrew, arguments: [.integer(2)])

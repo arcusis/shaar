@@ -232,6 +232,23 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
 
 @implementation ARCShaarRuntime (DevToolsTransport)
 
+- (void)pageRecordRequest:(ARCPageRecordOperation)operation payload:(NSDictionary *)payload
+                    tabID:(NSString *)tabID profileID:(NSString *)profileID
+                 windowID:(NSString *)windowID
+               completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> *, NSError *))completion {
+  NSUInteger engineOperation = 0;
+  switch (operation) {
+    case ARCPageRecordOperationOpen: engineOperation = SHAAR_OP_DEVTOOLS_PANEL_OPEN; break;
+    case ARCPageRecordOperationClose: engineOperation = SHAAR_OP_DEVTOOLS_PANEL_CLOSE; break;
+    case ARCPageRecordOperationResponseBody:
+      engineOperation = SHAAR_OP_DEVTOOLS_PANEL_GET_RESPONSE_BODY; break;
+  }
+  NSMutableDictionary *request = [payload mutableCopy];
+  request[@"schemaVersion"] = @1;
+  [self shaarDevToolsSubmit:engineOperation tabID:tabID profileID:profileID windowID:windowID
+                    payload:request completion:completion];
+}
+
 - (void)agentBridgeRequest:(NSUInteger)operation forTabID:(NSString *)tabID
                  profileID:(NSString *)profileID windowID:(NSString *)windowID
                 completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> *, NSError *))completion {

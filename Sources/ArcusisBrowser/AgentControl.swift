@@ -35,6 +35,7 @@
     @ObservationIgnored private let inUse: AgentTabUse
     @ObservationIgnored private var service: AgentService?
     @ObservationIgnored private var server: AgentServer?
+    @ObservationIgnored private var isQuitting = false
 
     init(path: String?, defaults: UserDefaults = .standard, inUse: AgentTabUse = .shared) {
       self.path = path
@@ -46,12 +47,13 @@
     /// Called once the windows of Shaar are there.
     func start(_ service: AgentService) {
       self.service = service
+      isQuitting = false
       update()
     }
 
     /// Called when Shaar quits.
     func end() {
-      service = nil
+      isQuitting = true
       update()
     }
 
@@ -64,8 +66,9 @@
     }
 
     private func update() {
-      guard isOn, let service, let path else {
+      guard isOn, !isQuitting, let service, let path else {
         stopListening()
+        service?.stop()
         return
       }
       guard server == nil else { return }

@@ -79,6 +79,13 @@ typedef NS_ENUM(NSInteger, ARCSavePageFormat) {
   ARCSavePageFormatHTMLOnly = 1,
 };
 
+/// What one can ask of the record of a page's console and requests.
+typedef NS_ENUM(NSInteger, ARCPageRecordOperation) {
+  ARCPageRecordOperationOpen,
+  ARCPageRecordOperationClose,
+  ARCPageRecordOperationResponseBody,
+};
+
 /// Installs the package localization bundle before engine startup. English literals remain fallback.
 FOUNDATION_EXPORT void ARCConfigureLocalization(NSURL *bundleURL, NSString *languageIdentifier);
 FOUNDATION_EXPORT NSString *ARCBridgeLocalizedString(NSString *message);
@@ -154,6 +161,15 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
                   completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 - (void)toggleDevToolsForPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID contextID:(NSString *)contextID
                          completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Records the console and the requests of one regular tab. No private counterpart exists. A tab has
+/// one record: opening it again answers with the same `leaseID`, or a new one if the old one ended.
+/// What the page does arrives through `onDevToolsPanelEvent`.
+/// `Close` takes `leaseID`; `ResponseBody` takes `leaseID` and `requestID`.
+- (void)pageRecordRequest:(ARCPageRecordOperation)operation payload:(NSDictionary<NSString *, id> *)payload
+                    tabID:(NSString *)tabID profileID:(NSString *)profileID
+                 windowID:(NSString *)windowID
+               completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable,
+                                                       NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 /// Remote agent control is regular-tab only. Native enforcement owns the token and listener.
 - (void)agentBridgeRequest:(NSUInteger)operation forTabID:(NSString *)tabID
                  profileID:(NSString *)profileID windowID:(NSString *)windowID

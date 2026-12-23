@@ -42,6 +42,18 @@
       write(root, of: page, depth: 0, around: nil)
     }
 
+    /// Only the line of this element, or of the one with the focus.
+    mutating func line(of element: Int?) -> String? {
+      let node = trees.values.lazy.flatMap(\.nodes.values).first {
+        guard let element else {
+          return $0.states.contains("focused") && Self.controls.contains($0.role)
+        }
+        return $0.element == element && !$0.isIgnored
+      }
+      guard let node, line(for: node, depth: 0, around: nil) else { return nil }
+      return lines.popLast().map { String($0.dropFirst(2)) }
+    }
+
     /// - Parameter around: The nearest node that was written or could be clicked.
     private mutating func write(
       _ id: String, of tree: AgentScreenReaderTree, depth: Int,
@@ -85,16 +97,16 @@
       return true
     }
 
-    /// A text that is the name of what is around it was written there. One in a box that is neither
-    /// a button nor a link gets a name, because many pages let such a box be clicked.
+    /// A text that is the name of what is around it was written there. All others get a name,
+    /// because many pages let one click or drag what only looks like a text to a screen reader.
     private mutating func text(
       _ node: AgentScreenReaderTree.Node, depth: Int, around: AgentScreenReaderTree.Node?
     ) -> Bool {
       if isShort || node.name.isEmpty || around?.name.contains(node.name) == true { return false }
       var parts = ["text", Self.quoted(node.name)]
-      if let around, around.role == "generic", let element = around.element {
-        parts.append("[\(names.name(for: element))]")
-      }
+      // A text that a style draws has no number of its own.
+      let box = around?.role == "generic" ? around?.element : nil
+      if let element = node.element ?? box { parts.append("[\(names.name(for: element))]") }
       add(parts, depth)
       return true
     }

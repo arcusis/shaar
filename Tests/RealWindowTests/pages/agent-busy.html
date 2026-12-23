@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<!-- A page that works for four seconds while it loads, as a large web app does. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Busy page</title>
+<link rel="icon" href="data:,">
+<style>body { margin: 24px; background: rgb(214, 214, 232); font: 20px system-ui; }</style>
+<p>Busy</p>
+<script src="/report.js"></script>
+<script>
+  const begin = performance.now();
+  fetch('/agent-arrived?busy=before').then(answer => answer.text());
+  while (performance.now() < begin + 4000);
+  const busyMilliseconds = performance.now() - begin;
+  fetch('/agent-arrived?busy=after').then(answer => answer.text());
+</script>
+</html>

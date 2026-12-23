@@ -51,6 +51,13 @@ extension BrowserEngine {
     #endif
   }
 
+  /// The next answer about the opener names the new tab.
+  func tellAgent(_ tab: UUID, openedBy opener: UUID) {
+    #if !SHAAR_APPSTORE
+      AgentTabUse.shared.note(tab, openedBy: opener)
+    #endif
+  }
+
   func isUsedByAgent(_ tab: UUID) -> Bool {
     #if SHAAR_APPSTORE
       return false

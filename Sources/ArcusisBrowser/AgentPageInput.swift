@@ -68,6 +68,11 @@
       return AgentPageNode(try await call(.describeElement, params)["node"])
     }
 
+    /// Whether a click can tick this element, open it or the like.
+    func hasState(_ element: Int) async throws -> Bool {
+      AgentPageNode(try await call(.describeElement, ["backendNodeId": element])["node"]).hasState
+    }
+
     /// The page under 0, and every frame that the engine can read under the number of its element.
     func trees() async throws -> [Int: AgentScreenReaderTree] {
       try await call(.enableAccessibilityTree)
@@ -157,12 +162,19 @@
           at: CGPoint(x: point.x + part.scrolled.x, y: point.y + part.scrolled.y))
         let seen = try await run(AgentPageScript.seen(at: point))
         try check(seen)
-        let isInside = top.map { node.holds($0) } ?? false
+        let isInside = try await isInside(top, node)
         // Many pages hide a box to tick and show its label instead.
         if isInside || seen["control"]?.stringValue == node.signature { return (point, "") }
         cover = cover ?? seen["name"]?.stringValue
       }
       return (nil, cover ?? "nothing")
+    }
+
+    /// The engine never says that a text is at a point, only the element around it.
+    private func isInside(_ top: Int?, _ node: AgentPageNode) async throws -> Bool {
+      guard let top else { return false }
+      guard let text = node.text else { return node.holds(top) }
+      return try await describe(top).holds(text)
     }
 
     /// The middle, and near the corners: the middle of a link over two lines is not on the link.

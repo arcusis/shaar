@@ -25,6 +25,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `engine`: `page_menu`, `bluetooth_question`, `passkey_window`, `new_window_links`
 - `page_requests`: `tab_comes_forward`, `certificate_choice` (the second one makes a certificate and a keychain for the run and deletes the keychain afterwards)
 - `muted_tabs`: one scenario, because it waits until a tab goes to sleep
+- `agents`: `agent_pages`, `agent_tabs`, `agent_page_tools` (the last one takes about 15 minutes, because it waits until a recording ends; `agent_tabs` waits up to nine minutes for a tab to sleep)
 - `floating_video`: `pip_return_cases`, `floating_video_cases`
 - `departures`, `fullscreen_rounds`, `own_fullscreen_window`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit. `space_that_closes` may take 120 minutes instead of 90: on some Macs macOS puts Finder in front after every return, the video of 0.3.4 then never closes, and each round takes 38 seconds instead of eight
 - `loop_restart`: `jumping_clip`, `loop_restart`
@@ -130,6 +131,9 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `hidden_pages` | #4093 | Not measured yet. With engine 71 a page that nobody can see draws nothing, in all seven ways to lose sight of it. |
 | `fullscreen_rounds` | #3955 | Website fullscreen ends by itself within five seconds. |
 | `own_fullscreen_window` | #4094 | The page fills the browser window, and fullscreen ends by itself (#3955). There is no setting for a window of its own. |
+| `agent_pages` | none | 0.3.4 has no AI control, so nothing is tested. |
+| `agent_tabs` | none | 0.3.4 has no AI control, so nothing is tested. A page that an agent uses reports that it is visible although it is behind, so the scenario looks at the colour on the screen. |
+| `agent_page_tools` | none | 0.3.4 has no AI control, so nothing is tested. In a build with AI control a page that runs `debugger` may stop while an agent reads its console, but has to go on by itself within 15 seconds ([[Agent_Page_Record]]). |
 
 A floating window in the window list is no proof that the user sees the video. On another app's fullscreen Space the list can hold only Shaar's transparent controls, which have the frame of the video but no title. `Departure.check_drawn` therefore looks for the colour of the test clip in the picture of the screen, near the lower edge of that frame, where it is shaded least, and a little higher, because the Dock can cover the edge. `Departure.check_above_dock` then compares the video's lower edge with the visible screen area.
 

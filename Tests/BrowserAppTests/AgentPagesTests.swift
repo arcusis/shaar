@@ -32,6 +32,12 @@
     /// What the page says is at a point.
     var seen: [String: Any] = [:]
     var focused = ["button||||"]
+    /// What the screen reader says is in the field, and whether the button is pressed.
+    var value = ""
+    var isPressed: Bool?
+    /// A text on the page (8).
+    var text: String?
+    var address = "https://example.com/"
     /// The page moves the focus from any element to this one.
     var focusGoesTo: Int?
     /// Called before the engine answers.
@@ -57,10 +63,16 @@
             role: "RootWebArea", element: 1,
             children: [
               FakeScreenReaderNode(
-                role: "button", name: "Send", element: 5, properties: ["focused": focus == 5]),
+                role: "button", name: "Send", element: 5,
+                properties: ["focused": focus == 5].merging(
+                  isPressed.map { ["pressed": "\($0)"] } ?? [:]
+                ) { $1 }),
               FakeScreenReaderNode(
-                role: "textbox", name: "Mail", element: 6, properties: ["focused": focus == 6]),
-            ]))
+                role: "textbox", name: "Mail", value: value, element: 6,
+                properties: ["focused": focus == 6]),
+            ]
+              + (text.map { [FakeScreenReaderNode(role: "StaticText", name: $0, element: 8)] }
+                ?? [])))
       case .describeElement where replies[command] == nil:
         return ["node": ["backendNodeId": params["backendNodeId"], "nodeName": "BUTTON"]]
       default: return replies[command] ?? [:]
@@ -97,7 +109,7 @@
 
     private var facts: [String: Any] {
       [
-        "document": document, "url": "https://example.com/", "title": "Example", "width": 800,
+        "document": document, "url": address, "title": "Example", "width": 800,
         "height": 600, "scrollY": 100, "fullWidth": 800,
         "fullHeight": 20_000,
       ]
@@ -243,6 +255,27 @@
       #expect(await code { try await ask(.click, ["ref": "e1"]) } == .notVisible)
     }
 
+    @Test func pressesATextWhereItIs() async throws {
+      engine.text = "Goods"
+      let outline = try await ask(.snapshot)["snapshot"]?.stringValue
+      #expect(outline?.hasSuffix(#"- text "Goods" [e3]"#) == true)
+      let text: [String: Any] = ["backendNodeId": 8, "nodeName": "#text"]
+      engine.onCall = { [engine] call in
+        guard call.command == .describeElement else { return }
+        let number = call.params["backendNodeId"] as? Int
+        let around: [String: Any] = [
+          "backendNodeId": number ?? 0, "nodeName": "SPAN", "children": number == 5 ? [text] : [],
+        ]
+        engine.replies[.describeElement] = ["node": number == 8 ? text : around]
+      }
+      // The engine names the element around the text.
+      try await ask(.click, ["ref": "e3"])
+      #expect(presses() == 1)
+      engine.replies[.elementAtPoint] = ["backendNodeId": 7]
+      #expect(await code { try await ask(.click, ["ref": "e3"]) } == .notVisible)
+      #expect(presses() == 1)
+    }
+
     @Test func pressesALinkOverTwoLinesWhereItIs() async throws {
       try await ask(.snapshot)
       engine.onCall = { [engine] call in
@@ -317,6 +350,69 @@
       #expect(await code { try await ask(.fill, ["ref": "e2", "value": "a"]) } == .pageError)
     }
 
+    @Test func saysWhatIsInAFieldAfterwards() async throws {
+      try await ask(.snapshot)
+      engine.onCall = { [engine] in
+        if $0.command == .insertText { engine.value = $0.params["text"] as? String ?? "" }
+      }
+      #expect(
+        try await ask(.fill, ["ref": "e2", "value": "a@b"])
+          == ["done": true, "element": #"textbox "Mail" [e2] focused value="a@b""#])
+      // Typing goes to the element with the focus.
+      #expect(
+        try await ask(.type, ["text": "👍🏽"])["element"]
+          == #"textbox "Mail" [e2] focused value="👍🏽""#)
+      #expect(try await ask(.press, ["key": "Tab"]) == ["done": true])
+    }
+
+    @Test func saysWhatAClickChanged() async throws {
+      try await ask(.snapshot)
+      #expect(try await ask(.click, ["ref": "e1"]) == ["done": true])
+      engine.replies[.describeElement] = [
+        "node": [
+          "backendNodeId": 5, "nodeName": "BUTTON", "attributes": ["aria-pressed", "false"],
+        ]
+      ]
+      engine.isPressed = false
+      engine.onCall = { [engine] in
+        guard $0.params["type"] as? String == "mouseReleased" else { return }
+        engine.isPressed = true
+        engine.address = "https://example.com/#sent"
+      }
+      #expect(
+        try await ask(.click, ["ref": "e1"]) == [
+          "done": true, "url": "https://example.com/#sent",
+          "element": #"button "Send" [e1] pressed"#,
+        ])
+      // The names of the other page are not known yet.
+      engine.onCall = { [engine] in
+        if $0.params["type"] as? String == "mouseReleased" { engine.document = "2" }
+      }
+      #expect(
+        try await ask(.click, ["ref": "e1"]) == [
+          "done": true, "url": "https://example.com/#sent", "title": "Example",
+        ])
+    }
+
+    /// What was done is done, also if the page does not answer any more.
+    @Test func aStepIsDoneWithoutNews() async throws {
+      try await ask(.snapshot)
+      engine.onCall = { [engine] in
+        if $0.params["type"] as? String == "mouseReleased" { engine.failures = [.script] }
+      }
+      #expect(try await ask(.click, ["ref": "e1"]) == ["done": true])
+    }
+
+    @Test func whatEndsTheWorkAfterAStepIsNotHidden() async throws {
+      try await ask(.snapshot)
+      engine.onCall = { call in
+        guard call.params["type"] as? String == "mouseReleased" else { return }
+        withUnsafeCurrentTask { $0?.cancel() }
+      }
+      let work = Task { try await ask(.click, ["ref": "e1"]) }
+      await #expect(throws: CancellationError.self) { try await work.value }
+    }
+
     @Test func writesOnlyIntoTheElementThatWasNamed() async throws {
       try await ask(.snapshot)
       engine.focused = ["input|search|||"]
@@ -357,7 +453,9 @@
       engine.scriptResult = true
       try await ask(.scroll, ["direction": "up", "amount": 50])
       #expect(
-        (engine.params(of: .script).last?["expression"] as? String)?.contains("top: -50") == true)
+        engine.params(of: .script).contains {
+          ($0["expression"] as? String)?.contains("top: -50") == true
+        })
       engine.scriptResult = false
       #expect(await code { try await ask(.scroll, ["direction": "down"]) } == .notVisible)
       let least: JSONValue = .int(.min)

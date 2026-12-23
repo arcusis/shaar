@@ -93,6 +93,32 @@
       #expect(fixture.selected == new)
     }
 
+    @Test func theAnswerToAStepNamesTheTabsThatThePageOpened() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      var new: UUID?
+      let answer = try await fixture.use(fixture.behind, by: "Helper") { _ in
+        new = try fixture.runtime.openFromPage(fixture.behind)
+        return ["done": true]
+      }
+      #expect(answer == ["done": true, "openedTabs": [.string(try #require(new).uuidString)]])
+      #expect(
+        try await fixture.use(fixture.behind, by: "Helper") { _ in ["done": true] }
+          == ["done": true])
+      #expect(try await fixture.use(fixture.behind) { _ in "text" } == "text")
+    }
+
+    @Test func theAnswerToAStepSaysThatThePageLoads() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let answer = try await fixture.use(fixture.behind) { _ in
+        fixture.runtime.onTabChanged?(
+          fixture.behind.uuidString, "https://next.example", "Next", true, false, false)
+        return ["done": true]
+      }
+      #expect(answer == ["done": true, "isLoading": true])
+    }
+
     @Test func whatThePageInFrontOpensComesToTheFront() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

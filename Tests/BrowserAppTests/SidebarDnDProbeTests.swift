@@ -218,6 +218,20 @@ private final class OffscreenSidebarMount {
     return accepted
   }
 
+  /// Drops a new favorite in the middle of a place. Between two places the smallest rounding decides,
+  /// and a grid that does not show the favorite before yet counts fewer places.
+  func dropFavorite(_ item: SidebarTransfer, at place: Int, in store: BrowserStore) async throws
+    -> Bool
+  {
+    let shown = store.profileFavorites.map { Optional($0.id) }
+    #expect(await eventually { measurements.grid.ids == shown })
+    let grid = try #require(receivers.last { $0.convert($0.bounds, to: host).minY < 10 })
+    let places = FavoritesGridLayout.frames(count: shown.count + 1, width: grid.bounds.width)
+    return try await drop(
+      item, on: grid, point: CGPoint(x: places[place].midX, y: places[place].midY),
+      until: { store.profileFavorites.count == shown.count + 1 })
+  }
+
   private static func blockMainActor() {
     Thread.sleep(forTimeInterval: 1)
   }
@@ -253,12 +267,6 @@ extension SidebarDnDProbeTests {
     defer { mounted.close() }
     try await mounted.settle()
 
-    func favoriteReceiver() throws -> NSView {
-      let receiver = mounted.receivers.last {
-        $0.convert($0.bounds, to: mounted.host).minY < 10
-      }
-      return try #require(receiver)
-    }
     func sectionReceiver(pinned: Bool) throws -> NSView {
       let receiver = mounted.receivers.first {
         abs($0.bounds.height - (pinned ? 8 : 32)) < 1 && $0.bounds.width > 100
@@ -278,13 +286,9 @@ extension SidebarDnDProbeTests {
     }
 
     // Today -> Favorites and Pinned -> Favorites use the native grid receiver.
-    #expect(
-      try await mounted.drop(
-        transfer(today[0]), on: favoriteReceiver(), until: { store.profileFavorites.count == 3 }))
+    #expect(try await mounted.dropFavorite(transfer(today[0]), at: 1, in: store))
     try await mounted.settle()
-    #expect(
-      try await mounted.drop(
-        transfer(pinned[0]), on: favoriteReceiver(), until: { store.profileFavorites.count == 4 }))
+    #expect(try await mounted.dropFavorite(transfer(pinned[0]), at: 1, in: store))
     try await mounted.settle()
 
     // Favorites -> Pinned and Favorites -> Today use the native section receivers.
@@ -484,23 +488,16 @@ extension SidebarDnDProbeTests {
         let receiver = zoneMount.receivers.first(where: predicate)
         return try #require(receiver)
       }
-      func favoriteTarget() throws -> NSView {
-        try zoneTarget { $0.convert($0.bounds, to: zoneMount.host).minY < 10 }
-      }
       func sectionTarget(pinned: Bool) throws -> NSView {
         try zoneTarget {
           abs($0.bounds.height - (pinned ? 8 : 32)) < 1 && $0.bounds.width > 100
         }
       }
       #expect(
-        try await zoneMount.drop(
-          zoneTransfer(zoneToday[0]), on: favoriteTarget(),
-          until: { zoneStore.profileFavorites.count == 3 }))
+        try await zoneMount.dropFavorite(zoneTransfer(zoneToday[0]), at: 1, in: zoneStore))
       try await zoneMount.settle()
       #expect(
-        try await zoneMount.drop(
-          zoneTransfer(zonePinned[0]), on: favoriteTarget(),
-          until: { zoneStore.profileFavorites.count == 4 }))
+        try await zoneMount.dropFavorite(zoneTransfer(zonePinned[0]), at: 1, in: zoneStore))
       try await zoneMount.settle()
       #expect(
         try await zoneMount.drop(

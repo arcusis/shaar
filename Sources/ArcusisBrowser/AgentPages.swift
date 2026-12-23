@@ -113,7 +113,7 @@
       _ method: AgentMethod, _ element: Int?, of page: AgentPageInput
     ) async throws -> Bool {
       switch method {
-      case .fill, .type, .choose: true
+      case .fill, .type, .choose, .upload: true
       case .click:
         if let element { (try? await page.hasState(element)) == true } else { false }
       default: false

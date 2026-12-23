@@ -34,8 +34,11 @@ enum AgentGuide {
     shaar tab open https://example.com            # gives the id of a new tab in the background
     shaar snapshot --tab T --interactive          # what one can act on, each with a ref
     shaar fill --tab T --ref e15 "text"
+    shaar choose --tab T --ref e9 "Large"
+    shaar upload --tab T --ref e7 /full/path/of/a/file
     shaar click --tab T e14
     shaar wait --tab T --text "Saved"
+    shaar console --tab T --contains "ready" --wait 60000
     shaar snapshot --tab T
     ```
 
@@ -53,6 +56,7 @@ enum AgentGuide {
     - Every command names its tab. You can work in several tabs at once, and so can other agents.
     - Open a tab of your own unless the user means one that is open. Close only tabs that you \
     opened, unless they ask for it.
+    - `shaar profiles` lists the profiles, and `tab open` takes `--profile Work`.
     - Tabs work in the background. Use `--focus`, `tab select` and `window focus` only if the user \
     wants to see the page.
     - Private windows are not there.

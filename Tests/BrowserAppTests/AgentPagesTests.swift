@@ -534,6 +534,18 @@
       #expect(engine.params(of: .chooseFiles).first?["backendNodeId"] as? Int == 6)
     }
 
+    @Test func saysWhichFileIsInAFieldAfterwards() async throws {
+      try await ask(.snapshot)
+      engine.replies[.pageTree] = [
+        "root": ["backendNodeId": 6, "nodeName": "INPUT", "attributes": ["type", "file"]]
+      ]
+      engine.onCall = { [engine] in
+        if $0.command == .chooseFiles { engine.value = "letter.txt" }
+      }
+      let answer = try await ask(.upload, ["ref": "e2", "files": [.string(#filePath)]])
+      #expect(answer["element"]?.stringValue?.contains(#"[e2] value="letter.txt""#) == true)
+    }
+
     @Test(arguments: [
       (3, AgentErrorCode.timeout), (4, .tabNotFound), (11, .timeout), (13, .pageError),
     ]) func saysWhatTheEngineSays(number: Int, code: AgentErrorCode) {

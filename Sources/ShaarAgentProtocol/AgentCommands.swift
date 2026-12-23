@@ -29,7 +29,7 @@ extension AgentCommand {
   private static let timeout = number("timeout", "In milliseconds.")
 
   private static let after = number(
-    "after", "Only newer than this number.")
+    "after", "Only what follows the \"next\" of an answer. Console and network count together.")
 
   public static let all: [AgentCommand] = [
     .init(.status, "status", "Say whether Shaar runs and lets agents in.", onlyReads: true),

@@ -290,6 +290,18 @@
     ]
   },
   {
+    "reason": "These come only after a page was left without its question, as in 0.3.4. The question itself is tested.",
+    "issue": "#4258",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "a page that asks moves / Command-Q quits or asks",
+      "a page that asks moves from behind / Command-Q quits or asks",
+      "a page that asks stays / Command-Q quits or asks",
+      "the Space of a page that asks gets another profile / Command-Q quits or asks"
+    ]
+  },
+  {
     "reason": "The hosted Mac did not take the second swipe, with 0, 150 and 300 ms between them (run 51038641814).",
     "issue": "#4094",
     "person": "maintainer",

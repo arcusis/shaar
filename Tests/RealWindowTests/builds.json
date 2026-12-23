@@ -406,7 +406,11 @@
       "Escape with the keyboard in the page / the page does not get that Escape": "#4211",
       "Escape after a click in the site controls / Escape closes the panel": "#4211",
       "Escape after a click in the site controls / the page does not get that Escape": "#4211",
-      "Command-R with the site controls open / Command-R closes the panel": "#4211"
+      "Command-R with the site controls open / Command-R closes the panel": "#4211",
+      "an open tab moves to a second window / the page in front of the first window stays on screen": "#4174",
+      "an open tab moves to a second window / the page of the first window stays on screen when the other window closes": "#4174",
+      "start with 3000 saved tabs / the page of another tab and of the next Space comes within 5 seconds": "SPEED",
+      "killed while many pages load / at most 3 seconds are lost when the app is killed while pages load": "CRASH"
     },
     "intermittent_failures": {
       "Settings from a floating video of a private window / the window has the keyboard after the floating video closed": "#3986",
@@ -510,7 +514,10 @@
       "departure video with Stage Manager / leaving opens picture-in-picture (round n)": "#4135",
       "departure video with Stage Manager / it stays open and keeps playing (round n)": "#4135",
       "departure to an app that goes fullscreen after 100 ms / returning closes it (round n)": "#4039",
-      "move among 3000 tabs / the case runs to its end": "#4216"
+      "move among 3000 tabs / the case runs to its end": "#4216",
+      "waiting times with 1000 tabs in 20 Spaces / measured: seconds that a person waits, elements read": "SPEED",
+      "waiting times with 3000 tabs in 30 Spaces / measured: seconds that a person waits, elements untouched": "SPEED",
+      "waiting times with 3000 tabs in 30 Spaces / measured: seconds that a person waits, elements read": "SPEED"
     }
   },
   "candidate": {

@@ -17,6 +17,7 @@ struct SidebarTabList: View, Equatable {
   let selectedPageID: UUID?
   let arrival: BrowserStore.TabArrival?
   let drafts: SidebarFolderDrafts
+  let tracker: SidebarScrollTracker
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
@@ -29,7 +30,7 @@ struct SidebarTabList: View, Equatable {
   nonisolated static func == (old: Self, new: Self) -> Bool {
     old.store === new.store && old.space == new.space && old.isFront == new.isFront
       && old.selectedPageID == new.selectedPageID && old.arrival == new.arrival
-      && old.drafts === new.drafts
+      && old.drafts === new.drafts && old.tracker === new.tracker
   }
 
   private var sidebarReduceMotion: Bool {
@@ -57,7 +58,7 @@ struct SidebarTabList: View, Equatable {
     SidebarTabScroll(
       selectedTabID: revealedTabID,
       arrival: arrival,
-      groups: pinnedGroups + unpinnedGroups, reduceMotion: sidebarReduceMotion
+      groups: pinnedGroups + unpinnedGroups, reduceMotion: sidebarReduceMotion, tracker: tracker
     ) {
       VStack(alignment: .leading, spacing: 4) {
         HStack {

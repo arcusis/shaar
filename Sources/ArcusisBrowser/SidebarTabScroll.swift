@@ -32,6 +32,21 @@ final class SidebarScrollTracker {
   private var holdEnd: ContinuousClock.Instant?
   private var reveal: Reveal?
   private var revealTimer: Task<Void, Never>?
+  private(set) var shownTabID: UUID?
+  private(set) var shownArrival: BrowserStore.TabArrival?
+
+  /// The list is built again when its Space comes near. It has the place where it was left then,
+  /// and shows its selected tab only when that is news.
+  func appeared(selecting tabID: UUID?, arrival: BrowserStore.TabArrival?) -> Bool {
+    personIsScrolling = false
+    isOnItsWay = false
+    return tabID != shownTabID || (arrival != nil && arrival != shownArrival)
+  }
+
+  func noteShown(_ tabID: UUID?, arrival: BrowserStore.TabArrival?) {
+    shownTabID = tabID
+    if arrival != nil { shownArrival = arrival }
+  }
 
   func scrollPhaseChanged(to phase: ScrollPhase) {
     switch phase {
@@ -138,6 +153,19 @@ final class SidebarScrollTracker {
   }
 }
 
+/// Where the list of each Space stands, also while that list is not built.
+@MainActor
+final class SidebarScrollPlaces {
+  private var trackers: [UUID: SidebarScrollTracker] = [:]
+
+  func tracker(for spaceID: UUID) -> SidebarScrollTracker {
+    if let tracker = trackers[spaceID] { return tracker }
+    let tracker = SidebarScrollTracker()
+    trackers[spaceID] = tracker
+    return tracker
+  }
+}
+
 /// The scrolling part of the tab list. It shows the selected tab when the selection changes, and when
 /// the person comes from another Space for a tab. A change of the Space alone leaves the list alone.
 struct SidebarTabScroll<Content: View>: View {
@@ -145,8 +173,22 @@ struct SidebarTabScroll<Content: View>: View {
   let arrival: BrowserStore.TabArrival?
   let groups: [SidebarRowGroup]
   let reduceMotion: Bool
-  @ViewBuilder let content: Content
-  @State private var tracker = SidebarScrollTracker()
+  let tracker: SidebarScrollTracker
+  let content: Content
+  @State private var position: ScrollPosition
+
+  init(
+    selectedTabID: UUID?, arrival: BrowserStore.TabArrival?, groups: [SidebarRowGroup],
+    reduceMotion: Bool, tracker: SidebarScrollTracker, @ViewBuilder content: () -> Content
+  ) {
+    self.selectedTabID = selectedTabID
+    self.arrival = arrival
+    self.groups = groups
+    self.reduceMotion = reduceMotion
+    self.tracker = tracker
+    self.content = content()
+    _position = State(initialValue: ScrollPosition(y: tracker.offset))
+  }
 
   var body: some View {
     ScrollViewReader { proxy in
@@ -162,7 +204,10 @@ struct SidebarTabScroll<Content: View>: View {
         tracker.visibleAreaChanged(to: visible)
       }
       .onChange(of: groups, initial: true) { _, groups in tracker.groupsChanged(to: groups) }
-      .onAppear { scheduleReveal(proxy) }
+      .scrollPosition($position)
+      .onAppear {
+        if tracker.appeared(selecting: selectedTabID, arrival: arrival) { scheduleReveal(proxy) }
+      }
       .onChange(of: selectedTabID) { _, _ in scheduleReveal(proxy) }
       .onChange(of: arrival) { _, arrival in
         if arrival != nil { scheduleReveal(proxy) }
@@ -171,6 +216,7 @@ struct SidebarTabScroll<Content: View>: View {
   }
 
   private func scheduleReveal(_ proxy: ScrollViewProxy) {
+    tracker.noteShown(selectedTabID, arrival: arrival)
     guard let selectedTabID else { return tracker.dropReveal() }
     // Without self: the tracker keeps this until the row has a place, and self keeps the tracker.
     tracker.scheduleReveal(of: selectedTabID) { [reduceMotion] anchor in

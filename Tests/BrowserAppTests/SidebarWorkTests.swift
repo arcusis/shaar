@@ -18,22 +18,13 @@ final class CountedSidebar {
   private let window: NSWindow
   private let host: NSHostingView<AnyView>
 
-  /// Half of the tabs stand in the first Space, and the others are spread over the rest.
   init(
     tabCount: Int, spaceCount: Int = 30, reduceMotion: Bool = false,
     pagerState: SpacePagerState? = nil
   ) throws {
     _ = NSApplication.shared
-    let profileID = UUID()
-    let others = max(1, tabCount / 2 / max(1, spaceCount - 1))
-    let spaces = (0..<spaceCount).map {
-      Self.space($0, profileID: profileID, tabCount: $0 == 0 ? tabCount / 2 : others)
-    }
     store = BrowserStore(
-      sessionFile: nil,
-      session: try BrowserSession(
-        profiles: [BrowserProfile(id: profileID, name: "Work")], spaces: spaces,
-        selectedSpaceID: spaces[0].id))
+      sessionFile: nil, session: try Self.session(tabCount: tabCount, spaceCount: spaceCount))
     let view = BrowserSidebar(store: store, pagerState: pagerState)
       .environment(\.sidebarWork, work)
       .environment(
@@ -50,6 +41,18 @@ final class CountedSidebar {
   }
 
   func close() { window.close() }
+
+  /// Half of the tabs stand in the first Space, and the others are spread over the rest.
+  static func session(tabCount: Int, spaceCount: Int) throws -> BrowserSession {
+    let profileID = UUID()
+    let others = max(1, tabCount / 2 / max(1, spaceCount - 1))
+    let spaces = (0..<spaceCount).map {
+      space($0, profileID: profileID, tabCount: $0 == 0 ? tabCount / 2 : others)
+    }
+    return try BrowserSession(
+      profiles: [BrowserProfile(id: profileID, name: "Work")], spaces: spaces,
+      selectedSpaceID: spaces[0].id)
+  }
 
   /// A tenth of the tabs is pinned, a tenth stands in folders, and there is one split.
   private static func space(_ number: Int, profileID: UUID, tabCount: Int) -> BrowserSpace {
@@ -173,12 +176,12 @@ struct SidebarWorkTests {
     defer { sidebar.close() }
     let store = sidebar.store
     let spaces = store.session.spaces
-    for space in [spaces[0], spaces[2]] {
+    for (space, lists) in [(spaces[0], 1), (spaces[1], 1), (spaces[2], 0)] {
       let tab = space.tabs[2]
       let title = await sidebar.cost {
         _ = store.session.updateTab(tab.id, url: tab.url, title: "New title")
       }
-      #expect(title.lists == 1)
+      #expect(title.lists == lists)
     }
     let selection = await sidebar.cost {
       store.perform(.tab(space: spaces[0].id, tab: spaces[0].tabs[6].id))
@@ -188,13 +191,17 @@ struct SidebarWorkTests {
     #expect(sleep.lists == 0)
   }
 
-  @Test func aSwitchOfTheSpaceBuildsTheTwoListsItMovesBetween() async throws {
-    let sidebar = try await sidebar()
+  @Test func onlySpacesThatCanComeIntoViewHaveAList() async throws {
+    let sidebar = try CountedSidebar(tabCount: 60, spaceCount: 12)
     defer { sidebar.close() }
+    await sidebar.settle()
+    #expect(sidebar.work.lists == 2)
     let store = sidebar.store
-    let cost = await sidebar.cost { store.perform(.space(store.session.spaces[2].id)) }
-    #expect(cost.lists == 2)
-    #expect(cost.rows == 2)
+    // The list it leaves, the one it goes to, and one new neighbour, however far it goes.
+    for number in [1, 6, 11, 0] {
+      let id = store.session.spaces[number].id
+      #expect(await sidebar.cost { store.perform(.space(id)) }.lists <= 3)
+    }
   }
 
   @Test func aSwipeBetweenSpacesBuildsNoList() async throws {

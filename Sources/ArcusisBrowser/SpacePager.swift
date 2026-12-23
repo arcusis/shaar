@@ -11,14 +11,21 @@ final class SpacePagerState {
   var offset: CGFloat = 0
   @ObservationIgnored var width: CGFloat = 0
   @ObservationIgnored var reduceMotion = false
+  @ObservationIgnored private var row = SpacePagerRow()
   @ObservationIgnored private var rawOffset: CGFloat = 0
   @ObservationIgnored private var velocity: CGFloat = 0
   @ObservationIgnored private var lastTimestamp: TimeInterval = 0
 
+  /// The Spaces that need a list now, and their places.
+  func pages(among ids: [UUID], front: UUID) -> SpacePagerRow {
+    let passed = width > 0 ? Int((-offset / width).rounded()) : 0
+    row.update(ids: ids, front: front, passed: passed)
+    return row
+  }
+
   func begin() {
-    rawOffset = 0
-    velocity = 0
-    lastTimestamp = 0
+    row.beginSwipe()
+    resetGesture()
   }
 
   func move(delta: CGFloat, timestamp: TimeInterval, index: Int, count: Int) {
@@ -44,11 +51,78 @@ final class SpacePagerState {
       : SpacePagerDecision.targetIndex(
         index: index, count: spaces.count, offset: rawOffset, velocity: velocity, width: width)
     let animation: Animation? = reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)
+    if target != index { row.endSwipe() }
     withAnimation(animation) {
       offset = 0
       if target != index { store.cycleSpace(by: target - index) }
     }
-    begin()
+    resetGesture()
+  }
+
+  private func resetGesture() {
+    rawOffset = 0
+    velocity = 0
+    lastTimestamp = 0
+  }
+}
+
+/// The lists that are built, each at a place in one long row that moves behind the sidebar.
+///
+/// Those are the list in front and its neighbours. A swipe can pass several Spaces, and they are
+/// built as it comes to them. A click on a far Space puts that list right beside the one in front,
+/// so the row moves one step however far it is and nothing empty comes into view.
+struct SpacePagerRow {
+  struct Page: Identifiable, Equatable {
+    let id: UUID
+    let place: Int
+  }
+
+  private(set) var pages: [Page] = []
+  private(set) var frontPlace = 0
+  private var front: UUID?
+  /// The list a far switch came from. It stands where a neighbour of the new one belongs, and
+  /// stays until the next swipe or switch.
+  private var left: Page?
+  /// What a swipe passed. It is still in view while the row comes to rest.
+  private var passedIDs: Set<UUID> = []
+  private var isEndOfSwipe = false
+
+  mutating func beginSwipe() {
+    left = nil
+    passedIDs = []
+    isEndOfSwipe = false
+  }
+
+  mutating func endSwipe() { isEndOfSwipe = true }
+
+  mutating func update(ids: [UUID], front: UUID, passed: Int) {
+    guard let index = ids.firstIndex(of: front) else {
+      pages = []
+      return
+    }
+    let shown = (index + passed - 1)...(index + passed + 1)
+    if let old = self.front, old != front {
+      left = nil
+      passedIDs = []
+      let steps = index - (ids.firstIndex(of: old) ?? index)
+      if abs(steps) > 1, !isEndOfSwipe {
+        left = Page(id: old, place: frontPlace)
+        frontPlace += steps.signum()
+      } else {
+        frontPlace += steps
+        passedIDs = Set(ids[min(index, index - steps)...max(index, index - steps)])
+      }
+      isEndOfSwipe = false
+    }
+    self.front = front
+    let near = ids.indices.filter {
+      $0 == index || shown.contains($0) || passedIDs.contains(ids[$0])
+    }.map { Page(id: ids[$0], place: frontPlace + $0 - index) }
+    guard let left, ids.contains(left.id) else {
+      pages = near
+      return
+    }
+    pages = near.filter { $0.id != left.id && $0.place != left.place } + [left]
   }
 }
 
@@ -85,6 +159,8 @@ enum SpacePagerDecision {
   }
 }
 
+/// Shows the Spaces side by side. Only the few that can come into view are built, because each frame
+/// of a swipe moves all that are, and there can be tens of Spaces.
 struct SpacePager<Content: View>: View {
   let store: BrowserStore
   let state: SpacePagerState
@@ -94,17 +170,22 @@ struct SpacePager<Content: View>: View {
   var body: some View {
     GeometryReader { geometry in
       let spaces = store.session.spaces
-      let index = spaces.firstIndex(where: { $0.id == store.session.selectedSpaceID }) ?? 0
-      HStack(spacing: 0) {
-        ForEach(spaces) { space in
-          content(space)
-            .frame(width: geometry.size.width)
-            .allowsHitTesting(space.id == store.session.selectedSpaceID)
-            .accessibilityHidden(space.id != store.session.selectedSpaceID)
+      let row = state.pages(among: spaces.map(\.id), front: store.session.selectedSpaceID)
+      ZStack(alignment: .leading) {
+        ForEach(row.pages) { page in
+          if let space = spaces.first(where: { $0.id == page.id }) {
+            content(space)
+              .frame(width: geometry.size.width)
+              .offset(x: CGFloat(page.place) * geometry.size.width)
+              .animation(nil, value: page.place)
+              .transition(.identity)
+              .allowsHitTesting(space.id == store.session.selectedSpaceID)
+              .accessibilityHidden(space.id != store.session.selectedSpaceID)
+          }
         }
       }
       .offset(
-        x: -CGFloat(index) * geometry.size.width + state.offset
+        x: -CGFloat(row.frontPlace) * geometry.size.width + state.offset
       )
       .frame(width: geometry.size.width, alignment: .leading)
       .animation(

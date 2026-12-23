@@ -164,6 +164,22 @@ class LongSidebarTests(unittest.TestCase):
         with self.assertRaisesRegex(BrowserError, "did not go to another Space"):
             long_sidebar.check_place_after_swipes(self.case(), [(-30, 0)], [(30, 0)])
 
+    def test_the_list_must_keep_its_place_over_a_jump_to_a_far_space(self):
+        def with_buttons(shown, *others):
+            buttons = [{"label": f"Switch to {name}", "frame": frame(500)} for name in ("Home", "Work", "Garden")]
+            return {"children": [*shown["children"], *others, *buttons]}
+
+        rows = [{"identifier": "sidebar-tab-select-g", "label": "Page garden-1", "frame": frame(138)}]
+        garden = {"role": "AXScrollArea", "frame": frame(100, 300), "children": rows}
+        far = with_buttons({"children": [garden]})
+        for back_at, others, statuses in ((494, (), ["pass"] * 3), (0, (garden,), ["fail"] * 3)):
+            case, home = self.case(), with_buttons(tree(494), *others)
+            back = with_buttons(tree(back_at), *others)
+            case.desktop.tree.side_effect = [home] * 4 + [far, back] * 2
+            case.desktop.find.return_value = {"frame": frame(500)}
+            long_sidebar.check_place_after_far_jump(case)
+            self.assertEqual(self.statuses(case), statuses)
+
     def picture(self, *stretches):
         """What the pixels beside the icons look like: plain, but for these (top, height, darkness)."""
         def pixels(image, points):

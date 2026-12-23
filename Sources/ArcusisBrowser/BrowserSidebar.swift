@@ -50,6 +50,7 @@ struct BrowserSidebar: View {
   @State private var targetedSpace: UUID?
   @State private var recentDownloads: RecentDownloadsPresentation
   @State private var folderDrafts: SidebarFolderDrafts
+  @State private var scrollPlaces = SidebarScrollPlaces()
   let previewRecentDownloads: [BrowserDownload]?
 
   private var sidebarReduceMotion: Bool {
@@ -167,7 +168,7 @@ struct BrowserSidebar: View {
           selectedPageID: space.id == store.session.selectedSpaceID
             ? store.session.selectedPage?.tab.id : nil,
           arrival: store.tabArrival?.spaceID == space.id ? store.tabArrival : nil,
-          drafts: folderDrafts
+          drafts: folderDrafts, tracker: scrollPlaces.tracker(for: space.id)
         )
         .equatable()
       }

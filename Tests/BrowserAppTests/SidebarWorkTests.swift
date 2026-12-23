@@ -74,7 +74,7 @@ final class CountedSidebar {
   /// Lets everything that waits be drawn, until nothing is built any more.
   func settle() async {
     var quiet = 0
-    while quiet < 12 {
+    while quiet < 8 {
       let before = (work.lists, work.rows)
       draw()
       try? await Task.sleep(for: .milliseconds(8))
@@ -94,8 +94,8 @@ final class CountedSidebar {
   }
 
   /// What one change makes the sidebar build, and the processor time of the main thread.
+  /// The sidebar has to be settled before, and is so afterwards.
   func cost(of change: () -> Void) async -> Cost {
-    await settle()
     (work.lists, work.rows) = (0, 0)
     let start = Self.threadMilliseconds
     change()
@@ -113,82 +113,48 @@ final class CountedSidebar {
 /// Work is counted here and not timed, so the tests hold on any machine.
 @Suite(.serialized) @MainActor
 struct SidebarWorkTests {
-  /// All tabs of the first Space are in view: 0 is selected, 3 and 4 are a split.
-  private func sidebar() async throws -> CountedSidebar {
+  /// One sidebar lives through all of these changes: to build and warm one up takes most of the time.
+  @Test func aChangeBuildsOnlyWhatItTouches() async throws {
     let sidebar = try CountedSidebar(tabCount: 24, spaceCount: 4)
-    // SwiftUI compares nothing yet on the first update after the start.
-    let store = sidebar.store
-    for space in store.session.spaces {
-      _ = await sidebar.cost {
-        _ = store.session.updateTab(space.tabs[2].id, url: space.tabs[2].url, title: "Warm")
-      }
-    }
-    return sidebar
-  }
-
-  @Test func aNewTitleBuildsOneRow() async throws {
-    let sidebar = try await sidebar()
     defer { sidebar.close() }
-    let tabs = sidebar.store.session.selectedSpace.tabs
-    for tab in [tabs[1], tabs[4], tabs[6]] {
-      let cost = await sidebar.cost {
-        _ = sidebar.store.session.updateTab(tab.id, url: tab.url, title: "New title")
-      }
-      #expect(cost.rows == 1, "\(tab.title)")
-    }
-  }
-
-  @Test func aTabThatFallsAsleepBuildsOneRow() async throws {
-    let sidebar = try await sidebar()
-    defer { sidebar.close() }
-    let tab = sidebar.store.session.selectedSpace.tabs[6]
-    #expect(await sidebar.cost { sidebar.store.noteTabSleeping(tab.id) }.rows == 1)
-    #expect(await sidebar.cost { sidebar.store.noteTabAwake(tab.id) }.rows == 1)
-  }
-
-  @Test func aSelectionBuildsTheRowItLeavesAndTheRowItReaches() async throws {
-    let sidebar = try await sidebar()
-    defer { sidebar.close() }
-    let store = sidebar.store
-    let space = store.session.selectedSpace
-    let cost = await sidebar.cost {
-      store.perform(.tab(space: space.id, tab: space.tabs[6].id))
-    }
-    #expect(cost.rows == 2)
-  }
-
-  @Test func aTabThatOpensOrClosesLeavesTheOtherRowsAlone() async throws {
-    let sidebar = try await sidebar()
-    defer { sidebar.close() }
-    let store = sidebar.store
-    let opened = await sidebar.cost {
-      _ = store.session.insertNativeTab(
-        BrowserTab(url: URL(string: "https://opened.example")!, title: "Opened"),
-        profileID: store.session.selectedSpace.profileID, openerID: nil, foreground: false)
-    }
-    #expect(opened.rows == 1)
-    let tab = store.session.selectedSpace.tabs[6]
-    #expect(await sidebar.cost { store.closeTab(tab.id) }.rows == 0)
-  }
-
-  @Test func aChangeInOneSpaceBuildsTheListOfThatSpace() async throws {
-    let sidebar = try await sidebar()
-    defer { sidebar.close() }
+    await sidebar.settle()
     let store = sidebar.store
     let spaces = store.session.spaces
-    for (space, lists) in [(spaces[0], 1), (spaces[1], 1), (spaces[2], 0)] {
-      let tab = space.tabs[2]
-      let title = await sidebar.cost {
-        _ = store.session.updateTab(tab.id, url: tab.url, title: "New title")
-      }
-      #expect(title.lists == lists)
+    // All tabs of the first Space are in view: 0 is selected, 3 and 4 are a split.
+    let tabs = spaces[0].tabs
+    func title(_ tab: BrowserTab, _ title: String) -> () -> Void {
+      { _ = store.session.updateTab(tab.id, url: tab.url, title: title) }
     }
-    let selection = await sidebar.cost {
-      store.perform(.tab(space: spaces[0].id, tab: spaces[0].tabs[6].id))
+    // SwiftUI compares nothing yet on the first update after the start.
+    for space in spaces.prefix(2) { _ = await sidebar.cost(of: title(space.tabs[2], "Warm")) }
+
+    func expect(
+      _ name: Comment, lists: Int, rows: Int, _ change: () -> Void,
+      at place: SourceLocation = #_sourceLocation
+    ) async {
+      let cost = await sidebar.cost(of: change)
+      #expect(cost.lists == lists, name, sourceLocation: place)
+      #expect(cost.rows == rows, name, sourceLocation: place)
     }
-    #expect(selection.lists == 1)
-    let sleep = await sidebar.cost { store.noteTabSleeping(spaces[0].tabs[6].id) }
-    #expect(sleep.lists == 0)
+    await expect("title of a pinned tab", lists: 1, rows: 1, title(tabs[1], "New"))
+    await expect("title in a split", lists: 1, rows: 1, title(tabs[4], "New"))
+    await expect("title of a tab", lists: 1, rows: 1, title(tabs[6], "New"))
+    await expect("title in the next Space", lists: 1, rows: 1, title(spaces[1].tabs[2], "New"))
+    await expect("title in a far Space", lists: 0, rows: 0, title(spaces[2].tabs[2], "New"))
+    await expect("sleep", lists: 0, rows: 1) { store.noteTabSleeping(tabs[6].id) }
+    await expect("awake", lists: 0, rows: 1) { store.noteTabAwake(tabs[6].id) }
+    await expect("a drag begins", lists: 0, rows: 0) {
+      _ = store.beginTabDrag(tabs[6].id, spaceID: spaces[0].id, fromSplitPane: false)
+    }
+    await expect("the row it leaves and the row it reaches", lists: 1, rows: 2) {
+      store.perform(.tab(space: spaces[0].id, tab: tabs[6].id))
+    }
+    await expect("a tab opens", lists: 1, rows: 1) {
+      _ = store.session.insertNativeTab(
+        BrowserTab(url: URL(string: "https://opened.example")!, title: "Opened"),
+        profileID: spaces[0].profileID, openerID: nil, foreground: false)
+    }
+    await expect("a tab closes", lists: 1, rows: 0) { store.closeTab(tabs[7].id) }
   }
 
   @Test func onlySpacesThatCanComeIntoViewHaveAList() async throws {
@@ -208,23 +174,15 @@ struct SidebarWorkTests {
     let pager = SpacePagerState()
     let sidebar = try CountedSidebar(tabCount: 24, spaceCount: 4, pagerState: pager)
     defer { sidebar.close() }
+    await sidebar.settle()
+    // With Reduce Motion, which hosted Macs have on, a swipe moves nothing until it ends.
+    pager.reduceMotion = false
     let cost = await sidebar.cost {
       pager.begin()
       pager.move(delta: -40, timestamp: 1, index: 0, count: 4)
     }
     #expect(pager.offset != 0)
     #expect(cost.lists == 0)
-  }
-
-  @Test func aDragOverTheListBuildsNoRow() async throws {
-    let sidebar = try await sidebar()
-    defer { sidebar.close() }
-    let store = sidebar.store
-    let space = store.session.selectedSpace
-    let cost = await sidebar.cost {
-      _ = store.beginTabDrag(space.tabs[6].id, spaceID: space.id, fromSplitPane: false)
-    }
-    #expect(cost.rows == 0)
   }
 }
 

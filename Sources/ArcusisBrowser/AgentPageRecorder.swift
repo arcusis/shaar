@@ -43,6 +43,7 @@
       record.begin(leaseID ?? 0)
       guard record.isCatchingUp else { return }
       _ = await wait(for: askPlainly())
+      try Task.checkCancellation()
     }
 
     /// At once, so that it also works when Shaar quits.
@@ -113,10 +114,10 @@
       return reply
     }
 
-    /// Nothing if there is no reply in time.
+    /// Nothing if there is no reply in time, or if nobody waits for it any more.
     private func wait(for reply: Reply) async -> Bool? {
       let deadline = ContinuousClock.now + patience
-      while reply.isSuccess == nil, ContinuousClock.now < deadline {
+      while reply.isSuccess == nil, !Task.isCancelled, ContinuousClock.now < deadline {
         try? await Task.sleep(for: .milliseconds(10))
       }
       return reply.isSuccess

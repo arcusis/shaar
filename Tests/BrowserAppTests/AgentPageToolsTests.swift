@@ -278,6 +278,38 @@
       #expect(texts(in: all) == ["before", "nobody listens", "again"])
     }
 
+    @Test func stopEndsTheRecordingOfThatTabAlone() async throws {
+      let tools = tools()
+      let inUse = AgentTabUse()
+      inUse.onTakenBack = { tools.stop(in: $0) }
+      let (stopped, other) = (UUID(), UUID())
+      for tab in [stopped, other] {
+        let target = AgentEngineTarget(tabID: tab.uuidString, profileID: "P", windowID: "W")
+        try await record(target, with: tools)
+      }
+      inUse.stop(stopped)
+      #expect(runtime.closed == [1])
+    }
+
+    @Test func whoIsStoppedWhileARecordingBeginsDoesNotWaitForThePage() async throws {
+      let tools = tools()
+      runtime.answersUntilBusy = 0
+      var hasEnded = false
+      let command = Task {
+        defer { hasEnded = true }
+        try await record(Self.first, with: tools)
+      }
+      try await waitUntil { runtime.asked == [.open] }
+      command.cancel()
+      let deadline = ContinuousClock.now + .seconds(10)
+      while !hasEnded, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      #expect(hasEnded)
+      runtime.answersUntilBusy = nil
+      await #expect(throws: CancellationError.self) { try await command.value }
+    }
+
     @Test func aMoveToAnotherWindowIsAPauseToo() async throws {
       let tools = tools()
       try await record(Self.first, with: tools)

@@ -44,6 +44,8 @@
     @ObservationIgnored private var work: [UUID: [UUID: Work]] = [:]
     @ObservationIgnored private let turns = AgentTurns<UUID>()
     @ObservationIgnored private var ends: [UUID: Task<Void, Never>] = [:]
+    /// Told about a tab that the user takes back.
+    @ObservationIgnored var onTakenBack: ((UUID) -> Void)?
     /// An agent thinks between two commands. The sign must not come and go.
     @ObservationIgnored private let lasting: Duration
 
@@ -152,6 +154,7 @@
       stopped.insert(tab)
       end(tab, for: Self.takenBack)
       forget(tab)
+      onTakenBack?(tab)
     }
 
     func allow(_ tab: UUID) { stopped.remove(tab) }

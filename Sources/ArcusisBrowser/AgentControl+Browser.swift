@@ -14,6 +14,7 @@
       let tabs = AgentTabs(browser: browser, engine: engine)
       let texts = AgentLongTexts()
       let tools = AgentPageTools(engine: engine, runtime: runtime, texts: texts)
+      tabs.inUse.onTakenBack = { [weak tools] in tools?.stop(in: $0) }
       let page = AgentPages(engine: engine, texts: texts)
       start(AgentService(tabs: tabs, page: page, tools: tools, texts: texts))
     }

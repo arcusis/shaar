@@ -70,6 +70,11 @@
       for (tab, recorder) in recorders { end(recorder, in: tab) }
     }
 
+    /// Ends the recording of one tab.
+    func stop(in tab: UUID) {
+      if let recorder = recorders[tab.uuidString] { end(recorder, in: tab.uuidString) }
+    }
+
     // MARK: Recording
 
     /// Only `console` and `network` begin a recording: a page that runs the statement `debugger`

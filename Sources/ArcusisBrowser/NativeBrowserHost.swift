@@ -84,6 +84,10 @@ final class NativeBrowserContext {
   var geometryTask: Task<Void, Never>?
   /// False for a window that a page opened without a user gesture, until the user goes there.
   var mayTakeKeyboard = true
+  /// The window that was in use when a page opened this one.
+  var openedOver: UUID?
+  /// True for a window that a page opened for an agent, until the user goes there.
+  var staysBehind = false
 
   init(
     id: UUID, nativeID: String, window: NSWindow, store: BrowserStore, engine: BrowserEngine,
@@ -562,6 +566,12 @@ final class NativeBrowserHost:
     guard started, !events.runtime.isQuitting else { throw WorkspaceError.invalidState }
     let source = sourceID.flatMap { contexts[$0]?.window.frame }
     let id = try workspace.newWindow(from: sourceID)
+    try attachNewWindow(id, source: source)
+    if presentation == .visible { contexts[id]?.window.makeKeyAndOrderFront(nil) }
+    return id
+  }
+
+  private func attachNewWindow(_ id: UUID, source: NSRect?) throws {
     do { try attach(id, source: source) } catch {
       try? workspace.removeWindow(id)
       if events.runtime.window(forID: id.uuidString) != nil {
@@ -569,8 +579,39 @@ final class NativeBrowserHost:
       }
       throw error
     }
-    if presentation == .visible { contexts[id]?.window.makeKeyAndOrderFront(nil) }
-    return id
+  }
+
+  /// Opens a window behind the one the user works in and leaves the keyboard there.
+  func openWindowBehind(showing spaceID: UUID) throws -> NativeBrowserContext {
+    let front = workspace.workspace.focusedWindowID.flatMap { contexts[$0] }
+    let id = try createWorkspaceWindowForSettingsSpace(spaceID)
+    try attachNewWindow(id, source: front?.window.frame)
+    guard let context = contexts[id] else { throw WorkspaceError.invalidState }
+    context.mayTakeKeyboard = false
+    if let front { try workspace.focusWindow(front.id) }
+    if presentation == .visible { placeBehind(context) }
+    return context
+  }
+
+  private func placeBehind(_ context: NativeBrowserContext) {
+    let front = workspace.workspace.focusedWindowID.flatMap { contexts[$0] }
+    if let front, front !== context, front.window.isVisible {
+      context.window.order(.below, relativeTo: front.window.windowNumber)
+    } else {
+      context.window.orderBack(nil)
+    }
+  }
+
+  private func showForPage(_ context: NativeBrowserContext, givingKeyboard: Bool) {
+    guard !context.staysBehind else { return placeBehind(context) }
+    context.window.showForPage(givingKeyboard: givingKeyboard)
+  }
+
+  func bringForward(_ context: NativeBrowserContext) {
+    guard presentation == .visible else { return }
+    if context.window.isMiniaturized { context.window.deminiaturize(nil) }
+    NSApp.activate()
+    context.window.makeKeyAndOrderFront(nil)
   }
 
   /// Creates a saved browser window on the requested Space when Settings has no native window.
@@ -597,15 +638,7 @@ final class NativeBrowserHost:
     } else {
       do {
         let id = try createWorkspaceWindowForSettingsSpace(spaceID)
-        do {
-          try attach(id, source: nil)
-        } catch {
-          try? workspace.removeWindow(id)
-          if events.runtime.window(forID: id.uuidString) != nil {
-            events.runtime.closeWindowID(id.uuidString)
-          }
-          throw error
-        }
+        try attachNewWindow(id, source: nil)
         guard let created = contexts[id] else { throw WorkspaceError.invalidState }
         context = created
       } catch {
@@ -1210,6 +1243,9 @@ final class NativeBrowserHost:
   #endif
 
   private func quitRequested() {
+    #if !SHAAR_APPSTORE
+      for context in contexts.values { context.engine.showHiddenDialogs() }
+    #endif
     persistQuitSnapshot()
     // Sparkle's quit event reaches the engine directly. The runtime's quit adds the fail-safe
     // exit that Cmd-Q has, for a Chromium shutdown that stalls.
@@ -1783,6 +1819,7 @@ final class NativeBrowserHost:
       try attach(id, source: source?.window.frame, reconcile: false, popupBounds: bounds)
       let context = contexts[id]!
       context.mayTakeKeyboard = userGesture
+      context.openedOver = previousFocus
       engineRequestedWindows.insert(context.nativeID)
       authoredPopupWindows.insert(context.nativeID)
       DispatchQueue.main.async { [weak self, weak context] in
@@ -1793,7 +1830,7 @@ final class NativeBrowserHost:
         }
         context.engine.reconcile()
         if self.presentation == .visible {
-          context.window.showForPage(givingKeyboard: context.mayTakeKeyboard)
+          self.showForPage(context, givingKeyboard: context.mayTakeKeyboard)
         }
       }
       return context.nativeID
@@ -1845,7 +1882,7 @@ final class NativeBrowserHost:
         let context = self.contexts.values.first(where: { $0.nativeID == nativeID }),
         !context.engine.isClosed
       else { return }
-      context.window.showForPage(givingKeyboard: active && context.mayTakeKeyboard)
+      self.showForPage(context, givingKeyboard: active && context.mayTakeKeyboard)
     }
   }
 
@@ -1860,11 +1897,25 @@ final class NativeBrowserHost:
       source.store.session.profileID(forTabID: openerID) == profileID,
       let destination = contexts.values.first(where: { $0.nativeID == nativeID })
     else { return }
+    keepBehind(destination, openedBy: openerID, in: source)
     guard
       let spaceID = Self.openerSpaceID(
         in: source.store.session, openerID: openerID, profileID: profileID)
     else { return }
     destination.store.perform(.space(spaceID))
+  }
+
+  /// The user does not look at the page that opened the window, only an agent works there.
+  private func keepBehind(
+    _ context: NativeBrowserContext, openedBy tab: UUID, in source: NativeBrowserContext
+  ) {
+    let isInWindowInUse = source.id == context.openedOver
+    guard source.engine.isUsedByAgent(tab),
+      !isInWindowInUse || source.engine.isUsedBehind(tab)
+    else { return }
+    context.staysBehind = true
+    guard let front = context.openedOver else { return }
+    do { try workspace.focusWindow(front) } catch { report(error) }
   }
 
   static func openerSpaceID(
@@ -1908,6 +1959,7 @@ final class NativeBrowserHost:
         MainActor.assumeIsolated {
           guard let self, let context else { return }
           context.mayTakeKeyboard = true
+          context.staysBehind = false
           do { try self.workspace.focusWindow(context.id) } catch { self.report(error) }
         }
       })
@@ -2014,7 +2066,11 @@ final class NativeBrowserHost:
     }
   }
 
-  private func requestCloseWindow(_ context: NativeBrowserContext) {
+  func requestCloseWindow(_ context: NativeBrowserContext) {
+    #if !SHAAR_APPSTORE
+      // The engine answers for the pages of a window that closes, whatever the user says.
+      guard !context.engine.showHiddenDialogs() else { return }
+    #endif
     appClosingWindows.insert(context.id)
     if !events.runtime.closeWindowID(context.nativeID) {
       appClosingWindows.remove(context.id)

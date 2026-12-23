@@ -93,6 +93,10 @@ final class BrowserEngine: PageKeyboard {
   /// Profiles being deleted must stay quiescent while Chromium tears down their data.
   @ObservationIgnored private var deletingProfiles: Set<UUID> = []
   @ObservationIgnored var liveTabs: Set<UUID> = []
+  /// Tabs that need their page although nobody has shown them yet.
+  @ObservationIgnored private var tabsToOpenBehind: Set<UUID> = []
+  /// Tabs that a page behind opened for an agent. The engine puts them in front once.
+  @ObservationIgnored private var tabsKeptBehind: Set<UUID> = []
   /// Tabs whose close call is on the stack.
   @ObservationIgnored private var closesInFlight: Set<UUID> = []
   /// Tabs being closed after Chromium navigated them to its internal New Tab page
@@ -240,18 +244,27 @@ final class BrowserEngine: PageKeyboard {
   }
 
   func navigateCurrentPage(to url: URL) -> Bool {
-    guard !isClosed, let store, let page = store.session.selectedPage,
-      let profile = store.session.profileID(forTabID: page.tab.id),
-      liveTabs.contains(page.tab.id),
-      runtime.windowID(forTabID: page.tab.id.uuidString) == windowID
+    store?.session.selectedPage.map { navigatePage($0.tab.id, to: url) } ?? false
+  }
+
+  func navigatePage(_ id: UUID, to url: URL) -> Bool {
+    guard !isClosed, let profile = store?.session.profileID(forTabID: id), liveTabs.contains(id),
+      runtime.windowID(forTabID: id.uuidString) == windowID
     else { return false }
     let navigated = runtime.navigateTabID(
-      page.tab.id.uuidString, profileID: profile.uuidString, windowID: windowID,
-      url: url.absoluteString)
+      id.uuidString, profileID: profile.uuidString, windowID: windowID, url: url.absoluteString)
     if navigated && !NavigationInput.isChromiumNewTabURL(url) {
-      tabsClosingChromiumNewTab.remove(page.tab.id)
+      tabsClosingChromiumNewTab.remove(id)
     }
     return navigated
+  }
+
+  /// Gives a tab its page without showing it.
+  func openBehind(_ id: UUID) {
+    guard !liveTabs.contains(id) else { return }
+    failedTabs.remove(id)
+    tabsToOpenBehind.insert(id)
+    reconcile()
   }
 
   @discardableResult
@@ -586,6 +599,7 @@ final class BrowserEngine: PageKeyboard {
       self.events.resolvePrint(id, windowID: self.windowID, accepted: accepted)
     }
     store.onJavaScriptDialogDecision = { [weak self] id, accepted, input in
+      self?.dialogEnded(id)
       guard let self else { return }
       self.events.resolveJavaScriptDialog(
         id, windowID: self.windowID, accepted: accepted, input: input)
@@ -649,7 +663,7 @@ final class BrowserEngine: PageKeyboard {
       request.isUpdateRelaunch =
         request.kind == .beforeUnload && self.events.runtime.isQuitting
         && self.events.isUpdateRelaunchPending()
-      guard store.requestJavaScriptDialog(request) else {
+      guard self.offerDialog(request) else {
         self.events.resolveJavaScriptDialog(
           id, windowID: self.windowID, accepted: false, input: nil)
         return
@@ -658,8 +672,9 @@ final class BrowserEngine: PageKeyboard {
         self.onQuitPromptPresented?()
       }
     }
-    callbacks.onJavaScriptDialogDismissed = { [weak store] id in
-      store?.dismissJavaScriptDialog(id)
+    callbacks.onJavaScriptDialogDismissed = { [weak self] id in
+      self?.dialogEnded(id)
+      self?.store?.dismissJavaScriptDialog(id)
     }
     callbacks.onWebsiteMediaRequest = { [weak self] payload in
       self?.requestWebsitePermission(payload)
@@ -926,18 +941,22 @@ final class BrowserEngine: PageKeyboard {
         return
       }
       self.liveTabs.insert(id)
+      let openerID = opener.flatMap(UUID.init(uuidString:))
+      let isKeptBehind = foreground && openerID.map(self.isUsedBehind) == true
+      if isKeptBehind { self.tabsKeptBehind.insert(id) }
       // nativeTabOpened saves, and that save reconciles. Doing it here calls
       // place-tabs while Chromium is still notifying the insertion.
       self.adoptingEngineTab = true
       let accepted =
         self.store?.nativeTabOpened(
-          BrowserTab(id: id, url: url), profileID: profile,
-          openerID: opener.flatMap(UUID.init(uuidString:)), foreground: foreground) ?? false
+          BrowserTab(id: id, url: url), profileID: profile, openerID: openerID,
+          foreground: foreground && !isKeptBehind) ?? false
       self.adoptingEngineTab = false
       if accepted {
         self.scheduleReconcileAfterEngineCallback()
       } else {
         self.liveTabs.remove(id)
+        self.tabsKeptBehind.remove(id)
         self.refusedEngineTabs.insert(id)
         self.discardAdoptedTabAfterEngineCallback(identity)
       }
@@ -1303,8 +1322,9 @@ final class BrowserEngine: PageKeyboard {
     }
   }
 
-  /// The engine had put the refused tab in front. When that tab ends, the engine makes another one
-  /// active and does not say so, and the selected page is no longer in our window.
+  /// The engine had put a tab in front that is refused or stays behind. When a refused tab ends, the
+  /// engine makes another one active and does not say so, and the selected page is no longer in our
+  /// window.
   private func bringSelectedPageBack() {
     lastActivatedTabID = nil
     scheduleReconcileAfterEngineCallback()
@@ -1336,6 +1356,9 @@ final class BrowserEngine: PageKeyboard {
       extensionPanel = nil
       lastSpaceID = session.selectedSpaceID
       lastTabID = session.selectedPage?.tab.id
+      #if !SHAAR_APPSTORE
+        if let lastTabID { showHiddenDialog(in: lastTabID) }
+      #endif
     }
     let wantedTabs = Set(
       session.spaces.flatMap { $0.tabs.map(\.id) } + session.favoritePages.map { $0.tab.id })
@@ -1399,7 +1422,7 @@ final class BrowserEngine: PageKeyboard {
               || store.selectedSplit?.tabIDs.contains(tab.id) == true),
           isLive: liveTabs.contains(tab.id),
           lazy: lazyPinnedTabs,
-          keepAlive: tab.keepAlive)
+          keepAlive: tab.keepAlive || tabsToOpenBehind.contains(tab.id))
         guard decision == .materialize else { continue }
         if !openAndBindTab(
           tab, profileID: space.profileID,
@@ -1422,7 +1445,7 @@ final class BrowserEngine: PageKeyboard {
         isSelected: session.selectedSpace.selectedFavoriteID == favorite.id,
         isLive: liveTabs.contains(page.tab.id),
         lazy: lazyPinnedTabs,
-        keepAlive: page.tab.keepAlive)
+        keepAlive: page.tab.keepAlive || tabsToOpenBehind.contains(page.tab.id))
       guard decision == .materialize else { continue }
       if !openAndBindTab(
         page.tab, profileID: favorite.profileID,
@@ -1508,6 +1531,7 @@ final class BrowserEngine: PageKeyboard {
   private func openAndBindTab(
     _ tab: BrowserTab, profileID: UUID, duplicateWindowNotice: String
   ) -> Bool {
+    tabsToOpenBehind.remove(tab.id)
     guard events.router.bindTab(tab.id.uuidString, windowID: windowID) else {
       failedTabs.insert(tab.id)
       setTabNotice(duplicateWindowNotice, for: tab.id)
@@ -1532,10 +1556,15 @@ final class BrowserEngine: PageKeyboard {
     guard !isClosed, runtime.windowID(forTabID: id.uuidString) == windowID,
       liveTabs.contains(id), store?.session.profileID(forTabID: id) == profile
     else { return }
+    let isKeptBehind = tabsKeptBehind.remove(id) != nil
     // Reconciliation requests activation, whose acknowledgment comes back here.
     // An already-selected tab must not start another reconcile/activate cycle.
     if store?.session.selectedPage?.tab.id == id {
       restoreSelectedPageAfterActivation(id)
+      return
+    }
+    if isKeptBehind {
+      bringSelectedPageBack()
       return
     }
     receivingNativeSelection = true

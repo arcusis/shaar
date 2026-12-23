@@ -11,21 +11,23 @@
 
   @MainActor
   final class FakeAgentTabs: AgentTabAccess {
-    var willUse: (AgentEngineTarget) async -> Void = { _ in }
     static let target = AgentEngineTarget(tabID: "t", profileID: "p", windowID: "w")
 
     func answer(_ request: AgentRequest) async throws -> JSONValue { "tabs" }
 
-    func target(of tab: String, for agent: String?) async throws -> AgentEngineTarget {
-      guard tab == "t" else { throw AgentError(.tabNotFound, "There is no such tab.") }
-      return Self.target
-    }
-
     func use(
       _ tab: String, by agent: String?,
-      _ work: @MainActor (AgentEngineTarget) async throws -> JSONValue
+      _ work: @escaping @MainActor (AgentEngineTarget) async throws -> JSONValue
     ) async throws -> JSONValue {
-      ["turn": try await work(target(of: tab, for: agent))]
+      ["turn": try await watch(tab, by: agent, work)]
+    }
+
+    func watch(
+      _ tab: String, by agent: String?,
+      _ work: @escaping @MainActor (AgentEngineTarget) async throws -> JSONValue
+    ) async throws -> JSONValue {
+      guard tab == "t" else { throw AgentError(.tabNotFound, "There is no such tab.") }
+      return try await work(Self.target)
     }
   }
 

@@ -83,25 +83,33 @@ def app_signature(app: Path) -> str:
     return signature(subprocess.run(["codesign", "-dvvv", app], check=True, capture_output=True, text=True).stderr)
 
 
-@contextlib.contextmanager
-def keychain_with(bundle: Path, app: str) -> Iterator[Path]:
-    """A keychain that this app may use without a question of macOS, and that is gone afterwards.
+def named_keychains(listing: str) -> list[str]:
+    return [line.strip().strip('"') for line in listing.splitlines()]
 
-    The other keychains are not changed.
-    """
+
+@contextlib.contextmanager
+def own_keychain(keychain: Path) -> Iterator[None]:
+    """An open keychain that macOS searches first, and that is gone afterwards. The other keychains are not changed."""
     require_hosted_runner()
-    keychain = bundle.with_name("person.keychain-db")
-    before = [line.strip().strip('"') for line in security("list-keychains", "-d", "user").splitlines()]
+    before = named_keychains(security("list-keychains", "-d", "user"))
     security("create-keychain", "-p", PASSWORD, keychain)
     try:
         security("unlock-keychain", "-p", PASSWORD, keychain)
-        security("import", bundle, "-k", keychain, "-P", PASSWORD, "-A")
-        security("set-key-partition-list", "-S", f"apple-tool:,apple:,{app}", "-s", "-k", PASSWORD, keychain)
         security("list-keychains", "-d", "user", "-s", keychain, *before)
-        yield keychain
+        yield
     finally:
         security("list-keychains", "-d", "user", "-s", *before)
         security("delete-keychain", keychain)
+
+
+@contextlib.contextmanager
+def keychain_with(bundle: Path, app: str) -> Iterator[Path]:
+    """A keychain with the certificate, which this app may use without a question of macOS."""
+    keychain = bundle.with_name("person.keychain-db")
+    with own_keychain(keychain):
+        security("import", bundle, "-k", keychain, "-P", PASSWORD, "-A")
+        security("set-key-partition-list", "-S", f"apple-tool:,apple:,{app}", "-s", "-k", PASSWORD, keychain)
+        yield keychain
 
 
 def visit(case: Case, site: Site) -> bool:

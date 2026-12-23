@@ -1312,8 +1312,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
           requestID.length > 64 || _shaarJavaScriptDialogRequests[requestID]) return;
       if (!_shaarTabs[tabID] || ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
           ![windowID isEqualToString:_shaarTabWindows[tabID]]) {
-        // Nobody can see this page. If it stayed, it would cancel every quit.
-        const BOOL leaves = _shaarQuitting && [payload[@"dialogType"] isEqual:@"beforeUnload"];
+        // Nobody can see this page. If it stayed, it could not be closed, and Shaar not quit.
+        const BOOL leaves = [payload[@"dialogType"] isEqual:@"beforeUnload"];
         [self answerDialogRequestID:requestID ofEvent:event profileID:profileID accepted:leaves];
         return;
       }

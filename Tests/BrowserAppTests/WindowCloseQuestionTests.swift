@@ -576,7 +576,8 @@ struct WindowCloseQuestionTests {
     #expect(fixture.drag(tab, to: target))
     #expect(await fixture.reaches { target.store.sidebarNotice != nil })
     #expect(target.store.session.page(forTabID: tab) == nil)
-    // It ends after all. Its tab is not lost.
+    // It ends after all, long after the notice. Its tab is not lost.
+    try await Task.sleep(for: .milliseconds(400))
     fixture.runtime.end(tab.uuidString)
     #expect(await fixture.reaches { fixture.runtime.ended == [tab] })
     await fixture.settle()
@@ -643,6 +644,39 @@ struct WindowCloseQuestionTests {
     #expect(await fixture.reaches { fixture.runtime.tabProfiles[shown] == profile })
   }
 
+  /// A tab that is kept awake opens by itself, and so does the page in front of another window.
+  @Test(arguments: [true, false])
+  func aPageThatOpensWhileAnotherAsksLeavesToo(inAnotherWindow: Bool) async throws {
+    let fixture = try await Fixture(pages: 2)
+    defer { fixture.cleanUp() }
+    let store = fixture.context.store
+    let (space, before, asking) = (store.session.selectedSpaceID, fixture.profile, fixture.front)
+    let other = try #require(store.session.profiles.first { $0.id.uuidString != before }).id
+    let window = inAnotherWindow ? try fixture.openWindow() : fixture.context
+    if inAnotherWindow {
+      window.store.session.selectSpace(space)
+      window.store.save()
+    }
+    _ = store.session.setKeepAlive(true, for: fixture.tabs[0])
+    store.save()
+    fixture.runtime.asking = [asking]
+    #expect(store.setSpaceProfile(space, to: other))
+    #expect(await fixture.reaches { fixture.question == asking })
+
+    window.store.perform(.open(try #require(URL(string: "https://new.example/"))))
+    let new = try #require(window.store.session.selectedPage?.tab.id)
+    #expect(await fixture.reaches { fixture.window(of: new) != nil })
+    if fixture.question == nil { store.selectPage(asking) }
+    #expect(await fixture.reaches { fixture.question == asking })
+    fixture.answer(leave: true)
+    fixture.runtime.asking = []
+    #expect(await fixture.reaches { fixture.profile == other.uuidString })
+    let profile = other.uuidString
+    #expect(await fixture.reaches { fixture.runtime.tabProfiles[new.uuidString] == profile })
+    await fixture.settle()
+    #expect(fixture.runtime.told.count == Set(fixture.runtime.told).count, "Each page ends once")
+  }
+
   @Test func aNewProfileTakesASpaceWhosePageAsks() async throws {
     let fixture = try await Fixture(pages: 1)
     defer { fixture.cleanUp() }
@@ -654,6 +688,35 @@ struct WindowCloseQuestionTests {
     #expect(fixture.profile != created.uuidString)
     fixture.answer(leave: true)
     #expect(await fixture.reaches { fixture.profile == created.uuidString })
+  }
+
+  /// A local file has no site name. It can hold text like any other page.
+  @Test func aLocalFileIsAskedAndMoves() async throws {
+    let fixture = try await Fixture(pages: 2)
+    defer { fixture.cleanUp() }
+    let (tab, target) = (fixture.front, try fixture.openWindow())
+    fixture.runtime.asking = [tab]
+    (fixture.runtime.address, fixture.runtime.origin) = ("file:///draft.html", "file:///")
+    #expect(fixture.drag(tab, to: target))
+    #expect(await fixture.reaches { fixture.question == tab })
+    fixture.answer(leave: true)
+    #expect(await fixture.reaches { fixture.window(of: tab) == target.nativeID })
+  }
+
+  /// If the page stayed, nobody could close it.
+  @Test(arguments: [true, false])
+  func aQuestionThatCannotBeShownGetsLeave(windowIsKnown: Bool) async throws {
+    let fixture = try await Fixture(pages: 2)
+    defer { fixture.cleanUp() }
+    let (tab, runtime) = (fixture.tabs[0], fixture.runtime)
+    if windowIsKnown {
+      runtime.origin = nil
+    } else {
+      runtime.tabWindows[tab.uuidString] = "unknown"
+    }
+    runtime.ask(tab.uuidString)
+    #expect(await fixture.reaches { runtime.replies == [true] })
+    #expect(fixture.question == nil)
   }
 
   /// Such a page cannot be shown. If it stayed, Shaar could never quit.
@@ -885,6 +948,10 @@ private final class AskingRuntime: ARCShaarRuntime, @unchecked Sendable {
     if questions.count < Self.openQuestions { ask(tabID) }
   }
 
+  /// What the engine says about the page that asks.
+  var address = "https://page.example/"
+  var origin: String? = "https://page.example"
+
   func ask(_ tabID: String) {
     let question = UUID().uuidString
     questions[question] = tabID
@@ -892,8 +959,8 @@ private final class AskingRuntime: ARCShaarRuntime, @unchecked Sendable {
       guard tabWindows[tabID] != nil else { return }
       onJavaScriptDialogRequest?([
         "schemaVersion": 1, "id": question, "windowID": tabWindows[tabID] ?? "",
-        "profileID": tabProfiles[tabID] ?? "", "tabID": tabID, "pageURL": "https://page.example/",
-        "origin": "https://page.example", "dialogType": "beforeUnload", "message": "",
+        "profileID": tabProfiles[tabID] ?? "", "tabID": tabID, "pageURL": address,
+        "origin": origin, "dialogType": "beforeUnload", "message": "",
         "defaultPrompt": "",
       ])
     }

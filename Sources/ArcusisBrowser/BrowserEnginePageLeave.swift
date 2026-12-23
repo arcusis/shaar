@@ -117,7 +117,7 @@ extension BrowserEngine {
     // Another change of the same tab took over.
     guard let last = pageLeaves.pending[id], last.id == leave.id else { return result }
     guard result == .ended else {
-      forgetLater(id, leave.id)
+      if result == .stays { forgetLater(id, leave.id) }
       return result
     }
     pageLeaves.pending[id] = nil
@@ -146,7 +146,8 @@ extension BrowserEngine {
   private func forgetLater(_ id: UUID, _ leave: UUID) {
     Task { [weak self, windowClosePatience] in
       try? await Task.sleep(for: windowClosePatience)
-      if self?.pageLeaves.pending[id]?.id == leave { self?.pageLeaves.pending[id] = nil }
+      guard let self, pageLeaves.pending[id]?.id == leave else { return }
+      if isAskedToLeave(id) { forgetLater(id, leave) } else { pageLeaves.pending[id] = nil }
     }
   }
 }

@@ -4,6 +4,9 @@
 
 """Alert, confirm, prompt, the leave-page question and HTTP sign-in, answered with real clicks and keys.
 
+A local file with unsaved text has no site name, but it asks as well. A page that stays unasked could not be closed,
+and the app could not quit, so that case goes on to Command-Q also when no question comes.
+
 The other prompt scenarios use PromptCase from here.
 """
 
@@ -11,19 +14,23 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable
+from pathlib import Path
 import time
 from urllib.parse import quote
 
 from browser import Browser, BrowserError
-from desktop import PROMPT_OWNERS, center, same_frame, wait_until, walk
+from desktop import PROMPT_OWNERS, center, remove, same_frame, wait_until, walk
 from evidence import Evidence
-from site_server import Handler, listed
+from scenarios.file_tab_relaunch import open_file
+from site_server import PAGES, Handler, listed
 from steps import Case, run_cases
 
 
 QUIET_SECONDS = 3
 REALM = "Real window test"
 USER, PASSWORD = "tester", "loopback-only"
+QUESTION = "Leave this page?"
+FILE = Path.home() / "Shaar unsaved page" / "draft.html"
 SIGN_IN_FOLDERS = ("protected", "refused")
 REFUSED = ("<!DOCTYPE html><title>Sign-in refused</title><h1>401: sign-in is needed</h1>"
            '<script src="/report.js"></script>').encode()
@@ -315,6 +322,58 @@ def quit_case(case: PromptCase) -> None:
           lambda since: wait_until(lambda: not case.browser.running(), 20))
 
 
+def make_local_page(case: PromptCase) -> None:
+    """The page with a draft as a file. It still reports to the test site."""
+    script = (PAGES / "report.js").read_text(encoding="utf-8").replace("'/report'", f"'{case.site.origin}/report'")
+    page = (PAGES / "leave.html").read_text(encoding="utf-8").replace("Unsaved page", case.name)
+    remove(FILE.parent)
+    FILE.parent.mkdir()
+    FILE.write_text(page.replace('<script src="/report.js"></script>', f"<script>{script}</script>"), encoding="utf-8")
+
+
+def open_draft(case: PromptCase) -> None:
+    started = time.monotonic()
+    open_file(case.browser, FILE)
+    if not case.site.wait(case.name, "load", since=started, timeout=12):
+        raise BrowserError("The local file did not load")
+    type_draft(case)
+
+
+def asks_to_leave(case: PromptCase, action: str, key: str) -> bool:
+    case.desktop.key(key, "cmd")
+    sheet = case.wait_sheet(QUESTION)
+    case.look(action)
+    if not case.check(f"{action}: the local file asks", sheet, texts(sheet) if sheet else "no sheet"):
+        return False
+    case.check(f"{action}: the question says what is at stake", case.names(sheet, "may have unsaved changes"))
+    time.sleep(0.6)  # The sheet takes no yes in its first half second.
+    return True
+
+
+def local_file_case(case: PromptCase) -> None:
+    if not case.browser.running():
+        case.browser.launch()
+    make_local_page(case)
+    open_draft(case)
+    if asks_to_leave(case, "close tab", "w"):
+        case.press("Cancel")
+        time.sleep(QUIET_SECONDS)
+        case.check("close tab: Cancel keeps the page", case.site.state(case.name, timeout=3))
+        if asks_to_leave(case, "close tab again", "w"):
+            case.press("Leave")
+            ended = wait_until(lambda: not case.site.state(case.name, timeout=1.5), 8)
+            case.check("close tab: Leave closes it", ended)
+        open_draft(case)
+    if asks_to_leave(case, "quit", "q"):
+        case.press("Leave")
+    ended = wait_until(lambda: not case.browser.running(), 20)
+    case.look("after-quit")
+    case.check("Command-Q ends the app", ended)
+    remove(FILE.parent)
+    if not ended:
+        case.browser.start_clean()
+
+
 # HTTP sign-in
 
 class SignInHandler(Handler):
@@ -408,6 +467,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
             "leave page by reload": reload_case,
             "leave page by closing the tab": close_tab_case,
             "leave page by quitting": quit_case,
+            "leave a local file": local_file_case,
         })
     finally:
         browser.site.RequestHandlerClass = Handler

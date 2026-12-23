@@ -38,6 +38,10 @@ One thing cannot be right without the engine: a page that has nothing to ask end
 
 A way to ask all pages of one window first and to close only after every page answered Leave, as the quit does for all windows. In Chromium 157 `UnloadController::RunBeforeUnloadForShutdown` asks the pages of one browser without closing any, and `ResetBeforeUnloadForShutdown` takes that back. A Shaar window has one hidden browser for each profile, so the engine would ask them one after the other and remember for each window how far it is. `shaar_window_close` would mark the window as closing only after the last answer, `FindBeforeUnloadTab` would then need no change, and a Stay would be reported with an event like `engine.quitCancelled`, but with the window's id. The app then needs neither the order of pages nor a memory of ended tabs.
 
+## Which pages can ask
+
+Every page: also a local file, a page of an extension, `blob:`, `data:` and `about:` pages, and a website whose address is longer than 4096 bytes. Up to 0.3.4 `JavaScriptDialogRequest` took only websites with a shorter address, and the others got Stay without a question, so their tabs could not be closed and Shaar could not quit. Where there is no site name, the sheet says "This page may have unsaved changes." Alert, confirm and prompt still come from websites only.
+
 ## Moving a tab, and changing its Space
 
 A tab that moves to another window loads its page again there, so the page here ends and can ask first. Until 0.3.4 the tab left the list of its window before the engine heard about it. The question then belonged to no tab, the app answered Stay without showing it, and the page ran on where nobody could reach it. The new window waited for it, and because the page answered Stay to every quit as well, Shaar could only be forced to quit.
@@ -50,7 +54,9 @@ A tab that moves to another window loads its page again there, so the page here 
 - When a page neither ends nor asks for `windowClosePatience`, the tab stays and the window to which it should move says so. If the page ends after all, its tab stays in the list and loads again.
 - The pages of a deleted Space get Leave without a question, because the user has confirmed that the Space goes with its tabs.
 
-A page whose tab is in no list of its window gets Leave in any case, and during a quit also a page whose window or tab the app does not know. Its text cannot be reached any more, and a Stay would cancel every quit. The fail-safe cannot do this: a Stay is an answer, so the quit is cancelled and not stalled.
+When another page of the Space opens while one asks, it has to leave too, before any of them opens again. Otherwise each round opens the pages of the one before, and the Space never gets its profile.
+
+A question that cannot be shown gets Leave, never Stay: the tab is in no list of its window, or the app does not know the window or the tab. The text of such a page cannot be reached any more. After Stay nobody could close the page, and it would cancel every quit. The fail-safe cannot do this: a Stay is an answer, so the quit is cancelled and not stalled.
 
 ## Verification
 

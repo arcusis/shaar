@@ -227,10 +227,8 @@ final class BrowserRuntimeEvents {
           if let owner = self?.router.client(for: .javascriptDialog, id: id) {
             _ = self?.router.consume(.javascriptDialog, id: id, windowID: owner.windowID)
           }
-          // Without a window nobody can answer, and a page that stays would cancel the quit.
-          let leaves =
-            self?.router.isQuitting == true && payload["dialogType"] as? String == "beforeUnload"
-          self?.runtime.resolveJavaScriptDialogRequestID(id, accepted: leaves, input: nil)
+          self?.runtime.resolveJavaScriptDialogRequestID(
+            id, accepted: JavaScriptDialogRequest.answerWhenUnseen(payload), input: nil)
         }
         return
       }

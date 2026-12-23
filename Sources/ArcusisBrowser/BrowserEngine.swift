@@ -687,7 +687,8 @@ final class BrowserEngine: PageKeyboard {
       else {
         if let id = payload["id"] as? String {
           self?.events.resolveJavaScriptDialog(
-            id, windowID: self?.windowID ?? "", accepted: false, input: nil)
+            id, windowID: self?.windowID ?? "",
+            accepted: JavaScriptDialogRequest.answerWhenUnseen(payload), input: nil)
         }
         return
       }
@@ -704,10 +705,13 @@ final class BrowserEngine: PageKeyboard {
         return
       }
       if request.kind == .beforeUnload { self.tabEngines[request.tabID]?.leaveDialogID = id }
-      guard self.mayAsk(request), self.offerDialog(request) else {
-        self.leaveDialogAnswered(id, accepted: false)
+      let mayAsk = self.mayAsk(request)
+      guard mayAsk, self.offerDialog(request) else {
+        // After one Stay the other pages of a closing window stay too.
+        let leaves = mayAsk && JavaScriptDialogRequest.answerWhenUnseen(payload)
+        self.leaveDialogAnswered(id, accepted: leaves)
         self.events.resolveJavaScriptDialog(
-          id, windowID: self.windowID, accepted: false, input: nil)
+          id, windowID: self.windowID, accepted: leaves, input: nil)
         return
       }
       if request.kind == .beforeUnload && self.events.runtime.isQuitting {

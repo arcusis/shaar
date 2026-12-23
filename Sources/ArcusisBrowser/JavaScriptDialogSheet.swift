@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
 import SwiftUI
 
 struct JavaScriptDialogSheet: View {
@@ -139,6 +140,18 @@ struct JavaScriptDialogSheet: View {
     Self.formattedOrigin(request.origin)
   }
 
+  /// A local file and a page made by a page have no site name.
+  private var hasSiteName: Bool {
+    request.kind != .beforeUnload
+      || URL(string: request.origin).map(NavigationInput.isWebURL) == true
+  }
+
+  private var unsavedChanges: String {
+    hasSiteName
+      ? ShellL10n.format("%@ may have unsaved changes.", arguments: [.string(displayOrigin)])
+      : ShellL10n.string("This page may have unsaved changes.")
+  }
+
   static func formattedOrigin(_ origin: String) -> String {
     guard let url = URL(string: origin), let host = url.host, !host.isEmpty else {
       return origin
@@ -151,18 +164,15 @@ struct JavaScriptDialogSheet: View {
   }
 
   private var title: String {
-    if request.isUpdateRelaunch {
-      return ShellL10n.format(
-        "%@ may have unsaved changes.", arguments: [.string(displayOrigin)])
-    }
+    if request.isUpdateRelaunch { return unsavedChanges }
     return request.kind == .beforeUnload
       ? ShellL10n.string("Leave this page?")
       : ShellL10n.string("This page says")
   }
 
   private var subtitle: String {
-    request.isUpdateRelaunch
-      ? ShellL10n.string("Install the update and quit anyway?") : displayOrigin
+    if request.isUpdateRelaunch { return ShellL10n.string("Install the update and quit anyway?") }
+    return hasSiteName ? displayOrigin : unsavedChanges
   }
 
   private var cancelTitle: String {

@@ -219,12 +219,17 @@ final class BrowserWorkspaceStore {
     let pages = updated == workspace ? [] : openPages(ofSpace: spaceID)
     guard pages.isEmpty else {
       Task { [weak self] in
-        var allEnded = true
-        for (engine, tabs) in pages where allEnded {
-          allEnded = await engine.leavePages(tabs) == .ended
+        var (allEnded, open, left) = (true, pages, pages)
+        while allEnded, !open.isEmpty {
+          for (engine, tabs) in open where allEnded {
+            allEnded = await engine.leavePages(tabs) == .ended
+          }
+          // The user can open another page of the Space while one asks.
+          open = self?.openPages(ofSpace: spaceID) ?? []
+          left += open
         }
         if allEnded { _ = try? self?.setSpaceProfile(spaceID, to: profileID) }
-        for (engine, tabs) in pages { engine.pagesHaveLeft(tabs) }
+        for (engine, tabs) in left { engine.pagesHaveLeft(tabs) }
       }
       return true
     }

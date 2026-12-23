@@ -17,6 +17,13 @@
     "checks": ["two displays / multi-display automatic picture-in-picture"]
   },
   {
+    "reason": "The runner has no Bluetooth, and the QR code for a phone needs it.",
+    "issue": "#296",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": ["passkey on a phone / the window shows a QR code for the phone"]
+  },
+  {
     "reason": "macOS on the runner knows no position, so the page gets none after Allow.",
     "issue": "#3974",
     "person": "maintainer",

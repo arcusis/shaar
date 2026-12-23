@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<!-- Asks for a passkey from a real click. Nothing here can finish: the runner has no phone and no key. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Passkeys</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; background: #d8ecf4; font: 16px system-ui; }
+  button { display: block; width: 240px; height: 36px; margin: 8px 0; }
+</style>
+<button id="create" type="button">Create a passkey</button>
+<button id="sign-in" type="button">Sign in with a passkey</button>
+<p id="result">No answer yet</p>
+<script src="/report.js"></script>
+<script>
+  const challenge = () => crypto.getRandomValues(new Uint8Array(32));
+  const requests = {
+    'create': () => navigator.credentials.create({
+      publicKey: {
+        challenge: challenge(),
+        rp: { name: 'Real window test' },
+        user: { id: challenge(), name: 'tester', displayName: 'Tester' },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { residentKey: 'required' },
+      },
+    }),
+    'sign-in': () => navigator.credentials.get({ publicKey: { challenge: challenge() } }),
+  };
+  for (const [name, request] of Object.entries(requests)) {
+    document.getElementById(name).addEventListener('click', async () => {
+      const outcome = await request().then(
+        credential => ({ resolved: credential.type }), error => ({ error: error.name, message: error.message }));
+      document.getElementById('result').textContent = `${name}: ${JSON.stringify(outcome)}`;
+      report('passkey', { name, ...outcome });
+    });
+  }
+</script>
+</html>

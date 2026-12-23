@@ -41,6 +41,14 @@
       #expect(await eventually { use.names[tab] == nil })
     }
 
+    @Test func stopInTheMomentAWatchBeginsLeavesNoSign() async throws {
+      let use = AgentTabUse()
+      let watch = Task { try await use.watch(in: tab, by: "Helper") {} }
+      Task { use.stop(tab) }
+      await #expect(throws: AgentError.self) { try await watch.value }
+      #expect(use.names.isEmpty)
+    }
+
     @Test func aDialogThatNobodySeesGetsANoWhenTheAgentIsGone() async throws {
       let use = AgentTabUse(lasting: .milliseconds(100))
       use.mark(tab, by: nil)

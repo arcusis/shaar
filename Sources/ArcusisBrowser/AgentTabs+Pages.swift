@@ -63,6 +63,7 @@
     /// Does not wait for the turn: the one who has it may wait for this answer.
     func answerDialog(_ request: AgentRequest) throws -> JSONValue {
       let tab = try place(of: request.text("tab")).tab.id
+      try inUse.checkNotStopped(tab)
       let accepts = request.text("answer") == "accept"
       guard
         let dialog = inUse.answerDialog(in: tab, accepting: accepts, text: request.text("text"))

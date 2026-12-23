@@ -36,6 +36,9 @@ extension BrowserEngine {
   }
 
   #if !SHAAR_APPSTORE
+    /// Whether the tab is still in this window.
+    func holds(_ tab: UUID) -> Bool { !isClosed && store?.session.page(forTabID: tab) != nil }
+
     private func answerDialog(
       _ request: JavaScriptDialogRequest, isAccepted: Bool, input: String?
     ) {
@@ -64,13 +67,21 @@ extension BrowserEngine {
     }
 
     /// Wakes a page and leaves it where it is.
-    func wakeBehind(_ tab: UUID) async {
+    func wakeBehind(_ tab: UUID) async throws {
       giveSize(to: tab)
       guard store?.visiblePageIDs.contains(tab) == false else { return }
-      let accepted = await withCheckedContinuation { continuation in
-        runtime.wakeTabID(tab.uuidString) { continuation.resume(returning: $0) }
+      let answer = CancellableContinuation<Void, any Error>()
+      try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+          answer.install(continuation)
+          runtime.wakeTabID(tab.uuidString) { [weak self] accepted in
+            self?.store?.resolveWake(tab, accepted: accepted)
+            answer.resume(returning: ())
+          }
+        }
+      } onCancel: {
+        answer.resume(throwing: CancellationError())
       }
-      store?.resolveWake(tab, accepted: accepted)
     }
   #endif
 }

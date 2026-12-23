@@ -13,6 +13,9 @@
   final class AgentTabs: AgentTabAccess {
     weak var browser: NativeBrowserHost?
     let inUse: AgentTabUse
+    /// The engine lets a page go 30 seconds after the last command that it knows of, and it knows
+    /// nothing of an agent that only waits.
+    var reminder = Duration.seconds(20)
     private let engine: any AgentEngine
 
     init(browser: NativeBrowserHost, engine: any AgentEngine, inUse: AgentTabUse = .shared) {
@@ -66,6 +69,8 @@
         // Who only waits or reads notes can do so on any page.
         try? await actAsInFront(target)
         try Task.checkCancellation()
+        let reminders = Task { try await keepActingAsInFront(target) }
+        defer { reminders.cancel() }
         return try await work(target)
       }
     }
@@ -76,6 +81,13 @@
       _ work: @escaping @MainActor (UUID) async throws -> JSONValue
     ) async throws -> JSONValue {
       try await inUse.run(in: tab, by: agent) { try await work(tab) }
+    }
+
+    private func keepActingAsInFront(_ target: AgentEngineTarget) async throws {
+      while true {
+        try await Task.sleep(for: reminder)
+        try? await actAsInFront(target)
+      }
     }
 
     private func actAsInFront(_ target: AgentEngineTarget) async throws {
@@ -91,8 +103,9 @@
       let page = place.context.engine
       // A page that loads for long can be worked with, as far as it is there.
       _ = try await AgentPatience.wait(.seconds(15)) {
-        place.hasCrashed || page.pages[id].map { !$0.loading } == true
+        place.hasCrashed || !page.holds(id) || page.pages[id].map { !$0.loading } == true
       }
+      guard page.holds(id) else { return try await loadedPage(id) }
       guard !place.hasCrashed else {
         throw AgentError(.pageError, "This page has crashed. Reload it with shaar reload.")
       }
@@ -106,10 +119,15 @@
       let engine = place.context.engine
       if !engine.liveTabs.contains(id) {
         engine.openBehind(id)
-        guard try await AgentPatience.wait(.seconds(15), until: { engine.liveTabs.contains(id) })
-        else { throw AgentError(.pageError, "The page of this tab could not be opened.") }
+        let isOver = try await AgentPatience.wait(.seconds(15)) {
+          engine.liveTabs.contains(id) || !engine.holds(id)
+        }
+        guard engine.holds(id) else { return try await wake(id) }
+        guard isOver else {
+          throw AgentError(.pageError, "The page of this tab could not be opened.")
+        }
       }
-      await engine.wakeBehind(id)
+      try await engine.wakeBehind(id)
       return place
     }
   }

@@ -167,6 +167,100 @@
       #expect(await code(of: watch) == .stoppedByUser)
     }
 
+    @Test func aTabTheUserTookBackGetsNoAnswerFromAnAgent() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      _ = try await fixture.use(fixture.front, by: "Helper")
+      fixture.showDialog("confirm", "Really?", in: fixture.front)
+      #expect(fixture.store.sheet != nil)
+      fixture.inUse.stop(fixture.front)
+      let answer = Task {
+        try await fixture.ask(.dialog, ["tab": fixture.id(fixture.front), "answer": "accept"])
+      }
+      #expect(await code(of: answer) == .stoppedByUser)
+      #expect(fixture.runtime.answers.isEmpty)
+      #expect(fixture.inUse.names[fixture.front] == nil)
+    }
+
+    @Test func stopEndsTheWorkWhileTheEngineDoesNotWakeThePage() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      fixture.runtime.answersWake = false
+      var isOver = false
+      let work = Task {
+        defer { isOver = true }
+        return try await fixture.use(fixture.behind)
+      }
+      #expect(await eventually { !fixture.runtime.woken.isEmpty })
+      fixture.inUse.stop(fixture.behind)
+      #expect(await eventually { isOver })
+      if isOver { #expect(await code(of: work) == .stoppedByUser) }
+    }
+
+    @Test func aPageActsAsInFrontForAsLongAsAnAgentWatches() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      fixture.tabs.reminder = .milliseconds(10)
+      _ = try await fixture.tabs.watch(fixture.behind.uuidString, by: nil) { _ in
+        #expect(await eventually { fixture.engine.commands.count > 3 })
+        return .null
+      }
+      let count = fixture.engine.commands.count
+      try await Task.sleep(for: .milliseconds(200))
+      #expect(fixture.engine.commands.count == count)
+    }
+
+    @Test(arguments: [true, false])
+    func nobodyWaitsForATabThatIsNoLongerInItsWindow(isGoing: Bool) async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      fixture.runtime.finishesLoading = false
+      let tab = fixture.id(fixture.behind)
+      let work = Task {
+        guard isGoing else { return try await fixture.use(fixture.behind) }
+        return try await fixture.ask(
+          .goto, ["tab": tab, "url": "slow.example", "timeout": 20_000])
+      }
+      let context = try #require(fixture.host.contexts.values.first)
+      #expect(await eventually { context.engine.pages[fixture.behind]?.loading == true })
+      fixture.store.closeTab(fixture.behind)
+      let start = ContinuousClock.now
+      #expect(await code(of: work) == .tabNotFound)
+      #expect(ContinuousClock.now - start < .seconds(10))
+    }
+
+    @Test func aTabThatMovesIsWaitedForInItsNewWindow() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let window = try await fixture.ask(.windowOpen, ["url": "https://new.example"])
+      fixture.runtime.finishesLoading = false
+      let old = try #require(fixture.host.contexts.values.first { $0.store === fixture.store })
+      let use = Task { try await fixture.use(fixture.behind) { .string($0.windowID) } }
+      #expect(await eventually { old.engine.pages[fixture.behind]?.loading == true })
+      fixture.runtime.finishesLoading = true
+      _ = try await fixture.ask(
+        .tabMove, ["tab": fixture.id(fixture.behind), "window": window["id"] ?? .null])
+      #expect(try await use.value != .string(old.nativeID))
+    }
+
+    @Test func aQuestionTheUserLooksAtStaysThere() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      _ = try await fixture.use(fixture.front)
+      fixture.showDialog("confirm", "Really?", in: fixture.front)
+      #expect(fixture.store.sheet != nil)
+      let requests: [(AgentMethod, [String: JSONValue])] = [
+        (.tabSelect, ["tab": fixture.id(fixture.behind)]),
+        (.tabOpen, ["url": "https://new.example", "focus": true]),
+      ]
+      for (method, params) in requests {
+        let request = Task { try await fixture.ask(method, params) }
+        #expect(await code(of: request) == .unsupported)
+      }
+      #expect(fixture.store.sheet != nil && fixture.selected == fixture.front)
+      #expect(fixture.store.session.selectedSpace.tabs.count == 2)
+    }
+
     @Test func aWindowWithATabTheUserTookBackStaysOpen() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

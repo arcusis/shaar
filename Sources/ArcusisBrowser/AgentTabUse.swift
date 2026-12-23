@@ -66,6 +66,8 @@
       in tab: UUID, by agent: String?, _ thing: @escaping @MainActor () async throws -> Value
     ) async throws -> Value {
       try await count(in: tab, by: agent) { [self] in
+        // The user may have been faster.
+        try Task.checkCancellation()
         mark(tab, by: agent)
         return try await thing()
       }
@@ -98,8 +100,12 @@
 
     /// Fails if nothing can be done in the tab now.
     func check(_ tab: UUID) throws {
-      if stopped.contains(tab) { throw Self.takenBack }
+      try checkNotStopped(tab)
       if let dialog = dialogs[tab] { throw dialog.error }
+    }
+
+    func checkNotStopped(_ tab: UUID) throws {
+      if stopped.contains(tab) { throw Self.takenBack }
     }
 
     func mark(_ tab: UUID, by agent: String?) {

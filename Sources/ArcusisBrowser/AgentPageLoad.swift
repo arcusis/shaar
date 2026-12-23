@@ -55,12 +55,13 @@
       crashBefore = nil
     }
 
-    /// Waits until the page is loaded. After the time is up it may still load.
+    /// Waits until the page is loaded or the tab leaves the window. After the time is up it may
+    /// still load.
     func wait(_ patience: Duration) async throws {
       let start = ContinuousClock.now
       var hasBegun = false
       _ = try await AgentPatience.wait(patience) {
-        if hasCrashed { return true }
+        if hasCrashed || !engine.holds(tab) { return true }
         guard let page = engine.pages[tab] else { return false }
         if page.loading { hasBegun = true }
         guard !page.loading else { return false }

@@ -63,10 +63,11 @@
     func id(_ tab: UUID) -> JSONValue { .string(tab.uuidString) }
 
     func showDialog(_ kind: String, _ message: String, in tab: UUID) {
+      let address = tab == front ? "https://front.example" : "https://behind.example"
       runtime.onJavaScriptDialogRequest?([
         "id": "d1", "profileID": profile.id.uuidString, "tabID": tab.uuidString,
         "windowID": runtime.windowID(forTabID: tab.uuidString) ?? "",
-        "pageURL": "https://behind.example", "origin": "https://behind.example",
+        "pageURL": address, "origin": address,
         "dialogType": kind, "message": message, "defaultPrompt": "",
       ])
     }
@@ -107,6 +108,7 @@
     var answers: [Answer] = []
     var closing: [String] = []
     var finishesLoading = true
+    var answersWake = true
     private var owners: [String: (window: String, profile: String)] = [:]
 
     override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
@@ -158,7 +160,7 @@
       _ tabID: String, completion: @escaping @MainActor @Sendable (Bool) -> Void
     ) {
       woken.append(tabID)
-      completion(true)
+      if answersWake { completion(true) }
     }
 
     override func resolveJavaScriptDialogRequestID(

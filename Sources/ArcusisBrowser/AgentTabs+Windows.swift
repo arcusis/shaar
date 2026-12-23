@@ -13,6 +13,7 @@
       let url = try address(request.text("url") ?? "")
       let (window, space) = try placeForNewTab(request)
       let isShown = request.isSet("focus")
+      if isShown { try checkShowsNoQuestion(window) }
       let tab = try open(url, in: space, of: window, isSelected: isShown)
       if isShown { try openBrowser().bringForward(window) }
       return try await loadedTab(tab, for: request)
@@ -84,10 +85,18 @@
     func selectTab(_ request: AgentRequest) throws -> JSONValue {
       let place = try freePlace(request)
       let store = place.context.store
+      try checkShowsNoQuestion(place.context)
       let space = place.space ?? store.session.selectedSpace
       store.perform(.tab(space: space.id, tab: place.tab.id))
       if request.isSet("focus") { try openBrowser().bringForward(place.context) }
       return try describe(self.place(of: place.tab.id))
+    }
+
+    /// Another tab in front would take the question away, and its page would get a no.
+    private func checkShowsNoQuestion(_ window: NativeBrowserContext) throws {
+      guard window.store.sheet == nil else {
+        throw AgentError(.unsupported, "This window shows a question. The user has to answer it.")
+      }
     }
 
     func moveTab(_ request: AgentRequest) throws -> JSONValue {

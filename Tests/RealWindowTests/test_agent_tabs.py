@@ -106,12 +106,24 @@ class AgentTabsTests(unittest.TestCase):
                 self.assertEqual({name for name, status in self.results().items() if status != "pass"}, wrong)
 
     def test_the_menu_of_a_favorite_opens_on_its_tile(self):
-        tile = {"label": scenario.FAVORITE_TILE, "frame": {"x": 10, "y": 60, "width": 180, "height": 40}}
-        self.case.browser.element.side_effect = lambda text: tile if text == tile["label"] else None
+        def button(x, y, width, height, **names):
+            return {"role": "AXButton", "frame": {"x": x, "y": y, "width": width, "height": height}, **names}
+
+        nodes = [button(84, 33, 28, 28, identifier=scenario.SIDEBAR_BUTTON),
+                 button(363, 34, 330, 26, label="Current address: name=behind"),
+                 button(300, 70, 90, 20, label="A button of the page"),
+                 button(10, 67, 180, 46, label="Any name"),
+                 button(9, 120, 85, 18, identifier=scenario.SPACE_HEADER),
+                 button(10, 217, 180, 32, label="New tab")]
+        self.case.browser.elements.return_value = nodes
+        self.case.browser.element.side_effect = lambda name: next(
+            (node for node in nodes if node.get("identifier") == name), None)
         self.tool.reply.return_value = STOPPED
         scenario.favorite(self.case)
-        self.case.desktop.right_click.assert_called_once_with(100, 80)
+        self.case.desktop.right_click.assert_called_once_with(100, 90)
         self.assertEqual(set(self.results().values()), {"pass"})
+        nodes[3]["frame"]["y"] = 217
+        self.assertIsNone(scenario.favorite_tile(self.case))
 
     def test_a_question_over_the_window_in_use_fails(self):
         self.tool.value.side_effect = lambda _, script: [10, 10] if "Rect" in script else 2

@@ -28,7 +28,7 @@ from tabs import CLOSE_BUTTON, ROW, quit_app, row
 FRONT, BEHIND = "front", "behind"
 COLOURS = {FRONT: (224, 96, 16), BEHIND: (214, 232, 214)}  # Of titled.html and agent.html.
 SIGN = "is using this tab"
-FAVORITE_TILE = "Favorite pages"  # It does not name its page.
+SIDEBAR_BUTTON, SPACE_HEADER = "sidebar.leading", "sidebar-space-header-menu"
 STOP, ALLOW = "Stop AI in this tab", "Let AI use this tab again"
 SIZE = "[innerWidth, innerHeight]"
 WAIT_SECONDS = 4
@@ -192,12 +192,24 @@ def sign_and_stop(case: Case) -> None:
     case.check("nobody recorded the page after Stop", console.get("isIncomplete") is True, console)
 
 
+def favorite_tile(case: Case) -> dict | None:
+    """The button between the row of the sidebar button and the header of the space. Its name does not count."""
+    above, below = (case.browser.element(name) for name in (SIDEBAR_BUTTON, SPACE_HEADER))
+    if not above or not below:
+        return None
+    top, bottom = above["frame"]["y"] + above["frame"]["height"], below["frame"]["y"]
+    right = below["frame"]["x"] + below["frame"]["width"]
+    return next((node for node in case.browser.elements("") if node.get("role") == "AXButton" and "frame" in node
+                 and node["frame"]["x"] < right and top <= node["frame"]["y"]
+                 and node["frame"]["y"] + node["frame"]["height"] <= bottom), None)
+
+
 def favorite(case: Case) -> None:
     tool, _, _ = two_tabs(case)
     choose_in_menu(case, BEHIND, "Add to Favorites")
     tab = tool.tab(BEHIND)
     tool.value(tab, "1")
-    tile = wait_until(lambda: case.browser.element(FAVORITE_TILE), 5)
+    tile = wait_until(lambda: favorite_tile(case), 5)
     if not case.check("the favorite is in the sidebar", tile):
         return
     case.desktop.right_click(*center(tile["frame"]))

@@ -158,6 +158,7 @@ struct ProfileFavoritesGrid: View {
       .padding(.vertical, favorites.isEmpty && insertionIndex == nil ? 0 : 1)
       .frame(minHeight: entries.isEmpty ? (activeDrag == nil ? 8 : 44) : 0)
       .contentShape(Rectangle())
+      .accessibilityElement(children: .contain)
       .accessibilityLabel(SettingsL10n.string("Favorite pages"))
       .coordinateSpace(name: "sidebarFavoriteViewport")
       .background {

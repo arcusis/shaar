@@ -8,7 +8,7 @@ import Testing
 
 @testable import ArcusisBrowser
 
-@Suite @MainActor
+@Suite(.serialized) @MainActor
 struct SidebarAccessibilityTests {
   /// VoiceOver and other programs read the whole tree, so lists that nobody sees must not be in it.
   @Test func onlyTheTabsOfTheSpaceInFrontCanBeRead() throws {
@@ -44,11 +44,30 @@ struct SidebarAccessibilityTests {
     ]
     for (name, change) in changes {
       change()
-      for _ in 0..<8 { page.settle() }
+      for _ in 0..<3 { page.settle() }
       let sidebar = try #require(
         page.elements.first { $0.text == BrowserSidebar.accessibilityGroupLabel() })
       #expect(page.host.bounds.contains(sidebar.frame), name)
       #expect(sidebar.frame.width > page.host.bounds.width / 2, name)
     }
+  }
+
+  /// The name of the group must not take the place of the name of its only page.
+  @Test(arguments: [1, 3]) func eachFavoriteHasItsOwnName(count: Int) throws {
+    let store = BrowserStore(
+      sessionFile: nil, session: try CountedSidebar.session(tabCount: 24, spaceCount: 2))
+    let names = (1...count).map { "Favorite \($0)" }
+    for name in names {
+      _ = store.session.addFavorite(
+        profileID: store.session.selectedSpace.profileID,
+        originalURL: URL(string: "https://\(name.suffix(1)).example")!, title: name)
+    }
+    let page = UnseenPage(
+      BrowserSidebar(store: store),
+      size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 700))
+    defer { page.close() }
+    let buttons = page.elements.filter { $0.role == .button }.map(\.text)
+    for name in names { #expect(buttons.contains { $0.hasPrefix(name) }, "\(buttons)") }
+    #expect(page.elements.count { $0.text == "Favorite pages" } == 1)
   }
 }

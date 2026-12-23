@@ -59,6 +59,7 @@ extension BrowserStore {
 
   @discardableResult
   func requestDesktopCapture(_ request: DesktopCaptureRequest) -> Bool {
+    if request.isBoundToDocument { return enqueueConsent(.desktopCapture(request)) }
     guard request.matches(session),
       permissionFrames[request.tabID] == nil || permissionFrames[request.tabID] == request.frameID,
       permissionFrameOrigins[request.tabID] == nil
@@ -198,7 +199,7 @@ extension BrowserStore {
     presentNextConsent()
   }
 
-  func resolveDesktopCapture(_ id: String, sourceID: String?) {
+  func resolveDesktopCapture(_ id: String, sourceID: String?, sharesSound: Bool = false) {
     let sheetID = "desktop-capture-\(id)"
     guard let request = consentRequests.first(where: { $0.id == sheetID }),
       case .desktopCapture(let capture) = request
@@ -219,7 +220,7 @@ extension BrowserStore {
       presented
       && desktopCaptureRequestIsCurrent(capture)
       && rendererFailures[capture.tabID] == nil
-    onDesktopCaptureDecision?(id, valid ? validSource : nil)
+    onDesktopCaptureDecision?(id, valid ? validSource : nil, sharesSound)
     desktopCaptureSources[id] = nil
     presentNextConsent()
   }
@@ -293,9 +294,9 @@ extension BrowserStore {
 
   private func cancelDesktopCapturesInvalidatedByFrame(for tabID: UUID) {
     let staleIDs = consentRequests.compactMap { request -> String? in
-      guard case .desktopCapture(let capture) = request, capture.tabID == tabID else { return nil }
-      let matchesCurrentFrame = desktopCaptureRequestIsCurrent(capture)
-      guard !matchesCurrentFrame else { return nil }
+      guard case .desktopCapture(let capture) = request, capture.tabID == tabID,
+        !capture.isBoundToDocument, !desktopCaptureRequestIsCurrent(capture)
+      else { return nil }
       return capture.id
     }
     for id in staleIDs {
@@ -305,11 +306,12 @@ extension BrowserStore {
 
   func websitePermissionIsCurrent(_ request: WebsitePermissionRequest) -> Bool {
     guard request.matches(session), rendererFailures[request.tabID] == nil else { return false }
-    guard let frameID = request.frameID else { return true }
+    guard let frameID = request.frameID, !request.isBoundToDocument else { return true }
     return permissionFrames[request.tabID] == frameID
   }
 
   private func desktopCaptureRequestIsCurrent(_ request: DesktopCaptureRequest) -> Bool {
+    if request.isBoundToDocument { return request.matches(session) }
     guard let frameID = permissionFrames[request.tabID],
       let origin = permissionFrameOrigins[request.tabID]
     else { return false }
@@ -514,8 +516,9 @@ extension BrowserStore {
   func consentRejection(for request: BrowserSheet) -> ConsentRejection? {
     guard request.isConsent, let tab = request.tabID else { return .notConsent }
     if rendererFailures[tab] != nil { return .pageCrashed }
-    if !request.matches(session) { return .pageChanged }
-    if consentRequests.count >= 10 { return .queueFull }
+    if !request.stays(in: session) { return .pageChanged }
+    // Counted for each tab, so that tabs in the background never keep out the one in front.
+    if consentRequests.count(where: { $0.tabID == tab }) >= 10 { return .queueFull }
     if consentRequests.contains(where: { $0.id == request.id }) { return .alreadyQueued }
     return nil
   }
@@ -523,6 +526,7 @@ extension BrowserStore {
   private func enqueueConsent(_ request: BrowserSheet) -> Bool {
     guard consentRejection(for: request) == nil else { return false }
     consentRequests.append(request)
+    guard request.matches(session) else { return true }
     dismissCommand()
     dismissPageFind()
     presentNextConsent()
@@ -548,7 +552,7 @@ extension BrowserStore {
       onWebsitePermissionDecision?(request.id, allow ? .allow : .dismiss)
     case .desktopCapture(let request):
       desktopCaptureSources[request.id] = nil
-      onDesktopCaptureDecision?(request.id, nil)
+      onDesktopCaptureDecision?(request.id, nil, false)
     case .webShare(let request): onWebShareDecision?(request.id, .cancelled)
     case .print(let request): onPrintDecision?(request.id, false)
     case .javascriptDialog(let request):
@@ -563,12 +567,37 @@ extension BrowserStore {
   }
 
   func presentNextConsent() {
-    guard sheet == nil, let request = consentRequests.first else { return }
+    guard sheet == nil, let request = consentRequests.first(where: { $0.matches(session) })
+    else { return }
     presentedConsentID = request.id
     sheet = request
+    consentDidAppear()
+  }
+
+  func consentDidAppear() { consentShownAt = now() }
+
+  /// A question can come up under a click that was meant for the page or for a tab.
+  /// A click counts as a yes only after the person had a moment to see the question.
+  var consentTakesYes: Bool {
+    consentShownAt.map { now() - $0 >= .milliseconds(500) } ?? false
+  }
+
+  /// A question that outlives a change of tabs is put away without an answer while another tab
+  /// is in front, and comes back with its own tab.
+  func showConsentOfTabInFront() {
+    if let id = presentedConsentID,
+      let request = consentRequests.first(where: { $0.id == id }), !request.matches(session)
+    {
+      presentedConsentID = nil
+      if sheet?.id == id { sheet = nil }
+    }
+    let isBack = consentRequests.contains { $0.isBoundToDocument && $0.matches(session) }
+    if isBack { presentNextConsent() }
   }
 
   func sheetDidDismiss() {
+    // The report of an old sheet can come when the next question is already on screen.
+    guard sheet == nil else { return }
     if let id = presentedConsentID { resolveConsent(id, accepted: false) }
     presentNextConsent()
   }

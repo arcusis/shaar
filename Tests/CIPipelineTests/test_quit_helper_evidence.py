@@ -9,7 +9,7 @@ as the engine does at quit. No app and no engine runs.
 """
 
 from collections import Counter
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout, suppress
 from datetime import datetime
 from functools import partial
 import importlib.util
@@ -18,6 +18,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -58,13 +59,15 @@ while [ $# -gt 0 ]; do
   shift
 done
 (exec -a "$contents/Frameworks/Stand In Helper" /bin/bash -c '
-  : > "$1/started"
+  echo $$ > "$1/started"
   sleep "$STAND_IN_SECONDS"
   [ -d "$HOME" ] && echo present > "$1/home" || echo gone > "$1/home"
   [ -z "$STAND_IN_CRASH" ] || printf "{}\\n{\\"parentPid\\": 1}" > "$STAND_IN_CRASH"' \
   --type=code-sign-clone-cleanup "$contents" --unique-temp-dir-suffix=secret) </dev/null >/dev/null 2>&1 &
-until [ -e "$contents/started" ]; do sleep 0.01; done
+until [ -s "$contents/started" ]; do sleep 0.01; done
 """
+# A helper that a test has to find still running. A busy Mac can need seconds for one look.
+LONG_HELPER_SECONDS = 30
 # Scripts that start the app and delete a folder without the shared function, with the number of
 # places and the reason.
 OWN_REMOVALS = {
@@ -95,6 +98,20 @@ class QuitHelperEvidenceTests(unittest.TestCase):
     def quit_app(self, app: Path, *, helper_seconds: float, home: Path | None = None) -> None:
         subprocess.run([app / "Contents/MacOS/ShaarVerification"], check=True, env=dict(
             os.environ, HOME=str(home or self.root), STAND_IN_SECONDS=str(helper_seconds)))
+        self.addCleanup(self.stop_helper, app)
+
+    def stop_helper(self, app: Path) -> None:
+        """A helper that ends while its folder is deleted would write into it."""
+        helper = int((app / "Contents/started").read_text())
+        while self.command_of(helper).startswith(f"{app}/"):
+            with suppress(ProcessLookupError):
+                os.kill(helper, signal.SIGKILL)
+            time.sleep(0.05)
+
+    @staticmethod
+    def command_of(process_id: int) -> str:
+        return subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(process_id)],
+                              capture_output=True, text=True, errors="replace").stdout
 
     def run_probe(self, crash: str = "") -> tuple[int, dict]:
         """One case of the quit probe, whose helper ends a second after the app.
@@ -186,9 +203,9 @@ class QuitHelperEvidenceTests(unittest.TestCase):
                 self.assertRaises(probe_runner.HelpersStillRunning) as raised:
             with probe_runner.probe_directory(prefix="test-probe-", app=self.app) as folder:
                 self.addCleanup(probe_runner.shutil.rmtree, folder)
-                self.quit_app(self.app, helper_seconds=4, home=folder)
+                self.quit_app(self.app, helper_seconds=LONG_HELPER_SECONDS, home=folder)
         self.assertRegex(str(raised.exception), r"1\.2 s after the app exited: "
-                                                r"code-sign-clone-cleanup \(age 00:0[1-3]\)$")
+                                                r"code-sign-clone-cleanup \(age 00:[0-2]\d\)$")
         self.assertTrue(folder.is_dir())
         self.assertEqual(len(probe_runner.running_processes(self.app)), 1, "the wait ended the helper")
 
@@ -198,16 +215,17 @@ class QuitHelperEvidenceTests(unittest.TestCase):
                 redirect_stderr(stderr), self.assertRaisesRegex(AssertionError, "probe failed"):
             with probe_runner.probe_directory(prefix="test-probe-", app=self.app) as folder:
                 self.addCleanup(probe_runner.shutil.rmtree, folder)
-                self.quit_app(self.app, helper_seconds=2)
+                self.quit_app(self.app, helper_seconds=LONG_HELPER_SECONDS)
                 raise AssertionError("probe failed")
         self.assertIn("code-sign-clone-cleanup (age ", stderr.getvalue())
 
     def test_only_helpers_of_this_app_that_lost_their_parent_are_waited_for(self):
         other = self.stand_in("Other Stand In.app")
-        self.quit_app(other, helper_seconds=2)
-        in_use = subprocess.Popen(["/bin/bash", "-c", 'exec -a "$0" /bin/sleep 2',
+        self.quit_app(other, helper_seconds=LONG_HELPER_SECONDS)
+        in_use = subprocess.Popen(["/bin/bash", "-c", f'exec -a "$0" /bin/sleep {LONG_HELPER_SECONDS}',
                                    f"{self.app}/Contents/Frameworks/Stand In Helper --type=renderer"])
         self.addCleanup(in_use.wait)
+        self.addCleanup(in_use.kill)
         while not probe_runner.running_processes(self.app):
             time.sleep(0.01)
         probe_runner.wait_for_helpers(self.app, limit=0)

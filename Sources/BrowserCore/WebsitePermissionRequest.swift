@@ -34,6 +34,10 @@ public struct WebsitePermissionRequest: Identifiable, Equatable, Sendable {
   public let kinds: [WebsitePermissionKind]
   /// Chromium frame token for prompts that name a frame. Camera and microphone may omit it.
   public let frameID: String?
+  /// The engine ends this question together with the document that asks (from ABI minor 32).
+  /// A new address in the same document then changes nothing, and the question waits while
+  /// another tab is in front.
+  public let isBoundToDocument: Bool
 
   /// The top-level page's canonical `scheme://host[:port]` origin, or nil if not http(s).
   public var pageOrigin: String? { SiteOrigin.string(for: pageURL) }
@@ -57,7 +61,8 @@ public struct WebsitePermissionRequest: Identifiable, Equatable, Sendable {
 
   public init?(
     id: String, profileID: UUID, tabID: UUID, pageURL: URL,
-    requestingOrigin: URL, kinds: [WebsitePermissionKind], frameID: String? = nil
+    requestingOrigin: URL, kinds: [WebsitePermissionKind], frameID: String? = nil,
+    isBoundToDocument: Bool = false
   ) {
     let storedFrame: String?
     if let frameID {
@@ -80,6 +85,7 @@ public struct WebsitePermissionRequest: Identifiable, Equatable, Sendable {
     self.requestingOrigin = requestingOrigin
     self.kinds = WebsitePermissionKind.allCases.filter(kinds.contains)
     self.frameID = storedFrame
+    self.isBoundToDocument = isBoundToDocument
   }
 
   /// Chromium's `base::Token::ToString` is 32 hexadecimal characters.
@@ -110,11 +116,18 @@ public struct WebsitePermissionRequest: Identifiable, Equatable, Sendable {
     return memcmp(&address, &loopback, MemoryLayout<in6_addr>.size) == 0
   }
 
+  /// Whether the page that asks is in front, so that the question can be shown and answered.
   public func matches(_ session: BrowserSession) -> Bool {
     session.selectedSpace.profileID == profileID
       && session.selectedPage?.tab.id == tabID
-      && session.selectedPage?.tab.url == pageURL
+      && (isBoundToDocument || session.selectedPage?.tab.url == pageURL)
       && session.profileID(forTabID: tabID) == profileID
+  }
+
+  /// Whether the question can still be answered, now or when its tab is in front again.
+  public func stays(in session: BrowserSession) -> Bool {
+    guard isBoundToDocument else { return matches(session) }
+    return session.profileID(forTabID: tabID) == profileID
   }
 }
 
@@ -173,7 +186,8 @@ public enum WebsitePermissionEvent {
       id: id, profileID: profileID, tabID: tabID, pageURL: pageURL,
       requestingOrigin: origin,
       kinds: rawKinds.compactMap(WebsitePermissionKind.init(rawValue:)),
-      frameID: frameID)
+      frameID: frameID,
+      isBoundToDocument: payload["boundToDocument"] as? Bool ?? false)
   }
 
   private static func schemaVersion(_ payload: [String: Any]) -> Int? {

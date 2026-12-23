@@ -9,7 +9,6 @@ struct ExtensionConsent: View {
   static let headingTraits: AccessibilityTraits = .isHeader
   let store: BrowserStore
   let request: ExtensionInstallRequest
-  @Environment(\.dismiss) private var dismiss
   @State private var acknowledgedUnknownAccess = false
 
   private var hasUnknownAccess: Bool {
@@ -106,6 +105,5 @@ struct ExtensionConsent: View {
 
   private func resolve(accepted: Bool) {
     store.resolveInstallation(request.id, accepted: accepted)
-    dismiss()
   }
 }

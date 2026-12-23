@@ -150,6 +150,9 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored private var pendingPermissionRequests: [String: WebsitePermissionRequest] =
     [:]
   @ObservationIgnored private var inFlightPermissionLookups: Set<String> = []
+  /// Camera and microphone requests of pages that are not in front. The engine takes a yes, also
+  /// a saved one, only while the page is shown, so nothing is decided before that.
+  @ObservationIgnored private var hiddenMediaRequests: [WebsitePermissionRequest] = []
   @ObservationIgnored private var siteSettingsRevision: UInt64 = 0
   private(set) var favicons: [UUID: NSImage] = [:]
   /// Site host last associated with each tab's icon. An empty query for that host
@@ -318,6 +321,7 @@ final class BrowserEngine: PageKeyboard {
       }
       self.savePromptPresenter.close()
       self.inFlightPermissionLookups.removeAll()
+      self.hiddenMediaRequests.removeAll()
       self.isClosed = true
       self.suspensionTask?.cancel()
       self.windowPresenceRecheck?.cancel()
@@ -544,9 +548,10 @@ final class BrowserEngine: PageKeyboard {
       self.savePromptPresenter.close()
       self.events.resolveSavePrompt(id, windowID: self.windowID, decision: decision.rawValue)
     }
-    store.onDesktopCaptureDecision = { [weak self] id, sourceID in
+    store.onDesktopCaptureDecision = { [weak self] id, sourceID, sharesSound in
       guard let self else { return }
-      self.events.resolveDesktopCapture(id, windowID: self.windowID, sourceID: sourceID)
+      self.events.resolveDesktopCapture(
+        id, windowID: self.windowID, sourceID: sourceID, sharesSound: sharesSound)
     }
     store.onWebShareDecision = { [weak self] id, outcome in
       guard let self else { return }
@@ -637,6 +642,7 @@ final class BrowserEngine: PageKeyboard {
     }
     callbacks.onWebsiteMediaDismissed = { [weak self] id in
       self?.inFlightPermissionLookups.remove(id)
+      self?.hiddenMediaRequests.removeAll { $0.id == id }
       self?.store?.resolveWebsitePermission(id, accepted: false)
     }
     callbacks.onSavePromptRequest = { [weak self] payload in
@@ -1070,27 +1076,41 @@ final class BrowserEngine: PageKeyboard {
     return owner != windowID
   }
 
+  /// The other window can take long to let go of the tab, for example while its page asks whether to
+  /// leave. After two seconds the user is told, but the tab still opens here as soon as it can.
   private func waitForTransferredTabRelease(_ id: UUID) {
     guard tabsAwaitingWindowTransfer.insert(id).inserted else { return }
     Task { @MainActor [weak self] in
-      for _ in 0..<40 {
-        guard let self, !self.isClosed,
-          self.tabsAwaitingWindowTransfer.contains(id)
-        else { return }
+      var looks = 0
+      while let self, self.stillWaitsForTransferredTab(id) {
         if self.runtime.windowID(forTabID: id.uuidString) == nil,
           self.events.router.tabOwnerWindowID(for: id.uuidString) == nil
         {
           self.tabsAwaitingWindowTransfer.remove(id)
+          self.failedTabs.remove(id)
           self.openReleasedTransferredTab(id)
           self.reconcile()
           return
         }
-        do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+        looks += 1
+        if looks == 40 {
+          self.failedTabs.insert(id)
+          self.setTabNotice(
+            ShellL10n.string("This tab could not be moved to this window."), for: id)
+        }
+        do {
+          try await Task.sleep(for: .milliseconds(looks < 40 ? 50 : 250))
+        } catch { break }
       }
-      guard let self, self.tabsAwaitingWindowTransfer.remove(id) != nil else { return }
-      self.failedTabs.insert(id)
-      self.setTabNotice(ShellL10n.string("This tab could not be moved to this window."), for: id)
+      guard let self else { return }
+      self.tabsAwaitingWindowTransfer.remove(id)
+      if self.store?.session.page(forTabID: id) == nil { self.clearTabNotice(for: id) }
     }
+  }
+
+  /// Not if the tab was closed, moved on, or opened here in another way meanwhile.
+  private func stillWaitsForTransferredTab(_ id: UUID) -> Bool {
+    !isClosed && !liveTabs.contains(id) && store?.session.page(forTabID: id) != nil
   }
 
   private func openReleasedTransferredTab(_ id: UUID) {
@@ -1568,6 +1588,7 @@ final class BrowserEngine: PageKeyboard {
     if profileChanged || (profileLoaded && lastExtensionsProfileID != profileID) {
       refreshExtensions()
     }
+    settleHiddenMediaRequests()
     // Sync Auto-PiP visible pages when activation runs asynchronously after the PiP gate fires
     // (e.g. a profile finished loading or the user double-switched during the gate wait).
     if !alreadyReconciling {
@@ -1911,11 +1932,10 @@ final class BrowserEngine: PageKeyboard {
       events.resolveMedia(id, windowID: windowID, decision: .dismiss)
       return
     }
-    extensionPanel = nil
     let knownTabs = Set(
       store.session.spaces.flatMap(\.tabs).map(\.id) + store.session.favoritePages.map(\.tab.id))
-    let outstanding = Set(store.websitePermissionRequests.map(\.id)).union(
-      inFlightPermissionLookups)
+    let outstanding = Set((store.websitePermissionRequests + hiddenMediaRequests).map(\.id))
+      .union(inFlightPermissionLookups)
     let request: WebsitePermissionRequest
     switch WebsitePermissionEvent.intake(
       from: payload, windowID: windowID, outstandingIDs: outstanding, knownTabs: knownTabs)
@@ -1931,10 +1951,37 @@ final class BrowserEngine: PageKeyboard {
     case .show(let shown):
       request = shown
     }
+    if request.matches(store.session) { extensionPanel = nil }
     guard !tabsClosingChromiumNewTab.contains(request.tabID) else {
       events.resolveMedia(id, windowID: windowID, decision: .dismiss)
       return
     }
+    decideWebsitePermission(request, in: store)
+  }
+
+  /// True when the request has to wait until its tab is in front.
+  private func keepsHidden(_ request: WebsitePermissionRequest, in store: BrowserStore) -> Bool {
+    guard request.stays(in: store.session), !request.matches(store.session) else { return false }
+    hiddenMediaRequests.append(request)
+    return true
+  }
+
+  /// Decides what waited for the tab in front, and ends what waits for a tab that left.
+  private func settleHiddenMediaRequests() {
+    guard let store else { return }
+    let shown = hiddenMediaRequests.filter { $0.matches(store.session) }
+    let left = hiddenMediaRequests.filter { !$0.stays(in: store.session) }
+    let settled = Set((shown + left).map(\.id))
+    hiddenMediaRequests.removeAll { settled.contains($0.id) }
+    for request in left { events.resolveMedia(request.id, windowID: windowID, decision: .dismiss) }
+    for request in shown { decideWebsitePermission(request, in: store) }
+  }
+
+  private func decideWebsitePermission(
+    _ request: WebsitePermissionRequest, in store: BrowserStore
+  ) {
+    if keepsHidden(request, in: store) { return }
+    let id = request.id
     if isAlreadyBlockedInSession(request, isPrivate: store.isPrivate) {
       events.resolveMedia(id, windowID: windowID, decision: .block)
       return
@@ -1973,6 +2020,7 @@ final class BrowserEngine: PageKeyboard {
       guard let self, !self.isClosed, self.inFlightPermissionLookups.remove(id) != nil,
         let store = self.store
       else { return }
+      if self.keepsHidden(request, in: store) { return }
       guard !self.tabsClosingChromiumNewTab.contains(request.tabID),
         request.matches(store.session), store.rendererFailures[request.tabID] == nil,
         self.pages[request.tabID]?.documentID == documentID
@@ -2043,7 +2091,7 @@ final class BrowserEngine: PageKeyboard {
   private func presentWebsitePermissionRequest(
     _ request: WebsitePermissionRequest, in store: BrowserStore
   ) {
-    if let frameID = request.frameID {
+    if let frameID = request.frameID, !request.isBoundToDocument {
       store.rememberPermissionFrame(
         request.tabID, frameID: frameID, origin: request.requestingOrigin)
     }

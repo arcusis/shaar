@@ -10,7 +10,6 @@ struct ExternalAppConsent: View {
   static let headingTraits: AccessibilityTraits = .isHeader
   let store: BrowserStore
   let request: ExternalAppRequest
-  @Environment(\.dismiss) private var dismiss
 
   var body: some View {
     ScrollView {
@@ -77,6 +76,5 @@ struct ExternalAppConsent: View {
 
   private func resolve(accepted: Bool) {
     store.resolveExternalApp(request.id, accepted: accepted)
-    dismiss()
   }
 }

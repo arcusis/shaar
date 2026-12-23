@@ -91,6 +91,7 @@ class PromptCase(Case):
         self.check(f"{name}: the sheet is on screen with its text", sheet, texts(present) if present else "no sheet")
         if not sheet:
             raise BrowserError(f"No sheet shows {text!r}")
+        time.sleep(0.6)  # The sheet takes no yes in its first half second.
         return sheet
 
     @staticmethod

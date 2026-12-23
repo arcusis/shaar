@@ -421,9 +421,11 @@ final class BrowserRuntimeEvents {
       videoDeviceID: devices.cameraID)
   }
 
-  func resolveDesktopCapture(_ id: String, windowID: String, sourceID: String?) {
+  func resolveDesktopCapture(
+    _ id: String, windowID: String, sourceID: String?, sharesSound: Bool = false
+  ) {
     guard router.consume(.desktopCapture, id: id, windowID: windowID) else { return }
-    runtime.resolveDesktopCaptureRequestID(id, sourceID: sourceID)
+    runtime.resolveDesktopCaptureRequestID(id, sourceID: sourceID, sharesSound: sharesSound)
   }
 
   func resolveWebShare(_ id: String, windowID: String, outcome: WebShareOutcome) {

@@ -2,16 +2,21 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""The test framework package must carry Shaar bundle identities."""
+"""The test framework package must carry Shaar bundle identities and texts."""
 
 import importlib.util
 from pathlib import Path
 import plistlib
+import sys
 import tempfile
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "Tests/ShaarEngineSourceBuildTests"))
+
+from engine_texts_fixture import OTHER_TEXT, pak, write_engine_texts  # noqa: E402
+
 SPEC = importlib.util.spec_from_file_location(
     "rebrand_engine_framework", ROOT / "scripts/rebrand-engine-framework.py")
 REBRAND = importlib.util.module_from_spec(SPEC)
@@ -112,7 +117,9 @@ class RebrandEngineFrameworkTests(unittest.TestCase):
                                 "Unrelated": "preserved",
                             },
                             fmt=plistlib.FMT_BINARY))
+                write_engine_texts(REBRAND.ENGINE_TEXTS, version / "Resources")
                 REBRAND.rebrand(framework)
+                self.assertIn(b"Your Shaar profile", (version / "Resources/en.lproj/locale.pak").read_bytes())
                 for path, identifier in info_paths.items():
                     values = plistlib.loads(path.read_bytes())
                     self.assertEqual(values["CFBundleIdentifier"], identifier)
@@ -188,6 +195,7 @@ class RebrandEngineFrameworkTests(unittest.TestCase):
                         "NSLocalNetworkUsageDescription": stale,
                     }))
 
+                write_engine_texts(REBRAND.ENGINE_TEXTS, version / "Resources")
                 REBRAND.rebrand(framework)
 
                 expected_display_names = {
@@ -234,6 +242,56 @@ class RebrandEngineFrameworkTests(unittest.TestCase):
                 info.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.ardia.browser"}))
             with self.assertRaisesRegex(ValueError, "Unexpected Chromium helper set"):
                 REBRAND.rebrand(framework)
+
+
+class RebrandEngineTextsTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.resources = Path(folder.name)
+        write_engine_texts(REBRAND.ENGINE_TEXTS, self.resources)
+
+    def texts(self, language: str) -> list[str]:
+        raw = (self.resources / f"{language}.lproj/locale.pak").read_bytes()
+        return [data.decode() for _, data in REBRAND.pak_entries(raw)[1]]
+
+    def test_the_windows_for_passkeys_name_shaar(self):
+        REBRAND.rebrand_engine_texts(self.resources)
+        english = [
+            "Shaar needs permission to use Bluetooth to connect to your device", "Your Shaar profile"]
+        self.assertEqual(self.texts("en"), [OTHER_TEXT, *english, OTHER_TEXT])
+        self.assertEqual(self.texts("en_GB"), [OTHER_TEXT, *english, OTHER_TEXT])
+        self.assertEqual(self.texts("he")[1:3], [
+            "\u200fכדי להתחבר למכשיר, נדרשת ל-Shaar הרשאה להשתמש ב-Bluetooth",
+            "\u200fהפרופיל שלך ב-Shaar"])
+
+    def test_the_rest_of_the_file_stays(self):
+        path = self.resources / "en.lproj/locale.pak"
+        encoding, entries, aliases = REBRAND.pak_entries(path.read_bytes())
+        REBRAND.rebrand_engine_texts(self.resources)
+        after = REBRAND.pak_entries(path.read_bytes())
+        self.assertEqual((after[0], after[2]), (encoding, aliases))
+        self.assertEqual([name for name, _ in after[1]], [name for name, _ in entries])
+        self.assertEqual(REBRAND.pak_bytes(encoding, entries, aliases), pak(REBRAND.ENGLISH_TEXTS))
+
+    def test_a_text_that_is_gone_stops_the_build(self):
+        for name, texts in REBRAND.ENGINE_TEXTS.items():
+            for missing in texts:
+                with self.subTest(file=name, text=missing):
+                    write_engine_texts(REBRAND.ENGINE_TEXTS, self.resources)
+                    (self.resources / name).write_bytes(pak(set(texts) - {missing}))
+                    with self.assertRaisesRegex(ValueError, "no longer has this text"):
+                        REBRAND.rebrand_engine_texts(self.resources)
+
+    def test_a_file_that_is_gone_stops_the_build(self):
+        (self.resources / "he.lproj/locale.pak").unlink()
+        with self.assertRaises(FileNotFoundError):
+            REBRAND.rebrand_engine_texts(self.resources)
+
+    def test_an_unknown_version_of_the_file_stops_the_build(self):
+        (self.resources / "en.lproj/locale.pak").write_bytes(b"\6" + pak(REBRAND.ENGLISH_TEXTS)[1:])
+        with self.assertRaisesRegex(ValueError, "Unknown version"):
+            REBRAND.rebrand_engine_texts(self.resources)
 
 
 if __name__ == "__main__":

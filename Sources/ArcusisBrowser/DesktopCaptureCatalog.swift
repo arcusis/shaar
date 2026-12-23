@@ -38,9 +38,9 @@ enum DesktopCaptureCatalog {
   ) -> [DesktopCaptureSource] {
     var seen: Set<String> = []
     return sources.filter {
-      guard DesktopCaptureSource.kind(forToken: $0.id) == $0.kind, request.allows($0.kind) else {
-        return false
-      }
+      guard DesktopCaptureSource.kind(forToken: $0.id) == $0.kind, request.allows($0.kind),
+        request.offersOwnTab || !$0.isRequestingTab
+      else { return false }
       return seen.insert($0.id).inserted
     }
   }
@@ -57,27 +57,43 @@ enum DesktopCaptureCatalog {
   }
 
   static func tabSources(
-    session: BrowserSession, profileID: UUID, requestingTabID: UUID
+    session: BrowserSession, profileID: UUID, requestingTabID: UUID,
+    isRunning: (UUID) -> Bool = { _ in true }
   ) -> [DesktopCaptureSource] {
     var requesting: [DesktopCaptureSource] = []
     var others: [DesktopCaptureSource] = []
     var seen: Set<UUID> = []
-    for space in session.spaces where space.profileID == profileID {
-      for tab in space.tabs
-      where NavigationInput.isWebURL(tab.url) && seen.insert(tab.id).inserted {
-        let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = title.isEmpty ? tab.url.host() ?? tab.url.absoluteString : title
-        let source = DesktopCaptureSource(
-          id: "tab:\(tab.id.uuidString):0", name: name, kind: .tab,
-          isRequestingTab: tab.id == requestingTabID)
-        if tab.id == requestingTabID {
-          requesting.append(source)
-        } else {
-          others.append(source)
-        }
+    let tabs = session.spaces.flatMap(\.tabs) + session.favoritePages.map(\.tab)
+    for tab in tabs
+    where session.profileID(forTabID: tab.id) == profileID && NavigationInput.isWebURL(tab.url)
+      && isRunning(tab.id) && seen.insert(tab.id).inserted
+    {
+      let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+      let name = title.isEmpty ? tab.url.host() ?? tab.url.absoluteString : title
+      let source = DesktopCaptureSource(
+        id: "tab:\(tab.id.uuidString):0", name: name, kind: .tab,
+        isRequestingTab: tab.id == requestingTabID)
+      if tab.id == requestingTabID {
+        requesting.append(source)
+      } else {
+        others.append(source)
       }
     }
     return requesting + others
+  }
+
+  /// The entries that open the picker of macOS stand after the asking tab and before all others.
+  static func withSystemChoices(
+    _ tabs: [DesktopCaptureSource]
+  ) -> [DesktopCaptureSource] {
+    let choices = [
+      DesktopCaptureSource(
+        id: DesktopCaptureSource.anyWindow, name: PanelsL10n.string("Window…"), kind: .window),
+      DesktopCaptureSource(
+        id: DesktopCaptureSource.anyScreen, name: PanelsL10n.string("Entire Screen…"),
+        kind: .display),
+    ]
+    return tabs.filter(\.isRequestingTab) + choices + tabs.filter { !$0.isRequestingTab }
   }
 
   static func listing(
@@ -99,5 +115,21 @@ enum DesktopCaptureCatalog {
       note: screenAccessFailed
         ? screenAccessNote : (screenEnumerationFailed ? screenEnumerationNote : nil),
       error: nil)
+  }
+}
+
+extension BrowserStore {
+  /// The tabs a page may share. A tab that sleeps or was not opened yet has nothing to show.
+  func tabsToShare(for request: DesktopCaptureRequest) -> [DesktopCaptureSource] {
+    let stores = [self, storeWithMoreTabs?()].compactMap { $0 }
+    return stores.flatMap { store in
+      DesktopCaptureCatalog.tabSources(
+        session: store.session, profileID: request.profileID, requestingTabID: request.tabID,
+        isRunning: store.hasRunningPage)
+    }
+  }
+
+  private func hasRunningPage(_ tabID: UUID) -> Bool {
+    !sleepingTabIDs.contains(tabID) && engine?.liveTabs.contains(tabID) != false
   }
 }

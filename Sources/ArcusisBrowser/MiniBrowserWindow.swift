@@ -71,6 +71,7 @@ final class MiniBrowserController {
           ? HTMLFullscreenWindowController(host: pageWindows.host) : HTMLFullscreenPresentation())
     }
     windowPresenceObservers = WindowPresenceObservers(window: window, engine: engine)
+    store.storeWithMoreTabs = { [weak self] in self?.target }
     engine.onClosed = { [weak self] _ in
       guard let self else { return }
       self.windowPresenceObservers?.stop()

@@ -670,6 +670,9 @@ static const uint32_t kShaarPageVisibilityOwnerABIMinor = 30;
 static const uint32_t kShaarHistoryClearABIMinor = 30;
 // Engines before ABI minor 30 clear the cache and site data without an answer.
 static const uint32_t kShaarDataClearingAnswerABIMinor = 30;
+// From ABI minor 32 the engine ends a question for the camera, the microphone or the screen
+// together with the document that asks, and takes the choice to share a tab's sound.
+static const uint32_t kShaarDocumentQuestionsABIMinor = 32;
 static const NSUInteger kShaarMaxUnhandledFileDropURLs = 64;
 
 NSArray<NSString *> *ARCUnhandledFileDropURLsFromPayload(
@@ -1194,6 +1197,9 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     request[@"profileID"] = profileID;
     request[@"tabID"] = tabID;
     request[@"windowID"] = windowID;
+    // The other website questions still belong to an address.
+    request[@"boundToDocument"] = @(
+        self.questionsAreBoundToDocuments && [kind isEqualToString:@"websiteMediaRequested"]);
     if (self.onWebsiteMediaRequest) {
       self.onWebsiteMediaRequest(request);
     } else {
@@ -3008,6 +3014,10 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
                                                         self.websitePermissionDecisionSupported)];
 }
 
+- (BOOL)questionsAreBoundToDocuments {
+  return _symbols.abi_minor && _symbols.abi_minor() >= kShaarDocumentQuestionsABIMinor;
+}
+
 - (BOOL)websiteMediaDeviceChoiceSupported {
   return _shaarMediaConsentAvailable && _symbols.abi_minor() >= kShaarMediaDeviceChoiceABIMinor;
 }
@@ -3076,6 +3086,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   request[@"profileID"] = profileID;
   request[@"tabID"] = tabID;
   request[@"windowID"] = windowID;
+  request[@"boundToDocument"] = @(self.questionsAreBoundToDocuments);
   if (self.onDesktopCaptureRequest) {
     self.onDesktopCaptureRequest(request);
   } else {
@@ -3250,15 +3261,22 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 - (void)resolveDesktopCaptureRequestID:(NSString *)requestID sourceID:(NSString *)sourceID {
+  [self resolveDesktopCaptureRequestID:requestID sourceID:sourceID sharesSound:NO];
+}
+
+- (void)resolveDesktopCaptureRequestID:(NSString *)requestID sourceID:(NSString *)sourceID
+                           sharesSound:(BOOL)sharesSound {
   if (!_shaarDesktopCaptureAvailable) return;
   NSString *tabID = _shaarCaptureRequests[requestID];
   if (!tabID) return;
   [_shaarCaptureRequests removeObjectForKey:requestID];
   NSString *token = sourceID ?: @"";
   NSString *decision = token.length ? @"approve" : @"cancel";
-  [self submitTabID:tabID operation:SHAAR_OP_MEDIA_CAPTURE_REPLY
-            payload:@{@"schemaVersion": @1, @"promptID": requestID,
-                      @"decision": decision, @"sourceToken": token}];
+  NSMutableDictionary *payload = [@{
+    @"schemaVersion": @1, @"promptID": requestID, @"decision": decision, @"sourceToken": token,
+  } mutableCopy];
+  if (self.questionsAreBoundToDocuments) payload[@"sound"] = @(sharesSound);
+  [self submitTabID:tabID operation:SHAAR_OP_MEDIA_CAPTURE_REPLY payload:payload];
 }
 
 - (BOOL)ignoredSaveOffersSupported {

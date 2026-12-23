@@ -7,6 +7,7 @@
 
 import plistlib
 import shutil
+import struct
 import sys
 from pathlib import Path
 
@@ -40,6 +41,25 @@ PLAIN_APERITIF_HELPERS = {
     "Chromium Helper (Aperitif).app",
     "Shaar Helper (Aperitif).app",
 }
+
+# Engine texts that name the browser. A window for passkeys shows them. The new text says Shaar.
+ENGLISH_TEXTS = (
+    "Chrome needs permission to use Bluetooth to connect to your device",
+    "Your Chrome profile",
+)
+HEBREW_TEXTS = (
+    "\u200fכדי להתחבר למכשיר, נדרשת ל-Chrome הרשאה להשתמש ב-Bluetooth",
+    "\u200fהפרופיל שלך ב-Chrome",
+)
+ENGINE_TEXTS = {
+    "en.lproj/locale.pak": ENGLISH_TEXTS,
+    "en_GB.lproj/locale.pak": ENGLISH_TEXTS,
+    "he.lproj/locale.pak": HEBREW_TEXTS,
+}
+PAK_VERSION = 5
+PAK_HEADER = struct.Struct("<IBxxxHH")
+PAK_ENTRY = struct.Struct("<HI")
+PAK_ALIAS_SIZE = 4
 
 
 def helper_display_name(name: str) -> str:
@@ -83,6 +103,48 @@ def current_version(framework: Path) -> Path:
     return versioned
 
 
+
+def pak_entries(raw: bytes) -> tuple[int, list[tuple[int, bytes]], bytes]:
+    """Encoding, resources and aliases of a Chromium pak file. An alias names the place of a resource."""
+    version, encoding, count, alias_count = PAK_HEADER.unpack_from(raw)
+    if version != PAK_VERSION:
+        raise ValueError(f"Unknown version of engine texts: {version}")
+    table_end = PAK_HEADER.size + (count + 1) * PAK_ENTRY.size
+    index = list(PAK_ENTRY.iter_unpack(raw[PAK_HEADER.size:table_end]))
+    entries = [(name, raw[start:end]) for (name, start), (_, end) in zip(index, index[1:])]
+    return encoding, entries, raw[table_end:table_end + alias_count * PAK_ALIAS_SIZE]
+
+
+def pak_bytes(encoding: int, entries: list[tuple[int, bytes]], aliases: bytes) -> bytes:
+    header = PAK_HEADER.pack(PAK_VERSION, encoding, len(entries), len(aliases) // PAK_ALIAS_SIZE)
+    offset = len(header) + (len(entries) + 1) * PAK_ENTRY.size + len(aliases)
+    index = b""
+    for name, data in [*entries, (0, b"")]:
+        index += PAK_ENTRY.pack(name, offset)
+        offset += len(data)
+    return header + index + aliases + b"".join(data for _, data in entries)
+
+
+def rebranded_texts(raw: bytes, texts: tuple[str, ...]) -> bytes:
+    """The pak file with Shaar in each of the texts. A text that is not there stops the build."""
+    encoding, entries, aliases = pak_entries(raw)
+    for text in texts:
+        places = [place for place, (_, data) in enumerate(entries) if data == text.encode()]
+        if not places:
+            raise ValueError(f"The engine no longer has this text: {text}")
+        for place in places:
+            entries[place] = (entries[place][0], text.replace("Chrome", "Shaar").encode())
+    return pak_bytes(encoding, entries, aliases)
+
+
+def rebrand_engine_texts(resources: Path) -> None:
+    for name, texts in ENGINE_TEXTS.items():
+        path = resources / name
+        if path.parent.is_symlink() or path.is_symlink():
+            raise ValueError(f"Engine texts must not be a symlink: {path}")
+        path.write_bytes(rebranded_texts(path.read_bytes(), texts))
+
+
 def rebrand(framework: Path) -> None:
     versioned = current_version(framework)
     helpers = versioned / "Helpers"
@@ -100,6 +162,7 @@ def rebrand(framework: Path) -> None:
     if any((helpers / name).is_symlink() or not (helpers / name).is_dir() for name in expected_helpers):
         raise ValueError("Chromium helper bundles must be real directories")
     set_identity(versioned / "Resources/Info.plist", FRAMEWORK_ID, "Shaar Engine")
+    rebrand_engine_texts(versioned / "Resources")
     notices = versioned / "Resources/ThirdPartyNotices"
     notices.mkdir(exist_ok=True)
     for name in ("cocoa-display-LICENSE", "cocoa-display-NOTICE"):

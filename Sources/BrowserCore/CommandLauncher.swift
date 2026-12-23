@@ -198,8 +198,10 @@ public enum CommandLauncher {
       ($0.visitCount, $0.lastVisit) > ($1.visitCount, $1.lastVisit)
     }
     for entry in history
-    where entry.profileID == profileID && !open.contains(CommandText.pageKey(entry.address)) {
-      guard top.admits(entry), entry.destination != nil else { continue }
+    where entry.profileID == profileID {
+      guard top.admits(entry), !open.contains(CommandText.pageKey(entry.address)),
+        entry.destination != nil
+      else { continue }
       top.insert(entry)
     }
     return top.items.map {
@@ -249,13 +251,17 @@ public enum CommandLauncher {
     let orderedSpaces = session.spaces.sorted {
       $0.id == session.selectedSpaceID && $1.id != session.selectedSpaceID
     }
-    let tabs = orderedSpaces.lazy.flatMap { space in
-      space.orderedTabs.lazy
-        .filter { tabMatches($0, query: query, in: space) }
-        .map { tab in
-          CommandResult.tab(
-            tab, space: space.id, subtitle: tabSubtitle(tab, in: space, session: session))
-        }
+    var tabs: [CommandResult] = []
+    for space in orderedSpaces where tabs.count < filteredLimit {
+      let folders = Set(
+        space.folders.filter { folderMatches($0, query: query, in: space) }.map(\.id))
+      tabs += space.orderedTabs.firstMatches(filteredLimit - tabs.count) { tab in
+        CommandText.matches(query, CommandFields.tab(tab))
+          || tab.folderID.map(folders.contains) == true
+      }.map { tab in
+        CommandResult.tab(
+          tab, space: space.id, subtitle: tabSubtitle(tab, in: space, session: session))
+      }
     }
     let closed = session.recentlyClosedTabs(in: session.selectedSpaceID)
       .filter { CommandText.matches(query, CommandFields.closedTab($0)) }
@@ -264,7 +270,7 @@ public enum CommandLauncher {
     return [
       CommandSection(
         id: "tabs", title: BrowserLocalization.string("Open Tabs"),
-        results: Array(tabs.prefix(filteredLimit))),
+        results: tabs),
       CommandSection(
         id: "favorites", title: BrowserLocalization.string("Favorites"),
         results: Array(favoriteResults(matching: query, in: session).prefix(filteredLimit))),
@@ -278,30 +284,28 @@ public enum CommandLauncher {
     for query: String, in session: BrowserSession, sources: CommandSources
   ) -> CommandSection {
     let profileID = session.selectedSpace.profileID
-    let results = sources.history.lazy
-      .filter {
+    let results = sources.history
+      .firstMatches(filteredLimit) {
         $0.profileID == profileID && CommandText.matches(query, CommandFields.history($0))
           && $0.destination != nil
       }
-      .prefix(filteredLimit)
       .map { CommandResult.history($0, subtitle: CommandText.domain(of: $0.destination)) }
     return CommandSection(
-      id: "history", title: BrowserLocalization.string("History"), results: Array(results))
+      id: "history", title: BrowserLocalization.string("History"), results: results)
   }
 
   static func bookmarkSection(
     for query: String, in session: BrowserSession, sources: CommandSources
   ) -> CommandSection {
     let profileID = session.selectedSpace.profileID
-    let results = sources.bookmarks.lazy
-      .filter {
+    let results = sources.bookmarks
+      .firstMatches(filteredLimit) {
         $0.profileID == profileID && CommandText.matches(query, CommandFields.bookmark($0))
           && $0.destination != nil
       }
-      .prefix(filteredLimit)
       .map { CommandResult.bookmark($0, subtitle: CommandText.domain(of: $0.destination)) }
     return CommandSection(
-      id: "bookmarks", title: BrowserLocalization.string("Bookmarks"), results: Array(results))
+      id: "bookmarks", title: BrowserLocalization.string("Bookmarks"), results: results)
   }
 
   static func actionSection(for query: String, sources: CommandSources, limit: Int?)
@@ -343,10 +347,10 @@ public enum CommandLauncher {
     return space.id == session.selectedSpaceID ? domain : "\(space.name) · \(domain)"
   }
 
-  private static func tabMatches(_ tab: BrowserTab, query: String, in space: BrowserSpace) -> Bool {
-    if CommandText.matches(query, CommandFields.tab(tab)) { return true }
-    guard let folderID = tab.folderID else { return false }
-    let path = space.folderPath(to: folderID).reversed().map(\.name).joined(separator: " / ")
+  private static func folderMatches(
+    _ folder: BrowserFolder, query: String, in space: BrowserSpace
+  ) -> Bool {
+    let path = space.folderPath(to: folder.id).reversed().map(\.name).joined(separator: " / ")
     return CommandText.matches(query, path)
   }
 }

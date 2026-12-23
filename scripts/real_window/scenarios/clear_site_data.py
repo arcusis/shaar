@@ -26,6 +26,7 @@ from desktop import wait_until
 from evidence import Evidence
 from scenarios.clear_history import close_every_tab
 from scenarios.session import close_settings, find, nodes, open_settings, press, press_in_settings, text_of
+from site_controls import click_entry, open_panel
 from site_server import Handler, listed
 from steps import Case, run_cases, with_new_profile
 from tabs import check_addresses, open_page, quit_app, tab_count
@@ -37,7 +38,6 @@ WEEK = 604800
 CLEARED = {"Clear Cache": "Cache cleared.", "Clear Site Data": "Site data cleared."}
 FAILURES = ("Could not", "Shaar could not")
 ANSWER_LIMIT = 75  # Seconds. The app itself gives up after 60.
-SITE_CONTROLS = "Show site controls for this page"
 CLEAR_COOKIES = "Delete the cookies this page uses, then reload"
 CLEAR_ALL_SITE_DATA = "Delete cookies and stored data for this site in this profile"
 
@@ -165,8 +165,8 @@ def page_open(case: Case) -> None:
 
 def clear_in_site_controls(case: Case, action: str) -> None:
     """Runs the action for the page in front. The panel closes on success and stays open with a text otherwise."""
-    case.browser.click_control(SITE_CONTROLS)
-    press(case.browser, action, "AXButton")
+    open_panel(case)
+    click_entry(case, action)
     closed = bool(wait_until(lambda: not case.browser.element(action), 20, 0.5))
     case.look("site-controls")
     said = [text for text in map(text_of, nodes(case.browser)) if text.startswith(FAILURES)]

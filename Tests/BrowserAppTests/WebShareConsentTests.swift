@@ -200,6 +200,7 @@ struct WebShareConsentTests {
     store.resolveWebShare(waiting.id, outcome: .shared)
     #expect(outcomes == [.shared, .cancelled])
     #expect(store.sheet?.id == queued.sheetID)
+    store.sheet = nil
     store.sheetDidDismiss()
     #expect(outcomes == [.shared, .cancelled, .cancelled])
     #expect(store.sheet == nil)

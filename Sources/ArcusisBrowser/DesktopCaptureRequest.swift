@@ -13,6 +13,12 @@ struct DesktopCaptureRequest: Identifiable, Equatable {
   let requestingOrigin: URL
   let frameID: String
   let allowedKinds: Set<DesktopCaptureSource.Kind>
+  /// The engine ends this question together with the document that asks (from ABI minor 32).
+  let isBoundToDocument: Bool
+  /// macOS shows the windows and screens, and Shaar only the tabs.
+  let usesSystemPicker: Bool
+  let wantsSound: Bool
+  let offersOwnTab: Bool
 
   init?(payload: [String: Any]) {
     guard let id = payload["id"] as? String,
@@ -40,6 +46,10 @@ struct DesktopCaptureRequest: Identifiable, Equatable {
     self.requestingOrigin = requestingOrigin
     self.frameID = frameID
     self.allowedKinds = allowedKinds
+    isBoundToDocument = payload["boundToDocument"] as? Bool ?? false
+    usesSystemPicker = payload["systemPicker"] as? Bool ?? false
+    wantsSound = payload["wantsSound"] as? Bool ?? false
+    offersOwnTab = payload["ownTab"] as? String != "excluded"
   }
 
   func allows(_ kind: DesktopCaptureSource.Kind) -> Bool {
@@ -79,9 +89,15 @@ struct DesktopCaptureRequest: Identifiable, Equatable {
   ) -> Bool {
     session.selectedSpace.profileID == profileID
       && session.selectedPage?.tab.id == tabID
-      && session.selectedPage?.tab.url == pageURL
+      && (isBoundToDocument || session.selectedPage?.tab.url == pageURL)
       && session.profileID(forTabID: tabID) == profileID
       && (frameID == nil || self.frameID == frameID)
       && (origin == nil || requestingOrigin == origin)
+  }
+
+  /// Whether the question can still be answered, now or when its tab is in front again.
+  func stays(in session: BrowserSession) -> Bool {
+    guard isBoundToDocument else { return matches(session) }
+    return session.profileID(forTabID: tabID) == profileID
   }
 }

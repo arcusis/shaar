@@ -166,7 +166,7 @@ final class PlatformPromptProbe {
       return
     }
     checks["sheetPresented"] = true
-    store.onDesktopCaptureDecision = { [weak self] id, sourceID in
+    store.onDesktopCaptureDecision = { [weak self] id, sourceID, _ in
       self?.decisions[id] = sourceID ?? "cancel"
     }
     Task { await self.finishPresented(request) }

@@ -9,7 +9,6 @@ struct WebsitePermissionConsent: View {
   static let headingTraits: AccessibilityTraits = .isHeader
   let store: BrowserStore
   let request: WebsitePermissionRequest
-  @Environment(\.dismiss) private var dismiss
   @State private var pickedDevices: MediaDeviceChoice
   @State private var pickedKinds: Set<MediaCaptureKind> = []
 
@@ -99,10 +98,10 @@ struct WebsitePermissionConsent: View {
     formatter.locale = PanelsL10n.formattingLocale()
     return formatter.string(from: values) ?? values.joined(separator: ", ")
   }
-  private func resolve(_ decision: WebsitePermissionDecision) {
+  func resolve(_ decision: WebsitePermissionDecision) {
+    guard decision == .dismiss || store.consentTakesYes else { return }
     store.resolveWebsitePermission(
       request, decision: decision, pickedDevices: pickedDevices, pickedKinds: pickedKinds)
-    dismiss()
   }
 }
 

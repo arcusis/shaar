@@ -7,6 +7,7 @@ import json
 import os
 import plistlib
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -16,7 +17,12 @@ from pathlib import Path
 
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "Tests/ShaarEngineSourceBuildTests"))
+
+from engine_texts_fixture import write_engine_texts  # noqa: E402
+
 SCRIPT = REPO / "scripts" / "bundle-app.sh"
+REBRAND = REPO / "scripts" / "rebrand-engine-framework.py"
 RELEASE_CONFIG = REPO / "scripts" / "release-config.sh"
 FEED_SPEC = importlib.util.spec_from_file_location("release_feed", REPO / "scripts" / "release_feed.py")
 release_feed = importlib.util.module_from_spec(FEED_SPEC)
@@ -47,7 +53,7 @@ class BundleAppTests(unittest.TestCase):
             shutil.copy2(REPO / "scripts" / name, self.root / "scripts" / name)
         shutil.copy2(REPO / "scripts" / "stage-browser-resources.py", self.root / "scripts")
         shutil.copy2(REPO / "scripts" / "fetch-framework-devtools.py", self.root / "scripts")
-        shutil.copy2(REPO / "scripts" / "rebrand-engine-framework.py", self.root / "scripts")
+        shutil.copy2(REBRAND, self.root / "scripts")
         shutil.copytree(REPO / "ThirdParty" / "PublicSuffix", self.root / "ThirdParty" / "PublicSuffix")
         shutil.copytree(REPO / "ThirdParty" / "FrameworkDevTools", self.root / "ThirdParty" / "FrameworkDevTools")
         shutil.copytree(REPO / "ThirdParty" / "ChromiumEngine" / "notices",
@@ -112,6 +118,7 @@ class BundleAppTests(unittest.TestCase):
         resources = self.framework / "Versions" / "Current" / "Resources"
         resources.mkdir()
         (resources / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "legacy.framework"}))
+        write_engine_texts(runpy.run_path(str(REBRAND))["ENGINE_TEXTS"], resources)
         for name in (
             "Chromium Helper.app", "Chromium Helper (GPU).app",
             "Chromium Helper (Renderer).app", "Chromium Helper (Alerts).app",

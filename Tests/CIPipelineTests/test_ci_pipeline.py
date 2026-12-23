@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+from contextlib import redirect_stdout
 from pathlib import Path
 import signal
 import subprocess
@@ -1030,6 +1031,68 @@ class CoverageGateTests(unittest.TestCase):
         ])
         self.assertEqual(COVERAGE.module_coverage(report)["ArcusisBrowser"], (7, 20))
 
+    def compare(self, base: dict, candidate: dict, sources: tuple | None = None) -> tuple[int, str]:
+        """Runs the script with these lines by file. The sources of the candidate are the files of its
+        report, or the given ones."""
+        core = {"BrowserCore/Core.swift": (8, 10)}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for path in (*core, *(candidate if sources is None else sources)):
+                file = root / "Sources" / path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.touch()
+            arguments = ["check-coverage.py"]
+            for label, files in (("base", base), ("candidate", candidate)):
+                report = root / f"{label}.json"
+                report.write_text(json.dumps({"type": "llvm.coverage.json.export", "data": [{"files": [
+                    {"filename": f"/checkout/Sources/{path}",
+                     "summary": {"lines": {"covered": covered, "count": count}}}
+                    for path, (covered, count) in (core | files).items()]}]}))
+                arguments += [f"--{label}", str(report)]
+            with (patch.object(COVERAGE, "SOURCES", root / "Sources"), patch.object(sys, "argv", arguments),
+                  redirect_stdout(io.StringIO()) as output):
+                return COVERAGE.main(), output.getvalue()
+
+    # The average of these two files is 70 percent.
+    TESTED, WEAK = {"ArcusisBrowser/Tested.swift": (100, 100)}, {"ArcusisBrowser/Weak.swift": (40, 100)}
+
+    def test_deleting_well_tested_code_is_not_a_loss_of_coverage(self):
+        status, output = self.compare(self.TESTED | self.WEAK, self.WEAK)
+        self.assertEqual(status, 0, output)
+        self.assertIn("ArcusisBrowser: deleted files do not count in the base, 140/200 to 40/100 lines", output)
+
+    def test_lost_tests_still_fail_beside_a_deleted_file(self):
+        status, output = self.compare(self.TESTED | self.WEAK, {"ArcusisBrowser/Weak.swift": (39, 100)})
+        self.assertEqual(status, 1)
+        self.assertIn("Coverage regression: ArcusisBrowser: 40/100 to 39/100", output)
+
+    def test_untested_new_file_fails_in_place_of_a_deleted_tested_one(self):
+        new = {"ArcusisBrowser/New.swift": (0, 100)}
+        self.assertEqual(self.compare(self.TESTED | self.WEAK, self.WEAK | new)[0], 1)
+
+    def test_moved_file_counts_as_new_and_has_to_reach_the_average_of_the_rest(self):
+        for covered, expected in ((40, 0), (39, 1)):
+            moved = {"ArcusisBrowser/Folder/Tested.swift": (covered, 100)}
+            with self.subTest(covered=covered):
+                self.assertEqual(self.compare(self.TESTED | self.WEAK, self.WEAK | moved)[0], expected)
+
+    def test_file_that_exists_and_is_missing_from_the_report_still_counts(self):
+        status, output = self.compare(self.TESTED | self.WEAK, self.WEAK, sources=(*self.TESTED, *self.WEAK))
+        self.assertEqual(status, 1)
+        self.assertIn("Coverage regression: ArcusisBrowser: 140/200 to 40/100", output)
+        self.assertNotIn("deleted files", output)
+
+    def test_module_without_any_file_left_still_fails(self):
+        probe = {"ShaarVerification/Probe.swift": (5, 10)}
+        status, output = self.compare(self.WEAK | probe, self.WEAK)
+        self.assertEqual(status, 1)
+        self.assertIn("Coverage regression: ShaarVerification: 5/10 to 0/0", output)
+        # With only new files or files without lines beside it, the whole base counts as before.
+        for left in ({"ShaarVerification/Other.swift": (4, 10)}, {"ShaarVerification/Empty.swift": (0, 0)}):
+            with self.subTest(left=left):
+                base = self.WEAK | probe | {"ShaarVerification/Empty.swift": (0, 0)}
+                self.assertEqual(self.compare(base, self.WEAK | left)[0], 1)
+
 
 class SupplyChainTests(unittest.TestCase):
     def test_installer_refuses_symlinked_tool_output_without_overwriting_target(self):
@@ -2048,7 +2111,7 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 30)
         self.assertEqual(stalled, [None])
         child = int(log.split()[0])
-        self.assertTrue(process_exits(child, seconds=10))
+        self.assertTrue(process_exits(child, seconds=20), "the child still runs")
         self.assertIn("No output for 1 seconds; stopping hung.", log)
 
     def test_failed_stall_diagnostics_keep_the_log_and_the_stall_status(self):

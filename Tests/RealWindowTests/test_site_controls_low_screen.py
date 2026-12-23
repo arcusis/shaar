@@ -1,0 +1,165 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""How the real-window test judges the panel of the site controls. The app itself runs only in CI."""
+
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts/real_window"))
+from browser import BrowserError
+import evidence
+from scenarios import clear_site_data, site_controls_low_screen as scenario
+import site_controls
+import steps
+
+SITE = "localhost:49227"
+RESTART = "Reload this page in a new renderer process"
+SCREEN = {"x": 0, "y": 31, "width": 1024, "height": 674}
+BUTTON = {"x": 958, "y": 33, "width": 28, "height": 28}
+CONTENTS = 775  # From the name of the site to the last entry.
+
+
+class App:
+    """The panel on a hosted Mac. The measured one of 0.3.4 cuts off its contents at both ends."""
+
+    def __init__(self, top, height, name, end, answers=True, scrolls=False):
+        self.frame = {"x": 612, "y": top, "width": 346, "height": height}
+        self.name, self.end, self.answers, self.scrolls = name, end, answers, scrolls
+        self.offset, self.opened, self.clicks = 0, False, []
+
+    def tree(self, pid):
+        last = self.name + CONTENTS - 16 - self.offset
+        title = {"role": "AXHeading", "label": SITE, "frame": self.row(self.name)}
+        entries = [{"role": "AXButton", "identifier": scenario.LAST_ENTRY, "frame": self.row(last)},
+                   {"role": "AXButton", "label": clear_site_data.CLEAR_ALL_SITE_DATA, "frame": self.row(last - 91)},
+                   {"role": "AXButton", "label": RESTART, "frame": self.row(last - 60)}]
+        if self.scrolls:
+            top = self.name + 40
+            area = {"x": 625, "y": top, "width": 320, "height": self.frame["y"] + self.frame["height"] - 13 - top}
+            entries = [{"role": "AXScrollArea", "frame": area, "children": entries}]
+        return {"children": [{"role": "AXPopover", "frame": self.frame, "children": [title, *entries]}]}
+
+    @staticmethod
+    def row(y):
+        return {"x": 641, "y": y, "width": 288, "height": 16}
+
+    def scroll(self, x, y, pixels):
+        self.offset = min(self.end, max(0, self.offset - pixels))
+
+    def click(self, x, y):
+        self.clicks.append((x, y))
+        self.opened = self.answers
+
+    def visible_area(self):
+        return SCREEN
+
+
+def old_panel():
+    return App(top=31, height=679, name=-16, end=0)
+
+
+def new_panel(answers=True):
+    return App(top=61, height=646, name=90, end=190, answers=answers, scrolls=True)
+
+
+class SiteControlsLowScreenTests(unittest.TestCase):
+    def setUp(self):
+        for module in (scenario, site_controls):
+            for name, value in {"time": mock.Mock(), "wait_until": lambda condition, *_: condition()}.items():
+                self.replace(module, name, value)
+        self.replace(steps.Case, "look", mock.Mock())
+
+    def replace(self, target, name, value):
+        patch = mock.patch.object(target, name, value)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def results(self, app):
+        browser = mock.Mock(desktop=app, pid=1)
+        browser.site.origin = f"http://{SITE}"
+        browser.control.return_value = {"frame": BUTTON}
+        browser.element.side_effect = lambda text: app.opened
+        with tempfile.TemporaryDirectory() as directory, mock.patch("builtins.print"):
+            record = evidence.Evidence(Path(directory))
+            scenario.reach_the_last_entry(steps.Case(browser, record, "case"))
+        return {check.name: check.status for check in record.checks}
+
+    def test_the_panel_of_0_3_4_loses_both_ends(self):
+        app = old_panel()
+        self.assertEqual(self.results(app), {
+            "the whole panel is on the screen": evidence.PASS,
+            "the name of the site is in the panel": evidence.FAIL,
+            "the name of the site stays in its place": evidence.PASS,
+            "the wheel brings the last entry into the panel": evidence.FAIL,
+        })
+        self.assertEqual(app.clicks, [], "The Dock lies there")
+
+    def test_a_panel_that_scrolls_passes(self):
+        results = self.results(new_panel())
+        self.assertEqual(len(results), 5)
+        self.assertEqual(set(results.values()), {evidence.PASS})
+
+    def test_a_click_without_an_effect_fails(self):
+        results = self.results(new_panel(answers=False))
+        self.assertEqual(results["a click on the last entry opens the inspector"], evidence.FAIL)
+
+    def test_a_panel_that_reaches_over_the_screen_fails(self):
+        app = new_panel()
+        app.frame["height"] = 700
+        self.assertEqual(self.results(app)["the whole panel is on the screen"], evidence.FAIL)
+
+    def test_a_high_screen_is_no_pass(self):
+        app = App(top=61, height=900, name=90, end=0)
+        self.assertEqual(self.results(app), {"the panel is lower than its contents": evidence.NOT_TESTED})
+
+    def click(self, app, text):
+        site_controls.click_entry(steps.Case(mock.Mock(desktop=app, pid=1), mock.Mock(), "case"), text)
+
+    def test_an_entry_out_of_view_is_scrolled_to_before_the_click(self):
+        for text in (clear_site_data.CLEAR_ALL_SITE_DATA, RESTART, scenario.LAST_ENTRY):
+            with self.subTest(text=text):
+                app = new_panel()
+                self.click(app, text)
+                (place,) = app.clicks
+                self.assertGreater(app.offset, 0)
+                self.assertTrue(130 < place[1] < 694, place)
+
+    def test_an_entry_above_the_view_is_reached_too(self):
+        app = App(top=561, height=140, name=580, end=660, scrolls=True)
+        app.offset = 660
+        self.click(app, clear_site_data.CLEAR_ALL_SITE_DATA)
+        self.assertTrue(620 < app.clicks[0][1] < 688, app.clicks)
+
+    def test_an_entry_that_0_3_4_cuts_off_in_part_is_clicked_where_it_shows(self):
+        app = old_panel()
+        self.click(app, RESTART)
+        self.assertEqual(app.clicks, [(785, 690)])
+
+    def test_an_entry_that_never_comes_into_view_is_not_clicked(self):
+        app = old_panel()
+        with self.assertRaises(BrowserError):
+            self.click(app, scenario.LAST_ENTRY)
+        self.assertEqual(app.clicks, [])
+
+    def test_the_texts_are_those_of_the_app(self):
+        def text(table, key, language):
+            strings = json.loads((ROOT / f"Sources/BrowserCore/Resources/{table}.xcstrings").read_text())["strings"]
+            return strings[key]["localizations"][language]["stringUnit"]["value"]
+
+        self.assertEqual(text("Shell", "Show site controls for this page", "he"), scenario.HEBREW_BUTTON)
+        self.assertEqual(text("Shell", scenario.RELOAD, "en"), scenario.RELOAD)
+        for label in (clear_site_data.CLEAR_COOKIES, clear_site_data.CLEAR_ALL_SITE_DATA):
+            self.assertEqual(text("Shell", label, "en"), label)
+        for language, label in scenario.CLOSE_INSPECTOR.items():
+            self.assertEqual(text("Inspector", "Close Inspector", language), label)
+
+
+if __name__ == "__main__":
+    unittest.main()

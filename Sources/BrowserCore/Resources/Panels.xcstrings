@@ -49,6 +49,26 @@
         }
       }
     },
+    "Entire Screen…": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כל המסך…"
+          }
+        }
+      }
+    },
+    "Share the tab’s sound": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לשתף גם את הצליל של הלשונית"
+          }
+        }
+      }
+    },
     "Sign in to %@": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Sign in to %@" } },
@@ -2433,6 +2453,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "אתר"
+          }
+        }
+      }
+    },
+    "Window…": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "חלון…"
           }
         }
       }

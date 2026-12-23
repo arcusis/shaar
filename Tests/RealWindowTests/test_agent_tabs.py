@@ -81,7 +81,37 @@ class AgentTabsTests(unittest.TestCase):
                 self.case.browser.large_windows.return_value = [{"id": number} for number in order]
                 scenario.check_window_in_use(self.case, 1, "it")
                 self.assertEqual(self.results(), {"it does not come to the front": expected,
-                                                  "it leaves the keyboard where it is": "pass"})
+                                                  "it leaves the keyboard where it is": expected})
+
+    def test_a_window_opened_during_fullscreen_has_to_wait_and_to_come(self):
+        screen = {"x": 0, "y": 0, "width": 10, "height": 10}
+        self.case.browser.window.return_value = {"id": 1, "frame": screen}
+        self.case.browser.address_field_opens.return_value = True
+        self.case.desktop.screen = mock.Mock(return_value=screen)
+        waits = "a window that an agent opens during fullscreen does not come to the front"
+        comes = "the new window is there after fullscreen"
+        for during, after, size, wrong in (
+                ([1], [1, 2], [10, 10], set()), ([1], [1], [10, 10], {comes}),
+                ([1], [1, 2], [0, 0], {"the agent can use its page meanwhile"}),
+                ([2], [1, 2], [10, 10], {waits, waits.replace("does not come to the front",
+                                                              "leaves the keyboard where it is")})):
+            with (self.subTest(during=during, after=after, size=size),
+                  mock.patch.object(scenario, "check_still_in_front"),
+                  mock.patch.object(scenario, "wait_until", side_effect=lambda condition, *_: condition())):
+                self.case.evidence.checks.clear()
+                self.tool.value.return_value = size
+                self.case.browser.large_windows.side_effect = [
+                    [{"id": number} for number in ids] for ids in (during, after, after)]
+                scenario.fullscreen(self.case)
+                self.assertEqual({name for name, status in self.results().items() if status != "pass"}, wrong)
+
+    def test_the_menu_of_a_favorite_opens_on_its_tile(self):
+        tile = {"label": scenario.FAVORITE_TILE, "frame": {"x": 10, "y": 60, "width": 180, "height": 40}}
+        self.case.browser.element.side_effect = lambda text: tile if text == tile["label"] else None
+        self.tool.reply.return_value = STOPPED
+        scenario.favorite(self.case)
+        self.case.desktop.right_click.assert_called_once_with(100, 80)
+        self.assertEqual(set(self.results().values()), {"pass"})
 
     def test_a_question_over_the_window_in_use_fails(self):
         self.tool.value.side_effect = lambda _, script: [10, 10] if "Rect" in script else 2

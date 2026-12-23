@@ -28,6 +28,7 @@ from tabs import CLOSE_BUTTON, ROW, quit_app, row
 FRONT, BEHIND = "front", "behind"
 COLOURS = {FRONT: (224, 96, 16), BEHIND: (214, 232, 214)}  # Of titled.html and agent.html.
 SIGN = "is using this tab"
+FAVORITE_TILE = "Favorite pages"  # It does not name its page.
 STOP, ALLOW = "Stop AI in this tab", "Let AI use this tab again"
 SIZE = "[innerWidth, innerHeight]"
 WAIT_SECONDS = 4
@@ -196,7 +197,7 @@ def favorite(case: Case) -> None:
     choose_in_menu(case, BEHIND, "Add to Favorites")
     tab = tool.tab(BEHIND)
     tool.value(tab, "1")
-    tile = next((node for node in case.browser.elements("") if f"name={BEHIND}" in node.get("label", "")), None)
+    tile = wait_until(lambda: case.browser.element(FAVORITE_TILE), 5)
     if not case.check("the favorite is in the sidebar", tile):
         return
     case.desktop.right_click(*center(tile["frame"]))
@@ -222,8 +223,9 @@ def is_selected(tool: AgentTool, tab: str) -> bool:
 def check_window_in_use(case: Case, window: int, name: str) -> None:
     """The new window is there, and the user goes on in the old one."""
     listed = [item["id"] for item in case.browser.large_windows()]
-    case.check(f"{name} does not come to the front", listed[:1] == [window], listed)
-    case.check(f"{name} leaves the keyboard where it is", case.browser.address_field_opens())
+    in_front = case.check(f"{name} does not come to the front", listed[:1] == [window], listed)
+    # A window that came to the front has an address field too.
+    case.check(f"{name} leaves the keyboard where it is", in_front and case.browser.address_field_opens())
 
 
 def opens_behind(case: Case) -> None:
@@ -354,9 +356,19 @@ def fullscreen(case: Case) -> None:
         case.look("window-in-fullscreen")
         check_window_in_use(case, window, "a window that an agent opens during fullscreen")
         check_still_in_front(case, "the user still sees the fullscreen window")
+        second = tool.tab("second")
+        size = tool.value(second, SIZE)
+        case.check("the agent can use its page meanwhile", min(size) > 0, size)
+        tool.value(second, "setTimeout(() => alert('Unseen'), 0), 1")
+        check_still_in_front(case, "a message of that page leaves the user in fullscreen")
+        tool.ask("dialog", "--tab", second, "accept")
     finally:
         case.desktop.key("f", "cmd+ctrl")
         time.sleep(2)
+    shown = wait_until(lambda: len(case.browser.large_windows()) == 2, 8)
+    case.look("after-fullscreen")
+    case.check("the new window is there after fullscreen", shown)
+    check_window_in_use(case, window, "the window that waited for the end of fullscreen")
 
 
 def sleeping(case: Case) -> None:

@@ -33,6 +33,8 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
 - `popup_blank_repeats`: one scenario with 100 popups
 - `panel_click_rounds`: a measurement that runs only when it is named
+- `many_tabs`: one scenario, because it waits until a tab goes to sleep
+- `profile_start`: a measurement that runs only when it is named
 
 Each shard installs the app into `/Applications`, then `scripts/real_window/run.py` runs its scenarios. Each scenario starts with a reset loopback server, a deleted profile and the first-run window. After the macOS jobs finish, an Ubuntu `verify` job (`scripts/real_window/verify_shards.py`) downloads all shard artifacts and checks merged completeness across every build.
 
@@ -51,9 +53,9 @@ The candidate can have another engine than the branch pins, for example in a pul
 
 Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.py` names that engine. A run of all scenarios leaves them out, and says so in a notice, until `ThirdParty/ChromiumEngine/pin.json` pins it. From then on they run without another change. A scenario that you name, or that a pull request changes alone, always runs, and a release run leaves out none. Before you pin the engine, run them against the last release and add what it fails to `builds.json`.
 
-`ONLY_BY_NAME` in `select_runs.py` names the scenarios that measure how often something rare happens. No run of all scenarios has them, also no release run.
+`ONLY_BY_NAME` in `select_runs.py` names the scenarios that only measure. No run of all scenarios has them, also no release run.
 
-A full run of both builds has 56 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
+A full run of both builds has 58 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
 
 The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions.
 
@@ -81,6 +83,12 @@ Reading the accessibility tree switches on Chromium's accessibility mode, as a s
 3. Use `browser.open`, `browser.click_page` and `browser.click_control` to act, and `check` of a `steps.Case` to record a result. Take a screenshot before, during and after.
 4. Add a control: the same steps in a case where the bug cannot happen. It shows that the check can pass.
 5. Use `not_tested` when the runner or a public site stops the test. It is never counted as a pass.
+
+## Many tabs and the start with many profiles
+
+`many_tabs` starts from a saved session of 10 profiles, 30 Spaces and 3,000 tabs, or of a few tabs that were never opened. What the test pages report tells which of them load. For the kill, 20 kept-alive pages (`busy.html`) load themselves again every second and carry the time in their title, so the saved file says how old it is. A worker keeps their time, because the timers of hidden pages wait for each other and would give the app a pause to save in. When there was a pause anyway, the check is not tested.
+
+`profile_start` compares starts with 10 profiles and with one, with the same 3,000 tabs: the time until the window is there, until Command-L opens the address field and until the page has loaded, and the memory of all processes of the app after 10, 30 and 60 seconds. Memory is the physical footprint, as in Activity Monitor. The profiles have no extensions, so real ones cost more. Run both with `-f scenarios=many_tabs,profile_start`.
 
 ## Which bugs the scenarios cover
 
@@ -127,6 +135,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `certificate_choice` | none yet | A site asks for a certificate. The choice is a window that never comes on the screen, and the page waits. With nothing to choose the page loads. Once the choice is shown, the test chooses in one case and cancels in the other, and the site notes what it received. The pictures `choice` have to show the whole long name of the site. |
 | `muted_tabs` | #4155 | A tab that the user muted must stay silent after another page, Restart Page, a move to another window and sleep. Through engine 71 it is heard again after a page of another site and after sleep, and the player offers Mute again. Not measured yet: Restart Page and the move. macOS is asked which programs send sound, so nobody has to listen. Pointing at Mute in the player opens the volume below it, and the button moves 20 points up, away from the pointer. The test follows it and keeps both places. |
 | `call_with_sharing` | – | A page that changes its address during a call, or asks some seconds after the click, is refused. Needs the next engine. The buttons of the picker of macOS are not in the accessibility tree: the test chooses a window by a click on it, and "Share Entire Screen" by its place, after a look at its colour. The log of macOS (`tccd`) shows whether the app asked for access to the screen; a missing question shows nothing, because macOS asks only once. |
+| `many_tabs` | none yet | Not measured yet. Expected: closing many tabs opens pages that close right after, and a kill while pages load without a pause loses all changes since the last pause. 0.3.4 is also slower with many tabs, which this scenario does not measure. |
 | `departures`, `space_that_closes`, `pip_return_cases`, `floating_video_cases` | #4039 | After some returns the floating video stays open. This is rare. The video floats behind a sheet and when only Finder is active, and does not float for a mini window. |
 | `video_space_order` | #4111 | The floating video is never drawn on another app's fullscreen Space. When that Space exists before the video opens, the controls are missing too. |
 | `loop_restart` | #4135 | On another Space the floating video is never drawn (#4111). No video opened in 5 of 80 rounds. The candidate with engine 70 failed in 2 of 80. |

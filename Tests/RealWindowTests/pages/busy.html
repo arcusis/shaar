@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<!-- Loads itself again every second, also behind another tab. Its title says when it did. A worker keeps the time,
+     because the timers of a hidden page wait for each other. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Page</title>
+<link rel="icon" href="data:,">
+<h1 id="heading"></h1>
+<script>
+  const address = new URL(location.href);
+  document.title = `Page ${address.searchParams.get('name')} at ${Date.now()}`;
+  document.getElementById('heading').textContent = document.title;
+  address.searchParams.set('turn', Number(address.searchParams.get('turn')) + 1);
+  const clock = new Worker(URL.createObjectURL(new Blob(['setTimeout(() => postMessage(0), 1000)'])));
+  clock.onmessage = () => location.replace(address);
+</script>
+<script src="/report.js"></script>
+</html>

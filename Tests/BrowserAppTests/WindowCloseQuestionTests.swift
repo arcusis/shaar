@@ -719,6 +719,28 @@ struct WindowCloseQuestionTests {
     #expect(fixture.question == nil)
   }
 
+  /// Unasked, the page would get Leave, and its text would be gone.
+  @Test func thePageIsAskedWhenManyOtherQuestionsWait() async throws {
+    let fixture = try await Fixture(pages: 2)
+    defer { fixture.cleanUp() }
+    let (tab, store, runtime) = (fixture.front, fixture.context.store, fixture.runtime)
+    let address = try #require(store.session.selectedPage?.tab.url.absoluteString)
+    for number in 0..<10 {
+      let alert = try #require(
+        JavaScriptDialogRequest(payload: [
+          "id": "alert-\(number)", "profileID": fixture.profile, "tabID": tab.uuidString,
+          "pageURL": address, "origin": address, "dialogType": "alert", "message": "",
+          "defaultPrompt": "",
+        ]))
+      #expect(store.requestJavaScriptDialog(alert))
+    }
+    runtime.isQuittingNow = true
+    runtime.onQuitRequested?()
+    runtime.ask(tab.uuidString)
+    #expect(await fixture.reaches { store.leaveQuestions.map(\.tabID) == [tab] })
+    #expect(runtime.replies.isEmpty)
+  }
+
   /// Such a page cannot be shown. If it stayed, Shaar could never quit.
   @Test func aPageInNoListDoesNotStopAQuit() async throws {
     let fixture = try await Fixture(pages: 2)

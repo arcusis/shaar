@@ -1426,11 +1426,21 @@ final class BrowserEngine: PageKeyboard {
         }
       }
     }
+    let tabsElsewhere = events.router.tabIDs(outsideWindow: windowID)
     for space in session.spaces
     where loadedProfiles.contains(space.profileID) && !deletingProfiles.contains(space.profileID) {
       for tab in space.tabs
       where !failedTabs.contains(tab.id) && !windowClose.ended.contains(tab.id) {
         guard !tabsAwaitingProfileReassignment.contains(tab.id) else { continue }
+        let decision = TabMaterializationPolicy.decision(
+          isSelected: space.id == session.selectedSpaceID
+            && (session.selectedPage?.tab.id == tab.id
+              || store.selectedSplit?.tabIDs.contains(tab.id) == true),
+          isLive: liveTabs.contains(tab.id),
+          lazy: lazyPinnedTabs,
+          keepAlive: tab.keepAlive || tabsToOpenBehind.contains(tab.id))
+        // Most saved tabs have no page yet. The engine knows nothing about them, so do not ask it.
+        if decision == .deferred, !tabsElsewhere.contains(tab.id) { continue }
         let nativeOwner = runtime.windowID(forTabID: tab.id.uuidString)
         let routedOwner = events.router.tabOwnerWindowID(for: tab.id.uuidString)
         if (nativeOwner != nil && nativeOwner != windowID)
@@ -1439,13 +1449,6 @@ final class BrowserEngine: PageKeyboard {
           waitForTransferredTabRelease(tab.id)
           continue
         }
-        let decision = TabMaterializationPolicy.decision(
-          isSelected: space.id == session.selectedSpaceID
-            && (session.selectedPage?.tab.id == tab.id
-              || store.selectedSplit?.tabIDs.contains(tab.id) == true),
-          isLive: liveTabs.contains(tab.id),
-          lazy: lazyPinnedTabs,
-          keepAlive: tab.keepAlive || tabsToOpenBehind.contains(tab.id))
         guard decision == .materialize else { continue }
         if !openAndBindTab(
           tab, profileID: space.profileID,
@@ -1478,8 +1481,11 @@ final class BrowserEngine: PageKeyboard {
         return
       }
     }
+    let spacesWithPages = Dictionary(
+      grouping: session.spaces.filter { $0.tabs.contains { liveTabs.contains($0.id) } },
+      by: \.profileID)
     for profile in loadedProfiles where !deletingProfiles.contains(profile) {
-      let tabs = session.spaces.filter { $0.profileID == profile }.flatMap(\.orderedTabs)
+      let tabs = (spacesWithPages[profile] ?? []).flatMap(\.orderedTabs)
         .filter { liveTabs.contains($0.id) }
       let favoriteTabs = session.favorites.compactMap { favorite -> BrowserTab? in
         guard favorite.profileID == profile, let page = favoritePages[favorite.id],

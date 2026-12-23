@@ -28,7 +28,7 @@ import tomllib
 
 from agent_tool import AgentTool
 from browser import Browser, BrowserError
-from desktop import wait_until
+from desktop import wait_until, without_isolates
 from evidence import Evidence
 from scenarios.session import choose_menu, close_settings, press, switch_state
 from steps import Case, app_nodes, run_cases, use_language, wait_for_control, with_new_profile
@@ -42,7 +42,6 @@ NOT_LISTENING = "Agents cannot reach this copy of Shaar."
 SETTINGS_ITEM = {"en": "Settings…", "he": "הגדרות…"}
 ENGLISH = ("Let AI agents use Shaar", "AI programs", "Not connected", "Connect")
 HEBREW = ("לאפשר לסוכני AI להשתמש ב-Shaar", "תוכנות AI", "לא מחוברת", "חיבור")
-ISOLATES = dict.fromkeys(map(ord, "\u2066\u2067\u2068\u2069"))
 NAMES = ("heron", "ibis")
 SWITCHED_OFF = 3  # The tool's exit code when nobody answers it, or when the switch goes off meanwhile.
 OF_THE_RUNNER = (".agents", ".claude", ".claude.json", ".codex", ".cursor", ".gemini")
@@ -289,7 +288,7 @@ def open_page(case: Case, language: str = "en") -> None:
 
 
 def page_texts(case: Case) -> set[str]:
-    return {str(node[key]).translate(ISOLATES) for node in app_nodes(case) for key in ("title", "label", "value")
+    return {without_isolates(str(node[key])) for node in app_nodes(case) for key in ("title", "label", "value")
             if node.get(key)}
 
 

@@ -14,6 +14,7 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/real_window"))
+from browser import BrowserError
 import evidence
 from scenarios import local_program
 from scenarios.dialogs import PromptCase
@@ -93,6 +94,29 @@ class LocalProgramTests(unittest.TestCase):
         self.assertEqual(self.answered("Allow", [GREETED, GREETED], "he", lines=["This site wants to connect"]),
                          ["this-mac, Allow: the question says what the site wants",
                           "this-mac, Allow: the question names the site"])
+
+    def shows(self, line, wanted):
+        """Whether a sheet with this heading and a button of the same name is found, and whether the button is."""
+        frame = {"x": 0, "y": 0, "width": 9, "height": 9}
+        case = PromptCase(mock.Mock(), self.evidence, "marks")
+        case.desktop.sheet.return_value = {"frame": frame, "children": [{"label": line, "frame": frame}]}
+        case.browser.windows.return_value = [{"frame": frame}]
+        found = bool(case.wait_sheet(wanted, 0)), case.names(case.sheet(), wanted)
+        try:
+            case.press(wanted)
+        except BrowserError:
+            return (*found, False)
+        return (*found, True)
+
+    def test_marks_around_an_inserted_phrase_do_not_hide_a_text_and_another_text_is_not_found(self):
+        for kind, opened, closed in ((THIS_MAC, "\u2068\u2068", "\u2069\u2069"), (LOCAL_NETWORK, "\u2068", "\u2069")):
+            question = local_program.said("Allow %@?", "he")
+            phrase = local_program.said(kind.title, "he")
+            wanted = question.replace("%@", phrase)
+            with self.subTest(kind=kind.name):
+                self.assertEqual(self.shows(question.replace("%@", opened + phrase + closed), wanted), (True,) * 3)
+                self.assertEqual(self.shows(question.replace("%@", opened + phrase[:-1] + closed), wanted), (False,) * 3)
+                self.assertEqual(self.shows(question.replace("%@", "\u200f" + phrase), wanted), (False,) * 3)
 
     def test_a_program_that_hears_the_page_before_the_answer_fails(self):
         self.program.events.return_value = [{"data": {"page": "this-mac-allow"}}]

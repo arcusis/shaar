@@ -19,7 +19,7 @@ import time
 from urllib.parse import quote
 
 from browser import Browser, BrowserError
-from desktop import PROMPT_OWNERS, center, remove, same_frame, wait_until, walk
+from desktop import PROMPT_OWNERS, center, remove, same_frame, wait_until, walk, without_isolates
 from evidence import Evidence
 from scenarios.file_tab_relaunch import open_file
 from site_server import PAGES, Handler, listed
@@ -82,7 +82,7 @@ class PromptCase(Case):
         """The sheet once it shows this text, and only if its window is really on screen."""
         def shown():
             sheet = self.sheet()
-            if not sheet or not any(text in item for item in texts(sheet)):
+            if not sheet or not self.names(sheet, text):
                 return None
             drawn = any(same_frame(item["frame"], sheet["frame"]) for item in self.browser.windows())
             return sheet if drawn else None
@@ -103,7 +103,7 @@ class PromptCase(Case):
 
     @staticmethod
     def names(sheet: dict, text: str) -> bool:
-        return any(text in item for item in texts(sheet))
+        return any(text in without_isolates(item) for item in texts(sheet))
 
     def click_page(self, page: str, name: str) -> float:
         """A real click that the page confirms. A click that lands beside its target is made again."""
@@ -138,7 +138,7 @@ class PromptCase(Case):
         sheet = self.sheet() or {}
         keys = ("title", "label", "value", "identifier")
         node = next((item for item in walk(sheet) if "frame" in item
-                     and title in (item.get(key) for key in keys)), None)
+                     and title in (without_isolates(str(item.get(key) or "")) for key in keys)), None)
         if not node:
             raise BrowserError(f"The sheet has no {title!r}: {texts(sheet)}")
         started = time.monotonic()

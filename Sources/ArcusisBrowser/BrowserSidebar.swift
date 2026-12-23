@@ -215,6 +215,8 @@ struct BrowserSidebar: View {
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel(Self.accessibilityGroupLabel())
+    // Without a shape of its own it would reach over the hidden lists beside the one in front.
+    .contentShape(.accessibility, Rectangle())
     .environment(\.sidebarMotionNamespace, sidebarMotionNamespace)
     .environment(\.sidebarPointer, pointer)
     .animation(sidebarMotion, value: sidebarLayoutKey)

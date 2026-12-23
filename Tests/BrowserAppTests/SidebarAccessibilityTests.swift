@@ -26,4 +26,29 @@ struct SidebarAccessibilityTests {
       #expect(names.filter { !$0.contains(" of \(number)") } == [])
     }
   }
+
+  /// Lists beside the one in front are built too. They must not make the sidebar wider for VoiceOver.
+  @Test func theSidebarIsWhereItIsSeen() throws {
+    let store = BrowserStore(
+      sessionFile: nil, session: try CountedSidebar.session(tabCount: 24, spaceCount: 5))
+    let page = UnseenPage(
+      BrowserSidebar(store: store),
+      size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 700))
+    defer { page.close() }
+    let spaces = store.session.spaces.map(\.id)
+    let changes: [(Comment, () -> Void)] = [
+      ("start", {}),
+      ("a Space in the middle", { store.perform(.space(spaces[1])) }),
+      ("the last Space", { store.perform(.space(spaces[4])) }),
+      ("a Space moved", { _ = store.moveSpace(spaces[4], before: spaces[1]) }),
+    ]
+    for (name, change) in changes {
+      change()
+      for _ in 0..<8 { page.settle() }
+      let sidebar = try #require(
+        page.elements.first { $0.text == BrowserSidebar.accessibilityGroupLabel() })
+      #expect(page.host.bounds.contains(sidebar.frame), name)
+      #expect(sidebar.frame.width > page.host.bounds.width / 2, name)
+    }
+  }
 }

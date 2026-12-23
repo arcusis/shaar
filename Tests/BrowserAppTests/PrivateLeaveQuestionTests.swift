@@ -14,9 +14,14 @@ import Testing
 struct PrivateLeaveQuestionTests {
   enum Way: CaseIterable { case command, redButton }
 
-  @Test func commandWAsksThePageAndStayKeepsIt() async throws {
+  @Test(arguments: [
+    "https://page.example/", "file:///tmp/draft.html",
+    "https://page.example/" + String(repeating: "a", count: 4096),
+  ])
+  func commandWAsksThePageAndStayKeepsIt(address: String) async throws {
     let fixture = try Fixture(pages: 1)
     defer { fixture.host.detach() }
+    fixture.runtime.pageAddress = address
     let page = fixture.front
     fixture.runtime.asking = [page]
     for leave in [false, false, true] {
@@ -442,10 +447,12 @@ final class AskingPrivateRuntime: ARCChromiumRuntime, @unchecked Sendable {
 
   override func releasePrivateContextID(_ contextID: String) -> Bool { true }
 
+  var pageAddress = "https://page.example/"
+
   func request(id: String, tabID: String) -> [String: Any] {
     [
       "schemaVersion": 1, "id": id, "windowID": windowID, "profileID": profileID, "tabID": tabID,
-      "pageURL": "https://page.example/", "origin": "https://page.example",
+      "pageURL": pageAddress, "origin": "https://page.example",
       "dialogType": "beforeUnload", "message": "", "defaultPrompt": "",
     ]
   }

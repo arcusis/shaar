@@ -24,9 +24,10 @@ struct SidebarTabMenu: View {
   private func content(_ tab: BrowserTab, in space: BrowserSpace) -> some View {
     let boundary = SidebarTabIndex(tabs: space.tabs).boundary(for: tab.id)
     Button(ShellL10n.string("Reload")) {
+      store.dismissCommand()
       _ = store.reloadTab(tab.id)
     }
-    .disabled(!store.canReloadTab(tab.id))
+    .disabled(!store.canReloadPage(tab.id))
     Button(ShellL10n.string("Duplicate Tab")) {
       _ = store.duplicateTab(tab.id, in: space.id)
     }
@@ -38,6 +39,7 @@ struct SidebarTabMenu: View {
     Divider()
     splitMenu(for: tab, in: space)
     Button(ShellL10n.string("Add to Favorites")) {
+      store.dismissCommand()
       addToFavorites(tabID: tab.id, spaceID: space.id, profileID: space.profileID)
     }
     .disabled(!store.canAddTabToFavorites(tab.id, in: space.id))
@@ -126,7 +128,7 @@ struct SidebarTabMenu: View {
   }
 
   private func addToFavorites(tabID: UUID, spaceID: UUID, profileID: UUID) {
-    guard store.sheet == nil, !store.commandIsOpen,
+    guard store.sheet == nil,
       store.session.selectedSpaceID == spaceID,
       let space = store.session.spaces.first(where: { $0.id == spaceID }),
       space.profileID == profileID,
@@ -156,9 +158,10 @@ struct SidebarSplitMemberMenu: View {
   @ViewBuilder
   private func content(_ tab: BrowserTab, in space: BrowserSpace) -> some View {
     Button(ShellL10n.string("Reload")) {
+      store.dismissCommand()
       _ = store.reloadTab(tab.id)
     }
-    .disabled(!store.canReloadTab(tab.id))
+    .disabled(!store.canReloadPage(tab.id))
     Button(ShellL10n.string("Duplicate Tab")) {
       _ = store.duplicateTab(tab.id, in: space.id)
     }
@@ -169,6 +172,7 @@ struct SidebarSplitMemberMenu: View {
     .disabled(!BrowserStore.canCopyURL(tab.url))
     Divider()
     Button(ShellL10n.string("Add to Favorites")) {
+      store.dismissCommand()
       _ = store.acceptFavoritesDrop(
         .tab(sessionID: store.dragSessionID, sourceSpaceID: space.id, tabID: tab.id))
     }

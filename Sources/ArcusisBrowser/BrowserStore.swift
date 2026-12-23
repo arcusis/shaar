@@ -110,7 +110,10 @@ final class BrowserStore {
       }
     }
   }
-  private(set) var commandFocusRequest = UUID()
+  private(set) var commandFocusRequest = UUID() {
+    didSet { earlyKeys.start(for: .commandPanel) }
+  }
+  @ObservationIgnored let earlyKeys = EarlyKeys()
 
   /// A tab was chosen while another Space was in front. Each time counts, also for a tab that was
   /// the selected one of its Space already.
@@ -465,6 +468,7 @@ final class BrowserStore {
 
   func dismissCommand() {
     commandIsOpen = false
+    earlyKeys.stop()
     pendingSplitPlacement = nil
   }
 
@@ -594,6 +598,7 @@ final class BrowserStore {
       pageFind = PageFindState(
         profileID: session.selectedSpace.profileID, tabID: tab.id, pageURL: tab.url)
     }
+    earlyKeys.start(for: .findField)
   }
 
   func updatePageFindQuery(_ query: String) {
@@ -653,6 +658,7 @@ final class BrowserStore {
   func dismissPageFind() {
     guard let current = pageFind else { return }
     pageFind = nil
+    earlyKeys.stop()
     onStopFinding?(current.tabID)
   }
 
@@ -957,8 +963,9 @@ final class BrowserStore {
 
   var canFavoriteCurrentPage: Bool { !commandIsOpen && currentPageAllowsFavorite }
 
+  /// Also while the panel is open: the menu of a tab closes it first.
   func canAddTabToFavorites(_ tabID: UUID, in spaceID: UUID) -> Bool {
-    guard sheet == nil, !commandIsOpen, session.selectedSpaceID == spaceID,
+    guard sheet == nil, session.selectedSpaceID == spaceID,
       let tab = session.selectedSpace.tabs.first(where: { $0.id == tabID })
     else { return false }
     return NavigationInput.isWebURL(tab.url)

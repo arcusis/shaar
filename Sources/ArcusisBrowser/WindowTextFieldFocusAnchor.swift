@@ -12,8 +12,14 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
   let identifier: String
   let label: String
   let canFocus: @MainActor () -> Bool
+  /// What the field shows once it is settled. SwiftUI leaves the old text in a field that is asked for
+  /// again if the text was typed and cleared between two of its updates.
+  var expectedText: (@MainActor () -> String)? = nil
   var selectAllIfMatching: (@MainActor () -> String?)? = nil
   var onFocused: (@MainActor () -> Void)? = nil
+  /// The field has had the keyboard for a moment, so SwiftUI knows it too. An Escape that comes
+  /// before that is lost.
+  var onSettled: (@MainActor () -> Void)? = nil
 
   func makeCoordinator() -> Coordinator {
     Coordinator()
@@ -34,8 +40,10 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
       identifier: identifier,
       label: label,
       canFocus: canFocus,
+      expectedText: expectedText,
       selectAllIfMatching: selectAllIfMatching,
       onFocused: onFocused,
+      onSettled: onSettled,
       view: view
     )
   }
@@ -67,8 +75,11 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
     private var identifier = ""
     private var label = ""
     private var canFocus: (@MainActor () -> Bool)?
+    private var expectedText: (@MainActor () -> String)?
     private var selectAllIfMatching: (@MainActor () -> String?)?
     private var onFocused: (@MainActor () -> Void)?
+    private var onSettled: (@MainActor () -> Void)?
+    private var settleTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     /// The field's text when it took the keyboard. Nil once another view has the keyboard.
     private var heldText: String?
@@ -102,20 +113,25 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
       identifier: String,
       label: String,
       canFocus: @escaping @MainActor () -> Bool,
+      expectedText: (@MainActor () -> String)?,
       selectAllIfMatching: (@MainActor () -> String?)?,
       onFocused: (@MainActor () -> Void)?,
+      onSettled: (@MainActor () -> Void)?,
       view: AnchorView
     ) {
       self.anchorView = view
       self.identifier = identifier
       self.label = label
       self.canFocus = canFocus
+      self.expectedText = expectedText
       self.selectAllIfMatching = selectAllIfMatching
       self.onFocused = onFocused
+      self.onSettled = onSettled
       attachWindowObserversIfNeeded(to: view.window)
 
       guard handledFocusRequest != focusRequest else { return }
       if pendingFocusRequest != focusRequest {
+        settleTask?.cancel()
         stopHoldingFocus()
         pendingFocusRequest = focusRequest
         scheduleFocusAttempt(from: view, attempt: 0)
@@ -141,8 +157,12 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
       detachWindowObservers()
       pendingFocusRequest = nil
       canFocus = nil
+      expectedText = nil
       selectAllIfMatching = nil
       onFocused = nil
+      onSettled = nil
+      settleTask?.cancel()
+      settleTask = nil
       anchorView = nil
     }
 
@@ -235,6 +255,25 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
       pendingFocusRequest = nil
       heldText = field.stringValue
       onFocused?()
+      settle(field, in: window)
+    }
+
+    private func settle(_ field: NSTextField, in window: NSWindow) {
+      settleTask?.cancel()
+      settleTask = Task { @MainActor [weak self, weak field, weak window] in
+        for _ in 0..<Self.maxRetryAttempts {
+          do { try await Task.sleep(for: Self.retryInterval) } catch { return }
+          guard let self, let field, let window else { return }
+          if Self.isFocused(field, in: window) {
+            if let text = self.expectedText?(), field.stringValue != text {
+              field.stringValue = text
+              self.applySelectionIfNeeded(to: field)
+            }
+            self.onSettled?()
+            return
+          }
+        }
+      }
     }
 
     private func focus(_ field: NSTextField, in window: NSWindow) -> Bool {

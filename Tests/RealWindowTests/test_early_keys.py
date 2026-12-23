@@ -1,0 +1,57 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The case for typing right after a shortcut sees lost letters. The app itself runs only in CI."""
+
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts/real_window"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import evidence
+from fake_desktop import fake_desktop
+from scenarios import early_keys
+import steps
+
+
+class EarlyKeysTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        app = mock.Mock(desktop=fake_desktop(), pid=7)
+        self.case = steps.Case(app, evidence.Evidence(Path(directory.name)), "case")
+        self.case.look = mock.Mock()
+        self.case.site.origin = "http://127.0.0.1:1"
+
+    def typed(self):
+        return self.case.desktop.press_and_type.call_args.args[2]
+
+    def failed(self, found, opened, keys):
+        """The checks that fail when pages open or not, and the page got `keys`.
+
+        The find field shows `found`, or what was typed if that is None.
+        """
+        self.case.site.wait.return_value = {"event": "load"} if opened else None
+        self.case.site.events.return_value = [{"data": {"key": key}} for key in keys]
+        with mock.patch.multiple(early_keys, start_with=mock.DEFAULT, wait_until=mock.DEFAULT,
+                                 field_text=mock.Mock(side_effect=lambda *_: found or self.typed())):
+            early_keys.with_tabs(1)(self.case)
+        return [item.name for item in self.case.evidence.checks if item.status == "fail"]
+
+    def test_nothing_is_lost(self):
+        self.assertEqual(self.failed(None, True, []), [])
+        self.case.desktop.press_and_type.assert_called_with(
+            "t", "cmd", f"http://127.0.0.1:1/titled.html?name=early-{early_keys.ROUNDS - 1}\n")
+
+    def test_letters_that_the_page_got_fail_every_check(self):
+        self.assertEqual(len(self.failed("ron", False, ["h", "e"])), 6)
+
+
+if __name__ == "__main__":
+    unittest.main()

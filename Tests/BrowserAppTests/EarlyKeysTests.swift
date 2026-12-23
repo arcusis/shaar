@@ -1,0 +1,393 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import BrowserCore
+import BrowserTestSupport
+import ChromiumBridge
+import SwiftUI
+import Testing
+
+@testable import ArcusisBrowser
+
+/// Keys typed right after Command-T, before the field has the keyboard, go to the field.
+@Suite(.serialized, .keyboardTurn, .timeLimit(.minutes(1))) @MainActor
+struct EarlyKeysTests {
+  @Test(arguments: [1, 1000]) func typingAtOnceOpensTheAddress(tabs: Int) async throws {
+    let fixture = try EarlyKeysFixture(tabs: tabs)
+    defer { fixture.cleanUp() }
+    let address = "http://127.0.0.1:49168/titled.html?name=heron"
+
+    try fixture.press("t", .command)
+    #expect(fixture.store.commandIsOpen)
+    try fixture.type(address)
+    #expect(fixture.page.keys.isEmpty && fixture.store.commandQuery.isEmpty)
+    _ = try await fixture.field(CommandPanel.searchPrompt)
+    #expect(await fixture.eventually { fixture.store.commandQuery == address })
+
+    try fixture.press("t", .command)
+    try fixture.type(address + "\r")
+    #expect(await fixture.eventually { !fixture.store.commandIsOpen })
+    #expect(fixture.selected == address)
+    #expect(!fixture.store.commandIsOpen && fixture.page.keys.isEmpty)
+  }
+
+  @Test func everyKeyTakesItsTurn() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    try fixture.press("t", .command)
+    try fixture.type("herox")
+    try fixture.press("\u{7F}", code: 51)
+    try fixture.type("n")
+    try fixture.press("\u{F702}", [.function, .numericPad], code: 123)
+    try fixture.type("-")
+    #expect(await fixture.eventually { fixture.store.commandQuery == "hero-n" })
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  @Test func lettersOfOtherLanguagesReachTheField() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    try fixture.press("t", .command)
+    try fixture.type("שלום é日本")
+    #expect(await fixture.eventually { fixture.store.commandQuery == "שלום é日本" })
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  /// The clipboard belongs to whoever runs the tests, so Paste in the menu gives a word of its own.
+  @Test func pasteTakesItsTurn() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    let paste = PasteOfAWord(window: fixture.window)
+    let item = try #require(fixture.pasteItem)
+    item.target = paste
+    item.action = #selector(PasteOfAWord.insert)
+    try fixture.press("t", .command)
+    try fixture.type("a")
+    try fixture.press("v", .command, code: 9)
+    try fixture.type("b")
+    #expect(await fixture.eventually { fixture.store.commandQuery == "aheronb" })
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  /// The app reads the text of a key before the field gets it. The accent has to stay all the same.
+  @Test(.enabled { await EarlyKeysFixture.optionEIsADeadKey })
+  func aDeadKeyGivesItsLetter() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    let send = fixture.store.earlyKeys.send
+    fixture.store.earlyKeys.send = {
+      // macOS does this for the app in front, which no test is.
+      (fixture.window.firstResponder as? NSTextView)?.inputContext?.activate()
+      send($0)
+    }
+    try fixture.press("t", .command)
+    for (code, flags) in [(CGKeyCode(45), CGEventFlags()), (14, .maskAlternate), (14, [])] {
+      let key = try fixture.systemKey(code, flags)
+      _ = key.characters
+      fixture.send(key)
+    }
+    #expect(await fixture.eventually { fixture.store.commandQuery == "n\u{E9}" })
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  /// While WebKit has a page in fullscreen, keys come from the application and not from AppKit's
+  /// monitor. The page of another window can be the one in fullscreen.
+  @Test func keysWaitWhileWebKitHasAPageInFullscreen() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    try fixture.showWebKitFullscreen()
+    fixture.store.earlyKeys.send = { [weak fixture] in fixture?.sendToApplication($0) }
+    fixture.store.showCommand()
+    for letter in "heron" {
+      for type in [NSEvent.EventType.keyDown, .keyUp] {
+        fixture.sendToApplication(try fixture.key(type, String(letter)))
+      }
+    }
+    #expect(fixture.page.keys.isEmpty && fixture.store.commandQuery.isEmpty)
+    #expect(await fixture.eventually { fixture.store.commandQuery == "heron" })
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  /// The tab switcher closes when Control is let go. If it opened later, nothing would close it.
+  @Test func controlTabDoesNotWait() throws {
+    let fixture = try EarlyKeysFixture(tabs: 3)
+    defer { fixture.cleanUp() }
+    fixture.store.showPageFind()
+    try fixture.press("\t", .control, code: 48)
+    #expect(!fixture.store.tabSwitcher.choices.isEmpty)
+    fixture.store.tabSwitcher.cancel()
+  }
+
+  @Test func aClosedPanelOrFindLetsGoOfItsKeys() throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    let ways: [(open: () -> Void, close: () -> Void)] = [
+      (fixture.store.showCommand, fixture.store.dismissCommand),
+      (fixture.store.showPageFind, fixture.store.dismissPageFind),
+    ]
+    for way in ways {
+      weak var kept: NSEvent?
+      try autoreleasepool {
+        way.open()
+        let key = try fixture.key(.keyDown, "s", code: 1)
+        kept = key
+        #expect(fixture.host.takesKey(key))
+      }
+      #expect(kept != nil)
+      way.close()
+      #expect(kept == nil)
+    }
+  }
+
+  @Test func twoAddressesInARowBothOpen() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    for address in ["https://heron.example/", "https://ibis.example/"] {
+      try fixture.press("t", .command)
+      try fixture.type(address + "\r")
+    }
+    #expect(await fixture.eventually { fixture.selected == "https://ibis.example/" })
+    let urls = fixture.store.session.selectedSpace.tabs.map(\.url.absoluteString)
+    #expect(urls.contains("https://heron.example/"))
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  @Test func nothingIsTypedAnywhereAfterEscape() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    for _ in 0..<10 {
+      try fixture.press("t", .command)
+      try fixture.type("he")
+      try fixture.press("\u{1B}", code: 53)
+      try fixture.type("ron")
+      #expect(await fixture.eventually { !fixture.store.commandIsOpen })
+      #expect(fixture.store.commandQuery == "he")
+      #expect(fixture.page.keys.isEmpty)
+      fixture.store.dismissCommand()
+    }
+  }
+
+  @Test func findGetsItsWord() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    fixture.store.showPageFind()
+    try fixture.type("heron")
+    #expect(await fixture.eventually { fixture.store.pageFind?.query == "heron" })
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  @Test func aSheetEndsTheKeeping() throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    try fixture.press("t", .command)
+    fixture.store.sheet = .downloads(profileID: fixture.store.session.selectedSpace.profileID)
+    try fixture.type("a")
+    #expect(fixture.page.keys == ["down a", "up a"])
+    fixture.store.sheet = nil
+    try fixture.type("b")
+    #expect(fixture.page.keys.contains("down b"))
+  }
+
+  @Test func theKeepingEndsWhenNoFieldTakesTheKeyboard() async throws {
+    let keys = EarlyKeys()
+    let sent = Counter()
+    keys.send = { _ in sent.count += 1 }
+    let key = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+        context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false,
+        keyCode: 0))
+    #expect(!keys.keep(key, holder: .commandPanel))
+    keys.start(for: .commandPanel)
+    #expect(keys.keep(key, holder: .commandPanel))
+    #expect(await eventually { !keys.keep(key, holder: .commandPanel) })
+    keys.deliver { .commandPanel }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(sent.count == 0)
+  }
+}
+
+@MainActor
+private final class PasteOfAWord: NSObject {
+  private let window: NSWindow
+
+  init(window: NSWindow) { self.window = window }
+
+  @objc func insert() {
+    let editor = window.firstResponder as? NSTextView
+    editor?.insertText("heron", replacementRange: NSRange(location: NSNotFound, length: 0))
+  }
+}
+
+@MainActor
+private final class Counter {
+  var count = 0
+}
+
+@MainActor
+private final class EarlyKeysFixture {
+  let host: NativeBrowserHost
+  let store: BrowserStore
+  let window: NSWindow
+  private let menu: NSMenu
+  let page = EarlyKeysPage(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+  private let runtime = EarlyKeysRuntime()
+  private let root = FileManager.default.temporaryDirectory.appending(path: "keys-\(UUID())")
+
+  var selected: String? { store.session.selectedPage?.tab.url.absoluteString }
+
+  var pasteItem: NSMenuItem? {
+    menu.items.compactMap(\.submenu).flatMap(\.items).first {
+      $0.action == #selector(NSText.paste(_:))
+    }
+  }
+
+  init(tabs: Int = 1) throws {
+    var session = BrowserSession.fresh()
+    for number in 0..<tabs { _ = session.open(URL(string: "https://tab.example/\(number)")!) }
+    let runtime = runtime
+    host = NativeBrowserHost(
+      events: BrowserRuntimeEvents(runtime: runtime),
+      workspace: try BrowserWorkspaceStore(
+        file: WorkspaceFile(
+          url: root.appending(path: "workspace.json"),
+          legacySessionURL: root.appending(path: "session.json")),
+        initialSession: session),
+      presentation: .hiddenProbe, usesPrimaryWindow: false,
+      keyWindow: { runtime.windows.values.first })
+    try host.restore()
+    menu = try #require(NSApp.mainMenu)
+    store = try #require(host.contexts.values.first).store
+    window = try #require(runtime.windows.values.first)
+    try #require(window.contentView).addSubview(page)
+    #expect(window.makeFirstResponder(page))
+    store.earlyKeys.send = { [weak self] in self?.send($0) }
+  }
+
+  func type(_ text: String) throws {
+    for letter in text { try press(String(letter), code: letter == "\r" ? 36 : 0) }
+  }
+
+  /// A key the way macOS delivers it to the app, which tells no release while Command is down.
+  func press(_ characters: String, _ flags: NSEvent.ModifierFlags = [], code: UInt16 = 0) throws {
+    for type in flags.contains(.command) ? [NSEvent.EventType.keyDown] : [.keyDown, .keyUp] {
+      send(try key(type, characters, flags, code: code))
+    }
+  }
+
+  func key(
+    _ type: NSEvent.EventType, _ characters: String, _ flags: NSEvent.ModifierFlags = [],
+    code: UInt16 = 0
+  ) throws -> NSEvent {
+    try #require(
+      NSEvent.keyEvent(
+        with: type, location: .zero, modifierFlags: flags, timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, characters: characters,
+        charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+  }
+
+  static var optionEIsADeadKey: Bool {
+    let layout = NSTextInputContext(client: NSTextView()).selectedKeyboardInputSource
+    return ["com.apple.keylayout.ABC", "com.apple.keylayout.US"].contains(layout)
+  }
+
+  /// A key without text. macOS works that out from the keyboard layout, as for a real key.
+  func systemKey(_ code: CGKeyCode, _ flags: CGEventFlags) throws -> NSEvent {
+    let key = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true))
+    key.flags = flags
+    // The field without a public name that holds the number of the window.
+    key.setIntegerValueField(CGEventField(rawValue: 51)!, value: Int64(window.windowNumber))
+    return try #require(NSEvent(cgEvent: key))
+  }
+
+  /// The hosts of other tests put their own menu in place of this one.
+  func send(_ event: NSEvent) {
+    let other = NSApp.mainMenu
+    NSApp.mainMenu = menu
+    defer { NSApp.mainMenu = other }
+    if !host.takesKey(event) { window.sendEvent(event) }
+  }
+
+  /// The way of a real key, through the application. A window that is not on screen gets the rest here.
+  func sendToApplication(_ event: NSEvent) {
+    let other = NSApp.mainMenu
+    NSApp.mainMenu = menu
+    defer { NSApp.mainMenu = other }
+    if event.type == .keyUp ? !host.takesKey(event) : !host.routeFullscreenShortcut(event) {
+      window.sendEvent(event)
+    }
+  }
+
+  /// A page that WebKit shows in fullscreen, of a tab that is not in front.
+  func showWebKitFullscreen() throws {
+    let context = try #require(host.contexts.values.first)
+    let tab = try #require(store.session.selectedSpace.tabs.first)
+    context.engine.webKitTabs.add(
+      WebKitPage(
+        tabID: tab.id, profileID: store.session.selectedSpace.profileID, address: tab.url,
+        view: FullscreenView(state: .inFullscreen)))
+  }
+
+  /// Lays the window out while it waits: macOS does not update windows while the screen is off.
+  func eventually(_ condition: () -> Bool) async -> Bool {
+    await BrowserTestSupport.eventually(within: .seconds(5)) {
+      window.contentView?.layoutSubtreeIfNeeded()
+      return condition()
+    }
+  }
+
+  /// The editor of the field with this prompt, once it has the keyboard.
+  func field(_ prompt: String) async throws -> NSTextView {
+    var editor: NSTextView?
+    while editor == nil {
+      window.contentView?.layoutSubtreeIfNeeded()
+      try await Task.sleep(for: .milliseconds(5))
+      editor = window.firstResponder as? NSTextView
+      if (editor?.delegate as? NSTextField)?.placeholderString != prompt { editor = nil }
+    }
+    return try #require(editor)
+  }
+
+  func cleanUp() {
+    (window as? EarlyKeysWindow)?.hasKeyboard = false
+    host.detach()
+    for window in runtime.windows.values { window.close() }
+    try? FileManager.default.removeItem(at: root)
+  }
+}
+
+private final class EarlyKeysPage: NSView {
+  var keys: [String] = []
+  override var acceptsFirstResponder: Bool { true }
+  override func keyDown(with event: NSEvent) { keys.append("down \(event.characters ?? "")") }
+  override func keyUp(with event: NSEvent) { keys.append("up \(event.characters ?? "")") }
+}
+
+private final class EarlyKeysWindow: NSWindow {
+  /// Only one window at a time: the fields of two would take the keyboard from each other for ever.
+  var hasKeyboard = true
+  override var isKeyWindow: Bool { hasKeyboard }
+}
+
+private final class EarlyKeysRuntime: ARCShaarRuntime, @unchecked Sendable {
+  var windows: [String: NSWindow] = [:]
+
+  override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {}
+  override func createWindowID(_ windowID: String) throws {
+    MainActor.assumeIsolated {
+      let window = EarlyKeysWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720), styleMask: [.titled, .closable],
+        backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      windows[windowID] = window
+    }
+  }
+  override func closeWindowID(_ windowID: String) -> Bool { true }
+  override func isWindowOpenID(_ windowID: String) -> Bool { windows[windowID] != nil }
+  override func window(forID windowID: String) -> NSWindow? { windows[windowID] }
+  override func hostView(forWindowID windowID: String) -> NSView? {
+    MainActor.assumeIsolated { windows[windowID]?.contentView }
+  }
+}

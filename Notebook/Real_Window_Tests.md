@@ -18,7 +18,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`, `long_sidebar`, `sidebar_drops`
 - `spaces_overview`: one scenario, which starts the app with saved sessions and drags slowly
 - `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`, `site_controls_low_screen`
-- `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`
+- `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`, `early_keys`
 - `temporary_pages`: one scenario, because it waits until other tabs go to sleep
 - `setup`: `setup_clicks`, `install_notice`, `start_inherited`, `ai_agents`
 - `calls`: `call_with_sharing`
@@ -120,6 +120,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `popup_keyboard` | #4063 | A popup that the user opened gets no typing until it is clicked. |
 | `location_answers` | #4025 | After Don't Allow in the macOS question about location, the keyboard is lost. |
 | `page_keyboard` | #4033, #4034, #3994 | Shift-Command-Delete does nothing while a page has the keyboard, and Paste and Match Style in the Edit menu is off. Its shortcut and Command-F work. |
+| `early_keys` | #4250 | Letters typed at once with Command-F or Command-T can go to the page instead of the field. How many depends on the time until the field has the keyboard, so none of these checks fails in every run. In run 51288572022 `heron` became `on` with one tab and with 1,000. In run 51297912675 it became `eron` with 1,000 tabs and lost nothing with one, but there `né` became `é`. With one tab, three and then all five addresses typed at once with Command-T did not open. With 1,000 tabs the case stopped in both runs, because the page did not answer the mouse. |
 | `temporary_pages` | #4081, #4174 | The tab closes at once. After Shaar refused the tab of a page, the page in front is blank. |
 | `move_between_windows` | #4174 | When a tab moves to another window, the page in front of the window it leaves goes blank, if the moved page has a leave handler. Eight more seconds and a click on its tab do not bring it back. Another tab and back does. |
 | `setup_clicks` | #4082, #4004 | A click a few points beside a button does nothing. One click on a control in the inactive window works. The green panel ends below the title bar. |

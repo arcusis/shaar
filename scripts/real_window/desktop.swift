@@ -603,6 +603,39 @@ func type(_ text: String) throws -> [String: Any] {
   return ["letters": text.count, "down": counted().down, "up": counted().up, "ms": waited]
 }
 
+/// Presses a shortcut and types at once, faster than a person. A line break is the Return key,
+/// and é is typed with the dead key of the US keyboard: Option-E, then E.
+func pressAndType(_ code: CGKeyCode, flags: CGEventFlags, text: String) throws {
+  func press(_ code: CGKeyCode, _ flags: CGEventFlags, _ units: [UniChar] = []) throws {
+    for down in [true, false] {
+      let event = CGEvent(keyboardEventSource: eventSource, virtualKey: code, keyDown: down)
+      event?.flags = flags
+      if !units.isEmpty {
+        event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+      }
+      try post(event)
+      usleep(5_000)
+    }
+  }
+  try press(code, flags)
+  let reset = CGEvent(keyboardEventSource: eventSource, virtualKey: 0, keyDown: false)
+  reset?.type = .flagsChanged
+  reset?.flags = []
+  try post(reset)
+  for character in text {
+    if character == "\n" {
+      try press(36, [])
+    } else if character == "é" {
+      try press(14, .maskAlternate)
+      try press(14, [])
+    } else {
+      try press(0, [], Array(String(character).utf16))
+    }
+  }
+  // Give the HID event tap time to deliver the last keyUp before the event source is torn down.
+  usleep(200_000)
+}
+
 // MARK: - Accessibility
 
 /// Questions that the app did not answer in time. What was read then is not the whole truth.
@@ -1256,6 +1289,9 @@ func run(_ arguments: [String]) throws {
     try pressKeys(
       arguments.dropFirst(3).map { CGKeyCode(try number($0)) }, flags: modifierFlags(arguments[1]),
       pause: Double(number(arguments[2])))
+  case ("press-and-type", 4):
+    try pressAndType(
+      CGKeyCode(number(arguments[1])), flags: modifierFlags(arguments[2]), text: arguments[3])
   case ("hold-control", 2...):
     try hold(
       .maskControl, key: 59, pressing: arguments.dropFirst().map { CGKeyCode(try number($0)) })

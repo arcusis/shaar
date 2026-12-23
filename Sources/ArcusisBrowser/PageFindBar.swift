@@ -31,7 +31,12 @@ struct PageFindBar: View {
           focusRequest: state.focusRequest,
           identifier: Self.queryFieldIdentifier,
           label: prompt,
-          canFocus: { [store, state] in Self.canFocus(store: store, state: state) }
+          canFocus: { [store, state] in Self.canFocus(store: store, state: state) },
+          expectedText: { [store] in store.pageFind?.query ?? "" },
+          onSettled: { [store, state] in
+            guard state.focusRequest == store.pageFind?.focusRequest else { return }
+            store.earlyKeys.deliver { store.keyboardHolder }
+          }
         )
       )
       .onSubmit { move(forward: true) }

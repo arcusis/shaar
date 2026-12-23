@@ -10,7 +10,8 @@ One switch in Settings lets every program of the same user work in the ordinary 
 | Socket: one line of JSON for a request, one for its answer | `AgentSocket.swift`, `AgentServer.swift` |
 | The switch | `AgentControl.swift` |
 | Which part does which command | `AgentService.swift` |
-| Tabs, windows, dialogs, downloads | `AgentTabs.swift` |
+| Tabs, windows, dialogs, downloads | `AgentTabs.swift` and `AgentTabs+….swift` |
+| Sign on a tab, Stop, dialogs of a page | `AgentTabUse.swift` |
 | Snapshot, mouse, keys, pictures, waiting | `AgentPages.swift` and `AgentPageInput.swift` |
 | Scripts, console, network | `AgentPageTools.swift` |
 | Tool `shaar` and `shaar mcp` | `Sources/ShaarCLI` |
@@ -25,8 +26,14 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 - Texts and names come from the accessibility tree of the engine ([[Agent_Background_Pages]] has the rest of the engine side).
 - Filling selects the content of the field and types over it. Dates, colors and sliders get their value from a script.
 - What a page itself lets one drag is dragged with events from a script. The mouse would start a real drag on the screen of the user.
+- One tab does one thing after the other; different tabs do not wait for each other. Answering a dialog, closing, selecting and moving a tab wait for nobody, because the work that has the turn may wait for them.
+- A tab that was never shown has no page and no size. It gets both without being selected (`openBehind`, `giveSize`). A tab that sleeps or is frozen is woken before each command.
+- A tab counts as used until two minutes after the last command. That long it has its sign, does not go to sleep, and its dialogs wait for the agent although no window shows them. After that such a dialog gets a no, so that the page goes on.
+- "Stop AI in this tab" ends what runs there. Every later command for this tab gets `stoppedByUser` until the user allows it again in the same menu.
 
 ## Limits
 
+- A tab that moves to another window is shown there, and its page loads again, as when the user drags it. A pinned tab stays in its window.
+- A favorite shows no sign on its tile.
 - Frames of another site are named as such in the snapshot, but their content is not listed. A click on a point should reach them; this is still to be tried on a real window.
 - Whether a tab that was never shown answers with a size is still to be tried on a real window.

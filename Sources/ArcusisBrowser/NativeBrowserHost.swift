@@ -563,6 +563,12 @@ final class NativeBrowserHost:
     guard started, !events.runtime.isQuitting else { throw WorkspaceError.invalidState }
     let source = sourceID.flatMap { contexts[$0]?.window.frame }
     let id = try workspace.newWindow(from: sourceID)
+    try attachNewWindow(id, source: source)
+    if presentation == .visible { contexts[id]?.window.makeKeyAndOrderFront(nil) }
+    return id
+  }
+
+  private func attachNewWindow(_ id: UUID, source: NSRect?) throws {
     do { try attach(id, source: source) } catch {
       try? workspace.removeWindow(id)
       if events.runtime.window(forID: id.uuidString) != nil {
@@ -570,8 +576,30 @@ final class NativeBrowserHost:
       }
       throw error
     }
-    if presentation == .visible { contexts[id]?.window.makeKeyAndOrderFront(nil) }
-    return id
+  }
+
+  /// Opens a window behind the one the user works in and leaves the keyboard there.
+  func openWindowBehind(showing spaceID: UUID) throws -> NativeBrowserContext {
+    let front = workspace.workspace.focusedWindowID.flatMap { contexts[$0] }
+    let id = try createWorkspaceWindowForSettingsSpace(spaceID)
+    try attachNewWindow(id, source: front?.window.frame)
+    guard let context = contexts[id] else { throw WorkspaceError.invalidState }
+    context.mayTakeKeyboard = false
+    if let front { try workspace.focusWindow(front.id) }
+    guard presentation == .visible else { return context }
+    if let front, front.window.isVisible {
+      context.window.order(.below, relativeTo: front.window.windowNumber)
+    } else {
+      context.window.orderBack(nil)
+    }
+    return context
+  }
+
+  func bringForward(_ context: NativeBrowserContext) {
+    guard presentation == .visible else { return }
+    if context.window.isMiniaturized { context.window.deminiaturize(nil) }
+    NSApp.activate()
+    context.window.makeKeyAndOrderFront(nil)
   }
 
   /// Creates a saved browser window on the requested Space when Settings has no native window.
@@ -598,15 +626,7 @@ final class NativeBrowserHost:
     } else {
       do {
         let id = try createWorkspaceWindowForSettingsSpace(spaceID)
-        do {
-          try attach(id, source: nil)
-        } catch {
-          try? workspace.removeWindow(id)
-          if events.runtime.window(forID: id.uuidString) != nil {
-            events.runtime.closeWindowID(id.uuidString)
-          }
-          throw error
-        }
+        try attachNewWindow(id, source: nil)
         guard let created = contexts[id] else { throw WorkspaceError.invalidState }
         context = created
       } catch {
@@ -2017,7 +2037,7 @@ final class NativeBrowserHost:
     }
   }
 
-  private func requestCloseWindow(_ context: NativeBrowserContext) {
+  func requestCloseWindow(_ context: NativeBrowserContext) {
     appClosingWindows.insert(context.id)
     if !events.runtime.closeWindowID(context.nativeID) {
       appClosingWindows.remove(context.id)

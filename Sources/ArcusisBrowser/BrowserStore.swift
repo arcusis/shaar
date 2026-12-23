@@ -1320,6 +1320,14 @@ final class BrowserStore {
     return true
   }
 
+  /// Opens a tab in any space, and shows it only if it is selected.
+  func openTab(_ url: URL, in spaceID: UUID, isSelected: Bool) -> UUID? {
+    guard let tab = session.open(url, in: spaceID, foreground: isSelected) else { return nil }
+    if isSelected { session.selectTab(tab, in: spaceID) }
+    save()
+    return tab
+  }
+
   func nativeTabOpened(_ tab: BrowserTab, profileID: UUID, openerID: UUID?, foreground: Bool)
     -> Bool
   {

@@ -32,6 +32,26 @@
       #expect(tabs[1]?["isSelected"] == false)
     }
 
+    @Test func aPrivateWindowIsAsUnknownAsAnyWrongID() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      fixture.host.perform(.newPrivateWindow)
+      let owner = try #require(fixture.host.privateWindowOwners.first)
+      let tab = owner.store.session.selectedSpace.tabs[0].id
+
+      #expect(try await fixture.ask(.windowList).arrayValue?.count == 1)
+      let listed = try await fixture.ask(.tabList).arrayValue?.compactMap { $0["id"]?.stringValue }
+      #expect(listed?.count == 2 && listed?.contains(tab.uuidString) == false)
+      for id in [tab, UUID()] {
+        let request = Task { try await fixture.ask(.tabSelect, ["tab": fixture.id(id)]) }
+        #expect(await code(of: request) == .tabNotFound)
+        let use = Task { try await fixture.use(id) }
+        #expect(await code(of: use) == .tabNotFound)
+      }
+      let window = Task { try await fixture.ask(.windowFocus, ["window": .string(owner.windowID)]) }
+      #expect(await code(of: window) == .windowNotFound)
+    }
+
     @Test func findsAProfileByItsName() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }
@@ -40,6 +60,17 @@
       await #expect(throws: AgentError.self) {
         try await fixture.ask(.tabList, ["profile": "Nobody"])
       }
+    }
+
+    @Test func opensTheTabsBehindAndLeavesTheUserWhereTheyAre() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let answer = try await fixture.ask(.tabOpen, ["url": "localhost:3000/a"])
+      #expect(answer["url"] == "http://localhost:3000/a")
+      #expect(answer["isSelected"] == false)
+      #expect(answer["isLoading"] == false)
+      #expect(fixture.selected == fixture.front)
+      #expect(fixture.runtime.activated.last == fixture.front.uuidString)
     }
 
     @Test func givesATabThatWasNeverShownItsPageWithoutShowingIt() async throws {
@@ -104,6 +135,22 @@
       #expect(candidates.first { $0.id == fixture.front }?.hasAgentConnection == false)
     }
 
+    @Test func theUserTakesATabBack() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let work = Task { try await fixture.use(fixture.front) { _ in try await forEver() } }
+      #expect(await eventually { fixture.inUse.names[fixture.front] != nil })
+      fixture.inUse.stop(fixture.front)
+      #expect(await code(of: work) == .stoppedByUser)
+      #expect(fixture.inUse.names[fixture.front] == nil)
+      for method in [AgentMethod.reload, .tabClose, .tabSelect] {
+        let request = Task { try await fixture.ask(method, ["tab": fixture.id(fixture.front)]) }
+        #expect(await code(of: request) == .stoppedByUser)
+      }
+      fixture.inUse.allow(fixture.front)
+      _ = try await fixture.use(fixture.front)
+    }
+
     @Test func aDialogEndsTheWorkAndAnAgentAnswersIt() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }
@@ -145,6 +192,44 @@
       #expect(slow["isLoading"] == true)
       let back = Task { try await fixture.ask(.back, ["tab": tab]) }
       #expect(await code(of: back) == .pageError)
+    }
+
+    @Test func refusesWhatIsNoAddressOfTheWeb() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      for address in ["file:///etc/hosts", "javascript:1", "two words"] {
+        let request = Task { try await fixture.ask(.tabOpen, ["url": .string(address)]) }
+        #expect(await code(of: request) == .invalidArgument)
+      }
+    }
+
+    @Test func selectsMovesAndClosesTabs() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let tab = fixture.id(fixture.behind)
+      _ = try await fixture.ask(.tabMove, ["tab": tab, "index": 0])
+      #expect(
+        fixture.store.session.selectedSpace.tabs.map(\.id) == [fixture.behind, fixture.front])
+      _ = try await fixture.ask(.tabSelect, ["tab": tab])
+      #expect(fixture.selected == fixture.behind)
+      _ = try await fixture.ask(.tabClose, ["tab": tab])
+      #expect(fixture.store.session.selectedSpace.tabs.map(\.id) == [fixture.front])
+      let gone = Task { try await fixture.ask(.tabClose, ["tab": tab]) }
+      #expect(await code(of: gone) == .tabNotFound)
+    }
+
+    @Test func opensAWindowBehindAndMovesATabThere() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let front = fixture.host.workspace.workspace.focusedWindowID
+      let window = try await fixture.ask(.windowOpen, ["url": "https://new.example"])
+      #expect(window["isFront"] == false)
+      #expect(window["title"] != nil)
+      #expect(fixture.host.workspace.workspace.focusedWindowID == front)
+      let moved = try await fixture.ask(
+        .tabMove, ["tab": fixture.id(fixture.behind), "window": window["id"] ?? .null])
+      #expect(moved["window"] == window["id"])
+      #expect(fixture.store.session.page(forTabID: fixture.behind) == nil)
     }
   }
 

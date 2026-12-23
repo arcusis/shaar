@@ -664,10 +664,10 @@ public struct BrowserSession: Codable, Equatable, Sendable {
 
   @discardableResult
   public mutating func open(
-    _ url: URL, fileBookmark: Data? = nil, foreground: Bool = true
+    _ url: URL, in spaceID: UUID? = nil, fileBookmark: Data? = nil, foreground: Bool = true
   ) -> UUID? {
     guard NavigationInput.isWebURL(url) || NavigationInput.isLocalFileURL(url),
-      let index = spaces.firstIndex(where: { $0.id == selectedSpaceID })
+      let index = spaces.firstIndex(where: { $0.id == spaceID ?? selectedSpaceID })
     else { return nil }
     let tab = BrowserTab(url: url, fileBookmark: fileBookmark)
     spaces[index].tabs.append(tab)

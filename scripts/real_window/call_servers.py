@@ -23,6 +23,8 @@ from typing import Callable
 LOOPBACK = "127.0.0.1"
 COOKIE = 0x2112A442
 REALM, NONCE, USER, PASSWORD = b"call.test", b"one-nonce", "caller", "loopback"
+# What a browser makes of name, realm and password (RFC 8489, 9.2.2). It protects nothing, all of them stand here.
+SIGNING_KEY = bytes.fromhex("1c5b3db94346547a4e1ab901a3a3d40d")
 LIFETIME = 600
 
 BINDING, ALLOCATE, REFRESH, SEND, DATA, PERMIT, CHANNEL = 1, 3, 4, 6, 7, 8, 9
@@ -104,11 +106,6 @@ class Message:
                 return hmac.compare_digest(value, hmac.new(key, head, hashlib.sha1).digest())
             place += 4 + len(value) + pad(len(value))
         return False
-
-
-def signing_key() -> bytes:
-    """TURN (RFC 8489, 9.2.2) prescribes MD5 here. It protects nothing: the password stands in this file."""
-    return hashlib.md5(f"{USER}:{REALM.decode()}:{PASSWORD}".encode(), usedforsecurity=False).digest()
 
 
 @dataclass
@@ -242,7 +239,7 @@ class CallServers:
             self._on_request(client, message)
 
     def _on_request(self, client: Client, message: Message) -> None:
-        key = signing_key()
+        key = SIGNING_KEY
         if message.get(USERNAME) != USER.encode() or not message.is_signed_with(key):
             self._refuse(client, message, 401, [(REALM_NAME, REALM), (NONCE_VALUE, NONCE)])
             return
@@ -265,16 +262,16 @@ class CallServers:
             (RELAYED, address_value(client.relay.getsockname())),
             (MAPPED, address_value(client.address)),
             (LIFETIME_LEFT, struct.pack("!I", LIFETIME)),
-        ], signing_key())
+        ], SIGNING_KEY)
 
     def _refresh(self, client: Client, message: Message) -> None:
         wanted = struct.unpack("!I", message.get(LIFETIME_LEFT) or struct.pack("!I", LIFETIME))[0]
         if not wanted:
             self._release(client)
-        self._answer(client, message, [(LIFETIME_LEFT, struct.pack("!I", min(wanted, LIFETIME)))], signing_key())
+        self._answer(client, message, [(LIFETIME_LEFT, struct.pack("!I", min(wanted, LIFETIME)))], SIGNING_KEY)
 
     def _permit(self, client: Client, message: Message) -> None:
-        self._answer(client, message, [], signing_key())
+        self._answer(client, message, [], SIGNING_KEY)
 
     def _bind(self, client: Client, message: Message) -> None:
         number, peer = message.get(CHANNEL_NUMBER), message.get(PEER)
@@ -282,7 +279,7 @@ class CallServers:
             self._refuse(client, message, 400)
             return
         client.channels[struct.unpack("!H", number[:2])[0]] = read_address(peer)
-        self._answer(client, message, [], signing_key())
+        self._answer(client, message, [], SIGNING_KEY)
 
     def _send_to_peer(self, client: Client, peer: Address | None, data: bytes) -> None:
         if client.relay is None or peer is None or peer[0] != LOOPBACK:

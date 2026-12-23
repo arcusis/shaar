@@ -33,13 +33,13 @@ class Caller:
 
     def ask_signed(self, kind: int, *attributes, key: bytes | None = None) -> Message:
         user = (servers.USERNAME, servers.USER.encode())
-        return self.ask(kind, [*attributes, user], key or servers.signing_key())
+        return self.ask(kind, [*attributes, user], key or servers.SIGNING_KEY)
 
     def allocate(self) -> servers.Address:
         udp = (servers.TRANSPORT, bytes([socket.IPPROTO_UDP, 0, 0, 0]))
         answer = self.ask_signed(servers.ALLOCATE, udp)
         assert answer.kind == servers.ALLOCATE | servers.SUCCESS
-        assert answer.is_signed_with(servers.signing_key())
+        assert answer.is_signed_with(servers.SIGNING_KEY)
         return servers.read_address(answer.get(servers.RELAYED))
 
 

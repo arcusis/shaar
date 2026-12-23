@@ -70,7 +70,7 @@ class CloseWindowTests(unittest.TestCase):
             browser = mock.Mock(desktop=fake_desktop())
             browser.windows.side_effect = lambda: [{"id": WINDOW}] if app.open else []
             browser.running.side_effect = lambda: 1 if app.runs else 0
-            browser.window.return_value = {"id": WINDOW}
+            browser.window.return_value = {"id": WINDOW, "frame": FRAME}
             browser.site.state.side_effect = lambda page, timeout: {"hidden": True} if page in app.pages else None
             case = scenario.PromptCase(browser, evidence.Evidence(Path(directory)), name)
             case.check = lambda check, passed, detail="": results.setdefault(check, bool(passed)) and bool(passed)
@@ -80,7 +80,8 @@ class CloseWindowTests(unittest.TestCase):
             with mock.patch.multiple(
                     scenario, open_window=app.show, open_mini_window=app.show, close=app.close, check_works=works,
                     titles=lambda _: app.pages, click_tabs=mock.Mock(), open_page=mock.Mock(), time=mock.Mock(),
-                    has_text=lambda *_, **__: app.text, wait_until=lambda condition, *_: condition()), \
+                    has_text=lambda *_, **__: app.text, click_from_corner=mock.Mock(),
+                    wait_until=lambda condition, *_: condition()), \
                     mock.patch.object(scenario.open_from_other_apps, "press_red_button", app.close):
                 scenario.cases()[name](case)
         self.assertTrue(results)
@@ -137,6 +138,16 @@ class StepTests(unittest.TestCase):
         case.desktop.click.assert_called_once_with(5, 5)
         with (mock.patch.object(scenario, "window_of_tab", return_value={}), self.assertRaises(BrowserError)):
             scenario.press_red_button(case)
+
+    def test_the_click_lands_on_a_page_that_got_narrower(self):
+        """The numbers are those of a real run, with the developer tools from x = 462."""
+        case = mock.Mock(desktop=fake_desktop())
+        case.site.state.return_value = {"boxes": {"hang": {"x": 24, "y": 147.6, "width": 300, "height": 40}}}
+        scenario.click_from_corner(case, scenario.HANGS, "hang", (208, 71))
+        x, y = case.desktop.click.call_args.args
+        self.assertTrue(232 < x < 462 and 218.6 < y < 258.6, (x, y))
+        with self.assertRaises(BrowserError):
+            scenario.click_from_corner(case, scenario.HANGS, "hang", None)
 
     def test_nothing_is_pressed_while_another_window_is_in_front(self):
         case = mock.Mock(desktop=fake_desktop())

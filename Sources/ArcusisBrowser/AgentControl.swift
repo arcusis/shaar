@@ -59,10 +59,11 @@
 
     private func stopListening() {
       guard let server else { return }
-      server.stop()
+      let reason: AgentError = isQuitting ? .isClosing : .isSwitchedOff
+      server.stop(because: reason)
       self.server = nil
       isListening = false
-      inUse.endAll()
+      inUse.endAll(for: reason)
     }
 
     private func update() {

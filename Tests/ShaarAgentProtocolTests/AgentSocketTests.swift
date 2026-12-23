@@ -11,6 +11,15 @@ import Testing
     .appending(path: "s\(UUID().uuidString.prefix(8))")
   private var path: String { folder.appending(path: "control.sock").path }
 
+  @Test func aCallerWhoHasGoneIsNotTaken() {
+    var ends: [Int32] = [-1, -1]
+    #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
+    #expect(AgentSocket(connected: ends[0]) != nil)
+    close(ends[1])
+    #expect(AgentSocket(connected: ends[0]) == nil)
+    close(ends[0])
+  }
+
   @Test func onlyTheUserCanEnterTheFolder() throws {
     let listener = try #require(AgentSocket.listen(at: path))
     defer { close(listener) }

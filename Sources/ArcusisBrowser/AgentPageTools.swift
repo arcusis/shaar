@@ -126,6 +126,11 @@
       recorder.stop()
     }
 
+    /// Whether the tab is still open in its window.
+    private func isThere(_ target: AgentEngineTarget) -> Bool {
+      runtime.windowID(forTabID: target.tabID) == target.windowID
+    }
+
     // MARK: Script
 
     private func run(_ script: String, in target: AgentEngineTarget) async throws -> JSONValue {
@@ -181,12 +186,15 @@
       }
       var part = read(after)
       let deadline = ContinuousClock.now + .milliseconds(wait)
-      while part.rows.isEmpty, ContinuousClock.now < deadline, isRecording(target.tabID, recorder) {
+      while part.rows.isEmpty, ContinuousClock.now < deadline, isThere(target),
+        isRecording(target.tabID, recorder)
+      {
         let seen = part.next
         try await Task.sleep(for: .milliseconds(50))
         part = read(seen)
       }
-      return describe(part, as: "messages", of: recorder, in: target, after: after, Self.describe)
+      return try describe(
+        part, as: "messages", of: recorder, in: target, after: after, Self.describe)
     }
 
     // MARK: Network
@@ -200,7 +208,8 @@
       let part = recorder.record.part(
         of: \.requests, after: after, limit: Self.limit(of: request)
       ) { words.map($0.address.localizedCaseInsensitiveContains) ?? true }
-      return describe(part, as: "requests", of: recorder, in: target, after: after, Self.describe)
+      return try describe(
+        part, as: "requests", of: recorder, in: target, after: after, Self.describe)
     }
 
     private func content(
@@ -214,7 +223,7 @@
       guard request.state != .redirected else {
         throw AgentError(.pageError, "A redirect has no content. See the request after it.")
       }
-      let content = try await content(of: request, from: recorder)
+      let content = try await content(of: request, from: recorder, in: target)
       return [
         "id": .string(id), "url": .string(request.address), "isBase64": .bool(content.isBase64),
         "content": texts.shorten(content.text),
@@ -222,7 +231,8 @@
     }
 
     private func content(
-      of request: AgentPageRecord.Request, from recorder: AgentPageRecorder
+      of request: AgentPageRecord.Request, from recorder: AgentPageRecorder,
+      in target: AgentEngineTarget
     ) async throws -> AgentPageRecorder.Content {
       if let content = try? await recorder.content(of: request) { return content }
       // By its address the page only knows the newest one.
@@ -232,6 +242,7 @@
       {
         return content
       }
+      guard isThere(target) else { throw AgentError.tabIsGone }
       throw AgentError(
         .pageError,
         "There is no content. It is only kept for finished requests of the page that is open now, "
@@ -248,7 +259,9 @@
     private func describe<Row>(
       _ part: AgentPageRecord.Part<Row>, as name: String, of recorder: AgentPageRecorder,
       in target: AgentEngineTarget, after: Int?, _ row: (Row) -> [String: JSONValue]
-    ) -> JSONValue {
+    ) throws -> JSONValue {
+      // Nothing more can come from there. That is not the same as a page that says nothing.
+      if part.rows.isEmpty, !isThere(target) { throw AgentError.tabIsGone }
       var answer: [String: JSONValue] = [
         name: .array(part.rows.map { .object(row($0)) }), "next": .int(Int64(part.next)),
       ]

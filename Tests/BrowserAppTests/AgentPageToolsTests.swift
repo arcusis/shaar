@@ -406,6 +406,31 @@
       #expect(runtime.closed.sorted() == [1, 2, 3])
     }
 
+    @Test func whoWaitsForATabThatClosesIsToldSo() async throws {
+      let tools = tools()
+      try await record(Self.first, with: tools)
+      let start = ContinuousClock.now
+      let waiting = Task {
+        try await tools.answer(AgentRequest(.console, ["wait": 20_000]), in: Self.first)
+      }
+      try await Task.sleep(for: .milliseconds(200))
+      runtime.gone = ["A"]
+      await #expect(throws: AgentError.tabIsGone) { try await waiting.value }
+      #expect(ContinuousClock.now - start < .seconds(15))
+      await #expect(throws: AgentError.tabIsGone) {
+        try await tools.answer(AgentRequest(.network), in: Self.first)
+      }
+    }
+
+    @Test func whatAPageSaidBeforeItClosedIsStillAnswered() async throws {
+      let tools = tools()
+      try await record(Self.first, with: tools)
+      runtime.log("done", in: "A")
+      runtime.gone = ["A"]
+      let request = AgentRequest(.console, ["contains": "done", "wait": 60_000])
+      #expect(texts(in: try await tools.answer(request, in: Self.first)) == ["done"])
+    }
+
     @Test func aTabThatCannotBeRecordedIsAnError() async {
       runtime.refuses = true
       let tools = tools()
@@ -437,6 +462,8 @@
     var bodies: [String: String] = [:]
     var resources: [String: String] = [:]
     var refuses = false
+    /// Tabs that are closed.
+    var gone: Set<String> = []
     private(set) var scripts: [String] = []
     private(set) var closed: [Int] = []
     private(set) var questions = 0
@@ -459,6 +486,8 @@
       guard let json = try? JSONSerialization.data(withJSONObject: payload) else { return }
       onDevToolsPanelEvent?(tab, "P", "W", json, 0)
     }
+
+    override func windowID(forTabID tabID: String) -> String? { gone.contains(tabID) ? nil : "W" }
 
     override func pageRecordRequest(
       _ operation: ARCPageRecordOperation, payload: [String: Any], tabID: String,

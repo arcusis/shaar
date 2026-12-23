@@ -155,10 +155,10 @@ def check_stop(case: Case, tool: AgentTool, tab: str) -> None:
             time.sleep(0.5)  # Each is there before the next one comes.
         choose_in_menu(case, BEHIND, STOP)
         stopped = time.monotonic()
-        codes = {name: error_code(reply.result()) for name, reply in replies.items()}
+        answers = {name: reply.result() for name, reply in replies.items()}
     seconds = round(time.monotonic() - stopped, 1)
-    for name, code in codes.items():
-        case.check(f"Stop ends {name}", code == "stoppedByUser", code)
+    for name, answer in answers.items():
+        case.check(f"Stop ends {name}", error_code(answer) == "stoppedByUser", answer)
     case.check("Stop ends all of it at once", seconds < 3, seconds)
 
 

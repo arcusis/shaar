@@ -20,6 +20,7 @@ from agent_tool import SETTING, AgentTool
 from browser import Browser, BrowserError
 from desktop import center, same_frame, wait_until, walk
 from evidence import Evidence
+from page_engine import CHROMIUM, WEBKIT, check_engine, open_ordinary, open_player, page_url, with_player_site
 from scenarios.save_and_open import shows_colour
 from steps import Case, run_cases, with_new_profile
 from tabs import CLOSE_BUTTON, ROW, quit_app, row
@@ -482,6 +483,45 @@ def close_and_go(case: Case) -> None:
     check_still_in_front(case, "the user still sees the other tab")
 
 
+def check_cannot_use(case: Case, tool: AgentTool, tab: str) -> None:
+    """Every command that needs the page says at once why it cannot have it."""
+    for words in (("snapshot",), ("eval", "1 + 1"), ("click", "--point", "20,20"), ("screenshot",), ("console",),
+                  ("network",), ("wait", "--text", "never written", "--timeout", 60_000)):
+        asked = time.monotonic()
+        reply = tool.reply(words[0], "--tab", tab, *words[1:])
+        seconds = round(time.monotonic() - asked, 1)
+        says_why = error_code(reply) == "unsupported" and "macOS web engine" in reply["error"]["message"]
+        case.check(f"{words[0]} says at once that it cannot use the page", says_why and seconds < 5,
+                   {"answer": reply, "seconds": seconds})
+
+
+def macos_engine(case: Case) -> None:
+    """An agent cannot use a page in the macOS web engine, but it can do everything else with its tab."""
+    page, following, beside = "player", "next-player", "beside"
+    open_player(case, page, shortcut="l")
+    if not check_engine(case, "control: the page is in the macOS web engine", page, WEBKIT):
+        return
+    open_ordinary(case, beside)
+    tool = AgentTool(case.browser)
+    tab = tool.tab(page)
+    engines = {item["id"]: item.get("engine") for item in tool.ask("tab", "list")}
+    case.check("only the tab in the macOS web engine is listed as one",
+               engines == {tab: "webkit", tool.tab(beside): None}, engines)
+    check_cannot_use(case, tool, tab)
+
+    gone = tool.ask("goto", "--tab", tab, page_url(case.site.origin, following))
+    arrived = f"name={following}" in gone["url"] and gone.get("engine") == "webkit"
+    case.check("the tab goes to an address", arrived, gone)
+    check_engine(case, "the user still sees the other tab", beside, CHROMIUM)
+    tool.ask("tab", "select", tab)
+    check_engine(case, "an agent can show the tab", following, WEBKIT)
+    ordinary = tool.ask("goto", "--tab", tab, page_url(case.site.other_origin, "ordinary"))
+    case.check("the tab leaves the macOS web engine for another site", "engine" not in ordinary, ordinary)
+    case.check("the agent can use the page then", tool.value(tab, "1 + 1") == 2)
+    tool.ask("tab", "close", tab)
+    case.check("a closed tab leaves the sidebar", wait_until(lambda: tab not in sidebar_ids(case), 5))
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     if not AgentTool(browser).is_in_app(evidence, "agent tabs"):
         return
@@ -506,4 +546,4 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "a window during fullscreen": fullscreen,
         "going and closing": close_and_go,
         "a tab that sleeps": sleeping,
-    }.items()})
+    }.items()} | {"agent, a tab in the macOS web engine": with_player_site(macos_engine)})

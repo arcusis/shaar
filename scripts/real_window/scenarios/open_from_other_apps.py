@@ -14,12 +14,11 @@ from __future__ import annotations
 
 from pathlib import Path
 import plistlib
-import shutil
 import subprocess
 import time
 
 from browser import Browser, BrowserError
-from desktop import PROMPT_OWNERS, center, wait_until, walk
+from desktop import PROMPT_OWNERS, center, remove, wait_until, walk
 from evidence import Evidence
 from scenarios.finder_open_with import dismiss_app_alerts, has_error_dialog, make_single_page_pdf
 from scenarios.launch_shortcuts import BROWSER_WINDOW
@@ -257,7 +256,7 @@ def dock_icon_during_setup(case: Case) -> None:
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    shutil.rmtree(FOLDER, ignore_errors=True)
+    remove(FOLDER)
     FOLDER.mkdir()
     browser.open("/plain.html?name=before-files", "before-files")
     try:
@@ -270,4 +269,4 @@ def run(browser: Browser, evidence: Evidence) -> None:
             "Dock icon": dock_icon,
             "Dock icon during first-run setup": dock_icon_during_setup})
     finally:
-        shutil.rmtree(FOLDER, ignore_errors=True)
+        remove(FOLDER)

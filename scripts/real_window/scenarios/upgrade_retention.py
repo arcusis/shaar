@@ -16,7 +16,7 @@ import tempfile
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, static_text, wait_until, walk
+from desktop import center, remove, static_text, wait_until, walk
 from evidence import Evidence
 from install_build import install
 from scenarios.dialogs import PromptCase, texts
@@ -168,7 +168,7 @@ def swap_to_candidate(browser: Browser) -> None:
     if not stored.exists():
         raise BrowserError("The backed-up candidate bundle is missing")
     stop(browser)
-    subprocess.run(["rm", "-rf", browser.app], check=True)
+    remove(browser.app)
     stored.rename(browser.app)
     browser.info = read_info(browser)
 

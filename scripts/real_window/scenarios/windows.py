@@ -11,7 +11,7 @@ import json
 import time
 
 from browser import Browser
-from desktop import center, wait_until
+from desktop import center, remove, wait_until
 from evidence import Evidence
 from scenarios.fullscreen import is_clip
 from scenarios.popup_blank_repeats import close_popup, observe_popup
@@ -190,7 +190,7 @@ def video_picture_in_picture(case: WindowCase) -> None:
 
 def download(case: WindowCase) -> None:
     target = Path.home() / "Downloads" / DOWNLOAD_NAME
-    target.unlink(missing_ok=True)
+    remove(target)
     log = case.path("system-events.jsonl")
     with case.desktop.watch(case.browser.pid, log):
         case.click("download")

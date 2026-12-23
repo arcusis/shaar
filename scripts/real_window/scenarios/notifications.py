@@ -14,7 +14,7 @@ import tempfile
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, wait_until, walk
+from desktop import center, remove, require_hosted_runner, wait_until, walk
 from evidence import Evidence
 from scenarios.dialogs import PromptCase, keyboard_reaches, run_prompt_cases, texts
 
@@ -167,6 +167,7 @@ def control(case: PromptCase) -> None:
 
     The app is closed meanwhile: Notification Center keeps the keyboard after the clicks in here.
     """
+    require_hosted_runner()
     if not case.browser.quit():
         raise BrowserError("The app did not quit")
     start_notification_center(case)
@@ -194,7 +195,7 @@ def control(case: PromptCase) -> None:
             case.not_tested("another app's banner appears on this runner",
                             {"macOS asked": asked, "the app said": log.read_text()})
     finally:
-        shutil.rmtree(app, ignore_errors=True)
+        remove(app)
         shutil.rmtree(build, ignore_errors=True)
     case.browser.launch()
 

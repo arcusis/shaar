@@ -307,6 +307,17 @@ func rightClick(_ point: CGPoint) throws {
   usleep(80_000)
 }
 
+/// One click of either button that carries these modifier keys, as Command-click does.
+func click(_ point: CGPoint, with flags: CGEventFlags, middle: Bool) throws {
+  try move(to: point)
+  usleep(80_000)
+  let button: CGMouseButton = middle ? .center : .left
+  try mouse(middle ? .otherMouseDown : .leftMouseDown, point, flags: flags, button: button)
+  usleep(60_000)
+  try mouse(middle ? .otherMouseUp : .leftMouseUp, point, flags: flags, button: button)
+  usleep(90_000)
+}
+
 /// Holds Shift down during one click.
 func shiftClick(_ point: CGPoint) throws {
   func shift(down: Bool) throws {
@@ -937,6 +948,10 @@ func run(_ arguments: [String]) throws {
     try rightClick(CGPoint(x: number(arguments[1]), y: number(arguments[2])))
   case ("shift-click", 3):
     try shiftClick(CGPoint(x: number(arguments[1]), y: number(arguments[2])))
+  case ("click-with", 5):
+    try click(
+      CGPoint(x: number(arguments[1]), y: number(arguments[2])),
+      with: modifierFlags(arguments[3]), middle: arguments[4] == "middle")
   case ("click-key", 5):
     try click(
       CGPoint(x: number(arguments[1]), y: number(arguments[2])),
@@ -1001,6 +1016,15 @@ func run(_ arguments: [String]) throws {
     AXUIElementSetMessagingTimeout(application, 5)
     try printJSON(
       tree(application, depth: Int(number(arguments[2])), budget: &budget, includeMenuBar: true))
+  case ("sheet", 2):
+    var budget = 6000
+    let application = AXUIElementCreateApplication(try process(arguments[1]))
+    AXUIElementSetMessagingTimeout(application, 5)
+    let windows = attribute(application, kAXChildrenAttribute) as? [AXUIElement] ?? []
+    let sheet = windows.lazy
+      .flatMap { attribute($0, kAXChildrenAttribute) as? [AXUIElement] ?? [] }
+      .first { (attribute($0, kAXRoleAttribute) as? String) == kAXSheetRole as String }
+    try printJSON(sheet.map { tree($0, depth: 40, budget: &budget) } ?? [:])
   case ("pixels", 4...) where arguments.count.isMultiple(of: 2):
     let values = try arguments.dropFirst(2).map(number)
     let points = stride(from: 0, to: values.count, by: 2).map {

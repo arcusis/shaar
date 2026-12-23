@@ -11,7 +11,7 @@ from pathlib import Path
 import time
 
 from browser import Browser
-from desktop import center, wait_until, walk
+from desktop import center, remove, wait_until, walk
 from evidence import Evidence
 from site_server import named_download
 from steps import Case, run_cases, wait_for_file
@@ -31,7 +31,7 @@ def frontmost(case: Case) -> dict:
 
 def same_name_twice(case: Case) -> None:
     for name in CONTENT:
-        (FOLDER / name).unlink(missing_ok=True)
+        remove(FOLDER / name)
     case.browser.open(f"/downloads.html?name={PAGE}", PAGE)
     existing = {item["id"] for item in case.browser.windows()}
     log = case.path("system-events.jsonl")
@@ -44,7 +44,7 @@ def same_name_twice(case: Case) -> None:
                        saved not in (b"", *(content for other, content in CONTENT.items() if other != name)))
             time.sleep(2)
             case.shoot(f"after-{link}")
-    case.check("the first file is unchanged", (FOLDER / FIRST).read_bytes() == CONTENT[FIRST])
+    case.check("the first file is unchanged", wait_for_file(FOLDER / FIRST, 2) == CONTENT[FIRST])
     events = [json.loads(line) for line in log.read_text().splitlines()]
     stray = [{key: item[key] for key in ("title", "frame", "layer", "alpha")} for item in events
              if item["event"] == "window on screen" and item["id"] not in existing]

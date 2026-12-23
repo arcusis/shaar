@@ -14,11 +14,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 import re
-import shutil
 import time
 
 from browser import Browser, BrowserError
-from desktop import static_text, wait_until, walk
+from desktop import remove, static_text, wait_until, walk
 from evidence import Evidence
 from scenarios.file_tab_relaunch import open_file
 from scenarios.finder_open_with import LocalFileCase, make_html, wait_for_colour
@@ -125,7 +124,7 @@ def web_pages_and_local_file(case: Case) -> None:
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    shutil.rmtree(FOLDER, ignore_errors=True)
+    remove(FOLDER)
     FOLDER.mkdir()
     make_html(LOCAL_FILE, LOCAL_TITLE, LOCAL_COLOUR)
     try:
@@ -133,4 +132,4 @@ def run(browser: Browser, evidence: Evidence) -> None:
             "clear web pages": with_new_profile(web_pages),
             "clear web pages and a local file": with_new_profile(web_pages_and_local_file)}, LocalFileCase)
     finally:
-        shutil.rmtree(FOLDER, ignore_errors=True)
+        remove(FOLDER)

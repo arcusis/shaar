@@ -11,12 +11,11 @@ import contextlib
 import os
 from pathlib import Path
 import plistlib
-import shutil
 import signal
 import subprocess
 import time
 
-from desktop import Desktop, center, same_frame, wait_until, walk
+from desktop import Desktop, center, remove, same_frame, wait_until, walk
 from site_server import Site
 
 
@@ -65,7 +64,7 @@ class Browser:
             raise BrowserError("The app still runs")
         self.window_id = None
         for directory in self.data_directories():
-            shutil.rmtree(directory, ignore_errors=True)
+            remove(directory)
         subprocess.run(["defaults", "delete", self.info["CFBundleIdentifier"]], capture_output=True)
         for name in self.hidden_settings:
             subprocess.run(["defaults", "write", self.info["CFBundleIdentifier"], name, "-bool", "YES"], check=True)

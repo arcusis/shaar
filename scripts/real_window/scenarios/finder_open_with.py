@@ -15,7 +15,7 @@ import tempfile
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, near_colour, static_text, wait_until, walk
+from desktop import center, near_colour, remove, static_text, wait_until, walk
 from evidence import Evidence
 from site_server import PAGES
 from steps import Case, app_nodes, run_cases
@@ -248,7 +248,7 @@ def wait_for_colour(case: Case, colours: Iterable[tuple[int, int, int]], label: 
         return any(near_colour(seen, colour, COLOUR_TOLERANCE) for colour in colours)
 
     found = bool(wait_until(shown, timeout, 0.5))
-    probe.unlink(missing_ok=True)
+    remove(probe)
     case.shoot(label)
     return found, seen
 
@@ -280,7 +280,7 @@ class OpenWithCase(LocalFileCase):
 
 
 def prepare_fixtures() -> dict[str, Path]:
-    shutil.rmtree(FOLDER, ignore_errors=True)
+    remove(FOLDER)
     FOLDER.mkdir(parents=True)
     fixtures = {
         "html_hebrew": FOLDER / HTML_HEBREW_NAME,
@@ -714,4 +714,4 @@ def run(browser: Browser, evidence: Evidence) -> None:
                 "Finder GUI Open With submenu for a PDF": finder_gui_open_pdf_with,
             }, lambda browser, evidence, name: OpenWithCase(browser, evidence, name, helper, fixtures))
     finally:
-        shutil.rmtree(FOLDER, ignore_errors=True)
+        remove(FOLDER)

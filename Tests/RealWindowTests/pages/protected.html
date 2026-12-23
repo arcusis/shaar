@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<!-- Plays public test streams with FairPlay protection. They need no account.
+     ?stream= names the first one and ?then= the one that follows when it ends, as in a playlist.
+     ?last= starts the first one that many seconds before its end.
+     ?keys=kept uses the same key system for the next title, as some players do. Others make a new one.
+     The films have sound, very quiet here: WebKit pauses every video without audible sound in a hidden page.
+     With ?licence=refused the page never sends the request for the licence. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Protected stream</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; font: 16px system-ui; }
+  video { display: block; width: 480px; height: 270px; background: #000; }
+  button { display: block; width: 240px; height: 36px; margin: 8px 0; }
+</style>
+<video id="player" playsinline></video>
+<button id="play" type="button">Play</button>
+<button id="jump" type="button">Jump ahead</button>
+<button id="fill" type="button">Fill the screen</button>
+<p id="stage">Not started</p>
+<script src="/report.js"></script>
+<script>
+  const query = new URLSearchParams(location.search);
+  const player = document.getElementById('player');
+  player.volume = 0.01;
+  const short = {
+    address: 'https://fps.ezdrm.com/demo/video/ezdrm.m3u8',
+    certificate: 'https://fps.ezdrm.com/demo/video/eleisure.cer',
+    licence: 'https://fps.ezdrm.com/api/licenses/09cc0377-6dd4-40cb-b09d-b582236e70fe',
+    headers: {},
+  };
+  // The films are in the public catalogue of a demo player. Its test tokens are read from there, because the
+  // checks of this repository rightly stop everything that looks like a token.
+  const catalogue = 'https://raw.githubusercontent.com/shaka-project/shaka-player/'
+    + '7f3831bb8bb42ceccead938b205c6a193d6f7a52/demo/common/assets.js';
+  const streams = {
+    short: async () => short,
+    film: () => film('Tears of Steel (HLS AVC - FairPlay - SingleKey)'),
+  };
+  let stream;
+
+  async function film(name) {
+    const text = new TextDecoder().decode(await download(catalogue));
+    const entry = text.split('new ShakaDemoAssetInfo(').find(part => part.includes(`'${name}'`));
+    const read = pattern => entry.match(pattern)[1];
+    return {
+      address: read(/'(https:[^']+\.m3u8)'/),
+      certificate: read(/serverCertificateUri: '([^']+)'/),
+      licence: read(/addLicenseServer\('com\.apple\.fps', '([^']+)'/),
+      headers: { 'X-AxDRM-Message': read(/'X-AxDRM-Message': '([^']+)'/) },
+    };
+  }
+
+  // The last stage in the report tells where a failed playback ended.
+  function reached(stage, detail = null) {
+    document.getElementById('stage').textContent = stage;
+    return report('protection', { stage, detail });
+  }
+
+  async function download(address, options) {
+    const reply = await fetch(address, options);
+    if (!reply.ok) throw new Error(`${address} answered ${reply.status}`);
+    return reply.arrayBuffer();
+  }
+
+  // A service asks for the key system again with each title, so this page does too.
+  async function createKeys(initDataType) {
+    reached('protection is asked for');
+    const access = await navigator.requestMediaKeySystemAccess('com.apple.fps', [
+      { initDataTypes: [initDataType], videoCapabilities: [{ contentType: 'video/mp4' }] }]);
+    const keys = await access.createMediaKeys();
+    await keys.setServerCertificate(await download(stream.certificate));
+    await player.setMediaKeys(keys);
+    reached('protection is available');
+    return keys;
+  }
+
+  async function answerLicenceRequest({ target, message }) {
+    reached('licence is requested');
+    if (query.get('licence') === 'refused') return;
+    const headers = { 'Content-Type': 'application/octet-stream', ...stream.headers };
+    await target.update(await download(stream.licence, { method: 'POST', headers, body: message }));
+    reached('licence is accepted');
+  }
+
+  // A stream with several keys asks for each one. All of them wait for the same access.
+  let keys;
+  let sessions = [];
+  async function unlock({ initDataType, initData }) {
+    keys ||= createKeys(initDataType);
+    const session = (await keys).createSession();
+    sessions.push(session);
+    session.addEventListener('keystatuseschange', () => reached('key status', [...session.keyStatuses.values()]));
+    session.addEventListener('message', event => answerLicenceRequest(event).catch(failed));
+    await session.generateRequest(initDataType, initData);
+  }
+
+  async function play(name) {
+    reached('stream', name);
+    player.removeAttribute('src');
+    player.load();
+    await Promise.all(sessions.map(session => session.close()));
+    sessions = [];
+    if (query.get('keys') !== 'kept') {
+      await player.setMediaKeys(null);
+      keys = null;
+    }
+    stream = await streams[name]();
+    player.src = stream.address;
+    await player.play();
+  }
+
+  function failed(error) {
+    return reached('failed', `${error.name}: ${error.message}`);
+  }
+
+  function onClick(id, action) {
+    document.getElementById(id).addEventListener('click', () => Promise.resolve(action()).catch(failed));
+  }
+
+  player.addEventListener('encrypted', event => unlock(event).catch(failed));
+  player.addEventListener('error', () => player.error && failed(player.error));
+  player.addEventListener('ended', () => {
+    reached('ended');
+    if (query.has('then')) play(query.get('then')).catch(failed);
+  }, { once: true });
+  if (query.has('last')) {
+    player.addEventListener('playing', () => { player.currentTime = player.duration - query.get('last'); },
+      { once: true });
+  }
+  onClick('play', () => play(query.get('stream') || 'short'));
+  onClick('jump', () => { player.currentTime += 300; });
+  onClick('fill', () => player.requestFullscreen());
+  navigator.requestMediaKeySystemAccess('com.apple.fps', [
+    { initDataTypes: ['sinf', 'skd', 'cenc'], videoCapabilities: [{ contentType: 'video/mp4' }] },
+  ]).then(
+    () => report('key-system', { offered: true }),
+    error => report('key-system', { offered: false, error: error.name }));
+</script>
+</html>

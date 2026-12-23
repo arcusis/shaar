@@ -28,6 +28,12 @@
   if (options === 'own-handler') {
     navigator.mediaSession.setActionHandler('enterpictureinpicture', () => report('own picture-in-picture handler'));
   }
+  if (options === 'next-clip-later') {
+    // Once the tab is left: the clip stops after a while, and another one starts after a gap.
+    const next = () => { clip.src = '/audible-clip.webm?next'; clip.play(); };
+    const stop = () => { clip.pause(); setTimeout(next, 12000); };
+    document.addEventListener('visibilitychange', () => setTimeout(stop, 12000), { once: true });
+  }
   const target = new URLSearchParams(location.search).get('target') || 'player';
   if (target === 'video') {
     clip.controls = true;

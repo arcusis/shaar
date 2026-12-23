@@ -23,7 +23,7 @@ import tempfile
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, wait_until, walk
+from desktop import center, require_hosted_runner, wait_until, walk
 from evidence import Evidence
 from scenarios.session import Steps, choose_menu, find, press
 from scenarios.update import (Feed, clear_feed, forget_keychain_item, read_info, replaced_app, stop,
@@ -83,6 +83,7 @@ def app_with_feed(browser: Browser, public_key: str) -> Iterator[None]:
 
 def launch(steps: Steps, feed: Feed, first_run: bool, delay: float = 0) -> None:
     """Starts the app as if it never looked for updates, and waits until the splash is gone."""
+    require_hosted_runner()
     browser = steps.browser
     stop(browser)
     if first_run:

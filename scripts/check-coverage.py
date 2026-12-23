@@ -12,6 +12,7 @@ from pathlib import Path
 import sys
 
 
+SOURCES = Path(__file__).resolve().parents[1] / "Sources"
 MODULES = ("BrowserCore", "ArcusisBrowser", "ChromiumBridge", "Shaar", "ShaarVerification")
 # This native-window driver is measured by engine simulation CI, not the Swift unit-test run used
 # for this comparison. Keep it out of the unit-test coverage denominator so new smoke assertions
@@ -79,11 +80,12 @@ def load_report(path: Path, label: str) -> dict:
         raise ValueError(f"Cannot read {label} coverage report {path}: {error}") from error
 
 
-def module_coverage(report: dict) -> dict[str, tuple[int, int]]:
+def file_coverage(report: dict) -> dict[tuple[str, str], tuple[int, int]]:
+    """Covered and total lines of each measured source file, by module and path in the module."""
     if (not isinstance(report, dict) or report.get("type") != "llvm.coverage.json.export"
             or not isinstance(report.get("data"), list) or not report["data"]):
         raise ValueError("Missing LLVM coverage data")
-    counts = {}
+    files = {}
     seen = set()
     for data in report["data"]:
         if not isinstance(data, dict) or not isinstance(data.get("files"), list):
@@ -111,11 +113,39 @@ def module_coverage(report: dict) -> dict[str, tuple[int, int]]:
                 covered, count = lines["covered"], lines["count"]
                 if type(count) is not int or type(covered) is not int or not 0 <= covered <= count:
                     raise ValueError("Invalid covered/total line counts")
-                prior = counts.get(module, (0, 0))
-                counts[module] = (prior[0] + covered, prior[1] + count)
+                files[identity] = (covered, count)
+    return files
+
+
+def module_totals(files: dict[tuple[str, str], tuple[int, int]]) -> dict[str, tuple[int, int]]:
+    counts = {}
+    for (module, _), (covered, count) in files.items():
+        prior = counts.get(module, (0, 0))
+        counts[module] = (prior[0] + covered, prior[1] + count)
+    return counts
+
+
+def module_coverage(report: dict) -> dict[str, tuple[int, int]]:
+    counts = module_totals(file_coverage(report))
     if not all(counts.get(module, (0, 0))[1] for module in ("BrowserCore", "ArcusisBrowser")):
         raise ValueError("Missing core or app source coverage")
     return counts
+
+
+def comparable_base(report: dict, sources: Path) -> dict[str, tuple[int, int]]:
+    """The base without the files that the candidate has deleted. Without this, deleting code that is
+    tested better than the average looks like a loss of tests.
+
+    The sources decide what is deleted. A file that is only missing from the candidate's report still
+    counts. A module of which no measured line is left also counts in full."""
+    kept = {(module, name): lines for (module, name), lines in file_coverage(report).items()
+            if lines[1] and (sources / module / name).exists()}
+    before, after = module_coverage(report), module_totals(kept)
+    for module, (covered, count) in after.items():
+        if (covered, count) != before[module]:
+            print(f"{module}: deleted files do not count in the base, "
+                  f"{before[module][0]}/{before[module][1]} to {covered}/{count} lines")
+    return before | after
 
 
 def regressions(base: dict, candidate: dict) -> list[str]:
@@ -135,7 +165,7 @@ def main() -> int:
     parser.add_argument("--candidate", type=Path, required=True)
     options = parser.parse_args()
     try:
-        base = module_coverage(load_report(options.base, "base"))
+        base = comparable_base(load_report(options.base, "base"), SOURCES)
         candidate = module_coverage(load_report(options.candidate, "candidate"))
     except ValueError as error:
         print(f"Coverage report error: {error}", file=sys.stderr)

@@ -113,6 +113,18 @@ These features have model or engine coverage but no unit test of the code listed
 
 Related: [[Source_And_Native_Verification]], [[Project_State]].
 
+## Deleted files in the coverage comparison
+
+The merge queue compares the average coverage of each module with the base commit (`scripts/check-coverage.py`). A source file that the change deletes does not count in the base. Before, a change that deleted well tested code failed although no test was lost: run [51202799791](https://github.com/arcusis/shaar/actions/runs/51202799791) deleted 13 files with 2102 of 2175 lines covered, and the average of ArcusisBrowser fell from 83.86 to 83.48 percent. Without those files the base is 61341/73478 and the candidate 61350/73489, which is a difference of 0.0002 percentage points. The limit is 0.025.
+
+Nothing else is less strict:
+
+- The sources of the candidate decide what is deleted, not its report. A file that exists but is missing from the report still counts in the base.
+- A moved or renamed file counts as deleted and new. New code has to reach the average of the files that stay.
+- A module of which no measured line is left still fails.
+
+It also works the other way: deleting badly tested code no longer makes room for new code without tests.
+
 ## Deterministic thumbnail lifecycle coverage
 
 Merge-group run [41432220347](https://github.com/arcusis/shaar/actions/runs/41432220347) compared immutable production `37deacc` with the #375 queue commit. App sources and app tests were identical. BrowserCore and ShaarVerification counts matched; ArcusisBrowser differed by three lines, all in `LibraryDownloadsView.swift`: the failed-thumbnail guard and Quick Look cancellation forwarding. Baseline covered 19699/33015 app lines; candidate covered 19696/33015. This was incidental asynchronous capture teardown coverage, not a changed-source regression or an incorrect merge-group baseline.

@@ -1,0 +1,92 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The scenario for the tabs of AI agents tells a good answer from a bad one."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "real_window"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from agent_tool import AgentTool
+import evidence
+from fake_desktop import fake_desktop
+from scenarios import agent_tabs as scenario
+import site_server
+import steps
+
+
+STOPPED = {"error": {"code": "stoppedByUser", "message": "The user took this tab back."}}
+
+
+class AgentTabsTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.enterContext(mock.patch("time.sleep"))
+        app = mock.Mock(desktop=fake_desktop(), pid=7)
+        self.case = steps.Case(app, evidence.Evidence(Path(directory.name)), "case")
+        self.case.look = mock.Mock()
+        self.tool = mock.Mock(spec=AgentTool)
+        self.enterContext(mock.patch.object(scenario, "two_tabs", return_value=(self.tool, "B", "F")))
+        self.choose = self.enterContext(mock.patch.object(scenario, "choose_in_menu"))
+
+    def results(self):
+        return {item.name: item.status for item in self.case.evidence.checks}
+
+    def test_the_colours_are_those_of_the_pages(self):
+        for name, file in ((scenario.FRONT, "titled.html"), (scenario.BEHIND, "agent.html")):
+            colour = "rgb({}, {}, {})".format(*scenario.COLOURS[name])
+            self.assertIn(f"background: {colour}", (site_server.PAGES / file).read_text(encoding="utf-8"))
+
+    def test_the_sign_names_the_agent(self):
+        self.tool.agent = "first agent"
+        for label, expected in (("Page behind, first agent is using this tab", True), ("Page behind", False)):
+            with self.subTest(label=label), mock.patch.object(scenario, "row", return_value={"label": label}):
+                self.assertEqual(scenario.has_sign(self.case, "behind"), expected)
+
+    def test_stop_has_to_end_everything(self):
+        for command, name in (("console", "waiting for the console"), ("wait", "waiting for a text")):
+            with self.subTest(goes_on=command):
+                self.case.evidence.checks.clear()
+                self.tool.reply.side_effect = lambda first, *_: {"result": {}} if first == command else STOPPED
+                scenario.check_stop(self.case, self.tool, "B")
+                self.assertEqual(self.results()[f"Stop ends {name}"], "fail")
+                self.assertEqual(self.results()["Stop ends a script"], "pass")
+                self.choose.assert_called_with(self.case, scenario.BEHIND, scenario.STOP)
+
+    def test_a_page_that_goes_on_as_if_in_front_fails(self):
+        self.tool.value.return_value = ["visible", True]
+        with mock.patch.object(scenario, "ENGINE_LETS_GO", 0):
+            for hidden, expected in ((True, "pass"), (False, "fail")):
+                with self.subTest(hidden=hidden):
+                    self.case.evidence.checks.clear()
+                    self.case.site.state.return_value = {"hidden": hidden}
+                    scenario.lets_go(self.case)
+                    self.assertEqual(self.results()["after Stop the page soon knows that it is behind"], expected)
+
+    def test_two_tabs_that_wait_for_each_other_fail(self):
+        self.tool.value.return_value = "done"
+        for seconds, together, one_tab in (((4, 8), "pass", "pass"), ((8, 8), "fail", "pass"), ((4, 4), "pass", "fail")):
+            with (self.subTest(seconds=seconds),
+                  mock.patch.object(scenario.time, "monotonic", side_effect=[0, seconds[0], 0, seconds[1]])):
+                self.case.evidence.checks.clear()
+                scenario.at_the_same_time(self.case)
+                self.assertEqual(self.results(), {"two tabs do not wait for each other": together,
+                                                  "one tab does one thing after the other": one_tab})
+
+    def test_a_build_without_ai_control_is_not_tested(self):
+        scenario.run(mock.Mock(app=Path("/nowhere")), self.case.evidence)
+        self.assertEqual([item.status for item in self.case.evidence.checks], ["not tested"])
+
+
+if __name__ == "__main__":
+    unittest.main()

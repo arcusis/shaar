@@ -19,6 +19,12 @@ extension BrowserStore {
     sheet = .recentlyClosed(spaceID: session.selectedSpaceID)
   }
 
+  /// Called right after a tab of the session was closed.
+  func archiveClosedTab(_ id: UUID) {
+    guard let closed = session.closedTabs.last, closed.id == id else { return }
+    closedTabArchive?.record(closed)
+  }
+
   private func mayUseClosedTabs(in spaceID: UUID) -> Bool {
     guard session.selectedSpaceID == spaceID else { return false }
     if case .recentlyClosed(let owner) = sheet { return owner == spaceID }
@@ -37,17 +43,33 @@ extension BrowserStore {
   func reopenClosedTab(_ id: UUID, in spaceID: UUID) -> Bool {
     guard mayUseClosedTabs(in: spaceID), session.reopenClosedTab(id, in: spaceID) != nil
     else { return false }
+    finishReopening(id)
+    return true
+  }
+
+  /// Puts a tab from the archive back into its Space, whichever Space is selected.
+  @discardableResult
+  func reopenClosedTab(_ archived: ArchivedTab) -> Bool {
+    guard sheet == nil, session.page(forTabID: archived.id) == nil,
+      session.reopen(archived.closed) != nil
+    else { return false }
+    finishReopening(archived.id)
+    return true
+  }
+
+  private func finishReopening(_ id: UUID) {
+    closedTabArchive?.remove(id)
     dismissCommand()
     dismissPageFind()
     engine?.extensionPanel = nil
     if case .recentlyClosed = sheet { sheet = nil }
     save()
-    return true
   }
 
   @discardableResult
   func clearClosedTabs(in spaceID: UUID) -> Bool {
     guard mayUseClosedTabs(in: spaceID), session.clearClosedTabs(in: spaceID) else { return false }
+    closedTabArchive?.remove(spaceID: spaceID)
     save()
     return true
   }

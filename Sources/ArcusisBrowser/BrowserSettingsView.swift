@@ -567,6 +567,11 @@ struct BrowserSettingsView: View {
             clearingHistory = false
           }
         }
+      } message: {
+        Text(
+          SettingsL10n.string(
+            "This deletes the visited pages and the closed tabs of this profile. Open tabs stay open."
+          ))
       }
   }
 

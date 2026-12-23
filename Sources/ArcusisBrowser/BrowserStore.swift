@@ -257,6 +257,8 @@ final class BrowserStore {
   @ObservationIgnored var onDismissSessionRecovery: (() -> Void)?
 
   @ObservationIgnored private let sessionFile: SessionFile?
+  /// Nil in private windows and while the saved windows could not be read.
+  @ObservationIgnored var closedTabArchive: ClosedTabArchive?
   @ObservationIgnored var preferences = BrowserPreferencesStore()
   /// The Control-Tab panel of this window and the order its tabs were last used in.
   @ObservationIgnored let tabSwitcher = TabSwitcherController()
@@ -919,6 +921,7 @@ final class BrowserStore {
       return
     }
     session.closeTab(id)
+    archiveClosedTab(id)
     save()
   }
 

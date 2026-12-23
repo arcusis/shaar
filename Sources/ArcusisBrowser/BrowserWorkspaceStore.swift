@@ -18,14 +18,16 @@ final class BrowserWorkspaceStore {
   @ObservationIgnored private var maySave = true
   @ObservationIgnored private let snapshotScheduler = SnapshotSaveScheduler()
   @ObservationIgnored private let faviconCache: FaviconCache?
+  @ObservationIgnored private let closedTabArchive: ClosedTabArchive?
   @ObservationIgnored var onRestoreSessionBackup: ((WorkspaceFile.SessionBackup) -> Void)?
 
   init(
     file: WorkspaceFile? = nil, initialSession: BrowserSession = .fresh(),
-    faviconCache: FaviconCache? = nil
+    faviconCache: FaviconCache? = nil, closedTabArchive: ClosedTabArchive? = nil
   ) throws {
     self.file = file
     self.faviconCache = faviconCache
+    self.closedTabArchive = closedTabArchive
     workspace = try BrowserWorkspace(session: initialSession)
     var isNew = true
     do {
@@ -203,6 +205,14 @@ final class BrowserWorkspaceStore {
 
   func deleteProfile(_ id: UUID, movingSpacesTo destinationID: UUID?) throws {
     try workspace.deleteProfile(id, movingSpacesTo: destinationID)
+    if maySave { closedTabArchive?.forget(profileID: id) }
+    saveAndBroadcast()
+  }
+
+  /// Forgets the closed tabs of a profile: in the archive, and in Recently Closed of each window.
+  func clearClosedTabs(ofProfile profileID: UUID) async throws {
+    if maySave { try await closedTabArchive?.remove(profileID: profileID) }
+    workspace.clearClosedTabs(ofProfile: profileID)
     saveAndBroadcast()
   }
 
@@ -248,6 +258,7 @@ final class BrowserWorkspaceStore {
       return self.changed(window.id, session: session, deferred: deferred)
     }
     stores[window.id]?.faviconCache = faviconCache
+    if maySave { stores[window.id]?.closedTabArchive = closedTabArchive }
     stores[window.id]?.sessionRecoveryBackup = recoverableSessionBackup
     stores[window.id]?.onRestoreSessionBackup = { [weak self] backup in
       self?.onRestoreSessionBackup?(backup)

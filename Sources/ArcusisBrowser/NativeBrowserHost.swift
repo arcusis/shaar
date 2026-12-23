@@ -2426,7 +2426,8 @@ final class NativeBrowserHost:
           url: directory.appending(path: "workspace.json"),
           legacySessionURL: directory.appending(path: "session.json")),
         faviconCache: FaviconCache(
-          directory: directory.appending(path: "favicons", directoryHint: .isDirectory)))
+          directory: directory.appending(path: "favicons", directoryHint: .isDirectory)),
+        closedTabArchive: ClosedTabArchive(url: directory.appending(path: "closed-tabs.sqlite")))
       let preferences = BrowserPreferencesStore(
         fileURL: directory.appending(path: "preferences.json"))
       InspectorScreenshotCache().purgeLegacyScreenshotsOnce()

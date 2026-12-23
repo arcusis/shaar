@@ -535,6 +535,13 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     self = draft
   }
 
+  /// Forgets the closed tabs of a profile in every window.
+  public mutating func clearClosedTabs(ofProfile profileID: UUID) {
+    for index in windows.indices {
+      windows[index].session.closedTabs.removeAll { $0.profileID == profileID }
+    }
+  }
+
   private mutating func projectAllWindows() throws {
     var allocated = allocatedIDs
     for index in windows.indices {

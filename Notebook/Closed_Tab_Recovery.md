@@ -6,4 +6,12 @@ Closed-tab checks wait for real engine closure, reopen pages in their owning pro
 
 Moving a tab to another window is not a close: `BrowserSession.transferTab` leaves the source's closed-tab list unchanged, so it never records the moved tab or evicts the oldest entry at the limit (#3847).
 
+## The archive of closed tabs
+
+`workspace.json` is written as a whole at every change, so it keeps only the 25 tabs that each Space closed last; a workspace of an older version opens unchanged, and an older version can still open this one. `ClosedTabArchive` keeps every closed tab with its date, Space and profile in `closed-tabs.sqlite` beside the workspace: up to 5,000 per Space, trimmed when the file is opened. A close adds one row on a background queue. Tabs closed before the archive existed have no date and stay only in Recently Closed.
+
+A tab from the archive goes back to its old place in its Space. If the Space is gone or moved to another profile, the tab goes to the end of another Space of its profile, the selected one first. Reopening a tab in either way removes it from the archive. Clear list removes the closed tabs of the Space, Clear History and deleting a profile remove those of the profile; deleted rows are overwritten in the file. Clear Site Data leaves them alone. Private windows have no archive. Windows that could not be restored and are only temporary do not write to it. A damaged file is deleted and started again.
+
+Tabs that go away because their whole window closes are not recorded; Reopen Last Closed Window brings that window back. A window or a session backup saved before Clear History still holds its own last 25 closed tabs.
+
 Related: [[Managed_Workspace_Persistence]], [[Renderer_Recovery]].

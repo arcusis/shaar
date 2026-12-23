@@ -644,9 +644,16 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     if focusedWindowID == id { focusedWindowID = windows.last?.id }
   }
 
-  public mutating func updateWindow(_ id: UUID, session: BrowserSession) throws {
+  /// Page and selection changes stay inside their window, so they are checked on their own. Every
+  /// other change is projected into the catalog and all windows, and the whole result is checked.
+  @discardableResult
+  public mutating func updateWindow(_ id: UUID, session: BrowserSession) throws -> WorkspaceChange {
     guard let index = windows.firstIndex(where: { $0.id == id }) else {
       throw WorkspaceError.unknownWindow
+    }
+    if session.changedPages(since: windows[index].session) != nil {
+      windows[index].session = session
+      return .pages
     }
     try session.validate()
     let previous = windows[index]
@@ -724,6 +731,7 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     }
     try draft.validate()
     self = draft
+    return .structure
   }
 
   private var allocatedIDs: Set<UUID> {

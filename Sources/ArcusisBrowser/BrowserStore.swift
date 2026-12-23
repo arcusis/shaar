@@ -714,11 +714,18 @@ final class BrowserStore {
     return results.indices.contains(index) ? results[index] : nil
   }
 
+  /// A private window never opens local files or DevTools pages.
+  private func windowMayOpen(_ url: URL) -> Bool {
+    privatePage == nil || !(url.isFileURL || url.scheme?.lowercased() == "devtools")
+  }
+
   func perform(_ action: CommandAction) {
     sidebarNotice = nil
     switch action {
     case .open(let url), .providerSearch(let url):
-      if let id = session.open(url, fileBookmark: persistentFileBookmark(for: url)) {
+      if windowMayOpen(url),
+        let id = session.open(url, fileBookmark: persistentFileBookmark(for: url))
+      {
         placePendingSplitPane(id)
       }
     case .space(let id):
@@ -1407,7 +1414,7 @@ final class BrowserStore {
 
   @discardableResult
   func openDevToolsRequestedTab(_ url: URL, sourceTabID: UUID, profileID: UUID) -> Bool {
-    guard session.profileID(forTabID: sourceTabID) == profileID,
+    guard windowMayOpen(url), session.profileID(forTabID: sourceTabID) == profileID,
       NavigationInput.isWebURL(url) || NavigationInput.isDevToolsFrontendURL(url),
       session.insertNativeTab(
         BrowserTab(url: url), profileID: profileID, openerID: sourceTabID, foreground: true) != nil

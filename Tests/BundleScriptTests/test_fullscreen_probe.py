@@ -79,6 +79,42 @@ class FullscreenTransitionVerdictTests(unittest.TestCase):
         self.assertFalse(any(PROBE.dom_checks({}).values()))
 
 
+class PrivateWindowVerdictTests(unittest.TestCase):
+    def report(self):
+        page = {"document": 7.5, "fullscreen": False, "visibility": "visible"}
+        return {
+            "privateWindow": True, "onScreenWindows": 0, "orderedInWindows": 0,
+            "cases": [{
+                "beforeEntry": dict(page), "afterTransition": dict(page),
+                "afterReturn": dict(page), "transitioned": True, "pageIsInItsWindow": True,
+                "staysWhileCovered": True, "staysAfterSwipe": True, "placeholder": True,
+                "pageIsBack": True, "browserWindowChanges": []}],
+            "closing": {"transitioned": True, "pageIsInItsWindow": True, "closed": True,
+                        "pageWindowGone": True, "contextGone": True}}
+
+    def failed(self, value):
+        checks = PROBE.private_window_checks(value)
+        return {name for name, passed in checks.items() if not passed}
+
+    def test_page_that_moves_stays_and_returns_passes(self):
+        self.assertEqual(self.failed(self.report()), set())
+
+    def test_page_window_that_outlives_the_private_window_fails(self):
+        value = self.report()
+        value["closing"]["pageWindowGone"] = False
+        self.assertEqual(self.failed(value), {"closing/pageWindowGone"})
+
+    def test_page_that_loads_again_or_returns_at_once_fails(self):
+        value = self.report()
+        value["cases"][0]["afterReturn"]["document"] = 9
+        value["cases"][0]["staysAfterSwipe"] = False
+        self.assertEqual(self.failed(value), {"page/pageKeepsItsDocument", "page/staysAfterSwipe"})
+
+    def test_missing_report_fails(self):
+        self.assertFalse(PROBE.private_window_checks({})["privateWindow"])
+        self.assertFalse(PROBE.private_window_checks({})["closing/closed"])
+
+
 class SeparateWindowVerdictTests(unittest.TestCase):
     def report(self, **changes):
         page = {"document": 7.5, "fullscreen": False, "visibility": "visible"}

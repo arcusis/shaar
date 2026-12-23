@@ -19,6 +19,7 @@
 #include "base/values.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
+#include "chrome/browser/shaar/permissions/shaar_asking_page.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "components/content_settings/core/common/content_settings_types.h"
 #include "components/permissions/permission_request.h"
@@ -26,10 +27,8 @@
 #include "components/permissions/request_type.h"
 #include "components/permissions/resolvers/permission_prompt_options.h"
 #include "content/public/browser/browser_context.h"
-#include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
-#include "content/public/browser/web_contents_observer.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 
@@ -103,6 +102,10 @@ std::optional<std::string_view> PermissionKindForRequestType(
     return "windowManagement";
   if (type == ::permissions::RequestType::kLocalFonts)
     return "localFonts";
+  if (type == ::permissions::RequestType::kLocalNetwork)
+    return "localNetwork";
+  if (type == ::permissions::RequestType::kLoopbackNetwork)
+    return "loopbackNetwork";
   if (type == ::permissions::RequestType::kStorageAccess)
     return "storageAccess";
   if (type == ::permissions::RequestType::kRegisterProtocolHandler)
@@ -162,19 +165,6 @@ std::optional<content::GlobalRenderFrameHostId> SharedFrameID(
       return std::nullopt;
   }
   return shared;
-}
-
-FrameSnapshot SnapshotFor(content::WebContents* contents,
-                          content::RenderFrameHost* frame) {
-  FrameSnapshot live;
-  if (!contents || !frame)
-    return live;
-  live.token = frame->GetFrameToken().ToString();
-  live.active = frame->IsActive();
-  live.same_contents =
-      content::WebContents::FromRenderFrameHost(frame) == contents;
-  live.navigation_id = frame->GetNavigationId();
-  return live;
 }
 
 bool FrameMatches(const PendingPermission& pending) {
@@ -260,55 +250,6 @@ void Expire(std::string request_id) {
   Decide(std::move(pending), PermissionDecision::kDismiss);
 }
 
-// Watches the asking frame. A same-URL reload or a detached frame reuses the
-// dismiss path so Allow cannot reach a frame that is already gone.
-class FrameWatcher : public content::WebContentsObserver {
- public:
-  FrameWatcher(content::WebContents* contents,
-               std::string request_id,
-               FrameSnapshot stored)
-      : content::WebContentsObserver(contents),
-        request_id_(std::move(request_id)),
-        stored_(std::move(stored)) {}
-
-  // The prompt destructor dismisses a request that is still pending.
-  ~FrameWatcher() override = default;
-
-  void DidFinishNavigation(
-      content::NavigationHandle* navigation_handle) override {
-    if (!navigation_handle || !navigation_handle->HasCommitted())
-      return;
-    const FrameSnapshot live =
-        SnapshotFor(web_contents(), navigation_handle->GetRenderFrameHost());
-    const bool left = FrameLeftTheRequest(
-        stored_, live, navigation_handle->IsSameDocument(), false);
-    if (!left)
-      return;
-    PostExpire();
-  }
-
-  void RenderFrameDeleted(
-      content::RenderFrameHost* render_frame_host) override {
-    const FrameSnapshot live = SnapshotFor(web_contents(), render_frame_host);
-    if (!FrameLeftTheRequest(stored_, live, false, true))
-      return;
-    PostExpire();
-  }
-
- private:
-  void PostExpire() {
-    if (posted_)
-      return;
-    posted_ = true;
-    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE, base::BindOnce(&Expire, request_id_));
-  }
-
-  std::string request_id_;
-  FrameSnapshot stored_;
-  bool posted_ = false;
-};
-
 void DismissDelegate(
     base::WeakPtr<::permissions::PermissionPrompt::Delegate> delegate) {
   if (!delegate)
@@ -372,6 +313,8 @@ class ShaarPermissionPrompt : public ::permissions::PermissionPrompt {
   bool Bind(content::WebContents* contents,
             ::permissions::PermissionPrompt::Delegate* delegate,
             std::vector<std::string> kinds) {
+    if (kinds.empty())
+      return false;
     shaar_engine* engine = lifecycle::ActiveEngine();
     const auto identity =
         windows_tabs::Registry().FindSelectedRegularTab(engine, contents);
@@ -437,8 +380,10 @@ class ShaarPermissionPrompt : public ::permissions::PermissionPrompt {
     pending.navigation_id = frame_snapshot.navigation_id;
     pending.delegate = delegate->GetWeakPtr();
     Pending().emplace(id, std::move(pending));
-    frame_watcher_ =
-        std::make_unique<FrameWatcher>(contents, id, frame_snapshot);
+    // A same-URL reload or a detached frame reuses the dismiss path, so Allow
+    // cannot reach a frame that is already gone.
+    frame_watcher_ = std::make_unique<FrameWatcher>(
+        contents, frame_snapshot, base::BindOnce(&Expire, id));
     const shaar_error_code emitted = shaar::EmitEvent(
         engine, SHAAR_EVENT_PERMISSION,
         {identity->profile_id.data(), identity->profile_id.size()}, {},
@@ -517,10 +462,10 @@ std::unique_ptr<::permissions::PermissionPrompt> CreateEmbedderPrompt(
     ::permissions::PermissionPrompt::Delegate* delegate) {
   if (!contents || !delegate)
     return nullptr;
-  const std::vector<std::string> kinds = KindsFor(delegate);
-  if (kinds.empty())
-    return nullptr;
-  return std::make_unique<ShaarPermissionPrompt>(contents, delegate, kinds);
+  // A request that the app has no question for gets a prompt as well. It
+  // refuses at once; without a prompt the page would wait for ever.
+  return std::make_unique<ShaarPermissionPrompt>(contents, delegate,
+                                                 KindsFor(delegate));
 }
 
 std::optional<bool> ResolveWebsitePermission(shaar_engine* engine,

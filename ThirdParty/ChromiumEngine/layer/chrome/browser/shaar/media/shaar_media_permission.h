@@ -22,6 +22,10 @@ namespace shaar::media {
 void StartCaptureObserving(shaar_engine* engine);
 void StopCaptureObserving();
 
+// Ends every use of the camera, the microphone or a shared screen that the page
+// of a tab started.
+void StopCapturing(content::WebContents* contents);
+
 // Called only by Chromium's website camera/microphone handler. The callback
 // owns the pending device decision and defaults to denial on every failure.
 void RequestWebsiteMediaPermission(

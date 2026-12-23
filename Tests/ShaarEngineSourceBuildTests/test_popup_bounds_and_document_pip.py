@@ -33,14 +33,20 @@ class PopupBoundsAndDocumentPictureInPictureTests(unittest.TestCase):
         activate = self.patch.split("window_->Activate();", 1)[1]
         self.assertIn("RequestPictureInPictureOpener(contents);", activate)
         request = self.tabs.split("void RequestPictureInPictureOpener(", 1)[1].split("\n}", 1)[0]
-        self.assertIn("!contents->HasPictureInPictureDocument()", request)
+        self.assertIn("contents->HasPictureInPictureDocument()", request)
         bridge = (ROOT / "Sources/ChromiumBridge/ChromiumShaarBackend.mm").read_text()
         self.assertIn('payload.Set("kind", "activationRequested")', request)
         self.assertIn('[kind isEqualToString:@"activationRequested"]', bridge)
 
+    def test_private_tab_asks_the_app_for_every_floating_window(self):
+        request = self.tabs.split("void RequestPictureInPictureOpener(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("AsksForPictureInPictureOpener(opener->private_session != nullptr", request)
+        self.assertLess(
+            request.index("if (!opener)"), request.index("AsksForPictureInPictureOpener("))
+
     def test_engine_uses_the_standalone_document_window(self):
         lifecycle = (LAYER / "lifecycle/shaar_lifecycle.cc").read_text()
-        self.assertIn('"--enable-features=DocumentPipStandaloneWindow"', lifecycle)
+        self.assertIn('"DocumentPipStandaloneWindow"', lifecycle)
 
     def test_test_features_join_the_document_window_feature(self):
         switches = (ENGINE / "patches/0079-shaar-testing-switches.patch").read_text()

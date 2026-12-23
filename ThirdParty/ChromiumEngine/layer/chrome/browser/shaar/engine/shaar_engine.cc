@@ -104,6 +104,10 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_engine_create(
                           sizeof(config->on_bounded_window_request)) {
     engine->on_bounded_window_request = config->on_bounded_window_request;
   }
+  if (config->size >= offsetof(shaar_config, use_system_capture_picker) +
+                          sizeof(config->use_system_capture_picker)) {
+    engine->use_system_capture_picker = config->use_system_capture_picker != 0;
+  }
   engine->data_root.assign(config->data_root.data, config->data_root.size);
   engine->locale.assign(config->locale.data ? config->locale.data : "",
                         config->locale.size);

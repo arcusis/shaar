@@ -10,7 +10,7 @@ import subprocess
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, near_colour, require_hosted_runner
+from desktop import center, near_colour, require_hosted_runner, wait_until
 from evidence import Evidence
 from scenarios.dialogs import PromptCase, keyboard_reaches, run_prompt_cases, texts
 from scenarios.permissions import allow_system_prompt, save_system_state
@@ -18,6 +18,11 @@ from scenarios.permissions import allow_system_prompt, save_system_state
 
 PAGE, MOVING = "sharing", "Moving"
 PICKER = "Choose what to share"
+SCREEN = "Entire Screen…"
+PICKER_OF_MACOS = ("SharedContentPicker", "WindowHighlightOverlay")  # The titles of its windows start so.
+# "Share Entire Screen" is not in the accessibility tree. This is its place from the top right, and its colour.
+SCREEN_BUTTON_RIGHT, SCREEN_BUTTON_TOP, SCREEN_BUTTON_EDGE = 77, 30, 24
+SCREEN_BUTTON_COLOUR = (117, 130, 250)
 COLOURS = {"red": (220, 30, 30), "green": (30, 160, 30), "blue": (30, 30, 220)}
 
 
@@ -112,16 +117,72 @@ def restart_with_screen_access(case: PromptCase) -> None:
     case.browser.launch()
 
 
+# The picker of macOS
+
+def windows_titled(case: PromptCase, start: str | tuple[str, ...]) -> set[int]:
+    """The windows in view whose title starts so. Those of macOS have no other mark."""
+    return {item["id"] for item in case.desktop.windows() if item["alpha"] > 0 and item["title"].startswith(start)}
+
+
+def click_screen_button(case: PromptCase, label: str) -> None:
+    area = case.desktop.visible_area()
+    x = area["x"] + area["width"] - SCREEN_BUTTON_RIGHT
+    picture = case.look(f"{label}, picker of macOS")
+    colour = case.desktop.pixels(picture, [(x, SCREEN_BUTTON_EDGE)])[0]
+    if not near_colour(colour, SCREEN_BUTTON_COLOUR, 25):
+        raise BrowserError(f"No button of the picker at {x}, {SCREEN_BUTTON_EDGE}, but the colour {colour}")
+    case.desktop.click(x, SCREEN_BUTTON_TOP)
+
+
+def rest_pointer(case: PromptCase) -> None:
+    """The shared picture contains the pointer, so it must not stand where the colour is read."""
+    area = case.desktop.visible_area()
+    case.desktop.move(area["x"] + area["width"] - 20, area["y"] + area["height"] - 20)
+
+
+def open_picker_of_macos(case: PromptCase, label: str, entry: str) -> float:
+    started = case.press(entry)
+    case.check(f"{label}: the sheet closes", case.gone())
+    opened = wait_until(lambda: windows_titled(case, PICKER_OF_MACOS), 8, 0.3)
+    case.check(f"{label}: macOS shows its picker", opened)
+    if not opened:
+        raise BrowserError("The picker of macOS did not open")
+    time.sleep(1.5)
+    return started
+
+
+def check_keyboard_is_back(case: PromptCase, label: str) -> None:
+    """The picker of macOS takes the keyboard. Without it the next click in the page only wakes the app."""
+    back = wait_until(case.browser.has_keyboard, 3, 0.2)
+    case.check(f"{label}: the window has the keyboard again", back, case.browser.keyboard_state())
+
+
+# The whole screen
+
+def choose_whole_screen(case: PromptCase, label: str, sheet: dict) -> float | None:
+    """Chooses the screen in the sheet, or in the picker of macOS that newer builds open. Returns when, or None when
+    the sheet offers no screen."""
+    offered = texts(sheet)
+    if SCREEN in offered:
+        started = open_picker_of_macos(case, label, SCREEN)
+        click_screen_button(case, label)
+        rest_pointer(case)
+        check_keyboard_is_back(case, label)
+        return started
+    screen = next((item for item in offered if item.startswith("Screen: ")), None)
+    return case.press(screen) if screen else None
+
+
 def share_whole_screen(case: PromptCase, label: str) -> float | None:
-    """Chooses the screen in the picker and answers macOS. Returns the time of the click."""
+    """Shares the screen and answers macOS. Returns the time of the click."""
     sheet = open_picker(case, f"{label}, picker")
-    screens = [item for item in texts(sheet) if item.startswith("Screen: ")]
-    if not screens:
+    started = choose_whole_screen(case, label, sheet)
+    if started is None:
         case.not_tested("sharing the screen", {"macOS gives the app no screen access": texts(sheet)})
         case.press("Cancel")
         return None
-    started = case.press(screens[0])
-    print(f"      note  {label}: macOS asked: {allow_system_prompt(case, label, 8)}", flush=True)
+    if SCREEN not in texts(sheet):  # The picker of macOS needs no permission.
+        print(f"      note  {label}: macOS asked: {allow_system_prompt(case, label, 8)}", flush=True)
     shared = case.site.wait(PAGE, "shared", since=started, timeout=8)
     case.shoot(f"{label}, shared")
     case.check(f"{label}: the page receives a stream", shared, (shared or {}).get("data"))

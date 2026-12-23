@@ -53,7 +53,6 @@ The unit tests use a stand-in for the engine. The scenarios `agent_tabs`, `agent
 
 ## Limits
 
-- The engine passes on an alert or a question only from the tab in front. In a tab behind an alert is closed and a question gets a no at once, and nobody hears of it, neither the agent nor the user. The question whether to leave a page is not affected.
 - If the user reloads a tab behind that an agent uses, and the page asks whether to leave it, the question goes to the agent. The user sees it once they choose or close the tab.
 - A window that a page opens with `noopener` does not say which page opened it. The engine names another tab of the profile then, so such a window may come to the front.
 - A tab that moves to another window is shown there, and its page loads again, as when the user drags it. A pinned tab stays in its window.

@@ -21,7 +21,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from browser import Browser
+from browser import Browser, BrowserError
 from desktop import require_hosted_runner, wait_until
 from evidence import Evidence
 from scenarios.certificate_and_media import WARNING, SecureSite
@@ -33,6 +33,7 @@ PERSON = "Shaar window test"
 PASSWORD = "only-for-this-run"
 LOAD_SECONDS = 15
 CHOICE_TITLE = "Select a certificate"
+LINE_HEIGHT = 17  # Of the link that leaves the warning.
 LONG_NAME = "sign-in.a-very-long-name-of-a-department.of-a-company-with-many-offices.in-many-countries.localhost"
 
 
@@ -120,9 +121,19 @@ def visit(case: Case, site: Site) -> bool:
     case.browser.click_control("Advanced")
     time.sleep(1)
     started = time.monotonic()
-    case.browser.click_control(f"Proceed to {urlsplit(site.origin).hostname} (unsafe)")
+    link = case.browser.control(f"Proceed to {urlsplit(site.origin).hostname} (unsafe)")
+    case.desktop.click(*start_of_link(link["frame"]))
+    # The warning stays behind the question, so only the toolbar tells that the page is on its way.
+    left = wait_until(lambda: case.browser.element("Stop Loading") or site.events("asked", "load", since=started), 5)
+    if not case.check("control: the warning is left", left, link["frame"]):
+        raise BrowserError("The warning about the site's certificate is still there")
     return bool(wait_until(lambda: site.events("asked", "load", since=started) or choice_shown(case), LOAD_SECONDS, 0.5)
                 and site.events("asked", "load", since=started))
+
+
+def start_of_link(frame: dict) -> tuple[float, float]:
+    """A place in the first line. A long name makes two lines, and between them a click meets nothing."""
+    return frame["x"] + 20, frame["y"] + min(frame["height"], LINE_HEIGHT) / 2
 
 
 def choice_shown(case: Case) -> bool:

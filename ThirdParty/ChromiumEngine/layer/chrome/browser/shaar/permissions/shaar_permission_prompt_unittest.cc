@@ -4,15 +4,18 @@
 
 #include "chrome/browser/shaar/permissions/shaar_permission_prompt.h"
 
+#include "base/memory/weak_ptr.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/custom_handlers/protocol_handler_registry_factory.h"
 #include "chrome/test/base/testing_profile.h"
 #include "content/public/test/browser_task_environment.h"
+#include "content/public/test/test_renderer_host.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/content_settings/core/common/content_settings.h"
 #include "components/custom_handlers/protocol_handler.h"
 #include "components/custom_handlers/protocol_handler_registry.h"
 #include "components/permissions/test/mock_permission_prompt_delegate.h"
+#include "components/permissions/test/mock_permission_request.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -29,6 +32,39 @@ TEST(ShaarPermissionPromptTest, MapsLocationNotificationAndMidiRequests) {
   EXPECT_EQ(PermissionKindForRequestType(
                 ::permissions::RequestType::kMidiSysex),
             "midi");
+}
+
+TEST(ShaarPermissionPromptTest, AsksForThisMacAndForTheLocalNetworkSeparately) {
+  EXPECT_EQ(PermissionKindForRequestType(
+                ::permissions::RequestType::kLoopbackNetwork),
+            "loopbackNetwork");
+  EXPECT_EQ(PermissionKindForRequestType(
+                ::permissions::RequestType::kLocalNetwork),
+            "localNetwork");
+}
+
+class ShaarPermissionRefusalTest : public content::RenderViewHostTestHarness {};
+
+TEST_F(ShaarPermissionRefusalTest, RefusesAKindWithoutAQuestionAtOnce) {
+  constexpr auto kUnknown = ::permissions::RequestType::kIdleDetection;
+  ASSERT_FALSE(PermissionKindForRequestType(kUnknown));
+  std::vector<std::unique_ptr<::permissions::PermissionRequest>> requests;
+  requests.push_back(
+      std::make_unique<::permissions::MockPermissionRequest>(kUnknown));
+  ::testing::NiceMock<::permissions::MockPermissionPromptDelegate> delegate;
+  base::WeakPtrFactory<::permissions::PermissionPrompt::Delegate> weak_factory(
+      &delegate);
+  ON_CALL(delegate, Requests).WillByDefault(::testing::ReturnRef(requests));
+  ON_CALL(delegate, GetWeakPtr).WillByDefault([&] {
+    return weak_factory.GetWeakPtr();
+  });
+  EXPECT_CALL(delegate, Accept).Times(0);
+  EXPECT_CALL(delegate, SetPromptShown).Times(0);
+  EXPECT_CALL(delegate, Dismiss).Times(1);
+
+  const auto prompt = CreateEmbedderPrompt(web_contents(), &delegate);
+  ASSERT_TRUE(prompt);
+  task_environment()->RunUntilIdle();
 }
 
 FrameSnapshot BoundFrame() {

@@ -30,6 +30,7 @@ Moves = list[tuple[int, int]]
 LATE_KEYS = 50  # ms. The tool used to end this long after the last key, whether macOS had it or not.
 PROMPT_OWNERS = ("UserNotificationCenter", "CoreServicesUIAgent", "universalAccessAuthWarn")
 REFUSALS = ("Don\u2019t Allow", "Don't Allow", "Deny", "Cancel")
+ISOLATES = dict.fromkeys(range(0x2066, 0x206A))
 
 
 class DesktopError(RuntimeError):
@@ -87,6 +88,12 @@ def walk(node: dict) -> Iterator[dict]:
     yield node
     for child in node.get("children", []):
         yield from walk(child)
+
+
+def without_isolates(text: str) -> str:
+    """The text without U+2066 to U+2069. In Hebrew, macOS puts these invisible marks around each inserted phrase, so
+    that its direction does not change the rest. Every other mark stays, because the app itself wrote it."""
+    return text.translate(ISOLATES)
 
 
 def static_text(node: dict) -> str:

@@ -1,0 +1,233 @@
+From: Shaar Chromium 157 layer port
+Subject: [PATCH] show the choice of a certificate in the window of its page
+
+diff --git a/chrome/browser/ui/views/certificate_selector.cc b/chrome/browser/ui/views/certificate_selector.cc
+--- a/chrome/browser/ui/views/certificate_selector.cc
++++ b/chrome/browser/ui/views/certificate_selector.cc
+@@ -22,6 +22,7 @@
+ #include "chrome/browser/glic/public/glic_keyed_service_factory.h"
+ #include "chrome/browser/glic/public/service/glic_instance_coordinator.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/shaar/payments/shaar_payments.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+ #include "chrome/browser/ui/views/chrome_layout_provider.h"
+@@ -240,7 +241,12 @@ void CertificateSelector::Show() {
+     return;
+   }
+ 
+-  constrained_window::ShowWebModalDialogViews(this, web_contents_);
++  // Shaar shows the page in its own window; Chromium's stays hidden.
++  if (shaar::payments::HostsPage(web_contents_)) {
++    shaar::payments::ShowDialog(this, web_contents_);
++  } else {
++    constrained_window::ShowWebModalDialogViews(this, web_contents_);
++  }
+ 
+   // TODO(isandrk): A certificate that was previously provided by *both* the
+   // platform and an extension will get incorrectly filtered out if the
+@@ -337,9 +343,13 @@ void CertificateSelector::ViewCertButtonPressed() {
+   if (!cert) {
+     return;
+   }
+-  ShowCertificateViewerForClientAuth(web_contents_,
+-                                     web_contents_->GetTopLevelNativeWindow(),
+-                                     cert->certificate());
++  // macOS shows the certificate only over a window that Chromium made.
++  ShowCertificateViewerForClientAuth(
++      web_contents_,
++      shaar::payments::HostsPage(web_contents_)
++          ? GetWidget()->GetNativeWindow()
++          : web_contents_->GetTopLevelNativeWindow(),
++      cert->certificate());
+ }
+ 
+ void CertificateSelector::OnSelectionChanged() {
+diff --git a/chrome/browser/ui/views/ssl_client_certificate_selector.cc b/chrome/browser/ui/views/ssl_client_certificate_selector.cc
+--- a/chrome/browser/ui/views/ssl_client_certificate_selector.cc
++++ b/chrome/browser/ui/views/ssl_client_certificate_selector.cc
+@@ -7,12 +7,17 @@
+ #include <memory>
+ #include <utility>
+ 
++#include "base/command_line.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/no_destructor.h"
+ #include "base/strings/utf_string_conversions.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/time/time.h"
+ #include "build/build_config.h"
++#include "chrome/browser/shaar/local_network/shaar_local_network_rule.h"
++#include "chrome/browser/shaar/payments/shaar_payments.h"
+ #include "chrome/browser/ssl/ssl_client_auth_observer.h"
+ #include "chrome/browser/ui/dialogs/browser_dialogs.h"
+ #include "chrome/grit/generated_resources.h"
+@@ -57,6 +62,14 @@ class SSLClientCertificateSelector::SSLClientAuthObserverImpl
+     StartObserving();
+   }
+ 
++  // Chromium's window moves and closes its own dialogs. In Shaar's window the
++  // dialog has to follow the page by itself.
++  void FollowPage(base::RepeatingClosure visibility_changed,
++                  base::OnceClosure page_gone) {
++    visibility_changed_ = std::move(visibility_changed);
++    page_gone_ = std::move(page_gone);
++  }
++
+   static void AcceptCertificate(
+       std::unique_ptr<SSLClientAuthObserverImpl> self,
+       std::unique_ptr<net::ClientCertIdentity> identity) {
+@@ -87,11 +100,35 @@ class SSLClientCertificateSelector::SSLClientAuthObserverImpl
+     // If the tab is closed (either while the selector dialog is still showing,
+     // or after the dialog has closed but the AcquirePrivateKey callback is
+     // still pending), abort the request.
+-    CancelCertificateSelection();
++    EndWithPage();
++  }
++
++  void PrimaryPageChanged(content::Page& page) override {
++    if (page_gone_) {
++      EndWithPage();
++    }
++  }
++
++  void OnVisibilityChanged(content::Visibility visibility) override {
++    // The page's view can come into its window later in the same task.
++    if (visibility_changed_) {
++      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++          FROM_HERE, visibility_changed_);
++    }
+   }
+ 
+  private:
++  // The question goes with its page, and nobody has answered it.
++  void EndWithPage() {
++    CancelCertificateSelection();
++    if (page_gone_) {
++      std::move(page_gone_).Run();
++    }
++  }
++
+   base::OnceClosure close_dialog_callback_;
++  base::RepeatingClosure visibility_changed_;
++  base::OnceClosure page_gone_;
+ };
+ 
+ SSLClientCertificateSelector::SSLClientCertificateSelector(
+@@ -138,7 +175,45 @@ void SSLClientCertificateSelector::Init() {
+ }
+ 
+ void SSLClientCertificateSelector::CloseDialog() {
+-  GetWidget()->Close();
++  if (GetWidget()) {
++    GetWidget()->Close();
++    return;
++  }
++  // It was never shown, so no widget deletes it.
++  weak_factory_.InvalidateWeakPtrs();
++  base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE, this);
++}
++
++void SSLClientCertificateSelector::ShowWithPage() {
++  views::Widget* widget = GetWidget();
++  if (!auth_observer_impl_ || (widget && widget->IsClosed())) {
++    return;
++  }
++  content::WebContents* contents = auth_observer_impl_->web_contents();
++  if (!widget) {
++    auth_observer_impl_->FollowPage(
++        base::BindRepeating(&SSLClientCertificateSelector::ShowWithPage,
++                            weak_factory_.GetWeakPtr()),
++        base::BindOnce(&SSLClientCertificateSelector::CloseDialog,
++                       weak_factory_.GetWeakPtr()));
++  }
++  if (shaar::payments::IsHostWindowActive(contents)) {
++    if (!widget) {
++      Show();
++    } else if (!widget->IsVisible()) {
++      shaar::payments::ShowOverPage(widget, contents);
++    }
++  } else if (contents->GetVisibility() == content::Visibility::VISIBLE) {
++    // The page of a new window counts as visible shortly before the window is
++    // on the screen, so its visibility does not change when that happens.
++    window_check_.Start(
++        FROM_HERE, base::Milliseconds(250),
++        base::BindOnce(&SSLClientCertificateSelector::ShowWithPage,
++                       weak_factory_.GetWeakPtr()));
++  } else if (widget &&
++             contents->GetVisibility() == content::Visibility::HIDDEN) {
++    widget->Hide();
++  }
+ }
+ 
+ void SSLClientCertificateSelector::AcceptCertificate(
+@@ -151,8 +226,12 @@ void SSLClientCertificateSelector::AcceptCertificate(
+ }
+ 
+ void SSLClientCertificateSelector::OnCancel() {
+-  // Close the dialog if it is not currently being displayed
+-  if (!GetWidget()->IsVisible()) {
++  // Close the dialog if it is not currently being displayed. Nobody has
++  // answered, so other tabs that ask for the same site keep their question.
++  if (!GetWidget() || !GetWidget()->IsVisible()) {
++    if (auth_observer_impl_) {
++      auth_observer_impl_->CancelCertificateSelection();
++    }
+     CloseDialog();
+   }
+ }
+@@ -191,11 +270,21 @@ base::OnceClosure ShowSSLClientCertificateSelector(
+     return base::OnceClosure();
+   }
+ 
++  // Nobody may be there to choose in a tab without the local network, and only
++  // the user may say who they are. The request ends with the delegate.
++  if (shaar::local_network::IsRefused(contents)) {
++    return base::OnceClosure();
++  }
++
+   SSLClientCertificateSelector* selector = new SSLClientCertificateSelector(
+       contents, cert_request_info, std::move(client_certs),
+       std::move(delegate));
+   selector->Init();
+-  selector->Show();
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++    selector->ShowWithPage();
++  } else {
++    selector->Show();
++  }
+   return selector->GetCancellationCallback();
+ }
+ 
+diff --git a/chrome/browser/ui/views/ssl_client_certificate_selector.h b/chrome/browser/ui/views/ssl_client_certificate_selector.h
+--- a/chrome/browser/ui/views/ssl_client_certificate_selector.h
++++ b/chrome/browser/ui/views/ssl_client_certificate_selector.h
+@@ -5,6 +5,7 @@
+ #ifndef CHROME_BROWSER_UI_VIEWS_SSL_CLIENT_CERTIFICATE_SELECTOR_H_
+ #define CHROME_BROWSER_UI_VIEWS_SSL_CLIENT_CERTIFICATE_SELECTOR_H_
+ 
++#include "base/timer/timer.h"
+ #include "chrome/browser/ssl/ssl_client_certificate_selector.h"
+ #include "chrome/browser/ui/views/certificate_selector.h"
+ 
+@@ -40,6 +41,10 @@ class SSLClientCertificateSelector : public CertificateSelector {
+   void Init();
+   void CloseDialog();
+ 
++  // Shaar only. Shows the choice over its page once the page is on the screen,
++  // and hides it while the user looks at another tab.
++  void ShowWithPage();
++
+   // CertificateSelector:
+   void AcceptCertificate(
+       std::unique_ptr<net::ClientCertIdentity> identity) override;
+@@ -54,6 +59,7 @@ class SSLClientCertificateSelector : public CertificateSelector {
+   class SSLClientAuthObserverImpl;
+ 
+   std::unique_ptr<SSLClientAuthObserverImpl> auth_observer_impl_;
++  base::OneShotTimer window_check_;
+ 
+   base::WeakPtrFactory<SSLClientCertificateSelector> weak_factory_{this};
+ };

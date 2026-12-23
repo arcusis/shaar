@@ -49,6 +49,19 @@ final class FloatingPageWindows {
     return window
   }
 
+  /// Whether the user is using a floating window right now, as its Back to Tab needs. `event` is the
+  /// one that the app is handling, and it stays the last one while a page acts on its own.
+  static func isInUse(
+    event: NSEvent? = NSApp?.currentEvent, keyWindow: NSWindow? = NSApp?.keyWindow,
+    now: TimeInterval = ProcessInfo.processInfo.systemUptime
+  ) -> Bool {
+    if let key = root(of: keyWindow), ARCIsPictureInPictureWindow(key) { return true }
+    guard let event, [.leftMouseDown, .leftMouseUp, .keyDown, .keyUp].contains(event.type),
+      now - event.timestamp < 1, let window = root(of: event.window)
+    else { return false }
+    return ARCIsPictureInPictureWindow(window)
+  }
+
   /// The floating window that has the keyboard, if `key` is one.
   func floatingWindow(for key: NSWindow?) -> NSWindow? {
     Self.root(of: key).flatMap { ARCIsPictureInPictureWindow($0) ? $0 : nil }

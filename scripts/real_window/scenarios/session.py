@@ -21,7 +21,7 @@ from desktop import center, wait_until, walk
 from evidence import Evidence
 from site_server import Handler, listed
 from steps import Case
-from tabs import rows, titles as tabs
+from tabs import rows, titles as tabs, typing_again
 
 
 RESTORE = "Restore Session"
@@ -376,10 +376,11 @@ def run(browser: Browser, evidence: Evidence) -> None:
     browser.site.RequestHandlerClass = AccountHandler
     try:
         steps = Steps(browser, evidence, "session")
-        open_tabs = quit_and_relaunch(steps)
-        kill_and_relaunch(steps, open_tabs)
-        for case, action in (("session offer after closed tabs", offer_after_closed_tabs),
-                             ("session offer after a closed window", offer_after_closed_window)):
-            action(Steps(browser, evidence, case))
+        with typing_again(steps):
+            open_tabs = quit_and_relaunch(steps)
+            kill_and_relaunch(steps, open_tabs)
+            for case, action in (("session offer after closed tabs", offer_after_closed_tabs),
+                                 ("session offer after a closed window", offer_after_closed_window)):
+                action(Steps(browser, evidence, case))
     finally:
         browser.site.RequestHandlerClass = Handler

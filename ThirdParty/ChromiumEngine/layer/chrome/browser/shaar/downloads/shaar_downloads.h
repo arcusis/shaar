@@ -73,8 +73,20 @@ class Downloads final : private download::AllDownloadItemNotifier::Observer {
               std::string* payload_json,
               std::string* error_code);
 
+  // For a private session: how many downloads run, and an end to all of them.
+  // Says nothing else about them. `manager` is null as long as the session has
+  // downloaded nothing.
+  static bool HandlePrivate(content::DownloadManager* manager,
+                            shaar_operation operation,
+                            const std::string& arguments_json,
+                            std::string* payload_json,
+                            std::string* error_code);
+
   static base::DictValue Record(const download::DownloadItem &item,
                                 bool off_the_record);
+  // Notes on the item which tab it came from. Only the first call counts, so
+  // the answer stays when the tab shows another page or is closed.
+  static void RememberTab(download::DownloadItem* item);
 
 private:
   struct Transition {

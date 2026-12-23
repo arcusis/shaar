@@ -38,6 +38,7 @@ class App:
         last = self.name + CONTENTS - 16 - self.offset
         title = {"role": "AXHeading", "label": SITE, "frame": self.row(self.name)}
         entries = [{"role": "AXButton", "identifier": scenario.LAST_ENTRY, "frame": self.row(last)},
+                   {"role": "AXButton", "label": scenario.RELOAD, "frame": self.row(last - 212)},
                    {"role": "AXButton", "label": clear_site_data.CLEAR_ALL_SITE_DATA, "frame": self.row(last - 91)},
                    {"role": "AXButton", "label": RESTART, "frame": self.row(last - 60)}]
         if self.scrolls:
@@ -164,6 +165,27 @@ class SiteControlsLowScreenTests(unittest.TestCase):
         results = self.results(new_panel())
         self.assertEqual(len(results), 5)
         self.assertEqual(set(results.values()), {evidence.PASS})
+
+    def reload_results(self, app):
+        """Reload is 212 points above the last entry, in all versions."""
+        self.replace(scenario, "open_page", mock.Mock())
+        browser = mock.Mock(desktop=app, pid=1)
+        browser.site.wait.side_effect = lambda *_, **__: app.opened
+        with tempfile.TemporaryDirectory() as directory, mock.patch("builtins.print"):
+            record = evidence.Evidence(Path(directory))
+            scenario.reload_works(steps.Case(browser, record, "case"))
+        return [check.status == evidence.PASS for check in record.checks]
+
+    def test_reload_may_need_the_wheel_but_has_to_come_into_view(self):
+        # As with engine 72, where Reload is at 723.
+        longer = {"top": 61, "height": 646, "name": 176, "end": 276, "scrolls": True}
+        for app, turned, expected in ((old_panel(), False, [True, True]), (new_panel(), False, [True, True]),
+                                      (App(**longer), True, [True, True]),
+                                      (App(**longer, answers=False), True, [True, False]),
+                                      (App(**{**longer, "end": 0}), False, [False])):
+            with self.subTest(app=vars(app)):
+                self.assertEqual(self.reload_results(app), expected)
+                self.assertEqual(app.offset > 0, turned)
 
     def test_a_click_without_an_effect_fails(self):
         results = self.results(new_panel(answers=False))

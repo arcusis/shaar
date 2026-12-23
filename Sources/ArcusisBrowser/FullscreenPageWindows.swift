@@ -6,21 +6,38 @@ import AppKit
 import ChromiumBridge
 import SwiftUI
 
-/// Opens the fullscreen window for the page of one browser or Mini window, and tells that
+/// Opens the fullscreen window for the page of one browser window of any kind, and tells that
 /// window's engine what happens to it (#4094).
 @MainActor
 final class FullscreenPageWindows {
   /// The page's window got the keyboard, so its browser window counts as the focused one.
   var onKey: (() -> Void)?
+  private let runtime: ARCChromiumRuntime
   private weak var store: BrowserStore?
+  /// Decides about the floating video. A private window has none.
   private weak var engine: BrowserEngine?
+  private let view: (UUID) -> NSView?
+  private let focusPage: (UUID) -> Void
   private var presence: WindowPresenceObservers?
   private var observers: [NSObjectProtocol] = []
-  var isObserving: Bool { presence != nil }
+  var isObserving: Bool { !observers.isEmpty }
 
   init(store: BrowserStore, engine: BrowserEngine) {
+    let runtime = engine.runtime
+    self.runtime = runtime
     self.store = store
     self.engine = engine
+    view = { runtime.view(forTabID: $0.uuidString) }
+    focusPage = { [weak engine] in engine?.focusPage($0) }
+  }
+
+  init(store: BrowserStore, page: PrivatePageSession) {
+    let runtime = page.runtime
+    let (window, context) = (page.windowID, page.contextID)
+    self.runtime = runtime
+    self.store = store
+    view = { runtime.view(forPrivateTabID: $0.uuidString, windowID: window, contextID: context) }
+    focusPage = { [weak page] in page?.focusPage($0) }
   }
 
   isolated deinit {
@@ -36,16 +53,16 @@ final class FullscreenPageWindows {
   var host: HTMLFullscreenWindowController.Host {
     .init(
       page: { [weak self] in
-        guard let self, let tab = store?.htmlFullscreenTabID,
-          let view = engine?.runtime.view(forTabID: tab.uuidString)
-        else { return nil }
-        return (view, tab)
+        guard let self, let tab = store?.htmlFullscreenTabID, let page = view(tab) else {
+          return nil
+        }
+        return (page, tab)
       },
       openWindow: { [weak self] in self?.open() },
       hint: { [weak store] in
         store.map { NSHostingView(rootView: PageWindowFullscreenHint(store: $0)) }
       },
-      focusPage: { [weak engine] in engine?.focusPage($0) },
+      focusPage: focusPage,
       wouldFloat: { [weak engine] in engine?.wouldFloat($0) ?? false })
   }
 
@@ -58,8 +75,7 @@ final class FullscreenPageWindows {
 
   /// An engine window without tabs, so it has no browser and nothing to save or restore.
   private func open() -> HTMLFullscreenWindowController.PageWindow? {
-    guard let engine else { return nil }
-    let runtime = engine.runtime
+    let runtime = runtime
     let id = "fullscreen-\(UUID().uuidString)"
     do { try runtime.createWindowID(id) } catch { return nil }
     guard let window = runtime.window(forID: id), let content = runtime.hostView(forWindowID: id)
@@ -67,16 +83,16 @@ final class FullscreenPageWindows {
       _ = runtime.closeWindowID(id)
       return nil
     }
-    observe(window, for: engine)
+    observe(window)
     return .init(window: window, content: content) { [weak window] in
       // The engine refuses while it is quitting, and then closes the window itself.
       if !runtime.closeWindowID(id) { window?.orderOut(nil) }
     }
   }
 
-  private func observe(_ window: NSWindow, for engine: BrowserEngine) {
+  private func observe(_ window: NSWindow) {
     stop()
-    presence = WindowPresenceObservers(window: window, engine: engine)
+    presence = engine.map { WindowPresenceObservers(window: window, engine: $0) }
     let center = NotificationCenter.default
     observers = [
       center.addObserver(
@@ -91,4 +107,34 @@ final class FullscreenPageWindows {
       },
     ]
   }
+}
+
+extension HTMLFullscreenPresenting {
+  /// Returns true when `command` has to end the fullscreen of `store`, alone or before it runs.
+  func endsFullscreen(
+    of store: BrowserStore, for command: BrowserMenuCommand, thenRun run: @escaping () -> Void
+  ) -> Bool {
+    guard let controller = self as? HTMLFullscreenWindowController,
+      store.isHTMLFullscreen || pageWindow != nil
+    else { return false }
+    if command == .closeTab || command == .closeWindow {
+      store.exitHTMLFullscreen()
+      return true
+    }
+    // The browser window is behind the fullscreen one, so what a command shows there stays unseen.
+    guard pageWindow != nil, !BrowserMenuCommand.fullscreenPageCommands.contains(command) else {
+      return false
+    }
+    store.exitHTMLFullscreen()
+    controller.whenPageIsBack(run)
+    return true
+  }
+}
+
+extension BrowserMenuCommand {
+  /// Commands for the page itself. They work while it is in its own fullscreen window.
+  static let fullscreenPageCommands: Set<BrowserMenuCommand> = [
+    .back, .forward, .reload, .hardReload, .stopLoading, .zoomIn, .zoomOut, .actualSize,
+    .fullScreen,
+  ]
 }

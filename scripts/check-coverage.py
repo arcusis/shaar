@@ -54,11 +54,15 @@ UNIT_COVERAGE_EXCLUDES = {
     ("ShaarVerification", "DownloadBubbleProbe.swift"),
     # Popup bounds and Document Picture-in-Picture need an engine with ABI minor 25.
     ("ShaarVerification", "PopupWindowProbe.swift"),
+    # A tab without the local network needs a staged engine with ABI minor 31 and two local servers.
+    ("ShaarVerification", "LocalNetworkMarkProbe.swift"),
     # The surface guard swizzles AppKit window ordering for a whole hidden engine run.
     ("ShaarVerification", "ProbeSurfaceGuard.swift"),
     # Fullscreen during a native transition needs a staged engine and a window whose AppKit state
     # the probe replaces.
     ("ShaarVerification", "FullscreenTransitionProbe.swift"),
+    # The second file of FullscreenTransitionProbe.
+    ("ShaarVerification", "FullscreenPrivateWindowCases.swift"),
     ("ShaarVerification", "SimulatedFullscreenWindow.swift"),
     # The screen-sharing picker and unrouted-cancel proof needs a staged engine (ABI minor 22).
     ("ShaarVerification", "PlatformPromptProbe.swift"),

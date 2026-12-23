@@ -3388,6 +3388,276 @@ static void ProbeCancelNativeHold(ARCShaarRuntime *runtime, NSString *tabID,
 }
 @end
 
+@interface ARCShaarRuntime (QuitTime)
+- (NSTimeInterval)quitDelay;
+@end
+
+@interface ARCPrivateTabEventRuntime : ARCPrivateMediaProbeRuntime
+@property(nonatomic, copy) NSString *profileID;
+@property(nonatomic) BOOL hasOpenedTab;
+@property(nonatomic) NSWindow *floatingVideo;
+@property(nonatomic, readonly) NSMutableArray<NSString *> *claimedTabIDs;
+@property(nonatomic, readonly) NSMutableArray<NSString *> *closedTabIDs;
+@property(nonatomic, readonly) NSMutableArray<NSDictionary *> *answers;
+@property(nonatomic, readonly) NSView *page;
+@property(nonatomic, readonly) NSWindow *shownWindow;
+@property(nonatomic, readonly) NSUInteger quitTimeStarts;
+@property(nonatomic, readonly) NSUInteger quitTimeStops;
+@end
+
+@implementation ARCPrivateTabEventRuntime
+- (void)restartQuitFailSafe { _quitTimeStarts += 1; }
+- (void)stopQuitFailSafe { _quitTimeStops += 1; }
+- (BOOL)attachPrivateTab:(shaar_tab *)tab window:(shaar_window *)window { return YES; }
+- (NSView *)hostViewOfPrivateTab:(shaar_tab *)tab { return _page; }
+- (NSWindow *)nativeWindowOfPrivateWindow:(shaar_window *)window { return _shownWindow; }
+- (BOOL)answerPrivateLeaveQuestion:(NSDictionary *)payload tabID:(NSString *)tabID {
+  [_answers addObject:@{@"id": payload[@"id"], @"accepted": payload[@"accepted"], @"tabID": tabID}];
+  return [super answerPrivateLeaveQuestion:payload tabID:tabID];
+}
+- (instancetype)init {
+  if ((self = [super init])) {
+    _claimedTabIDs = [NSMutableArray array];
+    _closedTabIDs = [NSMutableArray array];
+    _answers = [NSMutableArray array];
+    _page = [NSView new];
+    _shownWindow = [[NSWindow alloc] initWithContentRect:NSZeroRect styleMask:NSWindowStyleMaskBorderless
+                                           backing:NSBackingStoreBuffered defer:YES];
+    _shownWindow.releasedWhenClosed = NO;
+  }
+  return self;
+}
+- (shaar_profile *)privateProfileHandleForID:(NSString *)profileID {
+  return [profileID isEqualToString:self.profileID] ? (shaar_profile *)1 : nullptr;
+}
+- (NSWindow *)visiblePictureInPictureVideoWindow { return self.floatingVideo; }
+- (shaar_tab *)claimOpenedPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID {
+  if (!self.hasOpenedTab) return nullptr;
+  [_claimedTabIDs addObject:tabID];
+  return (shaar_tab *)2;
+}
+- (BOOL)openPrivateTabHandleID:(NSString *)tabID windowID:(NSString *)windowID
+                      contextID:(NSString *)contextID url:(NSString *)url
+                          error:(NSError **)error {
+  NSMutableDictionary *state = ARCPrivateShaarState(self);
+  state[@"tabs"][tabID] = [@{@"contextID": contextID, @"windowID": windowID} mutableCopy];
+  [state[@"windows"][windowID][@"tabs"] addObject:tabID];
+  return YES;
+}
+- (void)closePrivateTabID:(NSString *)tabID windowID:(NSString *)windowID
+                contextID:(NSString *)contextID completion:(void (^)(BOOL))completion {
+  [_closedTabIDs addObject:tabID];
+  completion(YES);
+}
+@end
+
+@implementation ARCPrivateTabEventProbe {
+  ARCPrivateTabEventRuntime *_runtime;
+  NSMutableArray<NSDictionary<NSString *, id> *> *_openedTabs;
+  NSMutableArray<NSString *> *_requestedTabIDs;
+  NSMutableArray<NSDictionary<NSString *, id> *> *_leaveQuestions;
+  NSMutableArray<NSString *> *_dismissedQuestions;
+  NSMutableSet<NSString *> *_openQuestions;
+  NSMutableArray<NSNumber *> *_closeResults;
+  NSMutableArray<NSString *> *_pageReports;
+}
+
+- (void)preparePageReports {
+  NSMutableArray<NSString *> *reports = _pageReports = [NSMutableArray array];
+  _runtime.onPrivateTabChanged = ^(NSString *contextID, NSString *windowID, NSString *tabID,
+                                   NSString *url, NSString *title, BOOL loading, BOOL canGoBack,
+                                   BOOL canGoForward) {
+    [reports addObject:[NSString stringWithFormat:@"%@ %@", url, loading ? @"loading" : @"loaded"]];
+  };
+  _runtime.onPrivateTabFullscreenChanged = ^(NSString *contextID, NSString *windowID,
+                                             NSString *tabID, BOOL active) {
+    [reports addObject:active ? @"fullscreen" : @"no fullscreen"];
+  };
+  _runtime.onPrivateTabLifecycle = ^(NSString *contextID, NSString *windowID, NSString *tabID,
+                                     NSString *state, BOOL audible, BOOL capturing) {
+    [reports addObject:state];
+  };
+  _runtime.onPrivateMediaAccess = ^(NSString *contextID, NSString *windowID, NSString *tabID,
+                                    NSDictionary<NSString *, NSNumber *> *access) {
+    [reports addObject:[access[@"camera"] boolValue] ? @"camera" : @"no camera"];
+  };
+}
+
+- (NSUInteger)quitTimeStarts { return _runtime.quitTimeStarts; }
+- (NSUInteger)quitTimeStops { return _runtime.quitTimeStops; }
+
+- (void)prepareQuestions {
+  _leaveQuestions = [NSMutableArray array];
+  _dismissedQuestions = [NSMutableArray array];
+  _openQuestions = [NSMutableSet set];
+  _closeResults = [NSMutableArray array];
+  Ivar available = class_getInstanceVariable(ARCShaarRuntime.class, "_shaarJavaScriptDialogsAvailable");
+  void *address = (__bridge void *)_runtime;
+  *reinterpret_cast<BOOL *>(static_cast<uint8_t *>(address) + ivar_getOffset(available)) = YES;
+  object_setIvar(_runtime, class_getInstanceVariable(ARCShaarRuntime.class, "_shaarJavaScriptDialogRequests"),
+                 [NSMutableDictionary dictionary]);
+  object_setIvar(_runtime, class_getInstanceVariable(ARCShaarRuntime.class, "_shaarBeforeUnloadRequests"),
+                 _openQuestions);
+  __weak ARCPrivateTabEventProbe *weakSelf = self;
+  _runtime.onPrivateLeaveQuestion = ^(NSString *contextID, NSString *windowID, NSString *tabID,
+                                      NSDictionary *request) {
+    ARCPrivateTabEventProbe *probe = weakSelf;
+    [probe->_leaveQuestions addObject:request];
+  };
+  _runtime.onPrivateLeaveQuestionDismissed = ^(NSString *contextID, NSString *windowID,
+                                               NSString *requestID) {
+    ARCPrivateTabEventProbe *probe = weakSelf;
+    [probe->_dismissedQuestions addObject:requestID];
+  };
+}
+
+- (instancetype)init {
+  if (!(self = [super init])) return nil;
+  _runtime = [ARCPrivateTabEventRuntime new];
+  [self prepareQuestions];
+  [self preparePageReports];
+  _openedTabs = [NSMutableArray array];
+  _requestedTabIDs = [NSMutableArray array];
+  _contextID = NSUUID.UUID.UUIDString;
+  _profileID = NSUUID.UUID.UUIDString;
+  _windowID = NSUUID.UUID.UUIDString;
+  _tabID = NSUUID.UUID.UUIDString;
+  _runtime.profileID = _profileID;
+  _showsOpenedTabs = YES;
+  self.engineHasOpenedTab = YES;
+  NSMutableDictionary *state = ARCPrivateShaarState(_runtime);
+  state[@"contexts"][_contextID] = @{
+    @"sourceProfileID": _profileID, @"windows": [NSMutableSet setWithObject:_windowID]};
+  state[@"windows"][_windowID] = [@{
+    @"contextID": _contextID, @"tabs": [NSMutableSet setWithObject:_tabID],
+    @"endedTabs": [NSMutableSet set]} mutableCopy];
+  state[@"tabs"][_tabID] = [@{
+    @"contextID": _contextID, @"windowID": _windowID} mutableCopy];
+  __weak ARCPrivateTabEventProbe *weakSelf = self;
+  _runtime.onPrivateTabOpened = ^BOOL(NSString *contextID, NSString *windowID, NSString *tabID,
+                                      NSString *url, NSString *openerTabID, BOOL foreground) {
+    ARCPrivateTabEventProbe *probe = weakSelf;
+    [probe->_openedTabs addObject:@{
+      @"contextID": contextID, @"windowID": windowID, @"tabID": tabID, @"url": url,
+      @"openerTabID": openerTabID ?: @"", @"foreground": @(foreground)}];
+    return probe->_showsOpenedTabs;
+  };
+  _runtime.onPrivateTabActivationRequest = ^(NSString *contextID, NSString *windowID,
+                                             NSString *tabID) {
+    ARCPrivateTabEventProbe *probe = weakSelf;
+    [probe->_requestedTabIDs addObject:tabID];
+  };
+  _runtime.onNewTab = ^(NSString *tabID, NSString *profileID, NSString *url,
+                        NSString *openerTabID, BOOL foreground) {
+    ARCPrivateTabEventProbe *probe = weakSelf;
+    probe->_regularEventCount += 1;
+  };
+  _runtime.onTabActivationRequest = ^(NSString *tabID, NSString *reason) {
+    ARCPrivateTabEventProbe *probe = weakSelf;
+    probe->_regularEventCount += 1;
+  };
+  _runtime.onJavaScriptDialogRequest = ^(NSDictionary *request) {
+    ARCPrivateTabEventProbe *probe = weakSelf;
+    probe->_regularEventCount += 1;
+  };
+  return self;
+}
+
+- (NSWindow *)floatingVideo { return _runtime.floatingVideo; }
+- (void)setFloatingVideo:(NSWindow *)window { _runtime.floatingVideo = window; }
+- (BOOL)engineHasOpenedTab { return _runtime.hasOpenedTab; }
+- (void)setEngineHasOpenedTab:(BOOL)value { _runtime.hasOpenedTab = value; }
+- (BOOL)windowIsClosing {
+  return [ARCPrivateShaarState(_runtime)[@"windows"][_windowID][@"closing"] boolValue];
+}
+- (void)setWindowIsClosing:(BOOL)value {
+  ARCPrivateShaarState(_runtime)[@"windows"][_windowID][@"closing"] = @(value);
+}
+- (NSArray *)openedTabs { return [_openedTabs copy]; }
+- (NSArray *)requestedTabIDs { return [_requestedTabIDs copy]; }
+- (NSArray *)claimedTabIDs { return [_runtime.claimedTabIDs copy]; }
+- (NSArray *)closedTabIDs { return [_runtime.closedTabIDs copy]; }
+
+- (void)sendTabEvent:(NSDictionary<NSString *, id> *)payload tabID:(NSString *)tabID
+            windowID:(NSString *)windowID contextID:(NSString *)contextID
+           profileID:(NSString *)profileID {
+  [self sendEvent:SHAAR_EVENT_TAB payload:payload tabID:tabID windowID:windowID
+        contextID:contextID profileID:profileID];
+}
+
+- (void)sendMediaEvent:(NSDictionary<NSString *, id> *)payload tabID:(NSString *)tabID {
+  [self sendEvent:SHAAR_EVENT_MEDIA payload:payload tabID:tabID windowID:_windowID
+        contextID:_contextID profileID:_profileID];
+}
+
+- (void)sendNavigationEvent:(NSDictionary<NSString *, id> *)payload tabID:(NSString *)tabID {
+  [self sendEvent:SHAAR_EVENT_NAVIGATION payload:payload tabID:tabID windowID:_windowID
+        contextID:_contextID profileID:_profileID];
+}
+
+- (NSArray *)pageReports { return [_pageReports copy]; }
+- (NSArray *)leaveQuestions { return [_leaveQuestions copy]; }
+- (NSArray *)dismissedQuestions { return [_dismissedQuestions copy]; }
+- (NSArray *)answers { return [_runtime.answers copy]; }
+- (NSUInteger)openQuestionCount { return _openQuestions.count; }
+- (NSArray *)closeResults { return [_closeResults copy]; }
+- (BOOL)tabIsClosing {
+  return [ARCPrivateShaarState(_runtime)[@"tabs"][_tabID][@"closing"] boolValue];
+}
+- (BOOL)tabIsInView {
+  return [_runtime viewForPrivateTabID:_tabID windowID:_windowID contextID:_contextID] != nil;
+}
+- (BOOL)windowIsInView {
+  return [_runtime windowForPrivateWindowID:_windowID contextID:_contextID] != nil;
+}
+- (NSTimeInterval)quitDelay { return [_runtime quitDelay]; }
+- (BOOL)quits { return _runtime.isQuitting; }
+- (void)setQuits:(BOOL)quits {
+  Ivar field = class_getInstanceVariable(ARCShaarRuntime.class, "_shaarQuitting");
+  *(reinterpret_cast<BOOL *>((__bridge void *)_runtime) + ivar_getOffset(field)) = quits;
+}
+- (BOOL)navigateTab {
+  return [_runtime navigatePrivateTabID:_tabID windowID:_windowID contextID:_contextID
+                                    url:@"https://example.com/"];
+}
+- (BOOL)selectTab {
+  return [_runtime selectPrivateTabID:_tabID windowID:_windowID contextID:_contextID];
+}
+- (void)startClosingTab {
+  NSMutableDictionary *tab = ARCPrivateShaarState(_runtime)[@"tabs"][_tabID];
+  NSMutableArray<NSNumber *> *results = _closeResults;
+  tab[@"closing"] = @YES;
+  tab[@"completion"] = [^(BOOL closed) { [results addObject:@(closed)]; } copy];
+}
+- (BOOL)openTab:(NSString *)tabID windowID:(NSString *)windowID contextID:(NSString *)contextID {
+  return [_runtime openPrivateTabID:tabID windowID:windowID contextID:contextID
+                                url:@"https://example.com/" error:nil];
+}
+- (void)answerQuestion:(NSString *)requestID leave:(BOOL)leave {
+  [_runtime resolveJavaScriptDialogRequestID:requestID accepted:leave input:nil];
+}
+- (void)sendDialogEvent:(NSDictionary<NSString *, id> *)payload tabID:(NSString *)tabID
+               windowID:(NSString *)windowID contextID:(NSString *)contextID {
+  [self sendEvent:SHAAR_EVENT_JAVASCRIPT_DIALOG payload:payload tabID:tabID windowID:windowID
+        contextID:contextID profileID:_profileID];
+}
+
+- (void)sendEvent:(shaar_event_kind)kind payload:(NSDictionary<NSString *, id> *)payload
+            tabID:(NSString *)tabID windowID:(NSString *)windowID
+        contextID:(NSString *)contextID profileID:(NSString *)profileID {
+  NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+  shaar_event event = {};
+  event.size = sizeof(event);
+  event.kind = kind;
+  event.profile_id = ARCPrivateShaarBytes(profileID);
+  event.session_id = ARCPrivateShaarBytes(contextID);
+  event.window_id = ARCPrivateShaarBytes(windowID);
+  event.tab_id = ARCPrivateShaarBytes(tabID);
+  event.payload_json = {(const char *)data.bytes, data.length};
+  [_runtime receiveEvent:&event];
+}
+@end
+
 @interface ARCShaarRuntime (QuitFailSafeProbe)
 - (void)startQuitFailSafe;
 @end

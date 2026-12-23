@@ -18,11 +18,13 @@ import time
 
 from browser import Browser, BrowserError
 from call_servers import CallServers
-from desktop import center, near_colour, wait_until, walk
+from desktop import center, wait_until, walk
 from evidence import Evidence
 from scenarios.dialogs import PromptCase, run_prompt_cases, texts
 from scenarios.permissions import allow_system_prompt
-from scenarios.screen_sharing import COLOURS, PICKER, colour_name, keyboard_while_sharing, stop_from_the_bar
+from scenarios.screen_sharing import (COLOURS, PICKER, SCREEN, check_keyboard_is_back, click_screen_button, colour_name,
+                                      keyboard_while_sharing, open_picker_of_macos, rest_pointer, stop_from_the_bar,
+                                      windows_titled)
 from screen_requests import screen_requests
 from steps import with_new_profile
 from tabs import ROW, click_tabs, close_with_mouse
@@ -31,17 +33,13 @@ from tabs import ROW, click_tabs, close_with_mouse
 CALLER, OTHER = "caller", "other-side"
 MOVING = "Tab: Moving"
 OWN_TAB = "This Tab"
-WINDOW, SCREEN = "Window…", "Entire Screen…"
+WINDOW = "Window…"
 SOUND = "desktop-capture-sound"
 WATCH_SECONDS = 8  # The colour changes every second, and one frame can get lost.
 ENOUGH_ENERGY = 0.0001
-PICKER_OF_MACOS = ("SharedContentPicker", "WindowHighlightOverlay")  # The titles of its windows start so.
 # The coloured sign in the menu bar while something is shared. The pictures that this scenario takes show it too,
 # but not for longer than this.
 SIGN_OF_MACOS, SIGN_OF_A_PICTURE = "StatusIndicator", 12
-# "Share Entire Screen" is not in the accessibility tree. This is its place from the top right, and its colour.
-SCREEN_BUTTON_RIGHT, SCREEN_BUTTON_TOP, SCREEN_BUTTON_EDGE = 77, 30, 24
-SCREEN_BUTTON_COLOUR = (117, 130, 250)
 Action = Callable[[PromptCase], None]
 
 
@@ -166,50 +164,12 @@ def choose_tab(case: PromptCase, label: str, title: str = MOVING) -> float:
     return started
 
 
-def windows_titled(case: PromptCase, start: str | tuple[str, ...]) -> set[int]:
-    """The windows in view whose title starts so. Those of macOS have no other mark."""
-    return {item["id"] for item in case.desktop.windows() if item["alpha"] > 0 and item["title"].startswith(start)}
-
-
 def click_window(case: PromptCase, label: str, point: tuple[float, float]) -> None:
     """macOS marks the window under the pointer, and a click chooses it."""
     case.desktop.move(*point)
     time.sleep(1.5)
     case.look(f"{label}, picker of macOS")
     case.desktop.click(*point)
-
-
-def click_screen_button(case: PromptCase, label: str) -> None:
-    area = case.desktop.visible_area()
-    x = area["x"] + area["width"] - SCREEN_BUTTON_RIGHT
-    picture = case.look(f"{label}, picker of macOS")
-    colour = case.desktop.pixels(picture, [(x, SCREEN_BUTTON_EDGE)])[0]
-    if not near_colour(colour, SCREEN_BUTTON_COLOUR, 25):
-        raise BrowserError(f"No button of the picker at {x}, {SCREEN_BUTTON_EDGE}, but the colour {colour}")
-    case.desktop.click(x, SCREEN_BUTTON_TOP)
-
-
-def rest_pointer(case: PromptCase) -> None:
-    """The shared picture contains the pointer, so it must not stand where the colour is read."""
-    area = case.desktop.visible_area()
-    case.desktop.move(area["x"] + area["width"] - 20, area["y"] + area["height"] - 20)
-
-
-def open_picker_of_macos(case: PromptCase, label: str, entry: str) -> float:
-    started = case.press(entry)
-    case.check(f"{label}: the sheet closes", case.gone())
-    opened = wait_until(lambda: windows_titled(case, PICKER_OF_MACOS), 8, 0.3)
-    case.check(f"{label}: macOS shows its picker", opened)
-    if not opened:
-        raise BrowserError("The picker of macOS did not open")
-    time.sleep(1.5)
-    return started
-
-
-def check_keyboard_is_back(case: PromptCase, label: str) -> None:
-    """The picker of macOS takes the keyboard. Without it the next click in the page only wakes the app."""
-    back = wait_until(case.browser.has_keyboard, 3, 0.2)
-    case.check(f"{label}: the window has the keyboard again", back, case.browser.keyboard_state())
 
 
 def choose_in_macos(case: PromptCase, label: str, entry: str, surface: str, choose: Callable[[], None]) -> float:

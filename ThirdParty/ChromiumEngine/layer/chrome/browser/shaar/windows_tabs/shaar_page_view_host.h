@@ -56,10 +56,16 @@ class PageViewHost final : public content::WebContentsObserver {
   // Gives the selected view back without hiding its page.
   void ReleaseSelectedView();
   void SelectContents(content::WebContents* contents);
+  // The area that `tab_view` fills in this window, in coordinates of `view_`.
+  // Empty for a page that comes from elsewhere.
+  std::optional<NSRect> PlaceOf(NSView* tab_view) const;
 
   __strong NSWindow* window_ = nil;
   __strong NSView* view_ = nil;
   __strong NSView* selected_view_ = nil;
+  // Where the selected page waits in `view_` until the app puts it back into its
+  // container. Without a value it fills `view_`.
+  std::optional<NSRect> waiting_place_;
   __strong NSView* devtools_view_ = nil;
   base::WeakPtr<content::WebContents> devtools_contents_;
   gfx::Rect devtools_page_bounds_;

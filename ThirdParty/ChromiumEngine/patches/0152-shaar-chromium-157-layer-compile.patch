@@ -107,7 +107,7 @@ diff --git a/chrome/browser/shaar/javascript_dialogs/shaar_javascript_dialogs.cc
  namespace shaar::javascript_dialogs {
  namespace {
 @@ -67,7 +69,7 @@
-       !IsActiveOwnedTab(engine, contents, before_unload, &identity) || Pending().size() >= 8)
+       !IsActiveOwnedTab(engine, contents, before_unload, &identity) || !HasRoomFor(contents, before_unload))
      return false;
    const std::string id = base::Uuid::GenerateRandomV4().AsLowercaseString();
 -  base::Value::Dict payload;
@@ -173,26 +173,6 @@ diff --git a/chrome/browser/shaar/login/shaar_login.cc b/chrome/browser/shaar/lo
    payload.Set("schemaVersion", 1);
    payload.Set("kind", "httpAuthRequested");
    payload.Set("id", id);
-diff --git a/chrome/browser/shaar/media/shaar_desktop_capture.cc b/chrome/browser/shaar/media/shaar_desktop_capture.cc
---- a/chrome/browser/shaar/media/shaar_desktop_capture.cc
-+++ b/chrome/browser/shaar/media/shaar_desktop_capture.cc
-@@ -26,6 +26,7 @@
- #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
- #include "content/public/browser/media_stream_request.h"
- #include "content/public/browser/render_frame_host.h"
-+#include "content/public/browser/render_process_host.h"
- #include "content/public/browser/web_contents.h"
- #include "content/public/browser/web_contents_media_capture_id.h"
- #include "url/origin.h"
-@@ -197,7 +198,7 @@
-   }
-   media_id->type = content::DesktopMediaID::TYPE_WEB_CONTENTS;
-   media_id->web_contents_id = content::WebContentsMediaCaptureId(
--      main_frame->GetProcess()->GetID(), main_frame->GetRoutingID());
-+      main_frame->GetProcess()->GetID().value(), main_frame->GetRoutingID());
-   return true;
- }
- 
 diff --git a/chrome/browser/shaar/printing/shaar_print.cc b/chrome/browser/shaar/printing/shaar_print.cc
 --- a/chrome/browser/shaar/printing/shaar_print.cc
 +++ b/chrome/browser/shaar/printing/shaar_print.cc

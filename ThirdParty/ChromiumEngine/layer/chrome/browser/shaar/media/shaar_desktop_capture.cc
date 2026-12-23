@@ -4,9 +4,9 @@
 
 #include "chrome/browser/shaar/media/shaar_desktop_capture.h"
 
-#include <charconv>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -14,118 +14,37 @@
 #include <vector>
 
 #include "base/functional/bind.h"
-#include "base/json/json_writer.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/strings/string_number_conversions.h"
-#include "base/task/sequenced_task_runner.h"
+#include "base/strings/string_split.h"
 #include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "base/uuid.h"
 #include "base/values.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
-#include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
+#include "chrome/browser/shaar/media/shaar_system_capture_picker.h"
+#include "chrome/browser/shaar/permissions/shaar_asking_page.h"
 #include "content/public/browser/media_stream_request.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_process_host.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_media_capture_id.h"
-#include "url/origin.h"
 
 namespace shaar::desktop_capture {
 namespace {
 
-using DoneCallback = DesktopMediaPicker::DoneCallback;
-using PickerResult = DesktopMediaPicker::DoneCallbackArgumentType;
 using CaptureError = blink::mojom::MediaStreamRequestResult;
+using PickerResult = DesktopMediaPicker::DoneCallbackArgumentType;
+using MediaID = content::DesktopMediaID;
+using permissions::AskingPage;
+using permissions::TabDirectory;
 
-struct PendingCapture {
-  shaar_engine* engine;
-  shaar_window* window;
-  shaar_tab* tab;
-  content::WebContents* contents;
-  std::string profile_id;
-  std::string window_id;
-  std::string tab_id;
-  GURL page_url;
-  url::Origin origin;
-  std::string frame_id;
-  int process_id;
-  int frame_routing_id;
-  int64_t navigation_id;
-  std::set<std::string> source_types;
-  DoneCallback callback;
-};
+constexpr base::TimeDelta kQuestionLifetime = base::Minutes(2);
 
-using PendingMap = std::map<std::string, PendingCapture>;
-
-PendingMap& Pending() {
-  static base::NoDestructor<PendingMap> pending;
-  return *pending;
-}
-
-void Finish(std::string_view prompt_id, PickerResult result) {
-  auto found = Pending().find(std::string(prompt_id));
-  if (found == Pending().end()) {
-    return;
-  }
-  DoneCallback callback = std::move(found->second.callback);
-  Pending().erase(found);
-  std::move(callback).Run(std::move(result));
-}
-
-void NotifyDismissal(const PendingCapture& pending, std::string_view prompt_id) {
-  if (!lifecycle::EngineIsReady(pending.engine)) {
-    return;
-  }
-  base::DictValue payload;
-  payload.Set("schemaVersion", 1);
-  payload.Set("kind", "desktopCaptureDismissed");
-  payload.Set("id", prompt_id);
-  std::string json;
-  if (!base::JSONWriter::Write(payload, &json)) {
-    return;
-  }
-  shaar::EmitEvent(
-      pending.engine, SHAAR_EVENT_PERMISSION,
-      {pending.profile_id.data(), pending.profile_id.size()}, {},
-      {pending.window_id.data(), pending.window_id.size()},
-      {pending.tab_id.data(), pending.tab_id.size()},
-      {json.data(), json.size()});
-}
-
-void Cancel(std::string prompt_id) {
-  auto found = Pending().find(prompt_id);
-  if (found == Pending().end()) {
-    return;
-  }
-  PendingCapture pending = std::move(found->second);
-  Pending().erase(found);
-  NotifyDismissal(pending, prompt_id);
-  std::move(pending.callback)
-      .Run(base::unexpected(CaptureError::PERMISSION_DENIED_BY_USER));
-}
-
-bool IsCurrent(const PendingCapture& pending) {
-  if (!lifecycle::EngineIsReady(pending.engine)) {
-    return false;
-  }
-  auto identity = windows_tabs::Registry().FindSelectedRegularTab(
-      pending.engine, pending.contents);
-  content::RenderFrameHost* frame = content::RenderFrameHost::FromID(
-      pending.process_id, pending.frame_routing_id);
-  return identity && identity->window == pending.window &&
-         identity->tab == pending.tab &&
-         identity->profile_id == pending.profile_id &&
-         identity->window_id == pending.window_id &&
-         identity->tab_id == pending.tab_id &&
-         pending.contents->GetLastCommittedURL() == pending.page_url && frame &&
-         frame->IsActive() &&
-         frame->GetNavigationId() == pending.navigation_id &&
-         frame->GetLastCommittedOrigin() == pending.origin &&
-         frame->GetFrameToken().ToString() == pending.frame_id &&
-         content::WebContents::FromRenderFrameHost(frame) == pending.contents;
-}
-
-std::string SourceType(DesktopMediaList::Type type) {
+std::string KindOf(DesktopMediaList::Type type) {
   switch (type) {
     case DesktopMediaList::Type::kScreen:
       return "screen";
@@ -140,160 +59,242 @@ std::string SourceType(DesktopMediaList::Type type) {
   return {};
 }
 
-bool ParseSourceToken(std::string_view token,
-                      std::string* type,
-                      std::string* value) {
-  const size_t first = token.find(':');
-  const size_t second = first == std::string_view::npos
-                            ? std::string_view::npos
-                            : token.find(':', first + 1);
-  if (first == std::string_view::npos || second == std::string_view::npos ||
-      token.find(':', second + 1) != std::string_view::npos ||
-      token.substr(second + 1) != "0") {
-    return false;
+std::set<std::string> KindsOf(
+    const std::vector<std::unique_ptr<DesktopMediaList>>& lists) {
+  std::set<std::string> kinds;
+  for (const auto& list : lists)
+    kinds.insert(KindOf(list->GetMediaListType()));
+  kinds.erase(std::string());
+  return kinds;
+}
+
+// What the page wants to happen with its own tab.
+std::string_view OwnTabWish(const content::MediaStreamRequest& request) {
+  if (request.exclude_self_browser_surface)
+    return "excluded";
+  if (request.video_type ==
+      blink::mojom::MediaStreamType::DISPLAY_VIDEO_CAPTURE_THIS_TAB) {
+    return "preferred";
   }
-  *type = std::string(token.substr(0, first));
-  *value = std::string(token.substr(first + 1, second - first - 1));
-  if (*type == "tab") {
-    base::Uuid uuid = base::Uuid::ParseCaseInsensitive(*value);
-    if (!uuid.is_valid()) {
-      return false;
-    }
-    return true;
-  }
+  return "offered";
+}
+
+// A source from the reply of the app: "tab:<UUID>:0", "window:<number>:0" and
+// "screen:<number>:0", or "window" and "screen" for the picker of macOS.
+struct ChosenSource {
+  std::string kind;
+  std::string tab_id;
   uint32_t native_id = 0;
-  const std::string_view digits = *value;
-  const auto [end, error] =
-      std::from_chars(digits.data(), digits.data() + digits.size(), native_id);
-  return (*type == "screen" || *type == "window") && error == std::errc() &&
-         end == digits.data() + digits.size() && native_id > 0 &&
-         std::to_string(native_id) == digits;
+};
+
+std::optional<ChosenSource> ParseSourceToken(std::string_view token) {
+  const std::vector<std::string> parts = base::SplitString(
+      token, ":", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
+  ChosenSource source{.kind = parts.empty() ? std::string() : parts[0]};
+  const bool is_native = source.kind == "window" || source.kind == "screen";
+  if (parts.size() == 1 && is_native)
+    return source;
+  if (parts.size() != 3 || parts[2] != "0")
+    return std::nullopt;
+  if (is_native) {
+    const bool is_number = base::StringToUint(parts[1], &source.native_id) &&
+                           source.native_id != 0 &&
+                           base::NumberToString(source.native_id) == parts[1];
+    return is_number ? std::optional(source) : std::nullopt;
+  }
+  source.tab_id = parts[1];
+  const bool is_tab = source.kind == "tab" &&
+                      base::Uuid::ParseCaseInsensitive(parts[1]).is_valid();
+  return is_tab ? std::optional(source) : std::nullopt;
 }
 
-bool MakeMediaID(PendingCapture& pending,
-                 std::string_view token,
-                 content::DesktopMediaID* media_id) {
-  std::string type;
-  std::string value;
-  if (!ParseSourceToken(token, &type, &value) ||
-      !pending.source_types.contains(type)) {
-    return false;
-  }
-  if (type == "screen" || type == "window") {
-    uint32_t native_id = 0;
-    if (!base::StringToUint(value, &native_id) || native_id == 0) {
-      return false;
-    }
-    media_id->type = type == "screen" ? content::DesktopMediaID::TYPE_SCREEN
-                                      : content::DesktopMediaID::TYPE_WINDOW;
-    media_id->id = native_id;
-    return true;
-  }
-
-  content::WebContents* target =
-      windows_tabs::Registry().FindWebContentsByID(pending.engine, value);
-  content::RenderFrameHost* main_frame =
-      target ? target->GetPrimaryMainFrame() : nullptr;
-  if (!main_frame ||
-      target->GetBrowserContext() != pending.contents->GetBrowserContext()) {
-    return false;
-  }
-  media_id->type = content::DesktopMediaID::TYPE_WEB_CONTENTS;
-  media_id->web_contents_id = content::WebContentsMediaCaptureId(
-      main_frame->GetProcess()->GetID(), main_frame->GetRoutingID());
-  return true;
+MediaID::Type NativeType(const ChosenSource& source) {
+  return source.kind == "screen" ? MediaID::TYPE_SCREEN : MediaID::TYPE_WINDOW;
 }
 
-class ShaarDesktopMediaPicker final : public DesktopMediaPicker {
+class CaptureQuestion;
+
+std::map<std::string, raw_ptr<CaptureQuestion>>& Questions() {
+  static base::NoDestructor<std::map<std::string, raw_ptr<CaptureQuestion>>>
+      questions;
+  return *questions;
+}
+
+// One request of a page to share something. Chromium owns it until it has the
+// answer, and deletes it earlier when the request ends in another way.
+class CaptureQuestion final : public DesktopMediaPicker {
  public:
-  explicit ShaarDesktopMediaPicker(const content::MediaStreamRequest& request)
-      : process_id_(request.render_process_id),
-        frame_id_(request.render_frame_id) {}
+  explicit CaptureQuestion(const content::MediaStreamRequest& request)
+      : frame_id_(request.render_process_id, request.render_frame_id),
+        own_tab_(OwnTabWish(request)) {}
 
-  ShaarDesktopMediaPicker(const ShaarDesktopMediaPicker&) = delete;
-  ShaarDesktopMediaPicker& operator=(const ShaarDesktopMediaPicker&) = delete;
-  ~ShaarDesktopMediaPicker() override = default;
+  CaptureQuestion(const CaptureQuestion&) = delete;
+  CaptureQuestion& operator=(const CaptureQuestion&) = delete;
+  ~CaptureQuestion() override { CloseSheet(); }
 
-  void Show(const Params&,
+  void Show(const Params& params,
             std::vector<std::unique_ptr<DesktopMediaList>> source_lists,
-            DoneCallback done_callback) override {
-    content::RenderFrameHost* frame =
-        content::RenderFrameHost::FromID(process_id_, frame_id_);
-    content::WebContents* contents =
-        frame ? content::WebContents::FromRenderFrameHost(frame) : nullptr;
-    shaar_engine* engine = lifecycle::ActiveEngine();
-    auto identity =
-        windows_tabs::Registry().FindSelectedRegularTab(engine, contents);
-    if (!engine || !contents || !identity || !frame || !frame->IsActive() ||
-        !frame->HasTransientUserActivation()) {
-      std::move(done_callback)
-          .Run(base::unexpected(CaptureError::NO_TRANSIENT_ACTIVATION));
+            DoneCallback done) override {
+    done_ = std::move(done);
+    kinds_ = KindsOf(source_lists);
+    wants_sound_ = params.request_audio;
+    auto* frame =
+        content::RenderFrameHost::FromID(frame_id_.first, frame_id_.second);
+    page_ = AskingPage::For(frame, base::BindOnce(&CaptureQuestion::Refuse,
+                                                  weak_factory_.GetWeakPtr()));
+    if (!page_ || kinds_.empty()) {
+      Refuse();
       return;
     }
-
-    const GURL page_url = contents->GetLastCommittedURL();
-    const url::Origin origin = frame->GetLastCommittedOrigin();
-    std::set<std::string> source_types;
-    for (const auto& source_list : source_lists) {
-      const std::string type = SourceType(source_list->GetMediaListType());
-      if (!type.empty()) {
-        source_types.insert(type);
-      }
-    }
-    if (!page_url.SchemeIsHTTPOrHTTPS() ||
-        !origin.GetURL().SchemeIsHTTPOrHTTPS() || source_types.empty() ||
-        Pending().size() >= 32) {
-      std::move(done_callback)
-          .Run(base::unexpected(CaptureError::PERMISSION_DENIED));
-      return;
-    }
-
-    const std::string prompt_id =
-        base::Uuid::GenerateRandomV4().AsLowercaseString();
-    const std::string frame_token = frame->GetFrameToken().ToString();
-    base::DictValue payload;
-    payload.Set("schemaVersion", 1);
-    payload.Set("kind", "desktopCaptureRequested");
-    payload.Set("id", prompt_id);
-    payload.Set("pageURL", page_url.spec());
-    payload.Set("origin", origin.GetURL().spec());
-    payload.Set("frameID", frame_token);
-    base::ListValue types;
-    for (const auto& type : source_types) {
-      types.Append(type);
-    }
-    payload.Set("sourceTypes", std::move(types));
-    std::string json;
-    if (!base::JSONWriter::Write(payload, &json)) {
-      std::move(done_callback)
-          .Run(base::unexpected(CaptureError::PERMISSION_DENIED));
-      return;
-    }
-
-    Pending().emplace(
-        prompt_id,
-        PendingCapture{engine, identity->window, identity->tab, contents,
-                       identity->profile_id, identity->window_id,
-                       identity->tab_id, page_url, origin, frame_token,
-                       process_id_, frame_id_, frame->GetNavigationId(),
-                       std::move(source_types), std::move(done_callback)});
-    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
-        FROM_HERE, base::BindOnce(&Cancel, prompt_id), base::Minutes(2));
-    const shaar_error_code result = shaar::EmitEvent(
-        engine, SHAAR_EVENT_PERMISSION,
-        {identity->profile_id.data(), identity->profile_id.size()}, {},
-        {identity->window_id.data(), identity->window_id.size()},
-        {identity->tab_id.data(), identity->tab_id.size()},
-        {json.data(), json.size()});
-    if (result != SHAAR_OK) {
-      Cancel(prompt_id);
-    }
+    Ask();
   }
+
+  const AskingPage& page() const { return *page_; }
+
+  // The answer of the app, which closed its sheet. This object can be gone
+  // after the call.
+  shaar_error_code Answer(bool approved, std::string_view token, bool sound) {
+    Questions().erase(id_);
+    if (!page_->IsStillAsking() || (approved && !page_->IsShown())) {
+      Refuse();
+      return SHAAR_CANCELLED;
+    }
+    if (!approved) {
+      EndWithNo();
+      return SHAAR_OK;
+    }
+    const std::optional<ChosenSource> source = ParseSourceToken(token);
+    if (source && kinds_.contains(source->kind)) {
+      if (source->kind == "tab")
+        return Share(TabSource(source->tab_id, sound));
+      if (uses_system_picker() && !source->native_id)
+        return ChooseInMacOS(NativeType(*source));
+      if (!uses_system_picker() && source->native_id)
+        return Share(MediaID(NativeType(*source), source->native_id));
+    }
+    return Share(std::nullopt);
+  }
+
+  // Ends the request without an answer of the person.
+  void Refuse() { Finish(base::unexpected(CaptureError::PERMISSION_DENIED)); }
 
  private:
-  int process_id_;
-  int frame_id_;
+  bool uses_system_picker() const {
+    return page_->tab().engine->use_system_capture_picker;
+  }
+
+  void Ask() {
+    id_ = base::Uuid::GenerateRandomV4().AsLowercaseString();
+    Questions().emplace(id_, this);
+    lifetime_.Start(FROM_HERE, kQuestionLifetime, this,
+                    &CaptureQuestion::EndWithNo);
+    base::ListValue kinds;
+    for (const std::string& kind : kinds_)
+      kinds.Append(kind);
+    base::DictValue details;
+    details.Set("sourceTypes", std::move(kinds));
+    details.Set("wantsSound", wants_sound_);
+    details.Set("ownTab", own_tab_);
+    details.Set("systemPicker", uses_system_picker());
+    // The app can answer inside the event, and that deletes this object.
+    const auto self = weak_factory_.GetWeakPtr();
+    const shaar_error_code asked =
+        page_->Ask("desktopCaptureRequested", id_, std::move(details));
+    if (asked != SHAAR_OK && self)
+      Refuse();
+  }
+
+  // A tab of the same profile and session.
+  std::optional<MediaID> TabSource(const std::string& tab_id,
+                                   bool sound) const {
+    const windows_tabs::PageTab& own = page_->tab();
+    content::WebContents* target =
+        TabDirectory::Get().PageOf(own.engine, tab_id);
+    const auto chosen =
+        target ? TabDirectory::Get().TabOf(target) : std::nullopt;
+    if (!chosen || chosen->profile_id != own.profile_id ||
+        chosen->session_id != own.session_id ||
+        target->GetBrowserContext() != page_->browser_context() ||
+        (chosen->tab == own.tab && own_tab_ == "excluded")) {
+      return std::nullopt;
+    }
+    content::RenderFrameHost* main_frame = target->GetPrimaryMainFrame();
+    MediaID source(MediaID::TYPE_WEB_CONTENTS, MediaID::kNullId,
+                   content::WebContentsMediaCaptureId(
+                       main_frame->GetProcess()->GetID().value(),
+                       main_frame->GetRoutingID()));
+    source.audio_share = wants_sound_ && sound;
+    return source;
+  }
+
+  shaar_error_code Share(std::optional<MediaID> source) {
+    if (!source) {
+      Refuse();
+      return SHAAR_PERMISSION_DENIED;
+    }
+    Finish(base::ok(*source));
+    return SHAAR_OK;
+  }
+
+  // The sheet of the app is done; the person now chooses in macOS.
+  shaar_error_code ChooseInMacOS(MediaID::Type type) {
+    lifetime_.Stop();
+    if (OpenSystemPicker(type, base::BindOnce(&CaptureQuestion::OnSystemChoice,
+                                              weak_factory_.GetWeakPtr()))) {
+      return SHAAR_OK;
+    }
+    Refuse();
+    return SHAAR_CONFLICT;
+  }
+
+  // The answer can come minutes after the question, so look at the page again.
+  void OnSystemChoice(std::optional<MediaID> choice) {
+    if (!choice) {
+      EndWithNo();
+      return;
+    }
+    if (!page_->IsStillAsking()) {
+      ReleaseSystemChoice(*choice);
+      Refuse();
+      return;
+    }
+    Finish(base::ok(*choice));
+  }
+
+  void EndWithNo() {
+    page_->WaitForClick();
+    Finish(base::unexpected(CaptureError::PERMISSION_DENIED_BY_USER));
+  }
+
+  // Takes the sheet away when the app still shows it.
+  void CloseSheet() {
+    if (Questions().erase(id_) > 0)
+      page_->TakeBack("desktopCaptureDismissed", id_);
+  }
+
+  // Chromium deletes this object inside the callback.
+  void Finish(PickerResult result) {
+    lifetime_.Stop();
+    CloseSheet();
+    if (done_)
+      std::move(done_).Run(std::move(result));
+  }
+
+  const std::pair<int, int> frame_id_;
+  const std::string own_tab_;
+  std::string id_;
+  std::set<std::string> kinds_;
+  bool wants_sound_ = false;
+  DoneCallback done_;
+  std::unique_ptr<AskingPage> page_;
+  base::OneShotTimer lifetime_;
+  base::WeakPtrFactory<CaptureQuestion> weak_factory_{this};
 };
+
+CaptureQuestion* FindQuestion(std::string_view prompt_id) {
+  const auto found = Questions().find(std::string(prompt_id));
+  return found == Questions().end() ? nullptr : found->second.get();
+}
 
 }  // namespace
 
@@ -303,7 +304,7 @@ bool IsActive() {
 
 std::unique_ptr<DesktopMediaPicker> CreatePicker(
     const content::MediaStreamRequest& request) {
-  return std::make_unique<ShaarDesktopMediaPicker>(request);
+  return std::make_unique<CaptureQuestion>(request);
 }
 
 shaar_error_code Resolve(shaar_engine* engine,
@@ -311,43 +312,32 @@ shaar_error_code Resolve(shaar_engine* engine,
                          shaar_tab* tab,
                          std::string_view prompt_id,
                          std::string_view decision,
-                         std::string_view source_token) {
-  auto found = Pending().find(std::string(prompt_id));
-  if (found == Pending().end()) {
+                         std::string_view source_token,
+                         bool sound) {
+  CaptureQuestion* question = FindQuestion(prompt_id);
+  if (!question)
     return SHAAR_NOT_FOUND;
-  }
-  PendingCapture& pending = found->second;
-  if (pending.engine != engine || pending.window != window ||
-      pending.tab != tab || !IsCurrent(pending)) {
-    Cancel(std::string(prompt_id));
+  if (!question->page().IsAskedBy(engine, window, tab)) {
+    question->Refuse();
     return SHAAR_CANCELLED;
   }
-  if (decision == "cancel") {
-    Cancel(std::string(prompt_id));
-    return SHAAR_OK;
-  }
-  if (decision != "approve" || source_token.empty()) {
-    Cancel(std::string(prompt_id));
+  if (decision != "approve" && decision != "cancel") {
+    question->Refuse();
     return SHAAR_INVALID_ARGUMENT;
   }
-  content::DesktopMediaID media_id;
-  if (!MakeMediaID(pending, source_token, &media_id)) {
-    Cancel(std::string(prompt_id));
-    return SHAAR_PERMISSION_DENIED;
-  }
-  Finish(prompt_id, base::ok(media_id));
-  return SHAAR_OK;
+  return question->Answer(decision == "approve", source_token, sound);
 }
 
 bool CancelForProfile(shaar_engine* engine,
                       std::string_view profile_id,
                       std::string_view prompt_id) {
-  auto found = Pending().find(std::string(prompt_id));
-  if (found == Pending().end() || found->second.engine != engine ||
-      profile_id.empty() || found->second.profile_id != profile_id) {
+  CaptureQuestion* question = FindQuestion(prompt_id);
+  if (!question || question->page().tab().engine != engine ||
+      profile_id.empty() ||
+      question->page().tab().profile_id != profile_id) {
     return false;
   }
-  Cancel(std::string(prompt_id));
+  question->Refuse();
   return true;
 }
 

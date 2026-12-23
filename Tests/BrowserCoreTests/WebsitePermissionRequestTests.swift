@@ -171,6 +171,17 @@ private func permissionPayload(
   #expect(media?.kinds == [.camera, .microphone])
 }
 
+@Test(arguments: ["loopbackNetwork", "localNetwork"])
+func aRequestForThisMacOrTheLocalNetworkIsShown(permission: String) {
+  let tab = UUID()
+  let window = UUID().uuidString
+  let request = WebsitePermissionEvent.request(
+    from: permissionPayload(
+      permissions: [permission], tabID: tab, windowID: window, profileID: UUID()),
+    windowID: window, outstandingIDs: [], knownTabs: [tab])
+  #expect(request?.kinds.map(\.rawValue) == [permission])
+}
+
 @Test func duplicatePermissionEventDoesNotDenyTheLiveRequest() throws {
   let profile = UUID()
   let tab = UUID()

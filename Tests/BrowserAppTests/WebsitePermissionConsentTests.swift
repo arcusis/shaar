@@ -118,13 +118,17 @@ struct WebsitePermissionConsentTests {
     #expect(!allowsOneTime)
   }
 
-  @Test func locationNotificationsAndMidiUseLocalizedSharedConsentAndRememberedGrants() throws {
+  @Test func sitePermissionsUseLocalizedSharedConsentAndRememberedGrants() throws {
     let store = store()
     let tab = try #require(store.session.selectedSpace.selectedTab)
     let cases: [(WebsitePermissionKind, String, String)] = [
       (.location, "location", "know your location"),
       (.notifications, "notifications", "show notifications"),
       (.midi, "MIDI devices", "use and reprogram your MIDI devices"),
+      (.loopbackNetwork, "access to apps on this Mac", "connect to apps on this Mac"),
+      (
+        .localNetwork, "access to your local network", "connect to devices on your local network"
+      ),
     ]
     for (index, (kind, title, purpose)) in cases.enumerated() {
       let request = try #require(

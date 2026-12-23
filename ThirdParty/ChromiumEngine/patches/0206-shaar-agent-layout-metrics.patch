@@ -1,0 +1,174 @@
+From: Shaar Chromium 157 layer port
+Subject: [PATCH] let agents read the layout metrics of a page
+
+diff --git a/chrome/browser/shaar/devtools/shaar_devtools.cc b/chrome/browser/shaar/devtools/shaar_devtools.cc
+--- a/chrome/browser/shaar/devtools/shaar_devtools.cc
++++ b/chrome/browser/shaar/devtools/shaar_devtools.cc
+@@ -101,6 +101,8 @@ constexpr base::TimeDelta kProbeCaptureLeaseWait = base::Seconds(2);
+ constexpr base::TimeDelta kProbeCaptureLeaseRetry = base::Milliseconds(25);
+ // Chromium drops mouse down while first-paint commit deferral is set.
+ // That deferral lifts only when a main frame runs after 500ms.
++// Positions count from the top of the page, and long pages are common.
++constexpr int kMaxPagePosition = 10'000'000;
+ constexpr base::TimeDelta kProbeClickCommitDelay = base::Milliseconds(600);
+ constexpr base::TimeDelta kProbeClickLeaseHold = base::Milliseconds(50);
+ constexpr base::TimeDelta kStoreCalloutDismissDelay = base::Milliseconds(400);
+@@ -343,6 +345,8 @@ constexpr CommandEntry kCommands[] = {
+      "Emulation.setFocusEmulationEnabled", false, false, true},
+     {SHAAR_DEVTOOLS_DOM_GET_NODE_FOR_LOCATION, "DOM.getNodeForLocation",
+      false, false, true},
++    {SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS, "Page.getLayoutMetrics",
++     false, false, true},
+ };
+ 
+ struct ReplyContext {
+@@ -1519,8 +1523,12 @@ bool ValidateParams(shaar_devtools_command command,
+       // The options of this command are refused, because the answer must be the
+       // element that a click would reach.
+       return ParamsHaveOnly(params, {"x", "y"}) &&
+-             OptionalBoundedInteger(params, "x", -1000000, 1000000) &&
+-             OptionalBoundedInteger(params, "y", -1000000, 1000000);
++             OptionalBoundedInteger(params, "x", -kMaxPagePosition,
++                                    kMaxPagePosition) &&
++             OptionalBoundedInteger(params, "y", -kMaxPagePosition,
++                                    kMaxPagePosition);
++    case SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS:
++      return params.empty();
+   }
+   return false;
+ }
+@@ -2365,7 +2373,7 @@ class AutomationProtocolClient final : public content::DevToolsAgentHostClient {
+ };
+ 
+ bool KnownDevToolsCommand(int id) {
+-  return id >= 1 && id <= SHAAR_DEVTOOLS_DOM_GET_NODE_FOR_LOCATION;
++  return id >= 1 && id <= SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS;
+ }
+ 
+ shaar_error_code DecodeOperation(shaar_operation operation,
+diff --git a/chrome/browser/shaar/devtools/shaar_devtools_unittest.cc b/chrome/browser/shaar/devtools/shaar_devtools_unittest.cc
+--- a/chrome/browser/shaar/devtools/shaar_devtools_unittest.cc
++++ b/chrome/browser/shaar/devtools/shaar_devtools_unittest.cc
+@@ -731,8 +731,8 @@ TEST(ShaarDevToolsTest, RenderingOverlayCommandsAreDeveloperOnly) {
+       Bytes(R"({"schemaVersion":1,"capability":1,"command":66,"params":{"result":true}})"),
+       66, &output, &reason));
+   EXPECT_EQ(SHAAR_INVALID_ARGUMENT, EncodeProtocolRequest(
+-      Bytes(R"({"schemaVersion":1,"capability":2,"command":92,"params":{}})"),
+-      92, &output, &reason));
++      Bytes(R"({"schemaVersion":1,"capability":2,"command":93,"params":{}})"),
++      93, &output, &reason));
+   EXPECT_EQ("unknown DevTools capability or command", reason);
+ }
+ 
+@@ -755,7 +755,7 @@ TEST(ShaarDevToolsTest, CacheDisabledIsDeveloperOnlyAndCommand69) {
+            R"({"schemaVersion":1,"capability":1,"command":69,"params":{"cacheDisabled":true}})",
+            R"({"schemaVersion":1,"capability":2,"command":69,"params":{}})",
+            R"({"schemaVersion":1,"capability":2,"command":69,"params":{"cacheDisabled":true,"extra":1}})",
+-           R"({"schemaVersion":1,"capability":2,"command":92,"params":{"cacheDisabled":true}})"}) {
++           R"({"schemaVersion":1,"capability":2,"command":93,"params":{"cacheDisabled":true}})"}) {
+     std::string rejected;
+     std::string rejectReason;
+     EXPECT_NE(SHAAR_OK, EncodeProtocolRequest(Bytes(args), 44, &rejected, &rejectReason));
+@@ -812,8 +812,8 @@ TEST(ShaarDevToolsTest, IdleOverrideIsDeveloperOnly) {
+       Bytes(R"({"schemaVersion":1,"capability":1,"command":70,"params":{"isUserActive":true,"isScreenUnlocked":true}})"),
+       70, &output, &reason));
+   EXPECT_EQ(SHAAR_INVALID_ARGUMENT, EncodeProtocolRequest(
+-      Bytes(R"({"schemaVersion":1,"capability":2,"command":92,"params":{}})"),
+-      92, &output, &reason));
++      Bytes(R"({"schemaVersion":1,"capability":2,"command":93,"params":{}})"),
++      93, &output, &reason));
+   EXPECT_EQ("unknown DevTools capability or command", reason);
+ }
+ 
+@@ -1728,8 +1728,8 @@ TEST(ShaarDevToolsTest, ProfilerEnableIsDeveloperOnlyAndCommand81) {
+       Bytes(R"({"schemaVersion":1,"capability":2,"command":81,"params":{"extra":true}})"),
+       81, &output, &reason));
+   EXPECT_EQ(SHAAR_INVALID_ARGUMENT, EncodeProtocolRequest(
+-      Bytes(R"({"schemaVersion":1,"capability":2,"command":92,"params":{}})"),
+-      92, &output, &reason));
++      Bytes(R"({"schemaVersion":1,"capability":2,"command":93,"params":{}})"),
++      93, &output, &reason));
+   EXPECT_EQ("unknown DevTools capability or command", reason);
+ }
+ 
+@@ -1826,8 +1826,8 @@ TEST(ShaarDevToolsTest, AutomationCapabilityAllowsCommands82Through89AndBlocksPr
+   EXPECT_EQ(
+       SHAAR_INVALID_ARGUMENT,
+       EncodeProtocolRequest(
+-          Bytes(R"json({"schemaVersion":1,"capability":4,"command":92,"params":{}})json"),
+-          92, &output, &reason));
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":93,"params":{}})json"),
++          93, &output, &reason));
+   EXPECT_EQ("unknown DevTools capability or command", reason);
+ 
+   EXPECT_EQ(
+@@ -1989,7 +1989,7 @@ TEST(ShaarDevToolsTest, FocusEmulationAndNodeForLocationAreAutomationOnly) {
+            R"json({"schemaVersion":1,"capability":2,"command":91,"params":{"x":1,"y":2}})json",
+            R"json({"schemaVersion":1,"capability":4,"command":91,"params":{"x":1}})json",
+            R"json({"schemaVersion":1,"capability":4,"command":91,"params":{"x":1.5,"y":2}})json",
+-           R"json({"schemaVersion":1,"capability":4,"command":91,"params":{"x":1,"y":1000001}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":91,"params":{"x":1,"y":10000001}})json",
+            R"json({"schemaVersion":1,"capability":4,"command":91,"params":{"x":1,"y":2,"ignorePointerEventsNone":true}})json"}) {
+     EXPECT_NE(SHAAR_OK,
+               EncodeProtocolRequest(Bytes(invalid), 90, &output, &reason))
+@@ -1997,6 +1997,47 @@ TEST(ShaarDevToolsTest, FocusEmulationAndNodeForLocationAreAutomationOnly) {
+   }
+ }
+ 
++TEST(ShaarDevToolsTest, NodeForLocationReachesTheEndOfALongPage) {
++  std::string output;
++  std::string reason;
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":91,"params":{"x":0,"y":10000000}})json"),
++          91, &output, &reason)) << reason;
++}
++
++TEST(ShaarDevToolsTest, LayoutMetricsIsAutomationOnlyAndTakesNoParameters) {
++  EXPECT_EQ(92, SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS);
++  for (shaar_devtools_capability capability :
++       {SHAAR_DEVTOOLS_CAPABILITY_INSPECTOR,
++        SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER}) {
++    EXPECT_EQ(nullptr, ProtocolMethod(capability,
++                                      SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS));
++  }
++  EXPECT_STREQ("Page.getLayoutMetrics",
++               ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION,
++                              SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS));
++
++  std::string output;
++  std::string reason;
++  EXPECT_EQ(
++      SHAAR_OK,
++      EncodeProtocolRequest(
++          Bytes(R"json({"schemaVersion":1,"capability":4,"command":92,"params":{}})json"),
++          92, &output, &reason)) << reason;
++  EXPECT_NE(std::string::npos, output.find("Page.getLayoutMetrics"));
++
++  for (const std::string invalid : {
++           R"json({"schemaVersion":1,"capability":1,"command":92,"params":{}})json",
++           R"json({"schemaVersion":1,"capability":2,"command":92,"params":{}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":92,"params":{"frameId":"A"}})json"}) {
++    EXPECT_NE(SHAAR_OK,
++              EncodeProtocolRequest(Bytes(invalid), 92, &output, &reason))
++        << invalid;
++  }
++}
++
+ TEST(ShaarDevToolsTest, AutomationFileInputValidationRejectsUnsafePaths) {
+   std::string output;
+   std::string reason;
+diff --git a/chrome/browser/shaar/public/shaar_engine.h b/chrome/browser/shaar/public/shaar_engine.h
+--- a/chrome/browser/shaar/public/shaar_engine.h
++++ b/chrome/browser/shaar/public/shaar_engine.h
+@@ -528,7 +528,8 @@ typedef enum {
+   SHAAR_DEVTOOLS_DOM_FOCUS = 88,
+   SHAAR_DEVTOOLS_DOM_SCROLL_INTO_VIEW_IF_NEEDED = 89,
+   SHAAR_DEVTOOLS_EMULATION_SET_FOCUS_EMULATION_ENABLED = 90,
+-  SHAAR_DEVTOOLS_DOM_GET_NODE_FOR_LOCATION = 91
++  SHAAR_DEVTOOLS_DOM_GET_NODE_FOR_LOCATION = 91,
++  SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS = 92
+ } shaar_devtools_command;
+ typedef enum { SHAAR_MODULE_DEVTOOLS = 1202 } shaar_devtools_module_id;
+ // END devtools command and module IDs.

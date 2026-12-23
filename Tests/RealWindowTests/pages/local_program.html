@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!-- Asks a program on this Mac for its greeting, as a web page does that works with an app next to it. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Local program</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 60px; font: 16px system-ui; }
+  button { width: 220px; height: 40px; }
+</style>
+<button id="ask" type="button">Find the harbour app</button>
+<p id="answer">Not asked yet</p>
+<script src="/report.js"></script>
+<script>
+  const program = new URLSearchParams(location.search).get('program');
+  const permission = async name => {
+    try {
+      return (await navigator.permissions.query({ name })).state;
+    } catch (error) {
+      return error.name;
+    }
+  };
+  const permissions = async () => ({
+    thisMac: await permission('loopback-network'), localNetwork: await permission('local-network'),
+  });
+  const greeting = async () => {
+    try {
+      return { text: await (await fetch(`http://${program}/greeting?page=${pageName}`)).text() };
+    } catch (error) {
+      return { error: String(error) };
+    }
+  };
+  document.getElementById('ask').addEventListener('click', async () => {
+    const before = await permissions();
+    const started = performance.now();
+    const answer = await greeting();
+    document.getElementById('answer').textContent = answer.text || answer.error;
+    report('answer', { ...answer, ms: Math.round(performance.now() - started), before, after: await permissions() });
+  });
+</script>
+</html>

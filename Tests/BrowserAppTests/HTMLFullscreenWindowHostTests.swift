@@ -488,7 +488,7 @@ private final class Fixture {
   }
 }
 
-private final class PageWindowRuntime: ARCShaarRuntime, @unchecked Sendable {
+class PageWindowRuntime: ARCShaarRuntime, @unchecked Sendable {
   var windows: [String: OnScreenWindowDouble] = [:]
   /// Every window of the test, also after the app has closed it.
   private(set) var created: [OnScreenWindowDouble] = []

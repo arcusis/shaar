@@ -12,8 +12,11 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 LAYER = ROOT / "ThirdParty/ChromiumEngine/layer"
+MODULE = LAYER / "chrome/browser/shaar"
 MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
-PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0110-shaar-display-media-picker-delegate.patch"
+PATCHES = ROOT / "ThirdParty/ChromiumEngine/patches"
+PATCH = PATCHES / "0110-shaar-display-media-picker-delegate.patch"
+NEXT_REQUEST = PATCHES / "0216-shaar-next-media-request.patch"
 
 
 def layer_digest(files):
@@ -29,6 +32,7 @@ class DesktopCapturePickerPatchTests(unittest.TestCase):
         self.assertIn("desktop_capture::IsActive()", source)
         self.assertIn("DISPLAY_VIDEO_CAPTURE", source)
         self.assertIn("DISPLAY_VIDEO_CAPTURE_SET", source)
+        self.assertIn("DISPLAY_VIDEO_CAPTURE_THIS_TAB", source)
         self.assertIn("desktop_capture::CreatePicker(*request)", source)
         self.assertIn("#if BUILDFLAG(IS_MAC)", source)
 
@@ -45,36 +49,44 @@ class DesktopCapturePickerPatchTests(unittest.TestCase):
             )
         self.assertEqual(layer["sha256"], layer_digest(files))
 
-    def test_capture_reply_is_bound_to_the_pending_picker(self):
-        picker = (LAYER / "chrome/browser/shaar/media/shaar_desktop_capture.cc").read_text()
-        media = (LAYER / "chrome/browser/shaar/media/shaar_media.cc").read_text()
-        self.assertIn("FindSelectedRegularTab", picker)
-        self.assertIn("pending.frame_id", picker)
-        self.assertIn("pending.source_types.contains(type)", picker)
+    def test_the_question_is_bound_to_its_document_and_not_to_the_shown_tab(self):
+        picker = (MODULE / "media/shaar_desktop_capture.cc").read_text()
+        self.assertIn("AskingPage::For(frame", picker)
+        self.assertNotIn("FindSelectedRegularTab", picker)
+        self.assertNotIn("GetLastCommittedURL", picker)
+        media = (MODULE / "media/shaar_media.cc").read_text()
         self.assertIn("SHAAR_OP_MEDIA_CAPTURE_REPLY", media)
         self.assertIn("desktop_capture::Resolve", media)
 
-    def test_tab_tokens_keep_registry_uuid_casing_and_native_ids_are_canonical(self):
-        picker = (LAYER / "chrome/browser/shaar/media/shaar_desktop_capture.cc").read_text()
-        self.assertIn("base::Uuid::ParseCaseInsensitive(*value)", picker)
-        self.assertNotIn("*value = uuid.AsLowercaseString();", picker)
-        self.assertIn("std::to_string(native_id) == digits", picker)
+    def test_a_waiting_request_starts_when_the_one_before_goes_away(self):
+        """For the screen, and for the camera and the microphone."""
+        patches = [Path(entry["file"]).name for entry in json.loads(MANIFEST.read_text())["patches"]]
+        self.assertLess(patches.index("0045-shaar-website-media-consent.patch"), patches.index(NEXT_REQUEST.name))
+        source = NEXT_REQUEST.read_text()
+        self.assertEqual(source.count("has_started = false;"), 2)
+        self.assertEqual(source.count("has_started = true;"), 2)
+        self.assertEqual(source.count("GetUIThreadTaskRunner({})->PostTask("), 2)
 
-    def test_invalid_reply_cancels_the_pending_picker(self):
-        picker = (LAYER / "chrome/browser/shaar/media/shaar_desktop_capture.cc").read_text()
-        resolve = picker[picker.index("shaar_error_code Resolve("):]
-        invalid_reply = resolve[resolve.index('if (decision != "approve"'):resolve.index("content::DesktopMediaID")]
-        self.assertIn("Cancel(std::string(prompt_id))", invalid_reply)
-        self.assertIn("return SHAAR_INVALID_ARGUMENT", invalid_reply)
+    def test_the_mark_of_a_tab_ends_questions_and_recordings(self):
+        rule = (MODULE / "local_network/shaar_local_network_rule.cc").read_text()
+        mark = rule[rule.index("bool SetRefused("):rule.index("bool AllowHostOf(")]
+        self.assertIn("permissions::AskingPage::EndAllOf(contents);", mark)
+        self.assertIn("media::StopCapturing(contents);", mark)
 
-    def test_expired_picker_notifies_the_app_to_dismiss_its_sheet(self):
-        picker = (LAYER / "chrome/browser/shaar/media/shaar_desktop_capture.cc").read_text()
-        cancel = picker[picker.index("void Cancel("):picker.index("bool IsCurrent(")]
-        self.assertIn("NotifyDismissal(pending, prompt_id)", cancel)
-        self.assertIn('payload.Set("kind", "desktopCaptureDismissed")', picker)
-        self.assertIn('payload.Set("id", prompt_id)', picker)
-        self.assertIn("pending.window_id.data()", picker)
-        self.assertIn("pending.tab_id.data()", picker)
+    def test_the_app_decides_about_the_picker_of_macos(self):
+        header = (MODULE / "public/shaar_engine.h").read_text()
+        config = header[:header.index("} shaar_config;")]
+        self.assertTrue(config.rstrip().endswith("uint32_t use_system_capture_picker;"))
+        lifecycle = (MODULE / "lifecycle/shaar_lifecycle.cc").read_text()
+        self.assertIn("engine->use_system_capture_picker);", lifecycle)
+        self.assertEqual(lifecycle.count("UseSCContentSharingPicker"), 1)
+
+    def test_every_new_unit_test_file_is_built(self):
+        build = (MODULE / "BUILD.gn").read_text()
+        for name in ("media/shaar_desktop_capture_unittest.cc",
+                     "permissions/shaar_asking_page_unittest.cc"):
+            self.assertIn(f'"{name}"', build)
+            self.assertTrue((MODULE / name).is_file())
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@
 #include "chrome/browser/media/webrtc/media_stream_capture_indicator.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
+#include "chrome/browser/shaar/permissions/shaar_asking_page.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "components/user_prefs/user_prefs.h"
 #include "content/public/browser/browser_context.h"
@@ -35,18 +36,7 @@ namespace shaar::media {
 namespace {
 
 struct PendingPermission {
-  shaar_engine* engine;
-  content::WebContents* contents;
-  shaar_window* window;
-  shaar_tab* tab;
-  std::string profile_id;
-  std::string window_id;
-  std::string tab_id;
-  GURL page_url;
-  GURL origin;
-  int render_process_id;
-  int render_frame_id;
-  int64_t navigation_id;
+  std::unique_ptr<permissions::AskingPage> page;
   bool audio;
   bool video;
   base::OnceCallback<void(bool)> decision;
@@ -73,50 +63,16 @@ void Finish(std::string_view request_id, bool allowed) {
   std::move(callback).Run(allowed);
 }
 
+// Ends a question that nobody answered, or whose document is gone.
 void Expire(std::string request_id) {
-  auto found = Pending().find(request_id);
+  const auto found = Pending().find(request_id);
   if (found == Pending().end())
     return;
-  PendingPermission pending = std::move(found->second);
-  Pending().erase(found);
-  if (!lifecycle::EngineIsReady(pending.engine)) {
-    std::move(pending.decision).Run(false);
-    return;
-  }
-  base::DictValue payload;
-  payload.Set("schemaVersion", 1);
-  payload.Set("kind", "websiteMediaDismissed");
-  payload.Set("id", request_id);
-  std::string json;
-  if (base::JSONWriter::Write(payload, &json)) {
-    shaar::EmitEvent(
-        pending.engine, SHAAR_EVENT_PERMISSION,
-        {pending.profile_id.data(), pending.profile_id.size()}, {},
-        {pending.window_id.data(), pending.window_id.size()},
-        {pending.tab_id.data(), pending.tab_id.size()},
-        {json.data(), json.size()});
-  }
-  std::move(pending.decision).Run(false);
-}
-
-bool IsCurrentRequest(const PendingPermission& pending) {
-  if (!lifecycle::EngineIsReady(pending.engine))
-    return false;
-  auto identity = windows_tabs::Registry().FindSelectedRegularTab(
-      pending.engine, pending.contents);
-  auto* frame = content::RenderFrameHost::FromID(
-      pending.render_process_id, pending.render_frame_id);
-  return identity && identity->window == pending.window &&
-         identity->tab == pending.tab &&
-         identity->profile_id == pending.profile_id &&
-         identity->window_id == pending.window_id &&
-         identity->tab_id == pending.tab_id &&
-         pending.contents->GetLastCommittedURL() == pending.page_url &&
-         frame && frame->IsActive() &&
-         frame->GetNavigationId() == pending.navigation_id &&
-         content::WebContents::FromRenderFrameHost(frame) ==
-                      pending.contents &&
-         frame->GetLastCommittedOrigin().GetURL() == pending.origin;
+  const permissions::AskingPage& page = *found->second.page;
+  if (page.IsStillAsking())
+    page.WaitForClick();
+  page.TakeBack("websiteMediaDismissed", request_id);
+  Finish(request_id, false);
 }
 
 class CaptureObserver final : public MediaStreamCaptureIndicator::Observer {
@@ -189,72 +145,46 @@ void StopCaptureObserving() {
   g_capture_observer.reset();
 }
 
+void StopCapturing(content::WebContents* contents) {
+  constexpr int kEverything = MediaStreamCaptureIndicator::kUserMedia |
+                              MediaStreamCaptureIndicator::kDisplayMedia;
+  MediaCaptureDevicesDispatcher::GetInstance()
+      ->GetMediaStreamCaptureIndicator()
+      ->StopMediaCapturing(contents, kEverything);
+}
+
 void RequestWebsiteMediaPermission(
     content::WebContents* contents, const content::MediaStreamRequest& request,
     base::OnceCallback<void(bool)> decision) {
-  shaar_engine* engine = lifecycle::ActiveEngine();
-  auto identity = windows_tabs::Registry().FindSelectedRegularTab(engine, contents);
   auto* frame = content::RenderFrameHost::FromID(request.render_process_id,
                                                  request.render_frame_id);
   const bool audio = request.audio_type ==
                      blink::mojom::MediaStreamType::DEVICE_AUDIO_CAPTURE;
   const bool video = request.video_type ==
                      blink::mojom::MediaStreamType::DEVICE_VIDEO_CAPTURE;
-  if (!lifecycle::EngineIsReady(engine) || !identity || !frame ||
-      !frame->IsActive() ||
-      content::WebContents::FromRenderFrameHost(frame) != contents ||
-      frame->GetLastCommittedOrigin().GetURL() != request.security_origin ||
-      (!audio && !video) || Pending().size() >= 32 ||
-      identity->profile_id.empty() || identity->window_id.empty() ||
-      identity->tab_id.empty()) {
-    std::move(decision).Run(false);
-    return;
-  }
-
-  const GURL page_url = contents->GetLastCommittedURL();
-  const GURL origin = url::Origin::Create(request.security_origin).GetURL();
-  if (!page_url.SchemeIsHTTPOrHTTPS() || !origin.SchemeIsHTTPOrHTTPS()) {
-    std::move(decision).Run(false);
-    return;
-  }
-
   const std::string id = std::to_string(++NextRequestID());
-  base::DictValue payload;
-  payload.Set("schemaVersion", 1);
-  payload.Set("kind", "websiteMediaRequested");
-  payload.Set("id", id);
-  payload.Set("pageURL", page_url.spec());
-  payload.Set("origin", origin.spec());
+  auto page = permissions::AskingPage::For(frame, base::BindOnce(&Expire, id));
+  if (!page || content::WebContents::FromRenderFrameHost(frame) != contents ||
+      page->origin().GetURL() != request.security_origin ||
+      (!audio && !video)) {
+    std::move(decision).Run(false);
+    return;
+  }
+
   base::ListValue kinds;
   if (video)
     kinds.Append("camera");
   if (audio)
     kinds.Append("microphone");
-  payload.Set("permissions", std::move(kinds));
-  std::string json;
-  if (!base::JSONWriter::Write(payload, &json)) {
-    std::move(decision).Run(false);
-    return;
-  }
-
-  Pending().emplace(
-      id, PendingPermission{engine, contents, identity->window, identity->tab,
-                            identity->profile_id, identity->window_id,
-                            identity->tab_id, page_url, origin,
-                            request.render_process_id, request.render_frame_id,
-                            frame->GetNavigationId(), audio, video,
-                            std::move(decision)});
+  base::DictValue details;
+  details.Set("permissions", std::move(kinds));
+  // The app can answer inside the event, and that deletes the page.
+  const permissions::AskingPage& asking = *page;
+  Pending().emplace(id, PendingPermission{std::move(page), audio, video,
+                                          std::move(decision)});
   base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
-      FROM_HERE,
-      base::BindOnce(&Expire, id),
-      base::Minutes(2));
-  const shaar_error_code emitted = shaar::EmitEvent(
-      engine, SHAAR_EVENT_PERMISSION,
-      {identity->profile_id.data(), identity->profile_id.size()}, {},
-      {identity->window_id.data(), identity->window_id.size()},
-      {identity->tab_id.data(), identity->tab_id.size()},
-      {json.data(), json.size()});
-  if (emitted != SHAAR_OK)
+      FROM_HERE, base::BindOnce(&Expire, id), base::Minutes(2));
+  if (asking.Ask("websiteMediaRequested", id, std::move(details)) != SHAAR_OK)
     Finish(id, false);
 }
 
@@ -266,9 +196,12 @@ std::optional<bool> ResolveWebsiteMediaPermission(
   if (found == Pending().end())
     return std::nullopt;
   const PendingPermission& pending = found->second;
-  const bool allowed = accepted && pending.engine == engine &&
-                       pending.contents == contents &&
-                       IsCurrentRequest(pending);
+  // Only an answer that a person could give to a question they saw counts.
+  const bool allowed = accepted && pending.page->tab().engine == engine &&
+                       pending.page->contents() == contents &&
+                       pending.page->IsStillAsking() && pending.page->IsShown();
+  if (!accepted)
+    pending.page->WaitForClick();
   if (!allowed) {
     Finish(request_id, false);
     return false;

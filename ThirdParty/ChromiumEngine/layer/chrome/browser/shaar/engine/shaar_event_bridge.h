@@ -31,6 +31,7 @@ struct shaar_engine {
   shaar_window_request_fn on_window_request = nullptr;
   void* window_request_context = nullptr;
   shaar_bounded_window_request_fn on_bounded_window_request = nullptr;
+  bool use_system_capture_picker = false;
   std::string data_root;
   std::string locale;
   uint64_t next_sequence = 0;

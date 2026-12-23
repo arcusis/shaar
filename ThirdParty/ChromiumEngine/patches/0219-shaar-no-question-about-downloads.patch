@@ -1,0 +1,17 @@
+diff --git a/chrome/browser/ui/unload_controller.cc b/chrome/browser/ui/unload_controller.cc
+--- a/chrome/browser/ui/unload_controller.cc
++++ b/chrome/browser/ui/unload_controller.cc
+@@ -1040,6 +1040,13 @@
+ }
+ 
+ bool UnloadController::CanCloseWithInProgressDownloads() {
++  // The question belongs to a window that Shaar keeps hidden, so nobody can
++  // answer it, and until then every further close is refused. The app asks
++  // before it closes a window.
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++    return true;
++  }
++
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_CHROMEOS)
+   // On Mac and ChromeOS, non-incognito and non-Guest downloads can still
+   // continue after window is closed.

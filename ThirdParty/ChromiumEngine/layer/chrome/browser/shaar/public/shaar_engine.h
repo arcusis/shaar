@@ -150,6 +150,10 @@ typedef struct {
   /* ABI minor 25: optional, replaces on_window_request when set. It receives
    * window_request_context too. */
   shaar_bounded_window_request_fn on_bounded_window_request;
+  /* ABI minor 32: when nonzero, a person chooses a shared window or screen in
+   * the picker of macOS. The request says so with systemPicker, and the reply
+   * is "window" or "screen" instead of a window or screen ID. */
+  uint32_t use_system_capture_picker;
 } shaar_config;
 
 /* Exactly one pointer is set for a scoped operation. */
@@ -297,6 +301,12 @@ typedef enum {
   SHAAR_OP_MEDIA_ENTER_PIP = 1103,
   SHAAR_OP_MEDIA_EXIT_PIP = 1104,
   SHAAR_OP_MEDIA_LIST_CAPTURE_SOURCES = 1105,
+  /* args {schemaVersion, promptID, decision, sourceToken}. The token is
+     "tab:<id>:0", and "window:<id>:0" or "screen:<id>:0", or with the picker of
+     macOS "window" or "screen". ABI 1.32 adds the optional boolean sound, which
+     shares the sound of a tab when the page asked for it. From 1.32 on a
+     request also has wantsSound, systemPicker and ownTab ("excluded",
+     "offered" or "preferred"). Older engines reject the extra field. */
   SHAAR_OP_MEDIA_CAPTURE_REPLY = 1106,
   SHAAR_OP_PROBE_MEDIA_GESTURE = 1107,
   /* args {schemaVersion, id, accepted}. ABI 1.21 adds optional audioDeviceID
@@ -589,6 +599,18 @@ SHAAR_EXPORT shaar_error_code shaar_tab_find(
     shaar_tab **out, shaar_error *error);
 SHAAR_EXPORT shaar_error_code shaar_tab_close(
     shaar_tab *, shaar_error *error);
+/* ABI 1.31. While `refused` is nonzero, nothing in this tab reaches this Mac or
+ * the local network: not the page, a redirect, a frame or a request. It counts
+ * from the next load, survives a crash, a reload and a new process, and passes
+ * to every tab that a page in this tab opens. Such a page gets no window of its
+ * own, but a tab. Zero removes it for good. */
+SHAAR_EXPORT shaar_error_code shaar_tab_set_local_network_refused(
+    shaar_tab *, int refused, shaar_error *error);
+/* ABI 1.31. Loads `url` in a tab that carries the mark, and allows exactly its
+ * host and port, until the main page goes anywhere else. Every other local
+ * address stays refused. SHAAR_CONFLICT when the tab does not carry the mark. */
+SHAAR_EXPORT shaar_error_code shaar_tab_load_allowed_local_url(
+    shaar_tab *, shaar_bytes url, shaar_error *error);
 /* Opens Chromium's native print panel for the selected, live tab. */
 SHAAR_EXPORT shaar_error_code shaar_tab_print(
     shaar_tab *, shaar_error *error);

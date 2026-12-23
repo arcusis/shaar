@@ -116,6 +116,8 @@ constexpr SettingType kSettingTypes[] = {
     {"popups", ContentSettingsType::POPUPS},
     {"sound", ContentSettingsType::SOUND},
     {"midi", ContentSettingsType::MIDI_SYSEX},
+    {"localNetwork", ContentSettingsType::LOCAL_NETWORK},
+    {"loopbackNetwork", ContentSettingsType::LOOPBACK_NETWORK},
 };
 
 std::optional<ContentSettingsType> TypeForName(std::string_view name) {

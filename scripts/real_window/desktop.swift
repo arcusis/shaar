@@ -245,6 +245,10 @@ func clickCounts(_ state: CGEventSourceStateID) -> [String: UInt32] {
 final class ButtonRecord {
   private let before = clickCounts(.hidSystemState)
   private var posted: [String: [Double]] = ["down": [], "up": []]
+  private var watch: ButtonWatch?
+
+  /// Also notes what macOS says about the button from now on, until `finish()`.
+  func watchButton() { watch = ButtonWatch() }
 
   func post(_ type: CGEventType, _ point: CGPoint, clicks: Int64 = 1) throws {
     try mouse(type, point, clicks: clicks)
@@ -255,7 +259,11 @@ final class ButtonRecord {
   func finish() -> [String: Any] {
     let deadline = Date().addingTimeInterval(1)
     while !everythingCounted, Date() < deadline { usleep(10_000) }
-    return ["down": counted("down"), "up": counted("up"), "posted": posted]
+    let result: [String: Any] = [
+      "down": counted("down"), "up": counted("up"), "posted": posted,
+    ]
+    guard let watch else { return result }
+    return result.merging(["button": watch.stop()]) { $1 }
   }
 
   private var everythingCounted: Bool {
@@ -264,6 +272,36 @@ final class ButtonRecord {
 
   private func counted(_ part: String) -> Int {
     Int(clickCounts(.hidSystemState)[part, default: 0] &- before[part, default: 0])
+  }
+}
+
+/// Asks macOS every 5 ms whether the left button is down, in each way in which an app can ask, and
+/// notes only when an answer changes. While a drag holds the button, no answer may say that it is up.
+final class ButtonWatch {
+  private var changes: [[String: Any]] = []
+  private let stopping = DispatchSemaphore(value: 0)
+  private let ended = DispatchSemaphore(value: 0)
+
+  init() {
+    Thread.detachNewThread { [self] in
+      var last: [String: Bool] = [:]
+      repeat {
+        let now = [
+          "hid": CGEventSource.buttonState(.hidSystemState, button: .left),
+          "combined": CGEventSource.buttonState(.combinedSessionState, button: .left),
+          "appKit": NSEvent.pressedMouseButtons & 1 != 0,
+        ]
+        if now != last { changes.append(["at": Date().timeIntervalSince1970, "down": now]) }
+        last = now
+      } while stopping.wait(timeout: .now() + 0.005) == .timedOut
+      ended.signal()
+    }
+  }
+
+  func stop() -> [[String: Any]] {
+    stopping.signal()
+    ended.wait()
+    return changes
   }
 }
 
@@ -366,6 +404,7 @@ func drag(
   try move(to: start)
   usleep(200_000)
   let record = ButtonRecord()
+  record.watchButton()
   try record.post(.leftMouseDown, start)
   usleep(400_000)
   try dragOn(from: start, to: target)
@@ -433,13 +472,13 @@ func timeAnswers(
 /// both, on the clock that Python calls monotonic.
 func drag(
   from start: CGPoint, to target: CGPoint, thenKey code: CGKeyCode, flags: CGEventFlags
-) throws -> [String: Double] {
-  try drag(from: start, to: target)
+) throws -> [String: Any] {
+  let record = try drag(from: start, to: target)
   let released = ProcessInfo.processInfo.systemUptime
   usleep(100_000)
   let pressed = ProcessInfo.processInfo.systemUptime
   try pressKey(code, flags: flags)
-  return ["released": released, "pressed": pressed]
+  return ["released": released, "pressed": pressed, "macOS": record.finish()]
 }
 
 /// Notes every 50 ms for one second after the drop which of these buttons are selected.
@@ -447,14 +486,14 @@ func drag(
   from start: CGPoint, to target: CGPoint, watching labels: [String], of pid: pid_t
 ) throws -> [String: Any] {
   let watch = SelectionWatch(pid: pid, labels: labels)
-  try drag(from: start, to: target)
+  let record = try drag(from: start, to: target)
   let released = ProcessInfo.processInfo.systemUptime
   let samples = (0...20).map { number in
     let wait = released + Double(number) * 0.05 - ProcessInfo.processInfo.systemUptime
     if wait > 0 { usleep(UInt32(wait * 1_000_000)) }
     return watch.sample(since: released)
   }
-  return ["released": released, "samples": samples]
+  return ["released": released, "samples": samples, "macOS": record.finish()]
 }
 
 /// Turns the wheel over a point. A negative amount moves down the page.

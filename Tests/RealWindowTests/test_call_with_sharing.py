@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts/real_window"))
 
 import call_servers  # noqa: E402
 import screen_requests  # noqa: E402
-from scenarios import call_with_sharing as scenario  # noqa: E402
+from scenarios import call_with_sharing as scenario, screen_sharing  # noqa: E402
 
 RED, GREEN, BLUE = [220, 30, 30], [30, 160, 30], [30, 30, 220]
 
@@ -77,7 +77,7 @@ class CallWithSharingTests(unittest.TestCase):
             clock[0], checks = 0, {}
             case.check.side_effect = lambda name, passed, *_: checks.update({name: bool(passed)})
             with mock.patch.object(scenario.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds)), \
-                    mock.patch.object(scenario, "wait_until", lambda condition, *_: True), \
+                    mock.patch.object(screen_sharing, "wait_until", lambda condition, *_: True), \
                     mock.patch.object(scenario, "check_shared"), mock.patch.object(scenario, "rest_pointer"), \
                     mock.patch.object(scenario, "windows_titled", lambda *_: {1} if clock[0] < ends else set()):
                 scenario.choose_in_macos(case, "screen", scenario.SCREEN, "monitor", lambda: None)

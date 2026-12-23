@@ -36,6 +36,8 @@ from scenarios import (clear_history, clear_site_data, departures, dialogs, loca
                        permissions, pip_return_cases, private_windows, public_sites, save_and_open,
                        space_that_closes, upgrade_retention)
 
+WAITING = {"clear_history": 71, "clear_site_data": 71}
+
 
 def case_names(tree):
     """The texts that a scenario builds its case names from: keys of a dictionary, and what a Case is made with."""
@@ -83,7 +85,8 @@ class ScenarioListTests(unittest.TestCase):
                                  "floating_video", "departures", "fullscreen_rounds",
                                  "own_fullscreen_window", "space_that_closes", "video_space_order", "loop_restart",
                                  "intermittent", "popup_blank_repeats", "webkit_change", "webkit_pages",
-                                 "webkit_video", "panel_click_rounds", "many_tabs", "profile_start"])
+                                 "webkit_video", "panel_click_rounds", "many_tabs", "profile_start",
+                                 "drag_rounds", "pane_sizes"])
         prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
         self.assertLess(prompts.index("notifications"), prompts.index("permissions"))
         self.assertEqual(prompts[-1], "screen_sharing")
@@ -94,12 +97,19 @@ class ScenarioListTests(unittest.TestCase):
         covered = {name for item in shards for name in item["scenarios"].split(",")}
         self.assertEqual(covered, available)
 
+    def test_nothing_waits_for_an_engine_that_is_older_than_the_pinned_one(self):
+        pinned = select_runs.engine_number(select_runs.engine_tag(select_runs.ENGINE_PIN))
+        candidate = json.loads(select_runs.BUILDS.read_text(encoding="utf-8"))["candidate"]
+        waiting = {**select_runs.NEEDS_ENGINE, **{f"before_engine {key}": int(key)
+                                                  for key in candidate.get("before_engine", {})}}
+        self.assertEqual({name: engine for name, engine in waiting.items() if engine < pinned}, {})
+        self.assertLessEqual(set(select_runs.NEEDS_ENGINE), set(runner.available_scenarios()))
+
+    @mock.patch.dict(select_runs.NEEDS_ENGINE, WAITING, clear=True)
     def test_scenarios_for_a_newer_engine_wait_until_it_is_pinned(self):
         available = set(runner.available_scenarios()) - select_runs.ONLY_BY_NAME
-        waiting = set(select_runs.NEEDS_ENGINE)
-        self.assertLessEqual(waiting, available)
-        needs_72 = {"certificate_choice", "muted_tabs", "call_with_sharing"}
-        for engine, left_out in ((None, waiting), (70, waiting), (71, needs_72), (72, set())):
+        waiting = set(WAITING)
+        for engine, left_out in ((None, waiting), (70, waiting), (71, set()), (72, set())):
             with self.subTest(engine=engine):
                 chosen = select_runs.default_scenarios(available, engine)
                 self.assertEqual(available - set(chosen), left_out)
@@ -121,9 +131,10 @@ class ScenarioListTests(unittest.TestCase):
         names = {name for item in json.loads(result["shards"]) for name in item["scenarios"].split(",")}
         return names, result["full_run"]
 
+    @mock.patch.dict(select_runs.NEEDS_ENGINE, WAITING, clear=True)
     def test_a_full_run_follows_the_pinned_engine_and_a_named_scenario_always_runs(self):
         available = set(runner.available_scenarios()) - select_runs.ONLY_BY_NAME
-        waiting = set(select_runs.NEEDS_ENGINE)
+        waiting = set(WAITING)
         self.assertEqual(self.selection("engine-1.2.3-shaar.70"), (available - waiting, "true"))
         self.assertEqual(self.selection("engine-1.2.3-shaar.72"), (available, "true"))
         self.assertEqual(self.selection("engine-1.2.3-shaar.70", "--scenarios", "clear_history"),
@@ -136,6 +147,7 @@ class ScenarioListTests(unittest.TestCase):
                 self.assertNotIn(name, select_runs.default_scenarios(set(runner.available_scenarios()), engine))
             self.assertEqual(self.selection("engine-1.2.3-shaar.71", "--scenarios", name), ({name}, "false"))
 
+    @mock.patch.dict(select_runs.NEEDS_ENGINE, WAITING, clear=True)
     def test_a_release_run_leaves_out_no_other_scenario(self):
         for tag in ("engine-1.2.3-shaar.70", "unknown"):
             with self.subTest(tag=tag):
@@ -647,8 +659,11 @@ class ScenarioHelperTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             noted = evidence.Evidence(Path(directory))
             case = dialogs.PromptCase(mock.MagicMock(), noted, "upgrade")
-            with mock.patch.object(upgrade_retention, "share_screen", return_value=shared):
+            case.press = mock.Mock()
+            with mock.patch.object(upgrade_retention, "share_screen", return_value=shared) as share, \
+                    mock.patch.object(upgrade_retention, "open_share_sheet") as sheet:
                 upgrade_retention.verify_screen_recording_after_upgrade(case, shared_before, signatures)
+                self.tried_to_share, self.only_opened = share.called, sheet.called and case.press.call_args.args
         return {item.name: item.status for item in noted.checks}
 
     def test_the_first_question_about_the_screen_is_not_blamed_on_the_upgrade(self):
@@ -661,6 +676,12 @@ class ScenarioHelperTests(unittest.TestCase):
         release = "Developer ID Application: Arcusis LTD (F9Z784RA6D)"
         self.assertEqual(self.after_the_upgrade(None, v034=release, candidate="adhoc"),
                          dict.fromkeys(names, "not tested"))
+        # Also when it could share: then the list of what is not tested would not hold for every run.
+        self.assertEqual(self.after_the_upgrade((None, {"state": "live"}), v034=release, candidate="adhoc"),
+                         dict.fromkeys(names, "not tested"))
+        self.assertEqual((self.tried_to_share, self.only_opened), (False, ("Cancel",)))
+        self.assertEqual(self.after_the_upgrade((None, {"state": "live"}), v034=release, candidate=release),
+                         dict.fromkeys(names, "pass"))
         for candidate in (release, "Developer ID Application: Someone else", "unknown"):
             with self.subTest(candidate=candidate):
                 self.assertEqual(self.after_the_upgrade(None, v034=release, candidate=candidate),

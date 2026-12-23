@@ -133,6 +133,11 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
          "Sources/ArcusisBrowser/NativeWindowPlacement.swift", f"{LAYER}/media/"),
         output="receipt"),
     ProbeRunner(
+        "tabs-without-local-network", "test-tabs-without-local-network.py", 60,
+        (f"{PROBES}/LocalNetworkMarkProbe.swift", f"{LAYER}/local_network/",
+         f"{LAYER}/navigation/"),
+        output="receipt"),
+    ProbeRunner(
         "favicon", "test-shaar-favicon.py", 60,
         (f"{PROBES}/ShaarFirstTabProbe.swift", "Sources/ArcusisBrowser/FaviconCache.swift",
          "Sources/ArcusisBrowser/BrowserStoreFavicons.swift")),
@@ -168,6 +173,7 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
     ProbeRunner(
         "fullscreen", "test-fullscreen.py", 240,
         (f"{PROBES}/FullscreenProbe.swift", f"{PROBES}/FullscreenTransitionProbe.swift",
+         f"{PROBES}/FullscreenPrivateWindowCases.swift",
          f"{PROBES}/SimulatedFullscreenWindow.swift", f"{PROBES}/HiddenWindowOrderGuard.swift",
          "Sources/ArcusisBrowser/HTMLFullscreenPresentation.swift",
          "Sources/ArcusisBrowser/HTMLFullscreenWindowController.swift",

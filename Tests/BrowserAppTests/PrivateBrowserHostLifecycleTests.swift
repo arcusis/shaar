@@ -16,6 +16,8 @@ private final class PrivateHostLifecycleRuntime: ARCChromiumRuntime {
   nonisolated(unsafe) var windows: [String: NSWindow] = [:]
   nonisolated(unsafe) var containers: [String: NSView] = [:]
   nonisolated(unsafe) var createdContexts: [String] = []
+  nonisolated(unsafe) var sourceProfiles: [String] = []
+  nonisolated(unsafe) var navigations: [[String]] = []
   nonisolated(unsafe) var releasedContexts: [String] = []
   var holdsContextCreation = false
   var contextCompletion: (@MainActor @Sendable (Bool, Error?) -> Void)?
@@ -55,6 +57,7 @@ private final class PrivateHostLifecycleRuntime: ARCChromiumRuntime {
     completion: @escaping @MainActor @Sendable (Bool, Error?) -> Void
   ) {
     createdContexts.append(contextID)
+    sourceProfiles.append(sourceProfileID)
     if holdsContextCreation {
       contextCompletion = completion
     } else {
@@ -79,6 +82,13 @@ private final class PrivateHostLifecycleRuntime: ARCChromiumRuntime {
     }
     windows[windowID] = window
     containers[windowID] = container
+  }
+
+  override func navigatePrivateTabID(
+    _ tabID: String, windowID: String, contextID: String, url: String
+  ) -> Bool {
+    navigations.append([contextID, windowID, tabID, url])
+    return true
   }
 
   override func window(forPrivateWindowID windowID: String, contextID: String) -> NSWindow? {
@@ -110,6 +120,46 @@ private final class PrivateHostLifecycleRuntime: ARCChromiumRuntime {
 
 @Suite @MainActor
 struct PrivateBrowserHostLifecycleTests {
+  @Test func windowOpenedForALinkShowsItsPage() throws {
+    let runtime = PrivateHostLifecycleRuntime()
+    runtime.holdsContextCreation = true
+    let profile = UUID().uuidString
+    let host = PrivateBrowserHost(
+      runtime: runtime, presentsWindows: false, sourceProfileID: { UUID().uuidString })
+    defer { host.detach() }
+    let link = try #require(URL(string: "https://example.org/page"))
+    try host.openWindow(from: profile, showing: link)
+    try host.openWindow(from: profile)
+    #expect(host.ownedWindows.isEmpty)
+    runtime.contextCompletion?(true, nil)
+    #expect(host.windowCount == 2)
+    #expect(runtime.sourceProfiles == [profile])
+    let navigation = try #require(runtime.navigations.first)
+    #expect(runtime.navigations.count == 1)
+    let owner = try #require(host.ownedWindows.first { $0.windowID == navigation[1] })
+    let tab = try #require(owner.store.session.selectedPage?.tab.id)
+    #expect(navigation == [owner.contextID, owner.windowID, tab.uuidString, link.absoluteString])
+    #expect(owner.sourceProfileID == profile)
+
+    try host.openWindow(from: profile, showing: link)
+    #expect(host.windowCount == 3)
+    #expect(runtime.navigations.count == 2)
+    #expect(runtime.createdContexts.count == 1)
+  }
+
+  @Test func windowOpenedForAnInsecureLinkAsksFirst() throws {
+    let runtime = PrivateHostLifecycleRuntime()
+    let profile = UUID().uuidString
+    let host = PrivateBrowserHost(
+      runtime: runtime, presentsWindows: false, sourceProfileID: { profile })
+    defer { host.detach() }
+    let link = try #require(URL(string: "http://example.org/page"))
+    try host.openWindow(from: profile, showing: link)
+    let owner = try #require(host.ownedWindows.first)
+    #expect(owner.page.pendingHTTP == link)
+    #expect(runtime.navigations.isEmpty)
+  }
+
   @Test func privateDocumentCommitsStayBoundToTheirWindowContextAndTab() throws {
     let runtime = PrivateHostLifecycleRuntime()
     let profile = UUID().uuidString
@@ -163,7 +213,8 @@ struct PrivateBrowserHostLifecycleTests {
     #expect(runtime.fullscreenExits == [[first.contextID, first.windowID, tab]])
     first.store.bindHTMLFullscreen(first.htmlFullscreen)
     callback(first.contextID, first.windowID, tab, true)
-    first.htmlFullscreen.windowDidFailToEnterFullScreen(first.window)
+    let fullscreen = try #require(first.htmlFullscreen as? HTMLFullscreenPresentation)
+    fullscreen.windowDidFailToEnterFullScreen(first.window)
     #expect(!first.store.isHTMLFullscreen)
     #expect(runtime.fullscreenExits.count == 2)
     callback(first.contextID, first.windowID, tab, true)

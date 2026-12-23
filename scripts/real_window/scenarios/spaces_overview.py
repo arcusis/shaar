@@ -18,7 +18,7 @@ import subprocess
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, require_hosted_runner, wait_until
+from desktop import center, require_hosted_runner, wait_until, without_isolates
 from evidence import Evidence
 from scenarios.long_sidebar import copies, name_of, new_id, start_saved
 from steps import Case, app_nodes, run_cases
@@ -37,7 +37,6 @@ RAIL, PAGE_SLIVER = 88, 24  # What stands left and right of the strip.
 EDGE = 4  # The pointer rests that far inside the strip to make it scroll.
 SCROLL_SECONDS = 12  # From one end to the other. It should take about five, and reading the cards takes time too.
 MANY_SPACES, MANY_TABS = 30, 100
-DIRECTION_MARKS = str.maketrans("", "", "\u2068\u2069")  # They stand around each name in Hebrew.
 REFUSED = "Tabs can move only between spaces sharing a profile."
 ENGLISH = {"library": "Downloads", "spaces": "Spaces", "title": "Select Space {}, "}
 HEBREW = {"library": "הורדות", "spaces": "מרחבים", "title": "בחירת המרחב {}, "}
@@ -89,7 +88,7 @@ class Overview:
     """The cards and rows on screen at one moment. The element tree gives the rows no parent that has a name."""
 
     def __init__(self, nodes: list[dict], texts: dict[str, str] = ENGLISH):
-        self.nodes = [node | {"label": node.get("label", "").translate(DIRECTION_MARKS)} for node in nodes
+        self.nodes = [node | {"label": without_isolates(node.get("label", ""))} for node in nodes
                       if node.get("frame", {}).get("width", 0) > 0
                       and node["frame"]["height"] > 0 and not node.get("identifier", "").startswith(ROW)]
         before, after = texts["title"].split("{}")

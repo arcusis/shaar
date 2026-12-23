@@ -2,10 +2,48 @@
   "baseline": {
     "release": "v0.3.4",
     "only_with_scenario": {
+      "call_with_sharing": {
+        "known_failures": {
+          "call on the direct way / the call connects": "#4175",
+          "call on the direct way / the case runs to its end": "#4175",
+          "call through a server / the call connects": "#4175",
+          "call through a server / the case runs to its end": "#4175",
+          "sharing a tab with its sound / the call connects": "#4175",
+          "sharing a tab with its sound / the case runs to its end": "#4175",
+          "sharing a tab without its sound / the call connects": "#4175",
+          "sharing a tab without its sound / the case runs to its end": "#4175",
+          "sharing a window / the call connects": "#4175",
+          "sharing a window / the case runs to its end": "#4175",
+          "sharing the screen / the call connects": "#4175",
+          "sharing the screen / the case runs to its end": "#4175",
+          "leaving the picker of macOS / the call connects": "#4175",
+          "leaving the picker of macOS / the case runs to its end": "#4175",
+          "sharing some seconds after the click / the call connects": "#4175",
+          "sharing some seconds after the click / the case runs to its end": "#4175",
+          "sharing the tab of the call / the call connects": "#4175",
+          "sharing the tab of the call / the case runs to its end": "#4175",
+          "sharing after a no / the call connects": "#4175",
+          "sharing after a no / the case runs to its end": "#4175",
+          "microphone and sharing at once / the call connects": "#4175",
+          "microphone and sharing at once / the case runs to its end": "#4175",
+          "closing the page that shares / the call connects": "#4175",
+          "closing the page that shares / the case runs to its end": "#4175"
+        }
+      },
+      "certificate_choice": {
+        "known_failures": {
+          "one is chosen / the choice of a certificate is on the screen": "#3974",
+          "the question is cancelled / the choice of a certificate is on the screen": "#3974"
+        }
+      },
       "muted_tabs": {
         "known_failures": {
           "a page of another site / the tab stays silent": "#4155",
           "a page of another site / the player still says that the tab is muted": "#4155",
+          "Restart Page / the tab stays silent": "#4155",
+          "Restart Page / the player still says that the tab is muted": "#4155",
+          "a move to another window / the tab stays silent": "#4155",
+          "a move to another window / the player still says that the tab is muted": "#4155",
           "a tab that slept / the tab stays silent": "#4155",
           "a tab that slept / the player still says that the tab is muted": "#4155"
         }
@@ -433,9 +471,22 @@
       "an open tab moves to a second window / the page in front of the first window stays on screen": "#4174",
       "an open tab moves to a second window / the page of the first window stays on screen when the other window closes": "#4174",
       "start with 3000 saved tabs / the page of another tab and of the next Space comes within 5 seconds": "#4249",
-      "killed while many pages load / at most 3 seconds are lost when the app is killed while pages load": "#4249"
+      "killed while many pages load / at most 3 seconds are lost when the app is killed while pages load": "#4249",
+      "this-mac in English / this-mac, Allow: the sheet is on screen with its text": "#4146",
+      "this-mac in English / the case runs to its end": "#4146",
+      "this-mac in Hebrew / this-mac, Allow: the sheet is on screen with its text": "#4146",
+      "this-mac in Hebrew / the case runs to its end": "#4146",
+      "local-network in English / local-network, Allow: the sheet is on screen with its text": "#4146",
+      "local-network in English / the case runs to its end": "#4146",
+      "local-network in Hebrew / local-network, Allow: the sheet is on screen with its text": "#4146",
+      "local-network in Hebrew / the case runs to its end": "#4146",
+      "two questions for one site / the site is asked for this-mac": "#4146",
+      "private window / this-mac: the page gets an error": "#4146",
+      "private window / local-network: the page gets an error": "#4146"
     },
     "intermittent_failures": {
+      "private window / the case runs to its end": "#4146",
+      "change the pane / the case runs to its end": "#3974",
       "Settings from a floating video of a private window / the window has the keyboard after the floating video closed": "#3986",
       "fullscreen same-origin-iframe / still fullscreen after 5 seconds (escape)": "#3955",
       "fullscreen same-origin-iframe / still fullscreen after 5 seconds (site button)": "#3955",
@@ -491,6 +542,8 @@
       "permission geolocation / Command-T: the typed address is not lost": "#4026",
       "permission notifications / Command-T: the typed address is not lost": "#4026",
       "launch shortcuts / the address panel takes every typed address": "#4026",
+      "session / the address panel takes every typed address": "#4026",
+      "private window / the address panel takes every typed address": "#4026",
       "clear with a page open / the address panel takes every typed address": "#4026",
       "rounds cross-origin iframe / round n, leaving by Escape": "#3955",
       "rounds cross-origin iframe / round n, leaving by the site's button": "#3955",
@@ -557,42 +610,6 @@
     "run": null,
     "known_failures": {
       "fullscreen on a press in the other pane / fullscreen on a press works in the other pane, in both directions": "#4127"
-    },
-    "before_engine": {
-      "71": {
-        "known_failures": {
-          "departure to an app that is already fullscreen / it stays open and keeps playing (round n)": "#4111",
-          "departure to an app that is already fullscreen / the floating video is drawn on the screen (round n)": "#4111",
-          "departure to an app that is already fullscreen, recorded / it stays open and keeps playing (round n)": "#4111",
-          "departure to an app that is already fullscreen, recorded / the floating video is drawn on the screen (round n)": "#4111",
-          "Shift-click on a link / what opens is a Shaar window or a Shaar tab": "#4113",
-          "Shift-click on a link / Command-W closes it": "#4113",
-          "Open Link in New Window / what opens is a Shaar window or a Shaar tab": "#4113",
-          "Open Link in New Window / Command-W closes it": "#4113",
-          "departure another app, while the clip jumps / leaving opens picture-in-picture (round n)": "#4135",
-          "departure another app, while the clip jumps / it stays open and keeps playing (round n)": "#4135",
-          "departure another app, while the clip jumps / the floating video is drawn on the screen (round n)": "#4135"
-        },
-        "intermittent_failures": {
-          "departure video with Stage Manager / it stays open and keeps playing (round n)": "#4111",
-          "departure video with Stage Manager / the floating video is drawn on the screen (round n)": "#4111",
-          "departure another app, as the clip starts again / leaving opens picture-in-picture (round n)": "#4135",
-          "departure another app, as the clip starts again / it stays open and keeps playing (round n)": "#4135",
-          "departure another app, as the clip starts again / the floating video is drawn on the screen (round n)": "#4135",
-          "departure another Space that closes, as the clip starts again / leaving opens picture-in-picture (round n)": "#4135",
-          "departure another Space that closes, as the clip starts again / it stays open and keeps playing (round n)": "#4135",
-          "departure another Space that closes, as the clip starts again / the floating video is drawn on the screen (round n)": "#4135",
-          "PDF printing / no question from macOS names Shaar Helper": "#3997",
-          "popup blank repeats (position_over_opener) / position_over_opener: popup stays visible and drawn across 25 of 25 rounds": "#4093",
-          "popup blank repeats (position_beside_opener) / position_beside_opener: popup stays visible and drawn across 25 of 25 rounds": "#4093",
-          "popup blank repeats (size) / size: popup stays visible and drawn across 50 of 50 rounds": "#4093",
-          "departure another Space that closes, repeated / leaving opens picture-in-picture (round n)": "#4135",
-          "departure another Space that closes, repeated / it stays open and keeps playing (round n)": "#4135",
-          "departure another Space that closes, repeated / the floating video is drawn on the screen (round n)": "#4135",
-          "departure to an app that goes fullscreen after 200 ms / it stays open and keeps playing (round n)": "#4111",
-          "departure to an app that goes fullscreen after 200 ms / the floating video is drawn on the screen (round n)": "#4111"
-        }
-      }
     }
   }
 }

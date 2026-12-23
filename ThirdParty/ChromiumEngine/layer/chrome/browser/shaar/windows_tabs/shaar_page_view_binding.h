@@ -7,6 +7,7 @@
 
 #include "base/functional/callback_helpers.h"
 #include "chrome/browser/shaar/public/shaar_engine.h"
+#include "ui/views/view_tracker.h"
 
 class Browser;
 
@@ -25,6 +26,19 @@ bool HasTransparentVerificationPageHost(shaar_window* window,
 void ReleasePageHost(shaar_window* window);
 void ShowSelectedWebContents(content::WebContents* previous,
                              content::WebContents* selected);
+// Selecting a tab puts its page into Chromium's own hidden window, which would
+// lay the page out for that window. Keep this from before the selection until
+// after ActivatePageHost, so that the page only ever gets sizes from Shaar.
+class ScopedPageSize {
+ public:
+  explicit ScopedPageSize(Browser* browser);
+  ScopedPageSize(const ScopedPageSize&) = delete;
+  ScopedPageSize& operator=(const ScopedPageSize&) = delete;
+  ~ScopedPageSize();
+
+ private:
+  views::ViewTracker contents_view_;
+};
 void ActivatePageHost(shaar_window* window, Browser* browser,
                       content::WebContents* previous,
                       content::WebContents* selected);

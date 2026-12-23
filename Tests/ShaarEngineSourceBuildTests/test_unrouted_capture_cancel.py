@@ -58,9 +58,9 @@ class UnroutedCaptureCancelTests(unittest.TestCase):
     def test_only_the_requesting_profile_can_cancel(self):
         capture = (LAYER / "media/shaar_desktop_capture.cc").read_text()
         cancel = function_body(capture, "bool CancelForProfile(shaar_engine* engine")
-        self.assertIn("found->second.engine != engine", cancel)
-        self.assertIn("found->second.profile_id != profile_id", cancel)
-        self.assertIn("Cancel(std::string(prompt_id));", cancel)
+        self.assertIn("tab().engine != engine", cancel)
+        self.assertIn("tab().profile_id != profile_id", cancel)
+        self.assertIn("question->Refuse();", cancel)
 
     def test_bridge_cancels_an_unknown_tab_request_through_the_profile(self):
         bridge = BRIDGE.read_text()

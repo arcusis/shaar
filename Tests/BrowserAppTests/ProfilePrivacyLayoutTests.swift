@@ -20,7 +20,7 @@ final class ProfilePrivacyLayoutTests: XCTestCase {
       "camera", "microphone", "location", "notifications", "popups", "sound", "autoplay",
       "javascript", "images", "clipboard", "automaticDownloads", "cookies", "midi", "sensors",
       "windowManagement", "localFonts", "idleDetection", "storageAccess", "fileSystem",
-      "keyboardLock", "pointerLock", "cameraPanTiltZoom",
+      "keyboardLock", "pointerLock", "cameraPanTiltZoom", "loopbackNetwork", "localNetwork",
     ]
     backend.exceptions[id] = [
       origin: Dictionary(

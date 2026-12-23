@@ -13,6 +13,9 @@ flag exempted on purpose is --render-preview. A hyphenated fixture id with a
 probe, parity, smoke, or harness segment is rejected too. Reads of
 SHAAR_ENGINE_TESTING are rejected outside the engine start that sets the
 variable. There is no hand-maintained list of probe names.
+
+It also fails when the engine start of a release build does not first remove the
+environment variables of the tests, which the engine would inherit.
 """
 
 from __future__ import annotations
@@ -72,6 +75,15 @@ ENGINE_TESTING = "SHAAR_ENGINE_TESTING"
 PROBE_OPERATION_RE = re.compile(r"\bSHAAR_OP_PROBE_[A-Z0-9_]+\b")
 ENGINE_TESTING_WRITE = re.compile(
     r'\b(?:setenv|unsetenv)\s*\(\s*"SHAAR_ENGINE_TESTING"'
+)
+CONDITION_RE = re.compile(r"^[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif)\b(.*)")
+ENGINE_CREATE_RE = re.compile(r"\b_symbols\.create\s*\(")
+# The removal has to be the first statement of the method that creates the engine.
+START_REMOVES_SETTINGS_RE = re.compile(
+    r"\)runWithDataDirectory:[^{;]*\{\s*ARCRemoveTestSettings\(\);"
+)
+REMOVE_SETTINGS_RE = re.compile(
+    r"^void ARCRemoveTestSettings\(void\) \{\n(.*?)^\}", re.MULTILINE | re.DOTALL
 )
 
 
@@ -302,6 +314,52 @@ def engine_testing_findings(path: Path, text: str) -> list[str]:
     return found
 
 
+def release_takes(command: str, expression: str) -> bool | None:
+    """Whether a release build compiles this branch. None when that depends on something else."""
+    condition = re.sub(r"[\s()]", "", expression)
+    if (command, condition) in {("if", "definedSHAAR_VERIFICATION"), ("ifdef", "SHAAR_VERIFICATION")}:
+        return False
+    if (command, condition) in {("if", "!definedSHAAR_VERIFICATION"), ("ifndef", "SHAAR_VERIFICATION")}:
+        return True
+    return None
+
+
+def release_text(text: str) -> str:
+    """The lines that every release build compiles. The others are blank, so line numbers stay."""
+    kept = []
+    branches: list[bool | None] = []
+    for line in strip_comments(text).split("\n"):
+        directive = CONDITION_RE.match(line)
+        command, expression = directive.groups() if directive else ("", "")
+        if command in {"if", "ifdef", "ifndef"}:
+            branches.append(release_takes(command, expression))
+        elif command == "endif" and branches:
+            branches.pop()
+        elif command == "elif" and branches:
+            branches[-1] = None
+        elif command == "else" and branches and branches[-1] is not None:
+            branches[-1] = not branches[-1]
+        kept.append(line if not directive and all(branches) else "")
+    return "\n".join(kept)
+
+
+def test_settings_findings(path: Path, text: str) -> list[str]:
+    """A release build removes the settings of the tests before it creates the engine."""
+    release = release_text(text)
+    create = ENGINE_CREATE_RE.search(release)
+    if not create:
+        return []
+    line = release.count("\n", 0, create.start()) + 1
+    start = START_REMOVES_SETTINGS_RE.search(release)
+    removal = REMOVE_SETTINGS_RE.search(release)
+    found = []
+    if not start or start.end() > create.start():
+        found.append(f"{path}:{line}: the engine starts before ARCRemoveTestSettings()")
+    if not removal or '"SHAAR_"' not in removal.group(1) or "unsetenv(" not in removal.group(1):
+        found.append(f"{path}:{line}: ARCRemoveTestSettings() does not remove the SHAAR_ variables")
+    return found
+
+
 def source_findings(root: Path, symbols: set[str], flags: set[str], ids: set[str]) -> list[str]:
     found = []
     for relative in shipping_roots(root):
@@ -309,6 +367,7 @@ def source_findings(root: Path, symbols: set[str], flags: set[str], ids: set[str
             text = path.read_text(encoding="utf-8", errors="replace")
             found.extend(line_findings(path, text, symbols, flags, ids))
             found.extend(engine_testing_findings(path, text))
+            found.extend(test_settings_findings(path, text))
             found.extend(
                 f"{path}:{text.count(chr(10), 0, match.start()) + 1}: {match.group(0)}"
                 for match in PROBE_OPERATION_RE.finditer(strip_comments(text))
@@ -426,7 +485,7 @@ def main() -> int:
     found = findings(options.root, options.binary)
     if not found:
         return 0
-    print("Verification code found in the shipping app.", file=sys.stderr)
+    print("Verification code found in the shipping app, or test settings can reach it.", file=sys.stderr)
     for item in found:
         print(item, file=sys.stderr)
     return 1

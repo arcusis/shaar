@@ -402,5 +402,21 @@ class MediaScriptTests(unittest.TestCase):
         """)
 
 
+class TabMuteTests(unittest.TestCase):
+    def test_every_mute_has_the_reason_that_outlives_the_page(self):
+        """Chromium takes a mute without this reason back with the next page."""
+        layer = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar"
+        plain = [path.name for path in layer.rglob("*.cc") if "SetAudioMuted(" in path.read_text()]
+        self.assertEqual(plain, ["shaar_tab_mute_unittest.cc"])
+        self.assertIn("SetTabAudioMuted(contents, muted, TabMutedReason::kAudioIndicator,", SOURCE.read_text())
+
+    def test_a_sleeping_tab_hands_its_mute_to_the_new_contents(self):
+        """Before the tab points to them, because the mute is read from the old ones."""
+        lifecycle = SOURCE.parents[1] / "windows_tabs/shaar_windows_tabs_lifecycle.cc"
+        start = "void RetargetDiscardedTab(shaar_tab* tab, content::WebContents* new_contents) {"
+        before = lifecycle.read_text().split(start)[1].split("RetargetWebContents(")[0]
+        self.assertIn("shaar::media::CarryMuteOver(tab->web_contents(), new_contents);", before)
+
+
 if __name__ == "__main__":
     unittest.main()

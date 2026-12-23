@@ -19,7 +19,7 @@ struct PrivateBrowserTab: Identifiable, Equatable {
 
 /// Connects the normal browser model to Chromium's off-the-record tab API.
 @MainActor @Observable
-final class PrivatePageSession: PageKeyboard {
+final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
   let runtime: ARCChromiumRuntime
   let contextID: String
   let windowID: String
@@ -35,15 +35,25 @@ final class PrivatePageSession: PageKeyboard {
   @ObservationIgnored private var tabsReplacingChromiumNewTab: Set<UUID> = []
   @ObservationIgnored private(set) weak var store: BrowserStore?
   private(set) var liveTabs: Set<UUID>
+  /// Tabs a page opened. Their blank document belongs to that page, so no start page covers it.
+  private(set) var pageOpenedTabs: Set<UUID> = []
   @ObservationIgnored let sleepingTabs = SleepingTabScheduler()
   @ObservationIgnored var mediaAccess: [UUID: MediaAccessState] = [:]
   @ObservationIgnored var privateDeveloperTools: Set<UUID> = []
   @ObservationIgnored var suspensionTask: Task<Void, Never>?
   @ObservationIgnored var memoryPressureSource: DispatchSourceMemoryPressure?
   @ObservationIgnored private var reconciling = false
+  @ObservationIgnored var windowClose = WindowClose()
+  @ObservationIgnored var windowClosePatience: Duration = .seconds(3)
+  /// The profile is being deleted, so its pages end without a question.
+  @ObservationIgnored private var leavesWithoutAsking = false
+  @ObservationIgnored private var receivingOpenedTab = false
   @ObservationIgnored private var receivingNativeSelection = false
   @ObservationIgnored private var selectedTabID: UUID?
   @ObservationIgnored var onEmpty: (() -> Void)?
+  /// The user closes the last page. The engine ends the session with it, so the window can ask
+  /// first. The page closes when the closure runs, and else stays.
+  @ObservationIgnored var onLastPageCloses: ((_ close: @escaping () -> Void) -> Void)?
   @ObservationIgnored let profileIsDownloading: (UUID) -> Bool
 
   isolated deinit {
@@ -65,7 +75,7 @@ final class PrivatePageSession: PageKeyboard {
     selectedTabID = firstTabID
     store.privatePage = self
     store.onSessionChanged = { [weak self] in self?.reconcile() }
-    store.onCloseTab = { [weak self] id in self?.close(id) }
+    store.onCloseTab = { [weak self] id in self?.userCloses(id) }
     store.onReloadPage = { [weak self] id, _, mode in self?.reload(id, mode: mode) ?? false }
     store.onStopPage = { [weak self] id, _ in self?.stop(id) ?? false }
     store.onNavigatePage = { [weak self] id, _, url in self?.navigate(id, to: url) ?? false }
@@ -84,6 +94,11 @@ final class PrivatePageSession: PageKeyboard {
     store.onPrintDecision = { [weak runtime] id, accepted in
       runtime?.resolvePrintRequestID(id, accepted: accepted)
     }
+    store.onJavaScriptDialogDecision = { [weak runtime] id, accepted, input in
+      runtime?.resolveJavaScriptDialogRequestID(id, accepted: accepted, input: input)
+    }
+    store.onPageStays = { [weak self] id in self?.pageStays(id) }
+    store.onLeaveQuestionShown = { [weak self] id in self?.leaveQuestionShown(id) }
     startSleepingTabWatch()
   }
 
@@ -106,17 +121,38 @@ final class PrivatePageSession: PageKeyboard {
     }
   }
 
+  func leaveWithoutAsking() {
+    leavesWithoutAsking = true
+    guard let store else { return }
+    store.leavePages(ofProfile: store.session.selectedSpace.profileID)
+  }
+
+  /// Shows the question of a page whether to leave it. False when the page stays without one.
+  func receiveLeaveQuestion(_ payload: [String: Any], tabID: String, isUpdateRelaunch: Bool) -> Bool
+  {
+    guard let store, var request = JavaScriptDialogRequest(payload: payload),
+      request.tabID.uuidString == tabID, liveTabs.contains(request.tabID)
+    else { return false }
+    if leavesWithoutAsking {
+      runtime.resolveJavaScriptDialogRequestID(request.id, accepted: true, input: nil)
+      return true
+    }
+    request.isUpdateRelaunch = isUpdateRelaunch
+    return mayAsk(request) && store.requestJavaScriptDialog(request)
+  }
+
   var selectedState: PageState? {
     store?.session.selectedPage.flatMap { pages[$0.tab.id] }
   }
 
   func reconcile() {
-    guard !isClosed, !reconciling, !receivingNativeSelection, let store else { return }
+    guard !isClosed, !reconciling, !receivingNativeSelection, !receivingOpenedTab, let store
+    else { return }
     reconciling = true
     defer { reconciling = false }
     let tabs = store.session.spaces.flatMap(\.tabs) + store.session.favoritePages.map(\.tab)
     let expected = Set(tabs.map(\.id))
-    for tab in tabs where !liveTabs.contains(tab.id) {
+    for tab in tabs where !liveTabs.contains(tab.id) && !windowClose.ended.contains(tab.id) {
       guard allow(tab.url, for: tab.id) else { continue }
       do {
         try runtime.openPrivateTabID(
@@ -213,10 +249,68 @@ final class PrivatePageSession: PageKeyboard {
     _ = runtime.goForwardPrivateTabID(id.uuidString, windowID: windowID, contextID: contextID)
   }
 
+  private func userCloses(_ id: UUID) {
+    guard let store, liveTabs.contains(id), liveTabs.isSubset(of: store.requestedTabCloses),
+      let onLastPageCloses
+    else { return close(id) }
+    store.requestedTabCloses.remove(id)
+    onLastPageCloses { [weak self] in
+      guard let self, self.liveTabs.contains(id) else { return }
+      self.store?.requestedTabCloses.insert(id)
+      self.close(id)
+    }
+  }
+
   func close(_ id: UUID) {
     guard liveTabs.contains(id) else { return }
+    windowClose.leaving.remove(id)
+    endPage(id)
+  }
+
+  var hostWindow: NSWindow? {
+    runtime.window(forPrivateWindowID: windowID, contextID: contextID)
+  }
+
+  func endPage(_ id: UUID) {
     privateDeveloperTools.remove(id)
     runtime.closePrivateTabID(id.uuidString, windowID: windowID, contextID: contextID) { _ in }
+  }
+
+  /// `reconcile` goes on during a quit, and has selected the page already.
+  func showPageDuringQuit(_ id: UUID) {}
+
+  func scheduleReconcileAfterEngineCallback() {
+    DispatchQueue.main.async { [weak self] in self?.reconcile() }
+  }
+
+  /// Shows a tab that a page opened in this window. False when it cannot be shown.
+  func tabOpened(_ id: UUID, url address: String, openerID: UUID?, foreground: Bool) -> Bool {
+    guard !isClosed, !runtime.isQuitting, !liveTabs.contains(id), let store,
+      let opened = URL(string: address), let blank = URL(string: "about:blank")
+    else { return false }
+    // The model keeps web addresses only; a document at `blob:` has none to show.
+    let url = opened.scheme == "blob" ? blank : opened
+    // Saving reconciles, but Chromium may still be inserting the tab.
+    receivingOpenedTab = true
+    defer { receivingOpenedTab = false }
+    guard
+      store.nativeTabOpened(
+        BrowserTab(id: id, url: url), profileID: store.session.selectedSpace.profileID,
+        openerID: openerID, foreground: foreground)
+    else { return false }
+    liveTabs.insert(id)
+    pageOpenedTabs.insert(id)
+    // Chromium already activated it, so whichever tab is selected next has to be attached.
+    if foreground { selectedTabID = nil }
+    scheduleReconcileAfterEngineCallback()
+    return true
+  }
+
+  /// Back to Tab in a floating window, or a page that focuses itself.
+  func showRequestedTab(_ id: UUID) -> Bool {
+    guard !isClosed, liveTabs.contains(id), let store else { return false }
+    store.selectPage(id)
+    return true
   }
 
   func tabChanged(
@@ -254,6 +348,12 @@ final class PrivatePageSession: PageKeyboard {
     if pendingHTTPTabID != id { cancelHTTP() }
     selectedTabID = id
     wakeIfSleeping(id)
+    // While a window ends its pages, Chromium makes the next one active each time.
+    guard windowClose.close == nil else {
+      // Selecting the page that asks took it out of its place in the window.
+      if store.session.selectedPage?.tab.id == id { restoreSelectedPageAfterActivation(id) }
+      return
+    }
     receivingNativeSelection = true
     _ = store.nativeTabActivated(id, profileID: store.session.selectedSpace.profileID)
     receivingNativeSelection = false
@@ -263,6 +363,7 @@ final class PrivatePageSession: PageKeyboard {
 
   private func replaceChromiumNewTabAfterEngineCallback(_ id: UUID) {
     guard tabsReplacingChromiumNewTab.insert(id).inserted else { return }
+    pageOpenedTabs.remove(id)
     DispatchQueue.main.async { [weak self] in
       guard let self, !self.isClosed, self.tabsReplacingChromiumNewTab.contains(id) else { return }
       guard self.liveTabs.contains(id), let blank = URL(string: "about:blank") else {
@@ -299,6 +400,7 @@ final class PrivatePageSession: PageKeyboard {
   func tabClosed(_ id: UUID) {
     sleepingTabs.forget(id)
     tabsReplacingChromiumNewTab.remove(id)
+    pageOpenedTabs.remove(id)
     store?.noteTabAwake(id)
     mediaAccess[id] = nil
     privateDeveloperTools.remove(id)
@@ -308,8 +410,18 @@ final class PrivatePageSession: PageKeyboard {
     if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
     pages[id] = nil
     if store?.pageFind?.tabID == id { store?.dismissPageFind() }
+    if endedWithWindow(id) {
+      approveReopening(id)
+      return
+    }
     store?.nativeTabClosed(id)
-    if liveTabs.isEmpty { onEmpty?() }
+    if liveTabs.isEmpty, windowClose.close == nil { onEmpty?() }
+  }
+
+  /// The user approved this address before, so the page opens again without another question.
+  private func approveReopening(_ id: UUID) {
+    guard store?.session.page(forTabID: id)?.tab.url.scheme?.lowercased() == "http" else { return }
+    approvedHTTP.insert(id)
   }
 
   func navigationFailed(_ message: String) { failure = message }
@@ -520,7 +632,11 @@ extension BrowserStore {
   }
   var windowID: String { privatePage?.windowID ?? "" }
   var contextID: String { privatePage?.contextID ?? "" }
-  var showsStartPage: Bool { session.selectedPage?.tab.url.absoluteString == "about:blank" }
+  var showsStartPage: Bool {
+    guard let tab = session.selectedPage?.tab else { return false }
+    return tab.url.absoluteString == "about:blank"
+      && privatePage?.pageOpenedTabs.contains(tab.id) != true
+  }
   var searchEngine: BrowserSearchEngine {
     preferences.searchEngine(for: session.selectedSpace.profileID)
   }
@@ -557,4 +673,18 @@ extension BrowserStore {
     privatePage?.goForward(id)
   }
   func reload() { _ = reloadCurrentPage() }
+}
+
+/// No AI agent works in a private window, so none is asked there.
+extension PrivatePageSession {
+  var agentIsAskedToLeave: Bool { false }
+  func showQuestionsOfClosingPages() {}
+}
+
+/// A private tab never moves to another window or profile, so no page leaves for that.
+extension PrivatePageSession {
+  func isLeaving(_ id: UUID) -> Bool { false }
+  func showLeavingPage(_ id: UUID) {}
+  func finishLeave(_ id: UUID, _ result: PageLeaveResult) {}
+  func giveUpLeaves() {}
 }

@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import Foundation
+import AppKit
+import ChromiumBridge
 
 /// A window that closes ends its pages first, as closing their tabs does, so each one can ask whether
 /// to leave. Chromium shows no such question once it counts the window as closing.
@@ -22,7 +23,39 @@ struct WindowClose {
   var silence: Task<Void, Never>?
 }
 
-extension BrowserEngine {
+/// The pages of one window, and how to end one of them.
+@MainActor
+protocol PagesOfAWindow: AnyObject {
+  var windowClose: WindowClose { get set }
+  var windowClosePatience: Duration { get }
+  var store: BrowserStore? { get }
+  var runtime: ARCChromiumRuntime { get }
+  var liveTabs: Set<UUID> { get }
+  var isClosed: Bool { get }
+  var hostWindow: NSWindow? { get }
+  func endPage(_ id: UUID)
+  /// A quit stops everything else that would show the selected page.
+  func showPageDuringQuit(_ id: UUID)
+  func scheduleReconcileAfterEngineCallback()
+  func showQuestionsOfClosingPages()
+  var agentIsAskedToLeave: Bool { get }
+  /// Pages that leave while their window stays, see `PageLeaves`.
+  func isLeaving(_ id: UUID) -> Bool
+  func showLeavingPage(_ id: UUID)
+  func finishLeave(_ id: UUID, _ result: PageLeaveResult)
+  func giveUpLeaves()
+}
+
+extension BrowserEngine: PagesOfAWindow {
+  var hostWindow: NSWindow? { runtime.window(forID: windowID) }
+
+  func showPageDuringQuit(_ id: UUID) {
+    runtime.activateTabID(id.uuidString)
+    restorePagesAfterActivation(of: id)
+  }
+}
+
+extension PagesOfAWindow {
   /// Closes the window when no page wants to stay. The pages in front are asked before any other ends.
   func closeWindow(_ close: @escaping () -> Bool) {
     guard windowClose.close == nil else {
@@ -56,10 +89,7 @@ extension BrowserEngine {
     }
     windowClose.front = windowClose.front ?? store?.session.selectedPage?.tab.id
     store?.selectPage(id)
-    guard runtime.isQuitting else { return }
-    // A quit stops everything else that would show the selected page.
-    runtime.activateTabID(id.uuidString)
-    restorePagesAfterActivation(of: id)
+    if runtime.isQuitting { showPageDuringQuit(id) }
   }
 
   /// The window opens again, or the app starts again, with the page that was in front.
@@ -152,10 +182,10 @@ extension BrowserEngine {
     let untold = liveTabs.subtracting(windowClose.leaving)
     guard untold.isEmpty else { return endPages(untold) }
     if let front = windowClose.front { store?.selectPage(front) }
-    runtime.window(forID: windowID)?.close()
+    hostWindow?.close()
   }
 
-  private func keepWindow() {
+  func keepWindow() {
     forgetWindowClose()
     for question in store?.leaveQuestions ?? []
     where windowClose.leaving.remove(question.tabID) != nil {

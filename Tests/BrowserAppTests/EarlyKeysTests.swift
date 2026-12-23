@@ -157,14 +157,17 @@ struct EarlyKeysTests {
   @Test func nothingIsTypedAnywhereAfterEscape() async throws {
     let fixture = try EarlyKeysFixture()
     defer { fixture.cleanUp() }
-    for _ in 0..<10 {
+    for round in 1...10 {
+      fixture.wayOfKeys = []
       try fixture.press("t", .command)
       try fixture.type("he")
       try fixture.press("\u{1B}", code: 53)
       try fixture.type("ron")
-      #expect(await fixture.eventually { !fixture.store.commandIsOpen })
-      #expect(fixture.store.commandQuery == "he")
-      #expect(fixture.page.keys.isEmpty)
+      #expect(
+        await fixture.eventually { !fixture.store.commandIsOpen },
+        "round \(round): \(fixture.whatHappened)")
+      #expect(fixture.store.commandQuery == "he", "round \(round): \(fixture.whatHappened)")
+      #expect(fixture.page.keys.isEmpty, "round \(round): \(fixture.whatHappened)")
       fixture.store.dismissCommand()
     }
   }
@@ -176,6 +179,30 @@ struct EarlyKeysTests {
     try fixture.type("heron")
     #expect(await fixture.eventually { fixture.store.pageFind?.query == "heron" })
     #expect(fixture.page.keys.isEmpty)
+  }
+
+  /// Two windows, one of them private. The other one never sees a key, also when it gets the keyboard
+  /// before the field is there.
+  @Test(arguments: [false, true])
+  func keysOfAPrivateWindowStayThere(userLeaves: Bool) async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    let (ordinary, page) = (fixture.store, fixture.page)
+    try fixture.openPrivateWindow()
+    #expect(fixture.store !== ordinary && fixture.store.isPrivate)
+    try fixture.press("t", .command)
+    #expect(fixture.store.commandIsOpen && !ordinary.commandIsOpen)
+    try fixture.type("heron")
+    #expect(fixture.page.keys.isEmpty && fixture.store.commandQuery.isEmpty)
+    if userLeaves {
+      fixture.giveKeyboard(to: page.window)
+      ordinary.showCommand()
+    }
+    fixture.window.contentView?.layoutSubtreeIfNeeded()
+    let arrives = await fixture.eventually { fixture.store.commandQuery == "heron" }
+    #expect(arrives == !userLeaves)
+    #expect(ordinary.commandQuery.isEmpty && page.keys.isEmpty && fixture.page.keys.isEmpty)
+    #expect(userLeaves || !ordinary.commandIsOpen)
   }
 
   @Test func aSheetEndsTheKeeping() throws {
@@ -229,10 +256,12 @@ private final class Counter {
 @MainActor
 private final class EarlyKeysFixture {
   let host: NativeBrowserHost
-  let store: BrowserStore
-  let window: NSWindow
+  private(set) var store: BrowserStore
+  private(set) var window: NSWindow
   private let menu: NSMenu
-  let page = EarlyKeysPage(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+  private(set) var page = EarlyKeysPage(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+  /// What became of each key that went down, for the message of a test that fails.
+  var wayOfKeys: [String] = []
   private let runtime = EarlyKeysRuntime()
   private let root = FileManager.default.temporaryDirectory.appending(path: "keys-\(UUID())")
 
@@ -256,7 +285,7 @@ private final class EarlyKeysFixture {
           legacySessionURL: root.appending(path: "session.json")),
         initialSession: session),
       presentation: .hiddenProbe, usesPrimaryWindow: false,
-      keyWindow: { runtime.windows.values.first })
+      keyWindow: { runtime.windows.values.first(where: \.isKeyWindow) })
     try host.restore()
     menu = try #require(NSApp.mainMenu)
     store = try #require(host.contexts.values.first).store
@@ -264,6 +293,24 @@ private final class EarlyKeysFixture {
     try #require(window.contentView).addSubview(page)
     #expect(window.makeFirstResponder(page))
     store.earlyKeys.send = { [weak self] in self?.send($0) }
+  }
+
+  /// A private window with the keyboard. From now on keys go there.
+  func openPrivateWindow() throws {
+    host.perform(.newPrivateWindow)
+    let owner = try #require(host.privateWindowOwners.first)
+    (store, window) = (owner.store, owner.window)
+    page = EarlyKeysPage(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+    try #require(window.contentView).addSubview(page)
+    #expect(window.makeFirstResponder(page))
+    store.earlyKeys.send = { [weak self] in self?.send($0) }
+    giveKeyboard(to: window)
+  }
+
+  func giveKeyboard(to window: NSWindow?) {
+    for case let other as EarlyKeysWindow in runtime.windows.values {
+      other.hasKeyboard = other === window
+    }
   }
 
   func type(_ text: String) throws {
@@ -307,7 +354,43 @@ private final class EarlyKeysFixture {
     let other = NSApp.mainMenu
     NSApp.mainMenu = menu
     defer { NSApp.mainMenu = other }
-    if !host.takesKey(event) { window.sendEvent(event) }
+    let (kept, receiver, wasOpen) = (keptKeys, keyboardOwner, store.commandIsOpen)
+    let isTaken = host.takesKey(event)
+    if !isTaken { window.sendEvent(event) }
+    guard event.type == .keyDown else { return }
+    let way = !isTaken ? "to \(receiver)" : keptKeys > kept ? "kept" : "taken by the app"
+    let closed = wasOpen && !store.commandIsOpen ? ", closed the panel" : ""
+    wayOfKeys.append("\(event.keyCode == 53 ? "Escape" : event.characters ?? "") \(way)\(closed)")
+  }
+
+  var whatHappened: String {
+    """
+    the panel is \(store.commandIsOpen ? "open" : "closed") and holds "\(store.commandQuery)", \
+    the keyboard belongs to \(keyboardOwner), \(keptKeys) keys are kept, \
+    \(commandFields(in: window.contentView).count) command fields are in the window. \
+    Keys: \(wayOfKeys.joined(separator: "; "))
+    """
+  }
+
+  private var keptKeys: Int {
+    (Mirror(reflecting: store.earlyKeys).descendant("keys") as? [NSEvent])?.count ?? -1
+  }
+
+  private var keyboardOwner: String {
+    guard let editor = window.firstResponder as? NSTextView else {
+      return window.firstResponder.map { $0.className } ?? "nobody"
+    }
+    let fields = commandFields(in: window.contentView)
+    let number = fields.firstIndex { $0 === editor.delegate }.map { "command field \($0 + 1)" }
+    return "\(number ?? "another field") with \"\(editor.string)\""
+  }
+
+  /// Two for a moment, when a panel opens while the last one still fades out.
+  private func commandFields(in view: NSView?) -> [NSTextField] {
+    guard let view else { return [] }
+    let own = (view as? NSTextField).map { [$0] } ?? []
+    return own.filter { $0.placeholderString == CommandPanel.searchPrompt }
+      + view.subviews.flatMap { commandFields(in: $0) }
   }
 
   /// The way of a real key, through the application. A window that is not on screen gets the rest here.
@@ -351,7 +434,7 @@ private final class EarlyKeysFixture {
   }
 
   func cleanUp() {
-    (window as? EarlyKeysWindow)?.hasKeyboard = false
+    giveKeyboard(to: nil)
     host.detach()
     for window in runtime.windows.values { window.close() }
     try? FileManager.default.removeItem(at: root)
@@ -383,6 +466,23 @@ private final class EarlyKeysRuntime: ARCShaarRuntime, @unchecked Sendable {
       window.isReleasedWhenClosed = false
       windows[windowID] = window
     }
+  }
+  override func createPrivateContextID(
+    _ contextID: String, sourceProfileID: String,
+    completion: @escaping @MainActor @Sendable (Bool, Error?) -> Void
+  ) {
+    MainActor.assumeIsolated { completion(true, nil) }
+  }
+  override func createPrivateWindowID(
+    _ windowID: String, contextID: String, tabID: String, url: String
+  ) throws {
+    try createWindowID(windowID)
+  }
+  override func window(forPrivateWindowID windowID: String, contextID: String) -> NSWindow? {
+    windows[windowID]
+  }
+  override func hostView(forPrivateWindowID windowID: String, contextID: String) -> NSView? {
+    hostView(forWindowID: windowID)
   }
   override func closeWindowID(_ windowID: String) -> Bool { true }
   override func isWindowOpenID(_ windowID: String) -> Bool { windows[windowID] != nil }

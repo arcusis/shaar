@@ -20,6 +20,7 @@
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/desktop_browser_window_capabilities.h"
+#include "chrome/browser/ui/incognito_allowed_url.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
@@ -79,6 +80,31 @@ bool IsAllowedPrivateAdoptionURL(const GURL& url) {
            inner.path().front() == '/';
   }
   return spec == "about:blank";
+}
+
+WindowOpenDisposition DecidePrivateNavigation(
+    bool window_is_open,
+    const GURL& url,
+    WindowOpenDisposition disposition) {
+  // Settings, history and similar pages have no private version.
+  if (!IsURLAllowedInIncognito(url))
+    return WindowOpenDisposition::IGNORE_ACTION;
+  if (disposition == WindowOpenDisposition::CURRENT_TAB)
+    return disposition;
+  if (!window_is_open)
+    return WindowOpenDisposition::IGNORE_ACTION;
+  if (disposition != WindowOpenDisposition::NEW_WINDOW &&
+      disposition != WindowOpenDisposition::NEW_POPUP &&
+      disposition != WindowOpenDisposition::OFF_THE_RECORD) {
+    return disposition;
+  }
+  return IsAllowedPrivateAdoptionURL(url)
+             ? WindowOpenDisposition::NEW_FOREGROUND_TAB
+             : WindowOpenDisposition::IGNORE_ACTION;
+}
+
+bool AsksForPictureInPictureOpener(bool is_private, bool has_floating_document) {
+  return is_private || has_floating_document;
 }
 
 TabAdoptionAction DecidePageAdoptionAction(shaar_window_kind kind,
@@ -474,14 +500,7 @@ bool BrowserTabRegistryImpl::IsSelectedWebContents(
 
 std::optional<SelectedRegularTab> BrowserTabRegistryImpl::FindRegularTab(
     shaar_engine* engine, content::WebContents* contents) const {
-  if (EngineQuitRequested(engine))
-    return std::nullopt;
-  return FindBeforeUnloadTab(engine, contents);
-}
-
-std::optional<SelectedRegularTab> BrowserTabRegistryImpl::FindBeforeUnloadTab(
-    shaar_engine* engine, content::WebContents* contents) const {
-  if (!engine || !contents)
+  if (!engine || !contents || EngineQuitRequested(engine))
     return std::nullopt;
   for (const auto& tab : tabs_) {
     if (tab.engine != engine || tab.contents != contents || !tab.browser ||
@@ -576,6 +595,16 @@ content::WebContents* BrowserTabRegistryImpl::FindWebContentsByID(
     if (entry.engine == engine && entry.id == id)
       return entry.contents;
   return nullptr;
+}
+
+std::string_view BrowserTabRegistryImpl::TabIDForContents(
+    content::WebContents* contents) const {
+  if (!contents)
+    return {};
+  for (const auto& entry : tabs_)
+    if (entry.contents == contents)
+      return entry.id;
+  return {};
 }
 
 std::string_view BrowserTabRegistryImpl::TabID(shaar_engine* engine,

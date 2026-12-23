@@ -280,4 +280,59 @@ FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeDevToolsDockAudit(
 - (uint32_t)probeEngineABIMinor;
 @end
 
+/// Sends private tab events to a runtime that has one private window with one tab, and no engine.
+NS_SWIFT_UI_ACTOR
+@interface ARCPrivateTabEventProbe : NSObject
+@property(nonatomic, readonly) NSString *contextID;
+@property(nonatomic, readonly) NSString *profileID;
+@property(nonatomic, readonly) NSString *windowID;
+@property(nonatomic, readonly) NSString *tabID;
+@property(nonatomic) BOOL engineHasOpenedTab;
+@property(nonatomic) BOOL showsOpenedTabs;
+@property(nonatomic) BOOL windowIsClosing;
+/// Stands for the picture-in-picture window that Chromium shows.
+@property(nonatomic, nullable) NSWindow *floatingVideo;
+@property(nonatomic, readonly) NSArray<NSDictionary<NSString *, id> *> *openedTabs;
+@property(nonatomic, readonly) NSArray<NSString *> *requestedTabIDs;
+/// Tabs taken over from the engine; it closes every other opened tab by itself.
+@property(nonatomic, readonly) NSArray<NSString *> *claimedTabIDs;
+@property(nonatomic, readonly) NSArray<NSString *> *closedTabIDs;
+@property(nonatomic, readonly) NSUInteger regularEventCount;
+- (void)sendTabEvent:(NSDictionary<NSString *, id> *)payload tabID:(NSString *)tabID
+            windowID:(NSString *)windowID contextID:(NSString *)contextID
+           profileID:(NSString *)profileID;
+- (void)sendMediaEvent:(NSDictionary<NSString *, id> *)payload tabID:(NSString *)tabID;
+- (void)sendNavigationEvent:(NSDictionary<NSString *, id> *)payload tabID:(NSString *)tabID;
+/// What the app learns about a page: its address, loading, fullscreen, sleep and capture.
+@property(nonatomic, readonly) NSArray<NSString *> *pageReports;
+/// Questions whether to leave a page, as the app receives them.
+@property(nonatomic, readonly) NSArray<NSDictionary<NSString *, id> *> *leaveQuestions;
+@property(nonatomic, readonly) NSArray<NSString *> *dismissedQuestions;
+/// Answers on their way to the engine, each with the tab it names.
+@property(nonatomic, readonly) NSArray<NSDictionary<NSString *, id> *> *answers;
+/// Questions that a quit waits for.
+@property(nonatomic, readonly) NSUInteger openQuestionCount;
+/// The results reported for the tab that was told to close.
+@property(nonatomic, readonly) NSArray<NSNumber *> *closeResults;
+@property(nonatomic, readonly) BOOL tabIsClosing;
+/// Whether the window still gets the page of its tab.
+@property(nonatomic, readonly) BOOL tabIsInView;
+@property(nonatomic, readonly) BOOL windowIsInView;
+/// Whether the app quits. The user can still cancel that.
+@property(nonatomic) BOOL quits;
+/// How often the time in which a quit may stall started anew, and how often it was stopped.
+@property(nonatomic, readonly) NSUInteger quitTimeStarts;
+@property(nonatomic, readonly) NSUInteger quitTimeStops;
+/// How long a quit may stall now, in seconds.
+@property(nonatomic, readonly) NSTimeInterval quitDelay;
+- (BOOL)selectTab;
+- (BOOL)navigateTab;
+- (void)startClosingTab;
+/// Opens a tab through the checks of the bridge. Only the call into the engine is left out.
+- (BOOL)openTab:(NSString *)tabID windowID:(NSString *)windowID contextID:(NSString *)contextID;
+- (void)answerQuestion:(NSString *)requestID leave:(BOOL)leave;
+- (void)sendDialogEvent:(NSDictionary<NSString *, id> *)payload tabID:(NSString *)tabID
+               windowID:(NSString *)windowID contextID:(NSString *)contextID;
+@end
+
 NS_ASSUME_NONNULL_END

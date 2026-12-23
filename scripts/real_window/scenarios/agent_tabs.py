@@ -425,11 +425,8 @@ def dialog_in_front(case: Case) -> None:
 
 
 def dialog_behind(case: Case) -> None:
-    """The engine passes on no question of a tab behind. The page must not hang because of it."""
     tool, behind, _ = two_tabs(case)
-    tool.value(behind, ASK)
-    answered = wait_until(lambda: tool.value(behind, "window.answer") is False, 5)
-    case.check("a question behind gets a no at once, and the page goes on", answered)
+    check_question(case, tool, behind)
     check_still_in_front(case, "a question behind does not come to the front")
 
 

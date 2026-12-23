@@ -142,13 +142,13 @@ class JumpingClipTests(unittest.TestCase):
             self.stays()
         self.assertEqual(self.evidence.checks, [])
 
-    def test_only_the_departure_with_jumps_is_recorded_and_only_before_engine_71(self):
+    def test_only_the_departure_with_jumps_is_recorded_and_only_for_the_last_release(self):
         builds = json.loads((ROOT / "Tests/RealWindowTests/builds.json").read_text(encoding="utf-8"))
         with mock.patch.object(jumping_clip, "run_cases") as cases:
             jumping_clip.run(self.browser, self.evidence)
         jumps, *controls = cases.call_args.args[2]
         checks = ("leaving opens picture-in-picture", departures.STAYS_OPEN, departures.DRAWN)
-        for build, engine, wanted in (("baseline", 67, checks), ("candidate", 70, checks), ("candidate", 71, ())):
+        for build, engine, wanted in (("baseline", 67, checks), ("candidate", 71, ())):
             known, sometimes = evidence.expected_failures(builds[build], engine)
             with self.subTest(build=build, engine=engine):
                 self.assertCountEqual([key for key in known if key.startswith(f"{jumps} / ")],

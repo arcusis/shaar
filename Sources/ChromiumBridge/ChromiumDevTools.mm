@@ -158,7 +158,8 @@ NSDictionary<NSString *, NSNumber *> *ShaarDevToolsCommandIDs() {
       @"DOM.focus": @88,
       @"DOM.scrollIntoViewIfNeeded": @89,
       @"Emulation.setFocusEmulationEnabled": @90,
-      @"DOM.getNodeForLocation": @91
+      @"DOM.getNodeForLocation": @91,
+      @"Page.getLayoutMetrics": @92
     };
   });
   return commandIDs;

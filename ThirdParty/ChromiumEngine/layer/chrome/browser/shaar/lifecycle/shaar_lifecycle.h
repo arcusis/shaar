@@ -36,7 +36,8 @@ bool HasOwnedProbeRoot(const shaar_engine* engine);
 std::unique_ptr<ChromeContentBrowserClient> CreateContentBrowserClient();
 std::vector<std::string> ChromeMainArguments(
     const std::string& executable_path, const std::string& data_root,
-    const std::string& locale, bool testing);
+    const std::string& locale, bool testing,
+    bool use_system_capture_picker = false);
 
 }  // namespace shaar::lifecycle
 

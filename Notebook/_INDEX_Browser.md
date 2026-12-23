@@ -64,6 +64,7 @@
 - [[Engine_ABI_Conventions]]
 - [[AI_Control]]
 - [[Agent_Background_Pages]]
+- [[Tabs_Without_Local_Network]]
 - [[Agent_Page_Record]]
 - [[Engine_Shaar_Layer_Design]]
 - [[Engine_Module_lifecycle]]
@@ -87,3 +88,5 @@
 - [[Hebrew_Localization]]
 - [[Hebrew_Glossary]]
 - [[Web_Payments]]
+- [[Certificate_Choice]]
+- [[Web_App_Installs]]

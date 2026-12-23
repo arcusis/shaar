@@ -394,6 +394,48 @@ class ShippingHarnessGuardTests(unittest.TestCase):
         found = GUARD.findings(self.root, self.binary)
         self.assertTrue(any("SHAAR_ENGINE_TESTING" in item for item in found), found)
 
+    def engine_start(self, first_lines, removal='if (name.rfind("SHAAR_", 0) == 0) unsetenv(name);'):
+        """What the check says about an engine start with these first lines."""
+        self.plant(
+            "Sources/ChromiumBridge/ChromiumShaarBackend.mm",
+            f"void ARCRemoveTestSettings(void) {{\n  {removal}\n}}\n\n"
+            "- (int)runWithDataDirectory:(NSURL *)directory testing:(BOOL)testing {\n"
+            f"{first_lines}"
+            "  if (_symbols.create(&config, &engine, &error) != SHAAR_OK) return 1;\n"
+            "}\n",
+        )
+        return GUARD.findings(self.root)
+
+    def test_a_release_engine_start_that_first_removes_test_settings_passes(self):
+        call = "  ARCRemoveTestSettings();\n"
+        for lines in (call, f"#if !defined(SHAAR_VERIFICATION)\n{call}#endif\n",
+                      f"#ifndef SHAAR_VERIFICATION\n{call}#endif\n",
+                      f"#if defined(SHAAR_VERIFICATION)\n  prepare();\n#else\n{call}#endif\n"):
+            with self.subTest(lines=lines):
+                self.assertEqual(self.engine_start(lines), [])
+
+    def test_a_release_engine_start_that_keeps_test_settings_fails(self):
+        call = "  ARCRemoveTestSettings();\n"
+        for lines in ("", f"  // {call}", f"  prepare();\n{call}", f"#if 0\n{call}#endif\n",
+                      f"#if defined(SHAAR_VERIFICATION)\n{call}#endif\n",
+                      f"#if !defined(SHAAR_VERIFICATION)\n#else\n{call}#endif\n"):
+            with self.subTest(lines=lines):
+                found = self.engine_start(lines)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("the engine starts before ARCRemoveTestSettings()", found[0])
+
+    def test_a_removal_that_misses_the_test_settings_fails(self):
+        for removal in ("", 'unsetenv("OTHER");', 'log("SHAAR_");'):
+            with self.subTest(removal=removal):
+                found = self.engine_start("  ARCRemoveTestSettings();\n", removal)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("does not remove the SHAAR_ variables", found[0])
+
+    def test_the_repository_starts_the_engine_in_one_shipping_source(self):
+        starts = [path.name for relative in GUARD.shipping_roots(REPO) for path in GUARD.source_files(REPO, relative)
+                  if GUARD.ENGINE_CREATE_RE.search(GUARD.release_text(path.read_text(encoding="utf-8")))]
+        self.assertEqual(starts, ["ChromiumShaarBackend.mm"])
+
     def test_forged_chooser_channel_fails_in_shipping_source(self):
         self.plant(
             "Sources/ArcusisBrowser/Planted.swift",

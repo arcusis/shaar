@@ -53,6 +53,9 @@ bool IsHostWindowActive(content::WebContents* contents);
 views::Widget* ShowDialog(views::WidgetDelegate* dialog,
                           content::WebContents* contents);
 
+// Shows a dialog that has a widget already, for example after Hide().
+void ShowOverPage(views::Widget* widget, content::WebContents* contents);
+
 // Keeps a shown sheet over the page after the sheet or the page resized.
 void PositionDialog(views::Widget* widget, content::WebContents* contents);
 

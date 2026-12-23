@@ -15,7 +15,7 @@ A `window.open` popup that names a size opens with a page of exactly that size. 
 - A sized popup opens with its sidebar hidden, because Chromium's popup has no tab strip. Below `compactTitlebarRowWidth` (600 points, narrower than any normal window) the titlebar row shows only the address, capture state and site controls, so the address stays readable. Neither the row nor the sidebar may widen the page.
 - The size of a popup below 760 by 520 is not saved, because Shaar does not restore windows that small.
 
-`scripts/test-popup-windows.py` proves this and [[Automatic_Picture_In_Picture]]'s document window on a real engine, in hidden windows. Popups from private windows still open as a tab, and account sign-in popups keep their own fixed size.
+`scripts/test-popup-windows.py` proves this and [[Automatic_Picture_In_Picture]]'s document window on a real engine, in hidden windows. Popups and new-window links from private windows open as a tab of the same window (patch 0201), and account sign-in popups keep their own fixed size.
 
 ## New-window links (#4113)
 
@@ -24,6 +24,8 @@ Shift-click on a link and Open Link in New Window reach Chromium's navigator as 
 - Patch `0202-shaar-new-window-links.patch` marks that request `engine_requested`, so it takes the same way as `chrome.windows.create`: `CreateEngineRequestedBrowser` asks the app for a "normal" window, which has the usual size and comes to the front. Without a user gesture or without a window from the app nothing opens and no page is loaded.
 - These clicks give the page no `window.opener`, as in Chromium. `FindOpenerContents` therefore also asks the tab strip which tab the link was in, and the new window opens in that tab's Space.
 - The window closes with its last page, like every window the engine requests, and Reopen Last Closed Window does not offer it.
+
+Open Link in Incognito Window in a regular window: if the profile has an open private window, Chromium opens a tab in it. If not, `DispositionForNavigation` stops the navigation and sends `openURLRequested` with the disposition `newPrivateWindow`. The app opens the window with `PrivateBrowserHost.openWindow(from:showing:)`, because setting up a private context is asynchronous. The page is then loaded like a typed address, so an `http` link asks first.
 
 Behind it, `LifecycleObserver::OnBrowserCreated` looks at every browser window Chromium makes. If it is of a kind the app keeps off the screen (tabbed or web app) and no Shaar window owns it, it is closed with its pages and one log line, without the address. It waits two tasks, because Chromium's asynchronous `CreateBrowserWindow` hands the window to its caller in a task posted after its creation. Popup windows, such as an extension's `chrome.identity` sign-in, undocked developer tools and floating documents do appear on screen and stay.
 
@@ -85,3 +87,4 @@ When a floating window closes while it has the keyboard, its owner gets it back,
 - A click on a website's notification uses the same call. Chromium asks macOS not to activate the app for it, so this is the only thing that brings Shaar forward. The guard therefore steps aside for five seconds after the notification delegate reports a click, and while Notification Center is in front.
 - A notification that stays until it is answered (`requireInteraction`) belongs to a helper process, whose delegate Shaar does not see. If it is clicked within five seconds after leaving Shaar and Notification Center does not become the front app, Shaar stays behind. The tab is chosen all the same.
 - A link from another app, the Dock and Back to Tab do not depend on this call. macOS activates Shaar for the first two, and `showRequestedTab` for the last.
+- For a private tab the engine sends `activationRequested` for every such call, because it cannot tell Back to Tab from `window.focus()`. The app selects the tab each time. It brings the private window and Shaar forward only while the user is using a floating window (`FloatingPageWindows.isInUse`): the click or key that the app is handling went to one, or one has the keyboard.

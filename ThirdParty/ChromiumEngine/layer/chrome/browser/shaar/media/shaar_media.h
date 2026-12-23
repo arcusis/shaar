@@ -28,6 +28,16 @@ MediaTrackerPtr CreateMediaTracker(
 void RetargetMediaTracker(MediaTracker* tracker,
                           content::WebContents* new_contents);
 
+// Mutes or unmutes a tab for the user. It counts until the user changes it;
+// without this reason Chromium takes a mute back with the next page.
+void SetTabMuted(content::WebContents* contents, bool muted);
+
+// A tab that is put to sleep gets new contents, which would be heard again. They
+// take the mute over with its reason, so that Chromium's sound setting of the
+// site still decides about its own mute when the tab wakes up.
+void CarryMuteOver(content::WebContents* old_contents,
+                   content::WebContents* new_contents);
+
 void BindRuntimeServices();
 std::u16string VolumeScriptForTesting(double value);
 std::u16string ElementActionScriptForTesting(uint32_t command, double value);

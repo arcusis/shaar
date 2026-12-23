@@ -30,6 +30,29 @@ struct FloatingPageWindowsTests {
       owners: { owners }, notifications: notifications, isAppActive: { false })
   }
 
+  private func event(
+    _ type: NSEvent.EventType, in window: NSWindow, at time: TimeInterval = 100
+  ) -> WindowEvent {
+    WindowEvent(type, in: window, at: time)
+  }
+
+  @Test func aClickInTheFloatingWindowCountsWhileItIsHandled() {
+    func isInUse(_ event: NSEvent?, at now: TimeInterval = 100.2) -> Bool {
+      FloatingPageWindows.isInUse(event: event, keyWindow: nil, now: now)
+    }
+    #expect(isInUse(event(.leftMouseUp, in: floating)))
+    #expect(isInUse(event(.keyDown, in: floating)))
+    #expect(!isInUse(event(.leftMouseUp, in: floating), at: 104))
+    #expect(!isInUse(event(.mouseMoved, in: floating)))
+    #expect(!isInUse(event(.leftMouseUp, in: first)))
+    #expect(!isInUse(nil))
+  }
+
+  @Test func theFloatingWindowWithTheKeyboardIsInUse() {
+    #expect(FloatingPageWindows.isInUse(event: nil, keyWindow: floating, now: 0))
+    #expect(!FloatingPageWindows.isInUse(event: nil, keyWindow: first, now: 0))
+  }
+
   @Test func ordinaryWindowsTakeTheirOwnCommands() {
     let pages = pages()
     #expect(pages.commandWindow(for: first) === first)
@@ -419,4 +442,22 @@ private final class NativeWidgetMacTestWindow: TestWindow {
     level = .floating
     collectionBehavior = .canJoinAllSpaces
   }
+}
+
+/// An event of a window that is not on screen.
+private final class WindowEvent: NSEvent, @unchecked Sendable {
+  private let kind: NSEvent.EventType
+  private let target: NSWindow
+  private let time: TimeInterval
+
+  init(_ kind: NSEvent.EventType, in target: NSWindow, at time: TimeInterval) {
+    (self.kind, self.target, self.time) = (kind, target, time)
+    super.init()
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override var type: NSEvent.EventType { kind }
+  override var window: NSWindow? { target }
+  override var timestamp: TimeInterval { time }
 }

@@ -13,6 +13,7 @@
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+#include "chrome/browser/renderer_preferences_util.h"
 #include "chrome/common/pref_names.h"
 #include "chrome/test/base/testing_profile.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
@@ -33,6 +34,8 @@
 #include "services/network/test/test_url_loader_factory.h"
 
 #include "testing/gtest/include/gtest/gtest.h"
+#include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
+#include "third_party/blink/public/mojom/peerconnection/webrtc_ip_handling_policy.mojom.h"
 
 namespace shaar {
 namespace {
@@ -447,6 +450,13 @@ TEST_F(PrivateSessionRegistryTest, WebRTCAndReferrerPrefsStayPrivate) {
             "disable_non_proxied_udp");
   EXPECT_TRUE(private_prefs->GetList(prefs::kWebRTCIPHandlingUrl).empty());
   EXPECT_TRUE(private_prefs->GetList(prefs::kWebRtcLocalIpsAllowedUrls).empty());
+  // What each of its pages gets, also after a crash and in a new window.
+  blink::RendererPreferences sent;
+  renderer_preferences_util::UpdateFromSystemSettings(&sent,
+                                                      session->otr.get());
+  EXPECT_EQ(sent.webrtc_ip_handling_policy,
+            blink::mojom::WebRtcIpHandlingPolicy::kDisableNonProxiedUdp);
+  EXPECT_TRUE(sent.webrtc_ip_handling_urls.empty());
   EXPECT_TRUE(profile.GetPrefs()->GetBoolean(prefs::kEnableReferrers));
   EXPECT_EQ(profile.GetPrefs()->GetString(prefs::kWebRTCIPHandlingPolicy),
             "default");

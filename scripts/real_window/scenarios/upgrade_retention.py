@@ -24,7 +24,7 @@ from scenarios.notifications import (alerts, allow_questions, banner, close_aler
                                      start_notification_center)
 from scenarios.permissions import (TITLES, allow_system_prompt, capture_devices, decision, save_system_state,
                                    worked)
-from scenarios.screen_sharing import PICKER, allow_screen_access
+from scenarios.screen_sharing import PICKER, allow_screen_access, choose_whole_screen
 from scenarios.session import find
 from scenarios.update import (KEYCHAIN_SERVICES, NEW_ARCHIVE, download, forget_keychain_item, read_info,
                               replaced_app, stop)
@@ -275,11 +275,8 @@ def verify_notification_delivery_after_upgrade(case: PromptCase) -> None:
     case.site.wait("upgrade-notify", "note-show", since=started, timeout=2)
 
 
-def share_screen(case: PromptCase, build: str) -> tuple[str | None, dict | None] | None:
-    """Shares the whole screen once and answers macOS. Returns its question and what the page received.
-
-    None when the picker lists no screen.
-    """
+def open_share_sheet(case: PromptCase, build: str) -> tuple[str, dict]:
+    """Opens the page that shares, and its sheet. The name of the page, and the sheet."""
     page = f"{build}-share"
     # Keep only one tab open so "Screen: Main Display" is not pushed below the picker sheet's scroll viewport.
     for _ in range(12):
@@ -289,12 +286,19 @@ def share_screen(case: PromptCase, build: str) -> tuple[str | None, dict | None]
         time.sleep(0.2)
     case.open(f"{case.site.origin}/sharing.html?name={page}", page)
     case.click_page(page, "share")
-    sheet = case.expect_sheet(f"{build}-share-picker", PICKER)
-    screen = next((item for item in texts(sheet) if item.startswith("Screen: ")), None)
-    if not screen:
+    return page, case.expect_sheet(f"{build}-share-picker", PICKER)
+
+
+def share_screen(case: PromptCase, build: str) -> tuple[str | None, dict | None] | None:
+    """Shares the whole screen once and answers macOS. Returns its question and what the page received.
+
+    None when the sheet offers no screen. 0.3.4 lists the screens itself, newer builds open the picker of macOS.
+    """
+    page, sheet = open_share_sheet(case, build)
+    started = choose_whole_screen(case, build, sheet)
+    if started is None:
         case.press("Cancel")
         return None
-    started = case.press(screen)
     question = allow_system_prompt(case, f"{build}-screen-macos", timeout=8)
     shared = case.site.wait(page, "shared", since=started, timeout=8)
     case.shoot(f"{build}-screen-shared")
@@ -311,19 +315,18 @@ def is_live(result: tuple[str | None, dict | None] | None) -> bool:
 
 def verify_screen_recording_after_upgrade(case: PromptCase, shared_before: bool, signatures: dict[str, str]) -> None:
     """Verifies screen sharing still lists and captures the screen on candidate without re-prompting."""
-    cross_sig = is_cross_signature_adhoc(signatures.get("v034", ""), signatures.get("candidate", ""))
-    result = share_screen(case, "candidate")
-    if result is None and cross_sig:
+    if is_cross_signature_adhoc(signatures.get("v034", ""), signatures.get("candidate", "")):
+        open_share_sheet(case, "candidate")
+        case.press("Cancel")
         for name in (SCREEN_LISTED, SCREEN_NOT_ASKED, SCREEN_LIVE):
             case.not_tested(name, CROSS_SIG_REASON)
         return
+    result = share_screen(case, "candidate")
     if not case.check(SCREEN_LISTED, result is not None):
         return
     macos_prompt, received = result
     if not shared_before:
         case.not_tested(SCREEN_NOT_ASKED, {"the screen was not shared on v0.3.4": macos_prompt})
-    elif macos_prompt is not None and cross_sig:
-        case.not_tested(SCREEN_NOT_ASKED, f"{CROSS_SIG_REASON} (observed: {macos_prompt})")
     else:
         case.check(SCREEN_NOT_ASKED, macos_prompt is None, macos_prompt)
     case.check(SCREEN_LIVE, is_live(result), received)

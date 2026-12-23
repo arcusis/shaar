@@ -305,6 +305,32 @@ struct WindowCloseQuestionTests {
     #expect(!fixture.runtime.replies.contains(false))
     #expect(Set(fixture.runtime.ended) == Set(fixture.tabs))
   }
+
+  /// The engine deletes no profile that still has a page or a window.
+  @Test func aMiniWindowDoesNotStopTheDeletionOfItsProfile() async throws {
+    let fixture = try await Fixture(pages: 1)
+    defer { fixture.cleanUp() }
+    fixture.host.perform(.newMiniWindow)
+    let mini = try #require(fixture.host.miniWindows.values.first)
+    mini.store.perform(.open(URL(string: "https://mini.example/")!))
+    let page = try #require(mini.store.session.selectedPage?.tab.id)
+    #expect(await fixture.reaches { fixture.runtime.tabWindows[page.uuidString] != nil })
+    fixture.runtime.asking = [page]
+    let settings = try #require(fixture.host.settingsController?.state)
+    let other = try #require(settings.profiles.first { $0.id != mini.profileID })
+    let deletion = Task {
+      try await settings.deleteProfile(mini.profileID, movingSpacesTo: other.id)
+    }
+    #expect(await fixture.reaches { fixture.runtime.closedWindows == [mini.engine.windowID] })
+    #expect(fixture.runtime.deletedProfiles.isEmpty)
+    fixture.runtime.onWindowClosed?(mini.engine.windowID, false)
+    try await deletion.value
+    #expect(fixture.runtime.deletedProfiles == [mini.profileID.uuidString])
+    #expect(fixture.runtime.pagesAtClose == 0)
+    #expect(fixture.host.miniWindows.isEmpty)
+    #expect(mini.store.leaveQuestions.isEmpty)
+    #expect(!settings.profiles.contains { $0.id == mini.profileID })
+  }
 }
 
 @MainActor
@@ -415,6 +441,7 @@ private final class AskingRuntime: ARCShaarRuntime, @unchecked Sendable {
   var pagesAtClose: Int?
   var replies: [Bool] = []
   var reportsProcessEnd = false
+  var deletedProfiles: [String] = []
   /// Pages that were told to end, once for each time.
   var told: [UUID] = []
   nonisolated(unsafe) var isQuittingNow = false
@@ -422,6 +449,18 @@ private final class AskingRuntime: ARCShaarRuntime, @unchecked Sendable {
 
   override var isQuitting: Bool { isQuittingNow }
   override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
+    completion(nil)
+  }
+  override func profileDataDirectory(forProfileID profileID: String) -> URL? {
+    FileManager.default.temporaryDirectory.appending(path: "window-close-profile-\(profileID)")
+  }
+  @MainActor override func deleteEngineProfileID(
+    _ profileID: String, completion: @escaping @MainActor (Error?) -> Void
+  ) {
+    guard !tabProfiles.values.contains(profileID) else {
+      return completion(CocoaError(.featureUnsupported))
+    }
+    deletedProfiles.append(profileID)
     completion(nil)
   }
   override func createWindowID(_ windowID: String) throws {

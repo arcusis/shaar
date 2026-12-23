@@ -9,7 +9,9 @@ struct SidebarNewTabButton: View {
   let drafts: SidebarFolderDrafts
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
+  @Environment(\.sidebarPointer) private var pointer
   @State private var isHovered = false
+  @State private var hoverID = UUID()
 
   var body: some View {
     Button {
@@ -35,7 +37,14 @@ struct SidebarNewTabButton: View {
       )
     }
     .accessibilityLabel(ShellL10n.string("New tab"))
-    .onHover { isHovered = $0 }
+    .onHover { inside in
+      isHovered = inside
+      if inside {
+        pointer?.enter(hoverID) { [isHovered = $isHovered] in isHovered.wrappedValue = false }
+      } else {
+        pointer?.leave(hoverID)
+      }
+    }
     .animation(
       accessibilityOverrides.reduceMotionEnabled(systemSetting: reduceMotion)
         ? nil : .easeOut(duration: 0.12), value: isHovered

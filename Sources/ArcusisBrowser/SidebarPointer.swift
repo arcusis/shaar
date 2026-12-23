@@ -4,7 +4,7 @@
 
 import SwiftUI
 
-/// Which row the pointer is on. macOS does not always say that it left a row, for example when the
+/// Which row the pointer is on, or the New tab button. macOS does not always say that it left a row, for example when the
 /// list moves away under it, so the next row ends the one before. Only these two are drawn again.
 @MainActor
 final class SidebarPointer {

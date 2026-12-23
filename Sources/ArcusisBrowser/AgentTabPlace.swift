@@ -1,0 +1,106 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#if !SHAAR_APPSTORE
+  import BrowserCore
+  import Foundation
+  import ShaarAgentProtocol
+
+  /// Where a tab is.
+  @MainActor
+  struct AgentTabPlace {
+    let context: NativeBrowserContext
+    let tab: BrowserTab
+    let profileID: UUID
+    /// None for a favorite. It belongs to a profile, not to a space.
+    let space: BrowserSpace?
+
+    var hasCrashed: Bool { context.store.rendererFailures[tab.id] != nil }
+
+    var target: AgentEngineTarget {
+      AgentEngineTarget(
+        tabID: tab.id.uuidString, profileID: profileID.uuidString, windowID: context.nativeID)
+    }
+  }
+
+  // Finds what an agent names. Only ordinary windows are looked at.
+  extension AgentTabs {
+    func openBrowser() throws -> NativeBrowserHost {
+      guard let browser, !browser.events.runtime.isQuitting else {
+        throw AgentError(.notRunning, "Shaar is closing.")
+      }
+      return browser
+    }
+
+    func openWindows() throws -> [NativeBrowserContext] {
+      let browser = try openBrowser()
+      return browser.workspace.workspace.windows.compactMap { browser.contexts[$0.id] }
+        .filter { !$0.engine.isClosed }
+    }
+
+    /// The window the user works in, or worked in last.
+    func frontWindow() throws -> NativeBrowserContext? {
+      let browser = try openBrowser()
+      let last = browser.workspace.workspace.focusedWindowID.flatMap { browser.contexts[$0] }
+      return try browser.activeContext ?? last ?? openWindows().first
+    }
+
+    func window(_ id: String) throws -> NativeBrowserContext {
+      guard let window = try openWindows().first(where: { $0.id == UUID(uuidString: id) }) else {
+        throw AgentError(.windowNotFound, "There is no such window. See shaar window list.")
+      }
+      return window
+    }
+
+    func profile(_ name: String) throws -> BrowserProfile {
+      let profiles = try openBrowser().workspace.workspace.catalog.profiles
+      return try only(
+        profiles, named: name, id: \.id, name: \.name, orElse: .profileNotFound,
+        "a profile. See shaar profiles")
+    }
+
+    func space(_ name: String, in spaces: [BrowserSpace]) throws -> BrowserSpace {
+      try only(
+        spaces, named: name, id: \.id, name: \.name, orElse: .invalidArgument,
+        "a space of this profile. See shaar profiles")
+    }
+
+    /// An id fits one thing. A name may fit several, and then only the id says which.
+    private func only<Item>(
+      _ items: [Item], named name: String, id: (Item) -> UUID, name itsName: (Item) -> String,
+      orElse code: AgentErrorCode, _ what: String
+    ) throws -> Item {
+      if let item = items.first(where: { id($0) == UUID(uuidString: name) }) { return item }
+      let named = items.filter { itsName($0).localizedCaseInsensitiveCompare(name) == .orderedSame }
+      guard let item = named.first else {
+        throw AgentError(code, "\(name) is not \(what).")
+      }
+      guard named.count == 1 else {
+        throw AgentError(.invalidArgument, "Several are called \(name). Use the id.")
+      }
+      return item
+    }
+
+    func place(of tab: String?) throws -> AgentTabPlace {
+      guard let id = tab.flatMap(UUID.init(uuidString:)) else { throw Self.noSuchTab }
+      return try place(of: id)
+    }
+
+    func place(of id: UUID) throws -> AgentTabPlace {
+      for context in try openWindows() {
+        let session = context.store.session
+        guard let tab = session.page(forTabID: id)?.tab,
+          let profileID = session.profileID(forTabID: id)
+        else { continue }
+        let space = session.spaces.first { $0.tabs.contains { $0.id == id } }
+        return AgentTabPlace(context: context, tab: tab, profileID: profileID, space: space)
+      }
+      throw Self.noSuchTab
+    }
+
+    private static var noSuchTab: AgentError {
+      AgentError(.tabNotFound, "There is no such tab. See shaar tab list.")
+    }
+  }
+#endif

@@ -93,6 +93,8 @@ final class BrowserEngine: PageKeyboard {
   /// Profiles being deleted must stay quiescent while Chromium tears down their data.
   @ObservationIgnored private var deletingProfiles: Set<UUID> = []
   @ObservationIgnored var liveTabs: Set<UUID> = []
+  /// Tabs that need their page although nobody has shown them yet.
+  @ObservationIgnored private var tabsToOpenBehind: Set<UUID> = []
   /// Tabs whose close call is on the stack.
   @ObservationIgnored private var closesInFlight: Set<UUID> = []
   /// Tabs being closed after Chromium navigated them to its internal New Tab page
@@ -246,6 +248,14 @@ final class BrowserEngine: PageKeyboard {
       tabsClosingChromiumNewTab.remove(page.tab.id)
     }
     return navigated
+  }
+
+  /// Gives a tab its page without showing it.
+  func openBehind(_ id: UUID) {
+    guard !liveTabs.contains(id) else { return }
+    failedTabs.remove(id)
+    tabsToOpenBehind.insert(id)
+    reconcile()
   }
 
   @discardableResult
@@ -1380,7 +1390,7 @@ final class BrowserEngine: PageKeyboard {
               || store.selectedSplit?.tabIDs.contains(tab.id) == true),
           isLive: liveTabs.contains(tab.id),
           lazy: lazyPinnedTabs,
-          keepAlive: tab.keepAlive)
+          keepAlive: tab.keepAlive || tabsToOpenBehind.contains(tab.id))
         guard decision == .materialize else { continue }
         if !openAndBindTab(
           tab, profileID: space.profileID,
@@ -1403,7 +1413,7 @@ final class BrowserEngine: PageKeyboard {
         isSelected: session.selectedSpace.selectedFavoriteID == favorite.id,
         isLive: liveTabs.contains(page.tab.id),
         lazy: lazyPinnedTabs,
-        keepAlive: page.tab.keepAlive)
+        keepAlive: page.tab.keepAlive || tabsToOpenBehind.contains(page.tab.id))
       guard decision == .materialize else { continue }
       if !openAndBindTab(
         page.tab, profileID: favorite.profileID,
@@ -1489,6 +1499,7 @@ final class BrowserEngine: PageKeyboard {
   private func openAndBindTab(
     _ tab: BrowserTab, profileID: UUID, duplicateWindowNotice: String
   ) -> Bool {
+    tabsToOpenBehind.remove(tab.id)
     guard events.router.bindTab(tab.id.uuidString, windowID: windowID) else {
       failedTabs.insert(tab.id)
       setTabNotice(duplicateWindowNotice, for: tab.id)

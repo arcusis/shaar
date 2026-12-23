@@ -9,9 +9,6 @@
   /// The tabs and windows of Shaar, as agents use them.
   @MainActor
   protocol AgentTabAccess: AnyObject {
-    /// Called with a tab before anything is done in it.
-    var willUse: (AgentEngineTarget) async -> Void { get set }
-
     /// Does everything that is about tabs, windows and profiles, and not about a page.
     func answer(_ request: AgentRequest) async throws -> JSONValue
 
@@ -24,7 +21,7 @@
     /// each other.
     func use(
       _ tab: String, by agent: String?,
-      _ work: @MainActor (AgentEngineTarget) async throws -> JSONValue
+      _ work: @escaping @MainActor (AgentEngineTarget) async throws -> JSONValue
     ) async throws -> JSONValue
   }
 

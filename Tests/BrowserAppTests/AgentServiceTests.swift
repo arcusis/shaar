@@ -11,7 +11,6 @@
 
   @MainActor
   final class FakeAgentTabs: AgentTabAccess {
-    var willUse: (AgentEngineTarget) async -> Void = { _ in }
     static let target = AgentEngineTarget(tabID: "t", profileID: "p", windowID: "w")
 
     func answer(_ request: AgentRequest) async throws -> JSONValue { "tabs" }
@@ -23,7 +22,7 @@
 
     func use(
       _ tab: String, by agent: String?,
-      _ work: @MainActor (AgentEngineTarget) async throws -> JSONValue
+      _ work: @escaping @MainActor (AgentEngineTarget) async throws -> JSONValue
     ) async throws -> JSONValue {
       ["turn": try await work(target(of: tab, for: agent))]
     }

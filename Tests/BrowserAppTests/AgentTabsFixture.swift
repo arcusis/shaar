@@ -1,0 +1,208 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#if !SHAAR_APPSTORE
+  import AppKit
+  import BrowserCore
+  import ChromiumBridge
+  import Foundation
+  import ShaarAgentProtocol
+  import Testing
+
+  @testable import ArcusisBrowser
+
+  /// A hidden host with one window and two tabs. Only the first one was shown.
+  @MainActor
+  final class AgentTabsFixture {
+    let runtime = AgentTabsRuntime()
+    let engine = RecordingAgentEngine()
+    let host: NativeBrowserHost
+    let tabs: AgentTabs
+    let store: BrowserStore
+    let front: UUID
+    let behind: UUID
+    var inUse: AgentTabUse { tabs.inUse }
+    private let root = FileManager.default.temporaryDirectory.appending(path: "agent-\(UUID())")
+
+    var profile: BrowserProfile { host.workspace.workspace.catalog.profiles[0] }
+    var space: BrowserSpace { store.session.selectedSpace }
+    var selected: UUID? { store.session.selectedPage?.tab.id }
+
+    init() throws {
+      try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+      var session = BrowserSession.fresh()
+      let shown = session.open(URL(string: "https://front.example")!)
+      let hidden = session.open(URL(string: "https://behind.example")!, foreground: false)
+      front = try #require(shown)
+      behind = try #require(hidden)
+      let workspace = try BrowserWorkspaceStore(
+        file: WorkspaceFile(
+          url: root.appending(path: "workspace.json"),
+          legacySessionURL: root.appending(path: "session.json")),
+        initialSession: session)
+      host = NativeBrowserHost(
+        events: BrowserRuntimeEvents(runtime: runtime), workspace: workspace,
+        presentation: .hiddenProbe, usesPrimaryWindow: false, keyWindow: { nil })
+      try host.restore()
+      store = try #require(host.contexts.values.first).store
+      tabs = AgentTabs(browser: host, engine: engine, inUse: .shared)
+    }
+
+    func ask(_ method: AgentMethod, _ params: [String: JSONValue] = [:]) async throws -> JSONValue {
+      try await tabs.answer(AgentRequest(method, params))
+    }
+
+    func use(
+      _ tab: UUID, by agent: String? = nil,
+      _ work: @escaping @MainActor (AgentEngineTarget) async throws -> JSONValue = { _ in .null }
+    ) async throws -> JSONValue {
+      try await tabs.use(tab.uuidString, by: agent, work)
+    }
+
+    func id(_ tab: UUID) -> JSONValue { .string(tab.uuidString) }
+
+    func showDialog(_ kind: String, _ message: String, in tab: UUID) {
+      runtime.onJavaScriptDialogRequest?([
+        "id": "d1", "profileID": profile.id.uuidString, "tabID": tab.uuidString,
+        "windowID": runtime.windowID(forTabID: tab.uuidString) ?? "",
+        "pageURL": "https://behind.example", "origin": "https://behind.example",
+        "dialogType": kind, "message": message, "defaultPrompt": "",
+      ])
+    }
+
+    func cleanUp() {
+      inUse.endAll()
+      host.detach()
+      for window in runtime.windows.values { window.close() }
+      try? FileManager.default.removeItem(at: root)
+    }
+  }
+
+  @MainActor
+  final class RecordingAgentEngine: AgentEngine {
+    private(set) var commands: [AgentEngineCommand] = []
+
+    func call(
+      _ command: AgentEngineCommand, _ params: [String: Any], in target: AgentEngineTarget
+    ) async throws -> [String: Any] {
+      commands.append(command)
+      return [:]
+    }
+  }
+
+  /// Loads every page at once and shows no window.
+  final class AgentTabsRuntime: ARCShaarRuntime, @unchecked Sendable {
+    struct Answer: Equatable {
+      let id: String
+      let isAccepted: Bool
+      let input: String?
+    }
+
+    var windows: [String: NSWindow] = [:]
+    var views: [String: NSView] = [:]
+    var opened: [String] = []
+    var activated: [String] = []
+    var woken: [String] = []
+    var answers: [Answer] = []
+    var finishesLoading = true
+    private var owners: [String: (window: String, profile: String)] = [:]
+
+    override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
+      completion(nil)
+    }
+
+    override func submitExtensionsOperation(
+      _ operation: UInt32, profileID: String, argumentsJSON: Data,
+      completion: @escaping (Data?, Int) -> Void
+    ) {
+      completion(Data(#"{"schemaVersion":1,"extensions":[]}"#.utf8), 0)
+    }
+
+    override func openTabID(
+      _ tabID: String, profileID: String, windowID: String, url: String
+    ) throws {
+      opened.append(tabID)
+      owners[tabID] = (windowID, profileID)
+      MainActor.assumeIsolated { views[tabID] = NSView() }
+      load(url, in: tabID)
+    }
+
+    override func navigateTabID(
+      _ tabID: String, profileID: String, windowID: String, url: String
+    ) -> Bool {
+      load(url, in: tabID)
+      return true
+    }
+
+    private func load(_ url: String, in tab: String) {
+      let isLoaded = finishesLoading
+      DispatchQueue.main.async { [self] in
+        onTabChanged?(tab, url, "Page", true, false, false)
+        if isLoaded { onTabChanged?(tab, url, "Page", false, false, false) }
+      }
+    }
+
+    override func closeTabID(_ tabID: String) {
+      guard let window = owners.removeValue(forKey: tabID)?.window else { return }
+      onTabClosed?(tabID, window)
+    }
+
+    override func activateTabID(_ tabID: String) { activated.append(tabID) }
+    override func view(forTabID tabID: String) -> NSView? { views[tabID] }
+    override func windowID(forTabID tabID: String) -> String? { owners[tabID]?.window }
+    override func profileID(forTabID tabID: String) -> String? { owners[tabID]?.profile }
+
+    override func wakeTabID(
+      _ tabID: String, completion: @escaping @MainActor @Sendable (Bool) -> Void
+    ) {
+      woken.append(tabID)
+      completion(true)
+    }
+
+    override func resolveJavaScriptDialogRequestID(
+      _ requestID: String, accepted: Bool, input: String?
+    ) {
+      answers.append(Answer(id: requestID, isAccepted: accepted, input: input))
+    }
+
+    override func isWindowOpenID(_ windowID: String) -> Bool { windows[windowID] != nil }
+
+    override func createWindowID(_ windowID: String) throws {
+      MainActor.assumeIsolated {
+        let window = NSWindow(
+          contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720),
+          styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        windows[windowID] = window
+      }
+    }
+
+    override func createPrivateContextID(
+      _ contextID: String, sourceProfileID: String,
+      completion: @escaping @MainActor @Sendable (Bool, Error?) -> Void
+    ) {
+      MainActor.assumeIsolated { completion(true, nil) }
+    }
+
+    override func createPrivateWindowID(
+      _ windowID: String, contextID: String, tabID: String, url: String
+    ) throws {
+      try createWindowID(windowID)
+    }
+
+    override func window(forPrivateWindowID windowID: String, contextID: String) -> NSWindow? {
+      windows[windowID]
+    }
+
+    override func hostView(forPrivateWindowID windowID: String, contextID: String) -> NSView? {
+      hostView(forWindowID: windowID)
+    }
+
+    override func window(forID windowID: String) -> NSWindow? { windows[windowID] }
+
+    override func hostView(forWindowID windowID: String) -> NSView? {
+      MainActor.assumeIsolated { windows[windowID]?.contentView }
+    }
+  }
+#endif

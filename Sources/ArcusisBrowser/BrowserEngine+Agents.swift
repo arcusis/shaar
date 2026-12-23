@@ -51,5 +51,26 @@ extension BrowserEngine {
       else { return }
       AgentTabUse.shared.dialogIsShown(in: tab)
     }
+
+    /// A page that no window has shown yet has no size, so nothing on it has a place.
+    private func giveSize(to tab: UUID) {
+      guard let page = pageView(for: tab), page.superview == nil, page.frame.isEmpty else { return }
+      let shown = store?.session.selectedPage.flatMap { pageView(for: $0.tab.id) }
+      let window = runtime.window(forID: windowID)?.contentView
+      let sizes = [shown?.frame.size, window?.frame.size].compactMap { $0 }
+      if let size = sizes.first(where: { $0.width > 0 && $0.height > 0 }) {
+        page.setFrameSize(size)
+      }
+    }
+
+    /// Wakes a page and leaves it where it is.
+    func wakeBehind(_ tab: UUID) async {
+      giveSize(to: tab)
+      guard store?.visiblePageIDs.contains(tab) == false else { return }
+      let accepted = await withCheckedContinuation { continuation in
+        runtime.wakeTabID(tab.uuidString) { continuation.resume(returning: $0) }
+      }
+      store?.resolveWake(tab, accepted: accepted)
+    }
   #endif
 }

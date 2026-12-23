@@ -11,10 +11,9 @@
       let runtime = browser.events.runtime
       guard runtime.automationSupported else { return }
       let engine = ChromiumAgentEngine(runtime: runtime)
-      let tabs = AgentTabs(browser: browser)
+      let tabs = AgentTabs(browser: browser, engine: engine)
       let texts = AgentLongTexts()
       let tools = AgentPageTools(engine: engine, runtime: runtime, texts: texts)
-      tabs.willUse = { [weak tools] in await tools?.watch($0) }
       let page = AgentPages(engine: engine, texts: texts)
       start(AgentService(tabs: tabs, page: page, tools: tools, texts: texts))
     }

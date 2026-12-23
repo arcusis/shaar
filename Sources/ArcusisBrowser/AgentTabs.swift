@@ -3,30 +3,96 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import BrowserCore
   import Foundation
   import ShaarAgentProtocol
 
-  /// Profiles, windows, tabs, dialogs and downloads for agents.
+  /// Profiles, windows, tabs, dialogs and downloads for agents. Private windows are not here, and
+  /// their tabs are as unknown as any wrong id.
   @MainActor
   final class AgentTabs: AgentTabAccess {
-    var willUse: (AgentEngineTarget) async -> Void = { _ in }
-    private weak var browser: NativeBrowserHost?
+    weak var browser: NativeBrowserHost?
+    let inUse: AgentTabUse
+    private let engine: any AgentEngine
 
-    init(browser: NativeBrowserHost) { self.browser = browser }
+    init(browser: NativeBrowserHost, engine: any AgentEngine, inUse: AgentTabUse = .shared) {
+      self.browser = browser
+      self.engine = engine
+      self.inUse = inUse
+    }
 
     func answer(_ request: AgentRequest) async throws -> JSONValue {
-      throw AgentError(.unsupported, "This is not built yet.")
+      switch request.method {
+      case .profiles: try profiles()
+      case .windowList: try windows(request)
+      case .tabList: try tabs(request)
+      case .downloads: try downloads(request)
+      default: throw AgentError(.unsupported, "This is not about tabs.")
+      }
     }
 
     func target(of tab: String, for agent: String?) async throws -> AgentEngineTarget {
-      throw AgentError(.unsupported, "This is not built yet.")
+      let id = try place(of: tab).tab.id
+      try inUse.check(id)
+      inUse.mark(id, by: agent)
+      let target = try await loadedPage(id)
+      // Who only waits or reads notes can do so on any page.
+      try? await actAsInFront(target)
+      return target
     }
 
     func use(
       _ tab: String, by agent: String?,
-      _ work: @MainActor (AgentEngineTarget) async throws -> JSONValue
+      _ work: @escaping @MainActor (AgentEngineTarget) async throws -> JSONValue
     ) async throws -> JSONValue {
-      throw AgentError(.unsupported, "This is not built yet.")
+      try await turn(in: place(of: tab).tab.id, by: agent) { [self] id in
+        let target = try await loadedPage(id)
+        try await actAsInFront(target)
+        return try await work(target)
+      }
+    }
+
+    /// Waits until everybody who came earlier is done in this tab.
+    func turn(
+      in tab: UUID, by agent: String?,
+      _ work: @escaping @MainActor (UUID) async throws -> JSONValue
+    ) async throws -> JSONValue {
+      try await inUse.run(in: tab, by: agent) { try await work(tab) }
+    }
+
+    private func actAsInFront(_ target: AgentEngineTarget) async throws {
+      _ = try await engine.call(.actAsInFront, ["enabled": true], in: target)
+    }
+  }
+
+  // From a tab to its page.
+  extension AgentTabs {
+    /// The page of a tab once there is something to work with.
+    private func loadedPage(_ id: UUID) async throws -> AgentEngineTarget {
+      let place = try await wake(id)
+      let page = place.context.engine
+      // A page that loads for long can be worked with, as far as it is there.
+      _ = try await AgentPatience.wait(.seconds(15)) {
+        place.hasCrashed || page.pages[id].map { !$0.loading } == true
+      }
+      guard !place.hasCrashed else {
+        throw AgentError(.pageError, "This page has crashed. Reload it with shaar reload.")
+      }
+      return place.target
+    }
+
+    /// Gives a tab its page without showing it: a tab that was never shown has none yet, and one
+    /// that sleeps lost it.
+    func wake(_ id: UUID) async throws -> AgentTabPlace {
+      let place = try place(of: id)
+      let engine = place.context.engine
+      if !engine.liveTabs.contains(id) {
+        engine.openBehind(id)
+        guard try await AgentPatience.wait(.seconds(15), until: { engine.liveTabs.contains(id) })
+        else { throw AgentError(.pageError, "The page of this tab could not be opened.") }
+      }
+      await engine.wakeBehind(id)
+      return place
     }
   }
 #endif

@@ -4,6 +4,7 @@
 
 """How the size of a page is compared with its pane, without an app."""
 
+import itertools
 import json
 from pathlib import Path
 import sys
@@ -106,6 +107,17 @@ class PaneSizesTests(unittest.TestCase):
         self.assertEqual(checks[0][1][0]["pane-one"], {"page": [1024, 677], "pane": [398, 594]})
         self.assertEqual(window.changes, 2 * pane_sizes.CHANGES)
         self.assertEqual(self.case.look.call_count, 2)
+
+    def test_the_keyboard_may_come_late_but_has_to_come(self):
+        for late, found in ((3, "pane-two"), (10 ** 9, None)):
+            window, looks = FakeWindow(self.case), itertools.count()
+            self.case.site.state.side_effect = lambda page: {"focused": next(looks) >= late and page == window.used}
+            with self.subTest(late=late), mock.patch.object(pane_sizes, "FOCUS_SECONDS", 0.3), \
+                    mock.patch("builtins.print"):
+                if found:
+                    self.assertEqual(pane_sizes.in_use(self.case), found)
+                else:
+                    self.assertRaisesRegex(BrowserError, "No page has the keyboard", pane_sizes.in_use, self.case)
 
     def test_control_tab_that_stays_in_its_pane_shows_nothing(self):
         window = FakeWindow(self.case)

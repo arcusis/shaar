@@ -14,7 +14,7 @@ from collections.abc import Callable
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, walk
+from desktop import center, wait_until, walk
 from evidence import Evidence
 from scenarios.command_panel_clicks import PANES, PRESS_PAGE, open_split_view
 from steps import Case, run_cases, with_new_profile
@@ -22,6 +22,7 @@ from steps import Case, run_cases, with_new_profile
 
 CHANGES, MOVES, CLOSINGS = 40, 10, 5
 DIVIDER_STEP = 60
+FOCUS_SECONDS = 5
 
 
 def panes_on_screen(tree: dict) -> dict[str, dict]:
@@ -78,10 +79,21 @@ def size_rounds(case: Case, what: str, count: int, change: Callable[[int], tuple
     case.check(f"every page is as large as its pane {what}, {count} times", not wrong, wrong)
 
 
+def focused_page(case: Case) -> str | None:
+    return next((page for page in PANES if case.site.state(page)["focused"]), None)
+
+
 def in_use(case: Case) -> str:
-    page = next((page for page in PANES if case.site.state(page)["focused"]), None)
+    """The page that has the keyboard. The log says so when it has to be waited for."""
+    started = time.monotonic()
+    if page := focused_page(case):
+        return page
+    page = wait_until(lambda: focused_page(case), FOCUS_SECONDS)
+    print(f"MEASURED {case.name}: no page had the keyboard, and {time.monotonic() - started:.1f} seconds later "
+          f"{page or 'none'} had it", flush=True)
     if not page:
-        raise BrowserError("No page has the keyboard")
+        case.look("no-page-has-the-keyboard")
+        raise BrowserError(f"No page has the keyboard {FOCUS_SECONDS} seconds after the last step")
     return page
 
 

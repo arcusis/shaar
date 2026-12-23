@@ -18,11 +18,11 @@
     private let texts = AgentLongTexts(partLength: 40)
 
     private func tools(
-      idleTime: Duration = .seconds(300), patience: Duration = .seconds(20)
+      patience: Duration = .seconds(20), pause: Duration = .seconds(5)
     ) -> AgentPageTools {
       AgentPageTools(
         engine: ChromiumAgentEngine(runtime: runtime), runtime: runtime, texts: texts,
-        idleTime: idleTime, patience: patience)
+        patience: patience, pause: pause)
     }
 
     private func record(_ target: AgentEngineTarget, with tools: AgentPageTools) async throws {
@@ -257,10 +257,12 @@
     // MARK: Recording
 
     @Test func recordingEndsWhenNobodyUsesTheTabAndCanBeginAgain() async throws {
-      let tools = tools(idleTime: .seconds(1))
+      let tools = tools(pause: .milliseconds(20))
       try await record(Self.first, with: tools)
       runtime.log("before", in: "A")
+      tools.idleTime = .zero
       try await waitUntil { runtime.closed == [1] }
+      tools.idleTime = .seconds(300)
       runtime.log("nobody listens", in: "A")
 
       runtime.held = ["before", "nobody listens"]
@@ -305,7 +307,7 @@
     }
 
     @Test func aSlowScriptDoesNotEndTheRecording() async throws {
-      let tools = tools(idleTime: .seconds(2), patience: .milliseconds(150))
+      let tools = tools(patience: .milliseconds(150), pause: .milliseconds(200))
       try await record(Self.first, with: tools)
       runtime.log("before", in: "A")
       runtime.scriptTime = .milliseconds(1_200)
@@ -340,7 +342,7 @@
     }
 
     @Test func aPageThatStopsLaterIsLetGoWithoutACommand() async throws {
-      let tools = tools(idleTime: .seconds(4), patience: .milliseconds(300))
+      let tools = tools(patience: .milliseconds(300), pause: .milliseconds(200))
       try await record(Self.first, with: tools)
       runtime.standsStill = true
       try await waitUntil { runtime.closed == [1] }

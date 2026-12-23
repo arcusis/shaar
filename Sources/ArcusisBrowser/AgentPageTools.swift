@@ -22,8 +22,11 @@
     private let texts: AgentLongTexts
     private let engine: any AgentEngine
     private let runtime: ARCChromiumRuntime
-    private let idleTime: Duration
+    /// How long a recording goes on after its last use.
+    var idleTime: Duration
     private let patience: Duration
+    /// The time between two looks at a page that is recorded.
+    private let pause: Duration
     private var recorders: [String: AgentPageRecorder] = [:]
     /// The last number of each tab whose recording ended. The next one goes on from there.
     private var lastNumbers: [String: Int] = [:]
@@ -35,13 +38,15 @@
 
     init(
       engine: any AgentEngine, runtime: ARCChromiumRuntime, texts: AgentLongTexts,
-      idleTime: Duration = .seconds(300), patience: Duration = .seconds(3)
+      idleTime: Duration = .seconds(300), patience: Duration = .seconds(3),
+      pause: Duration = .seconds(5)
     ) {
       self.engine = engine
       self.runtime = runtime
       self.texts = texts
       self.idleTime = idleTime
       self.patience = patience
+      self.pause = pause
       runtime.onDevToolsPanelEvent = { [weak self] tab, _, _, payload, _ in
         self?.recorders[tab]?.receive(payload)
       }
@@ -99,9 +104,9 @@
     /// Ends the recording when nobody asks any more, or when the page stands still: it is a tab of
     /// the user.
     private func watch(_ recorder: AgentPageRecorder, in tab: String) {
-      Task { [weak self, idleTime] in
+      Task { [weak self, pause] in
         while true {
-          try? await Task.sleep(for: min(.seconds(5), idleTime / 4))
+          try? await Task.sleep(for: pause)
           guard let self, isRecording(tab, recorder) else { return }
           if recorder.lastUse + idleTime <= .now { return end(recorder, in: tab) }
           await endIfStandingStill(recorder, in: tab)

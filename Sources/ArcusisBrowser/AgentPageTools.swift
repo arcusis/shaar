@@ -28,8 +28,8 @@
     /// The time between two looks at a page that is recorded.
     private let pause: Duration
     private var recorders: [String: AgentPageRecorder] = [:]
-    /// The last number of each tab whose recording ended. The next one goes on from there.
-    private var lastNumbers: [String: Int] = [:]
+    /// Where the recording of each tab ended.
+    private var lastNumbers: [String: AgentPageRecord.Numbers] = [:]
     /// The tabs whose last recording ended because the page did not run any more.
     private var stoodStill: Set<String> = []
     /// How many scripts of agents run in each tab. The engine takes one script after the other in a
@@ -122,7 +122,7 @@
     private func end(_ recorder: AgentPageRecorder, in tab: String) {
       guard isRecording(tab, recorder) else { return }
       recorders[tab] = nil
-      lastNumbers[tab] = recorder.record.lastNumber
+      lastNumbers[tab] = recorder.record.numbers
       recorder.stop()
     }
 
@@ -235,7 +235,8 @@
       throw AgentError(
         .pageError,
         "There is no content. It is only kept for finished requests of the page that is open now, "
-          + "up to 1 MB.")
+          + "up to 1 MB, and not for a page whose server forbids it (no-store). See such a page "
+          + "with eval.")
     }
 
     // MARK: Answers

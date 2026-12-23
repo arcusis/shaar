@@ -20,13 +20,13 @@
     private(set) var lastUse = ContinuousClock.now
 
     init(
-      runtime: ARCChromiumRuntime, target: AgentEngineTarget, after lastNumber: Int?,
-      patience: Duration
+      runtime: ARCChromiumRuntime, target: AgentEngineTarget,
+      after earlier: AgentPageRecord.Numbers?, patience: Duration
     ) {
       self.runtime = runtime
       self.target = target
       self.patience = patience
-      record = AgentPageRecord(after: lastNumber)
+      record = AgentPageRecord(after: earlier)
     }
 
     /// Also right while it records: the engine ends a recording when the tab moves to another

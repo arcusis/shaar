@@ -156,11 +156,14 @@
     }
 
     @Test func numbersGoOnFromAnEarlierRecord() throws {
-      var record = AgentPageRecord(after: 40)
-      record.begin(1)
+      var record = AgentPageRecord(after: AgentPageRecord.Numbers(last: 40, message: 7))
+      record.add(try Self.event(1, #"{"text":"old"}"#))
       record.caughtUp()
       record.add(try Self.event(1, #"{"text":"a"}"#))
       #expect(Self.messages(record, after: 40).rows.map(\.number) == [42])
+      // Whoever read the last message and none of the requests after it does not get it again.
+      #expect(Self.messages(record, after: 7).rows.map(\.text) == ["a"])
+      #expect(record.isIncomplete(after: 7))
     }
   }
 #endif

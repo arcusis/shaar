@@ -43,6 +43,9 @@ class AgentHandler(Handler):
             self.end_headers()
         elif path == "/agent-arrived":
             self.respond(b"arrived")
+        elif path == "/agent.html":
+            # The engine only has the content of a page that its server lets it keep.
+            self.respond((PAGES / "agent.html").read_bytes(), "text/html", {"Cache-Control": "max-age=60"})
         elif path == "/agent-broken":
             self.close_connection = True  # Without an answer.
         elif path == "/agent-socket":
@@ -146,7 +149,7 @@ def network(case: Case) -> None:
         return [item for item in requests if item["url"].split("?")[0].endswith(end)]
 
     for end, state, status in (("/agent.html", "done", 200), ("/agent.js", "done", 200),
-                               ("/agent-moved", "redirected", 302), ("/agent-arrived", "done", 200),
+                               ("/agent-moved", "redirected", None), ("/agent-arrived", "done", 200),
                                ("/agent-broken", "failed", None), ("/agent-socket", "done", 101)):
         rows_of_it = listed(end)
         case.check(f"{end} is listed once, as it ended",
@@ -234,8 +237,7 @@ def busy_page(case: Case) -> None:
 def moved_tab(case: Case) -> None:
     tool, tab = open_tab(case)
     case.browser.open(f"/titled.html?name={OTHER}", OTHER)
-    tool.value(tab, "console.log('before-the-move')")
-    tool.messages(tab)
+    seen = tool.ask("console", "--tab", tab)["next"]
     window = tool.ask("window", "open", "--url", f"{case.site.origin}/titled.html?name=target")["id"]
     moved = tool.ask("tab", "move", tab, "--window", window)
     case.look("moved")
@@ -243,9 +245,11 @@ def moved_tab(case: Case) -> None:
         return
     tool.value(tab, "console.log('after-the-move')")
     time.sleep(0.5)
+    # The page loads again in the other window, so its console is a new one.
+    after = tool.ask("console", "--tab", tab, "--after", seen)
+    case.check("the answer after the move says that something is missing", after.get("isIncomplete"), after)
     found = tool.messages(tab)
-    case.check("messages from before the move are still there", "before-the-move" in found, found)
-    case.check("messages from after the move are there", "after-the-move" in found, found)
+    case.check("messages from after the move are there", {"written-at-load", "after-the-move"} <= set(found), found)
 
 
 def stands_still(case: Case) -> bool:

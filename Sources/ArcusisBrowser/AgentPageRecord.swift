@@ -45,11 +45,18 @@
       let leftOut: Int
     }
 
+    /// Where a recording ended. The next one of the same tab goes on from there.
+    struct Numbers {
+      var last = 0
+      /// The number of the newest message.
+      var message = 0
+    }
+
     static let capacity = 1_000
 
     private(set) var messages: [Message] = []
     private(set) var requests: [Request] = []
-    private(set) var lastNumber: Int
+    private(set) var numbers: Numbers
     /// Something with a number up to this one is missing.
     private var gap = 0
     private var leaseID = 0
@@ -59,10 +66,12 @@
     private(set) var isCatchingUp = false
     private var earlierNumber: Int?
 
-    /// Goes on from the last number of an earlier recording of the same tab, if there was one.
-    init(after lastNumber: Int? = nil) {
-      self.lastNumber = lastNumber ?? 0
-      isFirst = lastNumber == nil
+    var lastNumber: Int { numbers.last }
+
+    /// Goes on from the numbers of an earlier recording of the same tab, if there was one.
+    init(after earlier: Numbers? = nil) {
+      numbers = earlier ?? Numbers()
+      isFirst = earlier == nil
     }
 
     func isIncomplete(after number: Int?) -> Bool {
@@ -90,13 +99,14 @@
     }
 
     /// A new recording begins with everything the console of the page still holds. After an earlier
-    /// one it all gets the last number, so that it is not new to those who know that number.
+    /// one it all gets the number of the last message, so that it is not new to those who know that
+    /// one. The last number of all would not do: requests go on after it.
     mutating func begin(_ leaseID: Int) {
       guard leaseID > self.leaseID else { return }
       if self.leaseID > 0 { isFirst = false }
       self.leaseID = leaseID
       isCatchingUp = true
-      earlierNumber = isFirst ? nil : lastNumber
+      earlierNumber = isFirst ? nil : numbers.message
       messages = []
     }
 
@@ -108,16 +118,18 @@
     }
 
     private mutating func newNumber() -> Int {
-      lastNumber += 1
-      return lastNumber
+      numbers.last += 1
+      return numbers.last
     }
 
     private mutating func addMessage(
       _ details: AgentPageEvent.Details, level: String, at time: Date
     ) {
+      let number = isCatchingUp ? earlierNumber ?? newNumber() : newNumber()
+      numbers.message = number
       messages.append(
         Message(
-          number: isCatchingUp ? earlierNumber ?? newNumber() : newNumber(),
+          number: number,
           time: isCatchingUp ? nil : time, level: level, text: details.text ?? "",
           stack: details.stack ?? [], isCut: details.truncated ?? false))
       forgetOldest(of: \.messages)

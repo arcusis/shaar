@@ -5,7 +5,8 @@
 document.title = `Page ${pageName}`;
 console.log('written-at-load');
 Promise.reject(new Error('refused-at-load'));
-fetch('/agent-moved');
+// A request whose answer the page does not read never ends.
+fetch('/agent-moved').then(answer => answer.text());
 fetch('/agent-broken').catch(() => {});
 new WebSocket(`ws://${location.host}/agent-socket`);
 throw new Error('broken-at-load');

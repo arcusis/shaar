@@ -145,6 +145,21 @@ class PageEngineTests(unittest.TestCase):
         with mock.patch.object(webkit_pages, "nodes", return_value=nodes):
             self.assertEqual(webkit_pages.history_rows(mock.Mock()), ["Page weir at http://127.0.0.1/"])
 
+    def test_the_data_of_a_profile_is_found_by_its_name(self):
+        profile, other, earlier = "8119D0BF-5AAD", "BB537AAA-CBAC", "c474f0f2-e11f"
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(webkit_pages.Path, "home", return_value=Path(directory)):
+            case = mock.Mock(**{"browser.data_directories.return_value": [Path(directory)]})
+            case.browser.info = {"CFBundleIdentifier": "com.example.app"}
+            saved = {"catalog": {"profiles": [{"id": profile}, {"id": other}]}}
+            Path(directory, "workspace.json").write_text(json.dumps(saved))
+            owners = webkit_pages.profiles(case)
+            self.assertEqual(webkit_pages.stores_of(case, owners), set())
+            stores = Path(directory, "Library/WebKit/com.example.app/WebsiteDataStore")
+            for name in (profile.lower(), earlier):
+                (stores / name).mkdir(parents=True)
+            self.assertEqual(webkit_pages.stores_of(case, owners), {profile.lower()})
+
     def test_a_site_is_chosen_with_the_menu_beside_its_name(self):
         def node(role, y, **values):
             return {"role": role, "frame": {"x": 1, "y": y, "width": 50, "height": 20}, **values}

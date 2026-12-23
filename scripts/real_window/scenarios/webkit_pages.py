@@ -19,6 +19,7 @@ from desktop import center, same_frame, wait_until
 from evidence import Evidence
 from page_engine import (CHROMIUM, WEBKIT, check_engine, check_text, coloured, is_drawn, open_ordinary, open_player,
                          open_url, page_url, reload, shows_sentence, takes_player_sites, with_player_site)
+from saved_data import read_json
 from scenarios.dialogs import PromptCase
 from scenarios.downloads import PAGE as DOWNLOADS, same_name_twice
 from scenarios.fullscreen import FullscreenCase, Player, is_clip
@@ -132,6 +133,59 @@ def clear_site_data(case: Case) -> None:
     close_settings(case.browser)
     after = {engine: visits(case, engine, f"{engine}-cleared") for engine in ENGINES}
     case.check("Clear Site Data removes the cookies of both engines", after == {CHROMIUM: 1, WEBKIT: 1}, after)
+
+
+REMOVE_SPACES = "Remove Spaces and close their tabs"  # Moved ones would open the page again, in the other profile.
+STORE_LIMIT = 45  # Seconds. After a start the app waits 20 before it deletes what macOS held on to.
+
+
+def profiles(case: Case) -> set[str]:
+    workspace = read_json(case.browser.data_directories()[0] / "workspace.json")
+    return {profile["id"].lower() for profile in workspace["catalog"]["profiles"]}
+
+
+def stores_of(case: Case, owners: set[str]) -> set[str]:
+    """Which of these profiles have a folder of the macOS web engine. It is named after the profile."""
+    folder = Path.home() / "Library/WebKit" / case.browser.info["CFBundleIdentifier"] / "WebsiteDataStore"
+    return {path.name.lower() for path in folder.glob("*")} & owners
+
+
+def delete_profile(case: Case) -> None:
+    """Settings opens with the profile of the first Space, which is the one that has the player's site."""
+    page = "deleted"
+    open_player(case, page, "player.html")
+    check_plays(case, "control: the video plays", page)
+    check_engine(case, "control: the page is in the macOS web engine", page, WEBKIT)
+    heard = wait_until(lambda: webkit_sound(case), 5)
+    before = profiles(case)
+    deleted = stores_of(case, before)
+    if not case.check("control: one profile has data of the macOS web engine", len(deleted) == 1, sorted(deleted)):
+        return
+    open_settings(case.browser, "profiles")
+    press_in_settings(case.browser, "settings.deleteProfile")
+    press(case.browser, "Move Spaces", "AXPopUpButton")
+    press(case.browser, REMOVE_SPACES, "AXMenuItem")
+    case.look("question")
+    press(case.browser, "Delete", "AXButton")
+    answered = wait_until(lambda: not find(case.browser, "Delete", "AXButton", timeout=0), 30)
+    case.look("deleted")
+    if not case.check("Settings deletes the profile", answered and profiles(case) == before - deleted,
+                      {"before": sorted(before), "now": sorted(profiles(case))}):
+        return
+    case.check("the page ends", not case.site.state(page, timeout=3))
+    if heard:
+        case.check("no sound goes on", wait_until(lambda: not webkit_sound(case), 3))
+    else:
+        case.not_tested("no sound goes on", "macOS did not report the sound of the video before")
+    case.check("the app keeps running", case.browser.running() == case.browser.pid)
+    at_once = not stores_of(case, deleted)
+    close_settings(case.browser)
+    quit_app(case)
+    case.browser.launch()
+    gone = wait_until(lambda: not stores_of(case, deleted), STORE_LIMIT, 1)
+    case.look("after-restart")
+    case.check("the data of the macOS web engine is gone after a restart", gone, {"gone before it": at_once})
+    case.check("the page does not come back", not case.site.state(page, timeout=3))
 
 
 # History
@@ -682,4 +736,5 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "closing with a question open": close_with_question,
         "quitting with a question open": quit_with_question,
         "quitting while WebKit plays": quit_while_playing,
+        "deleting a profile with an open page": delete_profile,
     }.items()})

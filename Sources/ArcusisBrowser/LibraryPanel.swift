@@ -267,7 +267,7 @@ struct LibraryPanel: View {
         importError = nil
       }
     ) {
-      importPreviewSheet
+      importPreviewSheet.shellLocalization()
     }
     .onChange(of: query) { _, query in
       if section == .history { store.library.historySearch.search(query, in: profileID) }

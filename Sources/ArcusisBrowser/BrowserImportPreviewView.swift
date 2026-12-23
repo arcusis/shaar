@@ -102,6 +102,7 @@ struct BrowserImportPreviewView: View {
                 .font(.caption).foregroundStyle(.secondary)
             }
             Text(item.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+              .environment(\.layoutDirection, .leftToRight)
           }
         }
       }

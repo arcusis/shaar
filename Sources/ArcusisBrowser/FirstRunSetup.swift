@@ -207,7 +207,9 @@ struct FirstRunSetupView: View {
     )
     .sheet(isPresented: $showImport) {
       LibraryPanel(
-        store: store, profileID: store.session.selectedSpace.profileID, section: .bookmarks)
+        store: store, profileID: store.session.selectedSpace.profileID, section: .bookmarks
+      )
+      .shellLocalization()
     }
     .onAppear { refreshDefaultStatus() }
   }

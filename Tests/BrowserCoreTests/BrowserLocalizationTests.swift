@@ -224,3 +224,12 @@ import Testing
     BrowserImport.ImportError.tooManyRows.description(language: .hebrew)
       == "פרופיל הדפדפן שנבחר מכיל יותר נתונים ממה שניתן לייבא בבת אחת.")
 }
+
+@Test func aPrivateWindowIsNamedInTheLanguageOfTheApp() throws {
+  for (language, name) in [(BrowserLanguage.english, "Private"), (.hebrew, "פרטי")] {
+    let session = try BrowserSession.privateWindow(
+      sourceProfileID: UUID(), firstTabID: UUID(), language: language)
+    #expect(session.selectedSpace.name == name)
+    #expect(session.profiles.map(\.name) == [name])
+  }
+}

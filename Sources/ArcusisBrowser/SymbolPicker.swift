@@ -21,7 +21,9 @@ struct SymbolPickerButton: View {
     }
     .buttonStyle(.plain)
     .accessibilityLabel(accessibilityLabel)
-    .popover(isPresented: $isPresented) { SymbolPicker(symbol: $symbol) }
+    .popover(isPresented: $isPresented) {
+      SymbolPicker(symbol: $symbol).settingsLocalization()
+    }
   }
 }
 

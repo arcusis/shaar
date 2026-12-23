@@ -3044,7 +3044,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "הפרופיל %@"
+            "value": "פרופיל %@"
           }
         }
       }
@@ -3054,7 +3054,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ · %@"
+            "value": "\u200F%@ · %@"
           }
         }
       }
@@ -3190,7 +3190,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ %@"
+            "value": "\u200F%@ %@"
           }
         }
       }
@@ -3220,7 +3220,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@?"
+            "value": "\u200F%@?"
           }
         }
       }

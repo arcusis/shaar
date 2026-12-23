@@ -117,7 +117,7 @@ struct PrivateSiteControlsButton: View {
     .accessibilityLabel(ShellL10n.string("Site controls"))
     .disabled(store?.showsStartPage != false)
     .popover(item: $model, arrowEdge: .top) { model in
-      PrivateSiteControlsPanel(model: model)
+      PrivateSiteControlsPanel(model: model).shellLocalization()
     }
     .closesSiteControls(of: store, isOpen: model != nil) { model = nil }
   }

@@ -45,9 +45,5 @@ enum SettingsL10n {
 }
 
 extension View {
-  func settingsLocalization() -> some View {
-    let language = BrowserLanguage.currentLaunchLanguage
-    return environment(\.locale, Locale(identifier: language.localeIdentifier))
-      .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)
-  }
+  func settingsLocalization() -> some View { shellLocalization() }
 }

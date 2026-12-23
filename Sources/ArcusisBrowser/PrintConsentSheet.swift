@@ -40,6 +40,7 @@ struct PrintConsentContent: View {
         .font(.callout)
         .foregroundStyle(.secondary)
         .textSelection(.enabled)
+        .environment(\.layoutDirection, .leftToRight)
       if !request.title.isEmpty {
         Text(request.title)
           .font(.headline)
@@ -50,6 +51,7 @@ struct PrintConsentContent: View {
         .foregroundStyle(.secondary)
         .textSelection(.enabled)
         .lineLimit(2)
+        .environment(\.layoutDirection, .leftToRight)
       HStack {
         Spacer()
         Button(PanelsL10n.string("Cancel"), role: .cancel, action: onCancel)

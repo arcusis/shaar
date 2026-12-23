@@ -116,6 +116,7 @@ private struct AgentBridgeEndpoint: View {
           .font(.caption.monospaced())
           .textSelection(.enabled)
           .fixedSize(horizontal: false, vertical: true)
+          .environment(\.layoutDirection, .leftToRight)
       }
       if let invocation = model.documentedInvocation {
         Text(invocation)
@@ -123,6 +124,7 @@ private struct AgentBridgeEndpoint: View {
           .foregroundStyle(.secondary)
           .textSelection(.enabled)
           .fixedSize(horizontal: false, vertical: true)
+          .environment(\.layoutDirection, .leftToRight)
       }
       if model.hasOneTimeToken {
         VStack(alignment: .leading, spacing: 6) {

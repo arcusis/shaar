@@ -57,9 +57,5 @@ enum InspectorL10n {
 }
 
 extension View {
-  func inspectorLocalization() -> some View {
-    let language = BrowserLanguage.currentLaunchLanguage
-    return environment(\.locale, Locale(identifier: language.localeIdentifier))
-      .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)
-  }
+  func inspectorLocalization() -> some View { shellLocalization() }
 }

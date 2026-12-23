@@ -56,6 +56,7 @@ struct RecentlyClosedPanel: View {
                     Text(entry.recoveryTitle).font(.headline).lineLimit(1)
                     Text(entry.tab.url.absoluteString).font(.caption).foregroundStyle(.secondary)
                       .lineLimit(1).truncationMode(.middle)
+                      .environment(\.layoutDirection, .leftToRight)
                   }
                   Spacer()
                   Image(systemName: "arrow.uturn.backward").foregroundStyle(.secondary)

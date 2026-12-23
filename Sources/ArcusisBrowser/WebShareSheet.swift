@@ -64,6 +64,7 @@ struct WebShareSheetContent: View {
             .font(.callout)
             .foregroundStyle(.secondary)
             .textSelection(.enabled)
+            .environment(\.layoutDirection, .leftToRight)
           if !request.title.isEmpty {
             Text(request.title)
               .font(.headline)
@@ -80,6 +81,7 @@ struct WebShareSheetContent: View {
               .foregroundStyle(.secondary)
               .textSelection(.enabled)
               .lineLimit(2)
+              .environment(\.layoutDirection, .leftToRight)
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

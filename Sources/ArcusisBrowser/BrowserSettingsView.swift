@@ -314,7 +314,9 @@ struct BrowserSettingsView: View {
     .sheet(item: $deletingProfile) { profile in
       ProfileDeletionConfirmation(
         profile: profile, profiles: profiles, onDeleteProfile: onDeleteProfile,
-        onDismiss: { deletingProfile = nil })
+        onDismiss: { deletingProfile = nil }
+      )
+      .settingsLocalization()
     }
   }
 

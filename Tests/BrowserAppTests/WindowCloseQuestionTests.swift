@@ -157,6 +157,32 @@ struct WindowCloseQuestionTests {
     #expect(other.store.sheet == nil)
   }
 
+  @Test func theRedButtonOfAMiniWindowAsksItsPage() async throws {
+    let fixture = try await Fixture(pages: 1)
+    defer { fixture.cleanUp() }
+    fixture.host.perform(.newMiniWindow)
+    let mini = try #require(fixture.host.miniWindows.values.first)
+    mini.store.perform(.open(URL(string: "https://mini.example/")!))
+    let page = try #require(mini.store.session.selectedPage?.tab.id)
+    #expect(await fixture.reaches { fixture.runtime.tabWindows[page.uuidString] != nil })
+    fixture.runtime.asking = [page]
+    for leave in [false, true] {
+      mini.window.performClose(nil)
+      #expect(await fixture.reaches { mini.store.leaveQuestions.count == 1 })
+      #expect(fixture.runtime.closedWindows.isEmpty)
+      let question = try #require(mini.store.leaveQuestions.first)
+      mini.store.resolveJavaScriptDialog(question.id, accepted: leave, input: nil)
+      await fixture.settle()
+      #expect(mini.store.session.selectedPage?.tab.id == page)
+    }
+    #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
+    #expect(fixture.runtime.closedWindows == [mini.engine.windowID])
+    #expect(fixture.runtime.pagesAtClose == 0)
+    fixture.runtime.onWindowClosed?(mini.engine.windowID, false)
+    #expect(fixture.host.miniWindows.isEmpty)
+    #expect(fixture.context.store.session.closedTabs.last?.tab.url.host == "mini.example")
+  }
+
   @Test func aCancelledQuitLeavesTheWindowAsBefore() async throws {
     let fixture = try await Fixture(pages: 2)
     defer { fixture.cleanUp() }

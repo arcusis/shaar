@@ -373,6 +373,12 @@ final class BrowserSettingsState {
     } catch {
       persistenceError = error
     }
+    // A profile that is still in the workspace keeps its older copies too.
+    if finished {
+      do { try await workspace.forgetDeletedProfile(id) } catch {
+        persistenceError = persistenceError ?? error
+      }
+    }
     await removeDeletedProfileDirectory(profileDirectory)
     if let persistenceError { throw persistenceError }
   }

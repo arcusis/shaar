@@ -31,11 +31,12 @@ import Testing
   #expect(try FirstRunState.pendingMarker(in: directory) == nil)
 }
 
-@Test func legacySessionDoesNotStartFirstRun() throws {
+@Test(arguments: ["session.json", "workspace.json.backup"])
+func anOlderCopyDoesNotStartFirstRun(name: String) throws {
   let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: directory) }
   try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-  try Data("saved".utf8).write(to: directory.appending(path: "session.json"))
+  try Data("saved".utf8).write(to: directory.appending(path: name))
   #expect(try FirstRunState.pendingMarker(in: directory) == nil)
 }
 

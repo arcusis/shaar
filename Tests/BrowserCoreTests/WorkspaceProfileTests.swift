@@ -166,6 +166,52 @@ import Testing
     try workspace.validate()
   }
 
+  @Test func aClosedWindowKeepsOnlyWhatBelongsToTheOtherProfiles() throws {
+    var session = BrowserSession.fresh()
+    let deleted = session.selectedSpace.profileID
+    let deletedSpace = session.selectedSpaceID
+    let addedSpace = session.addSpace(name: "Kept")
+    let keptSpace = try #require(addedSpace)
+    let kept = try #require(session.spaces.first { $0.id == keptSpace }?.profileID)
+    for (space, profile, name) in [(deletedSpace, deleted, "gone"), (keptSpace, kept, "kept")] {
+      session.selectSpace(space)
+      for page in ["pin", "open", "closed"] {
+        let opened = session.open(URL(string: "https://\(name).example/\(page)")!)
+        let tab = try #require(opened)
+        if page == "pin" { session.togglePin(tab) }
+        if page == "closed" { session.closeTab(tab) }
+      }
+      _ = session.addFavorite(
+        profileID: profile, originalURL: URL(string: "https://\(name).example/favorite")!,
+        title: name)
+    }
+    session.selectSpace(deletedSpace)
+    let window = try BrowserWorkspace(session: session).windows[0]
+
+    let left = try #require(window.withoutProfile(deleted))
+    #expect(left.id == window.id)
+    #expect(left.session.profiles.map(\.id).contains(deleted) == false)
+    let otherSpaces = window.session.spaces.map(\.id).filter { $0 != deletedSpace }
+    #expect(left.session.spaces.map(\.id) == otherSpaces)
+    #expect(left.session.selectedSpaceID == otherSpaces.first)
+    #expect(left.session.favorites.map(\.title) == ["kept"])
+    #expect(left.session.favoritePages.map(\.favoriteID) == left.session.favorites.map(\.id))
+    #expect(left.session.closedTabs.map(\.profileID) == [kept])
+    #expect(window.pins.count == 2 && left.pins.count == 1)
+    #expect(left.tabsOfItsOwn.map(\.tab.url.absoluteString) == ["https://kept.example/open"])
+    try left.session.validate()
+
+    session.selectSpace(keptSpace)
+    let own = try #require(left.tabsOfItsOwn.first)
+    session.closeTab(own.tab.id)
+    #expect(try BrowserWorkspace(session: session).windows[0].withoutProfile(deleted) == nil)
+
+    let only = try BrowserSession(
+      profiles: session.profiles.filter { $0.id == kept },
+      spaces: session.spaces.filter { $0.id == keptSpace }, selectedSpaceID: keptSpace)
+    #expect(try BrowserWorkspace(session: only).windows[0].withoutProfile(kept) == nil)
+  }
+
   @Test func profileCatalogEditsPreserveWindowSelectionsAndRejectStaleIDs() throws {
     let personal = BrowserProfile(name: "Personal")
     let work = BrowserProfile(name: "Work")

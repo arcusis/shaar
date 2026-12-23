@@ -69,11 +69,6 @@ public final class ClosedTabArchive: @unchecked Sendable {
     }
   }
 
-  /// For a deleted profile, whose tabs no Space can show any more.
-  public func forget(profileID: UUID) {
-    queue.async { [self] in try? delete(profileID: profileID) }
-  }
-
   /// Returns only after the rows are gone from the file.
   public func remove(profileID: UUID) async throws {
     try await perform { try $0.delete(profileID: profileID) }

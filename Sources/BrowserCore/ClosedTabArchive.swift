@@ -39,20 +39,27 @@ public final class ClosedTabArchive: @unchecked Sendable {
 
   /// A failed write loses this entry only; the workspace still holds the tabs closed last.
   public func record(_ closed: ClosedBrowserTab, at date: Date = Date()) {
+    record([closed], at: date)
+  }
+
+  /// The tabs of a whole window go into the file in one write.
+  public func record(_ closed: [ClosedBrowserTab], at date: Date = Date()) {
     queue.async { [self] in
-      guard let content = try? JSONEncoder().encode(closed) else { return }
-      try? run(
-        "INSERT OR REPLACE INTO closed_tabs VALUES (?, ?, ?, ?, ?)",
-        [
-          .text(closed.id.uuidString), .text(closed.spaceID.uuidString),
-          .text(closed.profileID.uuidString), .real(date.timeIntervalSince1970), .blob(content),
-        ])
+      try? inOneWrite {
+        for tab in closed { try insert(tab, at: date) }
+      }
     }
   }
 
-  public func remove(_ id: UUID) {
+  public func remove(_ id: UUID) { remove([id]) }
+
+  public func remove(_ ids: [UUID]) {
     queue.async { [self] in
-      try? run("DELETE FROM closed_tabs WHERE id = ?", [.text(id.uuidString)])
+      try? inOneWrite {
+        for id in ids {
+          try run("DELETE FROM closed_tabs WHERE id = ?", [.text(id.uuidString)])
+        }
+      }
     }
   }
 
@@ -86,6 +93,27 @@ public final class ClosedTabArchive: @unchecked Sendable {
             closed: closed, closedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 0))))
       }
       return tabs
+    }
+  }
+
+  private func insert(_ closed: ClosedBrowserTab, at date: Date) throws {
+    try run(
+      "INSERT OR REPLACE INTO closed_tabs VALUES (?, ?, ?, ?, ?)",
+      [
+        .text(closed.id.uuidString), .text(closed.spaceID.uuidString),
+        .text(closed.profileID.uuidString), .real(date.timeIntervalSince1970),
+        .blob(try JSONEncoder().encode(closed)),
+      ])
+  }
+
+  private func inOneWrite(_ work: () throws -> Void) throws {
+    try run("BEGIN")
+    do {
+      try work()
+      try run("COMMIT")
+    } catch {
+      try? run("ROLLBACK")
+      throw error
     }
   }
 

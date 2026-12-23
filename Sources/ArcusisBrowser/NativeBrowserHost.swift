@@ -113,7 +113,7 @@ final class NativeBrowserHost:
   private var appClosingWindows: Set<UUID> = []
   private(set) var menu: NSMenu?
   private(set) var lastError: String?
-  var lastClosedWindowSnapshot: WorkspaceWindow?
+  var lastClosedWindowSnapshot: WorkspaceWindow? { workspace.lastClosedWindow }
   private let presentation: Presentation
   private let usesPrimaryWindow: Bool
   private let keyWindow: () -> NSWindow?
@@ -207,7 +207,6 @@ final class NativeBrowserHost:
     self.skipLaunchAnimation = skipLaunchAnimation
     super.init()
     floatingPages.owners = { [weak self] in self?.floatingPageOwners ?? [] }
-    self.lastClosedWindowSnapshot = workspace.loadLastClosedWindow()
     workspace.onRestoreSessionBackup = { [weak self] backup in
       self?.restoreSessionBackup(backup)
     }
@@ -831,7 +830,6 @@ final class NativeBrowserHost:
       guard let closedWindow = lastClosedWindowSnapshot else { return true }
       do {
         _ = try restoreWindow(closedWindow)
-        lastClosedWindowSnapshot = nil
         workspace.saveLastClosedWindow(nil)
       } catch { report(error) }
     case .restorePreviousSession:
@@ -1968,11 +1966,10 @@ final class NativeBrowserHost:
     if !quitting {
       context.store.save()
       let snapshot = workspace.workspace.window(id)?.withoutBlobTabs()
-      if Self.shouldRecordClosedWindow(
-        snapshot, isPopup: wasEngineRequested || wasAuthoredPopup)
+      if let snapshot,
+        Self.shouldRecordClosedWindow(snapshot, isPopup: wasEngineRequested || wasAuthoredPopup)
       {
-        lastClosedWindowSnapshot = snapshot
-        workspace.saveLastClosedWindow(snapshot)
+        workspace.recordClosedWindow(snapshot)
       }
       do { try workspace.removeWindow(id) } catch { report(error) }
       retargetMiniWindows(closing: context)

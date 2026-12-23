@@ -106,6 +106,12 @@ import Testing
     let written = try await clock.measure { _ = try await archive.remove(profileID: UUID()) }
     var tabs: [ArchivedTab] = []
     let reading = try await clock.measure { tabs = try await archive.tabs() }
+    let atOnce = tabs.map(\.closed)
+    let window = try await clock.measure {
+      archive.record(atOnce)
+      _ = try await archive.remove(profileID: UUID())
+    }
+    print("closedTabArchive 5000 at once: written=\(window)")
     print("closedTabArchive 5000: caller=\(recording) written=\(written) read=\(reading)")
     #expect(tabs.count == 5_000 && tabs.first?.closed.tab.title == "page-4999")
   }

@@ -104,6 +104,57 @@ struct ClosedTabArchiveStoreTests {
     #expect(try await titles(archive) == ["mini"])
   }
 
+  @Test func theTabsOfAClosedWindowAreKeptUntilItComesBack() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let archive = archive()
+    let manager = try BrowserWorkspaceStore(closedTabArchive: archive)
+    let id = try manager.newWindow()
+    let store = try #require(manager.stores[id])
+    _ = try open("first", in: store)
+    store.cycleSpace(by: 1)
+    _ = try open("second", in: store)
+    let window = try #require(manager.workspace.window(id))
+    let closed = window.tabsOfItsOwn
+    manager.recordClosedWindow(window)
+    try manager.removeWindow(id)
+
+    #expect(Set(try await archive.tabs().map(\.id)) == Set(closed.map(\.id)))
+    #expect(try await titles(archive).isSuperset(of: ["first", "second"]))
+    let again = try manager.restoreWindow(try #require(manager.lastClosedWindow))
+    #expect(manager.workspace.window(again)?.tabsOfItsOwn.map(\.id) == closed.map(\.id))
+    #expect(try await archive.tabs().isEmpty)
+  }
+
+  @Test func clearHistoryReachesTheWindowThatWasClosedLast() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = WorkspaceFile(
+      url: folder.appending(path: "workspace.json"),
+      legacySessionURL: folder.appending(path: "session.json"))
+    let manager = try BrowserWorkspaceStore(file: file, closedTabArchive: archive())
+    let id = try manager.newWindow()
+    let store = try #require(manager.stores[id])
+    let first = store.session.selectedSpace.profileID
+    store.nativeTabClosed(try open("closed", in: store))
+    _ = try open("first", in: store)
+    store.cycleSpace(by: 1)
+    let second = store.session.selectedSpace.profileID
+    #expect(first != second)
+    _ = try open("second", in: store)
+    manager.recordClosedWindow(try #require(manager.workspace.window(id)))
+    try manager.removeWindow(id)
+
+    try await manager.clearClosedTabs(ofProfile: first)
+    let kept = try #require(file.loadLastClosedWindow())
+    #expect(kept == manager.lastClosedWindow)
+    #expect(kept.session.closedTabs.isEmpty)
+    #expect(Set(kept.tabsOfItsOwn.map(\.profileID)) == [second])
+    #expect(kept.tabsOfItsOwn.contains { $0.tab.url.path() == "/second" })
+
+    try await manager.clearClosedTabs(ofProfile: second)
+    #expect(manager.lastClosedWindow == nil)
+    #expect(file.loadLastClosedWindow() == nil)
+  }
+
   @Test func privateWindowsHaveNoArchive() throws {
     let session = try BrowserSession.privateWindow(sourceProfileID: UUID(), firstTabID: UUID())
     let store = BrowserStore(privateSession: session)

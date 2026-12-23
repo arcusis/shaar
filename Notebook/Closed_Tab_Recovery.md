@@ -12,6 +12,8 @@ Moving a tab to another window is not a close: `BrowserSession.transferTab` leav
 
 A tab from the archive goes back to its old place in its Space. If the Space is gone or moved to another profile, the tab goes to the end of another Space of its profile, the selected one first. Reopening a tab in either way removes it from the archive. Clear list removes the closed tabs of the Space, Clear History and deleting a profile remove those of the profile; deleted rows are overwritten in the file. Clear Site Data leaves them alone. Private windows have no archive. Windows that could not be restored and are only temporary do not write to it. A damaged file is deleted and started again.
 
-Tabs that go away because their whole window closes are not recorded; Reopen Last Closed Window brings that window back. A window or a session backup saved before Clear History still holds its own last 25 closed tabs.
+When a whole window closes, all its tabs except the pinned ones go to the archive in one write. Reopen Last Closed Window brings back only the window that was closed last, also after a restart; its tabs then leave the archive. Popups are not recorded.
+
+Clear History also takes the tabs of the profile out of the window that was closed last (`last-closed-window.json`), because Shift-Command-T offers that window when no closed tab is left. The rolling backups of the workspace are not changed: for up to 24 hours they hold the tabs that were open and the last 25 closed ones of each Space, and only Restore Previous Session brings them back.
 
 Related: [[Managed_Workspace_Persistence]], [[Renderer_Recovery]].

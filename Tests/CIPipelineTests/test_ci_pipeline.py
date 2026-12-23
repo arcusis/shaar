@@ -920,6 +920,8 @@ class CoverageGateTests(unittest.TestCase):
                     (baseline / "metadata.json").write_text(json.dumps(metadata | changed))
                     with self.assertRaises(ValueError):
                         STAGES.compare_coverage(checks)
+                with patch.dict(os.environ, CI_BASE_SHA="b" * 40):
+                    STAGES.compare_coverage(checks)
                 (candidate / "metadata.json").write_bytes(b"\xff\xfe")
                 with self.assertRaisesRegex(ValueError, "Cannot read candidate coverage metadata"):
                     STAGES.compare_coverage(checks)

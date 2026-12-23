@@ -250,6 +250,9 @@ jobs:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-build
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
     if: needs.plan.outputs.full == 'true'
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/ci-build.yml
     with:
       base_sha: ${{ needs.plan.outputs.base }}
@@ -294,7 +297,8 @@ jobs:
   coverage:
     name: Coverage no regression
     needs: [plan, build]
-    if: needs.plan.outputs.full == 'true'
+    # A skipped job inside the build must not skip this one.
+    if: ${{ !cancelled() && needs.plan.outputs.full == 'true' && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -628,7 +632,8 @@ jobs:
     concurrency:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-sanitizers-${{ matrix.sanitizer }}
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deep_checks)
+    # A skipped job inside the build must not skip this one.
+    if: ${{ !cancelled() && needs.fast.result == 'success' && needs.build.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deep_checks)) }}
     runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 45
     strategy:
@@ -658,7 +663,8 @@ jobs:
     concurrency:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-dead-code
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deep_checks)
+    # A skipped job inside the build must not skip this one.
+    if: ${{ !cancelled() && needs.fast.result == 'success' && needs.build.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deep_checks)) }}
     runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 30
     steps:

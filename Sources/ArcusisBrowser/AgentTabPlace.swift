@@ -82,6 +82,18 @@
       return item
     }
 
+    /// Every tab of a window, also favorites and tabs without a page.
+    func allTabs(of window: NativeBrowserContext) -> [UUID] {
+      let session = window.store.session
+      return session.spaces.flatMap(\.tabs).map(\.id) + session.favoritePages.map(\.tab.id)
+    }
+
+    /// A tab that is gone for good is not kept as taken back.
+    func forgetClosedTabs() throws {
+      guard !inUse.stopped.isEmpty else { return }
+      inUse.keepStopped(only: Set(try openWindows().flatMap(allTabs)))
+    }
+
     func place(of tab: String?) throws -> AgentTabPlace {
       guard let id = tab.flatMap(UUID.init(uuidString:)) else { throw Self.noSuchTab }
       return try place(of: id)

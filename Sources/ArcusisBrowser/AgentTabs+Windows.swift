@@ -153,7 +153,8 @@
     func closeWindow(_ request: AgentRequest) async throws -> JSONValue {
       let browser = try openBrowser()
       let window = try self.window(request.text("window") ?? "")
-      let tabs = window.store.session.spaces.flatMap(\.tabs).map(\.id)
+      let tabs = allTabs(of: window)
+      try tabs.forEach(inUse.check)
       browser.requestCloseWindow(window)
       try await closing(tabs) { browser.contexts[window.id] == nil }
       return ["closed": .string(window.id.uuidString)]

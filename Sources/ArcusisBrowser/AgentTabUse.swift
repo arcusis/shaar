@@ -52,15 +52,32 @@
     func run<Value: Sendable>(
       in tab: UUID, by agent: String?, _ thing: @escaping @MainActor () async throws -> Value
     ) async throws -> Value {
-      try check(tab)
-      let id = UUID()
-      let task = Task {
+      try await count(in: tab, by: agent) { [self] in
         try await turns.run(tab) { [self] in
           try check(tab)
           mark(tab, by: agent)
           return try await thing()
         }
       }
+    }
+
+    /// Does the same without waiting for a turn, and keeps nobody else waiting.
+    func watch<Value: Sendable>(
+      in tab: UUID, by agent: String?, _ thing: @escaping @MainActor () async throws -> Value
+    ) async throws -> Value {
+      try await count(in: tab, by: agent) { [self] in
+        mark(tab, by: agent)
+        return try await thing()
+      }
+    }
+
+    /// Knows of the work until it is done, so that the sign stays and the user can end it.
+    private func count<Value: Sendable>(
+      in tab: UUID, by agent: String?, _ thing: @escaping @MainActor () async throws -> Value
+    ) async throws -> Value {
+      try check(tab)
+      let id = UUID()
+      let task = Task { try await thing() }
       work[tab, default: [:]][id] = Work { task.cancel() }
       defer {
         work[tab]?[id] = nil
@@ -123,6 +140,10 @@
     }
 
     func allow(_ tab: UUID) { stopped.remove(tab) }
+
+    func keepStopped(only open: Set<UUID>) {
+      if !stopped.isSubset(of: open) { stopped.formIntersection(open) }
+    }
 
     /// Called when AI control is switched off.
     func endAll() {

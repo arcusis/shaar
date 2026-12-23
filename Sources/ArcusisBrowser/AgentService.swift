@@ -12,14 +12,17 @@
     /// Does everything that is about tabs, windows and profiles, and not about a page.
     func answer(_ request: AgentRequest) async throws -> JSONValue
 
-    /// Finds and wakes a tab as ``use(_:by:_:)`` does, but does not wait for its turn. Only for what
-    /// does nothing on the page.
-    func target(of tab: String, for agent: String?) async throws -> AgentEngineTarget
-
     /// The one door to a page. Finds the tab, wakes it without showing it, marks it as in use and
     /// then does the work. One tab does one thing after the other. Different tabs do not wait for
     /// each other.
     func use(
+      _ tab: String, by agent: String?,
+      _ work: @escaping @MainActor (AgentEngineTarget) async throws -> JSONValue
+    ) async throws -> JSONValue
+
+    /// Does the work as ``use(_:by:_:)`` does, but does not wait for its turn. Only for what does
+    /// nothing on the page.
+    func watch(
       _ tab: String, by agent: String?,
       _ work: @escaping @MainActor (AgentEngineTarget) async throws -> JSONValue
     ) async throws -> JSONValue
@@ -71,14 +74,18 @@
         try await use(page, for: request)
       case .eval: try await use(tools, for: request)
       // Who only waits must not keep others from the tab.
-      case .wait: try await page.answer(request, in: target(of: request))
-      case .console, .network: try await tools.answer(request, in: target(of: request))
+      case .wait: try await watch(page, for: request)
+      case .console, .network: try await watch(tools, for: request)
       case .more: try texts.answer(request)
       }
     }
 
-    private func target(of request: AgentRequest) async throws -> AgentEngineTarget {
-      try await tabs.target(of: request.text("tab") ?? "", for: request.agent)
+    private func watch(
+      _ part: any AgentPagePart, for request: AgentRequest
+    ) async throws -> JSONValue {
+      try await tabs.watch(request.text("tab") ?? "", by: request.agent) { target in
+        try await part.answer(request, in: target)
+      }
     }
 
     private func use(

@@ -151,6 +151,48 @@
       _ = try await fixture.use(fixture.front)
     }
 
+    @Test func stopEndsAlsoWhatOnlyWatches() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      var isWatching = false
+      let watch = Task {
+        try await fixture.tabs.watch(fixture.behind.uuidString, by: nil) { _ in
+          isWatching = true
+          return try await forEver()
+        }
+      }
+      #expect(await eventually { isWatching })
+      _ = try await fixture.use(fixture.behind)
+      fixture.inUse.stop(fixture.behind)
+      #expect(await code(of: watch) == .stoppedByUser)
+    }
+
+    @Test func aWindowWithATabTheUserTookBackStaysOpen() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let id = try #require(fixture.host.contexts.keys.first).uuidString
+      fixture.inUse.stop(fixture.behind)
+      let refused = Task { try await fixture.ask(.windowClose, ["window": .string(id)]) }
+      #expect(await code(of: refused) == .stoppedByUser)
+      #expect(fixture.runtime.closing.isEmpty)
+      fixture.inUse.allow(fixture.behind)
+      let close = Task { try await fixture.ask(.windowClose, ["window": .string(id)]) }
+      #expect(await eventually { fixture.runtime.closing.count == 1 })
+      close.cancel()
+      _ = await close.result
+    }
+
+    @Test func aClosedTabIsNoLongerTakenBack() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      fixture.inUse.stop(fixture.front)
+      fixture.inUse.stop(fixture.behind)
+      fixture.store.closeTab(fixture.behind)
+      #expect(await eventually { fixture.store.session.page(forTabID: fixture.behind) == nil })
+      _ = try await fixture.ask(.tabList)
+      #expect(fixture.inUse.stopped == [fixture.front])
+    }
+
     @Test func aDialogEndsTheWorkAndAnAgentAnswersIt() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

@@ -105,6 +105,7 @@
     var activated: [String] = []
     var woken: [String] = []
     var answers: [Answer] = []
+    var closing: [String] = []
     var finishesLoading = true
     private var owners: [String: (window: String, profile: String)] = [:]
 
@@ -164,6 +165,12 @@
       _ requestID: String, accepted: Bool, input: String?
     ) {
       answers.append(Answer(id: requestID, isAccepted: accepted, input: input))
+    }
+
+    /// Only notes what is asked. The window stays, as with a page that asks whether to leave it.
+    override func closeWindowID(_ windowID: String) -> Bool {
+      closing.append(windowID)
+      return true
     }
 
     override func isWindowOpenID(_ windowID: String) -> Bool { windows[windowID] != nil }

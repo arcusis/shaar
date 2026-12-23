@@ -22,6 +22,11 @@
     }
 
     func answer(_ request: AgentRequest) async throws -> JSONValue {
+      try forgetClosedTabs()
+      return try await result(of: request)
+    }
+
+    private func result(of request: AgentRequest) async throws -> JSONValue {
       switch request.method {
       case .profiles: try profiles()
       case .windowList: try windows(request)
@@ -40,16 +45,6 @@
       }
     }
 
-    func target(of tab: String, for agent: String?) async throws -> AgentEngineTarget {
-      let id = try place(of: tab).tab.id
-      try inUse.check(id)
-      inUse.mark(id, by: agent)
-      let target = try await loadedPage(id)
-      // Who only waits or reads notes can do so on any page.
-      try? await actAsInFront(target)
-      return target
-    }
-
     func use(
       _ tab: String, by agent: String?,
       _ work: @escaping @MainActor (AgentEngineTarget) async throws -> JSONValue
@@ -57,6 +52,20 @@
       try await turn(in: place(of: tab).tab.id, by: agent) { [self] id in
         let target = try await loadedPage(id)
         try await actAsInFront(target)
+        return try await work(target)
+      }
+    }
+
+    func watch(
+      _ tab: String, by agent: String?,
+      _ work: @escaping @MainActor (AgentEngineTarget) async throws -> JSONValue
+    ) async throws -> JSONValue {
+      let id = try place(of: tab).tab.id
+      return try await inUse.watch(in: id, by: agent) { [self] in
+        let target = try await loadedPage(id)
+        // Who only waits or reads notes can do so on any page.
+        try? await actAsInFront(target)
+        try Task.checkCancellation()
         return try await work(target)
       }
     }

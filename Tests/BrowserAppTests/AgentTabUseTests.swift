@@ -32,6 +32,15 @@
       #expect(await eventually { use.names[tab] == nil })
     }
 
+    @Test func theSignStaysAsLongAsAnAgentWatches() async throws {
+      let use = AgentTabUse(lasting: .milliseconds(100))
+      try await use.watch(in: tab, by: "Helper") {
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(use.names[tab] == "Helper")
+      }
+      #expect(await eventually { use.names[tab] == nil })
+    }
+
     @Test func aDialogThatNobodySeesGetsANoWhenTheAgentIsGone() async throws {
       let use = AgentTabUse(lasting: .milliseconds(100))
       use.mark(tab, by: nil)

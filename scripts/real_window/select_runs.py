@@ -72,6 +72,8 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("intermittent", ("intermittent_rounds",)),
     ("popup_blank_repeats", ("popup_blank_repeats",)),
     ("panel_click_rounds", ("panel_click_rounds",)),
+    ("many_tabs", ("many_tabs",)),
+    ("profile_start", ("profile_start",)),
 )
 
 # These test what a newer engine brings. A run of all scenarios leaves them out until pin.json names that
@@ -79,8 +81,8 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 NEEDS_ENGINE = {"call_with_sharing": 72, "certificate_choice": 72, "clear_history": 71, "clear_site_data": 71,
                 "muted_tabs": 72,
                 "own_fullscreen_window": 71}
-# These measure how often something rare happens. No run of all scenarios has them, also no release run.
-ONLY_BY_NAME = {"panel_click_rounds"}
+# These only measure. No run of all scenarios has them, also no release run.
+ONLY_BY_NAME = {"panel_click_rounds", "profile_start"}
 
 
 def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:

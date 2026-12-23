@@ -6,6 +6,8 @@ Closed-tab checks wait for real engine closure, reopen pages in their owning pro
 
 Moving a tab to another window is not a close: `BrowserSession.transferTab` leaves the source's closed-tab list unchanged, so it never records the moved tab or evicts the oldest entry at the limit (#3847).
 
+Clear and Close Other Tabs save once for the whole group (`BrowserStore.closeTabs`), so the page selected in between is not opened only to be closed again. A tab with an open page is removed when the engine confirms its closing, and saves then.
+
 ## The archive of closed tabs
 
 `workspace.json` is written as a whole at every change, so it keeps only the 25 tabs that each Space closed last; a workspace of an older version opens unchanged, and an older version can still open this one. `ClosedTabArchive` keeps every closed tab with its date, Space and profile in `closed-tabs.sqlite` beside the workspace: up to 5,000 per Space, trimmed when the file is opened. A close adds one row on a background queue. Tabs closed before the archive existed have no date and stay only in Recently Closed.

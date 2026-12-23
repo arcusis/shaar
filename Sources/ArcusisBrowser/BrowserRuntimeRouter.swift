@@ -118,6 +118,11 @@ final class BrowserRuntimeRouter {
 
   func tabOwnerWindowID(for id: String) -> String? { tabOwners[id] }
 
+  /// The tabs that other windows hold.
+  func tabIDs(outsideWindow windowID: String) -> Set<UUID> {
+    Set(tabOwners.lazy.filter { $0.value != windowID }.compactMap { UUID(uuidString: $0.key) })
+  }
+
   func client(forTab id: String, nativeWindowID: String?) -> BrowserRuntimeClient? {
     guard let owner = tabOwners[id], owner == nativeWindowID else { return nil }
     return subscriptions[owner]?.client

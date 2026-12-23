@@ -65,15 +65,18 @@ sign_like_upstream() {
   fi
 }
 
-# Prints the identifier of <app>, but only one that a release may have.
+# read_bundle_identifier <app> <signer> prints the identifier of the app, but only one that a release may have.
+# The verification app never ships, so its identifier counts only for an ad hoc signature ("-").
 read_bundle_identifier() {
-  local plist="$1/Contents/Info.plist" identifier
+  local plist="$1/Contents/Info.plist" signer="$2" identifier
   [[ -f "$plist" && ! -L "$plist" ]] || return 1
   identifier=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist" 2>/dev/null) || return 1
   case "$identifier" in
-    com.arcusis.browser|com.arcusis.browser.engine-preview) printf '%s\n' "$identifier" ;;
+    com.arcusis.browser|com.arcusis.browser.engine-preview) ;;
+    com.arcusis.browser.verification) [[ $signer == - ]] || return 1 ;;
     *) return 1 ;;
   esac
+  printf '%s\n' "$identifier"
 }
 
 # check_bundled_tool <app> <expected> fails unless the tool is there exactly when it is expected.
@@ -166,7 +169,7 @@ sign_release_nested_code() {
   sign "$sparkle"
   if [[ -f "$cli" && ! -L "$cli" ]]; then
     local bundle_identifier
-    if ! bundle_identifier=$(read_bundle_identifier "$app"); then
+    if ! bundle_identifier=$(read_bundle_identifier "$app" "$sign_identity"); then
       echo "error: unable to read CFBundleIdentifier from $app/Contents/Info.plist." >&2
       return 1
     fi
@@ -236,7 +239,7 @@ assert_release_signed() {
       unsigned=1
     else
       local bundle_identifier=''
-      if ! bundle_identifier=$(read_bundle_identifier "$app"); then
+      if ! bundle_identifier=$(read_bundle_identifier "$app" "$team"); then
         echo "  !! unable to read CFBundleIdentifier from Contents/Info.plist" >&2
         unsigned=1
       else

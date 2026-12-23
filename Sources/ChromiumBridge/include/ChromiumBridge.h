@@ -644,6 +644,11 @@ FOUNDATION_EXPORT BOOL ARCShaarShouldDropRedispatchedKeyEvent(NSWindow *receiver
 /// and must never surface Chromium's chrome-framed browser window.
 FOUNDATION_EXPORT BOOL ARCShaarShouldSuppressHiddenBrowserOrder(NSWindowOrderingMode place);
 
+/// Gives every key press to `handler` before AppKit has it. YES means that the key is used up.
+/// AppKit drops keys before it asks event monitors while a window goes into fullscreen.
+FOUNDATION_EXPORT void ARCHandleKeysBeforeAppKit(
+    Class applicationClass, BOOL (NS_SWIFT_UI_ACTOR ^handler)(NSEvent *event));
+
 /// Keeps Shaar behind another app that the person has gone to. A page may bring its tab forward
 /// for five seconds after a click. Chromium then activates the app for its hidden browser window,
 /// unless that window says that it does not depend on the app being active.

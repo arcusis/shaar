@@ -2466,6 +2466,20 @@ final class NativeBrowserHost:
     shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
       self?.routeShortcut(event) == true ? nil : event
     }
+    Self.keyHost = self
+    Self.handleKeysBeforeAppKit
+  }
+
+  /// The host that gets the keys. The method of the application's class is replaced only once.
+  /// `classForCoder` is that class also while something observes the application.
+  private static weak var keyHost: NativeBrowserHost?
+  private static let handleKeysBeforeAppKit: Void = ARCHandleKeysBeforeAppKit(NSApp.classForCoder) {
+    keyHost?.routeFullscreenShortcut($0) == true
+  }
+
+  /// While WebKit's window goes into fullscreen, AppKit drops most keys before it asks the monitor.
+  private func routeFullscreenShortcut(_ event: NSEvent) -> Bool {
+    contexts.values.contains { $0.engine.webKitTabs.hasFullscreenPage } && routeShortcut(event)
   }
 
   /// Runs the shortcut and returns true when Shaar handles it.

@@ -64,6 +64,9 @@ final class WebKitTabs {
     }
   }
 
+  /// Whether WebKit has a page of an open tab in its fullscreen window, or moves it in or out.
+  var hasFullscreenPage: Bool { pages.values.contains { $0.view.isInFullscreen } }
+
   /// Whether a closed tab still waits for the end of its fullscreen.
   var isLeavingFullscreen: Bool { lastClosed?.isLeavingFullscreen == true }
 

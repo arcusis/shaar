@@ -256,6 +256,53 @@ struct HTMLFullscreenWindowHostTests {
     try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
   }
 
+  /// AppKit drops keys before it asks event monitors while WebKit's window goes into fullscreen.
+  @Test func aKeyWhileThePageEntersIsHandledBeforeAppKitCanDropIt() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let opened = fixture.store.session.open(URL(string: "https://localhost:3000/next")!)
+    let next = try #require(opened)
+    fixture.store.perform(.tab(space: fixture.store.session.selectedSpaceID, tab: fixture.tab))
+    let view = try fixture.showWebKitFullscreen(.enteringFullscreen)
+    (fixture.context.window as? OnScreenWindowDouble)?.key = false
+    var leftToAppKit = 0
+    let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { _ in
+      leftToAppKit += 1
+      return nil
+    }
+    defer { monitor.map(NSEvent.removeMonitor) }
+
+    NSApp.sendEvent(try closeTabKey())
+    #expect(leftToAppKit == 0)
+    #expect(fixture.store.session.page(forTabID: fixture.tab) == nil)
+    view.move(to: .inFullscreen)
+    try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
+    #expect(fixture.store.session.page(forTabID: next) != nil)
+  }
+
+  @Test func aKeyOutsideFullscreenGoesToAppKit() throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    _ = try fixture.showWebKitFullscreen(.notInFullscreen)
+    var leftToAppKit = 0
+    let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { _ in
+      leftToAppKit += 1
+      return nil
+    }
+    defer { monitor.map(NSEvent.removeMonitor) }
+    NSApp.sendEvent(try closeTabKey())
+    #expect(leftToAppKit == 1)
+    #expect(fixture.store.session.page(forTabID: fixture.tab) != nil)
+  }
+
+  private func closeTabKey() throws -> NSEvent {
+    try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,
+        context: nil, characters: "w", charactersIgnoringModifiers: "w", isARepeat: false,
+        keyCode: 13))
+  }
+
   @Test func webKitFullscreenEndsWithItsOwnCommand() async throws {
     let fixture = try Fixture()
     defer { fixture.cleanUp() }

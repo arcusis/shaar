@@ -69,7 +69,8 @@ class BridgeTests(unittest.TestCase):
         self.assertIn("if (beforeUnload) [self leaveQuestionAnswered:accepted];", resolve)
         self.assertIn("[self stopQuitFailSafe];",
                       BACKEND[BACKEND.index('"engine.quitCancelled"'):])
-        self.assertIn("[_shaarBeforeUnloadRequests addObject:requestID]", BACKEND)
+        self.assertIn("[_shaarBeforeUnloadRequests addObject:requestID]",
+                      body(BACKEND, "- (void)pageAsksToLeave:"))
 
 
 if __name__ == "__main__":

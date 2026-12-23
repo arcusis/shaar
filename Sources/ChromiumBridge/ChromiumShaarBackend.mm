@@ -553,6 +553,8 @@ NSDictionary<NSString *, id> *ARCWebsitePermissionDecisionPayload(
   NSUInteger _shaarQuitGeneration;
   // Set while this quit has a fail-safe, so progress starts its time anew.
   BOOL _shaarQuitFailSafeArmed;
+  // Set when a tab ended during this quit. Until then the engine still asks the pages.
+  BOOL _shaarQuitEndsTabs;
   BOOL _shaarTesting;
   BOOL _shaarMediaConsentAvailable;
   BOOL _shaarDesktopCaptureAvailable;
@@ -1026,6 +1028,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
       (event->kind == SHAAR_EVENT_NAVIGATION && payload[@"phase"] &&
        ![payload[@"phase"] isKindOfClass:NSString.class])) return;
   [self shaarExtensionEvent:event payload:payload];
+  if (event->kind == SHAAR_EVENT_TAB && [payload[@"kind"] isEqual:@"closed"]) [self tabEndedInQuit];
   if (event->session_id.size) {
     [self receivePrivateEvent:event payload:payload];
     return;
@@ -1313,7 +1316,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
         return;
       }
       _shaarJavaScriptDialogRequests[requestID] = tabID;
-      if ([payload[@"dialogType"] isEqual:@"beforeUnload"]) [_shaarBeforeUnloadRequests addObject:requestID];
+      if ([payload[@"dialogType"] isEqual:@"beforeUnload"]) [self pageAsksToLeave:requestID];
       NSMutableDictionary *request = [payload mutableCopy];
       request[@"profileID"] = profileID; request[@"tabID"] = tabID; request[@"windowID"] = windowID;
       if (self.onJavaScriptDialogRequest) self.onJavaScriptDialogRequest(request);
@@ -2851,7 +2854,12 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (self.onQuitCancelled) self.onQuitCancelled();
     return;
   }
-  if (!_shaarTesting) [self armQuitFailSafe];
+  if (!_shaarTesting) [self startQuitFailSafe];
+}
+
+- (void)startQuitFailSafe {
+  _shaarQuitEndsTabs = NO;
+  [self armQuitFailSafe];
 }
 
 /// The fail-safe measures only the time in which a quit makes no progress.
@@ -2859,7 +2867,28 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   _shaarQuitFailSafeArmed = YES;
   const NSUInteger quitGeneration = ++_shaarQuitGeneration;
   __weak ARCShaarRuntime *weakSelf = self;
-  [self afterQuitDelay:^{ [weakSelf endQuitIfStalled:quitGeneration]; }];
+  [self after:[self quitDelay] run:^{ [weakSelf endQuitIfStalled:quitGeneration]; }];
+}
+
+/// Chromium asks every page before it ends the first tab, and reports none of that. A page that
+/// hangs costs it about a second. Text that is lost is worse than a long wait for a stalled engine.
+- (NSTimeInterval)quitDelay {
+  const NSTimeInterval forOneEvent = 3.5, forOnePage = 1, atMost = 30;
+  if (_shaarQuitEndsTabs) return forOneEvent;
+  const NSUInteger pages = _shaarTabs.count + [ARCPrivateShaarState(self)[@"tabs"] count];
+  return MIN(forOneEvent + pages * forOnePage, atMost);
+}
+
+- (void)tabEndedInQuit {
+  if (!_shaarQuitting) return;
+  _shaarQuitEndsTabs = YES;
+  [self restartQuitFailSafe];
+}
+
+/// A tab can end by itself while Chromium still asks the others, as this question shows.
+- (void)pageAsksToLeave:(NSString *)requestID {
+  [_shaarBeforeUnloadRequests addObject:requestID];
+  _shaarQuitEndsTabs = NO;
 }
 
 - (void)restartQuitFailSafe {
@@ -2871,8 +2900,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   _shaarQuitGeneration += 1;
 }
 
-- (void)afterQuitDelay:(dispatch_block_t)check {
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.5 * NSEC_PER_SEC)),
+- (void)after:(NSTimeInterval)delay run:(dispatch_block_t)check {
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
                  dispatch_get_main_queue(), check);
 }
 

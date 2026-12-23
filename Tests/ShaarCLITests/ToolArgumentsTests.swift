@@ -1,0 +1,71 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import ShaarAgentProtocol
+import Testing
+
+@testable import ShaarCLI
+
+@Suite struct ToolArgumentsTests {
+  struct Line: Sendable {
+    let words: [String]
+    let method: AgentMethod
+    let params: [String: JSONValue]
+  }
+
+  static let lines = [
+    Line(words: ["status"], method: .status, params: [:]),
+    Line(
+      words: ["tab", "open", "example.com", "--focus"], method: .tabOpen,
+      params: ["url": "example.com", "focus": true]),
+    Line(
+      words: ["click", "--tab", "t", "e3", "--count", "2"], method: .click,
+      params: ["tab": "t", "ref": "e3", "count": 2]),
+    Line(
+      words: ["fill", "--tab=t", "--ref=e3", "--value=a=b"], method: .fill,
+      params: ["tab": "t", "ref": "e3", "value": "a=b"]),
+    Line(
+      words: ["fill", "--tab", "t", "--ref", "e3", "--", "--5"], method: .fill,
+      params: ["tab": "t", "ref": "e3", "value": "--5"]),
+    Line(
+      words: ["upload", "--tab", "t", "--ref", "e3", "a", "b"], method: .upload,
+      params: ["tab": "t", "ref": "e3", "files": ["a", "b"]]),
+    Line(
+      words: ["screenshot", "--tab", "t", "--full-page"], method: .screenshot,
+      params: ["tab": "t", "fullPage": true]),
+  ]
+
+  @Test(arguments: lines) func reads(line: Line) throws {
+    let arguments = try ToolArguments(line.words)
+    #expect(arguments.method == line.method)
+    #expect(arguments.params == line.params)
+  }
+
+  @Test func readsWhatIsForTheToolItself() throws {
+    let arguments = try ToolArguments([
+      "screenshot", "--tab", "t", "--out", "a.png", "--json", "--agent", "Example",
+    ])
+    #expect(arguments.output == "a.png")
+    #expect(arguments.isJSON)
+    #expect(arguments.agent == "Example")
+  }
+
+  @Test(arguments: [
+    (["dance"], "There is no such command. 'shaar help' lists them."),
+    (["tab"], "There is no such command. 'shaar help' lists them."),
+    (["back", "--tab"], "'--tab' needs a value."),
+    (["back", "--out", "a"], "'back' has no option '--out'."),
+    (["back", "--tab", "t", "--fast"], "'back' has no option '--fast'."),
+    (["back"], "'back' needs 'tab'."),
+    (["console", "--tab", "t", "--limit", "x"], "'--limit' has to be a whole number."),
+    (
+      ["fill", "--tab", "t", "--ref", "e", "a", "b"],
+      "'b' is too much. Put a text in quotes."
+    ),
+    (["status", "now"], "'now' is too much. Put a text in quotes."),
+  ])
+  func saysWhatIsWrong(words: [String], message: String) {
+    #expect(throws: AgentError(.invalidArgument, message)) { try ToolArguments(words) }
+  }
+}

@@ -5,24 +5,30 @@
 #if !SHAAR_APPSTORE
   import ChromiumBridge
   import Foundation
+  import ShaarAgentProtocol
 
-  /// Everything AI control asks the engine to do. There is no command to run a script and none for
-  /// private windows, and the engine refuses all others as well.
+  /// Everything AI control asks the engine to do in a tab.
   enum AgentEngineCommand: String, CaseIterable, Sendable {
-    case enablePageTree = "DOM.enable"
-    case pageTree = "DOM.getDocument"
     case boxOfElement = "DOM.getBoxModel"
     case describeElement = "DOM.describeNode"
     case focusElement = "DOM.focus"
     case scrollToElement = "DOM.scrollIntoViewIfNeeded"
     case chooseFiles = "DOM.setFileInputFiles"
+    case enablePageTree = "DOM.enable"
+    case pageTree = "DOM.getDocument"
     case enableAccessibilityTree = "Accessibility.enable"
     case accessibilityTree = "Accessibility.getFullAXTree"
     case picture = "Page.captureScreenshot"
-    case viewOfPage = "Page.getLayoutMetrics"
     case mouse = "Input.dispatchMouseEvent"
     case key = "Input.dispatchKeyEvent"
     case insertText = "Input.insertText"
+    /// Lets a page behind another one draw and answer as if it were in front. Ends by itself half a
+    /// minute after the last command.
+    case actAsInFront = "Emulation.setFocusEmulationEnabled"
+    case script = "Runtime.evaluate"
+
+    /// The engine keeps this one for the developer tools.
+    fileprivate var isForDevelopers: Bool { self == .script }
   }
 
   /// The tab a command is for. The engine refuses it if the tab is not in this window and profile.
@@ -34,21 +40,9 @@
 
   @MainActor
   protocol AgentEngine: AnyObject {
-    /// Older engines cannot do it.
-    var supportsAgents: Bool { get }
-
-    /// Errors of the engine arrive as they are; ``AgentEngineFailure`` says what to tell the agent.
     func call(
       _ command: AgentEngineCommand, _ params: [String: Any], in target: AgentEngineTarget
     ) async throws -> [String: Any]
-  }
-
-  extension AgentEngine {
-    func call(
-      _ command: AgentEngineCommand, in target: AgentEngineTarget
-    ) async throws -> [String: Any] {
-      try await call(command, [:], in: target)
-    }
   }
 
   @MainActor
@@ -56,41 +50,57 @@
     /// The dictionary is made for one answer and handed over once.
     private struct Reply: @unchecked Sendable { let values: [String: Any] }
 
-    private weak var runtime: ARCChromiumRuntime?
+    private let runtime: ARCChromiumRuntime
 
     init(runtime: ARCChromiumRuntime) { self.runtime = runtime }
 
-    var supportsAgents: Bool { runtime?.automationSupported == true }
-
-    /// Ends at once if the task is cancelled, also if the engine has not answered yet. So a stop
-    /// by the user does not wait for a page.
+    /// Ends at once if the task is cancelled, also if the engine has not answered yet.
     func call(
       _ command: AgentEngineCommand, _ params: [String: Any], in target: AgentEngineTarget
     ) async throws -> [String: Any] {
-      guard let runtime, runtime.automationSupported else {
-        throw AgentControlError(
-          .unsupportedEngineCapability, "This version of Shaar cannot do this yet.")
-      }
       let answer = CancellableContinuation<Reply, any Error>()
       return try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
           answer.install(continuation)
           guard !Task.isCancelled else { return }
-          runtime.automationCall(
-            command.rawValue, params: params, tabID: target.tabID, profileID: target.profileID,
-            windowID: target.windowID
-          ) { values, error in
+          let send = command.isForDevelopers ? runtime.developerCall : runtime.automationCall
+          send(command.rawValue, params, target.tabID, target.profileID, target.windowID) {
+            values, error in
             if let values, error == nil {
               answer.resume(returning: Reply(values: values))
             } else {
-              answer.resume(
-                throwing: error ?? AgentControlError(.engineError, "The page gave no answer."))
+              answer.resume(throwing: error ?? AgentError(.pageError, "The page did not answer."))
             }
           }
         }
       } onCancel: {
         answer.resume(throwing: CancellationError())
       }.values
+    }
+  }
+
+  extension AgentError {
+    /// What an agent is told about any error, also one of the engine.
+    init(_ error: any Error) {
+      switch error {
+      case let error as AgentError: self = error
+      case is CancellationError: self.init(.timeout, "This was stopped before it was done.")
+      case let error as NSError where error.domain == "org.arcusis.shaar.engine.devtools":
+        self = Self.ofEngine(error)
+      default: self.init(.internalError, error.localizedDescription)
+      }
+    }
+
+    /// The numbers are those of `shaar_error_code`.
+    private static func ofEngine(_ error: NSError) -> AgentError {
+      switch error.code {
+      case 5, 6: AgentError(.tabNotFound, "This tab has moved or closed. List the tabs again.")
+      case 7, 8, 9: AgentError(.unsupported, "Shaar cannot work on this kind of page.")
+      case 11: AgentError(.timeout, "The page did not answer in time.")
+      case 14: AgentError(.notRunning, "Shaar is closing.")
+      case 15: AgentError(.unsupported, "This version of Shaar cannot do this.")
+      default: AgentError(.pageError, "The page did not accept this. \(error.localizedDescription)")
+      }
     }
   }
 #endif

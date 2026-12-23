@@ -15,9 +15,6 @@ public enum BrowserLaunch {
   ]
 
   @MainActor public static func run() {
-    #if !SHAAR_APPSTORE
-      InheritedConnections.letGo()
-    #endif
     BrowserLanguage.applyToCurrentProcess()
     let arguments = CommandLine.arguments
     if let previewPath = previewOutputPath(in: arguments) {

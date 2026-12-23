@@ -56,7 +56,7 @@
           home.appending(path: ".local/bin"),
         ],
         isInPassingPlace: Self.isPassingPlace(app),
-        ourTeam: AgentPeerVerifier.currentProcessTeamID())
+        ourTeam: ShaarAppCopy.team(of: app))
     }
 
     init(app: URL, folders: [URL], isInPassingPlace: Bool, ourTeam: String? = nil) {

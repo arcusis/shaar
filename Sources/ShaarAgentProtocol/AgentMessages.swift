@@ -1,0 +1,85 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import Foundation
+
+/// Everything an agent can ask Shaar for. ``AgentCommand/all`` says how each is written.
+public enum AgentMethod: String, Codable, CaseIterable, Sendable {
+  case status, profiles
+  case windowList, windowOpen, windowFocus, windowClose
+  case tabList, tabOpen, tabSelect, tabMove, tabClose
+  case goto, back, forward, reload
+  case snapshot, text, screenshot, wait
+  case click, hover, fill, type, press, choose, scroll, drag, upload
+  case eval, console, network, more
+  case dialog, downloads
+}
+
+public enum AgentErrorCode: String, Codable, CaseIterable, Sendable {
+  case invalidRequest, invalidArgument
+  /// Shaar does not run, or AI control is off.
+  case notRunning, switchedOff
+  /// The user took this tab back.
+  case stoppedByUser
+  case profileNotFound, windowNotFound, tabNotFound, elementNotFound, notVisible
+  /// The page shows an alert, and nothing else works until it is answered.
+  case dialogOpen
+  case timeout, pageError, unsupported, internalError
+
+  /// What the command line tool ends with.
+  public var exitCode: Int32 {
+    switch self {
+    case .invalidRequest, .invalidArgument: 2
+    case .notRunning, .switchedOff, .stoppedByUser: 3
+    case .profileNotFound, .windowNotFound, .tabNotFound, .elementNotFound, .notVisible: 4
+    case .timeout: 5
+    case .dialogOpen, .pageError, .unsupported, .internalError: 1
+    }
+  }
+}
+
+/// Why something was not done, in words an agent can act on.
+public struct AgentError: Error, Codable, Equatable, Sendable {
+  public let code: AgentErrorCode
+  public let message: String
+
+  public init(_ code: AgentErrorCode, _ message: String) {
+    self.code = code
+    self.message = message
+  }
+}
+
+/// One line on the socket, from an agent to Shaar.
+public struct AgentRequest: Codable, Equatable, Sendable {
+  public let method: AgentMethod
+  public let params: [String: JSONValue]
+  /// The name of the program, for the sign on the tab. Nothing is decided from it.
+  public let agent: String?
+
+  public init(_ method: AgentMethod, _ params: [String: JSONValue] = [:], agent: String? = nil) {
+    self.method = method
+    self.params = params
+    self.agent = agent
+  }
+
+  public func text(_ name: String) -> String? { params[name]?.stringValue }
+  public func number(_ name: String) -> Int? { params[name]?.intValue.map(Int.init) }
+  public func isSet(_ name: String) -> Bool { params[name]?.boolValue ?? false }
+}
+
+/// The answer, also one line.
+public struct AgentResponse: Codable, Equatable, Sendable {
+  public let result: JSONValue?
+  public let error: AgentError?
+
+  public init(_ result: JSONValue) {
+    self.result = result
+    error = nil
+  }
+
+  public init(_ error: AgentError) {
+    result = nil
+    self.error = error
+  }
+}

@@ -5,7 +5,6 @@
 #if !SHAAR_APPSTORE
   import AppKit
   import Observation
-  import ShaarAgentProtocol
   import SwiftUI
 
   @MainActor @Observable
@@ -180,7 +179,12 @@
   extension ShaarCommandInstaller {
     /// Whoever made a link chose its text. It must stay one line and cannot turn the direction.
     static func shown(_ path: String) -> String {
-      AgentStringSanitizer.sanitizeLabel(path, maxUTF8Bytes: Int(PATH_MAX))
+      String(
+        String.UnicodeScalarView(
+          path.unicodeScalars.filter {
+            ![.control, .format, .lineSeparator, .paragraphSeparator]
+              .contains($0.properties.generalCategory)
+          }))
     }
   }
 

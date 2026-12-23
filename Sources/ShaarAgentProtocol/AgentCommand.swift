@@ -1,0 +1,90 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import Foundation
+
+/// How one method is written: as a command of the tool `shaar`, as a tool of the MCP server and as
+/// a message to the app. All three, the checks and the help are made from this one description.
+public struct AgentCommand: Sendable {
+  public struct Option: Sendable {
+    public enum Kind: Equatable, Sendable {
+      case text, number, flag, list
+      case choice([String])
+    }
+
+    public let name: String
+    public let kind: Kind
+    public let summary: String
+    public let isRequired: Bool
+
+    /// `fullPage` is written `--full-page` on the command line.
+    public var flag: String {
+      "--" + name.map { $0.isUppercase ? "-\($0.lowercased())" : String($0) }.joined()
+    }
+  }
+
+  public let method: AgentMethod
+  /// What is typed after `shaar`, such as `tab open`.
+  public let words: String
+  public let summary: String
+  public let options: [Option]
+  /// The option that can also be given without its name.
+  public let bareOption: String?
+  /// Exactly one of these has to be there.
+  public let oneOf: [String]
+  /// Whether it changes nothing, neither in Shaar nor on a page.
+  public let onlyReads: Bool
+
+  init(
+    _ method: AgentMethod, _ words: String, _ summary: String, _ options: [Option] = [],
+    bare bareOption: String? = nil, oneOf: [String] = [], onlyReads: Bool = false
+  ) {
+    self.method = method
+    self.words = words
+    self.summary = summary
+    self.options = options
+    self.bareOption = bareOption
+    self.oneOf = oneOf
+    self.onlyReads = onlyReads
+  }
+
+  public static func of(_ method: AgentMethod) -> AgentCommand {
+    all.first { $0.method == method }!
+  }
+
+  /// What is wrong with these values. `nil` if nothing is.
+  public func problem(in params: [String: JSONValue]) -> String? {
+    for name in params.keys.sorted() where !options.contains(where: { $0.name == name }) {
+      return "'\(words)' has no option '\(name)'."
+    }
+    for option in options {
+      guard let value = params[option.name] else {
+        if option.isRequired { return "'\(words)' needs '\(option.name)'." }
+        continue
+      }
+      if let wanted = option.kind.mismatch(with: value) {
+        return "'\(option.name)' has to be \(wanted)."
+      }
+    }
+    if !oneOf.isEmpty, oneOf.count(where: { params[$0] != nil }) != 1 {
+      return "'\(words)' needs exactly one of: \(oneOf.joined(separator: ", "))."
+    }
+    return nil
+  }
+}
+
+extension AgentCommand.Option.Kind {
+  fileprivate func mismatch(with value: JSONValue) -> String? {
+    switch self {
+    case .text: value.stringValue == nil ? "text" : nil
+    case .number: value.intValue == nil ? "a whole number" : nil
+    case .flag: value.boolValue == nil ? "true or false" : nil
+    case .list:
+      value.arrayValue?.allSatisfy { $0.stringValue != nil } == true ? nil : "a list of texts"
+    case .choice(let choices):
+      value.stringValue.map(choices.contains) == true
+        ? nil : "one of: \(choices.joined(separator: ", "))"
+    }
+  }
+}

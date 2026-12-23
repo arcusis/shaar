@@ -17,8 +17,11 @@ import Vision
 /// blocking the main actor or a pool thread. A request that hangs in macOS is tried once more on the
 /// processor only, without the Neural Engine.
 enum VisualTextRecognition {
+  /// Seconds for one picture. On hosted Macs a whole test with several pictures, the first ones of
+  /// its process, took at most 6 seconds in five runs of December 2026. Ten times that is no slow Mac.
+  static let limit: TimeInterval = 60
   private static let work = TimeLimitedWork(
-    name: "Reading the text of a picture", otherWay: "on the processor only", limit: 60)
+    name: "Reading the text of a picture", otherWay: "on the processor only", limit: limit)
 
   static func observations(in url: URL, rows: Range<Int>? = nil) async throws
     -> [VNRecognizedTextObservation]

@@ -59,22 +59,27 @@ import Testing
     }
     #expect(calls.all == ["usual"])
   }
+}
 
-  /// The other way of reading a picture has to work before it is needed.
-  @Test @MainActor func aPictureIsReadOnTheProcessorOnly() async throws {
-    let label = NSTextField(labelWithString: "Forty two windows")
-    label.font = .systemFont(ofSize: 40)
-    label.textColor = .black
-    label.drawsBackground = true
-    label.backgroundColor = .white
-    label.sizeToFit()
-    let picture = try #require(label.bitmapImageRepForCachingDisplay(in: label.bounds))
-    label.cacheDisplay(in: label.bounds, to: picture)
-    let image = try #require(picture.cgImage)
-    let read = try await TimeLimitedWork(name: "Reading", otherWay: "slowly", limit: 30).run { _ in
-      try VisualTextRecognition.recognize(image, way: .other)
-        .compactMap { $0.topCandidates(1).first?.string }
-    }
-    #expect(read == ["Forty two windows"])
+/// The other way of reading a picture has to work before it is needed. This test really reads one, so
+/// CI has to run it with the others that do (`TEXT_READING_TESTS` in `scripts/ci_support.py`). It is
+/// not in the suite above, whose time limit would end it before the reading can say what is wrong.
+@Test @MainActor func aPictureIsReadOnTheProcessorOnly() async throws {
+  let label = NSTextField(labelWithString: "Forty two windows")
+  label.font = .systemFont(ofSize: 40)
+  label.textColor = .black
+  label.drawsBackground = true
+  label.backgroundColor = .white
+  label.sizeToFit()
+  let picture = try #require(label.bitmapImageRepForCachingDisplay(in: label.bounds))
+  label.cacheDisplay(in: label.bounds, to: picture)
+  let image = try #require(picture.cgImage)
+  let work = TimeLimitedWork(
+    name: "Reading a picture on the processor", otherWay: "a second time",
+    limit: VisualTextRecognition.limit)
+  let read = try await work.run { _ in
+    try VisualTextRecognition.recognize(image, way: .other)
+      .compactMap { $0.topCandidates(1).first?.string }
   }
+  #expect(read == ["Forty two windows"])
 }

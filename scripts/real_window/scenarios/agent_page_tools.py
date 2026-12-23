@@ -325,8 +325,7 @@ def private_window(case: Case) -> None:
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    if not AgentTool(browser).path.is_file():
-        evidence.not_tested("agent page tools", "AI agents can use a page", "this build has no AI control")
+    if not AgentTool(browser).is_in_app(evidence, "agent page tools"):
         return
     browser.hidden_settings = (SETTING,)
     browser.site.RequestHandlerClass = AgentHandler

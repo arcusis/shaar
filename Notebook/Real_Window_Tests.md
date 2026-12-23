@@ -134,9 +134,9 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `hidden_pages` | #4093 | Not measured yet. With engine 71 a page that nobody can see draws nothing, in all seven ways to lose sight of it. |
 | `fullscreen_rounds` | #3955 | Website fullscreen ends by itself within five seconds. |
 | `own_fullscreen_window` | #4094 | The page fills the browser window, and fullscreen ends by itself (#3955). There is no setting for a window of its own. |
-| `agent_pages` | none | 0.3.4 has no AI control, so nothing is tested. |
-| `agent_tabs` | none | 0.3.4 has no AI control, so nothing is tested. A page that an agent uses reports that it is visible although it is behind, so the scenario looks at the colour on the screen. |
-| `agent_page_tools` | none | 0.3.4 has no AI control, so nothing is tested. In a build with AI control a page that runs `debugger` may stop while an agent reads its console, but has to go on by itself within 15 seconds ([[Agent_Page_Record]]). |
+| `agent_pages` | #4245 | The app has no tool `shaar`, so only the first check runs, and it fails. |
+| `agent_tabs` | #4245 | The app has no tool `shaar`, so only the first check runs, and it fails. A page that an agent uses reports that it is visible although it is behind, so the scenario looks at the colour on the screen. |
+| `agent_page_tools` | #4245 | The app has no tool `shaar`, so only the first check runs, and it fails. In a build with AI control a page that runs `debugger` may stop while an agent reads its console, but has to go on by itself within 15 seconds ([[Agent_Page_Record]]). |
 
 A floating window in the window list is no proof that the user sees the video. On another app's fullscreen Space the list can hold only Shaar's transparent controls, which have the frame of the video but no title. `Departure.check_drawn` therefore looks for the colour of the test clip in the picture of the screen, near the lower edge of that frame, where it is shaded least, and a little higher, because the Dock can cover the edge. `Departure.check_above_dock` then compares the video's lower edge with the visible screen area.
 

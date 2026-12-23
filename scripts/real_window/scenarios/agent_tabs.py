@@ -466,8 +466,7 @@ def close_and_go(case: Case) -> None:
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    if not AgentTool(browser).path.is_file():
-        evidence.not_tested("agent tabs", "AI agents can use tabs", "this build has no AI control")
+    if not AgentTool(browser).is_in_app(evidence, "agent tabs"):
         return
     browser.hidden_settings = (SETTING,)
     run_cases(browser, evidence, {f"agent, {name}": with_new_profile(action) for name, action in {

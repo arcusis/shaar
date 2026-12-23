@@ -121,10 +121,11 @@ class AgentCaseTests(unittest.TestCase):
                     self.assertEqual(self.results()["eval does not know the private tab"], expected)
                     self.assertEqual(self.tool.reply.call_args.args[:3], ("network", "--tab", "P"))
 
-    def test_a_build_without_ai_control_is_not_tested(self):
+    def test_only_the_first_check_runs_without_ai_control(self):
         browser = mock.Mock(app=Path("/nowhere"))
         scenario.run(browser, self.case.evidence)
-        self.assertEqual([item.status for item in self.case.evidence.checks], ["not tested"])
+        self.assertEqual([(item.key, item.status) for item in self.case.evidence.checks],
+                         [("agent page tools / the app contains the tool shaar", "fail")])
 
 
 if __name__ == "__main__":

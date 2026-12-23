@@ -200,9 +200,10 @@ class AgentTabsTests(unittest.TestCase):
                 self.assertEqual(self.results(), {"two tabs do not wait for each other": together,
                                                   "one tab does one thing after the other": one_tab})
 
-    def test_a_build_without_ai_control_is_not_tested(self):
+    def test_only_the_first_check_runs_without_ai_control(self):
         scenario.run(mock.Mock(app=Path("/nowhere")), self.case.evidence)
-        self.assertEqual([item.status for item in self.case.evidence.checks], ["not tested"])
+        self.assertEqual([(item.key, item.status) for item in self.case.evidence.checks],
+                         [("agent tabs / the app contains the tool shaar", "fail")])
 
 
 if __name__ == "__main__":

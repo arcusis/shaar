@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import base64
 from pathlib import Path
 import struct
 import sys
@@ -84,7 +83,10 @@ class AgentPagesTests(unittest.TestCase):
 
     def test_it_reads_the_size_of_a_picture(self):
         picture = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 800, 600)
-        self.assertEqual(scenario.picture_size({"picture": base64.b64encode(picture).decode()}), (800, 600))
+        with tempfile.NamedTemporaryFile(suffix=".png") as file:
+            file.write(picture)
+            file.flush()
+            self.assertEqual(scenario.picture_size({"path": file.name}), (800, 600))
 
     def test_a_slow_answer_to_an_alert_fails(self):
         name = "a click that opens an alert says so at once"

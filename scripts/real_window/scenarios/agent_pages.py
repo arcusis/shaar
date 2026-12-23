@@ -10,8 +10,8 @@ first case works in a tab that was never shown; the others in the tab in front.
 
 from __future__ import annotations
 
-import base64
 from collections.abc import Callable
+from pathlib import Path
 import re
 import struct
 import tempfile
@@ -73,8 +73,8 @@ def hidden_page(case: Case) -> Page:
 
 
 def picture_size(answer: dict) -> tuple[int, int]:
-    """Width and height stand at the same place in every PNG."""
-    return struct.unpack(">II", base64.b64decode(answer["picture"])[16:24])
+    """The tool saves the picture and answers with its path. Width and height stand at the same place in every PNG."""
+    return struct.unpack(">II", Path(answer["path"]).read_bytes()[16:24])
 
 
 def reading(case: Case, page: Page) -> None:

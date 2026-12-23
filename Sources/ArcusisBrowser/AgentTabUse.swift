@@ -19,6 +19,8 @@
     private(set) var names: [UUID: String] = [:]
     /// Tabs the user took back.
     private(set) var stopped: Set<UUID> = []
+    /// Tabs that an agent closes right now.
+    @ObservationIgnored private(set) var closing: Set<UUID> = []
 
     private struct Dialog {
       let request: JavaScriptDialogRequest
@@ -96,6 +98,13 @@
       } catch {
         throw work[tab]?[id]?.reason ?? error
       }
+    }
+
+    /// Knows during the work that an agent closes these tabs and not the user.
+    func whileClosing(_ tabs: [UUID], _ work: () async throws -> Void) async rethrows {
+      closing.formUnion(tabs)
+      defer { closing.subtract(tabs) }
+      try await work()
     }
 
     /// Fails if nothing can be done in the tab now.

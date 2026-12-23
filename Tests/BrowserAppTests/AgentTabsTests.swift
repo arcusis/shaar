@@ -354,6 +354,54 @@
       _ = try await fixture.use(fixture.behind)
     }
 
+    @Test func theQuestionWhetherToLeaveAPageBehindIsForTheAgent() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      fixture.runtime.closesTabs = false
+      let tab = fixture.id(fixture.behind)
+      _ = try await fixture.use(fixture.behind, by: "Helper")
+      for answer in ["dismiss", "accept"] {
+        let close = Task { try await fixture.ask(.tabClose, ["tab": tab]) }
+        #expect(
+          await eventually { fixture.store.requestedTabCloses.contains(fixture.behind) })
+        fixture.showDialog("beforeUnload", "Leave?", in: fixture.behind)
+        #expect(fixture.store.sheet == nil)
+        #expect(await code(of: close) == .dialogOpen)
+        _ = try await fixture.ask(.dialog, ["tab": tab, "answer": .string(answer)])
+        // A tab that stays can be closed again.
+        #expect(fixture.store.requestedTabCloses.isEmpty == (answer == "dismiss"))
+      }
+      #expect(fixture.runtime.answers.map(\.isAccepted) == [false, true])
+      // The page is on its way out, and a pinned tab is closed for good only if this is known.
+      #expect(fixture.store.requestedTabCloses == [fixture.behind])
+    }
+
+    enum Ending: CaseIterable { case tab, window, app }
+
+    /// The page asks before or after the user closes it.
+    @Test(arguments: Ending.allCases, [true, false])
+    func theUserWhoClosesAPageBehindIsAsked(_ ending: Ending, asksBefore: Bool) async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      fixture.runtime.closesTabs = false
+      _ = try await fixture.use(fixture.behind, by: "Helper")
+      if asksBefore {
+        fixture.showDialog("beforeUnload", "Leave?", in: fixture.behind)
+        #expect(fixture.store.sheet == nil)
+      }
+      switch ending {
+      case .tab: fixture.store.closeTab(fixture.behind)
+      case .window: fixture.host.perform(.closeWindow)
+      case .app:
+        fixture.runtime.quits = true
+        fixture.runtime.onQuitRequested?()
+      }
+      if !asksBefore { fixture.showDialog("beforeUnload", "Leave?", in: fixture.behind) }
+      #expect(fixture.store.sheet != nil)
+      #expect(fixture.runtime.answers.isEmpty)
+      fixture.runtime.quits = false
+    }
+
     @Test func aPageBehindThatNoAgentUsesGetsANoAtOnce() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

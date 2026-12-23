@@ -151,11 +151,12 @@
     func closeTab(_ request: AgentRequest) async throws -> JSONValue {
       let place = try freePlace(request)
       let (tab, window) = (place.tab.id, place.context)
-      window.store.closeTab(tab)
       // A pinned tab stays in the list and only loses its page.
-      try await closing([tab]) {
-        window.store.session.page(forTabID: tab) == nil || !window.engine.liveTabs.contains(tab)
-      }
+      try await close(
+        [tab], by: { window.store.closeTab(tab) },
+        until: {
+          window.store.session.page(forTabID: tab) == nil || !window.engine.liveTabs.contains(tab)
+        })
       return ["closed": .string(tab.uuidString)]
     }
 
@@ -164,19 +165,25 @@
       let window = try self.window(request.text("window") ?? "")
       let tabs = allTabs(of: window)
       try tabs.forEach(inUse.check)
-      browser.requestCloseWindow(window)
-      try await closing(tabs) { browser.contexts[window.id] == nil }
+      try await close(
+        tabs, by: { browser.requestCloseWindow(window) },
+        until: { browser.contexts[window.id] == nil })
       return ["closed": .string(window.id.uuidString)]
     }
 
     /// A page may ask whether to leave it.
-    private func closing(_ tabs: [UUID], isDone: @MainActor () -> Bool) async throws {
-      let isClosed = try await AgentPatience.wait(.seconds(10)) {
-        if isDone() { return true }
-        for tab in tabs { try inUse.check(tab) }
-        return false
+    private func close(
+      _ tabs: [UUID], by closing: () -> Void, until isDone: @MainActor () -> Bool
+    ) async throws {
+      try await inUse.whileClosing(tabs) {
+        closing()
+        let isClosed = try await AgentPatience.wait(.seconds(10)) {
+          if isDone() { return true }
+          for tab in tabs { try inUse.check(tab) }
+          return false
+        }
+        guard isClosed else { throw AgentError(.timeout, "This is still open.") }
       }
-      guard isClosed else { throw AgentError(.timeout, "This is still open.") }
     }
 
     func focusWindow(_ request: AgentRequest) throws -> JSONValue {

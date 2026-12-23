@@ -1245,6 +1245,9 @@ final class NativeBrowserHost:
   #endif
 
   private func quitRequested() {
+    #if !SHAAR_APPSTORE
+      for context in contexts.values { context.engine.showHiddenDialogs() }
+    #endif
     persistQuitSnapshot()
     // Sparkle's quit event reaches the engine directly. The runtime's quit adds the fail-safe
     // exit that Cmd-Q has, for a Chromium shutdown that stalls.
@@ -2067,6 +2070,9 @@ final class NativeBrowserHost:
   }
 
   func requestCloseWindow(_ context: NativeBrowserContext) {
+    #if !SHAAR_APPSTORE
+      context.engine.showHiddenDialogs()
+    #endif
     appClosingWindows.insert(context.id)
     if !events.runtime.closeWindowID(context.nativeID) {
       appClosingWindows.remove(context.id)

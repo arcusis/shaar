@@ -109,6 +109,10 @@
     var closing: [String] = []
     var finishesLoading = true
     var answersWake = true
+    /// Pages that ask whether to leave them stay for now.
+    var closesTabs = true
+    var quits = false
+    override var isQuitting: Bool { quits }
     private var owners: [String: (window: String, profile: String)] = [:]
 
     override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
@@ -159,7 +163,7 @@
     }
 
     override func closeTabID(_ tabID: String) {
-      guard let window = owners.removeValue(forKey: tabID)?.window else { return }
+      guard closesTabs, let window = owners.removeValue(forKey: tabID)?.window else { return }
       onTabClosed?(tabID, window)
     }
 
@@ -184,6 +188,7 @@
     /// Only notes what is asked. The window stays, as with a page that asks whether to leave it.
     override func closeWindowID(_ windowID: String) -> Bool {
       closing.append(windowID)
+      onWindowClosing?(windowID, true)
       return true
     }
 

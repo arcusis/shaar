@@ -779,6 +779,9 @@ final class BrowserStore {
 
   func closeTab(_ id: UUID) {
     guard session.page(forTabID: id) != nil else { return }
+    #if !SHAAR_APPSTORE
+      engine?.showHiddenDialog(in: id)
+    #endif
     guard requestedTabCloses.insert(id).inserted else { return }
     if let onCloseTab {
       onCloseTab(id)

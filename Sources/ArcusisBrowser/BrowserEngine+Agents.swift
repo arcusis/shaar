@@ -9,10 +9,11 @@ import BrowserCore
 extension BrowserEngine {
   /// Shows the dialog of a page, or keeps it for the agent that works in this tab.
   func offerDialog(_ request: JavaScriptDialogRequest) -> Bool {
-    let isShown = store?.requestJavaScriptDialog(request) == true
     #if SHAAR_APPSTORE
-      return isShown
+      return store?.requestJavaScriptDialog(request) == true
     #else
+      let isShown =
+        !leavingIsForAgent(request) && store?.requestJavaScriptDialog(request) == true
       // The question whether to quit for an update is for the user alone.
       guard !request.isUpdateRelaunch else { return isShown }
       return AgentTabUse.shared.keep(request, isShown: isShown) { [weak self] isAccepted, input in
@@ -47,21 +48,42 @@ extension BrowserEngine {
     /// Whether the tab is still in this window.
     func holds(_ tab: UUID) -> Bool { !isClosed && store?.session.page(forTabID: tab) != nil }
 
+    /// The question whether to leave a page behind that an agent uses. The user gets it who closes
+    /// the tab or its window, or quits.
+    private func leavingIsForAgent(_ request: JavaScriptDialogRequest) -> Bool {
+      let tab = request.tabID
+      guard request.kind == .beforeUnload, isUsedBehind(tab), !runtime.isQuitting else {
+        return false
+      }
+      let isClosing =
+        store?.requestedTabCloses.contains(tab) == true
+        || events.router.isWindowClosing(windowID)
+      return !isClosing || AgentTabUse.shared.closing.contains(tab)
+    }
+
     private func answerDialog(
       _ request: JavaScriptDialogRequest, isAccepted: Bool, input: String?
     ) {
+      // No window showed it, so the store knows nothing of it.
+      if request.kind == .beforeUnload, !isAccepted {
+        store?.requestedTabCloses.remove(request.tabID)
+      }
       store?.dismissJavaScriptDialog(request.id, leavesPage: isAccepted)
       events.resolveJavaScriptDialog(
         request.id, windowID: windowID, accepted: isAccepted, input: input)
     }
 
-    /// The user comes to a tab that waits with a dialog which no window showed yet.
+    /// The user comes to a tab that waits with a dialog which no window showed yet, or closes it.
     func showHiddenDialog(in tab: UUID) {
       guard let request = AgentTabUse.shared.hiddenDialog(in: tab),
         store?.requestJavaScriptDialog(request) == true
       else { return }
       AgentTabUse.shared.dialogIsShown(in: tab)
+      if runtime.isQuitting { onQuitPromptPresented?() }
     }
+
+    /// The user closes the window or quits.
+    func showHiddenDialogs() { liveTabs.forEach(showHiddenDialog) }
 
     /// A page that no window has shown yet has no size, so nothing on it has a place.
     private func giveSize(to tab: UUID) {

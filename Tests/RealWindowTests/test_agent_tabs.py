@@ -99,6 +99,41 @@ class AgentTabsTests(unittest.TestCase):
                     self.assertEqual(results.pop("the window in use shows no question"), expected)
                     self.assertEqual(set(results.values()), {"pass"})
 
+    def close_window(self, action, elements, windows):
+        self.case.evidence.checks.clear()
+        self.tool.value.side_effect = lambda _, script: [10, 10] if "Rect" in script else 2
+        self.case.browser.window.return_value = {"id": 1}
+        self.case.browser.element.side_effect = elements
+        self.case.browser.windows.side_effect = [[{"id": number} for number in ids] for ids in windows]
+        with mock.patch.object(scenario, "wait_until", side_effect=lambda condition, *_: condition()):
+            action(self.case)
+        return self.results()
+
+    def test_the_user_has_to_be_asked_before_the_window_closes(self):
+        press = mock.Mock()
+        action, question = scenario.user_closes_window(press), {"title": "Leave"}
+        first, second = (f"the user who closes the window is asked, before {button}" for button in ("Cancel", "Leave"))
+        good = {first: "pass", "the window stays": "pass", "the agent goes on in the page": "pass",
+                second: "pass", "the window closes": "pass"}
+        self.assertEqual(self.close_window(action, [question] * 2, [[1], []]), good)
+        self.assertEqual(press.call_count, 2)
+        clicked = [call.args[0] for call in self.case.browser.click_control.call_args_list]
+        self.assertEqual(clicked, ["Cancel", "Leave"])
+        self.assertEqual(self.close_window(action, [None], []), {first: "fail"})
+        self.assertEqual(self.close_window(action, [question] * 2, [[], []]), good | {"the window stays": "fail"})
+        self.assertEqual(self.close_window(action, [question] * 2, [[1], [1]]), good | {"the window closes": "fail"})
+
+    def test_a_window_does_not_close_over_the_question_of_an_agent(self):
+        self.tool.reply.return_value = {"error": {"code": "dialogOpen", "message": "Leave?"}}
+        self.tool.ask.side_effect = lambda *words: [{"id": "B", "window": "W"}] if words[0] == "tab" else {}
+        waits, stays, unseen = "the window waits for the agent", "the window stays", "the user sees no question"
+        for covers, windows, wrong in ((None, [[1], [1]], set()), (None, [[], []], {waits, stays}),
+                                       (None, [[1], []], {stays}), ({"title": "Leave"}, [[1], [1]], {unseen})):
+            with self.subTest(wrong=wrong):
+                results = self.close_window(scenario.agent_closes_window, [covers], windows)
+                self.assertEqual({name for name, status in results.items() if status != "pass"}, wrong)
+        self.tool.reply.assert_called_with("window", "close", "W")
+
     def test_a_file_window_in_front_fails(self):
         self.tool.value.return_value = [10, 10]
         for after, expected in (([1], "pass"), ([2, 1], "fail")):

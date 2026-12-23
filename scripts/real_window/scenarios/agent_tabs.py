@@ -10,6 +10,7 @@ that an agent uses believes that it is in front, so its own word does not count 
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 import json
 import subprocess
@@ -17,7 +18,7 @@ import time
 
 from agent_tool import SETTING, AgentTool
 from browser import Browser, BrowserError
-from desktop import center, same_frame, wait_until
+from desktop import center, same_frame, wait_until, walk
 from evidence import Evidence
 from scenarios.save_and_open import shows_colour
 from steps import Case, run_cases, with_new_profile
@@ -254,10 +255,16 @@ def file_window(case: Case) -> None:
                {"before": before, "after": after})
 
 
-def leaving(case: Case) -> None:
+def tab_that_asks(case: Case) -> tuple[AgentTool, str]:
+    """An agent works in a page behind that asks whether to leave it."""
     tool, behind, _ = two_tabs(case)
     tool.value(behind, "addEventListener('beforeunload', event => event.preventDefault()), 1")
     click_on(tool, behind, "write")  # A page that nobody touched may not ask.
+    return tool, behind
+
+
+def leaving(case: Case) -> None:
+    tool, behind = tab_that_asks(case)
     asked = tool.reply("tab", "close", behind)
     case.check("the agent is asked whether to leave", error_code(asked) == "dialogOpen", asked)
     case.look("asked-behind")
@@ -274,6 +281,64 @@ def leaving(case: Case) -> None:
     if case.check("the user who closes the tab is asked", shown):
         case.browser.click_control("Leave")
         case.check("the tab closes", wait_until(lambda: behind not in sidebar_ids(case), 5))
+
+
+def press_shortcut(case: Case) -> None:
+    case.desktop.key("w", "cmd+shift")
+
+
+def press_red_button(case: Case) -> None:
+    button = next((node for node in walk(case.desktop.tree(case.browser.pid))
+                   if node.get("subrole") == "AXCloseButton" and "frame" in node), None)
+    if not button:
+        raise BrowserError("The window has no close button")
+    case.desktop.click(*center(button["frame"]))
+
+
+def is_open(case: Case, window: int) -> bool:
+    return any(item["id"] == window for item in case.browser.windows())
+
+
+def answer_user(case: Case, close: Callable[[Case], None], button: str) -> bool:
+    """The user closes the window and answers. False when no question comes."""
+    close(case)
+    shown = wait_until(lambda: case.browser.element("Leave"), 8)
+    case.look(f"before-{button}")
+    if case.check(f"the user who closes the window is asked, before {button}", shown):
+        time.sleep(0.6)  # The question takes no yes in its first half second.
+        case.browser.click_control(button)
+    return bool(shown)
+
+
+def user_closes_window(close: Callable[[Case], None]) -> Callable[[Case], None]:
+    def action(case: Case) -> None:
+        tool, behind = tab_that_asks(case)
+        window = case.browser.window()["id"]
+        if not answer_user(case, close, "Cancel"):
+            return
+        time.sleep(4)  # A window that nobody holds closes after three seconds.
+        case.check("the window stays", is_open(case, window))
+        case.check("the agent goes on in the page", tool.value(behind, "1 + 1") == 2)
+        if answer_user(case, close, "Leave"):
+            gone = wait_until(lambda: not is_open(case, window), 10)
+            case.check("the window closes", gone and case.browser.running())
+    return action
+
+
+def agent_closes_window(case: Case) -> None:
+    tool, behind = tab_that_asks(case)
+    window = case.browser.window()["id"]
+    own = next(tab["window"] for tab in tool.ask("tab", "list") if tab["id"] == behind)
+    asked = tool.reply("window", "close", own)
+    case.check("the agent is asked whether to leave", error_code(asked) == "dialogOpen", asked)
+    time.sleep(4)  # A window that nobody holds closes after three seconds.
+    case.look("agent-asked")
+    case.check("the user sees no question", not case.browser.element("Leave"))
+    case.check("the window waits for the agent", is_open(case, window))
+    tool.ask("dialog", "--tab", behind, "dismiss")
+    time.sleep(4)
+    case.check("the window stays", is_open(case, window))
+    case.check("the agent goes on in the page", tool.value(behind, "1 + 1") == 2)
 
 
 def fullscreen(case: Case) -> None:
@@ -393,6 +458,9 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "what a page behind opens": opens_behind,
         "a file window behind": file_window,
         "leaving a page behind": leaving,
+        "the user closes the window with the keyboard": user_closes_window(press_shortcut),
+        "the user closes the window with the red button": user_closes_window(press_red_button),
+        "an agent closes the window": agent_closes_window,
         "windows": windows,
         "a window during fullscreen": fullscreen,
         "going and closing": close_and_go,

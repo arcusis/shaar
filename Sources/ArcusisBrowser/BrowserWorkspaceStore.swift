@@ -220,26 +220,35 @@ final class BrowserWorkspaceStore {
     saveAndBroadcast()
   }
 
-  /// Takes a deleted profile out of everything that is kept beside the workspace file. Each place
-  /// is tried even if another fails; then `SavedCopiesError` says that something is left.
+  /// Takes a deleted profile out of everything that is kept beside the workspace file.
   func forgetDeletedProfile(_ id: UUID) async throws {
     guard maySave else { return }
-    let lastWindow = lastClosedWindow?.withoutProfile(id)
-    saveLastClosedWindow(lastWindow)
-    let removed = [
-      file.map { $0.loadLastClosedWindow() == lastWindow } ?? true,
-      await succeeds { try await self.closedTabArchive?.remove(profileID: id) },
-      await updateOlderCopies { workspace in
-        guard workspace.catalog.profiles.contains(where: { $0.id == id }) else { return }
-        try workspace.deleteProfile(id, movingSpacesTo: nil)
-      },
-      await succeeds { try self.file?.removeLegacySession() },
-    ]
-    guard removed.allSatisfy(\.self) else { throw SavedCopiesError() }
+    let copies = await updateSavedCopies(
+      ofProfile: id, lastWindow: lastClosedWindow?.withoutProfile(id)
+    ) { workspace in
+      guard workspace.catalog.profiles.contains(where: { $0.id == id }) else { return }
+      try workspace.deleteProfile(id, movingSpacesTo: nil)
+    }
+    let session = await succeeds { try self.file?.removeLegacySession() }
+    guard copies, session else { throw SavedCopiesError() }
   }
 
-  /// Applies a change that the workspace already has to the copy before the last save and to the
-  /// rolling backups.
+  /// Removes the closed tabs of a profile from the archive, and applies a change that the
+  /// workspace already has to its older copies. Each place is tried even if another fails; false
+  /// says that something is left.
+  private func updateSavedCopies(
+    ofProfile profileID: UUID, lastWindow: WorkspaceWindow?,
+    _ change: @escaping @Sendable (inout BrowserWorkspace) throws -> Void
+  ) async -> Bool {
+    saveLastClosedWindow(lastWindow)
+    guard maySave else { return true }
+    let window = file.map { $0.loadLastClosedWindow() == lastWindow } ?? true
+    let archive = await succeeds { try await self.closedTabArchive?.remove(profileID: profileID) }
+    let olderCopies = await updateOlderCopies(change)
+    return window && archive && olderCopies
+  }
+
+  /// The copy before the last save, and the rolling backups.
   private func updateOlderCopies(
     _ change: @escaping @Sendable (inout BrowserWorkspace) throws -> Void
   ) async -> Bool {
@@ -267,15 +276,15 @@ final class BrowserWorkspaceStore {
     }
   }
 
-  /// Forgets the closed tabs of a profile: in the archive, in Recently Closed of each window, and
-  /// in the window that was closed last.
+  /// Forgets the closed tabs of a profile: in the archive, in Recently Closed of each window, in
+  /// the window that was closed last, and in the older copies of the workspace.
   func clearClosedTabs(ofProfile profileID: UUID) async throws {
-    if maySave { try await closedTabArchive?.remove(profileID: profileID) }
     workspace.clearClosedTabs(ofProfile: profileID)
-    if let lastClosedWindow {
-      saveLastClosedWindow(lastClosedWindow.forgettingTabs(ofProfile: profileID))
-    }
     saveAndBroadcast()
+    let removed = await updateSavedCopies(
+      ofProfile: profileID, lastWindow: lastClosedWindow?.forgettingTabs(ofProfile: profileID)
+    ) { $0.clearClosedTabs(ofProfile: profileID) }
+    guard removed else { throw SavedCopiesError() }
   }
 
   func setGeometry(_ geometry: WorkspaceWindowGeometry, for id: UUID, deferred: Bool = true) throws

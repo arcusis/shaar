@@ -46,7 +46,7 @@ final class DeletedProfileFilesTests {
   }
 
   /// Pages of both profiles in the open window, in a closed one and in every older copy.
-  private func browse() throws {
+  private func browse() async throws {
     let first = try #require(manager.stores.values.first)
     let closedWindow = try manager.newWindow()
     for store in [first, try #require(manager.stores[closedWindow])] {
@@ -63,6 +63,7 @@ final class DeletedProfileFilesTests {
     try legacy.save(first.session)
     #expect(manager.persistSnapshot())
     #expect(manager.persistSnapshot())
+    _ = try await archive.tabs()  // The archive writes in the background.
   }
 
   private func delete(movingSpaces: Bool) async throws {
@@ -87,7 +88,7 @@ final class DeletedProfileFilesTests {
 
   @Test(arguments: [false, true])
   func noFileHoldsADeletedProfile(movingSpaces: Bool) async throws {
-    try browse()
+    try await browse()
     let before = try files(with: Self.closedPage)
     #expect(
       before.isSuperset(of: [
@@ -107,7 +108,7 @@ final class DeletedProfileFilesTests {
   }
 
   @Test func theOtherProfileKeepsItsOlderCopies() async throws {
-    try browse()
+    try await browse()
     let count = file.listBackups().count
     try await delete(movingSpaces: false)
 
@@ -125,7 +126,7 @@ final class DeletedProfileFilesTests {
   }
 
   @Test func aSaveInProgressDoesNotBringTheProfileBack() async throws {
-    try browse()
+    try await browse()
     let store = try #require(manager.stores.values.first)
     async let deletion: Void = delete(movingSpaces: false)
     for _ in 0..<20 {
@@ -138,8 +139,19 @@ final class DeletedProfileFilesTests {
     #expect(try files(with: deleted.uuidString) == [])
   }
 
+  @Test func aSaveThatFailedBeforeLeavesNoOldCopy() async throws {
+    try await browse()
+    let old = try Data(contentsOf: file.url)
+    try manager.deleteProfile(deleted, movingSpacesTo: nil)
+    try manager.flushSaves()
+    try old.write(to: file.url)
+    try await manager.forgetDeletedProfile(deleted)
+    #expect(try files(with: Self.closedPage) == [])
+    #expect(try files(with: deleted.uuidString) == [])
+  }
+
   @Test func oneFileThatStaysDoesNotStopTheDeletion() async throws {
-    try browse()
+    try await browse()
     let backups = file.backupsDirectoryURL
     try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: backups.path)
 
@@ -151,7 +163,7 @@ final class DeletedProfileFilesTests {
   }
 
   @Test func theOfferedBackupIsTheChangedOne() async throws {
-    try browse()
+    try await browse()
     let empty = try BrowserWorkspace(session: .fresh())
     try file.save(empty)
     let launched = try BrowserWorkspaceStore(file: file)
@@ -166,8 +178,31 @@ final class DeletedProfileFilesTests {
     #expect(launched.recoverableSessionBackup != offered)
   }
 
-  @Test func aBackupThatCannotBeChangedIsDeleted() throws {
-    try browse()
+  @Test func clearHistoryReachesTheOlderCopies() async throws {
+    try await browse()
+    let count = file.listBackups().count
+    try await manager.clearClosedTabs(ofProfile: deleted)
+
+    let oldSession: Set<String> = ["session.json", "session.json.backup"]
+    #expect(try files(with: Self.closedPage).subtracting(oldSession) == [])
+    let open = try files(with: Self.openPage)
+    #expect(open.isSuperset(of: ["workspace.json", "workspace.json.backup"]))
+    #expect(open.count { $0.hasPrefix("workspace-backups/") } == count)
+  }
+
+  @Test func clearHistorySaysWhenAnOlderCopyStays() async throws {
+    try await browse()
+    let backups = file.backupsDirectoryURL
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: backups.path)
+    await #expect(throws: SavedCopiesError.self) {
+      try await manager.clearClosedTabs(ofProfile: deleted)
+    }
+    #expect(manager.stores.values.allSatisfy { $0.session.closedTabs.isEmpty })
+    #expect(try files(with: Self.closedPage).contains("workspace.json.backup") == false)
+  }
+
+  @Test func aBackupThatCannotBeChangedIsDeleted() async throws {
+    try await browse()
     let unreadable = file.backupsDirectoryURL.appending(path: "workspace-1000-1w-3t.json")
     try Data("damaged".utf8).write(to: unreadable)
     try file.changeBackups { _ in }
@@ -177,8 +212,8 @@ final class DeletedProfileFilesTests {
     #expect(file.listBackups().isEmpty)
   }
 
-  @Test func theOldSessionStaysWhileTheWorkspaceCannotBeRead() throws {
-    try browse()
+  @Test func theOldSessionStaysWhileTheWorkspaceCannotBeRead() async throws {
+    try await browse()
     try Data("damaged".utf8).write(to: file.url)
     #expect(throws: (any Error).self) { try file.removeLegacySession() }
     #expect(FileManager.default.fileExists(atPath: file.legacySessionURL.path))

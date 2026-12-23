@@ -23,6 +23,7 @@ COLOURS = [(199, 41, 41), (41, 161, 61), (41, 79, 199), (230, 199, 41), (150, 61
 SHEETS = [[f"Sheet {number} of 5: {word}"]
           for number, word in enumerate(("lighthouse", "breakwater", "driftwood", "cormorant", "kestrel"), 1)]
 FIND_ROUNDS = 5
+LEAST_LINE = 5  # A line of text that is out of sight has a height of one point.
 
 
 def open_document(case: Case) -> None:
@@ -37,10 +38,18 @@ def sheet_point(case: Case) -> tuple[float, float]:
     return frame["x"] + frame["width"] - 130, center(frame)[1]
 
 
-def drawn_sheet(case: Case, name: str) -> int | None:
-    """The number of the sheet whose colour is on screen in the middle of the document area."""
-    colour = case.desktop.pixels(case.shoot(name), [sheet_point(case)])[0]
+def drawn_sheet(case: Case, name: str, height: float | None = None) -> int | None:
+    """The number of the sheet whose colour is on screen at this height, or else in the middle of the document area."""
+    x, middle = sheet_point(case)
+    colour = case.desktop.pixels(case.shoot(name), [(x, middle if height is None else height)])[0]
     return next((number for number, wanted in enumerate(COLOURS, 1) if near_colour(colour, wanted, 25)), None)
+
+
+def shows_sheet(case: Case, name: str, number: int) -> bool:
+    """Whether the text of this sheet is in sight, and the sheet has its colour right beside that text."""
+    line = case.browser.element(SHEETS[number - 1][0])
+    return bool(line and line["frame"]["height"] >= LEAST_LINE
+                and drawn_sheet(case, name, center(line["frame"])[1]) == number)
 
 
 def field(case: Case, name: str) -> str | None:
@@ -116,7 +125,7 @@ def search(case: Case) -> None:
     case.look("found")
     case.check("the word is found once", bool(case.browser.element("1 of 1")), find_text(case))
     case.check("the sheet with the word comes on screen", field(case, "Page number") == "4" and
-               drawn_sheet(case, "found-sheet") == 4, field(case, "Page number"))
+               shows_sheet(case, "found-sheet", 4), field(case, "Page number"))
     case.desktop.key("a", "cmd")
     case.desktop.type("zebra")
     time.sleep(2.5)

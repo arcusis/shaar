@@ -157,14 +157,17 @@ struct EarlyKeysTests {
   @Test func nothingIsTypedAnywhereAfterEscape() async throws {
     let fixture = try EarlyKeysFixture()
     defer { fixture.cleanUp() }
-    for _ in 0..<10 {
+    for round in 1...10 {
+      fixture.wayOfKeys = []
       try fixture.press("t", .command)
       try fixture.type("he")
       try fixture.press("\u{1B}", code: 53)
       try fixture.type("ron")
-      #expect(await fixture.eventually { !fixture.store.commandIsOpen })
-      #expect(fixture.store.commandQuery == "he")
-      #expect(fixture.page.keys.isEmpty)
+      #expect(
+        await fixture.eventually { !fixture.store.commandIsOpen },
+        "round \(round): \(fixture.whatHappened)")
+      #expect(fixture.store.commandQuery == "he", "round \(round): \(fixture.whatHappened)")
+      #expect(fixture.page.keys.isEmpty, "round \(round): \(fixture.whatHappened)")
       fixture.store.dismissCommand()
     }
   }
@@ -257,6 +260,8 @@ private final class EarlyKeysFixture {
   private(set) var window: NSWindow
   private let menu: NSMenu
   private(set) var page = EarlyKeysPage(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+  /// What became of each key that went down, for the message of a test that fails.
+  var wayOfKeys: [String] = []
   private let runtime = EarlyKeysRuntime()
   private let root = FileManager.default.temporaryDirectory.appending(path: "keys-\(UUID())")
 
@@ -349,7 +354,43 @@ private final class EarlyKeysFixture {
     let other = NSApp.mainMenu
     NSApp.mainMenu = menu
     defer { NSApp.mainMenu = other }
-    if !host.takesKey(event) { window.sendEvent(event) }
+    let (kept, receiver, wasOpen) = (keptKeys, keyboardOwner, store.commandIsOpen)
+    let isTaken = host.takesKey(event)
+    if !isTaken { window.sendEvent(event) }
+    guard event.type == .keyDown else { return }
+    let way = !isTaken ? "to \(receiver)" : keptKeys > kept ? "kept" : "taken by the app"
+    let closed = wasOpen && !store.commandIsOpen ? ", closed the panel" : ""
+    wayOfKeys.append("\(event.keyCode == 53 ? "Escape" : event.characters ?? "") \(way)\(closed)")
+  }
+
+  var whatHappened: String {
+    """
+    the panel is \(store.commandIsOpen ? "open" : "closed") and holds "\(store.commandQuery)", \
+    the keyboard belongs to \(keyboardOwner), \(keptKeys) keys are kept, \
+    \(commandFields(in: window.contentView).count) command fields are in the window. \
+    Keys: \(wayOfKeys.joined(separator: "; "))
+    """
+  }
+
+  private var keptKeys: Int {
+    (Mirror(reflecting: store.earlyKeys).descendant("keys") as? [NSEvent])?.count ?? -1
+  }
+
+  private var keyboardOwner: String {
+    guard let editor = window.firstResponder as? NSTextView else {
+      return window.firstResponder.map { $0.className } ?? "nobody"
+    }
+    let fields = commandFields(in: window.contentView)
+    let number = fields.firstIndex { $0 === editor.delegate }.map { "command field \($0 + 1)" }
+    return "\(number ?? "another field") with \"\(editor.string)\""
+  }
+
+  /// Two for a moment, when a panel opens while the last one still fades out.
+  private func commandFields(in view: NSView?) -> [NSTextField] {
+    guard let view else { return [] }
+    let own = (view as? NSTextField).map { [$0] } ?? []
+    return own.filter { $0.placeholderString == CommandPanel.searchPrompt }
+      + view.subviews.flatMap { commandFields(in: $0) }
   }
 
   /// The way of a real key, through the application. A window that is not on screen gets the rest here.

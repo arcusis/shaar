@@ -529,14 +529,17 @@ jobs:
 
   shaar-engine-simulation:
     name: Shaar engine simulation (first tab)
-    needs: plan
+    needs: [plan, engine-bundle]
     concurrency:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-shaar-engine-simulation
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
-    if: needs.plan.outputs.full == 'true'
+    # Runs without the shared bundle too, and builds its own then. A cancelled build means that the queue
+    # has replaced this run.
+    if: ${{ !cancelled() && needs.plan.outputs.full == 'true' && needs.engine-bundle.result != 'cancelled' }}
     runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 45
     permissions:
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -544,8 +547,16 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
         with:
-          mode: shaar-engine-verification
-          products: build/swiftpm/verification
+          mode: engine-probe
+      - name: Download shared exact-source verification bundle
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ci-engine-build-${{ github.run_id }}
+          path: build/ci/engine-build
+      - name: Identify exact source tree for bundle validation
+        run: |
+          echo "CI_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_ENV"
       - name: Cache SHA-256 pinned Shaar test framework archive
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -556,10 +567,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/fetch-shaar-test-engine.sh
-      - name: Build the headless Shaar verification bundle
+      - name: Put the Shaar test engine into the headless verification bundle
         env:
-          SHAAR_TEST_SHAAR_ENGINE: '1'
-        run: bash scripts/bundle-app.sh --configuration release --with-engine --verification
+          GH_TOKEN: ${{ github.token }}
+        run: .venv/bin/python scripts/ci-stage.py shaar-engine-simulation
       - name: Open the first tab through the Shaar backend
         id: first_tab
         run: |

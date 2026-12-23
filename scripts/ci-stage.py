@@ -404,15 +404,30 @@ def discard_shared_verification_bundle() -> None:
         shutil.rmtree(bundle)
 
 
-def run_basic_browsing(checks: Commands) -> None:
-    require_hosted_mac()
+def take_shared_verification_bundle() -> bool:
+    """False when the job has to build the bundle itself."""
     try:
-        restored = restore_shared_verification_bundle()
+        return restore_shared_verification_bundle()
     except (OSError, ValueError, tarfile.TarError, EOFError) as error:
         print(f"Shared verification bundle could not be restored; rebuilding it: {error}")
         discard_shared_verification_bundle()
-        restored = False
-    if not restored and checks.run(
+        return False
+
+
+def prepare_shaar_engine_bundle(checks: Commands) -> None:
+    """The verification bundle with the pinned Shaar test engine in place of the shipping engine."""
+    require_hosted_mac()
+    if take_shared_verification_bundle():
+        checks.run("swap-test-engine", ["bash", "scripts/swap-test-engine.sh"])
+        return
+    checks.run("verification-build",
+               ["bash", "scripts/bundle-app.sh", "--configuration", "release", "--with-engine", "--verification"],
+               env=dict(os.environ, SHAAR_TEST_SHAAR_ENGINE="1"))
+
+
+def run_basic_browsing(checks: Commands) -> None:
+    require_hosted_mac()
+    if not take_shared_verification_bundle() and checks.run(
         "verification-build", ["bash", "scripts/bundle-app.sh", "--with-engine", "--verification"]
     ):
         return
@@ -601,7 +616,7 @@ def exit_on_terminate(signum: int, _frame) -> None:
 def main() -> int:
     signal.signal(signal.SIGTERM, exit_on_terminate)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("unit", "coverage-base", "coverage-compare", "abi-contract", "engine", "engine-build", "engine-shard", "basic-browsing", "debug-tests", "visual", "text", "localization", "localization-captures", "shipping", "sanitize", "dead-code"))
+    parser.add_argument("stage", choices=("unit", "coverage-base", "coverage-compare", "abi-contract", "engine", "engine-build", "engine-shard", "basic-browsing", "debug-tests", "visual", "text", "localization", "localization-captures", "shaar-engine-simulation", "shipping", "sanitize", "dead-code"))
     parser.add_argument("--shard", choices=engine_shards(10), default="baseline-1")
     parser.add_argument("--visual-shard", choices=("all", *VISUAL_SHARDS), default="all")
     parser.add_argument("--mode", choices=("all", *ENGINE_MODES), default="all")
@@ -642,6 +657,8 @@ def main() -> int:
             run_visuals(checks, options.visual_shard)
         elif options.stage == "text":
             run_text_reading_tests(checks)
+        elif options.stage == "shaar-engine-simulation":
+            prepare_shaar_engine_bundle(checks)
         elif options.stage == "localization":
             run_localization_engine(checks)
         elif options.stage == "localization-captures":

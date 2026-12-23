@@ -19,7 +19,7 @@ from browser import Browser, BrowserError
 from desktop import center, wait_until, walk
 from evidence import Evidence
 from page_engine import (GRID, SITE, WEBKIT, can_go_back, check_engine, check_text, go_back, grid, has_text, notice,
-                         open_player, with_player_site)
+                         open_player, takes_player_sites, with_player_site)
 from scenarios.webkit_public_sites import loaded_page, visible_part
 from steps import Case, run_cases
 
@@ -126,6 +126,8 @@ def open_public(site: str) -> Page:
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
+    if not takes_player_sites(browser, evidence):
+        return
     public = failed_pages(open_public(PUBLIC_BEFORE), check_public(PUBLIC_BEFORE), open_public(PUBLIC_AFTER))
     local = failed_pages(open_local("before"), check_local("before"), open_local("after"))
     run_cases(browser, evidence, {

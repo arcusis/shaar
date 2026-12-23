@@ -18,7 +18,7 @@ from browser import Browser, BrowserError
 from desktop import center, same_frame, wait_until
 from evidence import Evidence
 from page_engine import (CHROMIUM, WEBKIT, check_engine, check_text, coloured, is_drawn, open_ordinary, open_player,
-                         open_url, page_url, reload, shows_sentence, with_player_site)
+                         open_url, page_url, reload, shows_sentence, takes_player_sites, with_player_site)
 from scenarios.dialogs import PromptCase
 from scenarios.downloads import PAGE as DOWNLOADS, same_name_twice
 from scenarios.fullscreen import FullscreenCase, Player, is_clip
@@ -655,29 +655,31 @@ def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {
         "clearing before a page used WebKit": with_new_profile(clear_after_start),
         "how long clearing takes without a page": with_new_profile(measure_answers),
-        **{name: with_player_site(action) for name, action in {
-            "site data of both engines": clear_site_data,
-            "history of both engines": history,
-            "text in both engines": text_of_pages,
-            "zoom in both engines": zoom,
-            "find in both engines": find_in_page,
-            "downloads from WebKit": downloads,
-            "popup from WebKit": popup,
-            "links in new tabs": links_in_new_tabs,
-            "fullscreen from WebKit": fullscreen,
-            **{f"closing a tab {seconds} seconds after its click on fullscreen": close_in_fullscreen(seconds)
-               for seconds in CLOSED_AFTER},
-            "Command-W in fullscreen with a new tab in front": close_behind_new_tab,
-            "Command-T in fullscreen from WebKit": key_in_fullscreen("t", "cmd"),
-            "Command-L in fullscreen from WebKit": key_in_fullscreen("l", "cmd"),
-            "Escape in fullscreen from WebKit": key_in_fullscreen("escape"),
-            "leaving a tab that plays video": leave_playing_tab,
-            "player in the sidebar": sidebar_player,
-            "no player before playback": no_player_before_playback,
-            "player after a gap between clips": player_after_gap,
-            "floating video that the page asks for": floating_video_on_request,
-            "closing with a question open": close_with_question,
-            "quitting with a question open": quit_with_question,
-            "quitting while WebKit plays": quit_while_playing,
-        }.items()},
     })
+    if not takes_player_sites(browser, evidence):
+        return
+    run_cases(browser, evidence, {name: with_player_site(action) for name, action in {
+        "site data of both engines": clear_site_data,
+        "history of both engines": history,
+        "text in both engines": text_of_pages,
+        "zoom in both engines": zoom,
+        "find in both engines": find_in_page,
+        "downloads from WebKit": downloads,
+        "popup from WebKit": popup,
+        "links in new tabs": links_in_new_tabs,
+        "fullscreen from WebKit": fullscreen,
+        **{f"closing a tab {seconds} seconds after its click on fullscreen": close_in_fullscreen(seconds)
+           for seconds in CLOSED_AFTER},
+        "Command-W in fullscreen with a new tab in front": close_behind_new_tab,
+        "Command-T in fullscreen from WebKit": key_in_fullscreen("t", "cmd"),
+        "Command-L in fullscreen from WebKit": key_in_fullscreen("l", "cmd"),
+        "Escape in fullscreen from WebKit": key_in_fullscreen("escape"),
+        "leaving a tab that plays video": leave_playing_tab,
+        "player in the sidebar": sidebar_player,
+        "no player before playback": no_player_before_playback,
+        "player after a gap between clips": player_after_gap,
+        "floating video that the page asks for": floating_video_on_request,
+        "closing with a question open": close_with_question,
+        "quitting with a question open": quit_with_question,
+        "quitting while WebKit plays": quit_while_playing,
+    }.items()})

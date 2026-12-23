@@ -136,8 +136,9 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `hidden_pages` | #4093 | Not measured yet. With engine 71 a page that nobody can see draws nothing, in all seven ways to lose sight of it. |
 | `fullscreen_rounds` | #3955 | Website fullscreen ends by itself within five seconds. |
 | `own_fullscreen_window` | #4094 | The page fills the browser window, and fullscreen ends by itself (#3955). There is no setting for a window of its own. |
+| `webkit_public_sites` | #4096 | Settings has no "Your sites" section, so every case stops there. |
 | `webkit_public_music` | #4096 | Settings has no "Your sites" section, so the case stops there. With the web engine of macOS, on a real Mac with macOS 27.3: a public set of free tracks played without an account and went on through four changes of track during 150 seconds in a background tab. The tracks are not protected. |
-| `webkit_engine_change`, `webkit_failed_pages`, `webkit_pages`, `webkit_public_sites` | #4096 | Settings has no "Your sites" section, so nearly every case stops there. Clear Cache and Clear Site Data report a failure while no page is open; `webkit_pages` measures whether the engine answers later. |
+| `webkit_engine_change`, `webkit_failed_pages`, `webkit_pages` | #4238 | Settings has no "Your sites" section. One check says so, and the cases that need it do not run. Clear Cache and Clear Site Data report a failure while no page is open; `webkit_pages` measures whether the engine answers later. |
 | `agent_pages` | none | 0.3.4 has no AI control, so nothing is tested. |
 | `agent_tabs` | none | 0.3.4 has no AI control, so nothing is tested. A page that an agent uses reports that it is visible although it is behind, so the scenario looks at the colour on the screen. |
 | `agent_page_tools` | none | 0.3.4 has no AI control, so nothing is tested. In a build with AI control a page that runs `debugger` may stop while an agent reads its console, but has to go on by itself within 15 seconds ([[Agent_Page_Record]]). |

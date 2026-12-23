@@ -16,10 +16,12 @@ import re
 import time
 from urllib.parse import urlencode
 
-from browser import BrowserError
+from browser import Browser, BrowserError
 from desktop import center, wait_until
-from scenarios.session import close_settings, open_settings, press_in_settings, press_key, reveal, switch_state
-from steps import Case
+from evidence import Evidence
+from scenarios.session import (close_settings, find, open_settings, press_in_settings, press_key, reveal,
+                               switch_state)
+from steps import Case, run_cases, with_new_profile
 import webkit_control
 
 
@@ -202,6 +204,20 @@ def add_site(case: Case, site: str = SITE) -> None:
     case.desktop.key("return")
     reveal(case.browser, f"Remove {site}", "AXButton")
     case.look("your-sites")
+
+
+def takes_player_sites(browser: Browser, evidence: Evidence) -> bool:
+    """Whether Settings has the field for a site that opens in the macOS web engine. 0.3.4 does not have it, and one
+    failure says so for the whole scenario. No case that needs such a site can run then."""
+    found = []
+
+    def look(case: Case) -> None:
+        open_settings(case.browser, "privacy")
+        found.append(case.check("Settings has a field for a new site", find(case.browser, NEW_SITE)))
+        close_settings(case.browser)
+
+    run_cases(browser, evidence, {"sites for the macOS web engine": with_new_profile(look)})
+    return any(found)
 
 
 def with_player_site(action: Callable[[Case], None], *more_sites: str,

@@ -22,7 +22,8 @@ from desktop import center, wait_until
 from evidence import Evidence
 from page_engine import (CHROMIUM, OFFER, SETTLE_SECONDS, SITE, USE_CHROMIUM, WEBKIT, Points, can_go_back, check_engine,
                          check_same_place, go_back, is_drawn, notice, open_ordinary, open_player, open_url, page_url,
-                         pictured, reload, require_secure_connections, share, with_player_site)
+                         pictured, reload, require_secure_connections, share, takes_player_sites,
+                         with_player_site)
 from scenarios.certificate_and_media import WARNING, SecureSite
 from scenarios.dialogs import PromptCase, type_draft
 from scenarios.session import (close_settings, find, nodes, open_settings, pin_tab, press, press_in_settings,
@@ -443,6 +444,8 @@ CASES = {
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
+    if not takes_player_sites(browser, evidence):
+        return
     # Set before the first page opens, so every connection gets this handler.
     browser.site.RequestHandlerClass = RedirectHandler
     try:

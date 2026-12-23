@@ -400,7 +400,8 @@
       "Escape with the keyboard in the page / the page does not get that Escape": "#4211",
       "Escape after a click in the site controls / Escape closes the panel": "#4211",
       "Escape after a click in the site controls / the page does not get that Escape": "#4211",
-      "Command-R with the site controls open / Command-R closes the panel": "#4211"
+      "Command-R with the site controls open / Command-R closes the panel": "#4211",
+      "sites for the macOS web engine / Settings has a field for a new site": "#4238"
     },
     "intermittent_failures": {
       "Settings from a floating video of a private window / the window has the keyboard after the floating video closed": "#3986",

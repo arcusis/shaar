@@ -5,6 +5,7 @@
 """Tests for the scenarios of the macOS web engine (#4096), and that nothing is deleted outside a runner."""
 
 import itertools
+import json
 import os
 from pathlib import Path
 import re
@@ -19,11 +20,15 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts/real_window"
 sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from desktop import DesktopError, remove
+import evidence
+from fake_desktop import fake_desktop
 import page_engine
 import site_server
 from scenarios import (downloads, update, update_window, webkit_engine_change, webkit_failed_pages, webkit_pages,
                        webkit_protected_video, webkit_public_music, webkit_public_sites)
+import steps
 
 
 class PageEngineTests(unittest.TestCase):
@@ -179,6 +184,40 @@ class PageEngineTests(unittest.TestCase):
         finally:
             site.shutdown()
             site.server_close()
+
+
+class WithoutPlayerSitesTests(unittest.TestCase):
+    """0.3.4 has no field for a site that opens in the macOS web engine."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.enterContext(mock.patch("time.sleep"))
+        for name in ("open_settings", "close_settings"):
+            self.enterContext(mock.patch.object(page_engine, name))
+        self.evidence = evidence.Evidence(Path(directory.name))
+        self.browser = mock.Mock(desktop=fake_desktop(), pid=7)
+        self.enterContext(mock.patch.object(page_engine, "run_cases", side_effect=lambda browser, evidence, cases: [
+            action(steps.Case(browser, evidence, name)) for name, action in cases.items()]))
+
+    def test_one_failure_says_that_the_field_is_missing_and_the_record_of_0_3_4_has_it(self):
+        for field, expected in ((None, evidence.FAIL), ({"role": "AXTextField"}, evidence.PASS)):
+            with self.subTest(field=field), mock.patch.object(page_engine, "find", return_value=field):
+                self.evidence.checks.clear()
+                self.assertEqual(page_engine.takes_player_sites(self.browser, self.evidence), bool(field))
+                said = [item for item in self.evidence.checks if "Settings has a field" in item.name]
+                self.assertEqual([item.status for item in said], [expected])
+                record = json.loads((ROOT / "Tests/RealWindowTests/builds.json").read_text(encoding="utf-8"))
+                self.assertEqual(record["baseline"]["known_failures"].get(said[0].key), "#4238")
+
+    def test_no_case_that_needs_such_a_site_starts_without_the_field(self):
+        for scenario, before in ((webkit_engine_change, 0), (webkit_failed_pages, 0), (webkit_pages, 1)):
+            for has_field in (False, True):
+                with (self.subTest(scenario=scenario.__name__, has_field=has_field),
+                      mock.patch.object(scenario, "takes_player_sites", return_value=has_field),
+                      mock.patch.object(scenario, "run_cases") as run_cases):
+                    scenario.run(self.browser, self.evidence)
+                    self.assertEqual(run_cases.call_count, before + has_field)
 
 
 class FailedPageTests(unittest.TestCase):

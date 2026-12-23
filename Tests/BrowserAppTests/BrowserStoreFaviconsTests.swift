@@ -6,6 +6,7 @@ import AppKit
 import BrowserCore
 import ChromiumBridge
 import Foundation
+import Observation
 import Testing
 
 @testable import ArcusisBrowser
@@ -34,6 +35,33 @@ struct BrowserStoreFaviconsTests {
 
     let live = try #require(store.favicon(forPage: tabID))
     #expect(FaviconFixture.matches(live, .blue))
+  }
+
+  /// Every row of the sidebar asks for its icon. If the answer depended on the session, one new
+  /// title would send all rows through all tabs again.
+  @Test(arguments: [false, true])
+  func theIconOfATabDoesNotDependOnTheSession(isPinned: Bool) {
+    let store = BrowserStore()
+    let profileID = store.session.selectedSpace.profileID
+    let tab = BrowserTab(url: URL(string: "https://site.example")!, isPinned: isPinned)
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = FaviconCache(directory: directory)
+    store.faviconCache = cache
+    nonisolated(unsafe) var looksAgain = 0
+    func look() {
+      withObservationTracking {
+        _ = store.favicon(for: tab, profileID: profileID)
+      } onChange: {
+        looksAgain += 1
+      }
+    }
+
+    look()
+    store.perform(.open(URL(string: "https://other.example")!))
+    #expect(looksAgain == 0)
+    cache.store(FaviconFixture.icon(.green), for: tab.id, profileID: profileID, host: nil)
+    #expect(looksAgain == 1)
   }
 
   @Test func regularUnpinnedTabsPersistFaviconsAndFallBackByHostWhenSleeping() throws {

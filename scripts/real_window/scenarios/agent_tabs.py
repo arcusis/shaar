@@ -128,9 +128,13 @@ def at_the_same_time(case: Case) -> None:
 
 
 def choose_in_menu(case: Case, name: str, item: str) -> None:
-    case.desktop.right_click(*center(row(case, name)["frame"]))
+    choose_at(case, row(case, name)["frame"], item)
+
+
+def choose_at(case: Case, frame: dict, item: str) -> None:
+    case.desktop.right_click(*center(frame))
     case.browser.click_control(item)
-    time.sleep(0.5)
+    time.sleep(0.5)  # The menu closes first, and then the app acts.
 
 
 def has_sign(case: Case, name: str) -> bool:
@@ -212,10 +216,7 @@ def favorite(case: Case) -> None:
     tile = wait_until(lambda: favorite_tile(case), 5)
     if not case.check("the favorite is in the sidebar", tile):
         return
-    case.desktop.right_click(*center(tile["frame"]))
-    time.sleep(0.5)
-    case.look("menu")
-    case.browser.click_control(STOP)
+    choose_at(case, tile["frame"], STOP)
     refused = tool.reply("eval", "--tab", tab, "1")
     case.check("a favorite can be taken back in its menu", error_code(refused) == "stoppedByUser", refused)
 

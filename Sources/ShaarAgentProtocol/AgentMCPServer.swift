@@ -15,6 +15,8 @@ public actor AgentMCPServer {
 
   private let version: String
   private let instructions: String
+  /// Too long for the instructions: some programs repeat those with every tool.
+  private let guide: String
   private let send: Send
   private let execute: Execute
   /// What the program calls itself.
@@ -24,10 +26,12 @@ public actor AgentMCPServer {
   private var latest: [String: AgentMCPMessage.ID] = [:]
 
   public init(
-    version: String, instructions: String, send: @escaping Send, execute: @escaping Execute
+    version: String, instructions: String, guide: String, send: @escaping Send,
+    execute: @escaping Execute
   ) {
     self.version = version
     self.instructions = instructions
+    self.guide = guide
     self.send = send
     self.execute = execute
   }
@@ -42,7 +46,7 @@ public actor AgentMCPServer {
     switch message.method {
     case "initialize": greet(message.params, id)
     case "ping": answer(id, [:])
-    case "tools/list": answer(id, ["tools": .array(AgentCommand.all.map(\.tool))])
+    case "tools/list": answer(id, ["tools": .array(Self.tools)])
     case "tools/call": call(message.params, id)
     default: refuse(id, .methodNotFound, "There is no method '\(message.method)'.")
     }
@@ -63,6 +67,12 @@ public actor AgentMCPServer {
     calls[id]?.cancel()
   }
 
+  private static let tools = [guideTool] + AgentCommand.all.map(\.tool)
+  private static let guideTool: JSONValue = [
+    "name": "shaar_guide", "description": "Read how to work well with these tools.",
+    "inputSchema": ["type": "object"], "annotations": ["readOnlyHint": true],
+  ]
+
   private func greet(_ params: [String: JSONValue], _ id: AgentMCPMessage.ID) {
     agent =
       params["clientInfo"]?["title"]?.stringValue ?? params["clientInfo"]?["name"]?.stringValue
@@ -79,6 +89,9 @@ public actor AgentMCPServer {
   }
 
   private func call(_ params: [String: JSONValue], _ id: AgentMCPMessage.ID) {
+    if params["name"] == Self.guideTool["name"] {
+      return answer(id, Self.result(of: AgentResponse(.string(guide))))
+    }
     guard let name = params["name"]?.stringValue,
       let command = AgentCommand.all.first(where: { $0.toolName == name })
     else { return refuse(id, .invalidParams, "There is no such tool.") }
@@ -189,17 +202,17 @@ extension AgentCommand {
 
   fileprivate var tool: JSONValue {
     let properties = options.map { ($0.name, $0.schema) }
+    var schema: [String: JSONValue] = [
+      "type": "object", "properties": .object(Dictionary(uniqueKeysWithValues: properties)),
+      "additionalProperties": false,
+    ]
+    let required = options.filter(\.isRequired).map { JSONValue.string($0.name) }
+    if !required.isEmpty { schema["required"] = .array(required) }
     return [
       "name": .string(toolName),
       "description": .string(
         oneOf.isEmpty ? summary : "\(summary) Give one of: \(oneOf.joined(separator: ", "))."),
-      "inputSchema": [
-        "type": "object",
-        "properties": .object(Dictionary(uniqueKeysWithValues: properties)),
-        "required": .array(options.filter(\.isRequired).map { .string($0.name) }),
-        "additionalProperties": false,
-      ],
-      "annotations": ["readOnlyHint": .bool(onlyReads)],
+      "inputSchema": .object(schema), "annotations": ["readOnlyHint": .bool(onlyReads)],
     ]
   }
 }

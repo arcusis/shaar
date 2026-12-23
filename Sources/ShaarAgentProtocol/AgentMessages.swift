@@ -20,6 +20,8 @@ public enum AgentErrorCode: String, Codable, CaseIterable, Sendable {
   case invalidRequest, invalidArgument
   /// Shaar does not run, or AI control is off.
   case notRunning, switchedOff
+  /// The program that asks may not connect to Shaar.
+  case notAllowed
   /// The user took this tab back.
   case stoppedByUser
   case profileNotFound, windowNotFound, tabNotFound, elementNotFound, notVisible
@@ -31,7 +33,7 @@ public enum AgentErrorCode: String, Codable, CaseIterable, Sendable {
   public var exitCode: Int32 {
     switch self {
     case .invalidRequest, .invalidArgument: 2
-    case .notRunning, .switchedOff, .stoppedByUser: 3
+    case .notRunning, .switchedOff, .notAllowed, .stoppedByUser: 3
     case .profileNotFound, .windowNotFound, .tabNotFound, .elementNotFound, .notVisible: 4
     case .timeout: 5
     case .dialogOpen, .pageError, .unsupported, .internalError: 1

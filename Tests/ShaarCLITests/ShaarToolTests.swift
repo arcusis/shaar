@@ -49,6 +49,21 @@ import Testing
     #expect(json.exitCode == 4)
   }
 
+  @Test func saysThatASandboxIsInTheWay() async throws {
+    let path = FileManager.default.temporaryDirectory
+      .appending(path: "s\(UUID().uuidString.prefix(8))/control.sock").path
+    let listener = try #require(AgentSocket.listen(at: path))
+    defer { close(listener) }
+    chmod(path, 0)
+    let refused = await ShaarConnection(path: path).answer(AgentRequest(.status)).error
+    #expect(refused?.code == .notAllowed && refused?.message.contains("over MCP") == true)
+    unlink(path)
+    for place in [path, nil] {
+      let error = await ShaarConnection(path: place).answer(AgentRequest(.status)).error
+      #expect(error?.code == .notRunning)
+    }
+  }
+
   @Test func savesAPicture() async throws {
     let place = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
     let tool = self.tool(AgentResponse(["picture": "QUJD"]))

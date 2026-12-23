@@ -5,6 +5,7 @@
 #if !SHAAR_APPSTORE
   import Darwin
   import Foundation
+  import ShaarAgentProtocol
   import Testing
 
   @testable import ArcusisBrowser
@@ -237,10 +238,10 @@
         "/Volumes/Shaar/Shaar.app", "/tmp/Shaar.app", "/private/tmp/Shaar.app",
       ]
       for path in passing {
-        #expect(ShaarCommandInstaller.isPassingPlace(URL(fileURLWithPath: path)), "\(path)")
+        #expect(AppPlace.isPassing(URL(fileURLWithPath: path)), "\(path)")
       }
       for path in ["/Applications/Shaar.app", "/Users/someone/Applications/Shaar.app"] {
-        #expect(!ShaarCommandInstaller.isPassingPlace(URL(fileURLWithPath: path)), "\(path)")
+        #expect(!AppPlace.isPassing(URL(fileURLWithPath: path)), "\(path)")
       }
     }
 
@@ -273,10 +274,10 @@
       #expect(path.hasSuffix("/Shaar.app/Contents/MacOS/shaar"))
     }
 
-    @Test func thePageDoesNotPromiseThatAnAgentAlwaysAsks() {
-      let text = SettingsShaarCommandSection.footer
-      #expect(text.contains("permission"))
-      #expect(!text.contains("ask"))
+    /// The switch gives agents everything, so the page must say it before somebody turns it on.
+    @Test func thePageSaysThatShaarDoesNotAsk() {
+      #expect(SettingsAIAgentsPane.switchFooter.contains("does not ask you"))
+      #expect(!SettingsShaarCommandSection.footer.contains("permission"))
     }
 
     @Test func aFailureIsShown() throws {

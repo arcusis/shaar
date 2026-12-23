@@ -91,6 +91,9 @@ enum BrowserSettingsSection: String, CaseIterable, Identifiable {
   case profiles
   case extensions
   case shortcuts
+  #if !SHAAR_APPSTORE
+    case aiAgents
+  #endif
   case about
 
   var id: Self { self }
@@ -103,6 +106,9 @@ enum BrowserSettingsSection: String, CaseIterable, Identifiable {
     case .profiles: SettingsL10n.string("Profiles")
     case .extensions: SettingsL10n.string("Extensions")
     case .shortcuts: SettingsL10n.string("Shortcuts")
+    #if !SHAAR_APPSTORE
+      case .aiAgents: SettingsL10n.string("AI Agents")
+    #endif
     case .about: SettingsL10n.string("About")
     }
   }
@@ -115,6 +121,9 @@ enum BrowserSettingsSection: String, CaseIterable, Identifiable {
     case .profiles: "person.crop.circle"
     case .extensions: "puzzlepiece.extension"
     case .shortcuts: "command"
+    #if !SHAAR_APPSTORE
+      case .aiAgents: "sparkles"
+    #endif
     case .about: "info.circle"
     }
   }
@@ -123,6 +132,10 @@ enum BrowserSettingsSection: String, CaseIterable, Identifiable {
 struct BrowserSettingsView: View {
   static let profilesHeadingTraits: AccessibilityTraits = .isHeader
 
+  #if !SHAAR_APPSTORE
+    /// Without it there is no page for AI agents.
+    var aiAgents: (() -> SettingsAIAgentsPane)?
+  #endif
   let profiles: [BrowserSettingsProfile]
   let searchEngines: [BrowserSettingsChoice]
   @Binding var selectedProfileID: UUID?
@@ -274,6 +287,10 @@ struct BrowserSettingsView: View {
           extensionsContent
         case .shortcuts:
           SettingsShortcutsPane()
+        #if !SHAAR_APPSTORE
+          case .aiAgents:
+            aiAgents?()
+        #endif
         case .about:
           aboutContent
         }
@@ -298,9 +315,25 @@ struct BrowserSettingsView: View {
     }
   }
 
+  #if !SHAAR_APPSTORE
+    func withAIAgents(_ page: @escaping () -> SettingsAIAgentsPane) -> Self {
+      var view = self
+      view.aiAgents = page
+      return view
+    }
+  #endif
+
+  private var sections: [BrowserSettingsSection] {
+    #if SHAAR_APPSTORE
+      BrowserSettingsSection.allCases
+    #else
+      BrowserSettingsSection.allCases.filter { $0 != .aiAgents || aiAgents != nil }
+    #endif
+  }
+
   private var categoryBar: some View {
     VStack(alignment: .leading, spacing: 3) {
-      ForEach(BrowserSettingsSection.allCases) { section in
+      ForEach(sections) { section in
         Button {
           selectedSection = section
         } label: {
@@ -340,6 +373,9 @@ struct BrowserSettingsView: View {
     case .profiles: .purple
     case .extensions: .teal
     case .shortcuts: .indigo
+    #if !SHAAR_APPSTORE
+      case .aiAgents: .orange
+    #endif
     case .about: .gray
     }
   }

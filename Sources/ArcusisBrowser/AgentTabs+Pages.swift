@@ -65,8 +65,13 @@
       let tab = try place(of: request.text("tab")).tab.id
       try inUse.checkNotStopped(tab)
       let accepts = request.text("answer") == "accept"
+      let text = request.text("text")
+      // The engine takes no more, and the page would wait for an answer that never comes.
+      guard (text?.utf8.count ?? 0) <= 4096 else {
+        throw AgentError(.invalidArgument, "The text is too long. A dialog takes up to 4096 bytes.")
+      }
       guard
-        let dialog = inUse.answerDialog(in: tab, accepting: accepts, text: request.text("text"))
+        let dialog = inUse.answerDialog(in: tab, accepting: accepts, text: text)
       else { throw AgentError(.invalidRequest, "This tab shows no dialog.") }
       inUse.mark(tab, by: request.agent)
       return ["kind": .string(dialog.kind.rawValue), "message": .string(dialog.message)]

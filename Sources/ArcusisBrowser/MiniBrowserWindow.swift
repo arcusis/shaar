@@ -105,7 +105,15 @@ final class MiniBrowserController {
   func presentFullscreen(with presentation: any HTMLFullscreenPresenting) {
     htmlFullscreen = presentation
     presentation.attach(to: window)
+    presentation.onCloseRequest = { [weak self] in self?.requestClose() }
     store.bindHTMLFullscreen(presentation)
+  }
+
+  /// The page can ask whether to leave it, so the window can still be open when this returns.
+  private func requestClose() {
+    engine.closeWindow { [weak self] in
+      self.map { $0.engine.runtime.closeWindowID($0.engine.windowID) } ?? true
+    }
   }
 
   /// How `command` ends the page's fullscreen. The close commands do that only while the page has

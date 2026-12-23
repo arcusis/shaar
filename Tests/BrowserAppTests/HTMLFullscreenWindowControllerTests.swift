@@ -266,6 +266,10 @@ struct HTMLFullscreenWindowControllerTests {
     #expect(!scene.store.isHTMLFullscreen)
     #expect(scene.store.session.selectedPage?.tab.id == scene.tab)
     #expect(scene.controller.windowShouldClose(scene.browser))
+    var requests = 0
+    scene.controller.onCloseRequest = { requests += 1 }
+    #expect(!scene.controller.windowShouldClose(scene.browser))
+    #expect(requests == 1)
   }
 
   @Test func greenButtonEndsThePagesFullscreen() async throws {

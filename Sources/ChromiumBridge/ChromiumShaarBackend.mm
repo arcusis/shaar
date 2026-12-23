@@ -1307,9 +1307,12 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
       NSString *windowID = String(event->window_id);
       if (![payload[@"schemaVersion"] isEqual:@1] ||
           ![requestID isKindOfClass:NSString.class] || !requestID.length ||
-          requestID.length > 64 || _shaarJavaScriptDialogRequests[requestID] ||
-          !_shaarTabs[tabID] || ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
-          ![windowID isEqualToString:_shaarTabWindows[tabID]]) return;
+          requestID.length > 64 || _shaarJavaScriptDialogRequests[requestID]) return;
+      if (!_shaarTabs[tabID] || ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
+          ![windowID isEqualToString:_shaarTabWindows[tabID]]) {
+        [self refuseDialogRequestID:requestID ofEvent:event profileID:profileID];
+        return;
+      }
       _shaarJavaScriptDialogRequests[requestID] = tabID;
       if ([payload[@"dialogType"] isEqual:@"beforeUnload"]) [_shaarBeforeUnloadRequests addObject:requestID];
       NSMutableDictionary *request = [payload mutableCopy];
@@ -1876,6 +1879,34 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   return view;
 }
 
+/// The tab as the engine knows it, also one that Shaar has not taken over yet.
+- (shaar_tab *)engineTabForID:(NSString *)tabID windowID:(NSString *)windowID {
+  if (!_symbols.tab_find || !_shaarEngine) return nullptr;
+  shaar_tab *tab = nullptr;
+  shaar_error error = EmptyError();
+  const shaar_error_code found =
+      _symbols.tab_find(_shaarEngine, Bytes(windowID), Bytes(tabID), &tab, &error);
+  return found == SHAAR_OK ? tab : nullptr;
+}
+
+/// Nobody can answer the dialog of a tab that Shaar does not know, and its page would wait.
+- (void)refuseDialogRequestID:(NSString *)requestID ofEvent:(const shaar_event *)event
+                    profileID:(NSString *)profileID {
+  NSString *windowID = String(event->window_id);
+  shaar_scope scope = {};
+  scope.size = sizeof(scope);
+  scope.profile = (shaar_profile *)_shaarProfiles[profileID].pointerValue;
+  shaar_window *window = (shaar_window *)_shaarWindows[windowID].pointerValue;
+  shaar_tab *tab = [self engineTabForID:String(event->tab_id) windowID:windowID];
+  if (!scope.profile || !window || !tab) return;
+  NSData *json = [NSJSONSerialization
+      dataWithJSONObject:@{@"schemaVersion": @1, @"id": requestID, @"accepted": @NO, @"input": @""}
+                 options:0 error:nil];
+  shaar_error error = EmptyError();
+  [self submitScope:scope window:window tab:tab operation:SHAAR_OP_JAVASCRIPT_DIALOG_REPLY
+               json:json reply:nil error:&error];
+}
+
 - (void)adoptOpenedTabFromEvent:(const shaar_event *)event
                         payload:(NSDictionary *)payload
                       profileID:(NSString *)profileID {
@@ -1888,10 +1919,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
       ? payload[@"openerTabID"] : nil;
   NSString *storedProfile = openerID.length ? _shaarTabProfiles[openerID] : nil;
   if (storedProfile.length) profileID = storedProfile;
-  shaar_tab *tab = nullptr;
-  shaar_error error = EmptyError();
-  if (_symbols.tab_find(_shaarEngine, Bytes(windowID), Bytes(tabID), &tab, &error) != SHAAR_OK ||
-      !tab) return;
+  shaar_tab *tab = [self engineTabForID:tabID windowID:windowID];
+  if (!tab) return;
   if (!_shaarWindows[windowID] || !_shaarProfiles[profileID]) {
     _shaarTabs[tabID] = [NSValue valueWithPointer:tab];
     [self closeTabID:tabID];

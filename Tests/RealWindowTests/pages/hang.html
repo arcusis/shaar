@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<!-- A page that asks before it closes, and that hangs for good after a click on its button. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Page hangs</title>
+<link rel="icon" href="data:,">
+<style>body { margin: 24px; background: rgb(230, 200, 250); font: 20px system-ui; } button { width: 300px; height: 40px; }</style>
+<h1>A page that hangs</h1>
+<button id="hang">Hang</button>
+<script src="/report.js"></script>
+<script>
+addEventListener('beforeunload', event => event.preventDefault());
+document.querySelector('#hang').addEventListener('click', () => {
+  report('hanging');
+  setTimeout(() => { for (;;); }, 500);
+});
+</script>
+</html>

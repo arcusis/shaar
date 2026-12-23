@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- Asks before it closes while its field holds text, as a page with unsaved changes does. -->
+<!-- Asks before it closes while its field holds text, as a page with unsaved changes does. A click into the field
+     reports what it holds. ?title= gives the tab a name of its own. -->
 <html lang="en">
 <meta charset="utf-8">
 <title>Unsaved page</title>
@@ -9,7 +10,9 @@
 <input id="draft" aria-label="Draft">
 <script src="/report.js"></script>
 <script>
+document.title = new URLSearchParams(location.search).get('title') || document.title;
 const draft = document.querySelector('#draft');
+draft.addEventListener('click', () => report('text', { value: draft.value }));
 const ask = event => { report('beforeunload'); event.preventDefault(); };
 draft.addEventListener('input', () => {
   report('draft', { value: draft.value });

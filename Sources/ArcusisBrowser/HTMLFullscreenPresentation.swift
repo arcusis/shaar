@@ -76,6 +76,7 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscre
   /// The page never leaves the browser window here, so these two are never called.
   var onPlacementChanged: (() -> Void)?
   var onLeft: (() -> Void)?
+  var onCloseRequest: (() -> Void)?
   let fillsBrowserWindow = true
   let pageWindow: NSWindow? = nil
   let pageWindowTabID: UUID? = nil
@@ -96,6 +97,7 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscre
     onTransitionEnded = nil
     onPlacementChanged = nil
     onLeft = nil
+    onCloseRequest = nil
   }
 
   func request(_ active: Bool) {
@@ -128,6 +130,12 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscre
     case nil: break
     }
     if state.requested && !transitioning { onPresented?() }
+  }
+
+  /// The close button. Without a host that asks the pages first, the window closes at once.
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    onCloseRequest?()
+    return onCloseRequest == nil
   }
 
   func windowDidBecomeKey(_ notification: Notification) { scheduleUpdate() }

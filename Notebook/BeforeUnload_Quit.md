@@ -18,6 +18,25 @@ Through engine 64 a quit could never show a page's "Leave this page?" prompt. `s
 - The bridge's 3.5 s `_exit(0)` fail-safe for Cmd-Q waits while a beforeunload prompt is unanswered. Leave arms a new fail-safe; Stay disarms it through `engine.quitCancelled`.
 - `-[ARCChromiumRuntime quitWithoutBeforeUnloadPrompts]` quits with the skip option. It returns NO, with nothing done, on engines before minor 23; the caller then uses `quit`. Shaar's update sheet uses it for Install and Relaunch (#3917); see [[Sparkle_Relaunch_Probe]].
 
+## Closing one window
+
+The engine asks the pages of a quit, not those of a window. `shaar_window_close` marks the window as closing first, and `FindBeforeUnloadTab` skips such a window, so a page's question is never shown and the engine answers Stay itself (read in the layer of engine 71). The close button had no delegate that could refuse, so the window went away at once.
+
+The app therefore ends the pages before the engine hears about the window. `BrowserEngine.closeWindow` serves Shift-Command-W, the menu, Command-W in an empty window and the close button, which passes `windowShouldClose`:
+
+- The page in front, or all pages of a Split View, end first and alone, each as if its tab were closed. When nobody there wants to stay, all others follow together.
+- The session keeps the tabs, so the closed window can be opened again with all of them and with the same page in front.
+- A page that asks comes to the front with its question. One Stay keeps the window, refuses the other open questions and keeps their pages.
+- The engine shows at most eight questions at a time and answers Stay to the ninth without a word. The pages that are left are told again once the open questions are answered.
+- A page that hangs or crashes does not hold the window. Chromium 157 ends a hanging page itself after half a second, except a page with a `beforeunload` handler while developer tools are attached to it. When nothing ends for three seconds and nobody is asked, the app therefore asks the pages that it has not told yet, and after that closes the window.
+- A quit does not go this way. The engine asks every page itself, see above.
+
+One thing cannot be right without the engine: a page that has nothing to ask ends before a page behind it says Stay. Its tab stays and loads again, but its scroll position and whatever else it held are gone.
+
+### Wish for the next engine
+
+A way to ask all pages of one window first and to close only after every page answered Leave, as the quit does for all windows. In Chromium 157 `UnloadController::RunBeforeUnloadForShutdown` asks the pages of one browser without closing any, and `ResetBeforeUnloadForShutdown` takes that back. A Shaar window has one hidden browser for each profile, so the engine would ask them one after the other and remember for each window how far it is. `shaar_window_close` would mark the window as closing only after the last answer, `FindBeforeUnloadTab` would then need no change, and a Stay would be reported with an event like `engine.quitCancelled`, but with the window's id. The app then needs neither the order of pages nor a memory of ended tabs.
+
 ## Verification
 
 `scripts/test-beforeunload-quit.py` (registry runner `beforeunload-quit`) launches the hidden host once per case: routes `cmd-q`, `dock` (`NSApp.terminate`, which the Dock's Quit reaches) and `apple-event` (a `kAEQuitApplication` event sent to the app's own process), with the asking page selected or in a background tab, in English and Hebrew. The page gets user activation from a trusted click. The probe answers the first prompt Stay, which must cancel the quit and keep the page, and the second Leave, which must end the engine loop with the tab still in the saved workspace. It records the localized title and buttons and renders the sheet offscreen. The fail-safe timer is off in testing mode, so the probe does not cover it; `test_beforeunload_quit_source.py` checks its source.

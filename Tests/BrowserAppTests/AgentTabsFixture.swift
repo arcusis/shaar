@@ -138,6 +138,7 @@
     var answersWake = true
     /// Pages that ask whether to leave them stay for now.
     var closesTabs = true
+    var asking: Set<UUID> = []
     var quits = false
     override var isQuitting: Bool { quits }
     private var owners: [String: (window: String, profile: String)] = [:]
@@ -190,7 +191,9 @@
     }
 
     override func closeTabID(_ tabID: String) {
-      guard closesTabs, let window = owners.removeValue(forKey: tabID)?.window else { return }
+      guard closesTabs, !asking.contains(where: { $0.uuidString == tabID }),
+        let window = owners.removeValue(forKey: tabID)?.window
+      else { return }
       onTabClosed?(tabID, window)
     }
 

@@ -182,7 +182,10 @@
           for tab in tabs { try inUse.check(tab) }
           return false
         }
-        guard isClosed else { throw AgentError(.timeout, "This is still open.") }
+        guard isClosed else {
+          throw AgentError(
+            .timeout, "This is still open. A page waits for the user, or the user kept it.")
+        }
       }
     }
 

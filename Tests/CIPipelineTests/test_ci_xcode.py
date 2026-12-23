@@ -30,7 +30,8 @@ OTHER_RUNNERS = {
     ("ci-engine.yml", "probes-initial"): "runs the app on the oldest macOS it supports",
     ("ci-codeql.yml", "analyze"): "CodeQL cannot use Swift 6.4 or macOS 27",
     ("source-checks.yml", "shipping-probe-guard"): "proves that the code still builds for CodeQL",
-    ("ci-build.yml", "text"): "reads the text of pictures, which the hosted macOS 27 cannot",
+    ("source-checks.yml", "text"): "reads the text of pictures, which the hosted macOS 27 cannot",
+    ("source-checks.yml", "debug-tests"): "builds the tests for the two jobs that read text",
     ("source-checks.yml", "visuals"): "reads the text of pictures, which the hosted macOS 27 cannot",
     ("real-window.yml", "test"): "drives the finished app on the macOS chosen for the run",
 }

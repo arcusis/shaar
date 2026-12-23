@@ -307,13 +307,75 @@ jobs:
           COVERAGE_RESULT: ${{ needs.build.outputs.coverage }}
         run: test "$COVERAGE_RESULT" = passed
 
+  debug-tests:
+    name: Debug build of the tests for visuals and text
+    needs: plan
+    concurrency:
+      group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-debug-tests
+      cancel-in-progress: ${{ github.event_name == 'merge_group' }}
+    if: needs.plan.outputs.full == 'true'
+    # Same macOS as the jobs that use it. See Notebook/CI_Xcode.md.
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-setup
+        with:
+          mode: visual
+          xcode: image
+      - name: Build the tests once and pack them
+        run: .venv/bin/python scripts/ci-stage.py debug-tests
+      - uses: ./.github/actions/ci-evidence
+        if: always()
+        with:
+          stage: debug-tests
+          compression-level: '0'
+          artifact-name: ci-debug-tests-${{ github.run_id }}
+          overwrite: 'true'
+
+  text:
+    name: Tests that read text
+    needs: [plan, debug-tests]
+    concurrency:
+      group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-text
+      cancel-in-progress: ${{ github.event_name == 'merge_group' }}
+    # Runs without the shared build too, like the visuals.
+    if: ${{ !cancelled() && needs.plan.outputs.full == 'true' && needs.debug-tests.result != 'cancelled' }}
+    # The hosted Macs with macOS 27 cannot read the text of a picture. See Notebook/CI_Xcode.md.
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-setup
+        with:
+          mode: engine-probe
+          xcode: image
+      - name: Download the shared debug build of the tests
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ci-debug-tests-${{ github.run_id }}
+          path: build/ci/debug-tests
+      - name: Run the tests that read text
+        run: .venv/bin/python scripts/ci-stage.py text
+      - uses: ./.github/actions/ci-evidence
+        if: always()
+        with:
+          stage: text
+
   visuals:
     name: Hosted sidebar component visuals (shard ${{ matrix.shard }})
-    needs: plan
+    needs: [plan, debug-tests]
     concurrency:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-visuals-${{ matrix.shard }}
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
-    if: needs.plan.outputs.full == 'true'
+    # Runs without the shared build too, and builds the tests itself then. A cancelled build means that
+    # the queue has replaced this run.
+    if: ${{ !cancelled() && needs.plan.outputs.full == 'true' && needs.debug-tests.result != 'cancelled' }}
     # The hosted Macs with macOS 27 cannot read the text of a picture. See Notebook/CI_Xcode.md.
     runs-on: macos-26
     # Long enough for a build that stood still and was started once more.
@@ -329,8 +391,14 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
         with:
-          mode: visual
+          mode: engine-probe
           xcode: image
+      - name: Download the shared debug build of the tests
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ci-debug-tests-${{ github.run_id }}
+          path: build/ci/debug-tests
       - name: Run assigned hosted visual filters
         env:
           VISUAL_SHARD: ${{ matrix.shard }}
@@ -705,8 +773,8 @@ jobs:
 
   stop-after-build:
     name: Stop the queue run after a failed build or unit test
-    needs: build
-    if: ${{ failure() && github.event_name == 'merge_group' && needs.build.result == 'failure' }}
+    needs: [build, text]
+    if: ${{ failure() && github.event_name == 'merge_group' && (needs.build.result == 'failure' || needs.text.result == 'failure') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -722,7 +790,7 @@ jobs:
   required:
     name: CI required
     if: always()
-    needs: [plan, fast, python-tests, dependency-review, build, coverage, visuals, localization, localization-captures, engine, private-window, basic-browsing, shaar-engine-simulation, shipping, shipping-probe-guard, codeql, inspector-contracts, website, sanitizers, dead-code]
+    needs: [plan, fast, python-tests, dependency-review, build, text, coverage, visuals, localization, localization-captures, engine, private-window, basic-browsing, shaar-engine-simulation, shipping, shipping-probe-guard, codeql, inspector-contracts, website, sanitizers, dead-code]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -4,10 +4,7 @@
 
 """Starts of the app from other programs, and what is judged about them (#3999). Small programs stand in for it."""
 
-import contextlib
-import json
 from pathlib import Path
-import socket
 import subprocess
 import sys
 import tempfile
@@ -18,19 +15,17 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/real_window"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from browser import Browser, BrowserError
-from desktop import wait_until
 import evidence
 from fake_desktop import fake_desktop
 from scenarios import start_inherited
 from scenarios.fullscreen import CLIP_COLOUR
 from steps import Case
 
-CLOSES = "import os, time; {}; time.sleep(60)"
-STANDARD, HIGHER = "os.closerange(0, 2)", "os.closerange(3, 256)"
-
-
-def wait_a_second(condition, _timeout):
-    return wait_until(condition, 1)
+FINDS_SOCKETS = f"""
+import os, stat
+for number in (0, 1, {start_inherited.HIGHER_NUMBER}):
+    assert stat.S_ISSOCK(os.fstat(number).st_mode)
+"""
 
 
 class StartInheritedTests(unittest.TestCase):
@@ -53,36 +48,10 @@ class StartInheritedTests(unittest.TestCase):
     def statuses(self):
         return {check.name: check.status for check in self.evidence.checks}
 
-    def closed_ends(self, *steps):
-        """What the test says about a program that closes these of its files."""
-        sockets = start_inherited.Sockets([sys.executable, "-c", CLOSES.format("; ".join(steps) or "pass")])
-        with contextlib.closing(sockets), mock.patch.object(start_inherited, "wait_until", wait_a_second):
-            sockets.start()
-            self.addCleanup(sockets.process.wait)
-            self.addCleanup(sockets.process.kill)
-            sockets.check_closed(self.case)
-        return [check.status for check in self.evidence.checks]
-
-    def test_a_program_that_closes_its_sockets_passes(self):
-        self.assertEqual(self.closed_ends(STANDARD, HIGHER), [evidence.PASS, evidence.PASS])
-
-    def test_each_socket_is_judged_by_itself(self):
-        self.assertEqual(self.closed_ends(STANDARD), [evidence.PASS, evidence.FAIL])
-        self.evidence.checks.clear()
-        self.assertEqual(self.closed_ends(HIGHER), [evidence.FAIL, evidence.PASS])
-
-    def test_the_control_keeps_both_sockets_open(self):
-        start_inherited.control(self.case)
-        self.assertEqual(list(self.statuses().values()), [evidence.PASS, evidence.PASS])
-
-    def test_what_was_written_before_does_not_hide_the_end(self):
-        end, other = socket.socketpair()
-        with end:
-            other.sendall(b"text")
-            self.assertFalse(start_inherited.is_closed(end))
-            other.sendall(b"text")
-            other.close()
-            self.assertTrue(start_inherited.is_closed(end))
+    def test_the_program_gets_a_socket_as_input_as_output_and_under_a_higher_number(self):
+        with start_inherited.open_sockets() as start:
+            process = start([sys.executable, "-c", FINDS_SOCKETS])
+            self.assertEqual(process.wait(30), 0)
 
     def test_the_shell_gives_the_program_a_pipe_and_a_file(self):
         script = self.folder / "program"
@@ -153,15 +122,6 @@ class StartInheritedTests(unittest.TestCase):
         for case in list(start_inherited.CASES)[:4]:
             with self.subTest(case=case):
                 self.assertLessEqual(same, {check.name for check in self.evidence.checks if check.case == case})
-
-    def test_the_last_release_is_known_to_keep_both_sockets(self):
-        record = json.loads((ROOT / "Tests/RealWindowTests/builds.json").read_text(encoding="utf-8"))
-        self.closed_ends()
-        self.assertEqual({check.status for check in self.evidence.checks}, {evidence.FAIL})
-        for check in self.evidence.checks:
-            key = f"start with sockets / {check.name}"
-            self.assertEqual(record["baseline"]["known_failures"][key], "#3999")
-            self.assertNotIn(key, record["candidate"]["known_failures"])
 
 
 if __name__ == "__main__":

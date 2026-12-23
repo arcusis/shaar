@@ -21,7 +21,7 @@ from desktop import Desktop
 import evidence
 from fake_desktop import fake_desktop
 import run as runner
-from browser import AddressLost
+from browser import AddressLost, BrowserError
 import reduce_motion
 from scenarios import (bluetooth_question, clear_site_data, command_panel_clicks, launch_shortcuts, new_window_links,
                        open_from_other_apps, page_menu, panel_return, private_output, private_settings, setup_clicks)
@@ -82,6 +82,16 @@ class TabTests(unittest.TestCase):
         case.browser.open_after_lost_address.assert_called_once_with("/titled.html?name=kestrel", "kestrel")
         self.assertEqual(self.statuses(case), [evidence.FAIL])
         self.assertIn("the field is empty", case.evidence.checks[0].detail)
+
+    def test_a_lost_address_is_noted_while_a_scenario_goes_on_and_fails_it_at_the_end(self):
+        for lost, status in (([], evidence.PASS), ([{"typed": "http://a/", "in the field": ""}], evidence.FAIL)):
+            case = make_case(self.directory, **{"windows.return_value": [], "tree.return_value": {}})
+            case.evidence.checks.clear()
+            with self.subTest(lost=lost), self.assertRaises(BrowserError), tabs.typing_again(case):
+                case.browser.lost_addresses.extend(lost)
+                raise BrowserError("The check comes also when the scenario stops")
+            self.assertEqual(self.statuses(case), [status])
+            self.assertIsNone(case.browser.lost_addresses)
 
     def test_a_page_with_kept_data_reports_a_lost_address_too(self):
         case = make_case(self.directory, **{"windows.return_value": [], "tree.return_value": {}})

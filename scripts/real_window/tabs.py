@@ -9,7 +9,8 @@ The answer comes from the test pages: a page behind another tab reports that it 
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+import contextlib
 import time
 
 from browser import AddressLost, Browser, BrowserError
@@ -68,6 +69,17 @@ def check_addresses(case: Case, seen: Iterable[str]) -> None:
     """A lost address is a fault of the app (#4026). It fails a check, and the case goes on."""
     lost = [text for text in seen if text]
     case.check("the address panel takes every typed address", not lost, lost)
+
+
+@contextlib.contextmanager
+def typing_again(case: Case) -> Iterator[None]:
+    """A lost address is typed once more meanwhile, so that the scenario goes on, and it fails a check at the end."""
+    lost = case.browser.lost_addresses = []
+    try:
+        yield
+    finally:
+        case.browser.lost_addresses = None
+        check_addresses(case, map(str, lost))
 
 
 def open_tabs(case: Case, names: Iterable[str]) -> None:

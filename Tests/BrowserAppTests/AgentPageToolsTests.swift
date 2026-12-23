@@ -257,7 +257,7 @@
     // MARK: Recording
 
     @Test func recordingEndsWhenNobodyUsesTheTabAndCanBeginAgain() async throws {
-      let tools = tools(idleTime: .milliseconds(30))
+      let tools = tools(idleTime: .seconds(1))
       try await record(Self.first, with: tools)
       runtime.log("before", in: "A")
       try await waitUntil { runtime.closed == [1] }
@@ -357,7 +357,7 @@
       let name = "AgentPageToolsTests.\(UUID().uuidString)"
       let defaults = try #require(UserDefaults(suiteName: name))
       defer { defaults.removePersistentDomain(forName: name) }
-      let control = AgentControl(path: path, defaults: defaults)
+      let control = AgentControl(path: path, defaults: defaults, inUse: AgentTabUse())
       control.start(
         AgentService(tabs: FakeAgentTabs(), page: tools, tools: tools, texts: texts))
       control.isOn = true

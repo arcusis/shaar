@@ -72,7 +72,6 @@ import XCTest
     defer { other.close() }
     controls.open()
     XCTAssertTrue(try controls.escapeGoesOn(in: other))
-    try controls.pressEscape(in: other)
     XCTAssertTrue(controls.areOpen)
   }
 
@@ -84,7 +83,6 @@ import XCTest
     controls.view.host.addSubview(field)
     XCTAssertTrue(controls.window.makeFirstResponder(field))
     XCTAssertTrue(try controls.escapeGoesOn(in: controls.window))
-    try controls.pressEscape(in: controls.window)
     XCTAssertTrue(controls.areOpen)
 
     XCTAssertTrue(controls.window.makeFirstResponder(controls.page))
@@ -167,7 +165,8 @@ import XCTest
       view.settle()
     }
 
-    /// Whether Escape goes on to what has the keyboard while they are open.
+    /// Whether Escape goes on to what has the keyboard while they are open. A key that goes on is not
+    /// sent, because macOS beeps when nobody takes it, and that opens the sound output.
     func escapeGoesOn(in target: NSWindow) throws -> Bool {
       let listener = try XCTUnwrap(escapes)
       let goesOn = listener.route(try escape(in: target)) != nil

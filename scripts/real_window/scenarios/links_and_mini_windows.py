@@ -26,10 +26,10 @@ SETTLE = 4  # The browser window may still come in front of a Mini window that i
 SILENCE, PATIENCE = 3, 30  # A page behind a window reports at least once a second.
 
 
-def open_link(case: Case, page: str) -> float:
+def open_link(case: Case, page: str, file: str = "titled.html") -> float:
     """What another app does with a link. Starts Shaar when it does not run."""
     started = time.monotonic()
-    subprocess.run(["open", "-a", case.browser.app, f"{case.site.origin}/titled.html?name={page}"], check=True)
+    subprocess.run(["open", "-a", case.browser.app, f"{case.site.origin}/{file}?name={page}"], check=True)
     case.browser.pid = wait_until(case.browser.running, 30) or 0
     if not case.browser.pid:
         raise BrowserError("The app did not start")

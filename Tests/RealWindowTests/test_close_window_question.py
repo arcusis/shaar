@@ -28,6 +28,7 @@ class App:
     def __init__(self, *faults):
         self.faults = faults
         self.pages, self.asks, self.open, self.runs, self.opens_tabs = [], [], True, True, True
+        self.text = "" if "loses text" in faults else scenario.TEXT
 
     def show(self, _, layout):
         self.pages, self.layout = list(scenario.LAYOUTS[layout]), layout
@@ -39,6 +40,8 @@ class App:
             self.pages = []
         elif "closes at once" in self.faults:
             self.open = False
+        elif "waits" in self.faults:
+            pass
         elif "stops working" in self.faults:
             self.opens_tabs = False
         else:
@@ -67,15 +70,18 @@ class CloseWindowTests(unittest.TestCase):
             browser = mock.Mock(desktop=fake_desktop())
             browser.windows.side_effect = lambda: [{"id": WINDOW}] if app.open else []
             browser.running.side_effect = lambda: 1 if app.runs else 0
+            browser.window.return_value = {"id": WINDOW}
             browser.site.state.side_effect = lambda page, timeout: {"hidden": True} if page in app.pages else None
             case = scenario.PromptCase(browser, evidence.Evidence(Path(directory)), name)
             case.check = lambda check, passed, detail="": results.setdefault(check, bool(passed)) and bool(passed)
             case.wait_sheet = lambda *_: {"role": "AXSheet"} if app.asks else None
             case.press, case.look, case.save = app.press, mock.Mock(), mock.Mock()
+            case.click_page = mock.Mock()
             with mock.patch.multiple(
-                    scenario, open_window=app.show, close=app.close, check_works=works, titles=lambda _: app.pages,
-                    click_tabs=mock.Mock(), has_text=lambda *_: scenario.TEXT, time=mock.Mock(),
-                    wait_until=lambda condition, *_: condition()):
+                    scenario, open_window=app.show, open_mini_window=app.show, close=app.close, check_works=works,
+                    titles=lambda _: app.pages, click_tabs=mock.Mock(), open_page=mock.Mock(), time=mock.Mock(),
+                    has_text=lambda *_, **__: app.text, wait_until=lambda condition, *_: condition()), \
+                    mock.patch.object(scenario.open_from_other_apps, "press_red_button", app.close):
                 scenario.cases()[name](case)
         self.assertTrue(results)
         return [check for check, passed in results.items() if not passed]
@@ -106,7 +112,20 @@ class CloseWindowTests(unittest.TestCase):
             self.assertIn(f"{way}, no text", names)
             for layout in ("one page", "page behind", "two pages"):
                 self.assertLessEqual({f"{way}, {layout}, Stay", f"{way}, {layout}, Leave"}, names)
-        self.assertEqual(len(names), 18)
+        self.assertEqual(len(names), 22)
+
+    def test_a_window_that_waits_for_a_page_that_hangs_fails(self):
+        for name in ("red button, a page that hangs", "red button, a page that hangs with developer tools"):
+            self.assertEqual(self.failed(name, "waits"), ["the window closes"])
+
+    def test_a_mini_window_asks_and_ends_its_page(self):
+        stay, control = "red button of a Mini window, Stay and then Leave", "red button of a Mini window, no text"
+        self.assertEqual(self.failed(stay, "closes at once"),
+                         ["question 1 for Cancel is on screen", "the window stays",
+                          "no page runs on without its window"])
+        self.assertEqual(self.failed(control, "closes at once"), ["no page runs on without its window"])
+        self.assertEqual(self.failed(stay, "loses text"), ["the page that stays has its text"])
+        self.assertIn("the window closes", self.failed(stay, "stops working"))
 
 
 class StepTests(unittest.TestCase):

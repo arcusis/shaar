@@ -5,8 +5,9 @@
 """A window closes while a page in it asks whether to leave.
 
 The window is closed with Shift-Command-W, with its red button, and with Command-W on its last tab. After Stay the
-window must still work and the page must have its text. After Leave the window and its pages must be gone. When no
-question comes, the case goes on and says what is left of the window and its pages.
+window must still work and the page must have its text. After Leave the window and its pages must be gone. A Mini
+window has only the red button. A page that hangs must not keep its window open. When no question comes, the case goes
+on and says what is left of the window and its pages.
 """
 
 from __future__ import annotations
@@ -17,7 +18,9 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, wait_until, walk
 from evidence import Evidence
+from scenarios import open_from_other_apps
 from scenarios.dialogs import QUIET_SECONDS, PromptCase
+from scenarios.links_and_mini_windows import open_link
 from steps import run_cases, with_new_profile
 from tabs import click_tabs, open_page, titles, window_of_tab
 
@@ -25,6 +28,8 @@ from tabs import click_tabs, open_page, titles, window_of_tab
 QUESTION, STAY, LEAVE = "Leave this page?", "Cancel", "Leave"
 TEXT, LATER = "typed text", "later"
 SHORTCUT, RED_BUTTON, LAST_TAB = "Shift-Command-W", "red button", "Command-W on the last tab"
+MINI_WINDOW = "red button of a Mini window"
+HANGS = "hangs"
 # The pages in the order in which they open, so the last one is in front, and whether each one holds text.
 LAYOUTS = {"one page": {"first": True}, "page behind": {"first": True, "front": False},
            "two pages": {"first": True, "second": True}, "no text": {"first": False}}
@@ -68,6 +73,21 @@ def open_window(case: PromptCase, layout: str) -> int:
     return case.browser.window_id
 
 
+def open_mini_window(case: PromptCase, layout: str) -> int:
+    """A link from another app opens its page in one, in front of the browser window."""
+    [(page, writes)] = LAYOUTS[layout].items()
+    case.browser.open("/titled.html?name=main", "main", "l")
+    started = open_link(case, page, "leave.html")
+    if not case.site.wait(page, "load", since=started, timeout=20) or not wait_until(
+            lambda: open_from_other_apps.mini_windows(case), 10):
+        raise BrowserError("The link opened no Mini window")
+    case.browser.window_id = open_from_other_apps.mini_windows(case)[0]["id"]
+    if writes:
+        write(case, page)
+    case.look("before")
+    return case.browser.window_id
+
+
 def is_open(case: PromptCase, window: int) -> bool:
     return any(item["id"] == window for item in case.browser.windows())
 
@@ -101,10 +121,11 @@ def refuse_other_questions(case: PromptCase, most: int) -> int:
     return most
 
 
-def has_text(case: PromptCase, page: str) -> str | None:
+def has_text(case: PromptCase, page: str, *, behind_a_tab: bool = True) -> str | None:
     """What the field of the page holds, read after real clicks on its tab and into the field."""
     try:
-        click_tabs(case, page)
+        if behind_a_tab:
+            click_tabs(case, page)
         found = case.site.wait(page, "text", since=case.click_page(page, "draft"), timeout=5)
     except BrowserError as error:
         case.look(f"no-{page}")
@@ -190,6 +211,53 @@ def close_without_text(way: str) -> Callable[[PromptCase], None]:
     return action
 
 
+def stays_with_its_text(case: PromptCase, window: int) -> bool:
+    time.sleep(QUIET_SECONDS)
+    case.look("stayed")
+    if not case.check("the window stays", is_open(case, window)):
+        check_pages_end(case, "one page")
+        return False
+    found = has_text(case, "first", behind_a_tab=False)
+    return case.check("the page that stays has its text", found == TEXT, found)
+
+
+def close_mini_window(layout: str, answers: tuple[str, ...]) -> Callable[[PromptCase], None]:
+    """Presses the red button once for each answer. Without text no question comes."""
+    def action(case: PromptCase) -> None:
+        window = open_mini_window(case, layout)
+        for button in answers or (None,):
+            open_from_other_apps.press_red_button(case, window)
+            if button:
+                answer(case, [button], f" for {button}")
+            if button == STAY and not stays_with_its_text(case, window):
+                return
+        check_closed(case, layout, window)
+    return action
+
+
+def close_with_a_page_that_hangs(developer_tools: bool) -> Callable[[PromptCase], None]:
+    """The page cannot answer. Chromium waits for it without end when the developer tools are open."""
+    def action(case: PromptCase) -> None:
+        open_page(case, f"/hang.html?name={HANGS}", HANGS, "l")
+        if developer_tools:
+            case.desktop.key("i", "cmd+alt")
+            if not wait_until(lambda: case.browser.element("Console"), 15, 0.5):
+                raise BrowserError("The developer tools did not open")
+        window = case.browser.window()["id"]
+        clicked = case.click_page(HANGS, "hang")
+        if not case.site.wait(HANGS, "hanging", since=clicked, timeout=5):
+            raise BrowserError("The page did not get the click")
+        time.sleep(1)
+        if case.site.state(HANGS, timeout=3):
+            raise BrowserError("The page does not hang")
+        case.look("before")
+        close(case, RED_BUTTON, window)
+        gone = wait_until(lambda: not is_open(case, window), 20)
+        case.look("closed")
+        case.check("the window closes", gone and case.browser.running())
+    return action
+
+
 def cases() -> dict[str, Callable[[PromptCase], None]]:
     found = {}
     for way in (SHORTCUT, RED_BUTTON):
@@ -198,6 +266,10 @@ def cases() -> dict[str, Callable[[PromptCase], None]]:
             found[f"{way}, {layout}, Stay"] = stay(way, layout)
             found[f"{way}, {layout}, Leave"] = leave(way, layout)
         found[f"{way}, two pages, Leave and then Stay"] = stay(way, "two pages", (LEAVE,))
+    found[f"{MINI_WINDOW}, no text"] = close_mini_window("no text", ())
+    found[f"{MINI_WINDOW}, Stay and then Leave"] = close_mini_window("one page", (STAY, LEAVE))
+    found["red button, a page that hangs"] = close_with_a_page_that_hangs(False)
+    found["red button, a page that hangs with developer tools"] = close_with_a_page_that_hangs(True)
     # Last, because the app has to quit after the scenario and no page may ask then.
     return found | {f"{LAST_TAB}, Stay": stay(LAST_TAB, "one page"),
                     f"{LAST_TAB}, Leave": leave(LAST_TAB, "one page")}

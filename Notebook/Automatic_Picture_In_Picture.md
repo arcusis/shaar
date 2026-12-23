@@ -69,7 +69,7 @@ Engine 59 (#3787) separates picture-in-picture polling from the deadline for a s
 `documentPictureInPicture.requestWindow()` opens Chromium's standalone floating window, with its origin bar, Back to Tab and Close. Tab adoption used to take the document's WebContents first and show it as a blank tab.
 
 - The engine turns on Chromium's `DocumentPipStandaloneWindow` feature (`shaar_lifecycle.cc`). Chromium's default window for these documents is a `Browser` window, which Shaar never shows. The feature is off by default upstream, so check it on every Chromium update. Chromium reads a single `--enable-features` switch, so in testing mode the features in `SHAAR_ENGINE_TEST_SWITCHES` join this one (patch 0079) instead of being rejected as an attempt to replace it.
-- Back to Tab, and `window.focus()` from the page, send a tab `activationRequested` event. The bridge delivers it to `onTabActivationRequest`, the same path the video window uses. Private tabs do not handle it yet, so Back to Tab does not bring a private window forward.
+- Back to Tab, and `window.focus()` from the page, send a tab `activationRequested` event. The bridge delivers it to `onTabActivationRequest`, the same path the video window uses. For a private tab the bridge calls `onPrivateTabActivationRequest`, which selects the tab in its private window. The window comes forward for Back to Tab only (see [[Native_Window_Ownership]]).
 - Chromium keeps one picture-in-picture window at a time. While a document window is open, the engine refuses `SHAAR_OP_MEDIA_ENTER_PIP` with `SHAAR_CONFLICT`, so an automatic video request cannot close it.
 - A tab with a document window stays awake.
 

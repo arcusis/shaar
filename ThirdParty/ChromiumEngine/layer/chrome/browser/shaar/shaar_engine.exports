@@ -33,6 +33,8 @@ _shaar_tab_open
 _shaar_tab_open_file
 _shaar_tab_close
 _shaar_tab_print
+_shaar_tab_set_local_network_refused
+_shaar_tab_load_allowed_local_url
 _shaar_tab_save_page
 _shaar_window_host_view
 _shaar_window_native_window

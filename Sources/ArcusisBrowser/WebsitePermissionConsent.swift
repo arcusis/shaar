@@ -134,6 +134,8 @@ extension WebsitePermissionKind {
     case .localFonts: PanelsL10n.string("local fonts")
     case .storageAccess: PanelsL10n.string("cookies across sites")
     case .protocolHandler: PanelsL10n.string("this protocol")
+    case .loopbackNetwork: PanelsL10n.string("access to apps on this Mac")
+    case .localNetwork: PanelsL10n.string("access to your local network")
     }
   }
 
@@ -150,6 +152,8 @@ extension WebsitePermissionKind {
     case .localFonts: PanelsL10n.string("use fonts installed on this Mac")
     case .storageAccess: PanelsL10n.string("use its cookies while embedded in other sites")
     case .protocolHandler: PanelsL10n.string("open links that use this protocol")
+    case .loopbackNetwork: PanelsL10n.string("connect to apps on this Mac")
+    case .localNetwork: PanelsL10n.string("connect to devices on your local network")
     }
   }
 
@@ -166,6 +170,8 @@ extension WebsitePermissionKind {
     case .localFonts: "textformat"
     case .storageAccess: "network"
     case .protocolHandler: "link"
+    case .loopbackNetwork: "desktopcomputer"
+    case .localNetwork: "wifi.router"
     }
   }
 }

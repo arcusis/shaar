@@ -1,0 +1,36 @@
+From: Shaar Chromium 157 layer port
+Subject: [PATCH] give the floating window the settings of its profile
+
+diff --git a/chrome/browser/ui/views/picture_in_picture/BUILD.gn b/chrome/browser/ui/views/picture_in_picture/BUILD.gn
+--- a/chrome/browser/ui/views/picture_in_picture/BUILD.gn
++++ b/chrome/browser/ui/views/picture_in_picture/BUILD.gn
+@@ -50,6 +50,7 @@ source_set("picture_in_picture") {
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/ui/color:color_headers",
+     "//chrome/browser/ui/content_settings",
++    "//chrome/browser/ui/prefs",
+     "//chrome/browser/ui/toolbar",
+     "//chrome/browser/ui/views:layout_provider",
+     "//chrome/browser/ui/views/location_bar",
+diff --git a/chrome/browser/ui/views/picture_in_picture/document_pip_host.cc b/chrome/browser/ui/views/picture_in_picture/document_pip_host.cc
+--- a/chrome/browser/ui/views/picture_in_picture/document_pip_host.cc
++++ b/chrome/browser/ui/views/picture_in_picture/document_pip_host.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/browser/content_settings/page_specific_content_settings_delegate.h"
+ #include "chrome/browser/media/webrtc/media_capture_devices_dispatcher.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/prefs/prefs_tab_helper.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/views/picture_in_picture/document_pip_contents_view.h"
+ #include "chrome/browser/ui/views/picture_in_picture/document_pip_dialog_manager_delegate.h"
+@@ -642,6 +643,10 @@ bool DocumentPipHost::CheckMediaAccessPermission(
+ 
+ void DocumentPipHost::CreateChildWebContentsHelpers(
+     content::WebContents* child_web_contents) {
++  // Without it the window falls back to the defaults of Chromium as soon as any
++  // setting is sent to its page.
++  PrefsTabHelper::CreateForWebContents(child_web_contents);
++
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   extensions::ChromeExtensionWebContentsObserver::CreateForWebContents(
+       child_web_contents);

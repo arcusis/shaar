@@ -30,14 +30,37 @@ class EngineTests(unittest.TestCase):
 
     def test_beforeunload_keeps_its_tab_during_a_quit(self):
         tabs = (LAYER / "windows_tabs/shaar_windows_tabs.cc").read_text()
-        regular = body(tabs, "BrowserTabRegistryImpl::FindRegularTab(")
-        self.assertIn("EngineQuitRequested(engine)", regular)
-        self.assertIn("FindBeforeUnloadTab(engine, contents)", regular)
-        self.assertNotIn("EngineQuitRequested", body(tabs, "BrowserTabRegistryImpl::FindBeforeUnloadTab("))
+        self.assertIn("EngineQuitRequested(engine)", body(tabs, "BrowserTabRegistryImpl::FindRegularTab("))
+        handles = (LAYER / "windows_tabs/shaar_windows_tabs_lifecycle.cc").read_text()
+        self.assertIn("EngineQuitRequested(tab->engine)", body(handles, "FindTabOfPage("))
+        leaving = body(handles, "std::optional<PageTab> FindTabOfLeavingPage(")
+        self.assertNotIn("EngineQuitRequested", leaving)
+        self.assertIn("window->closing", leaving)
         dialogs = (LAYER / "javascript_dialogs/shaar_javascript_dialogs.cc").read_text()
-        self.assertIn("FindBeforeUnloadTab", body(dialogs, "bool IsActiveOwnedTab("))
+        self.assertIn("FindTabOfLeavingPage(contents)", body(dialogs, "FindDialogTab(\n"))
         run = body(dialogs, "void Manager::RunBeforeUnloadDialog(")
         self.assertLess(run.index("QuitSkipsBeforeUnload"), run.index("Start("))
+
+    def test_no_page_stays_in_a_window_that_closes(self):
+        dialogs = (LAYER / "javascript_dialogs/shaar_javascript_dialogs.cc").read_text()
+        run = body(dialogs, "void Manager::RunBeforeUnloadDialog(")
+        self.assertLess(run.index("WindowOfPageIsClosing(web_contents)"), run.index("Run(true"))
+        self.assertLess(run.index("Run(true"), run.index("Start("))
+        self.assertIn("pending.window_id == window_id",
+                      body(dialogs, "void LeavePendingBeforeUnloadInWindow("))
+        handles = (LAYER / "windows_tabs/shaar_windows_tabs_lifecycle.cc").read_text()
+        self.assertIn("window->closing", body(handles, "bool WindowOfPageIsClosing("))
+        close = body(handles, "shaar_error_code shaar_window_close(")
+        steps = ["BeginWindowClose(", "LeavePendingBeforeUnloadInWindow(", "LiveWindow(window) ?", "CloseBrowser("]
+        places = [close.index(step) for step in steps]
+        self.assertEqual(places, sorted(places))
+
+    def test_a_question_and_its_end_name_the_session_of_the_page(self):
+        dialogs = (LAYER / "javascript_dialogs/shaar_javascript_dialogs.cc").read_text()
+        self.assertIn("{identity.session_id.data(), identity.session_id.size()}", body(dialogs, "bool Start("))
+        self.assertIn("{pending.session_id.data(), pending.session_id.size()}", body(dialogs, "void EmitDismiss("))
+        answer = body(dialogs, "shaar_error_code HandleJavaScriptDialogOperation(")
+        self.assertLess(answer.index("!ScopeOwnsDialog("), answer.index("Finish("))
 
     def test_skipping_quit_answers_leave_for_pending_prompts(self):
         lifecycle = (LAYER / "lifecycle/shaar_lifecycle.cc").read_text()

@@ -100,6 +100,9 @@ enum ShaarVerificationMain {
     if CommandLine.arguments.contains("--probe-popup-windows") {
       exit(PopupWindowProbe.run(arguments: CommandLine.arguments))
     }
+    if CommandLine.arguments.contains("--probe-local-network-mark") {
+      exit(LocalNetworkMarkProbe.run(arguments: CommandLine.arguments))
+    }
     if CommandLine.arguments.contains("--probe-fullscreen-transition") {
       exit(FullscreenTransitionProbe.run(arguments: CommandLine.arguments))
     }

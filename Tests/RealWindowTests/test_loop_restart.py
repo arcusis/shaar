@@ -139,15 +139,16 @@ class LoopRestartTests(unittest.TestCase):
         self.assertEqual(order, [step for number in rounds for step in ("corner", "wait", "click", number)]
                          + [step for number in rounds for step in ("wait", "space", number)])
 
-    def test_the_record_of_the_candidate_names_checks_that_exist(self):
+    def test_the_record_of_the_last_release_names_checks_that_exist(self):
         builds = json.loads((ROOT / "Tests/RealWindowTests/builds.json").read_text(encoding="utf-8"))
-        listed = [key for key, issue in builds["candidate"]["before_engine"]["71"]["intermittent_failures"].items()
-                  if issue == "#4135" and "as the clip starts again" in key]
+        listed = {key for key, issue in builds["baseline"]["intermittent_failures"].items()
+                  if issue == "#4135" and "as the clip starts again" in key}
         with mock.patch.object(loop_restart, "run_cases") as cases:
             loop_restart.run(self.browser, self.evidence)
         checks = ("leaving opens picture-in-picture", departures.STAYS_OPEN, departures.DRAWN)
-        self.assertCountEqual(listed, [f"{name} / {check} (round n)" for name in cases.call_args.args[2]
-                                       for check in checks])
+        self.assertEqual(len(listed), 5)
+        self.assertLessEqual(listed, {f"{name} / {check} (round n)" for name in cases.call_args.args[2]
+                                      for check in checks})
 
 
 class PreparedClickTests(unittest.TestCase):

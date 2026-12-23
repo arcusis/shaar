@@ -153,6 +153,20 @@ void ShowSelectedWebContents(content::WebContents* previous,
              : content::Visibility::VISIBLE);
 }
 
+ScopedPageSize::ScopedPageSize(Browser* browser) {
+  BrowserView* browser_view =
+      browser ? BrowserView::GetBrowserViewForBrowser(browser) : nullptr;
+  if (!browser_view || !browser_view->GetActiveContentsWebView()->GetVisible())
+    return;
+  contents_view_.SetView(browser_view->GetActiveContentsWebView());
+  contents_view_.view()->SetVisible(false);
+}
+
+ScopedPageSize::~ScopedPageSize() {
+  if (contents_view_.view())
+    contents_view_.view()->SetVisible(true);
+}
+
 void ActivatePageHost(shaar_window* window, Browser* browser,
                       content::WebContents* previous,
                       content::WebContents* selected) {

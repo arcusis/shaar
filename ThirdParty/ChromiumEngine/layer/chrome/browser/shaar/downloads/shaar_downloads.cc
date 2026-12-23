@@ -16,10 +16,12 @@
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/location.h"
+#include "base/supports_user_data.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
 #include "chrome/browser/download/download_prefs.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "chrome/common/pref_names.h"
 #include "components/download/public/common/download_interrupt_reasons.h"
 #include "components/download/public/common/download_item.h"
@@ -27,11 +29,25 @@
 #include "components/download/public/common/simple_download_manager.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/download_item_utils.h"
 #include "content/public/browser/download_manager.h"
 #include "extensions/browser/extension_util.h"
 
 namespace shaar {
 namespace {
+
+const int kTabOfDownloadKey = 0;
+
+struct TabOfDownload : base::SupportsUserData::Data {
+  explicit TabOfDownload(std::string_view tab_id) : tab_id(tab_id) {}
+  const std::string tab_id;
+};
+
+std::string RememberedTab(const download::DownloadItem& item) {
+  const auto* tab =
+      static_cast<const TabOfDownload*>(item.GetUserData(&kTabOfDownloadKey));
+  return tab ? tab->tab_id : std::string();
+}
 
 bool IsVisible(const download::DownloadItem& item) {
   // Chromium marks ephemeral helper downloads transient. Extension API and
@@ -106,6 +122,8 @@ base::DictValue Downloads::Record(const download::DownloadItem &item,
   record.Set("mimeType", item.GetMimeType());
   record.Set("dangerous", item.IsDangerous() || item.IsInsecure());
   record.Set("offTheRecord", off_the_record);
+  record.Set("tabId", RememberedTab(item));
+  record.Set("userGesture", item.HasUserGesture());
   if (item.GetLastReason() == download::DOWNLOAD_INTERRUPT_REASON_NONE) {
     record.Set("error", base::Value());
   } else {
@@ -115,6 +133,15 @@ base::DictValue Downloads::Record(const download::DownloadItem &item,
                                ? 0.0
                                : static_cast<double>(start.InMillisecondsSinceUnixEpoch()));
   return record;
+}
+
+void Downloads::RememberTab(download::DownloadItem* item) {
+  if (item->GetUserData(&kTabOfDownloadKey))
+    return;
+  item->SetUserData(
+      &kTabOfDownloadKey,
+      std::make_unique<TabOfDownload>(windows_tabs::Registry().TabIDForContents(
+          content::DownloadItemUtils::GetOriginalWebContents(item))));
 }
 
 base::DictValue Downloads::List() const {
@@ -133,8 +160,10 @@ base::DictValue Downloads::List() const {
     std::sort(visible.begin(), visible.end(), [](const auto* left, const auto* right) {
       return left->GetStartTime() > right->GetStartTime();
     });
-    for (const auto* item : visible)
+    for (auto* item : visible) {
+      RememberTab(item);
       items.Append(Record(*item, browser_context_->IsOffTheRecord()));
+    }
   }
   result.Set("downloads", std::move(items));
   return result;
@@ -365,6 +394,38 @@ bool Downloads::Handle(shaar_operation operation,
   return false;
 }
 
+bool Downloads::HandlePrivate(content::DownloadManager* manager,
+                              shaar_operation operation,
+                              const std::string& arguments_json,
+                              std::string* payload_json,
+                              std::string* error_code) {
+  const std::optional<base::DictValue> args =
+      base::JSONReader::ReadDict(arguments_json, base::JSON_PARSE_RFC);
+  if (!args || args->FindInt("schemaVersion") != 1) {
+    *error_code = "SHAAR_INVALID_ARGUMENT";
+    return false;
+  }
+  if (operation == SHAAR_OP_DOWNLOAD_LIST && args->size() == 1) {
+    base::DictValue result;
+    result.Set("schemaVersion", 1);
+    result.Set("running", manager ? manager->BlockingShutdownCount() : 0);
+    return base::JSONWriter::Write(result, payload_json);
+  }
+  const std::string* action = args->FindString("action");
+  if (operation == SHAAR_OP_DOWNLOAD_CONTROL && args->size() == 2 && action &&
+      *action == "cancelAll") {
+    download::SimpleDownloadManager::DownloadVector downloads;
+    if (manager)
+      manager->GetAllDownloads(&downloads);
+    for (download::DownloadItem* item : downloads)
+      ControlItem(item, "cancel", error_code);
+    *payload_json = ControlReply();
+    return true;
+  }
+  *error_code = "SHAAR_PRIVATE_DISALLOWED";
+  return false;
+}
+
 void Downloads::OnManagerInitialized(content::DownloadManager* manager) {
   if (manager == manager_)
     ready_ = true;
@@ -435,6 +496,7 @@ void Downloads::FlushProgress() {
 }
 
 void Downloads::EmitUpsert(download::DownloadItem* item) {
+  RememberTab(item);
   if (!event_callback_)
     return;
   base::DictValue payload;

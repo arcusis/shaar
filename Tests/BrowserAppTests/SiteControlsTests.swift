@@ -46,7 +46,8 @@ private final class FakeSiteBackend: SiteControlBackend {
   var securityValue = SiteSecurity.secure
   var values: [SitePermission: SitePermissionValue] = [
     .microphone: .ask, .camera: .block, .location: .ask, .notifications: .ask,
-    .midi: .ask, .popups: .block, .sound: .allow, .autoPictureInPicture: .allow,
+    .midi: .ask, .loopbackNetwork: .ask, .localNetwork: .ask, .popups: .block, .sound: .allow,
+    .autoPictureInPicture: .allow,
   ]
   var failsReads = false
   var failsWrites = false
@@ -136,6 +137,36 @@ private func target(_ address: String) -> SiteControlTarget {
     SitePermission.midi.help
       == ShellL10n.string("Allow or block MIDI device access for this site"))
   #expect(SitePermission.midi.symbol == WebsitePermissionKind.midi.symbol)
+}
+
+@MainActor
+@Test(arguments: [
+  (
+    SitePermission.loopbackNetwork, WebsitePermissionKind.loopbackNetwork, "Apps on This Mac",
+    "Allow or block access to apps on this Mac for this site"
+  ),
+  (
+    .localNetwork, .localNetwork, "Local Network",
+    "Allow or block access to your local network for this site"
+  ),
+])
+func localNetworkControlsAreNamedAndSavedLikeTheOthers(
+  permission: SitePermission, kind: WebsitePermissionKind, title: String, help: String
+) async {
+  #expect(permission.websitePermissionKind == kind)
+  #expect(permission.title == ShellL10n.string(title))
+  #expect(permission.help == ShellL10n.string(help))
+  #expect(permission.symbol == kind.symbol)
+  #expect(NSImage(systemSymbolName: kind.symbol, accessibilityDescription: nil) != nil)
+  for text in [title, help] {
+    #expect(BrowserLocalization.string(text, table: "Shell", language: .hebrew) != text)
+  }
+  let backend = FakeSiteBackend()
+  let model = SiteControlsModel(target: target("https://mail.example"), backend: backend)
+  await model.load()
+  #expect(!model.isAllowed(permission))
+  await model.setPermission(permission, allowed: true)
+  #expect(model.isAllowed(permission) && backend.values[permission] == .allow)
 }
 
 @MainActor @Test func notificationPermissionCanBeRevokedFromSiteControls() async {

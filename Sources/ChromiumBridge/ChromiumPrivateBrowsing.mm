@@ -20,7 +20,8 @@ Function PrivateSymbol(const char *name) {
         "shaar_private_session_open", "shaar_private_session_close", "shaar_tab_open",
         "shaar_window_open", "shaar_window_close", "shaar_tab_view_attach",
         "shaar_tab_view_focus", "shaar_tab_close", "shaar_window_native_window",
-        "shaar_window_host_view", "shaar_window_host_resize", "shaar_tab_host_view"})
+        "shaar_window_host_view", "shaar_window_host_resize", "shaar_tab_host_view",
+        "shaar_tab_find"})
       result.emplace(symbol, dlsym(RTLD_DEFAULT, symbol));
     return result;
   }();
@@ -97,6 +98,13 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   return webURL || [url isEqualToString:@"about:blank"];
 }
 
+/// A page can also open a document that a web page created, at `blob:https://…`.
+- (BOOL)privateOpenedURLIsAllowed:(NSString *)url {
+  if (![url hasPrefix:@"blob:"]) return [self privateURLIsAllowed:url];
+  NSString *source = [url substringFromIndex:@"blob:".length];
+  return [source hasPrefix:@"http"] && [self privateURLIsAllowed:source];
+}
+
 - (BOOL)privateContextEnabled {
   return [self privateEngineHandle] != nullptr && !self.isQuitting;
 }
@@ -165,10 +173,15 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
 }
 
 - (BOOL)privateWindowContextOwned:(NSString *)contextID windowID:(NSString *)windowID {
+  return !self.isQuitting && [self privateWindowPresent:windowID contextID:contextID];
+}
+
+/// A quit can be cancelled, so its windows and pages are there until they ended.
+- (BOOL)privateWindowPresent:(NSString *)windowID contextID:(NSString *)contextID {
   NSDictionary *state = ARCPrivateShaarState(self);
   NSDictionary *context = state[@"contexts"][contextID];
   NSDictionary *window = state[@"windows"][windowID];
-  return [self privateContextEnabled] && context && window &&
+  return [self privateEngineHandle] && context && window &&
          [window[@"contextID"] isEqualToString:contextID] &&
          ![window[@"closing"] boolValue] &&
          [context[@"windows"] containsObject:windowID] &&
@@ -177,13 +190,22 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
 
 - (BOOL)privateTabOwned:(NSString *)tabID windowID:(NSString *)windowID
              contextID:(NSString *)contextID {
+  return !self.isQuitting &&
+         [self privateTabPresent:tabID windowID:windowID contextID:contextID] &&
+         ![ARCPrivateShaarState(self)[@"tabs"][tabID][@"closing"] boolValue];
+}
+
+/// A tab that was told to close, or whose app quits, is in its window until it ended. Its page can
+/// ask whether to leave, and stays in view meanwhile.
+- (BOOL)privateTabPresent:(NSString *)tabID windowID:(NSString *)windowID
+                contextID:(NSString *)contextID {
   NSDictionary *state = ARCPrivateShaarState(self);
   NSDictionary *tab = state[@"tabs"][tabID];
   NSDictionary *window = state[@"windows"][windowID];
-  return [self privateWindowContextOwned:contextID windowID:windowID] && tab &&
+  return [self privateWindowPresent:windowID contextID:contextID] && tab &&
          [tab[@"contextID"] isEqualToString:contextID] &&
          [tab[@"windowID"] isEqualToString:windowID] &&
-         [window[@"tabs"] containsObject:tabID] && ![tab[@"closing"] boolValue];
+         [window[@"tabs"] containsObject:tabID];
 }
 
 - (BOOL)openPrivateTabHandleID:(NSString *)tabID windowID:(NSString *)windowID
@@ -238,6 +260,7 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   }
   state[@"windows"][windowID] = [@{@"contextID": contextID,
     @"handle": [NSValue valueWithPointer:window], @"tabs": [NSMutableSet set],
+    @"endedTabs": [NSMutableSet set],
     @"closing": @NO} mutableCopy];
   [context[@"windows"] addObject:windowID];
   if (![self openPrivateTabHandleID:tabID windowID:windowID contextID:contextID
@@ -249,9 +272,7 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
     return NO;
   }
   if ([self selectPrivateTabID:tabID windowID:windowID contextID:contextID]) {
-    auto native = PrivateSymbol<decltype(&shaar_window_native_window)>(
-        "shaar_window_native_window");
-    NSWindow *nativeWindow = native ? (__bridge NSWindow *)native(window) : nil;
+    NSWindow *nativeWindow = [self nativeWindowOfPrivateWindow:window];
     if (nativeWindow) {
       [self observePrivateHostWindowClose:nativeWindow windowID:windowID contextID:contextID];
     }
@@ -266,34 +287,46 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   return NO;
 }
 
+/// A window that stays opens the tabs again that ended while it was closing. Nothing else may use
+/// the identity of a tab that ended.
 - (BOOL)openPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID
                contextID:(NSString *)contextID url:(NSString *)url error:(NSError **)error {
-  if (!ARCIsCanonicalID(tabID) || [self privateIdentityOccupied:tabID] ||
+  NSMutableSet *endedTabs = ARCPrivateShaarState(self)[@"windows"][windowID][@"endedTabs"];
+  BOOL opensAgain = [endedTabs containsObject:tabID];
+  if (!ARCIsCanonicalID(tabID) || (!opensAgain && [self privateIdentityOccupied:tabID]) ||
       ![self privateWindowContextOwned:contextID windowID:windowID] ||
       ![self privateURLIsAllowed:url]) {
     if (error) *error = ARCBridgeError(@"Invalid private tab owner or unsupported navigation.");
     return NO;
   }
-  return [self openPrivateTabHandleID:tabID windowID:windowID
-                           contextID:contextID url:url error:error];
+  if (![self openPrivateTabHandleID:tabID windowID:windowID
+                          contextID:contextID url:url error:error]) return NO;
+  [endedTabs removeObject:tabID];
+  return YES;
+}
+
+- (BOOL)attachPrivateTab:(shaar_tab *)tab window:(shaar_window *)window {
+  auto attach = PrivateSymbol<decltype(&shaar_tab_view_attach)>("shaar_tab_view_attach");
+  shaar_error error = ARCPrivateShaarEmptyError();
+  return attach && attach([self privateEngineHandle], window, tab, &error) == SHAAR_OK;
+}
+
+- (NSView *)hostViewOfPrivateTab:(shaar_tab *)tab {
+  auto host = PrivateSymbol<decltype(&shaar_tab_host_view)>("shaar_tab_host_view");
+  return host ? (__bridge NSView *)host(tab) : nil;
 }
 
 - (BOOL)selectPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID
                  contextID:(NSString *)contextID {
-  if (![self privateTabOwned:tabID windowID:windowID contextID:contextID]) return NO;
+  if (![self privateTabPresent:tabID windowID:windowID contextID:contextID]) return NO;
   NSDictionary *state = ARCPrivateShaarState(self);
   NSMutableDictionary *window = state[@"windows"][windowID];
   NSDictionary *tab = state[@"tabs"][tabID];
-  auto attach = PrivateSymbol<decltype(&shaar_tab_view_attach)>(
-      "shaar_tab_view_attach");
-  if (!attach) return NO;
-  shaar_error error = ARCPrivateShaarEmptyError();
-  if (attach([self privateEngineHandle], PrivateWindow(window), PrivateTab(tab),
-             &error) != SHAAR_OK) return NO;
+  if (![self attachPrivateTab:PrivateTab(tab) window:PrivateWindow(window)]) return NO;
   window[@"selectedTabID"] = tabID;
   NSDictionary *context = state[@"contexts"][contextID];
   dispatch_async(dispatch_get_main_queue(), ^{
-    if (![self privateTabOwned:tabID windowID:windowID contextID:contextID]) return;
+    if (![self privateTabPresent:tabID windowID:windowID contextID:contextID]) return;
     ARCPrivateShaarSubmit(self, PrivateScope(context), PrivateWindow(window),
         PrivateTab(tab), SHAAR_OP_WINDOW_ACTIVATE_TAB,
         @{@"schemaVersion": @1, @"tabID": tabID},
@@ -564,11 +597,14 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
 }
 
 - (NSWindow *)windowForPrivateWindowID:(NSString *)windowID contextID:(NSString *)contextID {
-  if (![self privateWindowContextOwned:contextID windowID:windowID]) return nil;
-  auto native = PrivateSymbol<decltype(&shaar_window_native_window)>(
-      "shaar_window_native_window");
-  NSDictionary *window = ARCPrivateShaarState(self)[@"windows"][windowID];
-  return native ? (__bridge NSWindow *)native(PrivateWindow(window)) : nil;
+  if (![self privateWindowPresent:windowID contextID:contextID]) return nil;
+  return [self nativeWindowOfPrivateWindow:
+      PrivateWindow(ARCPrivateShaarState(self)[@"windows"][windowID])];
+}
+
+- (NSWindow *)nativeWindowOfPrivateWindow:(shaar_window *)window {
+  auto native = PrivateSymbol<decltype(&shaar_window_native_window)>("shaar_window_native_window");
+  return native ? (__bridge NSWindow *)native(window) : nil;
 }
 
 - (NSView *)hostViewForPrivateWindowID:(NSString *)windowID contextID:(NSString *)contextID {
@@ -603,10 +639,8 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
 
 - (NSView *)viewForPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID
                      contextID:(NSString *)contextID {
-  if (![self privateTabOwned:tabID windowID:windowID contextID:contextID]) return nil;
-  auto host = PrivateSymbol<decltype(&shaar_tab_host_view)>("shaar_tab_host_view");
-  NSDictionary *tab = ARCPrivateShaarState(self)[@"tabs"][tabID];
-  return host ? (__bridge NSView *)host(PrivateTab(tab)) : nil;
+  if (![self privateTabPresent:tabID windowID:windowID contextID:contextID]) return nil;
+  return [self hostViewOfPrivateTab:PrivateTab(ARCPrivateShaarState(self)[@"tabs"][tabID])];
 }
 
 - (void)observePrivateHostWindowClose:(NSWindow *)nativeWindow
@@ -681,6 +715,27 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   completion(NO);
 }
 
+- (void)countDownloadsForPrivateContextID:(NSString *)contextID
+                               completion:(void (^)(NSInteger))completion {
+  NSDictionary *context = ARCPrivateShaarState(self)[@"contexts"][contextID];
+  const BOOL asked = context && ARCPrivateShaarSubmit(
+      self, PrivateScope(context), nullptr, nullptr, SHAAR_OP_DOWNLOAD_LIST,
+      @{@"schemaVersion": @1}, ^(NSDictionary *reply) {
+        NSNumber *running = reply[@"running"];
+        completion([running isKindOfClass:NSNumber.class] ? running.integerValue : 0);
+      }, nullptr);
+  if (!asked) completion(0);
+}
+
+- (void)cancelDownloadsForPrivateContextID:(NSString *)contextID {
+  NSDictionary *context = ARCPrivateShaarState(self)[@"contexts"][contextID];
+  if (!context) return;
+  // An older engine refuses this. That needs no line in the log.
+  ARCPrivateShaarSubmit(self, PrivateScope(context), nullptr, nullptr, SHAAR_OP_DOWNLOAD_CONTROL,
+                        @{@"schemaVersion": @1, @"action": @"cancelAll"},
+                        ^(NSDictionary *reply) { (void)reply; }, nullptr);
+}
+
 - (BOOL)releasePrivateContextID:(NSString *)contextID {
   NSMutableDictionary *state = ARCPrivateShaarState(self);
   NSDictionary *context = state[@"contexts"][contextID];
@@ -703,12 +758,30 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   if (findRequestID) [state[@"findTokens"] removeObjectForKey:findRequestID];
   NSString *contextID = entry[@"contextID"];
   NSString *windowID = entry[@"windowID"];
+  [self forgetLeaveQuestionsOfTabID:tabID];
   [state[@"windows"][windowID][@"tabs"] removeObject:tabID];
+  [state[@"windows"][windowID][@"endedTabs"] addObject:tabID];
   [state[@"tabs"] removeObjectForKey:tabID];
   [state[@"retired"] addObject:tabID];
   if (self.onPrivateTabClosed) self.onPrivateTabClosed(contextID, windowID, tabID);
   void (^completion)(BOOL) = entry[@"completion"];
   if (completion) completion(YES);
+}
+
+- (BOOL)answerPrivateLeaveQuestion:(NSDictionary *)payload tabID:(NSString *)tabID {
+  NSDictionary *state = ARCPrivateShaarState(self);
+  NSMutableDictionary *tab = state[@"tabs"][tabID];
+  if (!tab) return NO;
+  ARCPrivateShaarSubmit(self, PrivateScope(state[@"contexts"][tab[@"contextID"]]),
+                        PrivateWindow(state[@"windows"][tab[@"windowID"]]), PrivateTab(tab),
+                        SHAAR_OP_JAVASCRIPT_DIALOG_REPLY, payload, nil, nullptr);
+  void (^completion)(BOOL) = tab[@"completion"];
+  if ([payload[@"accepted"] boolValue] || !completion) return YES;
+  // The page stays, so its tab can close again at once.
+  tab[@"closing"] = @NO;
+  tab[@"completion"] = nil;
+  completion(NO);
+  return YES;
 }
 
 - (void)finishPrivateWindowID:(NSString *)windowID {
@@ -730,6 +803,45 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   if (completion) completion(YES);
 }
 
+- (shaar_tab *)claimOpenedPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID {
+  auto find = PrivateSymbol<decltype(&shaar_tab_find)>("shaar_tab_find");
+  if (!find) return nullptr;
+  shaar_tab *tab = nullptr;
+  shaar_error error = ARCPrivateShaarEmptyError();
+  return find([self privateEngineHandle], ARCPrivateShaarBytes(windowID),
+              ARCPrivateShaarBytes(tabID), &tab, &error) == SHAAR_OK ? tab : nullptr;
+}
+
+/// The engine closes an opened tab that nobody claims while this event is delivered. A tab that
+/// fails these checks is therefore left unclaimed.
+- (void)receiveOpenedPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID
+                       contextID:(NSString *)contextID payload:(NSDictionary *)payload {
+  NSString *url = [payload[@"url"] isKindOfClass:NSString.class] ? payload[@"url"] : nil;
+  if (url && !url.length) url = @"about:blank";
+  if (![payload[@"schemaVersion"] isEqual:@1] || !self.onPrivateTabOpened ||
+      !ARCIsCanonicalID(tabID) || [self privateIdentityOccupied:tabID] ||
+      ![self privateWindowContextOwned:contextID windowID:windowID] ||
+      ![self privateOpenedURLIsAllowed:url]) return;
+  shaar_tab *tab = [self claimOpenedPrivateTabID:tabID windowID:windowID];
+  if (!tab) return;
+  NSMutableDictionary *state = ARCPrivateShaarState(self);
+  state[@"tabs"][tabID] = [@{@"contextID": contextID, @"windowID": windowID,
+    @"handle": [NSValue valueWithPointer:tab], @"url": url, @"loading": @NO,
+    @"requestedURL": url} mutableCopy];
+  [state[@"windows"][windowID][@"tabs"] addObject:tabID];
+  NSString *opener = payload[@"openerTabID"];
+  if (![opener isKindOfClass:NSString.class] ||
+      ![self privateTabOwned:opener windowID:windowID contextID:contextID]) opener = nil;
+  if (self.onPrivateTabOpened(contextID, windowID, tabID, url, opener,
+                              [payload[@"foreground"] isEqual:@YES])) return;
+  // Chromium may still be inserting the tab, so close it on the next turn.
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [self closePrivateTabID:tabID windowID:windowID contextID:contextID completion:^(BOOL) {}];
+  });
+}
+
+/// What a page reports about itself counts until it ended. A page that asks whether to leave may
+/// stay, and nobody repeats the reports.
 - (void)receivePrivateEvent:(const shaar_event *)event payload:(NSDictionary *)payload {
   NSString *contextID = PrivateString(event->session_id);
   NSString *profileID = PrivateString(event->profile_id);
@@ -746,6 +858,16 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
       [self receivePrivatePrintRequest:payload contextID:contextID
                              profileID:context[@"sourceProfileID"]
                               windowID:windowID tabID:tabID];
+    }
+    return;
+  }
+  if (event->kind == SHAAR_EVENT_JAVASCRIPT_DIALOG) {
+    // A closing tab asks as well, and every tab does during a quit.
+    NSDictionary *tab = state[@"tabs"][tabID];
+    if ([tab[@"contextID"] isEqual:contextID] && [tab[@"windowID"] isEqual:windowID]) {
+      [self receivePrivateLeaveQuestion:payload contextID:contextID
+                              profileID:context[@"sourceProfileID"]
+                               windowID:windowID tabID:tabID];
     }
     return;
   }
@@ -795,8 +917,18 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
     }
     return;
   }
-  if (event->kind == SHAAR_EVENT_TAB && [payload[@"kind"] isEqual:@"fullscreen"]) {
+  if (event->kind == SHAAR_EVENT_TAB && [payload[@"kind"] isEqual:@"opened"]) {
+    [self receiveOpenedPrivateTabID:tabID windowID:windowID contextID:contextID payload:payload];
+    return;
+  }
+  if (event->kind == SHAAR_EVENT_TAB && [payload[@"kind"] isEqual:@"activationRequested"]) {
     if ([self privateTabOwned:tabID windowID:windowID contextID:contextID] &&
+        [payload[@"schemaVersion"] isEqual:@1] && self.onPrivateTabActivationRequest)
+      self.onPrivateTabActivationRequest(contextID, windowID, tabID);
+    return;
+  }
+  if (event->kind == SHAAR_EVENT_TAB && [payload[@"kind"] isEqual:@"fullscreen"]) {
+    if ([self privateTabPresent:tabID windowID:windowID contextID:contextID] &&
         [payload[@"schemaVersion"] isEqual:@1] && PrivateIsJSONBoolean(payload[@"active"]) &&
         self.onPrivateTabFullscreenChanged) {
       self.onPrivateTabFullscreenChanged(contextID, windowID, tabID, [payload[@"active"] boolValue]);
@@ -804,7 +936,7 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
     return;
   }
   if (event->kind == SHAAR_EVENT_TAB && [payload[@"kind"] isEqual:@"lifecycle"]) {
-    if ([self privateTabOwned:tabID windowID:windowID contextID:contextID] &&
+    if ([self privateTabPresent:tabID windowID:windowID contextID:contextID] &&
         self.onPrivateTabLifecycle) {
       NSString *state = [payload[@"state"] isKindOfClass:NSString.class] ? payload[@"state"] : @"";
       self.onPrivateTabLifecycle(contextID, windowID, tabID, state,
@@ -822,8 +954,17 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
       [self finishPrivateWindowID:windowID];
     return;
   }
-  if (event->kind == SHAAR_EVENT_MEDIA) {
+  if (event->kind == SHAAR_EVENT_MEDIA && [payload[@"kind"] isEqual:@"pip_changed"]) {
+    // Private windows have no controls of Shaar, which do this for other windows. Chromium sends
+    // this only for a video, and shows the window first.
     if ([self privateTabOwned:tabID windowID:windowID contextID:contextID] &&
+        [payload[@"schemaVersion"] isEqual:@1] &&
+        [payload[@"state"] isEqual:@"inPictureInPicture"])
+      ARCShowVideoWindowOverFullscreenApps([self visiblePictureInPictureVideoWindow]);
+    return;
+  }
+  if (event->kind == SHAAR_EVENT_MEDIA) {
+    if ([self privateTabPresent:tabID windowID:windowID contextID:contextID] &&
         [payload[@"schemaVersion"] isEqual:@1] &&
         [payload[@"kind"] isEqualToString:@"capture_changed"] &&
         self.onPrivateMediaAccess) {
@@ -839,7 +980,7 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
     return;
   }
   if (event->kind != SHAAR_EVENT_NAVIGATION ||
-      ![self privateTabOwned:tabID windowID:windowID contextID:contextID]) return;
+      ![self privateTabPresent:tabID windowID:windowID contextID:contextID]) return;
   NSDictionary *failure = [payload[@"failure"] isKindOfClass:NSDictionary.class]
       ? payload[@"failure"] : nil;
   if ([failure[@"descriptionCode"] isEqual:@"renderer_gone"] && self.onPrivateTabFullscreenChanged)

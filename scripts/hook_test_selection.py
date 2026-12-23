@@ -147,7 +147,7 @@ RULES = (
           "scripts/test-local-file-tabs.py",
           "scripts/test-server-log.py", "scripts/test-global-extension-install.py",
           "scripts/test-payment-request.py", "scripts/test-download-bubble.py",
-          "scripts/test-popup-windows.py"),
+          "scripts/test-popup-windows.py", "scripts/test-tabs-without-local-network.py"),
          python=("CIPipelineTests",)),
     Rule(("scripts/test-fullscreen.py",), python=("CIPipelineTests", "BundleScriptTests")),
     Rule((".github/*",), python=("CIPipelineTests", "ReleaseFeedTests", "EngineMigrationTests")),

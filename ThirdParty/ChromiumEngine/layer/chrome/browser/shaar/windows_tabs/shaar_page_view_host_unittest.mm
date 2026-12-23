@@ -19,6 +19,7 @@
 #include "content/test/test_render_view_host.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "ui/gfx/geometry/size.h"
 #include "url/gurl.h"
 
 @interface ShaarFocusProbeWindow : NSWindow
@@ -297,6 +298,142 @@ TEST(ShaarPageViewHostTest, ReplacingSelectionDetachesOldViewAndResizesNewView) 
   EXPECT_FALSE(host.Detach(first));
   EXPECT_TRUE(host.Detach(second));
   EXPECT_EQ(second.superview, nil);
+}
+
+// A window with two containers of the app beside each other, and every size that
+// the page on the right gets.
+class PaneTest : public testing::Test {
+ protected:
+  PaneTest() {
+    for (NSView* pane in @[ left_, right_ ])
+      [host_.view() addSubview:pane];
+    observer_ = [NSNotificationCenter.defaultCenter
+        addObserverForName:NSViewFrameDidChangeNotification object:page_ queue:nil
+                usingBlock:^(NSNotification*) { sizes_.push_back(Size(page_)); }];
+    page_.postsFrameChangedNotifications = YES;
+  }
+  ~PaneTest() override {
+    [NSNotificationCenter.defaultCenter removeObserver:observer_];
+  }
+
+  static gfx::Size Size(NSView* view) {
+    return gfx::Size(NSWidth(view.frame), NSHeight(view.frame));
+  }
+
+  // What the app does with the page of a container.
+  static void Show(NSView* page, NSView* pane) {
+    [page removeFromSuperview];
+    [pane addSubview:page];
+    page.frame = pane.bounds;
+  }
+
+  // Chromium takes the page into its own window while it selects the tab, and
+  // Shaar takes it back.
+  bool SelectInChromium() {
+    [page_ removeFromSuperview];
+    return host_.Attach(page_);
+  }
+
+  PageViewHost host_{NSMakeRect(0, 0, 1024, 677)};
+  NSView* left_ = [[NSView alloc] initWithFrame:NSMakeRect(208, 8, 398, 594)];
+  NSView* right_ = [[NSView alloc] initWithFrame:NSMakeRect(616, 8, 400, 594)];
+  NSView* other_ = [[NSView alloc] initWithFrame:NSZeroRect];
+  NSView* page_ = [[NSView alloc] initWithFrame:NSZeroRect];
+  std::vector<gfx::Size> sizes_;
+  __strong id observer_ = nil;
+};
+
+TEST_F(PaneTest, SelectingThePageOfAPaneNeverChangesItsSize) {
+  ASSERT_TRUE(host_.Attach(other_));
+  Show(other_, left_);
+  Show(page_, right_);
+  sizes_.clear();
+  ASSERT_TRUE(host_.Attach(page_));
+  EXPECT_EQ(page_.superview, host_.view());
+  EXPECT_TRUE(NSEqualRects(page_.frame, right_.frame));
+  ASSERT_TRUE(SelectInChromium());
+  EXPECT_TRUE(NSEqualRects(page_.frame, right_.frame));
+  Show(page_, right_);
+  // The page moved, but it was never told another size.
+  EXPECT_THAT(sizes_, testing::Each(gfx::Size(400, 594)));
+}
+
+TEST_F(PaneTest, PageFromElsewhereFillsTheWindow) {
+  // Never shown.
+  ASSERT_TRUE(host_.Attach(page_));
+  EXPECT_EQ(Size(page_), gfx::Size(1024, 677));
+  // From a pane of another window.
+  PageViewHost destination(NSMakeRect(0, 0, 800, 600));
+  Show(page_, right_);
+  ASSERT_TRUE(destination.Attach(page_));
+  EXPECT_EQ(Size(page_), gfx::Size(800, 600));
+  // And back again, without a place left over from the first time.
+  ASSERT_TRUE(host_.Attach(page_));
+  EXPECT_EQ(Size(page_), gfx::Size(1024, 677));
+}
+
+TEST_F(PaneTest, ContainerWithoutASizeGivesNone) {
+  right_.frame = NSZeroRect;
+  Show(page_, right_);
+  ASSERT_TRUE(host_.Attach(page_));
+  EXPECT_EQ(Size(page_), gfx::Size(1024, 677));
+}
+
+TEST_F(PaneTest, WindowThatChangesItsSizeEndsTheWait) {
+  Show(page_, right_);
+  ASSERT_TRUE(host_.Attach(page_));
+  host_.Resize(NSMakeSize(1200, 780));
+  EXPECT_EQ(Size(page_), gfx::Size(1200, 780));
+  // In its pane the page follows the pane only.
+  Show(page_, right_);
+  host_.Resize(NSMakeSize(1300, 800));
+  EXPECT_EQ(Size(page_), gfx::Size(400, 594));
+  // The old place of the pane is not used again.
+  ASSERT_TRUE(SelectInChromium());
+  EXPECT_EQ(Size(page_), gfx::Size(1300, 800));
+}
+
+TEST_F(PaneTest, FullscreenPageReturnsToItsPane) {
+  Show(page_, right_);
+  ASSERT_TRUE(host_.Attach(page_));
+  Show(page_, right_);
+  const NSRect pane = right_.frame;
+  host_.Resize(NSMakeSize(1440, 900));
+  right_.frame = host_.view().bounds;
+  page_.frame = right_.bounds;
+  EXPECT_EQ(Size(page_), gfx::Size(1440, 900));
+  host_.Resize(NSMakeSize(1024, 677));
+  right_.frame = pane;
+  page_.frame = right_.bounds;
+  EXPECT_EQ(Size(page_), gfx::Size(400, 594));
+  // Selecting it again keeps that size.
+  ASSERT_TRUE(host_.Attach(other_));
+  Show(page_, right_);
+  ASSERT_TRUE(host_.Attach(page_));
+  EXPECT_EQ(Size(page_), gfx::Size(400, 594));
+}
+
+TEST_F(PaneTest, PageFillsTheWindowAfterItsSplitCloses) {
+  Show(page_, right_);
+  ASSERT_TRUE(host_.Attach(page_));
+  [right_ removeFromSuperview];
+  left_.frame = NSMakeRect(208, 8, 808, 629);
+  Show(page_, left_);
+  EXPECT_EQ(Size(page_), gfx::Size(808, 629));
+  // The next selection starts from the new place.
+  ASSERT_TRUE(host_.Attach(other_));
+  Show(page_, left_);
+  ASSERT_TRUE(host_.Attach(page_));
+  EXPECT_EQ(Size(page_), gfx::Size(808, 629));
+}
+
+TEST_F(PaneTest, DockedDevToolsStayInThePaneWhileThePageWaits) {
+  Show(page_, right_);
+  ASSERT_TRUE(host_.Attach(page_));
+  host_.SetDevToolsView(other_);
+  host_.SetDevToolsPageBounds(gfx::Rect(100, 0, 300, 594));
+  EXPECT_TRUE(NSEqualRects(other_.frame, right_.frame));
+  EXPECT_TRUE(NSEqualRects(page_.frame, NSMakeRect(716, 8, 300, 594)));
 }
 
 TEST(ShaarPageViewHostTest, WindowStartsHiddenAndRejectsForeignFocus) {

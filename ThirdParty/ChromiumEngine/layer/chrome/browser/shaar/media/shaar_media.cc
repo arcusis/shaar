@@ -40,6 +40,8 @@
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/permissions/shaar_permission_prompt.h"
+#include "chrome/browser/ui/tabs/tab_enums.h"
+#include "chrome/browser/ui/tabs/tab_muted_utils.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/content_settings/core/common/content_settings.h"
@@ -456,11 +458,12 @@ public:
           args ? args->FindString("decision") : nullptr;
       const std::string *source_token =
           args ? args->FindString("sourceToken") : nullptr;
+      const bool sound = args && args->FindBool("sound").value_or(false);
       if (!prompt_id || !decision || !source_token || !reply || !request_id)
         return Fail(error, SHAAR_INVALID_ARGUMENT,
                     "capture reply is missing required fields");
       const shaar_error_code result = shaar::desktop_capture::Resolve(
-          engine, window, tab, *prompt_id, *decision, *source_token);
+          engine, window, tab, *prompt_id, *decision, *source_token, sound);
       if (result != SHAAR_OK)
         return Fail(error, result, "capture prompt is stale or invalid");
       Reply(ReplyContext{request_id, reply, reply_context},
@@ -670,7 +673,7 @@ struct ElementActionRequest : std::enable_shared_from_this<ElementActionRequest>
     timer.Stop();
     if (success && CurrentFrame(contents.get(), document)) {
       if (unmute)
-        contents->SetAudioMuted(false);
+        shaar::media::SetTabMuted(contents.get(), false);
       base::DictValue result;
       result.Set("schemaVersion", 1);
       if (probe)
@@ -1119,6 +1122,22 @@ shaar_error_code ApplyElementAction(content::WebContents* contents,
   return SHAAR_OK;
 }
 
+void SetTabMuted(content::WebContents* contents, bool muted) {
+  SetTabAudioMuted(contents, muted, TabMutedReason::kAudioIndicator,
+                   std::string());
+}
+
+void CarryMuteOver(content::WebContents* old_contents,
+                   content::WebContents* new_contents) {
+  // Chromium takes a mute without a reason back with the next page.
+  const auto* mute = LastMuteMetadata::FromWebContents(old_contents);
+  if (!old_contents->IsAudioMuted() || !mute ||
+      mute->reason == TabMutedReason::kNone) {
+    return;
+  }
+  SetTabAudioMuted(new_contents, true, mute->reason, mute->extension_id);
+}
+
 bool IsValidControl(uint32_t command, double value, bool has_value) {
   if (command > SHAAR_MEDIA_PIP_EXIT)
     return false;
@@ -1286,7 +1305,7 @@ shaar_error_code HandleMediaOperation(
       if (!value_item || !value_item->is_bool())
         return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
                     "tab mute requires a boolean value");
-      contents->SetAudioMuted(value != 0);
+      shaar::media::SetTabMuted(contents, value != 0);
       Reply(request, base::DictValue().Set("schemaVersion", 1));
       return SHAAR_OK;
     }
@@ -1383,7 +1402,9 @@ shaar_error_code HandleMediaOperation(
       return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
                   "listCaptureSources accepts no additional fields");
     if (operation == SHAAR_OP_MEDIA_CAPTURE_REPLY &&
-        !HasOnlyKeys(*args, {"schemaVersion", "promptID", "decision", "sourceToken"}))
+        (!HasOnlyKeys(*args, {"schemaVersion", "promptID", "decision",
+                              "sourceToken", "sound"}) ||
+         (args->Find("sound") && !args->FindBool("sound"))))
       return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
                   "captureReply has invalid fields");
     if (operation == SHAAR_OP_MEDIA_CAPTURE_REPLY) {

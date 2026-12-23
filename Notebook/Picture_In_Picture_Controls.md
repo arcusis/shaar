@@ -14,6 +14,8 @@ The engine fixture runs with `ARDIA_BACKGROUND=picture-in-picture`, which makes 
 
 macOS admits a window of a regular app to another app's fullscreen Space only when the window is non-activating and has the auxiliary behavior. Chromium's video window joins every ordinary Space but is an activating window, so only Shaar's transparent controls reached the fullscreen Space and the video was not visible there. Before it adds the controls, `ARCShowVideoWindowOverFullscreenApps` makes the video window non-activating and then auxiliary. The order matters: AppKit checks the window when its behavior changes. Clicks land on the controls, which never activated Shaar, and Back to Tab activates it explicitly in `showRequestedTab`.
 
+A private window has no Shaar controls, so the bridge does the same when the engine reports `pip_changed` for a private tab. Chromium has shown the window by then. Its own Back to Tab asks for the tab with `activationRequested`, and `onPrivateTabActivationRequest` activates Shaar; this needs an engine that sends the event for a floating video. The click no longer activates Shaar, so a browser shortcut typed in the video also brings its browser window forward with `bringForward`.
+
 Picture-in-picture documents are not changed and stay behind on the ordinary Spaces. They take typing and browser shortcuts, and the click that gives them the keyboard also has to activate Shaar.
 
 ## Clear of the Dock

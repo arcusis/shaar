@@ -41,6 +41,46 @@
         }
       }
     },
+    "access to apps on this Mac": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "גישה ליישומים ב‑Mac הזה"
+          }
+        }
+      }
+    },
+    "access to your local network": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "גישה לרשת המקומית"
+          }
+        }
+      }
+    },
+    "connect to apps on this Mac": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "להתחבר ליישומים ב‑Mac הזה"
+          }
+        }
+      }
+    },
+    "connect to devices on your local network": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "להתחבר להתקנים ברשת המקומית"
+          }
+        }
+      }
+    },
     "Could not load Library data. Try again.": {
       "localizations": {
         "en": {

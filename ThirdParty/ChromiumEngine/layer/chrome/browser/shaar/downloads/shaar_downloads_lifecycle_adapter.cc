@@ -13,6 +13,8 @@
 #include "base/location.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/supports_user_data.h"
+#include "chrome/browser/download/download_core_service.h"
+#include "chrome/browser/download/download_core_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
@@ -76,9 +78,60 @@ shaar_error_code DecodeError(std::string_view value) {
     return SHAAR_CONFLICT;
   if (value == "SHAAR_IO_ERROR")
     return SHAAR_IO_ERROR;
+  if (value == "SHAAR_PRIVATE_DISALLOWED")
+    return SHAAR_PRIVATE_DISALLOWED;
   if (value == "SHAAR_UNSUPPORTED_CAPABILITY")
     return SHAAR_UNSUPPORTED_CAPABILITY;
   return SHAAR_CHROMIUM_ERROR;
+}
+
+void PostReply(shaar_reply_fn reply,
+               void* reply_context,
+               shaar_request_id request_id,
+               std::string payload) {
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](shaar_reply_fn callback, void* callback_context,
+             shaar_request_id id, std::string result_json) {
+            shaar_result result = {};
+            result.size = sizeof(result);
+            result.request_id = id;
+            result.error.size = sizeof(result.error);
+            result.error.code = SHAAR_OK;
+            result.payload_json = {result_json.data(), result_json.size()};
+            callback(callback_context, &result);
+          },
+          reply, reply_context, request_id, std::move(payload)));
+}
+
+shaar_error_code HandlePrivateDownload(shaar::ShaarEngineContext* context,
+                                       shaar_engine* engine,
+                                       shaar_private_session* session,
+                                       shaar_operation operation,
+                                       const std::string& arguments,
+                                       std::string* payload) {
+  Profile* parent = nullptr;
+  Profile* otr = nullptr;
+  std::string_view profile_id;
+  std::string_view session_id;
+  if (!context->private_sessions ||
+      !context->private_sessions->Resolve(engine, session, &parent, &otr,
+                                          &profile_id, &session_id) ||
+      !otr || !otr->IsOffTheRecord()) {
+    return SHAAR_WRONG_SESSION;
+  }
+  // A session that downloaded nothing has no manager, and gets none here.
+  auto* service = DownloadCoreServiceFactory::GetForBrowserContext(otr);
+  content::DownloadManager* manager =
+      service && service->HasCreatedDownloadManager()
+          ? otr->GetDownloadManager()
+          : nullptr;
+  std::string diagnostic;
+  return shaar::Downloads::HandlePrivate(manager, operation, arguments, payload,
+                                         &diagnostic)
+             ? SHAAR_OK
+             : DecodeError(diagnostic);
 }
 
 shaar_error_code HandleLifecycleDownload(
@@ -93,6 +146,17 @@ shaar_error_code HandleLifecycleDownload(
     shaar_reply_fn reply,
     void* reply_context,
     shaar_error*) {
+  if (context && engine && reply && scope.private_session && !scope.profile &&
+      (!args_json.size || args_json.data)) {
+    std::string answer;
+    const shaar_error_code code = HandlePrivateDownload(
+        context, engine, scope.private_session, operation,
+        std::string(args_json.data ? args_json.data : "", args_json.size),
+        &answer);
+    if (code == SHAAR_OK)
+      PostReply(reply, reply_context, request_id, std::move(answer));
+    return code;
+  }
   if (!context || !context->profile_services || !engine || !reply ||
       !scope.profile || scope.private_session ||
       (args_json.size && !args_json.data))
@@ -112,20 +176,7 @@ shaar_error_code HandleLifecycleDownload(
   if (!downloads->Handle(operation, arguments, &payload, &diagnostic))
     return DecodeError(diagnostic);
 
-  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-      FROM_HERE,
-      base::BindOnce(
-          [](shaar_reply_fn callback, void* callback_context,
-             shaar_request_id id, std::string result_json) {
-            shaar_result result = {};
-            result.size = sizeof(result);
-            result.request_id = id;
-            result.error.size = sizeof(result.error);
-            result.error.code = SHAAR_OK;
-            result.payload_json = {result_json.data(), result_json.size()};
-            callback(callback_context, &result);
-          },
-          reply, reply_context, request_id, std::move(payload)));
+  PostReply(reply, reply_context, request_id, std::move(payload));
   return SHAAR_OK;
 }
 

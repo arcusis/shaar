@@ -26,6 +26,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <string>
+#include <vector>
+
+#include <crt_externs.h>
 
 #include "../../ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h"
 #import "ChromiumShaarReplyRegistry.h"
@@ -396,6 +400,9 @@ struct Symbols {
   decltype(&shaar_tab_find) tab_find = nullptr;
   decltype(&shaar_tab_print) tab_print = nullptr;
   decltype(&shaar_tab_save_page) tab_save_page = nullptr;
+  // ABI 1.31; absent from older engines.
+  decltype(&shaar_tab_set_local_network_refused) tab_set_local_network_refused = nullptr;
+  decltype(&shaar_tab_load_allowed_local_url) tab_load_allowed_local_url = nullptr;
   decltype(&shaar_tab_close) tab_close = nullptr;
   decltype(&shaar_tab_favicon_png) tab_favicon_png = nullptr;
   decltype(&shaar_tab_host_view) tab_host_view = nullptr;
@@ -426,6 +433,8 @@ struct Symbols {
     SHAAR_LOAD(tab_open_file, tab_open_file);
     SHAAR_LOAD(tab_print, tab_print);
     SHAAR_LOAD(tab_save_page, tab_save_page);
+    SHAAR_LOAD(tab_set_local_network_refused, tab_set_local_network_refused);
+    SHAAR_LOAD(tab_load_allowed_local_url, tab_load_allowed_local_url);
     SHAAR_LOAD(tab_close, tab_close);
     SHAAR_LOAD(tab_favicon_png, tab_favicon_png);
     SHAAR_LOAD(tab_host_view, tab_host_view);
@@ -662,8 +671,9 @@ static const uint32_t kShaarIgnoredSaveOfferABIMinor = 22;
 static const uint32_t kShaarUnroutedCaptureCancelABIMinor = 22;
 // Engines from ABI 1.23 show a page's beforeunload prompt during a quit and take quit options.
 static const uint32_t kShaarQuitOptionsABIMinor = 23;
-// Patch 0190 adds the regular-tab automation capability (4) and commands 82..89 at ABI minor 28.
-static const uint32_t kShaarAutomationABIMinor = 28;
+// The regular-tab automation capability (4) exists from ABI minor 28. The app needs minor 31,
+// because only from there an agent's tab can be kept away from this Mac and the local network.
+static const uint32_t kShaarAutomationABIMinor = 31;
 // Patch 0192 adds the regular-window unhandled external OS file drop tab event at ABI minor 29.
 static const uint32_t kShaarUnhandledFileDropABIMinor = 29;
 // Engines from ABI 1.30 decide whether a page is visible by the window that its view is in.
@@ -824,6 +834,15 @@ static BOOL ARCEnvironmentRequestsMockKeychain(void) {
   return NO;
 }
 
+void ARCRemoveTestSettings(void) {
+  std::vector<std::string> names;
+  for (char **entry = *_NSGetEnviron(); entry && *entry; entry++) {
+    const std::string setting = *entry;
+    if (setting.rfind("SHAAR_", 0) == 0) names.push_back(setting.substr(0, setting.find('=')));
+  }
+  for (const std::string &name : names) unsetenv(name.c_str());
+}
+
 static BOOL ARCSignatureIsAdHoc(CFDictionaryRef information) {
   CFTypeRef flags = CFDictionaryGetValue(information, kSecCodeInfoFlags);
   int32_t value = 0;
@@ -929,6 +948,9 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 - (int)runWithDataDirectory:(NSURL *)directory testing:(BOOL)testing {
+#if !defined(SHAAR_VERIFICATION)
+  ARCRemoveTestSettings();
+#endif
   NSAssert(NSThread.isMainThread, @"Shaar engine requires the main thread");
   if (![NSFileManager.defaultManager createDirectoryAtURL:directory
                               withIntermediateDirectories:YES attributes:nil error:nil]) return 1;
@@ -953,6 +975,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   config.on_window_request = ShaarWindowRequestCallback;
   config.window_request_context = (__bridge void *)self;
   config.on_bounded_window_request = ShaarBoundedWindowRequestCallback;
+  // Engines before ABI minor 32 do not know this field and list the windows and screens themselves.
+  config.use_system_capture_picker = 1;
   shaar_error error = EmptyError();
   // Verification builds alone enable the engine's mock keychain and test fixtures.
 #if defined(SHAAR_VERIFICATION)
@@ -2113,9 +2137,17 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 - (nullable shaar_tab *)selectedTabHandleForID:(NSString *)tabID
                                       windowID:(NSString *)windowID
                                      profileID:(NSString *)profileID {
+  if (!windowID.length || !tabID.length ||
+      ![_shaarSelectedTabs[windowID] isEqualToString:tabID]) return nullptr;
+  return [self tabHandleForID:tabID windowID:windowID profileID:profileID];
+}
+
+/// The live tab handle of `tabID` in `windowID` and `profileID`, selected or not.
+- (nullable shaar_tab *)tabHandleForID:(NSString *)tabID
+                              windowID:(NSString *)windowID
+                             profileID:(NSString *)profileID {
   if (!NSThread.isMainThread || !_shaarEngine || !tabID.length || !windowID.length ||
-      !profileID.length || ![_shaarSelectedTabs[windowID] isEqualToString:tabID] ||
-      ![_shaarTabWindows[tabID] isEqualToString:windowID] ||
+      !profileID.length || ![_shaarTabWindows[tabID] isEqualToString:windowID] ||
       [_shaarTabProfiles[tabID] caseInsensitiveCompare:profileID] != NSOrderedSame) return nullptr;
   if (!_shaarWindows[windowID].pointerValue) return nullptr;
   return (shaar_tab *)_shaarTabs[tabID].pointerValue;
@@ -2173,6 +2205,29 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   shaar_error error = EmptyError();
   return _symbols.tab_save_page(tab, shaar_bytes{path, strlen(path)},
                                 static_cast<shaar_save_page_format>(format), &error) == SHAAR_OK;
+}
+
+- (BOOL)setLocalNetworkRefused:(BOOL)refused
+                         tabID:(NSString *)tabID
+                      windowID:(NSString *)windowID
+                     profileID:(NSString *)profileID {
+  shaar_tab *tab = [self tabHandleForID:tabID windowID:windowID profileID:profileID];
+  if (!_symbols.tab_set_local_network_refused || !tab) return NO;
+  shaar_error error = EmptyError();
+  return _symbols.tab_set_local_network_refused(tab, refused ? 1 : 0, &error) == SHAAR_OK;
+}
+
+- (BOOL)loadAllowedLocalURL:(NSURL *)url
+                      tabID:(NSString *)tabID
+                   windowID:(NSString *)windowID
+                  profileID:(NSString *)profileID {
+  shaar_tab *tab = [self tabHandleForID:tabID windowID:windowID profileID:profileID];
+  NSData *address = [url.absoluteString dataUsingEncoding:NSUTF8StringEncoding];
+  if (!_symbols.tab_load_allowed_local_url || !tab || !address.length) return NO;
+  shaar_error error = EmptyError();
+  return _symbols.tab_load_allowed_local_url(
+             tab, shaar_bytes{static_cast<const char *>(address.bytes), address.length},
+             &error) == SHAAR_OK;
 }
 
 - (BOOL)nativeFullscreenExitSupported {
@@ -3316,6 +3371,42 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   }
 }
 
+- (void)receivePrivateLeaveQuestion:(NSDictionary *)payload contextID:(NSString *)contextID
+                          profileID:(NSString *)profileID windowID:(NSString *)windowID
+                              tabID:(NSString *)tabID {
+  NSString *requestID = payload[@"id"];
+  if (!_shaarJavaScriptDialogsAvailable || ![payload[@"schemaVersion"] isEqual:@1] ||
+      ![requestID isKindOfClass:NSString.class] || !requestID.length || requestID.length > 64) return;
+  NSString *askingTab = _shaarJavaScriptDialogRequests[requestID];
+  if ([payload[@"kind"] isEqual:@"javascriptDialogDismissed"]) {
+    if (![askingTab isEqualToString:tabID]) return;
+    [_shaarJavaScriptDialogRequests removeObjectForKey:requestID];
+    [_shaarBeforeUnloadRequests removeObject:requestID];
+    [self restartQuitFailSafe];
+    if (self.onPrivateLeaveQuestionDismissed)
+      self.onPrivateLeaveQuestionDismissed(contextID, windowID, requestID);
+    return;
+  }
+  if (askingTab || ![payload[@"kind"] isEqual:@"javascriptDialogRequested"] ||
+      ![payload[@"dialogType"] isEqual:@"beforeUnload"]) return;
+  _shaarJavaScriptDialogRequests[requestID] = tabID;
+  [self pageAsksToLeave:requestID];
+  NSMutableDictionary *request = [payload mutableCopy];
+  request[@"profileID"] = profileID;
+  request[@"tabID"] = tabID;
+  request[@"windowID"] = windowID;
+  if (self.onPrivateLeaveQuestion) self.onPrivateLeaveQuestion(contextID, windowID, tabID, request);
+  else [self resolveJavaScriptDialogRequestID:requestID accepted:NO input:nil];
+}
+
+- (void)forgetLeaveQuestionsOfTabID:(NSString *)tabID {
+  for (NSString *requestID in [_shaarJavaScriptDialogRequests allKeysForObject:tabID]) {
+    [_shaarJavaScriptDialogRequests removeObjectForKey:requestID];
+    [_shaarBeforeUnloadRequests removeObject:requestID];
+  }
+  [self restartQuitFailSafe];
+}
+
 - (void)resolvePrintRequestID:(NSString *)requestID accepted:(BOOL)accepted {
   if (!_shaarPrintAvailable) return;
   if (!_shaarPrintRequests[requestID]) return;
@@ -3347,10 +3438,11 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   const BOOL beforeUnload = [_shaarBeforeUnloadRequests containsObject:requestID];
   [_shaarBeforeUnloadRequests removeObject:requestID];
   if (beforeUnload) [self leaveQuestionAnswered:accepted];
-  NSString *profileID = [self shaarProfileIDForTabID:tabID];
-  if (!profileID) return;
   NSDictionary *payload = @{@"schemaVersion": @1, @"id": requestID,
     @"accepted": @(accepted), @"input": input ?: @""};
+  if ([self answerPrivateLeaveQuestion:payload tabID:tabID]) return;
+  NSString *profileID = [self shaarProfileIDForTabID:tabID];
+  if (!profileID) return;
   [self shaarSubmit:SHAAR_OP_JAVASCRIPT_DIALOG_REPLY profileID:profileID
               tabID:tabID payload:payload completion:nil];
 }

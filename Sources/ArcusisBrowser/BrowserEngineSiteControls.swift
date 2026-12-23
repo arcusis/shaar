@@ -206,6 +206,8 @@ extension SitePermission {
     case .location: .location
     case .notifications: .notifications
     case .midi: .midi
+    case .loopbackNetwork: .loopbackNetwork
+    case .localNetwork: .localNetwork
     case .popups, .sound, .autoPictureInPicture: nil
     }
   }

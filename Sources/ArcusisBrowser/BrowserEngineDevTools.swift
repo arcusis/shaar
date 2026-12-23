@@ -6,17 +6,21 @@ import BrowserCore
 import ChromiumBridge
 import Foundation
 
+/// The engine asks the app to open an address for one of its tabs: a developer tools page as a tab
+/// beside it, or a link in a new private window.
 struct DevToolsOpenURLRequest {
   let windowID: String
   let tabID: UUID
   let profileID: UUID
   let contextID: String?
   let url: URL
+  let opensPrivateWindow: Bool
 
   init?(_ payload: [String: Any]) {
     guard payload["schemaVersion"] as? Int == 1,
       payload["kind"] as? String == "openURLRequested",
-      payload["disposition"] as? String == "newForegroundTab",
+      let disposition = payload["disposition"] as? String,
+      ["newForegroundTab", "newPrivateWindow"].contains(disposition),
       let windowID = payload["sourceWindowID"] as? String,
       UUID(uuidString: windowID) != nil,
       let tab = payload["sourceTabID"] as? String, let tabID = UUID(uuidString: tab),
@@ -27,11 +31,14 @@ struct DevToolsOpenURLRequest {
     else { return nil }
     let contextID = payload["contextID"] as? String
     if let contextID, UUID(uuidString: contextID) == nil { return nil }
+    let opensPrivateWindow = disposition == "newPrivateWindow"
+    if opensPrivateWindow, contextID != nil || !NavigationInput.isWebURL(url) { return nil }
     self.windowID = windowID
     self.tabID = tabID
     self.profileID = profileID
     self.contextID = contextID
     self.url = url
+    self.opensPrivateWindow = opensPrivateWindow
   }
 }
 

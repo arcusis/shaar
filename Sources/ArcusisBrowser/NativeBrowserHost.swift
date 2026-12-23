@@ -141,6 +141,14 @@ final class NativeBrowserHost:
   let sharedExtensions: SharedExtensionSettingsModel?
   private(set) var settingsController: BrowserSettingsController?
   private var privateHost: PrivateBrowserHost?
+  /// How the page of a new private window goes fullscreen. A probe simulates its windows.
+  lazy var privateFullscreen: (FullscreenPageWindows) -> any HTMLFullscreenPresenting = {
+    [runtime = events.runtime] in
+    guard FullscreenPageWindows.areEnabled(for: runtime) else {
+      return HTMLFullscreenPresentation()
+    }
+    return HTMLFullscreenWindowController(host: $0.host)
+  }
   var privateWindowOwners: [PrivateBrowserHost.Owner] { privateHost?.ownedWindows ?? [] }
   private(set) var miniWindows: [String: MiniBrowserController] = [:]
   private var miniWindowOrder: [String] = []
@@ -288,11 +296,12 @@ final class NativeBrowserHost:
       + privateWindowOwners.map { owner($0.window, $0.store, nil) }
   }
 
-  /// A routed command moves the keyboard too, so what it opens can be typed into.
+  /// A routed command moves the keyboard too, so what it opens can be typed into. A click on a
+  /// floating video leaves the other app active, so Shaar has to come forward as well.
   private func bringFloatingOwnerForward() {
     guard presentation == .visible, let floating = floatingPages.floatingWindow(for: keyWindow())
     else { return }
-    floatingPages.owner(of: floating)?.makeKeyAndOrderFront(nil)
+    floatingPages.owner(of: floating)?.bringForward()
   }
 
   /// The close shortcuts close the floating window itself, never the tab or window behind it.
@@ -458,7 +467,11 @@ final class NativeBrowserHost:
     let privateHost = PrivateBrowserHost(
       runtime: events.runtime, presentsWindows: presentation == .visible,
       keyWindow: { [weak self] in self?.commandWindow },
+      isUpdateRelaunchPending: { [weak self] in self?.updateRelaunchPending == true },
       preferences: preferences,
+      fullscreen: { [weak self] in
+        self?.privateFullscreen($0) ?? HTMLFullscreenPresentation()
+      },
       profileIsDownloading: { [weak self] profileID in
         self?.contexts.values.contains { context in
           context.engine.downloads.items(in: profileID).contains { $0.state == .downloading }
@@ -861,7 +874,8 @@ final class NativeBrowserHost:
     if performAppCommand(command) { return }
     bringFloatingOwnerForward()
     if let context = activeContext,
-      leavePageFullscreen(for: command, in: context)
+      context.htmlFullscreen.endsFullscreen(
+        of: context.store, for: command, thenRun: { [weak self] in self?.perform(command) })
         || leaveWebKitFullscreen(for: command, in: context)
     {
       return
@@ -891,32 +905,6 @@ final class NativeBrowserHost:
     perform(command, in: context)
   }
 
-  /// Commands for the page itself. They work while it is in its own fullscreen window.
-  private static let fullscreenPageCommands: Set<BrowserMenuCommand> = [
-    .back, .forward, .reload, .hardReload, .stopLoading, .zoomIn, .zoomOut, .actualSize,
-    .fullScreen,
-  ]
-
-  /// Returns true when the command has to end a page's fullscreen, alone or before it runs (#4094).
-  private func leavePageFullscreen(
-    for command: BrowserMenuCommand, in context: NativeBrowserContext
-  ) -> Bool {
-    guard let fullscreen = context.htmlFullscreen as? HTMLFullscreenWindowController,
-      context.store.isHTMLFullscreen || fullscreen.pageWindow != nil
-    else { return false }
-    if command == .closeTab || command == .closeWindow {
-      context.store.exitHTMLFullscreen()
-      return true
-    }
-    // The browser window is behind the fullscreen one, so what a command shows there stays unseen.
-    guard fullscreen.pageWindow != nil, !Self.fullscreenPageCommands.contains(command) else {
-      return false
-    }
-    context.store.exitHTMLFullscreen()
-    fullscreen.whenPageIsBack { [weak self] in self?.perform(command) }
-    return true
-  }
-
   /// The same for a page that WebKit shows in a window of its own. Close Tab closes that page, also
   /// when another tab came to the front behind it.
   private func leaveWebKitFullscreen(
@@ -926,7 +914,7 @@ final class NativeBrowserHost:
     // A second press belongs to the tab that is still closing, not to the next one.
     if command == .closeTab, tabs.isLeavingFullscreen { return true }
     guard let page = tabs.fullscreenPage(withKeyboardIn: keyWindow(), of: context.window),
-      command == .fullScreen || !Self.fullscreenPageCommands.contains(command)
+      command == .fullScreen || !BrowserMenuCommand.fullscreenPageCommands.contains(command)
     else { return false }
     if command == .closeTab {
       context.store.closeTab(page.tabID)
@@ -1351,6 +1339,7 @@ final class NativeBrowserHost:
     for engine in contexts.values.map(\.engine) + miniWindows.values.map(\.engine) {
       engine.quitCancelled()
     }
+    privateHost?.quitCancelled()
   }
 
   func detach() {
@@ -1963,8 +1952,16 @@ final class NativeBrowserHost:
     }
     guard let context = contexts.values.first(where: { $0.nativeID == request.windowID }),
       !context.engine.isClosed, context.engine.liveTabs.contains(request.tabID),
-      events.runtime.windowID(forTabID: request.tabID.uuidString) == request.windowID
+      events.runtime.windowID(forTabID: request.tabID.uuidString) == request.windowID,
+      context.store.session.profileID(forTabID: request.tabID) == request.profileID
     else { return }
+    if request.opensPrivateWindow {
+      do {
+        try privateHost?.openWindow(
+          from: request.profileID.uuidString, showing: request.url)
+      } catch { report(error) }
+      return
+    }
     _ = context.store.openDevToolsRequestedTab(
       request.url, sourceTabID: request.tabID, profileID: request.profileID)
   }

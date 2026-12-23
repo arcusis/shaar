@@ -56,11 +56,17 @@ import Testing
     "microphone": ["value": "block", "isDefault": false],
     "popups": ["value": "allow", "isDefault": false],
     "midi": ["value": "allow", "isDefault": false],
+    "loopbackNetwork": ["value": "allow", "isDefault": false],
+    "localNetwork": ["value": "block", "isDefault": false],
     "sound": ["value": "unexpected"],
     "javascript": ["value": "allow"],
     "location": "allow",
   ])
-  #expect(parsed == [.camera: .ask, .microphone: .block, .midi: .allow, .popups: .allow])
+  #expect(
+    parsed == [
+      .camera: .ask, .microphone: .block, .midi: .allow, .popups: .allow,
+      .loopbackNetwork: .allow, .localNetwork: .block,
+    ])
 }
 
 @Test func automaticPictureInPictureHasNoEngineSiteSetting() {
@@ -68,6 +74,7 @@ import Testing
   let engineNames = SitePermission.allCases.compactMap(\.engineSettingName)
   #expect(
     engineNames == [
-      "microphone", "camera", "location", "notifications", "midi", "popups", "sound",
+      "microphone", "camera", "location", "notifications", "midi", "loopbackNetwork",
+      "localNetwork", "popups", "sound",
     ])
 }

@@ -58,7 +58,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("setup", ("setup_clicks", "install_notice", "start_inherited", "ai_agents")),
     ("calls", ("call_with_sharing",)),
     ("private_commands", ("private_settings", "private_output")),
-    ("engine", ("page_menu", "bluetooth_question", "passkey_window", "new_window_links")),
+    ("engine", ("page_menu", "bluetooth_question", "passkey_window", "new_window_links", "local_program")),
     ("page_requests", ("tab_comes_forward", "certificate_choice")),
     ("muted_tabs", ("muted_tabs",)),
     ("agents", ("agent_pages", "agent_tabs", "agent_page_tools")),
@@ -81,9 +81,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 # These test what a newer engine brings. A run of all scenarios leaves them out until pin.json names that
 # engine. A release run never does.
-NEEDS_ENGINE = {"call_with_sharing": 72, "certificate_choice": 72, "clear_history": 71, "clear_site_data": 71,
-                "muted_tabs": 72,
-                "own_fullscreen_window": 71}
+NEEDS_ENGINE = {"call_with_sharing": 72, "certificate_choice": 72, "local_program": 72, "muted_tabs": 72}
 # These only measure, or need public servers that others run. No run of all scenarios has them, also no release run.
 ONLY_BY_NAME = {"panel_click_rounds", "profile_start", "webkit_protected_video", "webkit_public_sites",
                 "webkit_public_music"}

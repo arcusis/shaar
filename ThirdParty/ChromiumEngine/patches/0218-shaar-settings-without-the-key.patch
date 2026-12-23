@@ -1,0 +1,23 @@
+From: Shaar Chromium 157 layer port
+Subject: [PATCH] check stored settings without the key when the Keychain gives none
+
+Chromium has its own change for this: https://crrev.com/c/8792436 (bugs
+575543754 and 583658021, from 160.0.8175.0), and https://crrev.com/c/8956529
+(bug 598183610, from 162.0.8226.0). Drop this patch with Chromium 160.
+
+diff --git a/services/preferences/tracked/pref_hash_filter.cc b/services/preferences/tracked/pref_hash_filter.cc
+--- a/services/preferences/tracked/pref_hash_filter.cc
++++ b/services/preferences/tracked/pref_hash_filter.cc
+@@ -269,6 +269,12 @@ void PrefHashFilter::OnEncryptorReceived(
+     scoped_refptr<os_crypt_async::Encryptor> encryptor) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+   CHECK(encrypted_hashing_enabled_ && deferred_task_runner_);
++  // Without its key an encryptor can neither compare nor renew a hash. The
++  // entries were already checked without it, and that check stays in force
++  // until a start brings the key.
++  if (!encryptor->IsEncryptionAvailable()) {
++    return;
++  }
+   encryptor_ = encryptor;
+   deferred_task_runner_->Start();
+ }

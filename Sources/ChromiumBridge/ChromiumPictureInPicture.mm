@@ -104,13 +104,16 @@ static NSString *ARCPictureInPictureCommandName(ARCPictureInPictureCommand comma
            payload:@{@"schemaVersion": @1, @"allowed": @(allowed)} completion:nil];
 }
 
+- (NSWindow *)visiblePictureInPictureVideoWindow {
+  for (NSWindow *window in NSApp.windows)
+    if (ARCIsPictureInPictureVideoWindow(window)) return window;
+  return nil;
+}
+
 - (NSWindow *)pictureInPictureVideoWindowForTabID:(NSString *)tabID {
   NSDictionary *state = [self mediaSessionStateForTabID:tabID];
   if (!state[@"pictureInPicture"]) return nil;
-  for (NSWindow *window in NSApp.windows)
-    if (ARCIsPictureInPictureVideoWindow(window))
-      return ARCObservePictureInPictureWindow(window);
-  return nil;
+  return ARCObservePictureInPictureWindow([self visiblePictureInPictureVideoWindow]);
 }
 
 - (BOOL)sendPictureInPictureCommand:(ARCPictureInPictureCommand)command seconds:(double)seconds

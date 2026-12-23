@@ -29,23 +29,27 @@ final class FullscreenTransitionProbe {
   ]
   /// Longer than the 150 ms the app lets window reports settle, plus the time a page needs to
   /// open picture-in-picture.
-  private static let settle = Duration.seconds(2)
+  static let settle = Duration.seconds(2)
 
-  private let runtime: ARCShaarRuntime
-  private let host: NativeBrowserHost
-  private var store: BrowserStore
+  let runtime: ARCShaarRuntime
+  let host: NativeBrowserHost
+  var store: BrowserStore
   private let output: URL
   private let dataRoot: URL
   private let pageURL: URL
   private let separatesWindow: Bool
   private let usesMiniWindow: Bool
+  private let usesPrivateWindow: Bool
   /// The page's own window, from its first fullscreen until it is closed.
-  private var pageWindow: SimulatedFullscreenWindow?
-  private var results: [[String: Any]] = []
+  var pageWindow: SimulatedFullscreenWindow?
+  var results: [[String: Any]] = []
   private var returns: [[String: Any]] = []
+  /// What was left after a private window closed while its page was fullscreen.
+  var closing: [String: Any] = [:]
   private var onScreenWindows = 0
-  private var orderedInWindows = 0
-  private var step = "launch"
+  var orderedInWindows = 0
+  /// Written at every step, so a run that hangs still tells how far it came.
+  var step = "launch" { didSet { writeReport() } }
   private var error: String?
   private var finished = false
 
@@ -64,7 +68,9 @@ final class FullscreenTransitionProbe {
     else { throw Failure("The probe requires an authored loopback page.") }
     pageURL = page
     usesMiniWindow = arguments.contains("--probe-mini-window")
-    separatesWindow = usesMiniWindow || arguments.contains("--probe-separate-window")
+    usesPrivateWindow = arguments.contains("--probe-private-window")
+    separatesWindow =
+      usesMiniWindow || usesPrivateWindow || arguments.contains("--probe-separate-window")
     output = URL(filePath: try value(after: "--probe-output"))
     dataRoot = URL(filePath: try value(after: "--probe-data-dir"), directoryHint: .isDirectory)
     runtime = try ARCShaarRuntime(frameworkURL: framework)
@@ -121,6 +127,7 @@ final class FullscreenTransitionProbe {
   // MARK: - Cases
 
   private func exercise() async throws {
+    if usesPrivateWindow { return try await exercisePrivateWindow() }
     guard let context = host.contexts.values.first(where: { $0.store === store }) else {
       throw Failure("The hidden host has no window.")
     }
@@ -208,11 +215,8 @@ final class FullscreenTransitionProbe {
     report["afterTransition"] = held
     report["appFullscreen"] = store.isHTMLFullscreen
     report["windowFullscreen"] = window.isFullscreen
-    report["browserWindowChanges"] = [
-      browser.entries == entries ? nil : "entries \(entries) to \(browser.entries)",
-      browser.isFullscreen ? "fullscreen" : nil,
-      place.window.frame == frame ? nil : "frame \(frame) to \(place.window.frame)",
-    ].compactMap(\.self)
+    report["browserWindowChanges"] = changes(
+      of: place.window, browser, since: (entries: entries, frame: frame))
 
     if held["fullscreen"] as? Bool == true {
       window.report(departure)
@@ -273,7 +277,7 @@ final class FullscreenTransitionProbe {
   }
 
   /// The page's own windows, each simulated as soon as the browser makes it.
-  private func simulatedWindows(
+  func simulatedWindows(
     _ pageWindows: FullscreenPageWindows
   ) throws -> HTMLFullscreenWindowController.Host {
     guard runtime.supportsSeparatePageWindow() else {
@@ -295,10 +299,7 @@ final class FullscreenTransitionProbe {
 
   /// Each case gets a new tab, so no case inherits another page's picture-in-picture state.
   private func open(_ player: String, name: String) async throws -> UUID {
-    let url = pageURL.appending(queryItems: [
-      URLQueryItem(name: "player", value: player), URLQueryItem(name: "case", value: name),
-    ])
-    store.perform(.open(url))
+    store.perform(.open(playerURL(player, name: name)))
     guard let tab = store.session.selectedPage?.tab.id else { throw Failure("Missing tab.") }
     let ready = await poll(seconds: 30) {
       let state = await self.page(tab)
@@ -308,9 +309,35 @@ final class FullscreenTransitionProbe {
     return tab
   }
 
+  func playerURL(_ player: String, name: String) -> URL {
+    pageURL.appending(queryItems: [
+      URLQueryItem(name: "player", value: player), URLQueryItem(name: "case", value: name),
+    ])
+  }
+
+  /// What a page's own window did to the browser window, which has to stay as it was.
+  func changes(
+    of window: NSWindow, _ browser: SimulatedFullscreenWindow,
+    since before: (entries: Int, frame: NSRect)
+  ) -> [String] {
+    [
+      browser.entries == before.entries
+        ? nil : "entries \(before.entries) to \(browser.entries)",
+      browser.isFullscreen ? "fullscreen" : nil,
+      window.frame == before.frame ? nil : "frame \(before.frame) to \(window.frame)",
+    ].compactMap(\.self)
+  }
+
   /// Returns the window to the state the next case starts from, and stops this page's video.
   private func restore(
     _ tab: UUID, browser: SimulatedFullscreenWindow, _ fullscreen: any HTMLFullscreenPresenting
+  ) async throws {
+    try await restoreWindows(browser: browser, fullscreen)
+    _ = await evaluate(tab, "(()=>{window.stopPlayback();return true})()")
+  }
+
+  func restoreWindows(
+    browser: SimulatedFullscreenWindow, _ fullscreen: any HTMLFullscreenPresenting
   ) async throws {
     store.exitHTMLFullscreen()
     if let pageWindow {
@@ -326,7 +353,6 @@ final class FullscreenTransitionProbe {
       if window.wasOrderedIn { orderedInWindows += 1 }
     }
     pageWindow = nil
-    _ = await evaluate(tab, "(()=>{window.stopPlayback();return true})()")
   }
 
   private func isEligible(_ tab: UUID) -> Bool {
@@ -353,21 +379,25 @@ final class FullscreenTransitionProbe {
     await evaluate(tab, "window.playerState ? window.playerState() : null") as? [String: Any] ?? [:]
   }
 
-  private func evaluate(_ tab: UUID, _ script: String) async -> Any? {
+  func evaluate(_ tab: UUID, _ script: String) async -> Any? {
     let json: String? = await withCheckedContinuation { continuation in
       runtime.evaluate(inTabID: tab.uuidString, script: script) {
         continuation.resume(returning: $0)
       }
     }
+    return Self.decoded(json)
+  }
+
+  static func decoded(_ json: String?) -> Any? {
     guard let data = json?.data(using: .utf8) else { return nil }
     return try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
   }
 
-  private func wait(seconds: Double, _ condition: () -> Bool) async -> Bool {
+  func wait(seconds: Double, _ condition: () -> Bool) async -> Bool {
     await poll(seconds: seconds) { condition() }
   }
 
-  private func poll(seconds: Double, _ condition: () async -> Bool) async -> Bool {
+  func poll(seconds: Double, _ condition: () async -> Bool) async -> Bool {
     let deadline = ContinuousClock.now.advanced(by: .seconds(seconds * ProbeTimeout.scale))
     while ContinuousClock.now < deadline, !finished {
       recordOnScreenWindows()
@@ -400,6 +430,8 @@ final class FullscreenTransitionProbe {
       "probeMode": "fullscreen-transition",
       "separateWindow": separatesWindow,
       "miniWindow": usesMiniWindow,
+      "privateWindow": usesPrivateWindow,
+      "closing": closing,
       "cases": results,
       "returns": returns,
       "onScreenWindows": onScreenWindows,
@@ -416,7 +448,7 @@ final class FullscreenTransitionProbe {
     }
   }
 
-  private struct Failure: LocalizedError {
+  struct Failure: LocalizedError {
     let errorDescription: String?
     init(_ reason: String) { errorDescription = reason }
   }

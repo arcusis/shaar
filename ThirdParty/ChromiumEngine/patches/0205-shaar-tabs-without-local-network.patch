@@ -1,0 +1,1218 @@
+From: Shaar Chromium 157 layer port
+Subject: [PATCH] keep the pages of a tab away from local addresses
+
+diff --git a/chrome/browser/chrome_browser_interface_binders.cc b/chrome/browser/chrome_browser_interface_binders.cc
+--- a/chrome/browser/chrome_browser_interface_binders.cc
++++ b/chrome/browser/chrome_browser_interface_binders.cc
+@@ -29,6 +29,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/pwc/pwc_api_binder.h"
++#include "chrome/browser/shaar/local_network/shaar_local_network_rule.h"
+ #include "chrome/browser/signin/identity_manager_factory.h"
+ #include "chrome/browser/speech/on_device_speech_recognition_impl.h"
+ #include "chrome/browser/ssl/chrome_security_state_util.h"
+@@ -268,11 +269,20 @@ void BindNoStatePrefetchCanceler(
+       std::move(receiver));
+ }
+ 
++// Some features let the browser itself load what a page names, outside the tab.
++// A tab without access to local addresses does not get them, because such a
++// load would not know the rule of the tab.
++bool MayLetBrowserLoad(content::RenderFrameHost* frame_host) {
++  return !shaar::local_network::IsRefused(
++      content::WebContents::FromRenderFrameHost(frame_host));
++}
++
+ void BindNoStatePrefetchProcessor(
+     content::RenderFrameHost* frame_host,
+     mojo::PendingReceiver<blink::mojom::NoStatePrefetchProcessor> receiver) {
+   // NoStatePrefetch is not supported inside fenced frames.
+-  if (frame_host->IsNestedWithinFencedFrame()) {
++  if (frame_host->IsNestedWithinFencedFrame() ||
++      !MayLetBrowserLoad(frame_host)) {
+     return;
+   }
+   prerender::NoStatePrefetchProcessorImpl::Create(
+@@ -281,6 +291,25 @@ void BindNoStatePrefetchProcessor(
+           prerender::ChromeNoStatePrefetchProcessorImplDelegate>());
+ }
+ 
++#if !BUILDFLAG(IS_ANDROID)
++void BindPaymentRequest(
++    content::RenderFrameHost* frame_host,
++    mojo::PendingReceiver<payments::mojom::PaymentRequest> receiver) {
++  if (MayLetBrowserLoad(frame_host)) {
++    payments::CreatePaymentRequest(frame_host, std::move(receiver));
++  }
++}
++
++void BindWebInstallService(
++    content::RenderFrameHost* frame_host,
++    mojo::PendingReceiver<blink::mojom::WebInstallService> receiver) {
++  if (MayLetBrowserLoad(frame_host)) {
++    web_app::WebInstallServiceImpl::CreateIfAllowed(frame_host,
++                                                    std::move(receiver));
++  }
++}
++#endif  // !BUILDFLAG(IS_ANDROID)
++
+ #if BUILDFLAG(IS_ANDROID)
+ template <typename Interface>
+ void ForwardToJavaFrame(content::RenderFrameHost* render_frame_host,
+@@ -504,13 +533,13 @@ void PopulateChromeFrameBinders(
+   map->Add<blink::mojom::PersistentRendererPrefsService>(
+       &PersistentRendererPrefsManager::BindFrameReceiver);
+   if (base::FeatureList::IsEnabled(features::kWebPayments)) {
+-    map->Add<payments::mojom::PaymentRequest>(&payments::CreatePaymentRequest);
++    map->Add<payments::mojom::PaymentRequest>(&BindPaymentRequest);
+   }
+   if ((base::FeatureList::IsEnabled(blink::features::kWebAppInstallation) ||
+        base::FeatureList::IsEnabled(blink::features::kInstallElement)) &&
+       !render_frame_host->GetParentOrOuterDocument()) {
+     map->Add<blink::mojom::WebInstallService>(
+-        &web_app::WebInstallServiceImpl::CreateIfAllowed);
++        &BindWebInstallService);
+   }
+ #endif
+ 
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -81,6 +81,7 @@
+ #include "chrome/browser/chrome_content_browser_client_parts.h"
+ #include "chrome/browser/content_settings/cookie_settings_factory.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
++#include "chrome/browser/shaar/local_network/shaar_local_network_rule.h"
+ #include "chrome/browser/shaar/login/shaar_login.h"
+ #include "chrome/browser/contextual_tasks/contextual_tasks_ui_service.h"
+ #include "chrome/browser/contextual_tasks/contextual_tasks_ui_service_factory.h"
+@@ -436,6 +437,7 @@
+ #include "services/network/public/cpp/self_deleting_url_loader_factory.h"
+ #include "services/network/public/cpp/shared_url_loader_factory.h"
+ #include "services/network/public/cpp/web_sandbox_flags.h"
++#include "services/network/public/mojom/client_security_state.mojom.h"
+ #include "services/network/public/mojom/fetch_api.mojom.h"
+ #include "services/network/public/mojom/network_service.mojom.h"
+ #include "services/network/public/mojom/url_loader_factory.mojom.h"
+@@ -8410,6 +8412,13 @@ ChromeContentBrowserClient::ShouldOverrideLocalNetworkAccessRequestPolicy(
+       LocalNetworkAccessRequestPolicyOverride::kDefault;
+ }
+ 
++network::mojom::LocalNetworkRefusalPtr
++ChromeContentBrowserClient::GetLocalNetworkRefusal(
++    content::WebContents* web_contents,
++    const std::optional<url::Origin>& requester) {
++  return shaar::local_network::RefusalFor(web_contents, requester);
++}
++
+ bool ChromeContentBrowserClient::IsJitDisabledForSite(
+     content::BrowserContext* browser_context,
+     const GURL& site_url) {
+diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
+--- a/chrome/browser/chrome_content_browser_client.h
++++ b/chrome/browser/chrome_content_browser_client.h
+@@ -969,6 +969,9 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
+   ShouldOverrideLocalNetworkAccessRequestPolicy(
+       content::BrowserContext* browser_context,
+       const url::Origin& origin) override;
++  network::mojom::LocalNetworkRefusalPtr GetLocalNetworkRefusal(
++      content::WebContents* web_contents,
++      const std::optional<url::Origin>& requester) override;
+   bool IsJitDisabledForSite(content::BrowserContext* browser_context,
+                             const GURL& site_url) override;
+   bool AreV8OptimizationsEnabledForSite(
+diff --git a/chrome/browser/predictors/network_hints_handler_impl.cc b/chrome/browser/predictors/network_hints_handler_impl.cc
+--- a/chrome/browser/predictors/network_hints_handler_impl.cc
++++ b/chrome/browser/predictors/network_hints_handler_impl.cc
+@@ -10,10 +10,12 @@
+ #include "chrome/browser/predictors/loading_predictor.h"
+ #include "chrome/browser/predictors/loading_predictor_factory.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/shaar/local_network/shaar_local_network_rule.h"
+ #include "content/public/browser/preconnect_manager.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/browser/storage_partition.h"
++#include "content/public/browser/web_contents.h"
+ #include "mojo/public/cpp/bindings/self_owned_receiver.h"
+ #include "net/base/isolation_info.h"
+ #include "net/traffic_annotation/network_traffic_annotation.h"
+@@ -77,6 +79,12 @@ net::NetworkAnonymizationKey GetPendingNetworkAnonymizationKey(
+       .network_anonymization_key();
+ }
+ 
++// Connecting ahead does not check addresses, so such a page may not do it.
++bool IsLocalNetworkRefused(content::RenderFrameHost* render_frame_host) {
++  return shaar::local_network::IsRefused(
++      content::WebContents::FromRenderFrameHost(render_frame_host));
++}
++
+ }  // namespace
+ 
+ NetworkHintsHandlerImpl::~NetworkHintsHandlerImpl() = default;
+@@ -97,7 +105,7 @@ void NetworkHintsHandlerImpl::PrefetchDNS(
+ 
+   content::RenderFrameHost* render_frame_host =
+       content::RenderFrameHost::FromID(render_frame_host_id_);
+-  if (!render_frame_host)
++  if (!render_frame_host || IsLocalNetworkRefused(render_frame_host))
+     return;
+ 
+   std::vector<GURL> gurls;
+@@ -128,7 +136,7 @@ void NetworkHintsHandlerImpl::Preconnect(const url::SchemeHostPort& url,
+ 
+   content::RenderFrameHost* render_frame_host =
+       content::RenderFrameHost::FromID(render_frame_host_id_);
+-  if (!render_frame_host)
++  if (!render_frame_host || IsLocalNetworkRefused(render_frame_host))
+     return;
+ 
+   base::UnguessableToken network_restrictions_id =
+diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -18,6 +18,7 @@
+ #include "chrome/browser/content_settings/page_specific_content_settings_delegate.h"
+ #include "chrome/browser/custom_handlers/protocol_handler_registry_factory.h"
+ #include "chrome/browser/devtools/devtools_window.h"
++#include "chrome/browser/shaar/local_network/shaar_local_network_rule.h"
+ #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
+ #include "chrome/browser/file_select_helper.h"
+ #include "chrome/browser/headless/headless_mode_util.h"
+@@ -543,6 +544,9 @@ content::PreloadingEligibility
+ BrowserWebContentsDelegate::IsPrerender2Supported(
+     content::WebContents& web_contents,
+     content::PreloadingTriggerType trigger_type) {
++  if (shaar::local_network::IsRefused(&web_contents)) {
++    return content::PreloadingEligibility::kPreloadingDisabled;
++  }
+   Profile* profile =
+       Profile::FromBrowserContext(web_contents.GetBrowserContext());
+   return prefetch::IsSomePreloadingEnabled(*profile->GetPrefs());
+@@ -1123,6 +1127,7 @@ void BrowserWebContentsDelegate::WebContentsCreated(
+   // to track `new_contents` after it is added to its TabModel this override can
+   // be removed.
+   CreateSessionServiceTabHelper(new_contents);
++  shaar::local_network::Inherit(source_contents, new_contents);
+ }
+ 
+ void BrowserWebContentsDelegate::RendererUnresponsive(
+diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -27,6 +27,7 @@
+ #include "chrome/browser/prefs/incognito_mode_prefs.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/renderer_host/chrome_navigation_ui_data.h"
++#include "chrome/browser/shaar/local_network/shaar_local_network_rule.h"
+ #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
+ #include "chrome/browser/tab_contents/tab_util.h"
+ #include "chrome/browser/ui/browser_init_state.h"
+@@ -680,6 +681,15 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
+   }
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
++  // Read here, because the active tab stands in for a missing source below.
++  WebContents* const refused_source =
++      shaar::local_network::IsRefused(params->source_contents)
++          ? params->source_contents.get()
++          : nullptr;
++  if (refused_source && !shaar::local_network::KeepInItsWindow(params)) {
++    return nullptr;
++  }
++
+   // Open System Apps in their standalone window if necessary.
+   // TODO(crbug.com/40136163): Remove this code after we integrate with intent
+   // handling.
+@@ -932,6 +942,8 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
+             tabs::TabInterface::MaybeGetFromContents(params->source_contents));
+       }
+       contents_to_navigate_or_insert = tab_to_insert->GetContents();
++      shaar::local_network::Inherit(refused_source,
++                                    contents_to_navigate_or_insert);
+ 
+       apps::SetAppIdForWebContents(params->browser->GetProfile(),
+                                    contents_to_navigate_or_insert,
+diff --git a/chrome/browser/ui/prefs/prefs_tab_helper.cc b/chrome/browser/ui/prefs/prefs_tab_helper.cc
+--- a/chrome/browser/ui/prefs/prefs_tab_helper.cc
++++ b/chrome/browser/ui/prefs/prefs_tab_helper.cc
+@@ -25,6 +25,7 @@
+ #include "chrome/browser/font_pref_change_notifier_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/renderer_preferences_util.h"
++#include "chrome/browser/shaar/local_network/shaar_local_network_rule.h"
+ #include "chrome/browser/ui/prefs/pref_watcher.h"
+ #include "chrome/common/chrome_features.h"
+ #include "chrome/common/pref_font_webkit_names.h"
+@@ -347,6 +348,8 @@ PrefsTabHelper::PrefsTabHelper(WebContents* contents)
+   blink::RendererPreferences* render_prefs =
+       GetWebContents().GetMutableRendererPrefs();
+   renderer_preferences_util::UpdateFromSystemSettings(render_prefs, profile_);
++  shaar::local_network::ApplyToRendererPreferences(&GetWebContents(),
++                                                   render_prefs);
+ 
+ #if BUILDFLAG(IS_POSIX) && !BUILDFLAG(IS_MAC) && !BUILDFLAG(IS_ANDROID)
+   ThemeServiceFactory::GetForProfile(profile_)->AddObserver(this);
+@@ -487,6 +490,7 @@ void PrefsTabHelper::UpdateRendererPreferences() {
+   blink::RendererPreferences* prefs =
+       GetWebContents().GetMutableRendererPrefs();
+   renderer_preferences_util::UpdateFromSystemSettings(prefs, profile_);
++  shaar::local_network::ApplyToRendererPreferences(&GetWebContents(), prefs);
+   GetWebContents().SyncRendererPrefs();
+ }
+ 
+diff --git a/content/browser/download/download_manager_impl.cc b/content/browser/download/download_manager_impl.cc
+--- a/content/browser/download/download_manager_impl.cc
++++ b/content/browser/download/download_manager_impl.cc
+@@ -49,6 +49,7 @@
+ #include "content/browser/file_system/file_system_url_loader_factory.h"
+ #include "content/browser/loader/file_url_loader_factory.h"
+ #include "content/browser/loader/response_head_update_params.h"
++#include "content/browser/renderer_host/local_network_access_util.h"
+ #include "content/browser/renderer_host/render_frame_host_impl.h"
+ #include "content/browser/renderer_host/render_view_host_impl.h"
+ #include "content/browser/service_worker/service_worker_context_wrapper.h"
+@@ -69,6 +70,7 @@
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/browser/shared_cors_origin_access_list.h"
++#include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_delegate.h"
+ #include "content/public/browser/web_ui_url_loader_factory.h"
+ #include "content/public/common/content_client.h"
+@@ -90,6 +92,7 @@
+ #include "services/network/public/cpp/url_loader_factory_builder.h"
+ #include "services/network/public/cpp/url_util.h"
+ #include "services/network/public/cpp/wrapper_shared_url_loader_factory.h"
++#include "services/network/public/mojom/client_security_state.mojom.h"
+ #include "third_party/blink/public/common/loader/referrer_utils.h"
+ #include "third_party/blink/public/common/loader/throttling_url_loader.h"
+ #include "third_party/blink/public/common/storage_key/storage_key.h"
+@@ -395,9 +398,23 @@ class DownloadItemFactoryImpl : public download::DownloadItemFactory {
+   }
+ };
+ 
++// How the tab of `rfh` is kept away from local addresses, or null.
++network::mojom::ClientSecurityStatePtr GetLocalNetworkRefusalState(
++    RenderFrameHost* rfh) {
++  network::mojom::ClientSecurityStatePtr client_security_state;
++  if (rfh) {
++    ApplyLocalNetworkRefusal(WebContents::FromRenderFrameHost(rfh),
++                             rfh->GetLastCommittedOrigin(),
++                             client_security_state);
++  }
++  return client_security_state;
++}
++
+ std::unique_ptr<network::PendingSharedURLLoaderFactory>
+-CreatePendingSharedURLLoaderFactory(StoragePartitionImpl* storage_partition,
+-                                    RenderFrameHost* rfh) {
++CreatePendingSharedURLLoaderFactory(
++    StoragePartitionImpl* storage_partition,
++    RenderFrameHost* rfh,
++    network::mojom::ClientSecurityStatePtr client_security_state) {
+   network::URLLoaderFactoryBuilder factory_builder;
+ 
+   if (rfh) {
+@@ -421,9 +438,10 @@ CreatePendingSharedURLLoaderFactory(StoragePartitionImpl* storage_partition,
+         /*is_for_network_service=*/true);
+   }
+ 
+-  if (factory_builder.RequiresFreshFactory()) {
++  if (client_security_state || factory_builder.RequiresFreshFactory()) {
+     network::mojom::URLLoaderFactoryParamsPtr params =
+         storage_partition->CreateURLLoaderFactoryParams();
++    params->client_security_state = std::move(client_security_state);
+     auto factory =
+         std::move(factory_builder)
+             .Finish<mojo::PendingRemote<network::mojom::URLLoaderFactory>>(
+@@ -948,6 +966,18 @@ void DownloadManagerImpl::CreateNewDownloadItemToStart(
+     bool duplicate_file_exists) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
+ 
++  // Without the frame that asked for it, nobody could tell that this download
++  // comes from a tab without the local network. So it does not start.
++  const GlobalRenderFrameHostId frame_id(info->render_process_id,
++                                         info->render_frame_id);
++  if (local_network_refused_frames_.contains(frame_id) &&
++      !WebContentsImpl::FromRenderFrameHostID(frame_id)) {
++    std::move(callback).Run(std::move(info), nullptr, base::FilePath(),
++                            should_persist_new_download_);
++    OnDownloadStarted(nullptr, std::move(on_started));
++    return;
++  }
++
+   download::DownloadItemImpl* download = CreateActiveItem(id, *info);
+   if (delegate_ && info->save_info) {
+     info->needs_obfuscation = delegate_->ShouldObfuscateDownload(download);
+@@ -1646,15 +1676,28 @@ void DownloadManagerImpl::InterceptNavigationOnChecksComplete(
+       tab_url, tab_referrer_url, std::move(url_chain), std::move(cert_status),
+       std::move(response_head), std::move(response_body),
+       std::move(url_loader_client_endpoints),
+-      CreatePendingSharedURLLoaderFactory(storage_partition, render_frame_host),
++      CreatePendingSharedURLLoaderFactory(
++          storage_partition, render_frame_host,
++          ReadLocalNetworkRefusal(render_frame_host)),
+       is_transient);
+ }
+ 
++network::mojom::ClientSecurityStatePtr
++DownloadManagerImpl::ReadLocalNetworkRefusal(RenderFrameHost* rfh) {
++  network::mojom::ClientSecurityStatePtr client_security_state =
++      GetLocalNetworkRefusalState(rfh);
++  if (client_security_state) {
++    local_network_refused_frames_.insert(rfh->GetGlobalId());
++  }
++  return client_security_state;
++}
++
+ void DownloadManagerImpl::BeginResourceDownloadOnChecksComplete(
+     std::unique_ptr<download::DownloadUrlParameters> params,
+     scoped_refptr<network::SharedURLLoaderFactory> blob_url_loader_factory,
+     bool is_new_download,
+     const StoragePartitionConfig& storage_partition_config,
++    network::mojom::ClientSecurityStatePtr client_security_state,
+     bool is_download_allowed) {
+   if (!is_download_allowed) {
+     DropDownload();
+@@ -1761,7 +1804,9 @@ void DownloadManagerImpl::BeginResourceDownloadOnChecksComplete(
+           // DeferredIOThreadURLLoaderFactory.
+           scoped_refptr<network::SharedURLLoaderFactory> fallback_factory =
+               base::MakeRefCounted<DeferredIOThreadURLLoaderFactory>(
+-                  CreatePendingSharedURLLoaderFactory(storage_partition, rfh));
++                  CreatePendingSharedURLLoaderFactory(
++                      storage_partition, rfh,
++                      std::move(client_security_state)));
+           // Explicit copy: C++ does not order argument evaluation, so we
+           // cannot mix copy and std::move of the same scoped_refptr in one
+           // call.
+@@ -1824,8 +1869,8 @@ void DownloadManagerImpl::BeginResourceDownloadOnChecksComplete(
+ 
+     StoragePartitionImpl* storage_partition = GetStoragePartitionForConfig(
+         browser_context_, storage_partition_config);
+-    pending_url_loader_factory =
+-        CreatePendingSharedURLLoaderFactory(storage_partition, rfh);
++    pending_url_loader_factory = CreatePendingSharedURLLoaderFactory(
++        storage_partition, rfh, std::move(client_security_state));
+   }
+ 
+   in_progress_manager_->BeginDownload(
+@@ -1859,8 +1904,8 @@ void DownloadManagerImpl::ContinueResourceDownloadAfterServiceWorkerIntercept(
+         browser_context_, storage_partition_config);
+     auto* rfh = RenderFrameHost::FromID(params->render_process_host_id(),
+                                         params->render_frame_host_routing_id());
+-    pending_url_loader_factory =
+-        CreatePendingSharedURLLoaderFactory(storage_partition, rfh);
++    pending_url_loader_factory = CreatePendingSharedURLLoaderFactory(
++        storage_partition, rfh, GetLocalNetworkRefusalState(rfh));
+   }
+ 
+   in_progress_manager_->BeginDownload(
+@@ -1910,6 +1955,10 @@ void DownloadManagerImpl::BeginDownloadInternal(
+         params->url());
+   }
+ 
++  // Read once and here. The frame may be gone when the checks below are done.
++  network::mojom::ClientSecurityStatePtr client_security_state =
++      ReadLocalNetworkRefusal(rfh);
++
+   bool content_initiated = params->content_initiated();
+   if (rfh && content_initiated) {
+     // Cancel downloads from non-active documents (e.g prerendered, bfcached) or
+@@ -1934,7 +1983,7 @@ void DownloadManagerImpl::BeginDownloadInternal(
+               &DownloadManagerImpl::BeginResourceDownloadOnChecksComplete,
+               weak_factory_.GetWeakPtr(), std::move(params),
+               std::move(blob_url_loader_factory), is_new_download,
+-              storage_partition_config);
++              storage_partition_config, std::move(client_security_state));
+       delegate_->CheckDownloadAllowed(
+           std::move(web_contents_getter), url, method, std::move(initiator),
+           false /* from_download_cross_origin_redirect */, content_initiated,
+@@ -1947,7 +1996,8 @@ void DownloadManagerImpl::BeginDownloadInternal(
+ 
+   BeginResourceDownloadOnChecksComplete(
+       std::move(params), std::move(blob_url_loader_factory), is_new_download,
+-      storage_partition_config, rfh ? !content_initiated : true);
++      storage_partition_config, std::move(client_security_state),
++      rfh ? !content_initiated : true);
+ }
+ 
+ bool DownloadManagerImpl::IsNextIdInitialized() const {
+diff --git a/content/browser/download/download_manager_impl.h b/content/browser/download/download_manager_impl.h
+--- a/content/browser/download/download_manager_impl.h
++++ b/content/browser/download/download_manager_impl.h
+@@ -34,9 +34,11 @@
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/download_manager.h"
+ #include "content/public/browser/download_manager_delegate.h"
++#include "content/public/browser/global_routing_id.h"
+ #include "content/public/browser/ssl_status.h"
+ #include "mojo/public/cpp/system/data_pipe.h"
+ #include "services/metrics/public/cpp/ukm_source_id.h"
++#include "services/network/public/mojom/client_security_state.mojom-forward.h"
+ #include "services/network/public/mojom/url_loader.mojom.h"
+ #include "url/origin.h"
+ 
+@@ -62,6 +64,8 @@ enum class InitiatedByWindowOpenerType {
+ };
+ 
+ namespace content {
++class RenderFrameHost;
++
+ class CONTENT_EXPORT DownloadManagerImpl
+     : public DownloadManager,
+       public download::InProgressDownloadManager::Delegate,
+@@ -298,11 +302,16 @@ class CONTENT_EXPORT DownloadManagerImpl
+       mojo::ScopedDataPipeConsumerHandle response_body,
+       network::mojom::URLLoaderClientEndpointsPtr url_loader_client_endpoints,
+       bool is_download_allowed);
++  // How the tab of `rfh` is kept away from local addresses, or null. Remembers
++  // the frame of such a tab, see CreateNewDownloadItemToStart().
++  network::mojom::ClientSecurityStatePtr ReadLocalNetworkRefusal(
++      RenderFrameHost* rfh);
+   void BeginResourceDownloadOnChecksComplete(
+       std::unique_ptr<download::DownloadUrlParameters> params,
+       scoped_refptr<network::SharedURLLoaderFactory> blob_url_loader_factory,
+       bool is_new_download,
+       const StoragePartitionConfig& storage_partition_config,
++      network::mojom::ClientSecurityStatePtr client_security_state,
+       bool is_download_allowed);
+ 
+   // Continues the download after the service worker interceptor has had a
+@@ -366,6 +375,9 @@ class CONTENT_EXPORT DownloadManagerImpl
+   // DownloadItemImpl already normalizes the string GUID.
+   DownloadGuidMap downloads_by_guid_;
+ 
++  // Frames of tabs without the local network that asked for a download.
++  std::set<GlobalRenderFrameHostId> local_network_refused_frames_;
++
+   // True if the download manager has been initialized and requires a shutdown.
+   bool shutdown_needed_;
+ 
+diff --git a/content/browser/preloading/prefetch/prefetch_document_manager.cc b/content/browser/preloading/prefetch/prefetch_document_manager.cc
+--- a/content/browser/preloading/prefetch/prefetch_document_manager.cc
++++ b/content/browser/preloading/prefetch/prefetch_document_manager.cc
+@@ -27,6 +27,7 @@
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/common/content_client.h"
+ #include "net/http/http_no_vary_search_data.h"
++#include "services/network/public/mojom/client_security_state.mojom.h"
+ #include "services/network/public/mojom/no_vary_search.mojom.h"
+ 
+ namespace content {
+@@ -211,6 +212,13 @@ void PrefetchDocumentManager::PrefetchUrl(
+     SpeculationRulesTags speculation_rules_tags,
+     const network::mojom::NoVarySearchPtr& mojo_no_vary_search_hint,
+     scoped_refptr<PreloadPipelineInfo> preload_pipeline_info) {
++  // Requests made ahead of a page know nothing of its tab.
++  if (GetContentClient()->browser()->GetLocalNetworkRefusal(
++          WebContents::FromRenderFrameHost(&render_frame_host()),
++          std::nullopt)) {
++    return;
++  }
++
+   const std::pair<GURL, PreloadingType> all_prefetches_key =
+       std::make_pair(url, PreloadPipelineInfoImpl::From(*preload_pipeline_info)
+                               .planned_max_preloading_type());
+diff --git a/content/browser/renderer_host/local_network_access_util.cc b/content/browser/renderer_host/local_network_access_util.cc
+--- a/content/browser/renderer_host/local_network_access_util.cc
++++ b/content/browser/renderer_host/local_network_access_util.cc
+@@ -9,6 +9,7 @@
+ #include "content/browser/renderer_host/policy_container_host.h"
+ #include "content/common/features.h"
+ #include "content/public/browser/content_browser_client.h"
++#include "content/public/common/content_client.h"
+ #include "content/public/common/content_features.h"
+ #include "content/public/common/content_switches.h"
+ #include "content/public/common/url_constants.h"
+@@ -381,4 +382,26 @@ Policy OverrideLocalNetworkAccessPolicy(
+   }
+ }
+ 
++bool IsLocalNetworkRefused(WebContents* web_contents) {
++  return !GetContentClient()
++              ->browser()
++              ->GetLocalNetworkRefusal(web_contents, /*requester=*/std::nullopt)
++              .is_null();
++}
++
++void ApplyLocalNetworkRefusal(WebContents* web_contents,
++                              const std::optional<url::Origin>& requester,
++                              network::mojom::ClientSecurityStatePtr& state) {
++  network::mojom::LocalNetworkRefusalPtr refusal =
++      GetContentClient()->browser()->GetLocalNetworkRefusal(web_contents,
++                                                            requester);
++  if (!refusal) {
++    return;
++  }
++  if (!state) {
++    state = network::mojom::ClientSecurityState::New();
++  }
++  state->local_network_refusal = std::move(refusal);
++}
++
+ }  // namespace content
+diff --git a/content/browser/renderer_host/local_network_access_util.h b/content/browser/renderer_host/local_network_access_util.h
+--- a/content/browser/renderer_host/local_network_access_util.h
++++ b/content/browser/renderer_host/local_network_access_util.h
+@@ -11,10 +11,12 @@
+ #include "services/network/public/mojom/ip_address_space.mojom-forward.h"
+ #include "services/network/public/mojom/url_response_head.mojom-forward.h"
+ #include "url/gurl.h"
++#include "url/origin.h"
+ 
+ namespace content {
+ 
+ class ContentBrowserClient;
++class WebContents;
+ struct PolicyContainerPolicies;
+ 
+ enum class LocalNetworkAccessRequestContext {
+@@ -97,6 +99,15 @@ OverrideLocalNetworkAccessPolicy(
+     ContentBrowserClient::LocalNetworkAccessRequestPolicyOverride
+         policy_override);
+ 
++// Whether the embedder keeps `web_contents` away from local addresses.
++bool IsLocalNetworkRefused(WebContents* web_contents);
++
++// Adds to `state` how the embedder keeps `web_contents` away from local
++// addresses, and creates it where there was none. Changes nothing by default.
++void ApplyLocalNetworkRefusal(WebContents* web_contents,
++                              const std::optional<url::Origin>& requester,
++                              network::mojom::ClientSecurityStatePtr& state);
++
+ }  // namespace content
+ 
+ #endif  // CONTENT_BROWSER_RENDERER_HOST_LOCAL_NETWORK_ACCESS_UTIL_H_
+diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
+--- a/content/browser/renderer_host/navigation_request.cc
++++ b/content/browser/renderer_host/navigation_request.cc
+@@ -11420,6 +11420,20 @@ NavigationRequest::TakeEarlyHintsManager() {
+ 
+ network::mojom::ClientSecurityStatePtr
+ NavigationRequest::BuildClientSecurityStateForNavigationFetch() {
++  network::mojom::ClientSecurityStatePtr state =
++      BuildDefaultClientSecurityStateForNavigationFetch();
++  // The main page is its own requester, whoever starts the navigation. A frame
++  // is asked for by a page.
++  std::optional<url::Origin> requester;
++  if (RenderFrameHostImpl* parent = GetParentFrameOrOuterDocument()) {
++    requester = GetInitiatorOrigin().value_or(parent->GetLastCommittedOrigin());
++  }
++  ApplyLocalNetworkRefusal(GetWebContents(), requester, state);
++  return state;
++}
++
++network::mojom::ClientSecurityStatePtr
++NavigationRequest::BuildDefaultClientSecurityStateForNavigationFetch() {
+   switch (GetNavigatingFrameType()) {
+     // The client [1] of the navigation fetch request is the navigation
+     // initiator, so use the initiator's policies to set the
+@@ -11521,10 +11535,12 @@ NavigationRequest::BuildClientSecurityStateForCommittedDocument() {
+   const PolicyContainerPolicies& policies =
+       policy_container_builder_->FinalPolicies();
+ 
+-  return network::mojom::ClientSecurityState::New(
++  auto state = network::mojom::ClientSecurityState::New(
+       policies.cross_origin_embedder_policy, policies.is_web_secure_context,
+       policies.ip_address_space, local_network_access_request_policy_,
+       policies.document_isolation_policy);
++  ApplyLocalNetworkRefusal(GetWebContents(), GetOriginToCommit(), state);
++  return state;
+ }
+ 
+ std::string NavigationRequest::GetUserAgentOverride() {
+diff --git a/content/browser/renderer_host/navigation_request.h b/content/browser/renderer_host/navigation_request.h
+--- a/content/browser/renderer_host/navigation_request.h
++++ b/content/browser/renderer_host/navigation_request.h
+@@ -948,6 +948,10 @@ class CONTENT_EXPORT NavigationRequest
+   network::mojom::ClientSecurityStatePtr
+   BuildClientSecurityStateForNavigationFetch();
+ 
++  // The same without the rule of a tab that is kept away from local addresses.
++  network::mojom::ClientSecurityStatePtr
++  BuildDefaultClientSecurityStateForNavigationFetch();
++
+   // Returns the `ClientSecurityState` to be used for subresource fetches by the
+   // document we are navigating to.
+   //
+diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
+--- a/content/browser/renderer_host/render_frame_host_impl.cc
++++ b/content/browser/renderer_host/render_frame_host_impl.cc
+@@ -15552,10 +15552,14 @@ RenderFrameHostImpl::BuildClientSecurityState() const {
+   }
+ 
+   const PolicyContainerPolicies& policies = policy_container_host_->policies();
+-  return network::mojom::ClientSecurityState::New(
++  auto state = network::mojom::ClientSecurityState::New(
+       policies.cross_origin_embedder_policy, policies.is_web_secure_context,
+       policies.ip_address_space, local_network_access_request_policy_,
+       policies.document_isolation_policy);
++  ApplyLocalNetworkRefusal(
++      WebContents::FromRenderFrameHost(const_cast<RenderFrameHostImpl*>(this)),
++      GetLastCommittedOrigin(), state);
++  return state;
+ }
+ 
+ network::mojom::ClientSecurityStatePtr
+diff --git a/content/browser/url_loader_factory_params_helper.cc b/content/browser/url_loader_factory_params_helper.cc
+--- a/content/browser/url_loader_factory_params_helper.cc
++++ b/content/browser/url_loader_factory_params_helper.cc
+@@ -14,6 +14,7 @@
+ #include "base/not_fatal_until.h"
+ #include "content/browser/devtools/network_service_devtools_observer.h"
+ #include "content/browser/renderer_host/frame_tree_node.h"
++#include "content/browser/renderer_host/local_network_access_util.h"
+ #include "content/browser/renderer_host/navigation_request.h"
+ #include "content/browser/renderer_host/render_frame_host_impl.h"
+ #include "content/browser/storage_partition_impl.h"
+@@ -413,6 +414,8 @@ URLLoaderFactoryParamsHelper::CreateForEarlyHintsPreload(
+           early_hints.ip_address_space,
+           network::mojom::LocalNetworkAccessRequestPolicy::kBlock,
+           network::DocumentIsolationPolicy());
++  ApplyLocalNetworkRefusal(navigation_request.GetWebContents(),
++                           tentative_origin, client_security_state);
+ 
+   // A NoOp network restrictions ID is used for Early Hints
+   // URLLoaderFactoryParams because the connection allowlists check is done by
+diff --git a/content/browser/webauth/webauth_request_security_checker_impl.cc b/content/browser/webauth/webauth_request_security_checker_impl.cc
+--- a/content/browser/webauth/webauth_request_security_checker_impl.cc
++++ b/content/browser/webauth/webauth_request_security_checker_impl.cc
+@@ -15,6 +15,7 @@
+ #include "components/webauthn/core/browser/webauthn_security_utils.h"
+ #include "content/browser/bad_message.h"
+ #include "content/browser/connection_allowlist_utils.h"
++#include "content/browser/renderer_host/local_network_access_util.h"
+ #include "content/browser/renderer_host/policy_container_host.h"
+ #include "content/browser/renderer_host/render_frame_host_csp_context.h"
+ #include "content/browser/renderer_host/render_frame_host_impl.h"
+@@ -23,6 +24,7 @@
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/storage_partition.h"
+ #include "content/public/browser/web_authentication_delegate.h"
++#include "content/public/browser/web_contents.h"
+ #include "content/public/common/content_client.h"
+ #include "device/fido/public/features.h"
+ #include "device/fido/public/fido_transport_protocol.h"
+@@ -237,6 +239,15 @@ WebAuthRequestSecurityCheckerImpl::ValidateDomainAndRelyingPartyID(
+     return nullptr;
+   }
+ 
++  // Remote validation lets the browser itself load an address that the page
++  // names. That load would not know that this tab may not reach local ones.
++  if (IsLocalNetworkRefused(
++          WebContents::FromRenderFrameHost(render_frame_host_))) {
++    std::move(callback).Run(
++        blink::mojom::AuthenticatorStatus::BAD_RELYING_PARTY_ID);
++    return nullptr;
++  }
++
+   const PolicyContainerHost* policy_container_host =
+       static_cast<RenderFrameHostImpl*>(render_frame_host_)
+           ->policy_container_host();
+diff --git a/content/browser/worker_host/dedicated_worker_host.cc b/content/browser/worker_host/dedicated_worker_host.cc
+--- a/content/browser/worker_host/dedicated_worker_host.cc
++++ b/content/browser/worker_host/dedicated_worker_host.cc
+@@ -514,6 +514,8 @@ void DedicatedWorkerHost::DidStartScriptLoad(
+     }
+ 
+     worker_client_security_state_ = network::mojom::ClientSecurityState::New();
++    worker_client_security_state_->local_network_refusal =
++        creator_client_security_state_->local_network_refusal.Clone();
+     worker_client_security_state_->ip_address_space = CalculateIPAddressSpace(
+         result->final_response_url,
+         result->main_script_load_params->response_head.get(),
+diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
+--- a/content/public/browser/content_browser_client.cc
++++ b/content/public/browser/content_browser_client.cc
+@@ -83,6 +83,7 @@
+ #include "services/network/public/cpp/features.h"
+ #include "services/network/public/cpp/resource_request.h"
+ #include "services/network/public/cpp/shared_url_loader_factory.h"
++#include "services/network/public/mojom/client_security_state.mojom.h"
+ #include "services/network/public/mojom/network_context.mojom.h"
+ #include "services/network/public/mojom/network_service.mojom.h"
+ #include "services/network/public/mojom/web_transport.mojom.h"
+@@ -1620,6 +1621,13 @@ ContentBrowserClient::ShouldOverrideLocalNetworkAccessRequestPolicy(
+   return LocalNetworkAccessRequestPolicyOverride::kDefault;
+ }
+ 
++network::mojom::LocalNetworkRefusalPtr
++ContentBrowserClient::GetLocalNetworkRefusal(
++    WebContents* web_contents,
++    const std::optional<url::Origin>& requester) {
++  return nullptr;
++}
++
+ bool ContentBrowserClient::IsJitDisabledForSite(BrowserContext* browser_context,
+                                                 const GURL& site_url) {
+   return false;
+diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
+--- a/content/public/browser/content_browser_client.h
++++ b/content/public/browser/content_browser_client.h
+@@ -74,6 +74,7 @@
+ #include "services/metrics/public/cpp/ukm_source_id.h"
+ #include "services/network/public/cpp/cross_origin_embedder_policy.h"
+ #include "services/network/public/cpp/permissions_policy/permissions_policy_declaration.h"
++#include "services/network/public/mojom/client_security_state.mojom-forward.h"
+ #include "services/network/public/mojom/fetch_api.mojom-forward.h"
+ #include "services/network/public/mojom/ip_address_space.mojom-forward.h"
+ #include "services/network/public/mojom/network_context.mojom-forward.h"
+@@ -2768,6 +2769,13 @@ class CONTENT_EXPORT ContentBrowserClient {
+   ShouldOverrideLocalNetworkAccessRequestPolicy(BrowserContext* browser_context,
+                                                 const url::Origin& origin);
+ 
++  // Returns how `web_contents` is kept away from local addresses, or null for
++  // the default rules. `requester` is the page or frame that asks, and is empty
++  // when the main page itself is loaded.
++  virtual network::mojom::LocalNetworkRefusalPtr GetLocalNetworkRefusal(
++      WebContents* web_contents,
++      const std::optional<url::Origin>& requester);
++
+   // Whether the JIT should be disabled for the given |browser_context| and
+   // |site_url|. Pass an empty GURL for |site_url| to get the default JIT policy
+   // for the current |browser_context|.
+diff --git a/services/network/BUILD.gn b/services/network/BUILD.gn
+--- a/services/network/BUILD.gn
++++ b/services/network/BUILD.gn
+@@ -123,6 +123,8 @@ component("network_service") {
+     "oblivious_http_request_handler.cc",
+     "oblivious_http_request_handler.h",
+     "observer_wrapper.h",
++    "own_networks.cc",
++    "own_networks.h",
+     "partial_decoder.cc",
+     "partial_decoder.h",
+     "pending_callback_chain.cc",
+diff --git a/services/network/local_network_access_checker.cc b/services/network/local_network_access_checker.cc
+--- a/services/network/local_network_access_checker.cc
++++ b/services/network/local_network_access_checker.cc
+@@ -6,7 +6,9 @@
+ 
+ #include "base/feature_list.h"
+ #include "base/metrics/histogram_functions.h"
++#include "net/base/host_port_pair.h"
+ #include "net/base/transport_info.h"
++#include "services/network/own_networks.h"
+ #include "services/network/public/cpp/features.h"
+ #include "services/network/public/cpp/ip_address_space_util.h"
+ #include "services/network/public/cpp/is_potentially_trustworthy.h"
+@@ -72,7 +74,8 @@ LocalNetworkAccessCheckResult LocalNetworkAccessChecker::Check(
+     const net::TransportInfo& transport_info) {
+ 
+   mojom::IPAddressSpace resource_address_space =
+-      TransportInfoToIPAddressSpace(transport_info);
++      AddressSpaceThatCounts(transport_info.endpoint,
++                             TransportInfoToIPAddressSpace(transport_info));
+ 
+   auto result = CheckAddressSpace(resource_address_space);
+ 
+@@ -85,8 +88,8 @@ LocalNetworkAccessCheckResult LocalNetworkAccessChecker::Check(
+ 
+ LocalNetworkAccessCheckResult LocalNetworkAccessChecker::Check(
+     const net::IPEndPoint& server_address) {
+-  mojom::IPAddressSpace resource_address_space =
+-      IPEndPointToIPAddressSpace(server_address);
++  mojom::IPAddressSpace resource_address_space = AddressSpaceThatCounts(
++      server_address, IPEndPointToIPAddressSpace(server_address));
+ 
+   auto result = CheckAddressSpace(resource_address_space);
+ 
+@@ -105,6 +108,15 @@ Result LocalNetworkAccessChecker::CheckAddressSpace(
+     return Result::kBlockedByLoadOption;
+   }
+ 
++  // Decided before every rule below, because some allow a page to reach its own
++  // address. The allowed address skips them, so that it never asks.
++  if (IsLocalNetworkRefused() &&
++      IsLessPublicAddressSpace(resource_address_space,
++                               mojom::IPAddressSpace::kPublic)) {
++    return is_allowed_despite_refusal_ ? Result::kAllowedByPolicyAllow
++                                       : Result::kBlockedByPolicyBlock;
++  }
++
+   if (is_potentially_trustworthy_same_origin_) {
+     return Result::kAllowedPotentiallyTrustworthySameOrigin;
+   }
+@@ -210,6 +222,28 @@ void LocalNetworkAccessChecker::SetRequestUrl(const GURL& url) {
+   is_potentially_trustworthy_same_origin_ =
+       IsUrlPotentiallyTrustworthy(url) && request_initiator_.has_value() &&
+       request_initiator_.value().IsSameOriginWith(url);
++  is_allowed_despite_refusal_ =
++      is_allowed_despite_refusal_ && IsLocalNetworkRefused() &&
++      net::HostPortPair::FromURL(url).ToString() ==
++          client_security_state_->local_network_refusal->allowed_host_and_port;
++}
++
++bool LocalNetworkAccessChecker::IsLocalNetworkRefused() const {
++  return client_security_state_ &&
++         client_security_state_->local_network_refusal;
++}
++
++mojom::IPAddressSpace LocalNetworkAccessChecker::AddressSpaceThatCounts(
++    const net::IPEndPoint& endpoint,
++    mojom::IPAddressSpace address_space) const {
++  if (address_space != mojom::IPAddressSpace::kPublic ||
++      !IsLocalNetworkRefused()) {
++    return address_space;
++  }
++  OwnNetworks* const own_networks = OwnNetworks::Get();
++  const bool is_own =
++      !own_networks || own_networks->MayContain(endpoint.address());
++  return is_own ? mojom::IPAddressSpace::kLocal : address_space;
+ }
+ 
+ }  // namespace network
+diff --git a/services/network/local_network_access_checker.h b/services/network/local_network_access_checker.h
+--- a/services/network/local_network_access_checker.h
++++ b/services/network/local_network_access_checker.h
+@@ -136,6 +136,15 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) LocalNetworkAccessChecker {
+   // Sets the current request URL (it may change after redirects).
+   void SetRequestUrl(const GURL& url);
+ 
++  // Whether the client belongs to a tab without access to local addresses.
++  bool IsLocalNetworkRefused() const;
++
++  // The address space that counts for `endpoint`. For such a client, a public
++  // address of this device or of its network counts as local.
++  mojom::IPAddressSpace AddressSpaceThatCounts(
++      const net::IPEndPoint& endpoint,
++      mojom::IPAddressSpace address_space) const;
++
+   // The security state of the client of the fetch. May be nullptr.
+   const raw_ptr<const mojom::ClientSecurityState> client_security_state_;
+ 
+@@ -143,6 +152,10 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) LocalNetworkAccessChecker {
+   // of other considerations. Set based on URL load options.
+   const bool should_block_local_request_;
+ 
++  // Whether every URL of this request, from the first on, is the one address
++  // that `local_network_refusal` leaves reachable.
++  bool is_allowed_despite_refusal_ = true;
++
+   // Whether the request URL's scheme is `http:`.
+   bool is_request_url_scheme_http_ = false;
+ 
+diff --git a/services/network/network_service.cc b/services/network/network_service.cc
+--- a/services/network/network_service.cc
++++ b/services/network/network_service.cc
+@@ -89,6 +89,7 @@
+ #include "services/network/net_log_exporter.h"
+ #include "services/network/net_log_proxy_sink.h"
+ #include "services/network/network_context.h"
++#include "services/network/own_networks.h"
+ #include "services/network/public/cpp/content_decoding_interceptor.h"
+ #include "services/network/public/cpp/crash_keys.h"
+ #include "services/network/public/cpp/data_pipe_to_source_stream.h"
+@@ -481,6 +482,8 @@ void NetworkService::Initialize(mojom::NetworkServiceParamsPtr params,
+   network_change_observer_ =
+       std::make_unique<net::LoggingNetworkChangeObserver>(net_log_);
+ 
++  own_networks_ = std::make_unique<OwnNetworks>();
++
+   network_quality_estimator_manager_ =
+       std::make_unique<NetworkQualityEstimatorManager>(net_log_);
+ 
+diff --git a/services/network/network_service.h b/services/network/network_service.h
+--- a/services/network/network_service.h
++++ b/services/network/network_service.h
+@@ -95,6 +95,7 @@ class HttpAuthCacheProxyCopier;
+ class NetLogProxySink;
+ class NetworkContext;
+ class NetworkService;
++class OwnNetworks;
+ class SCTAuditingCache;
+ 
+ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkService
+@@ -479,6 +480,9 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkService
+   // it references.
+   std::unique_ptr<net::LoggingNetworkChangeObserver> network_change_observer_;
+ 
++  // Must be below the |network_change_manager_|, which tells it about changes.
++  std::unique_ptr<OwnNetworks> own_networks_;
++
+   std::unique_ptr<service_manager::BinderRegistry> registry_;
+ 
+   mojo::Receiver<mojom::NetworkService> receiver_{this};
+diff --git a/services/network/own_networks.cc b/services/network/own_networks.cc
+new file mode 100644
+--- /dev/null
++++ b/services/network/own_networks.cc
+@@ -0,0 +1,120 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++#include "services/network/own_networks.h"
++
++#include <ifaddrs.h>
++
++#include <algorithm>
++#include <utility>
++
++#include "base/check.h"
++#include "base/functional/bind.h"
++#include "base/location.h"
++#include "base/task/thread_pool.h"
++#include "base/threading/scoped_blocking_call.h"
++#include "net/base/ip_address.h"
++#include "net/base/network_interfaces_getifaddrs.h"
++
++namespace network {
++namespace {
++
++OwnNetworks* g_own_networks = nullptr;
++
++// Not every change is reported, for example one of an interface that is not
++// the main one. So the addresses are read again while they are in use.
++constexpr base::TimeDelta kMaxAge = base::Seconds(1);
++
++// A network is never taken for wider than this. A VPN may name a very short
++// prefix, which would make most of the internet part of its network.
++constexpr size_t kShortestIPv4Prefix = 16;
++constexpr size_t kShortestIPv6Prefix = 48;
++
++std::optional<net::NetworkInterfaceList> ReadAddresses() {
++  base::ScopedBlockingCall blocking(FROM_HERE, base::BlockingType::MAY_BLOCK);
++  ifaddrs* interfaces = nullptr;
++  if (getifaddrs(&interfaces) != 0) {
++    return std::nullopt;
++  }
++  net::NetworkInterfaceList addresses;
++  // Without the attributes, an address that is still being set up is listed.
++  const bool is_complete = net::internal::IfaddrsToNetworkInterfaceList(
++      net::INCLUDE_HOST_SCOPE_VIRTUAL_INTERFACES, interfaces,
++      /*ip_attributes_getter=*/nullptr, &addresses);
++  freeifaddrs(interfaces);
++  return is_complete ? std::optional(std::move(addresses)) : std::nullopt;
++}
++
++bool IsInNetworkOf(const net::NetworkInterface& own,
++                   const net::IPAddress& address) {
++  const size_t shortest =
++      own.address.IsIPv4() ? kShortestIPv4Prefix : kShortestIPv6Prefix;
++  return net::IPAddressMatchesPrefix(
++      address, own.address, std::max<size_t>(own.prefix_length, shortest));
++}
++
++}  // namespace
++
++OwnNetworks::OwnNetworks() : OwnNetworks(base::BindRepeating(&ReadAddresses)) {}
++
++OwnNetworks::OwnNetworks(Reader reader) : reader_(std::move(reader)) {
++  CHECK(!g_own_networks);
++  g_own_networks = this;
++  net::NetworkChangeNotifier::AddIPAddressObserver(this);
++  Read();
++}
++
++OwnNetworks::~OwnNetworks() {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  net::NetworkChangeNotifier::RemoveIPAddressObserver(this);
++  g_own_networks = nullptr;
++}
++
++// static
++OwnNetworks* OwnNetworks::Get() {
++  return g_own_networks;
++}
++
++bool OwnNetworks::MayContain(const net::IPAddress& address) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  const bool is_old =
++      !addresses_ || base::TimeTicks::Now() - read_at_ >= kMaxAge;
++  if (is_old && !is_reading_) {
++    Read();
++  }
++  return !addresses_ ||
++         std::ranges::any_of(*addresses_,
++                             [&](const net::NetworkInterface& own) {
++                               return IsInNetworkOf(own, address);
++                             });
++}
++
++void OwnNetworks::OnIPAddressChanged(
++    net::NetworkChangeNotifier::IPAddressChangeType change_type) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  // The old addresses may lack one that this device has now.
++  addresses_.reset();
++  Read();
++}
++
++void OwnNetworks::Read() {
++  // An answer from before a change must not count as the new state.
++  weak_factory_.InvalidateWeakPtrs();
++  is_reading_ = true;
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE,
++      {base::MayBlock(), base::TaskPriority::USER_BLOCKING,
++       base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
++      base::BindOnce(reader_),
++      base::BindOnce(&OwnNetworks::OnRead, weak_factory_.GetWeakPtr()));
++}
++
++void OwnNetworks::OnRead(std::optional<net::NetworkInterfaceList> addresses) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  is_reading_ = false;
++  addresses_ = std::move(addresses);
++  read_at_ = base::TimeTicks::Now();
++}
++
++}  // namespace network
+diff --git a/services/network/own_networks.h b/services/network/own_networks.h
+new file mode 100644
+--- /dev/null
++++ b/services/network/own_networks.h
+@@ -0,0 +1,66 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++#ifndef SERVICES_NETWORK_OWN_NETWORKS_H_
++#define SERVICES_NETWORK_OWN_NETWORKS_H_
++
++#include <optional>
++
++#include "base/component_export.h"
++#include "base/functional/callback.h"
++#include "base/memory/weak_ptr.h"
++#include "base/sequence_checker.h"
++#include "base/time/time.h"
++#include "net/base/network_change_notifier.h"
++#include "net/base/network_interfaces.h"
++
++namespace net {
++class IPAddress;
++}
++
++namespace network {
++
++// Knows the addresses of this device and the networks it is directly part of.
++// The range of an address does not tell: with IPv6 a device usually has a
++// public one. Reading them may block, so it happens on another thread.
++class COMPONENT_EXPORT(NETWORK_SERVICE) OwnNetworks final
++    : public net::NetworkChangeNotifier::IPAddressObserver {
++ public:
++  // Returns nothing if the addresses cannot be read.
++  using Reader =
++      base::RepeatingCallback<std::optional<net::NetworkInterfaceList>()>;
++
++  OwnNetworks();
++  explicit OwnNetworks(Reader reader);
++  OwnNetworks(const OwnNetworks&) = delete;
++  OwnNetworks& operator=(const OwnNetworks&) = delete;
++  ~OwnNetworks() override;
++
++  // The one of the network service, or null while there is none.
++  static OwnNetworks* Get();
++
++  // Whether `address` belongs to this device or is in the same network. True as
++  // well while the addresses are not known, so that a refusal has no gap.
++  bool MayContain(const net::IPAddress& address);
++
++  // net::NetworkChangeNotifier::IPAddressObserver:
++  void OnIPAddressChanged(
++      net::NetworkChangeNotifier::IPAddressChangeType change_type) override;
++
++ private:
++  void Read();
++  void OnRead(std::optional<net::NetworkInterfaceList> addresses);
++
++  const Reader reader_;
++  std::optional<net::NetworkInterfaceList> addresses_;
++  base::TimeTicks read_at_;
++  bool is_reading_ = false;
++
++  SEQUENCE_CHECKER(sequence_checker_);
++  base::WeakPtrFactory<OwnNetworks> weak_factory_{this};
++};
++
++}  // namespace network
++
++#endif  // SERVICES_NETWORK_OWN_NETWORKS_H_
+diff --git a/services/network/public/mojom/client_security_state.mojom b/services/network/public/mojom/client_security_state.mojom
+--- a/services/network/public/mojom/client_security_state.mojom
++++ b/services/network/public/mojom/client_security_state.mojom
+@@ -41,6 +41,13 @@ enum LocalNetworkAccessRequestPolicy {
+   kPermissionBlock,
+ };
+ 
++// Keeps the pages of a tab away from this machine and the local network, also
++// where Chromium's own rules would allow or ask.
++struct LocalNetworkRefusal {
++  // The one "host:port" that stays reachable, or empty for none.
++  string allowed_host_and_port;
++};
++
+ struct ClientSecurityState {
+   // See: https://html.spec.whatwg.org/multipage/origin.html#coep
+   CrossOriginEmbedderPolicy cross_origin_embedder_policy;
+@@ -57,5 +64,9 @@ struct ClientSecurityState {
+ 
+   // See: https://github.com/explainers-by-googlers/document-isolation-policy
+   DocumentIsolationPolicy document_isolation_policy;
++
++  // Set for tabs that the embedder keeps away from local addresses. A version
++  // of its own keeps the constructor without it for everyone else.
++  [MinVersion=1] LocalNetworkRefusal? local_network_refusal;
+ };
+ 
+diff --git a/services/network/web_transport.cc b/services/network/web_transport.cc
+--- a/services/network/web_transport.cc
++++ b/services/network/web_transport.cc
+@@ -1185,7 +1185,10 @@ void WebTransport::OnLocalNetworkAccessCheck(
+     const net::IPEndPoint& server_address,
+     const net::NetLogWithSource& net_log,
+     net::CompletionOnceCallback callback) {
+-  if (!base::FeatureList::IsEnabled(
++  const bool is_local_network_refused =
++      client_security_state_ && client_security_state_->local_network_refusal;
++  if (!is_local_network_refused &&
++      !base::FeatureList::IsEnabled(
+           features::kLocalNetworkAccessChecksWebTransport)) {
+     std::move(callback).Run(net::OK);
+     return;
+diff --git a/services/network/websocket.cc b/services/network/websocket.cc
+--- a/services/network/websocket.cc
++++ b/services/network/websocket.cc
+@@ -276,7 +276,11 @@ int WebSocket::WebSocketEventHandler::OnURLRequestConnected(
+ 
+   // Currently this function only does LNA checks, so if those are not enabled,
+   // return net::OK and skip the rest.
+-  if (!base::FeatureList::IsEnabled(
++  const bool is_local_network_refused =
++      impl_->client_security_state_ &&
++      impl_->client_security_state_->local_network_refusal;
++  if (!is_local_network_refused &&
++      !base::FeatureList::IsEnabled(
+           features::kLocalNetworkAccessChecksWebSockets)) {
+     return net::OK;
+   }
+diff --git a/chrome/browser/shaar/public/shaar_engine.h b/chrome/browser/shaar/public/shaar_engine.h
+--- a/chrome/browser/shaar/public/shaar_engine.h
++++ b/chrome/browser/shaar/public/shaar_engine.h
+@@ -13,7 +13,7 @@ extern "C" {
+ #endif
+ 
+ #define SHAAR_ENGINE_ABI_MAJOR 1u
+-#define SHAAR_ENGINE_ABI_MINOR 30u
++#define SHAAR_ENGINE_ABI_MINOR 31u
+ #define SHAAR_EXPORT __attribute__((visibility("default")))
+ 
+ typedef struct shaar_engine shaar_engine;
+@@ -664,7 +664,13 @@ SHAAR_EXPORT shaar_error_code shaar_tab_close(
+  * the local network: not the page, a redirect, a frame or a request. It counts
+  * from the next load, survives a crash, a reload and a new process, and passes
+  * to every tab that a page in this tab opens. Such a page gets no window of its
+- * own, but a tab. Zero removes it for good. */
++ * own, but a tab. Zero removes it for good. A page in such a tab opens no panel
++ * to choose or save files: it is told that the user cancelled. Files are handed
++ * to a field with DOM.setFileInputFiles.
++ * Not covered, because no tab is known there: a WebRTC connection over TCP, a
++ * download that is resumed, and what the network code sends by itself. The fetch
++ * of a missing certificate can reach another device in the network, never this
++ * Mac; reports and session renewals can open a connection to this Mac. */
+ SHAAR_EXPORT shaar_error_code shaar_tab_set_local_network_refused(
+     shaar_tab *, int refused, shaar_error *error);
+ /* ABI 1.31. Loads `url` in a tab that carries the mark, and allows exactly its

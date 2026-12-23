@@ -55,6 +55,13 @@ TEST(ShaarLifecycleProbeTest, BackgroundSwitchesAreVerificationOnly) {
                 arguments.end());
     }
   }
+  const auto with_picker = shaar::lifecycle::ChromeMainArguments(
+      "/test/Shaar", "/tmp/prod", "en", false,
+      /*use_system_capture_picker=*/true);
+  EXPECT_NE(std::find(with_picker.begin(), with_picker.end(),
+                      "--enable-features=DocumentPipStandaloneWindow,"
+                      "UseSCContentSharingPicker"),
+            with_picker.end());
   for (const char* option : {"--disable-renderer-backgrounding",
                              "--disable-backgrounding-occluded-windows",
                              "--disable-background-timer-throttling",

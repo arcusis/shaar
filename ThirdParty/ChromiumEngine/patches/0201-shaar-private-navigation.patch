@@ -1,0 +1,43 @@
+From: Shaar Chromium 157 layer port
+Subject: [PATCH] open links of a private window as its tabs
+
+diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -11,6 +11,7 @@
+ #include <string_view>
+ #include <utility>
+ 
++#include "base/command_line.h"
+ #include "base/feature_list.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/notimplemented.h"
+@@ -27,6 +28,7 @@
+ #include "chrome/browser/prefs/incognito_mode_prefs.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/renderer_host/chrome_navigation_ui_data.h"
++#include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
+ #include "chrome/browser/tab_contents/tab_util.h"
+ #include "chrome/browser/ui/browser_init_state.h"
+ #include "chrome/browser/ui/browser_ui_controller/browser_ui_controller.h"
+@@ -704,6 +706,20 @@
+     return nullptr;
+   }
+ #endif
++
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++    const WindowOpenDisposition disposition =
++        shaar::windows_tabs::DispositionForNavigation(
++            params->browser, params->url, params->disposition);
++    if (disposition == WindowOpenDisposition::IGNORE_ACTION) {
++      return nullptr;
++    }
++    if (disposition != params->disposition) {
++      // The page becomes a tab, so it is not modal to its opener.
++      additional_params.tab_modal_popup = false;
++      params->disposition = disposition;
++    }
++  }
+ 
+   if (!AdjustNavigateParamsForURL(params)) {
+     return nullptr;

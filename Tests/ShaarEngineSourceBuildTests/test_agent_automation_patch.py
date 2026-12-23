@@ -42,7 +42,8 @@ EXPECTED_COMMANDS = {
 }
 
 
-def reconstruct_patched_layer(directory: Path) -> None:
+def reconstruct_patched_layer(directory: Path, last_patch: str | None = PATCH_REL) -> None:
+    """Copy the layer and apply the listed patches, up to `last_patch` or all of them."""
     shutil.copytree(ENGINE / "layer/chrome/browser/shaar", directory / "chrome/browser/shaar")
     manifest = json.loads((ENGINE / "source-build.json").read_text())
     for entry in manifest["patches"]:
@@ -54,7 +55,7 @@ def reconstruct_patched_layer(directory: Path) -> None:
                 ["git", "apply", "--whitespace=nowarn",
                  "--include=chrome/browser/shaar/*", str(patch)],
                 cwd=directory, check=True, capture_output=True, text=True)
-        if entry["file"] == PATCH_REL:
+        if entry["file"] == last_patch:
             break
 
 
@@ -345,14 +346,14 @@ class AgentAutomationPatchTests(unittest.TestCase):
         ):
             self.assertIn(regression_marker, self.devtools_test)
 
-    def test_bridge_gates_automation_on_abi_minor_28_and_keeps_requested_minor_7(self):
+    def test_bridge_gates_automation_on_abi_minor_31_and_keeps_requested_minor_7(self):
         bridge_h = (ROOT / "Sources/ChromiumBridge/include/ChromiumBridge.h").read_text()
         bridge_mm = (ROOT / "Sources/ChromiumBridge/ChromiumBridge.mm").read_text()
         devtools_mm = (ROOT / "Sources/ChromiumBridge/ChromiumDevTools.mm").read_text()
         backend_mm = (ROOT / "Sources/ChromiumBridge/ChromiumShaarBackend.mm").read_text()
 
         self.assertIn("config.requested_minor = 7;", backend_mm)
-        self.assertIn("kShaarAutomationABIMinor = 28;", backend_mm)
+        self.assertIn("kShaarAutomationABIMinor = 31;", backend_mm)
         self.assertIn("- (BOOL)automationSupported", backend_mm)
         self.assertIn("_symbols.abi_minor() >= kShaarAutomationABIMinor", backend_mm)
 

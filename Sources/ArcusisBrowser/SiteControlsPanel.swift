@@ -507,6 +507,10 @@ extension SitePermission {
     case .location: ShellL10n.string("Allow or block location access for this site")
     case .notifications: ShellL10n.string("Allow or block notifications for this site")
     case .midi: ShellL10n.string("Allow or block MIDI device access for this site")
+    case .loopbackNetwork:
+      ShellL10n.string("Allow or block access to apps on this Mac for this site")
+    case .localNetwork:
+      ShellL10n.string("Allow or block access to your local network for this site")
     case .popups: ShellL10n.string("Allow or block pop-ups and redirects for this site")
     case .sound: ShellL10n.string("Allow or mute sound for this site")
     case .autoPictureInPicture:
@@ -521,6 +525,8 @@ extension SitePermission {
     case .location: ShellL10n.string("Location")
     case .notifications: ShellL10n.string("Notifications")
     case .midi: ShellL10n.string("MIDI devices")
+    case .loopbackNetwork: ShellL10n.string("Apps on This Mac")
+    case .localNetwork: ShellL10n.string("Local Network")
     case .popups: ShellL10n.string("Pop-ups and Redirects")
     case .sound: ShellL10n.string("Sound")
     case .autoPictureInPicture: ShellL10n.string("Automatic Picture-in-Picture")
@@ -534,6 +540,8 @@ extension SitePermission {
     case .location: WebsitePermissionKind.location.symbol
     case .notifications: WebsitePermissionKind.notifications.symbol
     case .midi: WebsitePermissionKind.midi.symbol
+    case .loopbackNetwork: WebsitePermissionKind.loopbackNetwork.symbol
+    case .localNetwork: WebsitePermissionKind.localNetwork.symbol
     case .popups: "rectangle.on.rectangle"
     case .sound: "speaker.wave.2"
     case .autoPictureInPicture: "pip"

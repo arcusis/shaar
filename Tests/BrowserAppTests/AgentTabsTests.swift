@@ -52,6 +52,50 @@
       #expect(await code(of: window) == .windowNotFound)
     }
 
+    /// Nothing changes for an agent when the user works in a private window: no list, no number, no
+    /// title, and no other reason why a command ends.
+    @Test func noAnswerChangesWithAPrivateWindow() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let lists = [AgentMethod.profiles, .windowList, .tabList, .downloads]
+      func answers() async throws -> [JSONValue] {
+        var answers: [JSONValue] = []
+        for list in lists { answers.append(try await fixture.ask(list)) }
+        return answers
+      }
+      let before = try await answers()
+
+      fixture.host.perform(.newPrivateWindow)
+      let owner = try #require(fixture.host.privateWindowOwners.first)
+      fixture.runtime.keyWindow = owner.window
+      let store = owner.store
+      for number in 0..<3 { store.perform(.open(URL(string: "https://hidden.example/\(number)")!)) }
+      let tab = try #require(store.session.selectedPage).tab.id
+      store.nativeTabChanged(tab, url: URL(string: "https://hidden.example/")!, title: "Hidden")
+      #expect(try await answers() == before)
+
+      // Also after somebody took the tab back, and once the window is gone.
+      fixture.inUse.stop(tab)
+      #expect(try await answers() == before)
+      for isOpen in [true, false] {
+        if !isOpen { fixture.runtime.onPrivateWindowClosed?(owner.contextID, owner.windowID) }
+        var reasons: [String] = []
+        for id in [tab, UUID()] {
+          for wait in [false, true] {
+            do {
+              _ =
+                try await wait
+                ? fixture.tabs.watch(id.uuidString, by: "one") { _ in .null } : fixture.use(id)
+              Issue.record("An agent got an answer")
+            } catch { reasons.append("\(error)") }
+          }
+        }
+        #expect(Set(reasons).count == 1)
+      }
+      #expect(try await answers() == before)
+      #expect(fixture.engine.commands.isEmpty)
+    }
+
     @Test func findsAProfileByItsName() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

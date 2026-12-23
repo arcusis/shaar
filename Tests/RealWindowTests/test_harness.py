@@ -351,29 +351,29 @@ class SelectionTests(unittest.TestCase):
             pin.write_text('{"releaseTag": "engine-1.2.3-shaar.71"}', encoding="utf-8")
             self.assertEqual(toolchain.inspect_bundle(app)["engine"], "engine-1.2.3-shaar.71")
 
-    def candidate_verdict(self, engine, *failing):
-        """The real record of the candidate, with an app that fails exactly these checks and passes the rest."""
-        record = json.loads(verify_shards.BUILDS.read_text(encoding="utf-8"))["candidate"]
-        everything = {key for item in (record, *record["before_engine"].values())
+    def verdict(self, record, engine, *failing):
+        """This record, with an app that fails exactly these checks and passes the rest."""
+        everything = {key for item in (record, *record.get("before_engine", {}).values())
                       for name in ("known_failures", "intermittent_failures") for key in item.get(name, {})}
         checks = [evidence.Check(*key.split(" / ", 1), evidence.FAIL if key in failing else evidence.PASS)
                   for key in sorted(everything)]
         known, intermittent = evidence.expected_failures(record, engine)
         return evidence.problems(evidence.apply_known_failures(checks, known, intermittent), known), known, intermittent
 
-    def test_the_record_of_the_candidate_turns_red_with_the_engine_that_repairs(self):
-        _, known, intermittent = self.candidate_verdict(70)
-        limit = [key for key, issue in known.items() if issue == "#4127"]
-        self.assertEqual(len(limit), 1)
-        self.assertEqual({*known.values(), *intermittent.values()},
-                         {"#4127", "#4111", "#4113", "#3997", "#4093", "#4135"})
-        self.assertEqual(self.candidate_verdict(70, *known, *intermittent)[0], [])
-        self.assertEqual(self.candidate_verdict(70, *known)[0], [])
-        self.assertEqual(self.candidate_verdict(71, *limit)[0], [])
-        self.assertEqual(len(self.candidate_verdict(71, *known, *intermittent)[0]), len(known) + len(intermittent) - 1)
+    def test_a_record_turns_red_with_the_engine_that_repairs(self):
+        record = {"known_failures": {"pane / press": "#4127"}, "before_engine": {"71": {
+            "known_failures": {"link / opens": "#4113"}, "intermittent_failures": {"popup / drawn": "#4093"}}}}
+        known, sometimes = ("pane / press", "link / opens"), "popup / drawn"
+        self.assertEqual(self.verdict(record, 70, *known, sometimes)[0], [])
+        self.assertEqual(self.verdict(record, 70, *known)[0], [])
+        self.assertEqual(self.verdict(record, 71, "pane / press")[0], [])
+        self.assertEqual(self.verdict(record, 71, *known, sometimes)[0], ["link / opens: fail", "popup / drawn: fail"])
 
-    def test_a_known_limit_that_starts_to_pass_is_a_problem(self):
-        problems = self.candidate_verdict(71)[0]
+    def test_the_candidate_may_fail_only_the_known_limit(self):
+        record = json.loads(verify_shards.BUILDS.read_text(encoding="utf-8"))["candidate"]
+        problems, known, intermittent = self.verdict(record, 71)
+        self.assertEqual((list(known.values()), intermittent), (["#4127"], {}))
+        self.assertEqual(self.verdict(record, 71, *known)[0], [])
         self.assertEqual(len(problems), 1)
         self.assertTrue(problems[0].endswith("unexpected pass"), problems)
 

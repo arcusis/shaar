@@ -178,6 +178,30 @@ struct EarlyKeysTests {
     #expect(fixture.page.keys.isEmpty)
   }
 
+  /// Two windows, one of them private. The other one never sees a key, also when it gets the keyboard
+  /// before the field is there.
+  @Test(arguments: [false, true])
+  func keysOfAPrivateWindowStayThere(userLeaves: Bool) async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    let (ordinary, page) = (fixture.store, fixture.page)
+    try fixture.openPrivateWindow()
+    #expect(fixture.store !== ordinary && fixture.store.isPrivate)
+    try fixture.press("t", .command)
+    #expect(fixture.store.commandIsOpen && !ordinary.commandIsOpen)
+    try fixture.type("heron")
+    #expect(fixture.page.keys.isEmpty && fixture.store.commandQuery.isEmpty)
+    if userLeaves {
+      fixture.giveKeyboard(to: page.window)
+      ordinary.showCommand()
+    }
+    fixture.window.contentView?.layoutSubtreeIfNeeded()
+    let arrives = await fixture.eventually { fixture.store.commandQuery == "heron" }
+    #expect(arrives == !userLeaves)
+    #expect(ordinary.commandQuery.isEmpty && page.keys.isEmpty && fixture.page.keys.isEmpty)
+    #expect(userLeaves || !ordinary.commandIsOpen)
+  }
+
   @Test func aSheetEndsTheKeeping() throws {
     let fixture = try EarlyKeysFixture()
     defer { fixture.cleanUp() }
@@ -229,10 +253,10 @@ private final class Counter {
 @MainActor
 private final class EarlyKeysFixture {
   let host: NativeBrowserHost
-  let store: BrowserStore
-  let window: NSWindow
+  private(set) var store: BrowserStore
+  private(set) var window: NSWindow
   private let menu: NSMenu
-  let page = EarlyKeysPage(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+  private(set) var page = EarlyKeysPage(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
   private let runtime = EarlyKeysRuntime()
   private let root = FileManager.default.temporaryDirectory.appending(path: "keys-\(UUID())")
 
@@ -256,7 +280,7 @@ private final class EarlyKeysFixture {
           legacySessionURL: root.appending(path: "session.json")),
         initialSession: session),
       presentation: .hiddenProbe, usesPrimaryWindow: false,
-      keyWindow: { runtime.windows.values.first })
+      keyWindow: { runtime.windows.values.first(where: \.isKeyWindow) })
     try host.restore()
     menu = try #require(NSApp.mainMenu)
     store = try #require(host.contexts.values.first).store
@@ -264,6 +288,24 @@ private final class EarlyKeysFixture {
     try #require(window.contentView).addSubview(page)
     #expect(window.makeFirstResponder(page))
     store.earlyKeys.send = { [weak self] in self?.send($0) }
+  }
+
+  /// A private window with the keyboard. From now on keys go there.
+  func openPrivateWindow() throws {
+    host.perform(.newPrivateWindow)
+    let owner = try #require(host.privateWindowOwners.first)
+    (store, window) = (owner.store, owner.window)
+    page = EarlyKeysPage(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+    try #require(window.contentView).addSubview(page)
+    #expect(window.makeFirstResponder(page))
+    store.earlyKeys.send = { [weak self] in self?.send($0) }
+    giveKeyboard(to: window)
+  }
+
+  func giveKeyboard(to window: NSWindow?) {
+    for case let other as EarlyKeysWindow in runtime.windows.values {
+      other.hasKeyboard = other === window
+    }
   }
 
   func type(_ text: String) throws {
@@ -351,7 +393,7 @@ private final class EarlyKeysFixture {
   }
 
   func cleanUp() {
-    (window as? EarlyKeysWindow)?.hasKeyboard = false
+    giveKeyboard(to: nil)
     host.detach()
     for window in runtime.windows.values { window.close() }
     try? FileManager.default.removeItem(at: root)
@@ -383,6 +425,23 @@ private final class EarlyKeysRuntime: ARCShaarRuntime, @unchecked Sendable {
       window.isReleasedWhenClosed = false
       windows[windowID] = window
     }
+  }
+  override func createPrivateContextID(
+    _ contextID: String, sourceProfileID: String,
+    completion: @escaping @MainActor @Sendable (Bool, Error?) -> Void
+  ) {
+    MainActor.assumeIsolated { completion(true, nil) }
+  }
+  override func createPrivateWindowID(
+    _ windowID: String, contextID: String, tabID: String, url: String
+  ) throws {
+    try createWindowID(windowID)
+  }
+  override func window(forPrivateWindowID windowID: String, contextID: String) -> NSWindow? {
+    windows[windowID]
+  }
+  override func hostView(forPrivateWindowID windowID: String, contextID: String) -> NSView? {
+    hostView(forWindowID: windowID)
   }
   override func closeWindowID(_ windowID: String) -> Bool { true }
   override func isWindowOpenID(_ windowID: String) -> Bool { windows[windowID] != nil }

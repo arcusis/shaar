@@ -1,0 +1,164 @@
+From: Shaar Chromium 157 layer port
+Subject: [PATCH] open no panel for a page in a tab without the local network
+
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -7386,6 +7386,10 @@ content::SensorDelegate* ChromeContentBrowserClient::GetSensorDelegate() {
+ std::unique_ptr<content::AuthenticatorRequestClientDelegate>
+ ChromeContentBrowserClient::GetWebAuthenticationRequestDelegate(
+     content::RenderFrameHost* render_frame_host) {
++  if (shaar::local_network::IsRefused(
++          content::WebContents::FromRenderFrameHost(render_frame_host))) {
++    return nullptr;
++  }
+   return AuthenticatorRequestScheduler::CreateRequestDelegate(
+       render_frame_host);
+ }
+diff --git a/chrome/browser/ui/autofill/chrome_autofill_client.cc b/chrome/browser/ui/autofill/chrome_autofill_client.cc
+--- a/chrome/browser/ui/autofill/chrome_autofill_client.cc
++++ b/chrome/browser/ui/autofill/chrome_autofill_client.cc
+@@ -73,6 +73,7 @@
+ #include "chrome/browser/personal_context/personal_context_eligibility_service_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/profiles/profile_manager.h"
++#include "chrome/browser/shaar/local_network/shaar_local_network_rule.h"
+ #include "chrome/browser/signin/identity_manager_factory.h"
+ #include "chrome/browser/signin/signin_promo_util.h"
+ #include "chrome/browser/ssl/chrome_security_state_util.h"
+@@ -1573,6 +1574,10 @@ void ChromeAutofillClient::ShowAutofillSuggestionsImpl(
+     return;
+   }
+ 
++  if (shaar::local_network::IsRefused(web_contents())) {
++    return;
++  }
++
+   // Convert element_bounds to be in screen space.
+   const gfx::Rect client_area = web_contents()->GetContainerBounds();
+   const gfx::RectF element_bounds_in_screen_space =
+diff --git a/content/browser/digital_credentials/digital_identity_request_impl.cc b/content/browser/digital_credentials/digital_identity_request_impl.cc
+--- a/content/browser/digital_credentials/digital_identity_request_impl.cc
++++ b/content/browser/digital_credentials/digital_identity_request_impl.cc
+@@ -23,6 +23,7 @@
+ #include "content/browser/digital_credentials/digital_credential_environment.h"
+ #include "content/browser/digital_credentials/virtual_wallet.h"
+ #include "content/browser/renderer_host/frame_tree_node.h"
++#include "content/browser/renderer_host/local_network_access_util.h"
+ #include "content/browser/webid/delegation/sd_jwt.h"
+ #include "content/browser/webid/flags.h"
+ #include "content/public/browser/browser_thread.h"
+@@ -654,7 +655,7 @@ void DigitalIdentityRequestImpl::Get(
+     return;
+   }
+ 
+-  if (!render_frame_host().IsActive() ||
++  if (!render_frame_host().IsActive() || IsLocalNetworkRefused(web_contents) ||
+       render_frame_host().GetVisibilityState() !=
+           content::PageVisibilityState::kVisible) {
+     CompleteRequestWithError(RequestStatusForMetrics::kErrorOther);
+@@ -779,7 +780,7 @@ void DigitalIdentityRequestImpl::Create(
+     return;
+   }
+ 
+-  if (!render_frame_host().IsActive() ||
++  if (!render_frame_host().IsActive() || IsLocalNetworkRefused(web_contents) ||
+       render_frame_host().GetVisibilityState() !=
+           content::PageVisibilityState::kVisible) {
+     CompleteRequestWithError(RequestStatusForMetrics::kErrorOther);
+diff --git a/content/browser/eye_dropper_chooser_impl.cc b/content/browser/eye_dropper_chooser_impl.cc
+--- a/content/browser/eye_dropper_chooser_impl.cc
++++ b/content/browser/eye_dropper_chooser_impl.cc
+@@ -8,6 +8,7 @@
+ #include "base/functional/callback.h"
+ #include "base/memory/raw_ptr.h"
+ #include "content/browser/renderer_host/frame_tree_node.h"
++#include "content/browser/renderer_host/local_network_access_util.h"
+ #include "content/browser/renderer_host/render_frame_host_impl.h"
+ #include "content/public/browser/eye_dropper.h"
+ #include "content/public/browser/eye_dropper_listener.h"
+@@ -99,7 +100,7 @@ void EyeDropperChooserImpl::Choose(ChooseCallback callback) {
+ 
+   WebContents* web_contents =
+       WebContents::FromRenderFrameHost(&render_frame_host());
+-  if (!web_contents) {
++  if (!web_contents || IsLocalNetworkRefused(web_contents)) {
+     std::move(callback).Run(/*success=*/false, /*color=*/0);
+     return;
+   }
+diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
+--- a/content/browser/renderer_host/render_frame_host_impl.cc
++++ b/content/browser/renderer_host/render_frame_host_impl.cc
+@@ -10018,8 +10018,10 @@ void RenderFrameHostImpl::ShowPopupMenu(
+     return;
+   }
+ 
+-  if (delegate()->GetVisibility() != Visibility::VISIBLE) {
++  if (delegate()->GetVisibility() != Visibility::VISIBLE ||
++      IsLocalNetworkRefused(WebContents::FromRenderFrameHost(this))) {
+     // Don't create popups for hidden tabs. https://crbug.com/1521345
++    // In a marked tab nobody may be there to close the menu.
+     send_did_cancel(std::move(popup_client));
+     return;
+   }
+diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -4769,7 +4769,7 @@ WebContentsImpl::GetRenderWidgetHostViewsInWebContentsTree() {
+ 
+ void WebContentsImpl::Activate() {
+   OPTIONAL_TRACE_EVENT0("content", "WebContentsImpl::Activate");
+-  if (delegate_) {
++  if (delegate_ && !IsLocalNetworkRefused(this)) {
+     delegate_->ActivateContents(this);
+   }
+ }
+@@ -5554,6 +5554,12 @@ void WebContentsImpl::RequestToLockPointer(
+         blink::mojom::PointerLockResult::kAlreadyLocked);
+     return;
+   }
++  if (IsLocalNetworkRefused(this)) {
++    // The pointer belongs to the user, who may only be watching.
++    render_widget_host->GotResponseToPointerLockRequest(
++        blink::mojom::PointerLockResult::kUserRejected);
++    return;
++  }
+ 
+   bool widget_in_frame_tree = false;
+   for (FrameTreeNode* node : primary_frame_tree_.Nodes()) {
+@@ -6070,7 +6076,7 @@ RenderWidgetHostImpl* WebContentsImpl::CreateNewPopupWidget(
+   OPTIONAL_TRACE_EVENT1("content", "WebContentsImpl::CreateNewPopupWidget",
+                         "route_id", route_id);
+ 
+-  if (visibility_ != Visibility::VISIBLE) {
++  if (visibility_ != Visibility::VISIBLE || IsLocalNetworkRefused(this)) {
+     // Don't create popups for hidden tabs. http://crbug.com/1521345
+     return nullptr;
+   }
+diff --git a/content/browser/webid/request_handler.cc b/content/browser/webid/request_handler.cc
+--- a/content/browser/webid/request_handler.cc
++++ b/content/browser/webid/request_handler.cc
+@@ -27,6 +27,7 @@
+ #include "base/values.h"
+ #include "content/browser/bad_message.h"
+ #include "content/browser/devtools/devtools_instrumentation.h"
++#include "content/browser/renderer_host/local_network_access_util.h"
+ #include "content/browser/renderer_host/render_frame_host_impl.h"
+ #include "content/browser/web_contents/web_contents_impl.h"
+ #include "content/browser/webid/fake_identity_request_dialog_controller.h"
+@@ -255,6 +256,15 @@ bool RequestHandler::RequestToken(scoped_refptr<FedCmRequestSpec> spec,
+       (intercept && should_complete_request_immediately) ||
+       api_permission_delegate()->ShouldCompleteRequestImmediately();
+ 
++  if (IsLocalNetworkRefused(
++          WebContents::FromRenderFrameHost(&render_frame_host()))) {
++    std::move(callback).Run(RequestTokenStatus::kError, std::nullopt,
++                            std::nullopt,
++                            /*error=*/nullptr,
++                            /*is_auto_selected=*/false);
++    return false;
++  }
++
+   if (IsIdPRegistrationEnabled() && spec_->providers().empty()) {
+     render_frame_host().AddMessageToConsole(
+         blink::mojom::ConsoleMessageLevel::kError,

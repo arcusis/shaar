@@ -36,6 +36,8 @@ from scenarios import (clear_history, clear_site_data, departures, dialogs, loca
                        permissions, pip_return_cases, private_windows, public_sites, save_and_open,
                        space_that_closes, upgrade_retention)
 
+WAITING = {"clear_history": 71, "clear_site_data": 71}
+
 
 def case_names(tree):
     """The texts that a scenario builds its case names from: keys of a dictionary, and what a Case is made with."""
@@ -94,12 +96,19 @@ class ScenarioListTests(unittest.TestCase):
         covered = {name for item in shards for name in item["scenarios"].split(",")}
         self.assertEqual(covered, available)
 
+    def test_nothing_waits_for_an_engine_that_is_older_than_the_pinned_one(self):
+        pinned = select_runs.engine_number(select_runs.engine_tag(select_runs.ENGINE_PIN))
+        candidate = json.loads(select_runs.BUILDS.read_text(encoding="utf-8"))["candidate"]
+        waiting = {**select_runs.NEEDS_ENGINE, **{f"before_engine {key}": int(key)
+                                                  for key in candidate.get("before_engine", {})}}
+        self.assertEqual({name: engine for name, engine in waiting.items() if engine < pinned}, {})
+        self.assertLessEqual(set(select_runs.NEEDS_ENGINE), set(runner.available_scenarios()))
+
+    @mock.patch.dict(select_runs.NEEDS_ENGINE, WAITING, clear=True)
     def test_scenarios_for_a_newer_engine_wait_until_it_is_pinned(self):
         available = set(runner.available_scenarios()) - select_runs.ONLY_BY_NAME
-        waiting = set(select_runs.NEEDS_ENGINE)
-        self.assertLessEqual(waiting, available)
-        needs_72 = {"certificate_choice", "muted_tabs", "call_with_sharing"}
-        for engine, left_out in ((None, waiting), (70, waiting), (71, needs_72), (72, set())):
+        waiting = set(WAITING)
+        for engine, left_out in ((None, waiting), (70, waiting), (71, set()), (72, set())):
             with self.subTest(engine=engine):
                 chosen = select_runs.default_scenarios(available, engine)
                 self.assertEqual(available - set(chosen), left_out)
@@ -121,9 +130,10 @@ class ScenarioListTests(unittest.TestCase):
         names = {name for item in json.loads(result["shards"]) for name in item["scenarios"].split(",")}
         return names, result["full_run"]
 
+    @mock.patch.dict(select_runs.NEEDS_ENGINE, WAITING, clear=True)
     def test_a_full_run_follows_the_pinned_engine_and_a_named_scenario_always_runs(self):
         available = set(runner.available_scenarios()) - select_runs.ONLY_BY_NAME
-        waiting = set(select_runs.NEEDS_ENGINE)
+        waiting = set(WAITING)
         self.assertEqual(self.selection("engine-1.2.3-shaar.70"), (available - waiting, "true"))
         self.assertEqual(self.selection("engine-1.2.3-shaar.72"), (available, "true"))
         self.assertEqual(self.selection("engine-1.2.3-shaar.70", "--scenarios", "clear_history"),
@@ -136,6 +146,7 @@ class ScenarioListTests(unittest.TestCase):
                 self.assertNotIn(name, select_runs.default_scenarios(set(runner.available_scenarios()), engine))
             self.assertEqual(self.selection("engine-1.2.3-shaar.71", "--scenarios", name), ({name}, "false"))
 
+    @mock.patch.dict(select_runs.NEEDS_ENGINE, WAITING, clear=True)
     def test_a_release_run_leaves_out_no_other_scenario(self):
         for tag in ("engine-1.2.3-shaar.70", "unknown"):
             with self.subTest(tag=tag):

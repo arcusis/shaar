@@ -5,7 +5,7 @@
 
 """Website fullscreen in the hidden verification bundle (#3955, #3961, #4094).
 
-Four launches:
+Five launches:
 
 - dom: a nested player and video enter and leave fullscreen through the page and the host.
 - transition: an unmuted playing video asks for fullscreen, and the window repeats the reports that
@@ -18,6 +18,9 @@ Four launches:
   document, be visible there, and return to a browser window that did not change. Turning to the
   browser window brings a playing page back without picture-in-picture.
 - mini: the same as window, from a Mini window.
+- private: a private window. Its page stays in its own window wherever the user turns, returns, and
+  closing the private window closes that window too. The app starts this fullscreen, because the
+  engine lets no test act as the user in a private page.
 
 The window state and the native transition are simulated from one trace. Another display or Mac can
 report something else, so a fix is only proven by a real window.
@@ -286,6 +289,23 @@ def separate_window_checks(report: dict, mini: bool = False) -> dict[str, bool]:
     return checks
 
 
+def private_window_checks(report: dict) -> dict[str, bool]:
+    """Whether the view of a private page moves, stays, returns, and ends with its window."""
+    case = (report.get("cases") or [{}])[0]
+    closing = report.get("closing") or {}
+    checks = {"completed": not report.get("error"),
+              "privateWindow": report.get("privateWindow") is True,
+              "noWindowOnScreen": report.get("onScreenWindows") == 0
+              and report.get("orderedInWindows") == 0,
+              **{f"page/{name}": passed for name, passed in window_checks(case).items()}}
+    for name in ("transitioned", "pageIsInItsWindow", "staysWhileCovered", "staysAfterSwipe",
+                 "placeholder"):
+        checks[f"page/{name}"] = case.get(name) is True
+    for name in ("transitioned", "pageIsInItsWindow", "closed", "pageWindowGone", "contextGone"):
+        checks[f"closing/{name}"] = closing.get(name) is True
+    return checks
+
+
 def transition_checks(report: dict) -> dict[str, bool]:
     cases = {(case.get("player"), case.get("departure")): case
              for case in report.get("cases", [])}
@@ -357,6 +377,7 @@ def main() -> None:
             ("window", [*transition, "--probe-separate-window"], 230, separate_window_checks),
             ("mini", [*transition, "--probe-mini-window"], 230,
              partial(separate_window_checks, mini=True)),
+            ("private", [*transition, "--probe-private-window"], 230, private_window_checks),
         ):
             result = launch(app, framework_sha256, mode, timeout)
             checks = verdict(result["report"])

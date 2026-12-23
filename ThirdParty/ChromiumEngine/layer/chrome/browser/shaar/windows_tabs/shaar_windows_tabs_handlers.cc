@@ -220,6 +220,7 @@ shaar_error_code HandleWindowActivateTab(const ModuleCall* call,
     return Fail(SHAAR_NOT_FOUND, error);
   content::WebContents* previous =
       call->tab_strip_model->GetActiveWebContents();
+  shaar::windows_tabs::ScopedPageSize page_size(call->scoped_browser);
   {
     shaar::windows_tabs::ScopedHostActivation host_activation;
     call->tab_strip_model->ActivateTabAt(index);

@@ -24,6 +24,7 @@
 
 class TabStripModel;
 class Browser;
+class BrowserWindowInterface;
 class GURL;
 class Profile;
 namespace content {
@@ -215,9 +216,30 @@ void CompletePendingExternalFileDrop(content::WebContents* web_contents,
                                      bool unhandled_file_drop);
 void CancelPendingExternalFileDrop(content::WebContents* web_contents);
 
+// How a navigation that starts in a private window opens. A request for another
+// window opens as a selected tab of the same window. IGNORE_ACTION means that
+// the page may not open: the window is closing, or the address has no private
+// version.
+WindowOpenDisposition DecidePrivateNavigation(bool window_is_open,
+                                              const GURL& url,
+                                              WindowOpenDisposition disposition);
+
+// Applies DecidePrivateNavigation when `browser` belongs to a private window.
+// From a regular window, a link for a private window asks the app for one if
+// none is open, and returns IGNORE_ACTION because the app then opens the page.
+// Returns `disposition` unchanged in every other case.
+WindowOpenDisposition DispositionForNavigation(
+    const BrowserWindowInterface* browser,
+    const GURL& url,
+    WindowOpenDisposition disposition);
+
+// Selecting a regular tab already sends "activated", so the app is asked only
+// for a floating document. A private tab has no other event.
+bool AsksForPictureInPictureOpener(bool is_private, bool has_floating_document);
+
 // Back to Tab in a Document Picture-in-Picture window activates the opener.
 // Chromium can only activate its hidden browser, so the app is asked to bring
-// the tab forward.
+// the tab forward. A private tab also asks for a floating video.
 void RequestPictureInPictureOpener(content::WebContents* contents);
 
 struct SelectedRegularTab {
@@ -228,6 +250,30 @@ struct SelectedRegularTab {
   std::string window_id;
   std::string tab_id;
 };
+
+// The tab that shows a page, in a window of any kind.
+struct PageTab {
+  shaar_engine* engine = nullptr;
+  shaar_window* window = nullptr;
+  shaar_tab* tab = nullptr;
+  std::string profile_id;
+  // Empty in a regular window. Two sessions can share one browser context, so
+  // only this ID tells their tabs apart.
+  std::string session_id;
+  std::string window_id;
+  std::string tab_id;
+  // The tab that its window shows.
+  bool selected = false;
+};
+
+// Null without such a tab, while its window closes, and while the engine quits.
+std::optional<PageTab> FindTabOfPage(content::WebContents* contents);
+// The same lookup that still finds the tab while the engine quits: the quit
+// runs every page's beforeunload handler, and the user must be asked.
+std::optional<PageTab> FindTabOfLeavingPage(content::WebContents* contents);
+// True from the moment the window of the page begins to close. It never opens
+// again, so a page that stayed would live on unseen.
+bool WindowOfPageIsClosing(content::WebContents* contents);
 
 bool ShouldEmitTabActivation(const TabStripSelectionChange& selection);
 
@@ -277,10 +323,6 @@ class BrowserTabRegistryImpl final : public shaar::BrowserTabRegistry {
   // Null while an engine quit runs, so no new prompt starts during it.
   std::optional<SelectedRegularTab> FindRegularTab(
       shaar_engine*, content::WebContents*) const;
-  // The same lookup that still resolves tabs during an engine quit: the quit
-  // runs every page's beforeunload handler, and the user must be asked.
-  std::optional<SelectedRegularTab> FindBeforeUnloadTab(
-      shaar_engine*, content::WebContents*) const;
   std::optional<SelectedRegularTab> FindSelectedRegularTab(
       shaar_engine*, content::WebContents*) const;
   std::optional<SelectedRegularTab> FindRegularTabForBrowser(
@@ -291,6 +333,8 @@ class BrowserTabRegistryImpl final : public shaar::BrowserTabRegistry {
                                              std::string_view) override;
   content::WebContents* FindWebContentsByID(shaar_engine*, std::string_view);
   std::string_view TabID(shaar_engine*, shaar_window*, shaar_tab*) override;
+  // The ID of the tab that shows `contents`, in any window. Empty if none does.
+  std::string_view TabIDForContents(content::WebContents* contents) const;
   // BEGIN find
   std::string_view WindowID(shaar_engine*, shaar_window*) override;
   // Native window-open path: bind the reserved ABI handle to its public ID.
@@ -387,7 +431,8 @@ void FinalizeWindowForTesting(shaar_window* window);
 uint64_t RegisterTabForTesting(shaar_engine* engine,
                                shaar_window* window,
                                std::string profile_id,
-                               std::string tab_id);
+                               std::string tab_id,
+                               content::WebContents* contents = nullptr);
 void CleanupTabForTesting(uint64_t serial);
 
 }  // namespace shaar::windows_tabs

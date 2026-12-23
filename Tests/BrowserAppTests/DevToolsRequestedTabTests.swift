@@ -77,6 +77,36 @@ struct DevToolsRequestedTabTests {
     #expect(ARCProbeShaarDevToolsURLDispatch(request, false).isEmpty)
   }
 
+  @Test func requestedPrivateWindowBelongsToTheProfileOfTheLink() throws {
+    let fixture = try DevToolsWindowFixture()
+    defer { fixture.cleanUp() }
+    let owner = try #require(fixture.host.contexts.values.first)
+    let source = try #require(owner.store.session.selectedPage?.tab.id)
+    fixture.runtime.tabWindows[source.uuidString] = owner.nativeID
+    owner.engine.liveTabs.insert(source)
+    let before = owner.store.session.selectedSpace.tabs.count
+    let profile = owner.store.session.selectedSpace.profileID.uuidString
+    let request: [String: Any] = [
+      "schemaVersion": 1, "kind": "openURLRequested", "sourceWindowID": owner.nativeID,
+      "sourceTabID": source.uuidString, "profileID": profile,
+      "url": "https://example.org/page", "disposition": "newPrivateWindow",
+    ]
+
+    for change in [
+      ["sourceWindowID": UUID().uuidString], ["contextID": UUID().uuidString],
+      ["profileID": UUID().uuidString], ["url": "devtools://devtools/bundled/js_app.html"],
+      ["disposition": "other"],
+    ] {
+      let changed = request.merging(change) { $1 }
+      fixture.runtime.onDevToolsOpenURLRequest?(changed)
+      #expect(fixture.runtime.privateSourceProfiles.isEmpty, "\(change)")
+    }
+
+    fixture.runtime.onDevToolsOpenURLRequest?(request)
+    #expect(fixture.runtime.privateSourceProfiles == [profile])
+    #expect(owner.store.session.selectedSpace.tabs.count == before)
+  }
+
   @Test func failedPageReloadRehomesRetiredEngineWindow() throws {
     let fixture = try DevToolsWindowFixture()
     defer { fixture.cleanUp() }
@@ -161,6 +191,14 @@ private final class DevToolsWindowRuntime: ARCShaarRuntime, @unchecked Sendable 
   var windows: [String: NSWindow] = [:]
   var tabWindows: [String: String] = [:]
   var closedWindows: Set<String> = []
+  nonisolated(unsafe) var privateSourceProfiles: [String] = []
+
+  override func createPrivateContextID(
+    _ contextID: String, sourceProfileID: String,
+    completion: @escaping @MainActor @Sendable (Bool, Error?) -> Void
+  ) {
+    privateSourceProfiles.append(sourceProfileID)
+  }
 
   override func isWindowOpenID(_ windowID: String) -> Bool {
     windows[windowID] != nil && !closedWindows.contains(windowID)

@@ -56,6 +56,11 @@ views::Widget* ShowDialog(views::WidgetDelegate* dialog,
   dialog->SetModalType(ui::mojom::ModalType::kNone);
   views::Widget* widget = views::DialogDelegate::CreateDialogWidget(
       dialog, gfx::NativeWindow(), contents->GetNativeView());
+  ShowOverPage(widget, contents);
+  return widget;
+}
+
+void ShowOverPage(views::Widget* widget, content::WebContents* contents) {
   PositionDialog(widget, contents);
   widget->Show();
   // Attach the sheet to Shaar's window, as Chromium's tab-modal sheets are to
@@ -66,7 +71,6 @@ views::Widget* ShowDialog(views::WidgetDelegate* dialog,
   NSWindow* sheet = widget->GetNativeWindow().GetNativeNSWindow();
   if (host && sheet && sheet.parentWindow != host)
     [host addChildWindow:sheet ordered:NSWindowAbove];
-  return widget;
 }
 
 void PositionDialog(views::Widget* widget, content::WebContents* contents) {

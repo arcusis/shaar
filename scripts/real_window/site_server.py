@@ -103,8 +103,8 @@ class Handler(BaseHTTPRequestHandler):
 class Site(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self) -> None:
-        super().__init__(("127.0.0.1", 0), Handler)
+    def __init__(self, address: str = "127.0.0.1", handler: type[Handler] = Handler) -> None:
+        super().__init__((address, 0), handler)
         self.reports: list[dict] = []
         self.uploads: list[dict] = []
         self.changed = threading.Condition()

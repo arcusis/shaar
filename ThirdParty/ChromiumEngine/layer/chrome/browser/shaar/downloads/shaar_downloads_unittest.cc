@@ -4,6 +4,7 @@
 
 #include "chrome/browser/shaar/downloads/shaar_downloads.h"
 
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -15,11 +16,14 @@
 
 #include "base/json/json_reader.h"
 #include "base/values.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "chrome/common/pref_names.h"
 #include "chrome/test/base/testing_profile.h"
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/testing_pref_service.h"
+#include "content/public/browser/download_item_utils.h"
 #include "content/public/test/browser_task_environment.h"
+#include "content/public/test/test_renderer_host.h"
 
 namespace shaar {
 namespace {
@@ -102,6 +106,64 @@ TEST(ShaarDownloadsHandlerTest, RejectsMalformedArgumentsAndUnknownOperation) {
   EXPECT_FALSE(downloads.Handle(static_cast<shaar_operation>(999),
                                 R"({"schemaVersion":1})", &payload, &error));
   EXPECT_EQ(error, "SHAAR_UNSUPPORTED_CAPABILITY");
+}
+
+TEST(ShaarPrivateDownloadsTest, TellsOnlyHowManyRun) {
+  NiceMock<content::MockDownloadManager> manager;
+  std::string payload;
+  std::string error;
+  const std::string list = R"({"schemaVersion":1})";
+
+  EXPECT_TRUE(Downloads::HandlePrivate(nullptr, SHAAR_OP_DOWNLOAD_LIST, list,
+                                       &payload, &error));
+  EXPECT_EQ(payload, R"({"running":0,"schemaVersion":1})");
+  ON_CALL(manager, BlockingShutdownCount()).WillByDefault(Return(2));
+  EXPECT_CALL(manager, GetAllDownloads).Times(0);
+  EXPECT_TRUE(Downloads::HandlePrivate(&manager, SHAAR_OP_DOWNLOAD_LIST, list,
+                                       &payload, &error));
+  EXPECT_EQ(payload, R"({"running":2,"schemaVersion":1})");
+}
+
+TEST(ShaarPrivateDownloadsTest, CancelsAllThatRun) {
+  NiceMock<content::MockDownloadManager> manager;
+  NiceMock<download::MockDownloadItem> running;
+  NiceMock<download::MockDownloadItem> paused;
+  NiceMock<download::MockDownloadItem> finished;
+  SetRecordDefaults(running, download::DownloadItem::IN_PROGRESS);
+  SetRecordDefaults(paused, download::DownloadItem::IN_PROGRESS);
+  ON_CALL(paused, IsPaused()).WillByDefault(Return(true));
+  SetRecordDefaults(finished, download::DownloadItem::COMPLETE);
+  ON_CALL(manager, GetAllDownloads)
+      .WillByDefault([&](content::DownloadManager::DownloadVector* items) {
+        *items = {&running, &paused, &finished};
+      });
+  EXPECT_CALL(running, Cancel(true));
+  EXPECT_CALL(paused, Cancel(true));
+  EXPECT_CALL(finished, Cancel).Times(0);
+  std::string payload;
+  std::string error;
+  EXPECT_TRUE(Downloads::HandlePrivate(
+      &manager, SHAAR_OP_DOWNLOAD_CONTROL,
+      R"({"schemaVersion":1,"action":"cancelAll"})", &payload, &error));
+  EXPECT_EQ(payload, Downloads::ControlReply());
+}
+
+TEST(ShaarPrivateDownloadsTest, RefusesEverythingElse) {
+  const std::pair<shaar_operation, const char*> requests[] = {
+      {SHAAR_OP_DOWNLOAD_DIRECTORY, R"({"schemaVersion":1,"action":"get"})"},
+      {SHAAR_OP_DOWNLOAD_LIST, R"({"schemaVersion":1,"names":true})"},
+      {SHAAR_OP_DOWNLOAD_CONTROL,
+       R"({"schemaVersion":1,"action":"cancel","downloadId":"guid-1"})"},
+      {SHAAR_OP_DOWNLOAD_CONTROL, R"({"schemaVersion":1,"action":"cancel"})"},
+  };
+  for (const auto& [operation, arguments] : requests) {
+    std::string payload;
+    std::string error;
+    EXPECT_FALSE(Downloads::HandlePrivate(nullptr, operation, arguments,
+                                          &payload, &error));
+    EXPECT_EQ(error, "SHAAR_PRIVATE_DISALLOWED");
+    EXPECT_EQ(payload, "");
+  }
 }
 
 TEST(ShaarDownloadsControlTest, EnforcesResumeAndRemoveStateConstraints) {
@@ -199,6 +261,90 @@ TEST(ShaarDownloadsDirectoryTest, RejectsMissingPromptPreferences) {
   EXPECT_FALSE(Downloads::SuppressDownloadSavePrompt(nullptr, &error));
   EXPECT_EQ(error, "SHAAR_NOT_READY");
   EXPECT_FALSE(Downloads::SuppressDownloadSavePrompt(nullptr, nullptr));
+}
+
+// A download, the page it came from, and the app's tab that shows the page.
+class ShaarDownloadsTabTest : public content::RenderViewHostTestHarness {
+ protected:
+  void SetUp() override {
+    content::RenderViewHostTestHarness::SetUp();
+    SetRecordDefaults(*item_, download::DownloadItem::IN_PROGRESS);
+    windows_tabs::Registry().BindTab(engine_, window_, tab_, "tab-a", browser_,
+                                     web_contents());
+  }
+
+  void TearDown() override {
+    CloseTab();
+    item_.reset();
+    content::RenderViewHostTestHarness::TearDown();
+  }
+
+  void CloseTab() {
+    windows_tabs::Registry().UnbindTab(engine_, window_, tab_);
+  }
+
+  void StartFrom(content::WebContents* contents) {
+    content::DownloadItemUtils::AttachInfoForTesting(
+        item_.get(), browser_context(), contents);
+  }
+
+  std::string TabOfRecord() {
+    const base::DictValue record = Downloads::Record(*item_, false);
+    const std::string* tab = record.FindString("tabId");
+    EXPECT_TRUE(tab);
+    return tab ? *tab : "missing";
+  }
+
+  std::unique_ptr<NiceMock<download::MockDownloadItem>> item_ =
+      std::make_unique<NiceMock<download::MockDownloadItem>>();
+
+ private:
+  shaar_engine* const engine_ = reinterpret_cast<shaar_engine*>(1);
+  shaar_window* const window_ = reinterpret_cast<shaar_window*>(2);
+  shaar_tab* const tab_ = reinterpret_cast<shaar_tab*>(3);
+  Browser* const browser_ = reinterpret_cast<Browser*>(4);
+};
+
+TEST_F(ShaarDownloadsTabTest, NamesTheTabItCameFrom) {
+  StartFrom(web_contents());
+  Downloads::RememberTab(item_.get());
+  EXPECT_EQ(TabOfRecord(), "tab-a");
+}
+
+TEST_F(ShaarDownloadsTabTest, KeepsTheTabAfterItIsClosed) {
+  StartFrom(web_contents());
+  Downloads::RememberTab(item_.get());
+  CloseTab();
+  DeleteContents();
+  Downloads::RememberTab(item_.get());
+  EXPECT_EQ(TabOfRecord(), "tab-a");
+}
+
+TEST_F(ShaarDownloadsTabTest, NamesTheTabAlsoWhenItShowsAnotherPage) {
+  NavigateAndCommit(GURL("https://first.test/"));
+  StartFrom(web_contents());
+  NavigateAndCommit(GURL("https://second.test/"));
+  Downloads::RememberTab(item_.get());
+  EXPECT_EQ(TabOfRecord(), "tab-a");
+}
+
+TEST_F(ShaarDownloadsTabTest, NamesNoTabWhenThereIsNone) {
+  StartFrom(nullptr);
+  Downloads::RememberTab(item_.get());
+  EXPECT_EQ(TabOfRecord(), "");
+}
+
+TEST_F(ShaarDownloadsTabTest, NamesNoTabWhenItWasClosedBeforeTheDownload) {
+  StartFrom(web_contents());
+  CloseTab();
+  Downloads::RememberTab(item_.get());
+  EXPECT_EQ(TabOfRecord(), "");
+}
+
+TEST_F(ShaarDownloadsTabTest, TellsWhetherAClickStartedIt) {
+  EXPECT_EQ(Downloads::Record(*item_, false).FindBool("userGesture"), false);
+  ON_CALL(*item_, HasUserGesture()).WillByDefault(Return(true));
+  EXPECT_EQ(Downloads::Record(*item_, false).FindBool("userGesture"), true);
 }
 
 }  // namespace

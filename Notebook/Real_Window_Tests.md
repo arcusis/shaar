@@ -23,7 +23,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `setup`: `setup_clicks`, `install_notice`, `start_inherited`, `ai_agents`
 - `calls`: `call_with_sharing`
 - `private_commands`: `private_settings`, `private_output`
-- `engine`: `page_menu`, `bluetooth_question`, `passkey_window`, `new_window_links`
+- `engine`: `page_menu`, `bluetooth_question`, `passkey_window`, `new_window_links`, `local_program`
 - `page_requests`: `tab_comes_forward`, `certificate_choice` (the second one makes a certificate and a keychain for the run and deletes the keychain afterwards)
 - `muted_tabs`: one scenario, because it waits until a tab goes to sleep
 - `agents`: `agent_pages`, `agent_tabs`, `agent_page_tools` (the last one takes about 15 minutes, because it waits until a recording ends; `agent_tabs` waits up to nine minutes for a tab to sleep)
@@ -142,6 +142,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `muted_tabs` | #4155 | A tab that the user muted must stay silent after another page, Restart Page, a move to another window and sleep. Through engine 71 it is heard again after a page of another site and after sleep, and the player offers Mute again. Not measured yet: Restart Page and the move. macOS is asked which programs send sound, so nobody has to listen. Pointing at Mute in the player opens the volume below it, and the button moves 20 points up, away from the pointer. The test follows it and keeps both places. |
 | `call_with_sharing` | – | A page that changes its address during a call, or asks some seconds after the click, is refused. Needs the next engine. The buttons of the picker of macOS are not in the accessibility tree: the test chooses a window by a click on it, and "Share Entire Screen" by its place, after a look at its colour. The log of macOS (`tccd`) shows whether the app asked for access to the screen; a missing question shows nothing, because macOS asks only once. |
 | `many_tabs` | #4174, #4249 | When an open tab moves to a second window, the page in front of the first window goes away, also when the second window closes. With 3,000 tabs in 30 Spaces another tab comes after 4 to 10 seconds and the next Space after 9 to 18. After Command-T the address field can still be empty two seconds after the typing; Return then opens no new page, and that time is missing. A kill while pages load without a pause loses about 14 seconds. |
+| `local_program` | #4146 | Not measured yet with the questions. It needs an engine that asks them (ABI 1.31). Older builds ask nothing, and the page gets no answer. |
 | `departures`, `space_that_closes`, `pip_return_cases`, `floating_video_cases` | #4039 | After some returns the floating video stays open. This is rare. The video floats behind a sheet and when only Finder is active, and does not float for a mini window. |
 | `video_space_order` | #4111 | The floating video is never drawn on another app's fullscreen Space. When that Space exists before the video opens, the controls are missing too. |
 | `loop_restart` | #4135 | On another Space the floating video is never drawn (#4111). No video opened in 5 of 80 rounds. The candidate with engine 70 failed in 2 of 80. |

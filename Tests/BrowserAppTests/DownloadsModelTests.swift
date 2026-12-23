@@ -74,6 +74,20 @@ struct DownloadsModelTests {
     #expect(item.startTime == 1_764_800_000.0)
   }
 
+  @Test func readsARecordWithFieldsItDoesNotKnow() throws {
+    let profileID = UUID()
+    let model = DownloadsModel()
+    let record = try json([
+      "id": "8ce51349-a188-4bad-bd1c-011b48e48ca6", "filename": "archive.zip",
+      "path": "/tmp/archive.zip", "url": "https://example.test/archive.zip",
+      "state": "downloading", "paused": false, "dangerous": false, "offTheRecord": false,
+      "received": 10.0, "total": 20.0, "startTime": 1.0,
+      "tabId": "1f0e7a2c-5d3b-4c55-9a51-0a5f4f1f7a10", "userGesture": true,
+    ])
+    model.changed(record, profileID: profileID)
+    #expect(model.items(in: profileID).map(\.filename) == ["archive.zip"])
+  }
+
   private func json(_ value: [String: Any]) throws -> [String: Any] {
     let data = try JSONSerialization.data(withJSONObject: value)
     return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])

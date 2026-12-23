@@ -39,9 +39,14 @@ struct PrivateInspectorPage: View {
   var body: some View {
     let isLive = session.liveTabs.contains(tabID)
     InspectorPageLayout(
-      model: session.store?.isHTMLFullscreen == true ? nil : session.inspectors[tabID],
+      model: session.store?.htmlFullscreenFillsWindow == true ? nil : session.inspectors[tabID],
       page: {
         PrivateBrowserPage(session: session, tabID: tabID, isLive: isLive, inSplit: inSplit)
+          .overlay {
+            if let store = session.store, store.pageWindowTabID == tabID {
+              PageInFullscreenPlaceholder(exit: store.exitHTMLFullscreen)
+            }
+          }
       }
     )
   }

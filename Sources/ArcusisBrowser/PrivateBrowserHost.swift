@@ -16,23 +16,31 @@ final class PrivateBrowserHost {
     let store: BrowserStore
     let page: PrivatePageSession
     let window: NSWindow
-    let htmlFullscreen: HTMLFullscreenPresentation
+    let pageWindows: FullscreenPageWindows
+    let htmlFullscreen: any HTMLFullscreenPresenting
     let hosting: NSHostingView<BrowserWindow?>
   }
 
   private let runtime: ARCChromiumRuntime
   private let keyWindow: () -> NSWindow?
   private let toggleFullScreen: (NSWindow) -> Void
+  private let bringForward: (NSWindow) -> Void
+  private let floatingWindowIsInUse: () -> Bool
+  private let isUpdateRelaunchPending: () -> Bool
   private let sourceProfileID: () -> String?
   private let presentsWindows: Bool
   private let preferences: BrowserPreferencesStore
+  private let fullscreen: (FullscreenPageWindows) -> any HTMLFullscreenPresenting
   private let profileIsDownloading: (UUID) -> Bool
   private let showSettings: () -> Void
   private let reportError: (Error) -> Void
+  /// How long the windows of a deleted profile may take to close.
+  var deletionPatience: Duration = .seconds(5)
+  let downloadQuestion: PrivateDownloadQuestion
   private var owners: [String: Owner] = [:]
   private var contextsBySource: [String: String] = [:]
   private var windowsByContext: [String: Set<String>] = [:]
-  private var pendingWindowRequests: [String: [(String, String)]] = [:]
+  private var pendingWindowRequests: [String: [(window: String, tab: String, url: URL?)]] = [:]
   private var contextsAwaitingRelease: Set<String> = []
   private var contextReleaseAttempts: [String: Int] = [:]
   private var contextReleaseRetryTask: Task<Void, Never>?
@@ -42,17 +50,29 @@ final class PrivateBrowserHost {
     runtime: ARCChromiumRuntime, presentsWindows: Bool = true,
     keyWindow: @escaping () -> NSWindow? = { NSApp?.keyWindow ?? NSApp?.mainWindow },
     toggleFullScreen: @escaping (NSWindow) -> Void = { $0.toggleFullScreen(nil) },
+    bringForward: @escaping (NSWindow) -> Void = { $0.bringForward() },
+    floatingWindowIsInUse: @escaping () -> Bool = { FloatingPageWindows.isInUse() },
+    isUpdateRelaunchPending: @escaping () -> Bool = { false },
     preferences: BrowserPreferencesStore = BrowserPreferencesStore(),
+    fullscreen: @escaping (FullscreenPageWindows) -> any HTMLFullscreenPresenting = { _ in
+      HTMLFullscreenPresentation()
+    },
     profileIsDownloading: @escaping (UUID) -> Bool = { _ in false },
     showSettings: @escaping () -> Void = {},
     reportError: @escaping (Error) -> Void = { NSApp.presentError($0) },
+    downloadQuestion: PrivateDownloadQuestion? = nil,
     sourceProfileID: @escaping () -> String?
   ) {
     self.runtime = runtime
+    self.downloadQuestion = downloadQuestion ?? PrivateDownloadQuestion(runtime: runtime)
     self.presentsWindows = presentsWindows
     self.keyWindow = keyWindow
     self.toggleFullScreen = toggleFullScreen
+    self.bringForward = bringForward
+    self.floatingWindowIsInUse = floatingWindowIsInUse
+    self.isUpdateRelaunchPending = isUpdateRelaunchPending
     self.preferences = preferences
+    self.fullscreen = fullscreen
     self.profileIsDownloading = profileIsDownloading
     self.showSettings = showSettings
     self.reportError = reportError
@@ -67,31 +87,35 @@ final class PrivateBrowserHost {
   var activeOwner: Owner? {
     var window = keyWindow()
     while let parent = window?.sheetParent { window = parent }
-    return owners.values.first { $0.window === window }
+    return owners.values.first {
+      $0.window === window || (window != nil && $0.htmlFullscreen.pageWindow === window)
+    }
   }
   var hasActiveWindow: Bool { activeOwner != nil }
   var ownedWindows: [Owner] { Array(owners.values) }
   var windowCount: Int { owners.count }
 
+  /// Closes the windows of a profile that is being deleted. Neither a question nor a page that
+  /// hangs holds them.
   func closeWindows(sourceProfileID: String) async throws {
-    let matchingOwners = owners.values.filter { $0.sourceProfileID == sourceProfileID }
-    for owner in matchingOwners {
-      try await withCheckedThrowingContinuation { continuation in
-        runtime.closePrivateWindowID(owner.windowID, contextID: owner.contextID) { success in
-          if success {
-            continuation.resume()
-          } else {
-            continuation.resume(
-              throwing: CocoaError(
-                .fileWriteUnknown,
-                userInfo: [
-                  NSLocalizedDescriptionKey: "A private window could not be closed."
-                ]))
-          }
-        }
-      }
+    let ending = owners.values.filter { $0.sourceProfileID == sourceProfileID }
+    for owner in ending {
+      owner.page.leaveWithoutAsking()
+      endWindow(owner)
+    }
+    let end = ContinuousClock.now + deletionPatience
+    while ending.contains(where: isOpen), ContinuousClock.now < end {
+      try await Task.sleep(for: .milliseconds(25))
+    }
+    for owner in ending where isOpen(owner) { owner.window.close() }
+    guard !ending.contains(where: isOpen) else {
+      throw CocoaError(
+        .fileWriteUnknown,
+        userInfo: [NSLocalizedDescriptionKey: "A private window could not be closed."])
     }
   }
+
+  private func isOpen(_ owner: Owner) -> Bool { owners[owner.windowID] != nil }
 
   func installCallbacks() {
     runtime.onPrivateNavigationFailed = { [weak self] context, window, tab, message in
@@ -108,6 +132,21 @@ final class PrivateBrowserHost {
       owner.page.tabChanged(
         id, url: url, title: title, loading: loading,
         back: back, forward: forward)
+    }
+    runtime.onPrivateTabOpened = { [weak self] context, window, tab, url, opener, foreground in
+      guard let owner = self?.owner(context: context, window: window),
+        let id = UUID(uuidString: tab)
+      else { return false }
+      return owner.page.tabOpened(
+        id, url: url, openerID: opener.flatMap(UUID.init(uuidString:)), foreground: foreground)
+    }
+    runtime.onPrivateTabActivationRequest = { [weak self] context, window, tab in
+      guard let self, let owner = self.owner(context: context, window: window),
+        let id = UUID(uuidString: tab), owner.page.showRequestedTab(id), self.presentsWindows,
+        // A page can ask for its tab too. That must not take the user away from another window.
+        self.floatingWindowIsInUse()
+      else { return }
+      self.bringForward(owner.window)
     }
     runtime.onPrivateDocumentCommitted = { [weak self] context, window, tab, sameDocument in
       guard let owner = self?.owner(context: context, window: window),
@@ -171,6 +210,12 @@ final class PrivateBrowserHost {
       }
       owner.page.receivePrintRequest(request, tabID: tab)
     }
+    runtime.onPrivateLeaveQuestion = { [weak self] context, window, tab, request in
+      self?.receiveLeaveQuestion(request, context: context, window: window, tab: tab)
+    }
+    runtime.onPrivateLeaveQuestionDismissed = { [weak self] context, window, id in
+      self?.owner(context: context, window: window)?.store.dismissJavaScriptDialog(id)
+    }
     runtime.onPrivateWindowClosed = { [weak self] context, window in
       self?.windowClosed(context: context, window: window)
     }
@@ -179,6 +224,27 @@ final class PrivateBrowserHost {
   private func owner(context: String, window: String) -> Owner? {
     guard let owner = owners[window], owner.contextID == context else { return nil }
     return owner
+  }
+
+  func quitCancelled() {
+    for owner in owners.values { owner.page.quitCancelled() }
+  }
+
+  private func receiveLeaveQuestion(
+    _ request: [String: Any], context: String, window: String, tab: String
+  ) {
+    downloadQuestion.hide(window: window)
+    guard let owner = owner(context: context, window: window),
+      owner.page.receiveLeaveQuestion(
+        request, tabID: tab,
+        isUpdateRelaunch: runtime.isQuitting && isUpdateRelaunchPending())
+    else {
+      if let id = request["id"] as? String {
+        runtime.resolveJavaScriptDialogRequestID(id, accepted: false, input: nil)
+      }
+      return
+    }
+    if runtime.isQuitting, presentsWindows { bringForward(owner.window) }
   }
 
   func openDevToolsRequestedURL(_ request: DevToolsOpenURLRequest) {
@@ -204,6 +270,8 @@ final class PrivateBrowserHost {
     contextReleaseRetryTask = nil
     runtime.onPrivateNavigationFailed = nil
     runtime.onPrivateTabChanged = nil
+    runtime.onPrivateTabOpened = nil
+    runtime.onPrivateTabActivationRequest = nil
     runtime.onPrivateDocumentCommitted = nil
     runtime.onPrivateTabSelected = nil
     runtime.onPrivateFindResult = nil
@@ -212,6 +280,8 @@ final class PrivateBrowserHost {
     runtime.onPrivateTabLifecycle = nil
     runtime.onPrivateMediaAccess = nil
     runtime.onPrivatePrintRequest = nil
+    runtime.onPrivateLeaveQuestion = nil
+    runtime.onPrivateLeaveQuestionDismissed = nil
     runtime.onPrivateWindowClosed = nil
     for owner in owners.values { retire(owner) }
     owners.removeAll()
@@ -235,6 +305,7 @@ final class PrivateBrowserHost {
 
   private func retire(_ owner: Owner) {
     owner.htmlFullscreen.detach()
+    owner.pageWindows.stop()
     owner.store.onHTMLFullscreenChanged = nil
     owner.page.retireInspectors()
     owner.window.endEditing(for: nil)
@@ -250,8 +321,9 @@ final class PrivateBrowserHost {
     owner.store.privatePage = nil
   }
 
-  func openWindow() throws {
-    guard !isDetached, !runtime.isQuitting, let source = sourceProfileID() else {
+  /// Opens a private window for `profile`, or for the profile in front, on `url` or a blank page.
+  func openWindow(from profile: String? = nil, showing url: URL? = nil) throws {
+    guard !isDetached, !runtime.isQuitting, let source = profile ?? sourceProfileID() else {
       throw WorkspaceError.invalidState
     }
     retryPendingContextReleases()
@@ -260,15 +332,15 @@ final class PrivateBrowserHost {
     let tabID = UUID().uuidString.uppercased()
     if let context = contextsBySource[source] {
       if pendingWindowRequests[context] != nil {
-        pendingWindowRequests[context, default: []].append((windowID, tabID))
+        pendingWindowRequests[context, default: []].append((windowID, tabID, url))
       } else {
-        createWindow(context: context, source: source, window: windowID, tab: tabID)
+        createWindow(context: context, source: source, window: windowID, tab: tabID, url: url)
       }
       return
     }
     contextsBySource[source] = contextID
     windowsByContext[contextID] = []
-    pendingWindowRequests[contextID] = [(windowID, tabID)]
+    pendingWindowRequests[contextID] = [(windowID, tabID, url)]
     let runtime = self.runtime
     runtime.createPrivateContextID(contextID, sourceProfileID: source) {
       [weak self, runtime] success, error in
@@ -324,9 +396,11 @@ final class PrivateBrowserHost {
         return
       }
       let requests = self.pendingWindowRequests[contextID] ?? []
-      for (index, (window, tab)) in requests.enumerated() {
+      for (index, request) in requests.enumerated() {
         self.pendingWindowRequests[contextID] = Array(requests.dropFirst(index + 1))
-        self.createWindow(context: contextID, source: source, window: window, tab: tab)
+        self.createWindow(
+          context: contextID, source: source, window: request.window, tab: request.tab,
+          url: request.url)
       }
       self.pendingWindowRequests.removeValue(forKey: contextID)
     }
@@ -396,6 +470,11 @@ final class PrivateBrowserHost {
   func perform(_ command: BrowserMenuCommand) {
     guard let owner = activeOwner, canPerform(command) else { return }
     let store = owner.store
+    if owner.htmlFullscreen.endsFullscreen(
+      of: store, for: command, thenRun: { [weak self] in self?.perform(command) })
+    {
+      return
+    }
     switch command {
     case .back:
       if let id = store.session.selectedPage?.tab.id { owner.page.goBack(id) }
@@ -503,7 +582,9 @@ final class PrivateBrowserHost {
         userInfo: [NSLocalizedDescriptionKey: message]))
   }
 
-  private func createWindow(context: String, source: String, window: String, tab: String) {
+  private func createWindow(
+    context: String, source: String, window: String, tab: String, url: URL?
+  ) {
     guard !runtime.isQuitting, let sourceID = UUID(uuidString: source),
       let firstTabID = UUID(uuidString: tab),
       let session = try? BrowserSession.privateWindow(
@@ -548,25 +629,36 @@ final class PrivateBrowserHost {
     hosting.frame = container.bounds
     hosting.autoresizingMask = [.width, .height]
     container.addSubview(hosting)
+    let pageWindows = FullscreenPageWindows(store: store, page: page)
     let owner = Owner(
       contextID: context, sourceProfileID: source, windowID: window,
       store: store, page: page, window: nativeWindow,
-      htmlFullscreen: HTMLFullscreenPresentation(),
+      pageWindows: pageWindows, htmlFullscreen: fullscreen(pageWindows),
       hosting: hosting)
     owners[window] = owner
     windowsByContext[context, default: []].insert(window)
+    page.onLastPageCloses = { [weak self] close in
+      guard let self, let owner = self.owners[window] else { return }
+      self.whenDownloadsMayEnd(with: owner, close)
+    }
+    // A page that closes itself is gone, and its downloads with it. There is nothing left to ask.
     page.onEmpty = { [weak self] in
       guard let self, let owner = self.owners[window] else { return }
-      self.closeWindow(owner)
+      self.endWindow(owner)
     }
     store.launcherActions = LauncherActions(
       available: { [weak self] in self?.launcherCommands(window: window) ?? [] },
       run: { [weak self] name in self?.performLauncherCommand(name, window: window) })
     if presentsWindows {
       owner.htmlFullscreen.attach(to: nativeWindow)
+      owner.htmlFullscreen.onCloseRequest = { [weak self] in
+        guard let self, let owner = self.owners[window] else { return }
+        self.closeWindow(owner)
+      }
       store.bindHTMLFullscreen(owner.htmlFullscreen)
       nativeWindow.makeKeyAndOrderFront(nil)
     }
+    if let url { _ = page.navigate(firstTabID, to: url) }
   }
 
   private func launcherCommands(window: String) -> [LauncherCommand] {
@@ -585,8 +677,41 @@ final class PrivateBrowserHost {
     if activeOwner?.windowID == window { perform(command) }
   }
 
+  /// Asks about running downloads before any page ends.
   private func closeWindow(_ owner: Owner) {
-    runtime.closePrivateWindowID(owner.windowID, contextID: owner.contextID) { _ in }
+    whenDownloadsMayEnd(with: owner) { [weak self] in self?.endWindow(owner) }
+  }
+
+  private func whenDownloadsMayEnd(with owner: Owner, _ close: @escaping () -> Void) {
+    guard owner.page.windowClose.close == nil, !runtime.isQuitting, isLastOfItsContext(owner)
+    else { return close() }
+    // Not on the window of a page in fullscreen, which can go away under the question.
+    downloadQuestion.whenDownloadsMayEnd(
+      context: owner.contextID, window: owner.windowID, in: owner.window
+    ) { [weak self] in
+      if self?.isOpen(owner) == true { close() }
+    }
+  }
+
+  /// The downloads go on in another private window of the profile, but not in one that closes too.
+  private func isLastOfItsContext(_ owner: Owner) -> Bool {
+    !owners.values.contains {
+      $0.contextID == owner.contextID && $0.windowID != owner.windowID
+        && $0.page.windowClose.close == nil
+    }
+  }
+
+  private func endWindow(_ owner: Owner) {
+    owner.page.closeWindow { [weak self, runtime, page = owner.page] in
+      // Another window that closes too can still stay, and then it keeps the downloads.
+      if self?.windowsByContext[owner.contextID] == [owner.windowID] {
+        runtime.cancelDownloads(inPrivateContextID: owner.contextID)
+      }
+      runtime.closePrivateWindowID(owner.windowID, contextID: owner.contextID) { closed in
+        if !closed { page.keepWindow() }
+      }
+      return true
+    }
   }
 
   private func releaseEmptyContext(_ context: String, source: String) {
@@ -602,6 +727,7 @@ final class PrivateBrowserHost {
   private func windowClosed(context: String, window: String) {
     guard let owner = owner(context: context, window: window) else { return }
     owners.removeValue(forKey: window)
+    downloadQuestion.withdraw(window: window)
     retire(owner)
     windowsByContext[context]?.remove(window)
     if windowsByContext[context]?.isEmpty == true {

@@ -258,12 +258,7 @@ extension BrowserEngine {
   func showRequestedTab(_ identity: String) {
     guard let id = ownedLiveTab(identity), let store else { return }
     store.selectPage(id)
-    // Offscreen windows, such as verification hosts, are never ordered on screen.
-    guard let window = runtime.window(forID: windowID), window.isVisible || window.isMiniaturized
-    else { return }
-    if window.isMiniaturized { window.deminiaturize(nil) }
-    NSApp.activate()
-    window.makeKeyAndOrderFront(nil)
+    runtime.window(forID: windowID)?.bringForward()
   }
 
   /// A new page starts with its handler registered; withhold it when the site is turned off.
@@ -326,5 +321,15 @@ extension AutoPictureInPicture.Engine {
       },
       exit: { runtime.exitPictureInPicture(inTabID: $0.uuidString) },
       handlesAutomatically: { runtime.engineHandlesAutoPictureInPicture(forTabID: $0.uuidString) })
+  }
+}
+
+extension NSWindow {
+  /// Offscreen windows, such as verification hosts, are never ordered on screen.
+  func bringForward(activateApp: () -> Void = { NSApp.activate() }) {
+    guard isVisible || isMiniaturized else { return }
+    if isMiniaturized { deminiaturize(nil) }
+    activateApp()
+    makeKeyAndOrderFront(nil)
   }
 }

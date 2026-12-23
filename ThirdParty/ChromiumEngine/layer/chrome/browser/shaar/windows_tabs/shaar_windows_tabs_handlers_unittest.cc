@@ -995,7 +995,7 @@ TEST(ShaarWindowsTabsHandlersTest, AppWithoutBoundedCallbackStillGetsRequests) {
   EXPECT_EQ(seen.legacy_calls, 1);
 }
 
-TEST(ShaarWindowsTabsHandlersTest, OlderConfigLeavesBoundedCallbackUnset) {
+TEST(ShaarWindowsTabsHandlersTest, OlderConfigLeavesLaterFieldsUnset) {
   static constexpr char kDataRoot[] = ".";
   shaar_config config = {};
   config.size = offsetof(shaar_config, on_bounded_window_request);
@@ -1004,6 +1004,7 @@ TEST(ShaarWindowsTabsHandlersTest, OlderConfigLeavesBoundedCallbackUnset) {
   config.on_event = [](void*, const shaar_event*) {};
   config.on_window_request = SeeLegacyRequest;
   config.on_bounded_window_request = SeeBoundedRequest;
+  config.use_system_capture_picker = 1;
   for (const bool covers_field : {false, true}) {
     if (covers_field)
       config.size = sizeof(config);
@@ -1012,6 +1013,7 @@ TEST(ShaarWindowsTabsHandlersTest, OlderConfigLeavesBoundedCallbackUnset) {
     ASSERT_EQ(shaar_engine_create(&config, &engine, &error), SHAAR_OK);
     EXPECT_EQ(engine->on_window_request, SeeLegacyRequest);
     EXPECT_EQ(engine->on_bounded_window_request != nullptr, covers_field);
+    EXPECT_EQ(engine->use_system_capture_picker, covers_field);
     shaar_engine_release(engine);
   }
 }
@@ -1071,6 +1073,85 @@ TEST(ShaarWindowsTabsHandlersTest,
   EXPECT_EQ(DecideEngineCreatedTabAction(SHAAR_WINDOW_REGULAR, web_url, GURL(),
                                          true, false, true),
             TabAdoptionAction::kAdoptBackground);
+}
+
+TEST(ShaarWindowsTabsHandlersTest, PrivateNavigationOpensTabsInItsOwnWindow) {
+  const GURL page("https://example.test/page");
+  for (const auto disposition :
+       {WindowOpenDisposition::NEW_WINDOW, WindowOpenDisposition::NEW_POPUP,
+        WindowOpenDisposition::OFF_THE_RECORD}) {
+    for (const GURL& url :
+         {page, GURL("http://example.test/"), GURL("about:blank"), GURL(),
+          GURL("blob:https://example.test/3f0c")}) {
+      EXPECT_EQ(DecidePrivateNavigation(true, url, disposition),
+                WindowOpenDisposition::NEW_FOREGROUND_TAB)
+          << url;
+    }
+    for (const GURL& url :
+         {GURL("file:///tmp/page.html"), GURL("data:text/html,page"),
+          GURL("chrome://version/")}) {
+      EXPECT_EQ(DecidePrivateNavigation(true, url, disposition),
+                WindowOpenDisposition::IGNORE_ACTION)
+          << url;
+    }
+  }
+  // Requests that stay in the window keep their disposition.
+  for (const auto disposition :
+       {WindowOpenDisposition::CURRENT_TAB,
+        WindowOpenDisposition::NEW_FOREGROUND_TAB,
+        WindowOpenDisposition::NEW_BACKGROUND_TAB,
+        WindowOpenDisposition::NEW_PICTURE_IN_PICTURE}) {
+    EXPECT_EQ(DecidePrivateNavigation(true, page, disposition), disposition);
+  }
+}
+
+TEST(ShaarWindowsTabsHandlersTest, PrivateNavigationSkipsPagesWithoutAPrivateVersion) {
+  for (const auto disposition :
+       {WindowOpenDisposition::CURRENT_TAB,
+        WindowOpenDisposition::NEW_FOREGROUND_TAB,
+        WindowOpenDisposition::NEW_BACKGROUND_TAB,
+        WindowOpenDisposition::NEW_WINDOW}) {
+    for (const GURL& url :
+         {GURL("chrome://settings/"), GURL("chrome://history/"),
+          GURL("chrome://extensions/")}) {
+      EXPECT_EQ(DecidePrivateNavigation(true, url, disposition),
+                WindowOpenDisposition::IGNORE_ACTION)
+          << url;
+    }
+  }
+}
+
+TEST(ShaarWindowsTabsHandlersTest, ClosingPrivateWindowOpensNoPage) {
+  const GURL page("https://example.test/page");
+  for (const auto disposition :
+       {WindowOpenDisposition::NEW_FOREGROUND_TAB,
+        WindowOpenDisposition::NEW_BACKGROUND_TAB,
+        WindowOpenDisposition::NEW_WINDOW, WindowOpenDisposition::NEW_POPUP,
+        WindowOpenDisposition::OFF_THE_RECORD}) {
+    EXPECT_EQ(DecidePrivateNavigation(false, page, disposition),
+              WindowOpenDisposition::IGNORE_ACTION);
+  }
+  EXPECT_EQ(DecidePrivateNavigation(false, page,
+                                    WindowOpenDisposition::CURRENT_TAB),
+            WindowOpenDisposition::CURRENT_TAB);
+}
+
+TEST(ShaarWindowsTabsHandlersTest, NavigationOutsidePrivateWindowsIsUnchanged) {
+  for (const auto disposition :
+       {WindowOpenDisposition::NEW_WINDOW, WindowOpenDisposition::NEW_POPUP,
+        WindowOpenDisposition::OFF_THE_RECORD}) {
+    EXPECT_EQ(DispositionForNavigation(nullptr, GURL("chrome://settings/"),
+                                       disposition),
+              disposition);
+  }
+}
+
+TEST(ShaarWindowsTabsHandlersTest, PrivateTabAsksForEveryFloatingWindow) {
+  EXPECT_TRUE(AsksForPictureInPictureOpener(/*is_private=*/true,
+                                            /*has_floating_document=*/false));
+  EXPECT_TRUE(AsksForPictureInPictureOpener(true, true));
+  EXPECT_TRUE(AsksForPictureInPictureOpener(false, true));
+  EXPECT_FALSE(AsksForPictureInPictureOpener(false, false));
 }
 
 TEST(ShaarWindowsTabsHandlersTest, PrivateWindowClosesFileAndDataURLs) {

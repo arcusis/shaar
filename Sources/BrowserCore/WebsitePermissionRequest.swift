@@ -9,6 +9,8 @@ import Foundation
 public enum WebsitePermissionKind: String, Sendable, CaseIterable {
   case camera, microphone, location, notifications, clipboard, midi
   case multipleDownloads, windowManagement, localFonts, storageAccess, protocolHandler
+  /// Programs that answer on this Mac, and devices on the local network.
+  case loopbackNetwork, localNetwork
 
   /// Whether allowing this permission applies only to the current visit in a regular window.
   /// All forwarded permissions are remembered per profile when allowed; private windows still

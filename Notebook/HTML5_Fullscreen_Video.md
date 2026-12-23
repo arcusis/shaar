@@ -47,10 +47,10 @@ When several displays share one macOS Space (`NSScreen.screensHaveSeparateSpaces
 - `HTMLFullscreenWindowStateTests`, `HTMLFullscreenWindowControllerTests`, `HTMLFullscreenWindowHostTests` and `ChromiumPageLendingTests` cover the page's own window: decisions, windows and delegate calls, commands, and who owns the view.
 - `HTMLFullscreenTests` covers chrome restore, selection changes during restore, split view and active-tab tracking.
 - `HTMLFullscreenTests` also repeats the window reports measured during a real transition: no picture-in-picture opens, however long the window stays covered after the transition, a later departure does open it, and the native exit after leaving a fullscreen video keeps it open.
-- `scripts/test-fullscreen.py` (runner `fullscreen`, see [[Engine_Test_Strategy]]) launches the hidden verification bundle four times against loopback pages. It runs in the engine shards when a fullscreen, picture-in-picture or shared engine path changes, and uploads its receipt.
+- `scripts/test-fullscreen.py` (runner `fullscreen`, see [[Engine_Test_Strategy]]) launches the hidden verification bundle five times against loopback pages. It runs in the engine shards when a fullscreen, picture-in-picture or shared engine path changes, and uploads its receipt.
 - The `fullscreen` and `public_sites` scenarios of [[Real_Window_Tests]] run the shipping app in a visible window, where macOS reports the real sequence. Hidden launches passed while visible ones still failed (#3955), so a change here needs a real-window run.
 
-### The four launches
+### The five launches
 
 `dom` runs `FullscreenProbe`: a nested player and video that each enter DOM fullscreen and exit through the site, a host exit while the page's exit method is blocked and elements are stacked, one browser entry and exit per session, and equal renderer and browser fullscreen state at every step. It confirms that no native transition, visible window or host frame change happens in the hidden window.
 
@@ -65,6 +65,8 @@ Against the code before `WindowPresence`, all six cases lose fullscreen, in thre
 `window` repeats `transition` with the page in its own window (#4094). While that window is fullscreen, the browser window is on another Space. Each case must also show that the page keeps its document, is visible in its window and returns, and that the browser window neither enters fullscreen nor changes its frame. Then each player turns to the browser window, which macOS draws 400 ms after the change of Space: the page comes back, keeps its document and opens no picture-in-picture. It needs an engine with ABI 1.30.
 
 `mini` is the same as `window`, from a Mini window.
+
+`private` moves the page of a private window. The engine lets no test act as the user in a private page, so the app starts this fullscreen and the page never asks for it: the page's own request, playback and commands from the keyboard need a real window. Shown is that the engine's view goes to the other window with its document, stays there while it is covered and after the turn to the browser window, and returns. Closing the private window meanwhile closes the page's window and releases the private context.
 
 ### Before the separate window can be on by default
 

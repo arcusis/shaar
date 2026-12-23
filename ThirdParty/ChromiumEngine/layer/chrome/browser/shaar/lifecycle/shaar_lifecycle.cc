@@ -243,7 +243,7 @@ namespace shaar::lifecycle {
 
 std::vector<std::string> ChromeMainArguments(
     const std::string& executable_path, const std::string& data_root,
-    const std::string& locale, bool testing) {
+    const std::string& locale, bool testing, bool use_system_capture_picker) {
   std::vector<std::string> arguments = {
       executable_path, "--user-data-dir=" + data_root, "--no-first-run",
       "--no-default-browser-check", "--no-startup-window",
@@ -256,7 +256,12 @@ std::vector<std::string> ChromeMainArguments(
   // Chromium's default Document Picture-in-Picture window is a Browser, and
   // Shaar keeps every Browser window hidden. The standalone host shows the same
   // floating window without one.
-  arguments.push_back("--enable-features=DocumentPipStandaloneWindow");
+  std::string features = "DocumentPipStandaloneWindow";
+  // The picker of macOS for shared windows and screens. It needs no Screen
+  // Recording permission, because the person chooses in a window of macOS.
+  if (use_system_capture_picker)
+    features += ",UseSCContentSharingPicker";
+  arguments.push_back("--enable-features=" + features);
   if (testing) {
     arguments.push_back("--use-mock-keychain");
     // Two fake cameras (and Chromium's two fake microphones) let media probes
@@ -418,7 +423,8 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_engine_run(
   std::vector<std::string> argument_storage =
       shaar::lifecycle::ChromeMainArguments(
           executable_path, engine->data_root, engine->locale,
-          testing && std::strcmp(testing, "1") == 0);
+          testing && std::strcmp(testing, "1") == 0,
+          engine->use_system_capture_picker);
   std::vector<const char*> argv;
   argv.reserve(argument_storage.size());
   for (const std::string& argument : argument_storage)

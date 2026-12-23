@@ -59,9 +59,7 @@ enum AgentGuide {
 
     ## When something is in the way
 
-    - An alert or a question of the page stops everything in its tab. Answer it with `shaar dialog`. \
-    That works only in the tab in front of its window. In a tab behind, the page gets a no at once \
-    and you are not told. If you need a yes, `tab select` first.
+    - An alert or a question of the page stops everything in its tab. Answer it with `shaar dialog`.
     - A long answer ends with an id. `shaar more <id>` gives the next part.
     - Parts of other sites inside a page are not in the snapshot. Take a screenshot and click a \
     point in it: `shaar click --tab T --point 120,300`.

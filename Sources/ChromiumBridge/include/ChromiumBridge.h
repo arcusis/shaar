@@ -90,6 +90,10 @@ typedef NS_ENUM(NSInteger, ARCPageRecordOperation) {
 FOUNDATION_EXPORT void ARCConfigureLocalization(NSURL *bundleURL, NSString *languageIdentifier);
 FOUNDATION_EXPORT NSString *ARCBridgeLocalizedString(NSString *message);
 
+/// Removes every environment variable whose name starts with SHAAR_. They all belong to tests, and
+/// the engine and its helper processes would inherit them. Release builds call this before the
+/// engine starts.
+FOUNDATION_EXPORT void ARCRemoveTestSettings(void);
 /// The plist or host asked for the mock keychain, and the bundle is ad-hoc signed.
 /// Developer ID and any other team signature never qualify.
 FOUNDATION_EXPORT BOOL ARCMockKeychainEnabled(BOOL requested, BOOL adHocSigned);
@@ -178,7 +182,7 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 - (void)inspectorCall:(NSString *)method params:(NSDictionary *)params tabID:(NSString *)tabID
            profileID:(NSString *)profileID windowID:(NSString *)windowID
           completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
-/// Whether the loaded engine supports regular-tab automation commands (ABI minor 28).
+/// Whether the loaded engine is good enough for regular-tab automation (ABI minor 31).
 @property(nonatomic, readonly) BOOL automationSupported;
 /// Regular-tab automation commands (`SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION`). No private counterpart exists.
 - (void)automationCall:(NSString *)method params:(NSDictionary *)params tabID:(NSString *)tabID
@@ -288,6 +292,12 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onTabActivated)(NSString *tabID, NSString *profileID);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateTabChanged)(NSString *contextID, NSString *windowID,
     NSString *tabID, NSString *url, NSString *title, BOOL loading, BOOL canGoBack, BOOL canGoForward);
+/// A page opened a tab in a private window. Return NO to close it.
+@property(copy, nullable) BOOL (NS_SWIFT_UI_ACTOR ^onPrivateTabOpened)(NSString *contextID, NSString *windowID,
+    NSString *tabID, NSString *url, NSString * _Nullable openerTabID, BOOL foreground);
+/// The private counterpart of `onTabActivationRequest`.
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateTabActivationRequest)(NSString *contextID,
+    NSString *windowID, NSString *tabID);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateDocumentCommitted)(NSString *contextID,
     NSString *windowID, NSString *tabID, BOOL sameDocument);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateTabSelected)(NSString *contextID, NSString *windowID,
@@ -306,6 +316,11 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
     NSString *windowID, NSString *tabID, NSDictionary<NSString *, NSNumber *> *access);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivatePrintRequest)(NSString *contextID,
     NSString *windowID, NSString *tabID, NSDictionary<NSString *, id> *request);
+/// A page of a private window asks whether to leave it.
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateLeaveQuestion)(NSString *contextID,
+    NSString *windowID, NSString *tabID, NSDictionary<NSString *, id> *request);
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateLeaveQuestionDismissed)(NSString *contextID,
+    NSString *windowID, NSString *requestID);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateWindowClosed)(NSString *contextID, NSString *windowID);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onRendererGone)(NSString *tabID, NSString *profileID, NSString *status, int exitCode);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onDocumentCommitted)(NSString *tabID, NSString *profileID,
@@ -449,7 +464,23 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
                 toURL:(NSURL *)fileURL
                format:(ARCSavePageFormat)format
     NS_SWIFT_NAME(savePage(tabID:windowID:profileID:to:format:));
-/// The same two commands for the selected live tab of a private window.
+/// Keeps every page of a live tab away from this Mac and the local network, or lifts that for
+/// good. It can be set while the tab is blank, and passes to tabs that its pages open. Such a
+/// page opens no file panel either: it hears that the user cancelled. `DOM.setFileInputFiles`
+/// still hands files to a field. NO means that the tab is not as asked, also with an engine
+/// before ABI minor 31: then open nothing.
+- (BOOL)setLocalNetworkRefused:(BOOL)refused
+                         tabID:(NSString *)tabID
+                      windowID:(NSString *)windowID
+                     profileID:(NSString *)profileID;
+/// Loads the one local address that the user allowed in such a tab. Its host and port stay
+/// reachable until the main page goes anywhere else. NO, with nothing loaded, when the tab does
+/// not carry the mark or the engine is older than ABI minor 31.
+- (BOOL)loadAllowedLocalURL:(NSURL *)url
+                      tabID:(NSString *)tabID
+                   windowID:(NSString *)windowID
+                  profileID:(NSString *)profileID;
+/// Printing and saving for the selected live tab of a private window.
 - (BOOL)printPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID contextID:(NSString *)contextID;
 - (BOOL)savePagePrivateTabID:(NSString *)tabID
                     windowID:(NSString *)windowID
@@ -647,6 +678,13 @@ FOUNDATION_EXPORT void ARCShowVideoWindowOverFullscreenApps(NSWindow *window);
 - (void)closePrivateWindowID:(NSString *)windowID contextID:(NSString *)contextID
                   completion:(void (NS_SWIFT_UI_ACTOR ^)(BOOL))completion NS_SWIFT_UI_ACTOR;
 - (BOOL)releasePrivateContextID:(NSString *)contextID;
+/// How many downloads run in the private windows of a context. An engine that does not tell it
+/// counts as none.
+- (void)countDownloadsForPrivateContextID:(NSString *)contextID
+                               completion:(void (NS_SWIFT_UI_ACTOR ^)(NSInteger))completion
+    NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(countDownloads(inPrivateContextID:completion:));
+- (void)cancelDownloadsForPrivateContextID:(NSString *)contextID
+    NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(cancelDownloads(inPrivateContextID:));
 @end
 
 /// Returns YES when `event` is a Chromium CommandDispatcher redispatched key event

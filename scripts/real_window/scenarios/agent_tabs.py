@@ -54,6 +54,9 @@ def check_still_in_front(case: Case, name: str) -> None:
     case.check(name, shows(case, FRONT))
 
 
+ASK = "setTimeout(() => { window.answer = confirm('Really?') }, 200), 1"
+
+
 def two_tabs(case: Case) -> tuple[AgentTool, str, str]:
     """The user opens both tabs. The second one is in front."""
     case.browser.open(f"/agent.html?name={BEHIND}", BEHIND, "l")
@@ -313,17 +316,30 @@ def sleeping(case: Case) -> None:
     check_still_in_front(case, "the user still sees the other tab after it woke")
 
 
-def dialog_behind(case: Case) -> None:
-    tool, behind, _ = two_tabs(case)
-    tool.value(behind, "setTimeout(() => { window.answer = confirm('Really?') }, 200), 1")
+def check_question(case: Case, tool: AgentTool, tab: str) -> None:
+    tool.value(tab, ASK)
     time.sleep(1)
-    asked = tool.reply("eval", "--tab", behind, "1")
+    asked = tool.reply("eval", "--tab", tab, "1")
     case.check("the next command says what the page asks",
                error_code(asked) == "dialogOpen" and "Really?" in asked["error"]["message"], asked)
-    case.look("dialog-behind")
+    case.look("question")
+    tool.ask("dialog", "--tab", tab, "accept")
+    case.check("the page gets the answer", tool.value(tab, "window.answer") is True)
+
+
+def dialog_in_front(case: Case) -> None:
+    tool, _, front = two_tabs(case)
+    check_question(case, tool, front)
+    case.check("the question is gone for the user too", case.browser.address_field_opens())
+
+
+def dialog_behind(case: Case) -> None:
+    """The engine passes on no question of a tab behind. The page must not hang because of it."""
+    tool, behind, _ = two_tabs(case)
+    tool.value(behind, ASK)
+    answered = wait_until(lambda: tool.value(behind, "window.answer") is False, 5)
+    case.check("a question behind gets a no at once, and the page goes on", answered)
     check_still_in_front(case, "a question behind does not come to the front")
-    tool.ask("dialog", "--tab", behind, "accept")
-    case.check("the page gets the answer", tool.value(behind, "window.answer") is True)
 
 
 def windows(case: Case) -> None:
@@ -372,6 +388,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "Stop in a favorite": favorite,
         "a page after Stop": lets_go,
         "a long wait": long_wait,
+        "a dialog in front": dialog_in_front,
         "a dialog behind": dialog_behind,
         "what a page behind opens": opens_behind,
         "a file window behind": file_window,

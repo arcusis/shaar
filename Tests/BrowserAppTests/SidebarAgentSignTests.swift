@@ -19,7 +19,7 @@
       let work = SidebarWork()
       let page = UnseenPage(
         BrowserSidebar(store: store).environment(\.sidebarWork, work),
-        size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 900))
+        size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 900), pause: 0.01)
       let use = AgentTabUse.shared
       let tab = store.session.selectedSpace.tabs[index].id
       defer {

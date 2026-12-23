@@ -16,7 +16,7 @@ struct SidebarAccessibilityTests {
       sessionFile: nil, session: try CountedSidebar.session(tabCount: 1000, spaceCount: 20))
     let page = UnseenPage(
       BrowserSidebar(store: store),
-      size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 900))
+      size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 900), pause: 0.01)
     defer { page.close() }
     for number in [0, 1, 7] {
       store.perform(.space(store.session.spaces[number].id))
@@ -33,7 +33,7 @@ struct SidebarAccessibilityTests {
       sessionFile: nil, session: try CountedSidebar.session(tabCount: 24, spaceCount: 5))
     let page = UnseenPage(
       BrowserSidebar(store: store),
-      size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 700))
+      size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 700), pause: 0.01)
     defer { page.close() }
     let spaces = store.session.spaces.map(\.id)
     let changes: [(Comment, () -> Void)] = [
@@ -64,7 +64,7 @@ struct SidebarAccessibilityTests {
     }
     let page = UnseenPage(
       BrowserSidebar(store: store),
-      size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 700))
+      size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 700), pause: 0.01)
     defer { page.close() }
     let buttons = page.elements.filter { $0.role == .button }.map(\.text)
     for name in names { #expect(buttons.contains { $0.hasPrefix(name) }, "\(buttons)") }

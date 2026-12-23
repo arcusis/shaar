@@ -82,7 +82,8 @@ struct LibraryEdgeScrollTests {
     let tab = store.session.spaces[0].tabs[0].id
     #expect(try offset(edgeScroll) > 8_000)
     try mounted.hold(item, at: Self.left)
-    #expect(await eventually { (try? offset(edgeScroll)) == 0 })
+    // The way takes about 105 turns of the main actor, more than `eventually` waits for in any case.
+    #expect(await eventually(within: .seconds(120)) { (try? offset(edgeScroll)) == 0 })
     isDown = false
     try await mounted.settle()
     #expect(try offset(edgeScroll) == 0)

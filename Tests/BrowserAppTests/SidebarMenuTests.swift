@@ -29,7 +29,7 @@ struct SidebarMenuTests {
           .environment(
             \.browserChromeAccessibilityOverrides,
             BrowserChromeAccessibilityOverrides(reduceMotion: true)),
-        size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 1000))
+        size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 1000), pause: 0.01)
     }
 
     @MainActor var space: BrowserSpace { store.session.spaces.first { $0.id == home }! }

@@ -28,12 +28,16 @@ import SwiftUI
   private static let fonts: [(size: CGFloat, line: CGFloat)] = [(13, 16), (11, 14), (10, 13)]
 
   let host: NSView
+  /// How long a step may take to come to rest. No other test goes on meanwhile, so a page without
+  /// animations should take less.
+  private let pause: TimeInterval
   private let window: NSWindow
 
   init(
     _ view: some View, size: NSSize, appearance: NSAppearance.Name = .aqua,
-    in ownWindow: NSWindow? = nil
+    in ownWindow: NSWindow? = nil, pause: TimeInterval = 0.05
   ) {
+    self.pause = pause
     // SwiftUI describes its elements only while something asks for them.
     NSApplication.shared.accessibilitySetValue(true, forAttribute: Self.assistiveAccess)
     window =
@@ -58,7 +62,7 @@ import SwiftUI
   func settle() {
     host.layoutSubtreeIfNeeded()
     window.displayIfNeeded()
-    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    RunLoop.current.run(until: Date().addingTimeInterval(pause))
     host.layoutSubtreeIfNeeded()
   }
 

@@ -37,7 +37,7 @@ struct SidebarFolderNameTests {
       sessionFile: nil, session: try CountedSidebar.session(tabCount: 24, spaceCount: 4))
     let page = UnseenPage(
       BrowserSidebar(store: store),
-      size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 700))
+      size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 700), pause: 0.01)
     defer { page.close() }
     let element = try #require(page.elements.first { $0.text.hasPrefix(place) })
     #expect(page.choose(title, fromMenuOf: element))
@@ -51,7 +51,7 @@ struct SidebarFolderNameTests {
       sessionFile: nil, session: try CountedSidebar.session(tabCount: 24, spaceCount: 4))
     let page = UnseenPage(
       BrowserSidebar(store: store),
-      size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 700))
+      size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 700), pause: 0.01)
     defer { page.close() }
     let old = store.session.selectedSpace.folders.map(\.name)
     for (number, name) in ["One", "Two"].enumerated() {
@@ -77,7 +77,7 @@ struct SidebarFolderNameTests {
       sessionFile: nil, session: try CountedSidebar.session(tabCount: 24, spaceCount: 4))
     let page = UnseenPage(
       BrowserSidebar(store: store),
-      size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 700))
+      size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 700), pause: 0.01)
     defer { page.close() }
     let folder = try #require(page.elements.first { $0.text.hasPrefix("Folder 1") })
     #expect(page.choose("New Folder Inside", fromMenuOf: folder))
@@ -98,7 +98,7 @@ struct SidebarFolderNameTests {
       released = store
       let page = UnseenPage(
         BrowserSidebar(store: store),
-        size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 700))
+        size: NSSize(width: BrowserChromeLayout.sidebarWidth, height: 700), pause: 0.01)
       page.settle()
       page.press(try #require(page.element("sidebar-pinned-new-folder")))
       page.close()

@@ -71,6 +71,8 @@ final class WebKitProtectedVideoWatch: NSObject, WKScriptMessageHandler {
         if (clip.paused || clip.seeking || clip.readyState < 3) return;
         stop(clip);
         if (failed.delete(clip) && !failed.size) tell();
+        // A jump reports the time too, and the clip can stand still after it.
+        watch(clip);
       });
     })();
     """

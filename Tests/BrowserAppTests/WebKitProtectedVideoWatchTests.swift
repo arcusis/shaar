@@ -25,6 +25,11 @@ struct WebKitProtectedVideoWatchTests {
     _ = try await page.view.evaluateJavaScript("\(script); 0")
   }
 
+  /// The watch does not see what the page's own scripts change about a clip, so this runs beside it.
+  private func pretend(_ script: String, in page: WebKitPage) async throws {
+    _ = try await page.view.evaluateJavaScript("\(script); 0", contentWorld: .defaultClient)
+  }
+
   private func offersSafari(_ fixture: WebKitTabFixture) -> Bool {
     fixture.engine.engineNotices[fixture.tab.id]?.kind == .offersSafari
   }
@@ -42,6 +47,35 @@ struct WebKitProtectedVideoWatchTests {
     try await run("clip.dispatchEvent(new Event('waiting'))", in: page)
     try await Task.sleep(for: .milliseconds(500))
     #expect(!offersSafari(fixture), "A dismissed notice stays away on this page")
+  }
+
+  /// A live stream jumps to the present first. That reports a new time although nothing plays.
+  @Test func aClipThatStandsStillAfterAJumpOffersSafari() async throws {
+    let (fixture, page) = try await open()
+    try await pretend(
+      """
+      Object.defineProperty(clip, 'readyState', { value: 4 });
+      \(Self.isEncrypted); \(Self.starts); clip.dispatchEvent(new Event('timeupdate'))
+      """, in: page)
+    try await waitUntil("The notice appears") { offersSafari(fixture) }
+  }
+
+  @Test func aClipThatGoesOnOffersNothing() async throws {
+    let (fixture, page) = try await open(patience: .milliseconds(600))
+    try await pretend(
+      """
+      let time = 0;
+      Object.defineProperty(clip, 'readyState', { value: 4 });
+      Object.defineProperty(clip, 'currentTime', { get: () => time });
+      \(Self.isEncrypted); \(Self.starts);
+      window.going = setInterval(() => {
+        time += 0.05; clip.dispatchEvent(new Event('timeupdate'))
+      }, 50)
+      """, in: page)
+    try await Task.sleep(for: .milliseconds(1500))
+    #expect(!offersSafari(fixture))
+    try await pretend("clearInterval(going)", in: page)
+    try await waitUntil("The notice appears once it stands still") { offersSafari(fixture) }
   }
 
   @Test func theNextPageTakesTheNoticeAway() async throws {

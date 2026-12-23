@@ -8,7 +8,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 
 - `core`: `fullscreen`, `fullscreen_trace`, `launch`, `windows`, `public_sites`
 - `prompts`: `dialogs`, `payments`, `notifications`, `permissions`, `screen_sharing` (`notifications` runs before `permissions`; `screen_sharing` runs last because it restarts `tccd`)
-- `state`: `session`, `profiles`, `private_windows`, `extensions`, `clear_history`, `clear_site_data`
+- `state`: `session`, `profiles`, `private_windows`, `extensions`, `clear_history`, `clear_site_data`, `long_history`
 - `updates`: `update`, `update_window`, `upgrade_retention` (isolated because update cases swap the app bundle)
 - `files`: `upload`, `finder_drops`, `downloads`, `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media`, `sidebar_order` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
 - `opening`: `finder_open_with`, `open_from_other_apps` (the second one makes Shaar the default browser, so it runs last)
@@ -19,6 +19,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`
 - `temporary_pages`: one scenario, because it waits until other tabs go to sleep
 - `setup`: `setup_clicks`, `install_notice`, `start_inherited`
+- `calls`: `call_with_sharing`
 - `private_commands`: `private_settings`, `private_output`
 - `engine`: `page_menu`, `bluetooth_question`, `passkey_window`, `new_window_links`
 - `page_requests`: `tab_comes_forward`, `certificate_choice` (the second one makes a certificate and a keychain for the run and deletes the keychain afterwards)
@@ -96,7 +97,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `command_panel_clicks` | #4097, #4114 | The first click only closes the command panel. A press in the other Split View pane gives no click, and typing, selecting, dragging and fullscreen (#4127) do not work there. A right-click does. |
 | `panel_typing` | #4101 | After a return to a window with an open field, typing goes nowhere. |
 | `panel_return` | #4097 | A click beside the open panel only closes it. After a return by a click, typing goes to the panel. Not known yet in 0.3.4: Escape right after the return, and moving the window by the space beside the address. |
-| `site_controls_low_screen` | #4182 | The panel is as low as the screen and does not scroll. The name of the site is cut off at the top, Developer Tools and Inspect Element at the bottom; pictures of other scenarios show it. Not measured yet: the button near the lower edge, and Hebrew. Reload is the control. |
+| `site_controls_low_screen` | #4182 | The panel is as low as the screen and does not scroll. The name of the site is cut off at the top, Developer Tools and Inspect Element at the bottom, also with the button near the lower edge and in Hebrew (run 51233269123). Reload is the control. Three cases press Escape with the keyboard in the page, Escape after a click in the panel, and Command-R. The panel has to close, and the page must not get that Escape but the next one (#4211). In 0.3.4 the panel stays open in all three, and the page gets the first Escape too. |
 | `popup_keyboard` | #4063 | A popup that the user opened gets no typing until it is clicked. |
 | `location_answers` | #4025 | After Don't Allow in the macOS question about location, the keyboard is lost. |
 | `page_keyboard` | #4033, #4034, #3994 | Shift-Command-Delete does nothing while a page has the keyboard, and Paste and Match Style in the Edit menu is off. Its shortcut and Command-F work. |
@@ -112,10 +113,12 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `start_inherited` | #3999 | Every way to start works, but the app keeps the sockets that it inherited from the program that started it. |
 | `clear_history` | #4121 | Settings says that the history could not be cleared, and the Library still lists every page. The local file of the second case does not open (#4030). |
 | `clear_site_data` | #4122 | Without an open page, Settings says that the cache and the site data could not be cleared. What a new tab finds afterwards has not been measured yet. |
+| `long_history` | none yet | The search in the Library finds only loaded pages, and Load more ends with an error. No file keeps the closed tabs, and Clear History leaves Recently Closed as it was. Read in the code, not run yet. |
 | `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |
 | `tab_comes_forward` | #4173 | Within five seconds of a click the tab comes forward in its own window, also when another Shaar window or another app is in front. The other Shaar window stays in front. The other app does not: Shaar becomes active and its window covers that app. Long after the click nothing changes at all. |
 | `certificate_choice` | none yet | A site asks for a certificate. The choice is a window that never comes on the screen, and the page waits. With nothing to choose the page loads. Once the choice is shown, the test chooses in one case and cancels in the other, and the site notes what it received. The pictures `choice` have to show the whole long name of the site. |
 | `muted_tabs` | #4155 | A tab that the user muted must stay silent after another page, Restart Page, a move to another window and sleep. Through engine 71 it is heard again after a page of another site and after sleep, and the player offers Mute again. Not measured yet: Restart Page and the move. macOS is asked which programs send sound, so nobody has to listen. Pointing at Mute in the player opens the volume below it, and the button moves 20 points up, away from the pointer. The test follows it and keeps both places. |
+| `call_with_sharing` | – | A page that changes its address during a call, or asks some seconds after the click, is refused. Needs the next engine. The buttons of the picker of macOS are not in the accessibility tree: the test chooses a window by a click on it, and "Share Entire Screen" by its place, after a look at its colour. The log of macOS (`tccd`) shows whether the app asked for access to the screen; a missing question shows nothing, because macOS asks only once. |
 | `departures`, `space_that_closes`, `pip_return_cases`, `floating_video_cases` | #4039 | After some returns the floating video stays open. This is rare. The video floats behind a sheet and when only Finder is active, and does not float for a mini window. |
 | `video_space_order` | #4111 | The floating video is never drawn on another app's fullscreen Space. When that Space exists before the video opens, the controls are missing too. |
 | `loop_restart` | #4135 | On another Space the floating video is never drawn (#4111). No video opened in 5 of 80 rounds. The candidate with engine 70 failed in 2 of 80. |

@@ -8,6 +8,9 @@ From the name of the site to the last entry the contents take 775 points, and th
 Element trees of 0.3.4 from other scenarios show that macOS makes the panel as low as the screen and cuts off its
 contents at both ends: the name of the site at the top, Developer Tools and Inspect Element at the bottom. So the
 first and the last entry should fail there. Reload is not cut off and should work.
+
+The panel also has to close with Escape, wherever the keyboard is, and on a reload that the user asks for. The page
+notes every key that it gets: none while the panel is open, and Escape again once it is closed.
 """
 
 from __future__ import annotations
@@ -18,13 +21,14 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, wait_until
 from evidence import Evidence
-from site_controls import BUTTON, body, click_entry, entry, inside, open_panel, shown_panel
+from site_controls import BUTTON, body, click_entry, entry, inside, open_panel, panel, shown_panel
 from steps import Case, run_cases, wait_for_control, with_new_profile
 from tabs import open_page, quit_app
 
 
 PAGE = "low-screen"
 PATH = f"/titled.html?name={PAGE}"
+PATH_WITH_A_FIELD = f"/controls.html?name={PAGE}"
 RELOAD = "Reload this page (Command-R)"
 LAST_ENTRY = "site-inspect-element"
 CLOSE_INSPECTOR = {"en": "Close Inspector", "he": "סגירת כלי הבדיקה"}
@@ -105,10 +109,67 @@ def reload_works(case: Case) -> None:
         case.check("a click on Reload loads the page again", case.site.wait(PAGE, "load", since=started, timeout=15))
 
 
+def escape_reaches_the_page(case: Case) -> bool:
+    pressed = time.monotonic()
+    case.desktop.key("escape")
+    time.sleep(1)
+    return any(item["data"]["key"] == "Escape" for item in case.site.events(PAGE, "keydown", since=pressed))
+
+
+def open_above_a_page_with_the_keyboard(case: Case) -> None:
+    open_page(case, PATH_WITH_A_FIELD, PAGE, "l")
+    case.browser.click_page(PAGE, "field")
+    if not escape_reaches_the_page(case):
+        raise BrowserError("The page did not get Escape before the panel opened")
+    open_panel(case)
+    case.look("panel")
+
+
+def check_closed(case: Case, check: str) -> None:
+    closed = wait_until(lambda: not panel(case), 5)
+    case.look("afterwards")
+    case.check(check, closed)
+
+
+def check_escape(case: Case) -> None:
+    keyboard = case.browser.keyboard_state()
+    reached = escape_reaches_the_page(case)
+    check_closed(case, "Escape closes the panel")
+    case.check("the page does not get that Escape", not reached, keyboard)
+    case.check("the next Escape reaches the page", escape_reaches_the_page(case))
+
+
+def escape_from_the_page(case: Case) -> None:
+    open_above_a_page_with_the_keyboard(case)
+    check_escape(case)
+
+
+def escape_from_the_panel(case: Case) -> None:
+    """The name of the site does nothing when it is clicked."""
+    open_above_a_page_with_the_keyboard(case)
+    title, _ = entry(shown_panel(case), case.site.origin.split("//")[1])
+    case.desktop.click(*center(title))
+    time.sleep(0.5)
+    if not panel(case):
+        raise BrowserError("The click in the panel closed it")
+    check_escape(case)
+
+
+def reload_from_the_keyboard(case: Case) -> None:
+    open_above_a_page_with_the_keyboard(case)
+    pressed = time.monotonic()
+    case.desktop.key("r", "cmd")
+    case.check("Command-R loads the page again", case.site.wait(PAGE, "load", since=pressed, timeout=15))
+    check_closed(case, "Command-R closes the panel")
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {name: with_new_profile(action) for name, action in {
         "site controls at the top of the screen": at_the_top,
         "site controls near the lower edge": at_the_lower_edge,
         "site controls in Hebrew": in_hebrew,
         "Reload in the site controls": reload_works,
+        "Escape with the keyboard in the page": escape_from_the_page,
+        "Escape after a click in the site controls": escape_from_the_panel,
+        "Command-R with the site controls open": reload_from_the_keyboard,
     }.items()})

@@ -888,11 +888,21 @@ func enterFullscreen(_ window: NSWindow, attempts: Int) {
   }
 }
 
+@MainActor
+func changeColours(of window: NSWindow, turn: Int = 0) {
+  let colours = [(220, 30, 30), (30, 160, 30), (30, 30, 220)]
+  let (red, green, blue) = colours[turn % colours.count]
+  window.backgroundColor = NSColor(
+    srgbRed: CGFloat(red) / 255, green: CGFloat(green) / 255, blue: CGFloat(blue) / 255, alpha: 1)
+  DispatchQueue.main.asyncAfter(deadline: .now() + 1) { changeColours(of: window, turn: turn + 1) }
+}
+
 /// A window of another app, in front of everything:
 /// - cover: fills the screen and leaves the keyboard where it is;
 /// - corner: a small window in the bottom right corner, to be clicked;
 /// - left-corner: the same in the bottom left corner, clear of the buttons of the setup window;
 /// - side: a right-half window with an editable text field, leaving the browser visible beside it;
+/// - colours: the same as corner, and it changes its colour every second as moving.html does;
 /// - space: a window in a fullscreen Space of its own, some time after it came to the front.
 func showOtherApp(_ mode: String, fullscreenDelay: TimeInterval) throws {
   guard let screen = NSScreen.screens.first else { throw Failure(description: "No screen") }
@@ -900,7 +910,7 @@ func showOtherApp(_ mode: String, fullscreenDelay: TimeInterval) throws {
   app.setActivationPolicy(.regular)
   let frame: NSRect
   switch mode {
-  case "corner":
+  case "corner", "colours":
     frame = NSRect(
       x: screen.visibleFrame.maxX - 260, y: screen.visibleFrame.minY, width: 260, height: 160)
   case "left-corner":
@@ -922,6 +932,7 @@ func showOtherApp(_ mode: String, fullscreenDelay: TimeInterval) throws {
   window.title = "Another app"
   window.backgroundColor = .systemTeal
   window.collectionBehavior = .fullScreenPrimary
+  if mode == "colours" { DispatchQueue.main.async { changeColours(of: window) } }
   if mode == "side" {
     let field = NSTextField(
       frame: NSRect(x: 24, y: frame.height - 84, width: frame.width - 48, height: 28))

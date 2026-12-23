@@ -100,6 +100,7 @@ struct SidebarSplitRow: View {
   }
 
   private func segmentView(_ segment: Segment, showsTitle: Bool) -> some View {
+    let agent = AgentTabSign.text(for: segment.id)
     let raised = isSelected && focusedID == segment.id
     let hovered = hoveredID == segment.id
     return HStack(spacing: 6) {
@@ -110,6 +111,9 @@ struct SidebarSplitRow: View {
           .foregroundStyle(raised ? .primary : .secondary)
           .lineLimit(1)
           .truncationMode(.tail)
+      }
+      if agent != nil {
+        Image(systemName: AgentTabSign.symbol).font(.system(size: 10)).foregroundStyle(.tint)
       }
     }
     .padding(.horizontal, 7)
@@ -130,9 +134,12 @@ struct SidebarSplitRow: View {
     .onHover { inside in
       hoveredID = hoveredID.updatingTarget(segment.id, isActive: inside)
     }
-    .help(segment.title)
+    .help(agent ?? segment.title)
     .accessibilityElement(children: .combine)
-    .accessibilityLabel(segment.title)
+    .accessibilityLabel(
+      SidebarTabTitle.accessibilityLabel(
+        title: segment.title, address: "", isSleeping: false, agent: agent)
+    )
     .accessibilityAddTraits(raised ? [.isButton, .isSelected] : .isButton)
     .accessibilityAction { onSelect(segment.id) }
     .accessibilityAction(named: ShellL10n.text("Close tab")) { onClose(segment.id) }

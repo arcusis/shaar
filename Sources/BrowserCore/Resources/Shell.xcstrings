@@ -1,6 +1,10 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "An AI agent is using this tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "An AI agent is using this tab"}}, "he": {"stringUnit": {"state": "translated", "value": "סוכן AI משתמש בלשונית הזאת"}}}},
+    "%@ is using this tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ is using this tab"}}, "he": {"stringUnit": {"state": "translated", "value": "%@ משתמש בלשונית הזאת"}}}},
+    "Stop AI in this tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Stop AI in this tab"}}, "he": {"stringUnit": {"state": "translated", "value": "עצירת AI בלשונית הזאת"}}}},
+    "Let AI use this tab again": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Let AI use this tab again"}}, "he": {"stringUnit": {"state": "translated", "value": "לאפשר שוב ל־AI להשתמש בלשונית הזאת"}}}},
     "Copy as Plain Text": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy as Plain Text"}},"he":{"stringUnit":{"state":"translated","value":"העתקה כטקסט פשוט"}}}},
     "Copy as Markdown": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy as Markdown"}},"he":{"stringUnit":{"state":"translated","value":"העתקה בפורמט Markdown"}}}},
     "Copy Quote with Source": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy Quote with Source"}},"he":{"stringUnit":{"state":"translated","value":"העתקת ציטוט עם מקור"}}}},

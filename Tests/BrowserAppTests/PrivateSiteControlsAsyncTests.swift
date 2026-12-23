@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -78,8 +79,7 @@ private func privateCookieModel(_ runtime: ARCChromiumRuntime) throws -> Private
   #expect(model.allowed == false)
   runtime.delayNextRead = true
   let refresh = Task { await model.load() }
-  for _ in 0..<100 where runtime.finishRead == nil { await Task.yield() }
-  #expect(runtime.finishRead != nil)
+  #expect(await eventually { runtime.finishRead != nil })
 
   await model.setAllowed(true)
   #expect(model.allowed == true)
@@ -93,8 +93,7 @@ private func privateCookieModel(_ runtime: ARCChromiumRuntime) throws -> Private
   runtime.delayNextRead = true
   let model = try privateCookieModel(runtime)
   let refresh = Task { await model.load() }
-  for _ in 0..<100 where runtime.finishRead == nil { await Task.yield() }
-  #expect(runtime.finishRead != nil)
+  #expect(await eventually { runtime.finishRead != nil })
 
   refresh.cancel()
   runtime.finishRead?()
@@ -110,8 +109,7 @@ private func privateCookieModel(_ runtime: ARCChromiumRuntime) throws -> Private
   await model.load()
   runtime.delayNextWrite = true
   let write = Task { await model.setAllowed(true) }
-  for _ in 0..<100 where runtime.finishWrite == nil { await Task.yield() }
-  #expect(runtime.finishWrite != nil)
+  #expect(await eventually { runtime.finishWrite != nil })
 
   write.cancel()
   runtime.finishWrite?()
@@ -128,8 +126,7 @@ private func privateCookieModel(_ runtime: ARCChromiumRuntime) throws -> Private
   let model = try privateCookieModel(runtime)
   runtime.delayNextRead = true
   let older = Task { await model.load() }
-  for _ in 0..<100 where runtime.finishRead == nil { await Task.yield() }
-  #expect(runtime.finishRead != nil)
+  #expect(await eventually { runtime.finishRead != nil })
 
   runtime.actualAllowed = true
   await model.load()
@@ -145,13 +142,11 @@ private func privateCookieModel(_ runtime: ARCChromiumRuntime) throws -> Private
   await model.load()
   runtime.delayNextWrite = true
   let write = Task { await model.setAllowed(true) }
-  for _ in 0..<100 where runtime.finishWrite == nil { await Task.yield() }
-  #expect(runtime.finishWrite != nil)
+  #expect(await eventually { runtime.finishWrite != nil })
 
   runtime.delayNextRead = true
   let refresh = Task { await model.load() }
-  for _ in 0..<100 where runtime.finishRead == nil { await Task.yield() }
-  #expect(runtime.finishRead != nil)
+  #expect(await eventually { runtime.finishRead != nil })
 
   runtime.finishWrite?()
   await write.value

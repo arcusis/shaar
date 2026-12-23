@@ -13,7 +13,7 @@ Before an update, look at the [list of the image](https://github.com/actions/run
 - **CodeQL for Swift.** CodeQL cannot follow a build with Swift 6.4, on any macOS, and no build at all on macOS 27 ([GitHub's note](https://github.com/orgs/community/discussions/210464)). It keeps the Xcode of its image, 26.6 with Swift 6.3.3 in December 2026. So the code has to build with both.
 - **Shipping executable excludes verification probes.** CodeQL runs only after a merge. This job runs before it, on the same Xcode, and also builds with the command of CodeQL (`scripts/codeql-build.py full`). It is what tells a pull request that CodeQL could not compile it. Move it only together with CodeQL.
 - **The four engine shards.** They run the bundle that the newest Xcode built, on the oldest macOS that Shaar supports. The bundle is bound to the toolchain of the job that built it, which passes its identity on (`CI_BUNDLE_TOOLCHAIN_ID`).
-- **Tests that read text**, and the two picture shards. They check a picture by reading its text (`VisualTextRecognition`), and the hosted Macs cannot do that with macOS 27. See below.
+- **Tests that read text**, and the two picture shards. They share one debug build, made by the job `debug-tests` on the same macOS. They check a picture by reading its text (`VisualTextRecognition`), and the hosted Macs cannot do that with macOS 27. See below.
 - **Real window tests.** They drive the finished app. Only their small helper is compiled there. See [[Real_Window_Tests]].
 
 ## What the hosted macOS 27 cannot do
@@ -23,7 +23,7 @@ Measured in December 2026 on the `xcode-27` runner, macOS 27.0.1 (26A434), with 
 - `VNRecognizeTextRequest` at the accurate level fails with `nilError` on every device: processor, graphics and neural engine. The fast level works, but it is no way out. It missed the required words in 23 of 30 pictures of a green run. The accurate level missed 2 of the same 30 on a Mac with macOS 27.2.
 - A canvas in WebKit comes back empty (`data:,`), unless it asks for `willReadFrequently`.
 
-Both work on the `macos-26` runner, and on a real Mac with macOS 27.2. So it is a fault of the hosted system and not of Shaar. The 12 unit tests that read text are named in `TEXT_READING_TESTS` (`scripts/ci_support.py`). The job "Tests that read text" runs them and fails when one is missing or skipped. The two sanitizer jobs leave them out. A new test that reads text and is not in the list fails with `nilError` in "Swift build and unit tests".
+Both work on the `macos-26` runner, and on a real Mac with macOS 27.2. So it is a fault of the hosted system and not of Shaar. The unit tests that read text are named in `TEXT_READING_TESTS` (`scripts/ci_support.py`). The job "Tests that read text" runs them and fails when one is missing or skipped. The two sanitizer jobs leave them out. A new test that reads text and is not in the list fails with `nilError` in "Swift build and unit tests".
 
 A picture test can then also report `InvalidTransition`. That is not a second fault. Apple's gesture code throws it and catches it while the test closes its window, and XCTest names the last error that was thrown. The manifest of the pictures names the real one.
 

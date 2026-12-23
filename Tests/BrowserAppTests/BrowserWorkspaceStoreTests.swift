@@ -286,17 +286,13 @@ struct BrowserWorkspaceStoreTests {
       sessionID: source.dragSessionID, sourceSpaceID: source.session.selectedSpaceID, tabID: tabID)
 
     #expect(destination.acceptSidebarDrop(transfer, into: destination.session.selectedSpaceID))
-    for _ in 0..<300 where destinationEngine.notice == nil {
-      try await Task.sleep(for: .milliseconds(10))
-    }
-
+    #expect(await eventually { destinationEngine.notice != nil })
     #expect(destination.session.spaces.flatMap(\.tabs).contains { $0.id == tabID })
     #expect(!destinationEngine.liveTabs.contains(tabID))
     #expect(
       !runtime.opened.contains {
         $0.tabID == tabID.uuidString && $0.windowID == destinationID.uuidString
       })
-    #expect(destinationEngine.notice != nil)
   }
 
   /// Somebody can take longer to answer whether the page may be left.

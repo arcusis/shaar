@@ -40,6 +40,7 @@ SERIAL_RUN = "--no-parallel"
 # These read the text of a picture (`VisualTextRecognition`). The hosted Macs with macOS 27 cannot do
 # that, so in CI they run on macOS 26, in a job of their own. See Notebook/CI_Xcode.md.
 TEXT_READING_TESTS = (
+    "aPictureIsReadOnTheProcessorOnly",
     "bookmarkEditorShowsWarningAfterProfileSwitch",
     "developmentLabelShowsDetectedFrameworkAndPort",
     "emptyProfileShowsDownloadsEmptyState",

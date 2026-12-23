@@ -301,6 +301,7 @@ struct ProfileFavoritesGrid: View {
           .disabled(isPhysicalMoveUnavailable(favorite.id, left: true))
         Button(SettingsL10n.string("Move Right")) { movePhysical(favorite.id, left: false) }
           .disabled(isPhysicalMoveUnavailable(favorite.id, left: false))
+        if let page = favorite.pageID { AgentTabMenu(tabID: page) }
         Divider()
         Button(SettingsL10n.string("Reset to Original Address")) { onReset(favorite.id) }
         Button(SettingsL10n.string("Remove Favorite (keeps page)"), role: .destructive) {

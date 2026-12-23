@@ -882,6 +882,7 @@ struct BrowserSidebar: View {
                     member.keepAlive ? "Stop keeping tab alive" : "Keep tab alive")
                 ) { store.setKeepAlive(!member.keepAlive, for: id) }
               }
+              AgentTabMenu(tabID: id)
               Divider()
               Button(ShellL10n.string("Close tab")) { store.closeTab(id) }
               Button(ShellL10n.string("Close Other Tabs")) {
@@ -1073,6 +1074,7 @@ struct BrowserSidebar: View {
         Button(ShellL10n.string(tab.keepAlive ? "Stop keeping tab alive" : "Keep tab alive")) {
           store.setKeepAlive(!tab.keepAlive, for: tab.id)
         }
+        AgentTabMenu(tabID: tab.id)
         Button(ShellL10n.string("Move up")) { shiftTab(tab, in: space, by: -1) }.disabled(
           boundary.isFirst)
         Button(ShellL10n.string("Move down")) { shiftTab(tab, in: space, by: 1) }.disabled(

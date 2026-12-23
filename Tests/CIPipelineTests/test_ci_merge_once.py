@@ -246,7 +246,7 @@ class WorkflowWiringTests(unittest.TestCase):
 
     def test_replaced_queue_run_stops_each_of_its_macos_jobs(self):
         workflow = self.source_checks()
-        for job in ("python-tests", "build", "basic-browsing", "visuals", "localization-captures", "localization",
+        for job in ("python-tests", "build", "basic-browsing", "debug-tests", "visuals", "text", "localization-captures", "localization",
                     "engine-bundle", "engine", "shaar-engine-simulation", "shipping"):
             section = workflow.split(f"\n  {job}:\n", 1)[1].split("\n\n  ", 1)[0]
             with self.subTest(job=job):
@@ -277,17 +277,18 @@ class StoppedQueueRunTests(unittest.TestCase):
         return workflow.split(f"\n  {job}:\n", 1)[1].split("\n\n  ", 1)[0]
 
     def test_only_a_failed_blocking_stage_of_a_queue_run_stops_it(self):
-        for stage in ("python-tests", "build"):
+        for stage, needs, failed in (
+                ("python-tests", "python-tests", "needs.python-tests.result == 'failure'"),
+                ("build", "[build, text]", "(needs.build.result == 'failure' || needs.text.result == 'failure')")):
             with self.subTest(stage=stage):
                 section = self.section(f"stop-after-{stage}")
-                self.assertIn(f"    needs: {stage}\n", section)
-                self.assertIn("if: ${{ failure() && github.event_name == 'merge_group' && "
-                              f"needs.{stage}.result == 'failure'", section)
+                self.assertIn(f"    needs: {needs}\n", section)
+                self.assertIn(f"if: ${{{{ failure() && github.event_name == 'merge_group' && {failed}", section)
                 self.assertIn('gh run cancel "$GITHUB_RUN_ID"', section)
                 # A forced cancel would also skip CI required.
                 self.assertNotIn("force", section)
         self.assertIn("!contains(vars.CI_ADVISORY_STAGES, 'python-tests')", self.section("stop-after-python-tests"))
-        self.assertIn("build", GATE.ALWAYS_BLOCKING)
+        self.assertLessEqual({"build", "text"}, GATE.ALWAYS_BLOCKING)
 
     def test_only_the_two_stopping_jobs_may_change_runs(self):
         writers = {path.name: path.read_text().count("actions: write")
@@ -300,7 +301,7 @@ class StoppedQueueRunTests(unittest.TestCase):
         required = self.section("required")
         self.assertIn("    if: always()\n", required)
         stages = required.split("needs: [", 1)[1].split("]", 1)[0].split(", ")
-        for failed in ("python-tests", "build"):
+        for failed in ("python-tests", "build", "text"):
             for others in ("cancelled", "skipped"):
                 needs = {stage: {"result": others} for stage in stages}
                 needs["plan"] = {"result": "success"}

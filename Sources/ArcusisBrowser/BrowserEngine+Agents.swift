@@ -1,0 +1,120 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import BrowserCore
+
+// What AI control needs from the pages of a window.
+extension BrowserEngine {
+  /// Shows the dialog of a page, or keeps it for the agent that works in this tab.
+  func offerDialog(_ request: JavaScriptDialogRequest) -> Bool {
+    #if SHAAR_APPSTORE
+      return store?.requestJavaScriptDialog(request) == true
+    #else
+      let isShown =
+        !leavingIsForAgent(request) && store?.requestJavaScriptDialog(request) == true
+      // The question whether to quit for an update is for the user alone.
+      guard !request.isUpdateRelaunch else { return isShown }
+      return AgentTabUse.shared.keep(request, isShown: isShown) { [weak self] isAccepted, input in
+        self?.answerDialog(request, isAccepted: isAccepted, input: input)
+      }
+    #endif
+  }
+
+  func dialogEnded(_ id: String) {
+    #if !SHAAR_APPSTORE
+      AgentTabUse.shared.forgetDialog(id)
+    #endif
+  }
+
+  func isUsedByAgent(_ tab: UUID) -> Bool {
+    #if SHAAR_APPSTORE
+      return false
+    #else
+      return AgentTabUse.shared.names[tab] != nil
+    #endif
+  }
+
+  /// Whether an agent works in this tab of this window while the user sees another one there.
+  func isUsedBehind(_ tab: UUID) -> Bool {
+    guard let store, isUsedByAgent(tab), store.session.page(forTabID: tab) != nil else {
+      return false
+    }
+    return !store.visiblePageIDs.contains(tab)
+  }
+
+  #if !SHAAR_APPSTORE
+    /// Whether the tab is still in this window.
+    func holds(_ tab: UUID) -> Bool { !isClosed && store?.session.page(forTabID: tab) != nil }
+
+    /// The question whether to leave a page behind that an agent uses. The user gets it who closes
+    /// the tab or quits.
+    private func leavingIsForAgent(_ request: JavaScriptDialogRequest) -> Bool {
+      let tab = request.tabID
+      guard request.kind == .beforeUnload, isUsedBehind(tab), !runtime.isQuitting else {
+        return false
+      }
+      let isClosing = store?.requestedTabCloses.contains(tab) == true
+      return !isClosing || AgentTabUse.shared.closing.contains(tab)
+    }
+
+    private func answerDialog(
+      _ request: JavaScriptDialogRequest, isAccepted: Bool, input: String?
+    ) {
+      // No window showed it, so the store knows nothing of it.
+      if request.kind == .beforeUnload, !isAccepted {
+        store?.requestedTabCloses.remove(request.tabID)
+      }
+      store?.dismissJavaScriptDialog(request.id, leavesPage: isAccepted)
+      events.resolveJavaScriptDialog(
+        request.id, windowID: windowID, accepted: isAccepted, input: input)
+    }
+
+    /// The user comes to a tab that waits with a dialog which no window showed yet, or closes it.
+    @discardableResult
+    func showHiddenDialog(in tab: UUID) -> Bool {
+      guard let request = AgentTabUse.shared.hiddenDialog(in: tab),
+        store?.requestJavaScriptDialog(request) == true
+      else { return false }
+      AgentTabUse.shared.dialogIsShown(in: tab)
+      if runtime.isQuitting { onQuitPromptPresented?() }
+      return true
+    }
+
+    /// The user closes the window or quits. Says whether there was a dialog to show.
+    @discardableResult
+    func showHiddenDialogs() -> Bool {
+      !liveTabs.filter { showHiddenDialog(in: $0) }.isEmpty
+    }
+
+    /// A page that no window has shown yet has no size, so nothing on it has a place.
+    private func giveSize(to tab: UUID) {
+      guard let page = pageView(for: tab), page.superview == nil, page.frame.isEmpty else { return }
+      let shown = store?.session.selectedPage.flatMap { pageView(for: $0.tab.id) }
+      let window = runtime.window(forID: windowID)?.contentView
+      let sizes = [shown?.frame.size, window?.frame.size].compactMap { $0 }
+      if let size = sizes.first(where: { $0.width > 0 && $0.height > 0 }) {
+        page.setFrameSize(size)
+      }
+    }
+
+    /// Wakes a page and leaves it where it is.
+    func wakeBehind(_ tab: UUID) async throws {
+      giveSize(to: tab)
+      guard store?.visiblePageIDs.contains(tab) == false else { return }
+      let answer = CancellableContinuation<Void, any Error>()
+      try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+          answer.install(continuation)
+          runtime.wakeTabID(tab.uuidString) { [weak self] accepted in
+            self?.store?.resolveWake(tab, accepted: accepted)
+            answer.resume(returning: ())
+          }
+        }
+      } onCancel: {
+        answer.resume(throwing: CancellationError())
+      }
+    }
+  #endif
+}

@@ -29,6 +29,13 @@ jobs:
       - uses: ./.github/actions/ci-setup
         with:
           mode: unit-coverage
+      - name: Name the toolchain, which the coverage of the base commit must share
+        run: jq -n --arg toolchain "$CI_TOOLCHAIN_ID" '{$toolchain}' > "$RUNNER_TEMP/toolchain.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: coverage-toolchain-${{ github.run_id }}
+          path: ${{ runner.temp }}/toolchain.json
+          if-no-files-found: error
       - name: Build then run unit tests with coverage and JUnit
         env:
           SWIFT_BACKTRACE: enable=yes,interactive=no,color=no,output-to=stderr,limit=128,top=0
@@ -47,28 +54,44 @@ jobs:
             build/ci/unit/metadata.json
           if-no-files-found: error
 
-  text:
-    name: Tests that read text
-    # The hosted Macs with macOS 27 cannot read the text of a picture. See Notebook/CI_Xcode.md.
-    runs-on: macos-26
+  reuse-base:
+    name: Coverage of the base commit from its own run
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Without a report the next job builds the base commit.
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      uploaded: ${{ steps.upload.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/ci-setup
+      - name: Wait for the merge queue run that tests the base commit
+        id: report
+        env:
+          CI_BASE_SHA: ${{ inputs.base_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_base_coverage.py
+      - name: Upload immutable base coverage report
+        id: upload
+        if: steps.report.outputs.found == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          mode: visual
-          xcode: image
-      - name: Build then run the tests that read text
-        run: .venv/bin/python scripts/ci-stage.py text
-      - uses: ./.github/actions/ci-evidence
-        if: always()
-        with:
-          stage: text
+          name: coverage-base-${{ github.run_id }}
+          path: |
+            build/ci/coverage-base/coverage.json
+            build/ci/coverage-base/metadata.json
+          if-no-files-found: error
 
   base:
     name: Immutable base coverage tests
+    needs: reuse-base
+    # A cancelled wait means that the queue has replaced this run.
+    if: ${{ !cancelled() && needs.reuse-base.result != 'cancelled' && needs.reuse-base.outputs.uploaded != 'success' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     steps:
@@ -99,7 +122,9 @@ jobs:
 
   compare:
     name: Compare module line coverage
-    needs: [unit, base]
+    needs: [unit, reuse-base, base]
+    # The base job is skipped when the report came from the run of the base commit.
+    if: ${{ !cancelled() && needs.unit.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.base.result) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -118,6 +143,8 @@ jobs:
           path: build/ci/coverage-base
       - name: Compare module line coverage
         id: coverage
+        env:
+          CI_BASE_SHA: ${{ inputs.base_sha }}
         run: |
           python3 scripts/ci-stage.py coverage-compare
           echo "result=passed" >> "$GITHUB_OUTPUT"

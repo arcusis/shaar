@@ -23,7 +23,9 @@ struct DesktopCaptureSource: Identifiable, Equatable {
   /// These open the picker of macOS.
   static let anyWindow = "window"
   static let anyScreen = "screen"
-  var opensSystemPicker: Bool { id == Self.anyWindow || id == Self.anyScreen }
+  var opensSystemPicker: Bool { Self.opensSystemPicker(id) }
+
+  static func opensSystemPicker(_ id: String) -> Bool { id == anyWindow || id == anyScreen }
 
   static func kind(forToken token: String) -> Kind? {
     if token == anyWindow { return .window }

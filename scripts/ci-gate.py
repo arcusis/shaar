@@ -16,7 +16,7 @@ from ci_support import output_file
 
 # These block whatever CI_ADVISORY_STAGES says. The private-window check reads its result out of the
 # engine shards, so it blocks while the rest of the engine stage stays advisory (#3956).
-ALWAYS_BLOCKING = frozenset({"plan", "fast", "dependency-review", "codeql", "build", "private-window"})
+ALWAYS_BLOCKING = frozenset({"plan", "fast", "dependency-review", "codeql", "build", "text", "private-window"})
 
 
 def advisory_stages(raw: str | None) -> set[str]:
@@ -45,7 +45,7 @@ def gate_errors(needs: dict, full: bool, nightly: bool, website: bool = False,
     code scanning and the shipping bundle. Fast gates and dependency review are skipped then."""
     expected = {"plan", "codeql"} if queue_verified else {"plan", "fast", "dependency-review", "codeql"}
     native = {
-        "python-tests", "build", "coverage", "visuals", "localization", "localization-captures",
+        "python-tests", "build", "text", "coverage", "visuals", "localization", "localization-captures",
         "engine", "private-window", "shaar-engine-simulation", "shipping", "inspector-contracts",
     }
     if full:

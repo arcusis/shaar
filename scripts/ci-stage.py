@@ -55,6 +55,11 @@ SWIFT_BUILD_STALL_SECONDS = 300
 SWIFT_BUILD_PROCESSES = ("swift-build",)
 # Swift Build keeps the index of a debug build in here.
 SWIFT_BUILD_OUTPUT = ".build/out"
+# One debug build of the tests serves every job that only runs a few of them.
+DEBUG_TESTS_ARCHIVE = "debug-tests.tar.zst"
+DEBUG_TESTS_OPTIONS = ["--jobs", "2", "--force-resolved-versions"]
+# Only the compiler reads these. Without them the archive is much smaller.
+COMPILER_ONLY = ("*/debug/*.build", "*/debug/ModuleCache", "*/debug/index", "*/debug/Modules")
 SPLIT_TEST_TARGETS = (
     "BrowserAppTests", "ShaarVerificationTests", "BrowserCoreTests", "ShaarEngineABITests",
     "ShaarAgentProtocolTests", "ShaarCLITests",
@@ -362,7 +367,9 @@ def compare_coverage(checks: Commands) -> None:
             or candidate_metadata["toolchain"] != baseline_metadata.get("toolchain")):
         raise ValueError("Coverage baseline and candidate toolchains differ")
     revision = os.environ.get("GITHUB_SHA")
-    if not revision or candidate_metadata.get("revision") != revision or baseline_metadata.get("revision") != revision:
+    # The baseline was built in this run, or it comes from the run that tested the base commit.
+    if (not revision or candidate_metadata.get("revision") != revision
+            or baseline_metadata.get("revision") not in (revision, os.environ.get("CI_BASE_SHA"))):
         raise ValueError("Coverage reports came from different CI revisions")
     checks.run("coverage-no-regression", [sys.executable, "scripts/check-coverage.py",
                "--base", str(baseline / "coverage.json"),
@@ -479,9 +486,40 @@ def run_engine_shard(checks: Commands, shard: str, iterations: int, runners: lis
     crashes.settle(checks.results)
 
 
+def build_debug_tests(checks: Commands, name: str) -> int:
+    return build_swift_tests(checks, name, DEBUG_TESTS_OPTIONS)
+
+
+def pack_debug_tests(checks: Commands) -> None:
+    if build_debug_tests(checks, "build"):
+        return
+    excluded = [argument for pattern in COMPILER_ONLY for argument in ("--exclude", pattern)]
+    checks.run("pack", ["tar", "--zstd", *excluded, "-cf", str(output_file(checks.directory / DEBUG_TESTS_ARCHIVE)),
+                        ".build"])
+
+
+def unpack_debug_tests(directory: Path) -> None:
+    metadata = json.loads((directory / "metadata.json").read_text(encoding="utf-8"))
+    expected = {"revision": os.environ["GITHUB_SHA"], "toolchain": os.environ["CI_TOOLCHAIN_ID"]}
+    if metadata != expected:
+        raise ValueError("it has another commit or toolchain")
+    subprocess.run(["tar", "-xf", str(directory / DEBUG_TESTS_ARCHIVE)], cwd=ROOT, check=True)
+
+
+def prepare_debug_tests(checks: Commands, name: str) -> int:
+    """Take the debug build that the job debug-tests made for all, or build the tests here."""
+    try:
+        unpack_debug_tests(ROOT / "build/ci/debug-tests")
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"::warning title=The shared build of the tests is not usable::{error}. This job builds them itself.")
+        shutil.rmtree(ROOT / ".build", ignore_errors=True)
+        return build_debug_tests(checks, name)
+    return 0
+
+
 def run_visuals(checks: Commands, shard: str) -> None:
     require_hosted_mac()
-    if build_swift_tests(checks, "visual-build", ["--jobs", "2", "--force-resolved-versions"]):
+    if prepare_debug_tests(checks, "visual-build"):
         return
     environment = dict(os.environ, ARCUSIS_SIDEBAR_VISUAL_CI="1")
     filters = VISUAL_FILTERS if shard == "all" else VISUAL_SHARDS[shard]
@@ -496,11 +534,10 @@ def run_visuals(checks: Commands, shard: str) -> None:
 
 def run_text_reading_tests(checks: Commands) -> None:
     """The tests that the job on the newest macOS leaves out. Every one of them has to run here."""
-    options = ["--jobs", "2", "--force-resolved-versions"]
-    if build_swift_tests(checks, "text-build", options):
+    if prepare_debug_tests(checks, "text-build"):
         return
     if not run_swift_tests(checks, "text", [
-            "swift", "test", "--skip-build", *options, "--filter", TEXT_READING_FILTER,
+            "swift", "test", "--skip-build", *DEBUG_TESTS_OPTIONS, "--filter", TEXT_READING_FILTER,
             "--xunit-output", str(checks.directory / "swift.xml")]):
         require_exact_test_cases(checks.directory, TEXT_READING_TESTS)
 
@@ -564,7 +601,7 @@ def exit_on_terminate(signum: int, _frame) -> None:
 def main() -> int:
     signal.signal(signal.SIGTERM, exit_on_terminate)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("unit", "coverage-base", "coverage-compare", "abi-contract", "engine", "engine-build", "engine-shard", "basic-browsing", "visual", "text", "localization", "localization-captures", "shipping", "sanitize", "dead-code"))
+    parser.add_argument("stage", choices=("unit", "coverage-base", "coverage-compare", "abi-contract", "engine", "engine-build", "engine-shard", "basic-browsing", "debug-tests", "visual", "text", "localization", "localization-captures", "shipping", "sanitize", "dead-code"))
     parser.add_argument("--shard", choices=engine_shards(10), default="baseline-1")
     parser.add_argument("--visual-shard", choices=("all", *VISUAL_SHARDS), default="all")
     parser.add_argument("--mode", choices=("all", *ENGINE_MODES), default="all")
@@ -599,6 +636,8 @@ def main() -> int:
             run_engine_shard(checks, options.shard, options.iterations, options.runners)
         elif options.stage == "basic-browsing":
             run_basic_browsing(checks)
+        elif options.stage == "debug-tests":
+            pack_debug_tests(checks)
         elif options.stage == "visual":
             run_visuals(checks, options.visual_shard)
         elif options.stage == "text":

@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserTestSupport
 import Testing
 
 @testable import ArcusisBrowser
@@ -14,10 +15,7 @@ import Testing
         runtimeCompletion = completion
       }
     }
-    for _ in 0..<100 where runtimeCompletion == nil {
-      await Task.yield()
-    }
-    try #require(runtimeCompletion != nil)
+    try #require(await eventually { runtimeCompletion != nil })
 
     var returned = false
     let observer = Task {
@@ -25,11 +23,7 @@ import Testing
       returned = true
     }
     evaluation.cancel()
-    for _ in 0..<100 where !returned {
-      await Task.yield()
-    }
-
-    let resumedOnCancellation = returned
+    let resumedOnCancellation = await eventually { returned }
     runtimeCompletion?(nil)
     await observer.value
     #expect(resumedOnCancellation)

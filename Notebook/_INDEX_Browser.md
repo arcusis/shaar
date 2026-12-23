@@ -14,6 +14,7 @@
 - [[Dropped_File_Tab_Provenance]]
 - [[Sidebar_Tab_Organization]]
 - [[Closed_Tab_Recovery]]
+- [[History_Timeline]]
 - [[Extension_Consent]]
 - [[Extension_Updates]]
 - [[Media_Consent]]

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import Foundation
 import JavaScriptCore
 import SwiftUI
@@ -115,16 +116,10 @@ import Testing
       inspector.close()
     }
     let waiter = Task { await tools.waitForUpdate(after: tools.updateRevision) }
-    for _ in 0..<100 where tools.pendingUpdateWaiterCount == 0 {
-      await Task.yield()
-    }
-    try #require(tools.pendingUpdateWaiterCount == 1)
+    try #require(await eventually { tools.pendingUpdateWaiterCount == 1 })
 
     waiter.cancel()
-    for _ in 0..<100 where tools.pendingUpdateWaiterCount != 0 {
-      await Task.yield()
-    }
-    try #require(tools.pendingUpdateWaiterCount == 0)
+    try #require(await eventually { tools.pendingUpdateWaiterCount == 0 })
     await waiter.value
   }
 

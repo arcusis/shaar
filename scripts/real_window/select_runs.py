@@ -38,7 +38,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("core", ("fullscreen", "fullscreen_trace", "launch", "windows", "public_sites")),
     ("prompts", ("dialogs", "payments", "notifications", "permissions", "screen_sharing")),
     ("state", ("session", "profiles", "private_windows", "extensions", "clear_history",
-               "clear_site_data")),
+               "clear_site_data", "long_history")),
     ("updates", ("update", "update_window", "upgrade_retention")),
     ("files", ("upload", "finder_drops", "downloads", "pdf_viewer", "printing",
                "save_and_open", "certificate_and_media", "sidebar_order")),
@@ -51,6 +51,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("keyboard", ("popup_keyboard", "location_answers", "page_keyboard")),
     ("temporary_pages", ("temporary_pages",)),
     ("setup", ("setup_clicks", "install_notice", "start_inherited")),
+    ("calls", ("call_with_sharing",)),
     ("private_commands", ("private_settings", "private_output")),
     ("engine", ("page_menu", "bluetooth_question", "passkey_window", "new_window_links")),
     ("page_requests", ("tab_comes_forward", "certificate_choice")),
@@ -69,7 +70,8 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 # These test what a newer engine brings. A run of all scenarios leaves them out until pin.json names that
 # engine. A release run never does.
-NEEDS_ENGINE = {"certificate_choice": 72, "clear_history": 71, "clear_site_data": 71, "muted_tabs": 72,
+NEEDS_ENGINE = {"call_with_sharing": 72, "certificate_choice": 72, "clear_history": 71, "clear_site_data": 71,
+                "muted_tabs": 72,
                 "own_fullscreen_window": 71}
 # These measure how often something rare happens. No run of all scenarios has them, also no release run.
 ONLY_BY_NAME = {"panel_click_rounds"}

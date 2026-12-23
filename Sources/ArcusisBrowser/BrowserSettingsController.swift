@@ -486,7 +486,10 @@ private struct BrowserSettingsRoot: View {
       selectedTabID: { state.selectedTabID(for: $0) },
       profileBackend: state.profileBackend,
       clearHistory: state.runtime.map { runtime in
-        { profileID in try await SettingsHistory.clear(runtime: runtime, profileID: profileID) }
+        { profileID in
+          try await SettingsHistory.clear(runtime: runtime, profileID: profileID)
+          try await state.workspace.clearClosedTabs(ofProfile: profileID)
+        }
       },
       httpsOnlyModeEnabled: { state.preferences.httpsOnlyModeEnabled(for: $0) },
       onSetHttpsOnlyMode: { profileID, enabled in

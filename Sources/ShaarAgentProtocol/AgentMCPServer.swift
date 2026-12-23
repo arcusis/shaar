@@ -20,6 +20,8 @@ public actor AgentMCPServer {
   /// What the program calls itself.
   private var agent: String?
   private var calls: [AgentMCPMessage.ID: Task<Void, Never>] = [:]
+  /// The newest call for each tab.
+  private var latest: [String: AgentMCPMessage.ID] = [:]
 
   public init(
     version: String, instructions: String, send: @escaping Send, execute: @escaping Execute
@@ -85,12 +87,24 @@ public actor AgentMCPServer {
     }
     let request = AgentRequest(
       command.method, params["arguments"]?.objectValue ?? [:], agent: agent)
+    let before = turn(of: request, id)
     calls[id] = Task {
-      let response = await execute(request)
+      await before?.value
+      let response = Task.isCancelled ? AgentResponse(.null) : await execute(request)
       calls[id] = nil
       // The program expects no answer to a call that it cancelled.
       if !Task.isCancelled { answer(id, Self.result(of: response)) }
     }
+  }
+
+  /// A program may send several calls without waiting. Those for one tab are done in their order,
+  /// so that a form is filled in before it is sent. A dialog has to be answered while another call
+  /// waits for it, and the console can be watched meanwhile.
+  private func turn(of request: AgentRequest, _ id: AgentMCPMessage.ID) -> Task<Void, Never>? {
+    guard let tab = request.text("tab"), ![.dialog, .console, .network].contains(request.method)
+    else { return nil }
+    defer { latest[tab] = id }
+    return latest[tab].flatMap { calls[$0] }
   }
 
   /// The model reads the content, so an error of a command is part of it.

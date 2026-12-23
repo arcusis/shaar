@@ -5,6 +5,7 @@
 #if !SHAAR_APPSTORE
   import Foundation
   import ShaarAgentProtocol
+  import Synchronization
   import Testing
 
   @testable import ArcusisBrowser
@@ -50,6 +51,40 @@
       caller.cancel()
       #expect(await iterator.next() == "cancelled")
       server.stop()
+    }
+
+    @Test func theEndStopsWhatIsRunning() async throws {
+      let (events, news) = AsyncStream<String>.makeStream()
+      let server = try #require(
+        AgentServer(path: path) { _ in
+          news.yield("started")
+          try? await Task.sleep(for: .seconds(600))
+          news.yield(Task.isCancelled ? "cancelled" : "done")
+          return AgentResponse(.null)
+        })
+      async let answer = ShaarConnection(path: path).answer(AgentRequest(.wait))
+      var iterator = events.makeAsyncIterator()
+      #expect(await iterator.next() == "started")
+      server.stop()
+      #expect(await iterator.next() == "cancelled")
+      #expect(await answer.error?.code == .notRunning)
+    }
+
+    @Test func whoWasThereBeforeTheEndCanAskNothingMore() async throws {
+      let asked = Mutex(false)
+      let server = try #require(
+        AgentServer(path: path) { request in
+          if request.method == .tabClose { asked.withLock { $0 = true } }
+          return AgentResponse(.null)
+        })
+      let early = try #require(AgentSocket.connect(to: path))
+      // Once this is answered, the earlier one has been taken as well.
+      #expect(await ShaarConnection(path: path).answer(AgentRequest(.status)).error == nil)
+      server.stop()
+      _ = early.send(AgentRequest(.tabClose))
+      #expect(await Task.detached { early.readLine() }.value == nil)
+      #expect(!asked.withLock { $0 })
+      early.close()
     }
 
     @Test func refusesWhatItDoesNotUnderstand() async throws {

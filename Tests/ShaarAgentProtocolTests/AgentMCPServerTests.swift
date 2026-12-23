@@ -105,6 +105,47 @@ import Testing
     #expect(program.answers.map { $0["id"] } == [2])
   }
 
+  @Test func callsForOneTabKeepTheirOrder() async {
+    let done = Mutex<[String]>([])
+    let server = self.server { request in
+      let name = "\(request.method) \(request.text("tab") ?? "")"
+      // The first one ends last, unless something waits for it.
+      while request.method == .fill, done.withLock({ $0.count }) < 2 { await Task.yield() }
+      done.withLock { $0.append(name) }
+      return AgentResponse("done")
+    }
+    for (id, call) in ["fill a", "click a", "back b", "dialog a", "text a"].enumerated() {
+      let parts = call.split(separator: " ")
+      let params = #"{"name":"shaar_\#(parts[0])","arguments":{"tab":"\#(parts[1])"}}"#
+      await server.receive(
+        Data(#"{"id":\#(id),"method":"tools/call","params":\#(params)}"#.utf8))
+    }
+    await server.waitForCalls()
+    let order = done.withLock { $0 }
+    #expect(order.filter { $0 != "back b" && $0 != "dialog a" } == ["fill a", "click a", "text a"])
+    #expect(Set(order.prefix(2)) == ["back b", "dialog a"])
+  }
+
+  @Test func aCancelledCallIsNotDoneWhenItsTurnComes() async {
+    let done = Mutex<[AgentMethod]>([])
+    let mayEnd = Mutex(false)
+    let server = self.server { request in
+      while !mayEnd.withLock({ $0 }) { await Task.yield() }
+      done.withLock { $0.append(request.method) }
+      return AgentResponse("done")
+    }
+    for (id, name) in ["fill", "click", "back"].enumerated() {
+      let params = #"{"name":"shaar_\#(name)","arguments":{"tab":"a"}}"#
+      await server.receive(
+        Data(#"{"id":\#(id),"method":"tools/call","params":\#(params)}"#.utf8))
+    }
+    await server.receive(
+      Data(#"{"method":"notifications/cancelled","params":{"requestId":1}}"#.utf8))
+    mayEnd.withLock { $0 = true }
+    await server.waitForCalls()
+    #expect(done.withLock { $0 } == [.fill, .back])
+  }
+
   @Test(arguments: [
     (#"nonsense"#, -32600), (#"{"id":1,"method":"other"}"#, -32601),
     (#"{"id":1,"method":"tools/call","params":{"name":"other"}}"#, -32602),

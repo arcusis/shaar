@@ -229,6 +229,12 @@ final class BrowserEngine: PageKeyboard {
     return runtime.view(forTabID: id.uuidString)
   }
 
+  /// A page in fullscreen has a window of its own.
+  private var windowOfSelectedPage: NSWindow? {
+    let page = store?.session.selectedPage.flatMap { pageView(for: $0.tab.id) }
+    return page?.window ?? runtime.window(forID: windowID)
+  }
+
   func focusInEngine(_ id: UUID) {
     runtime.focusTabID(id.uuidString)
   }
@@ -565,6 +571,9 @@ final class BrowserEngine: PageKeyboard {
     }
     store.onDesktopCaptureDecision = { [weak self] id, sourceID, sharesSound in
       guard let self else { return }
+      if sourceID.map(DesktopCaptureSource.opensSystemPicker) == true, self.presentsNativePanels {
+        KeyboardAfterSharing.shared.pickerOpens(for: self.windowOfSelectedPage)
+      }
       self.events.resolveDesktopCapture(
         id, windowID: self.windowID, sourceID: sourceID, sharesSound: sharesSound)
     }

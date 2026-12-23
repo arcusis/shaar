@@ -14,7 +14,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `opening`: `finder_open_with`, `open_from_other_apps` (the second one makes Shaar the default browser, so it runs last)
 - `windows`: `file_tab_relaunch`, `signin_popups`, `multiple_windows`, `links_and_mini_windows`, `move_between_windows`
 - `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`, `long_sidebar`
-- `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`
+- `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`, `site_controls_low_screen`
 - `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`
 - `temporary_pages`: one scenario, because it waits until other tabs go to sleep
 - `setup`: `setup_clicks`, `install_notice`, `start_inherited`
@@ -93,6 +93,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `command_panel_clicks` | #4097, #4114 | The first click only closes the command panel. A press in the other Split View pane gives no click, and typing, selecting, dragging and fullscreen (#4127) do not work there. A right-click does. |
 | `panel_typing` | #4101 | After a return to a window with an open field, typing goes nowhere. |
 | `panel_return` | #4097 | A click beside the open panel only closes it. After a return by a click, typing goes to the panel. Not known yet in 0.3.4: Escape right after the return, and moving the window by the space beside the address. |
+| `site_controls_low_screen` | #4182 | The panel is as low as the screen and does not scroll. The name of the site is cut off at the top, Developer Tools and Inspect Element at the bottom; pictures of other scenarios show it. Not measured yet: the button near the lower edge, and Hebrew. Reload is the control. |
 | `popup_keyboard` | #4063 | A popup that the user opened gets no typing until it is clicked. |
 | `location_answers` | #4025 | After Don't Allow in the macOS question about location, the keyboard is lost. |
 | `page_keyboard` | #4033, #4034, #3994 | Shift-Command-Delete does nothing while a page has the keyboard, and Paste and Match Style in the Edit menu is off. Its shortcut and Command-F work. |
@@ -205,7 +206,7 @@ A click in `command_panel_clicks` that failed is not repeated by the scenario. T
 
 `private_output` answers the questions of macOS before each key, and closes a panel that a case left open.
 
-`steps.py` holds `Case`, which names the checks and pictures of one case, and `run_cases`, which runs them one after the other so that a case that stops does not hide the next. `tabs.py` holds the steps that need to know which tab is on screen. `desktop.hold_control()` presses several keys while Control stays down.
+`steps.py` holds `Case`, which names the checks and pictures of one case, and `run_cases`, which runs them one after the other so that a case that stops does not hide the next. `tabs.py` holds the steps that need to know which tab is on screen. `site_controls.py` opens the panel of the site controls and clicks an entry in it. On a low screen the panel scrolls, so it first brings the entry into view, and it never clicks where the panel ends and the Dock begins. `desktop.hold_control()` presses several keys while Control stays down.
 
 ## Known failures
 

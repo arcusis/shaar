@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import BrowserTestSupport
   import ChromiumBridge
   import Foundation
   import ShaarAgentProtocol
@@ -301,11 +302,7 @@
       }
       try await waitUntil { runtime.asked == [.open] }
       command.cancel()
-      let deadline = ContinuousClock.now + .seconds(10)
-      while !hasEnded, ContinuousClock.now < deadline {
-        try await Task.sleep(for: .milliseconds(10))
-      }
-      #expect(hasEnded)
+      #expect(await eventually { hasEnded })
       runtime.answersUntilBusy = nil
       await #expect(throws: CancellationError.self) { try await command.value }
     }
@@ -418,11 +415,7 @@
     }
 
     private func waitUntil(_ condition: () -> Bool) async throws {
-      let deadline = ContinuousClock.now + .seconds(20)
-      while !condition(), ContinuousClock.now < deadline {
-        try await Task.sleep(for: .milliseconds(10))
-      }
-      #expect(condition())
+      #expect(await eventually(condition))
     }
   }
 

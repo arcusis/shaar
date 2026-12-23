@@ -146,12 +146,11 @@ private final class SplitClickFixture {
   }
 
   func wait(until condition: () -> Bool) async throws {
-    let deadline = ContinuousClock.now + .seconds(10)
-    while ContinuousClock.now < deadline, !condition() {
-      host.layoutSubtreeIfNeeded()
-      try await Task.sleep(for: .milliseconds(10))
-    }
-    #expect(condition())
+    #expect(
+      await eventually {
+        host.layoutSubtreeIfNeeded()
+        return condition()
+      })
   }
 
   func close() {

@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import SwiftUI
 import Testing
@@ -103,11 +104,12 @@ private final class TwoWindows {
     context.store.session.selectedPage.map { shows($0.tab.id, in: context) } ?? false
   }
 
-  /// Whether the state is reached. A busy Mac can need seconds, so the time only ends a failure.
+  /// Whether the state is reached.
   func reaches(_ state: @MainActor () -> Bool) async -> Bool {
-    let end = ContinuousClock.now + .seconds(10)
-    while !state(), ContinuousClock.now < end { await settle() }
-    return state()
+    await eventually {
+      for window in runtime.windows.values { window.contentView?.layoutSubtreeIfNeeded() }
+      return state()
+    }
   }
 
   func settle() async {

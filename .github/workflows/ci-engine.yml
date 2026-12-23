@@ -14,12 +14,17 @@ on:
         description: Comma separated standalone probe runners selected by changed paths
         type: string
         default: ''
+      bundle_toolchain:
+        description: Identity of the toolchain that built the shared bundle
+        type: string
+        required: true
 permissions:
   actions: read
   contents: read
 jobs:
   probes-initial:
     name: Engine shard ${{ matrix.shard }}
+    # Stays on the oldest macOS that Shaar supports. The bundle comes from the newest Xcode.
     runs-on: macos-26
     timeout-minutes: 90
     strategy:
@@ -34,6 +39,7 @@ jobs:
       - uses: ./.github/actions/ci-setup
         with:
           mode: engine-probe
+          xcode: image
       - name: Identify exact source tree for bundle validation
         run: echo "CI_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -45,6 +51,7 @@ jobs:
           CI_ITERATIONS: ${{ inputs.iterations }}
           CI_SHARD: ${{ matrix.shard }}
           CI_RUNNERS: ${{ inputs.runners }}
+          CI_BUNDLE_TOOLCHAIN_ID: ${{ inputs.bundle_toolchain }}
         run: .venv/bin/python scripts/ci-stage.py engine-shard --iterations "$CI_ITERATIONS" --shard "$CI_SHARD" --runners "$CI_RUNNERS"
       - uses: ./.github/actions/ci-evidence
         if: always()

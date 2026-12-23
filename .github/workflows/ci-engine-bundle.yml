@@ -2,6 +2,10 @@ name: Engine verification bundle
 on:
   workflow_call:
     inputs:
+      runner:
+        description: Runner with the Xcode of .github/xcode.json
+        type: string
+        required: true
       iterations:
         description: Requested repetitions; private-window and Quit run at least three
         type: number
@@ -10,6 +14,9 @@ on:
       shards:
         description: Four balanced engine probe shards
         value: ${{ jobs.prepare.outputs.shards }}
+      toolchain:
+        description: Identity of the toolchain that built the bundle
+        value: ${{ jobs.prepare.outputs.toolchain }}
 permissions:
   contents: read
 jobs:
@@ -18,10 +25,11 @@ jobs:
     permissions:
       actions: read
       contents: read
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     outputs:
       shards: ${{ steps.bundle.outputs.shards }}
+      toolchain: ${{ steps.source-tree.outputs.toolchain }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -36,6 +44,7 @@ jobs:
           tree=$(git rev-parse 'HEAD^{tree}')
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
           echo "CI_SOURCE_TREE=$tree" >> "$GITHUB_ENV"
+          echo "toolchain=$CI_TOOLCHAIN_ID" >> "$GITHUB_OUTPUT"
       - name: Restore exact-tree verification bundle
         id: bundle-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9

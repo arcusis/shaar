@@ -157,6 +157,17 @@ class ProductionPushPlanTests(unittest.TestCase):
             self.assertEqual(output["queue_verified"], "false")
             self.assertEqual((output["full"], output["website"]), ("true", "true"))
 
+    def test_a_run_by_hand_also_builds_for_codeql_and_tries_normal_browsing(self):
+        with patch.object(PLAN.subprocess, "check_output", return_value="b" * 40 + "\n"):
+            by_hand = self.run_plan("", ref="refs/heads/topic", event_name="workflow_dispatch")
+        self.assertEqual((by_hand["full"], by_hand["shipping_guard"]), ("true", "true"))
+        self.assertEqual(self.run_plan("", event_name="merge_group")["shipping_guard"], "false")
+        workflow = (ROOT / ".github/workflows/source-checks.yml").read_text()
+        events = """contains(fromJSON('["pull_request", "merge_group", "workflow_dispatch"]'), github.event_name)"""
+        browsing = workflow.split("\n  basic-browsing:\n", 1)[1].split("runs-on:", 1)[0]
+        self.assertIn(events, browsing)
+        self.assertIn("CI_BROWSING: ${{ needs.plan.outputs.full == 'true' && " + events, workflow)
+
     def test_only_production_pushes_reuse_a_queue_run(self):
         self.assertTrue(PLAN.reuses_queue_run("push", "refs/heads/production", True))
         self.assertFalse(PLAN.reuses_queue_run("push", "refs/heads/production", False))

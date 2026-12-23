@@ -19,8 +19,9 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `temporary_pages`: one scenario, because it waits until other tabs go to sleep
 - `setup`: `setup_clicks`, `install_notice`, `start_inherited`
 - `private_commands`: `private_settings`, `private_output`
-- `engine`: `page_menu`, `bluetooth_question`, `new_window_links`
+- `engine`: `page_menu`, `bluetooth_question`, `passkey_window`, `new_window_links`
 - `page_requests`: `tab_comes_forward`, `certificate_choice` (the second one makes a certificate and a keychain for the run and deletes the keychain afterwards)
+- `muted_tabs`: one scenario, because it waits until a tab goes to sleep
 - `floating_video`: `pip_return_cases`, `floating_video_cases`
 - `departures`, `fullscreen_rounds`, `own_fullscreen_window`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit. `space_that_closes` may take 120 minutes instead of 90: on some Macs macOS puts Finder in front after every return, the video of 0.3.4 then never closes, and each round takes 38 seconds instead of eight
 - `loop_restart`: `jumping_clip`, `loop_restart`
@@ -105,12 +106,14 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `private_output` | #4098 | Print and Save Page As are off. |
 | `page_menu` | #4076 | The menu of a page lists View Page Source, and View Frame Source inside a frame. |
 | `bluetooth_question` | #3983 | macOS asks for Bluetooth while a page loads. |
+| `passkey_window` | #296 | 0.3.4 has not been measured. In the app of `production`, a page that asks for a passkey opens a window that names the site, and Cancel or Escape closes it and tells the page no (run 51221090329). No passkey is made or used. The hosted Mac has no Bluetooth, so the QR code for a phone is not tested, and `not_tested.json` names that check. |
 | `start_inherited` | #3999 | Every way to start works, but the app keeps the sockets that it inherited from the program that started it. |
 | `clear_history` | #4121 | Settings says that the history could not be cleared, and the Library still lists every page. The local file of the second case does not open (#4030). |
 | `clear_site_data` | #4122 | Without an open page, Settings says that the cache and the site data could not be cleared. What a new tab finds afterwards has not been measured yet. |
 | `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |
 | `tab_comes_forward` | #4173 | Within five seconds of a click the tab comes forward in its own window, also when another Shaar window or another app is in front. The other Shaar window stays in front. The other app does not: Shaar becomes active and its window covers that app. Long after the click nothing changes at all. |
 | `certificate_choice` | none yet | A site asks for a certificate. The choice is a window that never comes on the screen, and the page waits. With nothing to choose the page loads. Once the choice is shown, the test chooses in one case and cancels in the other, and the site notes what it received. The pictures `choice` have to show the whole long name of the site. |
+| `muted_tabs` | #4155 | A tab that the user muted must stay silent after another page, Restart Page, a move to another window and sleep. Through engine 71 it is heard again after a page of another site and after sleep, and the player offers Mute again. Not measured yet: Restart Page and the move. macOS is asked which programs send sound, so nobody has to listen. Pointing at Mute in the player opens the volume below it, and the button moves 20 points up, away from the pointer. The test follows it and keeps both places. |
 | `departures`, `space_that_closes`, `pip_return_cases`, `floating_video_cases` | #4039 | After some returns the floating video stays open. This is rare. The video floats behind a sheet and when only Finder is active, and does not float for a mini window. |
 | `video_space_order` | #4111 | The floating video is never drawn on another app's fullscreen Space. When that Space exists before the video opens, the controls are missing too. |
 | `loop_restart` | #4135 | On another Space the floating video is never drawn (#4111). No video opened in 5 of 80 rounds. The candidate with engine 70 failed in 2 of 80. |

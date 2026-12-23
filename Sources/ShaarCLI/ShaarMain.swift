@@ -1,0 +1,53 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import Foundation
+import ShaarAgentProtocol
+
+@main
+enum ShaarMain {
+  static func main() async {
+    signal(SIGPIPE, SIG_IGN)
+    let connection = ShaarConnection(path: socketPath)
+    let arguments = Array(CommandLine.arguments.dropFirst())
+    if arguments.first == "mcp" { return await serve(connection) }
+    let output = await ShaarTool(answer: connection.answer).run(arguments)
+    if !output.text.isEmpty { write(Data((output.text + "\n").utf8), to: .standardOutput) }
+    if !output.problem.isEmpty { write(Data((output.problem + "\n").utf8), to: .standardError) }
+    exit(output.exitCode)
+  }
+
+  /// One message per line on standard input, one answer per line on standard output, until the AI
+  /// program closes the input. Then nobody waits for an answer any more.
+  private static func serve(_ connection: ShaarConnection) async {
+    let server = AgentMCPServer(
+      version: app?.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
+      instructions: AgentGuide.text, send: { write($0, to: .standardOutput) },
+      execute: connection.answer)
+    let lines = AsyncStream<Data> { continuation in
+      Thread.detachNewThread {
+        while let line = readLine() { continuation.yield(Data(line.utf8)) }
+        continuation.finish()
+      }
+    }
+    for await line in lines where !line.isEmpty { await server.receive(line) }
+    await server.cancelCalls()
+    await server.waitForCalls()
+  }
+
+  private static func write(_ data: Data, to file: FileHandle) {
+    try? file.write(contentsOf: data)
+  }
+
+  /// The app this tool is part of. A link to the tool may stand anywhere.
+  private static var app: Bundle? {
+    guard let tool = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return nil }
+    return Bundle(url: tool.appending(path: "../../..").standardizedFileURL)
+  }
+
+  private static var socketPath: String? {
+    ProcessInfo.processInfo.environment["SHAAR_SOCKET"]
+      ?? AgentSocket.path(isPreview: app?.bundleIdentifier?.hasSuffix(".engine-preview") == true)
+  }
+}

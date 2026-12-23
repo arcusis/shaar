@@ -1,0 +1,72 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#if !SHAAR_APPSTORE
+  import BrowserCore
+  import Foundation
+  import Observation
+  import ShaarAgentProtocol
+  import os
+
+  /// The one switch of AI control. While it is on, every program of this user can work in the
+  /// ordinary profiles and tabs through the tool `shaar`.
+  @MainActor
+  @Observable
+  final class AgentControl {
+    static let shared = AgentControl(
+      path: AgentSocket.path(isPreview: ProductIdentity.isEnginePreviewBundle))
+    private static let key = "AIControlIsOn"
+
+    /// Set by the switch in Settings and remembered.
+    var isOn: Bool {
+      didSet {
+        defaults.set(isOn, forKey: Self.key)
+        update()
+      }
+    }
+
+    /// Off although the switch is on: another copy of Shaar already answers, or the place for the
+    /// connection could not be made.
+    private(set) var isListening = false
+
+    @ObservationIgnored private let path: String?
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var service: AgentService?
+    @ObservationIgnored private var server: AgentServer?
+
+    init(path: String?, defaults: UserDefaults = .standard) {
+      self.path = path
+      self.defaults = defaults
+      isOn = defaults.bool(forKey: Self.key)
+    }
+
+    /// Called once the windows of Shaar are there.
+    func start(_ service: AgentService) {
+      self.service = service
+      update()
+    }
+
+    /// Called when Shaar quits.
+    func end() {
+      service = nil
+      update()
+    }
+
+    private func update() {
+      guard isOn, let service, let path else {
+        server?.stop()
+        server = nil
+        isListening = false
+        return
+      }
+      guard server == nil else { return }
+      server = AgentServer(path: path) { await service.answer($0) }
+      isListening = server != nil
+      if !isListening {
+        Logger(subsystem: "com.arcusis.browser", category: "ai-control")
+          .error("AI control could not start to listen.")
+      }
+    }
+  }
+#endif

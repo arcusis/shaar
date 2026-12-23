@@ -44,7 +44,7 @@
       return (facts as? [String: Any])?["CFBundleIdentifier"] as? String
     }
 
-    private static func team(of app: URL) -> String? {
+    static func team(of app: URL) -> String? {
       var code: SecStaticCode?
       var facts: CFDictionary?
       guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,

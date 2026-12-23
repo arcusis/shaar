@@ -2,6 +2,10 @@
   "baseline": {
     "release": "v0.3.4",
     "known_failures": {
+      "a page of another site / the tab stays silent": "#4155",
+      "a page of another site / the player still says that the tab is muted": "#4155",
+      "a tab that slept / the tab stays silent": "#4155",
+      "a tab that slept / the player still says that the tab is muted": "#4155",
       "fullscreen player-div / still fullscreen after 5 seconds (escape)": "#3955",
       "fullscreen player-div / still fullscreen after 5 seconds (site button)": "#3955",
       "fullscreen native-controls / still fullscreen after 5 seconds (escape)": "#3955",

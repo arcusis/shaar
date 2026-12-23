@@ -51,8 +51,9 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("temporary_pages", ("temporary_pages",)),
     ("setup", ("setup_clicks", "install_notice", "start_inherited")),
     ("private_commands", ("private_settings", "private_output")),
-    ("engine", ("page_menu", "bluetooth_question", "new_window_links")),
+    ("engine", ("page_menu", "bluetooth_question", "passkey_window", "new_window_links")),
     ("page_requests", ("tab_comes_forward", "certificate_choice")),
+    ("muted_tabs", ("muted_tabs",)),
     ("floating_video", ("pip_return_cases", "floating_video_cases")),
     ("departures", ("departures",)),
     ("fullscreen_rounds", ("fullscreen_rounds",)),
@@ -67,7 +68,8 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 # These test what a newer engine brings. A run of all scenarios leaves them out until pin.json names that
 # engine. A release run never does.
-NEEDS_ENGINE = {"certificate_choice": 72, "clear_history": 71, "clear_site_data": 71, "own_fullscreen_window": 71}
+NEEDS_ENGINE = {"certificate_choice": 72, "clear_history": 71, "clear_site_data": 71, "muted_tabs": 72,
+                "own_fullscreen_window": 71}
 # These measure how often something rare happens. No run of all scenarios has them, also no release run.
 ONLY_BY_NAME = {"panel_click_rounds"}
 

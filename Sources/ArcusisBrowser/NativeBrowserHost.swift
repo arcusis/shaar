@@ -498,6 +498,9 @@ final class NativeBrowserHost:
     settingsController?.setRestartHandler { [weak self] in
       self?.restartForLanguageChange()
     }
+    #if !SHAAR_APPSTORE
+      if presentation == .visible { AgentControl.shared.start(in: self) }
+    #endif
     installMenus()
     if presentation == .visible {
       floatingPages.start()
@@ -1224,6 +1227,9 @@ final class NativeBrowserHost:
   }
 
   func detach() {
+    #if !SHAAR_APPSTORE
+      if presentation == .visible { AgentControl.shared.end() }
+    #endif
     if applicationDelegateInstalled {
       if installedApplication?.delegate === self {
         installedApplication?.delegate = previousApplicationDelegate

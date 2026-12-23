@@ -284,17 +284,17 @@ struct SessionMarkerTests {
     let window = try #require(store.workspace.windows.first)
 
     store.saveLastClosedWindow(window)
-    #expect(store.loadLastClosedWindow()?.id == window.id)
+    #expect(try BrowserWorkspaceStore(file: file).lastClosedWindow?.id == window.id)
 
     store.saveLastClosedWindow(nil)
-    #expect(store.loadLastClosedWindow() == nil)
+    #expect(try BrowserWorkspaceStore(file: file).lastClosedWindow == nil)
   }
 
   @Test func storeWithoutAFileHasNothingToRecover() throws {
     let store = try BrowserWorkspaceStore()
 
     #expect(store.latestRecoverableBackup() == nil)
-    #expect(store.loadLastClosedWindow() == nil)
+    #expect(store.lastClosedWindow == nil)
     #expect(throws: (any Error).self) {
       try store.loadSessionBackup(
         WorkspaceFile.SessionBackup(

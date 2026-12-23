@@ -486,6 +486,16 @@
         }
       }
     },
+    "This deletes the visited pages and the closed tabs of this profile. Open tabs stay open.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הדפים שביקרת בהם והלשוניות הסגורות של הפרופיל הזה יימחקו. הלשוניות הפתוחות יישארו פתוחות."
+          }
+        }
+      }
+    },
     "Clear History": {
       "localizations": {
         "he": {

@@ -167,7 +167,7 @@ import Testing
   }
   _ = snapshotSession.open(URL(string: "https://restored-window.example")!)
   let snapshot = try #require(BrowserWorkspace(session: snapshotSession).windows.first)
-  host.lastClosedWindowSnapshot = snapshot
+  workspace.saveLastClosedWindow(snapshot)
   let windowIDs = workspace.workspace.windows.map(\.id)
   #expect(throws: (any Error).self) { try host.restore() }
   #expect(host.canPerform(.reopenClosed))

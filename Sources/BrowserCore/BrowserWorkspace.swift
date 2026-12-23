@@ -38,6 +38,24 @@ public struct WorkspaceWindow: Codable, Identifiable, Equatable, Sendable {
     saved.session = session.withoutBlobTabs()
     return saved
   }
+
+  /// The tabs that go away with this window. Pinned tabs belong to every window and stay.
+  public var tabsOfItsOwn: [ClosedBrowserTab] {
+    session.spaces.flatMap { space in
+      space.tabs.enumerated().filter { !$0.element.isPinned }.map { index, tab in
+        ClosedBrowserTab(tab: tab, spaceID: space.id, profileID: space.profileID, index: index)
+      }
+    }
+  }
+
+  /// The window to keep after Clear History: without the open and closed tabs that the profile
+  /// had in it. Nil if no tab of its own is left.
+  public func forgettingTabs(ofProfile profileID: UUID) -> WorkspaceWindow? {
+    var saved = self
+    for tab in tabsOfItsOwn where tab.profileID == profileID { saved.session.closeTab(tab.id) }
+    saved.session.closedTabs.removeAll { $0.profileID == profileID }
+    return saved.tabsOfItsOwn.isEmpty ? nil : saved
+  }
 }
 
 public struct WorkspaceWindowGeometry: Codable, Equatable, Sendable {
@@ -533,6 +551,13 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     }
     try draft.projectAllWindows()
     self = draft
+  }
+
+  /// Forgets the closed tabs of a profile in every window.
+  public mutating func clearClosedTabs(ofProfile profileID: UUID) {
+    for index in windows.indices {
+      windows[index].session.closedTabs.removeAll { $0.profileID == profileID }
+    }
   }
 
   private mutating func projectAllWindows() throws {

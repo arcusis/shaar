@@ -8,7 +8,8 @@ import Foundation
 extension BrowserStore {
   @discardableResult
   func receiveMiniTab(_ tab: BrowserTab, in spaceID: UUID, profileID: UUID, archive: Bool) -> Bool {
-    updateMiniSession { session in
+    var closed: UUID?
+    let received = updateMiniSession { session in
       guard
         let destination = session.spaces.first(where: {
           $0.id == spaceID && $0.profileID == profileID
@@ -21,6 +22,7 @@ extension BrowserStore {
       _ = session.updateTab(id, url: tab.url, title: tab.title)
       if archive {
         session.closeTab(id)
+        closed = id
         if let favoriteID = destination.selectedFavoriteID {
           _ = session.selectFavorite(favoriteID, in: spaceID)
         } else if let tabID = destination.selectedTabID {
@@ -30,6 +32,8 @@ extension BrowserStore {
       }
       return true
     }
+    if let closed { archiveClosedTab(closed) }
+    return received
   }
 }
 

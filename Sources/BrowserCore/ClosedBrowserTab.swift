@@ -26,6 +26,8 @@ public struct ClosedBrowserTab: Codable, Equatable, Identifiable, Sendable {
 }
 
 extension BrowserSession {
+  /// The workspace is written as a whole at every change, so it keeps only the newest ones.
+  /// `ClosedTabArchive` keeps the rest.
   public static let closedTabLimitPerSpace = 25
 
   public func recentlyClosedTabs(in spaceID: UUID) -> [ClosedBrowserTab] {
@@ -36,23 +38,35 @@ extension BrowserSession {
   @discardableResult
   public mutating func reopenClosedTab(_ id: UUID, in spaceID: UUID) -> UUID? {
     guard selectedSpaceID == spaceID,
-      let space = spaces.firstIndex(where: { $0.id == spaceID }),
-      let entry = closedTabs.firstIndex(where: { $0.id == id && $0.spaceID == spaceID }),
-      closedTabs[entry].profileID == spaces[space].profileID
+      let entry = closedTabs.first(where: { $0.id == id && $0.spaceID == spaceID })
     else { return nil }
-    let snapshot = closedTabs[entry]
+    return reopen(entry)
+  }
+
+  /// Puts a closed tab back into its Space and goes there. If that Space is gone, the tab goes to
+  /// the end of another Space of its profile, the selected one first. Nil if there is none.
+  @discardableResult
+  public mutating func reopen(_ snapshot: ClosedBrowserTab) -> UUID? {
+    let candidates = spaces.indices.filter { spaces[$0].profileID == snapshot.profileID }
+    guard
+      let space = candidates.first(where: { spaces[$0].id == snapshot.spaceID })
+        ?? candidates.first(where: { spaces[$0].id == selectedSpaceID }) ?? candidates.first
+    else { return nil }
+    let isBack = spaces[space].id == snapshot.spaceID
     let folder = snapshot.tab.folderID.flatMap { id in
       spaces[space].folders.first { $0.id == id }
     }
     let tab = BrowserTab(
       url: snapshot.tab.url, title: snapshot.tab.title,
-      isPinned: folder?.isPinned ?? snapshot.tab.isPinned, folderID: folder?.id,
+      isPinned: folder?.isPinned ?? (isBack && snapshot.tab.isPinned), folderID: folder?.id,
       keepAlive: snapshot.tab.keepAlive, fileBookmark: snapshot.tab.fileBookmark)
-    spaces[space].tabs.insert(tab, at: min(snapshot.index, spaces[space].tabs.count))
+    let end = spaces[space].tabs.count
+    spaces[space].tabs.insert(tab, at: isBack ? min(snapshot.index, end) : end)
     spaces[space].selectedTabID = tab.id
     spaces[space].selectedFavoriteID = nil
     spaces[space].expandFolderPath(folder?.id)
-    closedTabs.remove(at: entry)
+    selectedSpaceID = spaces[space].id
+    closedTabs.removeAll { $0.id == snapshot.id }
     return tab.id
   }
 

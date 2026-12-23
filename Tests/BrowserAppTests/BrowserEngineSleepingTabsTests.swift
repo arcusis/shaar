@@ -11,6 +11,24 @@ import Testing
 
 @Suite @MainActor
 struct BrowserEngineSleepingTabsTests {
+  /// Without an engine no tab can sleep, and each question gets its answer at once.
+  @Test func theRuntimeWithoutAnEnginePutsNoTabToSleep() {
+    let runtime = ARCChromiumRuntime()
+    let (tab, window, context) = ("tab", "window", "context")
+    var answers: [Bool] = []
+    let answer: @MainActor @Sendable (Bool) -> Void = { answers.append($0) }
+    runtime.probeTabLifecycle(forTabID: tab, completion: answer)
+    runtime.sleepTabID(tab, reason: "timeout", completion: answer)
+    runtime.wakeTabID(tab, completion: answer)
+    runtime.freezeTabID(tab, completion: answer)
+    runtime.probePrivateTabLifecycle(
+      forTabID: tab, windowID: window, contextID: context, completion: answer)
+    runtime.sleepPrivateTabID(
+      tab, windowID: window, contextID: context, reason: "timeout", completion: answer)
+    runtime.wakePrivateTabID(tab, windowID: window, contextID: context, completion: answer)
+    #expect(answers == Array(repeating: false, count: 7))
+  }
+
   @Test func sleepingCandidatesSupportTheBaseRuntime() throws {
     let tab = BrowserTab(url: URL(string: "https://base-runtime.example")!)
     let profile = BrowserProfile(name: "Base runtime")

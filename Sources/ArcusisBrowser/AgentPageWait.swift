@@ -14,7 +14,7 @@
     let patience: Duration
 
     init(_ request: AgentRequest) {
-      patience = .milliseconds(min(max(request.number("timeout") ?? 30_000, 0), 600_000))
+      patience = .milliseconds(min(max(request.number("timeout") ?? 30_000, 200), 600_000))
       isThere =
         if let text = request.text("text") {
           "\(AgentPageScript.text).includes(\(AgentPageScript.quoted(text)))"
@@ -29,13 +29,24 @@
   }
 
   extension AgentPageInput {
+    /// Keeps to its time also if the page does not answer at all.
     func wait(for wait: AgentPageWait) async throws {
-      let end = ContinuousClock.now + wait.patience
-      while !(try await isThere(wait)) {
-        guard .now < end else {
-          throw AgentError(.timeout, "The page did not get there in time.")
+      let work = Task {
+        while !(try await isThere(wait)) { try await Task.sleep(for: AgentPageWait.pause) }
+      }
+      let end = Task {
+        try await Task.sleep(for: wait.patience)
+        work.cancel()
+      }
+      defer { end.cancel() }
+      do {
+        try await withTaskCancellationHandler {
+          try await work.value
+        } onCancel: {
+          work.cancel()
         }
-        try await Task.sleep(for: AgentPageWait.pause)
+      } catch is CancellationError where !Task.isCancelled {
+        throw AgentError(.timeout, "The page did not get there in time.")
       }
     }
 
@@ -45,7 +56,7 @@
         return try await run(wait.isThere).boolValue ?? false
       } catch let error as AgentError where error.code == .invalidArgument {
         throw error
-      } catch  where AgentError(error).code == .pageError {
+      } catch  where [.pageError, .timeout].contains(AgentError(error).code) {
         return false
       }
     }

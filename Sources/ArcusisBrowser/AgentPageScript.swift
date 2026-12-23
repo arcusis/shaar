@@ -10,7 +10,7 @@
     /// `document` is another one after every load.
     static let facts = """
       ({document: String(performance.timeOrigin), url: location.href, title: document.title,
-        state: document.readyState, width: innerWidth, height: innerHeight,
+        state: document.readyState, width: innerWidth, height: innerHeight, scrollX, scrollY,
         fullWidth: document.documentElement.scrollWidth,
         fullHeight: document.documentElement.scrollHeight})
       """
@@ -48,6 +48,41 @@
       };
       """
 
+    /// Names an element like `AgentPageNode.signature`.
+    private static let signature = """
+      const signature = (element) => [element.localName.toLowerCase(),
+        ...['id', 'name', 'type', 'value'].map((name) => element.getAttribute(name) ?? '')].join('|');
+      """
+
+    /// What is at a point of the visible part, also in a frame or a shadow tree. `x` and `y` are the
+    /// point in the page of the element.
+    private static let at = """
+      const at = (x, y, root = document) => {
+        const element = root.elementFromPoint(x, y);
+        const inner = element?.shadowRoot?.elementFromPoint(x, y);
+        if (inner?.getRootNode() === element?.shadowRoot && inner) {
+          return at(x, y, element.shadowRoot);
+        }
+        if (!element?.contentDocument) return {element, x, y};
+        const box = element.getBoundingClientRect();
+        return at(x - box.left - element.clientLeft, y - box.top - element.clientTop,
+          element.contentDocument);
+      };
+      """
+
+    /// The element with the focus, and all frames and shadow trees around it.
+    static let focusedElements = """
+      (() => {
+        \(signature)
+        const focused = [];
+        for (let element = document.activeElement; element;) {
+          focused.push(signature(element));
+          element = element.shadowRoot?.activeElement ?? element.contentDocument?.activeElement;
+        }
+        return {document: String(performance.timeOrigin), focused};
+      })()
+      """
+
     /// Selects what is in the field with the focus, so that typing replaces it. Fields that open a
     /// picker, such as a date or a color, get their value at once. Says `type`, `done`, or what is
     /// wrong.
@@ -61,6 +96,7 @@
           return 'type';
         }
         const isArea = field instanceof view.HTMLTextAreaElement;
+        if (field?.tagName === 'SELECT') return 'This is a list. Use choose.';
         if (!isArea && !(field instanceof view.HTMLInputElement)) return 'This is no field.';
         if (field.readOnly || field.disabled) return 'This field cannot be changed.';
         if (['checkbox', 'radio', 'button', 'submit', 'file', 'reset', 'image'].includes(field.type)) {
@@ -101,6 +137,27 @@
       """
     }
 
+    /// What a person sees at a point: `name` for the answer to the agent, and in `control` what a
+    /// click there ticks, if it is on a label.
+    static func seen(at point: CGPoint) -> String {
+      """
+      (() => {
+        \(signature)
+        \(at)
+        const say = (element) =>
+          (element.ariaLabel || element.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 100);
+        const top = at(\(point.x), \(point.y)).element, control = top?.closest('label')?.control;
+        let named = top;
+        while (named && !say(named) && named.parentElement !== named.ownerDocument.body) {
+          named = named.parentElement;
+        }
+        return {document: String(performance.timeOrigin),
+          name: `${top?.localName ?? 'nothing'} "${named ? say(named) : ''}"`,
+          control: control ? signature(control) : null};
+      })()
+      """
+    }
+
     /// Scrolls what is in the middle of the page. If that is at its end, what is around it.
     static func scroll(x: Int, y: Int) -> String {
       """
@@ -122,26 +179,18 @@
     static func drag(from start: CGPoint, to end: CGPoint) -> String {
       """
       (() => {
-        const at = (x, y) => {
-          let element = document.elementFromPoint(x, y);
-          while (element?.shadowRoot?.elementFromPoint(x, y)) {
-            const inner = element.shadowRoot.elementFromPoint(x, y);
-            if (inner === element) break;
-            element = inner;
-          }
-          return element;
-        };
-        const from = at(\(start.x), \(start.y))?.closest('[draggable=true], img, a[href]');
-        const to = at(\(end.x), \(end.y));
+        \(at)
+        const start = at(\(start.x), \(start.y)), end = at(\(end.x), \(end.y));
+        const from = start.element?.closest('[draggable=true], img, a[href]'), to = end.element;
         if (!from?.draggable || !to) return false;
         const dataTransfer = new DataTransfer();
-        const send = (element, type, x, y) => element.dispatchEvent(new DragEvent(type, {
+        const send = (element, type, {x, y}) => element.dispatchEvent(new DragEvent(type, {
           bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, dataTransfer}));
-        send(from, 'dragstart', \(start.x), \(start.y));
-        send(to, 'dragenter', \(end.x), \(end.y));
-        const isWelcome = !send(to, 'dragover', \(end.x), \(end.y));
-        if (isWelcome) send(to, 'drop', \(end.x), \(end.y));
-        send(from, 'dragend', \(end.x), \(end.y));
+        send(from, 'dragstart', start);
+        send(to, 'dragenter', end);
+        const isWelcome = !send(to, 'dragover', end);
+        if (isWelcome) send(to, 'drop', end);
+        send(from, 'dragend', end);
         return true;
       })()
       """

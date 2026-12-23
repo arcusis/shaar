@@ -11,6 +11,7 @@
   enum AgentEngineCommand: String, CaseIterable, Sendable {
     case boxOfElement = "DOM.getBoxModel"
     case describeElement = "DOM.describeNode"
+    case elementAtPoint = "DOM.getNodeForLocation"
     case focusElement = "DOM.focus"
     case scrollToElement = "DOM.scrollIntoViewIfNeeded"
     case chooseFiles = "DOM.setFileInputFiles"
@@ -94,9 +95,14 @@
     /// The numbers are those of `shaar_error_code`.
     private static func ofEngine(_ error: NSError) -> AgentError {
       switch error.code {
-      case 5, 6: AgentError(.tabNotFound, "This tab has moved or closed. List the tabs again.")
+      case 3:
+        AgentError(
+          .timeout,
+          "The page did not answer in time. It may have happened all the same, so look "
+            + "before you repeat it.")
+      case 4, 5, 6: AgentError(.tabNotFound, "This tab has moved or closed. List the tabs again.")
       case 7, 8, 9: AgentError(.unsupported, "Shaar cannot work on this kind of page.")
-      case 11: AgentError(.timeout, "The page did not answer in time.")
+      case 11: AgentError(CancellationError())
       case 14: AgentError(.notRunning, "Shaar is closing.")
       case 15: AgentError(.unsupported, "This version of Shaar cannot do this.")
       default: AgentError(.pageError, "The page did not accept this. \(error.localizedDescription)")

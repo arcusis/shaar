@@ -17,6 +17,9 @@
 
     let engine: any AgentEngine
     let target: AgentEngineTarget
+    /// The one that the names of the agent are from. The engine gives the same numbers to other
+    /// elements in another one.
+    var document: String?
 
     @discardableResult
     func call(
@@ -39,6 +42,20 @@
       guard let value = (reply["result"] as? [String: Any])?["value"] else { return .null }
       let data = try JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed)
       return try JSONDecoder().decode(JSONValue.self, from: data)
+    }
+
+    /// Fails if this answer of a script comes from another page than the names of the agent.
+    func check(_ answer: JSONValue) throws {
+      guard answer["document"]?.stringValue == document else {
+        throw AgentError(.elementNotFound, "This is another page now. Take a new snapshot.")
+      }
+    }
+
+    private func describe(_ element: Int) async throws -> AgentPageNode {
+      let params: [String: Any] = [
+        "backendNodeId": element, "depth": Self.deepest, "pierce": true,
+      ]
+      return AgentPageNode(try await call(.describeElement, params)["node"])
     }
 
     /// The page under 0, and every frame that the engine can read under the number of its element.
@@ -98,17 +115,57 @@
     /// The middle of what can be seen of an element, after scrolling to it.
     func place(of element: Int) async throws -> CGPoint {
       try await show(element)
-      return try await placeNow(of: element)
+      let part = try await visiblePart(of: element).box
+      return CGPoint(x: part.midX, y: part.midY)
     }
 
-    private func placeNow(of element: Int) async throws -> CGPoint {
+    /// A point where the mouse reaches the element itself. Fails if something else covers it.
+    func pressPlace(of element: Int) async throws -> CGPoint {
+      try await show(element)
+      let part = try await visiblePart(of: element)
+      let node = try await describe(element)
+      var cover: String?
+      for point in Self.points(in: part.box) {
+        let top = try await self.element(
+          at: CGPoint(x: point.x + part.scrolled.x, y: point.y + part.scrolled.y))
+        let seen = try await run(AgentPageScript.seen(at: point))
+        try check(seen)
+        let isInside = top.map { node.holds($0) } ?? false
+        // Many pages hide a box to tick and show its label instead.
+        if isInside || seen["control"]?.stringValue == node.signature { return point }
+        cover = cover ?? seen["name"]?.stringValue
+      }
+      throw AgentError(
+        .notVisible,
+        "Nothing was pressed, because this lies over the element: \(cover ?? "nothing")")
+    }
+
+    /// The middle, and near the corners: the middle of a link over two lines is not on the link.
+    private static func points(in box: CGRect) -> [CGPoint] {
+      let inner = box.insetBy(dx: min(4, box.width / 4), dy: min(4, box.height / 4))
+      return [CGPoint(x: box.midX, y: box.midY)]
+        + [inner.minY, inner.maxY].flatMap { y in
+          [inner.minX, inner.maxX].map { CGPoint(x: $0, y: y) }
+        }
+    }
+
+    /// The point counts from the top of the whole page. `nil` if nothing is there.
+    private func element(at point: CGPoint) async throws -> Int? {
+      do {
+        let params = ["x": Int(point.x.rounded()), "y": Int(point.y.rounded())]
+        return try await call(.elementAtPoint, params)["backendNodeId"] as? Int
+      } catch  where AgentError(error).code == .pageError {
+        return nil
+      }
+    }
+
+    private func visiblePart(of element: Int) async throws -> (box: CGRect, scrolled: CGPoint) {
       let reply = try await call(.boxOfElement, ["backendNodeId": element])
       let corners = ((reply["model"] as? [String: Any])?["border"] as? [NSNumber] ?? [])
         .map(\.doubleValue)
       let facts = try await run(AgentPageScript.facts)
-      let view = CGRect(
-        x: 0, y: 0, width: facts["width"]?.doubleValue ?? 0,
-        height: facts["height"]?.doubleValue ?? 0)
+      try check(facts)
+      func number(_ name: String) -> Double { facts[name]?.doubleValue ?? 0 }
       guard corners.count == 8 else {
         throw AgentError(.notVisible, "This element has no place on the page.")
       }
@@ -117,37 +174,51 @@
       let box = CGRect(
         x: across.min()!, y: down.min()!, width: across.max()! - across.min()!,
         height: down.max()! - down.min()!)
-      let seen = box.intersection(view)
+      let seen = box.intersection(
+        CGRect(x: 0, y: 0, width: number("width"), height: number("height")))
       guard !seen.isEmpty else {
         throw AgentError(.notVisible, "This element is not in the visible part of the page.")
       }
-      return CGPoint(x: seen.midX, y: seen.midY)
+      return (seen, CGPoint(x: number("scrollX"), y: number("scrollY")))
     }
 
     func hover(_ point: CGPoint) async throws { try await mouse("mouseMoved", point) }
 
     func click(_ point: CGPoint, count: Int) async throws {
       try await hover(point)
-      for number in 1...min(max(count, 1), 3) {
-        try await mouse("mousePressed", point, count: number)
-        try await mouse("mouseReleased", point, count: number)
-      }
+      for number in 1...min(max(count, 1), 3) { try await press(from: point, to: point, number) }
     }
 
     func drag(_ element: Int, to goal: Int) async throws {
       try await show(goal)
-      let start = try await place(of: element)
-      let end = try await placeNow(of: goal)
+      let start = try await pressPlace(of: element)
+      let part = try await visiblePart(of: goal).box
+      let end = CGPoint(x: part.midX, y: part.midY)
       if try await run(AgentPageScript.drag(from: start, to: end)).boolValue == true { return }
       try await hover(start)
-      try await mouse("mousePressed", start, count: 1)
-      for step in 1...10 {
-        let part = Double(step) / 10
-        let point = CGPoint(
-          x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part)
-        try await mouse("mouseMoved", point, isPressed: true)
+      try await press(from: start, to: end, 1) {
+        for step in 1...10 {
+          let part = Double(step) / 10
+          let point = CGPoint(
+            x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part)
+          try await mouse("mouseMoved", point, isPressed: true)
+        }
       }
-      try await mouse("mouseReleased", end, count: 1)
+    }
+
+    /// The button never stays down, also if the agent hangs up in between.
+    private func press(
+      from start: CGPoint, to end: CGPoint, _ count: Int, move: () async throws -> Void = {}
+    ) async throws {
+      do {
+        try await mouse("mousePressed", start, count: count)
+        try await move()
+        try await mouse("mouseReleased", end, count: count)
+      } catch {
+        // This task may be cancelled, and then the engine gets nothing from it any more.
+        Task { try? await mouse("mouseReleased", start, count: count) }
+        throw error
+      }
     }
 
     private func mouse(
@@ -162,7 +233,8 @@
 
     func scroll(_ direction: String, by amount: Int) async throws {
       let isAcross = ["left", "right"].contains(direction)
-      let way = ["left", "up"].contains(direction) ? -amount : amount
+      let length = min(max(amount, 0), 100_000)
+      let way = ["left", "up"].contains(direction) ? -length : length
       let script = AgentPageScript.scroll(x: isAcross ? way : 0, y: isAcross ? 0 : way)
       guard try await run(script).boolValue == true else {
         throw AgentError(.notVisible, "Nothing scrolls further \(direction).")
@@ -215,6 +287,16 @@
       } catch  where AgentError(error).code == .pageError {
         throw AgentError(.pageError, "This element takes no input.")
       }
+      // Some pages move the focus on, for example into a field that opens over this one.
+      let node = try await describe(element)
+      let answer = try await run(AgentPageScript.focusedElements)
+      try check(answer)
+      guard answer["focused"]?.arrayValue?.contains(.string(node.signature)) == true else {
+        throw AgentError(
+          .pageError,
+          "The page moved the focus to another element, so nothing was written. "
+            + "Take a new snapshot.")
+      }
     }
 
     // MARK: - Files
@@ -225,8 +307,15 @@
       }
       try await call(.enablePageTree)
       let reply = try await call(.pageTree, ["depth": Self.deepest, "pierce": true])
-      guard let field = AgentFileField(root: reply["root"]).nearest(to: element) else {
-        throw AgentError(.elementNotFound, "There is no field for files near this element.")
+      let fields = AgentPageNode(reply["root"]).fileFields(nearestTo: element)
+      guard let field = fields.first else {
+        throw AgentError(.elementNotFound, "There is no field for files on this page.")
+      }
+      guard fields.count == 1 else {
+        throw AgentError(
+          .invalidArgument,
+          "Nothing was uploaded, because \(fields.count) fields for files are "
+            + "equally near. Name the field itself, or something closer to it.")
       }
       try await call(.chooseFiles, ["backendNodeId": field, "files": files])
     }

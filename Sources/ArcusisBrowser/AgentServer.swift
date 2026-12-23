@@ -15,6 +15,7 @@
 
     private let callers: any DispatchSourceRead
     private let calls = AgentCalls()
+    private let isClosed = DispatchGroup()
 
     /// `nil` if another copy of Shaar listens there or the place cannot be made.
     init?(path: String, answer: @escaping Answer) {
@@ -30,7 +31,11 @@
         }
         AgentCall(connection, in: calls).start(answer)
       }
-      callers.setCancelHandler { close(listener) }
+      isClosed.enter()
+      callers.setCancelHandler { [isClosed] in
+        close(listener)
+        isClosed.leave()
+      }
       callers.activate()
     }
 
@@ -40,6 +45,8 @@
     func stop() {
       callers.cancel()
       calls.endAll()
+      // The next one would take this for another copy of Shaar while the place is still open.
+      _ = isClosed.wait(timeout: .now() + 1)
     }
   }
 

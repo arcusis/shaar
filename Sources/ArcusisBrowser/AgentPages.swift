@@ -21,8 +21,10 @@
     }
 
     func answer(_ request: AgentRequest, in target: AgentEngineTarget) async throws -> JSONValue {
-      let page = AgentPageInput(engine: engine, target: target)
+      let page = AgentPageInput(
+        engine: engine, target: target, document: names[target.tabID]?.document)
       switch request.method {
+      case .click: try await click(request, on: page)
       case .snapshot: return try await snapshot(isShort: request.isSet("interactive"), of: page)
       case .text: return texts.shorten(try await page.run(AgentPageScript.text).stringValue ?? "")
       case .screenshot: return try await page.picture(isWhole: request.isSet("fullPage"))
@@ -35,10 +37,6 @@
     private func act(_ request: AgentRequest, on page: AgentPageInput) async throws {
       let element = try await self.element("ref", of: request, on: page)
       switch (request.method, element) {
-      case (.click, let element?):
-        try await page.click(page.place(of: element), count: request.number("count") ?? 1)
-      case (.click, nil):
-        try await page.click(Self.point(request), count: request.number("count") ?? 1)
       case (.hover, let element?): try await page.hover(page.place(of: element))
       case (.fill, let element?): try await page.fill(element, with: request.text("value") ?? "")
       case (.type, _): try await page.type(request.text("text") ?? "", into: element)
@@ -56,6 +54,17 @@
           request.params["files"]?.arrayValue?.compactMap(\.stringValue) ?? [], to: element)
       default: throw AgentError(.internalError, "Shaar cannot do this on a page.")
       }
+    }
+
+    /// A click on a point goes to whatever is there. One on an element goes to nothing else.
+    private func click(_ request: AgentRequest, on page: AgentPageInput) async throws {
+      let place =
+        if let element = try await element("ref", of: request, on: page) {
+          try await page.pressPlace(of: element)
+        } else {
+          try Self.point(request)
+        }
+      try await page.click(place, count: request.number("count") ?? 1)
     }
 
     private static func point(_ request: AgentRequest) throws -> CGPoint {
@@ -88,12 +97,10 @@
       _ option: String, of request: AgentRequest, on page: AgentPageInput
     ) async throws -> Int? {
       guard let name = request.text(option) else { return nil }
-      let names = self.names[page.target.tabID]
-      guard let element = names?[name],
-        try await page.run(AgentPageScript.facts)["document"]?.stringValue == names?.document
-      else {
+      guard let element = names[page.target.tabID]?[name] else {
         throw AgentError(.elementNotFound, "There is no \(name) on this page. Take a new snapshot.")
       }
+      try page.check(try await page.run(AgentPageScript.facts))
       return element
     }
   }

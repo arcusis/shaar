@@ -70,6 +70,13 @@
       #expect(await answer.error?.code == .notRunning)
     }
 
+    @Test func theNextOneCanListenAtOnce() throws {
+      for _ in 0..<50 {
+        let server = try #require(AgentServer(path: path) { _ in AgentResponse(.null) })
+        server.stop()
+      }
+    }
+
     @Test func whoWasThereBeforeTheEndCanAskNothingMore() async throws {
       let asked = Mutex(false)
       let server = try #require(

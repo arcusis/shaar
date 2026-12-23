@@ -143,6 +143,7 @@ extension BrowserEngine {
     }
     tabsRestartingRenderer.remove(id)
     store?.nativeTabChanged(id, url: move.address, title: "")
+    tabsToOpenBehind.insert(id)
     reopenSoon(id)
     return true
   }
@@ -186,6 +187,7 @@ extension BrowserEngine {
     store?.forgetPageFailure(id)
     tabEngines[id] = TabEngineState(earlier: earlier)
     store?.nativeTabChanged(id, url: address, title: "")
+    tabsToOpenBehind.insert(id)
     reconcile()
   }
 

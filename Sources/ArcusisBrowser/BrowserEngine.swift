@@ -98,7 +98,7 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored private var deletingProfiles: Set<UUID> = []
   @ObservationIgnored var liveTabs: Set<UUID> = []
   /// Tabs that need their page although nobody has shown them yet.
-  @ObservationIgnored private var tabsToOpenBehind: Set<UUID> = []
+  @ObservationIgnored var tabsToOpenBehind: Set<UUID> = []
   /// Tabs that a page behind opened for an agent. The engine puts them in front once.
   @ObservationIgnored private var tabsKeptBehind: Set<UUID> = []
   /// Tabs whose close call is on the stack.
@@ -270,7 +270,7 @@ final class BrowserEngine: PageKeyboard {
 
   /// Gives a tab its page without showing it.
   func openBehind(_ id: UUID) {
-    guard !liveTabs.contains(id) else { return }
+    guard !hasPage(id) else { return }
     failedTabs.remove(id)
     tabsToOpenBehind.insert(id)
     reconcile()

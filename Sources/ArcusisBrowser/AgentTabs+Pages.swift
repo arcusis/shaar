@@ -27,10 +27,10 @@
       switch request.method {
       case .back:
         guard page?.canGoBack == true else { throw Self.nothing("before this one") }
-        engine.runtime.goBack(inTabID: tab.uuidString)
+        engine.goBack(tab)
       case .forward:
         guard page?.canGoForward == true else { throw Self.nothing("after this one") }
-        engine.runtime.goForward(inTabID: tab.uuidString)
+        engine.goForward(tab)
       case .reload:
         let mode: PageReloadMode = request.isSet("hard") ? .bypassingCache : .normal
         guard place.context.store.reloadPage(tab, mode: mode) else { throw Self.notLoading }

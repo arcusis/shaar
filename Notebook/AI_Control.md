@@ -41,6 +41,7 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 - If the user reloads a tab behind that an agent uses, and the page asks whether to leave it, the question goes to the agent. The user sees it once they choose or close the tab.
 - A window that a page opens with `noopener` does not say which page opened it. The engine names another tab of the profile then, so such a window may come to the front.
 - A tab that moves to another window is shown there, and its page loads again, as when the user drags it. A pinned tab stays in its window.
+- A page in the macOS web engine ([[Protected_Video]]) cannot be read or used, and a command says so at once. Opening, going to an address, Back, Forward, Reload, listing, moving and closing work. Its tab has `engine: webkit` in the answers. Its dialogs go to the window only.
 - A favorite shows no sign on its tile. Its menu has the item to stop AI there.
 - Frames of another site are named as such in the snapshot, but their content is not listed. A click on a point should reach them; this is still to be tried on a real window.
 - Whether a tab that was never shown answers with a size is still to be tried on a real window.

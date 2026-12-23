@@ -80,6 +80,7 @@
       facts["space"] = place.space.map { .string($0.id.uuidString) }
       if place.space == nil { facts["isFavorite"] = true }
       if place.tab.isPinned { facts["isPinned"] = true }
+      if place.usesWebKit { facts["engine"] = "webkit" }
       if place.hasCrashed { facts["hasCrashed"] = true }
       if inUse.stopped.contains(id) { facts["isTakenBack"] = true }
       facts["agent"] = inUse.names[id].map(JSONValue.string)

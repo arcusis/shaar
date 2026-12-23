@@ -24,7 +24,11 @@ final class FaviconCache {
   }
 
   @ObservationIgnored private let directory: URL
-  private var entries: [UUID: [UUID: Entry]]
+  private var entries: [UUID: [UUID: Entry]] { didSet { iconsByHost = [:] } }
+  /// The icons of a profile by their site, put together when one is asked for after a change.
+  @ObservationIgnored private var iconsByHost: [UUID: [String: NSImage]] = [:]
+  /// How often all icons of a profile were gone through.
+  @ObservationIgnored private(set) var passesOverIcons = 0
 
   init(directory: URL) {
     self.directory = directory
@@ -41,7 +45,13 @@ final class FaviconCache {
     guard let site = Self.siteHost(host), let profileEntries = entries[profileID] else {
       return nil
     }
-    return profileEntries.values.first(where: { $0.host == site })?.image
+    if let icons = iconsByHost[profileID] { return icons[site] }
+    passesOverIcons += 1
+    let icons = Dictionary(
+      profileEntries.values.compactMap { entry in entry.host.map { ($0, entry.image) } },
+      uniquingKeysWith: { first, _ in first })
+    iconsByHost[profileID] = icons
+    return icons[site]
   }
 
   func host(for itemID: UUID, profileID: UUID) -> String? {

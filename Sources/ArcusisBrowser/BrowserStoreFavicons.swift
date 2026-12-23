@@ -11,9 +11,7 @@ extension BrowserStore {
   func favicon(for tab: BrowserTab, profileID: UUID) -> NSImage? {
     if let live = engine?.favicons[tab.id] { return live }
     if isPrivate { return nil }
-    if let itemID = faviconItemID(forTab: tab.id),
-      let cached = faviconCache?.icon(for: itemID, profileID: profileID)
-    {
+    if let cached = faviconCache?.icon(for: faviconItemID(for: tab), profileID: profileID) {
       return cached
     }
     return faviconCache?.icon(forHost: tab.url.host, profileID: profileID)
@@ -100,8 +98,14 @@ extension BrowserStore {
   private func faviconItemID(forTab tabID: UUID) -> UUID? {
     switch session.page(forTabID: tabID) {
     case .favorite(let page): page.favoriteID
-    case .tab(let tab): tab.isPinned ? (sharedPinID?(tab.id) ?? tab.id) : tab.id
+    case .tab(let tab): faviconItemID(for: tab)
     default: nil
     }
+  }
+
+  /// Takes the tab as it is. Every row of the sidebar asks for its icon, so this must neither search
+  /// the session nor depend on it.
+  private func faviconItemID(for tab: BrowserTab) -> UUID {
+    tab.isPinned ? (sharedPinID?(tab.id) ?? tab.id) : tab.id
   }
 }

@@ -132,6 +132,31 @@ struct FaviconCacheTests {
     #expect(restored.icon(forHost: "example.test", profileID: UUID()) == nil)
   }
 
+  /// A row whose tab has no icon of its own asks by site, and there can be hundreds of them.
+  @Test func iconsBySiteAreGoneThroughOncePerChange() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = FaviconCache(directory: directory)
+    let ids = (0..<20).map { _ in UUID() }
+    for (number, id) in ids.enumerated() {
+      cache.store(
+        FaviconFixture.icon(.red), for: id, profileID: profileID, host: "site\(number).test")
+    }
+    for _ in 0..<50 {
+      #expect(cache.icon(forHost: "site7.test", profileID: profileID) != nil)
+      #expect(cache.icon(forHost: "unknown.test", profileID: profileID) == nil)
+    }
+    #expect(cache.passesOverIcons == 1)
+
+    cache.store(FaviconFixture.icon(.blue), for: ids[7], profileID: profileID, host: "new.test")
+    let moved = try #require(cache.icon(forHost: "new.test", profileID: profileID))
+    #expect(FaviconFixture.matches(moved, .blue))
+    #expect(cache.icon(forHost: "site7.test", profileID: profileID) == nil)
+    cache.remove(ids[7], profileID: profileID)
+    #expect(cache.icon(forHost: "new.test", profileID: profileID) == nil)
+    #expect(cache.passesOverIcons == 3)
+  }
+
   @Test func failedPNGReplacementCannotPublishANewHostAndCanRetry() throws {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }

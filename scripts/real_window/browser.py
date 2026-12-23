@@ -33,11 +33,14 @@ class AddressLost(BrowserError):
 
 
 class Browser:
+    lost_addresses: list[dict] | None = None  # A list allows to type an address once more.
+
     def __init__(self, app: Path, desktop: Desktop, site: Site):
         self.app, self.desktop, self.site = app, desktop, site
         self.info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         self.pid = 0
         self.window_id: int | None = None  # The window to drive; None means the largest one.
+        self.patience = 0.0  # Extra seconds for a page to load and for the app to quit.
         self.hidden_settings: tuple[str, ...] = ()  # Settings without a switch in the app, on in every new profile.
         self.ignored_clicks: list[dict] = []
         self.setup_clicks: list[dict] = []  # The clicks on Skip Setup in this scenario.
@@ -74,13 +77,14 @@ class Browser:
         """Whether this build has the hidden setting. An older one ignores it without a word."""
         return name.encode() in (self.app / "Contents/MacOS" / self.info["CFBundleExecutable"]).read_bytes()
 
+    def start_app(self) -> None:
+        """Starts the app as Finder does."""
+        subprocess.run(["open", "-a", self.app], check=True)
+
     def launch(self, start: Callable[[], object] | None = None) -> None:
         """Starts the app as Finder does, or in the given way, and waits for its window."""
         self.window_id = None
-        if start:
-            start()
-        else:
-            subprocess.run(["open", "-a", self.app], check=True)
+        (start or self.start_app)()
         self.pid = wait_until(self.running, 30)
         if not self.pid or not wait_until(self.window, 60):
             raise BrowserError("The app showed no window")
@@ -90,7 +94,7 @@ class Browser:
         if require_frontmost and self.desktop.session()["frontmostPID"] != self.pid:
             return False
         self.desktop.key("q", "cmd")
-        stopped = wait_until(lambda: not self.running(), 20)
+        stopped = wait_until(lambda: not self.running(), 20 + self.patience)
         return bool(stopped)
 
     def start_clean(self) -> None:
@@ -276,13 +280,25 @@ class Browser:
         """Types into the open command panel and presses Return."""
         self.desktop.type(url)
         if verify:
-            matched = wait_until(lambda: (self.element("command-search") or {}).get("value") == url, 2)
-            if not matched:
+            if not self.address_is(url) and not self.type_again(url):
                 got = (self.element("command-search") or {}).get("value")
                 raise AddressLost(f"command-search has {got!r}, expected {url!r}. Keyboard: {self.keyboard_path()}")
         else:
             time.sleep(0.3)
         self.desktop.key("return")
+
+    def address_is(self, url: str) -> bool:
+        return bool(wait_until(lambda: (self.element("command-search") or {}).get("value") == url, 2))
+
+    def type_again(self, url: str) -> bool:
+        """Types the address once more when the scenario allows it, and notes what the field had. Never by itself."""
+        if self.lost_addresses is None:
+            return False
+        self.lost_addresses.append({"typed": url, "in the field": (self.element("command-search") or {}).get("value")})
+        self.click_control("command-search")
+        self.desktop.key("a", "cmd")
+        self.desktop.type(url)
+        return self.address_is(url)
 
     def open(self, path: str, page: str, shortcut: str = "t") -> dict:
         """Opens a test page and waits until it reports."""
@@ -299,7 +315,7 @@ class Browser:
         return self.loaded_state(page, started)
 
     def loaded_state(self, page: str, started: float) -> dict:
-        loaded = self.site.wait(page, "load", since=started, timeout=20)
+        loaded = self.site.wait(page, "load", since=started, timeout=20 + self.patience)
         if not loaded:
             raise BrowserError(f"{page} did not load")
         time.sleep(1)

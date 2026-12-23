@@ -12,7 +12,8 @@
 | Favorites | מועדפים | Saved user items. |
 | Bookmarks | סימניות | Browser bookmarks. |
 | Pinned tabs | לשוניות נעוצות | Pinned browser tabs. |
-| Site Control Center | מרכז הבקרה של האתר | Site-level controls. |
+| Site controls | בקרות האתר | Site-level controls. |
+| App / Apps | יישום / יישומים | Other apps and Shaar itself. |
 | Inspector | כלי הבדיקה | Native element and page diagnostics. |
 | Inspect Element | בדיקת אלמנט | Native menu action; command identifier remains unchanged. |
 | Element | אלמנט | DOM element; distinct from framework component. |

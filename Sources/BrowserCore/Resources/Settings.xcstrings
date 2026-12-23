@@ -9,7 +9,7 @@
     "Could not clear history. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not clear history. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן למחוק את ההיסטוריה. כדאי לנסות שוב."}}}},
     "Could not delete the profile. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not delete the profile. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן למחוק את הפרופיל. נסו שוב."}}}},
     "Could not create this profile. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not create this profile. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן ליצור את הפרופיל. כדאי לנסות שוב."}}}},
-    "Could not set this app as the default browser.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not set this app as the default browser."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן להגדיר את האפליקציה כדפדפן ברירת המחדל."}}}},
+    "Could not set this app as the default browser.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not set this app as the default browser."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן להגדיר את היישום כדפדפן ברירת המחדל."}}}},
     "Share Page…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Share Page…"}},"he":{"stringUnit":{"state":"translated","value":"שיתוף העמוד…"}}}},
     "Open source": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open source"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת קוד המקור"}}}},
     "Open File…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open File…"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת קובץ…"}}}},
@@ -26,8 +26,8 @@
     "6 hours": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"6 hours"}},"he":{"stringUnit":{"state":"translated","value":"6 שעות"}}}},
     "Sites that never sleep": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Sites that never sleep"}},"he":{"stringUnit":{"state":"translated","value":"אתרים שלעולם לא נרדמים"}}}},
     "One site per line. Pinned and visible tabs, tabs playing sound or using camera, microphone, or screen capture, and tabs with unsaved form input stay awake.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"One site per line. Pinned and visible tabs, tabs playing sound or using camera, microphone, or screen capture, and tabs with unsaved form input stay awake."}},"he":{"stringUnit":{"state":"translated","value":"אתר אחד בכל שורה. לשוניות נעוצות וגלויות, לשוניות שמשמיעות צליל או משתמשות במצלמה, במיקרופון או בשיתוף מסך, ולשוניות עם קלט טופס שלא נשמר נשארות ערות."}}}},
-    "Shaar DevTools": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Shaar DevTools"}},"he":{"stringUnit":{"state":"translated","value":"כלי הפיתוח של שער"}}}},
-    "Open Chromium DevTools": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open Chromium DevTools"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת כלי הפיתוח של Chromium"}}}},
+    "Shaar DevTools": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Shaar DevTools"}},"he":{"stringUnit":{"state":"translated","value":"הכלים למפתחים של שער"}}}},
+    "Open Chromium DevTools": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open Chromium DevTools"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת הכלים למפתחים של Chromium"}}}},
     "Automatically turn on Dev Mode for local development pages": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Automatically turn on Dev Mode for local development pages"}},"he":{"stringUnit":{"state":"translated","value":"הפעלה אוטומטית של מצב פיתוח בדפי פיתוח מקומיים"}}}},
     "Welcome to %@": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"ברוכים הבאים אל %@"}}}},
     "Bring your bookmarks": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"הביאו את הסימניות שלכם"}}}},
@@ -211,7 +211,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "על האפליקציה"
+            "value": "על היישום"
           }
         }
       }
@@ -341,7 +341,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "קישורים מאפליקציות אחרות נפתחים ב"
+            "value": "קישורים מיישומים אחרים נפתחים ב"
           }
         }
       }
@@ -1265,7 +1265,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "השפה תשתנה לאחר הפעלה מחדש של האפליקציה."
+            "value": "השפה תשתנה לאחר הפעלה מחדש של היישום."
           }
         }
       }

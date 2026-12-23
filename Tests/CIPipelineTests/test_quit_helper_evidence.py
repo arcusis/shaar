@@ -93,6 +93,8 @@ class QuitHelperEvidenceTests(unittest.TestCase):
         executable.parent.mkdir(parents=True)
         executable.write_text(STAND_IN)
         executable.chmod(0o755)
+        # Some tests leave its helper behind on purpose, and it still writes into this folder at its end.
+        self.addCleanup(probe_runner.wait_for_helpers, app)
         return app
 
     def quit_app(self, app: Path, *, helper_seconds: float, home: Path | None = None) -> None:

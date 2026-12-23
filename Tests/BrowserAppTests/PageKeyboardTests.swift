@@ -12,7 +12,7 @@ import Testing
 
 /// Typed keys reach the page that is in front. The windows are never on screen; what macOS says
 /// about the window in use is simulated, in the order in which it happens.
-@Suite(.serialized, .timeLimit(.minutes(1))) @MainActor
+@Suite(.serialized, .keyboardTurn, .timeLimit(.minutes(1))) @MainActor
 struct PageKeyboardTests {
   /// #4016: the click selects the tab while Notification Center still has the keyboard.
   @Test func aTabChosenWhileAnotherAppIsActiveGetsTheKeyboardWhenTheWindowComesBack() async throws {

@@ -38,9 +38,12 @@ class MoveBetweenWindowsTests(unittest.TestCase):
         case.desktop.pixels.return_value = [list(scenario.PAGE_COLOUR)]
         self.assertTrue(scenario.is_drawn(case, "after"))
 
+    typed = scenario.TEXT + scenario.LETTER
+
     def drive(self, action, *, sheets, loaded=True, notice=False, beside=(True,), text=scenario.TEXT, ends=True):
         """The checks of a case and whether they pass. `sheets`: when a question comes. `beside`: where the row is."""
-        case = mock.MagicMock(**{"wait_sheet.side_effect": list(sheets), "site.wait.return_value": loaded,
+        case = mock.MagicMock(**{"wait_sheet.side_effect": list(sheets),
+                                 "site.wait.return_value": loaded and {"data": {"value": self.typed}},
                                  "browser.element.return_value": notice, "press.return_value": 0,
                                  "sheet.return_value": {}, "browser.running.return_value": not ends,
                                  "check.side_effect": lambda name, passed, detail="": bool(passed)})
@@ -79,6 +82,19 @@ class MoveBetweenWindowsTests(unittest.TestCase):
         checks = self.drive(scenario.page_stays, sheets=[True, True], beside=[True, False])
         self.assertTrue(all(checks.values()), checks)
         self.assertEqual([call.args[0] for call in self.case.press.call_args_list], [scenario.STAY, scenario.LEAVE])
+
+    def test_after_stay_the_mouse_goes_to_the_old_window(self):
+        with mock.patch.object(scenario, "open_target", return_value=242):
+            self.drive(scenario.page_stays, sheets=[True, True], beside=[True, False])
+        self.assertEqual(self.case.browser.window_id, 242)
+        self.case.browser.bring_window_forward.assert_called_once_with(242)
+
+    def test_a_page_that_takes_no_key_after_stay_fails(self):
+        for typed, loaded in ((scenario.TEXT, True), (scenario.TEXT, False)):
+            self.typed = typed
+            checks = self.drive(scenario.page_stays, sheets=[True, True], beside=[True, False], loaded=loaded)
+            self.assertEqual([name for name, passed in checks.items() if not passed],
+                             ["after Stay the page takes a key"])
 
     def test_a_tab_that_moved_after_stay_or_lost_its_text_fails(self):
         checks = self.drive(scenario.page_stays, sheets=[True, True], beside=[False], text="")

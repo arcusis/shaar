@@ -37,6 +37,7 @@ PAGE_COLOUR = (224, 96, 16)
 LATER_SECONDS = 8
 LOOKS = (1, 3, 6)  # Seconds after the drop. The answer comes after the last look.
 PROFILE, OTHER_PROFILE = "Personal", "Work"  # Of a new profile folder.
+LETTER = "1"  # Not in the text of the page.
 NOTICE = "This tab could not be moved to this window."
 
 
@@ -151,6 +152,14 @@ def late_answer(behind: bool) -> Callable[[PromptCase], None]:
     return action
 
 
+def after_a_letter(case: PromptCase, page: str) -> str:
+    """What the field of the page holds after one more key."""
+    started = time.monotonic()
+    case.desktop.type(LETTER)
+    found = case.site.wait(page, "draft", since=started, timeout=5)
+    return found["data"]["value"] if found else "the page did not notice the key"
+
+
 def page_stays(case: PromptCase) -> None:
     first, asks = drop_page_that_asks(case)
     if not asks:
@@ -160,9 +169,12 @@ def page_stays(case: PromptCase) -> None:
     case.look("after-the-answer")
     case.check("after Stay the tab is in its old window",
                is_beside(case, MOVED, OTHER) and not is_beside(case, MOVED, TARGET))
+    case.browser.window_id = first  # Until now it is the new one, where the page is not.
     case.browser.bring_window_forward(first)
     found = has_text(case, MOVED)
     case.check("after Stay the page has its text", found == TEXT, found)
+    typed = after_a_letter(case, MOVED)
+    case.check("after Stay the page takes a key", LETTER in typed, typed)
     case.desktop.key("q", "cmd")
     asks_again = case.wait_sheet(QUESTION, 10)
     case.look("command-q")

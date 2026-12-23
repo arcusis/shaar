@@ -27,6 +27,7 @@ extension View {
   /// Text fields follow the direction of the app, not of the view, unless the alignment says so.
   func shellLocalization() -> some View {
     let language = BrowserLanguage.currentLaunchLanguage
+    EmptyFieldHint.start(for: language)
     return environment(\.locale, Locale(identifier: language.localeIdentifier))
       .multilineTextAlignment(strategy: .layoutBased)
       .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)

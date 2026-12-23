@@ -26,9 +26,23 @@ final class EmptyFieldHintTests: XCTestCase {
     XCTAssertTrue(editor === other, "SwiftUI gives one editor to all windows")
   }
 
-  func testOnlyARightToLeftLanguageIsObserved() {
+  /// One test, because the observer stays for the whole process.
+  func testOneObserverServesARightToLeftLanguage() throws {
     _ = Text("").shellLocalization()
     XCTAssertEqual(EmptyFieldHint.observer != nil, language.isRightToLeft)
+
+    EmptyFieldHint.start(for: .hebrew)
+    let observer = try XCTUnwrap(EmptyFieldHint.observer)
+    // In a left-to-right language no other test may meet it.
+    defer { if !language.isRightToLeft { NotificationCenter.default.removeObserver(observer) } }
+    let (clip, editor) = wideEditor()
+    editor.string = "harbour"
+    clip.scroll(to: .zero)
+    editor.string = ""
+    XCTAssertGreaterThan(clip.bounds.minX, 0, "emptying the field changes the selection")
+
+    EmptyFieldHint.start(for: .hebrew)
+    XCTAssertTrue(EmptyFieldHint.observer === observer)
   }
 
   func testOnlyAnEmptyFieldOfTheAppScrolls() {
@@ -49,17 +63,23 @@ final class EmptyFieldHintTests: XCTestCase {
     XCTAssertEqual(positionAfterShowing { $0.isFieldEditor = false }, 0, "a text view")
   }
 
-  /// Where an editor of 800 points stands in a field of 200, which shows its left end at first.
+  /// Where the editor stands in its field, which shows its left end at first.
   private func positionAfterShowing(_ change: (NSTextView) -> Void) -> CGFloat {
+    let (clip, editor) = wideEditor()
+    change(editor)
+    clip.scroll(to: .zero)
+    EmptyFieldHint.show(in: editor)
+    return clip.bounds.minX
+  }
+
+  /// An editor of 800 points in a field of 200.
+  private func wideEditor() -> (clip: NSClipView, editor: NSTextView) {
     let clip = NSClipView(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
     let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 800, height: 24))
     editor.isFieldEditor = true
     editor.alignment = .right
     clip.documentView = editor
-    change(editor)
-    clip.scroll(to: .zero)
-    EmptyFieldHint.show(in: editor)
-    return clip.bounds.minX
+    return (clip, editor)
   }
 }
 

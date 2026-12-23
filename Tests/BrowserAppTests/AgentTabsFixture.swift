@@ -64,7 +64,7 @@
 
     func showDialog(_ kind: String, _ message: String, in tab: UUID) {
       let address = tab == front ? "https://front.example" : "https://behind.example"
-      runtime.onJavaScriptDialogRequest?([
+      runtime.showDialog([
         "id": "d1", "profileID": profile.id.uuidString, "tabID": tab.uuidString,
         "windowID": runtime.windowID(forTabID: tab.uuidString) ?? "",
         "pageURL": address, "origin": address,
@@ -107,6 +107,7 @@
     var woken: [String] = []
     var answers: [Answer] = []
     var closing: [String] = []
+    private var dialogWindows: [String: String] = [:]
     var finishesLoading = true
     var answersWake = true
     /// Pages that ask whether to leave them stay for now.
@@ -179,16 +180,27 @@
       if answersWake { completion(true) }
     }
 
+    /// The engine does not find the pages of a window that closes. They never get to ask, and an
+    /// answer that comes too late counts as a no.
+    @MainActor func showDialog(_ dialog: [String: String]) {
+      let (id, window) = (dialog["id"] ?? "", dialog["windowID"] ?? "")
+      dialogWindows[id] = window
+      guard !closing.contains(window) else {
+        return resolveJavaScriptDialogRequestID(id, accepted: false, input: nil)
+      }
+      onJavaScriptDialogRequest?(dialog)
+    }
+
     override func resolveJavaScriptDialogRequestID(
       _ requestID: String, accepted: Bool, input: String?
     ) {
-      answers.append(Answer(id: requestID, isAccepted: accepted, input: input))
+      let isFound = dialogWindows.removeValue(forKey: requestID).map(closing.contains) == false
+      answers.append(Answer(id: requestID, isAccepted: accepted && isFound, input: input))
     }
 
     /// Only notes what is asked. The window stays, as with a page that asks whether to leave it.
     override func closeWindowID(_ windowID: String) -> Bool {
       closing.append(windowID)
-      onWindowClosing?(windowID, true)
       return true
     }
 

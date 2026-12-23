@@ -49,15 +49,13 @@ extension BrowserEngine {
     func holds(_ tab: UUID) -> Bool { !isClosed && store?.session.page(forTabID: tab) != nil }
 
     /// The question whether to leave a page behind that an agent uses. The user gets it who closes
-    /// the tab or its window, or quits.
+    /// the tab or quits.
     private func leavingIsForAgent(_ request: JavaScriptDialogRequest) -> Bool {
       let tab = request.tabID
       guard request.kind == .beforeUnload, isUsedBehind(tab), !runtime.isQuitting else {
         return false
       }
-      let isClosing =
-        store?.requestedTabCloses.contains(tab) == true
-        || events.router.isWindowClosing(windowID)
+      let isClosing = store?.requestedTabCloses.contains(tab) == true
       return !isClosing || AgentTabUse.shared.closing.contains(tab)
     }
 
@@ -74,16 +72,21 @@ extension BrowserEngine {
     }
 
     /// The user comes to a tab that waits with a dialog which no window showed yet, or closes it.
-    func showHiddenDialog(in tab: UUID) {
+    @discardableResult
+    func showHiddenDialog(in tab: UUID) -> Bool {
       guard let request = AgentTabUse.shared.hiddenDialog(in: tab),
         store?.requestJavaScriptDialog(request) == true
-      else { return }
+      else { return false }
       AgentTabUse.shared.dialogIsShown(in: tab)
       if runtime.isQuitting { onQuitPromptPresented?() }
+      return true
     }
 
-    /// The user closes the window or quits.
-    func showHiddenDialogs() { liveTabs.forEach(showHiddenDialog) }
+    /// The user closes the window or quits. Says whether there was a dialog to show.
+    @discardableResult
+    func showHiddenDialogs() -> Bool {
+      !liveTabs.filter { showHiddenDialog(in: $0) }.isEmpty
+    }
 
     /// A page that no window has shown yet has no size, so nothing on it has a place.
     private func giveSize(to tab: UUID) {

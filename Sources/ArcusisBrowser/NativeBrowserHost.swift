@@ -2071,7 +2071,8 @@ final class NativeBrowserHost:
 
   func requestCloseWindow(_ context: NativeBrowserContext) {
     #if !SHAAR_APPSTORE
-      context.engine.showHiddenDialogs()
+      // The engine answers for the pages of a window that closes, whatever the user says.
+      guard !context.engine.showHiddenDialogs() else { return }
     #endif
     appClosingWindows.insert(context.id)
     if !events.runtime.closeWindowID(context.nativeID) {

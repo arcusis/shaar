@@ -30,14 +30,16 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 - A tab that was never shown has no page and no size. It gets both without being selected (`openBehind`, `giveSize`). A tab that sleeps or is frozen is woken before each command.
 - The first command in a page waits up to 15 seconds until it is loaded. After that the page is used as far as it is there, and later commands do not wait for the same document again.
 - What a page opens stays behind if an agent uses the page and the user does not look at it: a new tab is not selected, although the engine puts it in front, and a new window comes behind the one in use and without the keyboard (`isUsedBehind`, `staysBehind`). The agent finds both in the list of tabs.
-- A tab counts as used until two minutes after the last command. That long it has its sign, does not go to sleep, and its dialogs wait for the agent although no window shows them. After that such a dialog gets a no, so that the page goes on.
+- A tab counts as used until two minutes after the last command. That long it has its sign, does not go to sleep, and its dialogs wait for the agent although no window shows them. After that such a dialog gets a no, so that the page goes on. The question whether to leave such a page waits for the agent too, unless the user closes the tab or its window or quits: then the user sees it. A window with such a question does not close yet, because the engine answers for the pages of a window that closes. The user answers and closes it again.
 - "Stop AI in this tab" ends what runs there. Every later command for this tab gets `stoppedByUser` until the user allows it again in the same menu, also one to close its window. A tab that is closed and brought back is free again.
-- A page an agent works in acts as if it were in front. The engine ends that by itself 30 seconds after the last command, also after Stop and when AI control goes off (`kAutomationIdleLimit` in the patch for background automation, test `EndsAfterThirtySecondsWithoutACommand`).
+- A page an agent works in acts as if it were in front. The engine ends that by itself 30 seconds after the last command, also after Stop and when AI control goes off (`kAutomationIdleLimit` in the patch for background automation, test `EndsAfterThirtySecondsWithoutACommand`). It knows nothing of an agent that only waits, so the app tells it again every 20 seconds for as long as the wait lasts.
+- Nothing takes away a question that the user looks at: while a window shows one, no agent selects or moves a tab there.
 
 ## Limits
 
+- If the user reloads a tab behind that an agent uses, and the page asks whether to leave it, the question goes to the agent. The user sees it once they choose or close the tab.
 - A window that a page opens with `noopener` does not say which page opened it. The engine names another tab of the profile then, so such a window may come to the front.
 - A tab that moves to another window is shown there, and its page loads again, as when the user drags it. A pinned tab stays in its window.
-- A favorite shows no sign on its tile.
+- A favorite shows no sign on its tile. Its menu has the item to stop AI there.
 - Frames of another site are named as such in the snapshot, but their content is not listed. A click on a point should reach them; this is still to be tried on a real window.
 - Whether a tab that was never shown answers with a size is still to be tried on a real window.

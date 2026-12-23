@@ -376,7 +376,7 @@
       #expect(fixture.store.requestedTabCloses == [fixture.behind])
     }
 
-    enum Ending: CaseIterable { case tab, window, app }
+    enum Ending: CaseIterable { case tab, app }
 
     /// The page asks before or after the user closes it.
     @Test(arguments: Ending.allCases, [true, false])
@@ -391,7 +391,6 @@
       }
       switch ending {
       case .tab: fixture.store.closeTab(fixture.behind)
-      case .window: fixture.host.perform(.closeWindow)
       case .app:
         fixture.runtime.quits = true
         fixture.runtime.onQuitRequested?()
@@ -400,6 +399,20 @@
       #expect(fixture.store.sheet != nil)
       #expect(fixture.runtime.answers.isEmpty)
       fixture.runtime.quits = false
+    }
+
+    @Test func aWindowClosesOnlyAfterTheUserAnsweredForAPageBehind() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      _ = try await fixture.use(fixture.behind, by: "Helper")
+      fixture.showDialog("beforeUnload", "Leave?", in: fixture.behind)
+      fixture.host.perform(.closeWindow)
+      #expect(fixture.store.sheet != nil)
+      #expect(fixture.runtime.closing.isEmpty)
+      fixture.store.resolveJavaScriptDialog("d1", accepted: true, input: nil)
+      #expect(fixture.runtime.answers.map(\.isAccepted) == [true])
+      fixture.host.perform(.closeWindow)
+      #expect(fixture.runtime.closing.count == 1)
     }
 
     @Test func aPageBehindThatNoAgentUsesGetsANoAtOnce() async throws {

@@ -38,10 +38,20 @@ struct SpaceMenuContent: View {
       store.showFolderEditor(.create(spaceID: space.id, parentID: nil))
     }
     Divider()
+    shiftButton("Move left", by: isRightToLeft ? 1 : -1)
+    shiftButton("Move right", by: isRightToLeft ? -1 : 1)
+    Divider()
     Button(ShellL10n.string("Delete Space"), role: .destructive) {
       store.spacePendingDeletion = space.id
     }
     .disabled(!Self.canDeleteSpace(spaceCount: store.session.spaces.count))
+  }
+
+  private var isRightToLeft: Bool { BrowserLanguage.currentLaunchLanguage.isRightToLeft }
+
+  private func shiftButton(_ title: String, by offset: Int) -> some View {
+    Button(ShellL10n.string(title)) { store.shiftSpace(space.id, by: offset) }
+      .disabled(!store.canShiftSpace(space.id, by: offset))
   }
 
   private func edit(_ focus: SpaceEditorFocus) {

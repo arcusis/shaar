@@ -97,7 +97,7 @@ extension BrowserStore {
 }
 
 @MainActor
-private final class OffscreenSidebarDrag: NSObject, NSDraggingInfo {
+final class OffscreenSidebarDrag: NSObject, NSDraggingInfo {
   let draggingDestinationWindow: NSWindow?
   let draggingPasteboard = NSPasteboard.withUniqueName()
   let draggingSourceOperationMask: NSDragOperation = .every

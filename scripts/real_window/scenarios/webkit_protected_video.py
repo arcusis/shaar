@@ -36,6 +36,7 @@ NOTICED_SECONDS = 25  # Shaar waits 20 seconds for the first picture.
 OPEN_IN_SAFARI = "Open in Safari"
 FILM_SECONDS = 180  # Elsewhere protected films have stopped after one or two minutes.
 LIVE_SECONDS = 60
+LIVE_STARTS = 3
 LAST_SECONDS = 45  # Of the first title of the playlist, which has to outlast the way to the other tab.
 HIDDEN_AFTER = 20
 LEAST_SPEED = 0.9  # Of real time. A public server may make the film wait for a moment.
@@ -81,6 +82,19 @@ def start(case: Case, page: str, origin: str, engine: str, file: str = FILE, **q
 
 def plays_without_shaar(case: Case, stream: str) -> bool:
     """Whether this Mac plays the stream at all. The control page reports as any other page does."""
+    starts = [plain_start(case, stream)]
+    while stream == LIVE and not starts[-1]["plays"] and len(starts) < LIVE_STARTS:
+        starts.append(plain_start(case, stream))
+    case.save(f"control-{stream}.json", starts)
+    if not starts[-1]["plays"]:
+        case.not_tested("the protected stream plays",
+                        {"a plain WebKit page does not play it on this Mac either": starts[-1]["stages"]})
+        return False
+    case.browser.bring_to_front()
+    return True
+
+
+def plain_start(case: Case, stream: str) -> dict:
     page = f"control-{stream}"
     file, query = (LIVE_FILE, {}) if stream == LIVE else (FILE, {"stream": stream})
     started = time.monotonic()
@@ -88,14 +102,8 @@ def plays_without_shaar(case: Case, stream: str) -> bool:
         plays = wait_until(lambda: (live_plays if stream == LIVE else played)(case, page), STREAM_SECONDS, 1)
         case.shoot(page)
         video = plays or clip(case, page)
-    case.save(f"{page}.json", {"plays": bool(plays), "video": video, "stages": stages(case, page, started),
-                               "errors": [item["data"] for item in case.site.events(page, "error", since=started)]})
-    if not plays:
-        case.not_tested("the protected stream plays",
-                        {"a plain WebKit page does not play it on this Mac either": stages(case, page, started)})
-        return False
-    case.browser.bring_to_front()
-    return True
+    return {"plays": bool(plays), "video": video, "stages": stages(case, page, started),
+            "errors": [item["data"] for item in case.site.events(page, "error", since=started)]}
 
 
 def check_starts(case: Case, page: str) -> bool:
@@ -196,15 +204,30 @@ def film(case: Case) -> None:
     check_keeps_playing(case, "the film plays on after the return", page, 10)
 
 
+def live_start(case: Case, page: str) -> dict:
+    """One start in a new page. Shaar pauses and plays a clip once that has data and stands still."""
+    start(case, page, case.site.origin, WEBKIT, file=LIVE_FILE)
+    plays = wait_until(lambda: live_plays(case, page), STREAM_SECONDS, 1)
+    found = {"page": page, "plays": bool(plays), "restarted by Shaar": len(case.site.events(page, "pause")),
+             "video": plays or clip(case, page), "stages": stages(case, page)}
+    if not plays:
+        found["offers Safari"] = bool(case.browser.element(OPEN_IN_SAFARI))
+        case.check("a live stream that stands still offers to open the page in Safari", found["offers Safari"], found)
+    return found
+
+
 def live_stream(case: Case) -> None:
-    page = LIVE
+    """About every tenth start stands still in a plain WebKit page too, so one of them is no fault of Shaar."""
     if not plays_without_shaar(case, LIVE):
         return
-    start(case, page, case.site.origin, WEBKIT, file=LIVE_FILE)
-    # The time of a live stream is that of the day, so only its speed says that it plays.
-    ready = wait_until(lambda: (clip(case, page) or {}).get("readyState", 0) >= 3, STREAM_SECONDS, 1)
-    if case.check("the live stream has a picture", ready, {"stages": stages(case, page), "video": clip(case, page)}):
-        check_keeps_playing(case, "the live stream plays for a minute", page, LIVE_SECONDS)
+    starts = []
+    for page in (f"{LIVE}-{number}" for number in range(1, LIVE_STARTS + 1)):
+        starts.append(live_start(case, page))
+        if [item["plays"] for item in starts].count(True) == 1 and starts[-1]["plays"]:
+            check_keeps_playing(case, "the live stream plays for a minute", page, LIVE_SECONDS)
+        case.browser.close_tab()
+    case.save("live-starts.json", starts)
+    case.check("the live stream plays", any(item["plays"] for item in starts), starts)
 
 
 def beside_one_tab(case: Case) -> None:

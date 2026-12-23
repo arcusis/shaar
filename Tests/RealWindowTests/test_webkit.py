@@ -340,6 +340,24 @@ class ProtectedVideoTests(unittest.TestCase):
                 self.assertEqual(bool(webkit_protected_video.live_plays(case, "live")), plays)
 
 
+    def test_one_stuck_live_start_is_no_fault_when_the_page_offers_safari(self):
+        for plays, offered, passed in (([None, 1, 1], True, [True, True, True]),
+                                       ([None, 1, 1], False, [False, True, True]),
+                                       ([None] * 3, True, [True, True, True, False]), ([1, 1, 1], False, [True, True])):
+            case, checks, waits = mock.Mock(), [], iter(plays)
+            case.check.side_effect = lambda name, passed, detail=None: checks.append(bool(passed))
+            case.browser.element.return_value = offered
+            case.site.events.return_value = []
+            with self.subTest(plays=plays, offered=offered), \
+                    mock.patch.object(webkit_protected_video, "start"), \
+                    mock.patch.object(webkit_protected_video, "plays_without_shaar", return_value=True), \
+                    mock.patch.object(webkit_protected_video, "wait_until", lambda *_: next(waits)), \
+                    mock.patch.object(webkit_protected_video, "check_keeps_playing",
+                                      lambda case, *_: case.check("a minute", True)):
+                webkit_protected_video.live_stream(case)
+            self.assertEqual(checks, passed)
+
+
 class PublicMusicTests(unittest.TestCase):
     def test_the_track_and_its_time_come_from_the_words_of_the_page(self):
         said = [{"value": "Current track: Lake"}, {"label": "Current time: 1 minute 5 seconds"}, {"title": None}]

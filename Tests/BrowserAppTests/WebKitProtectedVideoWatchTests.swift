@@ -64,18 +64,63 @@ struct WebKitProtectedVideoWatchTests {
     let (fixture, page) = try await open(patience: .milliseconds(600))
     try await pretend(
       """
-      let time = 0;
+      // The clock and not a timer, because WebKit holds up the timers of a page that nobody sees.
+      window.stoppedAt = null;
       Object.defineProperty(clip, 'readyState', { value: 4 });
-      Object.defineProperty(clip, 'currentTime', { get: () => time });
+      Object.defineProperty(clip, 'currentTime', { get: () => stoppedAt ?? performance.now() });
       \(Self.isEncrypted); \(Self.starts);
-      window.going = setInterval(() => {
-        time += 0.05; clip.dispatchEvent(new Event('timeupdate'))
-      }, 50)
+      window.going = setInterval(() => clip.dispatchEvent(new Event('timeupdate')), 50)
       """, in: page)
     try await Task.sleep(for: .milliseconds(1500))
     #expect(!offersSafari(fixture))
-    try await pretend("clearInterval(going)", in: page)
+    try await pretend(
+      """
+      clearInterval(going); stoppedAt = performance.now();
+      clip.dispatchEvent(new Event('timeupdate'))
+      """, in: page)
     try await waitUntil("The notice appears once it stands still") { offersSafari(fixture) }
+  }
+
+  /// Counts what the watch does with a clip that has data and stands still.
+  private nonisolated static let standsStill = """
+    window.calls = [];
+    window.ready = 4;
+    Object.defineProperty(clip, 'readyState', { get: () => ready });
+    for (const name of ['pause', 'play']) {
+      const call = clip[name];
+      clip[name] = () => { calls.push(name); return call.call(clip); };
+    }
+    \(isEncrypted); HTMLMediaElement.prototype.play.call(clip).catch(() => {})
+    """
+
+  private func calls(in page: WebKitPage) async throws -> String? {
+    try await page.view.evaluateJavaScript("calls.join(' ')", contentWorld: .defaultClient)
+      as? String
+  }
+
+  @Test func aClipThatStandsStillIsPausedAndPlayedOnce() async throws {
+    let (fixture, page) = try await open(patience: .milliseconds(400))
+    try await pretend(Self.standsStill, in: page)
+    try await waitUntil("The notice appears") { offersSafari(fixture) }
+    try await pretend("clip.dispatchEvent(new Event('timeupdate'))", in: page)
+    try await Task.sleep(for: .milliseconds(600))
+    #expect(try await calls(in: page) == "pause play")
+    try await pretend("clip.dispatchEvent(new Event('emptied'))", in: page)
+    try await pretend("clip.dispatchEvent(new Event('timeupdate'))", in: page)
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(try await calls(in: page) == "pause play pause play", "The next stream may need it too")
+  }
+
+  @Test(arguments: [
+    "ready = 2", "HTMLMediaElement.prototype.pause.call(clip)",
+    "Object.defineProperty(clip, 'seeking', { value: true })",
+  ])
+  func noOtherClipIsRestarted(_ change: String) async throws {
+    let (fixture, page) = try await open(patience: .milliseconds(400))
+    try await pretend("\(Self.standsStill); \(change)", in: page)
+    try await Task.sleep(for: .milliseconds(600))
+    #expect(try await calls(in: page) == "")
+    withExtendedLifetime(fixture) {}
   }
 
   @Test func theNextPageTakesTheNoticeAway() async throws {

@@ -10,6 +10,9 @@ import WebKit
 /// WebKit tells an app nothing about it. So a script beside the page's own ones looks at each clip
 /// that reports itself as encrypted: it failed when it has an error, or when it should play and its
 /// time stands still. A service that shows a message of its own plays no such clip.
+///
+/// Some starts of a live stream stand still in WebKit although everything is loaded. Waiting does
+/// not help them, but a pause does. So a clip that has data gets one before anything is reported.
 @MainActor
 final class WebKitProtectedVideoWatch: NSObject, WKScriptMessageHandler {
   private static let name = "protectedVideo"
@@ -42,6 +45,7 @@ final class WebKitProtectedVideoWatch: NSObject, WKScriptMessageHandler {
     (() => {
       const patience = \(patience / .milliseconds(1));
       const clips = new WeakSet(), waiting = new WeakMap(), failed = new Set();
+      const restarted = new WeakSet();
       const tell = () => webkit.messageHandlers.\(Self.name).postMessage(failed.size > 0);
       const stop = clip => { clearTimeout(waiting.get(clip)); waiting.delete(clip); };
       const fail = clip => {
@@ -50,14 +54,24 @@ final class WebKitProtectedVideoWatch: NSObject, WKScriptMessageHandler {
         failed.add(clip);
         if (failed.size === 1) tell();
       };
+      const restart = clip => {
+        if (restarted.has(clip) || clip.seeking || clip.readyState < 3) return;
+        restarted.add(clip);
+        clip.pause();
+        clip.play().catch(() => {});
+      };
       const watch = clip => {
         if (clip.error) return fail(clip);
         if (clip.paused || waiting.has(clip)) return;
         const time = clip.currentTime;
-        waiting.set(clip, setTimeout(() => {
+        const after = (delay, action) => waiting.set(clip, setTimeout(() => {
           waiting.delete(clip);
-          if (!clip.paused && !clip.ended && clip.currentTime === time) fail(clip);
-        }, patience));
+          if (!clip.paused && !clip.ended && clip.currentTime === time) action();
+        }, delay));
+        after(patience / 4, () => {
+          after(patience * 3 / 4, () => fail(clip));
+          restart(clip);
+        });
       };
       const on = (type, action) => document.addEventListener(
         type, event => { if (clips.has(event.target)) action(event.target); }, true);
@@ -66,7 +80,9 @@ final class WebKitProtectedVideoWatch: NSObject, WKScriptMessageHandler {
         watch(event.target);
       }, true);
       for (const type of ['play', 'waiting', 'waitingforkey', 'error']) on(type, watch);
-      for (const type of ['pause', 'emptied']) on(type, stop);
+      // After the restart above the clip plays again by the time that its pause is reported.
+      on('pause', clip => { if (clip.paused) stop(clip); });
+      on('emptied', clip => { stop(clip); restarted.delete(clip); });
       on('timeupdate', clip => {
         if (clip.paused || clip.seeking || clip.readyState < 3) return;
         stop(clip);

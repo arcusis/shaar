@@ -54,7 +54,7 @@ On macOS 27.3 the next protected title of a playlist got its licence and played 
 
 ### Protected video that plays in neither engine
 
-`WebKitProtectedVideoWatch` looks at clips that report themselves as encrypted on a page in WebKit. A clip that has an error, or that should play and stands still for 20 seconds, gets a notice above the page with "Open in Safari" instead of only a black picture. The notice goes when the clip plays after all, or with the next page. A clip that never reports itself as encrypted, for example because the service refused before that and shows its own message, is not noticed. In Chromium the page is offered WebKit first.
+`WebKitProtectedVideoWatch` looks at clips that report themselves as encrypted on a page in WebKit. A clip that has an error, or that should play and stands still for 20 seconds, gets a notice above the page with "Open in Safari" instead of only a black picture. The notice goes when the clip plays after all, or with the next page. About every tenth start of a public live stream stands still in WebKit although it has data, in a plain WebKit window as well. Waiting for 60 seconds did not help, a pause did in 5 of 5 cases. So Shaar pauses and plays a clip that has data and stands still for 5 seconds, once per stream and never a clip that is paused. A clip that never reports itself as encrypted, for example because the service refused before that and shows its own message, is not noticed. In Chromium the page is offered WebKit first.
 
 ### Open This Site in macOS Web Engine
 

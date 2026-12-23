@@ -101,6 +101,30 @@ struct SidebarMenuTests {
     #expect(sidebar.tab(1) != nil, "Pinned tabs stay")
   }
 
+  /// VoiceOver opens a menu without the click that closes the panel.
+  @Test func reloadAndFavoriteCloseTheOpenPanelAndDoTheirWork() throws {
+    let sidebar = try Sidebar()
+    defer { sidebar.page.close() }
+    let (page, store) = (sidebar.page, sidebar.store)
+    var reloaded: [UUID] = []
+    store.onReloadPage = { id, _, _ in
+      reloaded.append(id)
+      return true
+    }
+    let addresses = [9, 4].map { sidebar.tab($0)?.url }
+    for number in [9, 4] {
+      let name = "Tab \(number) of 0"
+      store.showCommand()
+      #expect(page.choose("Reload", fromMenuOf: try sidebar.named(name)))
+      #expect(reloaded.last == sidebar.ids[number] && !store.commandIsOpen)
+      store.showCommand()
+      #expect(page.choose("Add to Favorites", fromMenuOf: try sidebar.named(name)))
+      #expect(!store.commandIsOpen)
+      page.settle()
+    }
+    #expect(store.profileFavorites.map(\.originalURL) == addresses)
+  }
+
   @Test func aSplitIsMadeAndTakenApart() throws {
     let sidebar = try Sidebar()
     defer { sidebar.page.close() }

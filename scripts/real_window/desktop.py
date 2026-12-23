@@ -334,6 +334,14 @@ class Desktop:
         self.before_key()
         self.call("keys", modifiers, pause, *(KEYS[name] for name in names))
 
+    def press_and_type(self, name: str, modifiers: str, text: str) -> None:
+        """Presses the shortcut and types at once, without waiting for what it opens. A line break is Return.
+
+        An é is typed with the dead key: Option-E, then E.
+        """
+        self.before_key()
+        self.call("press-and-type", KEYS[name], modifiers, text)
+
     def hold_control(self, *names: str) -> None:
         """Presses the keys in turn while Control stays down, then lets go of Control."""
         self.call("hold-control", *(KEYS[name] for name in names))

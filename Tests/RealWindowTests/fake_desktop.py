@@ -10,7 +10,7 @@ from unittest import mock
 from desktop import Desktop
 
 
-KEY_METHODS = ("key", "keys", "hold_control", "hold_command", "click_and_key", "drag_then_key")
+KEY_METHODS = ("key", "keys", "press_and_type", "hold_control", "hold_command", "click_and_key", "drag_then_key")
 
 
 def fake_desktop(kind: type[mock.Mock] = mock.Mock, **attributes: object) -> mock.Mock:

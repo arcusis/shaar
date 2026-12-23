@@ -2507,8 +2507,9 @@ final class NativeBrowserHost:
     NSApp.helpMenu =
       main.items.first(where: { $0.submenu?.identifier?.rawValue == "Help" })?.submenu
     NSApp.mainMenu = main
-    shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-      self?.routeShortcut(event) == true ? nil : event
+    shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) {
+      [weak self] event in
+      self?.takesKey(event) == true ? nil : event
     }
     Self.keyHost = self
     Self.handleKeysBeforeAppKit
@@ -2525,12 +2526,27 @@ final class NativeBrowserHost:
   /// The tab switcher also needs the release of Control, which could be dropped as well.
   func routeFullscreenShortcut(_ event: NSEvent) -> Bool {
     contexts.values.contains { $0.engine.webKitTabs.hasFullscreenPage }
-      && !ControlTabRouting.matches(event) && routeShortcut(event)
+      && !ControlTabRouting.matches(event) && takesKey(event)
+  }
+
+  func takesKey(_ event: NSEvent) -> Bool {
+    event.type == .keyUp ? keepsEarlyKey(event) : routeShortcut(event)
+  }
+
+  /// Whether the key waits for a field of its window that was asked for and has no keyboard yet.
+  private func keepsEarlyKey(_ event: NSEvent) -> Bool {
+    let owner = activeMiniWindow.map { ($0.store, $0.window) } ?? activeBrowser
+    // The tab switcher closes when Control is let go, so it cannot open later than the key.
+    guard let (store, window) = owner, event.window === window, window.attachedSheet == nil,
+      NSApp.modalWindow == nil, !ControlTabRouting.matches(event)
+    else { return false }
+    return store.earlyKeys.keep(event, holder: store.keyboardHolder)
   }
 
   /// Runs the shortcut and returns true when Shaar handles it.
   func routeShortcut(_ event: NSEvent) -> Bool {
     guard let menu, NSApp.mainMenu === menu, NSApp.modalWindow == nil else { return false }
+    if keepsEarlyKey(event) { return true }
     if isAwaitingShortcutWindow, needsBrowserWindow(event, menu: menu) { skipLaunchAnimation() }
     // macOS keeps the mouse-up of a drag, so the pane with the drag is selected a moment after the
     // drop. A shortcut in between is already meant for that pane.

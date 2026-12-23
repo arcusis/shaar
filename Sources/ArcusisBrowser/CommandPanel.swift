@@ -124,11 +124,17 @@ struct CommandPanel: View {
             identifier: Self.searchFieldIdentifier,
             label: Self.searchPrompt,
             canFocus: { [store] in Self.canFocus(store: store) },
+            expectedText: { [store] in store.commandQuery },
             selectAllIfMatching: { [store] in
               store.commandEditsCurrentURL ? store.commandQuery : nil
             },
             onFocused: {
               if focusedFilter != nil { focusedFilter = nil }
+            },
+            onSettled: { [store, request = store.commandFocusRequest] in
+              // Command-T in an open panel asks again. The new keys wait for an empty field.
+              guard request == store.commandFocusRequest else { return }
+              store.earlyKeys.deliver { store.keyboardHolder }
             }
           )
         )

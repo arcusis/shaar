@@ -286,6 +286,17 @@ struct BrowserWindow: View {
         PageFindBar(store: store, state: find)
         Divider().opacity(0.4)
       }
+      if !store.htmlFullscreenFillsWindow, let engine = store.engine,
+        let id = store.session.selectedPage?.tab.id, let notice = engine.engineNotices[id]
+      {
+        PageEngineNoticeBar(
+          kind: notice.kind,
+          onAction: { engine.performEngineNotice(for: id) },
+          onDismiss: { engine.dismissEngineNotice(for: id) }
+        )
+        .onAppear { engine.engineNoticeAppeared(for: id) }
+        .onChange(of: notice) { engine.engineNoticeAppeared(for: id) }
+      }
       ZStack {
         Color(nsColor: .textBackgroundColor)
         if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {

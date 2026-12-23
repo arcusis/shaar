@@ -39,6 +39,7 @@ final class BrowserSettingsState {
   var onPrepareProfileDeletion: (UUID) async throws -> Void = { _ in }
   var onFinishProfileDeletion: (UUID, Bool) -> Void = { _, _ in }
   var onRestart: (() -> String?)?
+  var onClearHistory: (UUID) -> Void = { _ in }
 
   init(
     workspace: BrowserWorkspaceStore, preferences: BrowserPreferencesStore,
@@ -66,6 +67,13 @@ final class BrowserSettingsState {
     self.removeProfileDirectory = removeProfileDirectory
     self.downloadDirectorySettingsEnabled =
       downloadDirectorySettingsEnabled && applyDownloadDirectory != nil
+  }
+
+  /// The windows first drop the visits that still wait to be saved.
+  func clearHistory(runtime: ARCChromiumRuntime, profileID: UUID) async throws {
+    onClearHistory(profileID)
+    try await SettingsHistory.clear(runtime: runtime, profileID: profileID)
+    try await workspace.clearClosedTabs(ofProfile: profileID)
   }
 
   var profiles: [BrowserSettingsProfile] {
@@ -486,11 +494,9 @@ private struct BrowserSettingsRoot: View {
       selectedTabID: { state.selectedTabID(for: $0) },
       profileBackend: state.profileBackend,
       clearHistory: state.runtime.map { runtime in
-        { profileID in
-          try await SettingsHistory.clear(runtime: runtime, profileID: profileID)
-          try await state.workspace.clearClosedTabs(ofProfile: profileID)
-        }
+        { profileID in try await state.clearHistory(runtime: runtime, profileID: profileID) }
       },
+      preferences: state.preferences,
       httpsOnlyModeEnabled: { state.preferences.httpsOnlyModeEnabled(for: $0) },
       onSetHttpsOnlyMode: { profileID, enabled in
         state.preferences.setHttpsOnlyMode(enabled, for: profileID)
@@ -564,6 +570,10 @@ final class BrowserSettingsController: NSObject {
 
   func setRestartHandler(_ handler: @escaping () -> String?) {
     state.onRestart = handler
+  }
+
+  func setClearHistoryHandler(_ handler: @escaping (UUID) -> Void) {
+    state.onClearHistory = handler
   }
 
   func setClosePrivateWindowsHandler(_ handler: @escaping (UUID) async throws -> Void) {

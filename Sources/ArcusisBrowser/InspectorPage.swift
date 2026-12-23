@@ -17,12 +17,15 @@ struct InspectorPage: View {
           if let bridge = engine.developerModels[tabID]?.agentBridge, bridge.needsBanner {
             AgentBridgeBanner(model: bridge)
           }
-          ChromiumPage(engine: engine, tabID: tabID, autofocus: autofocus)
-            .overlay {
-              if let store = engine.store, store.pageWindowTabID == tabID {
-                PageInFullscreenPlaceholder(exit: store.exitHTMLFullscreen)
-              }
+          ChromiumPage(
+            engine: engine, tabID: tabID, autofocus: autofocus,
+            isInWebKit: engine.webKitTabs.page(tabID) != nil
+          )
+          .overlay {
+            if let store = engine.store, store.pageWindowTabID == tabID {
+              PageInFullscreenPlaceholder(exit: store.exitHTMLFullscreen)
             }
+          }
         }
       }
     )

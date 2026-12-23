@@ -179,6 +179,7 @@ struct BrowserSettingsView: View {
   let selectedTabID: (UUID) -> UUID?
   let clearHistory: ((UUID) async throws -> Void)?
   let profileBackend: (any ProfileSettingsBackend)?
+  let preferences: BrowserPreferencesStore?
   let httpsOnlyModeEnabled: (UUID) -> Bool
   let onSetHttpsOnlyMode: (UUID, Bool) -> Bool
   @State private var httpsOnlyMode = true
@@ -214,6 +215,7 @@ struct BrowserSettingsView: View {
     selectedTabID: @escaping (UUID) -> UUID? = { _ in nil },
     profileBackend: (any ProfileSettingsBackend)? = nil,
     clearHistory: ((UUID) async throws -> Void)? = nil,
+    preferences: BrowserPreferencesStore? = nil,
     httpsOnlyModeEnabled: @escaping (UUID) -> Bool,
     onSetHttpsOnlyMode: @escaping (UUID, Bool) -> Bool,
     initialSection: BrowserSettingsSection = .general,
@@ -245,6 +247,7 @@ struct BrowserSettingsView: View {
     self.selectedTabID = selectedTabID
     self.clearHistory = clearHistory
     self.profileBackend = profileBackend
+    self.preferences = preferences
     self.httpsOnlyModeEnabled = httpsOnlyModeEnabled
     self.onSetHttpsOnlyMode = onSetHttpsOnlyMode
     _selectedSection = State(initialValue: initialSection)
@@ -500,6 +503,9 @@ struct BrowserSettingsView: View {
           }
         } footer: {
           Text(httpsOnlyFooter)
+        }
+        if let preferences {
+          ProtectedVideoSettings(profileID: selectedProfileID, preferences: preferences)
         }
         if let profileBackend {
           ProfilePrivacySections(profileID: selectedProfileID, backend: profileBackend)

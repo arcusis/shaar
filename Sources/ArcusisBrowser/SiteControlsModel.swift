@@ -38,6 +38,7 @@ struct SiteControlTarget: Equatable {
 /// Page actions offered by the site control center, in display order.
 enum SiteAction: String, CaseIterable, Identifiable {
   case reload, hardReload, clearCacheAndReload, clearCookiesAndReload, clearSiteData, restartPage
+  case openInWebKit
 
   var id: String { rawValue }
 
@@ -58,6 +59,9 @@ enum SiteAction: String, CaseIterable, Identifiable {
       BrowserLocalization.string("Clear All Site Data", table: "Shell", language: language)
     case .restartPage:
       BrowserLocalization.string("Restart Page", table: "Shell", language: language)
+    case .openInWebKit:
+      BrowserLocalization.string(
+        "Open This Site in macOS Web Engine", table: "Shell", language: language)
     }
   }
 
@@ -75,6 +79,7 @@ enum SiteAction: String, CaseIterable, Identifiable {
     case .clearCookiesAndReload: "birthday.cake"
     case .clearSiteData: "trash"
     case .restartPage: "power"
+    case .openInWebKit: "play.rectangle"
     }
   }
 
@@ -88,13 +93,15 @@ enum SiteAction: String, CaseIterable, Identifiable {
     case .clearSiteData:
       ShellL10n.string("Delete cookies and stored data for this site in this profile")
     case .restartPage: ShellL10n.string("Reload this page in a new renderer process")
+    case .openInWebKit:
+      ShellL10n.string("Open this site in the macOS web engine, which can play protected video")
     }
   }
 
   /// Clearing data needs a web page; reloads work for any page.
   var needsWebOrigin: Bool {
     switch self {
-    case .clearCookiesAndReload, .clearSiteData: true
+    case .clearCookiesAndReload, .clearSiteData, .openInWebKit: true
     default: false
     }
   }
@@ -109,6 +116,8 @@ protocol SiteControlBackend: AnyObject {
   func setPermission(_ permission: SitePermission, allowed: Bool, for target: SiteControlTarget)
     async throws
   func perform(_ action: SiteAction, for target: SiteControlTarget) async throws
+  /// Whether the target's site can move to the macOS web engine.
+  func offersWebKit(for target: SiteControlTarget) -> Bool
   func certificateChain(for target: SiteControlTarget) async throws -> [SecCertificate]
   /// Cameras and microphones the site's device pickers offer.
   var mediaDevices: MediaDeviceCatalog { get }
@@ -118,6 +127,7 @@ protocol SiteControlBackend: AnyObject {
 }
 
 extension SiteControlBackend {
+  func offersWebKit(for target: SiteControlTarget) -> Bool { false }
   var mediaDevices: MediaDeviceCatalog { .unavailable }
   func mediaDeviceChoice(for target: SiteControlTarget) -> MediaDeviceChoice { MediaDeviceChoice() }
   func setMediaDevice(_ deviceID: String?, for kind: MediaCaptureKind, target: SiteControlTarget) {}
@@ -127,6 +137,8 @@ extension SiteControlBackend {
 final class SiteControlsModel: Identifiable {
   let id = UUID()
   let target: SiteControlTarget
+  /// The actions that the panel lists.
+  let actions: [SiteAction]
   private(set) var security: SiteSecurity
   private(set) var permissionValues: [SitePermission: SitePermissionValue] = [:]
   private(set) var savingPermissions: Set<SitePermission> = []
@@ -140,6 +152,8 @@ final class SiteControlsModel: Identifiable {
   init(target: SiteControlTarget, backend: SiteControlBackend) {
     self.target = target
     self.backend = backend
+    let offersWebKit = backend.offersWebKit(for: target)
+    actions = SiteAction.allCases.filter { $0 != .openInWebKit || offersWebKit }
     security = backend.security(of: target)
     mediaDeviceChoice = backend.mediaDeviceChoice(for: target)
   }

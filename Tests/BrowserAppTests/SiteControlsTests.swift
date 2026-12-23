@@ -61,6 +61,9 @@ private final class FakeSiteBackend: SiteControlBackend {
   var suspendNextAction = false
   var finishAction: CheckedContinuation<Void, Never>?
   var suspendNextCertificateLookup = false
+  var offersWebKit = false
+
+  func offersWebKit(for target: SiteControlTarget) -> Bool { offersWebKit }
 
   func security(of target: SiteControlTarget) -> SiteSecurity { securityValue }
 
@@ -337,6 +340,22 @@ private func target(_ address: String) -> SiteControlTarget {
   #expect(!(await model.perform(.clearSiteData)))
   #expect(await model.perform(.restartPage))
   #expect(backend.performed == [.restartPage])
+}
+
+@MainActor @Test(arguments: [false, true])
+func theMacOSWebEngineIsListedOnlyWhereItCanOpenTheSite(_ offered: Bool) {
+  let backend = FakeSiteBackend()
+  backend.offersWebKit = offered
+  let model = SiteControlsModel(target: target("https://video.example"), backend: backend)
+  #expect(model.actions.contains(.openInWebKit) == offered)
+  #expect(model.actions.filter { $0 != .openInWebKit } == SiteAction.allCases.dropLast())
+}
+
+@Test func theMacOSWebEngineActionHasTheWordsOfTheSettings() {
+  #expect(
+    SiteAction.openInWebKit.title(language: .english) == "Open This Site in macOS Web Engine")
+  #expect(
+    SiteAction.openInWebKit.title(language: .hebrew) == "פתיחת האתר במנוע האינטרנט של macOS")
 }
 
 @MainActor @Test func failedActionKeepsThePanelOpenWithItsReason() async {

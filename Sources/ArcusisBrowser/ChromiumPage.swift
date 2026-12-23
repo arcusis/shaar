@@ -6,6 +6,7 @@ import AppKit
 import BrowserCore
 import ChromiumBridge
 import SwiftUI
+import WebKit
 
 @MainActor
 struct ChromiumPageContextMenuActions {
@@ -29,6 +30,9 @@ struct ChromiumPage: NSViewRepresentable {
   let engine: BrowserEngine
   let tabID: UUID
   var autofocus = true
+  /// A tab keeps its place when it changes its engine. SwiftUI then replaces the page's view only
+  /// because this value is another one.
+  var isInWebKit = false
 
   func makeNSView(context: Context) -> ChromiumPageContainerView {
     ChromiumPageContainerView()
@@ -38,7 +42,7 @@ struct ChromiumPage: NSViewRepresentable {
     container.contextMenuActions = Self.contextMenuActions(engine: engine, tabID: tabID)
     container.offerKeyboard = { [weak engine] in engine?.takeFreeKeyboard(for: tabID) }
     if container.select(
-      engine.runtime.view(forTabID: tabID.uuidString), tabID: tabID, liveTabs: engine.liveTabs),
+      engine.engineView(of: tabID), tabID: tabID, liveTabs: engine.shownTabs),
       autofocus
     {
       engine.focusPage(tabID)
@@ -54,9 +58,9 @@ struct ChromiumPage: NSViewRepresentable {
   ) -> ChromiumPageContextMenuActions {
     ChromiumPageContextMenuActions(
       canGoBack: { [weak engine] in engine?.pages[tabID]?.canGoBack == true },
-      goBack: { [weak engine] in engine?.runtime.goBack(inTabID: tabID.uuidString) },
+      goBack: { [weak engine] in engine?.goBack(tabID) },
       canGoForward: { [weak engine] in engine?.pages[tabID]?.canGoForward == true },
-      goForward: { [weak engine] in engine?.runtime.goForward(inTabID: tabID.uuidString) },
+      goForward: { [weak engine] in engine?.goForward(tabID) },
       canReload: { [weak engine] in
         guard let engine else { return false }
         return engine.store?.canReloadTab(tabID) ?? engine.liveTabs.contains(tabID)
@@ -254,7 +258,8 @@ final class ChromiumPageContainerView: NSView {
   func usesFallbackMenu(
     for page: NSView, lookup: (String) -> Protocol? = NSProtocolFromString
   ) -> Bool {
-    nativeMenuPage !== page && lookup("ShaarPageMenuExtension") == nil
+    !(page is WKWebView) && nativeMenuPage !== page
+      && lookup("ShaarPageMenuExtension") == nil
   }
 
   private func handlePotentialContextMenuClick(_ event: NSEvent) {
@@ -488,16 +493,12 @@ final class ChromiumPageContainerView: NSView {
       }
     }
     guard let page else {
-      for view in retainedPages.values where view.superview === self {
-        view.isHidden = true
-      }
+      putAside(retainedPages)
       pageView = nil
       return false
     }
     let changed = pageView !== page || page.superview !== self
-    for view in retainedPages.values where view.superview === self {
-      view.isHidden = view !== page
-    }
+    putAside(retainedPages.filter { $0.value !== page })
     if let previous = retainedPages.updateValue(page, forKey: tabID), previous !== page,
       previous.superview === self
     {
@@ -508,6 +509,17 @@ final class ChromiumPageContainerView: NSView {
     page.isHidden = false
     layoutSubtreeIfNeeded()
     return changed
+  }
+
+  /// Hides the pages that this container no longer shows. While the panes of a split change places,
+  /// it can hold a page that another pane shows by now, and that pane gets the page back.
+  private func putAside(_ pages: [UUID: NSView]) {
+    for (tabID, page) in pages where page.superview === self {
+      page.isHidden = true
+      if let current = Self.latestLiveContainer(for: tabID), current !== self {
+        current.attach(page)
+      }
+    }
   }
 
   private func forgetLentPage(_ tabID: UUID) {
@@ -547,7 +559,7 @@ final class ChromiumPageContainerView: NSView {
   }
 
   private func mountIfNeeded(_ page: NSView) {
-    guard page.superview !== self else { return }
+    guard page.superview !== self, (page as? WKWebView)?.isInFullscreen != true else { return }
     page.removeFromSuperview()
     page.translatesAutoresizingMaskIntoConstraints = true
     page.autoresizingMask = [.width, .height]

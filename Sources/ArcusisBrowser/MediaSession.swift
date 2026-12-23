@@ -49,6 +49,8 @@ struct MediaSessionState: Equatable, Sendable {
   var videoOnlyClip = false
   var canSeek: Bool
   var muted: Bool
+  /// Whether Shaar can mute the tab and set its volume.
+  var canMute = true
   /// The playing element is muted or at zero volume in the page.
   var silent: Bool
   /// Nil when the reporting frame has no media element whose volume can be changed.

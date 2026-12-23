@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
 import SwiftUI
 import Testing
 
@@ -99,6 +100,22 @@ import Testing
     let painted = try await renderedText(hosted.host)
     #expect(painted.contains("Long"))
     #expect(!painted.contains(title))
+  }
+
+  @Test func theLabelNamesTheEngineOfAPageInWebKit() {
+    for (language, expected) in [
+      (BrowserLanguage.english, "Film, Pinned, macOS web engine"),
+      (
+        .hebrew,
+        "\u{2068}Film, \u{2068}נעוצים\u{2069}\u{2069}, "
+          + "\u{2068}מנוע האינטרנט של macOS\u{2069}"
+      ),
+    ] {
+      #expect(
+        SidebarTabTitle.accessibilityLabel(
+          title: "Film", address: "https://film.example", isSleeping: false, isPinned: true,
+          usesWebKit: true, language: language) == expected)
+    }
   }
 
   private func host(title: String, closeIsVisible: Bool) throws -> HostedTabRow {

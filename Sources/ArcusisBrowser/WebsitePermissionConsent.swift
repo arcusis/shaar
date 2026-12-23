@@ -70,8 +70,10 @@ struct WebsitePermissionConsent: View {
     request.kinds.allSatisfy(\.supportsOneTimeGrant) || !request.isSameOriginWithPage
   }
   /// Requested camera and microphone kinds with more than one device to choose from.
+  /// WebKit always uses the system's devices, so its pages offer no choice.
   var devicePickerKinds: [MediaCaptureKind] {
-    request.mediaCaptureKinds.filter(store.mediaDevices.offersChoice)
+    guard store.engine?.webKitTabs.page(request.tabID) == nil else { return [] }
+    return request.mediaCaptureKinds.filter(store.mediaDevices.offersChoice)
   }
   private var titles: String {
     localizedList(request.kinds.map(\.title))

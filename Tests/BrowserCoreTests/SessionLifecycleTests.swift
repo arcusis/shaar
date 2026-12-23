@@ -243,3 +243,34 @@ import Testing
   #expect(restored.profiles[0].symbol == nil)
   #expect(restored.spaces[0].symbol == "square.stack")
 }
+
+@Test func aSilentTabStaysSilentAfterARestartAndInAnotherWindow() throws {
+  let address = URL(string: "https://example.com/watch")!
+  var session = BrowserSession.fresh()
+  let opened = session.open(address)
+  let tabID = try #require(opened)
+  let changed = session.setSoundNeedsPress(true, for: tabID)
+  let unchanged = session.setSoundNeedsPress(true, for: tabID)
+  #expect(changed && !unchanged)
+  var restored = try JSONDecoder().decode(
+    BrowserSession.self, from: JSONEncoder().encode(session))
+  #expect(restored.page(forTabID: tabID)?.tab.soundNeedsPress == true)
+
+  let space = restored.selectedSpaceID
+  var other = try BrowserSession(
+    profiles: restored.profiles,
+    spaces: [
+      BrowserSpace(
+        id: space, profileID: restored.selectedSpace.profileID, name: "Test", symbol: "globe",
+        tint: .ocean, tabs: [])
+    ], selectedSpaceID: space)
+  let moved = restored.transferTab(tabID, from: space, to: &other, in: space)
+  #expect(moved)
+  #expect(other.page(forTabID: tabID)?.tab.soundNeedsPress == true)
+
+  let favorite = other.promoteTabToFavorite(tabID, in: space)
+  #expect(favorite != nil)
+  let ended = other.setSoundNeedsPress(false, for: tabID)
+  #expect(ended)
+  #expect(other.page(forTabID: tabID)?.tab.soundNeedsPress == false)
+}

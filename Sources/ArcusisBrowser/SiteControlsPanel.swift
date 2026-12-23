@@ -407,7 +407,7 @@ struct SiteActionsSection: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
-      ForEach(SiteAction.allCases) { action in
+      ForEach(model.actions) { action in
         Button {
           Task { if await model.perform(action) { close() } }
         } label: {

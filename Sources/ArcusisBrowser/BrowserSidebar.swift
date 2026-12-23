@@ -906,6 +906,7 @@ struct BrowserSidebar: View {
         isSelected: store.session.selectedPage?.tab.id == tab.id,
         closeIsVisible: hoveredTabID == tab.id,
         isSleeping: store.sleepingTabIDs.contains(tab.id),
+        usesWebKit: store.engine?.webKitTabs.page(tab.id) != nil,
         onSelect: { store.perform(.tab(space: space.id, tab: tab.id)) },
         onClose: { store.closeTab(tab.id) },
         onHoverChanged: { isHovered in

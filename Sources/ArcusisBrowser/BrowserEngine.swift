@@ -65,6 +65,10 @@ final class BrowserEngine: PageKeyboard {
   var developmentProbeRequests: [UUID: UUID] = [:]
   var developmentProbeTasks: [UUID: Task<Void, Never>] = [:]
   let downloads: DownloadsModel
+  @ObservationIgnored let webKitTabs: WebKitTabs
+  @ObservationIgnored var tabEngines: [UUID: TabEngineState] = [:]
+  @ObservationIgnored var longestArrivalWait = PageArrival.longestWait
+  var engineNotices: [UUID: PageEngineNotice] = [:]
   private(set) var pages: [UUID: PageState] = [:]
   private(set) var notice: String?
   private var noticeTabID: UUID?
@@ -105,13 +109,13 @@ final class BrowserEngine: PageKeyboard {
   /// Reassigned tabs must wait for Chromium to release their old profile ownership.
   @ObservationIgnored private var tabsAwaitingProfileReassignment: Set<UUID> = []
   /// Tabs moved from another window stay in the workspace while Chromium closes the old owner.
-  @ObservationIgnored private var tabsAwaitingWindowTransfer: Set<UUID> = []
+  @ObservationIgnored private(set) var tabsAwaitingWindowTransfer: Set<UUID> = []
   @ObservationIgnored private var failedTabs: Set<UUID> = []
   /// Crashed documents whose native reload failed before the close event arrived.
   @ObservationIgnored private var tabsAwaitingReload: Set<UUID> = []
   /// Restart Page closes the native document and opens the same tab again.
   /// Session selection stays, and the exiting renderer is not a page failure.
-  @ObservationIgnored private var tabsRestartingRenderer: Set<UUID> = []
+  @ObservationIgnored var tabsRestartingRenderer: Set<UUID> = []
   /// Tabs that the user muted in Shaar. The sound setting of a site and extensions mute a tab
   /// inside Chromium and are not listed here.
   @ObservationIgnored var tabsMutedByUser: Set<UUID> = []
@@ -130,7 +134,9 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored private var lastSpaceID: UUID?
   @ObservationIgnored private var lastTabID: UUID?
   @ObservationIgnored private var lastActivatedProfileID: UUID?
-  @ObservationIgnored private var lastActivatedTabID: UUID?
+  @ObservationIgnored var lastActivatedTabID: UUID?
+  /// The page that Shaar asked Chromium for last, until Chromium answers.
+  @ObservationIgnored private var tabAwaitingActivation: UUID?
   @ObservationIgnored private var lastExtensionsProfileID: UUID?
   @ObservationIgnored private var lastTabOrders: [UUID: [NativeTabPlacement]] = [:]
   @ObservationIgnored let sleepingTabs = SleepingTabScheduler()
@@ -228,9 +234,12 @@ final class BrowserEngine: PageKeyboard {
     persistedFaviconImages[id] = nil
   }
 
-  func pageView(for id: UUID) -> NSView? {
-    guard runtime.windowID(forTabID: id.uuidString) == windowID else { return nil }
-    return runtime.view(forTabID: id.uuidString)
+  func setPage(_ state: PageState?, for tabID: UUID) {
+    if pages[tabID] != state { pages[tabID] = state }
+  }
+
+  func setMediaAccess(_ state: MediaAccessState?, for tabID: UUID) {
+    if mediaAccess[tabID] != state { mediaAccess[tabID] = state }
   }
 
   /// A page in fullscreen has a window of its own.
@@ -239,17 +248,17 @@ final class BrowserEngine: PageKeyboard {
     return page?.window ?? runtime.window(forID: windowID)
   }
 
-  func focusInEngine(_ id: UUID) {
-    runtime.focusTabID(id.uuidString)
-  }
-
   func navigateCurrentPage(to url: URL) -> Bool {
     store?.session.selectedPage.map { navigatePage($0.tab.id, to: url) } ?? false
   }
 
   func navigatePage(_ id: UUID, to url: URL) -> Bool {
-    guard !isClosed, let profile = store?.session.profileID(forTabID: id), liveTabs.contains(id),
-      runtime.windowID(forTabID: id.uuidString) == windowID
+    navigateOutsideChromium(id, to: url) || navigateInChromium(id, to: url)
+  }
+
+  func navigateInChromium(_ id: UUID, to url: URL) -> Bool {
+    guard !isClosed, let profile = store?.session.profileID(forTabID: id),
+      liveTabs.contains(id), runtime.windowID(forTabID: id.uuidString) == windowID
     else { return false }
     let navigated = runtime.navigateTabID(
       id.uuidString, profileID: profile.uuidString, windowID: windowID, url: url.absoluteString)
@@ -270,10 +279,10 @@ final class BrowserEngine: PageKeyboard {
   @discardableResult
   func performPageZoomAction(_ action: String, tabID: UUID) -> Bool {
     guard !isClosed, let store, let page = store.session.selectedPage,
-      page.tab.id == tabID,
-      runtime.windowID(forTabID: page.tab.id.uuidString) == windowID,
+      page.tab.id == tabID, ownsPage(tabID),
       let profileID = store.session.profileID(forTabID: page.tab.id)
     else { return false }
+    if let page = webKitTabs.page(tabID) { return page.zoom(action) }
     return runtime.performPageZoomAction(
       action, tabID: page.tab.id.uuidString, profileID: profileID.uuidString)
   }
@@ -282,12 +291,14 @@ final class BrowserEngine: PageKeyboard {
     events: BrowserRuntimeEvents, windowID: String? = nil, store: BrowserStore,
     presentsNativePanels: Bool = true, lazyPinnedTabs: Bool = false,
     savePromptKinds: @escaping SavePromptKindsProvider = { Set(SavePromptRequest.Kind.allCases) },
-    downloadDirectoryApplier: ProfileDownloadDirectoryApplier? = nil
+    downloadDirectoryApplier: ProfileDownloadDirectoryApplier? = nil,
+    webKitTabs: WebKitTabs = WebKitTabs()
   ) throws {
     let runtime = events.runtime
     self.runtime = runtime
     self.events = events
     self.downloadDirectoryApplier = downloadDirectoryApplier
+    self.webKitTabs = webKitTabs
     self.windowID = windowID ?? runtime.primaryWindowID
     autoPictureInPicture = AutoPictureInPicture(
       engine: .chromium(runtime, gate: pictureInPictureEnterGate))
@@ -305,13 +316,15 @@ final class BrowserEngine: PageKeyboard {
     setWindowNotice(runtime.startupNotice)
     try events.router.register(callbacks)
     store.engine = self
+    connectWebKitTabs()
     store.onReloadPage = { [weak self] tab, profile, mode in
       self?.reloadPage(tab, profile: profile, mode: mode) ?? false
     }
     store.onStopPage = { [weak self] tab, profile in
-      self?.runtime.stopTabID(tab.uuidString, profileID: profile.uuidString) == true
+      self?.stopPage(tab, profileID: profile) == true
     }
     store.onNavigatePage = { [weak self] tab, profile, url in
+      if self?.navigateOutsideChromium(tab, to: url) == true { return true }
       guard let self, !self.isClosed, let store = self.store,
         self.liveTabs.contains(tab),
         self.runtime.windowID(forTabID: tab.uuidString) == self.windowID,
@@ -328,6 +341,8 @@ final class BrowserEngine: PageKeyboard {
       }
       return navigated
     }
+    callbacks.onQuitRequested = { [weak self] in self?.saveWaitingVisits() }
+    callbacks.onHistoryClearing = { [weak self] in self?.forgetWaitingVisits(of: $0) }
     callbacks.onWindowClosed = { [weak self] quitting in
       guard let self else { return }
       for request in self.store?.externalAppRequests ?? [] {
@@ -362,6 +377,7 @@ final class BrowserEngine: PageKeyboard {
       self.cancelDevelopmentProbeTasks()
       self.extensionPanel = nil
       self.store?.dismissPageFind()
+      self.webKitTabs.closeWindow()
       self.liveTabs.removeAll()
       self.lastActivatedProfileID = nil
       self.lastActivatedTabID = nil
@@ -412,6 +428,7 @@ final class BrowserEngine: PageKeyboard {
       }
       self.tabsRestartingRenderer.remove(tab)
       self.store?.nativeDocumentCommitted(tab, profileID: profile)
+      if !sameDocument { self.chromiumPageArrived(tab, profileID: profile) }
       if let model = self.developerModels[tab] {
         model.update(target: model.target, committed: true)
       }
@@ -523,6 +540,10 @@ final class BrowserEngine: PageKeyboard {
         completion(PanelsL10n.string("Download controls are unavailable."))
         return
       }
+      if self.webKitTabs.downloads.owns(id) {
+        self.performWebKitDownload(action, id: id, completion: completion)
+        return
+      }
       self.runtime.downloadCommand(action.rawValue, downloadID: id, profileID: profile.uuidString) {
         error in
         MainActor.assumeIsolated { completion(DownloadsModel.commandFailure(for: error)) }
@@ -543,15 +564,14 @@ final class BrowserEngine: PageKeyboard {
         self.store?.session.profiles.contains(where: { $0.id == profile }) == true
       else { return }
       self.downloads.restore(rows, profileID: profile)
+      self.webKitTabs.downloads.reportAgain(for: profile)
       self.clearRecoveredDownloadListNotice()
     }
     store.onFindRequest = { [weak self] request, forward in
-      self?.runtime.find(
-        inTabID: request.tabID.uuidString, profileID: request.profileID.uuidString,
-        requestID: request.requestID.uuidString, text: request.query, forward: forward) ?? false
+      self?.find(request, forward: forward) ?? false
     }
     store.onStopFinding = { [weak self] tabID in
-      self?.runtime.stopFinding(inTabID: tabID.uuidString)
+      self?.stopFinding(tabID)
     }
     callbacks.onFindResult = { [weak store] identity, token, count, active, final in
       guard let tabID = UUID(uuidString: identity), let requestID = UUID(uuidString: token) else {
@@ -565,8 +585,7 @@ final class BrowserEngine: PageKeyboard {
       let request = self.pendingPermissionRequests.removeValue(forKey: id)
       let devices =
         decision == .allow ? request.flatMap { self.store?.grantedMediaDevices(for: $0) } : nil
-      self.events.resolveMedia(
-        id, windowID: self.windowID, decision: decision, devices: devices ?? MediaDeviceChoice())
+      self.resolveMedia(id, decision: decision, devices: devices ?? MediaDeviceChoice())
       guard let request, let store = self.store else { return }
       switch decision {
       case .allow:
@@ -600,7 +619,9 @@ final class BrowserEngine: PageKeyboard {
     }
     store.onJavaScriptDialogDecision = { [weak self] id, accepted, input in
       self?.dialogEnded(id)
-      guard let self else { return }
+      guard let self, !self.webKitTabs.answerDialog(id, accepted: accepted, text: input)
+      else { return }
+      self.leaveDialogAnswered(id, accepted: accepted)
       self.events.resolveJavaScriptDialog(
         id, windowID: self.windowID, accepted: accepted, input: input)
     }
@@ -663,7 +684,9 @@ final class BrowserEngine: PageKeyboard {
       request.isUpdateRelaunch =
         request.kind == .beforeUnload && self.events.runtime.isQuitting
         && self.events.isUpdateRelaunchPending()
+      if request.kind == .beforeUnload { self.tabEngines[request.tabID]?.leaveDialogID = id }
       guard self.offerDialog(request) else {
+        self.leaveDialogAnswered(id, accepted: false)
         self.events.resolveJavaScriptDialog(
           id, windowID: self.windowID, accepted: false, input: nil)
         return
@@ -675,6 +698,7 @@ final class BrowserEngine: PageKeyboard {
     callbacks.onJavaScriptDialogDismissed = { [weak self] id in
       self?.dialogEnded(id)
       self?.store?.dismissJavaScriptDialog(id)
+      self?.leaveDialogDismissed(id)
     }
     callbacks.onWebsiteMediaRequest = { [weak self] payload in
       self?.requestWebsitePermission(payload)
@@ -796,6 +820,8 @@ final class BrowserEngine: PageKeyboard {
     store.onCloseTab = { [weak self] id in
       guard let self else { return }
       self.clearTabNotice(for: id)
+      self.cancelMove(id)
+      if self.webKitTabs.close(id) { self.tabsMutedByUser.remove(id) }
       if self.liveTabs.contains(id) {
         self.closesInFlight.insert(id)
         self.runtime.closeTabID(id.uuidString)
@@ -822,8 +848,9 @@ final class BrowserEngine: PageKeyboard {
       if startedLoading && self.store?.pageFind?.tabID == id {
         self.store?.dismissPageFind()
       }
+      self.tabEngines[id, default: .init()].pageCanGoBack = back
       let nextPage = PageState(
-        loading: loading, canGoBack: back, canGoForward: forward,
+        loading: loading, canGoBack: self.canGoBack(id, inPage: back), canGoForward: forward,
         documentID: self.pages[id]?.documentID)
       if self.pages[id] != nextPage {
         self.pages[id] = nextPage
@@ -893,10 +920,15 @@ final class BrowserEngine: PageKeyboard {
       self.cancelDevelopmentProbe(tabID: id)
       self.mediaAccess[id] = nil
       self.forgetMedia(id)
+      self.dismissOffer(for: id)
       self.clearFavicon(id)
       if let prompt = self.store?.savePrompt, prompt.tabID == id {
         self.store?.dismissSavePrompt(prompt.id)
         self.savePromptPresenter.close()
+      }
+      if self.openAfterChromiumClosed(id) {
+        self.tabsAwaitingReload.remove(id)
+        return
       }
       // Restart Page keeps the session entry. A normal close still deletes an
       // unpinned tab and archives a pin.
@@ -944,6 +976,9 @@ final class BrowserEngine: PageKeyboard {
       let openerID = opener.flatMap(UUID.init(uuidString:))
       let isKeptBehind = foreground && openerID.map(self.isUsedBehind) == true
       if isKeptBehind { self.tabsKeptBehind.insert(id) }
+      if let opener = openerID.flatMap({ self.tabEngines[$0] }) {
+        self.tabEngines[id, default: .init()].visit.opens(from: opener.visit)
+      }
       // nativeTabOpened saves, and that save reconciles. Doing it here calls
       // place-tabs while Chromium is still notifying the insertion.
       self.adoptingEngineTab = true
@@ -997,6 +1032,7 @@ final class BrowserEngine: PageKeyboard {
   /// Close all live tabs owned by a profile before Chromium deletes the profile.
   func prepareForProfileDeletion(_ profileID: UUID) async {
     deletingProfiles.insert(profileID)
+    await webKitTabs.endProfile(profileID)
     if lastActivatedProfileID == profileID { lastActivatedProfileID = nil }
     if lastExtensionsProfileID == profileID { lastExtensionsProfileID = nil }
     var profileTabs = Set<UUID>()
@@ -1070,6 +1106,9 @@ final class BrowserEngine: PageKeyboard {
   /// Drop documents before their saved tabs acquire a different engine profile.
   func discardReassignedTabs(_ ids: Set<UUID>) {
     for id in ids {
+      webKitTabs.close(id)
+      dismissOffer(for: id)
+      tabEngines[id] = nil
       if lastActivatedTabID == id { lastActivatedTabID = nil }
       clearTabNotice(for: id)
       failedTabs.remove(id)
@@ -1153,7 +1192,7 @@ final class BrowserEngine: PageKeyboard {
 
   /// Not if the tab was closed, moved on, or opened here in another way meanwhile.
   private func stillWaitsForTransferredTab(_ id: UUID) -> Bool {
-    !isClosed && !liveTabs.contains(id) && store?.session.page(forTabID: id) != nil
+    !isClosed && !shownTabs.contains(id) && store?.session.page(forTabID: id) != nil
   }
 
   private func openReleasedTransferredTab(_ id: UUID) {
@@ -1161,8 +1200,9 @@ final class BrowserEngine: PageKeyboard {
       let page = store.session.page(forTabID: id),
       case .tab(let tab) = page,
       let profile = store.session.profileID(forTabID: id),
-      loadedProfiles.contains(profile), !liveTabs.contains(id)
+      loadedProfiles.contains(profile), !shownTabs.contains(id)
     else { return }
+    if openInWebKitIfNeeded(tab, profileID: profile) { return }
     guard events.router.bindTab(id.uuidString, windowID: windowID) else {
       failedTabs.insert(id)
       setTabNotice(ShellL10n.string("A saved tab already belongs to another window."), for: id)
@@ -1182,7 +1222,7 @@ final class BrowserEngine: PageKeyboard {
 
   func canReloadTab(_ id: UUID) -> Bool {
     guard !isClosed, !runtime.isQuitting else { return false }
-    if liveTabs.contains(id) { return true }
+    if shownTabs.contains(id) { return true }
     guard let store else { return false }
     if let space = store.session.spaces.first(where: { $0.tabs.contains(where: { $0.id == id }) }),
       let tab = space.tabs.first(where: { $0.id == id })
@@ -1211,6 +1251,10 @@ final class BrowserEngine: PageKeyboard {
   private func reloadPage(_ tab: UUID, profile: UUID, mode: PageReloadMode) -> Bool {
     guard !isClosed, !runtime.isQuitting, store?.session.profileID(forTabID: tab) == profile
     else { return false }
+    if let page = webKitTabs.page(tab) {
+      page.reload(bypassingCache: mode == .bypassingCache)
+      return true
+    }
     guard ensureLiveWindow() else { return false }
     if liveTabs.contains(tab) {
       if pages[tab]?.loading == true, mode == .normal,
@@ -1367,6 +1411,9 @@ final class BrowserEngine: PageKeyboard {
     {
       clearTabNotice()
     }
+    tabsMutedByUser.subtract(webKitTabs.ids.subtracting(wantedTabs))
+    webKitTabs.closeAll(except: wantedTabs)
+    tabEngines = tabEngines.filter { wantedTabs.contains($0.key) }
     for removed in liveTabs.subtracting(wantedTabs) {
       // Ordinary tab close waits for Chromium's beforeunload decision. This path
       // handles confirmed space removal; profile files are deliberately retained.
@@ -1406,7 +1453,7 @@ final class BrowserEngine: PageKeyboard {
     }
     for space in session.spaces
     where loadedProfiles.contains(space.profileID) && !deletingProfiles.contains(space.profileID) {
-      for tab in space.tabs where !failedTabs.contains(tab.id) {
+      for tab in space.tabs where !failedTabs.contains(tab.id) && webKitTabs.page(tab.id) == nil {
         guard !tabsAwaitingProfileReassignment.contains(tab.id) else { continue }
         let nativeOwner = runtime.windowID(forTabID: tab.id.uuidString)
         let routedOwner = events.router.tabOwnerWindowID(for: tab.id.uuidString)
@@ -1438,9 +1485,9 @@ final class BrowserEngine: PageKeyboard {
     where loadedProfiles.contains(favorite.profileID)
       && !deletingProfiles.contains(favorite.profileID)
     {
-      guard let page = favoritePages[favorite.id], !failedTabs.contains(page.tab.id) else {
-        continue
-      }
+      guard let page = favoritePages[favorite.id], !failedTabs.contains(page.tab.id),
+        webKitTabs.page(page.tab.id) == nil
+      else { continue }
       let decision = TabMaterializationPolicy.decision(
         isSelected: session.selectedSpace.selectedFavoriteID == favorite.id,
         isLive: liveTabs.contains(page.tab.id),
@@ -1484,6 +1531,7 @@ final class BrowserEngine: PageKeyboard {
     // a short fallback activates the next tab. A switch that is not leaving a playing
     // video does not wait. Re-entrant reconciles for the same target preserve the wait.
     store.syncHTMLFullscreen()
+    webKitTabs.playback.pagesOnScreenChanged(to: store.selectedPageIDs)
     let targetVisiblePageIDs = store.visiblePageIDs
     if pictureInPictureEnterGate.updatePendingSwitch(
       for: targetVisiblePageIDs,
@@ -1532,6 +1580,7 @@ final class BrowserEngine: PageKeyboard {
     _ tab: BrowserTab, profileID: UUID, duplicateWindowNotice: String
   ) -> Bool {
     tabsToOpenBehind.remove(tab.id)
+    if openInWebKitIfNeeded(tab, profileID: profileID) { return true }
     guard events.router.bindTab(tab.id.uuidString, windowID: windowID) else {
       failedTabs.insert(tab.id)
       setTabNotice(duplicateWindowNotice, for: tab.id)
@@ -1559,8 +1608,13 @@ final class BrowserEngine: PageKeyboard {
     let isKeptBehind = tabsKeptBehind.remove(id) != nil
     // Reconciliation requests activation, whose acknowledgment comes back here.
     // An already-selected tab must not start another reconcile/activate cycle.
-    if store?.session.selectedPage?.tab.id == id {
-      restoreSelectedPageAfterActivation(id)
+    // The answer for the page beside a selected WebKit page must not select it either.
+    let isAnswer = tabAwaitingActivation == id
+    if isAnswer { tabAwaitingActivation = nil }
+    if store?.session.selectedPage?.tab.id == id
+      || isAnswer && chromiumPageToShow == id
+    {
+      restorePagesAfterActivation(of: id)
       return
     }
     if isKeptBehind {
@@ -1621,20 +1675,22 @@ final class BrowserEngine: PageKeyboard {
       runtime.activateProfileID(profileID.uuidString, windowID: windowID)
       lastActivatedProfileID = profileLoaded ? profileID : nil
     }
-    if let selected = session.selectedPage?.tab.id {
-      let isLive = liveTabs.contains(selected)
-      if isLeavingAnotherWindow(selected) {
+    if let shown = chromiumPageToShow {
+      let isLive = liveTabs.contains(shown)
+      if isLeavingAnotherWindow(shown) {
         // Its release reconciles again. The page of this window's last tab stays until then.
         lastActivatedTabID = nil
-      } else if !isLive || lastActivatedTabID != selected {
-        wakeIfSleeping(selected)
-        runtime.activateTabID(selected.uuidString)
+      } else if !isLive || lastActivatedTabID != shown {
+        tabAwaitingActivation = shown
+        wakeIfSleeping(shown)
+        runtime.activateTabID(shown.uuidString)
         // Chromium can move the active WebContents to its own BrowserView while
         // processing native activation. Restore the page after that queued call.
-        restoreSelectedPageAfterActivation(selected)
-        lastActivatedTabID = isLive ? selected : nil
+        restorePagesAfterActivation(of: shown)
+        lastActivatedTabID = isLive ? shown : nil
       }
     } else if lastActivatedTabID != nil || profileChanged {
+      tabAwaitingActivation = nil
       runtime.clearActiveTab(inWindowID: windowID)
       lastActivatedTabID = nil
     }
@@ -1675,16 +1731,31 @@ final class BrowserEngine: PageKeyboard {
     }
   }
 
-  private func restoreSelectedPageAfterActivation(_ selected: UUID) {
+  /// The page that Chromium has to show: the selected one, or one beside a selected WebKit page.
+  /// When a tab closes, Chromium shows the next one in its own window, and that page draws nothing
+  /// in this window until Shaar asks for it.
+  private var chromiumPageToShow: UUID? {
+    guard let store, let selected = store.session.selectedPage?.tab.id else { return nil }
+    guard webKitTabs.page(selected) != nil else { return selected }
+    let beside = store.visiblePageIDs.intersection(liveTabs)
+    if let shown = lastActivatedTabID, beside.contains(shown) { return shown }
+    return store.selectedSplit?.tabIDs.first(where: beside.contains)
+  }
+
+  /// Asking for a page takes the one before it out of the window, so every page of a split goes
+  /// back to its place.
+  private func restorePagesAfterActivation(of shown: UUID) {
     DispatchQueue.main.async { [weak self] in
-      guard let self, !self.isClosed,
-        self.store?.session.selectedPage?.tab.id == selected,
-        self.runtime.windowID(forTabID: selected.uuidString) == self.windowID,
-        let view = self.runtime.view(forTabID: selected.uuidString),
-        let window = self.runtime.window(forID: self.windowID)
+      guard let self, !self.isClosed, self.chromiumPageToShow == shown, let store = self.store
       else { return }
-      _ = ChromiumPageContainerView.restoreSelectedPage(view, tabID: selected, in: window)
-      self.takeFreeKeyboard(for: selected)
+      for id in store.visiblePageIDs.intersection(self.liveTabs) {
+        guard self.runtime.windowID(forTabID: id.uuidString) == self.windowID,
+          let view = self.runtime.view(forTabID: id.uuidString),
+          let window = self.runtime.window(forID: self.windowID)
+        else { continue }
+        _ = ChromiumPageContainerView.restoreSelectedPage(view, tabID: id, in: window)
+        self.takeFreeKeyboard(for: id)
+      }
     }
   }
 
@@ -1812,7 +1883,7 @@ final class BrowserEngine: PageKeyboard {
     notice = message
   }
 
-  private func clearTabNotice(for tabID: UUID) {
+  func clearTabNotice(for tabID: UUID) {
     guard noticeTabID == tabID else { return }
     noticeTabID = nil
     notice = nil
@@ -1979,10 +2050,10 @@ final class BrowserEngine: PageKeyboard {
       })
   }
 
-  private func requestWebsitePermission(_ payload: [String: Any]) {
+  func requestWebsitePermission(_ payload: [String: Any]) {
     guard let id = payload["id"] as? String else { return }
     guard let store else {
-      events.resolveMedia(id, windowID: windowID, decision: .dismiss)
+      resolveMedia(id, decision: .dismiss)
       return
     }
     let knownTabs = Set(
@@ -1996,7 +2067,7 @@ final class BrowserEngine: PageKeyboard {
     case .ignoreDuplicate:
       return
     case .deny:
-      events.resolveMedia(id, windowID: windowID, decision: .dismiss)
+      resolveMedia(id, decision: .dismiss)
       setWindowNotice(
         ShellL10n.string(
           "This permission request is unavailable for the current page and profile."))
@@ -2006,7 +2077,7 @@ final class BrowserEngine: PageKeyboard {
     }
     if request.matches(store.session) { extensionPanel = nil }
     guard !tabsClosingChromiumNewTab.contains(request.tabID) else {
-      events.resolveMedia(id, windowID: windowID, decision: .dismiss)
+      resolveMedia(id, decision: .dismiss)
       return
     }
     decideWebsitePermission(request, in: store)
@@ -2036,19 +2107,18 @@ final class BrowserEngine: PageKeyboard {
     if keepsHidden(request, in: store) { return }
     let id = request.id
     if isAlreadyBlockedInSession(request, isPrivate: store.isPrivate) {
-      events.resolveMedia(id, windowID: windowID, decision: .block)
+      resolveMedia(id, decision: .block)
       return
     }
     if isAlreadyApprovedInSession(request, isPrivate: store.isPrivate) {
-      events.resolveMedia(
-        id, windowID: windowID, decision: .allow, devices: store.grantedMediaDevices(for: request))
+      resolveMedia(id, decision: .allow, devices: store.grantedMediaDevices(for: request))
       return
     }
     if !store.isPrivate && Self.usesSavedMediaSiteSettings(request),
       let topOrigin = request.pageOrigin
     {
       guard request.matches(store.session), store.rendererFailures[request.tabID] == nil else {
-        events.resolveMedia(id, windowID: windowID, decision: .dismiss)
+        resolveMedia(id, decision: .dismiss)
         setWindowNotice(
           ShellL10n.string(
             "This permission request is unavailable for the current page and profile."))
@@ -2078,7 +2148,7 @@ final class BrowserEngine: PageKeyboard {
         request.matches(store.session), store.rendererFailures[request.tabID] == nil,
         self.pages[request.tabID]?.documentID == documentID
       else {
-        self.events.resolveMedia(id, windowID: self.windowID, decision: .dismiss)
+        self.resolveMedia(id, decision: .dismiss)
         return
       }
       if self.siteSettingsRevision != revision {
@@ -2091,12 +2161,12 @@ final class BrowserEngine: PageKeyboard {
         return
       }
       if self.isAlreadyBlockedInSession(request, isPrivate: store.isPrivate) {
-        self.events.resolveMedia(id, windowID: self.windowID, decision: .block)
+        self.resolveMedia(id, decision: .block)
         return
       }
       if self.isAlreadyApprovedInSession(request, isPrivate: store.isPrivate) {
-        self.events.resolveMedia(
-          id, windowID: self.windowID, decision: .allow,
+        self.resolveMedia(
+          id, decision: .allow,
           devices: store.grantedMediaDevices(for: request))
         return
       }
@@ -2108,8 +2178,8 @@ final class BrowserEngine: PageKeyboard {
               self.blockedSessionPermissions.remove(key)
             }
           }
-          self.events.resolveMedia(
-            id, windowID: self.windowID, decision: .allow,
+          self.resolveMedia(
+            id, decision: .allow,
             devices: store.grantedMediaDevices(for: request))
         } else {
           for kind in request.kinds {
@@ -2118,7 +2188,7 @@ final class BrowserEngine: PageKeyboard {
               self.approvedSessionPermissions.remove(key)
             }
           }
-          self.events.resolveMedia(id, windowID: self.windowID, decision: .block)
+          self.resolveMedia(id, decision: .block)
         }
         return
       }
@@ -2152,7 +2222,7 @@ final class BrowserEngine: PageKeyboard {
     guard store.requestWebsitePermission(request) else {
       pendingPermissionRequests.removeValue(forKey: request.id)
       store.forgetPermissionFrame(request.tabID, matching: request.frameID)
-      events.resolveMedia(request.id, windowID: windowID, decision: .dismiss)
+      resolveMedia(request.id, decision: .dismiss)
       setWindowNotice(
         ShellL10n.string(
           "This permission request is unavailable for the current page and profile."))
@@ -2272,6 +2342,15 @@ final class BrowserEngine: PageKeyboard {
       blockedSessionPermissions.insert(key)
       approvedSessionPermissions.remove(key)
     }
+  }
+
+  /// Answers the engine that asked.
+  private func resolveMedia(
+    _ id: String, decision: WebsitePermissionDecision,
+    devices: MediaDeviceChoice = MediaDeviceChoice()
+  ) {
+    if webKitTabs.answerPermission(id, allowed: decision.isAllowed) { return }
+    events.resolveMedia(id, windowID: windowID, decision: decision, devices: devices)
   }
 
   private func requestExternalApp(_ payload: [String: Any]) {

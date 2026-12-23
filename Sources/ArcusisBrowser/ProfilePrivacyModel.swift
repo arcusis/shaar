@@ -42,6 +42,7 @@ extension ARCChromiumRuntime {
 struct EngineProfileSettings: ProfileSettingsBackend {
   let runtime: ARCChromiumRuntime
   let httpsOnlyMode: (UUID) -> Bool?
+  var webKitData = WebKitProfileData()
 
   func loadProfile(_ id: UUID) async throws {
     try await ProfileSettingsCallback.run { completion in
@@ -62,10 +63,14 @@ struct EngineProfileSettings: ProfileSettingsBackend {
     }
   }
   func clearSiteData(_ id: UUID) async throws {
-    try await runtime.clearProfileSiteData(forProfileID: id.uuidString)
+    try await webKitData.clear(.siteData, of: id) {
+      try await runtime.clearProfileSiteData(forProfileID: id.uuidString)
+    }
   }
   func clearCache(_ id: UUID) async throws {
-    try await runtime.clearCache(forProfileID: id.uuidString)
+    try await webKitData.clear(.cache, of: id) {
+      try await runtime.clearCache(forProfileID: id.uuidString)
+    }
   }
   func permissionOrigins(_ id: UUID) async throws -> [String] {
     try await runtime.sitePermissionOrigins(forProfileID: id.uuidString)

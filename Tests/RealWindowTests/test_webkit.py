@@ -65,6 +65,23 @@ class PageEngineTests(unittest.TestCase):
             with mock.patch("page_engine.time.sleep"), mock.patch("page_engine.shown_engine", return_value="webkit"):
                 self.assertEqual(page_engine.check_engine(case, "shown", "player", "webkit"), passed, columns)
 
+    def test_missing_letters_count_only_where_plain_webkit_draws_them(self):
+        for engine, shown, plain, outcome in (("webkit", True, None, ("check", True)),
+                                              ("webkit", False, True, ("check", False)),
+                                              ("webkit", False, False, ("not_tested", None)),
+                                              ("chromium", False, None, ("check", False))):
+            case = mock.Mock()
+            with self.subTest(engine=engine, plain=plain), \
+                    mock.patch.object(page_engine.webkit_control, "shown") as window, \
+                    mock.patch.object(page_engine, "shows_sentence", return_value=plain):
+                window.return_value = mock.MagicMock()
+                page_engine.check_text(case, "text", shown, engine)
+                kind, passed = outcome
+                self.assertEqual(getattr(case, kind).call_count, 1)
+                self.assertEqual(case.check.call_count + case.not_tested.call_count, 1)
+                if passed is not None:
+                    self.assertEqual(case.check.call_args.args[1], passed)
+
     def test_a_tab_keeps_its_name_when_its_page_is_not_open_yet(self):
         self.assertEqual(webkit_engine_change.without_sign(["Page player, macOS web engine", "Page start"]),
                          ["Page player", "Page start"])

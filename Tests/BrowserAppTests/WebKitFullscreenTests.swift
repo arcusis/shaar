@@ -12,10 +12,13 @@ import WebKit
 /// only says it is in fullscreen stands for it.
 @Suite(.serialized) @MainActor
 struct WebKitFullscreenTests {
-  private func page(_ view: FullscreenView) throws -> WebKitPage {
-    WebKitPage(
+  /// Other tests can hold up the main thread, so the limit is long unless it is what is tested.
+  private func page(_ view: FullscreenView, limit: Duration = .seconds(600)) throws -> WebKitPage {
+    let page = WebKitPage(
       tabID: UUID(), profileID: UUID(),
       address: try #require(URL(string: "https://player.example/")), view: view)
+    page.longestFullscreenExit = limit
+    return page
   }
 
   @Test func aClosedPageKeepsItsViewUntilFullscreenHasEnded() async throws {
@@ -28,11 +31,11 @@ struct WebKitFullscreenTests {
       closing = page
       page.close()
     }
-    try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
     #expect(view.isSuspended)
-    // The first request came too early for WebKit.
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(view.requests == 0, "A request while WebKit enters fullscreen leaves its window behind")
     view.move(to: .inFullscreen)
-    try await waitUntil("The page asks again") { view.requests == 2 }
+    try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
     view.move(to: .exitingFullscreen)
     try await Task.sleep(for: .milliseconds(50))
     #expect(view.superview === webKitWindow)
@@ -43,6 +46,13 @@ struct WebKitFullscreenTests {
     try await waitUntil("The view leaves") { view.superview == nil }
     #expect(view.emptied == 1)
     try await waitUntil("Nothing keeps the page") { closing == nil }
+  }
+
+  @Test func aPageThatNeverArrivesInFullscreenEndsAnyway() async throws {
+    let view = FullscreenView(state: .enteringFullscreen)
+    try page(view, limit: .milliseconds(50)).close()
+    try await waitUntil("The page ends") { view.emptied == 1 }
+    #expect(view.requests == 1)
   }
 
   @Test func aPageOutsideFullscreenEndsAtOnce() throws {
@@ -72,7 +82,7 @@ struct WebKitFullscreenTests {
   }
 }
 
-private final class FullscreenView: WKWebView {
+final class FullscreenView: WKWebView {
   private var state: WKWebView.FullscreenState
   private(set) var requests = 0
   private(set) var emptied = 0

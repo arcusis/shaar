@@ -18,8 +18,8 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, wait_until, walk
 from evidence import Evidence
-from page_engine import (GRID, SITE, WEBKIT, can_go_back, check_engine, go_back, grid, has_text, notice, open_player,
-                         with_player_site)
+from page_engine import (GRID, SITE, WEBKIT, can_go_back, check_engine, check_text, go_back, grid, has_text, notice,
+                         open_player, with_player_site)
 from scenarios.webkit_public_sites import loaded_page, visible_part
 from steps import Case, run_cases
 
@@ -107,7 +107,11 @@ def check_public(site: str) -> Page:
         time.sleep(1)
         text, image, address = public_text(case), case.look("public-page"), case.browser.shown_address()
         drawn = bool(text) and has_text(case.desktop.pixels(image, grid(text["frame"], *GRID)))
-        case.check(check, drawn and site in address, {"text": text and text["frame"], "address": address})
+        detail = {"text": text and text["frame"], "address": address}
+        if text and site in address:
+            check_text(case, check, drawn, WEBKIT, detail)
+        else:
+            case.check(check, False, detail)
     return action
 
 

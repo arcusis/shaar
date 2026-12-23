@@ -37,11 +37,13 @@ def build(directory: Path) -> Path:
 
 
 @contextlib.contextmanager
-def shown(directory: Path, address: str, hides_after: float | None = None) -> Iterator[None]:
-    """Shows the page in front of everything, and presses its Play button. The window may leave the screen later."""
+def shown(directory: Path, address: str, hides_after: float | None = None) -> Iterator[int]:
+    """Shows the page in front of everything, and presses its Play button. The window may leave the screen later.
+
+    Gives the process id of its app."""
     app = subprocess.Popen([build(directory), address, *([] if hides_after is None else [str(hides_after)])])
     try:
-        yield
+        yield app.pid
     finally:
         app.terminate()
         app.wait(10)

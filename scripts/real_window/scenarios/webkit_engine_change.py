@@ -289,7 +289,8 @@ def opened_again(case: Case) -> None:
     time.sleep(3)
     case.look("restarted")
     after = tabs(case.browser)
-    case.check("a restart keeps the tabs", without_sign(after) == without_sign(before), {"before": before, "after": after})
+    case.check("a restart keeps the tabs", without_sign(after) == without_sign(before),
+               {"before": before, "after": after})
     case.desktop.click(*center(row(case, PLAYER)["frame"]))
     check_engine(case, "after a restart the page is in the macOS web engine", PLAYER, WEBKIT)
 

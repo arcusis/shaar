@@ -29,6 +29,7 @@ final class WebKitTabs {
   @ObservationIgnored private var dialogs: [String: PendingReply<(accepted: Bool, text: String?)>] =
     [:]
   @ObservationIgnored private var permissions: [String: PendingReply<Bool>] = [:]
+  @ObservationIgnored private weak var lastClosed: WebKitPage?
 
   init(
     isEnabled: Bool = false, stores: WebKitStores = WebKitStores(),
@@ -52,6 +53,19 @@ final class WebKitTabs {
   var openPages: [WebKitPage] { Array(pages.values) }
 
   func page(_ id: UUID?) -> WebKitPage? { id.flatMap { pages[$0] } }
+
+  /// The page that WebKit shows in the window with the keyboard, which is its own and no browser
+  /// window. While a page enters fullscreen, the browser window still has it, or no window at all.
+  func fullscreenPage(withKeyboardIn key: NSWindow?, of browserWindow: NSWindow) -> WebKitPage? {
+    pages.values.first { page in
+      let isEntering = page.view.fullscreenState == .enteringFullscreen
+      return page.view.isInFullscreen && key != nil && page.view.window === key
+        || isEntering && (key == nil || key === browserWindow)
+    }
+  }
+
+  /// Whether a closed tab still waits for the end of its fullscreen.
+  var isLeavingFullscreen: Bool { lastClosed?.isLeavingFullscreen == true }
 
   /// Shows a tab in WebKit. Refuses while the switch is off, while Chromium has the tab open, and
   /// in a private window, whose pages may not use the profile's store.
@@ -84,6 +98,7 @@ final class WebKitTabs {
     guard let page = pages.removeValue(forKey: id) else { return false }
     refuseRequests(from: id)
     page.close()
+    lastClosed = page
     engine?.webKitPageClosed(page)
     return true
   }
@@ -116,7 +131,7 @@ final class WebKitTabs {
     return true
   }
 
-  private func add(_ page: WebKitPage) {
+  func add(_ page: WebKitPage) {
     page.delegate = self
     pages[page.tabID] = page
   }

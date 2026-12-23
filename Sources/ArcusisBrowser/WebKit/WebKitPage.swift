@@ -56,6 +56,10 @@ final class WebKitPage: NSObject {
   private var observations: [NSKeyValueObservation] = []
   /// Keeps this page alive while its closed tab waits for the end of fullscreen.
   private var fullscreenEnd: NSKeyValueObservation?
+  private var afterFullscreen: (() -> Void)?
+  private var fullscreenLimit: Task<Void, Never>?
+  var longestFullscreenExit: Duration = .seconds(2)
+  private var hasAskedToLeave = false
   /// The address of the page on screen, or of the first one while it loads.
   private var pageAddress: URL
   /// The address that Shaar asked for, shown until its load ends or the page starts another one.
@@ -167,22 +171,45 @@ final class WebKitPage: NSObject {
     view.uiDelegate = nil
     guard view.isInFullscreen else { return endPage() }
     view.setAllMediaPlaybackSuspended(true, completionHandler: nil)
+    leaveFullscreen { self.endPage() }
+  }
+
+  var isLeavingFullscreen: Bool { afterFullscreen != nil }
+
+  /// Runs the action once WebKit has put the view back. After a request while the view still enters
+  /// fullscreen no window has the keyboard, so it waits until the view is there. A view that never
+  /// arrives holds nothing up for longer than the limit.
+  func leaveFullscreen(then action: @escaping () -> Void) {
+    afterFullscreen = action
+    hasAskedToLeave = false
+    fullscreenLimit?.cancel()
+    fullscreenLimit = Task {
+      guard (try? await Task.sleep(for: longestFullscreenExit)) != nil else { return }
+      endOfFullscreen()
+    }
     fullscreenEnd = view.observe(\.fullscreenState, options: .initial) { _, _ in
       // WebKit reports the state in the middle of its own work with the view.
-      Task { @MainActor in self.leaveFullscreen() }
+      Task { @MainActor in self.continueLeavingFullscreen() }
     }
   }
 
-  /// WebKit ignores the request while the view still enters fullscreen, so each state asks again.
-  private func leaveFullscreen() {
-    guard fullscreenEnd != nil else { return }
-    guard view.isInFullscreen else {
-      fullscreenEnd = nil
-      return endPage()
-    }
-    if view.fullscreenState != .exitingFullscreen {
+  private func continueLeavingFullscreen() {
+    guard afterFullscreen != nil else { return }
+    switch view.fullscreenState {
+    case .inFullscreen where !hasAskedToLeave:
+      hasAskedToLeave = true
       view.closeAllMediaPresentations(completionHandler: nil)
+    case .notInFullscreen: endOfFullscreen()
+    default: break
     }
+  }
+
+  private func endOfFullscreen() {
+    let action = afterFullscreen
+    afterFullscreen = nil
+    fullscreenEnd = nil
+    fullscreenLimit?.cancel()
+    action?()
   }
 
   /// WebKit ends a page only when its view is freed, and AppKit may hold the view longer than the

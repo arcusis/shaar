@@ -258,7 +258,13 @@ final class NativeBrowserHost:
   /// The window that browser commands act on: the key window, or the browser window behind a key
   /// picture-in-picture window or a page's own fullscreen window.
   private var commandWindow: NSWindow? {
-    guard let window = floatingPages.commandWindow(for: keyWindow()) else { return nil }
+    let key = keyWindow()
+    if let context = contexts.values.first(where: {
+      $0.engine.webKitTabs.fullscreenPage(withKeyboardIn: key, of: $0.window) != nil
+    }) {
+      return context.window
+    }
+    guard let window = floatingPages.commandWindow(for: key) else { return nil }
     let owner =
       contexts.values.first { $0.htmlFullscreen.pageWindow === window }?.window
       ?? miniWindows.values.first { $0.htmlFullscreen.pageWindow === window }?.window
@@ -829,7 +835,12 @@ final class NativeBrowserHost:
     }
     if performAppCommand(command) { return }
     bringFloatingOwnerForward()
-    if let context = activeContext, leavePageFullscreen(for: command, in: context) { return }
+    if let context = activeContext,
+      leavePageFullscreen(for: command, in: context)
+        || leaveWebKitFullscreen(for: command, in: context)
+    {
+      return
+    }
     if let exit = activeMiniWindow?.fullscreenExit(for: command) { return exit() }
     if privateHost?.hasActiveWindow == true {
       privateHost?.perform(command)
@@ -878,6 +889,27 @@ final class NativeBrowserHost:
     }
     context.store.exitHTMLFullscreen()
     fullscreen.whenPageIsBack { [weak self] in self?.perform(command) }
+    return true
+  }
+
+  /// The same for a page that WebKit shows in a window of its own. Close Tab closes it from there.
+  private func leaveWebKitFullscreen(
+    for command: BrowserMenuCommand, in context: NativeBrowserContext
+  ) -> Bool {
+    let tabs = context.engine.webKitTabs
+    // A second press belongs to the tab that is still closing, not to the next one.
+    if command == .closeTab, tabs.isLeavingFullscreen { return true }
+    guard let page = tabs.fullscreenPage(withKeyboardIn: keyWindow(), of: context.window),
+      command == .fullScreen
+        || command != .closeTab && !Self.fullscreenPageCommands.contains(command)
+    else { return false }
+    page.leaveFullscreen { [weak self, weak context, weak page] in
+      // WebKit gives the keyboard back only after it has said that fullscreen ended.
+      context?.window.makeKeyAndOrderFront(nil)
+      // A page that is still there after the limit would only start this again.
+      guard command != .fullScreen, page?.view.isInFullscreen != true else { return }
+      self?.perform(command)
+    }
     return true
   }
 

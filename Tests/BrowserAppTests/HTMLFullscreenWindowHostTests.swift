@@ -7,6 +7,7 @@ import BrowserCore
 import ChromiumBridge
 import Foundation
 import Testing
+import WebKit
 
 @testable import ArcusisBrowser
 
@@ -216,6 +217,69 @@ struct HTMLFullscreenWindowHostTests {
     fixture.host.perform(.fullScreen)
     #expect(!fixture.store.isHTMLFullscreen)
   }
+
+  /// WebKit has a window of its own for a page in fullscreen, and Shaar's commands have to reach the
+  /// browser window behind it.
+  @Test(arguments: [BrowserMenuCommand.newTab, .search])
+  func addressCommandLeavesWebKitFullscreenFirst(command: BrowserMenuCommand) async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let view = try fixture.showWebKitFullscreen()
+    #expect(fixture.host.activeContext === fixture.context)
+    fixture.host.perform(command)
+    try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
+    #expect(!fixture.store.commandIsOpen)
+    view.move(to: .notInFullscreen)
+    try await waitUntil("The address field opens") { fixture.store.commandIsOpen }
+    #expect(fixture.key === fixture.context.window)
+  }
+
+  /// The browser window still has the keyboard while the page enters fullscreen, or no window has it.
+  @Test(arguments: [true, false])
+  func secondCloseTabWhileThePageEntersClosesNoOtherTab(browserHasKeyboard: Bool) async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let opened = fixture.store.session.open(URL(string: "https://localhost:3000/next")!)
+    let next = try #require(opened)
+    fixture.store.perform(.tab(space: fixture.store.session.selectedSpaceID, tab: fixture.tab))
+    let view = try fixture.showWebKitFullscreen(.enteringFullscreen)
+    for window in fixture.runtime.windows.values { window.key = false }
+    (fixture.context.window as? OnScreenWindowDouble)?.key = browserHasKeyboard
+    #expect(fixture.host.activeContext === fixture.context)
+    fixture.host.perform(.closeTab)
+    #expect(fixture.store.session.page(forTabID: fixture.tab) == nil)
+    fixture.host.perform(.closeTab)
+    #expect(fixture.store.session.page(forTabID: next) != nil)
+    view.move(to: .inFullscreen)
+    try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
+  }
+
+  @Test func webKitFullscreenEndsWithItsOwnCommand() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let view = try fixture.showWebKitFullscreen()
+    fixture.host.perform(.zoomIn)
+    fixture.host.perform(.fullScreen)
+    try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
+    view.move(to: .notInFullscreen)
+    try await waitUntil("The browser window has the keyboard") {
+      fixture.key === fixture.context.window
+    }
+    #expect((fixture.context.window as? OnScreenWindowDouble)?.toggles == 0)
+    #expect(fixture.context.engine.webKitTabs.page(fixture.tab) != nil)
+  }
+
+  @Test func closeTabClosesATabInWebKitFullscreen() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let view = try fixture.showWebKitFullscreen()
+    fixture.host.perform(.closeTab)
+    #expect(fixture.context.engine.webKitTabs.page(fixture.tab) == nil)
+    try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
+    #expect(view.emptied == 0)
+    view.move(to: .notInFullscreen)
+    try await waitUntil("The page ends") { view.emptied == 1 }
+  }
 }
 
 enum WayOut: CaseIterable {
@@ -260,6 +324,23 @@ private final class Fixture {
     let window = try #require(context.window as? OnScreenWindowDouble)
     window.shown = true
     window.key = true
+  }
+
+  /// The tab's page as WebKit shows it in fullscreen, in a window that Shaar did not make.
+  func showWebKitFullscreen(
+    _ state: WKWebView.FullscreenState = .inFullscreen
+  ) throws -> FullscreenView {
+    let view = FullscreenView(state: state)
+    let profile = try #require(store.session.profileID(forTabID: tab))
+    let address = try #require(store.session.selectedPage?.tab.url)
+    let page = WebKitPage(tabID: tab, profileID: profile, address: address, view: view)
+    page.longestFullscreenExit = .seconds(600)
+    context.engine.webKitTabs.add(page)
+    try runtime.createWindowID("webkit")
+    let window = try #require(runtime.windows["webkit"])
+    window.contentView = view
+    window.makeKeyAndOrderFront(nil)
+    return view
   }
 
   func openMiniWindow() throws -> MiniBrowserController {

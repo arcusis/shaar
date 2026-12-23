@@ -20,6 +20,7 @@ from browser import BrowserError
 from desktop import center, wait_until
 from scenarios.session import close_settings, open_settings, press_in_settings, press_key, reveal, switch_state
 from steps import Case
+import webkit_control
 
 
 CHROMIUM, WEBKIT = "chromium", "webkit"
@@ -33,6 +34,7 @@ COLOURS = ("f2c14e", "7fd1ae", "f78fb3", "8ecae6", "c3a6ff", "ffb38a", "b5e48c",
 COLOUR_TOLERANCE = 6
 GRID = (48, 36)  # Points across and down the window.
 LEAST_SHARE = 0.1  # Of these points. One page of three in Split View still covers more.
+SENTENCE = "The heron waits at the lock gate"  # On engine.html.
 LEAST_CONTRAST = 200  # Of 765, between the letters of a text and what is behind them.
 SAME_PLACE = 0.75  # The notice above the pages moves their text a little.
 Points = set[tuple[float, float]]
@@ -108,6 +110,26 @@ def has_text(pixels: list[list[int]]) -> bool:
     """Whether these points of a picture show letters. Some are then much darker than others."""
     brightness = [sum(pixel) for pixel in pixels]
     return max(brightness) - min(brightness) > LEAST_CONTRAST
+
+
+def shows_sentence(case: Case, name: str, pid: int) -> bool:
+    """Whether the picture has the letters of engine.html. Its background can be there without them."""
+    text = wait_until(lambda: case.desktop.find(pid, role="AXStaticText", value=SENTENCE), 10)
+    time.sleep(1)
+    image = case.look(name, pid)
+    return bool(text) and has_text(case.desktop.pixels(image, grid(text["frame"], *GRID)))
+
+
+def check_text(case: Case, check: str, shown: bool, engine: str, detail: object = "") -> None:
+    """The hosted Mac with macOS 27 draws no letters in any WebKit page. That says nothing about Shaar."""
+    if engine == WEBKIT and not shown:
+        with webkit_control.shown(case.desktop.helper.parent, page_url(case.site.origin, "plain-window")) as pid:
+            plain = shows_sentence(case, "plain-window", pid)
+        case.browser.bring_to_front()
+        if not plain:
+            case.not_tested(check, "a plain WebKit window shows no text on this Mac either")
+            return
+    case.check(check, shown, detail)
 
 
 def is_drawn(points: Points) -> bool:

@@ -17,8 +17,8 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, same_frame, wait_until
 from evidence import Evidence
-from page_engine import (CHROMIUM, WEBKIT, check_engine, open_ordinary, open_player, open_url, page_url, reload,
-                         with_player_site)
+from page_engine import (CHROMIUM, WEBKIT, check_engine, check_text, open_ordinary, open_player, open_url, page_url,
+                         reload, shows_sentence, with_player_site)
 from scenarios.dialogs import PromptCase
 from scenarios.downloads import PAGE as DOWNLOADS, same_name_twice
 from scenarios.fullscreen import FullscreenCase, Player, is_clip
@@ -32,6 +32,7 @@ from tabs import close_row, quit_app, row_with
 ENGINES = {CHROMIUM: open_ordinary, WEBKIT: open_player}
 QUESTION = "The confirm question"
 PLAYER_CARD, PLAY_PAUSE = "sidebar-media-select", "sidebar-media-play-pause"
+CLOSED_AFTER = (0.05, 0.3, 0.8, 3)  # WebKit needs about a second to go fullscreen.
 PAUSE_SECONDS = 5  # Longer than the time between two questions to a page in the macOS web engine.
 
 
@@ -185,6 +186,13 @@ def width(case: Case, page: str) -> int:
     return (case.site.state(page) or {}).get("innerWidth", 0)
 
 
+def text_of_pages(case: Case) -> None:
+    for engine, open_page in ENGINES.items():
+        open_page(case, f"text-{engine}")
+        shown = shows_sentence(case, engine, case.browser.pid)
+        check_text(case, f"the text of a page is drawn in {engine}", shown, engine)
+
+
 def zoom(case: Case) -> None:
     for engine, open_page in ENGINES.items():
         open_page(case, f"zoom-{engine}")
@@ -306,25 +314,66 @@ def fullscreen(case: Case) -> None:
     WebKitFullscreen(case.browser, case.evidence, Player("webkit-player")).run()
 
 
-def close_while_fullscreen(case: Case) -> None:
+def close_in_fullscreen(seconds: float) -> Callable[[Case], None]:
     """WebKit has the page in a window of its own, and it can end the app when the page goes away too early."""
-    for number, seconds in enumerate((0.05, 0.3, 0.8, 3), 1):
-        page = f"fullscreen-{number}"
+    def action(case: Case) -> None:
+        page = "fullscreen"
         open_player(case, page, "player.html")
+        check_plays(case, "control: the video plays", page)
+        heard = wait_until(lambda: webkit_sound(case), 5)
         case.browser.click_page(page, "toggle")
         time.sleep(seconds)
         case.desktop.key("w", "cmd")
         stopped = wait_until(lambda: not case.site.state(page, timeout=2), 12)
         time.sleep(2)
         case.look(page)
-        when = f"when the tab is closed {seconds} seconds after the click"
-        if not case.check(f"the app keeps running {when}", case.browser.running() == case.browser.pid):
+        if not case.check("the app keeps running", case.browser.running() == case.browser.pid):
             return
-        case.check(f"the page ends {when}", stopped)
-        full = [item for item in case.browser.windows() if same_frame(item["frame"], case.desktop.screen())]
-        case.check(f"no window fills the screen {when}", not full, full)
-    open_player(case, "after-fullscreen")
-    check_engine(case, "a new page opens afterwards", "after-fullscreen", WEBKIT)
+        case.check("the page ends", stopped)
+        case.check("no window fills the screen", not fills_screen(case), fills_screen(case))
+        if heard:
+            case.check("no sound goes on", not webkit_sound(case), webkit_sound(case))
+        else:
+            case.not_tested("no sound goes on", "macOS did not report the sound of the video before")
+        case.desktop.key("l", "cmd")
+        case.check("Command-L opens the address field at once", address_field_opens(case))
+        case.browser.close_address_field()
+        open_player(case, "after-fullscreen")
+        check_engine(case, "a new page opens afterwards", "after-fullscreen", WEBKIT)
+    return action
+
+
+def webkit_sound(case: Case) -> list[dict]:
+    """The programs of WebKit that send sound now. They belong to macOS and not to Shaar's bundle."""
+    return [item for item in case.desktop.sounding() if "com.apple.WebKit" in item["path"]]
+
+
+def fills_screen(case: Case) -> list[dict]:
+    return [item for item in case.browser.windows() if same_frame(item["frame"], case.desktop.screen())]
+
+
+def key_in_fullscreen(key: str, modifiers: str = "") -> Callable[[Case], None]:
+    """WebKit's own window has the keyboard then, and the address field is in the browser window behind it."""
+    def action(case: Case) -> None:
+        page = "fullscreen"
+        open_player(case, page, "player.html")
+        case.browser.click_page(page, "toggle")
+        entered = wait_until(lambda: fills_screen(case), 8)
+        time.sleep(2)
+        case.desktop.key(key, modifiers)
+        ended = wait_until(lambda: not fills_screen(case), 10)
+        case.check("control: the page was in fullscreen", entered)
+        case.check("fullscreen ends", ended, fills_screen(case))
+        if modifiers:
+            case.check("the address field opens", address_field_opens(case))
+        case.look("afterwards")
+        case.browser.close_address_field()
+        check_engine(case, "the page is still there", page, WEBKIT)
+    return action
+
+
+def address_field_opens(case: Case) -> bool:
+    return bool(wait_until(lambda: case.browser.element("command-search"), 10))
 
 
 def check_plays(case: Case, check: str, page: str) -> None:
@@ -559,13 +608,18 @@ def run(browser: Browser, evidence: Evidence) -> None:
         **{name: with_player_site(action) for name, action in {
             "site data of both engines": clear_site_data,
             "history of both engines": history,
+            "text in both engines": text_of_pages,
             "zoom in both engines": zoom,
             "find in both engines": find_in_page,
             "downloads from WebKit": downloads,
             "popup from WebKit": popup,
             "links in new tabs": links_in_new_tabs,
             "fullscreen from WebKit": fullscreen,
-            "closing a tab in fullscreen": close_while_fullscreen,
+            **{f"closing a tab {seconds} seconds after its click on fullscreen": close_in_fullscreen(seconds)
+               for seconds in CLOSED_AFTER},
+            "Command-T in fullscreen from WebKit": key_in_fullscreen("t", "cmd"),
+            "Command-L in fullscreen from WebKit": key_in_fullscreen("l", "cmd"),
+            "Escape in fullscreen from WebKit": key_in_fullscreen("escape"),
             "leaving a tab that plays video": leave_playing_tab,
             "player in the sidebar": sidebar_player,
             "no player before playback": no_player_before_playback,

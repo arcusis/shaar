@@ -14,7 +14,7 @@ import subprocess
 import time
 
 from browser import Browser, BrowserError
-from desktop import PROMPT_OWNERS, ClickNotCounted, DesktopError, center, wait_until, walk
+from desktop import PROMPT_OWNERS, ClickNotCounted, DesktopError, center, remove, wait_until, walk
 from evidence import Evidence
 
 
@@ -230,7 +230,7 @@ def print_panel(case: Case) -> None:
 def print_to_pdf(case: Case, target: Path) -> list[str]:
     """Saves a PDF from the open print panel, and returns the text of its pages."""
     target.parent.mkdir(exist_ok=True)
-    target.unlink(missing_ok=True)
+    remove(target)
     menu = next((node for node in app_nodes(case)
                  if node.get("role") == "AXMenuButton" and node.get("label") == "PDF"), None)
     if not menu:

@@ -15,7 +15,7 @@ import subprocess
 import time
 
 from browser import Browser
-from desktop import wait_until
+from desktop import remove, wait_until
 from evidence import Evidence
 from scenarios.finder_open_with import (LocalFileCase, click_tab, current_address, dismiss_app_alerts, make_html,
                                         pdf_page_number, wait_for_colour)
@@ -34,7 +34,7 @@ SAVE_SECONDS = 3  # The app saves its open tabs a moment after they change.
 
 
 def prepare_files() -> None:
-    shutil.rmtree(FOLDER, ignore_errors=True)
+    remove(FOLDER)
     FOLDER.mkdir()
     make_html(HTML, HTML_TITLE, HTML_COLOUR)
     make_html(DELETED, DELETED_TITLE, DELETED_COLOUR)
@@ -125,7 +125,7 @@ def after_quit(case: LocalFileCase) -> None:
 def after_kill(case: LocalFileCase) -> None:
     old = kill(case.browser)
     case.check("SIGKILL terminates the app process", not case.browser.running(), old)
-    DELETED.unlink()
+    remove(DELETED)
     case.browser.launch()
     time.sleep(3.5)
     case.look("relaunched")
@@ -142,4 +142,4 @@ def run(browser: Browser, evidence: Evidence) -> None:
             "file tabs after Command-Q relaunch": after_quit,
             "file tabs after SIGKILL relaunch": after_kill}, LocalFileCase)
     finally:
-        shutil.rmtree(FOLDER, ignore_errors=True)
+        remove(FOLDER)

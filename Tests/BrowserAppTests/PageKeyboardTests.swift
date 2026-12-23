@@ -218,6 +218,77 @@ struct PageKeyboardTests {
     #expect(window.firstResponder === fixture.keyView(of: page))
   }
 
+  /// A window that a page opened closes with its last tab, whichever engine shows that.
+  @Test func aWindowThatAPageOpenedStaysWhileItsTabChangesTheEngine() async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    _ = try await fixture.browserWindow()
+    let context = try fixture.popup(userGesture: true).context
+    let tab = fixture.addTab(to: context, selected: true)
+    let engine = context.engine
+    context.store.preferences.choosePageEngine(
+      .webKit, forSite: "player.example", profileID: context.store.session.selectedSpace.profileID)
+
+    #expect(engine.navigateCurrentPage(to: URL(string: "https://player.example/watch")!))
+    try await waitUntil("The tab is in WebKit") { engine.webKitTabs.page(tab) != nil }
+    #expect(!fixture.isAskedToClose(context))
+
+    #expect(engine.navigateCurrentPage(to: URL(string: "https://ordinary.example/")!))
+    #expect(engine.liveTabs.contains(tab))
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!fixture.isAskedToClose(context))
+
+    #expect(engine.navigateCurrentPage(to: URL(string: "https://player.example/watch")!))
+    try await waitUntil("The tab is in WebKit again") { engine.webKitTabs.page(tab) != nil }
+    context.store.closeTab(tab)
+    try await waitUntil("The empty window closes") { fixture.isAskedToClose(context) }
+  }
+
+  @Test func aWindowThatAPageOpenedStaysWhileItsTabRestarts() async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    _ = try await fixture.browserWindow()
+    let context = try fixture.popup(userGesture: true).context
+    let tab = fixture.addTab(to: context, selected: true)
+    #expect(context.store.reloadCurrentPage(.newRenderer))
+    #expect(!fixture.isAskedToClose(context))
+    try await waitUntil("The page opens again") { context.engine.liveTabs.contains(tab) }
+    #expect(!fixture.isAskedToClose(context))
+  }
+
+  @Test(arguments: [false, true])
+  func aWindowThatAPageOpenedStaysWhileItsTabChangesTheProfile(inWebKit: Bool) async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    _ = try await fixture.browserWindow()
+    let context = try fixture.popup(userGesture: true).context
+    let (engine, store) = (context.engine, context.store)
+    let tab = fixture.addTab(to: context, selected: true)
+    let space = store.session.selectedSpace
+    let player = try #require(URL(string: "https://player.example/watch"))
+    let created = store.session.createProfile(name: "Work")
+    let profile = try #require(created)
+    if inWebKit {
+      for id in [space.profileID, profile] {
+        store.preferences.choosePageEngine(.webKit, forSite: "player.example", profileID: id)
+      }
+      #expect(engine.navigateCurrentPage(to: player))
+      try await waitUntil("The tab is in WebKit") { engine.webKitTabs.page(tab) != nil }
+    }
+
+    let assigned = store.session.setSpaceProfile(space.id, to: profile)
+    #expect(assigned)
+    engine.discardReassignedTabs([tab])
+    #expect(!fixture.isAskedToClose(context))
+    try await waitUntil("The page opens in the other profile") {
+      inWebKit
+        ? engine.webKitTabs.page(tab)?.profileID == profile
+        : engine.liveTabs.contains(tab)
+          && fixture.runtime.tabProfiles[tab.uuidString] == profile.uuidString
+    }
+    #expect(!fixture.isAskedToClose(context))
+  }
+
   /// Whether the state is reached.
   private func reaches(
     _ browser: (context: NativeBrowserContext, window: KeyboardWindow),
@@ -257,6 +328,7 @@ private final class KeyboardFixture {
       presentation: .visible, usesPrimaryWindow: false, keyWindow: { nil },
       screens: { [NSRect(x: 0, y: 0, width: 1600, height: 1000)] },
       deferReveal: { _ in })
+    host.webKitStores = { WebKitStores { _ in .nonPersistent() } }
     try host.restore()
   }
 
@@ -288,6 +360,11 @@ private final class KeyboardFixture {
       tab.uuidString, profile, url.absoluteString, opener?.uuidString, selected)
     show(tab, url: url, in: context)
     return tab
+  }
+
+  /// Whether the host asked the engine to close the window of this context.
+  func isAskedToClose(_ context: NativeBrowserContext) -> Bool {
+    runtime.askedToClose.contains(context.nativeID)
   }
 
   func shows(_ tab: UUID) -> Bool {
@@ -367,6 +444,7 @@ private final class KeyboardRuntime: ARCShaarRuntime, @unchecked Sendable {
   var tabWindows: [String: String] = [:]
   var tabProfiles: [String: String] = [:]
   var pages: [String: NSView] = [:]
+  var askedToClose: Set<String> = []
   var showsPages = true
 
   override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
@@ -375,7 +453,10 @@ private final class KeyboardRuntime: ARCShaarRuntime, @unchecked Sendable {
   override func createWindowID(_ windowID: String) throws {
     MainActor.assumeIsolated { windows[windowID] = KeyboardWindow() }
   }
-  override func closeWindowID(_ windowID: String) -> Bool { true }
+  override func closeWindowID(_ windowID: String) -> Bool {
+    askedToClose.insert(windowID)
+    return true
+  }
   override func isWindowOpenID(_ windowID: String) -> Bool { windows[windowID] != nil }
   override func window(forID windowID: String) -> NSWindow? { windows[windowID] }
   override func hostView(forWindowID windowID: String) -> NSView? {
@@ -393,6 +474,11 @@ private final class KeyboardRuntime: ARCShaarRuntime, @unchecked Sendable {
     tabWindows[tabID] = windowID
     tabProfiles[tabID] = profileID
   }
+  override func closeTabID(_ tabID: String) {
+    guard let window = tabWindows.removeValue(forKey: tabID) else { return }
+    onTabClosed?(tabID, window)
+  }
+  override func discardTabID(_ tabID: String) { closeTabID(tabID) }
   override func activateTabID(_ tabID: String) {}
 
   /// Chromium refuses while the window is not in use. Otherwise it goes through the outer view to

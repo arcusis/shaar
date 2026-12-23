@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!-- Every way for a page to lead to the address in ?to=, a field that has the keyboard, and a visit counter. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Page</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 24px; background: #dfe6ee; font: 16px system-ui; }
+  a, button, input { display: block; box-sizing: border-box; width: 220px; height: 36px; margin: 12px 0; }
+</style>
+<input id="field" aria-label="Page field" autocomplete="off" autofocus>
+<a id="link">A link</a>
+<a id="redirect">A link that is sent on</a>
+<button id="popup" type="button">Open beside this page</button>
+<p>The heron waits at the lock gate</p>
+<p id="visits"></p>
+<script src="/report.js"></script>
+<script>
+  const element = id => document.getElementById(id);
+  const to = new URLSearchParams(location.search).get('to') || '#';
+  const visits = 1 + Number(document.cookie.match(/visits=(\d+)/)?.[1] || 0);
+  document.cookie = `visits=${visits}; Max-Age=604800; Path=/`;
+  document.title = 'Page ' + pageName;
+  element('visits').textContent = `Visits: ${visits}`;
+  element('link').href = to;
+  element('redirect').href = '/redirect?to=' + encodeURIComponent(to);
+  element('popup').addEventListener('click', () => open(to, '_blank'));
+  element('field').addEventListener('input', () => report('typed', { value: element('field').value }));
+  report('visits', { count: visits });
+</script>
+</html>

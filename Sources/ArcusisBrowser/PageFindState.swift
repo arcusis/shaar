@@ -16,6 +16,8 @@ struct PageFindState: Identifiable {
   var query = ""
   var matchCount: Int?
   var activeMatch = 0
+  /// False when the page only says whether a match exists.
+  var countsMatches = true
   var searching = false
   var unavailable = false
 
@@ -26,6 +28,7 @@ struct PageFindState: Identifiable {
     if unavailable { return PanelsL10n.string("Page unavailable") }
     guard let count = matchCount else { return PanelsL10n.string("Searching…") }
     if count == 0 { return PanelsL10n.string(searching ? "Searching…" : "No matches") }
+    if !countsMatches { return PanelsL10n.string("Found") }
     if activeMatch > 0 {
       return PanelsL10n.format("%d of %d", .integer(activeMatch), .integer(count))
     }

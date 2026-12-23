@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- A public live test stream with FairPlay protection, in the published player of the DASH Industry Forum. It
+     feeds the clip piece by piece, as streaming services do. protected.html hands the whole stream to the engine. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Protected live stream</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; font: 16px system-ui; }
+  video { display: block; width: 480px; height: 270px; background: #000; }
+  button { display: block; width: 240px; height: 36px; margin: 8px 0; }
+</style>
+<video id="player" playsinline></video>
+<button id="play" type="button">Play</button>
+<script src="/report.js"></script>
+<!-- crossorigin lets the page report the words of an error in this script. -->
+<script crossorigin="anonymous"
+  src="https://reference.dashif.org/dash.js/v5.3.0/dist/modern/umd/dash.all.min.js"></script>
+<script>
+  document.getElementById('play').addEventListener('click', () => {
+    document.getElementById('player').volume = 0.01;
+    const player = dashjs.MediaPlayer().create();
+    // The player adds the events of the protection to its own only after its start.
+    const events = { ...dashjs.MediaPlayer.events, ...dashjs.Protection.events };
+    // The last one in the report tells how far the player came.
+    for (const type of [events.MANIFEST_LOADED, events.STREAM_INITIALIZED, events.KEY_SYSTEM_SELECTED,
+      events.KEY_SESSION_CREATED, events.KEY_STATUSES_CHANGED, events.KEY_ERROR, events.PLAYBACK_NOT_ALLOWED,
+      events.PLAYBACK_ERROR, events.ERROR]) {
+      player.on(type, event => report('protection', { stage: type, detail: event.error?.message ?? null }));
+    }
+    player.initialize(document.getElementById('player'),
+      'https://livesim2.dashif.org/livesim2/drm_EZDRM-1-key-cbcs/testpic_2s/Manifest.mpd', true);
+  });
+</script>
+</html>

@@ -23,7 +23,7 @@ class SidebarTabLabelBindingTests(unittest.TestCase):
                 r"\.accessibilityLabel\(\s*"
                 r"SidebarTabTitle\.accessibilityLabel\("
                 r"\s*title: title, address: address, isSleeping: isSleeping, isPinned: isPinned,"
-                r" agent: agent\)"
+                r"\s*usesWebKit: usesWebKit, agent: agent\)"
             ),
         )
 

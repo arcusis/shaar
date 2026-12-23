@@ -6,7 +6,8 @@ import AppKit
 import SwiftUI
 
 /// Compact controls for media playing in a tab that is not on screen. Track and play/pause
-/// buttons appear only for actions the page supports; mute uses the engine's tab mute.
+/// buttons appear only for actions the page supports; mute uses the engine's tab mute and is
+/// absent where the engine has none.
 struct SidebarMediaPlayer: View {
   private enum FocusedControl: Hashable {
     case mute
@@ -77,21 +78,13 @@ struct SidebarMediaPlayer: View {
           }
         }
         Spacer(minLength: 0)
-        control(
-          state.muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
-          label: PanelsL10n.string(state.muted ? "Unmute" : "Mute"), id: "mute"
-        ) {
-          volumeIsVisible = true
-          onCommand(.setMuted(!state.muted))
-        }
-        .focused($focusedControl, equals: .mute)
-        .accessibilityFocused($accessibilityFocusedControl, equals: .mute)
-        .onHover { if $0 { volumeIsVisible = true } }
+        if state.canMute { muteControl }
       }
       .environment(\.layoutDirection, .leftToRight)
-      if Self.showsVolumeControl(
-        pointerRevealed: volumeIsVisible, keyboardFocused: focusedControl != nil,
-        accessibilityFocused: accessibilityFocusedControl != nil)
+      if state.canMute,
+        Self.showsVolumeControl(
+          pointerRevealed: volumeIsVisible, keyboardFocused: focusedControl != nil,
+          accessibilityFocused: accessibilityFocusedControl != nil)
       {
         volumeControl
       }
@@ -119,6 +112,19 @@ struct SidebarMediaPlayer: View {
     .onChange(of: focusedControl) { _, focused in
       if focused == .mute { volumeIsVisible = true }
     }
+  }
+
+  private var muteControl: some View {
+    control(
+      state.muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+      label: PanelsL10n.string(state.muted ? "Unmute" : "Mute"), id: "mute"
+    ) {
+      volumeIsVisible = true
+      onCommand(.setMuted(!state.muted))
+    }
+    .focused($focusedControl, equals: .mute)
+    .accessibilityFocused($accessibilityFocusedControl, equals: .mute)
+    .onHover { if $0 { volumeIsVisible = true } }
   }
 
   private var volumeControl: some View {

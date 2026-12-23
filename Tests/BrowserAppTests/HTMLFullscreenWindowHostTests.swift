@@ -7,6 +7,7 @@ import BrowserCore
 import ChromiumBridge
 import Foundation
 import Testing
+import WebKit
 
 @testable import ArcusisBrowser
 
@@ -216,6 +217,137 @@ struct HTMLFullscreenWindowHostTests {
     fixture.host.perform(.fullScreen)
     #expect(!fixture.store.isHTMLFullscreen)
   }
+
+  /// WebKit has a window of its own for a page in fullscreen, and Shaar's commands have to reach the
+  /// browser window behind it.
+  @Test(arguments: [BrowserMenuCommand.newTab, .search])
+  func addressCommandLeavesWebKitFullscreenFirst(command: BrowserMenuCommand) async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let view = try fixture.showWebKitFullscreen()
+    #expect(fixture.host.activeContext === fixture.context)
+    let webKitWindow = try #require(view.window as? OnScreenWindowDouble)
+    fixture.host.perform(command)
+    try await waitUntil("The page leaves as with Escape") { webKitWindow.escapes == 1 }
+    #expect(view.requests == 0, "WebKit would report the end before the view is back")
+    #expect(!fixture.store.commandIsOpen)
+    view.move(to: .notInFullscreen)
+    try await waitUntil("The address field opens") { fixture.store.commandIsOpen }
+    #expect(fixture.key === fixture.context.window)
+  }
+
+  /// The browser window still has the keyboard while the page enters fullscreen, or no window has it.
+  @Test(arguments: [true, false])
+  func secondCloseTabWhileThePageEntersClosesNoOtherTab(browserHasKeyboard: Bool) async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let opened = fixture.store.session.open(URL(string: "https://localhost:3000/next")!)
+    let next = try #require(opened)
+    fixture.store.perform(.tab(space: fixture.store.session.selectedSpaceID, tab: fixture.tab))
+    let view = try fixture.showWebKitFullscreen(.enteringFullscreen)
+    for window in fixture.runtime.windows.values { window.key = false }
+    (fixture.context.window as? OnScreenWindowDouble)?.key = browserHasKeyboard
+    #expect(fixture.host.activeContext === fixture.context)
+    fixture.host.perform(.closeTab)
+    #expect(fixture.store.session.page(forTabID: fixture.tab) == nil)
+    fixture.host.perform(.closeTab)
+    #expect(fixture.store.session.page(forTabID: next) != nil)
+    view.move(to: .inFullscreen)
+    try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
+  }
+
+  /// AppKit drops keys before it asks event monitors while WebKit's window goes into fullscreen.
+  @Test func aKeyWhileThePageEntersIsHandledBeforeAppKitCanDropIt() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let opened = fixture.store.session.open(URL(string: "https://localhost:3000/next")!)
+    let next = try #require(opened)
+    fixture.store.perform(.tab(space: fixture.store.session.selectedSpaceID, tab: fixture.tab))
+    let view = try fixture.showWebKitFullscreen(.enteringFullscreen)
+    (fixture.context.window as? OnScreenWindowDouble)?.key = false
+    var leftToAppKit = 0
+    let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { _ in
+      leftToAppKit += 1
+      return nil
+    }
+    defer { monitor.map(NSEvent.removeMonitor) }
+
+    NSApp.sendEvent(try closeTabKey())
+    #expect(leftToAppKit == 0)
+    #expect(fixture.store.session.page(forTabID: fixture.tab) == nil)
+    view.move(to: .inFullscreen)
+    try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
+    #expect(fixture.store.session.page(forTabID: next) != nil)
+  }
+
+  @Test func aKeyOutsideFullscreenGoesToAppKit() throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    _ = try fixture.showWebKitFullscreen(.notInFullscreen)
+    #expect(!fixture.host.routeFullscreenShortcut(try closeTabKey()))
+    #expect(fixture.store.session.page(forTabID: fixture.tab) != nil)
+  }
+
+  /// The tab switcher waits for the release of Control, which AppKit could drop.
+  @Test func controlTabWhileThePageEntersGoesToAppKit() throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    _ = try fixture.showWebKitFullscreen(.enteringFullscreen)
+    #expect(!fixture.host.routeFullscreenShortcut(try keyDown("\t", keyCode: 48, .control)))
+  }
+
+  private func closeTabKey() throws -> NSEvent { try keyDown("w", keyCode: 13, .command) }
+
+  private func keyDown(
+    _ key: String, keyCode: UInt16, _ modifiers: NSEvent.ModifierFlags
+  ) throws -> NSEvent {
+    try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
+        context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+        keyCode: keyCode))
+  }
+
+  @Test func webKitFullscreenEndsWithItsOwnCommand() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let view = try fixture.showWebKitFullscreen()
+    fixture.host.perform(.zoomIn)
+    let webKitWindow = try #require(view.window as? OnScreenWindowDouble)
+    fixture.host.perform(.fullScreen)
+    try await waitUntil("The page leaves as with Escape") { webKitWindow.escapes == 1 }
+    view.move(to: .notInFullscreen)
+    try await waitUntil("The browser window has the keyboard") {
+      fixture.key === fixture.context.window
+    }
+    #expect((fixture.context.window as? OnScreenWindowDouble)?.toggles == 0)
+    #expect(fixture.context.engine.webKitTabs.page(fixture.tab) != nil)
+  }
+
+  @Test func closeTabClosesATabInWebKitFullscreen() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let view = try fixture.showWebKitFullscreen()
+    fixture.host.perform(.closeTab)
+    #expect(fixture.context.engine.webKitTabs.page(fixture.tab) == nil)
+    try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
+    #expect(view.emptied == 0)
+    view.move(to: .notInFullscreen)
+    try await waitUntil("The page ends") { view.emptied == 1 }
+  }
+
+  @Test func closeTabClosesThePageInFullscreenAndNotTheTabInFront() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let view = try fixture.showWebKitFullscreen()
+    let opened = fixture.store.session.open(URL(string: "https://localhost:3000/next")!)
+    let next = try #require(opened)
+    #expect(fixture.store.session.selectedPage?.tab.id == next)
+    fixture.host.perform(.closeTab)
+    #expect(fixture.store.session.page(forTabID: next) != nil)
+    #expect(fixture.store.session.page(forTabID: fixture.tab) == nil)
+    try await waitUntil("The page asks to leave fullscreen") { view.requests == 1 }
+  }
 }
 
 enum WayOut: CaseIterable {
@@ -260,6 +392,23 @@ private final class Fixture {
     let window = try #require(context.window as? OnScreenWindowDouble)
     window.shown = true
     window.key = true
+  }
+
+  /// The tab's page as WebKit shows it in fullscreen, in a window that Shaar did not make.
+  func showWebKitFullscreen(
+    _ state: WKWebView.FullscreenState = .inFullscreen
+  ) throws -> FullscreenView {
+    let view = FullscreenView(state: state)
+    let profile = try #require(store.session.profileID(forTabID: tab))
+    let address = try #require(store.session.selectedPage?.tab.url)
+    let page = WebKitPage(tabID: tab, profileID: profile, address: address, view: view)
+    page.longestFullscreenExit = .seconds(600)
+    context.engine.webKitTabs.add(page)
+    try runtime.createWindowID("webkit")
+    let window = try #require(runtime.windows["webkit"])
+    window.contentView = view
+    window.makeKeyAndOrderFront(nil)
+    return view
   }
 
   func openMiniWindow() throws -> MiniBrowserController {

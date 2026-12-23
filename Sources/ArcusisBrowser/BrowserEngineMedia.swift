@@ -19,6 +19,10 @@ extension BrowserEngine {
   }
 
   func performMedia(_ command: MediaCommand, tabID: UUID) -> Bool {
+    if let page = webKitTabs.page(tabID) {
+      if case .setMuted(let muted) = command { return setMuted(muted, page: page) }
+      return webKitTabs.playback.perform(command, on: page)
+    }
     guard let identity = ownedLiveTab(tabID.uuidString).map(\.uuidString) else { return false }
     switch command {
     case .perform(let action, let seconds):
@@ -30,6 +34,16 @@ extension BrowserEngine {
     case .setVolume(let volume):
       return runtime.setMediaVolume(volume, tabID: identity)
     }
+  }
+
+  private func setMuted(_ muted: Bool, page: WebKitPage) -> Bool {
+    let id = page.tabID
+    guard webKitTabs.canMute else { return false }
+    page.setMuted(muted)
+    if muted { tabsMutedByUser.insert(id) } else { tabsMutedByUser.remove(id) }
+    store?.setSoundNeedsPress(muted, for: id)
+    webKitTabs.playback.muteChanged(id)
+    return true
   }
 
   /// Mutes the new native document of a tab that the user muted. Runs in the same turn that
@@ -46,9 +60,12 @@ extension BrowserEngine {
     tabsMutedByUser.insert(tabID)
   }
 
-  /// An extension can unmute the tab after the user. The next document then stays audible.
+  /// An extension can unmute the tab after the user. The next document then stays audible. Only the
+  /// user unmutes a WebKit page, and that is noted at once.
   func forgetOverriddenMute(_ tabID: UUID) {
-    guard store?.media.sessions[tabID]?.muted == false else { return }
+    guard webKitTabs.page(tabID) == nil, store?.media.sessions[tabID]?.muted == false else {
+      return
+    }
     tabsMutedByUser.remove(tabID)
   }
 

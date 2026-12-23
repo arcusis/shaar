@@ -9,11 +9,10 @@ from __future__ import annotations
 import email
 import email.policy
 from pathlib import Path
-import shutil
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, near_colour, wait_until
+from desktop import center, near_colour, remove, wait_until
 from evidence import Evidence
 from site_server import PAGES
 from steps import (Case, app_nodes, go_to, run_cases, save_in_panel, wait_for_control, wait_for_file,
@@ -260,7 +259,7 @@ def open_saved_page(case: Case) -> None:
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    shutil.rmtree(FOLDER, ignore_errors=True)
+    remove(FOLDER)
     FOLDER.mkdir()
     run_cases(browser, evidence, {
         "Save Page as a single file": single_file, "Save Page as HTML only": html_only,

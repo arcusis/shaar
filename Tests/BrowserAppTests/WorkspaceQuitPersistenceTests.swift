@@ -46,6 +46,18 @@ struct WorkspaceQuitPersistenceTests {
     #expect(loaded?.windows.isEmpty == true)
   }
 
+  @Test func everyWindowHearsThatSettingsClearsTheHistory() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    var heard: [UUID] = []
+    let window = BrowserRuntimeClient(windowID: "listener") { [] }
+    window.onHistoryClearing = { heard.append($0) }
+    try fixture.host.events.router.register(window)
+    let profileID = UUID()
+    try #require(fixture.host.settingsController).state.onClearHistory(profileID)
+    #expect(heard == [profileID])
+  }
+
   /// A page can end loading while another one asks whether to leave it.
   @Test func aCancelledQuitHandsOverTheLastReportOfEachTab() throws {
     let fixture = try QuitWorkspaceFixture()

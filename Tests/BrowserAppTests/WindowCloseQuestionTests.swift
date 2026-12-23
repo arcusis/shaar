@@ -6,6 +6,7 @@ import AppKit
 import BrowserCore
 import ChromiumBridge
 import Testing
+import WebKit
 
 @testable import ArcusisBrowser
 
@@ -54,6 +55,27 @@ struct WindowCloseQuestionTests {
     fixture.answer(leave: true)
     #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
     #expect(fixture.runtime.pagesAtClose == 0)
+    #expect(fixture.sessionTabs == fixture.tabs)
+  }
+
+  /// The page was asked because its tab moves to the macOS web engine. The window goes first.
+  @Test func aTabThatChangesItsEngineEndsWithItsWindow() async throws {
+    let fixture = try await Fixture(pages: 2)
+    defer { fixture.cleanUp() }
+    let (engine, front) = (fixture.context.engine, fixture.front)
+    let player = try #require(URL(string: "https://player.example/"))
+    fixture.context.store.preferences.openSiteInWebKit(
+      player, profileID: fixture.context.store.session.selectedSpace.profileID)
+    fixture.runtime.asking = [front]
+    #expect(engine.navigateCurrentPage(to: player))
+    #expect(await fixture.reaches { fixture.question == front })
+    #expect(engine.tabEngines[front]?.move != nil)
+    fixture.close(.redButton)
+    #expect(engine.windowClose.leaving.contains(front))
+    fixture.answer(leave: true)
+    #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
+    #expect(engine.tabEngines[front]?.move == nil)
+    #expect(engine.webKitTabs.ids.isEmpty)
     #expect(fixture.sessionTabs == fixture.tabs)
   }
 
@@ -304,6 +326,26 @@ struct WindowCloseQuestionTests {
     #expect(fixture.question == nil)
     #expect(!fixture.runtime.replies.contains(false))
     #expect(Set(fixture.runtime.ended) == Set(fixture.tabs))
+  }
+
+  /// What the macOS web engine saved is no part of the folder that Chromium deletes.
+  @Test func theDataOfTheMacOSWebEngineGoesWithItsProfile() async throws {
+    let fixture = try await Fixture(pages: 1)
+    defer { fixture.cleanUp() }
+    let settings = try #require(fixture.host.settingsController?.state)
+    let deleted = fixture.context.store.session.selectedSpace.profileID
+    let kept = try #require(settings.profiles.first { $0.id != deleted }).id
+    try await saveWebKitCookies(forProfiles: [deleted, kept])
+
+    try await settings.deleteProfile(deleted, movingSpacesTo: kept)
+    #expect(fixture.runtime.deletedProfiles == [deleted.uuidString])
+    try await removeDeletedWebKitStores(noting: fixture.host.preferences) { $0 == kept }
+    let saved = await WKWebsiteDataStore.allDataStoreIdentifiers
+    #expect(!saved.contains(deleted))
+    #expect(saved.contains(kept))
+
+    fixture.host.preferences.updateWebKit { $0.storesToRemove = [kept] }
+    try await removeDeletedWebKitStores(noting: fixture.host.preferences) { _ in false }
   }
 
   /// The engine deletes no profile that still has a page or a window.

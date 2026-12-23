@@ -642,6 +642,14 @@ final class BrowserStore {
     pageFind = current
   }
 
+  /// For a page that reports whether a match exists, but not how many there are.
+  func receiveFindMatch(tabID: UUID, requestID: UUID, found: Bool) {
+    guard pageFind?.requestID == requestID else { return }
+    pageFind?.countsMatches = false
+    receiveFindResult(
+      tabID: tabID, requestID: requestID, count: found ? 1 : 0, active: 0, final: true)
+  }
+
   func dismissPageFind() {
     guard let current = pageFind else { return }
     pageFind = nil
@@ -1104,6 +1112,9 @@ final class BrowserStore {
     rendererFailures[id] = nil
   }
 
+  /// The page that failed is gone, and the other engine opens the next one.
+  func forgetPageFailure(_ id: UUID) { rendererFailures[id] = nil }
+
   func nativePageLoading(_ id: UUID, loading: Bool) {
     guard var failure = rendererFailures[id], failure.reloading else { return }
     if loading { failure.loadingStarted = true }
@@ -1408,6 +1419,10 @@ final class BrowserStore {
   func setKeepAlive(_ enabled: Bool, for id: UUID) {
     guard session.setKeepAlive(enabled, for: id) else { return }
     save()
+  }
+
+  func setSoundNeedsPress(_ needed: Bool, for id: UUID) {
+    if session.setSoundNeedsPress(needed, for: id) { save(deferred: true) }
   }
 
   @discardableResult

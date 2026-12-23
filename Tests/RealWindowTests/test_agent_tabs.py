@@ -72,6 +72,21 @@ class AgentTabsTests(unittest.TestCase):
             "who waits for the console is told that the tab has closed": "fail",
             "who waits for a text is told that the tab has closed": "pass", "nobody waits for a closed tab": "pass"})
 
+    def test_a_page_in_the_macos_engine_has_to_be_refused_with_the_reason(self):
+        def error(code, message):
+            return {"error": {"code": code, "message": message}}
+
+        reason = "This page runs in the macOS web engine, where AI control cannot read or use it."
+        for reply, expected in ((error("unsupported", reason), "pass"), ({"result": {"value": 2}}, "fail"),
+                                (error("timeout", reason), "fail"),
+                                (error("unsupported", "Shaar cannot work on this kind of page."), "fail")):
+            with self.subTest(reply=reply):
+                self.case.evidence.checks.clear()
+                self.tool.reply.return_value = reply
+                scenario.check_cannot_use(self.case, self.tool, "B")
+                self.assertEqual(set(self.results().values()), {expected})
+        self.assertIn(mock.call("eval", "--tab", "B", "1 + 1"), self.tool.reply.mock_calls)
+
     def test_a_page_that_goes_on_as_if_in_front_fails(self):
         self.tool.value.return_value = ["visible", True]
         with mock.patch.object(scenario, "ENGINE_LETS_GO", 0):

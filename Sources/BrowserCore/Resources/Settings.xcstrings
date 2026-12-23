@@ -1,6 +1,15 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Protected video": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Protected video"}},"he":{"stringUnit":{"state":"translated","value":"וידאו מוגן"}}}},
+    "Open streaming services in the macOS web engine": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open streaming services in the macOS web engine"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת שירותי סטרימינג במנוע האינטרנט של macOS"}}}},
+    "Some streaming services do not play protected video in Chromium. Extensions and Picture in Picture do not work in the macOS web engine.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Some streaming services do not play protected video in Chromium. Extensions and Picture in Picture do not work in the macOS web engine."}},"he":{"stringUnit":{"state":"translated","value":"חלק משירותי הסטרימינג לא מציגים וידאו מוגן ב-Chromium. תוספים ותמונה בתוך תמונה לא פועלים במנוע האינטרנט של macOS."}}}},
+    "Some streaming services do not play protected video in Chromium. Extensions do not work in the macOS web engine.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Some streaming services do not play protected video in Chromium. Extensions do not work in the macOS web engine."}},"he":{"stringUnit":{"state":"translated","value":"חלק משירותי הסטרימינג לא מציגים וידאו מוגן ב-Chromium. תוספים לא פועלים במנוע האינטרנט של macOS."}}}},
+    "Your sites": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your sites"}},"he":{"stringUnit":{"state":"translated","value":"האתרים שלך"}}}},
+    "macOS web engine": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"macOS web engine"}},"he":{"stringUnit":{"state":"translated","value":"מנוע האינטרנט של macOS"}}}},
+    "Add a website": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Add a website"}},"he":{"stringUnit":{"state":"translated","value":"הוספת אתר"}}}},
+    "Add": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Add"}},"he":{"stringUnit":{"state":"translated","value":"הוספה"}}}},
+    "Remove %@": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Remove %@"}},"he":{"stringUnit":{"state":"translated","value":"הסרת %@"}}}},
     "Previous Window": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Previous Window"}},"he":{"stringUnit":{"state":"translated","value":"החלון הקודם"}}}},
     "Next Window": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Next Window"}},"he":{"stringUnit":{"state":"translated","value":"החלון הבא"}}}},
     "Show All History": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Show All History"}},"he":{"stringUnit":{"state":"translated","value":"הצגת כל ההיסטוריה"}}}},

@@ -12,6 +12,7 @@ final class OnScreenWindowDouble: NSWindow {
   var elsewhere = false
   var fullscreen = false
   var toggles = 0
+  private(set) var escapes = 0
   /// Runs before this window becomes key. macOS takes the keyboard from the other window first.
   var beforeKey: (() -> Void)?
   /// Grows with every window that becomes key, so a test can tell which was last.
@@ -38,6 +39,7 @@ final class OnScreenWindowDouble: NSWindow {
   override func makeKey() { isNextKey = true }
   override func makeMain() { isNextMain = true }
   override func toggleFullScreen(_ sender: Any?) { toggles += 1 }
+  override func cancelOperation(_ sender: Any?) { escapes += 1 }
 
   func loseKeyboard() {
     key = false

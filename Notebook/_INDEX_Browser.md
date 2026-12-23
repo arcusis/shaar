@@ -19,6 +19,7 @@
 - [[Extension_Updates]]
 - [[Media_Consent]]
 - [[Media_Playback]]
+- [[Protected_Video]]
 - [[HTML5_Fullscreen_Video]]
 - [[Automatic_Picture_In_Picture]]
 - [[Picture_In_Picture_Controls]]

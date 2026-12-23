@@ -8,11 +8,10 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-import shutil
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, near_colour, wait_until
+from desktop import center, near_colour, remove, wait_until
 from evidence import Evidence
 from scenarios.upload import FILES, close_finder, expected, finder_window, make_files, received
 from steps import Case, run_cases
@@ -46,7 +45,7 @@ def outcome(new_tabs: int, shown: bool, kept: bool) -> str:
 
 
 def make_document() -> None:
-    shutil.rmtree(DOCUMENTS, ignore_errors=True)
+    remove(DOCUMENTS)
     DOCUMENTS.mkdir()
     (DOCUMENTS / DOCUMENT).write_text(
         f"<!DOCTYPE html><meta charset=utf-8><title>Dropped page</title>"

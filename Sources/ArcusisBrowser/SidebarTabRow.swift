@@ -25,13 +25,16 @@ enum SidebarTabTitle {
   }
 
   static func accessibilityLabel(
-    title: String, address: String, isSleeping: Bool, isPinned: Bool = false, agent: String? = nil,
+    title: String, address: String, isSleeping: Bool, isPinned: Bool = false,
+    usesWebKit: Bool = false, agent: String? = nil,
     language: BrowserLanguage = .currentLaunchLanguage
   ) -> String {
     var label = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? address : title
     let states = [
       isPinned ? BrowserLocalization.string("Pinned", table: "Shell", language: language) : nil,
       isSleeping ? BrowserLocalization.string("Sleeping", table: "Shell", language: language) : nil,
+      usesWebKit
+        ? BrowserLocalization.string("macOS web engine", table: "Shell", language: language) : nil,
       agent,
     ]
     for state in states.compactMap({ $0 }) {
@@ -66,6 +69,7 @@ struct SidebarTabRow: View {
   let isSelected: Bool
   let closeIsVisible: Bool
   var isSleeping: Bool = false
+  var usesWebKit: Bool = false
   let onSelect: () -> Void
   let onClose: () -> Void
   let onHoverChanged: (Bool) -> Void
@@ -123,12 +127,9 @@ struct SidebarTabRow: View {
           .minimumScaleFactor(SidebarTabTitle.minimumScale)
           .truncationMode(.tail)
           .padding(.trailing, showsClose ? SidebarTabTitle.closeReserve : 0)
-        if isSleeping {
-          Image(systemName: "moon.zzz")
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-            .accessibilityIdentifier("sidebar-tab-sleeping-\(tabID.uuidString)")
-            .accessibilityLabel(ShellL10n.string("Sleeping"))
+        if isSleeping { mark("moon.zzz", label: ShellL10n.string("Sleeping"), id: "sleeping") }
+        if usesWebKit {
+          mark("play.rectangle", label: ShellL10n.string("macOS web engine"), id: "webkit")
         }
         if let agent {
           Image(systemName: AgentTabSign.symbol)
@@ -146,11 +147,21 @@ struct SidebarTabRow: View {
     .focused($focusedControl, equals: .select)
     .accessibilityLabel(
       SidebarTabTitle.accessibilityLabel(
-        title: title, address: address, isSleeping: isSleeping, isPinned: isPinned, agent: agent)
+        title: title, address: address, isSleeping: isSleeping, isPinned: isPinned,
+        usesWebKit: usesWebKit, agent: agent)
     )
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .accessibilityAction(named: ShellL10n.text("Close tab"), onClose)
     .accessibilityIdentifier("sidebar-tab-select-\(tabID.uuidString)")
+  }
+
+  private func mark(_ symbol: String, label: String, id: String) -> some View {
+    Image(systemName: symbol)
+      .font(.system(size: 11))
+      .foregroundStyle(.secondary)
+      .help(label)
+      .accessibilityIdentifier("sidebar-tab-\(id)-\(tabID.uuidString)")
+      .accessibilityLabel(label)
   }
 
   @ViewBuilder private var tabIcon: some View {

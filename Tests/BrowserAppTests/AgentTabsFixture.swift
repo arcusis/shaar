@@ -47,6 +47,7 @@
         events: BrowserRuntimeEvents(runtime: runtime), workspace: workspace,
         presentation: .hiddenProbe, usesPrimaryWindow: false,
         keyWindow: { [runtime] in runtime.keyWindow })
+      host.webKitStores = { WebKitStores { _ in .nonPersistent() } }
       try host.restore()
       store = try #require(host.contexts.values.first).store
       tabs = AgentTabs(browser: host, engine: engine, inUse: .shared)

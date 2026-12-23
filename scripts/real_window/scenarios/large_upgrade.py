@@ -42,7 +42,7 @@ import tempfile
 import time
 
 from browser import Browser, BrowserError
-from desktop import DesktopError, wait_until
+from desktop import DesktopError, remove, wait_until
 from evidence import Evidence
 import saved_data
 from saved_data import Items
@@ -740,4 +740,4 @@ def run(browser: Browser, evidence: Evidence) -> None:
     finally:
         browser.patience, browser.desktop.patience = 0, {}
         browser.site.RequestHandlerClass = Handler
-        shutil.rmtree(app.with_name(PARKED[OLD]), ignore_errors=True)
+        remove(app.with_name(PARKED[OLD]))

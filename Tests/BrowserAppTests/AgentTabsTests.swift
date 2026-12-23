@@ -554,6 +554,91 @@
       #expect(await code(of: back) == .pageError)
     }
 
+    /// The site is chosen for the macOS web engine, where AI control has no way into the page.
+    @Test func aPageInTheMacOSWebEngineIsOpenedButNotUsed() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let tab = try await openInWebKit(fixture)
+      let start = ContinuousClock.now
+      let use = Task { try await fixture.use(tab) }
+      #expect(await code(of: use) == .unsupported)
+      #expect(.now - start < .seconds(10))
+      #expect(!fixture.runtime.opened.contains(tab.uuidString))
+
+      let listed = try await fixture.ask(.tabList).arrayValue ?? []
+      #expect(listed.filter { $0["engine"] == "webkit" }.map { $0["id"] } == [fixture.id(tab)])
+      #expect(fixture.selected == fixture.front)
+    }
+
+    @Test func movesATabOfTheMacOSWebEngine() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let tab = try await openInWebKit(fixture)
+      let page = try #require(fixture.store.engine?.webKitTabs.page(tab))
+      let moved = try await fixture.ask(.tabMove, ["tab": fixture.id(tab), "index": 0])
+      #expect(moved["engine"] == "webkit")
+      #expect(
+        fixture.store.session.selectedSpace.tabs.map(\.id) == [tab, fixture.front, fixture.behind])
+      #expect(fixture.store.engine?.webKitTabs.page(tab) === page, "The page does not load again")
+
+      let window = try await fixture.ask(.windowOpen, ["url": "https://new.example"])
+      let away = try await fixture.ask(
+        .tabMove, ["tab": fixture.id(tab), "window": window["id"] ?? .null])
+      #expect(away["window"] == window["id"])
+      #expect(fixture.store.session.page(forTabID: tab) == nil)
+      #expect(fixture.store.engine?.webKitTabs.page(tab) == nil)
+      let other = try #require(
+        fixture.host.contexts.values.first { $0.store.session.page(forTabID: tab) != nil })
+      try await waitUntil("The page opens there") { other.engine.webKitTabs.page(tab) != nil }
+      #expect(!fixture.runtime.opened.contains(tab.uuidString))
+      #expect(fixture.selected == fixture.front)
+    }
+
+    @Test func closesATabOfTheMacOSWebEngine() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let tab = try await openInWebKit(fixture)
+      let closed = try await fixture.ask(.tabClose, ["tab": fixture.id(tab)])
+      #expect(closed["closed"] == fixture.id(tab))
+      #expect(
+        fixture.store.session.selectedSpace.tabs.map(\.id) == [fixture.front, fixture.behind])
+      #expect(fixture.store.engine?.webKitTabs.page(tab) == nil)
+      #expect(fixture.selected == fixture.front)
+      let gone = Task { try await fixture.ask(.tabClose, ["tab": fixture.id(tab)]) }
+      #expect(await code(of: gone) == .tabNotFound)
+    }
+
+    private func openInWebKit(_ fixture: AgentTabsFixture) async throws -> UUID {
+      fixture.store.preferences.choosePageEngine(
+        .webKit, forSite: "player.example", profileID: fixture.profile.id)
+      let opened = try await fixture.ask(
+        .tabOpen, ["url": "https://player.example/watch", "timeout": 100])
+      #expect(opened["engine"] == "webkit")
+      #expect(opened["isSelected"] == false)
+      return try #require(opened["id"]?.stringValue.flatMap(UUID.init(uuidString:)))
+    }
+
+    @Test func anAddressTakesATabBehindToItsEngineAndBack() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      fixture.store.preferences.choosePageEngine(
+        .webKit, forSite: "player.example", profileID: fixture.profile.id)
+      let tab = fixture.id(fixture.behind)
+      _ = try await fixture.use(fixture.behind)
+      let there = try await fixture.ask(
+        .goto, ["tab": tab, "url": "https://player.example/watch", "timeout": 3000])
+      #expect(there["engine"] == "webkit")
+      #expect(there["url"] == "https://player.example/watch")
+
+      let back = try await fixture.ask(.goto, ["tab": tab, "url": "https://behind.example"])
+      #expect(back["engine"] == nil)
+      #expect(back["url"] == "https://behind.example")
+      #expect(back["isLoading"] == false)
+      _ = try await fixture.use(fixture.behind)
+      #expect(fixture.runtime.opened.filter { $0 == fixture.behind.uuidString }.count == 2)
+      #expect(fixture.selected == fixture.front)
+    }
+
     @Test func refusesWhatIsNoAddressOfTheWeb() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

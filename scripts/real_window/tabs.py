@@ -78,10 +78,14 @@ def open_tabs(case: Case, names: Iterable[str]) -> None:
 
 def row(case: Case, name: str) -> dict:
     """The sidebar row of the page with this name."""
+    return row_with(case, f"Page {name}")
+
+
+def row_with(case: Case, title: str) -> dict:
     found = wait_until(lambda: next((node for node in case.browser.elements(ROW)
-                                     if f"Page {name}" in node.get("label", "")), None), 8, 0.3)
+                                     if title in node.get("label", "")), None), 8, 0.3)
     if not found:
-        raise BrowserError(f"The sidebar has no tab named Page {name}")
+        raise BrowserError(f"The sidebar has no tab named {title}")
     return found
 
 
@@ -122,13 +126,17 @@ def click_tabs(case: Case, *names: str) -> None:
 
 
 def close_with_mouse(case: Case, name: str) -> None:
-    """Closes a tab with the button that its row shows under the pointer."""
-    found = row(case, name)
+    """Closes the tab of the page with this name."""
+    close_row(case, row(case, name))
+
+
+def close_row(case: Case, found: dict) -> None:
+    """Closes a tab with the button that its row in the sidebar shows under the pointer."""
     case.desktop.move(*center(found["frame"]))
     button = CLOSE_BUTTON + found["identifier"].removeprefix(ROW)
     case.browser.click_control(button)
     if not wait_until(lambda: not case.browser.element(found["identifier"]), 5):
-        raise BrowserError(f"The tab Page {name} did not close")
+        raise BrowserError(f"The tab {found.get('label')} did not close")
 
 
 def quit_app(case: Case) -> None:

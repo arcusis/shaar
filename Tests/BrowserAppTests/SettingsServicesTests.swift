@@ -78,6 +78,27 @@ struct SettingsServicesTests {
 
     #expect(runtime.deletedURLs == ["https://one.example/"])
   }
+
+  @Test func clearingHistoryReachesTheWindowsTheEngineAndTheClosedTabs() async throws {
+    let runtime = HistoryClearRuntime(rows: [historyRow("https://one.example/")])
+    let workspace = try BrowserWorkspaceStore()
+    let store = try #require(workspace.stores.values.first)
+    store.perform(.open(try #require(URL(string: "https://closed.example/"))))
+    store.nativeTabClosed(try #require(store.session.selectedSpace.selectedTabID))
+    #expect(store.session.closedTabs.count == 1)
+    let state = BrowserSettingsState(
+      workspace: workspace, preferences: BrowserPreferencesStore(), runtime: runtime)
+    var heard: [(profileID: UUID, readBefore: Int)] = []
+    state.onClearHistory = { heard.append(($0, runtime.requestedLimits.count)) }
+    let profileID = store.session.selectedSpace.profileID
+
+    try await state.clearHistory(runtime: runtime, profileID: profileID)
+
+    #expect(heard.map(\.profileID) == [profileID])
+    #expect(heard.map(\.readBefore) == [0], "The windows drop their visits first")
+    #expect(store.session.closedTabs.isEmpty)
+    #expect(runtime.deletedURLs == ["https://one.example/"])
+  }
 }
 
 private func historyRow(_ address: String) -> [String: Any] {

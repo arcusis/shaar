@@ -16,6 +16,9 @@
     /// None for a favorite. It belongs to a profile, not to a space.
     let space: BrowserSpace?
 
+    /// AI control reads and uses pages through Chromium only.
+    var usesWebKit: Bool { context.engine.webKitTabs.page(tab.id) != nil }
+
     var hasCrashed: Bool { context.store.rendererFailures[tab.id] != nil }
 
     var target: AgentEngineTarget {

@@ -69,7 +69,7 @@ class PromptCase(Case):
         time.sleep(1)
 
     def sheet(self) -> dict | None:
-        return next((node for node in walk(self.desktop.tree(self.browser.pid)) if node.get("role") == "AXSheet"), None)
+        return self.desktop.sheet(self.browser.pid)
 
     def wait_sheet(self, text: str, timeout: float = 8) -> dict | None:
         """The sheet once it shows this text, and only if its window is really on screen."""

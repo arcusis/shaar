@@ -8,13 +8,12 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-import shutil
 import subprocess
 import time
 import unicodedata
 
 from browser import Browser, BrowserError
-from desktop import center, wait_until, walk
+from desktop import center, remove, wait_until, walk
 from evidence import Evidence
 from steps import Case, go_to, run_cases, wait_for_new_window
 
@@ -30,7 +29,7 @@ FILES = {
 
 
 def make_files() -> None:
-    shutil.rmtree(FOLDER, ignore_errors=True)
+    remove(FOLDER)
     FOLDER.mkdir()
     for name, content in FILES.items():
         (FOLDER / name).write_bytes(content)

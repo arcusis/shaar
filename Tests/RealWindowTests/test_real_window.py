@@ -82,8 +82,8 @@ class ScenarioListTests(unittest.TestCase):
                                  "agents",
                                  "floating_video", "departures", "fullscreen_rounds",
                                  "own_fullscreen_window", "space_that_closes", "video_space_order", "loop_restart",
-                                 "intermittent", "popup_blank_repeats", "panel_click_rounds", "many_tabs",
-                                 "profile_start"])
+                                 "intermittent", "popup_blank_repeats", "webkit_change", "webkit_pages",
+                                 "webkit_video", "panel_click_rounds", "many_tabs", "profile_start"])
         prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
         self.assertLess(prompts.index("notifications"), prompts.index("permissions"))
         self.assertEqual(prompts[-1], "screen_sharing")

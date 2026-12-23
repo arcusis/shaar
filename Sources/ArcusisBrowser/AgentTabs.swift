@@ -115,12 +115,22 @@
     /// The page of a tab once there is something to work with.
     private func loadedPage(_ id: UUID) async throws -> AgentEngineTarget {
       let place = try await wake(id)
+      try checkIsInChromium(place)
       try await waitForPage(of: id, in: place)
+      try checkIsInChromium(place)
       guard place.context.engine.holds(id) else { return try await loadedPage(id) }
       guard !place.hasCrashed else {
         throw AgentError(.pageError, "This page has crashed. Reload it with shaar reload.")
       }
       return place.target
+    }
+
+    private func checkIsInChromium(_ place: AgentTabPlace) throws {
+      guard place.usesWebKit else { return }
+      throw AgentError(
+        .unsupported,
+        "This page runs in the macOS web engine, where AI control cannot read or use it. "
+          + "The user can choose Chromium for this site in Shaar.")
     }
 
     /// A page that loads for long can be worked with, as far as it is there.
@@ -146,17 +156,17 @@
     func wake(_ id: UUID) async throws -> AgentTabPlace {
       let place = try place(of: id)
       let engine = place.context.engine
-      if !engine.liveTabs.contains(id) {
+      if !engine.hasPage(id) {
         engine.openBehind(id)
         let isOver = try await AgentPatience.wait(.seconds(15)) {
-          engine.liveTabs.contains(id) || !engine.holds(id)
+          engine.hasPage(id) || !engine.holds(id)
         }
         guard engine.holds(id) else { return try await wake(id) }
         guard isOver else {
           throw AgentError(.pageError, "The page of this tab could not be opened.")
         }
       }
-      try await engine.wakeBehind(id)
+      if !place.usesWebKit { try await engine.wakeBehind(id) }
       return place
     }
   }

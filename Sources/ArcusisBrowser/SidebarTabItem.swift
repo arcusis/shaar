@@ -58,7 +58,9 @@ struct SidebarTabItem: View {
     SidebarTabItemContent(
       store: store, model: model,
       favicons: model.tabs.map { store.favicon(for: $0, profileID: model.profileID) },
-      isSleeping: store.sleepingTabIDs.contains(model.tab.id), targets: targets, drafts: drafts
+      isSleeping: store.sleepingTabIDs.contains(model.tab.id),
+      usesWebKit: store.engine?.webKitTabs.page(model.tab.id) != nil, targets: targets,
+      drafts: drafts
     )
     .equatable()
   }
@@ -69,6 +71,7 @@ private struct SidebarTabItemContent: View, Equatable {
   let model: SidebarTabItem.Model
   let favicons: [NSImage?]
   let isSleeping: Bool
+  let usesWebKit: Bool
   let targets: SidebarDropTargets
   let drafts: SidebarFolderDrafts
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -79,8 +82,8 @@ private struct SidebarTabItemContent: View, Equatable {
 
   nonisolated static func == (old: Self, new: Self) -> Bool {
     old.store === new.store && old.model == new.model && old.favicons == new.favicons
-      && old.isSleeping == new.isSleeping && old.targets === new.targets
-      && old.drafts === new.drafts
+      && old.isSleeping == new.isSleeping && old.usesWebKit == new.usesWebKit
+      && old.targets === new.targets && old.drafts === new.drafts
   }
 
   private var sidebarReduceMotion: Bool {
@@ -157,6 +160,7 @@ private struct SidebarTabItemContent: View, Equatable {
       isSelected: model.selectedID == tab.id,
       closeIsVisible: isHovered,
       isSleeping: isSleeping,
+      usesWebKit: usesWebKit,
       onSelect: { store.perform(.tab(space: model.spaceID, tab: tab.id)) },
       onClose: { store.closeTab(tab.id) },
       onHoverChanged: pointerMoved

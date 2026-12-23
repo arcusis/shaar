@@ -87,6 +87,9 @@ extension BrowserEngine {
     return !store.visiblePageIDs.contains(tab)
   }
 
+  /// Whether the tab has a page now, in either engine.
+  func hasPage(_ tab: UUID) -> Bool { liveTabs.contains(tab) || webKitTabs.page(tab) != nil }
+
   #if !SHAAR_APPSTORE
     /// Whether the tab is still in this window.
     func holds(_ tab: UUID) -> Bool { !isClosed && store?.session.page(forTabID: tab) != nil }
@@ -109,6 +112,7 @@ extension BrowserEngine {
       // No window showed it, so the store knows nothing of it.
       if request.kind == .beforeUnload, !isAccepted { store?.pageStays(request.tabID) }
       store?.dismissJavaScriptDialog(request.id, leavesPage: isAccepted)
+      leaveDialogAnswered(request.id, accepted: isAccepted)
       events.resolveJavaScriptDialog(
         request.id, windowID: windowID, accepted: isAccepted, input: input)
     }

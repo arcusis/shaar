@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import select
+import shutil
 import subprocess
 import time
 
@@ -40,9 +41,18 @@ class ClickNotCounted(DesktopError):
 
 
 def require_hosted_runner() -> None:
-    """Settings of macOS may change on a Mac that is deleted after the run, and on no other."""
+    """Settings and files of a Mac may change when it is deleted after the run, and on no other."""
     if os.environ.get("GITHUB_ACTIONS") != "true":
-        raise DesktopError("Settings of macOS are changed on GitHub Actions only")
+        raise DesktopError("Settings and files of this Mac are changed on GitHub Actions only")
+
+
+def remove(path: Path) -> None:
+    """Deletes a file or a folder, if it is there. Everything outside a run's own folder goes through here."""
+    require_hosted_runner()
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        path.unlink(missing_ok=True)
 
 
 def wait_until(condition: Callable, timeout: float, interval: float = 0.1):
@@ -191,6 +201,10 @@ class Desktop:
 
     def shift_click(self, x: float, y: float) -> None:
         self.call("shift-click", x, y)
+
+    def click_with(self, x: float, y: float, modifiers: str = "", button: str = "left") -> None:
+        """One click with modifier keys, for example "cmd+shift", or with the middle button."""
+        self.call("click-with", x, y, modifiers, button)
 
     def command_click(self, x: float, y: float) -> None:
         self.call("command-click", x, y)
@@ -376,6 +390,11 @@ class Desktop:
                 return read
             if time.monotonic() >= deadline:
                 raise DesktopError("The app left questions about its elements without an answer")
+
+    def sheet(self, pid: int) -> dict | None:
+        """The app's open sheet. Reads no web page: one in the macOS web engine cannot answer while its question is
+        open, and reading the whole tree then takes 20 seconds."""
+        return self.call("sheet", pid) or None
 
     def find(self, pid: int, **wanted: str) -> dict | None:
         """The first accessibility element whose attributes equal all the wanted ones."""

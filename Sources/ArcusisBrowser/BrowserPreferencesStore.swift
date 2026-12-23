@@ -23,7 +23,8 @@ final class BrowserPreferencesStore {
   private var profileHttpsOnlyMode: [UUID: Bool] = [:]
   private var developerSimulations: [UUID: [String: DeveloperSimulation]] = [:]
   private var miniLinkRoutes: [String: UUID] = [:]
-  private var preservesExistingFile = false
+  private(set) var webKit = WebKitPreferences()
+  private(set) var preservesExistingFile = false
 
   private(set) var sidebarInitiallyVisible = true
   private(set) var storageNotice: String?
@@ -243,6 +244,12 @@ final class BrowserPreferencesStore {
     save()
   }
 
+  func updateWebKit(_ change: (inout WebKitPreferences) -> Void) {
+    let saved = webKit
+    change(&webKit)
+    if webKit != saved { save() }
+  }
+
   func setSidebarInitiallyVisible(_ value: Bool) {
     sidebarInitiallyVisible = value
     save()
@@ -272,6 +279,7 @@ final class BrowserPreferencesStore {
     mediaDeviceChoices[profileID] = nil
     profileHttpsOnlyMode[profileID] = nil
     developerSimulations[profileID] = nil
+    webKit.removeProfile(profileID)
     save()
     if storageNotice != nil { throw CocoaError(.fileWriteUnknown) }
   }
@@ -316,6 +324,7 @@ final class BrowserPreferencesStore {
       profileHttpsOnlyMode = document.profileHttpsOnlyMode
       developerSimulations = document.developerSimulations
       miniLinkRoutes = document.miniLinkRoutes
+      webKit = document.webKit
     } catch {
       preserveWithNotice(
         SettingsL10n.string("Saved preferences are invalid or unreadable; original file preserved.")
@@ -344,7 +353,7 @@ final class BrowserPreferencesStore {
         mediaDeviceChoices: mediaDeviceChoices,
         profileHttpsOnlyMode: profileHttpsOnlyMode,
         developerSimulations: developerSimulations,
-        miniLinkRoutes: miniLinkRoutes)
+        miniLinkRoutes: miniLinkRoutes, webKit: webKit)
       let encoder = JSONEncoder()
       encoder.outputFormatting = [.sortedKeys]
       let data = try encoder.encode(document)
@@ -378,6 +387,7 @@ private struct PreferencesDocument: Codable {
   let profileHttpsOnlyMode: [UUID: Bool]
   let developerSimulations: [UUID: [String: DeveloperSimulation]]
   let miniLinkRoutes: [String: UUID]
+  let webKit: WebKitPreferences
 
   private enum CodingKeys: String, CodingKey {
     case version
@@ -393,6 +403,7 @@ private struct PreferencesDocument: Codable {
     case profileHttpsOnlyMode
     case developerSimulations
     case miniLinkRoutes
+    case webKit
   }
 
   init(
@@ -407,7 +418,8 @@ private struct PreferencesDocument: Codable {
     mediaDeviceChoices: [UUID: [String: MediaDeviceChoice]] = [:],
     profileHttpsOnlyMode: [UUID: Bool] = [:],
     developerSimulations: [UUID: [String: DeveloperSimulation]] = [:],
-    miniLinkRoutes: [String: UUID] = [:]
+    miniLinkRoutes: [String: UUID] = [:],
+    webKit: WebKitPreferences = WebKitPreferences()
   ) {
     self.version = version
     self.sidebarInitiallyVisible = sidebarInitiallyVisible
@@ -422,6 +434,7 @@ private struct PreferencesDocument: Codable {
     self.profileHttpsOnlyMode = profileHttpsOnlyMode
     self.developerSimulations = developerSimulations
     self.miniLinkRoutes = miniLinkRoutes
+    self.webKit = webKit
   }
 
   init(from decoder: Decoder) throws {
@@ -441,6 +454,8 @@ private struct PreferencesDocument: Codable {
         [UUID: [String: DeveloperSimulation]].self, forKey: .developerSimulations) ?? [:]
     miniLinkRoutes =
       try values.decodeIfPresent([String: UUID].self, forKey: .miniLinkRoutes) ?? [:]
+    webKit =
+      try values.decodeIfPresent(WebKitPreferences.self, forKey: .webKit) ?? WebKitPreferences()
     autoPictureInPictureOffSites =
       try values.decodeIfPresent([UUID: [String]].self, forKey: .autoPictureInPictureOffSites)
       ?? [:]

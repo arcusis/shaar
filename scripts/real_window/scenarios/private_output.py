@@ -12,11 +12,10 @@ from __future__ import annotations
 from collections.abc import Callable
 import contextlib
 from pathlib import Path
-import shutil
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, wait_until
+from desktop import center, remove, wait_until
 from evidence import Evidence
 from scenarios.printing import SHEETS, panel_is_open
 from scenarios.private_settings import PAGE, close_private_window, open_private_page, window_texts
@@ -229,7 +228,7 @@ def cancelling(case: Case) -> None:
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    shutil.rmtree(FOLDER, ignore_errors=True)
+    remove(FOLDER)
     FOLDER.mkdir()
     cases = {
         "printing from a private window": printing,

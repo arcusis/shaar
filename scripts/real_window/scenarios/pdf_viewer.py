@@ -10,7 +10,7 @@ from pathlib import Path
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, near_colour, wait_until
+from desktop import center, near_colour, remove, wait_until
 from evidence import Evidence
 from site_server import PAGES
 from steps import (Case, app_nodes, clear_system_prompt, has_lines, print_panel, print_to_pdf, run_cases,
@@ -188,7 +188,7 @@ def printing(case: Case) -> None:
 
 def download(case: Case) -> None:
     target = Path.home() / "Downloads" / DOCUMENT
-    target.unlink(missing_ok=True)
+    remove(target)
     open_document(case)
     case.browser.click_control("Download")
     time.sleep(2)

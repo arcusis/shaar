@@ -135,6 +135,8 @@ final class NativeBrowserHost:
   /// Save offers that browser and mini windows show; follows the Settings switch.
   private let savePromptKinds: SavePromptKindsProvider
   let preferences: BrowserPreferencesStore
+  /// Tests put stores here that leave nothing on disk.
+  var webKitStores: () -> WebKitStores = { WebKitStores() }
   private let downloadDirectoryApplier: ProfileDownloadDirectoryApplier?
   let sharedExtensions: SharedExtensionSettingsModel?
   private(set) var settingsController: BrowserSettingsController?
@@ -259,7 +261,13 @@ final class NativeBrowserHost:
   /// The window that browser commands act on: the key window, or the browser window behind a key
   /// picture-in-picture window or a page's own fullscreen window.
   private var commandWindow: NSWindow? {
-    guard let window = floatingPages.commandWindow(for: keyWindow()) else { return nil }
+    let key = keyWindow()
+    if let context = contexts.values.first(where: {
+      $0.engine.webKitTabs.fullscreenPage(withKeyboardIn: key, of: $0.window) != nil
+    }) {
+      return context.window
+    }
+    guard let window = floatingPages.commandWindow(for: key) else { return nil }
     let owner =
       contexts.values.first { $0.htmlFullscreen.pageWindow === window }?.window
       ?? miniWindows.values.first { $0.htmlFullscreen.pageWindow === window }?.window
@@ -364,6 +372,27 @@ final class NativeBrowserHost:
       return false
     }
     return store.copyURL(url, to: pasteboard)
+  }
+
+  private func removeWebKitStore(ofDeletedProfile profileID: UUID) {
+    preferences.updateWebKit { $0.storesToRemove.insert(profileID) }
+    removeWebKitStoresLeftBehind(after: .zero)
+  }
+
+  /// WebKit lets go of a store a moment after its last page. What cannot be removed now is tried
+  /// again after the next start.
+  private func removeWebKitStoresLeftBehind(after delay: Duration) {
+    guard !preferences.webKit.storesToRemove.isEmpty else { return }
+    Task(priority: .utility) { [weak self] in
+      try? await Task.sleep(for: delay)
+      for _ in 0..<20 {
+        guard let self, !self.preferences.webKit.storesToRemove.isEmpty else { return }
+        await WebKitProfileData().removeDeletedStores(noting: self.preferences) { id in
+          self.workspace.workspace.catalog.profiles.contains { $0.id == id }
+        }
+        try? await Task.sleep(for: .milliseconds(250))
+      }
+    }
   }
 
   static func routeBack(tabID: UUID?, canGoBack: Bool, goBack: (String) -> Void) -> Bool {
@@ -491,7 +520,11 @@ final class NativeBrowserHost:
         for context in Array(self.contexts.values) {
           context.engine.finishProfileDeletion(profileID, deleted: deleted)
         }
+        if deleted { self.removeWebKitStore(ofDeletedProfile: profileID) }
       })
+    settingsController?.setClearHistoryHandler { [weak self] in
+      self?.events.historyClearing(profileID: $0)
+    }
     settingsController?.setOpenSpaceHandler { [weak self] in self?.openSpaceFromSettings($0) }
     settingsController?.setAccountHandlers(
       connect: { [weak self] profile, option in
@@ -509,6 +542,7 @@ final class NativeBrowserHost:
       if presentation == .visible { AgentControl.shared.start(in: self) }
     #endif
     installMenus()
+    removeWebKitStoresLeftBehind(after: .seconds(20))
     if presentation == .visible {
       floatingPages.start()
       locationQuestion.start()
@@ -791,15 +825,16 @@ final class NativeBrowserHost:
       return Self.pasteAndGoDestination(for: store) != nil
     case .print:
       return Self.printCommandIsAvailable(
-        hasSelectedPage: store.session.selectedPage != nil,
+        hasSelectedPage: context.engine.selectedPageIsChromium,
         commandIsOpen: store.commandIsOpen,
         hasNativePrint: (context.engine.runtime as? ARCShaarRuntime)?.supportsNativePrint() == true
       )
     case .savePage:
-      return SavePageCommand.isAvailable(
-        pageURL: store.session.selectedPage?.tab.url, commandIsOpen: store.commandIsOpen,
-        engineSupportsSavePage: (context.engine.runtime as? ARCShaarRuntime)?.supportsSavePage()
-          == true)
+      return context.engine.selectedPageIsChromium
+        && SavePageCommand.isAvailable(
+          pageURL: store.session.selectedPage?.tab.url, commandIsOpen: store.commandIsOpen,
+          engineSupportsSavePage: (context.engine.runtime as? ARCShaarRuntime)?.supportsSavePage()
+            == true)
     case .addFavorite:
       return afterLauncher ? store.currentPageAllowsFavorite : store.canFavoriteCurrentPage
     default: return true
@@ -825,7 +860,12 @@ final class NativeBrowserHost:
     }
     if performAppCommand(command) { return }
     bringFloatingOwnerForward()
-    if let context = activeContext, leavePageFullscreen(for: command, in: context) { return }
+    if let context = activeContext,
+      leavePageFullscreen(for: command, in: context)
+        || leaveWebKitFullscreen(for: command, in: context)
+    {
+      return
+    }
     if let exit = activeMiniWindow?.fullscreenExit(for: command) { return exit() }
     if privateHost?.hasActiveWindow == true {
       privateHost?.perform(command)
@@ -874,6 +914,31 @@ final class NativeBrowserHost:
     }
     context.store.exitHTMLFullscreen()
     fullscreen.whenPageIsBack { [weak self] in self?.perform(command) }
+    return true
+  }
+
+  /// The same for a page that WebKit shows in a window of its own. Close Tab closes that page, also
+  /// when another tab came to the front behind it.
+  private func leaveWebKitFullscreen(
+    for command: BrowserMenuCommand, in context: NativeBrowserContext
+  ) -> Bool {
+    let tabs = context.engine.webKitTabs
+    // A second press belongs to the tab that is still closing, not to the next one.
+    if command == .closeTab, tabs.isLeavingFullscreen { return true }
+    guard let page = tabs.fullscreenPage(withKeyboardIn: keyWindow(), of: context.window),
+      command == .fullScreen || !Self.fullscreenPageCommands.contains(command)
+    else { return false }
+    if command == .closeTab {
+      context.store.closeTab(page.tabID)
+      return true
+    }
+    page.leaveFullscreen { [weak self, weak context, weak page] in
+      // WebKit gives the keyboard back only after it has said that fullscreen ended.
+      context?.window.makeKeyAndOrderFront(nil)
+      // A page that is still there after the limit would only start this again.
+      guard command != .fullScreen, page?.view.isInFullscreen != true else { return }
+      self?.perform(command)
+    }
     return true
   }
 
@@ -1124,12 +1189,12 @@ final class NativeBrowserHost:
       let id = store.session.selectedPage?.tab.id
       _ = Self.routeBack(
         tabID: id, canGoBack: id.flatMap { context.engine.pages[$0]?.canGoBack } == true
-      ) { context.engine.runtime.goBack(inTabID: $0) }
+      ) { _ in if let id { context.engine.goBack(id) } }
     case .forward:
       let id = store.session.selectedPage?.tab.id
       _ = Self.routeForward(
         tabID: id, canGoForward: id.flatMap { context.engine.pages[$0]?.canGoForward } == true
-      ) { context.engine.runtime.goForward(inTabID: $0) }
+      ) { _ in if let id { context.engine.goForward(id) } }
     case .addFavorite: _ = store.addCurrentPageAsFavorite()
     case .closeWindow: requestCloseWindow(context)
     case .reopenClosed: store.reopenLastClosedTab()
@@ -1761,7 +1826,8 @@ final class NativeBrowserHost:
       events: events, windowID: nativeID, store: store,
       presentsNativePanels: presentation == .visible,
       lazyPinnedTabs: true, savePromptKinds: savePromptKinds,
-      downloadDirectoryApplier: downloadDirectoryApplier)
+      downloadDirectoryApplier: downloadDirectoryApplier,
+      webKitTabs: WebKitTabs(isEnabled: true, stores: webKitStores()))
     let hosting = NSHostingView(rootView: BrowserWindow(store: store))
     window.title = ProductIdentity.name
     window.titleVisibility = .hidden
@@ -1906,7 +1972,7 @@ final class NativeBrowserHost:
   private func closeEmptyAuthoredPopup(windowID: String) {
     guard authoredPopupWindows.contains(windowID),
       let context = contexts.values.first(where: { $0.nativeID == windowID }),
-      context.engine.liveTabs.isEmpty
+      !context.engine.hasOpenPage
     else { return }
     authoredPopupWindows.remove(windowID)
     requestCloseWindow(context)
@@ -2444,6 +2510,22 @@ final class NativeBrowserHost:
     shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
       self?.routeShortcut(event) == true ? nil : event
     }
+    Self.keyHost = self
+    Self.handleKeysBeforeAppKit
+  }
+
+  /// The host that gets the keys. The method of the application's class is replaced only once.
+  /// `classForCoder` is that class also while something observes the application.
+  private static weak var keyHost: NativeBrowserHost?
+  private static let handleKeysBeforeAppKit: Void = ARCHandleKeysBeforeAppKit(NSApp.classForCoder) {
+    keyHost?.routeFullscreenShortcut($0) == true
+  }
+
+  /// While WebKit's window goes into fullscreen, AppKit drops most keys before it asks the monitor.
+  /// The tab switcher also needs the release of Control, which could be dropped as well.
+  func routeFullscreenShortcut(_ event: NSEvent) -> Bool {
+    contexts.values.contains { $0.engine.webKitTabs.hasFullscreenPage }
+      && !ControlTabRouting.matches(event) && routeShortcut(event)
   }
 
   /// Runs the shortcut and returns true when Shaar handles it.

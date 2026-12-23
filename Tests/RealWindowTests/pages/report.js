@@ -22,6 +22,15 @@ function box(element) {
   }
   // Without capture only those of the window itself arrive, not those of the elements in it.
   for (const type of ['blur', 'focus']) addEventListener(type, count);
+
+  // Only Chromium has userAgentData. The user agent must agree, or the page counts for neither engine.
+  const engines = [navigator.userAgentData, navigator.userAgent.includes('Chrome/')]
+    .map(chromium => chromium ? 'chromium' : 'webkit');
+  report.engine = engines[0] === engines[1] ? engines[0] : `unclear: ${navigator.userAgent}`;
+
+  // Gives a page its own colour, so that a picture of the screen can tell it from others.
+  const colour = new URLSearchParams(location.search).get('colour');
+  if (colour) document.body.style.background = `#${colour}`;
 }
 
 function pageState(includeBoxes = true) {
@@ -36,11 +45,14 @@ function pageState(includeBoxes = true) {
     focus: document.activeElement && (document.activeElement.id || document.activeElement.localName),
     hidden: document.hidden, userActive: navigator.userActivation.isActive,
     counted: { ...report.counted },
+    engine: report.engine, background: document.body && getComputedStyle(document.body).backgroundColor,
     video: video && {
       paused: video.paused, muted: video.muted, volume: video.volume, time: video.currentTime,
       duration: video.duration, seeking: video.seeking, readyState: video.readyState,
       error: video.error && video.error.message,
-      frames: video.webkitDecodedFrameCount, audioBytes: video.webkitAudioDecodedByteCount,
+      width: video.videoWidth, height: video.videoHeight,
+      frames: video.webkitDecodedFrameCount ?? video.getVideoPlaybackQuality?.().totalVideoFrames,
+      audioBytes: video.webkitAudioDecodedByteCount,
     },
   };
   if (includeBoxes) {
@@ -69,7 +81,8 @@ addEventListener('unhandledrejection', event => report('error', { message: Strin
 document.addEventListener('visibilitychange', () => report('visibilitychange'));
 document.addEventListener('fullscreenchange', () => report('fullscreenchange'));
 document.addEventListener('fullscreenerror', () => report('fullscreenerror'));
-for (const type of ['enterpictureinpicture', 'leavepictureinpicture', 'playing', 'pause', 'seeking', 'seeked', 'waiting']) {
+for (const type of ['enterpictureinpicture', 'leavepictureinpicture', 'play', 'playing', 'pause', 'seeking', 'seeked',
+  'waiting']) {
   document.addEventListener(type, () => report(type), true);
 }
 addEventListener('load', () => report('load'));

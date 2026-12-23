@@ -30,7 +30,7 @@ import time
 from urllib.request import urlopen
 
 from browser import TOOLTIP_LAYER, Browser, BrowserError
-from desktop import center, overlap, same_frame, wait_until
+from desktop import center, overlap, remove, require_hosted_runner, same_frame, wait_until
 from evidence import Evidence
 from install_build import install, require_digest
 from scenarios.session import (Steps, choose_menu, close_settings, find, is_alive, kill, nodes, open_settings,
@@ -79,6 +79,7 @@ def stop(browser: Browser) -> None:
 @contextlib.contextmanager
 def replaced_app(browser: Browser) -> Iterator[None]:
     """Puts the build under test back afterwards, whatever an update left in its place."""
+    require_hosted_runner()
     stored = browser.app.with_name("Shaar build under test")
     stop(browser)
     browser.app.rename(stored)
@@ -91,7 +92,7 @@ def replaced_app(browser: Browser) -> Iterator[None]:
             with contextlib.suppress(Exception):
                 browser.stop()
         if stored.exists():
-            subprocess.run(["rm", "-rf", browser.app], check=True)
+            remove(browser.app)
             stored.rename(browser.app)
             browser.info = read_info(browser)
 
@@ -128,6 +129,7 @@ class Feed:
 
 def forget_keychain_item() -> None:
     """macOS asks for the keychain password when an app with another signature made the item."""
+    require_hosted_runner()
     for service in KEYCHAIN_SERVICES:
         subprocess.run(["security", "delete-generic-password", "-s", service], capture_output=True)
 
@@ -138,6 +140,7 @@ def use_feed(browser: Browser, feed: Feed) -> None:
 
 
 def clear_feed(browser: Browser) -> None:
+    require_hosted_runner()
     subprocess.run(["defaults", "delete", browser.info["CFBundleIdentifier"], "SUFeedURL"], capture_output=True)
 
 

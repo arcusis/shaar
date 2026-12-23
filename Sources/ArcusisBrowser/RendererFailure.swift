@@ -16,7 +16,18 @@ struct RendererFailure: Identifiable, Equatable {
   var reloading = false
   var loadingStarted = false
 
+  private var neverLoaded: Bool { status == WebKitPageFailure.loadFailed.rawValue }
+
+  var title: String {
+    neverLoaded
+      ? PanelsL10n.string("This page could not be opened")
+      : PanelsL10n.string("This page stopped working")
+  }
+
   var message: String {
+    if neverLoaded {
+      return PanelsL10n.string("Check the address and your internet connection, then try again.")
+    }
     if status == "oom" || status == "evicted" {
       return PanelsL10n.string("This page ran out of memory. Reload it, or switch to another tab.")
     }

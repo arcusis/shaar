@@ -82,13 +82,17 @@ public struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
   public var title: String
   public var isPinned: Bool
   public var keepAlive: Bool
+  /// The user muted this tab, and its page is in WebKit. It stays silent after a restart. Where
+  /// WebKit cannot mute a page, sound waits for a press on play instead.
+  public var soundNeedsPress: Bool
   public var folderID: UUID?
   /// Security-scoped bookmark for a `file:` tab, so access survives relaunch in the App Sandbox.
   public var fileBookmark: Data?
 
   public init(
     id: UUID = UUID(), url: URL, title: String? = nil, isPinned: Bool = false,
-    folderID: UUID? = nil, keepAlive: Bool = false, fileBookmark: Data? = nil
+    folderID: UUID? = nil, keepAlive: Bool = false, fileBookmark: Data? = nil,
+    soundNeedsPress: Bool = false
   ) {
     self.id = id
     self.url = url
@@ -99,6 +103,7 @@ public struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
     }
     self.isPinned = isPinned
     self.keepAlive = keepAlive
+    self.soundNeedsPress = soundNeedsPress
     self.folderID = folderID
     self.fileBookmark = NavigationInput.isLocalFileURL(url) ? fileBookmark : nil
   }
@@ -110,7 +115,7 @@ public struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case id, url, title, isPinned, folderID, keepAlive, fileBookmark
+    case id, url, title, isPinned, folderID, keepAlive, fileBookmark, soundNeedsPress
   }
 
   public init(from decoder: Decoder) throws {
@@ -121,6 +126,7 @@ public struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
     isPinned = try values.decode(Bool.self, forKey: .isPinned)
     folderID = try values.decodeIfPresent(UUID.self, forKey: .folderID)
     keepAlive = try values.decodeIfPresent(Bool.self, forKey: .keepAlive) ?? false
+    soundNeedsPress = try values.decodeIfPresent(Bool.self, forKey: .soundNeedsPress) ?? false
     let bookmark = try values.decodeIfPresent(Data.self, forKey: .fileBookmark)
     fileBookmark = NavigationInput.isLocalFileURL(url) ? bookmark : nil
   }
@@ -133,6 +139,7 @@ public struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
     try values.encode(isPinned, forKey: .isPinned)
     try values.encodeIfPresent(folderID, forKey: .folderID)
     if keepAlive { try values.encode(true, forKey: .keepAlive) }
+    if soundNeedsPress { try values.encode(true, forKey: .soundNeedsPress) }
     try values.encodeIfPresent(fileBookmark, forKey: .fileBookmark)
   }
 }
@@ -750,7 +757,7 @@ public struct BrowserSession: Codable, Equatable, Sendable {
     let movedTab = BrowserTab(
       id: tab.id, url: tab.url, title: tab.title,
       isPinned: isPinned, folderID: folderID, keepAlive: tab.keepAlive,
-      fileBookmark: tab.fileBookmark)
+      fileBookmark: tab.fileBookmark, soundNeedsPress: tab.soundNeedsPress)
     if let targetID {
       guard let target = targetSpace.tabs.first(where: { $0.id == targetID }),
         target.isPinned == isPinned, target.folderID == folderID
@@ -891,6 +898,19 @@ public struct BrowserSession: Codable, Equatable, Sendable {
       spaces[space].tabs[tab].keepAlive != enabled
     else { return false }
     spaces[space].tabs[tab].keepAlive = enabled
+    return true
+  }
+
+  @discardableResult
+  public mutating func setSoundNeedsPress(_ needed: Bool, for tabID: UUID) -> Bool {
+    guard let page = page(forTabID: tabID), page.tab.soundNeedsPress != needed else { return false }
+    if let favorite = favoritePages.firstIndex(where: { $0.tab.id == tabID }) {
+      favoritePages[favorite].tab.soundNeedsPress = needed
+    }
+    for space in spaces.indices {
+      guard let tab = spaces[space].tabs.firstIndex(where: { $0.id == tabID }) else { continue }
+      spaces[space].tabs[tab].soundNeedsPress = needed
+    }
     return true
   }
 }

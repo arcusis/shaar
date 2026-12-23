@@ -291,6 +291,20 @@ struct WindowCloseQuestionTests {
     fixture.runtime.ask(refused.uuidString)
     #expect(await fixture.reaches { fixture.context.store.leaveQuestions.count == 1 })
   }
+
+  @Test func theProfileOfAPageIsDeletedWithoutAQuestion() async throws {
+    let fixture = try await Fixture(pages: 3)
+    defer { fixture.cleanUp() }
+    let front = fixture.front
+    fixture.runtime.asking = Set(fixture.tabs)
+    fixture.context.store.closeTab(front)
+    #expect(await fixture.reaches { fixture.question == front })
+    let profile = fixture.context.store.session.selectedSpace.profileID
+    await fixture.context.engine.prepareForProfileDeletion(profile)
+    #expect(fixture.question == nil)
+    #expect(!fixture.runtime.replies.contains(false))
+    #expect(Set(fixture.runtime.ended) == Set(fixture.tabs))
+  }
 }
 
 @MainActor
@@ -461,6 +475,7 @@ private final class AskingRuntime: ARCShaarRuntime, @unchecked Sendable {
     let question = UUID().uuidString
     questions[question] = tabID
     DispatchQueue.main.async { [self] in
+      guard tabWindows[tabID] != nil else { return }
       onJavaScriptDialogRequest?([
         "schemaVersion": 1, "id": question, "windowID": tabWindows[tabID] ?? "",
         "profileID": tabProfiles[tabID] ?? "", "tabID": tabID, "pageURL": "https://page.example/",

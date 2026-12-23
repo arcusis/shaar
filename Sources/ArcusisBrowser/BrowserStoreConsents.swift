@@ -135,6 +135,20 @@ extension BrowserStore {
     presentNextConsent()
   }
 
+  /// Answers Leave to every open question of this profile, also to those that wait unseen. The
+  /// user has already confirmed that everything of the profile goes.
+  func leavePages(ofProfile profileID: UUID) {
+    let questions = leaveQuestions.filter { $0.profileID == profileID }
+    let sheetIDs = Set(questions.map(\.sheetID))
+    consentRequests.removeAll { sheetIDs.contains($0.id) }
+    if let presented = presentedConsentID, sheetIDs.contains(presented) {
+      presentedConsentID = nil
+      sheet = nil
+    }
+    for question in questions { onJavaScriptDialogDecision?(question.id, true, nil) }
+    presentNextConsent()
+  }
+
   /// The user kept the page, or its question ended without an answer.
   func pageStays(_ id: UUID) {
     requestedTabCloses.remove(id)

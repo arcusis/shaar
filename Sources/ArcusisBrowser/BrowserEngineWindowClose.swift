@@ -108,6 +108,7 @@ extension BrowserEngine {
   private func endPages(_ pages: Set<UUID>) {
     windowClose.leaving.formUnion(pages)
     for id in pages { endPage(id) }
+    showQuestionsOfClosingPages()
     waitForPages()
   }
 
@@ -127,7 +128,7 @@ extension BrowserEngine {
       return
     }
     guard !isClosed, !runtime.isQuitting else { return }
-    let isAsking = store?.leaveQuestions.isEmpty == false
+    let isAsking = store?.leaveQuestions.isEmpty == false || agentIsAskedToLeave
     guard !isAsking, !windowClose.hasJustAsked else {
       windowClose.hasJustAsked = isAsking
       return waitForPages()

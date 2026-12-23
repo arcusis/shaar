@@ -157,13 +157,17 @@ def leaving_the_page(case: Case) -> None:
         cancel(case)
 
 
-def in_hebrew(case: Case) -> None:
+def start_in_hebrew(case: Case) -> None:
     """Starts the app in Hebrew, as its own language setting does after a restart."""
     quit_app(case)
     app = case.browser.info["CFBundleIdentifier"]
     subprocess.run(["defaults", "write", app, "BrowserLanguage.selection", "he"], check=True)
     subprocess.run(["defaults", "write", app, "AppleLanguages", "-array", "he"], check=True)
     case.browser.launch()
+
+
+def in_hebrew(case: Case) -> None:
+    start_in_hebrew(case)
     waits_behind_a_sheet(case, "he")
 
 

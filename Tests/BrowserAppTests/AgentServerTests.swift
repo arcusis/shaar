@@ -108,7 +108,8 @@
       let name = "AgentControlTests.\(UUID().uuidString)"
       let defaults = try #require(UserDefaults(suiteName: name))
       defer { defaults.removePersistentDomain(forName: name) }
-      let control = AgentControl(path: path, defaults: defaults)
+      let inUse = AgentTabUse()
+      let control = AgentControl(path: path, defaults: defaults, inUse: inUse)
       #expect(!control.isOn)
       control.start(AgentServiceTests.service())
       #expect(!control.isListening)
@@ -117,12 +118,14 @@
       #expect(control.isListening)
       let answer = await ShaarConnection(path: path).answer(AgentRequest(.status))
       #expect(answer.result?["app"] == "Shaar")
-      let other = AgentControl(path: path, defaults: defaults)
+      let other = AgentControl(path: path, defaults: defaults, inUse: AgentTabUse())
       other.start(AgentServiceTests.service())
       #expect(other.isOn && !other.isListening)
 
+      inUse.mark(UUID(), by: "Helper")
       control.end()
       #expect(!control.isListening)
+      #expect(inUse.names.isEmpty)
       #expect(
         await ShaarConnection(path: path).answer(AgentRequest(.status)).error?.code == .notRunning)
     }

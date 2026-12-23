@@ -257,6 +257,8 @@ final class BrowserStore {
   @ObservationIgnored var onDismissSessionRecovery: (() -> Void)?
 
   @ObservationIgnored private let sessionFile: SessionFile?
+  /// Nil in private windows and while the saved windows could not be read.
+  @ObservationIgnored var closedTabArchive: ClosedTabArchive?
   @ObservationIgnored var preferences = BrowserPreferencesStore()
   /// The Control-Tab panel of this window and the order its tabs were last used in.
   @ObservationIgnored let tabSwitcher = TabSwitcherController()
@@ -781,6 +783,9 @@ final class BrowserStore {
 
   func closeTab(_ id: UUID) {
     guard session.page(forTabID: id) != nil else { return }
+    #if !SHAAR_APPSTORE
+      engine?.showHiddenDialog(in: id)
+    #endif
     guard requestedTabCloses.insert(id).inserted else { return }
     if let onCloseTab {
       onCloseTab(id)
@@ -921,6 +926,7 @@ final class BrowserStore {
       return
     }
     session.closeTab(id)
+    archiveClosedTab(id)
     save()
   }
 
@@ -1141,29 +1147,12 @@ final class BrowserStore {
     dismissPageFind()
     engine?.extensionPanel = nil
     reloadCount += 1
-    let previous = rendererFailures[tab.id]
-    if var failure = previous {
-      failure.reloading = true
-      failure.loadingStarted = false
-      rendererFailures[tab.id] = failure
-    }
-    guard onReloadPage?(tab.id, session.selectedSpace.profileID, mode) == true else {
-      if rendererFailures[tab.id]?.id == previous?.id { rendererFailures[tab.id] = previous }
-      return false
-    }
-    return true
+    return reloadPage(tab.id, mode: mode)
   }
 
-  @discardableResult
-  func reloadTab(_ id: UUID, mode: PageReloadMode = .normal) -> Bool {
-    guard canReloadTab(id), let profileID = session.profileID(forTabID: id) else { return false }
-    if sleepingTabIDs.contains(id) {
-      engine?.wakeIfSleeping(id)
-      privatePage?.wakeIfSleeping(id)
-    }
-    if session.selectedPage?.tab.id == id {
-      return reloadCurrentPage(mode)
-    }
+  /// Asks the page to load again, whatever the window shows above it.
+  func reloadPage(_ id: UUID, mode: PageReloadMode) -> Bool {
+    guard let profileID = session.profileID(forTabID: id) else { return false }
     let previous = rendererFailures[id]
     if var failure = previous {
       failure.reloading = true
@@ -1175,6 +1164,19 @@ final class BrowserStore {
       return false
     }
     return true
+  }
+
+  @discardableResult
+  func reloadTab(_ id: UUID, mode: PageReloadMode = .normal) -> Bool {
+    guard canReloadTab(id) else { return false }
+    if sleepingTabIDs.contains(id) {
+      engine?.wakeIfSleeping(id)
+      privatePage?.wakeIfSleeping(id)
+    }
+    if session.selectedPage?.tab.id == id {
+      return reloadCurrentPage(mode)
+    }
+    return reloadPage(id, mode: mode)
   }
 
   @discardableResult
@@ -1328,6 +1330,14 @@ final class BrowserStore {
     else { return false }
     save()
     return true
+  }
+
+  /// Opens a tab in any space, and shows it only if it is selected.
+  func openTab(_ url: URL, in spaceID: UUID, isSelected: Bool) -> UUID? {
+    guard let tab = session.open(url, in: spaceID, foreground: isSelected) else { return nil }
+    if isSelected { session.selectTab(tab, in: spaceID) }
+    save()
+    return tab
   }
 
   func nativeTabOpened(_ tab: BrowserTab, profileID: UUID, openerID: UUID?, foreground: Bool)

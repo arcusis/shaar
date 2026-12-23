@@ -25,13 +25,14 @@ enum SidebarTabTitle {
   }
 
   static func accessibilityLabel(
-    title: String, address: String, isSleeping: Bool, isPinned: Bool = false,
+    title: String, address: String, isSleeping: Bool, isPinned: Bool = false, agent: String? = nil,
     language: BrowserLanguage = .currentLaunchLanguage
   ) -> String {
     var label = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? address : title
     let states = [
       isPinned ? BrowserLocalization.string("Pinned", table: "Shell", language: language) : nil,
       isSleeping ? BrowserLocalization.string("Sleeping", table: "Shell", language: language) : nil,
+      agent,
     ]
     for state in states.compactMap({ $0 }) {
       label = BrowserLocalization.format(
@@ -70,6 +71,8 @@ struct SidebarTabRow: View {
   let onHoverChanged: (Bool) -> Void
   @FocusState private var focusedControl: Control?
   @Environment(\.colorScheme) private var colorScheme
+
+  private var agent: String? { AgentTabSign.text(for: tabID) }
 
   private var showsClose: Bool {
     closeIsVisible || focusedControl != nil
@@ -127,6 +130,13 @@ struct SidebarTabRow: View {
             .accessibilityIdentifier("sidebar-tab-sleeping-\(tabID.uuidString)")
             .accessibilityLabel(ShellL10n.string("Sleeping"))
         }
+        if let agent {
+          Image(systemName: AgentTabSign.symbol)
+            .font(.system(size: 11))
+            .foregroundStyle(.tint)
+            .help(agent)
+            .accessibilityIdentifier("sidebar-tab-agent-\(tabID.uuidString)")
+        }
         Spacer(minLength: 0)
       }
       .contentShape(Rectangle())
@@ -136,7 +146,7 @@ struct SidebarTabRow: View {
     .focused($focusedControl, equals: .select)
     .accessibilityLabel(
       SidebarTabTitle.accessibilityLabel(
-        title: title, address: address, isSleeping: isSleeping, isPinned: isPinned)
+        title: title, address: address, isSleeping: isSleeping, isPinned: isPinned, agent: agent)
     )
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .accessibilityAction(named: ShellL10n.text("Close tab"), onClose)

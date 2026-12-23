@@ -18,14 +18,19 @@ final class BrowserWorkspaceStore {
   @ObservationIgnored private var maySave = true
   @ObservationIgnored private let snapshotScheduler = SnapshotSaveScheduler()
   @ObservationIgnored private let faviconCache: FaviconCache?
+  @ObservationIgnored private let closedTabArchive: ClosedTabArchive?
+  /// The window that Reopen Last Closed Window brings back.
+  @ObservationIgnored private(set) var lastClosedWindow: WorkspaceWindow?
   @ObservationIgnored var onRestoreSessionBackup: ((WorkspaceFile.SessionBackup) -> Void)?
 
   init(
     file: WorkspaceFile? = nil, initialSession: BrowserSession = .fresh(),
-    faviconCache: FaviconCache? = nil
+    faviconCache: FaviconCache? = nil, closedTabArchive: ClosedTabArchive? = nil
   ) throws {
     self.file = file
     self.faviconCache = faviconCache
+    self.closedTabArchive = closedTabArchive
+    lastClosedWindow = file?.loadLastClosedWindow()
     workspace = try BrowserWorkspace(session: initialSession)
     var isNew = true
     do {
@@ -69,6 +74,7 @@ final class BrowserWorkspaceStore {
     guard let window = updated.window(id) else { throw WorkspaceError.unknownWindow }
     workspace = updated
     attach(window)
+    if maySave { closedTabArchive?.remove(window.tabsOfItsOwn.map(\.id)) }
     saveAndBroadcast()
     return id
   }
@@ -91,13 +97,17 @@ final class BrowserWorkspaceStore {
     file?.markCleanShutdown()
   }
 
-  func saveLastClosedWindow(_ window: WorkspaceWindow?) {
-    guard maySave else { return }
-    file?.saveLastClosedWindow(window)
+  /// Keeps a closed window for Reopen Last Closed Window, and its tabs among the closed tabs,
+  /// because the next closed window takes its place.
+  func recordClosedWindow(_ window: WorkspaceWindow) {
+    if maySave { closedTabArchive?.record(window.tabsOfItsOwn) }
+    saveLastClosedWindow(window)
   }
 
-  func loadLastClosedWindow() -> WorkspaceWindow? {
-    file?.loadLastClosedWindow()
+  func saveLastClosedWindow(_ window: WorkspaceWindow?) {
+    lastClosedWindow = window
+    guard maySave else { return }
+    file?.saveLastClosedWindow(window)
   }
 
   func latestRecoverableBackup() -> WorkspaceFile.SessionBackup? {
@@ -203,6 +213,18 @@ final class BrowserWorkspaceStore {
 
   func deleteProfile(_ id: UUID, movingSpacesTo destinationID: UUID?) throws {
     try workspace.deleteProfile(id, movingSpacesTo: destinationID)
+    if maySave { closedTabArchive?.forget(profileID: id) }
+    saveAndBroadcast()
+  }
+
+  /// Forgets the closed tabs of a profile: in the archive, in Recently Closed of each window, and
+  /// in the window that was closed last.
+  func clearClosedTabs(ofProfile profileID: UUID) async throws {
+    if maySave { try await closedTabArchive?.remove(profileID: profileID) }
+    workspace.clearClosedTabs(ofProfile: profileID)
+    if let lastClosedWindow {
+      saveLastClosedWindow(lastClosedWindow.forgettingTabs(ofProfile: profileID))
+    }
     saveAndBroadcast()
   }
 
@@ -248,6 +270,7 @@ final class BrowserWorkspaceStore {
       return self.changed(window.id, session: session, deferred: deferred)
     }
     stores[window.id]?.faviconCache = faviconCache
+    if maySave { stores[window.id]?.closedTabArchive = closedTabArchive }
     stores[window.id]?.sessionRecoveryBackup = recoverableSessionBackup
     stores[window.id]?.onRestoreSessionBackup = { [weak self] backup in
       self?.onRestoreSessionBackup?(backup)

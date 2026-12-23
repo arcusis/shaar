@@ -126,7 +126,9 @@ extension BrowserEngine {
       hasDeveloperTools: {
         self.runtime.devToolsView(forTabID: $0.uuidString) != nil
       },
-      hasAgentConnection: { self.developerModels[$0]?.agentBridge.isConnected == true },
+      hasAgentConnection: {
+        self.isUsedByAgent($0) || self.developerModels[$0]?.agentBridge.isConnected == true
+      },
       profileIsDownloading: { id in
         guard let profileID = profileByTabID[id] else { return false }
         if let cached = downloadingByProfile[profileID] { return cached }

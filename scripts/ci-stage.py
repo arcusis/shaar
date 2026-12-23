@@ -362,7 +362,9 @@ def compare_coverage(checks: Commands) -> None:
             or candidate_metadata["toolchain"] != baseline_metadata.get("toolchain")):
         raise ValueError("Coverage baseline and candidate toolchains differ")
     revision = os.environ.get("GITHUB_SHA")
-    if not revision or candidate_metadata.get("revision") != revision or baseline_metadata.get("revision") != revision:
+    # The baseline was built in this run, or it comes from the run that tested the base commit.
+    if (not revision or candidate_metadata.get("revision") != revision
+            or baseline_metadata.get("revision") not in (revision, os.environ.get("CI_BASE_SHA"))):
         raise ValueError("Coverage reports came from different CI revisions")
     checks.run("coverage-no-regression", [sys.executable, "scripts/check-coverage.py",
                "--base", str(baseline / "coverage.json"),

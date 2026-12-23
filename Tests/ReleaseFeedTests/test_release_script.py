@@ -322,7 +322,7 @@ class ReleaseScriptOptionTests(unittest.TestCase):
             self.assertEqual([line for line in preview_lines if str(cli) in line], [preview_cli_line])
             info_plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.arcusis.browser"}))
 
-            # Bundles without Contents/MacOS/shaar (such as the verification harness) skip CLI signing.
+            # Bundles without Contents/MacOS/shaar skip CLI signing.
             cli.unlink()
             log.unlink()
             without_cli = subprocess.run(
@@ -358,6 +358,22 @@ class ReleaseScriptOptionTests(unittest.TestCase):
             adhoc_cli_matches = [line for line in adhoc_lines if str(cli) in line]
             self.assertEqual(adhoc_cli_matches, [adhoc_cli_line])
             self.assertNotIn("--entitlements", adhoc_cli_matches[0])
+
+            # The isolation proof signs the verification app ad hoc. A Developer ID never signs it.
+            info_plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.arcusis.browser.verification"}))
+            for signing, accepted in ((adhoc_script, True), (script, False)):
+                log.unlink()
+                proof = subprocess.run(
+                    ["bash", "-c", signing, "sign-nested-proof", str(entitlements_dir), str(upstream), str(app)],
+                    cwd=REPO,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                )
+                with self.subTest(verification_accepted=accepted):
+                    self.assertEqual(proof.returncode == 0, accepted, proof.stderr)
+                    signed = f"--identifier com.arcusis.browser.verification.cli {cli}" in log.read_text()
+                    self.assertEqual(signed, accepted)
 
             # Disallowed CFBundleIdentifier or symlinked Info.plist must be rejected before CLI signing.
             info_plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.evil.browser"}))
@@ -565,6 +581,10 @@ class ReleaseScriptOptionTests(unittest.TestCase):
 
             self.assertEqual(invoke("-").returncode, 0)
             self.assertEqual(invoke("F9Z784RA6D", app_id="com.arcusis.browser.engine-preview").returncode, 0)
+            # The verification app carries the tool too. It never ships, so only its ad hoc signature counts.
+            proof = invoke("-", app_id="com.arcusis.browser.verification")
+            self.assertEqual(proof.returncode, 0, proof.stderr)
+            self.assertNotEqual(invoke("F9Z784RA6D", app_id="com.arcusis.browser.verification").returncode, 0)
 
             missing_timestamp = invoke("F9Z784RA6D", timestamp="")
             self.assertNotEqual(missing_timestamp.returncode, 0)

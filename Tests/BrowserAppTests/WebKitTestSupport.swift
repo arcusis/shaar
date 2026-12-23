@@ -252,10 +252,10 @@ final class LoopbackFileServer: Sendable {
 
 extension WebKitTabFixture {
   /// Clicks a link in the page with real mouse events, because WebKit reports the modifier keys and
-  /// the button of no others. The window of the page never comes on the screen.
+  /// the button of no others. The script can change the link first. The window of the page never comes on the screen.
   func click(
     linkTo address: URL, in page: WebKitPage, with flags: NSEvent.ModifierFlags = [],
-    middle: Bool = false
+    middle: Bool = false, after script: String = ""
   ) async throws {
     let link = "<a href='\(address.absoluteString)' style='position:fixed;inset:0'>Link</a>"
     let frame = NSRect(x: 0, y: 0, width: 400, height: 300)
@@ -266,7 +266,7 @@ extension WebKitTabFixture {
     try await show("<title>Links</title>\(link)", at: "https://player.example/links", in: page)
     // The page has to be laid out before it can find the link under the pointer.
     _ = try await page.view.callAsyncJavaScript(
-      "await new Promise(done => setTimeout(done, 100)); return document.body.offsetHeight",
+      "\(script); await new Promise(done => setTimeout(done, 100)); return document.body.offsetHeight",
       contentWorld: .page)
     let point = NSPoint(x: 200, y: 150)
     if middle {

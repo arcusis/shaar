@@ -897,7 +897,7 @@ final class BrowserEngine: PageKeyboard {
       if self.tabsAwaitingProfileReassignment.remove(id) != nil {
         self.pages[id] = nil
         self.cancelDevelopmentProbe(tabID: id)
-        DispatchQueue.main.async { [weak self] in self?.reconcile() }
+        self.reopenSoon(id)
         return
       }
       if self.refusedEngineTabs.remove(id) != nil {
@@ -1106,9 +1106,10 @@ final class BrowserEngine: PageKeyboard {
   /// Drop documents before their saved tabs acquire a different engine profile.
   func discardReassignedTabs(_ ids: Set<UUID>) {
     for id in ids {
-      webKitTabs.close(id)
+      let wasInWebKit = webKitTabs.close(id)
       dismissOffer(for: id)
       tabEngines[id] = nil
+      if wasInWebKit { reopenSoon(id) }
       if lastActivatedTabID == id { lastActivatedTabID = nil }
       clearTabNotice(for: id)
       failedTabs.remove(id)

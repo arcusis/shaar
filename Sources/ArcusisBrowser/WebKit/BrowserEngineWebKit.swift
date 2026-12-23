@@ -11,9 +11,10 @@ extension BrowserEngine {
   /// Pages this window can show, in either engine.
   var shownTabs: Set<UUID> { liveTabs.union(webKitTabs.ids) }
 
-  /// Whether a tab of the window has a page, or gets one in the other engine in a moment.
+  /// Whether a tab of the window has a page, or gets a new one in a moment.
   var hasOpenPage: Bool {
     !shownTabs.isEmpty || tabEngines.values.contains { $0.isReopening }
+      || tabsRestartingRenderer.contains { store?.session.page(forTabID: $0) != nil }
   }
 
   func engineView(of tabID: UUID) -> NSView? {

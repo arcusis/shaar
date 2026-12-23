@@ -15,8 +15,18 @@ extension WebKitPage: WKNavigationDelegate {
   }
 
   func webView(
-    _ webView: WKWebView, decidePolicyFor action: WKNavigationAction
-  ) async -> WKNavigationActionPolicy {
+    _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+    preferences: WKWebpagePreferences
+  ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+    // Where only secure connections are allowed, WebKit shows an empty page for data that the page
+    // made itself. It never comes over the network.
+    if action.request.url?.scheme?.lowercased() == "blob" {
+      preferences.preferredHTTPSNavigationPolicy = .keepAsRequested
+    }
+    return (policy(for: action), preferences)
+  }
+
+  private func policy(for action: WKNavigationAction) -> WKNavigationActionPolicy {
     if refusesStoppedLoad(action) { return .cancel }
     guard Self.opensInPage(action.request.url) else {
       let concernsUser =
@@ -25,7 +35,7 @@ extension WebKitPage: WKNavigationDelegate {
       return .cancel
     }
     if action.shouldPerformDownload { return .download }
-    if action.opensNewTab, let address = action.request.url {
+    if action.opensNewTab, let address = action.request.url, NavigationInput.isWebURL(address) {
       let inFront = action.modifierFlags.contains(.shift)
       delegate?.page(self, opensLink: address, inFront: inFront)
       return .cancel

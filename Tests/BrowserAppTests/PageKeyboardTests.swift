@@ -244,6 +244,51 @@ struct PageKeyboardTests {
     try await waitUntil("The empty window closes") { fixture.isAskedToClose(context) }
   }
 
+  @Test func aWindowThatAPageOpenedStaysWhileItsTabRestarts() async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    _ = try await fixture.browserWindow()
+    let context = try fixture.popup(userGesture: true).context
+    let tab = fixture.addTab(to: context, selected: true)
+    #expect(context.store.reloadCurrentPage(.newRenderer))
+    #expect(!fixture.isAskedToClose(context))
+    try await waitUntil("The page opens again") { context.engine.liveTabs.contains(tab) }
+    #expect(!fixture.isAskedToClose(context))
+  }
+
+  @Test(arguments: [false, true])
+  func aWindowThatAPageOpenedStaysWhileItsTabChangesTheProfile(inWebKit: Bool) async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    _ = try await fixture.browserWindow()
+    let context = try fixture.popup(userGesture: true).context
+    let (engine, store) = (context.engine, context.store)
+    let tab = fixture.addTab(to: context, selected: true)
+    let space = store.session.selectedSpace
+    let player = try #require(URL(string: "https://player.example/watch"))
+    let created = store.session.createProfile(name: "Work")
+    let profile = try #require(created)
+    if inWebKit {
+      for id in [space.profileID, profile] {
+        store.preferences.choosePageEngine(.webKit, forSite: "player.example", profileID: id)
+      }
+      #expect(engine.navigateCurrentPage(to: player))
+      try await waitUntil("The tab is in WebKit") { engine.webKitTabs.page(tab) != nil }
+    }
+
+    let assigned = store.session.setSpaceProfile(space.id, to: profile)
+    #expect(assigned)
+    engine.discardReassignedTabs([tab])
+    #expect(!fixture.isAskedToClose(context))
+    try await waitUntil("The page opens in the other profile") {
+      inWebKit
+        ? engine.webKitTabs.page(tab)?.profileID == profile
+        : engine.liveTabs.contains(tab)
+          && fixture.runtime.tabProfiles[tab.uuidString] == profile.uuidString
+    }
+    #expect(!fixture.isAskedToClose(context))
+  }
+
   /// Whether the state is reached. A busy Mac can need seconds, so the time only ends a failure.
   private func reaches(
     _ browser: (context: NativeBrowserContext, window: KeyboardWindow),
@@ -432,6 +477,7 @@ private final class KeyboardRuntime: ARCShaarRuntime, @unchecked Sendable {
     guard let window = tabWindows.removeValue(forKey: tabID) else { return }
     onTabClosed?(tabID, window)
   }
+  override func discardTabID(_ tabID: String) { closeTabID(tabID) }
   override func activateTabID(_ tabID: String) {}
 
   /// Chromium refuses while the window is not in use. Otherwise it goes through the outer view to

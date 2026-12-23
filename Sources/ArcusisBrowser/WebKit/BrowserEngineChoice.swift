@@ -26,7 +26,7 @@ struct TabEngineState {
   var move: Move?
   /// The question "Leave this page?" that Chromium asks before the move.
   var leaveDialogID: String?
-  /// The old page has closed, and the one in the other engine opens in a moment.
+  /// The old page has closed, and the next one opens in a moment, in another engine or profile.
   var isReopening = false
   /// The site whose offer to open in WebKit the user dismissed in this tab.
   var declinedSite: String?
@@ -143,12 +143,17 @@ extension BrowserEngine {
     }
     tabsRestartingRenderer.remove(id)
     store?.nativeTabChanged(id, url: move.address, title: "")
-    tabEngines[id]?.isReopening = true
+    reopenSoon(id)
+    return true
+  }
+
+  /// Opens the tab again after the callback about its closed page has ended.
+  func reopenSoon(_ id: UUID) {
+    tabEngines[id, default: .init()].isReopening = true
     Task { [weak self] in
       self?.reconcile()
       self?.tabEngines[id]?.isReopening = false
     }
-    return true
   }
 
   /// The user keeps the Chromium page or closes the tab.
@@ -236,7 +241,7 @@ extension BrowserEngine {
   /// Opens a link of a WebKit page in a tab of its own. Like a popup, the tab keeps the engine of
   /// its page, and so its sign-in.
   func openLinkInNewTab(_ address: URL, from page: WebKitPage, inFront: Bool) {
-    guard let store, NavigationInput.isWebURL(address) else { return }
+    guard let store else { return }
     let tab = BrowserTab(url: address)
     let engine = pageEngineRules(for: page.profileID)
       .engine(for: address, navigation: .byPage(in: .webKit))

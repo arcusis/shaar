@@ -493,6 +493,22 @@ struct WebKitTabsTests {
     #expect(fixture.engine.webKitTabs.ids == [fixture.tab.id])
   }
 
+  /// Only its page can open such an address, so the click opens it there.
+  @Test(arguments: [NSEvent.ModifierFlags.command, []], [true, false])
+  func aBlobLinkOpensInThePageItself(
+    flags: NSEvent.ModifierFlags, secureOnly: Bool
+  ) async throws {
+    let fixture = try WebKitTabFixture()
+    fixture.store.preferences.setHttpsOnlyMode(secureOnly, for: fixture.profileID)
+    let page = try await fixture.open()
+    let blob = "new Blob(['<title>Blob</title>'], { type: 'text/html' })"
+    try await fixture.click(
+      linkTo: page.address, in: page, with: flags,
+      after: "document.querySelector('a').href = URL.createObjectURL(\(blob))")
+    try await waitUntil("The page shows it") { page.view.url?.scheme == "blob" }
+    #expect(fixture.engine.webKitTabs.ids == [fixture.tab.id])
+  }
+
   @Test func aLinkToAnotherAppIsRefusedWithAMessage() async throws {
     let fixture = try WebKitTabFixture()
     let page = try await fixture.open()

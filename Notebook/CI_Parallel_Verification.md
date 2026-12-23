@@ -20,7 +20,7 @@ The first transferred-bundle run [41470642284](https://github.com/arcusis/shaar/
 
 Strict coverage compared 678/17142 verification lines with 678/17143. The inline readiness condition added one executable line without unit execution. The extracted readiness predicate and event-order regression cover that boundary; coverage thresholds/exclusions are unchanged. Localization inventory changes contain source-line references only.
 
-Visual/localization jobs consume no unit artifact and perform their own builds. Start after selection; coverage still waits for the unit coverage artifact. The final merge gate independently requires every selected non-Swift-security job.
+Visual and localization capture jobs consume no unit artifact. The visual shards share one debug build with the tests that read text (see [[CI_Pipeline]]), and the captures build for themselves. Both builds start after selection; coverage still waits for the unit coverage artifact. The final merge gate independently requires every selected non-Swift-security job.
 
 ## Verification and timings
 

@@ -45,6 +45,11 @@ def listed(text: str | None, names: Iterable[str]) -> str | None:
     return next((name for name in names if name == text), None)
 
 
+def in_page_order(events: list[dict]) -> list[dict]:
+    """Reports in the order the page made them; two requests can overtake each other on the way."""
+    return sorted(events, key=lambda item: item.get("at", 0))
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server: Site
@@ -143,16 +148,16 @@ class Site(ThreadingHTTPServer):
 
     def events(self, page: str, event: str | None = None, since: float = 0) -> list[dict]:
         with self.changed:
-            return [item for item in self.reports if item["page"] == page and item["received"] >= since
-                    and event in (None, item["event"])]
+            found = [item for item in self.reports if item["page"] == page and item["received"] >= since
+                     and event in (None, item["event"])]
+        return in_page_order(found)
 
     def wait(self, page: str, event: str, since: float = 0, timeout: float = 10) -> dict | None:
         """The first matching report, or None when it did not arrive in time."""
         deadline = time.monotonic() + timeout
         with self.changed:
             while True:
-                found = [item for item in self.reports if item["page"] == page and item["received"] >= since
-                         and item["event"] == event]
+                found = self.events(page, event, since)
                 remaining = deadline - time.monotonic()
                 if found or remaining <= 0:
                     return found[0] if found else None

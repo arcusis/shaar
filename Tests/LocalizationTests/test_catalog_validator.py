@@ -382,7 +382,7 @@ class CatalogValidatorTests(unittest.TestCase):
         )
         translation = settings["strings"]["Could not set this app as the default browser."][
             "localizations"]["he"]["stringUnit"]["value"]
-        self.assertEqual(translation, "לא ניתן להגדיר את האפליקציה כדפדפן ברירת המחדל.")
+        self.assertEqual(translation, "לא ניתן להגדיר את היישום כדפדפן ברירת המחדל.")
 
     def test_inspector_section_disclosure_uses_direction_aware_chevron(self):
         source = (ROOT / "Sources/ArcusisBrowser/InspectorPanelComponents.swift").read_text(
@@ -427,7 +427,7 @@ class CatalogValidatorTests(unittest.TestCase):
         )
         self.assertEqual(
             catalog["strings"][key]["localizations"]["he"]["stringUnit"]["value"],
-            "כלי הפיתוח לא החזירו תוצאה.",
+            "הכלים למפתחים לא החזירו תוצאה.",
         )
         source = (ROOT / "Sources/ArcusisBrowser/DeveloperPageModel.swift").read_text(
             encoding="utf-8"
@@ -843,7 +843,7 @@ class CatalogValidatorTests(unittest.TestCase):
     def test_inspector_details_backend_failures_use_hebrew_recovery_copy(self):
         key = "Inspector details could not be loaded. Try again."
         catalog = json.loads((ROOT / "Sources/BrowserCore/Resources/InspectorDetails.xcstrings").read_text(encoding="utf-8"))["strings"]
-        self.assertEqual(catalog[key]["localizations"]["he"]["stringUnit"]["value"], "לא ניתן לטעון את פרטי כלי הפיתוח. כדאי לנסות שוב.")
+        self.assertEqual(catalog[key]["localizations"]["he"]["stringUnit"]["value"], "לא ניתן לטעון את פרטי כלי הבדיקה. כדאי לנסות שוב.")
         source = (ROOT / "Sources/ArcusisBrowser/InspectorDetailsModel.swift").read_text(encoding="utf-8")
         self.assertEqual(source.count("Self.failureMessage(for: error)"), 3)
 

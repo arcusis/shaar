@@ -72,7 +72,7 @@ LONG_HELPER_SECONDS = 30
 # places and the reason.
 OWN_REMOVALS = {
     "probe_runner.py": 1,  # The shared function.
-    "ci-stage.py": 3,  # Build output, before anything starts.
+    "ci-stage.py": 4,  # Build output, before anything starts.
     "localization-fixture.py": 1,  # The compiler wrapper.
     "probe-sparkle-relaunch.py": 2,  # Ends the processes of its own copy first; the other is a self-test.
     "shipping_isolation.py": 1,  # Waits before it searches the folders.

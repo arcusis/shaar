@@ -111,7 +111,7 @@
     "Open File": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open File"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת קובץ"}}}},
     "Open File…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open File…"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת קובץ…"}}}},
     "Copy for agent": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy for agent"}},"he":{"stringUnit":{"state":"translated","value":"העתקה לסוכן"}}}},
-    "Open DevTools": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open DevTools"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת כלי הפיתוח"}}}},
+    "Open DevTools": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open DevTools"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת הכלים למפתחים"}}}},
     "Could not run this extension. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not run this extension. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן להפעיל את התוסף. כדאי לנסות שוב."}}}},
     "Live DOM tree is unavailable for this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Live DOM tree is unavailable for this tab"}},"he":{"stringUnit":{"state":"translated","value":"עץ ה-DOM החי אינו זמין ללשונית זו"}}}},
     "hidden": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"hidden"}},"he":{"stringUnit":{"state":"translated","value":"מוסתר"}}}},
@@ -221,7 +221,7 @@
     "Service Workers": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Service Workers"}},"he":{"stringUnit":{"state":"translated","value":"תהליכי שירות"}}}},
     "Clear site data…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Clear site data…"}},"he":{"stringUnit":{"state":"translated","value":"ניקוי נתוני האתר…"}}}},
     "Retry": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Retry"}},"he":{"stringUnit":{"state":"translated","value":"ניסיון חוזר"}}}},
-    "Use Chromium DevTools to inspect or edit individual cookies.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Use Chromium DevTools to inspect or edit individual cookies."}},"he":{"stringUnit":{"state":"translated","value":"אפשר להשתמש בכלי הפיתוח של Chromium כדי לבדוק או לערוך קובצי Cookie בודדים."}}}},
+    "Use Chromium DevTools to inspect or edit individual cookies.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Use Chromium DevTools to inspect or edit individual cookies."}},"he":{"stringUnit":{"state":"translated","value":"אפשר להשתמש בכלים למפתחים של Chromium כדי לבדוק או לערוך קובצי Cookie בודדים."}}}},
     "Load more": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Load more"}},"he":{"stringUnit":{"state":"translated","value":"טעינת פריטים נוספים"}}}},
     "Key": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Key"}},"he":{"stringUnit":{"state":"translated","value":"מפתח"}}}},
     "Save": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Save"}},"he":{"stringUnit":{"state":"translated","value":"שמירה"}}}},
@@ -1620,13 +1620,13 @@
     "Could not open developer tools in this private window. Try again.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Could not open developer tools in this private window. Try again." } },
-        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן לפתוח את כלי הפיתוח בחלון הפרטי. כדאי לנסות שוב." } }
+        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן לפתוח את הכלים למפתחים בחלון הפרטי. כדאי לנסות שוב." } }
       }
     },
     "Could not open developer tools. Try again.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Could not open developer tools. Try again." } },
-        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן לפתוח את כלי הפיתוח. כדאי לנסות שוב." } }
+        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן לפתוח את הכלים למפתחים. כדאי לנסות שוב." } }
       }
     },
     "Loading profile…": {
@@ -1769,6 +1769,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "העברה למרחב"
+          }
+        }
+      }
+    },
+    "Move left": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move left"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "העברה שמאלה"
+          }
+        }
+      }
+    },
+    "Move right": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move right"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "העברה ימינה"
           }
         }
       }
@@ -2985,6 +3017,38 @@
         }
       }
     },
+    "Select Tab": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select Tab"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בחירת הלשונית"
+          }
+        }
+      }
+    },
+    "Deselect Tab": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deselect Tab"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ביטול בחירת הלשונית"
+          }
+        }
+      }
+    },
     "Select All": {
       "localizations": {
         "en": {
@@ -3140,7 +3204,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "מרכז הבקרה של האתר"
+            "value": "בקרות האתר"
           }
         }
       }
@@ -3878,7 +3942,7 @@
     "This native window already has an application client.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "This native window already has an application client." } },
-        "he": { "stringUnit": { "state": "translated", "value": "לחלון המקורי הזה כבר משויך לקוח של האפליקציה." } }
+        "he": { "stringUnit": { "state": "translated", "value": "לחלון המקורי הזה כבר משויך לקוח של היישום." } }
       }
     },
     "%@ · %@ profile": {
@@ -3914,7 +3978,7 @@
     "Extension": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Extension" } },
-        "he": { "stringUnit": { "state": "translated", "value": "הרחבה" } }
+        "he": { "stringUnit": { "state": "translated", "value": "תוסף" } }
       }
     },
     "This page has no certificate to show.": {
@@ -3938,7 +4002,7 @@
     "Site controls are available for web pages only.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Site controls are available for web pages only." } },
-        "he": { "stringUnit": { "state": "translated", "value": "הגדרות האתר זמינות רק לדפי אינטרנט." } }
+        "he": { "stringUnit": { "state": "translated", "value": "בקרות האתר זמינות רק לדפי אינטרנט." } }
       }
     },
     "The site's address is not valid.": {
@@ -3971,7 +4035,7 @@
     "Continue with HTTP": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Continue with HTTP"}},"he":{"stringUnit":{"state":"translated","value":"המשך באמצעות HTTP"}}}},
     "HTTP does not encrypt your connection to %1$@. This warning covers addresses opened here. The engine cannot enforce HTTPS across page links and redirects.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"HTTP does not encrypt your connection to %1$@. This warning covers addresses opened here. The engine cannot enforce HTTPS across page links and redirects."}},"he":{"stringUnit":{"state":"translated","value":"HTTP לא מצפין את החיבור אל %1$@. האזהרה מתייחסת לכתובות שנפתחו כאן. המנוע לא יכול לאכוף HTTPS בקישורים ובהפניות בדפים."}}}},
     "this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"this site"}},"he":{"stringUnit":{"state":"translated","value":"האתר הזה"}}}},
-    "Private site controls": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Private site controls"}},"he":{"stringUnit":{"state":"translated","value":"מרכז הבקרה של האתר בגלישה פרטית"}}}},
+    "Private site controls": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Private site controls"}},"he":{"stringUnit":{"state":"translated","value":"בקרות האתר בגלישה פרטית"}}}},
     "Allow cookies for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow cookies for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור קובצי Cookie לאתר הזה"}}}},
     "Also allows site storage. Reload the page after changing this setting.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Also allows site storage. Reload the page after changing this setting."}},"he":{"stringUnit":{"state":"translated","value":"ההגדרה מאפשרת גם אחסון באתר. יש לטעון מחדש את הדף לאחר שינוי ההגדרה."}}}},
     "Private windows for this profile share this setting. Closing the window that allowed it blocks the site again. Turning it off blocks it in every private window; existing data is erased when the last private window closes.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Private windows for this profile share this setting. Closing the window that allowed it blocks the site again. Turning it off blocks it in every private window; existing data is erased when the last private window closes."}},"he":{"stringUnit":{"state":"translated","value":"חלונות פרטיים של הפרופיל הזה משתפים הגדרה זו. סגירת החלון שבו ההרשאה ניתנה תחסום שוב את האתר. כיבוי ההגדרה חוסם אותו בכל החלונות הפרטיים; הנתונים הקיימים נמחקים כשנסגר החלון הפרטי האחרון."}}}},

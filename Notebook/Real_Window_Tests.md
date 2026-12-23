@@ -15,6 +15,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `windows`: `file_tab_relaunch`, `signin_popups`, `multiple_windows`, `links_and_mini_windows`, `move_between_windows`
 - `close_window_question`: `close_window_question`, `close_window_time` (the first starts each of its 22 cases with a new profile, the second opens 100 pages one after the other)
 - `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`, `long_sidebar`
+- `spaces_overview`: one scenario, which starts the app with saved sessions and drags slowly
 - `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`, `site_controls_low_screen`
 - `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`
 - `temporary_pages`: one scenario, because it waits until other tabs go to sleep
@@ -50,7 +51,7 @@ Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.p
 
 `ONLY_BY_NAME` in `select_runs.py` names the scenarios that measure how often something rare happens. No run of all scenarios has them, also no release run.
 
-A full run of both builds has 44 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
+A full run of both builds has 50 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
 
 The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions.
 
@@ -93,6 +94,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `close_window_time` | none yet | Not measured yet. The time from Shift-Command-W until a window without a question is off the screen, five times with one open page and once with 100. It sets no limit; compare `times.json` of two builds. |
 | `links_and_mini_windows` | #4031, #4032 | A link that starts Shaar opens behind the browser window. The page of a closed Mini window keeps running. |
 | `long_sidebar` | #4143 | A trackpad gesture whose first point goes slightly to the side does not move the list at all. A gesture right after a Space swipe ends at the start of the list. A swipe to the next Space and back brings the selected tab into view again, so the list loses its place. With 200 tabs the selected one stands in the faded lower edge after the launch. With Reduce Motion, closing a tab moves the list to another place. The wheel does reach the last tab; the wrong height of the list was only measured offscreen. |
+| `spaces_overview` | none | Nothing in the overview can be dragged and its rows have no menu, so every check of a move fails. |
 | `launch_shortcuts` | #4083 | Shortcuts pressed during the launch animation do nothing. Opening its tabs can lose a typed address (#4026). |
 | `tab_order` | #4086 | Control-Tab follows the sidebar after some launches and the last used tab after others. It can also change while the app is open. |
 | `command_panel_clicks` | #4097, #4114 | The first click only closes the command panel. A press in the other Split View pane gives no click, and typing, selecting, dragging and fullscreen (#4127) do not work there. A right-click does. |
@@ -111,7 +113,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `page_menu` | #4076 | The menu of a page lists View Page Source, and View Frame Source inside a frame. |
 | `bluetooth_question` | #3983 | macOS asks for Bluetooth while a page loads. |
 | `passkey_window` | #296 | 0.3.4 has not been measured. In the app of `production`, a page that asks for a passkey opens a window that names the site, and Cancel or Escape closes it and tells the page no (run 51221090329). No passkey is made or used. The hosted Mac has no Bluetooth, so the QR code for a phone is not tested, and `not_tested.json` names that check. |
-| `start_inherited` | #3999 | Every way to start works, but the app keeps the sockets that it inherited from the program that started it. |
+| `start_inherited` | #3999 | Every way to start works, also when the program that starts the app leaves a pipe, a file or sockets open in it. |
 | `clear_history` | #4121 | Settings says that the history could not be cleared, and the Library still lists every page. The local file of the second case does not open (#4030). |
 | `clear_site_data` | #4122 | Without an open page, Settings says that the cache and the site data could not be cleared. What a new tab finds afterwards has not been measured yet. |
 | `long_history` | none yet | The search in the Library finds only loaded pages, and Load more ends with an error. No file keeps the closed tabs, and Clear History leaves Recently Closed as it was. Read in the code, not run yet. |
@@ -144,6 +146,8 @@ A round without a floating video leaves one of two traces. If "page became activ
 `jumping_clip` shows it. When its clip starts again, the page lets it jump every 4 ms for two seconds, and the user leaves for another app as soon as that begins. A jump takes longer than 4 ms, so the clip has no data from before the departure until long after the browser has asked. In the first run there was no moment with data in any of the 12 rounds. "the clip has no data from leaving until the video floats" compares the page's own record of every jump with the time of the floating video, and counts as not tested when there was data in more than 5% of that time. Its detail says whether the request was accepted, refused or not seen. Two controls must pass in every build: the same departure while nothing jumps, and a case in which the user stays. There, jumps alone must open nothing, and the page must be able to open its video itself in the middle of them. So the jumps are not the reason when a video opens or stays closed.
 
 The test server keeps what the pages report until the scenario ends. A new profile does not clear it. If an earlier case used a page with the same name, `site.events()` and `site.wait()` need `since`, or they find the reports of that case.
+
+`spaces_overview` moves tabs, a folder and Spaces between the cards of the overview, with a picture before, during and after each drag. The outline of a card and the line beside it are read from these pictures. For "drag along 30 Spaces" the pointer rests 4 points inside the edge of the strip until a later card is in sight, then it goes back to the middle and drops there. "move after a new start" is the control for "move in Hebrew": both start the app again in a language and drag the same three tabs one after the other. The result of each move has what macOS counted of the button. If it counted the release and the tab did not move, the app is at fault. "move among 3000 tabs" has no limit. The pointer goes to and fro over two cards for ten seconds, first free and then with a tab, while the helper asks the app a small question again and again. The app's main thread answers, so a long answer is a time in which it could draw nothing either. It is not the frame time itself. The first look at the element tree takes more than ten seconds there, so this case waits up to 90 seconds for the sidebar and writes down how long it took. Compare the numbers only with another build in the same run; before the overview had drags, only those of the free pointer mean something.
 
 `hidden_pages` asks the opposite of `popup_blank_repeats`: whether a page stops drawing when nobody can see it. The page counts its own pictures and reports them four times a second. Chromium asks a hidden page for none, so the count stands still for four seconds. One control page counts with a timer, goes on behind another tab and has to be noticed. The window to connect an account shows the provider's own page, which reports nothing, so the scenario counts the colours in its picture. If that page does not load, the check counts as not tested. Display sleep is not covered, because the screen of the hosted Mac has to stay on. In the first run with engine 71 a hidden page drew no picture in four seconds, and a visible one drew between 179 and 225.
 
@@ -207,7 +211,9 @@ A hosted Mac sometimes loses a click of the test tool, or only its release, and 
 - Only the release is missing: it lets go once more. A second press would be a click that nobody made.
 - Both were counted: nothing is repeated, so a click that the app ignores stays a failure.
 
-If macOS does not count the repeated part either, the round or the case is "not tested" (`ClickNotCounted`). `results.md` says how many clicks were lost at first and which part, and calls more than two in one job too many. `results.json` has the counts of each, and when the tool posted the press and the release. In `fullscreen_rounds` such a stop still counts as a failed round. The first click on Skip Setup, a right-click, a click with Shift or with a shortcut, a prepared click and a drag are not repeated.
+If macOS does not count the repeated part either, the round or the case is "not tested" (`ClickNotCounted`). `results.md` says how many clicks were lost at first and which part, and calls more than two in one job too many. `results.json` has the counts of each, and when the tool posted the press and the release. In `fullscreen_rounds` such a stop still counts as a failed round. The first click on Skip Setup, a right-click, a click with Shift or with a shortcut, a prepared click, `drag_then_key()` and `drag_and_watch()` are not repeated.
+
+`desktop.drag()` and `desktop.drag_on()` count the same way. If only the release is missing, they let go once more where the pointer is. Without that, the dragged thing stays on the pointer until the next release, and drops there. In run 51225091334 this happened to the first drag in Hebrew of `spaces_overview`: the tab went to its card with the release of the next drag. That run had no counts for drags yet.
 
 A click in `command_panel_clicks` that failed is not repeated by the scenario. The test waits five more seconds and says in the result what happened: whether the panel closed, which parts of the click the page counted, and what arrived late. Every report of a page carries the counts, so a click is known even when its own report gets lost. `rounds.json` has every round, with `blur` and `focus` when the page lost the keyboard for a moment and got it back.
 

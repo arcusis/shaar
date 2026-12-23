@@ -13,6 +13,8 @@
   @testable import ArcusisBrowser
 
   /// A hidden host with one window and two tabs. Only the first one was shown.
+  /// All fixtures share `AgentTabUse.shared`, so every test with one belongs into `AgentTabsTests`,
+  /// which runs one test after the other.
   @MainActor
   final class AgentTabsFixture {
     let runtime = AgentTabsRuntime()
@@ -43,7 +45,8 @@
         initialSession: session)
       host = NativeBrowserHost(
         events: BrowserRuntimeEvents(runtime: runtime), workspace: workspace,
-        presentation: .hiddenProbe, usesPrimaryWindow: false, keyWindow: { nil })
+        presentation: .hiddenProbe, usesPrimaryWindow: false,
+        keyWindow: { [runtime] in runtime.keyWindow })
       try host.restore()
       store = try #require(host.contexts.values.first).store
       tabs = AgentTabs(browser: host, engine: engine, inUse: .shared)
@@ -92,6 +95,28 @@
     }
   }
 
+  /// Never comes on the screen, and notes where the app would have put it.
+  final class PlacedWindow: NSWindow {
+    var places: [NSWindow.OrderingMode] = []
+    var isFullscreen = false
+    var isElsewhere = false
+    override var isOnActiveSpace: Bool { !isElsewhere }
+    override var styleMask: NSWindow.StyleMask {
+      get { isFullscreen ? super.styleMask.union(.fullScreen) : super.styleMask }
+      set { super.styleMask = newValue }
+    }
+    override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
+      places.append(place)
+    }
+    override func orderBack(_ sender: Any?) { places.append(.below) }
+    override func orderFront(_ sender: Any?) { places.append(.above) }
+    override func makeKeyAndOrderFront(_ sender: Any?) { places.append(.above) }
+
+    func report(_ name: Notification.Name) {
+      NotificationCenter.default.post(name: name, object: self)
+    }
+  }
+
   /// Loads every page at once and shows no window.
   final class AgentTabsRuntime: ARCShaarRuntime, @unchecked Sendable {
     struct Answer: Equatable {
@@ -101,6 +126,7 @@
     }
 
     var windows: [String: NSWindow] = [:]
+    var keyWindow: NSWindow?
     var views: [String: NSView] = [:]
     var opened: [String] = []
     var activated: [String] = []
@@ -211,7 +237,7 @@
 
     override func createWindowID(_ windowID: String) throws {
       MainActor.assumeIsolated {
-        let window = NSWindow(
+        let window = PlacedWindow(
           contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720),
           styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false

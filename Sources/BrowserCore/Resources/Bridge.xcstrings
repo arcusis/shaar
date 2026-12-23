@@ -99,7 +99,7 @@
     "Shaar could not confirm that the data was cleared. It may still be clearing." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "Shaar לא קיבל אישור שהנתונים נוקו. ייתכן שהניקוי עדיין נמשך." } } } },
     "The cache was not cleared." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "המטמון לא נוקה." } } } },
     "Component loading is restricted to disposable probe profiles." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "טעינת רכיבים מותרת רק בפרופילי בדיקה זמניים." } } } },
-    "The MV3 probe extension could not be loaded." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "לא ניתן לטעון את הרחבת הבדיקה של MV3." } } } },
+    "The MV3 probe extension could not be loaded." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "לא ניתן לטעון את תוסף הבדיקה של MV3." } } } },
     "Invalid engine service response." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "התקבלה תשובה לא תקינה משירות המנוע." } } } },
     "Unknown engine profile or service." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "פרופיל המנוע או השירות אינם מוכרים." } } } },
     "Library updates are unavailable for this profile." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "עדכוני הספרייה אינם זמינים בפרופיל הזה." } } } },
@@ -115,7 +115,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "יעד כלי הפיתוח אינו זמין עוד."
+            "value": "יעד הכלים למפתחים אינו זמין עוד."
           }
         }
       }
@@ -131,7 +131,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "יעד כלי הפיתוח השתנה."
+            "value": "יעד הכלים למפתחים השתנה."
           }
         }
       }
@@ -183,7 +183,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "עקיפת המיקום לבדיקה דורשת את אתר הלולאה המקומית של כלי הפיתוח."
+            "value": "עקיפת המיקום לבדיקה דורשת את אתר הלולאה המקומית של הכלים למפתחים."
           }
         }
       }

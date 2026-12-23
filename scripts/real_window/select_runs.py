@@ -47,6 +47,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
                  "move_between_windows")),
     ("close_window_question", ("close_window_question", "close_window_time")),
     ("tabs", ("launch_shortcuts", "tab_order", "hidden_pages", "long_sidebar")),
+    ("spaces_overview", ("spaces_overview",)),
     ("panels", ("command_panel_clicks", "panel_typing", "panel_return", "site_controls_low_screen")),
     ("keyboard", ("popup_keyboard", "location_answers", "page_keyboard")),
     ("temporary_pages", ("temporary_pages",)),

@@ -4,7 +4,7 @@
     "Inspector details could not be loaded. Try again.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Inspector details could not be loaded. Try again." } },
-        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן לטעון את פרטי כלי הפיתוח. כדאי לנסות שוב." } }
+        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן לטעון את פרטי כלי הבדיקה. כדאי לנסות שוב." } }
       }
     },
     "Accessibility audit": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Accessibility audit"}},"he":{"stringUnit":{"state":"translated","value":"בדיקת נגישות"}}}},

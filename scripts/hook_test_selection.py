@@ -108,6 +108,7 @@ RULES = (
     Rule(("scripts/bundle-app.sh",),
          python=("BundleScriptTests", "CIPipelineTests", "EngineFixtureTests", "ReleaseFeedTests")),
     Rule(("scripts/create-branded-dmg.sh", "scripts/generate-dmg-layout.py", "scripts/engine-signing.sh",
+          "scripts/stage-engine-framework.sh", "scripts/swap-test-engine.sh",
           "scripts/fetch-framework-devtools.py", "scripts/check-shipping-harness.py",
           "scripts/measure-footprint.py"), python=("BundleScriptTests",)),
     Rule(("scripts/fetch-engine.sh", "scripts/fetch-shaar-test-engine.sh", "scripts/test-engine.sh"),

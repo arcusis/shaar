@@ -70,6 +70,25 @@
       #expect(await answer.error?.code == .notRunning)
     }
 
+    @Test func theNextOneCanListenAtOnce() throws {
+      for _ in 0..<50 {
+        let server = try #require(AgentServer(path: path) { _ in AgentResponse(.null) })
+        server.stop()
+        #expect(!FileManager.default.fileExists(atPath: path))
+      }
+    }
+
+    @Test func oneThatHasEndedLeavesThePlaceToTheNextOne() async throws {
+      var ended = AgentServer(path: path) { _ in AgentResponse(.null) }
+      ended?.stop()
+      let next = try #require(AgentServer(path: path) { _ in AgentResponse(.string("next")) })
+      ended?.stop()
+      ended = nil
+      let answer = await ShaarConnection(path: path).answer(AgentRequest(.status))
+      #expect(answer.result?.stringValue == "next")
+      next.stop()
+    }
+
     @Test func whoWasThereBeforeTheEndCanAskNothingMore() async throws {
       let asked = Mutex(false)
       let server = try #require(

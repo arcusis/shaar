@@ -737,7 +737,7 @@ class PipelineGateTests(unittest.TestCase):
     def results(self, native="success", nightly="skipped"):
         results = {name: {"result": "success"} for name in ("plan", "fast", "dependency-review")}
         results.update({name: {"result": native} for name in (
-            "python-tests", "build", "coverage", "visuals", "localization", "localization-captures", "engine",
+            "python-tests", "build", "text", "coverage", "visuals", "localization", "localization-captures", "engine",
             "private-window", "shipping", "codeql", "inspector-contracts", "basic-browsing",
             "shaar-engine-simulation",
         )})
@@ -846,7 +846,7 @@ class PipelineGateTests(unittest.TestCase):
         self.assertIn("actions: read\n", plan)
 
     def test_core_stages_can_never_be_advisory(self):
-        for stage in ("fast", "dependency-review", "codeql", "build", "private-window"):
+        for stage in ("fast", "dependency-review", "codeql", "build", "text", "private-window"):
             with self.subTest(stage=stage):
                 needs = self.results()
                 needs[stage]["result"] = "failure"
@@ -1740,7 +1740,7 @@ class SwiftCoverageTests(unittest.TestCase):
                 body = "".join(f'<testcase name="{name if name.startswith("test") else name + "()"}">{tag}</testcase>'
                                for name, tag in names)
                 (Path(temporary) / report).write_text(f"<testsuite>{body}</testsuite>")
-            with (patch.object(STAGES, "build_swift_tests", return_value=0),
+            with (patch.object(STAGES, "prepare_debug_tests", return_value=0),
                   patch.object(STAGES, "run_swift_tests", return_value=0) as run):
                 STAGES.run_text_reading_tests(checks)
             return run.call_args.args[2]
@@ -1754,9 +1754,10 @@ class SwiftCoverageTests(unittest.TestCase):
                 self.run_text_stage(*incomplete)
 
     def test_the_job_for_text_blocks_a_merge_and_runs_on_macos_26(self):
-        """It is a job of "Build and tests". The picture shards are only advisory."""
-        build = (ROOT / ".github/workflows/ci-build.yml").read_text()
-        job = build[build.index("  text:\n"):build.index("  base:\n")]
+        """The picture shards, which use the same build of the tests, are only advisory."""
+        checks = (ROOT / ".github/workflows/source-checks.yml").read_text()
+        job = checks.split("\n  text:\n", 1)[1].split("\n\n  ", 1)[0]
+        self.assertIn("text", GATE.ALWAYS_BLOCKING)
         self.assertIn("runs-on: macos-26\n", job)
         self.assertIn("ci-stage.py text\n", job)
 
@@ -2004,7 +2005,8 @@ class ProbeSoakTests(unittest.TestCase):
         checks = Mock()
         checks.run.return_value = 0
         checks.directory = Path("/tmp/visual-reports")
-        with patch.object(STAGES, "require_hosted_mac"), patch.object(STAGES, "run_swift_tests") as run:
+        with (patch.object(STAGES, "require_hosted_mac"), patch.object(STAGES, "run_swift_tests") as run,
+              patch.object(STAGES, "prepare_debug_tests", return_value=0)):
             STAGES.run_visuals(checks, "1")
         self.assertEqual([call.args[1] for call in run.call_args_list], list(STAGES.VISUAL_SHARDS["1"]))
         self.assertTrue(all("--filter" in call.args[2] for call in run.call_args_list))
@@ -2710,6 +2712,24 @@ class EngineTransferTests(unittest.TestCase):
             )
             self.assertFalse((evidence / "bundle.json").exists())
             self.assertFalse((evidence / "verification.tar.gz").exists())
+
+    def test_first_tab_check_swaps_the_engine_of_the_shared_bundle_or_builds_its_own(self):
+        for shared, name in ((True, "swap-test-engine"), (False, "verification-build")):
+            checks = SimpleNamespace(run=Mock(return_value=0))
+            with (self.subTest(shared=shared), patch.object(STAGES, "require_hosted_mac"),
+                  patch.object(STAGES, "take_shared_verification_bundle", return_value=shared)):
+                STAGES.prepare_shaar_engine_bundle(checks)
+                [call] = checks.run.call_args_list
+                self.assertEqual(call.args[0], name)
+        self.assertEqual(call.kwargs["env"]["SHAAR_TEST_SHAAR_ENGINE"], "1")
+        workflow = (ROOT / ".github/workflows/source-checks.yml").read_text()
+        job = workflow.split("\n  shaar-engine-simulation:\n", 1)[1].split("\n\n  ", 1)[0]
+        self.assertIn("needs: [plan, engine-bundle]", job)
+        self.assertIn("if: ${{ !cancelled() && needs.plan.outputs.full == 'true' && "
+                      "needs.engine-bundle.result != 'cancelled' }}", job)
+        download = job.split("- name: Download shared exact-source verification bundle", 1)[1]
+        self.assertIn("continue-on-error: true", download.split("- name:", 1)[0])
+        self.assertIn("ci-stage.py shaar-engine-simulation", download)
 
     def test_normal_browsing_continues_when_shared_bundle_artifact_download_fails(self):
         workflow = (ROOT / ".github/workflows/source-checks.yml").read_text()

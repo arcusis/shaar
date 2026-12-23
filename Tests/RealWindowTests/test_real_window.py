@@ -76,8 +76,9 @@ class ScenarioListTests(unittest.TestCase):
         names = [item["name"] for item in shards]
         self.assertEqual(names, ["core", "prompts", "state", "updates", "files", "opening", "windows",
                                  "close_window_question", "tabs",
-                                 "panels", "keyboard", "temporary_pages", "setup", "calls", "private_commands",
-                                 "engine", "page_requests", "muted_tabs", "floating_video", "departures", "fullscreen_rounds",
+                                 "spaces_overview", "panels", "keyboard", "temporary_pages", "setup",
+                                 "calls", "private_commands", "engine", "page_requests", "muted_tabs",
+                                 "floating_video", "departures", "fullscreen_rounds",
                                  "own_fullscreen_window", "space_that_closes", "video_space_order", "loop_restart",
                                  "intermittent", "popup_blank_repeats", "panel_click_rounds"])
         prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")

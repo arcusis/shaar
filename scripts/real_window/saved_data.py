@@ -10,10 +10,13 @@ Nothing here needs a window. The app must not run while its databases are read.
 from __future__ import annotations
 
 from collections.abc import Iterator
+import contextlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sqlite3
+import stat
 import tempfile
 from urllib.parse import parse_qs, urlsplit
 import uuid
@@ -242,6 +245,20 @@ def bookmarks(node: object) -> Iterator[str]:
 
 def read_json(file: Path) -> dict:
     return json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
+
+
+def files_with(word: str, folder: Path, since: float) -> list[Path]:
+    """The files in this folder that changed after this time of day and have the word in their name or contents."""
+    forms = [word.encode("utf-8"), word.encode("utf-16-le")]
+
+    def has_word(path: Path) -> bool:
+        with contextlib.suppress(OSError):  # Gone meanwhile, or macOS lets nobody read it.
+            status = path.lstat()
+            if stat.S_ISREG(status.st_mode) and max(status.st_mtime, status.st_ctime) >= since:
+                return word in path.name or any(form in path.read_bytes() for form in forms)
+        return False
+
+    return sorted(path for place, _, names in os.walk(folder) for name in names if has_word(path := Path(place, name)))
 
 
 def value_at(tree: dict, path: str) -> object:

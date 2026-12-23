@@ -1312,7 +1312,9 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
           requestID.length > 64 || _shaarJavaScriptDialogRequests[requestID]) return;
       if (!_shaarTabs[tabID] || ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
           ![windowID isEqualToString:_shaarTabWindows[tabID]]) {
-        [self refuseDialogRequestID:requestID ofEvent:event profileID:profileID];
+        // Nobody can see this page. If it stayed, it could not be closed, and Shaar not quit.
+        const BOOL leaves = [payload[@"dialogType"] isEqual:@"beforeUnload"];
+        [self answerDialogRequestID:requestID ofEvent:event profileID:profileID accepted:leaves];
         return;
       }
       _shaarJavaScriptDialogRequests[requestID] = tabID;
@@ -1892,8 +1894,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 /// Nobody can answer the dialog of a tab that Shaar does not know, and its page would wait.
-- (void)refuseDialogRequestID:(NSString *)requestID ofEvent:(const shaar_event *)event
-                    profileID:(NSString *)profileID {
+- (void)answerDialogRequestID:(NSString *)requestID ofEvent:(const shaar_event *)event
+                    profileID:(NSString *)profileID accepted:(BOOL)accepted {
   NSString *windowID = String(event->window_id);
   shaar_scope scope = {};
   scope.size = sizeof(scope);
@@ -1902,7 +1904,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   shaar_tab *tab = [self engineTabForID:String(event->tab_id) windowID:windowID];
   if (!scope.profile || !window || !tab) return;
   NSData *json = [NSJSONSerialization
-      dataWithJSONObject:@{@"schemaVersion": @1, @"id": requestID, @"accepted": @NO, @"input": @""}
+      dataWithJSONObject:@{@"schemaVersion": @1, @"id": requestID,
+                           @"accepted": @(accepted), @"input": @""}
                  options:0 error:nil];
   shaar_error error = EmptyError();
   [self submitScope:scope window:window tab:tab operation:SHAAR_OP_JAVASCRIPT_DIALOG_REPLY

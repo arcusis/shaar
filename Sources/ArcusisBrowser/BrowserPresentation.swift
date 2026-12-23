@@ -99,6 +99,12 @@ enum BrowserSheet: Identifiable {
     }
   }
 
+  /// Unseen, this question would get Leave, so it always finds a place.
+  var asksToLeave: Bool {
+    guard case .javascriptDialog(let request) = self else { return false }
+    return request.kind == .beforeUnload
+  }
+
   var isBoundToDocument: Bool {
     switch self {
     case .websitePermission(let request): request.isBoundToDocument

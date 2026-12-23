@@ -54,13 +54,29 @@ extension BrowserEngine {
   }
 
   /// Whether a page of the closing window asks the agent that works there.
-  var agentIsAskedToLeave: Bool {
+  var agentIsAskedToLeave: Bool { windowClose.leaving.contains(where: agentIsAskedToLeave) }
+
+  func agentIsAskedToLeave(_ tab: UUID) -> Bool {
     #if SHAAR_APPSTORE
       return false
     #else
-      return windowClose.leaving.contains {
-        AgentTabUse.shared.hiddenDialog(in: $0)?.kind == .beforeUnload
-      }
+      return AgentTabUse.shared.hiddenDialog(in: tab)?.kind == .beforeUnload
+    #endif
+  }
+
+  /// The user moves this tab, so the user gets the question that waits for an agent.
+  func showHiddenQuestion(in tab: UUID) {
+    #if !SHAAR_APPSTORE
+      if !isEndedByAgent(tab) { showHiddenDialog(in: tab) }
+    #endif
+  }
+
+  /// Whether an agent and not the user closes or moves this tab now.
+  func isEndedByAgent(_ tab: UUID) -> Bool {
+    #if SHAAR_APPSTORE
+      return false
+    #else
+      return AgentTabUse.shared.closing.contains(tab)
     #endif
   }
 
@@ -103,6 +119,7 @@ extension BrowserEngine {
       }
       let isClosing =
         store?.requestedTabCloses.contains(tab) == true || windowClose.leaving.contains(tab)
+        || isLeaving(tab)
       return !isClosing || AgentTabUse.shared.closing.contains(tab)
     }
 

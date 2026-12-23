@@ -198,6 +198,8 @@ private final class StripRuntime: ARCShaarRuntime, @unchecked Sendable {
     DispatchQueue.main.async { [self] in onTabActivated?(tabID, profile) }
   }
 
+  override func closeTabID(_ tabID: String) { discardTabID(tabID) }
+
   override func discardTabID(_ tabID: String) {
     guard pagesHaveLeaveHandlers else { return end(tabID) }
     DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(100)) { [self] in end(tabID) }

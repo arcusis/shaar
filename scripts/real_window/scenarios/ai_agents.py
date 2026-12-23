@@ -6,7 +6,8 @@
 
 0.3.4 has neither the page nor the tool, so the first check fails there and nothing else runs. The programs are
 stand-ins from Tests/RealWindowTests/stand_ins with a folder of their own. No real program and no account is used,
-and the settings of the runner's own programs must stay as they were.
+and the settings of the runner's own programs must stay as they were. What Connect writes is then started as the program
+would start it, and used over MCP.
 """
 
 from __future__ import annotations
@@ -21,7 +22,9 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import tomllib
 
 from agent_tool import AgentTool
 from browser import Browser, BrowserError
@@ -62,6 +65,8 @@ model = "example"
 [mcp_servers.notes]
 command = "notes"  # stays
 """
+
+CALL_LIMIT = 60  # Seconds.
 
 Contents = dict[str, tuple[int, str]]
 
@@ -148,6 +153,94 @@ def says_that_it_is_off(told: dict) -> bool:
     """One sentence that says what is wrong and where to change it, and no tab of the user."""
     return (told["code"] == SWITCHED_OFF and not told["answer"] and len(told["problem"].splitlines()) == 1
             and "AI control is off" in told["problem"] and "Settings > AI Agents" in told["problem"])
+
+
+# The connected program
+
+def server_of_claude(programs: Programs) -> dict:
+    return json.loads((programs.claude / ".claude.json").read_text(encoding="utf-8"))["mcpServers"]["shaar"]
+
+
+def server_of_codex(programs: Programs) -> dict:
+    return tomllib.loads((programs.codex / "config.toml").read_text(encoding="utf-8"))["mcp_servers"]["shaar"]
+
+
+class Server:
+    """The MCP server that the settings of a program name, started and spoken to as the program does it."""
+
+    def __init__(self, entry: dict, environment: dict[str, str], agent: str):
+        try:
+            self.process = subprocess.Popen([entry["command"], *entry["args"]], text=True, stdin=subprocess.PIPE,
+                                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                            env=environment | entry.get("env", {}))
+        except OSError as error:
+            raise BrowserError(f"The command in the settings does not start: {error}") from None
+        # A server that says nothing is ended, so that no answer is waited for without an end.
+        self.limit = threading.Timer(CALL_LIMIT, self.process.kill)
+        self.limit.start()
+        self.asked = 0
+        self.greeting = self.request("initialize", protocolVersion="2025-06-18", capabilities={},
+                                     clientInfo={"name": agent, "version": "1"})
+        self.send({"method": "notifications/initialized"})
+
+    def __enter__(self) -> Server:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.limit.cancel()
+        self.process.stdin.close()
+        try:
+            self.process.wait(10)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+
+    def send(self, message: dict) -> None:
+        self.process.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+        self.process.stdin.flush()
+
+    def request(self, method: str, **parameters: object) -> dict:
+        self.asked += 1
+        try:
+            self.send({"id": self.asked, "method": method, "params": parameters})
+            answer = json.loads(self.process.stdout.readline())
+        except (OSError, ValueError):
+            raise BrowserError(f"The server gave no answer to {method}") from None
+        if "result" not in answer:
+            raise BrowserError(f"{method}: {answer.get('error')}")
+        return answer["result"]
+
+    def call(self, tool: str, **arguments: object) -> str:
+        """The text that the model reads."""
+        result = self.request("tools/call", name=tool, arguments=arguments)
+        text = "".join(part.get("text", "") for part in result["content"])
+        if result.get("isError"):
+            raise BrowserError(f"{tool}: {text}")
+        return text
+
+
+def tab_with(listed: str, page: str) -> str | None:
+    """The id of the tab with this page in the lines that shaar_tab_list gives."""
+    tabs = [json.loads(line) for line in listed.splitlines()]
+    return next((tab["id"] for tab in tabs if f"name={page}" in tab["url"]), None)
+
+
+def use_connected(case: Case, title: str, entry: dict, environment: dict[str, str]) -> None:
+    """Lists the tabs, opens one and reads its page, with nothing but what Connect wrote."""
+    page = f"opened-by-{title.split()[0].lower()}"
+    with Server(entry, environment, title) as server:
+        tools = {tool["name"] for tool in server.request("tools/list")["tools"]}
+        wanted = {"shaar_tab_list", "shaar_tab_open", "shaar_text"}
+        case.check(f"{title}: the command in its settings starts and offers the tools", wanted <= tools,
+                   {"command": [entry["command"], *entry["args"]], "missing": sorted(wanted - tools)})
+        listed = server.call("shaar_tab_list")
+        case.check(f"{title}: it lists the tabs of the user", all(tab_with(listed, name) for name in NAMES), listed)
+        started = time.monotonic()
+        server.call("shaar_tab_open", url=f"{case.site.origin}/titled.html?name={page}")
+        loaded = bool(case.site.wait(page, "load", since=started, timeout=15))
+        opened = tab_with(server.call("shaar_tab_list"), page)
+        if case.check(f"{title}: it opens a tab", loaded and opened, {"loaded": loaded, "tab": opened}):
+            text = server.call("shaar_text", tab=opened)
+            case.check(f"{title}: it reads the page", f"Page {page}" in text, text)
 
 
 # The guide
@@ -248,7 +341,8 @@ def button_says(case: Case, program: str, text: str) -> bool:
 
 
 def connect_and_disconnect(case: Case, programs: Programs, program: str, title: str,
-                           connected: Callable[[Contents, str], Contents]) -> None:
+                           connected: Callable[[Contents, str], Contents],
+                           server: Callable[[Programs], dict]) -> None:
     before = programs.contents()
     expected = connected(before, str(tool_of(case.browser)))
     if not button_says(case, program, "Connect"):
@@ -262,6 +356,8 @@ def connect_and_disconnect(case: Case, programs: Programs, program: str, title: 
     case.check(f"{title}: Connect adds the entry of Shaar and changes nothing else", not found, found)
     listed = ask(case.browser, "setup", environment=programs.environment())
     case.check(f"{title}: shaar setup says the same", f"{program}: connected" in listed["answer"].splitlines(), listed)
+    if done and not found:
+        use_connected(case, title, server(programs), os.environ | programs.environment())
     press(case.browser, PROGRAM + program)
     undone = button_says(case, program, "Connect")
     case.look(f"{program}-disconnected")
@@ -273,9 +369,11 @@ def connect_and_disconnect(case: Case, programs: Programs, program: str, title: 
 def the_programs(case: Case, programs: Programs) -> None:
     real = settings_of_the_runner()
     start(case, programs)
+    open_tabs(case, NAMES)
     open_page(case)
-    connect_and_disconnect(case, programs, "claude", "Claude Code", with_claude)
-    connect_and_disconnect(case, programs, "codex", "Codex", with_codex)
+    press(case.browser, SWITCH, "AXCheckBox", "AXSwitch")
+    connect_and_disconnect(case, programs, "claude", "Claude Code", with_claude, server_of_claude)
+    connect_and_disconnect(case, programs, "codex", "Codex", with_codex, server_of_codex)
     close_settings(case.browser)
     case.check("the settings of the runner's own programs stay as they were", settings_of_the_runner() == real)
 

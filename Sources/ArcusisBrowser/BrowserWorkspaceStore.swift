@@ -178,19 +178,21 @@ final class BrowserWorkspaceStore {
   }
 
   /// Creates the profile with its chosen identity and color, and optionally gives it a Space, as
-  /// one saved change.
+  /// one saved change unless open pages of the Space have to leave first.
   @discardableResult
   func createProfile(_ profile: BrowserProfile, assigningSpace spaceID: UUID? = nil) throws -> UUID
   {
     var updated = workspace
+    let asksFirst = spaceID.map { !openPages(ofSpace: $0).isEmpty } ?? false
     let id = try updated.createProfile(
       name: profile.name, tint: profile.tint, customRGB: profile.customRGB, symbol: profile.symbol,
       id: profile.id)
-    if let spaceID, try !updated.setSpaceProfile(spaceID, to: id) {
+    if let spaceID, !asksFirst, try !updated.setSpaceProfile(spaceID, to: id) {
       throw WorkspaceError.invalidState
     }
     workspace = updated
     saveAndBroadcast()
+    if let spaceID, asksFirst { _ = try setSpaceProfile(spaceID, to: id) }
     return id
   }
 
@@ -209,10 +211,40 @@ final class BrowserWorkspaceStore {
     saveAndBroadcast()
   }
 
+  /// The open pages of the Space leave first, in every window. If one stays, the Space keeps its
+  /// profile, and the pages that ended open again.
   func setSpaceProfile(_ spaceID: UUID, to profileID: UUID) throws -> Bool {
-    guard try workspace.setSpaceProfile(spaceID, to: profileID) else { return false }
+    var updated = workspace
+    guard try updated.setSpaceProfile(spaceID, to: profileID) else { return false }
+    let pages = updated == workspace ? [] : openPages(ofSpace: spaceID)
+    guard pages.isEmpty else {
+      Task { [weak self] in
+        var (allEnded, open, left) = (true, pages, pages)
+        while allEnded, !open.isEmpty {
+          for (engine, tabs) in open where allEnded {
+            allEnded = await engine.leavePages(tabs) == .ended
+          }
+          // The user can open another page of the Space while one asks.
+          open = self?.openPages(ofSpace: spaceID) ?? []
+          left += open
+        }
+        if allEnded { _ = try? self?.setSpaceProfile(spaceID, to: profileID) }
+        for (engine, tabs) in left { engine.pagesHaveLeft(tabs) }
+      }
+      return true
+    }
+    workspace = updated
     saveAndBroadcast()
     return true
+  }
+
+  private func openPages(ofSpace spaceID: UUID) -> [(engine: BrowserEngine, tabs: Set<UUID>)] {
+    stores.values.compactMap { store in
+      let tabs = store.session.spaces.first { $0.id == spaceID }?.tabs.map(\.id) ?? []
+      guard let engine = store.engine else { return nil }
+      let open = engine.liveTabs.intersection(tabs)
+      return open.isEmpty ? nil : (engine, open)
+    }
   }
 
   func deleteProfile(_ id: UUID, movingSpacesTo destinationID: UUID?) throws {
@@ -377,6 +409,8 @@ final class BrowserWorkspaceStore {
     }
   }
 
+  /// A page that is open leaves first, while its tab is still in the old window: the tab moves when
+  /// the page has ended, and stays when the page stays.
   private func transferTab(
     _ sourceDragSessionID: UUID, tabID: UUID, from sourceSpaceID: UUID, to destinationSpaceID: UUID,
     in destinationWindowID: UUID, before targetTabID: UUID?, pinned: Bool?, folderID: UUID?
@@ -443,6 +477,27 @@ final class BrowserWorkspaceStore {
       try updated.validate()
     } catch {
       return false
+    }
+
+    if let engine = sourceStore.engine, engine.liveTabs.contains(tabID) {
+      destinationStore.setSidebarNotice(nil)
+      Task { [weak self] in
+        let result = await engine.leavePages([tabID])
+        if result == .ended {
+          // The place can be gone by now. The tab goes to the end of the list then.
+          let space = destinationStore.session.spaces.first { $0.id == destinationSpaceID }
+          let target = space?.tabs.first { $0.id == targetTabID }?.id
+          let folder = space?.folders.first { $0.id == folderID }?.id
+          _ = self?.transferTab(
+            sourceDragSessionID, tabID: tabID, from: sourceSpaceID, to: destinationSpaceID,
+            in: destinationWindowID, before: target, pinned: pinned, folderID: folder)
+        } else if result == .silent {
+          destinationStore.setSidebarNotice(
+            ShellL10n.string("This tab could not be moved to this window."))
+        }
+        engine.pagesHaveLeft([tabID])
+      }
+      return true
     }
 
     workspace = updated

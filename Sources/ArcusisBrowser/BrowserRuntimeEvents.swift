@@ -227,7 +227,8 @@ final class BrowserRuntimeEvents {
           if let owner = self?.router.client(for: .javascriptDialog, id: id) {
             _ = self?.router.consume(.javascriptDialog, id: id, windowID: owner.windowID)
           }
-          self?.runtime.resolveJavaScriptDialogRequestID(id, accepted: false, input: nil)
+          self?.runtime.resolveJavaScriptDialogRequestID(
+            id, accepted: JavaScriptDialogRequest.answerWhenUnseen(payload), input: nil)
         }
         return
       }

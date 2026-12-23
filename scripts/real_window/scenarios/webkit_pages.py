@@ -24,6 +24,7 @@ from scenarios.dialogs import PromptCase
 from scenarios.downloads import PAGE as DOWNLOADS, same_name_twice
 from scenarios.fullscreen import FullscreenCase, Player, is_clip
 from scenarios.muted_tabs import OPPOSITE, press_in_player
+from scenarios.profiles import delete_in_settings
 from scenarios.session import (close_settings, find, nodes, open_settings, press, press_in_settings, press_key,
                                tabs, text_of)
 from steps import Case, run_cases, with_new_profile
@@ -135,7 +136,6 @@ def clear_site_data(case: Case) -> None:
     case.check("Clear Site Data removes the cookies of both engines", after == {CHROMIUM: 1, WEBKIT: 1}, after)
 
 
-REMOVE_SPACES = "Remove Spaces and close their tabs"  # Moved ones would open the page again, in the other profile.
 STORE_LIMIT = 45  # Seconds. After a start the app waits 20 before it deletes what macOS held on to.
 
 
@@ -162,11 +162,7 @@ def delete_profile(case: Case) -> None:
     if not case.check("control: one profile has data of the macOS web engine", len(deleted) == 1, sorted(deleted)):
         return
     open_settings(case.browser, "profiles")
-    press_in_settings(case.browser, "settings.deleteProfile")
-    press(case.browser, "Move Spaces", "AXPopUpButton")
-    press(case.browser, REMOVE_SPACES, "AXMenuItem")
-    case.look("question")
-    press(case.browser, "Delete", "AXButton")
+    delete_in_settings(case)
     answered = wait_until(lambda: not find(case.browser, "Delete", "AXButton", timeout=0), 30)
     case.look("deleted")
     if not case.check("Settings deletes the profile", answered and profiles(case) == before - deleted,

@@ -202,7 +202,7 @@ struct JavaScriptDialogTests {
     let valid: [String: Any] = [
       "schemaVersion": 1, "id": request.id,
       "profileID": request.profileID.uuidString, "tabID": request.tabID.uuidString,
-      "pageURL": request.pageURL.absoluteString, "origin": request.origin,
+      "pageURL": tab.url.absoluteString, "origin": request.origin,
       "dialogType": request.kind.rawValue, "message": request.message,
       "defaultPrompt": request.defaultPrompt,
     ]
@@ -240,6 +240,34 @@ struct JavaScriptDialogTests {
     store.dismissJavaScriptDialog(request.id)
     #expect(store.sheet == nil)
     #expect(replies == 0)
+  }
+
+  /// What the engine sends for a page that is no website, and for one with a very long address.
+  @Test(arguments: [
+    ("file:///Users/someone/draft.html", "file:///"), ("data:text/html,draft", ""),
+    ("blob:https://example.com/0c1d", ""), ("about:blank", ""), ("", ""),
+    ("chrome-extension://abcdefghijklmnop/page.html", "chrome-extension://abcdefghijklmnop/"),
+    ("https://example.com/?" + String(repeating: "a", count: 5000), "https://example.com/"),
+  ])
+  func everyPageCanAskWhetherToLeave(address: String, origin: String) throws {
+    let store = openedStore()
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    func payload(_ kind: JavaScriptDialogKind) -> [String: Any] {
+      [
+        "id": "request-1", "profileID": store.session.selectedSpace.profileID.uuidString,
+        "tabID": tab.id.uuidString, "pageURL": address, "origin": origin,
+        "dialogType": kind.rawValue, "message": "", "defaultPrompt": "",
+      ]
+    }
+    let request = try #require(JavaScriptDialogRequest(payload: payload(.beforeUnload)))
+    #expect(store.requestJavaScriptDialog(request))
+    #expect(store.sheet?.id == request.sheetID)
+    let host = NSHostingView(rootView: JavaScriptDialogSheet(request: request, store: store))
+    #expect(host.fittingSize.height > 0)
+    for kind in [JavaScriptDialogKind.alert, .confirm, .prompt] {
+      #expect(JavaScriptDialogRequest(payload: payload(kind)) == nil)
+      #expect(!JavaScriptDialogRequest.answerWhenUnseen(payload(kind)))
+    }
   }
 
   @Test func formatsOriginsAndRendersAllDialogKinds() throws {

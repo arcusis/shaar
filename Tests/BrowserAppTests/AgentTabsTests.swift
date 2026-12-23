@@ -402,6 +402,48 @@
       #expect(fixture.store.requestedTabCloses == [fixture.behind])
     }
 
+    @Test func theQuestionOfAPageThatAnAgentMovesIsForTheAgent() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let window = try await fixture.ask(.windowOpen, ["url": "https://new.example"])
+      let tab = fixture.id(fixture.behind)
+      let engine = try #require(fixture.store.engine)
+      _ = try await fixture.use(fixture.behind, by: "Helper")
+      fixture.runtime.asking = [fixture.behind]
+      for answer in ["dismiss", "accept"] {
+        let move = Task {
+          try await fixture.ask(.tabMove, ["tab": tab, "window": window["id"] ?? .null])
+        }
+        #expect(await eventually { engine.isLeaving(fixture.behind) })
+        fixture.showDialog("beforeUnload", "Leave?", in: fixture.behind)
+        #expect(fixture.store.sheet == nil && fixture.selected == fixture.front)
+        #expect(await code(of: move) == .dialogOpen)
+        _ = try await fixture.ask(.dialog, ["tab": tab, "answer": .string(answer)])
+        #expect(engine.isLeaving(fixture.behind) == (answer == "accept"))
+        #expect(fixture.store.session.page(forTabID: fixture.behind) != nil)
+      }
+      fixture.runtime.asking = []
+      fixture.runtime.closeTabID(fixture.behind.uuidString)
+      #expect(await eventually { fixture.store.session.page(forTabID: fixture.behind) == nil })
+      let list = try await fixture.ask(.tabList, [:])
+      #expect("\(list)".components(separatedBy: fixture.behind.uuidString).count == 2)
+    }
+
+    @Test func theUserWhoMovesAPageBehindIsAsked() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let engine = try #require(fixture.store.engine)
+      _ = try await fixture.use(fixture.behind, by: "Helper")
+      fixture.showDialog("beforeUnload", "Leave?", in: fixture.behind)
+      #expect(fixture.store.sheet == nil)
+      fixture.runtime.asking = [fixture.behind]
+      let leave = Task { await engine.leavePages([fixture.behind]) }
+      #expect(await eventually { fixture.store.sheet != nil })
+      #expect(fixture.selected == fixture.behind)
+      fixture.store.resolveJavaScriptDialog("d1", accepted: false, input: nil)
+      #expect(await leave.value == .stays)
+    }
+
     enum Ending: CaseIterable { case tab, app }
 
     /// The page asks before or after the user closes it.

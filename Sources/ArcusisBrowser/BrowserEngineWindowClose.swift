@@ -50,7 +50,10 @@ extension BrowserEngine {
 
   /// The question names only the site, so its page comes to the front.
   func leaveQuestionShown(_ id: UUID) {
-    guard windowClose.close != nil || runtime.isQuitting else { return }
+    guard windowClose.close != nil || runtime.isQuitting else {
+      if isLeaving(id) { showLeavingPage(id) }
+      return
+    }
     windowClose.front = windowClose.front ?? store?.session.selectedPage?.tab.id
     store?.selectPage(id)
     guard runtime.isQuitting else { return }
@@ -93,12 +96,14 @@ extension BrowserEngine {
   /// One page stays, so the window and every page that has not ended yet stay too.
   func pageStays(_ id: UUID) {
     windowClose.leaving.remove(id)
+    finishLeave(id, .stays)
     if windowClose.close != nil { keepWindow() }
   }
 
   /// A window that was closing when the quit started is as before.
   func quitCancelled() {
     forgetWindowClose()
+    giveUpLeaves()
     scheduleReconcileAfterEngineCallback()
   }
 

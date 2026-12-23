@@ -14,8 +14,31 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/real_window"))
 
+from browser import BrowserError  # noqa: E402
 from scenarios import ai_agents  # noqa: E402
 
+# Answers as the tool does. "silent" says nothing, and "refuses" cannot read the page.
+SERVER = """
+import json, sys
+kind, page = sys.argv[1], ""
+def answer(message):
+    global page
+    if message["method"] == "tools/list":
+        return {"tools": [{"name": name} for name in ("shaar_tab_list", "shaar_tab_open", "shaar_text")]}
+    if message["method"] != "tools/call":
+        return {}
+    name, given = message["params"]["name"], message["params"]["arguments"]
+    if name == "shaar_tab_open":
+        page = given["url"].partition("name=")[2]
+    if name == "shaar_text":
+        return {"content": [{"type": "text", "text": "Page " + page}], "isError": kind == "refuses"}
+    lines = [json.dumps({"id": "T" + tab, "url": "http://127.0.0.1/?name=" + tab}) for tab in ("heron", "ibis", page)]
+    return {"content": [{"type": "text", "text": "\\n".join(lines)}]}
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" in message and kind != "silent":
+        print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": answer(message)}), flush=True)
+"""
 TOOL = "/Applications/Shaar.app/Contents/MacOS/shaar"
 HELP = """Usage: shaar <command>
 
@@ -54,6 +77,12 @@ class StandIns(unittest.TestCase):
                          + f'\n[mcp_servers.shaar]\ncommand = "{TOOL}"\nargs = ["mcp"]\n')
         self.assertEqual(self.start("codex", "remove", "shaar"), 0)
         self.assertEqual(self.programs.contents(), self.before)
+
+    def test_the_command_is_read_from_the_settings_of_each_program(self) -> None:
+        self.start("claude", "add", "--scope", "user", "shaar", "--", TOOL, "mcp")
+        self.start("codex", "add", "shaar", "--", TOOL, "mcp")
+        for server in (ai_agents.server_of_claude, ai_agents.server_of_codex):
+            self.assertEqual(server(self.programs), {"command": TOOL, "args": ["mcp"]})
 
     def test_a_lost_link_or_right_or_comment_is_seen(self) -> None:
         settings, rules = self.programs.claude / "settings.json", self.programs.home / "dotfiles/claude.json"
@@ -98,6 +127,31 @@ class Answers(unittest.TestCase):
                 ai_agents.switch_off_while_waiting(case, "T")
                 press.assert_called_once()
                 self.assertEqual(case.check.call_args.args[1], expected)
+
+
+class ConnectedProgram(unittest.TestCase):
+    def use(self, kind: str) -> list[bool]:
+        case = mock.Mock(**{"site.origin": "http://127.0.0.1",
+                            "check.side_effect": lambda name, passed, detail: passed})
+        entry = {"command": sys.executable, "args": ["-c", SERVER, kind]}
+        ai_agents.use_connected(case, "Claude Code", entry, dict(os.environ))
+        return [bool(call.args[1]) for call in case.check.call_args_list]
+
+    def test_a_server_that_works_passes_every_check(self) -> None:
+        self.assertEqual(self.use("works"), [True] * 4)
+
+    def test_an_error_of_a_tool_stops_the_case(self) -> None:
+        with self.assertRaisesRegex(BrowserError, "shaar_text: Page opened-by-claude"):
+            self.use("refuses")
+
+    def test_a_server_that_says_nothing_is_ended(self) -> None:
+        with mock.patch.object(ai_agents, "CALL_LIMIT", 0.5), \
+                self.assertRaisesRegex(BrowserError, "no answer to initialize"):
+            self.use("silent")
+
+    def test_a_command_that_is_not_there_stops_the_case(self) -> None:
+        with self.assertRaisesRegex(BrowserError, "does not start"):
+            ai_agents.Server({"command": "/nowhere/shaar", "args": ["mcp"]}, {}, "Codex")
 
 
 class Guide(unittest.TestCase):

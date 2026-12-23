@@ -544,7 +544,8 @@ extension BrowserStore {
     if rendererFailures[tab] != nil { return .pageCrashed }
     if !request.stays(in: session) { return .pageChanged }
     // Counted for each tab, so that tabs in the background never keep out the one in front.
-    if consentRequests.count(where: { $0.tabID == tab }) >= 10 { return .queueFull }
+    let isFull = consentRequests.count(where: { $0.tabID == tab }) >= 10
+    if isFull && !request.asksToLeave { return .queueFull }
     if consentRequests.contains(where: { $0.id == request.id }) { return .alreadyQueued }
     return nil
   }

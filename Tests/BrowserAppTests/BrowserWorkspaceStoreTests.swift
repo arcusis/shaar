@@ -219,8 +219,9 @@ struct BrowserWorkspaceStoreTests {
     let transfer = SidebarTransfer.tab(
       sessionID: source.dragSessionID, sourceSpaceID: source.session.selectedSpaceID, tabID: tabID)
 
+    // The old window has let the page go already, but the engine still has it.
+    sourceEngine.liveTabs = []
     #expect(destination.acceptSidebarDrop(transfer, into: destination.session.selectedSpaceID))
-    #expect(runtime.discarded.contains(tabID.uuidString))
     #expect(
       !runtime.opened.contains {
         $0.tabID == tabID.uuidString && $0.windowID == destinationID.uuidString
@@ -285,6 +286,8 @@ struct BrowserWorkspaceStoreTests {
     let transfer = SidebarTransfer.tab(
       sessionID: source.dragSessionID, sourceSpaceID: source.session.selectedSpaceID, tabID: tabID)
 
+    // The old window has let the page go already, but the engine still has it.
+    sourceEngine.liveTabs = []
     #expect(destination.acceptSidebarDrop(transfer, into: destination.session.selectedSpaceID))
     #expect(await eventually { destinationEngine.notice != nil })
     #expect(destination.session.spaces.flatMap(\.tabs).contains { $0.id == tabID })
@@ -295,7 +298,7 @@ struct BrowserWorkspaceStoreTests {
       })
   }
 
-  /// Somebody can take longer to answer whether the page may be left.
+  /// The engine can take longer to let go of a page that the old window has given up.
   @Test(arguments: LateRelease.allCases)
   fileprivate func aTabThatIsReleasedLateStillOpensInItsNewWindow(then: LateRelease) async throws {
     let manager = try BrowserWorkspaceStore(initialSession: fixture())
@@ -317,6 +320,7 @@ struct BrowserWorkspaceStoreTests {
     #expect(await eventually { runtime.windowID(forTabID: tabID.uuidString) != nil })
     let transfer = SidebarTransfer.tab(
       sessionID: source.dragSessionID, sourceSpaceID: source.session.selectedSpaceID, tabID: tabID)
+    engines[0].liveTabs = []
     #expect(destination.acceptSidebarDrop(transfer, into: destination.session.selectedSpaceID))
     #expect(await eventually { engines[1].notice != nil })
     #expect(!engines[1].liveTabs.contains(tabID))
@@ -599,7 +603,6 @@ struct BrowserWorkspaceStoreTests {
 private final class WindowTransferRuntime: ARCChromiumRuntime, @unchecked Sendable {
   nonisolated(unsafe) var owners: [String: String] = [:]
   nonisolated(unsafe) var opened: [(tabID: String, windowID: String)] = []
-  nonisolated(unsafe) var discarded: [String] = []
 
   override func isWindowOpenID(_ windowID: String) -> Bool { true }
 
@@ -618,8 +621,6 @@ private final class WindowTransferRuntime: ARCChromiumRuntime, @unchecked Sendab
   override func extensions(forProfileID profileID: String) -> [[String: Any]] { [] }
 
   override func refreshDownloads(forProfileID profileID: String) {}
-
-  override func discardTabID(_ tabID: String) { discarded.append(tabID) }
 
   func retireWindow(_ windowID: String) {
     owners = owners.filter { $0.value != windowID }

@@ -2493,6 +2493,12 @@
         "he": { "stringUnit": { "state": "translated", "value": "לעזוב את הדף?" } }
       }
     },
+    "This page may have unsaved changes.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "This page may have unsaved changes." } },
+        "he": { "stringUnit": { "state": "translated", "value": "ייתכן שבדף הזה יש שינויים שלא נשמרו." } }
+      }
+    },
     "%@ may have unsaved changes.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "%@ may have unsaved changes." } },

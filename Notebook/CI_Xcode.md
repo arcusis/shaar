@@ -23,7 +23,7 @@ Measured in December 2026 on the `xcode-27` runner, macOS 27.0.1 (26A434), with 
 - `VNRecognizeTextRequest` at the accurate level fails with `nilError` on every device: processor, graphics and neural engine. The fast level works, but it is no way out. It missed the required words in 23 of 30 pictures of a green run. The accurate level missed 2 of the same 30 on a Mac with macOS 27.2.
 - A canvas in WebKit comes back empty (`data:,`), unless it asks for `willReadFrequently`.
 
-Both work on the `macos-26` runner, and on a real Mac with macOS 27.2. So it is a fault of the hosted system and not of Shaar. The 12 unit tests that read text are named in `TEXT_READING_TESTS` (`scripts/ci_support.py`). The job "Tests that read text" runs them and fails when one is missing or skipped. The two sanitizer jobs leave them out. A new test that reads text and is not in the list fails with `nilError` in "Swift build and unit tests".
+Both work on the `macos-26` runner, and on a real Mac with macOS 27.2. So it is a fault of the hosted system and not of Shaar. The unit tests that read text are named in `TEXT_READING_TESTS` (`scripts/ci_support.py`). The job "Tests that read text" runs them and fails when one is missing or skipped. The two sanitizer jobs leave them out. A new test that reads text and is not in the list fails with `nilError` in "Swift build and unit tests".
 
 A picture test can then also report `InvalidTransition`. That is not a second fault. Apple's gesture code throws it and catches it while the test closes its window, and XCTest names the last error that was thrown. The manifest of the pictures names the real one.
 

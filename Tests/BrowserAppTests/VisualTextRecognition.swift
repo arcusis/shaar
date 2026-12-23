@@ -13,15 +13,20 @@ import Vision
 /// A synchronous text request blocks its thread until Vision finishes work it schedules on the
 /// Swift cooperative pool, which has one thread per CPU. Run on the main actor during a parallel
 /// test run, it deadlocked a three-core CI runner whose pool threads were all waiting for the main
-/// thread. Requests therefore run one at a time on their own queue, and callers suspend instead of
-/// blocking the main actor or a pool thread.
+/// thread. Requests therefore run one at a time on their own threads, and callers suspend instead of
+/// blocking the main actor or a pool thread. A request that hangs in macOS is tried once more on the
+/// processor only, without the Neural Engine.
 enum VisualTextRecognition {
-  private static let queue = DispatchQueue(label: "VisualTextRecognition", qos: .userInitiated)
+  /// Seconds for one picture. On hosted Macs a whole test with several pictures, the first ones of
+  /// its process, took at most 6 seconds in five runs of December 2026. Ten times that is no slow Mac.
+  static let limit: TimeInterval = 60
+  private static let work = TimeLimitedWork(
+    name: "Reading the text of a picture", otherWay: "on the processor only", limit: limit)
 
   static func observations(in url: URL, rows: Range<Int>? = nil) async throws
     -> [VNRecognizedTextObservation]
   {
-    try await recognizeOnQueue { try recognize(upscaledImage(at: url, rows: rows)) }
+    try await work.run { try recognize(upscaledImage(at: url, rows: rows), way: $0) }
   }
 
   static func lines(in url: URL, rows: Range<Int>? = nil) async throws -> [String] {
@@ -31,27 +36,27 @@ enum VisualTextRecognition {
   /// Reads an in-memory capture as rendered, without upscaling. Language correction stays off so
   /// a word clipped mid-way is not read back as the whole word.
   static func literalLines(in image: CGImage) async throws -> [String] {
-    try await recognizeOnQueue { try recognize(image, usesLanguageCorrection: false) }
+    try await work.run { try recognize(image, way: $0, usesLanguageCorrection: false) }
       .compactMap { $0.topCandidates(1).first?.string }
   }
 
-  private static func recognizeOnQueue(
-    _ work: @escaping @Sendable () throws -> [VNRecognizedTextObservation]
-  ) async throws -> [VNRecognizedTextObservation] {
-    try await withCheckedThrowingContinuation { continuation in
-      queue.async { continuation.resume(with: Result { try work() }) }
-    }
-  }
-
-  private static func recognize(_ image: CGImage, usesLanguageCorrection: Bool = true) throws
-    -> [VNRecognizedTextObservation]
-  {
+  static func recognize(
+    _ image: CGImage, way: TimeLimitedWork.Way, usesLanguageCorrection: Bool = true
+  ) throws -> [VNRecognizedTextObservation] {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.recognitionLanguages = ["en-US"]
     request.usesLanguageCorrection = usesLanguageCorrection
+    if way == .other { try useProcessorOnly(for: request) }
     try VNImageRequestHandler(cgImage: image).perform([request])
     return request.results ?? []
+  }
+
+  private static func useProcessorOnly(for request: VNRequest) throws {
+    for (stage, devices) in try request.supportedComputeStageDevices {
+      let processor = devices.first { if case .cpu = $0 { true } else { false } }
+      request.setComputeDevice(processor, for: stage)
+    }
   }
 
   private static func upscaledImage(at url: URL, rows: Range<Int>?) throws -> CGImage {

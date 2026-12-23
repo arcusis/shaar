@@ -279,6 +279,7 @@ class StoppedQueueRunTests(unittest.TestCase):
     def test_only_a_failed_blocking_stage_of_a_queue_run_stops_it(self):
         for stage, needs, failed in (
                 ("python-tests", "python-tests", "needs.python-tests.result == 'failure'"),
+                ("shipping", "shipping", "needs.shipping.result == 'failure'"),
                 ("build", "[build, text]", "(needs.build.result == 'failure' || needs.text.result == 'failure')")):
             with self.subTest(stage=stage):
                 section = self.section(f"stop-after-{stage}")
@@ -287,21 +288,22 @@ class StoppedQueueRunTests(unittest.TestCase):
                 self.assertIn('gh run cancel "$GITHUB_RUN_ID"', section)
                 # A forced cancel would also skip CI required.
                 self.assertNotIn("force", section)
-        self.assertIn("!contains(vars.CI_ADVISORY_STAGES, 'python-tests')", self.section("stop-after-python-tests"))
+        for stage in ("python-tests", "shipping"):
+            self.assertIn(f"!contains(vars.CI_ADVISORY_STAGES, '{stage}')", self.section(f"stop-after-{stage}"))
         self.assertLessEqual({"build", "text"}, GATE.ALWAYS_BLOCKING)
 
-    def test_only_the_two_stopping_jobs_may_change_runs(self):
+    def test_only_the_stopping_jobs_may_change_runs(self):
         writers = {path.name: path.read_text().count("actions: write")
                    for path in (ROOT / ".github").rglob("*.yml") if "actions: write" in path.read_text()}
-        self.assertEqual(writers, {"source-checks.yml": 2})
-        for stage in ("python-tests", "build"):
+        self.assertEqual(writers, {"source-checks.yml": 3})
+        for stage in ("python-tests", "build", "shipping"):
             self.assertIn("    permissions:\n      actions: write\n    steps:", self.section(f"stop-after-{stage}"))
 
     def test_required_check_runs_in_a_stopped_run_and_fails(self):
         required = self.section("required")
         self.assertIn("    if: always()\n", required)
         stages = required.split("needs: [", 1)[1].split("]", 1)[0].split(", ")
-        for failed in ("python-tests", "build", "text"):
+        for failed in ("python-tests", "build", "text", "shipping"):
             for others in ("cancelled", "skipped"):
                 needs = {stage: {"result": others} for stage in stages}
                 needs["plan"] = {"result": "success"}

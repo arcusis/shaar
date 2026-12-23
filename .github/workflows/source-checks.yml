@@ -798,6 +798,22 @@ jobs:
           echo "::error::Build and unit tests failed, so this change cannot merge. The rest of the run was stopped."
           gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
+  stop-after-shipping:
+    name: Stop the queue run after a failed shipping bundle
+    needs: shipping
+    if: ${{ failure() && github.event_name == 'merge_group' && needs.shipping.result == 'failure' && !contains(vars.CI_ADVISORY_STAGES, 'shipping') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the other jobs of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::error::The shipping bundle failed, so this change cannot merge. The rest of the run was stopped."
+          gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
   required:
     name: CI required
     if: always()

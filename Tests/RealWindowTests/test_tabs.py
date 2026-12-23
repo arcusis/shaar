@@ -5,6 +5,7 @@
 """How the real-window tests decide which tab is on screen. The app itself runs only in CI."""
 
 import importlib
+import json
 import os
 from pathlib import Path
 import sys
@@ -292,8 +293,8 @@ class PressTests(unittest.TestCase):
 
     def result(self, scenario, reports):
         """What the case says about a page that sends these reports."""
-        self.case.site.events = lambda page, event, since: [
-            {"data": data} for sender, kind, data in reports if (sender, kind) == (page, event)]
+        self.case.site.events = lambda page, event=None, since=0: [
+            {"data": data} for sender, kind, data in reports if sender == page and event in (None, kind)]
         with mock.patch.object(command_panel_clicks, "in_both_panes") as both:
             scenario(self.case)
         return both.call_args.args[2]("pane-one")
@@ -315,10 +316,24 @@ class PressTests(unittest.TestCase):
                 self.assertEqual(self.result(command_panel_clicks.select_in_other_pane, reports),
                                  {"whole sentence": whole})
 
+    def drag(self, reports):
+        self.case.desktop.drag.return_value = {"down": 1, "up": 1}
+        with mock.patch.object(self.case, "look"):
+            return self.result(command_panel_clicks.drag_in_other_pane, reports)
+
     def test_a_drag_that_ends_early_is_noticed(self):
-        reports = [("pane-one", "dragstart", {})]
-        self.assertEqual(self.result(command_panel_clicks.drag_in_other_pane, reports),
-                         {"started once": True, "dropped once": False})
+        self.assertEqual(self.drag([("pane-one", "dragstart", {})]), {"started once": True, "dropped once": False})
+
+    def test_a_lost_drag_keeps_what_macos_and_both_pages_noticed(self):
+        self.drag([("pane-one", "mousedown", {}), ("pane-two", "mouseup", {})])
+        kept = json.loads(self.case.path("00-pane-one-lost-drag.json").read_text(encoding="utf-8"))
+        self.assertEqual(kept["macOS"], {"down": 1, "up": 1})
+        self.assertEqual({page: len(reports) for page, reports in kept["pages"].items()},
+                         {"pane-one": 1, "pane-two": 1})
+
+    def test_a_whole_drag_keeps_nothing(self):
+        self.drag([("pane-one", "dragstart", {}), ("pane-one", "dropped", {})])
+        self.assertFalse(self.case.path("00-pane-one-lost-drag.json").exists())
 
 
 class WindowDragTests(unittest.TestCase):

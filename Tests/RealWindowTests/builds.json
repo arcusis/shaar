@@ -2,10 +2,48 @@
   "baseline": {
     "release": "v0.3.4",
     "only_with_scenario": {
+      "call_with_sharing": {
+        "known_failures": {
+          "call on the direct way / the call connects": "#4175",
+          "call on the direct way / the case runs to its end": "#4175",
+          "call through a server / the call connects": "#4175",
+          "call through a server / the case runs to its end": "#4175",
+          "sharing a tab with its sound / the call connects": "#4175",
+          "sharing a tab with its sound / the case runs to its end": "#4175",
+          "sharing a tab without its sound / the call connects": "#4175",
+          "sharing a tab without its sound / the case runs to its end": "#4175",
+          "sharing a window / the call connects": "#4175",
+          "sharing a window / the case runs to its end": "#4175",
+          "sharing the screen / the call connects": "#4175",
+          "sharing the screen / the case runs to its end": "#4175",
+          "leaving the picker of macOS / the call connects": "#4175",
+          "leaving the picker of macOS / the case runs to its end": "#4175",
+          "sharing some seconds after the click / the call connects": "#4175",
+          "sharing some seconds after the click / the case runs to its end": "#4175",
+          "sharing the tab of the call / the call connects": "#4175",
+          "sharing the tab of the call / the case runs to its end": "#4175",
+          "sharing after a no / the call connects": "#4175",
+          "sharing after a no / the case runs to its end": "#4175",
+          "microphone and sharing at once / the call connects": "#4175",
+          "microphone and sharing at once / the case runs to its end": "#4175",
+          "closing the page that shares / the call connects": "#4175",
+          "closing the page that shares / the case runs to its end": "#4175"
+        }
+      },
+      "certificate_choice": {
+        "known_failures": {
+          "one is chosen / the choice of a certificate is on the screen": "#3974",
+          "the question is cancelled / the choice of a certificate is on the screen": "#3974"
+        }
+      },
       "muted_tabs": {
         "known_failures": {
           "a page of another site / the tab stays silent": "#4155",
           "a page of another site / the player still says that the tab is muted": "#4155",
+          "Restart Page / the tab stays silent": "#4155",
+          "Restart Page / the player still says that the tab is muted": "#4155",
+          "a move to another window / the tab stays silent": "#4155",
+          "a move to another window / the player still says that the tab is muted": "#4155",
           "a tab that slept / the tab stays silent": "#4155",
           "a tab that slept / the player still says that the tab is muted": "#4155"
         }
@@ -433,7 +471,18 @@
       "an open tab moves to a second window / the page in front of the first window stays on screen": "#4174",
       "an open tab moves to a second window / the page of the first window stays on screen when the other window closes": "#4174",
       "start with 3000 saved tabs / the page of another tab and of the next Space comes within 5 seconds": "#4249",
-      "killed while many pages load / at most 3 seconds are lost when the app is killed while pages load": "#4249"
+      "killed while many pages load / at most 3 seconds are lost when the app is killed while pages load": "#4249",
+      "this-mac in English / this-mac, Allow: the sheet is on screen with its text": "#4146",
+      "this-mac in English / the case runs to its end": "#4146",
+      "this-mac in Hebrew / this-mac, Allow: the sheet is on screen with its text": "#4146",
+      "this-mac in Hebrew / the case runs to its end": "#4146",
+      "local-network in English / local-network, Allow: the sheet is on screen with its text": "#4146",
+      "local-network in English / the case runs to its end": "#4146",
+      "local-network in Hebrew / local-network, Allow: the sheet is on screen with its text": "#4146",
+      "local-network in Hebrew / the case runs to its end": "#4146",
+      "two questions for one site / the site is asked for this-mac": "#4146",
+      "private window / this-mac: the page gets an error": "#4146",
+      "private window / local-network: the page gets an error": "#4146"
     },
     "intermittent_failures": {
       "Settings from a floating video of a private window / the window has the keyboard after the floating video closed": "#3986",

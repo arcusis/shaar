@@ -76,8 +76,9 @@ class AfterDropsTests(unittest.TestCase):
 
     def run_case(self, scenario, shaar):
         site = mock.Mock()
-        site.events = lambda page, event, since: [
-            {"received": at} for sender, kind, at in shaar.reports if (sender, kind) == (page, event) and at >= since]
+        site.events = lambda page, event=None, since=0: [
+            {"received": at} for sender, kind, at in shaar.reports
+            if sender == page and event in (None, kind) and at >= since]
         site.wait = lambda page, event, since, timeout: page in shaar.shown or None
         desktop = fake_desktop(click=shaar.click, drag_then_key=shaar.drag_then_key)
         case = Case(mock.Mock(desktop=desktop, site=site), Evidence(self.directory), "after a drop")
@@ -117,6 +118,8 @@ class AfterDropsTests(unittest.TestCase):
                 self.assertEqual([json.loads(check.detail)["drags that did not start"] for check in checks],
                                  [2, 1, 3, 0, 0, 0])
                 self.assertEqual(shaar.drags, 11)
+                self.assertEqual({path.name for path in self.directory.rglob("*-lost-drag.json")},
+                                 {"00-pane-one-lost-drag.json", "00-pane-two-lost-drag.json"})
 
     def test_a_drag_that_started_is_never_repeated(self):
         for shaar, status in ((FakeShaar(waits=True), FAIL), (FakeShaar(key_ms=clicks.KEY_LIMIT + 1), NOT_TESTED)):

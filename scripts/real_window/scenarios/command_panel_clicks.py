@@ -30,7 +30,7 @@ PAGE, PRESS_PAGE = "controls", "panes"
 ROUNDS = 50
 PANES = ("pane-one", "pane-two")
 PANE_ROUNDS = 6  # Even, so that the last pane is clicked last.
-DRAG_TRIES = 3  # macOS does not start every drag.
+DRAG_TRIES = 3  # A drag does not start when its page has the wrong size; see pane_sizes.
 KEY_LIMIT = 200  # ms after a drop. Shaar may select the pane by itself from 250 ms on.
 SENTENCE = "The heron waits at the lock gate"
 POPUP_MENU_LAYER = 101
@@ -371,15 +371,30 @@ def drag_in_other_pane(case: Case) -> None:
     open_split_view(case, PRESS_PAGE)
     ends = {page: drag_ends(case, page) for page in PANES}
 
-    def drag(page: str) -> dict[str, bool]:
-        started = time.monotonic()
-        case.desktop.drag(*ends[page])
-        case.site.wait(page, "dropped", since=started, timeout=3)
-        time.sleep(1)  # Shaar selects the pane a moment after a drop. The picture and the check come after that.
-        return {"started once": len(case.site.events(page, "dragstart", since=started)) == 1,
-                "dropped once": len(case.site.events(page, "dropped", since=started)) == 1}
+    in_both_panes(case, "dragging inside the page", lambda page: drag_card(case, page, ends[page])[0])
 
-    in_both_panes(case, "dragging inside the page", drag)
+
+def drag_card(case: Case, page: str, ends: list[tuple[float, float]]) -> tuple[dict[str, bool], dict]:
+    """Whether the page saw the whole drag, and what macOS said about it."""
+    since = time.monotonic()
+    mac = case.desktop.drag(*ends)
+    case.site.wait(page, "dropped", since=since, timeout=3)
+    time.sleep(1)  # Shaar selects the pane a moment after a drop. The picture and the check come after that.
+    seen = {"started once": len(case.site.events(page, "dragstart", since=since)) == 1,
+            "dropped once": len(case.site.events(page, "dropped", since=since)) == 1}
+    if not all(seen.values()):
+        case.look(f"{page}-lost-drag")
+        keep_lost_drag(case, page, since, mac)
+    return seen, mac
+
+
+def keep_lost_drag(case: Case, page: str, since: float, mac: dict) -> None:
+    """Tells a press that never reached the page from one that ended early and from a page that ignored it.
+
+    The file has the number of the last picture, which was taken after the drag.
+    """
+    reports = {name: case.site.events(name, since=since) for name in PANES}
+    case.save(f"{case.shots:02}-{page}-lost-drag.json", {"macOS": mac, "pages": reports})
 
 
 def drag_ends(case: Case, page: str) -> list[tuple[float, float]]:
@@ -406,7 +421,7 @@ def after_drops(case: Case, what: str, drag: Callable[..., dict],
 
 
 def drop_that_started(attempt: Callable[[], tuple[bool, bool, dict]]) -> tuple[int, bool, bool, dict]:
-    """Repeats a drag that macOS did not start, and nothing else: a drag that started counts, whatever came of it."""
+    """Repeats a drag that did not start, and nothing else: a drag that started counts, whatever came of it."""
     for lost in range(DRAG_TRIES):
         result = attempt()
         if result[0]:
@@ -419,14 +434,17 @@ def drop(case: Case, page: str, other: str, drag: Callable[..., dict],
     """Whether the drag started, whether what followed was right, and what was seen."""
     if missing := [name for name in PANES if not pane_address(case, name)]:
         open_split_view(case, PRESS_PAGE, missing)
-    ends = drag_ends(case, page)
+    ends, clicked = drag_ends(case, page), time.monotonic()
     case.desktop.click(*center(box_in_pane(case, other, "heading")))
     time.sleep(1)
     since = time.monotonic()
     times = drag(*ends)
     passed, seen = judge(page, times)
     dropped = next((item["received"] for item in case.site.events(page, "dropped", since=since)), None)
-    return bool(case.site.events(page, "dragstart", since=since)), passed, {
+    started = bool(case.site.events(page, "dragstart", since=since))
+    if not started:
+        keep_lost_drag(case, page, clicked, times)
+    return started, passed, {
         "page saw the drop after ms": after_ms(times, dropped), "key after ms": after_ms(times, times.get("pressed")),
         **seen}
 

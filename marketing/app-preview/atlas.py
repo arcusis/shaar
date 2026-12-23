@@ -7,18 +7,10 @@
 import json
 import os
 import shutil
-import subprocess
 from pathlib import Path
 from urllib.parse import quote
 
-import numpy as np
-from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont, features
-
 hebrew = os.environ.get("SHAAR_MARKETING_LOCALE") == "he"
-if hebrew and not features.check("raqm"):
-    # Without libraqm Pillow draws Hebrew in logical order, which reads backwards.
-    raise SystemExit("Hebrew needs Pillow with libraqm; see README.md.")
 out = Path("output-he" if hebrew else "output")
 strings = json.loads(Path("he.json").read_text())["strings"] if hebrew else {}
 
@@ -37,97 +29,6 @@ else:
     shutil.copy("../../website/fonts/ArcusisSans.woff2", site)
 
 
-def slides():
-    """Original, silent screen share for the Orbit review call."""
-    face = TTFont(site / ("heebo.ttf" if hebrew else "ArcusisSans.woff2"))
-    face.flavor = None
-    face.save(out / "slide.ttf")
-
-    def font(size):
-        f = ImageFont.truetype(out / "slide.ttf", size)
-        f.set_variation_by_axes([690])
-        return f
-
-    title, body, caption = font(78), font(38), font(26)
-    with subprocess.Popen(
-        [
-            "ffmpeg",
-            "-loglevel",
-            "error",
-            "-y",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "-s",
-            "960x540",
-            "-r",
-            "30",
-            "-i",
-            "-",
-            "-c:v",
-            "libvpx-vp9",
-            "-threads",
-            "4",
-            "-speed",
-            "5",
-            "-crf",
-            "16",
-            "-b:v",
-            "0",
-            "-pix_fmt",
-            "yuv420p",
-            site / "review.webm",
-        ],
-        stdin=subprocess.PIPE,
-    ) as encode:
-        for i in range(85):
-            im = Image.new("RGB", (960, 540), "#194ca9")
-            d = ImageDraw.Draw(im)
-            for j in range(16):
-                a = 2 * np.pi * j / 16 + i * 0.005
-                r = np.array([np.cos(a), np.sin(a)])
-                side = np.array([-r[1], r[0]])
-                d.polygon(
-                    [
-                        tuple([714, 238] + x * r + y * side)
-                        for x, y in [(59, 0), (210, 0), (168, 49), (47, 19)]
-                    ],
-                    fill="#bbdcfe" if j % 2 else "#d7fa5c",
-                )
-            d.text(
-                (52, 40),
-                "מורו   /   אריזות" if hebrew else "Morrow   /   Packaging",
-                font=body,
-                fill="white",
-            )
-            d.multiline_text(
-                (52, 146),
-                "קולקציית\nהאביב" if hebrew else "Spring\ncollection",
-                font=title,
-                spacing=-8,
-                fill="white",
-            )
-            d.rounded_rectangle((36, 423, 462, 502), radius=40, fill="#102c65")
-            d.text(
-                (62, 446),
-                "מיה משתפת מסך" if hebrew else "MK    Mia Kim · Presenting",
-                font=caption,
-                fill="white",
-            )
-            for j in range(6):
-                h = 6 + int(16 * (1 + np.sin(i * 0.34 + j * 1.1)) / 2)
-                x = 378 + j * 10
-                d.rounded_rectangle(
-                    (x, 462 - h, x + 5, 462 + h), radius=2, fill="#d7fa5c"
-                )
-            encode.stdin.write(im.tobytes())
-        encode.stdin.close()
-        if encode.wait():
-            raise RuntimeError("Screen share encoding failed")
-
-
-slides()
 mastheads = [
     ("Kelmoraft", "team@orbit.shaar.arcusis.com", "TM", "#016949", "#edf6ef"),
     ("Morrow", "studio@orbit.shaar.arcusis.com", "MS", "#1d49a5", "#eaf0fd"),

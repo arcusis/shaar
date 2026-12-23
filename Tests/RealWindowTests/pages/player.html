@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- A video player. ?target= selects what its button makes fullscreen: player, page or video. -->
+<!-- A video player. ?target= selects what its button makes fullscreen: player, page or video. With ?to= it has a link
+     to that address, also in fullscreen. -->
 <html lang="en">
 <meta charset="utf-8">
 <title>Player</title>
@@ -9,6 +10,7 @@
   #player { position: relative; width: 480px; height: 270px; background: #000; }
   #clip { display: block; width: 100%; height: 100%; }
   #toggle { position: absolute; left: 12px; bottom: 12px; width: 120px; height: 36px; }
+  #link { position: absolute; right: 12px; bottom: 12px; padding: 8px; background: #20242c; color: #fff; }
   .native #toggle { display: none; }
   :root:fullscreen { overflow: hidden; }
   #player:fullscreen, :root:fullscreen #player { width: 100vw; height: 100vh; }
@@ -16,6 +18,7 @@
 <div id="player">
   <video id="clip" src="/audible-clip.webm" loop playsinline></video>
   <button id="toggle" type="button">Fullscreen</button>
+  <a id="link" hidden>Next page</a>
 </div>
 <p>Audible test clip</p>
 <script src="/report.js"></script>
@@ -34,6 +37,9 @@
     const stop = () => { clip.pause(); setTimeout(next, 12000); };
     document.addEventListener('visibilitychange', () => setTimeout(stop, 12000), { once: true });
   }
+  const to = new URLSearchParams(location.search).get('to');
+  const link = document.getElementById('link');
+  if (to) { link.href = to; link.hidden = false; }
   const target = new URLSearchParams(location.search).get('target') || 'player';
   if (target === 'video') {
     clip.controls = true;

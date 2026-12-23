@@ -343,6 +343,38 @@ def close_in_fullscreen(seconds: float) -> Callable[[Case], None]:
     return action
 
 
+def close_behind_new_tab(case: Case) -> None:
+    """The new tab is the selected one, but WebKit's window still has the keyboard, and the user sees that page."""
+    page, other = "fullscreen", "opened-in-front"
+    link = page_url(case.site.origin, other)
+    open_url(case, page_url(case.site.origin, page, "player.html", to=link), page)
+    case.browser.click_page(page, "toggle")
+    entered = wait_until(lambda: fills_screen(case), 8)
+    time.sleep(2)
+    if not case.check("control: the page is in fullscreen", entered):
+        return
+    started = time.monotonic()
+    # The page has the whole screen, so its own places are places on the screen.
+    case.desktop.click_with(*center(case.site.state(page)["boxes"]["link"]), "cmd+shift")
+    case.check("the link opens in a tab of its own", bool(case.site.wait(other, "load", since=started, timeout=10)))
+    time.sleep(2)
+    case.look("opened-in-front")
+    if not fills_screen(case):
+        case.not_tested("Command-W closes the page in fullscreen", "fullscreen ended when the new tab opened")
+        return
+    case.desktop.key("w", "cmd")
+    case.check("Command-W closes the page in fullscreen",
+               wait_until(lambda: not case.site.state(page, timeout=2), 12))
+    case.check("no window fills the screen", wait_until(lambda: not fills_screen(case), 5), fills_screen(case))
+    check_engine(case, "the other tab stays and is in front", other, WEBKIT)
+    typed = time.monotonic()
+    case.desktop.type("k")
+    state = case.site.state(other) or {}
+    case.check("the other tab has the keyboard", bool(case.site.wait(other, "typed", since=typed, timeout=3)),
+               {"focus": state.get("focus"), "focused": state.get("focused")})
+    case.check("Command-L opens the address field", case.browser.address_field_opens())
+
+
 def webkit_sound(case: Case) -> list[dict]:
     """The programs of WebKit that send sound now. They belong to macOS and not to Shaar's bundle."""
     return [item for item in case.desktop.sounding() if "com.apple.WebKit" in item["path"]]
@@ -617,6 +649,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
             "fullscreen from WebKit": fullscreen,
             **{f"closing a tab {seconds} seconds after its click on fullscreen": close_in_fullscreen(seconds)
                for seconds in CLOSED_AFTER},
+            "Command-W in fullscreen with a new tab in front": close_behind_new_tab,
             "Command-T in fullscreen from WebKit": key_in_fullscreen("t", "cmd"),
             "Command-L in fullscreen from WebKit": key_in_fullscreen("l", "cmd"),
             "Escape in fullscreen from WebKit": key_in_fullscreen("escape"),

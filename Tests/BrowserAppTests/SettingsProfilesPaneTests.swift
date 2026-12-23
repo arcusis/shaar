@@ -65,7 +65,7 @@ import Testing
       == key)
   #expect(
     BrowserLocalization.string(key, table: "Settings", language: .hebrew)
-      == "אתרים יכולים להשתמש רק בהרשאות ש‑macOS מאפשרת. אם בקשת אתר חסומה כאן, יש לשנות זאת בהגדרות המערכת."
+      == "אתרים יכולים להשתמש רק בהרשאות ש‑macOS מאפשר. אם בקשת אתר חסומה כאן, יש לשנות זאת בהגדרות המערכת."
   )
 }
 

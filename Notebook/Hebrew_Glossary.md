@@ -28,7 +28,7 @@
 | Vitals | מדדי ביצועים | Keep Core Web Vitals, LCP, INP, CLS names stable. |
 | Tech stack | טכנולוגיות | Detected framework/runtime markers. |
 | Developer Tools | כלים למפתחים | Chromium page inspector. |
-| Mini player | נגן ממוזער | Sidebar media controls. |
+| Mini player | נגן מיני | Sidebar media controls. |
 | Volume | עוצמת קול | Media volume control. |
 | Picture in Picture | תמונה בתוך תמונה | Native floating video mode. |
 | Settings | הגדרות | Application settings. |
@@ -37,7 +37,7 @@
 | Cookies | קובצי Cookie | Browser site data; keep Cookie in Latin script. |
 | Download / Downloads | הורדה / הורדות | Browser downloads. |
 | Window | חלון | Browser window. |
-| Mini window | חלון ממוזער | Separate from the mini player. |
+| Mini window | חלון מיני | Plural חלונות מיני. Not חלון ממוזער, which is a minimized window. Separate from the mini player. |
 | Folder | תיקייה | User-created folder. |
 
-Use natural professional Israeli Hebrew. Prefer neutral noun phrasing where direct imperatives would force gender. Keep URLs, filenames, identifiers, shortcuts, web content, persisted values, and user-entered names intact.
+Use natural professional Israeli Hebrew. Speak to the user in the plural (שלכם, אתכם). Prefer neutral noun phrasing where direct imperatives would force gender. Keep URLs, filenames, identifiers, shortcuts, web content, persisted values, and user-entered names intact.

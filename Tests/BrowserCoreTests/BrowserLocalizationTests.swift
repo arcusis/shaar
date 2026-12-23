@@ -129,7 +129,7 @@ import Testing
   #expect(
     SplitLayoutPreset.allCases.map { BrowserLocalization.string($0.title, language: .hebrew) }
       == [
-        "זה לצד זה", "זו מעל זו", "אחת מימין, השאר בטור", "אחת למעלה, השאר זו לצד זו", "תצוגת רשת",
+        "זו לצד זו", "זו מעל זו", "אחת מימין, השאר בטור", "אחת למעלה, השאר זו לצד זו", "תצוגת רשת",
       ])
 }
 

@@ -83,8 +83,8 @@ class CatalogValidatorTests(unittest.TestCase):
 
     def test_private_site_control_failures_use_hebrew_recovery_copy(self):
         expected = {
-            "Could not load private cookie settings.": "לא ניתן לטעון את הגדרות העוגיות בגלישה פרטית.",
-            "Could not update private cookie settings. Try again.": "לא ניתן לעדכן את הגדרות העוגיות בגלישה פרטית. כדאי לנסות שוב.",
+            "Could not load private cookie settings.": "לא ניתן לטעון את הגדרות קובצי ה-Cookie בגלישה פרטית.",
+            "Could not update private cookie settings. Try again.": "לא ניתן לעדכן את הגדרות קובצי ה-Cookie בגלישה פרטית. כדאי לנסות שוב.",
             "Could not load private site cookie settings. Try again.": "לא ניתן לטעון את הגדרות קובצי ה-Cookie של האתר בחלון הפרטי. כדאי לנסות שוב.",
             "Could not update private site cookie settings. Try again.": "לא ניתן לעדכן את הגדרות קובצי ה-Cookie של האתר בחלון הפרטי. כדאי לנסות שוב.",
         }
@@ -270,7 +270,7 @@ class CatalogValidatorTests(unittest.TestCase):
         )
         self.assertEqual(
             catalog["strings"][key]["localizations"]["he"]["stringUnit"]["value"],
-            "לא ניתן לשמור את דוח הבאגים. בדקו שיש מספיק מקום אחסון ונסו שוב.",
+            "לא ניתן לשמור את דוח התקלה. בדקו שיש מספיק מקום אחסון ונסו שוב.",
         )
         source = (ROOT / "Sources/ArcusisBrowser/DeveloperBugReportModel.swift").read_text(
             encoding="utf-8"
@@ -461,7 +461,7 @@ class CatalogValidatorTests(unittest.TestCase):
             "Realm": "תחום",
             "Username": "שם משתמש",
             "Password": "סיסמה",
-            "Sign In": "כניסה",
+            "Sign In": "התחברות",
         }
         catalog = json.loads(
             (ROOT / "Sources/BrowserCore/Resources/Panels.xcstrings").read_text(
@@ -809,7 +809,7 @@ class CatalogValidatorTests(unittest.TestCase):
     def test_inspector_copy_backend_failures_use_hebrew_recovery_copy(self):
         key = "Could not copy the selected element. Try again."
         catalog = json.loads((ROOT / "Sources/BrowserCore/Resources/Inspector.xcstrings").read_text(encoding="utf-8"))["strings"]
-        self.assertEqual(catalog[key]["localizations"]["he"]["stringUnit"]["value"], "לא ניתן להעתיק את הרכיב שנבחר. כדאי לנסות שוב.")
+        self.assertEqual(catalog[key]["localizations"]["he"]["stringUnit"]["value"], "לא ניתן להעתיק את האלמנט שנבחר. כדאי לנסות שוב.")
         source = (ROOT / "Sources/ArcusisBrowser/InspectorAICopyModel.swift").read_text(encoding="utf-8")
         self.assertEqual(source.count("Self.failureMessage(for: error)"), 3)
 

@@ -20,7 +20,14 @@ struct DesktopCaptureSource: Identifiable, Equatable {
   let kind: Kind
   var isRequestingTab = false
 
+  /// These open the picker of macOS.
+  static let anyWindow = "window"
+  static let anyScreen = "screen"
+  var opensSystemPicker: Bool { id == Self.anyWindow || id == Self.anyScreen }
+
   static func kind(forToken token: String) -> Kind? {
+    if token == anyWindow { return .window }
+    if token == anyScreen { return .display }
     let parts = token.split(separator: ":", omittingEmptySubsequences: false)
     guard parts.count == 3, parts[2] == "0" else { return nil }
     switch parts[0] {
@@ -84,6 +91,7 @@ struct DesktopCapturePicker: View {
   private let openSettings: (URL) -> Void
   @State private var sources: [DesktopCaptureSource] = []
   @State private var loading = true
+  @State private var sharesSound = true
   @State private var error: String?
   @State private var note: String?
   @State private var needsScreenRecordingAccess = false
@@ -139,7 +147,11 @@ struct DesktopCapturePicker: View {
       needsScreenRecordingAccess: needsScreenRecordingAccess,
       settingsButton: settingsButton(for: needsScreenRecordingAccess),
       settingsAction: settingsAction,
-      onSelect: { store.resolveDesktopCapture(request.id, sourceID: $0) },
+      sharesSound: $sharesSound,
+      onSelect: {
+        guard store.consentTakesYes else { return }
+        store.resolveDesktopCapture(request.id, sourceID: $0, sharesSound: sharesSound)
+      },
       onCancel: { store.resolveDesktopCapture(request.id, sourceID: nil) }
     )
   }
@@ -155,11 +167,12 @@ struct DesktopCapturePicker: View {
   func loadSources() async {
     guard !Task.isCancelled else { return }
     let loadGeneration = sourceLoadCoordinator.beginLoad()
-    let tabs = DesktopCaptureCatalog.tabSources(
-      session: store.session, profileID: request.profileID, requestingTabID: request.tabID
-    )
+    let ownTabs = store.tabsToShare(for: request)
+    let tabs =
+      request.usesSystemPicker ? DesktopCaptureCatalog.withSystemChoices(ownTabs) : ownTabs
     var screens: [DesktopCaptureSource] = []
-    let wantsScreen = request.allows(.display) || request.allows(.window)
+    let wantsScreen =
+      !request.usesSystemPicker && (request.allows(.display) || request.allows(.window))
     let hasAccess = !wantsScreen || hasScreenRecordingAccess()
     let screenAccessFailed =
       wantsScreen && !hasAccess && !requestScreenRecordingAccess()
@@ -237,8 +250,12 @@ struct DesktopCapturePickerContent: View {
   var needsScreenRecordingAccess = false
   var settingsButton: DesktopCaptureSettingsButton? = nil
   var settingsAction: DesktopCaptureSettingsAction? = nil
+  var sharesSound: Binding<Bool> = .constant(true)
   let onSelect: (String) -> Void
   let onCancel: () -> Void
+
+  /// Only the sound of a tab can be shared.
+  var offersSound: Bool { request.wantsSound && sources.contains { $0.kind == .tab } }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -282,6 +299,10 @@ struct DesktopCapturePickerContent: View {
         .listStyle(.inset)
         .frame(minHeight: 150, maxHeight: 330)
       }
+      if offersSound {
+        Toggle(PanelsL10n.string("Share the tab’s sound"), isOn: sharesSound)
+          .accessibilityIdentifier("desktop-capture-sound")
+      }
       if !needsScreenRecordingAccess, let action = settingsAction {
         Link(action.title, destination: action.destination)
           .font(.callout)
@@ -299,6 +320,7 @@ struct DesktopCapturePickerContent: View {
 
 extension DesktopCaptureSource {
   var label: String {
+    if opensSystemPicker { return name }
     switch kind {
     case .display:
       return PanelsL10n.format("Screen: %@", .string(displayName))

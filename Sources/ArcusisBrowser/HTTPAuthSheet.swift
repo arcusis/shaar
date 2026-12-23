@@ -7,7 +7,6 @@ import SwiftUI
 struct HTTPAuthSheet: View {
   let store: BrowserStore
   let request: HTTPAuthRequest
-  @Environment(\.dismiss) private var dismiss
   @State private var username = ""
   @State private var password = ""
 
@@ -53,6 +52,5 @@ struct HTTPAuthSheet: View {
 
   private func resolve(username: String?, password: String?) {
     store.resolveHTTPAuth(request, username: username, password: password)
-    dismiss()
   }
 }

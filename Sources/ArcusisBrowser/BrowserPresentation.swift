@@ -98,4 +98,21 @@ enum BrowserSheet: Identifiable {
     case .httpAuth(let request): request.matches(session)
     }
   }
+
+  var isBoundToDocument: Bool {
+    switch self {
+    case .websitePermission(let request): request.isBoundToDocument
+    case .desktopCapture(let request): request.isBoundToDocument
+    default: false
+    }
+  }
+
+  /// Whether a question can still be answered, now or when its tab is in front again.
+  func stays(in session: BrowserSession) -> Bool {
+    switch self {
+    case .websitePermission(let request): request.stays(in: session)
+    case .desktopCapture(let request): request.stays(in: session)
+    default: matches(session)
+    }
+  }
 }

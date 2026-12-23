@@ -62,7 +62,7 @@ struct DesktopCapturePickerTests {
     #expect(permissionCalls == 0)
     #expect(contentCalls == 0)
     var decision: String?
-    store.onDesktopCaptureDecision = { _, sourceID in decision = sourceID }
+    store.onDesktopCaptureDecision = { _, sourceID, _ in decision = sourceID }
     let tabToken = "tab:\(tab.id.uuidString):0"
     store.resolveDesktopCapture(request.id, sourceID: tabToken)
     #expect(decision == tabToken)
@@ -148,7 +148,7 @@ struct DesktopCapturePickerTests {
 
     await picker.loadSources()
     var decision: String?
-    store.onDesktopCaptureDecision = { _, sourceID in decision = sourceID }
+    store.onDesktopCaptureDecision = { _, sourceID, _ in decision = sourceID }
     let tabToken = "tab:\(tab.id.uuidString):0"
     store.resolveDesktopCapture(request.id, sourceID: tabToken)
     #expect(enumerationCount == 0)
@@ -184,7 +184,7 @@ struct DesktopCapturePickerTests {
       ]))
     #expect(store.requestDesktopCapture(request))
     var decision: String?
-    store.onDesktopCaptureDecision = { _, sourceID in decision = sourceID }
+    store.onDesktopCaptureDecision = { _, sourceID, _ in decision = sourceID }
     var pending: [CheckedContinuation<[DesktopCaptureSource], Never>] = []
     let picker = DesktopCapturePicker(
       request: request,

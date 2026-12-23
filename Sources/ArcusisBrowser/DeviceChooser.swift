@@ -222,7 +222,6 @@ struct DeviceChooserConsent: View {
 
   let store: BrowserStore
   let request: DeviceChooserRequest
-  @Environment(\.dismiss) private var dismiss
   @State private var selection: DeviceChooserSelection
 
   static func optionAccessibilityTraits(isSelected: Bool) -> AccessibilityTraits {
@@ -346,6 +345,5 @@ struct DeviceChooserConsent: View {
 
   private func resolve(optionID: String?) {
     store.resolveDeviceChooser(request.id, optionID: optionID)
-    dismiss()
   }
 }

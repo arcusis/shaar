@@ -116,7 +116,7 @@ struct DesktopCaptureConsentTests {
     let capture = try request(store)
     #expect(store.requestDesktopCapture(capture))
     var decision: String? = "not-resolved"
-    store.onDesktopCaptureDecision = { _, sourceID in decision = sourceID }
+    store.onDesktopCaptureDecision = { _, sourceID, _ in decision = sourceID }
     var providerStarted = false
     var providerContinuation: CheckedContinuation<[DesktopCaptureSource], Never>?
     let picker = DesktopCapturePicker(
@@ -282,7 +282,7 @@ struct DesktopCaptureConsentTests {
     let first = try request(store, id: UUID().uuidString)
     let second = try request(store, id: UUID().uuidString)
     var decisions: [String] = []
-    store.onDesktopCaptureDecision = { id, sourceID in
+    store.onDesktopCaptureDecision = { id, sourceID, _ in
       decisions.append("\(id):\(sourceID ?? "cancel")")
     }
 
@@ -324,7 +324,7 @@ struct DesktopCaptureConsentTests {
     let browser = store()
     let stale = try request(browser, id: UUID().uuidString)
     var decisions: [String] = []
-    browser.onDesktopCaptureDecision = { id, sourceID in
+    browser.onDesktopCaptureDecision = { id, sourceID, _ in
       decisions.append("\(id):\(sourceID ?? "cancel")")
     }
 
@@ -337,7 +337,7 @@ struct DesktopCaptureConsentTests {
     let failedStore = store()
     let rendererFailure = try request(failedStore, id: UUID().uuidString)
     var rendererDecisions: [String?] = []
-    failedStore.onDesktopCaptureDecision = { _, sourceID in rendererDecisions.append(sourceID) }
+    failedStore.onDesktopCaptureDecision = { _, sourceID, _ in rendererDecisions.append(sourceID) }
     #expect(failedStore.requestDesktopCapture(rendererFailure))
     failedStore.setDesktopCaptureSources(["window:1:0"], for: rendererFailure.id)
     failedStore.nativeRendererGone(
@@ -352,7 +352,7 @@ struct DesktopCaptureConsentTests {
     browser.rememberPermissionFrame(
       capture.tabID, frameID: capture.frameID, origin: capture.requestingOrigin)
     var decisions: [String?] = []
-    browser.onDesktopCaptureDecision = { _, sourceID in decisions.append(sourceID) }
+    browser.onDesktopCaptureDecision = { _, sourceID, _ in decisions.append(sourceID) }
     #expect(browser.requestDesktopCapture(capture))
     browser.setDesktopCaptureSources(["screen:1:0"], for: capture.id)
     browser.togglePin(capture.tabID)
@@ -368,7 +368,7 @@ struct DesktopCaptureConsentTests {
     browser.rememberPermissionFrame(
       capture.tabID, frameID: capture.frameID, origin: capture.requestingOrigin)
     var decisions: [String?] = []
-    browser.onDesktopCaptureDecision = { _, sourceID in decisions.append(sourceID) }
+    browser.onDesktopCaptureDecision = { _, sourceID, _ in decisions.append(sourceID) }
     #expect(browser.requestDesktopCapture(capture))
     browser.setDesktopCaptureSources(["screen:1:0"], for: capture.id)
     #expect(browser.sheet?.id == capture.sheetID)
@@ -387,7 +387,7 @@ struct DesktopCaptureConsentTests {
     browser.rememberPermissionFrame(
       capture.tabID, frameID: capture.frameID, origin: capture.requestingOrigin)
     var decisions: [String?] = []
-    browser.onDesktopCaptureDecision = { _, sourceID in decisions.append(sourceID) }
+    browser.onDesktopCaptureDecision = { _, sourceID, _ in decisions.append(sourceID) }
 
     #expect(browser.requestDesktopCapture(capture))
     browser.setDesktopCaptureSources(["screen:1:0"], for: capture.id)
@@ -404,7 +404,7 @@ struct DesktopCaptureConsentTests {
     browser.rememberPermissionFrame(
       capture.tabID, frameID: capture.frameID, origin: capture.requestingOrigin)
     var decisions: [String?] = []
-    browser.onDesktopCaptureDecision = { _, sourceID in decisions.append(sourceID) }
+    browser.onDesktopCaptureDecision = { _, sourceID, _ in decisions.append(sourceID) }
 
     #expect(browser.requestDesktopCapture(capture))
     browser.setDesktopCaptureSources(["screen:1:0"], for: capture.id)
@@ -448,7 +448,7 @@ struct DesktopCaptureConsentTests {
     #expect(store.requestDesktopCapture(tabsOnly))
     store.setDesktopCaptureSources(["tab:\(capture.tabID.uuidString):0"], for: tabsOnly.id)
     var decision: String?
-    store.onDesktopCaptureDecision = { _, sourceID in decision = sourceID }
+    store.onDesktopCaptureDecision = { _, sourceID, _ in decision = sourceID }
     store.resolveDesktopCapture(tabsOnly.id, sourceID: "tab:\(capture.tabID.uuidString):0")
     #expect(decision == "tab:\(capture.tabID.uuidString):0")
     #expect(store.sheet == nil)
@@ -478,7 +478,7 @@ struct DesktopCaptureConsentTests {
     #expect(store.requestDesktopCapture(capture))
     store.setDesktopCaptureSources(["screen:1:0"], for: capture.id)
     var decision: String?
-    store.onDesktopCaptureDecision = { _, sourceID in decision = sourceID ?? "cancel" }
+    store.onDesktopCaptureDecision = { _, sourceID, _ in decision = sourceID ?? "cancel" }
 
     store.resolveDesktopCapture(capture.id, sourceID: "screen:999:0")
     #expect(decision == "cancel")

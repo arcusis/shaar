@@ -281,6 +281,7 @@ final class ShaarRuntimeOverridesTests: XCTestCase {
       "resolveExternalAppRequestID:accepted:",
       "resolveWebsitePermissionRequestID:decision:audioDeviceID:videoDeviceID:",
       "resolveDesktopCaptureRequestID:sourceID:",
+      "resolveDesktopCaptureRequestID:sourceID:sharesSound:",
       "resolveWebShareRequestID:outcome:",
     ] {
       assertShaarOverrides(selector)

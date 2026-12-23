@@ -236,16 +236,17 @@ final class BrowserEngine: PageKeyboard {
   }
 
   func navigateCurrentPage(to url: URL) -> Bool {
-    guard !isClosed, let store, let page = store.session.selectedPage,
-      let profile = store.session.profileID(forTabID: page.tab.id),
-      liveTabs.contains(page.tab.id),
-      runtime.windowID(forTabID: page.tab.id.uuidString) == windowID
+    store?.session.selectedPage.map { navigatePage($0.tab.id, to: url) } ?? false
+  }
+
+  func navigatePage(_ id: UUID, to url: URL) -> Bool {
+    guard !isClosed, let profile = store?.session.profileID(forTabID: id), liveTabs.contains(id),
+      runtime.windowID(forTabID: id.uuidString) == windowID
     else { return false }
     let navigated = runtime.navigateTabID(
-      page.tab.id.uuidString, profileID: profile.uuidString, windowID: windowID,
-      url: url.absoluteString)
+      id.uuidString, profileID: profile.uuidString, windowID: windowID, url: url.absoluteString)
     if navigated && !NavigationInput.isChromiumNewTabURL(url) {
-      tabsClosingChromiumNewTab.remove(page.tab.id)
+      tabsClosingChromiumNewTab.remove(id)
     }
     return navigated
   }

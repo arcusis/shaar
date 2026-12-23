@@ -26,6 +26,8 @@
       case .profiles: try profiles()
       case .windowList: try windows(request)
       case .tabList: try tabs(request)
+      case .goto, .back, .forward, .reload: try await navigate(request)
+      case .dialog: try answerDialog(request)
       case .downloads: try downloads(request)
       default: throw AgentError(.unsupported, "This is not about tabs.")
       }

@@ -1135,29 +1135,12 @@ final class BrowserStore {
     guard canReloadCurrentPage, let tab = session.selectedPage?.tab else { return false }
     dismissPageFind()
     engine?.extensionPanel = nil
-    let previous = rendererFailures[tab.id]
-    if var failure = previous {
-      failure.reloading = true
-      failure.loadingStarted = false
-      rendererFailures[tab.id] = failure
-    }
-    guard onReloadPage?(tab.id, session.selectedSpace.profileID, mode) == true else {
-      if rendererFailures[tab.id]?.id == previous?.id { rendererFailures[tab.id] = previous }
-      return false
-    }
-    return true
+    return reloadPage(tab.id, mode: mode)
   }
 
-  @discardableResult
-  func reloadTab(_ id: UUID, mode: PageReloadMode = .normal) -> Bool {
-    guard canReloadTab(id), let profileID = session.profileID(forTabID: id) else { return false }
-    if sleepingTabIDs.contains(id) {
-      engine?.wakeIfSleeping(id)
-      privatePage?.wakeIfSleeping(id)
-    }
-    if session.selectedPage?.tab.id == id {
-      return reloadCurrentPage(mode)
-    }
+  /// Asks the page to load again, whatever the window shows above it.
+  func reloadPage(_ id: UUID, mode: PageReloadMode) -> Bool {
+    guard let profileID = session.profileID(forTabID: id) else { return false }
     let previous = rendererFailures[id]
     if var failure = previous {
       failure.reloading = true
@@ -1169,6 +1152,19 @@ final class BrowserStore {
       return false
     }
     return true
+  }
+
+  @discardableResult
+  func reloadTab(_ id: UUID, mode: PageReloadMode = .normal) -> Bool {
+    guard canReloadTab(id) else { return false }
+    if sleepingTabIDs.contains(id) {
+      engine?.wakeIfSleeping(id)
+      privatePage?.wakeIfSleeping(id)
+    }
+    if session.selectedPage?.tab.id == id {
+      return reloadCurrentPage(mode)
+    }
+    return reloadPage(id, mode: mode)
   }
 
   @discardableResult

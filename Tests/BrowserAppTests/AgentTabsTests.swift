@@ -104,6 +104,23 @@
       #expect(candidates.first { $0.id == fixture.front }?.hasAgentConnection == false)
     }
 
+    @Test func aDialogEndsTheWorkAndAnAgentAnswersIt() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let work = Task { try await fixture.use(fixture.behind) { _ in try await forEver() } }
+      #expect(await eventually { fixture.engine.commands == [.actAsInFront] })
+      fixture.showDialog("confirm", "Really?", in: fixture.behind)
+      #expect(await code(of: work) == .dialogOpen)
+      let next = Task { try await fixture.use(fixture.behind) }
+      #expect(await code(of: next) == .dialogOpen)
+
+      let tab = fixture.id(fixture.behind)
+      let answer = try await fixture.ask(.dialog, ["tab": tab, "answer": "accept"])
+      #expect(answer == ["kind": "confirm", "message": "Really?"])
+      #expect(fixture.runtime.answers == [.init(id: "d1", isAccepted: true, input: nil)])
+      _ = try await fixture.use(fixture.behind)
+    }
+
     @Test func aPageBehindThatNoAgentUsesGetsANoAtOnce() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }
@@ -113,6 +130,21 @@
         await eventually { fixture.runtime.opened.contains(fixture.behind.uuidString) })
       fixture.showDialog("confirm", "Really?", in: fixture.behind)
       #expect(fixture.runtime.answers.map(\.isAccepted) == [false])
+    }
+
+    @Test func goesToAnAddressAndSaysWhenItIsLoaded() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let tab = fixture.id(fixture.behind)
+      let answer = try await fixture.ask(.goto, ["tab": tab, "url": "example.org"])
+      #expect(answer["url"] == "https://example.org")
+      #expect(answer["isLoading"] == false)
+      fixture.runtime.finishesLoading = false
+      let slow = try await fixture.ask(
+        .goto, ["tab": tab, "url": "slow.example", "timeout": 200])
+      #expect(slow["isLoading"] == true)
+      let back = Task { try await fixture.ask(.back, ["tab": tab]) }
+      #expect(await code(of: back) == .pageError)
     }
   }
 

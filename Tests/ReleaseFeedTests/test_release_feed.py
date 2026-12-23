@@ -121,6 +121,10 @@ class ReleaseFeedTests(unittest.TestCase):
                 "\n".join(line for line in CONFIG_TEXT.splitlines() if "FEED_URL" not in line)
             )
 
+    def test_the_released_app_contains_the_tool(self):
+        config = (REPO / "scripts/release-config.sh").read_text(encoding="utf-8")
+        self.assertIn("\nSHAAR_BUNDLE_TOOL=true\n", config)
+
     def test_verification_identifier_is_separate_from_the_shipping_identifier(self):
         self.assertEqual(self.config.verification_bundle_identifier, "com.arcusis.browser.verification")
         shared = CONFIG_TEXT.replace(

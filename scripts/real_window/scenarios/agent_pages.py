@@ -223,8 +223,7 @@ def alert(case: Case) -> None:
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    if not AgentTool(browser).path.is_file():
-        evidence.not_tested("agent pages", "AI agents can use a page", "this build has no AI control")
+    if not AgentTool(browser).is_in_app(evidence, "agent pages"):
         return
     browser.hidden_settings = (SETTING,)
     run_cases(browser, evidence, {f"agent, {name}": with_new_profile(action) for name, action in {

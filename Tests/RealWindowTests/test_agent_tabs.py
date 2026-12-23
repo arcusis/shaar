@@ -1,0 +1,204 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The scenario for the tabs of AI agents tells a good answer from a bad one."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "real_window"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from agent_tool import AgentTool
+import evidence
+from fake_desktop import fake_desktop
+from scenarios import agent_tabs as scenario
+import site_server
+import steps
+
+
+STOPPED = {"error": {"code": "stoppedByUser", "message": "The user took this tab back."}}
+
+
+class AgentTabsTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.enterContext(mock.patch("time.sleep"))
+        app = mock.Mock(desktop=fake_desktop(), pid=7)
+        self.case = steps.Case(app, evidence.Evidence(Path(directory.name)), "case")
+        self.case.look = mock.Mock()
+        self.tool = mock.Mock(spec=AgentTool)
+        self.enterContext(mock.patch.object(scenario, "two_tabs", return_value=(self.tool, "B", "F")))
+        self.choose = self.enterContext(mock.patch.object(scenario, "choose_in_menu"))
+
+    def results(self):
+        return {item.name: item.status for item in self.case.evidence.checks}
+
+    def test_the_colours_are_those_of_the_pages(self):
+        for name, file in ((scenario.FRONT, "titled.html"), (scenario.BEHIND, "agent.html")):
+            colour = "rgb({}, {}, {})".format(*scenario.COLOURS[name])
+            self.assertIn(f"background: {colour}", (site_server.PAGES / file).read_text(encoding="utf-8"))
+
+    def test_the_sign_names_the_agent(self):
+        self.tool.agent = "first agent"
+        for label, expected in (("Page behind, first agent is using this tab", True), ("Page behind", False)):
+            with self.subTest(label=label), mock.patch.object(scenario, "row", return_value={"label": label}):
+                self.assertEqual(scenario.has_sign(self.case, "behind"), expected)
+
+    def test_stop_has_to_end_everything(self):
+        for command, name in (("console", "waiting for the console"), ("wait", "waiting for a text")):
+            with self.subTest(goes_on=command):
+                self.case.evidence.checks.clear()
+                self.tool.reply.side_effect = lambda first, *_: {"result": {}} if first == command else STOPPED
+                scenario.check_stop(self.case, self.tool, "B")
+                self.assertEqual(self.results()[f"Stop ends {name}"], "fail")
+                self.assertEqual(self.results()["Stop ends a script"], "pass")
+                self.choose.assert_called_with(self.case, scenario.BEHIND, scenario.STOP)
+
+    def test_a_page_that_goes_on_as_if_in_front_fails(self):
+        self.tool.value.return_value = ["visible", True]
+        with mock.patch.object(scenario, "ENGINE_LETS_GO", 0):
+            for hidden, expected in ((True, "pass"), (False, "fail")):
+                with self.subTest(hidden=hidden):
+                    self.case.evidence.checks.clear()
+                    self.case.site.state.return_value = {"hidden": hidden}
+                    scenario.lets_go(self.case)
+                    self.assertEqual(self.results()["after Stop the page soon knows that it is behind"], expected)
+
+    def test_a_window_that_comes_to_the_front_fails(self):
+        self.case.browser.address_field_opens.return_value = True
+        for order, expected in (([1, 2], "pass"), ([2, 1], "fail"), ([], "fail")):
+            with self.subTest(order=order):
+                self.case.evidence.checks.clear()
+                self.case.browser.large_windows.return_value = [{"id": number} for number in order]
+                scenario.check_window_in_use(self.case, 1, "it")
+                self.assertEqual(self.results(), {"it does not come to the front": expected,
+                                                  "it leaves the keyboard where it is": expected})
+
+    def test_a_window_opened_during_fullscreen_has_to_wait_and_to_come(self):
+        screen = {"x": 0, "y": 0, "width": 10, "height": 10}
+        self.case.browser.window.return_value = {"id": 1, "frame": screen}
+        self.case.browser.address_field_opens.return_value = True
+        self.case.desktop.screen = mock.Mock(return_value=screen)
+        waits = "a window that an agent opens during fullscreen does not come to the front"
+        comes = "the new window is there after fullscreen"
+        for during, after, size, wrong in (
+                ([1], [1, 2], [10, 10], set()), ([1], [1], [10, 10], {comes}),
+                ([1], [1, 2], [0, 0], {"the agent can use its page meanwhile"}),
+                ([2], [1, 2], [10, 10], {waits, waits.replace("does not come to the front",
+                                                              "leaves the keyboard where it is")})):
+            with (self.subTest(during=during, after=after, size=size),
+                  mock.patch.object(scenario, "check_still_in_front"),
+                  mock.patch.object(scenario, "wait_until", side_effect=lambda condition, *_: condition())):
+                self.case.evidence.checks.clear()
+                self.tool.value.return_value = size
+                self.case.browser.large_windows.side_effect = [
+                    [{"id": number} for number in ids] for ids in (during, after, after)]
+                scenario.fullscreen(self.case)
+                self.assertEqual({name for name, status in self.results().items() if status != "pass"}, wrong)
+
+    def test_the_menu_of_a_favorite_opens_on_its_tile(self):
+        def button(x, y, width, height, **names):
+            return {"role": "AXButton", "frame": {"x": x, "y": y, "width": width, "height": height}, **names}
+
+        nodes = [button(84, 33, 28, 28, identifier=scenario.SIDEBAR_BUTTON),
+                 button(363, 34, 330, 26, label="Current address: name=behind"),
+                 button(300, 70, 90, 20, label="A button of the page"),
+                 button(10, 67, 180, 46, label="Any name"),
+                 button(9, 120, 85, 18, identifier=scenario.SPACE_HEADER),
+                 button(10, 217, 180, 32, label="New tab")]
+        self.case.browser.elements.return_value = nodes
+        self.case.browser.element.side_effect = lambda name: next(
+            (node for node in nodes if node.get("identifier") == name), None)
+        self.tool.reply.return_value = STOPPED
+        scenario.favorite(self.case)
+        self.case.desktop.right_click.assert_called_once_with(100, 90)
+        self.assertEqual(set(self.results().values()), {"pass"})
+        nodes[3]["frame"]["y"] = 217
+        self.assertIsNone(scenario.favorite_tile(self.case))
+
+    def test_a_question_over_the_window_in_use_fails(self):
+        self.tool.value.side_effect = lambda _, script: [10, 10] if "Rect" in script else 2
+        self.tool.reply.return_value = {"error": {"code": "dialogOpen", "message": "Leave?"}}
+        found = {"identifier": f"{scenario.ROW}B", "frame": {"x": 0, "y": 0, "width": 10, "height": 10}}
+        with (mock.patch.object(scenario, "row", return_value=found),
+              mock.patch.object(scenario, "check_still_in_front"),
+              mock.patch.object(scenario, "sidebar_ids", return_value=set())):
+            for covers, expected in ((None, "pass"), ({"title": "Leave"}, "fail")):
+                with self.subTest(covers=covers):
+                    self.case.evidence.checks.clear()
+                    self.case.browser.element.side_effect = [covers, {"title": "Leave"}]
+                    scenario.leaving(self.case)
+                    results = self.results()
+                    self.assertEqual(results.pop("the window in use shows no question"), expected)
+                    self.assertEqual(set(results.values()), {"pass"})
+
+    def close_window(self, action, elements, windows):
+        self.case.evidence.checks.clear()
+        self.tool.value.side_effect = lambda _, script: [10, 10] if "Rect" in script else 2
+        self.case.browser.window.return_value = {"id": 1}
+        self.case.browser.element.side_effect = elements
+        self.case.browser.windows.side_effect = [[{"id": number} for number in ids] for ids in windows]
+        with mock.patch.object(scenario, "wait_until", side_effect=lambda condition, *_: condition()):
+            action(self.case)
+        return self.results()
+
+    def test_the_user_has_to_be_asked_before_the_window_closes(self):
+        press = mock.Mock()
+        action, question = scenario.user_closes_window(press), {"title": "Leave"}
+        first, second = (f"the user who closes the window is asked, before {button}" for button in ("Cancel", "Leave"))
+        good = {first: "pass", "the window stays": "pass", "the agent goes on in the page": "pass",
+                second: "pass", "the window closes": "pass"}
+        self.assertEqual(self.close_window(action, [question] * 2, [[1], []]), good)
+        self.assertEqual(press.call_count, 2)
+        clicked = [call.args[0] for call in self.case.browser.click_control.call_args_list]
+        self.assertEqual(clicked, ["Cancel", "Leave"])
+        self.assertEqual(self.close_window(action, [None], []), {first: "fail"})
+        self.assertEqual(self.close_window(action, [question] * 2, [[], []]), good | {"the window stays": "fail"})
+        self.assertEqual(self.close_window(action, [question] * 2, [[1], [1]]), good | {"the window closes": "fail"})
+
+    def test_a_window_does_not_close_over_the_question_of_an_agent(self):
+        self.tool.reply.return_value = {"error": {"code": "dialogOpen", "message": "Leave?"}}
+        self.tool.ask.side_effect = lambda *words: [{"id": "B", "window": "W"}] if words[0] == "tab" else {}
+        waits, stays, unseen = "the window waits for the agent", "the window stays", "the user sees no question"
+        for covers, windows, wrong in ((None, [[1], [1]], set()), (None, [[], []], {waits, stays}),
+                                       (None, [[1], []], {stays}), ({"title": "Leave"}, [[1], [1]], {unseen})):
+            with self.subTest(wrong=wrong):
+                results = self.close_window(scenario.agent_closes_window, [covers], windows)
+                self.assertEqual({name for name, status in results.items() if status != "pass"}, wrong)
+        self.tool.reply.assert_called_with("window", "close", "W")
+
+    def test_a_file_window_in_front_fails(self):
+        self.tool.value.return_value = [10, 10]
+        for after, expected in (([1], "pass"), ([2, 1], "fail")):
+            with self.subTest(after=after):
+                self.case.evidence.checks.clear()
+                self.case.browser.windows.side_effect = [[{"id": 1}], [{"id": number} for number in after]]
+                scenario.file_window(self.case)
+                self.assertEqual(list(self.results().values()), [expected])
+
+    def test_two_tabs_that_wait_for_each_other_fail(self):
+        self.tool.value.return_value = "done"
+        for seconds, together, one_tab in (((4, 8), "pass", "pass"), ((8, 8), "fail", "pass"), ((4, 4), "pass", "fail")):
+            with (self.subTest(seconds=seconds),
+                  mock.patch.object(scenario.time, "monotonic", side_effect=[0, seconds[0], 0, seconds[1]])):
+                self.case.evidence.checks.clear()
+                scenario.at_the_same_time(self.case)
+                self.assertEqual(self.results(), {"two tabs do not wait for each other": together,
+                                                  "one tab does one thing after the other": one_tab})
+
+    def test_a_build_without_ai_control_is_not_tested(self):
+        scenario.run(mock.Mock(app=Path("/nowhere")), self.case.evidence)
+        self.assertEqual([item.status for item in self.case.evidence.checks], ["not tested"])
+
+
+if __name__ == "__main__":
+    unittest.main()

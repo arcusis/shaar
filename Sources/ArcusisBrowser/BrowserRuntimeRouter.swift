@@ -34,7 +34,6 @@ final class BrowserRuntimeClient {
   var onSavePromptDismissed: ((String) -> Void)?
   var onMediaAccess: ((String, [String: NSNumber]) -> Void)?
   var onAgentBridgeStatus: ((String, String, [String: Any]) -> Void)?
-  var onDevToolsPanelEvent: ((String, String, Data, UInt64) -> Void)?
   var onMediaSessionChanged: ((String, [String: Any]?) -> Void)?
   var onPictureInPictureChanged: ((String, Bool) -> Void)?
   var onTabFullscreenChanged: ((String, Bool) -> Void)?

@@ -33,6 +33,9 @@
 
     func holds(_ number: Int) -> Bool { !way(to: number).isEmpty }
 
+    /// The number of a text. `nil` for an element.
+    var text: Int? { tag == "#text" ? number : nil }
+
     private var attributes: [String: String] {
       let all = raw["attributes"] as? [String] ?? []
       let pairs = stride(from: 0, to: all.count - 1, by: 2).map { (all[$0], all[$0 + 1]) }
@@ -40,6 +43,14 @@
     }
 
     private var tag: String { (raw["nodeName"] as? String ?? "").lowercased() }
+
+    var hasState: Bool {
+      let type = attributes["type"]?.lowercased() ?? ""
+      return tag == "summary" || tag == "input" && ["checkbox", "radio"].contains(type)
+        || ["aria-checked", "aria-expanded", "aria-pressed", "aria-selected"].contains {
+          attributes[$0] != nil
+        }
+    }
 
     /// The same as `AgentPageScript.signature` says, because scripts do not know the numbers.
     var signature: String {

@@ -40,10 +40,14 @@
       var reason: AgentError?
     }
 
+    /// What the page of each tab opened since the last answer about it.
+    @ObservationIgnored private var opened: [UUID: [UUID]] = [:]
     @ObservationIgnored private var dialogs: [UUID: Dialog] = [:]
     @ObservationIgnored private var work: [UUID: [UUID: Work]] = [:]
     @ObservationIgnored private let turns = AgentTurns<UUID>()
     @ObservationIgnored private var ends: [UUID: Task<Void, Never>] = [:]
+    /// Told about a tab that the user takes back.
+    @ObservationIgnored var onTakenBack: ((UUID) -> Void)?
     /// An agent thinks between two commands. The sign must not come and go.
     @ObservationIgnored private let lasting: Duration
 
@@ -131,9 +135,17 @@
     private func forget(_ tab: UUID) {
       ends.removeValue(forKey: tab)?.cancel()
       names[tab] = nil
+      opened[tab] = nil
       // Nobody sees this dialog and nobody will answer it. The page would wait for ever.
       if let dialog = dialogs[tab], !dialog.isShown { answer(dialog, false, nil) }
     }
+
+    func note(_ tab: UUID, openedBy opener: UUID) {
+      if names[opener] != nil { opened[opener, default: []].append(tab) }
+    }
+
+    /// Gives them once.
+    func takeOpened(by tab: UUID) -> [UUID] { opened.removeValue(forKey: tab) ?? [] }
 
     private func end(_ tab: UUID, for reason: AgentError) {
       for id in (work[tab] ?? [:]).keys {
@@ -152,6 +164,7 @@
       stopped.insert(tab)
       end(tab, for: Self.takenBack)
       forget(tab)
+      onTakenBack?(tab)
     }
 
     func allow(_ tab: UUID) { stopped.remove(tab) }

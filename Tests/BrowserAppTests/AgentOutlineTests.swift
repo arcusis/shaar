@@ -90,17 +90,27 @@
               children: [Node(role: "StaticText", name: "One", element: 4)])
           ])
       ])
-      #expect(outline.lines == ["- list [e1]", "  - listitem [e2]", #"    - text "One""#])
+      #expect(outline.lines == ["- list [e1]", "  - listitem [e2]", #"    - text "One" [e3]"#])
     }
 
-    @Test func aBoxWithTextCanBeClicked() {
+    /// Two in one box can be told apart.
+    @Test func everyTextCanBeUsed() {
       let outline = self.outline([
         Node(
-          role: "generic", element: 8,
-          children: [Node(role: "StaticText", name: "Open", element: 9)])
+          role: "paragraph", element: 7,
+          children: [
+            Node(role: "StaticText", name: "Goods", element: 8),
+            Node(role: "StaticText", name: "Basket", element: 9),
+          ]),
+        // Drawn by a style.
+        Node(role: "generic", element: 10, children: [Node(role: "StaticText", name: "≡")]),
+        Node(role: "paragraph", element: 11, children: [Node(role: "StaticText", name: "•")]),
       ])
-      #expect(outline.lines == [#"- text "Open" [e1]"#])
-      #expect(outline.names["e1"] == 8)
+      #expect(
+        outline.lines == [
+          #"- text "Goods" [e1]"#, #"- text "Basket" [e2]"#, #"- text "≡" [e3]"#, #"- text "•""#,
+        ])
+      #expect(["e1", "e2", "e3"].map { outline.names[$0] } == [8, 9, 10])
     }
 
     @Test func theShortOneHasOnlyWhatOneCanActOn() {

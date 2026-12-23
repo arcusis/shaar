@@ -1,0 +1,109 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The scenario for reading pages and acting on them tells a good answer from a bad one."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "real_window"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from agent_tool import AgentTool
+from browser import BrowserError
+import evidence
+from fake_desktop import fake_desktop
+from scenarios import agent_pages as scenario
+import steps
+
+
+OUTLINE = '- text "Send letter first"\n- button "Send letter" [e1]\n  - textbox "Mail" [e12] value="old"'
+
+
+class AgentPagesTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.enterContext(mock.patch("time.sleep"))
+        app = mock.Mock(desktop=fake_desktop(), pid=7)
+        self.case = steps.Case(app, evidence.Evidence(Path(directory.name)), "case")
+        self.case.look = mock.Mock()
+        self.case.site.events.return_value = []
+        self.tool = mock.Mock(spec=AgentTool)
+        self.tool.ask.return_value = {"snapshot": OUTLINE}
+        self.page = scenario.Page(self.case, self.tool, "T")
+
+    def results(self):
+        return {item.name: item.status for item in self.case.evidence.checks}
+
+    def test_it_finds_the_ref_of_an_element(self):
+        self.assertEqual((self.page.ref("Send letter"), self.page.ref("Mail")), ("e1", "e12"))
+        with self.assertRaisesRegex(BrowserError, "no 'Basket'"):
+            self.page.ref("Basket")
+
+    def test_a_click_counts_only_on_its_element(self):
+        for seen, expected in ((None, False), ({"target": "send", "trusted": True}, True),
+                               ({"target": "notice", "trusted": True}, False),
+                               ({"target": "send", "trusted": False}, False)):
+            with self.subTest(seen=seen):
+                self.case.site.wait.return_value = seen and {"data": seen}
+                self.assertEqual(self.page.arrives("send", "--ref", "e1"), expected)
+
+    def test_a_covered_button_must_not_be_pressed(self):
+        name = "a covered button is not pressed, and the answer says what lies there"
+        good = {"code": "notVisible", "message": 'This lies over the element: div "We use cookies"'}
+        self.case.site.wait.return_value = None
+        for error, expected in ((good, "pass"), ({}, "fail")):
+            with self.subTest(error=error), mock.patch.object(self.page, "ref", return_value="e1"):
+                self.case.evidence.checks.clear()
+                self.tool.reply.return_value = {"error": error} if error else {"result": {"done": True}}
+                scenario.clicks(self.case, self.page)
+                self.assertEqual(self.results()[name], expected)
+
+    def test_a_button_that_is_not_under_the_bar_proves_nothing(self):
+        self.case.site.wait.return_value = None
+        self.tool.reply.return_value = {}
+        with (mock.patch.object(scenario, "shown_page", return_value=self.page),
+              mock.patch.object(self.page, "ref", return_value="e1")):
+            for top, expected in ((20, "pass"), (300, "fail")):
+                with self.subTest(top=top):
+                    self.case.evidence.checks.clear()
+                    self.case.site.state.return_value = {"boxes": {"below": {"y": top}, "bar": {"height": 80}}}
+                    scenario.bars(self.case)
+                    self.assertEqual(self.results()["control: the button is under the bar"], expected)
+                    self.assertEqual("a button under a bar at the top is hit" in self.results(), expected == "pass")
+
+    def test_it_reads_the_size_of_a_picture(self):
+        picture = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 800, 600)
+        with tempfile.NamedTemporaryFile(suffix=".png") as file:
+            file.write(picture)
+            file.flush()
+            self.assertEqual(scenario.picture_size({"path": file.name}), (800, 600))
+
+    def test_a_slow_answer_to_an_alert_fails(self):
+        name = "a click that opens an alert says so at once"
+        self.case.site.wait.return_value = None
+        self.tool.reply.return_value = {"error": {"code": "dialogOpen"}}
+        with (mock.patch.object(scenario, "shown_page", return_value=self.page),
+              mock.patch.object(self.page, "ref", return_value="e1")):
+            for seconds, expected in ((1, "pass"), (15, "fail")):
+                with self.subTest(seconds=seconds), mock.patch("time.monotonic", side_effect=[0, seconds, 0]):
+                    self.case.evidence.checks.clear()
+                    scenario.alert(self.case)
+                    self.assertEqual(self.results()[name], expected)
+
+    def test_a_build_without_ai_control_is_not_tested(self):
+        scenario.run(mock.Mock(app=Path("/nowhere")), self.case.evidence)
+        self.assertEqual([item.status for item in self.case.evidence.checks], ["not tested"])
+
+
+if __name__ == "__main__":
+    unittest.main()

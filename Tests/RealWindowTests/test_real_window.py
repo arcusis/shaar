@@ -79,6 +79,7 @@ class ScenarioListTests(unittest.TestCase):
                                  "close_window_question", "tabs",
                                  "spaces_overview", "panels", "keyboard", "temporary_pages", "setup",
                                  "calls", "private_commands", "engine", "page_requests", "muted_tabs",
+                                 "agents",
                                  "floating_video", "departures", "fullscreen_rounds",
                                  "own_fullscreen_window", "space_that_closes", "video_space_order", "loop_restart",
                                  "intermittent", "popup_blank_repeats", "panel_click_rounds"])

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<!-- Fields, buttons, a frame and a notice over a button, for the page commands of AI agents. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Agent pages</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 24px; background: rgb(214, 226, 240); font: 20px/28px system-ui; }
+  main > * { margin: 0 0 14px; }
+  #sentence { width: 300px; }
+  #hides-its-box { opacity: 0; position: absolute; }
+  #place, #goods { display: inline-block; width: 90px; height: 40px; background: white; }
+  #covered-row { position: relative; width: 300px; height: 40px; }
+  #notice { position: absolute; inset: 0; background: rgb(255, 236, 170); }
+  #icon { position: relative; width: 44px; height: 32px; }
+  #icon::before { content: "≡"; position: absolute; inset: 0; background: rgb(200, 240, 200); }
+  #code input { width: 24px; }
+  iframe { width: 300px; height: 70px; border: 4px solid gray; }
+</style>
+<main>
+  <p><button id="send">Send letter</button> <button id="asks" onclick="alert('Really?')">Ask first</button></p>
+  <p><input id="mail" aria-label="Mail" value="old"> <input id="day" type="date" aria-label="Day"></p>
+  <p><select id="size" aria-label="Size"><option>Small</option><option>Large</option></select></p>
+  <p><label id="tick"><input id="hides-its-box" type="checkbox"><span>Remember me</span></label></p>
+  <p id="sentence">Please read these words and then <a id="link" href="#read">our very long terms</a> to the end.</p>
+  <div id="covered-row"><button id="covered">Buy now</button><div id="notice">We use cookies</div></div>
+  <p><span id="goods" draggable="true">Goods</span> <span id="place">Basket</span></p>
+  <p><button id="choose-file" onclick="file.click()">Add a file</button> <input id="file" type="file" aria-label="Paper" hidden></p>
+  <p><button id="icon" aria-label="Open menu"></button>
+    <span id="code"><input aria-label="Digit 1"><input aria-label="Digit 2"><input aria-label="Digit 3"><input
+      aria-label="Digit 4"><input aria-label="Digit 5"><input aria-label="Digit 6"></span></p>
+  <iframe id="same" title="Same site"></iframe> <iframe id="foreign" title="Other site"></iframe>
+</main>
+<script src="/report.js"></script>
+<script>
+  same.src = `/agent-frame.html?name=${pageName}-same`;
+  foreign.src = `http://localhost:${location.port}/agent-frame.html?name=${pageName}-foreign`;
+  code.oninput = event => event.target.value && event.target.nextElementSibling?.focus();
+  goods.ondragstart = event => event.dataTransfer.setData('text/plain', 'goods');
+  place.ondragover = event => event.preventDefault();
+  place.ondrop = event => report('drop', { text: event.dataTransfer.getData('text/plain') });
+  file.onchange = () => report('files', { names: [...file.files].map(item => item.name) });
+</script>
+</html>

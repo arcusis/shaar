@@ -23,6 +23,7 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 - The socket is in the cache folder that macOS gives each user, in a folder only this user can open. Both ends also ask the system for the user at the other end. No web page and nothing from the network can reach it.
 - Each command is a connection of its own. If the caller hangs up, the work for it stops.
 - A name such as `e14` belongs to one element until the document changes and is never given to another one. A click on an old name fails and does not hit something else.
+- Every text has a name of its own, also a part of a sentence. The accessibility tree does not say whether an element around it can be clicked or dragged, and reading the whole page for that would cost more than the names. The engine finds the place of a text by its number, but at a point it only names the element around it, so a click on a text checks that this element holds the text.
 - Texts and names come from the accessibility tree of the engine ([[Agent_Background_Pages]] has the rest of the engine side).
 - Filling selects the content of the field and types over it. Dates, colors and sliders get their value from a script.
 - What a page itself lets one drag is dragged with events from a script. The mouse would start a real drag on the screen of the user.
@@ -34,10 +35,16 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 - A tab counts as used until two minutes after the last command. That long it has its sign, does not go to sleep, and its dialogs wait for the agent although no window shows them. After that such a dialog gets a no, so that the page goes on. The question whether to leave such a page waits for the agent too, unless the user closes the tab or its window or quits: then the user sees it.
 - "Stop AI in this tab" ends what runs there. Every later command for this tab gets `stoppedByUser` until the user allows it again in the same menu, also one to close its window. A tab that is closed and brought back is free again.
 - A page an agent works in acts as if it were in front. The engine ends that by itself 30 seconds after the last command, also after Stop and when AI control goes off (`kAutomationIdleLimit` in the patch for background automation, test `EndsAfterThirtySecondsWithoutACommand`). It knows nothing of an agent that only waits, so the app tells it again every 20 seconds for as long as the wait lasts.
+- Stop also ends the recording of the console and the requests of the tab (`onTakenBack`).
 - Nothing takes away a question that the user looks at: while a window shows one, no agent selects or moves a tab there.
 - A click on an element presses nothing if something else covers it, such as a cookie banner, and says what lies there. It counts as the element if the point is on something inside it or on its label. The mouse goes there before the look, because a menu can open under it, and an element under a bar at the edge is brought to the middle once. A click on a point always happens.
+- The answer to a step says what is known at once, so that an agent needs no snapshot after each: the line of the element after `fill`, `type`, `choose` and a click that ticks or opens something, the address and title if they changed, that the page loads, and the tabs it opened. Nothing is waited for. What a page does later is not in there.
 - `fill`, `choose`, `type` and `press` compare the element with the focus to the one that was named, because some pages move the focus on. Scripts do not know the numbers of the engine, so tag, id, name, type and value are compared, and then the element with the focus in the accessibility tree, because two fields can look the same.
 - A pressed mouse button is always released, also when the agent hangs up.
+
+## Real windows
+
+The unit tests use a stand-in for the engine. The scenarios `agent_tabs`, `agent_pages` and `agent_page_tools` ask the real one, see [[Real_Window_Tests]]. In run 51247540126 reading, filling, clicking and pictures worked in the tab in front and in a tab that was never shown, also with larger letters, under bars and in frames. Dragging and uploading have not run yet, because the snapshot gave no name to what is dragged.
 
 ## Limits
 
@@ -46,5 +53,4 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 - A window that a page opens with `noopener` does not say which page opened it. The engine names another tab of the profile then, so such a window may come to the front.
 - A tab that moves to another window is shown there, and its page loads again, as when the user drags it. A pinned tab stays in its window.
 - A favorite shows no sign on its tile. Its menu has the item to stop AI there.
-- Frames of another site are named as such in the snapshot, but their content is not listed. A click on a point should reach them; this is still to be tried on a real window.
-- Whether a tab that was never shown answers with a size is still to be tried on a real window.
+- Frames of another site are named as such in the snapshot, but their content is not listed. A click on a point reaches them.

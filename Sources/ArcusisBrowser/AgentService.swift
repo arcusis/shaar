@@ -32,6 +32,13 @@
   @MainActor
   protocol AgentPagePart: AnyObject {
     func answer(_ request: AgentRequest, in target: AgentEngineTarget) async throws -> JSONValue
+
+    /// Ends what goes on without a command.
+    func stop()
+  }
+
+  extension AgentPagePart {
+    func stop() {}
   }
 
   /// Checks what an agent asks for and gives it to the part that does it.
@@ -50,6 +57,13 @@
       self.page = page
       self.tools = tools
       self.texts = texts
+    }
+
+    /// Called when AI control goes off or Shaar quits.
+    func stop() {
+      page.stop()
+      tools.stop()
+      texts.forgetAll()
     }
 
     func answer(_ request: AgentRequest) async -> AgentResponse {

@@ -8,7 +8,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 
 - `core`: `fullscreen`, `fullscreen_trace`, `launch`, `windows`, `public_sites`
 - `prompts`: `dialogs`, `payments`, `notifications`, `permissions`, `screen_sharing` (`notifications` runs before `permissions`; `screen_sharing` runs last because it restarts `tccd`)
-- `state`: `session`, `profiles`, `private_windows`, `extensions`, `clear_history`, `clear_site_data`
+- `state`: `session`, `profiles`, `private_windows`, `extensions`, `clear_history`, `clear_site_data`, `long_history`
 - `updates`: `update`, `update_window`, `upgrade_retention` (isolated because update cases swap the app bundle)
 - `files`: `upload`, `finder_drops`, `downloads`, `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media`, `sidebar_order` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
 - `opening`: `finder_open_with`, `open_from_other_apps` (the second one makes Shaar the default browser, so it runs last)
@@ -110,6 +110,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `start_inherited` | #3999 | Every way to start works, but the app keeps the sockets that it inherited from the program that started it. |
 | `clear_history` | #4121 | Settings says that the history could not be cleared, and the Library still lists every page. The local file of the second case does not open (#4030). |
 | `clear_site_data` | #4122 | Without an open page, Settings says that the cache and the site data could not be cleared. What a new tab finds afterwards has not been measured yet. |
+| `long_history` | none yet | The search in the Library finds only loaded pages, and Load more ends with an error. No file keeps the closed tabs, and Clear History leaves Recently Closed as it was. Read in the code, not run yet. |
 | `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |
 | `tab_comes_forward` | #4173 | Within five seconds of a click the tab comes forward in its own window, also when another Shaar window or another app is in front. The other Shaar window stays in front. The other app does not: Shaar becomes active and its window covers that app. Long after the click nothing changes at all. |
 | `certificate_choice` | none yet | A site asks for a certificate. The choice is a window that never comes on the screen, and the page waits. With nothing to choose the page loads. Once the choice is shown, the test chooses in one case and cancels in the other, and the site notes what it received. The pictures `choice` have to show the whole long name of the site. |

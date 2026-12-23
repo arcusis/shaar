@@ -38,7 +38,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("core", ("fullscreen", "fullscreen_trace", "launch", "windows", "public_sites")),
     ("prompts", ("dialogs", "payments", "notifications", "permissions", "screen_sharing")),
     ("state", ("session", "profiles", "private_windows", "extensions", "clear_history",
-               "clear_site_data")),
+               "clear_site_data", "long_history")),
     ("updates", ("update", "update_window", "upgrade_retention")),
     ("files", ("upload", "finder_drops", "downloads", "pdf_viewer", "printing",
                "save_and_open", "certificate_and_media", "sidebar_order")),

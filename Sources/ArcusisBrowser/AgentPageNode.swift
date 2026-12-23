@@ -33,6 +33,9 @@
 
     func holds(_ number: Int) -> Bool { !way(to: number).isEmpty }
 
+    /// The number of a text. `nil` for an element.
+    var text: Int? { tag == "#text" ? number : nil }
+
     private var attributes: [String: String] {
       let all = raw["attributes"] as? [String] ?? []
       let pairs = stride(from: 0, to: all.count - 1, by: 2).map { (all[$0], all[$0 + 1]) }

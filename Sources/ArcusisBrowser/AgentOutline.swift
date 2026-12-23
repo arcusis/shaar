@@ -97,16 +97,16 @@
       return true
     }
 
-    /// A text that is the name of what is around it was written there. One in a box that is neither
-    /// a button nor a link gets a name, because many pages let such a box be clicked.
+    /// A text that is the name of what is around it was written there. All others get a name,
+    /// because many pages let one click or drag what only looks like a text to a screen reader.
     private mutating func text(
       _ node: AgentScreenReaderTree.Node, depth: Int, around: AgentScreenReaderTree.Node?
     ) -> Bool {
       if isShort || node.name.isEmpty || around?.name.contains(node.name) == true { return false }
       var parts = ["text", Self.quoted(node.name)]
-      if let around, around.role == "generic", let element = around.element {
-        parts.append("[\(names.name(for: element))]")
-      }
+      // A text that a style draws has no number of its own.
+      let box = around?.role == "generic" ? around?.element : nil
+      if let element = node.element ?? box { parts.append("[\(names.name(for: element))]") }
       add(parts, depth)
       return true
     }

@@ -35,6 +35,8 @@
     /// What the screen reader says is in the field, and whether the button is pressed.
     var value = ""
     var isPressed: Bool?
+    /// A text on the page (8).
+    var text: String?
     var address = "https://example.com/"
     /// The page moves the focus from any element to this one.
     var focusGoesTo: Int?
@@ -68,7 +70,9 @@
               FakeScreenReaderNode(
                 role: "textbox", name: "Mail", value: value, element: 6,
                 properties: ["focused": focus == 6]),
-            ]))
+            ]
+              + (text.map { [FakeScreenReaderNode(role: "StaticText", name: $0, element: 8)] }
+                ?? [])))
       case .describeElement where replies[command] == nil:
         return ["node": ["backendNodeId": params["backendNodeId"], "nodeName": "BUTTON"]]
       default: return replies[command] ?? [:]
@@ -249,6 +253,27 @@
       #expect(presses() == 3)
       engine.seen = ["control": "input|b||radio|"]
       #expect(await code { try await ask(.click, ["ref": "e1"]) } == .notVisible)
+    }
+
+    @Test func pressesATextWhereItIs() async throws {
+      engine.text = "Goods"
+      let outline = try await ask(.snapshot)["snapshot"]?.stringValue
+      #expect(outline?.hasSuffix(#"- text "Goods" [e3]"#) == true)
+      let text: [String: Any] = ["backendNodeId": 8, "nodeName": "#text"]
+      engine.onCall = { [engine] call in
+        guard call.command == .describeElement else { return }
+        let number = call.params["backendNodeId"] as? Int
+        let around: [String: Any] = [
+          "backendNodeId": number ?? 0, "nodeName": "SPAN", "children": number == 5 ? [text] : [],
+        ]
+        engine.replies[.describeElement] = ["node": number == 8 ? text : around]
+      }
+      // The engine names the element around the text.
+      try await ask(.click, ["ref": "e3"])
+      #expect(presses() == 1)
+      engine.replies[.elementAtPoint] = ["backendNodeId": 7]
+      #expect(await code { try await ask(.click, ["ref": "e3"]) } == .notVisible)
+      #expect(presses() == 1)
     }
 
     @Test func pressesALinkOverTwoLinesWhereItIs() async throws {

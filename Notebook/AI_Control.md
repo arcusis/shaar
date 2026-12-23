@@ -23,6 +23,7 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 - The socket is in the cache folder that macOS gives each user, in a folder only this user can open. Both ends also ask the system for the user at the other end. No web page and nothing from the network can reach it.
 - Each command is a connection of its own. If the caller hangs up, the work for it stops.
 - A name such as `e14` belongs to one element until the document changes and is never given to another one. A click on an old name fails and does not hit something else.
+- Every text has a name of its own, also a part of a sentence. The accessibility tree does not say whether an element around it can be clicked or dragged, and reading the whole page for that would cost more than the names. The engine finds the place of a text by its number, but at a point it only names the element around it, so a click on a text checks that this element holds the text.
 - Texts and names come from the accessibility tree of the engine ([[Agent_Background_Pages]] has the rest of the engine side).
 - Filling selects the content of the field and types over it. Dates, colors and sliders get their value from a script.
 - What a page itself lets one drag is dragged with events from a script. The mouse would start a real drag on the screen of the user.

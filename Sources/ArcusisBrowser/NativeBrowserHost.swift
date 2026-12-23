@@ -484,6 +484,7 @@ final class NativeBrowserHost:
         for context in Array(self.contexts.values) {
           await context.engine.prepareForProfileDeletion(profileID)
         }
+        await self.closeMiniWindows(ofProfile: profileID)
       },
       finish: { [weak self] profileID, deleted in
         guard let self else { return }
@@ -1675,6 +1676,18 @@ final class NativeBrowserHost:
       }
     case .mini(let url):
       openMiniWindow(url: url, context: context, destination: destination)
+    }
+  }
+
+  /// A Mini window belongs to one profile, and the engine deletes no profile that has a window.
+  private func closeMiniWindows(ofProfile profileID: UUID) async {
+    let closing = miniWindows.values.filter { $0.profileID == profileID }
+    for mini in closing {
+      await mini.engine.prepareForProfileDeletion(profileID)
+      _ = mini.engine.runtime.closeWindowID(mini.engine.windowID)
+    }
+    for _ in 0..<80 where closing.contains(where: { !$0.engine.isClosed }) {
+      try? await Task.sleep(for: .milliseconds(25))
     }
   }
 

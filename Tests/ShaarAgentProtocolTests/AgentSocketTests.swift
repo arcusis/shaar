@@ -33,6 +33,16 @@ import Testing
     #expect(AgentSocket.listen(at: "/" + String(repeating: "a", count: 200)) == nil)
   }
 
+  @Test func saysWhyThereIsNoConnection() throws {
+    #expect(throws: POSIXError(.ENOENT)) { try AgentSocket.open(path) }
+    let listener = try #require(AgentSocket.listen(at: path))
+    defer { close(listener) }
+    try AgentSocket.open(path).close()
+    // Like a sandbox, this lets nobody in.
+    chmod(path, 0)
+    #expect(throws: POSIXError(.EACCES)) { try AgentSocket.open(path) }
+  }
+
   @Test func passesOnOneLineAfterTheOther() throws {
     let (here, there) = try pair()
     defer { here.close() }

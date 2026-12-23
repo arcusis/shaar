@@ -342,9 +342,7 @@
     // MARK: - Files
 
     func upload(_ files: [String], to element: Int) async throws {
-      for file in files where !FileManager.default.isReadableFile(atPath: file) {
-        throw AgentError(.invalidArgument, "There is no file at \(file).")
-      }
+      let files = try files.map(Self.realPlace)
       try await call(.enablePageTree)
       let reply = try await call(.pageTree, ["depth": Self.deepest, "pierce": true])
       let fields = AgentPageNode(reply["root"]).fileFields(nearestTo: element)
@@ -357,7 +355,31 @@
           "Nothing was uploaded, because \(fields.count) fields for files are "
             + "equally near. Name the field itself, or something closer to it.")
       }
-      try await call(.chooseFiles, ["backendNodeId": field, "files": files])
+      do {
+        try await call(.chooseFiles, ["backendNodeId": field, "files": files])
+      } catch let error as NSError where AgentError.isRefusal(error) {
+        // The page has just answered, so the engine means the files and not the page.
+        throw AgentError(
+          .invalidArgument,
+          "Nothing was uploaded, because Shaar does not give away files of its own folder.")
+      }
+    }
+
+    /// The engine takes no path that leads over a link, and the folder for temporary files is
+    /// behind one.
+    private static func realPlace(of file: String) throws -> String {
+      guard FileManager.default.isReadableFile(atPath: file), let place = realpath(file, nil)
+      else {
+        throw AgentError(
+          .invalidArgument, "There is no file at \(file), or Shaar may not read it.")
+      }
+      defer { free(place) }
+      let real = String(cString: place)
+      let values = try? URL(filePath: real).resourceValues(forKeys: [.isRegularFileKey])
+      guard values?.isRegularFile == true else {
+        throw AgentError(.invalidArgument, "\(file) is not a file. A folder cannot be uploaded.")
+      }
+      return real
     }
   }
 #endif

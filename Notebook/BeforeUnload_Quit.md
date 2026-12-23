@@ -15,7 +15,7 @@ Through engine 64 a quit could never show a page's "Leave this page?" prompt. `s
 
 - `JavaScriptDialogRequest.matches` binds a beforeunload request to its live tab and profile without requiring the selected Space, because a quit asks pages in every Space.
 - When the prompt arrives during a quit in a visible host, the app comes forward with the tab's window.
-- The bridge's 3.5 s `_exit(0)` fail-safe for Cmd-Q waits while a beforeunload prompt is unanswered. Leave arms a new fail-safe; Stay disarms it through `engine.quitCancelled`.
+- The bridge's 3.5 s `_exit(0)` fail-safe for Cmd-Q waits while a beforeunload prompt is unanswered. It measures only time in which nothing happens: Leave starts it anew, and so does an answer that reached Chromium without the host. Stay stops it at once, because `engine.quitCancelled` arrives a moment later. Before that, a Stay shortly before the 3.5 s were over ended the app all the same.
 - `-[ARCChromiumRuntime quitWithoutBeforeUnloadPrompts]` quits with the skip option. It returns NO, with nothing done, on engines before minor 23; the caller then uses `quit`. Shaar's update sheet uses it for Install and Relaunch (#3917); see [[Sparkle_Relaunch_Probe]].
 
 ## Closing one window

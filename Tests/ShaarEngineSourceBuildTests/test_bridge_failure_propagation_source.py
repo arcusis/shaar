@@ -178,13 +178,16 @@ class QuitFailsafeTests(unittest.TestCase):
     def test_failsafe_timer_is_tied_to_its_own_quit_attempt(self):
         body = method_body(BACKEND, "- (void)armQuitFailSafe {")
         self.assertIn("const NSUInteger quitGeneration = ++_shaarQuitGeneration;", body)
-        timer = body[body.index("dispatch_after"):]
-        self.assertIn("_shaarQuitGeneration != quitGeneration", timer)
-        self.assertLess(timer.index("_shaarQuitGeneration != quitGeneration"), timer.index("_exit(0)"))
+        self.assertIn("[weakSelf endQuitIfStalled:quitGeneration]", body)
+        timer = method_body(BACKEND, "- (void)endQuitIfStalled:")
+        self.assertLess(timer.index("_shaarQuitGeneration != quitGeneration"),
+                        timer.index("[self endStalledQuit]"))
 
     def test_cancelling_a_quit_invalidates_its_timer(self):
         cancelled = BACKEND[BACKEND.index('[kind isEqualToString:@"engine.quitCancelled"]'):]
-        self.assertIn("_shaarQuitGeneration += 1;", cancelled[:200])
+        self.assertIn("[self stopQuitFailSafe];", cancelled[:200])
+        self.assertIn("_shaarQuitGeneration += 1;",
+                      method_body(BACKEND, "- (void)stopQuitFailSafe {"))
 
 
 class ShutdownGuardRemovedTests(unittest.TestCase):

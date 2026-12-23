@@ -69,6 +69,7 @@ struct ClosedTabArchiveStoreTests {
     store.nativeTabClosed(try open("third", in: store))
     #expect(try await titles(archive) == ["third"])
     try manager.deleteProfile(second.profileID, movingSpacesTo: first.profileID)
+    try await manager.forgetDeletedProfile(second.profileID)
     #expect(try await titles(archive).isEmpty)
   }
 

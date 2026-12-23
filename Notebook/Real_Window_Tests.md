@@ -10,16 +10,17 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `prompts`: `dialogs`, `payments`, `notifications`, `permissions`, `screen_sharing` (`notifications` runs before `permissions`; `screen_sharing` runs last because it restarts `tccd`)
 - `state`: `session`, `profiles`, `private_windows`, `extensions`, `clear_history`, `clear_site_data`, `long_history`
 - `updates`: `update`, `update_window`, `upgrade_retention` (isolated because update cases swap the app bundle)
+- `large_upgrade`: one scenario, because it starts the app about eighteen times with 1,000 tabs and swaps the app bundle
 - `files`: `upload`, `finder_drops`, `downloads`, `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media`, `sidebar_order` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
 - `opening`: `finder_open_with`, `open_from_other_apps` (the second one makes Shaar the default browser, so it runs last)
 - `windows`: `file_tab_relaunch`, `signin_popups`, `multiple_windows`, `links_and_mini_windows`, `move_between_windows`
-- `close_window_question`: `close_window_question`, `close_window_time` (the first starts each of its 22 cases with a new profile, the second opens 100 pages one after the other)
+- `close_window_question`: `close_window_question`, `close_window_time` (the first starts each of its 22 cases with a new profile, the second opens windows with 100 and with 300 pages)
 - `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`, `long_sidebar`, `sidebar_drops`
 - `spaces_overview`: one scenario, which starts the app with saved sessions and drags slowly
 - `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`, `site_controls_low_screen`
 - `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`
 - `temporary_pages`: one scenario, because it waits until other tabs go to sleep
-- `setup`: `setup_clicks`, `install_notice`, `start_inherited`
+- `setup`: `setup_clicks`, `install_notice`, `start_inherited`, `ai_agents`
 - `calls`: `call_with_sharing`
 - `private_commands`: `private_settings`, `private_output`
 - `engine`: `page_menu`, `bluetooth_question`, `passkey_window`, `new_window_links`
@@ -52,7 +53,7 @@ Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.p
 
 `ONLY_BY_NAME` in `select_runs.py` names the scenarios that measure how often something rare happens. No run of all scenarios has them, also no release run.
 
-A full run of both builds has 50 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
+A full run of both builds has 56 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
 
 The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions.
 
@@ -92,7 +93,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `signin_popups` | #3949, #4063 | The sign-in window is as large as a browser window, and the first typing does not reach it. |
 | `multiple_windows` | #3994 | Nothing fails in 0.3.4. It guards the tabs, shortcuts and return of two windows. |
 | `close_window_question` | none yet | Not measured yet. A window with a page that asks whether to leave is closed with Shift-Command-W, its red button, and Command-W on its last tab, and a Mini window with its red button. After Stay the window must work and the page must have its text. After Leave the window and its pages must be gone. A window with a page that hangs must close, also with the developer tools open. A window without typed text is the control. |
-| `close_window_time` | none yet | Not measured yet. The time from Shift-Command-W until a window without a question is off the screen, five times with one open page and once with 100. It sets no limit; compare `times.json` of two builds. |
+| `close_window_time` | none | Nothing fails in 0.3.4. The time from Shift-Command-W until a window without a question is off the screen, five times with one open page, once with 100 and once with 300. It sets no limit; compare `times.json` of two builds. With one page 0.3.4 took between 198 and 384 ms, with 100 pages 1,323 ms. The app opens the pages behind with Command-clicks, and the count is that of the pages that report to the test site, because the sidebar shows only some of the rows. `first page` and `last page` say when the pages ended. |
 | `links_and_mini_windows` | #4031, #4032 | A link that starts Shaar opens behind the browser window. The page of a closed Mini window keeps running. |
 | `long_sidebar` | #4143 | A trackpad gesture whose first point goes slightly to the side does not move the list at all. A gesture right after a Space swipe ends at the start of the list. A swipe to the next Space and back brings the selected tab into view again, so the list loses its place. With 200 tabs the selected one stands in the faded lower edge after the launch. With Reduce Motion, closing a tab moves the list to another place. The wheel does reach the last tab; the wrong height of the list was only measured offscreen. |
 | `spaces_overview` | none | Nothing in the overview can be dragged and its rows have no menu, so every check of a move fails. |
@@ -116,9 +117,11 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `bluetooth_question` | #3983 | macOS asks for Bluetooth while a page loads. |
 | `passkey_window` | #296 | 0.3.4 has not been measured. In the app of `production`, a page that asks for a passkey opens a window that names the site, and Cancel or Escape closes it and tells the page no (run 51221090329). No passkey is made or used. The hosted Mac has no Bluetooth, so the QR code for a phone is not tested, and `not_tested.json` names that check. |
 | `start_inherited` | #3999 | Every way to start works, also when the program that starts the app leaves a pipe, a file or sockets open in it. |
+| `ai_agents` | #4236 | The app has no tool `shaar` and no page "AI Agents", so only the first check runs, and it fails. The scenario needs a build with `SHAAR_BUNDLE_TOOL=true`. Claude Code and Codex are stand-ins from `Tests/RealWindowTests/stand_ins` with a home folder of their own. |
 | `clear_history` | #4121 | Settings says that the history could not be cleared, and the Library still lists every page. The local file of the second case does not open (#4030). |
 | `clear_site_data` | #4122 | Without an open page, Settings says that the cache and the site data could not be cleared. What a new tab finds afterwards has not been measured yet. |
 | `long_history` | none yet | The search in the Library finds only loaded pages, and Load more ends with an error. No file keeps the closed tabs, and Clear History leaves Recently Closed as it was. Read in the code, not run yet. |
+| `large_upgrade` | #3974 | Nothing fails in 0.3.4, where the scenario updates from 0.3.4 to itself. It guards everything that 0.3.4 saved: windows, Spaces, tabs, settings, sign-ins, history, a bookmark, a permission and an extension. `way-back.json` lists what 0.3.4 loses when it opens the data of the new build. With the large session nothing reads the elements of the app: pages report to the test server, files say what is saved, and pictures show the rest. `speed.json` has the seconds from Return to the loaded page and from the key for a far Space to its list, for both builds. 0.3.4 can lose the first letters of an address. Then the tab that opened instead is closed and the address is typed once more. When 0.3.4 still saves a Space that shows another page than one of the session, the comparison is not tested. |
 | `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |
 | `tab_comes_forward` | #4173 | Within five seconds of a click the tab comes forward in its own window, also when another Shaar window or another app is in front. The other Shaar window stays in front. The other app does not: Shaar becomes active and its window covers that app. Long after the click nothing changes at all. |
 | `certificate_choice` | none yet | A site asks for a certificate. The choice is a window that never comes on the screen, and the page waits. With nothing to choose the page loads. Once the choice is shown, the test chooses in one case and cancels in the other, and the site notes what it received. The pictures `choice` have to show the whole long name of the site. |

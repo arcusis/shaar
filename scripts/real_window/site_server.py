@@ -152,6 +152,12 @@ class Site(ThreadingHTTPServer):
                      and event in (None, item["event"])]
         return in_page_order(found)
 
+    def latest(self, event: str, since: float = 0) -> dict[str, float]:
+        """Every page that reported this event, and when it did so last."""
+        with self.changed:
+            return {item["page"]: item["received"] for item in self.reports
+                    if item["event"] == event and item["received"] >= since}
+
     def wait(self, page: str, event: str, since: float = 0, timeout: float = 10) -> dict | None:
         """The first matching report, or None when it did not arrive in time."""
         deadline = time.monotonic() + timeout

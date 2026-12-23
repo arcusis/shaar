@@ -5,6 +5,7 @@
 #if !SHAAR_APPSTORE
   import Darwin
   import Foundation
+  import ShaarAgentProtocol
 
   /// Makes the tool inside the app available in a terminal as `shaar`.
   ///
@@ -55,7 +56,7 @@
           URL(fileURLWithPath: "/usr/local/bin"), URL(fileURLWithPath: "/opt/homebrew/bin"),
           home.appending(path: ".local/bin"),
         ],
-        isInPassingPlace: Self.isPassingPlace(app),
+        isInPassingPlace: AppPlace.isPassing(app),
         ourTeam: ShaarAppCopy.team(of: app))
     }
 
@@ -64,18 +65,6 @@
       self.ourTeam = ourTeam
       self.isInPassingPlace = isInPassingPlace
       tool = app.standardizedFileURL.appending(path: "Contents/MacOS/\(Self.name)")
-    }
-
-    /// macOS starts an app that was just downloaded from a copy that it deletes later. A disk image
-    /// and a temporary folder do not stay either.
-    static func isPassingPlace(_ app: URL) -> Bool {
-      let paths = [app.standardizedFileURL.path, app.resolvingSymlinksInPath().path].map {
-        ($0.hasPrefix("/private/") ? String($0.dropFirst("/private".count)) : $0).lowercased()
-      }
-      let beginnings = ["/volumes/", "/tmp/", "/var/tmp/", "/var/folders/"]
-      return paths.contains { path in
-        path.contains("/apptranslocation/") || beginnings.contains(where: path.hasPrefix)
-      }
     }
 
     // MARK: - What is there
@@ -203,21 +192,5 @@
   extension ShaarCommandInstaller {
     /// Terminals of macOS do not look into `~/.local/bin` on their own.
     static let searchPathLine = #"export PATH="$HOME/.local/bin:$PATH""#
-
-    /// What an AI app needs to start the tool. It names the tool itself, so it works without the
-    /// command.
-    func setupForAIApps() throws -> String {
-      struct Setup: Encodable {
-        struct Server: Encodable {
-          let command: String
-          let args: [String]
-        }
-        let mcpServers: [String: Server]
-      }
-      let encoder = JSONEncoder()
-      encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-      let setup = Setup(mcpServers: [Self.name: .init(command: tool.path, args: ["mcp"])])
-      return String(decoding: try encoder.encode(setup), as: UTF8.self)
-    }
   }
 #endif

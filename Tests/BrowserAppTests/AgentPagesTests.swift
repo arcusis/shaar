@@ -526,7 +526,7 @@
           ],
         ]
       ]
-      let files: JSONValue = [.string("/dev/null")]
+      let files: JSONValue = [.string(#filePath)]
       #expect(
         await code { try await ask(.upload, ["ref": "e1", "files": files]) } == .invalidArgument)
       #expect(engine.params(of: .chooseFiles).isEmpty)
@@ -565,8 +565,53 @@
       try await ask(.upload, ["ref": "e1", "files": [.string(file.path)]])
       #expect(engine.params(of: .pageTree).first?["depth"] as? Int == 64)
       #expect(engine.params(of: .chooseFiles).first?["backendNodeId"] as? Int == 9)
-      let missing = await code { try await ask(.upload, ["ref": "e1", "files": ["/missing"]]) }
-      #expect(missing == .invalidArgument)
+    }
+
+    /// The engine refuses a path that leads over a link.
+    @Test func uploadsAFileBehindALinkFromItsRealPlace() async throws {
+      try await askForAField()
+      let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      try Data().write(to: folder.appending(path: "letter.txt"))
+      let link = folder.appending(path: "link.txt")
+      try FileManager.default.createSymbolicLink(
+        atPath: link.path, withDestinationPath: "letter.txt")
+      try await ask(.upload, ["ref": "e1", "files": [.string(link.path)]])
+      let files = try #require(engine.params(of: .chooseFiles).first?["files"] as? [String])
+      #expect(files.count == 1 && files[0].hasSuffix("\(folder.lastPathComponent)/letter.txt"))
+      #expect(files[0].hasPrefix("/private/") == folder.path.hasPrefix("/var/"))
+    }
+
+    @Test(arguments: ["/missing", "/usr", "/dev/null"])
+    func uploadsOnlyWhatIsAFile(place: String) async throws {
+      try await askForAField()
+      let files: JSONValue = [.string(place)]
+      #expect(
+        await code { try await ask(.upload, ["ref": "e1", "files": files]) } == .invalidArgument)
+      #expect(engine.params(of: .chooseFiles).isEmpty)
+    }
+
+    /// The page is not the reason if the engine refuses the files.
+    @Test func aRefusedFileIsNotBlamedOnThePage() async throws {
+      try await askForAField()
+      engine.onCall = { [engine] call in
+        guard call.command == .chooseFiles else { return }
+        engine.onCall = nil
+        throw NSError(domain: "org.arcusis.shaar.engine.devtools", code: 8)
+      }
+      let files: JSONValue = [.string(#filePath)]
+      #expect(
+        await code { try await ask(.upload, ["ref": "e1", "files": files]) } == .invalidArgument)
+    }
+
+    private func askForAField() async throws {
+      try await ask(.snapshot)
+      engine.replies[.pageTree] = [
+        "root": [
+          "backendNodeId": 5, "nodeName": "INPUT", "attributes": ["type", "file"],
+        ]
+      ]
     }
 
     nonisolated static let scripts = [

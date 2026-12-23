@@ -107,6 +107,13 @@ def with_new_profile(action: Callable[[Case], None]) -> Callable[[Case], None]:
     return start
 
 
+def use_language(browser: Browser, language: str) -> None:
+    """What the app's own language setting saves. It counts from the next start."""
+    app = browser.info["CFBundleIdentifier"]
+    subprocess.run(["defaults", "write", app, "BrowserLanguage.selection", language], check=True)
+    subprocess.run(["defaults", "write", app, "AppleLanguages", "-array", language], check=True)
+
+
 def run_cases(browser: Browser, evidence: Evidence, cases: dict[str, Callable[[Case], None]],
               kind: Callable[[Browser, Evidence, str], Case] = Case) -> None:
     """Runs every case. One that stops is a failure and does not hide the next."""

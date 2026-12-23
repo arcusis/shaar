@@ -18,6 +18,7 @@ import time
 
 HELPER_SOURCE = Path(__file__).with_name("desktop.swift")
 KEYS = {
+    "b": 11, "d": 2,
     "return": 36, "tab": 48, "space": 49, "backspace": 51, "escape": 53, "a": 0, "f": 3, "l": 37, "q": 12, "t": 17,
     "w": 13, "g": 5, "h": 4, "j": 38, "n": 45, "o": 31, "p": 35, "r": 15, "s": 1, "0": 29, "=": 24, "-": 27,
     "end": 119, "down": 125, "2": 19, "i": 34, "`": 50, "comma": 43, "m": 46, "left": 123, "right": 124, "[": 33, "]": 30,
@@ -84,6 +85,9 @@ def static_text(node: dict) -> str:
 
 
 class Desktop:
+    # Extra seconds for processes that at times answer nothing. A scenario sets a table of its own.
+    patience: dict[int, float] = {}
+
     def __init__(self, build_directory: Path):
         build_directory.mkdir(parents=True, exist_ok=True)
         self.helper = build_directory / "desktop"
@@ -93,8 +97,9 @@ class Desktop:
     def before_key(self) -> None:
         """Nothing. A case can put its own step here, such as answering a question of macOS."""
 
-    def call(self, *arguments: object):
-        done = subprocess.run([self.helper, *map(str, arguments)], capture_output=True, text=True, timeout=60)
+    def call(self, *arguments: object, timeout: float = 60):
+        done = subprocess.run([self.helper, *map(str, arguments)], capture_output=True, text=True,
+                              timeout=timeout)
         if done.returncode:
             raise DesktopError(f"{arguments[0]}: {done.stderr.strip()}")
         return json.loads(done.stdout) if done.stdout else None
@@ -341,9 +346,28 @@ class Desktop:
         self.call("place", pid, *(item[key] for item in (frame, target) for key in ("x", "y", "width", "height")))
 
     def tree(self, pid: int, depth: int = 40, include_menu_bar: bool = False) -> dict:
-        if include_menu_bar:
-            return self.call("tree", pid, depth, "menu-bar")
-        return self.call("tree", pid, depth)
+        return self._read(pid, "tree", pid, depth, *["menu-bar"] * include_menu_bar)
+
+    def parts(self, pid: int, *identifiers: str) -> dict:
+        """The app's windows, each with a flat list of the elements whose identifier or label starts in one of these
+        ways. An empty text means all of them.
+
+        Much quicker than the whole tree. Leaves out web pages and what lies beside the window.
+        """
+        return self._read(pid, "parts", pid, *identifiers)
+
+    def _read(self, pid: int, *arguments: object) -> dict:
+        """Reads once. An app with patience has to answer first, and is read again when it stopped in between."""
+        patience = self.patience.get(pid, 0)
+        deadline = time.monotonic() + patience
+        while True:
+            answers = not patience or wait_until(lambda: self.call("answers", pid)["answers"],
+                                                 deadline - time.monotonic(), 0.5)
+            read = self.call(*arguments, timeout=60 + patience) if answers else {"whole": False}
+            if read.get("whole", not patience or not read.get("unanswered")):
+                return read
+            if time.monotonic() >= deadline:
+                raise DesktopError("The app left questions about its elements without an answer")
 
     def find(self, pid: int, **wanted: str) -> dict | None:
         """The first accessibility element whose attributes equal all the wanted ones."""

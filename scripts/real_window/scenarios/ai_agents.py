@@ -1,0 +1,308 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The page "AI Agents" in Settings: its switch, its Connect buttons, and the guide for agents (#3999).
+
+0.3.4 has neither the page nor the tool, so the first check fails there and nothing else runs. The programs are
+stand-ins from Tests/RealWindowTests/stand_ins with a folder of their own. No real program and no account is used,
+and the settings of the runner's own programs must stay as they were.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+
+from browser import Browser, BrowserError
+from desktop import wait_until
+from evidence import Evidence
+from scenarios.session import choose_menu, close_settings, press, switch_state
+from steps import Case, app_nodes, run_cases, use_language, wait_for_control, with_new_profile
+from tabs import open_tabs, quit_app
+
+
+STAND_INS = Path(__file__).resolve().parents[3] / "Tests/RealWindowTests/stand_ins"
+SECTION, SWITCH = "settings.section.aiAgents", "settings.aiAgents.isOn"
+PROGRAM = "settings.aiAgents.program."
+NOT_LISTENING = "Agents cannot reach this copy of Shaar."
+SETTINGS_ITEM = {"en": "Settings…", "he": "הגדרות…"}
+ENGLISH = ("Let AI agents use Shaar", "AI programs", "Not connected", "Connect")
+HEBREW = ("לאפשר לסוכני AI להשתמש ב-Shaar", "תוכנות AI", "לא מחוברת", "חיבור")
+ISOLATES = dict.fromkeys(map(ord, "\u2066\u2067\u2068\u2069"))
+NAMES = ("heron", "ibis")
+SWITCHED_OFF = 3  # The tool's exit code when nobody answers it.
+OF_THE_RUNNER = (".agents", ".claude", ".claude.json", ".codex", ".cursor", ".gemini")
+
+CLAUDE_RULES = """{
+  // Rules of the user
+  "permissions": {
+    "allow": [
+      "Bash(ls:*)"
+    ],
+    "deny": []
+  },
+  "model": "sonnet"
+}
+"""
+CLAUDE_STATE = json.dumps({"theme": "dark", "mcpServers": {"notes": {"command": "notes", "args": []}}}, indent=2)
+CODEX_SETTINGS = """# Settings of the user
+model = "example"
+
+[mcp_servers.notes]
+command = "notes"  # stays
+"""
+
+Contents = dict[str, tuple[int, str]]
+
+
+class Programs:
+    """Stand-ins for two programs, with settings of a user in a home folder of their own."""
+
+    def __init__(self, folder: Path):
+        self.commands, self.home = folder / "bin", folder / "home"
+        self.claude, self.codex = self.home / ".claude", self.home / ".codex"
+        for place in (self.commands, self.claude, self.codex, self.home / "dotfiles"):
+            place.mkdir(parents=True)
+        for name in ("claude", "codex"):
+            command = self.commands / name
+            command.write_text(f"#!{sys.executable}\n{(STAND_INS / f'{name}.py').read_text(encoding='utf-8')}",
+                               encoding="utf-8")
+            command.chmod(0o755)
+        rules = self.home / "dotfiles/claude.json"  # Some people keep their settings elsewhere, behind a link.
+        rules.write_text(CLAUDE_RULES, encoding="utf-8")
+        rules.chmod(0o640)
+        (self.claude / "settings.json").symlink_to(rules)
+        (self.claude / ".claude.json").write_text(CLAUDE_STATE, encoding="utf-8")
+        (self.codex / "config.toml").write_text(CODEX_SETTINGS, encoding="utf-8")
+
+    def environment(self) -> dict[str, str]:
+        """What tells the app where the programs and their settings are."""
+        return {"PATH": f"{self.commands}:/usr/bin:/bin", "CLAUDE_CONFIG_DIR": str(self.claude),
+                "CODEX_HOME": str(self.codex)}
+
+    def contents(self) -> Contents:
+        """Every file of the home folder with its rights, and what is in it or where it leads."""
+        return {str(path.relative_to(self.home)): (path.lstat().st_mode, os.readlink(path) if path.is_symlink()
+                                                   else path.read_text(encoding="utf-8"))
+                for path in sorted(self.home.rglob("*")) if path.is_symlink() or path.is_file()}
+
+
+def with_claude(before: Contents, tool: str) -> Contents:
+    """The settings after Connect: one server, one rule, and nothing else changed."""
+    state = json.loads(CLAUDE_STATE)
+    state["mcpServers"]["shaar"] = {"command": tool, "args": ["mcp"]}
+    rules = CLAUDE_RULES.replace('      "Bash', '      "mcp__shaar__*",\n      "Bash')
+    return changed(before, {".claude/.claude.json": json.dumps(state, indent=2), "dotfiles/claude.json": rules})
+
+
+def with_codex(before: Contents, tool: str) -> Contents:
+    entry = ("\n[mcp_servers.shaar]\ndefault_tools_approval_mode = \"approve\"\n"
+             f"command = {json.dumps(tool)}\nargs = [\"mcp\"]\n")
+    return changed(before, {".codex/config.toml": CODEX_SETTINGS + entry})
+
+
+def changed(before: Contents, texts: dict[str, str]) -> Contents:
+    return before | {name: (before[name][0], text) for name, text in texts.items()}
+
+
+def difference(expected: Contents, found: Contents) -> dict:
+    return {name: {"expected": expected.get(name), "found": found.get(name)}
+            for name in sorted(expected.keys() | found.keys()) if expected.get(name) != found.get(name)}
+
+
+def settings_of_the_runner() -> dict[str, int]:
+    """When the settings of the real programs were changed last."""
+    places = [Path.home() / name for name in OF_THE_RUNNER]
+    return {str(path): path.lstat().st_mtime_ns for place in places if place.exists()
+            for path in (place, *place.rglob("*"))}
+
+
+# The tool
+
+def tool_of(browser: Browser) -> Path:
+    return browser.app / "Contents/MacOS/shaar"
+
+
+def ask(browser: Browser, *arguments: str, environment: dict[str, str] | None = None) -> dict:
+    done = subprocess.run([tool_of(browser), *arguments], capture_output=True, text=True, timeout=60,
+                          env=os.environ | (environment or {}))
+    return {"code": done.returncode, "answer": done.stdout, "problem": done.stderr}
+
+
+def lists_the_tabs(told: dict) -> bool:
+    return told["code"] == 0 and all(f"Page {name}" in told["answer"] for name in NAMES)
+
+
+def says_that_it_is_off(told: dict) -> bool:
+    """One sentence that says what is wrong and where to change it, and no tab of the user."""
+    return (told["code"] == SWITCHED_OFF and not told["answer"] and len(told["problem"].splitlines()) == 1
+            and "AI control is off" in told["problem"] and "Settings > AI Agents" in told["problem"])
+
+
+# The guide
+
+def commands_of_help(text: str) -> set[str]:
+    return set(re.findall(r"^  (\w[\w ]*?)  +\S", text, re.MULTILINE))
+
+
+def commands_of_guide(text: str) -> list[list[str]]:
+    """The words of every command that the guide shows, in its examples and between its sentences."""
+    examples = re.findall(r"^shaar .+$", text, re.MULTILINE)
+    named = [code for code in re.findall(r"(?<!`)`([^`\n]+)`", text) if not code.startswith("--")]
+    named = [code.replace("_", " ") if code.startswith("shaar_") else code for code in named]
+    return [shlex.split(code.removeprefix("shaar "), comments=True) for code in (*examples, *named)]
+
+
+def unknown_in_guide(guide: str, known: set[str], options: Callable[[str], str]) -> list[str]:
+    """What the guide names and the tool does not: a command, or an option of one."""
+    unknown = []
+    for words in commands_of_guide(guide):
+        if words[0] == "help":
+            words = words[1:]
+        name = next((name for name in sorted(known, key=len, reverse=True)
+                     if words[:len(name.split())] == name.split()), None)
+        if words and not name:
+            unknown.append(" ".join(words))
+        flags = [word for word in words if word.startswith("--")]
+        unknown += [f"{name} {flag}" for flag in flags if name and flag not in options(name).split()]
+    return unknown
+
+
+# The page
+
+def start(case: Case, programs: Programs, language: str = "en") -> None:
+    """Starts the app again, so that it gets the places of the stand-ins."""
+    quit_app(case)
+    use_language(case.browser, language)
+    places = [part for name, value in programs.environment().items() for part in ("--env", f"{name}={value}")]
+    case.browser.launch(lambda: subprocess.run(["open", "-a", case.browser.app, *places], check=True))
+
+
+def open_page(case: Case, language: str = "en") -> None:
+    choose_menu(case.browser, case.browser.info["CFBundleName"], SETTINGS_ITEM[language])
+    press(case.browser, SECTION)
+    wait_for_control(case, SWITCH)
+
+
+def page_texts(case: Case) -> set[str]:
+    return {str(node[key]).translate(ISOLATES) for node in app_nodes(case) for key in ("title", "label", "value")
+            if node.get(key)}
+
+
+def check_switch(case: Case, shot: str, on: bool) -> None:
+    expected = lists_the_tabs if on else says_that_it_is_off
+    drawn = switch_state(case, SWITCH, shot)
+    case.check(f"{shot}: the switch is drawn {'on' if on else 'off'}", drawn == on)
+    told: dict = {}
+
+    def answers() -> bool:
+        told.update(ask(case.browser, "tab", "list"))
+        return expected(told)
+
+    case.check(f"{shot}: shaar tab list {'gives the tabs' if on else 'says that AI control is off'}",
+               wait_until(answers, 8, 0.5), told)
+
+
+def the_switch(case: Case, programs: Programs) -> None:
+    start(case, programs)
+    open_tabs(case, NAMES)
+    open_page(case)
+    check_switch(case, "off at first", False)
+    press(case.browser, SWITCH, "AXCheckBox", "AXSwitch")
+    check_switch(case, "on", True)
+    warned = [text for text in page_texts(case) if text.startswith(NOT_LISTENING)]
+    case.check("the page does not warn that agents cannot reach Shaar", not warned, warned)
+    press(case.browser, SWITCH, "AXCheckBox", "AXSwitch")
+    check_switch(case, "off again", False)
+    close_settings(case.browser)
+
+
+def button_says(case: Case, program: str, text: str) -> bool:
+    def shown() -> bool:
+        button = case.browser.element(PROGRAM + program) or {}
+        return text in (button.get("title"), button.get("label"))
+
+    return bool(wait_until(shown, 40, 0.5))
+
+
+def connect_and_disconnect(case: Case, programs: Programs, program: str, title: str,
+                           connected: Callable[[Contents, str], Contents]) -> None:
+    before = programs.contents()
+    expected = connected(before, str(tool_of(case.browser)))
+    if not button_says(case, program, "Connect"):
+        raise BrowserError(f"The page offers no Connect for {title}")
+    press(case.browser, PROGRAM + program)
+    done = button_says(case, program, "Disconnect")
+    case.look(f"{program}-connected")
+    said = f"{title} is connected. Start it again, then it knows Shaar."
+    case.check(f"{title}: the page says that it is connected", done and said in page_texts(case))
+    found = difference(expected, programs.contents())
+    case.check(f"{title}: Connect adds the entry of Shaar and changes nothing else", not found, found)
+    listed = ask(case.browser, "setup", environment=programs.environment())
+    case.check(f"{title}: shaar setup says the same", f"{program}: connected" in listed["answer"].splitlines(), listed)
+    press(case.browser, PROGRAM + program)
+    undone = button_says(case, program, "Connect")
+    case.look(f"{program}-disconnected")
+    case.check(f"{title}: the page says that it is not connected", undone)
+    found = difference(before, programs.contents())
+    case.check(f"{title}: after Disconnect every file is as it was before", not found, found)
+
+
+def the_programs(case: Case, programs: Programs) -> None:
+    real = settings_of_the_runner()
+    start(case, programs)
+    open_page(case)
+    connect_and_disconnect(case, programs, "claude", "Claude Code", with_claude)
+    connect_and_disconnect(case, programs, "codex", "Codex", with_codex)
+    close_settings(case.browser)
+    case.check("the settings of the runner's own programs stay as they were", settings_of_the_runner() == real)
+
+
+def the_guide(case: Case) -> None:
+    guide, listed = ask(case.browser, "skills", "get"), ask(case.browser, "help")
+    case.save("guide.json", {"guide": guide, "help": listed})
+    known = commands_of_help(listed["answer"])
+    named = commands_of_guide(guide["answer"])
+    case.check("control: the help lists commands, and the guide names some", len(known) > 20 and len(named) > 10,
+               {"help": len(known), "guide": len(named)})
+    unknown = unknown_in_guide(guide["answer"], known, lambda name: ask(case.browser, "help", *name.split())["answer"])
+    case.check("the tool has every command and option that the guide names", not unknown, unknown)
+
+
+def in_hebrew(case: Case, programs: Programs) -> None:
+    start(case, programs, "he")
+    open_page(case, "he")
+    case.look("hebrew-off")
+    shown = page_texts(case)
+    missing, english = [text for text in HEBREW if text not in shown], [text for text in ENGLISH if text in shown]
+    case.check("the page is in Hebrew", not missing and not english, {"missing": missing, "in English": english})
+    press(case.browser, SWITCH, "AXCheckBox", "AXSwitch")
+    check = switch_state(case, SWITCH, "hebrew-on")
+    case.check("a click turns the switch on", check)
+    close_settings(case.browser)
+
+
+def with_programs(action: Callable[[Case, Programs], None]) -> Callable[[Case], None]:
+    def run_with(case: Case) -> None:
+        with tempfile.TemporaryDirectory(prefix="shaar-ai-") as folder:
+            action(case, Programs(Path(folder).resolve()))
+    return with_new_profile(run_with)
+
+
+def run(browser: Browser, evidence: Evidence) -> None:
+    there = tool_of(browser).is_file()
+    if not Case(browser, evidence, "AI Agents").check("the app contains the tool shaar", there):
+        return
+    run_cases(browser, evidence, {
+        "AI Agents switch": with_programs(the_switch),
+        "AI Agents programs": with_programs(the_programs),
+        "AI Agents guide": the_guide,
+        "AI Agents in Hebrew": with_programs(in_hebrew)})

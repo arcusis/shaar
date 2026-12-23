@@ -222,6 +222,13 @@ If macOS does not count the repeated part either, the round or the case is "not 
 
 `desktop.drag()` and `desktop.drag_on()` count the same way. If only the release is missing, they let go once more where the pointer is. Without that, the dragged thing stays on the pointer until the next release, and drops there. In run 51225091334 this happened to the first drag in Hebrew of `spaces_overview`: the tab went to its card with the release of the next drag. That run had no counts for drags yet.
 
+`desktop.type()` counts letters the same way and ends only when macOS has all of them, at most one second after the last. Twice an address in the Command-L field lacked exactly its last two letters (runs 51240361913 and 51261396145). The tool used to end 50 ms after the last letter, and letters that macOS has not taken by then can get lost. When the address is not complete after two seconds, `type_address()` looks for ten more:
+
+- The rest came late: the case goes on, and `results.md` and `typing` in `results.json` say so.
+- The rest never came: the case fails, and says how many letters macOS counted. If it counted all of them, the app lost them. If not, the test tool did.
+
+A count that was complete only after 50 ms is noted too, because the tool would have ended before it. No letter is typed twice, except in `large_upgrade`: there an address that 0.3.4 lost is typed once more, after the longer look.
+
 A click in `command_panel_clicks` that failed is not repeated by the scenario. The test waits five more seconds and says in the result what happened: whether the panel closed, which parts of the click the page counted, and what arrived late. Every report of a page carries the counts, so a click is known even when its own report gets lost. `rounds.json` has every round, with `blur` and `focus` when the page lost the keyboard for a moment and got it back.
 
 `panel_click_rounds` makes the same clicks in ten new profiles, 500 with the panel and 500 without it. If clicks get lost without the panel too, the panel is not the cause. Runs with the same inputs share a queue on GitHub, so a second one waits for the first, and a third takes the place of the second. For runs side by side, add commas after the name: `panel_click_rounds,` and `panel_click_rounds,,` select the same.

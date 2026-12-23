@@ -209,6 +209,7 @@ class QuestionTests(unittest.TestCase):
 
     def test_a_case_can_put_a_step_before_each_key(self):
         with mock.patch.object(Desktop, "__init__", return_value=None), mock.patch.object(Desktop, "call") as call:
+            call.return_value = {"letters": 3, "down": 3, "up": 3, "ms": 0}
             desktop = Desktop()
             desktop.before_key = lambda: call("answer")
             desktop.key("p", "cmd")

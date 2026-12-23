@@ -188,7 +188,7 @@ def main() -> int:
         evidence.save("session", "first-clicks.json",
                       {"desktop clicked first": desktop_first, "clicks": browser.counted_clicks})
         checks = apply_known_failures(evidence.checks, known, intermittent)
-        write_report(options.output, build, checks, desktop.lost_clicks)
+        write_report(options.output, build, checks, desktop.lost_clicks, desktop.typing)
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(summary, "a", encoding="utf-8") as output:
                 output.write(short_report(f"Real window: {options.build}", {", ".join(chosen): checks}, build=build,

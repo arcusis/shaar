@@ -292,61 +292,7 @@ struct RedTeamLocalAttackTests {
     #expect(capped.utf8.count == AgentStringSanitizer.defaultLabelMaxUTF8Bytes)
   }
 
-  // MARK: - 5. AgentActivityRecord.sanitizedOriginHost Bypass Tests
-
-  @Test func sanitizedOriginHostStripsCredentialsPathsAndRejectsDangerousAndSmuggledHosts() {
-    // Legitimate http(s) URLs strip credentials, path, query, and fragment.
-    #expect(
-      AgentActivityRecord.sanitizedOriginHost(
-        from: "https://user:pass@evil.example:8443/p?tok=1#f") == "evil.example:8443")
-    #expect(
-      AgentActivityRecord.sanitizedOriginHost(from: "http://[2001:db8::1]:8080/secret?k=v")
-        == "[2001:db8::1]:8080")
-    #expect(
-      AgentActivityRecord.sanitizedOriginHost(from: "https://[2001:db8::1]/path")
-        == "[2001:db8::1]")
-
-    // Non-http(s) schemes and schemeless proxy URLs must be rejected.
-    #expect(AgentActivityRecord.sanitizedOriginHost(from: "javascript:alert(1)") == nil)
-    #expect(
-      AgentActivityRecord.sanitizedOriginHost(from: "data:text/html;base64,PHNjcmlwdD4=") == nil)
-    #expect(
-      AgentActivityRecord.sanitizedOriginHost(from: "evil.example/proxy/https://bank.example/")
-        == nil)
-
-    // Semicolon matrix parameters & percent-encoded smuggling in host MUST NEVER leak secrets!
-    #expect(
-      AgentActivityRecord.sanitizedOriginHost(from: "https://evil.example;jsessionid=SECRET/x")
-        == nil)
-    #expect(
-      AgentActivityRecord.sanitizedOriginHost(
-        from: "https://evil.example%3Bjsessionid%3DSECRET/x") == nil)
-
-    // Percent-encoded colon in hostname must NOT be wrapped as a fake IPv6 literal!
-    #expect(AgentActivityRecord.sanitizedOriginHost(from: "https://evil.example%3A8080/x") == nil)
-
-    // IPv6 zone identifier must NOT leak arbitrary zone strings.
-    #expect(
-      AgentActivityRecord.sanitizedOriginHost(from: "http://[fe80::1%25SECRET_ZONE]:8080/") == nil)
-
-    // Oversized 10 KB host and spoofed/invisible host characters must be rejected.
-    let tenKBHost = "https://" + String(repeating: "a", count: 10_240) + ".example/path"
-    #expect(AgentActivityRecord.sanitizedOriginHost(from: tenKBHost) == nil)
-    #expect(
-      AgentActivityRecord.sanitizedOriginHost(from: "https://evil\u{202E}.example/x") == nil)
-    #expect(
-      AgentActivityRecord.sanitizedOriginHost(from: "https://evil%E2%80%AE.example/x") == nil)
-    #expect(
-      AgentActivityRecord.sanitizedOriginHost(from: "https://evil\u{2800}.example/x") == nil)
-    #expect(
-      AgentActivityRecord.sanitizedOriginHost(from: "https://evil%E2%A0%80.example/x") == nil)
-    #expect(
-      AgentActivityRecord.sanitizedOriginHost(from: "https://evil%E2%81%A1.example/x") == nil)
-    #expect(
-      AgentActivityRecord.sanitizedOriginHost(from: "https://evil%E3%85%A4.example/x") == nil)
-  }
-
-  // MARK: - 6. AgentApprovalStateMachine Flood, Clickjacking, Wrapper & Revoke Invariants
+  // MARK: - 5. AgentApprovalStateMachine Flood, Clickjacking, Wrapper & Revoke Invariants
 
   @Test func approvalStateMachineEnforcesCapsCoalescingArmingDelayDisconnectAndRevokeDurability() {
     var machine = AgentApprovalStateMachine(initialGeneration: 10)

@@ -6,7 +6,7 @@
 - It keeps the last 1,000 messages and 1,000 requests. `isIncomplete` says that something is missing, because it was too old or because the engine had to drop events.
 - The events have no time. The times are those at which the app got them.
 - A redirect is two requests. The second report that the engine gives for the request of a page is not listed again.
-- A recording begins with the messages that the console of the page still holds. They have no time and are marked `isEarlier`. After an earlier recording of the tab they are not new to those who ask with a number.
+- A recording begins with the messages that the console of the page still holds. They have no time and are marked `isEarlier`. The first answer of a plain script says that all of them are there; a busy page gives it late. After an earlier recording of the tab they are not new to those who ask with a number.
 - What happens between two recordings of a tab is missing, and `isIncomplete` says so. A move to another window is such a pause too.
 - A redirect has no content of its own.
 
@@ -16,7 +16,7 @@
 
 - An uncaught error only says "Uncaught" and where it was. A script in the page that kept the messages was taken out again: it needed a question for every error and could give an error the text of another one. An agent can listen itself with `eval`; the guide says how. The engine knows the message, see [[Shaar_DevTools_Panel_Stream]].
 - With every `console` and `network`, and every five seconds while it records, the app looks whether the page stands at `debugger`. Such a page still runs a plain script, but gets no message. So the app first runs a plain script. Only if that one answers, the page does not get a message to itself within three seconds, a second plain script answers, and the message still does not come, the recording ends, so that the tab of the user goes on. The next answer says so once.
-- In every other case the recording goes on. A page that runs no script is busy or shows a dialog. The engine takes one script after the other in a tab, so while a script of an agent runs nobody can tell.
+- In every other case the recording goes on. A page that runs no script is busy or shows a dialog. The engine takes one script after the other in a tab, except for one that waits for a promise. So while a script of an agent runs nobody can tell.
 - When AI control goes off or Shaar quits, all recordings end and the long texts are forgotten.
 - The content of an answer comes from the recording. If the engine has none, which is so for the page itself, it comes from what the open page still holds for that address.
 - `AgentLongTexts` gives a text of more than 20,000 characters in parts and keeps the last 20 texts for the command `more`.

@@ -65,7 +65,9 @@
       isFirst = lastNumber == nil
     }
 
-    func isIncomplete(after number: Int?) -> Bool { (number ?? 0) < gap }
+    func isIncomplete(after number: Int?) -> Bool {
+      (number ?? 0) < gap || isCatchingUp && !isFirst
+    }
 
     mutating func add(_ event: AgentPageEvent, at time: Date = Date()) {
       begin(event.leaseID)

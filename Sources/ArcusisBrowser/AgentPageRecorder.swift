@@ -42,9 +42,7 @@
       }
       record.begin(leaseID ?? 0)
       guard record.isCatchingUp else { return }
-      // The engine reports what was in the console before it gives this answer.
-      _ = await wait(for: ask(Self.plainScript))
-      record.caughtUp()
+      _ = await wait(for: askPlainly())
     }
 
     /// At once, so that it also works when Shaar quits.
@@ -76,12 +74,12 @@
     }
 
     private func checkPage() async -> Bool {
-      guard await wait(for: ask(Self.plainScript)) == true else { return false }
+      guard await wait(for: askPlainly()) == true else { return false }
       let message = ask(Self.messageScript, isPromise: true)
       guard await wait(for: message) == nil else { return false }
       // The page may have become busy after the first script. Then the message comes soon after
       // the second one.
-      guard await wait(for: ask(Self.plainScript)) == true else { return false }
+      guard await wait(for: askPlainly()) == true else { return false }
       return await wait(for: message) == nil
     }
 
@@ -93,12 +91,25 @@
 
     @MainActor private final class Reply { var isSuccess: Bool? }
 
-    private func ask(_ script: String, isPromise: Bool = false) -> Reply {
+    /// The engine reports what was in the console before it gives this answer, however late.
+    private func askPlainly() -> Reply {
+      ask(Self.plainScript) { [weak self, leaseID] in
+        guard let self, leaseID == self.leaseID else { return }
+        record.caughtUp()
+      }
+    }
+
+    private func ask(
+      _ script: String, isPromise: Bool = false, onSuccess: @escaping @MainActor () -> Void = {}
+    ) -> Reply {
       let reply = Reply()
       runtime.developerCall(
         "Runtime.evaluate", params: ["expression": script, "awaitPromise": isPromise],
         tabID: target.tabID, profileID: target.profileID, windowID: target.windowID
-      ) { _, error in reply.isSuccess = error == nil }
+      ) { _, error in
+        reply.isSuccess = error == nil
+        if error == nil { onSuccess() }
+      }
       return reply
     }
 

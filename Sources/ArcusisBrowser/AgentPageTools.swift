@@ -29,7 +29,8 @@
     private var lastNumbers: [String: Int] = [:]
     /// The tabs whose last recording ended because the page did not run any more.
     private var stoodStill: Set<String> = []
-    /// How many scripts of agents run in each tab. The engine takes one after the other.
+    /// How many scripts of agents run in each tab. The engine takes one script after the other in a
+    /// tab, except for one that waits for a promise.
     private var runningScripts: [String: Int] = [:]
 
     init(

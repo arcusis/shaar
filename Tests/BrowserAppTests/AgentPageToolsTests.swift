@@ -163,6 +163,31 @@
       #expect(answer["isIncomplete"] == nil)
     }
 
+    /// The engine reports the old messages only when the page is not busy any more.
+    @Test func aBusyPageBringsItsOldMessagesLate() async throws {
+      let tools = tools(patience: .milliseconds(100))
+      var next: JSONValue = 0
+      for round in 1...2 {
+        runtime.endLease(of: "A")
+        runtime.answersUntilBusy = 0
+        let during = try await tools.answer(
+          AgentRequest(.console, ["after": next]), in: Self.first)
+        #expect(texts(in: during) == [])
+        #expect(during["isIncomplete"] == (round == 1 ? nil : true))
+        runtime.log("old", in: "A")
+        runtime.answersUntilBusy = nil
+        try await waitUntil { runtime.plainAnswers > 0 }
+        runtime.log("new", in: "A")
+        let all = try await tools.answer(AgentRequest(.console), in: Self.first)
+        #expect(texts(in: all) == ["old", "new"])
+        #expect(all["messages"]?.arrayValue?.map { $0["isEarlier"] } == [true, nil])
+        let since = try await tools.answer(AgentRequest(.console, ["after": next]), in: Self.first)
+        #expect(texts(in: since) == (round == 1 ? ["old", "new"] : ["new"]))
+        next = all["next"] ?? .null
+        runtime.plainAnswers = 0
+      }
+    }
+
     // MARK: Network
 
     @Test func requestsAreListedAndTheirContentRead() async throws {
@@ -380,6 +405,7 @@
     var scriptTime = Duration.zero
     /// After so many scripts the page is busy and runs no others. It is not while this is nil.
     var answersUntilBusy: Int?
+    var plainAnswers = 0
     private var lastScript: Task<Void, Never>?
     var bodies: [String: String] = [:]
     var resources: [String: String] = [:]
@@ -448,6 +474,7 @@
         while answersUntilBusy == 0 { try? await Task.sleep(for: .milliseconds(5)) }
         answersUntilBusy = answersUntilBusy.map { $0 - 1 }
         completion(answer, nil)
+        if script == "0" { plainAnswers += 1 }
       }
     }
 

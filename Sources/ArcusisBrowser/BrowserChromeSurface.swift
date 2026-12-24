@@ -106,7 +106,9 @@ struct BrowserChromeSurface: View {
         WindowDragRegion()
           .frame(minWidth: 8, maxWidth: .infinity, maxHeight: .infinity)
       }
+      // The address and the pinned extensions share the room that is left.
       pageActions
+        .layoutPriority(1)
     }
   }
 
@@ -128,7 +130,6 @@ struct BrowserChromeSurface: View {
         SiteControlsButton(engine: engine, store: store)
         if !isCompact {
           ExtensionToolbar(engine: engine, store: store)
-            .frame(width: 28, height: 28)
         }
       }
     } else if let page = store.privatePage {

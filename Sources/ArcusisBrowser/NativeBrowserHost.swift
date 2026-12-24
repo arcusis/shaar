@@ -489,11 +489,6 @@ final class NativeBrowserHost:
       fullscreen: { [weak self] in
         self?.privateFullscreen($0) ?? HTMLFullscreenPresentation()
       },
-      profileIsDownloading: { [weak self] profileID in
-        self?.contexts.values.contains { context in
-          context.engine.downloads.items(in: profileID).contains { $0.state == .downloading }
-        } ?? false
-      },
       showSettings: { [weak self] in
         // No profile: Settings receives nothing from the private window.
         self?.settingsController?.show(for: nil)

@@ -113,56 +113,6 @@ struct TabSuspensionTests {
     #expect(allProfilesDownloading)
   }
 
-  @Test func privateSleepingCandidateDownloadLookupBenchmark() throws {
-    let tabs = (0..<1_000).map { index in
-      BrowserTab(url: URL(string: "https://private-tab-\(index).example")!)
-    }
-    let profile = BrowserProfile(name: "Private benchmark")
-    let space = BrowserSpace(
-      profileID: profile.id, name: "Private", symbol: "eye.slash", tint: .ocean,
-      tabs: tabs, selectedTabID: tabs[0].id)
-    let browserSession = try BrowserSession(
-      profiles: [profile], spaces: [space], selectedSpaceID: space.id)
-    let store = BrowserStore(privateSession: browserSession)
-    let runtime = SuspensionTestRuntime()
-    var downloadCheckCount = 0
-    let privateSession = PrivatePageSession(
-      runtime: runtime, contextID: "benchmark-context", windowID: "benchmark-window",
-      firstTabID: tabs[0].id, store: store,
-      profileIsDownloading: { id in
-        downloadCheckCount += 1
-        return id == profile.id
-      })
-    defer {
-      privateSession.suspensionTask?.cancel()
-      privateSession.memoryPressureSource?.cancel()
-    }
-    var beforeSamples: [Duration] = []
-    var afterSamples: [Duration] = []
-    var beforeResolved = 0
-    var afterResolved = 0
-    for _ in 0..<5 {
-      let beforeStart = ContinuousClock.now
-      for tab in tabs where store.session.profileID(forTabID: tab.id) == profile.id {
-        beforeResolved += 1
-      }
-      beforeSamples.append(beforeStart.duration(to: .now))
-      let afterStart = ContinuousClock.now
-      let candidates = privateSession.sleepingCandidates(in: store)
-      for candidate in candidates where candidate.profileIsDownloading { afterResolved += 1 }
-      afterSamples.append(afterStart.duration(to: .now))
-      #expect(candidates.count == tabs.count)
-    }
-    #expect(beforeResolved == afterResolved && afterResolved == tabs.count * 5)
-    #expect(downloadCheckCount == 5)
-    let before = beforeSamples.sorted()[beforeSamples.count / 2]
-    let after = afterSamples.sorted()[afterSamples.count / 2]
-    print("privateSleepingCandidateDownloadLookup: before=\(before), after=\(after)")
-    if BrowserTestEnvironment.assertsSpeedupRatios {
-      #expect(after < before * 0.5)
-    }
-  }
-
   @Test func anEditedFormStaysAwake() throws {
     let active = BrowserTab(url: URL(string: "https://active.example")!)
     let edited = BrowserTab(url: URL(string: "https://edited.example")!)
@@ -618,14 +568,16 @@ struct TabSuspensionTests {
     #expect(session.liveTabs.contains(background))
   }
 
-  @Test func aPrivateProfileWithAnActiveDownloadKeepsTabsAwake() throws {
+  @Test(arguments: [0, 1])
+  func privateTabsStayAwakeWhileAPrivateDownloadRuns(running: Int) throws {
     let first = UUID()
     let store = BrowserStore(
       privateSession: try .privateWindow(sourceProfileID: UUID(), firstTabID: first))
     let runtime = SuspensionTestRuntime()
     let session = PrivatePageSession(
       runtime: runtime, contextID: "private-context", windowID: "private-window",
-      firstTabID: first, store: store, profileIsDownloading: { _ in true })
+      firstTabID: first, store: store)
+    runtime.privateDownloads = running
     defer { session.suspensionTask?.cancel() }
     session.sleepingTabs.policy = {
       SleepingTabsPolicy(enabled: true, timeout: 5 * 60, neverSleepHosts: [])
@@ -636,11 +588,11 @@ struct TabSuspensionTests {
     let opened = store.session.open(URL(string: "https://background.example")!)
     let background = try #require(opened)
     session.reconcile()
+    store.session.selectTab(first, in: store.session.selectedSpaceID)
 
     let start = Date(timeIntervalSince1970: 1_800_000_000)
     session.sleepForMemoryPressure(now: start)
-    #expect(runtime.privateSlept.isEmpty)
-    #expect(store.sleepingTabIDs.isEmpty)
+    #expect(runtime.privateSlept.map(\.0) == (running == 0 ? [background.uuidString] : []))
     #expect(session.liveTabs.contains(background))
   }
 
@@ -680,6 +632,7 @@ private final class SuspensionTestRuntime: ARCChromiumRuntime {
   nonisolated(unsafe) var holdLifecycleProbe = false
   nonisolated(unsafe) var wakeAccepted = true
   nonisolated(unsafe) var holdSleepCompletion = false
+  nonisolated(unsafe) var privateDownloads = 0
   nonisolated(unsafe) var devToolsOpenTabIDs: Set<String> = []
   nonisolated(unsafe) var agentBridgeEnabledTabIDs: Set<String> = []
   nonisolated(unsafe) var heldLifecycleProbe: (@MainActor @Sendable (Bool) -> Void)?
@@ -699,6 +652,14 @@ private final class SuspensionTestRuntime: ARCChromiumRuntime {
   ) {
     evaluatedScripts.append(script)
     finish(evaluationResult, completion)
+  }
+
+  override func countDownloads(
+    inPrivateContextID contextID: String,
+    completion: @escaping @MainActor @Sendable (Int) -> Void
+  ) {
+    let running = privateDownloads
+    MainActor.assumeIsolated { completion(running) }
   }
 
   override func windowID(forTabID tabID: String) -> String? { primaryWindowID }

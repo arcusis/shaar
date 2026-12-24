@@ -14,7 +14,8 @@ struct ArcSidebarTests {
 
     #expect(sidebar.profiles.map(\.id) == ["Default", "Profile 1"])
     #expect(sidebar.profiles.map { $0.spaces.map(\.name) } == [["Home"], ["Clients"]])
-    #expect(sidebar.profiles.map { $0.favorites.map(\.title) } == [["Post", "Maps"], ["Drive"]])
+    #expect(
+      sidebar.profiles.map { $0.favorites.map(\.displayName) } == [["Post", "Maps"], ["Drive"]])
     #expect(sidebar.profiles.flatMap(\.favorites).allSatisfy { !$0.isPinned })
     #expect(sidebar.profiles.allSatisfy { $0.name == nil })
     #expect(!sidebar.isEmpty)
@@ -30,11 +31,13 @@ struct ArcSidebarTests {
     #expect(home.folders.map(\.name) == ["Garden", "Raised beds"])
     #expect(home.folders.map(\.parentID) == [nil, home.folders[0].id])
     #expect(
-      home.pinnedTabs.map(\.title)
+      home.pinnedTabs.map(\.displayName)
         == ["Recipes for a week", "Plants A to Z", "Plan of the beds", "Our calendar"])
     #expect(
       home.pinnedTabs.map(\.folderID) == [nil, home.folders[0].id, home.folders[1].id, nil])
     #expect(home.pinnedTabs.allSatisfy { $0.isPinned })
+    #expect(home.pinnedTabs.map(\.givenName) == [nil, nil, nil, "Our calendar"])
+    #expect(home.pinnedTabs.last?.title == "Calendar")
     #expect(home.openTabs.map(\.title) == ["Weather"])
     #expect(home.openTabs.allSatisfy { !$0.isPinned })
   }
@@ -207,7 +210,7 @@ struct ArcSidebarTests {
       ],
       spaces: [["id": "one", "title": "One", "containerIDs": ["unpinned", "open"]]])
 
-    #expect(sidebar.profiles.first?.spaces.first?.openTabs.map(\.title) == ["Mine"])
+    #expect(sidebar.profiles.first?.spaces.first?.openTabs.map(\.givenName) == ["Mine"])
     #expect(sidebar.profiles.first?.spaces.first?.folders.isEmpty == true)
     #expect(sidebar.notes == ImportedSidebar.Notes())
     #expect(sidebar.openTabNotes.refusedAddresses == 1)

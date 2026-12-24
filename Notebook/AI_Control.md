@@ -11,6 +11,7 @@ One switch in Settings lets every program of the same user work in the ordinary 
 | The switch | `AgentControl.swift` |
 | Which part does which command | `AgentService.swift` |
 | Tabs, windows, dialogs, downloads | `AgentTabs.swift` and `AgentTabs+….swift` |
+| Moving, pinning and closing many tabs, folders | `AgentTabs+Order.swift`, `BrowserStoreOrganizing.swift`, `SessionTabGroups.swift` |
 | Sign on a tab, Stop, dialogs of a page | `AgentTabUse.swift` |
 | Snapshot, mouse, keys, pictures, waiting | `AgentPages.swift` and `AgentPageInput.swift` |
 | Scripts, console, network | `AgentPageTools.swift` |
@@ -38,6 +39,9 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 - A page an agent works in acts as if it were in front. The engine ends that by itself 30 seconds after the last command, also after Stop and when AI control goes off (`kAutomationIdleLimit` in the patch for background automation, test `EndsAfterThirtySecondsWithoutACommand`). It knows nothing of an agent that only waits, so the app tells it again every 20 seconds for as long as the wait lasts.
 - Stop also ends the recording of the console and the requests of the tab (`onTakenBack`).
 - Nothing takes away a question that the user looks at: while a window shows one, no agent selects or moves a tab there.
+- Many tabs move with one command, one change of the session and one save, so that sorting hundreds of them needs no hundreds of calls. All ids are looked up first, and if one is wrong nothing moves. The model lists the ids in the order it wants. Tabs of another window go there one after the other, because each page has to end first. If one asks whether to leave it, the same command can be given again after the answer.
+- What an agent sorts does not open a closed folder, wake a page or change the Space on the screen, unless it moves the tab that the user looks at: then the user goes with it, as when they drag it. Two tabs of a Split View stay together if both move.
+- Each change starts from what the sidebar shows in that moment, so nothing that the user did meanwhile is undone.
 - A click on an element presses nothing if something else covers it, such as a cookie banner, and says what lies there. It counts as the element if the point is on something inside it or on its label. The mouse goes there before the look, because a menu can open under it, and an element under a bar at the edge is brought to the middle once. A click on a point always happens.
 - The answer to a step says what is known at once, so that an agent needs no snapshot after each: the line of the element after `fill`, `type`, `choose`, `upload` and a click that ticks or opens something, the field that the page gave the focus to (`focused`), the address and title if they changed, that the page loads, and the tabs it opened. Nothing is waited for. What a page does later is not in there.
 - `fill`, `choose`, `type` and `press` compare the element with the focus to the one that was named, because some pages move the focus on. Scripts do not know the numbers of the engine, so tag, id, name, type and value are compared, and then the element with the focus in the accessibility tree, because two fields can look the same.

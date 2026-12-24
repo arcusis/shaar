@@ -32,6 +32,9 @@ import Testing
       words: ["upload", "--tab", "t", "--ref", "e3", "a", "b"], method: .upload,
       params: ["tab": "t", "ref": "e3", "files": ["a", "b"]]),
     Line(
+      words: ["tab", "move", "a", "b", "--folder", "Travel", "--pinned=false"], method: .tabMove,
+      params: ["tab": ["a", "b"], "folder": "Travel", "pinned": false]),
+    Line(
       words: ["screenshot", "--tab", "t", "--full-page"], method: .screenshot,
       params: ["tab": "t", "fullPage": true]),
   ]

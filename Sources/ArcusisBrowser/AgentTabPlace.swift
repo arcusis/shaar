@@ -69,6 +69,16 @@
         "a space of this profile. See shaar profiles")
     }
 
+    /// A folder and the Space it is in.
+    func folder(
+      _ name: String, in spaces: [BrowserSpace]
+    ) throws -> (BrowserFolder, BrowserSpace) {
+      let folder = try only(
+        spaces.flatMap(\.folders), named: name, id: \.id, name: \.name, orElse: .invalidArgument,
+        "a folder there. See shaar profiles")
+      return (folder, spaces.first { $0.folders.contains { $0.id == folder.id } } ?? spaces[0])
+    }
+
     /// An id fits one thing. A name may fit several, and then only the id says which.
     private func only<Item>(
       _ items: [Item], named name: String, id: (Item) -> UUID, name itsName: (Item) -> String,
@@ -98,7 +108,7 @@
     }
 
     func place(of tab: String?) throws -> AgentTabPlace {
-      guard let id = tab.flatMap(UUID.init(uuidString:)) else { throw Self.noSuchTab }
+      guard let id = tab.flatMap(UUID.init(uuidString:)) else { throw Self.noSuchTab(tab) }
       return try place(of: id)
     }
 
@@ -111,11 +121,11 @@
         let space = session.spaces.first { $0.tabs.contains { $0.id == id } }
         return AgentTabPlace(context: context, tab: tab, profileID: profileID, space: space)
       }
-      throw Self.noSuchTab
+      throw Self.noSuchTab(id.uuidString)
     }
 
-    private static var noSuchTab: AgentError {
-      AgentError(.tabNotFound, "There is no such tab. See shaar tab list.")
+    private static func noSuchTab(_ name: String?) -> AgentError {
+      AgentError(.tabNotFound, "There is no tab \(name ?? "without an id"). See shaar tab list.")
     }
   }
 #endif

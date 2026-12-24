@@ -22,6 +22,9 @@ extension AgentCommand {
   }
 
   private static let tab = text("tab", "Id of the tab.", isRequired: true)
+  private static let tabs = Option(
+    name: "tab", kind: .list, summary: "Ids of one or many tabs.", isRequired: true)
+  private static let folder = text("folder", "Id or name.", isRequired: true)
   private static let window = text("window", "Id of the window.", isRequired: true)
   private static let element = text("ref", "Such as e14, from a snapshot.", isRequired: true)
   private static let anElement = text("ref", "Such as e14, from a snapshot.")
@@ -33,7 +36,7 @@ extension AgentCommand {
 
   public static let all: [AgentCommand] = [
     .init(.status, "status", "Say whether Shaar runs and lets agents in.", onlyReads: true),
-    .init(.profiles, "profiles", "List the profiles and their spaces.", onlyReads: true),
+    .init(.profiles, "profiles", "List the profiles, their spaces and folders.", onlyReads: true),
     .init(
       .windowList, "window list", "List the open windows.", [profile], onlyReads: true),
     .init(
@@ -58,13 +61,27 @@ extension AgentCommand {
       .tabSelect, "tab select", "Show a tab in its window. Commands do not need this.",
       [tab, flag("focus", "Also bring its window to the front.")], bare: "tab"),
     .init(
-      .tabMove, "tab move", "Move a tab to another place, space or window.",
+      .tabMove, "tab move", "Move tabs, keep their order, and pin them or put them into a folder.",
       [
-        tab, text("window", "The window to move it to."),
-        text("space", "The space to move it to."),
-        number("index", "Its new place in the list, from 0."),
+        tabs, text("window", "The window to move them to."),
+        text("space", "The space to move them to."),
+        text("folder", "Id or name. Empty to take them out of their folder."),
+        flag("pinned", "Whether they are pinned."),
+        number("index", "The new place in the list, from 0. Usually the end."),
       ], bare: "tab"),
-    .init(.tabClose, "tab close", "Close a tab.", [tab], bare: "tab"),
+    .init(.tabClose, "tab close", "Close tabs.", [tabs], bare: "tab"),
+    .init(
+      .folderCreate, "folder create", "Make a folder for tabs.",
+      [
+        text("name", "Its name.", isRequired: true), profile, text("space", "The space it is for."),
+        flag("pinned", "Make it among the pinned tabs."),
+      ], bare: "name"),
+    .init(
+      .folderRename, "folder rename", "Give a folder another name.",
+      [folder, text("name", "The new name.", isRequired: true)], bare: "name"),
+    .init(
+      .folderDelete, "folder delete", "Delete a folder and keep its tabs.", [folder],
+      bare: "folder"),
 
     .init(
       .goto, "goto", "Open an address in a tab and wait until it is loaded.",

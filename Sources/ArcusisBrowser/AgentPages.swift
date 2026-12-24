@@ -56,8 +56,7 @@
         guard let goal = try await self.element("to", of: request, on: page) else { return }
         try await page.drag(element, to: goal)
       case (.upload, let element?):
-        try await page.upload(
-          request.params["files"]?.arrayValue?.compactMap(\.stringValue) ?? [], to: element)
+        try await page.upload(request.texts("files"), to: element)
       default: throw AgentError(.internalError, "Shaar cannot do this on a page.")
       }
     }

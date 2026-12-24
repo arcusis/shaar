@@ -41,7 +41,10 @@ import Testing
       method: .click, params: ["tab": "1"], problem: "'click' needs exactly one of: ref, point."),
     Call(method: .click, params: ["ref": "e1"], problem: "'click' needs 'tab'."),
     Call(method: .status, params: ["force": true], problem: "'status' has no option 'force'."),
-    Call(method: .tabClose, params: ["tab": 1], problem: "'tab' has to be text."),
+    Call(method: .tabSelect, params: ["tab": 1], problem: "'tab' has to be text."),
+    Call(method: .tabClose, params: ["tab": "1"]),
+    Call(method: .tabClose, params: ["tab": ["1", "2"]]),
+    Call(method: .tabClose, params: ["tab": 1], problem: "'tab' has to be a list of texts."),
     Call(
       method: .console, params: ["tab": "1", "limit": "3"],
       problem: "'limit' has to be a whole number."),

@@ -59,6 +59,8 @@ enum AgentGuide {
     - `shaar profiles` lists the profiles, and `tab open` takes `--profile Work`.
     - Tabs work in the background. Use `--focus`, `tab select` and `window focus` only if the user \
     wants to see the page.
+    - To sort tabs, look at `tab list` and `profiles`, make the folders, and move many tabs at \
+    once: `shaar tab move T1 T2 T3 --folder Travel`. `tab close` takes many as well.
     - Private windows are not there.
 
     ## When something is in the way

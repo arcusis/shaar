@@ -397,7 +397,6 @@
         ])
     }
 
-    /// What was done is done, also if the page does not answer any more.
     @Test func saysWhichFieldAStepOpened() async throws {
       _ = try await ask(.snapshot)
       engine.onCall = { [engine] in
@@ -409,6 +408,7 @@
       #expect(try await ask(.click, ["ref": "e1"]) == ["done": true])
     }
 
+    /// What was done is done, also if the page does not answer any more.
     @Test func aStepIsDoneWithoutNews() async throws {
       try await ask(.snapshot)
       engine.onCall = { [engine] in

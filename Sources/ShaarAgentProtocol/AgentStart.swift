@@ -21,7 +21,8 @@ public enum AgentStart {
   /// After an update the app starts by itself. Who opens it meanwhile may start the old version.
   public static func comesBack(since update: Date?) -> Bool { isIn(45, since: update) }
 
+  /// A start in the future counts as none, because the clock was changed meanwhile.
   private static func isIn(_ seconds: TimeInterval, since start: Date?) -> Bool {
-    start.map { $0.timeIntervalSinceNow > -seconds } ?? false
+    start.map { (0..<seconds).contains(-$0.timeIntervalSinceNow) } ?? false
   }
 }

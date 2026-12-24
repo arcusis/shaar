@@ -114,6 +114,11 @@ import Testing
     #expect(!AgentStart.comesBack(since: nil))
   }
 
+  @Test func aNoteFromTheFutureCountsAsNone() {
+    #expect(!AgentStart.isLeftClosed(since: .now + 60))
+    #expect(!AgentStart.comesBack(since: .now + 60))
+  }
+
   @Test func aQuitHoldsForTenMinutes() {
     #expect(AgentStart.isLeftClosed(since: .now))
     #expect(AgentStart.isLeftClosed(since: .now - 590))

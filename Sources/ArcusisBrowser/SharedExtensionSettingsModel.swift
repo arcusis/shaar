@@ -550,9 +550,13 @@ final class SharedExtensionSettingsModel {
   /// Turns the extension off in every profile that has it. It stays installed and shared.
   func turnOffEverywhere(extensionID: String) async {
     await reload()
+    // The next profile clears the error, so the first one is kept until the end.
+    var problem = error
     for profileID in profileIDsWithExtension(extensionID) {
       await setEnabled(false, extensionID: extensionID, profileID: profileID)
+      problem = problem ?? error
     }
+    error = problem
     ExtensionManagerModel.refreshInstalled()
   }
 

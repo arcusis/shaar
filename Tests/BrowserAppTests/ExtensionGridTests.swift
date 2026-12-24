@@ -46,6 +46,22 @@ import XCTest
     XCTAssertNil(next("g", .down))
   }
 
+  func testTheArrowKeysStopAtTheEdges() {
+    let groups = [["a", "b", "c", "d", "e"], ["f"]]
+    func next(_ id: String, _ direction: MoveCommandDirection, rightToLeft: Bool = false) -> String?
+    {
+      ExtensionGrid.neighbor(of: id, in: groups, direction, isRightToLeft: rightToLeft)
+    }
+    XCTAssertEqual(next("d", .right), "e")
+    XCTAssertEqual(next("e", .left), "d")
+    XCTAssertEqual(next("d", .down), "e")
+    XCTAssertEqual(next("e", .right), "f")
+    XCTAssertNil(next("f", .right))
+    XCTAssertNil(next("f", .left, rightToLeft: true))
+    XCTAssertNil(next("a", .right, rightToLeft: true))
+    XCTAssertNil(next("gone", .down))
+  }
+
   func testAClickOpensAndTheMenuHasTheRest() {
     let log = Log()
     let menu = { (item: ManagedExtension) -> [ExtensionMenuItem] in
@@ -90,6 +106,42 @@ import XCTest
     }
   }
 
+  func testReturnInTheSearchFieldOpensTheFirstThatIsOn() {
+    let log = Log()
+    let page = page(
+      (1...12).map { item($0, enabled: $0 != 1) }, run: { log.lines.append($0.name) })
+    defer { page.close() }
+
+    page.type("example 1")
+    XCTAssertEqual(tiles(of: page), ["Example 10", "Example 11", "Example 12", "Example 1"])
+    page.pressReturn()
+    XCTAssertEqual(log.lines, ["Example 10"])
+  }
+
+  func testASearchWithoutAResultSaysSo() {
+    let log = Log()
+    let page = page((1...12).map { item($0) }, run: { log.lines.append($0.name) })
+    defer { page.close() }
+
+    page.type("nothing like it")
+    XCTAssertEqual(tiles(of: page), [])
+    XCTAssertTrue(page.has(PanelsL10n.string("No extensions found")))
+    page.pressReturn()
+    XCTAssertEqual(log.lines, [])
+
+    page.type("")
+    XCTAssertEqual(tiles(of: page).count, 12)
+  }
+
+  func testAPageThatRunsNoExtensionsOpensNone() throws {
+    let log = Log()
+    let page = page([item(1)], run: { log.lines.append($0.name) }, canRun: false)
+    defer { page.close() }
+
+    page.press(try XCTUnwrap(page.button("Example 1")))
+    XCTAssertEqual(log.lines, [])
+  }
+
   func testPicturesOfThePanel() throws {
     let language = BrowserLanguage.currentLaunchLanguage
     let folder = URL(
@@ -114,20 +166,24 @@ import XCTest
   private func page(
     _ items: [ManagedExtension], run: @escaping (ManagedExtension) -> Void = { _ in },
     menu: @escaping (ManagedExtension) -> [ExtensionMenuItem] = { _ in [] },
-    withoutRoom: Set<String> = [], height: CGFloat = 560,
+    canRun: Bool = true, withoutRoom: Set<String> = [], height: CGFloat = 560,
     direction: LayoutDirection = .leftToRight, appearance: NSAppearance.Name = .aqua
   ) -> UnseenPage {
     UnseenPage(
       VStack(alignment: .leading, spacing: 0) {
         ExtensionGrid(
           extensions: items, withoutRoom: withoutRoom, profileName: "Work", hasManyProfiles: true,
-          icons: [:], canRun: true, run: run, menu: menu)
+          icons: [:], canRun: canRun, run: run, menu: menu)
       }
       .frame(width: 320)
       .frame(maxHeight: .infinity, alignment: .top)
       .background(Color(nsColor: .windowBackgroundColor))
       .environment(\.layoutDirection, direction),
       size: NSSize(width: 320, height: height), appearance: appearance)
+  }
+
+  private func tiles(of page: UnseenPage) -> [String] {
+    page.elements.filter { $0.role == .button }.map(\.text)
   }
 
   private func item(_ number: Int, enabled: Bool = true) -> ManagedExtension {

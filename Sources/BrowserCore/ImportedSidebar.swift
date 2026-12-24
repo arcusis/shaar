@@ -17,6 +17,8 @@ public struct ImportedSidebar: Equatable, Sendable {
     public internal(set) var unknownEntries = 0
     public internal(set) var entriesOverLimit = 0
 
+    public init() {}
+
     public var leftOut: Int { refusedAddresses + unknownEntries + entriesOverLimit }
   }
 
@@ -78,8 +80,8 @@ struct ImportedSidebarIntake {
     }
     guard takeRoom(for: .tab) else { return nil }
     return BrowserTab(
-      url: url, title: Self.cleanName(givenName) ?? Self.cleanName(title), isPinned: isPinned,
-      folderID: folder)
+      url: url, title: Self.cleanName(title), isPinned: isPinned,
+      folderID: folder, givenName: Self.cleanName(givenName))
   }
 
   mutating func refuseUnknownEntry() { notes.unknownEntries += 1 }

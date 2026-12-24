@@ -25,6 +25,8 @@ final class BrowserWorkspaceStore {
   @ObservationIgnored let closedTabArchive: ClosedTabArchive?
   /// The window that Reopen Last Closed Window brings back.
   @ObservationIgnored private(set) var lastClosedWindow: WorkspaceWindow?
+  /// The last import from another browser, for its Undo. It is known until Shaar quits.
+  private(set) var lastSidebarImport: SidebarImportReceipt?
   @ObservationIgnored var onRestoreSessionBackup: ((WorkspaceFile.SessionBackup) -> Void)?
 
   init(
@@ -250,6 +252,25 @@ final class BrowserWorkspaceStore {
   func deleteProfile(_ id: UUID, movingSpacesTo destinationID: UUID?) throws {
     try workspace.deleteProfile(id, movingSpacesTo: destinationID)
     saveAndBroadcast()
+  }
+
+  /// Adds Spaces and Favorites of another browser to all windows, as one saved change.
+  func importSidebar(_ parts: [SidebarImportPart]) throws -> SidebarImportReceipt {
+    let receipt = try workspace.importSidebar(parts)
+    guard !receipt.isEmpty else { return receipt }
+    lastSidebarImport = receipt
+    saveAndBroadcast()
+    return receipt
+  }
+
+  /// Takes the last import out again. Returns the profiles that it made and that are empty now;
+  /// their saved data is deleted with them.
+  func undoLastSidebarImport() throws -> [UUID] {
+    guard let receipt = lastSidebarImport else { return [] }
+    try workspace.undoSidebarImport(receipt)
+    lastSidebarImport = nil
+    saveAndBroadcast()
+    return workspace.emptyProfiles(of: receipt)
   }
 
   /// Takes a deleted profile out of everything that is kept beside the workspace file.

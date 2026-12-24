@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 
 @testable import ArcusisBrowser
 
-@Suite(.serialized) @MainActor
+@Suite(.serialized, .keyboardTurn) @MainActor
 struct SidebarDnDProbeTests {
   init() throws {
     let type = UTType("com.arcusis.browser.sidebar-item")

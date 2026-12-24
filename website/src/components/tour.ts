@@ -47,8 +47,8 @@ export const tourFeatures: TourFeature[] = [
     shot: {
       file: "spaces.webp",
       width: 2880,
-      height: 1920,
-      alt: "Shaar in the Hasbara Space on hasbara.co.il, with the sidebar open",
+      height: 1800,
+      alt: "Three Spaces in Shaar side by side, each with its own color, icon, folder and tabs",
     },
   },
   {
@@ -60,8 +60,8 @@ export const tourFeatures: TourFeature[] = [
     shot: {
       file: "profiles.webp",
       width: 1800,
-      height: 1464,
-      alt: "Shaar Settings showing the Work profile, with three Spaces, and a separate Personal profile",
+      height: 1010,
+      alt: "Shaar Settings showing the Work profile, with three Spaces, and separate Home and Studio profiles",
     },
   },
   {
@@ -78,8 +78,8 @@ export const tourFeatures: TourFeature[] = [
     shot: {
       file: "command-t.webp",
       width: 2880,
-      height: 1920,
-      alt: `${commandInterfaceName} searching for freight across open tabs, history and Spaces on arcusis.com`,
+      height: 1800,
+      alt: `${commandInterfaceName} searching for shaar across Favorites, open tabs and history on arcusis.com`,
     },
   },
   {
@@ -104,8 +104,8 @@ export const tourFeatures: TourFeature[] = [
     shot: {
       file: "hebrew-window.webp",
       width: 2880,
-      height: 1920,
-      alt: "Shaar in Hebrew, with the sidebar on the right, showing arcusis.com",
+      height: 1800,
+      alt: "Shaar in Hebrew, with the sidebar on the right, showing the Hebrew page of arcusis.com",
     },
   },
   {

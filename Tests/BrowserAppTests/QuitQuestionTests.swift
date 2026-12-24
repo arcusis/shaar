@@ -125,6 +125,30 @@ struct QuitQuestionTests {
       #expect(!alert.messageText.isEmpty && !alert.informativeText.isEmpty)
     }
   }
+
+  /// Laid out, but never shown.
+  @Test(arguments: [false, true], [false, true])
+  func theButtonThatGoesOnStandsWhereTheLanguageEnds(
+    isRightToLeft: Bool, losesSomething: Bool
+  ) throws {
+    let alert = NSAlert.question(
+      "Title", "Text", button: "Quit", losesSomething: losesSomething,
+      isRightToLeft: isRightToLeft)
+    if !isRightToLeft { alert.layout() }
+    alert.window.layoutIfNeeded()
+    try #require(alert.buttons.count == 2)
+    let (goOn, cancel) = (alert.buttons[0], alert.buttons[1])
+    #expect(goOn.title == "Quit")
+    #expect(goOn.keyEquivalent == (losesSomething ? "" : "\r"))
+    #expect(goOn.hasDestructiveAction == losesSomething)
+    #expect(cancel.keyEquivalent == "\u{1b}")
+    let (first, second) = (
+      goOn.convert(goOn.bounds, to: nil), cancel.convert(cancel.bounds, to: nil)
+    )
+    let places = "Quit at \(first), Cancel at \(second)"
+    #expect(first.minY == second.minY, "\(places)")
+    #expect(isRightToLeft ? first.maxX < second.minX : second.maxX < first.minX, "\(places)")
+  }
 }
 
 @Suite @MainActor

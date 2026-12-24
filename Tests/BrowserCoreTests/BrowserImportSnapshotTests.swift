@@ -107,6 +107,35 @@ struct BrowserImportSnapshotTests {
     #expect(try Set(contents(of: folder).keys) == ["History"])
   }
 
+  @Test(arguments: ["", "-wal"])
+  func aFileThatMayNotBeReadIsRefusedAndLeavesNoCopy(_ suffix: String) throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let source = folder.appending(path: "History")
+    let closed = folder.appending(path: "History\(suffix)")
+    try Data("history".utf8).write(to: source)
+    try Data("closed".utf8).write(to: closed)
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: closed.path)
+
+    #expect(throws: BrowserImport.ImportError.self) {
+      try BrowserImportSnapshot(of: source, in: folder, maximumSize: 100)
+    }
+
+    let left = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+    #expect(Set(left) == [source.lastPathComponent, closed.lastPathComponent])
+  }
+
+  @Test func aCopyThatCannotBeProtectedIsNotRead() throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let source = folder.appending(path: "History")
+    try run("CREATE TABLE pages(address TEXT)", inNewDatabaseAt: source)
+
+    #expect(throws: BrowserImport.ImportError.self) {
+      try BrowserImportSQLite.openSnapshot(at: source.path, enableDefensive: { _ in SQLITE_ERROR })
+    }
+  }
+
   @Test func theCopyIsForThisAccountOnly() throws {
     let folder = try temporaryFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -147,6 +176,12 @@ struct BrowserImportSnapshotTests {
   private func run(_ statements: String, in database: OpaquePointer) throws {
     let result = sqlite3_exec(database, statements, nil, nil, nil)
     try #require(result == SQLITE_OK, "\(String(cString: sqlite3_errmsg(database)))")
+  }
+
+  private func run(_ statements: String, inNewDatabaseAt url: URL) throws {
+    let database = try open(url)
+    defer { sqlite3_close(database) }
+    try run(statements, in: database)
   }
 
   private func temporaryFolder() throws -> URL {

@@ -122,7 +122,9 @@ enum BrowserImportSQLite {
   }
 
   /// The copy may be written, because SQLite first takes in what waits in the files beside it.
-  static func openSnapshot(at path: String) throws -> OpaquePointer {
+  static func openSnapshot(
+    at path: String, enableDefensive: (OpaquePointer) -> Int32 = shaar_sqlite_enable_defensive
+  ) throws -> OpaquePointer {
     var database: OpaquePointer?
     let result = sqlite3_open_v2(
       path, &database, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW, nil)
@@ -131,7 +133,7 @@ enum BrowserImportSQLite {
       throw BrowserImport.ImportError.databaseUnavailable("open snapshot")
     }
     do {
-      try configure(database)
+      try configure(database, enableDefensive: enableDefensive)
       return database
     } catch {
       sqlite3_close(database)

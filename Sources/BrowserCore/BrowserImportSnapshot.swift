@@ -28,7 +28,7 @@ struct BrowserImportSnapshot {
   init(
     of source: URL, in directory: URL, maximumSize: Int64, didCopy: () -> Void = {}
   ) throws {
-    guard let resolved = realpath(directory.path, nil) else {
+    guard access(directory.path, W_OK) == 0, let resolved = realpath(directory.path, nil) else {
       throw Self.failure("create snapshot")
     }
     defer { free(resolved) }
@@ -86,26 +86,14 @@ struct BrowserImportSnapshot {
       nanoseconds: info.st_mtimespec.tv_nsec)
   }
 
-  /// A clone is made at once. Where the disk cannot clone, the content is copied. A file that is not
-  /// there needs no copy: if it left only now, the comparison of the stamps notices.
+  /// macOS clones the file at once, or copies its content where the disk cannot clone. A file that is
+  /// not there needs no copy: if it left only now, the comparison of the stamps notices.
   private static func copy(_ source: String, to copy: String, failure reason: String) throws {
-    let original = open(source, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-    guard original >= 0 else {
+    guard copyfile(source, copy, nil, copyfile_flags_t(COPYFILE_CLONE)) == 0,
+      chmod(copy, 0o600) == 0
+    else {
       if errno == ENOENT { return }
       throw failure(reason)
-    }
-    defer { _ = close(original) }
-    var info = stat()
-    guard fstat(original, &info) == 0, isRegular(info) else { throw failure(reason) }
-    if fclonefileat(original, AT_FDCWD, copy, UInt32(CLONE_NOOWNERCOPY)) == 0 {
-      guard chmod(copy, 0o600) == 0 else { throw failure("create snapshot") }
-      return
-    }
-    let target = open(copy, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, mode_t(0o600))
-    guard target >= 0 else { throw failure("create snapshot") }
-    defer { _ = close(target) }
-    guard fcopyfile(original, target, nil, copyfile_flags_t(COPYFILE_DATA)) == 0 else {
-      throw failure("copy snapshot")
     }
   }
 

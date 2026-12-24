@@ -4,20 +4,31 @@
 
 #include "chrome/browser/shaar/permissions/shaar_permission_prompt.h"
 
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
+
 #include "base/memory/weak_ptr.h"
+#include "base/time/time.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/custom_handlers/protocol_handler_registry_factory.h"
+#include "chrome/browser/shaar/permissions/shaar_asking_page_test_support.h"
 #include "chrome/test/base/testing_profile.h"
-#include "content/public/test/browser_task_environment.h"
-#include "content/public/test/test_renderer_host.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/content_settings/core/common/content_settings.h"
 #include "components/custom_handlers/protocol_handler.h"
 #include "components/custom_handlers/protocol_handler_registry.h"
+#include "components/permissions/permission_request_data.h"
+#include "components/permissions/permission_request_id.h"
 #include "components/permissions/test/mock_permission_prompt_delegate.h"
 #include "components/permissions/test/mock_permission_request.h"
+#include "content/public/browser/permission_descriptor_util.h"
+#include "content/public/test/browser_task_environment.h"
+#include "content/public/test/test_renderer_host.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "third_party/blink/public/common/permissions/permission_utils.h"
 
 namespace shaar::permissions {
 namespace {
@@ -277,6 +288,121 @@ TEST(ShaarPermissionPromptTest, NotNowDismissesWhileBlockDenies) {
   EXPECT_EQ(DecideGrant(&delegate, PermissionDecision::kBlock, true, false,
                         false, false, std::monostate{}),
             GrantPersistence::kDeny);
+}
+
+// A page that asks to send notifications. The manager of Chromium is a stand-in
+// that writes down the answer and takes the question away, as the real one
+// does.
+class PermissionQuestionTest : public AskingPageTest {
+ protected:
+  void SetUp() override {
+    AskingPageTest::SetUp();
+    ON_CALL(delegate_, Requests).WillByDefault(::testing::ReturnRef(requests_));
+    ON_CALL(delegate_, GetRequestingOrigin)
+        .WillByDefault(::testing::Return(GURL("https://site.test/")));
+    ON_CALL(delegate_, GetWeakPtr).WillByDefault([this] {
+      return weak_factory_.GetWeakPtr();
+    });
+    ON_CALL(delegate_, Accept).WillByDefault([this] { End(Answer::kAllow); });
+    ON_CALL(delegate_, Dismiss).WillByDefault([this] {
+      End(Answer::kDismiss);
+    });
+  }
+
+  void TearDown() override {
+    prompt_.reset();
+    requests_.clear();
+    AskingPageTest::TearDown();
+  }
+
+  enum class Answer { kAllow, kDismiss };
+
+  void Ask() {
+    requests_.push_back(std::make_unique<::permissions::MockPermissionRequest>(
+        std::make_unique<::permissions::PermissionRequestData>(
+            content::PermissionDescriptorUtil::
+                CreatePermissionDescriptorForPermissionType(
+                    blink::PermissionType::NOTIFICATIONS),
+            ::permissions::PermissionRequestID(
+                main_rfh(),
+                ::permissions::PermissionRequestID::RequestLocalId(1)),
+            /*user_gesture=*/true, GURL("https://site.test/"),
+            GURL("https://site.test/"))));
+    prompt_ = CreateEmbedderPrompt(web_contents(), &delegate_);
+    task_environment()->RunUntilIdle();
+  }
+
+  std::optional<bool> Allow() {
+    return ResolveWebsitePermission(engine(), web_contents(), LastID(),
+                                    PermissionDecision::kAllow);
+  }
+
+  const std::optional<Answer>& answer() const { return answer_; }
+
+ private:
+  void End(Answer answer) {
+    answer_ = answer;
+    prompt_.reset();
+  }
+
+  std::vector<std::unique_ptr<::permissions::PermissionRequest>> requests_;
+  ::testing::NiceMock<::permissions::MockPermissionPromptDelegate> delegate_;
+  std::unique_ptr<::permissions::PermissionPrompt> prompt_;
+  std::optional<Answer> answer_;
+  base::WeakPtrFactory<::permissions::PermissionPrompt::Delegate> weak_factory_{
+      &delegate_};
+};
+
+TEST_F(PermissionQuestionTest, WaitsBehindAnotherSpaceForItsAnswer) {
+  tab().selected = false;
+  Ask();
+  EXPECT_EQ(LastKind(), "websitePermissionRequested");
+  EXPECT_FALSE(answer());
+
+  tab().selected = true;
+  EXPECT_EQ(Allow(), true);
+  EXPECT_EQ(answer(), Answer::kAllow);
+}
+
+TEST_F(PermissionQuestionTest, NobodyAllowsWhatIsNotInFront) {
+  tab().selected = false;
+  Ask();
+  EXPECT_EQ(Allow(), false);
+  EXPECT_EQ(answer(), Answer::kDismiss);
+}
+
+TEST_F(PermissionQuestionTest, RunsOutOnlyInFront) {
+  tab().selected = false;
+  Ask();
+  task_environment()->FastForwardBy(base::Hours(1));
+  EXPECT_FALSE(answer());
+
+  tab().selected = true;
+  task_environment()->FastForwardBy(base::Seconds(100));
+  EXPECT_FALSE(answer());
+
+  // Every return gives the person the whole time again.
+  tab().selected = false;
+  task_environment()->FastForwardBy(base::Minutes(1));
+  tab().selected = true;
+  task_environment()->FastForwardBy(base::Seconds(100));
+  EXPECT_FALSE(answer());
+  task_environment()->FastForwardBy(base::Seconds(30));
+  EXPECT_EQ(answer(), Answer::kDismiss);
+}
+
+TEST_F(PermissionQuestionTest, StaysOpenWhenThePageChangesItsAddress) {
+  Ask();
+  ChangeAddress("https://site.test/call/2");
+  EXPECT_EQ(Allow(), true);
+  EXPECT_EQ(answer(), Answer::kAllow);
+}
+
+TEST_F(PermissionQuestionTest, AsksNobodyInAWindowWithASession) {
+  tab().session_id = "session-1";
+  Ask();
+  EXPECT_TRUE(sent().empty());
+  EXPECT_EQ(answer(), Answer::kDismiss);
 }
 
 }  // namespace

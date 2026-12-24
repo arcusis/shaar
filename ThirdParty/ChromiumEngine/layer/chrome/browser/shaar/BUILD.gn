@@ -430,7 +430,12 @@ test("shaar_media_unittests") {
 # BEGIN permissions
 test("shaar_permission_unittests") {
   sources = [ "permissions/shaar_permission_prompt_unittest.cc" ]
-  deps = [ ":engine", "//testing/gtest" ]
+  deps = [
+    ":engine",
+    "//chrome/test:test_support",
+    "//content/test:test_support",
+    "//testing/gtest",
+  ]
 }
 # END permissions
 

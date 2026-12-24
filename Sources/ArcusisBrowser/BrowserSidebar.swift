@@ -92,46 +92,15 @@ struct BrowserSidebar: View {
               ? SidebarLayoutIdentity.layout(sidebarLayoutKey) : .constant("favorites")
           )
           .transition(.opacity)
+          .zIndex(1)
       }
       VStack(alignment: .leading, spacing: 4) {
-        Menu {
-          SpaceMenuContent(store: store, space: store.session.selectedSpace)
-        } label: {
-          HStack(spacing: 7) {
-            Label {
-              Text(store.session.selectedSpace.name)
-            } icon: {
-              SymbolImage(symbol: store.session.selectedSpace.symbol)
-            }
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(Color.primary.opacity(0.55))
-            .lineLimit(1)
-            .truncationMode(.tail)
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.down")
-              .font(.system(size: 10, weight: .semibold))
-              .foregroundStyle(Color.primary.opacity(0.35))
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .frame(height: 34)
-          .contentShape(Rectangle())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .accessibilityIdentifier("sidebar-space-header-menu")
-        .contextMenu {
-          SpaceMenuContent(store: store, space: store.session.selectedSpace)
-        }
-        .accessibilityLabel(
-          ShellL10n.format(
-            "%@, Profile: %@",
-            arguments: [.string(store.session.selectedSpace.name), .string(store.profileName)])
-        )
-        .help(
-          ShellL10n.format(
-            "Space: %@ · Profile: %@",
-            arguments: [.string(store.session.selectedSpace.name), .string(store.profileName)]))
+        spaceHeader
+          .opacity(
+            store.keepsPages
+              && ProfileFavoritesGrid.coversSpaceTitle(
+                hasFavorites: !store.profileFavorites.isEmpty, isDragging: store.sidebarDrag != nil)
+              ? 0 : 1)
         if let notice = store.sidebarNotice {
           Text(notice).font(.caption).fixedSize(horizontal: false, vertical: true)
         }
@@ -332,6 +301,47 @@ struct BrowserSidebar: View {
     .contextMenu {
       SpaceMenuContent(store: store, space: space)
     }
+  }
+
+  private var spaceHeader: some View {
+    Menu {
+      SpaceMenuContent(store: store, space: store.session.selectedSpace)
+    } label: {
+      HStack(spacing: 7) {
+        Label {
+          Text(store.session.selectedSpace.name)
+        } icon: {
+          SymbolImage(symbol: store.session.selectedSpace.symbol)
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(Color.primary.opacity(0.55))
+        .lineLimit(1)
+        .truncationMode(.tail)
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.down")
+          .font(.system(size: 10, weight: .semibold))
+          .foregroundStyle(Color.primary.opacity(0.35))
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .frame(height: 34)
+      .contentShape(Rectangle())
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .menuStyle(.borderlessButton)
+    .menuIndicator(.hidden)
+    .accessibilityIdentifier("sidebar-space-header-menu")
+    .contextMenu {
+      SpaceMenuContent(store: store, space: store.session.selectedSpace)
+    }
+    .accessibilityLabel(
+      ShellL10n.format(
+        "%@, Profile: %@",
+        arguments: [.string(store.session.selectedSpace.name), .string(store.profileName)])
+    )
+    .help(
+      ShellL10n.format(
+        "Space: %@ · Profile: %@",
+        arguments: [.string(store.session.selectedSpace.name), .string(store.profileName)]))
   }
 
   private var profileFavorites: some View {

@@ -410,8 +410,8 @@ final class PrivateBrowserHost {
 
   static func supportsPrivateCommand(_ command: BrowserMenuCommand) -> Bool {
     switch command {
-    case .addFavorite, .bookmarkPage, .bookmarks, .history, .downloads, .extensions,
-      .newMiniWindow, .checkForUpdates:
+    case .addFavorite, .bookmarkPage, .bookmarks, .exportBookmarks, .history, .downloads,
+      .extensions, .newMiniWindow, .checkForUpdates:
       false
     default: true
     }

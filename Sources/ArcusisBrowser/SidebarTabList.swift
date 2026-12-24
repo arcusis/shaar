@@ -145,25 +145,8 @@ struct SidebarTabList: View, Equatable {
   private func pinnedSection(
     _ groups: [SidebarRowGroup], tabIndex: SidebarTabIndex, folderRowIndex: SidebarFolderRowIndex
   ) -> some View {
-    HStack {
-      ShellL10n.text("Pinned").font(.system(size: 11, weight: .semibold))
-        .accessibilityAddTraits(BrowserSidebar.pinnedSectionHeadingTraits)
-        .foregroundStyle(.secondary)
-      Spacer()
-      Button {
-        drafts.begin(parentID: nil, in: store.session)
-      } label: {
-        Image(systemName: "folder.badge.plus").frame(width: 26, height: 26)
-      }
-      .help(ShellL10n.string("New Folder"))
-      .accessibilityLabel(ShellL10n.string("New Folder"))
-      .accessibilityIdentifier("sidebar-pinned-new-folder")
-    }
-    SidebarSectionDropTarget(
-      store: store, pinned: true,
-      height: groups.isEmpty ? 8 : 12,
-      hint: groups.isEmpty ? ShellL10n.string("Drop to pin in this Space") : nil,
-      targets: targets)
+    SidebarPinnedHeader(
+      store: store, drafts: drafts, targets: targets, hasItems: !groups.isEmpty)
     if let draft, draft.section == .pinned, draft.parentID == nil,
       draft.editingFolderID == nil
     {

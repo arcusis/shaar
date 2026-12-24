@@ -80,6 +80,12 @@ final class BrowserSettingsState {
     try await workspace.clearClosedTabs(ofProfile: profileID)
   }
 
+  /// Nothing is deleted before the choice is saved.
+  func setHistoryKeepTime(runtime: ARCChromiumRuntime, _ time: HistoryKeepTime) async throws {
+    try preferences.setHistoryKeepTime(time)
+    try await HistoryKeepTime.apply(from: preferences, runtime: runtime, workspace: workspace)
+  }
+
   var profiles: [BrowserSettingsProfile] {
     _ = downloadDirectoryRevision
     return workspace.workspace.catalog.profiles.map { profile in
@@ -523,6 +529,10 @@ struct BrowserSettingsRoot: View {
       profileBackend: state.profileBackend,
       clearHistory: state.runtime.map { runtime in
         { profileID in try await state.clearHistory(runtime: runtime, profileID: profileID) }
+      },
+      setHistoryKeepTime: state.runtime.flatMap { runtime in
+        guard runtime.keepsHistoryForChosenTime else { return nil }
+        return { time in try await state.setHistoryKeepTime(runtime: runtime, time) }
       },
       preferences: state.preferences,
       httpsOnlyModeEnabled: { state.preferences.httpsOnlyModeEnabled(for: $0) },

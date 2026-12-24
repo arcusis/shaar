@@ -27,6 +27,7 @@ final class BrowserPreferencesStore {
   private(set) var preservesExistingFile = false
 
   private(set) var sidebarInitiallyVisible = true
+  private(set) var historyKeepTime = HistoryKeepTime.oneYear
   private(set) var storageNotice: String?
 
   init(fileURL: URL? = nil) {
@@ -255,6 +256,22 @@ final class BrowserPreferencesStore {
     save()
   }
 
+  /// Nil when the preferences file could not be read. Then nothing may be deleted, because the
+  /// person may have chosen to keep everything.
+  var historyKeepTimeChoice: HistoryKeepTime? { preservesExistingFile ? nil : historyKeepTime }
+
+  /// Fails if the choice is not on disk. Otherwise the next start would delete by the old one.
+  func setHistoryKeepTime(_ time: HistoryKeepTime) throws {
+    guard !preservesExistingFile else { throw CocoaError(.fileWriteNoPermission) }
+    let previous = historyKeepTime
+    historyKeepTime = time
+    save()
+    guard storageNotice == nil else {
+      historyKeepTime = previous
+      throw CocoaError(.fileWriteUnknown)
+    }
+  }
+
   func flushSaves() { save() }
 
   /// Verifies preferences can be persisted before engine deletion becomes irreversible.
@@ -313,6 +330,7 @@ final class BrowserPreferencesStore {
         return
       }
       sidebarInitiallyVisible = document.sidebarInitiallyVisible
+      historyKeepTime = document.historyKeepTime
       profileSearchEngines = document.profileSearchEngines
       profileDownloadDirectories = document.profileDownloadDirectories
       profileDownloadBookmarks = document.profileDownloadBookmarks
@@ -353,7 +371,7 @@ final class BrowserPreferencesStore {
         mediaDeviceChoices: mediaDeviceChoices,
         profileHttpsOnlyMode: profileHttpsOnlyMode,
         developerSimulations: developerSimulations,
-        miniLinkRoutes: miniLinkRoutes, webKit: webKit)
+        miniLinkRoutes: miniLinkRoutes, webKit: webKit, historyKeepTime: historyKeepTime)
       let encoder = JSONEncoder()
       encoder.outputFormatting = [.sortedKeys]
       let data = try encoder.encode(document)
@@ -388,6 +406,7 @@ private struct PreferencesDocument: Codable {
   let developerSimulations: [UUID: [String: DeveloperSimulation]]
   let miniLinkRoutes: [String: UUID]
   let webKit: WebKitPreferences
+  let historyKeepTime: HistoryKeepTime
 
   private enum CodingKeys: String, CodingKey {
     case version
@@ -404,6 +423,7 @@ private struct PreferencesDocument: Codable {
     case developerSimulations
     case miniLinkRoutes
     case webKit
+    case historyKeepTime
   }
 
   init(
@@ -419,7 +439,8 @@ private struct PreferencesDocument: Codable {
     profileHttpsOnlyMode: [UUID: Bool] = [:],
     developerSimulations: [UUID: [String: DeveloperSimulation]] = [:],
     miniLinkRoutes: [String: UUID] = [:],
-    webKit: WebKitPreferences = WebKitPreferences()
+    webKit: WebKitPreferences = WebKitPreferences(),
+    historyKeepTime: HistoryKeepTime = .oneYear
   ) {
     self.version = version
     self.sidebarInitiallyVisible = sidebarInitiallyVisible
@@ -435,6 +456,7 @@ private struct PreferencesDocument: Codable {
     self.developerSimulations = developerSimulations
     self.miniLinkRoutes = miniLinkRoutes
     self.webKit = webKit
+    self.historyKeepTime = historyKeepTime
   }
 
   init(from decoder: Decoder) throws {
@@ -456,6 +478,8 @@ private struct PreferencesDocument: Codable {
       try values.decodeIfPresent([String: UUID].self, forKey: .miniLinkRoutes) ?? [:]
     webKit =
       try values.decodeIfPresent(WebKitPreferences.self, forKey: .webKit) ?? WebKitPreferences()
+    historyKeepTime =
+      try values.decodeIfPresent(HistoryKeepTime.self, forKey: .historyKeepTime) ?? .oneYear
     autoPictureInPictureOffSites =
       try values.decodeIfPresent([UUID: [String]].self, forKey: .autoPictureInPictureOffSites)
       ?? [:]

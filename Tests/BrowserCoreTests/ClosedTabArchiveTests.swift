@@ -45,6 +45,21 @@ import Testing
     #expect(mode as? Int == 0o600)
   }
 
+  @Test func tabsAreRemovedByTheTimeTheyWereClosed() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let archive = ClosedTabArchive(url: file)
+    let old = tab("old", space: UUID(), profile: UUID())
+    archive.record(old, at: Date(timeIntervalSince1970: 999))
+    archive.record(
+      tab("edge", space: UUID(), profile: UUID()), at: Date(timeIntervalSince1970: 1_000))
+    let limit = Date(timeIntervalSince1970: 1_000)
+
+    #expect(try await archive.ids(closedBefore: limit) == [old.id])
+    #expect(try await archive.tabs().count == 2)
+    try await archive.remove(closedBefore: limit)
+    #expect(try await archive.tabs().map(\.closed.tab.title) == ["edge"])
+  }
+
   @Test func removingFollowsTabSpaceAndProfile() async throws {
     defer { try? FileManager.default.removeItem(at: folder) }
     let archive = ClosedTabArchive(url: file)

@@ -581,6 +581,13 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     }
   }
 
+  /// Forgets single closed tabs in every window.
+  public mutating func forgetClosedTabs(_ ids: Set<UUID>) {
+    for index in windows.indices {
+      windows[index].session.closedTabs.removeAll { ids.contains($0.id) }
+    }
+  }
+
   private mutating func projectAllWindows() throws {
     var allocated = allocatedIDs
     for index in windows.indices {

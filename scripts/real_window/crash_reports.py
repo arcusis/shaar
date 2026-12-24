@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 import contextlib
 from pathlib import Path
+import subprocess
 import sys
 import time
 
@@ -22,12 +23,17 @@ from desktop import wait_until
 from evidence import Evidence
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
-from ci_crash_reports import read_report, report_time, save_public_report
+from ci_crash_reports import public_text, read_report, report_time, save_public_report
 
 
 FOLDERS = (Path.home() / "Library/Logs/DiagnosticReports", Path("/Library/Logs/DiagnosticReports"))
 CHECK = "no program of the app crashes"
 SETTLE_SECONDS = 20
+LAST_LINES = 600
+LOG_LINES = ('process == "ArcusisBrowser" OR process BEGINSWITH "Shaar Helper" OR '
+             'process BEGINSWITH "Chromium Helper" OR (process == "kernel" AND '
+             '(eventMessage CONTAINS "memorystatus" OR eventMessage CONTAINS[c] "memory pressure"))')
+MEMORY = (("vm_stat",), ("memory_pressure", "-Q"), ("sysctl", "kern.memorystatus_vm_pressure_level", "vm.swapusage"))
 
 
 def programs(app: Path, executable: str) -> set[str]:
@@ -45,6 +51,19 @@ def reports_about(names: set[str], folders: tuple[Path, ...] = FOLDERS) -> set[P
 
 def ended_at(report: Path) -> float:
     return report_time((read_report(report) or {}).get("captureTime")) or report.stat().st_mtime
+
+
+def log_around(moment: float) -> list[str]:
+    """What the app, its helpers and the kernel said in the two minutes before the end, without paths and addresses."""
+    start, end = (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(moment + shift)) for shift in (-120, 15))
+    command = ["log", "show", "--start", start, "--end", end, "--style", "compact", "--predicate", LOG_LINES]
+    said = subprocess.run(command, capture_output=True, text=True).stdout
+    return [public_text(line) for line in said.splitlines()[-LAST_LINES:]]
+
+
+def memory() -> list[str]:
+    return [public_text(line) for command in MEMORY
+            for line in subprocess.run(command, capture_output=True, text=True).stdout.splitlines()]
 
 
 def keep(report: Path, target: Path) -> bool:
@@ -87,6 +106,7 @@ class CrashWatch:
             moment = ended_at(report)
             name = self.scenario_at(moment)
             kept = keep(report, evidence.path(name, f"crash-{report.stem}.json"))
+            evidence.save(name, f"log-{report.stem}.json", {"log": log_around(moment), "memory now": memory()})
             found[name].append({"report": report.stem, "at": time.strftime("%H:%M:%S", time.gmtime(moment)),
                                 "kept": kept, "older version": self.is_older_app(read_report(report) or {})})
         for name, crashes in found.items():

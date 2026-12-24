@@ -33,7 +33,10 @@ class CrashReportTests(unittest.TestCase):
         (self.app / f"Contents/Frameworks/E.framework/Versions/1/Helpers/{HELPER}.app").mkdir(parents=True)
         self.evidence = evidence.Evidence(self.folder / "evidence")
         self.now = 1_800_000_000.0
-        for patch in (mock.patch.object(crash_reports.reports_about, "__defaults__", ((self.reports,),)),
+        self.said = "opened https://example.com/a?b=c\nread /tmp/somebody/file\nthe last words"
+        self.commands = mock.Mock(side_effect=lambda command, **_: mock.Mock(stdout=self.said))
+        for patch in (mock.patch.object(crash_reports.subprocess, "run", self.commands),
+                      mock.patch.object(crash_reports.reports_about, "__defaults__", ((self.reports,),)),
                       mock.patch.object(crash_reports.time, "time", lambda: self.now),
                       mock.patch.object(crash_reports.time, "sleep"),
                       mock.patch.object(crash_reports, "wait_until", lambda ready, *_: ready()),
@@ -83,6 +86,23 @@ class CrashReportTests(unittest.TestCase):
         (kept,) = (self.folder / "evidence/tabs").glob("crash-*.json")
         self.assertEqual(json.loads(kept.read_text())["exception"], {"type": "EXC_BREAKPOINT"})
         self.assertNotIn("somebody", kept.read_text())
+
+    def test_the_log_before_the_end_stays_without_paths_and_addresses(self):
+        self.run_scenarios(tabs=[self.plant])
+        (kept,) = (self.folder / "evidence/tabs").glob("log-*.json")
+        said = json.loads(kept.read_text())
+        self.assertEqual(said["log"][-1], "the last words")
+        self.assertTrue(said["memory now"])
+        for hidden in ("example.com", "somebody"):
+            self.assertNotIn(hidden, kept.read_text())
+        command = self.commands.call_args_list[0].args[0]
+        start, end = (datetime.strptime(command[command.index(name) + 1], "%Y-%m-%d %H:%M:%S").timestamp()
+                      for name in ("--start", "--end"))
+        self.assertEqual((start, end), (1_800_000_030 - 120, 1_800_000_030 + 15))
+
+    def test_without_a_report_nobody_reads_the_log(self):
+        self.run_scenarios()
+        self.commands.assert_not_called()
 
     def test_a_report_that_cannot_be_read_is_red_too(self):
         self.assertEqual(self.run_scenarios(tabs=[lambda: self.plant(body="half a rep")])["tabs"], evidence.FAIL)

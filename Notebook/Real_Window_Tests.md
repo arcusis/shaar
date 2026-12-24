@@ -63,7 +63,7 @@ A full run of both builds has 62 macOS jobs and needs about twelve hours of runn
 
 The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions. A single case called from a Python shell refuses too: files outside a run's own folder, such as those in Downloads, are deleted only through `desktop.remove`, and a unit test finds every other call that deletes.
 
-After its last scenario each job looks at the crash reports of macOS, about the app, its command line tool and all helpers. Every scenario has a check for that, "no program of the app crashes", and a report counts for the scenario that ran at the time of the crash (`crash_reports.py`). Only the reason and the stacks go into the evidence, as `crash-<name>.json`. In 0.3.4 a crash is noted and does not count. The step that withholds memory dumps deletes raw reports.
+After its last scenario each job looks at the crash reports of macOS, about the app, its command line tool and all helpers. Every scenario has a check for that, "no program of the app crashes", and a report counts for the scenario that ran at the time of the crash (`crash_reports.py`). Only the reason and the stacks go into the evidence, as `crash-<name>.json`. Beside it, `log-<name>.json` has the last lines of the log of the app, its helpers and the kernel from the two minutes before the crash, without paths and addresses, and the memory of the Mac after the job. In 0.3.4 a crash is noted and does not count. The step that withholds memory dumps deletes raw reports.
 
 ## What is real
 

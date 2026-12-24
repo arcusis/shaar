@@ -755,6 +755,22 @@
         }
       }
     },
+    "Include Favorites and pinned tabs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include Favorites and pinned tabs"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הוספת המועדפים והלשוניות הנעוצות"
+          }
+        }
+      }
+    },
     "Export Bookmarks…": {
       "localizations": {
         "en": {

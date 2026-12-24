@@ -2335,9 +2335,10 @@ final class NativeBrowserHost:
     let store = context.store
     let profileID = store.session.selectedSpace.profileID
     let window = context.window.attachedSheet ?? context.window
+    let sidebar = workspace.workspace.catalog.bookmarkFileEntries(for: profileID)
     Task {
       await bookmarkExport.run(
-        profileName: store.profileName, in: window,
+        profileName: store.profileName, sidebar: sidebar, in: window,
         mayAsk: { !context.engine.isClosed && window.attachedSheet == nil },
         read: { try await store.library.currentBookmarks(profileID) })
     }

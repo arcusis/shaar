@@ -8,6 +8,8 @@ Library checks create, edit, move, and delete real Chromium bookmarks, visit and
 
 **Export Bookmarks…** in the Bookmarks menu and **Export…** in the Bookmarks window save the bookmarks of the current profile as the HTML file that browsers exchange. `BookmarkExportCommand` asks the engine for the bookmarks first, so a failure or an empty profile is told before the user chooses a place. `BookmarkFile` writes the text. The bookmarks bar is a folder with the usual mark, and the contents of "Other bookmarks" lie at the top level. Only HTTP(S) addresses are written; the others are counted in a message. The file is written beside its place and then moved there, so a failed save leaves the old file whole. Private windows do not offer the command.
 
+The save panel has the check box **Include Favorites and pinned tabs**, switched on, when the profile has any. They follow the bookmarks in the folders "Favorites" and "Pinned tabs", with a folder for each Space. A pinned tab is written with the address it was pinned with, and with the name the user gave it, if any. An import brings them back as bookmarks, not as pinned tabs.
+
 `BrowserImport` reads the same file. A folder is an entry of its own, so empty folders arrive and two folders with the same name stay two. Dates of bookmarks and folders come along (`ADD_DATE`, in seconds). The bookmarks bar arrives as a folder inside "Other bookmarks". A name of more than 4,096 bytes is shortened, because the engine refuses it and would stop the import there.
 
 The engine does not list the bookmarks of a profile above 10,000 entries or 1 MiB of answer. Such a profile cannot be shown or exported.

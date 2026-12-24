@@ -94,6 +94,13 @@ public enum JSONValue: Codable, Equatable, Sendable {
     return nil
   }
 
+  /// A list of texts. One text alone is a list of one.
+  public var textsValue: [String]? {
+    if let text = stringValue { return [text] }
+    let texts = arrayValue?.map(\.stringValue)
+    return texts?.contains(nil) == false ? texts?.compactMap(\.self) : nil
+  }
+
   public var arrayValue: [JSONValue]? {
     if case .array(let value) = self { return value }
     return nil

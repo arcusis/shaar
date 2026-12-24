@@ -7,7 +7,7 @@
   import Foundation
   import ShaarAgentProtocol
 
-  // Opens, shows, moves and closes tabs and windows.
+  // Opens and shows tabs and windows, and closes them.
   extension AgentTabs {
     func openTab(_ request: AgentRequest) async throws -> JSONValue {
       let url = try address(request.text("url") ?? "")
@@ -46,7 +46,7 @@
       }
     }
 
-    private func placeForNewTab(
+    func placeForNewTab(
       _ request: AgentRequest
     ) throws -> (NativeBrowserContext, BrowserSpace) {
       let profile = try request.text("profile").map(self.profile)
@@ -83,7 +83,7 @@
     }
 
     func selectTab(_ request: AgentRequest) throws -> JSONValue {
-      let place = try freePlace(request)
+      let place = try freePlaces(request)[0]
       let store = place.context.store
       try checkShowsNoQuestion(place.context)
       let space = place.space ?? store.session.selectedSpace
@@ -93,85 +93,17 @@
     }
 
     /// Another tab in front would take the question away, and its page would get a no.
-    private func checkShowsNoQuestion(_ window: NativeBrowserContext) throws {
+    func checkShowsNoQuestion(_ window: NativeBrowserContext) throws {
       guard window.store.sheet == nil else {
         throw AgentError(.unsupported, "This window shows a question. The user has to answer it.")
       }
-    }
-
-    func moveTab(_ request: AgentRequest) async throws -> JSONValue {
-      let place = try freePlace(request)
-      guard let source = place.space else {
-        throw AgentError(.unsupported, "A favorite stays in its profile and cannot be moved.")
-      }
-      let window = try request.text("window").map(self.window) ?? place.context
-      let session = window.store.session
-      let spaces = session.spaces.filter { $0.profileID == place.profileID }
-      let space =
-        try request.text("space").map { try self.space($0, in: spaces) }
-        ?? spaces.first { $0.id == source.id } ?? spaces.first
-      guard let space else {
-        throw AgentError(.invalidArgument, "This window has no space of the tab's profile.")
-      }
-      let next = nextTab(after: request.number("index"), for: place.tab, in: space)
-      let isMoved =
-        if window.id == place.context.id {
-          window.store.moveTab(place.tab.id, from: source.id, to: space.id, before: next)
-        } else {
-          try await move(place, from: source, to: space, of: window, before: next)
-        }
-      guard isMoved else {
-        throw AgentError(.unsupported, "The tab is there already, or this window shows a question.")
-      }
-      return try describe(self.place(of: place.tab.id))
-    }
-
-    private func move(
-      _ place: AgentTabPlace, from source: BrowserSpace, to space: BrowserSpace,
-      of window: NativeBrowserContext, before next: UUID?
-    ) async throws -> Bool {
-      guard !place.tab.isPinned else {
-        throw AgentError(
-          .unsupported, "A pinned tab stays in its window. It can only change space.")
-      }
-      var isMoved = false
-      try await close(
-        [place.tab.id],
-        by: {
-          isMoved =
-            window.store.onTransferTabFromAnotherWindow?(
-              place.context.store.dragSessionID, place.tab.id, source.id, space.id, next, nil, nil)
-            ?? false
-        }, until: { !isMoved || window.store.session.page(forTabID: place.tab.id) != nil })
-      return isMoved
-    }
-
-    /// Pinned tabs and the others are two lists, and a tab stays in its own.
-    private func nextTab(after index: Int?, for tab: BrowserTab, in space: BrowserSpace) -> UUID? {
-      guard let index, index >= 0 else { return nil }
-      let others = space.tabs.filter {
-        $0.id != tab.id && $0.isPinned == tab.isPinned && $0.folderID == nil
-      }
-      return others.indices.contains(index) ? others[index].id : nil
-    }
-
-    func closeTab(_ request: AgentRequest) async throws -> JSONValue {
-      let place = try freePlace(request)
-      let (tab, window) = (place.tab.id, place.context)
-      // A pinned tab stays in the list and only loses its page.
-      try await close(
-        [tab], by: { window.store.closeTab(tab) },
-        until: {
-          window.store.session.page(forTabID: tab) == nil || !window.engine.liveTabs.contains(tab)
-        })
-      return ["closed": .string(tab.uuidString)]
     }
 
     func closeWindow(_ request: AgentRequest) async throws -> JSONValue {
       let browser = try openBrowser()
       let window = try self.window(request.text("window") ?? "")
       let tabs = allTabs(of: window)
-      try tabs.forEach(inUse.check)
+      try checkFree(tabs)
       try await close(
         tabs, by: { browser.requestCloseWindow(window) },
         until: { browser.contexts[window.id] == nil })
@@ -179,19 +111,19 @@
     }
 
     /// A page may ask whether to leave it.
-    private func close(
+    func close(
       _ tabs: [UUID], by closing: () -> Void, until isDone: @MainActor () -> Bool
     ) async throws {
       try await inUse.whileClosing(tabs) {
         closing()
-        let isClosed = try await AgentPatience.wait(.seconds(10)) {
+        let isClosed = try await AgentPatience.wait(.seconds(10 + tabs.count / 10)) {
           if isDone() { return true }
-          for tab in tabs { try inUse.check(tab) }
+          try checkFree(tabs)
           return false
         }
         guard isClosed else {
           throw AgentError(
-            .timeout, "This is still open. A page waits for the user, or the user kept it.")
+            .timeout, "Not everything is closed. A page waits for the user, or the user kept it.")
         }
       }
     }
@@ -202,12 +134,28 @@
       return describe(window)
     }
 
-    /// The tab of a request that changes the tab and not its page. It does not wait for a turn.
-    private func freePlace(_ request: AgentRequest) throws -> AgentTabPlace {
-      let place = try place(of: request.text("tab"))
-      try inUse.check(place.tab.id)
-      inUse.mark(place.tab.id, by: request.agent)
-      return place
+    /// The tabs of a request that changes the tabs and not their pages. It does not wait for a turn.
+    /// Nothing is changed if one of them is missing or cannot be used.
+    func freePlaces(_ request: AgentRequest) throws -> [AgentTabPlace] {
+      let names = request.texts("tab")
+      let places = try names.map { try place(of: $0) }
+      let tabs = places.map(\.tab.id)
+      guard !tabs.isEmpty, Set(tabs).count == tabs.count else {
+        throw AgentError(.invalidArgument, "Name every tab once, and at least one.")
+      }
+      try checkFree(tabs)
+      for tab in tabs { inUse.mark(tab, by: request.agent) }
+      return places
+    }
+
+    private func checkFree(_ tabs: [UUID]) throws {
+      for tab in tabs {
+        do {
+          try inUse.check(tab)
+        } catch let error as AgentError where tabs.count > 1 {
+          throw AgentError(error.code, "Tab \(tab): \(error.message)")
+        }
+      }
     }
   }
 #endif

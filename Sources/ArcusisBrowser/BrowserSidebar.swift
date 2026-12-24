@@ -28,10 +28,6 @@ struct BrowserSidebar: View {
     BrowserLocalization.string("Today's tabs", table: "Shell", language: language)
   }
 
-  static func showsSpaceHeaderMenu(for store: BrowserStore) -> Bool {
-    !store.isPrivate
-  }
-
   static func accessibilityGroupLabel(
     language: BrowserLanguage = .currentLaunchLanguage
   ) -> String {
@@ -89,14 +85,18 @@ struct BrowserSidebar: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      profileFavorites
-        .id(
-          sidebarReduceMotion
-            ? SidebarLayoutIdentity.layout(sidebarLayoutKey) : .constant("favorites")
-        )
-        .transition(.opacity)
+      if store.keepsPages {
+        profileFavorites
+          .id(
+            sidebarReduceMotion
+              ? SidebarLayoutIdentity.layout(sidebarLayoutKey) : .constant("favorites")
+          )
+          .transition(.opacity)
+      }
       VStack(alignment: .leading, spacing: 4) {
-        if !Self.showsSpaceHeaderMenu(for: store) {
+        Menu {
+          SpaceMenuContent(store: store, space: store.session.selectedSpace)
+        } label: {
           HStack(spacing: 7) {
             Label {
               Text(store.session.selectedSpace.name)
@@ -108,59 +108,30 @@ struct BrowserSidebar: View {
             .lineLimit(1)
             .truncationMode(.tail)
             Spacer(minLength: 0)
+            Image(systemName: "chevron.down")
+              .font(.system(size: 10, weight: .semibold))
+              .foregroundStyle(Color.primary.opacity(0.35))
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .frame(height: 34)
-          .accessibilityIdentifier("sidebar-space-header-private")
-          .accessibilityLabel(
-            ShellL10n.format(
-              "%@, Profile: %@",
-              arguments: [.string(store.session.selectedSpace.name), .string(store.profileName)])
-          )
-          .help(
-            ShellL10n.format(
-              "Space: %@ · Profile: %@",
-              arguments: [.string(store.session.selectedSpace.name), .string(store.profileName)]))
-        } else {
-          Menu {
-            SpaceMenuContent(store: store, space: store.session.selectedSpace)
-          } label: {
-            HStack(spacing: 7) {
-              Label {
-                Text(store.session.selectedSpace.name)
-              } icon: {
-                SymbolImage(symbol: store.session.selectedSpace.symbol)
-              }
-              .font(.system(size: 13, weight: .semibold))
-              .foregroundStyle(Color.primary.opacity(0.55))
-              .lineLimit(1)
-              .truncationMode(.tail)
-              Spacer(minLength: 0)
-              Image(systemName: "chevron.down")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Color.primary.opacity(0.35))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 34)
-            .contentShape(Rectangle())
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .menuStyle(.borderlessButton)
-          .menuIndicator(.hidden)
-          .accessibilityIdentifier("sidebar-space-header-menu")
-          .contextMenu {
-            SpaceMenuContent(store: store, space: store.session.selectedSpace)
-          }
-          .accessibilityLabel(
-            ShellL10n.format(
-              "%@, Profile: %@",
-              arguments: [.string(store.session.selectedSpace.name), .string(store.profileName)])
-          )
-          .help(
-            ShellL10n.format(
-              "Space: %@ · Profile: %@",
-              arguments: [.string(store.session.selectedSpace.name), .string(store.profileName)]))
+          .contentShape(Rectangle())
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .accessibilityIdentifier("sidebar-space-header-menu")
+        .contextMenu {
+          SpaceMenuContent(store: store, space: store.session.selectedSpace)
+        }
+        .accessibilityLabel(
+          ShellL10n.format(
+            "%@, Profile: %@",
+            arguments: [.string(store.session.selectedSpace.name), .string(store.profileName)])
+        )
+        .help(
+          ShellL10n.format(
+            "Space: %@ · Profile: %@",
+            arguments: [.string(store.session.selectedSpace.name), .string(store.profileName)]))
         if let notice = store.sidebarNotice {
           Text(notice).font(.caption).fixedSize(horizontal: false, vertical: true)
         }
@@ -192,7 +163,8 @@ struct BrowserSidebar: View {
         spaceSelectors
         Menu {
           Button(ShellL10n.string("New Folder")) {
-            folderDrafts.begin(parentID: nil, in: store.session)
+            folderDrafts.begin(
+              parentID: nil, section: store.newFolderSection, in: store.session)
           }
           Button(ShellL10n.string("New Space")) { store.spaceEditor = .create }
         } label: {

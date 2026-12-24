@@ -26,6 +26,8 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 DOWNLOAD_NAME = "real-window-download.bin"
 DOWNLOAD_NAMES = (DOWNLOAD_NAME, "harbour notes.txt")
 DOWNLOAD = b"Shaar real window download\n" * 4096
+UNFINISHED_NAME = "real-window-unfinished.bin"
+UNFINISHED_SECONDS = 180
 
 
 def named_download(text: str) -> bytes:
@@ -78,6 +80,9 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(body, "application/octet-stream",
                          {"Content-Disposition": f'attachment; filename="{name}"'})
             return
+        if path == "/unfinished-download":
+            self.send_half()
+            return
         file = PAGES / Path(path).name
         if not file.is_file():
             self.send_error(404)
@@ -95,6 +100,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
+
+    def send_half(self) -> None:
+        """A download that is still running whenever the test looks at it."""
+        self.send_response(200)
+        for name, value in {"Content-Type": "application/octet-stream", "Content-Length": str(2 * len(DOWNLOAD)),
+                            "Content-Disposition": f'attachment; filename="{UNFINISHED_NAME}"'}.items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(DOWNLOAD)
+        self.wfile.flush()
+        time.sleep(UNFINISHED_SECONDS)
 
     def log_message(self, format: str, *arguments: object) -> None:
         pass

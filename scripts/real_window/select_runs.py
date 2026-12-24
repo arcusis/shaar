@@ -57,11 +57,11 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("temporary_pages", ("temporary_pages",)),
     ("setup", ("setup_clicks", "install_notice", "start_inherited", "ai_agents")),
     ("calls", ("call_with_sharing",)),
-    ("private_commands", ("private_settings", "private_output")),
+    ("private_commands", ("private_settings", "private_output", "private_sidebar")),
     ("engine", ("page_menu", "bluetooth_question", "passkey_window", "new_window_links", "local_program")),
     ("page_requests", ("tab_comes_forward", "certificate_choice")),
     ("muted_tabs", ("muted_tabs",)),
-    ("agents", ("agent_pages", "agent_tabs", "agent_page_tools")),
+    ("agents", ("agent_pages", "agent_tabs", "agent_page_tools", "agent_start")),
     ("floating_video", ("pip_return_cases", "floating_video_cases")),
     ("departures", ("departures",)),
     ("fullscreen_rounds", ("fullscreen_rounds",)),
@@ -141,15 +141,23 @@ def runner_for(requested: str) -> str:
     return label
 
 
-def changed_paths(base: str) -> list[str]:
-    output = subprocess.run(["git", "diff", "--name-only", "-z", f"{base}...HEAD"], cwd=ROOT,
+def changed_paths() -> list[str]:
+    """What the pull request changes, or an empty list, which runs everything, if that cannot be told.
+
+    GitHub checks out the merge of the pull request with production as it is now. The first parent is
+    that production. The base in the event is older, so changes that others merged since would count too.
+    """
+    if subprocess.run(["git", "rev-parse", "--quiet", "--verify", "HEAD^2"], cwd=ROOT, capture_output=True).returncode:
+        print("::warning::All scenarios run, because the checked-out commit is not a merge with its parents")
+        return []
+    output = subprocess.run(["git", "diff", "--name-only", "-z", "HEAD^1", "HEAD"], cwd=ROOT,
                             check=True, capture_output=True, text=True).stdout
     return [path for path in output.split("\0") if path]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", default="")
+    parser.add_argument("--pull-request", default="")
     parser.add_argument("--scenarios", default="")
     parser.add_argument("--build", default="")
     parser.add_argument("--runner", default="")
@@ -162,8 +170,8 @@ def main() -> None:
     existing = {path.stem for path in (ROOT / "scripts/real_window/scenarios").glob("*.py")}
     if options.scenarios:
         selected = [name.strip() for name in options.scenarios.split(",") if name.strip()]
-    elif options.base:
-        selected = scenarios_for(changed_paths(options.base), existing)
+    elif options.pull_request == "true":
+        selected = scenarios_for(changed_paths(), existing)
     else:
         selected = []
     complete = existing - ONLY_BY_NAME

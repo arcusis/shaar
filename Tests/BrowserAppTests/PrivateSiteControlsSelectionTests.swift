@@ -8,14 +8,13 @@ import Testing
 
 @testable import ArcusisBrowser
 
-@MainActor @Test func privateSelectedFavoriteTracksTheSiteControlsOrigin() throws {
+@MainActor @Test func privateSelectedTabTracksTheSiteControlsOrigin() throws {
   let session = try BrowserSession.privateWindow(
     sourceProfileID: UUID(), firstTabID: UUID())
   let store = BrowserStore(privateSession: session)
   let firstURL = try #require(URL(string: "https://first.example/path"))
   let nextURL = try #require(URL(string: "https://next.example/path"))
   store.perform(.open(firstURL))
-  #expect(store.addCurrentPageAsFavorite())
   let selectedID = try #require(store.session.selectedPage?.tab.id)
   #expect(store.selectedTab?.url == firstURL.absoluteString)
 

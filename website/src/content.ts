@@ -8,12 +8,21 @@ export const appcast = "https://arcusis.github.io/shaar/appcast.xml";
 export const commandInterfaceName = "Nativ";
 
 // Current public release. Asset names follow scripts/release_feed.py: Shaar_<version>_aarch64.dmg and Shaar-<version>-macos.zip.
-const version = "0.3.4";
+// Sizes and sums are those that GitHub shows for the files of the release.
+const version = "0.3.5";
 export const release = {
   version,
   url: `${repository}/releases/tag/v${version}`,
-  dmg: `${repository}/releases/download/v${version}/Shaar_${version}_aarch64.dmg`,
-  zip: `${repository}/releases/download/v${version}/Shaar-${version}-macos.zip`,
+  dmg: {
+    url: `${repository}/releases/download/v${version}/Shaar_${version}_aarch64.dmg`,
+    size: "178 MB",
+    sha256: "0b44e4cd02b57aee5f5980f07ab47ceb36869da727da2961b6ef87cf7b7395f5",
+  },
+  zip: {
+    url: `${repository}/releases/download/v${version}/Shaar-${version}-macos.zip`,
+    size: "164 MB",
+    sha256: "33efae4bf4e4805162460b399688abb68d069c107f890d6e0aa90a0ef4b6e12b",
+  },
 };
 
 // Mac App Store status. Apple's App Store badge may only link to a live app, so the site shows
@@ -29,12 +38,20 @@ export const passkeyNotice = `The Bitwarden extension can open its own passkey p
 // Release-note groups for the current public beta. The download itself is `release`.
 export const releaseNotes = {
   highlights: [
-    "File > Save Page As… (Control-Command-S) saves the current page as a single file or as HTML only.",
-    "Google Pay and other website payment sheets now open in the page's own window.",
-    "Quitting Shaar while a page has unsaved changes now shows that page's Leave this page? prompt instead of silently staying open.",
-    "When a page has unsaved changes, Install and Relaunch asks once in that page's window before it installs an update.",
-    "Global extensions now install from the Chrome Web Store in every profile that does not have them yet, at the version you approved.",
-    "DevTools has a new Server log panel that shows a local log file's new lines in the page's Console.",
+    "AI agents such as Claude Code and Codex can use Shaar when you turn this on in Settings > AI Agents. A tab in use has a sign in the sidebar, and you can stop the agent there.",
+    "Shaar is much faster with many tabs. In our test with 3,000 tabs in 30 Spaces, it starts and shows your page in 1.7 seconds instead of 15.5.",
+    "Websites stay in full screen until you leave it. Before, many video players dropped out by themselves.",
+    "A floating video stays visible on another desktop and above an app in full screen, and it closes when you come back to its page.",
+    "Some websites with protected video open in the web engine of macOS, which can play such video. We cannot promise that every video plays there, and extensions do not work on these pages.",
+    "Video and voice calls can use a direct connection, and you can share a tab with its sound, a window or the entire screen.",
+    "Popup windows open at the size that the website asks for and no longer turn blank. Shift-click and Open Link in New Window open a new window.",
+    "When you close a window or quit, a page with unsaved changes can ask before it closes.",
+    "Shaar opens web pages and PDF files from your Mac: with File > Open File…, from Finder, or when you drop a file on a page. Printing a PDF prints the whole document.",
+    "Permission questions have a Block button, and Not now lets the site ask again later. Shaar also asks before a website connects to an app on your Mac or to devices on your local network.",
+    "One click is enough beside the open address panel and in the other pane of Split View. Letters that you type right after Command-T arrive in the panel.",
+    "In Library > Spaces, you can drag tabs and folders to another Space of the same profile, and put your Spaces in another order.",
+    "Clear History deletes the history and the closed tabs of the profile. Clear Cache and Clear Site Data also work while no page is open.",
+    "Private windows do not offer websites the camera, the microphone or screen sharing.",
     streamingNotice,
   ],
   tour: [

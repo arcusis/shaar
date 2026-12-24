@@ -107,6 +107,7 @@ RULES = (
                  "CIPipelineTests", "HookTests", SOURCE_BUILD)),
     Rule(("scripts/bundle-app.sh",),
          python=("BundleScriptTests", "CIPipelineTests", "EngineFixtureTests", "ReleaseFeedTests")),
+    Rule(("scripts/builder-paths.sh",), python=("ReleaseFeedTests", "BundleScriptTests")),
     Rule(("scripts/create-branded-dmg.sh", "scripts/generate-dmg-layout.py", "scripts/engine-signing.sh",
           "scripts/stage-engine-framework.sh", "scripts/swap-test-engine.sh",
           "scripts/fetch-framework-devtools.py", "scripts/check-shipping-harness.py",

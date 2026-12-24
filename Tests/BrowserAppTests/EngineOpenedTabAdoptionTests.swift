@@ -49,6 +49,7 @@ struct EngineOpenedTabAdoptionTests {
   @Test(arguments: [
     "chrome-extension://nngceckbapebfimnlniiiahkandclblb/welcome.html",
     "blob:null/550e8400", "blob:file:///Users/example/page.html",
+    "view-source:file:///Users/example/page.html",
   ])
   func rejectedEngineOpenedTabIsDiscardedAfterTheEventCallbackReturns(address: String) async throws
   {
@@ -78,8 +79,11 @@ struct EngineOpenedTabAdoptionTests {
     #expect(runtime.reentrantDiscards == 0)
   }
 
-  @Test(arguments: ["blob:https://shop.example/550e8400", "blob:http://localhost:3000/550e8400"])
-  func openedBlobPageStaysOpenAndIsNeverPutToSleep(address: String) async throws {
+  @Test(arguments: [
+    "blob:https://shop.example/550e8400", "blob:http://localhost:3000/550e8400",
+    "view-source:https://shop.example/orders",
+  ])
+  func openedTemporaryPageStaysOpenAndIsNeverPutToSleep(address: String) async throws {
     let (store, opener) = try makeStore()
     let runtime = EngineOpenedTabRuntime()
     let engine = try BrowserEngine(

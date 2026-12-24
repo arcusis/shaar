@@ -186,7 +186,7 @@ class ProductionPushPlanTests(unittest.TestCase):
 
 class RepositoryMetadataSelectionTests(unittest.TestCase):
     def test_github_templates_and_settings_do_not_select_native_stages(self):
-        for path in (".github/ISSUE_TEMPLATE/bug_report.md", ".github/pull_request_template.md",
+        for path in (".github/ISSUE_TEMPLATE/bug_report.yml", ".github/pull_request_template.md",
                      ".github/dependabot.yml", ".github/production-ruleset.json"):
             with self.subTest(path=path):
                 self.assertEqual(PLAN.select_stages([path], "merge_group"), (False, False))

@@ -69,6 +69,8 @@ final class WebKitDownloads: NSObject {
 
   func owns(_ id: String) -> Bool { items.contains { $0.id == id } }
 
+  var runningCount: Int { items.count { $0.state == .downloading } }
+
   /// Answers false when the download cannot do it now.
   func perform(_ action: DownloadAction, id: String) async -> Bool {
     guard let item = items.first(where: { $0.id == id }) else { return false }

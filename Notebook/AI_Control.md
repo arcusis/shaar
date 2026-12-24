@@ -21,6 +21,8 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 ## Decisions
 
 - The socket is in the cache folder that macOS gives each user, in a folder only this user can open. Both ends also ask the system for the user at the other end. No web page and nothing from the network can reach it.
+- If nobody listens, the tool reads the switch from the settings of the app it belongs to. Off gives `switchedOff`, and nothing starts. On opens the app and waits for the socket; only `shaar status` never does. macOS starts one copy, however many ask. A Shaar that is just quitting does not open again, so the tool asks macOS again every 15 seconds and gives up after a minute (`ShaarConnection`, `ShaarApp`).
+- A start for an agent has the argument `--opened-for-agent`: no animation, no sound, and the windows of the last session come behind those of the other programs without the keyboard (`BackgroundStart`). A setup that the user never finished waits for the next start by the user.
 - Each command is a connection of its own. If the caller hangs up, the work for it stops.
 - A name such as `e14` belongs to one element until the document changes and is never given to another one. A click on an old name fails and does not hit something else.
 - Every text has a name of its own, also a part of a sentence. The accessibility tree does not say whether an element around it can be clicked or dragged, and reading the whole page for that would cost more than the names. The engine finds the place of a text by its number, but at a point it only names the element around it, so a click on a text checks that this element holds the text.
@@ -45,6 +47,8 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 - Codex keeps commands in a terminal away from the socket with its sandbox (`EPERM`). The tool answers `notAllowed` then and names the tools over MCP. There is no way around the sandbox. An MCP server runs outside of it.
 - Codex repeats the instructions of an MCP server with every tool, and cuts off a list of tools that is too long. So the instructions are a few sentences, and the guide is a tool of its own, `shaar_guide`. A test holds the size of both together.
 - An entry in the settings of another program is written without a space after its name (`"allow":[`). So the objects and lists that Shaar made can be told from empty ones of the user and go away with the entry. A file that was not there before stays as `{}`. The list of allowed tools of Cursor stays when it is empty, because an empty one means something there.
+- Shaar connects no AI program by itself, also not after an update or when one is installed later. The user presses Connect for each.
+- Settings lists a program if its folder for settings, its command or its app is there, so also one that was never started. For Claude Code only its files count, because the skill makes the folder as well.
 - An app does not know the folders that the shell of the user knows, so Connect in Settings first looks in the usual ones. Only if the program is in none of them, it asks the login shell once for its `PATH`, in the background and for at most five seconds (`pathOfShell`). `shaar setup` does not: an interactive shell would take the terminal away from it, and it has the `PATH` of that terminal anyway.
 
 ## Real windows
@@ -53,6 +57,7 @@ The unit tests use a stand-in for the engine. The scenarios `agent_tabs`, `agent
 
 ## Limits
 
+- Whether the engine itself brings Shaar to the front in a start for an agent is not known yet. The scenario `agent_start` shows it.
 - If the user reloads a tab behind that an agent uses, and the page asks whether to leave it, the question goes to the agent. The user sees it once they choose or close the tab.
 - A window that a page opens with `noopener` does not say which page opened it. The engine names another tab of the profile then, so such a window may come to the front.
 - A tab that moves to another window is shown there, and its page loads again, as when the user drags it. A pinned tab stays in its window.

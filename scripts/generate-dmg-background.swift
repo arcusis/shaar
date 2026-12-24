@@ -23,6 +23,13 @@ let glow = NSBezierPath(ovalIn: NSRect(x: 75, y: 83, width: 510, height: 510))
 NSColor(srgbRed: 0.27, green: 0.74, blue: 0.32, alpha: 0.10).setFill()
 glow.fill()
 
+// macOS writes the names below the icons in black or in white. This green is as far from both.
+NSColor(srgbRed: 0.16, green: 0.52, blue: 0.36, alpha: 1).setFill()
+for iconCenter in [172.0, 490] {
+  let plate = NSRect(x: iconCenter - 62, y: 154, width: 124, height: 28)
+  NSBezierPath(roundedRect: plate, xRadius: 14, yRadius: 14).fill()
+}
+
 let title = "SHAAR"
 let titleStyle: [NSAttributedString.Key: Any] = [
   .font: NSFont.systemFont(ofSize: 26, weight: .semibold),

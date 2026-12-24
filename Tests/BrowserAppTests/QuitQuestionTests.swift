@@ -83,12 +83,18 @@ struct QuitQuestionTests {
     #expect(fixture.quits == 1 && fixture.questions.open.isEmpty)
   }
 
+  /// AppKit installs a handler of its own after the engine is ready, and the last one gets the event.
   @Test(arguments: [0, 1])
   func theDockSendsItsEventToTheHost(downloads: Int) throws {
     let fixture = try QuitFixture()
     defer { fixture.cleanUp() }
     if downloads == 1 { fixture.report("one", state: "downloading") }
-    fixture.host.installQuitHandler()
+    let application = NSApplication.shared
+    fixture.host.installApplicationDelegate(on: application)
+    let appKit = OtherQuitHandler()
+    appKit.install()
+    application.delegate?.applicationWillFinishLaunching?(
+      Notification(name: NSApplication.willFinishLaunchingNotification))
     var reply = AppleEvent()
     defer { AEDisposeDesc(&reply) }
     let status = NSAppleEventManager.shared().dispatchRawAppleEvent(
@@ -96,6 +102,7 @@ struct QuitQuestionTests {
       handlerRefCon: Unmanaged.passUnretained(fixture.host).toOpaque())
     #expect(status == noErr)
     #expect(fixture.quits == 1 - downloads && fixture.questions.open.count == downloads)
+    #expect(appKit.quits == 0)
   }
 
   @Test func theSettingAsksOnceAlsoWithADownload() {
@@ -216,6 +223,20 @@ struct QuitFixture {
   func cleanUp() {
     host.detach()
     try? FileManager.default.removeItem(at: root)
+  }
+}
+
+private final class OtherQuitHandler: NSObject {
+  private(set) var quits = 0
+
+  func install() {
+    NSAppleEventManager.shared().setEventHandler(
+      self, andSelector: #selector(quit(_:reply:)),
+      forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEQuitApplication))
+  }
+
+  @objc private func quit(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+    quits += 1
   }
 }
 

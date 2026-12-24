@@ -1540,8 +1540,9 @@ final class NativeBrowserHost:
     handle(AEEventID(kAEReopenApplication), with: #selector(handleReopen(_:reply:)))
   }
 
-  /// Quit in the Dock's menu and in other apps. AppKit's own handler goes to the engine at once.
-  func installQuitHandler() {
+  /// Quit in the Dock's menu and in other apps. AppKit's own handler goes to the engine at once, and
+  /// AppKit installs it just before this call, so the engine's earlier `onReady` is too soon.
+  func applicationWillFinishLaunching(_ notification: Notification) {
     handle(AEEventID(kAEQuitApplication), with: #selector(handleQuit(_:reply:)))
   }
 
@@ -2674,7 +2675,6 @@ final class NativeBrowserHost:
           host?.installApplicationDelegate()
           try host?.restore()
           host?.installReopenHandler()
-          host?.installQuitHandler()
         } catch {
           host?.startupFailed = true
           host?.report(error)

@@ -54,7 +54,7 @@ class App:
     def windows(self):
         """A window that waits for a page behind is away for one look."""
         away, self.away = self.away, False
-        return [{"id": WINDOW}] if self.open and not away else []
+        return [{"id": WINDOW, "frame": FRAME}] if self.open and not away else []
 
     def types_on(self, *_):
         """What the page in the other window gets. Return answers a question that has the keyboard."""

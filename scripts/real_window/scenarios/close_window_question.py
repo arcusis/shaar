@@ -251,7 +251,9 @@ def asks_beside_a_window_in_use(case: PromptCase) -> None:
     time.sleep(1)
     case.look("typed")
     case.check("a typed letter goes to the window in use", typed == f"{TEXT}x", typed)
-    case.click_page("first", "draft")
+    # The page waits for the answer and says nothing, not even where it is. Its window lies on top.
+    if there := [item for item in case.browser.windows() if item["id"] == window]:
+        case.desktop.click(*center(there[0]["frame"]))
     sheet = case.wait_sheet(QUESTION)
     case.look("question")
     if case.check("the question comes with the keyboard", sheet, titles(case.browser)):

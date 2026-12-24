@@ -165,10 +165,10 @@ extension PagesOfAWindow {
     scheduleReconcileAfterEngineCallback()
   }
 
-  private func goOnInNextTurn() {
+  private func goOnInNextTurn(after rest: DispatchTimeInterval = .milliseconds(0)) {
     guard !windowClose.goesOn else { return }
     windowClose.goesOn = true
-    DispatchQueue.main.async { [weak self] in
+    DispatchQueue.main.asyncAfter(deadline: .now() + rest) { [weak self] in
       guard let self, windowClose.goesOn else { return }
       windowClose.goesOn = false
       endNextPages()
@@ -176,8 +176,9 @@ extension PagesOfAWindow {
   }
 
   /// The pages in front end first and alone. Then the window leaves the screen, and the others end one
-  /// in each turn of the main thread: macOS takes the window away only between two turns, and the
-  /// other windows need the thread too. While a page asks, no other page is told to end.
+  /// in each turn of the main thread, because the other windows need the thread too. macOS takes the
+  /// window away only when the thread comes to rest, so nothing ends right after that. While a page
+  /// asks, no other page is told to end.
   private func endNextPages() {
     guard let close = windowClose.close, !isClosed else { return }
     // A quit asks every page itself. When it is cancelled, the window is as before.
@@ -195,7 +196,7 @@ extension PagesOfAWindow {
     guard isFirst || !isAsking else { return waitForPages() }
     guard front.isEmpty else { return endPages(front) }
     windowClose.isPastFront = true
-    guard !leaveScreen() else { return goOnInNextTurn() }
+    guard !leaveScreen() else { return goOnInNextTurn(after: .milliseconds(100)) }
     guard let next = untoldPages.first else { return }
     endPages([next])
     goOnInNextTurn()

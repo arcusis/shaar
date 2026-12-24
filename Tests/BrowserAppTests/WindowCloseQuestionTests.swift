@@ -449,8 +449,9 @@ struct WindowCloseQuestionTests {
     fixture.close(.command)
     #expect(await fixture.reaches { !runtime.closedWindows.isEmpty })
     #expect(runtime.told.first == front && Set(runtime.told).count == 300)
-    // macOS takes the window away at the end of a turn, so the first page behind has to wait for that.
-    #expect(runtime.toldBeforeOut == 1 && !runtime.toldInTheTurnOfOut)
+    // macOS takes the window away when the main thread rests, so the first page behind waits for that.
+    #expect(runtime.toldBeforeOut == 1)
+    #expect(try #require(runtime.restAfterOut) >= .milliseconds(100))
     #expect(runtime.mostToldInOneTurn == 1)
   }
 
@@ -1513,9 +1514,9 @@ private final class AskingRuntime: ARCShaarRuntime, @unchecked Sendable {
   var told: [UUID] = []
   var toldBeforeOut: Int?
   private(set) var mostToldInOneTurn = 0
-  private(set) var toldInTheTurnOfOut = false
+  private(set) var restAfterOut: Duration?
   private var toldInThisTurn = 0
-  private var wentOutInThisTurn = false
+  private var wentOutAt: ContinuousClock.Instant?
   nonisolated(unsafe) var isQuittingNow = false
   private var questions: [String: String] = [:]
 
@@ -1543,8 +1544,7 @@ private final class AskingRuntime: ARCShaarRuntime, @unchecked Sendable {
       window.isReleasedWhenClosed = false
       window.onOut = { [self] in
         toldBeforeOut = toldBeforeOut ?? told.count
-        wentOutInThisTurn = true
-        DispatchQueue.main.async { self.wentOutInThisTurn = false }
+        wentOutAt = wentOutAt ?? .now
       }
       windows[windowID] = window
     }
@@ -1580,7 +1580,7 @@ private final class AskingRuntime: ARCShaarRuntime, @unchecked Sendable {
     told.append(id)
     toldInThisTurn += 1
     mostToldInOneTurn = max(mostToldInOneTurn, toldInThisTurn)
-    toldInTheTurnOfOut = toldInTheTurnOfOut || wentOutInThisTurn
+    restAfterOut = restAfterOut ?? wentOutAt.map { .now - $0 }
     DispatchQueue.main.async { self.toldInThisTurn = 0 }
     guard asking.contains(id) else {
       let profile = tabProfiles[tabID] ?? ""

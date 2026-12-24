@@ -27,7 +27,8 @@ The engine asks the pages of a quit, not those of a window. `shaar_window_close`
 
 The app therefore ends the pages before the engine hears about the window. `closeWindow` (`BrowserEngineWindowClose.swift`, for private windows too) serves Shift-Command-W, the menu, Command-W in an empty window and the close button, which passes `windowShouldClose`:
 
-- The page in front, or all pages of a Split View, end first and alone, each as if its tab were closed. When nobody there wants to stay, the window leaves the screen, and the others follow one in each turn of the main thread.
+- The page in front, or all pages of a Split View, end first and alone, each as if its tab were closed. When nobody there wants to stay, the window leaves the screen, and after a tenth of a second the others follow, one in each turn of the main thread.
+- That pause is for macOS, which takes a window away only when the main thread comes to rest. Without it the window stayed until the last page had ended: 1.5 seconds with 100 pages and 7 seconds with 300 on a hosted Mac.
 - One in each turn, because a call to the engine takes time: told in one go, 300 pages held the window on a hosted Mac for six seconds. That is about 11 ms for each page with 100 pages and 20 ms with 300, worked out from the times of a run and not measured by itself. A page that does not listen for its end is taken down inside its call.
 - While a page asks, no other page is told. After Stay those pages are as before.
 - The session keeps the tabs, so the closed window can be opened again with all of them and with the same page in front.

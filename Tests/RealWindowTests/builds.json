@@ -24,6 +24,8 @@
       "the sidebar of a private window / the shortcut for a Favorite does nothing in a private window": "#4315",
       "the sidebar of a private window / a new folder stands among the tabs": "#4315",
       "the sidebar of a private window / the case runs to its end": "#4315",
+      "pinned extension / the icon stands between the site controls and the Extensions button": "#4344",
+      "pinned extension / the icon is there after a relaunch, before the list was opened": "#4344",
       "fullscreen on a press in the other pane / fullscreen on a press works in the other pane, in both directions": "#4127"
     }
   },

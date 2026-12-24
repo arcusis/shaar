@@ -281,7 +281,7 @@ A pull request that adds a check says what the last release does with it, becaus
 gh workflow run real-window.yml --ref <branch> -f scenarios=<scenarios> -f build=both
 ```
 
-A run with `build=candidate` is not enough: #4300 and #4317 had only that, and 0.3.5 cannot pass their new checks. No unit test looks for this, because many names of checks and cases are put together while the scenario runs.
+A run with `build=candidate` is not enough: #4294 and #4317 had only that, and 0.3.5 fails nine of their new checks (run 51625445471). No unit test looks for this, because many names of checks and cases are put together while the scenario runs.
 
 `only_with_scenario` holds the known failures of a scenario that a full run can leave out, such as `muted_tabs` while its engine is not pinned. They count only in a run that has the scenario.
 

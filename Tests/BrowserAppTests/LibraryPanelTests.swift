@@ -27,18 +27,19 @@ import Testing
   #expect(visibleText.contains("Profile changed"), "\(visibleText)")
 }
 
-@Test(arguments: LibrarySection.allCases) @MainActor
-func libraryPanelOffersExportForBookmarksOnly(section: LibrarySection) async throws {
+@Test @MainActor func libraryPanelOffersExportForBookmarksOnly() async throws {
   let store = BrowserStore(session: .fresh())
-  let view = LibraryPanel(
-    store: store, profileID: store.session.selectedSpace.profileID, section: section)
   let imageURL = FileManager.default.temporaryDirectory.appending(
     path: "library-panel-export-\(UUID()).png")
   defer { try? FileManager.default.removeItem(at: imageURL) }
 
-  _ = try VisualCapture.renderOffscreen(
-    view, size: NSSize(width: 600, height: 480), appearance: .aqua, to: imageURL)
-  let visibleText = try await VisualTextRecognition.lines(in: imageURL).joined(separator: " ")
-  #expect(visibleText.contains("Import"), "\(visibleText)")
-  #expect(visibleText.contains("Export") == (section == .bookmarks), "\(visibleText)")
+  for section in LibrarySection.allCases {
+    let view = LibraryPanel(
+      store: store, profileID: store.session.selectedSpace.profileID, section: section)
+    _ = try VisualCapture.renderOffscreen(
+      view, size: NSSize(width: 600, height: 480), appearance: .aqua, to: imageURL)
+    let visibleText = try await VisualTextRecognition.lines(in: imageURL).joined(separator: " ")
+    #expect(visibleText.contains("Import"), "\(visibleText)")
+    #expect(visibleText.contains("Export") == (section == .bookmarks), "\(visibleText)")
+  }
 }

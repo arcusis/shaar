@@ -99,6 +99,30 @@ struct HistoryKeepTimeTests {
     #expect(store.session.closedTabs.map(\.tab.url.lastPathComponent) == ["1"])
   }
 
+  /// The first day has a failure, which must not end the next ones.
+  @Test func closedTabsThatGetTooOldGoWhileTheAppStaysOpen() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let runtime = HistoryKeepRuntime()
+    let (workspace, archive) = try BrowserWorkspaceStore.withClosedTabs(
+      ofDaysAgo: [400, 1], in: folder)
+    let preferences = BrowserPreferencesStore()
+    runtime.failure = CocoaError(.fileWriteUnknown)
+    let (days, nextDay) = AsyncStream<Void>.makeStream()
+    let applying = Task {
+      await HistoryKeepTime.apply(
+        from: preferences, runtime: runtime, workspace: workspace, everyDay: days)
+    }
+    while runtime.days.isEmpty { await Task.yield() }
+    #expect(Set(try await archive.pages()) == ["400", "1"])
+
+    runtime.failure = nil
+    nextDay.yield()
+    nextDay.finish()
+    await applying.value
+    #expect(runtime.days == [365, 365])
+    #expect(try await archive.pages() == ["1"])
+  }
+
   /// Engine 72 deletes visits after 90 days by itself, so nothing may change with it.
   @Test func anEngineWithATimeOfItsOwnChangesNothing() async throws {
     defer { try? FileManager.default.removeItem(at: folder) }

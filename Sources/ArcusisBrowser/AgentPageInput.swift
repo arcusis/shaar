@@ -30,6 +30,8 @@
     /// The one that the names of the agent are from. The engine gives the same numbers to other
     /// elements in another one.
     var document: String?
+    /// Shows the user where the agent works. None for a page that is not on the screen.
+    var pointer: AgentPointer?
 
     @discardableResult
     func call(
@@ -130,7 +132,11 @@
     /// The middle of what can be seen of an element, after scrolling to it.
     func place(of element: Int) async throws -> CGPoint {
       try await show(element)
-      return try await visiblePart(of: element).middle
+      return try await middle(of: element)
+    }
+
+    func middle(of element: Int) async throws -> CGPoint {
+      try await visiblePart(of: element).middle
     }
 
     /// Moves the mouse to a point where it reaches the element itself. Fails if something else
@@ -264,6 +270,7 @@
       if let count { params["clickCount"] = count }
       if count != nil || isPressed { params["button"] = "left" }
       if isPressed { params["buttons"] = 1 }
+      pointer?.move(to: point, isClick: type == "mousePressed")
       try await call(.mouse, params)
     }
 
@@ -275,6 +282,7 @@
       guard try await run(script).boolValue == true else {
         throw AgentError(.notVisible, "Nothing scrolls further \(direction).")
       }
+      pointer?.moveToMiddle()
     }
 
     // MARK: - Fields and keys
@@ -318,6 +326,7 @@
 
     private func focus(_ element: Int) async throws {
       try await show(element)
+      pointer?.move(onto: element, of: self)
       do {
         try await call(.focusElement, ["backendNodeId": element])
       } catch  where AgentError(error).code == .pageError {

@@ -30,11 +30,9 @@ struct ProfileOnboardingView: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  private static let brandEmerald = Color(red: 0.16, green: 0.72, blue: 0.45)
-
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      OnboardingStepHeader(step: model.step, accent: Self.brandEmerald)
+      OnboardingStepHeader(step: model.step, accent: .brandEmerald)
         .padding(.horizontal, 28)
         .padding(.top, 36)
       stepContent
@@ -348,7 +346,7 @@ private struct OnboardingFooter: View {
       }
       Button(primaryTitle) { model.continueToNext() }
         .buttonStyle(.borderedProminent)
-        .tint(Color(red: 0.16, green: 0.72, blue: 0.45))
+        .tint(.brandEmerald)
         .controlSize(.large)
         .keyboardShortcut(.defaultAction)
         .disabled(!model.canContinue)

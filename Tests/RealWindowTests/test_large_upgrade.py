@@ -12,7 +12,6 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
 from unittest import mock
 
@@ -749,31 +748,33 @@ class SpeedTests(unittest.TestCase):
         self.addCleanup(self.site.shutdown)
         browser = mock.Mock(desktop=fake_desktop(), site=self.site, pid=7)
         browser.desktop.stacks.return_value = "stacks"
-        browser.desktop.screenshot.side_effect = lambda path: path.write_text(str(self.colour))
+        browser.desktop.screenshot.side_effect = self.take_picture
         browser.desktop.pixels.side_effect = lambda path, points: [[int(path.read_text())] * 3] * len(points)
-        self.colour = 0
+        self.colour, self.pictures, self.in_picture = 0, 0, {}
         case = Case(browser, evidence.Evidence(Path(directory)), "speed")
         case.path("").mkdir(parents=True)
         self.enterContext(mock.patch.object(speed, "processor_seconds", return_value=0))
         self.enterContext(mock.patch.multiple(speed, SETTLE=0.2, STUCK=0.1, LIMIT=3))
+        clock = mock.Mock(monotonic=lambda: 100 + self.pictures / 10)
+        for module in (speed, site_server):
+            self.enterContext(mock.patch.object(module, "time", clock))
         return case
 
-    def later(self, seconds, action):
-        timer = threading.Timer(seconds, action)
-        timer.start()
-        self.addCleanup(timer.join)
+    def take_picture(self, path):
+        """Each picture takes a tenth of a second, and no other time passes. The first one is before the key."""
+        self.pictures += 1
+        self.in_picture.get(self.pictures, lambda: None)()
+        path.write_text(str(self.colour))
 
     def test_the_list_and_the_page_have_times_of_their_own(self):
         far = speed.Far("Space 06", "s06-t05", {"x": 0, "y": 0, "width": 180, "height": 90})
         page = {"page": "s06-t05", "event": "state", "state": {"hidden": False}}
         with tempfile.TemporaryDirectory() as directory:
             case = self.case(directory)
-            self.later(0.3, lambda: setattr(self, "colour", 90))
-            self.later(0.8, lambda: self.site.receive(page))
+            self.in_picture = {4: lambda: setattr(self, "colour", 90), 9: lambda: self.site.receive(page)}
             found = speed.list_wait(case, far)
             self.assertEqual(case.path("slow-Space 06.txt").read_text(), "stacks")
-        self.assertLessEqual(found["not before"], found["seconds"])
-        self.assertTrue(0.2 < found["seconds"] < found["seconds until its page"], found)
+        self.assertEqual((found["not before"], found["seconds"], found["seconds until its page"]), (0.2, 0.3, 0.8))
 
     def test_a_list_that_never_comes_has_no_time(self):
         far = speed.Far("Space 06", "s06-t05", {"x": 0, "y": 0, "width": 180, "height": 90})

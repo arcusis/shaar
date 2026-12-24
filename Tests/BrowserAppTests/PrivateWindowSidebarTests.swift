@@ -67,6 +67,19 @@ struct PrivateWindowSidebarTests {
     #expect(store.session == before)
   }
 
+  /// Only an ordinary window has a place for the first favorite, which lies over the title.
+  @Test(arguments: [true, false])
+  func aDragCoversTheTitleOnlyWhereFavoritesAre(isPrivate: Bool) throws {
+    let window = try Window(isPrivate: isPrivate)
+    let sidebar = window.sidebar()
+    defer { sidebar.close() }
+    #expect(sidebar.element("sidebar-space-header-menu") != nil)
+
+    window.store.sidebarDrag = window.transfer(0)
+    sidebar.settle()
+    #expect((sidebar.element("sidebar-space-header-menu") != nil) == isPrivate)
+  }
+
   @Test func anOrdinaryWindowStillPinsAndKeepsFavorites() throws {
     let window = try Window(isPrivate: false)
     let (store, space) = (window.store, window.space)

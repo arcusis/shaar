@@ -57,7 +57,7 @@ struct SidebarSectionDropTarget: View {
   }
 
   private func dropHeight(showsHint: Bool) -> CGFloat {
-    if showsHint { return 40 }
+    if showsHint { return SidebarDropHint.height }
     return isFooter ? 32 : height
   }
 }

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserTestSupport
 import ChromiumBridge
 import JavaScriptCore
 import SwiftUI
@@ -95,9 +96,9 @@ import Testing
     let directory = FileManager.default.temporaryDirectory
       .appending(path: UUID().uuidString, directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let suite = "InspectorScreenshotPurge-" + UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = try TemporaryDefaults()
+    defer { settings.remove() }
+    let defaults = settings.defaults
     let cache = InspectorScreenshotCache(directory: directory)
     let legacy = try cache.save(Data([1]), tag: "div")
     let unrelated = directory.appending(path: "notes.txt")

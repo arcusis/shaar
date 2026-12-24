@@ -45,6 +45,7 @@ TEXT_READING_TESTS = (
     "bookmarkEditorShowsWarningAfterProfileSwitch",
     "developmentLabelShowsDetectedFrameworkAndPort",
     "emptyProfileShowsDownloadsEmptyState",
+    "libraryPanelOffersExportForBookmarksOnly",
     "libraryPanelShowsStaleProfileStateAfterSpaceSwitch",
     "longTitleDoesNotWidenTheRow",
     "oomFailureShowsRecoveryMessageAndReloadAction",

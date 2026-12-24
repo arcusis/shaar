@@ -33,6 +33,17 @@ public struct ImportedSidebarProfile: Identifiable, Equatable, Sendable {
   public let name: String?
   public let favorites: [BrowserTab]
   public let spaces: [ImportedSpace]
+
+  /// The Spaces to choose from. Favorites show above a Space, so a profile without one gets a
+  /// Space for them.
+  public func choices(from source: BrowserImportSource) -> [ImportedSpace] {
+    guard spaces.isEmpty, !favorites.isEmpty else { return spaces }
+    return [
+      ImportedSpace(
+        source: source, id: "favorites:\(id)", name: BrowserLocalization.string("Favorites"),
+        symbol: "star.fill", color: nil, folders: [], pinnedTabs: [], openTabs: [])
+    ]
+  }
 }
 
 public struct ImportedSpace: Identifiable, Equatable, Sendable {

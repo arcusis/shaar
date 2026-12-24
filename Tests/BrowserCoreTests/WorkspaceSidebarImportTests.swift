@@ -53,25 +53,68 @@ struct WorkspaceSidebarImportTests {
     #expect(receipt.spaces.map { $0.customRGB?.hex } == ["#336699", nil])
   }
 
-  @Test func theFirstNewSpaceShowsOnlyInAnEmptyShaar() throws {
-    var workspace = try BrowserWorkspace(session: .fresh())
-    let profile = workspace.catalog.profiles[0].id
-    let first = try workspace.importSidebar([part(.existing(profile), spaces: [garden, clients])])
-    #expect(workspace.windows[0].session.selectedSpaceID == first.spaces[0].id)
+  @Test func theWindowThatAskedGoesToTheFirstNewSpaceAndBack() throws {
+    var workspace = try usedWorkspace()
+    let other = workspace.windows[0].id
+    let asking = try workspace.addWindow()
+    let mine = workspace.catalog.spaces[0].id
+    let second = try workspace.importSidebar([part(.existing(own.id), spaces: [clients])])
+    var session = try #require(workspace.window(asking)?.session)
+    session.selectedSpaceID = second.spaces[0].id
+    try workspace.updateWindow(asking, session: session)
+    let before = workspace
 
-    try workspace.importSidebar([part(.existing(profile), spaces: [clients])])
-    #expect(workspace.windows[0].session.selectedSpaceID == first.spaces[0].id)
+    let receipt = try workspace.importSidebar(
+      [part(.existing(own.id), spaces: [garden])], arrivingIn: asking)
+    #expect(workspace.window(asking)?.session.selectedSpaceID == receipt.spaces[0].id)
+    #expect(workspace.window(asking)?.session.selectedSpace.selectedTabID == nil)
+    #expect(workspace.window(other)?.session.selectedSpaceID == mine)
+    #expect(!workspace.hasChanges(since: receipt))
+
+    var kept = workspace
+    try kept.undoSidebarImport(receipt)
+    #expect(kept == before)
+
+    var moved = workspace
+    session = try #require(moved.window(asking)?.session)
+    session.selectedSpaceID = mine
+    try moved.updateWindow(asking, session: session)
+    try moved.undoSidebarImport(receipt)
+    #expect(moved.window(asking)?.session.selectedSpaceID == mine)
   }
 
-  @Test func aWindowWithAnOpenPageStaysWhereItIs() throws {
-    var session = BrowserSession.fresh()
-    session.open(URL(string: "https://open.example/")!)
-    let selected = session.selectedSpaceID
-    var workspace = try BrowserWorkspace(session: session)
-    let profile = workspace.catalog.profiles[0].id
-    try workspace.importSidebar([part(.existing(profile), spaces: [garden])])
+  @Test func undoStaysWithTheOthersWhenTheSpaceFromBeforeIsGone() throws {
+    var workspace = try usedWorkspace()
+    let window = workspace.windows[0].id
+    let mine = workspace.catalog.spaces[0].id
+    try workspace.importSidebar([part(.existing(own.id), spaces: [clients])])
+    let receipt = try workspace.importSidebar(
+      [part(.existing(own.id), spaces: [garden])], arrivingIn: window)
+    let removed = try workspace.removeSpace(
+      mine, windowID: window, favoriteDisposition: .closePage)
+    #expect(removed)
 
-    #expect(workspace.windows[0].session.selectedSpaceID == selected)
+    try workspace.undoSidebarImport(receipt)
+    #expect(workspace.windows[0].session.selectedSpace.name == "Clients")
+  }
+
+  @Test func withoutAWindowOpenTabsStayOut() throws {
+    var workspace = try usedWorkspace()
+    let receipt = try workspace.importSidebar([part(.existing(own.id), spaces: [withOpenTabs])])
+
+    #expect(receipt.openTabs.isEmpty && receipt.spaceBefore == nil)
+    #expect(workspace.windows[0].session.spaces[1].tabs.isEmpty)
+    #expect(!workspace.hasChanges(since: receipt))
+  }
+
+  @Test func onlyFavoritesLeaveTheWindowWhereItIs() throws {
+    var workspace = try usedWorkspace()
+    let window = workspace.windows[0]
+    let receipt = try workspace.importSidebar(
+      [part(.existing(own.id), favorites: ["https://mail.example/"])], arrivingIn: window.id)
+
+    #expect(receipt.spaceBefore == nil)
+    #expect(workspace.windows[0].session.selectedSpaceID == window.session.selectedSpaceID)
   }
 
   @Test func aSecondImportIsRecognizedAndCanBeAddedOnceMore() throws {
@@ -126,6 +169,79 @@ struct WorkspaceSidebarImportTests {
     #expect(workspace.windows[0].session.favoritePages.count == 3)
   }
 
+  @Test func openTabsComeOnlyWhenAskedForAndOnlyIntoTheWindowThatAsked() throws {
+    var workspace = try usedWorkspace()
+    let asking = try workspace.addWindow()
+    let quiet = try workspace.importSidebar(
+      [part(.existing(own.id), spaces: [withOpenTabs.keeping(allBut: [], openTabs: false)])],
+      arrivingIn: asking)
+    #expect(quiet.openTabs.isEmpty)
+    #expect(workspace.windows.allSatisfy { $0.session.spaces.last?.tabs.isEmpty == true })
+    try workspace.undoSidebarImport(quiet)
+    let before = workspace
+
+    let chosen = part(.existing(own.id), spaces: [withOpenTabs, clients])
+    let receipt = try workspace.importSidebar([chosen], arrivingIn: asking)
+    let front = try #require(workspace.window(asking))
+    let space = front.session.spaces[1]
+    #expect(space.tabs.map(\.title) == ["Weather", "News"])
+    #expect(space.tabs.allSatisfy { !$0.isPinned })
+    #expect(space.selectedTabID == nil)
+    #expect(
+      workspace.windows.filter { $0.id != front.id }.allSatisfy {
+        $0.session.spaces[1].tabs.isEmpty
+      })
+    #expect(!workspace.hasChanges(since: receipt))
+
+    var used = workspace
+    var session = front.session
+    session.spaces[1].tabs[0].url = try #require(URL(string: "https://other.example/"))
+    try used.updateWindow(front.id, session: session)
+    #expect(used.hasChanges(since: receipt))
+
+    try workspace.undoSidebarImport(receipt)
+    #expect(workspace == before)
+  }
+
+  @Test func whatIsLeftOutDoesNotArrive() throws {
+    let outer = garden.folders[0]
+    #expect(garden.folders.count == 2 && garden.pinnedTabs.count == 2)
+    let source = garden
+    let withoutFolder = source.keeping(allBut: [source.folders[0].id], openTabs: true)
+    #expect(withoutFolder.folders.isEmpty)
+    #expect(withoutFolder.pinnedTabs.map(\.title) == ["Plan"])
+    let withoutTab = source.keeping(allBut: [source.pinnedTabs[0].id], openTabs: true)
+    #expect(withoutTab.folders.map(\.name) == [outer.name, "Raised beds"])
+    #expect(withoutTab.pinnedTabs.map(\.title) == ["Plants"])
+    #expect(source.keeping(allBut: [], openTabs: true) == source)
+
+    var workspace = try usedWorkspace()
+    let receipt = try workspace.importSidebar([part(.existing(own.id), spaces: [withoutFolder])])
+    #expect(receipt.spaces[0].folders.isEmpty && receipt.spaces[0].tabs.count == 1)
+    #expect(workspace.earlierImport(of: source) != nil)
+  }
+
+  @Test func thePreviewLooksLikeTheSpaceAndKeepsItsParts() {
+    let source = garden
+    let preview = source.preview
+    #expect(preview.name == "Garden" && preview.symbol == "leaf.fill")
+    #expect(preview.tabs.map(\.id) == source.pinnedTabs.map(\.id))
+    #expect(preview.folders.map(\.id) == source.folders.map(\.id))
+    #expect(preview.selectedTabID == nil)
+  }
+
+  @Test func favoritesWithoutASpaceGetOneToChoose() {
+    let page = BrowserTab(url: URL(string: "https://mail.example/")!)
+    let lonely = ImportedSidebarProfile(id: "One", name: nil, favorites: [page], spaces: [])
+    #expect(
+      lonely.choices(from: .arc).map(\.name) == [BrowserLocalization.string("Favorites")])
+    #expect(lonely.choices(from: .arc) == lonely.choices(from: .arc))
+    let empty = ImportedSidebarProfile(id: "Two", name: nil, favorites: [], spaces: [])
+    #expect(empty.choices(from: .arc).isEmpty)
+    let full = ImportedSidebarProfile(id: "Three", name: nil, favorites: [page], spaces: [garden])
+    #expect(full.choices(from: .arc).map(\.name) == ["Garden"])
+  }
+
   @Test func nothingChosenChangesNothing() throws {
     var workspace = try usedWorkspace()
     let before = workspace
@@ -149,6 +265,10 @@ struct WorkspaceSidebarImportTests {
     }
     #expect(throws: WorkspaceError.self) {
       try workspace.importSidebar([part(.new(name: " "), spaces: [garden])])
+    }
+    #expect(throws: WorkspaceError.unknownWindow) {
+      try workspace.importSidebar(
+        [part(.existing(own.id), spaces: [garden])], arrivingIn: UUID())
     }
     #expect(workspace == before)
   }
@@ -281,6 +401,16 @@ struct WorkspaceSidebarImportTests {
       source: source, id: "clients", name: "Clients", symbol: nil, color: nil, folders: [],
       pinnedTabs: [],
       openTabs: [])
+  }
+
+  private var withOpenTabs: ImportedSpace {
+    ImportedSpace(
+      source: .arc, id: "today", name: "Today", symbol: nil, color: nil, folders: [],
+      pinnedTabs: [],
+      openTabs: [
+        BrowserTab(url: URL(string: "https://weather.example/")!, title: "Weather"),
+        BrowserTab(url: URL(string: "https://news.example/")!, title: "News"),
+      ])
   }
 
   private func part(

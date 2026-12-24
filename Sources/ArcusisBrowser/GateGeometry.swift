@@ -65,13 +65,22 @@ enum GateShape {
 }
 
 /// What moves in the picture.
-struct GateMotion: Equatable {
+struct GateMotion: Equatable, Animatable {
   /// 0 before the gate, 1 on the other side.
   var walk = 0.0
   /// 1 while the person chooses, a little closer to the gate.
   var nearness = 0.0
   /// How much light falls through the gate.
   var light = 1.0
+
+  var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
+    get { .init(walk, .init(nearness, light)) }
+    set {
+      walk = newValue.first
+      nearness = newValue.second.first
+      light = newValue.second.second
+    }
+  }
 }
 
 /// The places of the picture in a window of any size.

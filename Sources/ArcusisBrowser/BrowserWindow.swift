@@ -61,6 +61,13 @@ struct BrowserWindow: View {
     BrowserHandoff.publishedURL(store.session.selectedPage?.tab.url, isPrivate: store.isPrivate)
   }
 
+  /// What lies over everything else in the window.
+  @ViewBuilder private var topLayers: some View {
+    ImportGateLayer(
+      store: store, placement: chromePlacement, titlebarRowOverflow: titlebarRowOverflow)
+    BrowserToastOverlay(message: store.toast, reduceMotion: spaceReduceMotion)
+  }
+
   var body: some View {
     ZStack(alignment: .top) {
       SpaceChromeTint(space: store.session.selectedSpace).color(for: colorScheme)
@@ -156,7 +163,7 @@ struct BrowserWindow: View {
     }
     .overlay { commandPanelLayer }
     .overlay { TabSwitcherPanel(store: store) }
-    .overlay { BrowserToastOverlay(message: store.toast, reduceMotion: spaceReduceMotion) }
+    .overlay { topLayers }
     .overlay(alignment: .top) {
       if store.htmlFullscreenFillsWindow, let tab = store.htmlFullscreenTabID {
         HTMLFullscreenHint(presented: store.htmlFullscreenPresented, exit: store.exitHTMLFullscreen)

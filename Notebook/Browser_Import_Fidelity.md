@@ -10,4 +10,25 @@ Profile and export import lives in `Sources/BrowserCore/BrowserImport*.swift` an
 - A browser can keep its history database locked for as long as it runs: Firefox does (`storage.sqlite.exclusiveLock.enabled`), and Chromium's databases lock by default. So `BrowserImportSnapshot` copies the file with its `-wal` and `-journal` files and only opens the copy, which takes in what waits in them. It copies again when a file changed meanwhile, up to ten times. Nothing is written beside the original. Tested with invented locked databases, not with a running browser.
 - The engine refuses a history request with more than 5,000 pages or 4 MiB, and a page with more than 1,000 visits, an address over 16 KiB or a title over 8,192 bytes. `BrowserImport.historyParts` stays within these limits: it sends several requests, spreads the visits of one page over several rows, shortens the title and leaves out the address. Repeated visits are skipped by the engine, so a second import after a failure adds nothing twice. The engine knows four sources; `BrowserImportSource.engineName` gives the one to send. Tested against the bridge without an engine, not yet with a real import.
 
+## Spaces, folders and pinned tabs from Arc
+
+`ArcSidebar.swift`, `ArcSidebarReader.swift` and `ArcExportReader.swift` read them, `WorkspaceSidebarImport.swift` adds them, `ImportGate*.swift` is the window and `Gate*.swift` its picture (issue #4339).
+
+- Arc keeps its sidebar in `StorableSidebar.json` in its folder in Application Support. The format has no description by its maker. The reader was built from public descriptions and tested with an invented sidebar, never with a real one, so every part of the file is optional.
+- `childrenIds` gives the order. Items without a listed child are found by `parentID`. Each item is taken once, so a circle ends. Limits: 500 Spaces, 5,000 folders, 20,000 tabs, 32 levels. Favorites are read first and open tabs last, so open tabs never take the room of something the person saved.
+- Entries of an unknown kind are counted and what is in them still arrives. Addresses go through `LibraryAddress.destination` like all imports.
+- The identity of an imported Space is a hash of the browser and the identity there. That is how a second import knows its Spaces, without a new field in the saved file. A second copy gets a random identity.
+- `BrowserWorkspace.importSidebar` changes a copy, checks it and takes it over in one step for all windows. Imported folders arrive closed and no Space gets a selected tab, so no page loads before a click. The window that asked goes to the first new Space and gets the open tabs.
+- A profile has room for 12 Favorites. The others arrive as pinned tabs in a folder named Favorites, in the first imported Space of that profile.
+- Undo is on the welcome page. It asks first if a tab was added, moved or used, and goes back to the Space from before. A new profile that is empty afterwards is deleted the same way as in Settings, with its saved data.
+- The Developer ID version reads the usual folder after the click on Arc. The App Store version asks for it in the file panel, because its sandbox opens nothing else.
+
+## The gate
+
+- `GateShape` and `GateCamera` hold the form in one-point perspective. An arch stays an arch in it, so everything is drawn as filled paths in a `Canvas`. Only the two landscapes in `Resources/Gate` are pictures. The picture of the front hides another gate and a sun behind our gate, so it must not be drawn larger than the gate. Other windows continue its sky and mirror its edges.
+- `ImportGateWalk` says where stones, sidebar and window are at each moment. The import is complete before the walk starts, so a click, Return or Escape can end it. With Reduce Motion there is none.
+- `ImportGateModel.isOver(whenShowing:)` closes the gate when a page comes to the front. The import and its Undo change the selection too and must not close it.
+- The walk writes its pictures per second and longest gap to the log, category `import`. The window scenario `arc_import` keeps them.
+- Tests draw every step without a window. With `SHAAR_GATE_CAPTURE` the pictures stay in that folder.
+
 Related: [[Bookmark_History]].

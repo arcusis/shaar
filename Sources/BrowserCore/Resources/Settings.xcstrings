@@ -3018,7 +3018,17 @@
     "This copy of Shaar does not contain the command.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "This copy of Shaar does not contain the command."}}, "he": {"stringUnit": {"state": "translated", "value": "העותק הזה של Shaar אינו כולל את הפקודה."}}}},
     "Move Shaar to your Applications folder and open it from there. Then you can install the command.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Move Shaar to your Applications folder and open it from there. Then you can install the command."}}, "he": {"stringUnit": {"state": "translated", "value": "יש להעביר את Shaar לתיקיית היישומים ולפתוח אותו משם. לאחר מכן אפשר להתקין את הפקודה."}}}},
     "Another program already uses the name shaar. Shaar does not change it. Remove or rename it if you want this command.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Another program already uses the name shaar. Shaar does not change it. Remove or rename it if you want this command."}}, "he": {"stringUnit": {"state": "translated", "value": "תוכנה אחרת כבר משתמשת בשם ⁦shaar⁩. הדפדפן Shaar אינו משנה אותה. כדי להתקין את הפקודה הזאת יש להסיר אותה או לשנות את שמה."}}}},
-    "Only an administrator of this Mac can change or remove the command here: %@": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Only an administrator of this Mac can change or remove the command here: %@"}}, "he": {"stringUnit": {"state": "translated", "value": "רק מנהל של ה-Mac הזה יכול לשנות או להסיר את הפקודה כאן: ⁨%@⁩"}}}}
+    "Only an administrator of this Mac can change or remove the command here: %@": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Only an administrator of this Mac can change or remove the command here: %@"}}, "he": {"stringUnit": {"state": "translated", "value": "רק מנהל של ה-Mac הזה יכול לשנות או להסיר את הפקודה כאן: ⁨%@⁩"}}}},
+    "Your import from Arc opens when this setup is done.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הייבוא מ־Arc ייפתח כשההגדרה הזאת תסתיים."
+          }
+        }
+      }
+    }
   },
   "version": "1.0"
 }

@@ -44,6 +44,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
                "clear_site_data", "long_history")),
     ("updates", ("update", "update_window", "upgrade_retention")),
     ("large_upgrade", ("large_upgrade",)),
+    ("arc_import", ("arc_import",)),
     ("files", ("upload", "finder_drops", "downloads", "pdf_viewer", "printing",
                "save_and_open", "certificate_and_media", "sidebar_order")),
     ("opening", ("finder_open_with", "open_from_other_apps")),

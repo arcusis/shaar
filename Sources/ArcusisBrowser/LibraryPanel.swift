@@ -215,11 +215,14 @@ struct LibraryPanel: View {
         Menu {
           ForEach(BrowserImportSource.allCases) { source in
             Button {
-              importSource = source
-              choosingImport = true
+              choose(source)
             } label: {
               Text(verbatim: source.title)
             }
+          }
+          if store.importGateActions != nil {
+            Divider()
+            Button(PanelsL10n.string("Bookmarks and history from Arc…")) { chooseFile(of: .arc) }
           }
         } label: {
           Label(PanelsL10n.string("Import…"), systemImage: "square.and.arrow.down")
@@ -296,6 +299,18 @@ struct LibraryPanel: View {
       Text(
         PanelsL10n.string("Saved bookmarks are removed from this profile. Open pages stay open."))
     }
+  }
+
+  /// Arc has Spaces, folders and pinned tabs, so it has a window of its own.
+  private func choose(_ source: BrowserImportSource) {
+    guard source == .arc, store.importGateActions != nil else { return chooseFile(of: source) }
+    store.openImportGate(from: source)
+    dismiss()
+  }
+
+  private func chooseFile(of source: BrowserImportSource) {
+    importSource = source
+    choosingImport = true
   }
 
   private var importPreviewSheet: some View {

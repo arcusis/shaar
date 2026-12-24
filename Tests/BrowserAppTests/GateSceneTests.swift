@@ -99,7 +99,7 @@ struct GateSceneTests {
     for name in GatePictures.Name.allCases {
       #expect(pictures.image(name) != nil, "Missing picture: \(name.rawValue)")
     }
-    #expect(GateGrain.tile?.width == GateGrain.side)
+    #expect(pictures.grain?.width == GateGrain.side)
   }
 
   @Test func theGateIsDrawnWithSkyAndLight() throws {

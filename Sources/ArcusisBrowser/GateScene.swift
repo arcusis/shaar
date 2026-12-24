@@ -16,6 +16,7 @@ final class GatePictures {
     case beyondNight = "beyond-night"
   }
 
+  private(set) lazy var grain = GateGrain.makeTile()
   private var images: [Name: CGImage] = [:]
 
   func image(_ name: Name) -> Image? {
@@ -50,18 +51,15 @@ struct GateScene: View, Animatable {
   @Environment(\.layoutDirection) private var layoutDirection
   @Environment(\.displayScale) private var displayScale
 
-  // The curves of the movement are in its owner. Between two states SwiftUI fills in all three.
-  nonisolated var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
-    get { .init(motion.walk, .init(motion.nearness, motion.light)) }
-    set {
-      motion = GateMotion(
-        walk: newValue.first, nearness: newValue.second.first, light: newValue.second.second)
-    }
+  nonisolated var animatableData: GateMotion.AnimatableData {
+    get { motion.animatableData }
+    set { motion.animatableData = newValue }
   }
 
   var body: some View {
     let palette = GatePalette(isNight: colorScheme == .dark)
     let before = pictures.image(palette.isNight ? .beforeNight : .beforeDay)
+    let tile = pictures.grain
     let beyond = pictures.image(palette.isNight ? .beyondNight : .beyondDay)
     Canvas(opaque: true) { context, size in
       if layoutDirection == .rightToLeft {
@@ -72,7 +70,7 @@ struct GateScene: View, Animatable {
         size: size, titleBarHeight: titleBarHeight, sidebarWidth: sidebarWidth)
       GateScenePainter(
         layout: layout, motion: motion, stones: stones, palette: palette,
-        grain: GateGrain(pixelsPerPoint: displayScale),
+        grain: GateGrain(tile: tile, pixelsPerPoint: displayScale),
         before: before, beyond: beyond
       ).draw(in: &context)
     }
@@ -142,17 +140,47 @@ struct GateScenePainter {
     mirrored.draw(picture, in: frame)
   }
 
-  /// The person stands beside the path, steps onto it and walks in ahead of us.
   private func drawWalker(_ camera: GateCamera, in context: GraphicsContext) {
+    guard let person else { return }
+    GateWalker(palette: palette, stride: motion.walk * 9, opacity: person.opacity).draw(
+      at: person.feet, height: person.height, in: context)
+  }
+
+  struct Person: Equatable {
+    let feet: CGPoint
+    let height: Double
+    var opacity = 1.0
+  }
+
+  /// The person stands beside the path, steps onto it and walks in ahead of us. The picture of the
+  /// other side has the person in it, so this one goes out when that one is near.
+  var person: Person? {
     let walk = motion.walk
     let gone = Curve.part(walk, from: 0.4, to: 0.48)
     let depth = Curve.mix(-74, 1_500, Curve.smooth(Curve.part(walk, from: 0.03, to: 0.5)))
-    guard gone < 1, camera.isInFront(of: depth) else { return }
+    guard gone < 1, camera.isInFront(of: depth) else { return nil }
     // With many stones the piers are full, and the person stands beside them.
     let aside = stones.count > 11 ? -176.0 : -214
     let x = Curve.mix(aside, -8, Curve.smooth(Curve.part(walk, from: 0, to: 0.2)))
-    GateWalker(palette: palette, stride: walk * 9, opacity: 1 - gone).draw(
-      at: camera.point(x, 0, depth), height: 92 * camera.scale(at: depth), in: context)
+    return Person(
+      feet: camera.point(x, 0, depth), height: 92 * camera.scale(at: depth), opacity: 1 - gone)
+  }
+
+  /// The person on the other side, at the end of the shadow of the gate.
+  var arrivedPerson: Person {
+    let frame = beyondFrame
+    let page = layout.size.width - layout.sidebarWidth
+    return Person(
+      feet: Self.meadow(0.02, 0.86, in: frame), height: 74 * layout.unit * frame.width / page)
+  }
+
+  /// A point of the meadow behind the gate: `side` across the shadow, `up` along it.
+  private static func meadow(_ side: Double, _ up: Double, in frame: CGRect) -> CGPoint {
+    let part = 1 - 1 / (1 + up * 2.1)
+    let middle = frame.minX + frame.width * 0.515
+    return CGPoint(
+      x: middle + side * frame.width * Curve.mix(0.36, 0.1, part) + frame.width * 0.05 * part,
+      y: Curve.mix(frame.maxY, frame.minY + frame.height * 0.785, part / 0.68))
   }
 
   // MARK: - Beyond the gate
@@ -207,13 +235,7 @@ struct GateScenePainter {
   /// path of light.
   private func drawArrival(in frame: CGRect, context: inout GraphicsContext) {
     guard motion.walk >= 0.45 else { return }
-    let place = { (side: Double, up: Double) -> CGPoint in
-      let part = 1 - 1 / (1 + up * 2.1)
-      let middle = frame.minX + frame.width * 0.515
-      return CGPoint(
-        x: middle + side * frame.width * Curve.mix(0.36, 0.1, part) + frame.width * 0.05 * part,
-        y: Curve.mix(frame.maxY, frame.minY + frame.height * 0.785, part / 0.68))
-    }
+    let place = { Self.meadow($0, $1, in: frame) }
     let shape = { (half: Double, height: Double) -> Path in
       var path = Path()
       path.addLines([place(-half, 0), place(-half, height)])
@@ -236,8 +258,8 @@ struct GateScenePainter {
       palette.isNight ? GateColor(0xECDEA0).opacity(0.13) : GateColor(0xFFEEB2).opacity(0.3)
     arrival.fill(shadow, with: .color(dark), style: FillStyle(eoFill: true))
     arrival.fill(opening, with: .color(light))
-    let page = layout.size.width - layout.sidebarWidth
+    let person = arrivedPerson
     GateWalker(palette: palette, shadow: .towardsTheLight).draw(
-      at: place(0.02, 0.86), height: 74 * layout.unit * frame.width / page, in: arrival)
+      at: person.feet, height: person.height, in: arrival)
   }
 }

@@ -372,9 +372,15 @@ struct FirstRunSetupView: View {
         .font(.body)
         .foregroundStyle(.secondary)
         .lineSpacing(3)
-        Button(SettingsL10n.string("Open Library Import…")) { showImport = true }
-          .buttonStyle(.bordered)
-          .controlSize(.large)
+        if store.importGate == nil {
+          Button(SettingsL10n.string("Open Library Import…")) { showImport = true }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+        } else {
+          Label(
+            SettingsL10n.string("Your import from Arc opens when this setup is done."),
+            systemImage: "checkmark.circle")
+        }
       }
     case .defaultBrowser:
       VStack(alignment: .leading, spacing: 18) {

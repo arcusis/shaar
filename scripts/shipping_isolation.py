@@ -39,6 +39,7 @@ from engine_fixture import UNSAFE_NAVIGATION_CHECK  # noqa: E402
 from probe_runner import SYSTEM_FAULT_PREFIXES, crash_names, wait_for_helpers  # noqa: E402
 
 ROOT = SCRIPTS.parent
+REPORT_SETTLE_SECONDS = 20
 # Schema 2 measures the engine and the signing mode instead of trusting the build arguments.
 SCHEMA = 2
 ENGINE_BINARY = 'Versions/Current/Chromium Framework'
@@ -306,6 +307,13 @@ def proof_scope(signature: dict, bundle: dict) -> str:
             'pages, disposable HOME, no visible windows or desktop input.')
 
 
+def reports_since(crashes_before: set[str], faults_before: set[str]) -> tuple[list[str], list[str]]:
+    """New crash reports and new system faults. macOS writes a report some seconds after the end."""
+    time.sleep(REPORT_SETTLE_SECONDS)
+    return (sorted(crash_names() - crashes_before),
+            sorted(crash_names(prefixes=SYSTEM_FAULT_PREFIXES) - faults_before))
+
+
 def run(options) -> int:
     app = options.app.resolve()
     signature = signing_evidence(app)
@@ -330,8 +338,7 @@ def run(options) -> int:
     probe_roots = [root for root in (navigation_root, private_root) if root]
     audit = disk_audit(
         scan_roots(home, temp, started, probe_roots, cache, bundle['identifier'] or ''), markers)
-    crashes = sorted(crash_names() - crashes_before)
-    faults = sorted(crash_names(prefixes=SYSTEM_FAULT_PREFIXES) - faults_before)
+    crashes, faults = reports_since(crashes_before, faults_before)
     passed = (signature['verifiedDeepStrict'] and signature['hardenedRuntime']
               and engine['matchesPin'] and navigation['passed'] and private['passed']
               and audit['passed'] and not crashes)

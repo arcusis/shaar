@@ -21,6 +21,8 @@ The text is a draft that needs maintainer review before the manual website deplo
 | Account sign-in and photo request | `Sources/ArcusisBrowser/ProfileAccounts.swift`, `ProfileIdentityBadge.swift` |
 | Search engines | `Sources/BrowserCore/BrowserSearchEngine.swift` |
 | Bug report stays local | `Sources/ArcusisBrowser/BugReportArchive.swift` |
+| Pages in the web engine of macOS: which ones, one data store per profile, clearing and deleting it | [[Protected_Video]], `Sources/ArcusisBrowser/WebKit/WebKitProfileData.swift`, `WebKitPageSetup.swift` (the warning about fraudulent websites keeps its default, on) |
+| Question before a page reaches an app on the Mac or the local network | `Sources/ArcusisBrowser/SiteControlsPanel.swift` (`loopbackNetwork`, `localNetwork`) |
 | Handoff | `Sources/ArcusisBrowser/BrowserHandoff.swift`, `BrowserWindow.swift` |
 | Agent bridge on loopback | `Sources/ArcusisBrowser/AgentBridgeModel.swift`, `AgentBridgeView.swift` |
 | Agent bridge powers (page script execution, response bodies, screenshots, same-origin navigate and reload), ten-minute grant, no private windows | `ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/devtools/shaar_agent_bridge.cc` (`AllowsPageMethod`, `kGrantLifetime`, private-session check) |

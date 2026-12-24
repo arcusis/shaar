@@ -104,8 +104,15 @@
       if isSamePage, try await changes(request.method, element, of: page) {
         news["element"] = try await line(
           of: element, on: page, facts["document"]?.stringValue ?? "")
+      } else if isSamePage, Self.isInAnotherField(facts, before) {
+        news["focused"] = try await line(of: nil, on: page, facts["document"]?.stringValue ?? "")
       }
       return .object(news)
+    }
+
+    /// Such as the field that a button for the search opens. Only then the whole page is read for it.
+    private static func isInAnotherField(_ now: JSONValue, _ before: JSONValue) -> Bool {
+      now["field"] != before["field"] && now["field"]?.stringValue?.isEmpty == false
     }
 
     /// Whether the step can change what is in an element or whether it is ticked or open.

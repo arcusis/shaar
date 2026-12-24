@@ -40,6 +40,8 @@
     var address = "https://example.com/"
     /// The page moves the focus from any element to this one.
     var focusGoesTo: Int?
+    /// The page itself gives a field the focus.
+    var opensField = false
     /// Called before the engine answers.
     var onCall: (@MainActor (Call) async throws -> Void)?
 
@@ -80,6 +82,7 @@
     }
 
     private var focus: Int? {
+      if opensField { return 6 }
       let last = params(of: .focusElement).last?["backendNodeId"] as? Int
       return last == nil ? nil : focusGoesTo ?? last
     }
@@ -111,7 +114,7 @@
       [
         "document": document, "url": address, "title": "Example", "width": 800,
         "height": 600, "scrollY": 100, "fullWidth": 800,
-        "fullHeight": 20_000,
+        "fullHeight": 20_000, "field": opensField ? "input|mail|||" : "",
       ]
     }
   }
@@ -395,6 +398,17 @@
     }
 
     /// What was done is done, also if the page does not answer any more.
+    @Test func saysWhichFieldAStepOpened() async throws {
+      _ = try await ask(.snapshot)
+      engine.onCall = { [engine] in
+        if $0.params["type"] as? String == "mouseReleased" { engine.opensField = true }
+      }
+      let answer = try await ask(.click, ["ref": "e1"])
+      #expect(answer == ["done": true, "focused": #"textbox "Mail" [e2] focused"#])
+      // The focus did not move again.
+      #expect(try await ask(.click, ["ref": "e1"]) == ["done": true])
+    }
+
     @Test func aStepIsDoneWithoutNews() async throws {
       try await ask(.snapshot)
       engine.onCall = { [engine] in

@@ -44,9 +44,9 @@ enum AgentGuide {
 
     1. Look as cheaply as you can: `snapshot --interactive`, then `snapshot` or `text` for the \
     words, then `screenshot`.
-    2. The answer to a step shows the element after it, a new address, tabs that opened, and \
-    whether the page loads. Take a new snapshot only if you need more. Refs such as e14 belong to \
-    one tab and end when another page loads there.
+    2. The answer to a step shows the element after it, the field that got the focus, a new \
+    address, tabs that opened, and whether the page loads. Take a new snapshot only if you need \
+    more. Refs such as e14 belong to one tab and end when another page loads there.
     3. Wait for one thing that shows the step is done, a text, an address or an element. Do not \
     guess a pause.
     4. Say that something is done only after you saw it on the page.

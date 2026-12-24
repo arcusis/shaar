@@ -78,7 +78,7 @@ def sorts_many(case: Case) -> None:
     case.save("time.json", {"tabs": MANY, "seconds": round(time.monotonic() - begun, 1)})
     check_lists(case, "every tab is where the agent put it", tool, expected)
     case.look("sorted")
-    case.check("the sidebar shows the folder", case.browser.element(TRAVEL))
+    case.check("the sidebar shows the folder", case.browser.element(f"{TRAVEL}, expanded"))
     check_on_screen(case, "the user still sees the same page", FRONT, [FRONT])
     opened = loaded_pages(case, begun) - {FRONT}
     case.check("no page was opened for it", not opened, sorted(opened))

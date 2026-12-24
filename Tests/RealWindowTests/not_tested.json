@@ -261,35 +261,6 @@
     ]
   },
   {
-    "reason": "This exists only when the page has no keyboard after the question of macOS, as in 0.3.4.",
-    "issue": "#3974",
-    "person": "maintainer",
-    "until": "2027-03-31",
-    "checks": [
-      "permission geolocation / Allow: browser shortcuts work after the macOS prompt"
-    ]
-  },
-  {
-    "reason": "0.3.4 asks with other buttons, so Not now and Block have other expected results there.",
-    "issue": "#3974",
-    "person": "maintainer",
-    "until": "2027-03-31",
-    "checks": [
-      "permission geolocation / Block: the sheet offers a Block button",
-      "permission geolocation / Not now: asking again after a reload shows no second sheet",
-      "permission geolocation / Not now: still denied after a reload",
-      "permission geolocation / Not now: the site's permission is denied",
-      "permission microphone / Block: the sheet offers a Block button",
-      "permission microphone / Not now: asking again after a reload shows no second sheet",
-      "permission microphone / Not now: still denied after a reload",
-      "permission microphone / Not now: the site's permission is denied",
-      "permission notifications / Block: the sheet offers a Block button",
-      "permission notifications / Not now: asking again after a reload shows no second sheet",
-      "permission notifications / Not now: still denied after a reload",
-      "permission notifications / Not now: the site's permission is denied"
-    ]
-  },
-  {
     "reason": "These exist only when a local file does not open, as in 0.3.4.",
     "issue": "#3974",
     "person": "maintainer",
@@ -297,27 +268,6 @@
     "checks": [
       "Open File / a failed-tab notice clears when switching to another tab",
       "Open File with a Hebrew name / a failed-tab notice clears when closing the failed tab"
-    ]
-  },
-  {
-    "reason": "These come only after a page was left without its question, as in 0.3.4. The question itself is tested.",
-    "issue": "#4258",
-    "person": "maintainer",
-    "until": "2027-03-31",
-    "checks": [
-      "a page that asks moves / Command-Q quits or asks",
-      "a page that asks moves from behind / Command-Q quits or asks",
-      "a page that asks stays / Command-Q quits or asks",
-      "the Space of a page that asks gets another profile / Command-Q quits or asks"
-    ]
-  },
-  {
-    "reason": "This comes only when the window closed although a page should have stayed, as in 0.3.4.",
-    "issue": "#4227",
-    "person": "maintainer",
-    "until": "2027-03-31",
-    "checks": [
-      "red button, two pages, Leave and then Stay / no page runs on without its window"
     ]
   },
   {

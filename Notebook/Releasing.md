@@ -60,7 +60,7 @@ Limits: the engine must be App Sandbox safe before a package with the engine pas
 
 ## Release history and contract
 
-`scripts/release-config.sh` holds the app contract: **0.3.4 (build 11)**. Published releases:
+`scripts/release-config.sh` holds the app contract: **0.3.5 (build 12)**. Published releases:
 
 | Release | Build | Published | Engine |
 | --- | --- | --- | --- |
@@ -71,6 +71,7 @@ Limits: the engine must be App Sandbox safe before a package with the engine pas
 | v0.3.2 | 9 | 2026-12-13 | `engine-157.0.8103.51-shaar.61` |
 | v0.3.3 | 10 | 2026-12-17 | `engine-157.0.8103.51-shaar.63` |
 | v0.3.4 | 11 | 2026-12-18 | `engine-157.0.8103.51-shaar.67` |
+| v0.3.5 | 12 | 2026-12-24 | `engine-157.0.8103.51-shaar.72` |
 
 The engine tag in `ThirdParty/ChromiumEngine/pin.json` is separate from the app version. See [[Shaar_0.3_Releases]] for the 0.3 scope and limits. `website/src/content.ts` holds one version constant for the public download links and changes only after the release is public. `scripts/sparkle-fixture.json` stays on its pinned v0.1.0 update fixture. The bundle's Info.plist and appcast derive their values from `scripts/release-config.sh` rather than pinning another version.
 
@@ -84,7 +85,7 @@ The engine tag in `ThirdParty/ChromiumEngine/pin.json` is separate from the app 
 6. **Dry run:** `bash scripts/release.sh --notes notes.html`. Add `--allow-unsigned-update` when the EdDSA key is not on the host; that flag is diagnostic only and cannot ship. It builds, signs, verifies, and makes the DMG, ZIP and appcast locally without notarizing or uploading. Check hashes, bundle version, signatures, Gatekeeper's expected pre-notary result, and that no shipped binary contains a build-machine path.
 7. **Tag.** Tag `v<version>` at the verified production commit and push the tag.
 8. **Notarize and upload**, from a clean checkout of the tag: `bash scripts/release.sh --notes notes.html --notarize --upload --isolation-receipt <receipt.json> --real-window-run <run id>`. It checks the tag, the live feed, the isolation receipt from step 4 (same commit, engine pin and embedded engine, version and build, every part passed) and the real window run from step 4, builds again, compares the engine and the toolchain with the tested bundle, notarizes and staples the app and the DMG, and creates a **draft** release on the existing tag with all three assets. Set `NOTARY_PROFILE` when the keychain profile name differs from the default, and `SHAAR_BUNDLE_SWIFT_JOBS=<n>` to limit the nested Swift build on small hosts. `release.sh` removes `build/release` before building, so keep authored notes and QA records elsewhere.
-9. **Engine archive check.** The engine archive embeds its patch receipt. Fetch and bundle verification reject a missing or incomplete patch series (see [[Engine_Source_Build]]). Confirm the archive in the signed app is the pinned one before publishing. Then test the three files of the draft in a real window ("The signed files before they are published" in [[Real_Window_Tests]]).
+9. **Engine archive check.** The engine archive embeds its patch receipt. Fetch and bundle verification reject a missing or incomplete patch series (see [[Engine_Source_Build]]). Confirm the archive in the signed app is the pinned one before publishing. Then test the three files of the draft in a real window ("The signed files before they are published" in [[Real_Window_Tests]]). Run that test a second time with `-f update_from=v<release before the last>`, for people who skipped a release.
 10. **Publish the draft.** That runs the Release workflow:
     1. It requires a tag ref in `v<Major.Minor.Patch>` form, a published release that is not a prerelease, and all three exact assets.
     2. It downloads `appcast.xml` and the ZIP without credentials, exactly as Sparkle clients do, and checks them against the tagged `release-config.sh`. The checks cover the title, versions, minimum system, enclosure URL and length, the ZIP's bundle id, versions, feed and key, and the Ed25519 signature over the ZIP bytes, verified with `SUPublicEDKey`.
@@ -92,7 +93,7 @@ The engine tag in `ThirdParty/ChromiumEngine/pin.json` is separate from the app 
     4. It checks that Pages serves the configured feed URL, then deploys that `appcast.xml`.
 
     The feed therefore changes only after its download is public. Never write the Pages appcast by hand.
-11. **Public site.** Update `website/src/content.ts` to the published release, verify the changelog and download links, and deploy through the normal website workflow. Confirm the public feed and a Sparkle update from the previous release (`public_update` in [[Real_Window_Tests]]). Remove engine pre-releases only after no branch, pin or release candidate references them.
+11. **Public site.** Update `website/src/content.ts` to the published release, verify the changelog and download links, and deploy through the normal website workflow. Confirm the public feed and a Sparkle update from the previous release (`public_update` in [[Real_Window_Tests]]). Then make the new release the baseline of the window tests ("The baseline after a release" there). Remove engine pre-releases only after no branch, pin or release candidate references them.
 
 To re-validate or re-deploy by hand, dispatch the workflow on the tag ref: `gh workflow run release.yml --ref v<version>`. A run on a branch fails.
 

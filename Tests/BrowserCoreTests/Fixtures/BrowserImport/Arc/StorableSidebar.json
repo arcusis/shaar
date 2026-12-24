@@ -1,0 +1,524 @@
+{
+ "version": 1,
+ "sidebar": {
+  "containers": [
+   {
+    "littleBrowser": {}
+   },
+   {
+    "items": [
+     "small-open",
+     {
+      "id": "small-open",
+      "childrenIds": []
+     }
+    ],
+    "spaces": []
+   },
+   {
+    "global": {}
+   },
+   {
+    "items": [
+     "home-pinned",
+     {
+      "id": "home-pinned",
+      "parentID": null,
+      "childrenIds": [
+       "recipes",
+       "garden",
+       "calendar"
+      ],
+      "title": null,
+      "data": {
+       "itemContainer": {
+        "containerType": {
+         "spaceItems": {}
+        }
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "recipes",
+     {
+      "id": "recipes",
+      "parentID": "home-pinned",
+      "childrenIds": [],
+      "title": null,
+      "data": {
+       "tab": {
+        "savedURL": "https://recipes.example/week",
+        "savedTitle": "Recipes for a week",
+        "timeLastActiveAt": 800000500.25
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "garden",
+     {
+      "id": "garden",
+      "parentID": "home-pinned",
+      "childrenIds": [
+       "plants",
+       "beds"
+      ],
+      "title": "Garden",
+      "data": {
+       "list": {
+        "customInfo": {
+         "iconType": {
+          "icon": "flash"
+         }
+        }
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "beds",
+     {
+      "id": "beds",
+      "parentID": "garden",
+      "childrenIds": [
+       "bed-plan"
+      ],
+      "title": "Raised beds",
+      "data": {
+       "list": {
+        "customInfo": {
+         "iconType": {
+          "icon": "flash"
+         }
+        }
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "bed-plan",
+     {
+      "id": "bed-plan",
+      "parentID": "beds",
+      "childrenIds": [],
+      "title": null,
+      "data": {
+       "tab": {
+        "savedURL": "https://garden.example/beds",
+        "savedTitle": "Plan of the beds",
+        "timeLastActiveAt": 800000500.25
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "plants",
+     {
+      "id": "plants",
+      "parentID": "garden",
+      "childrenIds": [],
+      "title": null,
+      "data": {
+       "tab": {
+        "savedURL": "https://garden.example/plants",
+        "savedTitle": "Plants A to Z",
+        "timeLastActiveAt": 800000500.25
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "calendar",
+     {
+      "id": "calendar",
+      "parentID": "home-pinned",
+      "childrenIds": [],
+      "title": "Our calendar",
+      "data": {
+       "tab": {
+        "savedURL": "https://calendar.example/",
+        "savedTitle": "Calendar",
+        "timeLastActiveAt": 800000500.25
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "home-open",
+     {
+      "id": "home-open",
+      "parentID": null,
+      "childrenIds": [
+       "weather"
+      ],
+      "title": null,
+      "data": {
+       "itemContainer": {
+        "containerType": {
+         "spaceItems": {}
+        }
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "weather",
+     {
+      "id": "weather",
+      "parentID": "home-open",
+      "childrenIds": [],
+      "title": null,
+      "data": {
+       "tab": {
+        "savedURL": "https://weather.example/",
+        "savedTitle": "Weather",
+        "timeLastActiveAt": 800000500.25
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "clients-pinned",
+     {
+      "id": "clients-pinned",
+      "parentID": null,
+      "childrenIds": [
+       "pair",
+       "contracts",
+       "script"
+      ],
+      "title": null,
+      "data": {
+       "itemContainer": {
+        "containerType": {
+         "spaceItems": {}
+        }
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "pair",
+     {
+      "id": "pair",
+      "parentID": "clients-pinned",
+      "childrenIds": [
+       "board",
+       "notes"
+      ],
+      "title": null,
+      "data": {
+       "splitView": {
+        "layoutOrientation": "horizontal"
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "board",
+     {
+      "id": "board",
+      "parentID": "pair",
+      "childrenIds": [],
+      "title": null,
+      "data": {
+       "tab": {
+        "savedURL": "https://board.example/",
+        "savedTitle": "Board",
+        "timeLastActiveAt": 800000500.25
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "notes",
+     {
+      "id": "notes",
+      "parentID": "pair",
+      "childrenIds": [],
+      "title": null,
+      "data": {
+       "tab": {
+        "savedURL": "https://notes.example/",
+        "savedTitle": "Notes",
+        "timeLastActiveAt": 800000500.25
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "contracts",
+     {
+      "id": "contracts",
+      "parentID": "clients-pinned",
+      "childrenIds": [],
+      "title": "Contracts",
+      "data": {
+       "list": {
+        "customInfo": {
+         "iconType": {
+          "icon": "flash"
+         }
+        }
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "script",
+     {
+      "id": "script",
+      "parentID": "clients-pinned",
+      "childrenIds": [],
+      "title": null,
+      "data": {
+       "tab": {
+        "savedURL": "javascript:alert(1)",
+        "savedTitle": "Not a page",
+        "timeLastActiveAt": 800000500.25
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "clients-open",
+     {
+      "id": "clients-open",
+      "parentID": null,
+      "childrenIds": [],
+      "title": null,
+      "data": {
+       "itemContainer": {
+        "containerType": {
+         "spaceItems": {}
+        }
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "favorites-first",
+     {
+      "id": "favorites-first",
+      "parentID": null,
+      "childrenIds": [
+       "mail",
+       "maps"
+      ],
+      "title": null,
+      "data": {
+       "itemContainer": {
+        "containerType": {
+         "spaceItems": {}
+        }
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "mail",
+     {
+      "id": "mail",
+      "parentID": "favorites-first",
+      "childrenIds": [],
+      "title": "Post",
+      "data": {
+       "tab": {
+        "savedURL": "https://mail.example/",
+        "savedTitle": "Mail",
+        "timeLastActiveAt": 800000500.25
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "maps",
+     {
+      "id": "maps",
+      "parentID": "favorites-first",
+      "childrenIds": [],
+      "title": null,
+      "data": {
+       "tab": {
+        "savedURL": "https://maps.example/",
+        "savedTitle": "Maps",
+        "timeLastActiveAt": 800000500.25
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "favorites-studio",
+     {
+      "id": "favorites-studio",
+      "parentID": null,
+      "childrenIds": [
+       "drive"
+      ],
+      "title": null,
+      "data": {
+       "itemContainer": {
+        "containerType": {
+         "spaceItems": {}
+        }
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     },
+     "drive",
+     {
+      "id": "drive",
+      "parentID": "favorites-studio",
+      "childrenIds": [],
+      "title": null,
+      "data": {
+       "tab": {
+        "savedURL": "https://drive.example/",
+        "savedTitle": "Drive",
+        "timeLastActiveAt": 800000500.25
+       }
+      },
+      "createdAt": 800000000,
+      "isUnread": false
+     }
+    ],
+    "spaces": [
+     "space-home",
+     {
+      "id": "space-home",
+      "title": "Home",
+      "containerIDs": [
+       "unpinned",
+       "home-open",
+       "pinned",
+       "home-pinned"
+      ],
+      "newContainerIDs": [
+       {
+        "unpinned": {
+         "_0": {
+          "shared": {}
+         }
+        }
+       },
+       "home-open",
+       {
+        "pinned": {}
+       },
+       "home-pinned"
+      ],
+      "profile": {
+       "default": true
+      },
+      "customInfo": {
+       "iconType": {
+        "emoji": 127969,
+        "emoji_v2": "🏡"
+       },
+       "windowTheme": {
+        "primaryColorPalette": {
+         "midTone": {
+          "red": 0.8,
+          "green": 0.4,
+          "blue": 0.2,
+          "alpha": 1,
+          "colorSpace": "extendedSRGB"
+         }
+        }
+       }
+      }
+     },
+     "space-clients",
+     {
+      "id": "space-clients",
+      "title": "Clients",
+      "containerIDs": [
+       "unpinned",
+       "clients-open",
+       "pinned",
+       "clients-pinned"
+      ],
+      "newContainerIDs": [
+       {
+        "unpinned": {
+         "_0": {
+          "shared": {}
+         }
+        }
+       },
+       "clients-open",
+       {
+        "pinned": {}
+       },
+       "clients-pinned"
+      ],
+      "profile": {
+       "custom": {
+        "_0": {
+         "directoryBasename": "Profile 1",
+         "machineID": "example"
+        }
+       }
+      },
+      "customInfo": {
+       "iconType": {
+        "icon": "leaf"
+       },
+       "windowTheme": {
+        "background": {
+         "single": {
+          "_0": {
+           "style": {
+            "color": {
+             "_0": {
+              "blendedGradient": {
+               "_0": {
+                "baseColors": [
+                 {
+                  "red": 0.2,
+                  "green": 0.6,
+                  "blue": 1.2,
+                  "alpha": 1,
+                  "colorSpace": "extendedSRGB"
+                 },
+                 {
+                  "red": 0,
+                  "green": 0,
+                  "blue": 0,
+                  "alpha": 1,
+                  "colorSpace": "extendedSRGB"
+                 }
+                ]
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    ],
+    "topAppsContainerIDs": [
+     {
+      "default": true
+     },
+     "favorites-first",
+     {
+      "custom": {
+       "_0": {
+        "directoryBasename": "Profile 1",
+        "machineID": "example"
+       }
+      }
+     },
+     "favorites-studio"
+    ]
+   }
+  ]
+ }
+}

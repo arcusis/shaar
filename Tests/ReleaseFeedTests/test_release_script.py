@@ -440,6 +440,27 @@ class ReleaseScriptOptionTests(unittest.TestCase):
             tool.symlink_to("missing")
             self.assertEqual((passes("true"), passes("false")), (False, False))
 
+    def test_a_helper_may_not_carry_a_right_that_needs_a_profile(self):
+        allowed = ["com.apple.security.cs.allow-jit", "com.apple.security.app-sandbox"]
+        refused = ["com.apple.security.application-groups", "keychain-access-groups",
+                   "com.apple.developer.team-identifier"]
+        with tempfile.TemporaryDirectory(prefix="helper-rights-") as temp:
+            codesign = Path(temp) / "codesign"
+            codesign.write_text("#!/bin/bash\n[[ $TEST_RIGHTS != unreadable ]] || exit 1\nprintf '%s' \"$TEST_RIGHTS\"\n")
+            codesign.chmod(0o755)
+
+            def rights(entitlements):
+                return subprocess.run(
+                    ["bash", "-c", "set -euo pipefail; source scripts/release-signing.sh; rights_that_need_a_profile helper"],
+                    cwd=REPO, capture_output=True, text=True,
+                    env=os.environ | {"PATH": f"{temp}:{os.environ['PATH']}", "TEST_RIGHTS": entitlements})
+
+            xml = plistlib.dumps(dict.fromkeys(allowed + refused, True)).decode()
+            self.assertEqual(sorted(rights(xml).stdout.split()), sorted(refused))
+            for fine in (plistlib.dumps(dict.fromkeys(allowed, True)).decode(), ""):
+                self.assertEqual((rights(fine).returncode, rights(fine).stdout), (0, ""))
+            self.assertNotEqual(rights("unreadable").returncode, 0)
+
     def test_assert_release_signed_enforces_cli_identifier_zero_entitlements_and_regular_file(self):
         with tempfile.TemporaryDirectory(prefix="assert-release-signed-cli-") as temp:
             root = Path(temp)

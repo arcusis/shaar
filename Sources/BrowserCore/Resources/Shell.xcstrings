@@ -43,6 +43,7 @@
     "Next Window": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Next Window"}},"he":{"stringUnit":{"state":"translated","value":"החלון הבא"}}}},
     "Browser sidebar": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Browser sidebar"}},"he":{"stringUnit":{"state":"translated","value":"סרגל הצד של הדפדפן"}}}},
     "Enter Full Screen": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Enter Full Screen"}},"he":{"stringUnit":{"state":"translated","value":"כניסה למסך מלא"}}}},
+    "This closes all tabs in this Space.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This closes all tabs in this Space."}},"he":{"stringUnit":{"state":"translated","value":"הפעולה סוגרת את כל הלשוניות במרחב הזה."}}}},
     "This page is in full screen": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This page is in full screen"}},"he":{"stringUnit":{"state":"translated","value":"הדף הזה מוצג במסך מלא"}}}},
     "Exit Full Screen": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Exit Full Screen"}},"he":{"stringUnit":{"state":"translated","value":"יציאה ממסך מלא"}}}},
     "Press Esc to exit full screen": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Press Esc to exit full screen"}},"he":{"stringUnit":{"state":"translated","value":"ליציאה ממסך מלא יש ללחוץ על Esc"}}}},
@@ -293,6 +294,9 @@
     "Split stacks can move only between spaces sharing a profile.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"אפשר להעביר קבוצות של תצוגה מפוצלת רק בין מרחבים שמשתמשים באותו פרופיל."}}}},
     "Private protections": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"הגנות בחלון פרטי"}}}},
     "Cookies and site storage blocked by default": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"קובצי Cookie ואחסון אתרים חסומים כברירת מחדל"}}}},
+    "Cookies of other companies blocked": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Cookies of other companies blocked"}},"he":{"stringUnit":{"state":"translated","value":"קובצי Cookie של חברות אחרות חסומים"}}}},
+    "Your browsing history stays out of this Mac’s saved history. Websites can save cookies and data while you browse here. They are erased when you close the last private window of this profile.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your browsing history stays out of this Mac’s saved history. Websites can save cookies and data while you browse here. They are erased when you close the last private window of this profile."}},"he":{"stringUnit":{"state":"translated","value":"היסטוריית הגלישה שלכם לא נשמרת בהיסטוריה של ה‑Mac הזה. אתרים יכולים לשמור קובצי Cookie ונתונים בזמן הגלישה כאן. הם נמחקים כשסוגרים את החלון הפרטי האחרון של הפרופיל הזה."}}}},
+    "Cookies and data of websites are erased when the last private window of this profile closes. Until then, turning this off blocks the site in every private window of the profile.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Cookies and data of websites are erased when the last private window of this profile closes. Until then, turning this off blocks the site in every private window of the profile."}},"he":{"stringUnit":{"state":"translated","value":"קובצי Cookie ונתונים של אתרים נמחקים כשנסגר החלון הפרטי האחרון של הפרופיל הזה. עד אז, כיבוי ההגדרה חוסם את האתר בכל החלונות הפרטיים של הפרופיל."}}}},
     "Trackers blocked": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"עוקבים חסומים"}}}},
     "HTTPS-only browsing": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"גלישה ב-HTTPS בלבד"}}}},
     "Referrers trimmed": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"פרטי הדף המפנה מצומצמים"}}}},
@@ -2719,6 +2723,18 @@
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "They stop when this window closes." } },
         "he": { "stringUnit": { "state": "translated", "value": "הן ייפסקו כשהחלון הזה ייסגר." } }
+      }
+    },
+    "It stops when you quit.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "It stops when you quit." } },
+        "he": { "stringUnit": { "state": "translated", "value": "היא תיפסק ביציאה מהדפדפן." } }
+      }
+    },
+    "They stop when you quit.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "They stop when you quit." } },
+        "he": { "stringUnit": { "state": "translated", "value": "הן ייפסקו ביציאה מהדפדפן." } }
       }
     },
     "Leave this page?": {

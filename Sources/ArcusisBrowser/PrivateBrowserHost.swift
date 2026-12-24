@@ -37,6 +37,8 @@ final class PrivateBrowserHost {
   /// How long the windows of a deleted profile may take to close.
   var deletionPatience: Duration = .seconds(5)
   let downloadQuestion: PrivateDownloadQuestion
+  /// Read when the first private window of a profile opens. It then counts until the last one closed.
+  private let keepsSiteData: () -> Bool
   private var owners: [String: Owner] = [:]
   private var contextsBySource: [String: String] = [:]
   private var windowsByContext: [String: Set<String>] = [:]
@@ -61,6 +63,7 @@ final class PrivateBrowserHost {
     showSettings: @escaping () -> Void = {},
     reportError: @escaping (Error) -> Void = { NSApp.presentError($0) },
     downloadQuestion: PrivateDownloadQuestion? = nil,
+    keepsSiteData: @escaping () -> Bool = { PrivateWindowPreferences.keepsSiteData() },
     sourceProfileID: @escaping () -> String?
   ) {
     self.runtime = runtime
@@ -76,6 +79,7 @@ final class PrivateBrowserHost {
     self.profileIsDownloading = profileIsDownloading
     self.showSettings = showSettings
     self.reportError = reportError
+    self.keepsSiteData = keepsSiteData
     self.sourceProfileID = sourceProfileID
   }
 
@@ -342,6 +346,7 @@ final class PrivateBrowserHost {
     windowsByContext[contextID] = []
     pendingWindowRequests[contextID] = [(windowID, tabID, url)]
     let runtime = self.runtime
+    runtime.keepsPrivateSiteData = keepsSiteData()
     runtime.createPrivateContextID(contextID, sourceProfileID: source) {
       [weak self, runtime] success, error in
       guard let self else {

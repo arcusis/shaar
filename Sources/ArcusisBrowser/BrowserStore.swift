@@ -1653,9 +1653,6 @@ final class BrowserStore {
   /// Whether another tab that is held over this one makes a folder of both.
   func makesFolder(from tab: BrowserTab) -> Bool { tab.isPinned || !keepsPages }
 
-  /// Whether a tab of a folder stands further in than the folder.
-  func indentsTab(_ tab: BrowserTab) -> Bool { tab.isPinned || !keepsPages }
-
   @discardableResult
   func createFolderFromDrop(_ item: SidebarTransfer, onto target: UUID, name: String) -> UUID? {
     guard sheet == nil, !commandIsOpen,

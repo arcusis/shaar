@@ -33,6 +33,8 @@ Design decisions and accessibility behavior: [Public Website Design](../Notebook
 
 For accessibility checks, start the local preview (`pnpm wrangler dev`), then run `pnpm check:a11y [url]` (default `http://localhost:8787/`). The script starts a headless Chrome or Chromium, loads the local page, and runs the installed axe-core rules through the DevTools protocol; it adds no scripts to production assets. It looks for Chrome or Chromium in the usual macOS and Linux locations; set `CHROME_PATH` to use another executable. Only local preview URLs are accepted. Check several viewport sizes, inspect screenshots, and verify keyboard navigation and reduced motion separately. Automated checks do not establish full accessibility conformance.
 
+`pnpm check:anchors` uses the same browser and preview. It opens chapters far down on long pages by their address, on a desktop and a phone screen and without cached pictures, and checks that the page lands on the chapter. `SITE_CHECK_ORIGIN` names another local port.
+
 ## CI and deployment
 
 `website-checks.yml` checks PRs and relevant production pushes on Linux, including real local Wrangler serving. It never deploys and has no cloud credentials. Website deployment is manual: from `website/`, run `pnpm wrangler deploy` in an authorized Cloudflare Wrangler session. After deployment, check the live site with `SITE_CHECK_ORIGIN=https://shaar.arcusis.com pnpm check:served`. This checks served pages, headers, assets, redirects, 404 responses and the appcast boundary.

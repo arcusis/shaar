@@ -17,6 +17,7 @@
     "check:links": "tsx scripts/check-links.ts",
     "check:served": "tsx scripts/check-served.ts",
     "check:a11y": "tsx scripts/check-a11y.ts",
+    "check:anchors": "tsx scripts/check-anchors.ts",
     "dev": "wrangler dev",
     "check": "pnpm typecheck && pnpm test && pnpm lint && pnpm build && pnpm check:links"
   },

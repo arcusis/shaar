@@ -157,6 +157,8 @@ final class NativeBrowserHost:
   var firstRunSetup: FirstRunSetupWindow?
   private let firstRunMarker: URL?
   private var awaitingWorkspaceReveal = false
+  /// The user works in another program and did not ask for Shaar.
+  private let startsBehind: Bool
   private(set) var pendingURLs: [URL] = []
   private(set) var pendingFileURLs: [URL] = []
   private var claimedPrimary = false
@@ -200,7 +202,8 @@ final class NativeBrowserHost:
     },
     presentFirstRunSetup: @escaping (FirstRunSetupWindow) -> Void = { $0.show() },
     isAppActive: @escaping () -> Bool = { NSApp?.isActive ?? false },
-    skipLaunchAnimation: @escaping () -> Void = { LaunchExperience.shared.skip() }
+    skipLaunchAnimation: @escaping () -> Void = { LaunchExperience.shared.skip() },
+    startsBehind: Bool = BackgroundStart.isThisOne
   ) {
     self.events = events
     self.savePromptKinds = savePromptKinds
@@ -222,6 +225,7 @@ final class NativeBrowserHost:
     self.presentFirstRunSetup = presentFirstRunSetup
     self.isAppActive = isAppActive
     self.skipLaunchAnimation = skipLaunchAnimation
+    self.startsBehind = startsBehind
     super.init()
     floatingPages.owners = { [weak self] in self?.floatingPageOwners ?? [] }
     workspace.onRestoreSessionBackup = { [weak self] backup in
@@ -574,12 +578,16 @@ final class NativeBrowserHost:
           guard let mini = self.miniWindows[id], !mini.engine.isClosed else { return nil }
           return mini.window
         }
-        Self.revealLaunchWindows(
-          backgroundBrowserWindows: backgroundBrowserWindows,
-          focusedBrowserWindow: focusedWindow,
-          miniWindows: openMiniWindows,
-          orderFront: { $0.orderFront(nil) },
-          makeKeyAndOrderFront: { $0.makeKeyAndOrderFront(nil) })
+        if self.startsBehind {
+          self.revealBehind([focusedWindow].compactMap(\.self) + backgroundBrowserWindows)
+        } else {
+          Self.revealLaunchWindows(
+            backgroundBrowserWindows: backgroundBrowserWindows,
+            focusedBrowserWindow: focusedWindow,
+            miniWindows: openMiniWindows,
+            orderFront: { $0.orderFront(nil) },
+            makeKeyAndOrderFront: { $0.makeKeyAndOrderFront(nil) })
+        }
         #if !SHAAR_APPSTORE
           self.notifyUpdaterBrowserWindowVisible()
         #endif
@@ -992,6 +1000,13 @@ final class NativeBrowserHost:
   ) {
     windows.forEach(orderFront)
     if let keyWindow, windows.contains(where: { $0 === keyWindow }) { makeKey(keyWindow) }
+  }
+
+  /// Shows the restored windows behind those of the other programs, the first one in front of the
+  /// rest. None gets the keyboard.
+  private func revealBehind(_ windows: [NSWindow]) {
+    for context in contexts.values { context.mayTakeKeyboard = false }
+    for window in windows { window.orderBack(nil) }
   }
 
   /// Orders restored browser windows behind any Mini windows opened during launch.
@@ -2644,7 +2659,7 @@ final class NativeBrowserHost:
       runtime.onReady = { [weak host] in
         BrowserSettingsAppearance.apply(
           UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
-        LaunchExperience.shared.present()
+        if !BackgroundStart.isThisOne { LaunchExperience.shared.present() }
         #if !SHAAR_APPSTORE
           host?.installMainBundleUpdater()
         #endif

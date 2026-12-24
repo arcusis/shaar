@@ -61,10 +61,10 @@ enum FirefoxSessionReader {
     }
   }
 
-  /// The page in front. Its place counts from one.
+  /// The page in front. Its place counts from one, and a damaged file can have any number there.
   private static func tab(_ tab: Object, group: String?) -> ForeignTabs.Tab {
     let pages = objects(tab["entries"])
-    let place = (tab["index"] as? Int ?? pages.count) - 1
+    let place = (tab["index"] as? Int ?? pages.count) &- 1
     let page = pages.indices.contains(place) ? pages[place] : pages.last
     return ForeignTabs.Tab(
       address: page?["url"] as? String, title: page?["title"] as? String,

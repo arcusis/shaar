@@ -44,6 +44,15 @@ struct FirefoxSessionTests {
     #expect(session.groupNames == ["g1": "Summer", "g2": "Later"])
   }
 
+  @Test(arguments: [Int.min, -1, 0, 3, Int.max])
+  func aPlaceOutsideThePagesGivesTheLastPage(_ place: Int) throws {
+    let pages = #"[{"url":"https://first.example/"},{"url":"https://last.example/"}]"#
+    let session = try FirefoxSessionReader.read(
+      packedSession(#"{"windows":[{"tabs":[{"index":\#(place),"entries":\#(pages)}]}]}"#))
+
+    #expect(session.tabs == [.init(address: "https://last.example/")])
+  }
+
   @Test func otherAndDamagedFilesAreRefused() throws {
     let good = try packedSession(#"{"windows":[]}"#)
     #expect(try FirefoxSessionReader.read(good) == ForeignTabs())

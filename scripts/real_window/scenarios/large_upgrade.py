@@ -50,7 +50,8 @@ import saved_data
 from saved_data import Items
 from scenarios.certificate_choice import PASSWORD, app_signature, named_keychains, own_keychain, security
 from scenarios.dialogs import PromptCase
-from scenarios.extensions import NAME as EXTENSION, STORE, accept_consent, is_dark, open_store, open_white_page
+from scenarios.extensions import (NAME as EXTENSION, STORE, accept_consent, is_dark, open_store, open_white_page,
+                                  press_add)
 from scenarios.links_and_mini_windows import open_link
 from scenarios.open_from_other_apps import mini_windows
 from scenarios.profiles import HEADER
@@ -391,7 +392,7 @@ def add_extension(case: UpdateCase) -> bool:
     add = open_store(case)
     if not add:
         return False
-    press(case.browser, text_of(add), "AXButton")
+    press_add(case, add)
     accept_consent(case)
     time.sleep(8)
     state = open_white_page(case, "white-after")

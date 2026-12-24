@@ -28,7 +28,6 @@ from scenarios.notifications import (alerts, allow_questions, banner, close_aler
 from scenarios.permissions import (TITLES, allow_system_prompt, capture_devices, decision, save_system_state,
                                    worked)
 from scenarios.screen_sharing import PICKER, allow_screen_access, choose_whole_screen
-from scenarios.session import find
 from scenarios.update import KEYCHAIN_SERVICES, forget_keychain_item, read_info, replaced_app, stop
 from site_server import Handler
 from tabs import tab_count
@@ -198,24 +197,19 @@ def grant_in_old_version(case: PromptCase, page: str, name: str) -> bool:
 
 
 def sign_in_to_old_version(case: PromptCase) -> bool:
-    """Submits login.html, which never offers to save the password. Returns whether the cookie is stored."""
-    browser = case.browser
-    browser.open("/login.html?name=upgrade-login", "upgrade-login")
-    user_field = find(browser, "Username", "AXTextField", timeout=5)
-    pass_field = find(browser, "Password", "AXTextField", timeout=5) or find(
-        browser, "Password", "AXSecureTextField", timeout=5)
-    submit = find(browser, "Sign in", "AXButton", timeout=5)
-    if not (user_field and pass_field and submit):
-        return case.check(COOKIE_CHECK, False, "the login form is not in the accessibility tree")
-    started = time.monotonic()
-    browser.desktop.click(*center(user_field["frame"]))
-    time.sleep(0.2)
-    browser.desktop.type(TEST_USER)
-    browser.desktop.click(*center(pass_field["frame"]))
-    time.sleep(0.2)
-    browser.desktop.type(TEST_PASS)
-    browser.desktop.click(*center(submit["frame"]))
-    cookie_event = case.site.wait("upgrade-login", "cookie", since=started, timeout=10)
+    """Submits login.html. Returns whether the cookie is stored.
+
+    The page tells where its elements are. In the element tree the tab in the sidebar is a button "Sign in" as well.
+    """
+    browser, page = case.browser, "upgrade-login"
+    browser.open(f"/login.html?name={page}", page)
+    for field, words in (("username", TEST_USER), ("password", TEST_PASS)):
+        browser.click_page(page, field)
+        time.sleep(0.2)
+        browser.desktop.type(words)
+    started = browser.click_page(page, "submit")
+    cookie_event = case.site.wait(page, "cookie", since=started, timeout=10)
+    case.shoot("old-signed-in")
     cookie_stored = bool(cookie_event and cookie_event["data"].get("cookie") == COOKIE_VALUE)
     return case.check(COOKIE_CHECK, cookie_stored, cookie_event and cookie_event["data"])
 

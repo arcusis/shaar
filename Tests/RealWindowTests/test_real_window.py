@@ -565,6 +565,17 @@ class ScenarioHelperTests(unittest.TestCase):
         self.assertEqual(len(found["microphone"]), 1)
         self.assertEqual(len(found["all"]), 2)
 
+    def test_the_sign_in_before_the_upgrade_clicks_in_the_page(self):
+        """The tab in the sidebar has the name of the button."""
+        for value, stored in ((upgrade_retention.COOKIE_VALUE, True), (None, False)):
+            case = mock.Mock()
+            case.site.wait.return_value = {"data": {"cookie": value}}
+            case.check.side_effect = lambda _name, passed, *_: passed
+            with self.subTest(value=value), mock.patch("time.sleep"):
+                self.assertEqual(upgrade_retention.sign_in_to_old_version(case), stored)
+            self.assertEqual([call.args[1] for call in case.browser.click_page.call_args_list],
+                             ["username", "password", "submit"])
+
     def test_upgrade_retention_login_handler_redirects_without_error(self):
         class NoRedirect(HTTPRedirectHandler):
             def redirect_request(self, req, fp, code, msg, headers, newurl):

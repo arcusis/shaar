@@ -55,6 +55,11 @@ const components = legalTable(
       `Tracker domain list used for private-window protection. Attribution: The EasyList authors (<a href="${sourceBlob}/Resources/Privacy/tracker-domains.json">data and revision</a>)`,
     ],
     [
+      `Arcusis Sans, based on <a href="https://github.com/googlefonts/rubik">Rubik</a>`,
+      "SIL Open Font License 1.1",
+      `Font of the launch animation (<a href="${sourceBlob}/Resources/Fonts/OFL.txt">license text</a>)`,
+    ],
+    [
       `<a href="https://github.com/electron/electron">Electron</a> Mac App Store patches`,
       "MIT",
       `Adapted parts of the engine build for the Mac App Store edition (<a href="${sourceBlob}/ThirdParty/ChromiumEngine/notices/README.md">notice</a>)`,

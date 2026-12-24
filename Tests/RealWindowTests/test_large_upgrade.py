@@ -665,7 +665,7 @@ class ScenarioTests(unittest.TestCase):
         line = "Command-T: the typed address is not lost"
         for name, action in large_upgrade.CASES.items():  # The same for the new app and for the build to compare.
             self.case.evidence.checks.clear()
-            before = name.endswith(("0.3.4 makes it", "0.3.4 shows it"))
+            before = name.endswith(("the old version makes it", "the old version shows it"))
             step = large_upgrade.noting_lost_addresses(self.lose_an_address) if before else self.lose_an_address
             with self.subTest(name=name):
                 self.assertEqual(action.__name__ == "noted", before)
@@ -676,14 +676,15 @@ class ScenarioTests(unittest.TestCase):
 
     def test_only_what_0_3_4_does_before_the_update_may_be_typed_twice(self):
         noted = [name for name, action in large_upgrade.CASES.items() if action.__name__ == "noted"]
-        self.assertEqual(noted, [f"{large_upgrade.CASE}, 0.3.4 makes it", f"{large_upgrade.CASE}, 0.3.4 shows it"])
+        self.assertEqual(noted, [f"{large_upgrade.CASE}, the old version makes it",
+                                 f"{large_upgrade.CASE}, the old version shows it"])
 
     def test_the_large_session_comes_after_the_last_step_by_hand(self):
         order = mock.Mock()
         names = ("open_account", "sign_in", "open_page", "bookmark_page", "add_extension", "finish",
                  "write_large_session")
         self.browser.element.return_value = {"label": "Work, Profile: Work"}
-        self.replace(first_spaces=lambda update: (["Personal", "Work"], MADE), grant_on_v034=mock.Mock(),
+        self.replace(first_spaces=lambda update: (["Personal", "Work"], MADE), grant_in_old_version=mock.Mock(),
                      stop=mock.Mock(), is_user=lambda *_: True, **{name: getattr(order, name) for name in names})
         with mock.patch.object(self.case, "open"):
             large_upgrade.make_data(self.case, self.update)

@@ -140,6 +140,8 @@ def folders(case: Case) -> None:
         case.look("held")
 
     shown = rows(case)
+    if held not in shown:  # The shortcut for a Favorite has taken it out of the list.
+        raise BrowserError(f"{held} is not in the list any more, so it cannot be dragged")
     case.desktop.drag_on(center(shown[held]), center(shown[target]), hold_over_the_other)
     time.sleep(0.5)
     name_it(case, "Beta")

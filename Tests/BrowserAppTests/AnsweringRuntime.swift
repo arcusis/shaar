@@ -28,6 +28,7 @@ final class AnsweringRuntime: ARCShaarRuntime {
   }
 
   override var keepsHistoryForChosenTime: Bool { true }
+  override var clearsRecentHistory: Bool { true }
 
   @objc(submitProfileID:operation:payload:completion:)
   private func answer(

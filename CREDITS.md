@@ -24,6 +24,7 @@ Shaar is an independent project. It is not affiliated with, sponsored, or endors
 - [Chromium](https://www.chromium.org/): browser engine and bundled dependencies; see the framework's `chrome://credits`.
 - [Bitwarden](https://bitwarden.com/): extension compatibility.
 - [Public Suffix List](https://publicsuffix.org/): public domain-boundary data used for registrable-domain decisions.
+- Arcusis Sans, based on [Rubik](https://github.com/googlefonts/rubik) by The Rubik Project Authors: SIL Open Font License 1.1 font of the launch animation and the website; the license is in `Resources/Fonts/OFL.txt`.
 - [Sparkle](https://sparkle-project.org/): software update framework.
 - [React Developer Tools](https://github.com/facebook/react/tree/main/packages/react-devtools-extensions), [Vue DevTools](https://github.com/vuejs/devtools), and [Angular DevTools](https://github.com/angular/angular/tree/main/devtools): MIT-licensed built-in extensions for local development pages; versions and licenses are in `THIRD_PARTY_NOTICES.md`.
 - [Playwright](https://playwright.dev/): Apache-2.0 test-only browser automation for Inspector renderer contracts; not bundled in the app.

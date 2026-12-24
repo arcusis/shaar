@@ -67,7 +67,7 @@ export const releaseNotes = {
     {
       heading: "Extensions & accounts",
       items: [
-        "Global Extensions share one install, pin order and sign-in across every profile.",
+        "An extension that you use in all profiles has one place in the toolbar and one sign-in.",
         "Docked right-hand extension drawer stays open while you switch apps.",
         passkeyNotice,
         "Google, Microsoft (personal & Business / Entra ID), and Apple account onboarding.",

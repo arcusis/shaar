@@ -112,6 +112,59 @@ import Testing
     #expect(!file.html.contains("<script"))
   }
 
+  @Test func favoritesAndPinnedTabsFollowInFoldersOfTheirOwn() throws {
+    let (profile, stranger) = (UUID(), UUID())
+    func pin(
+      _ title: String, _ address: String, in folder: UUID? = nil, named name: String? = nil
+    ) -> BrowserTab {
+      BrowserTab(
+        url: URL(string: address)!, title: title, isPinned: true, folderID: folder, givenName: name)
+    }
+    let contracts = BrowserFolder(name: "Contracts", isCollapsed: true)
+    let clients = BrowserSpace(
+      profileID: profile, name: "Clients", symbol: "folder", tint: .lavender,
+      tabs: [
+        pin("Title of the page", "https://drive.example/", named: "Drive"),
+        pin("Signing", "https://sign.example/", in: contracts.id),
+        pin("Notes", "file:///tmp/notes.txt"),
+        BrowserTab(url: URL(string: "https://open.example/")!, title: "Only open"),
+      ], folders: [contracts])
+    let empty = BrowserSpace(profileID: profile, name: "No pins", symbol: "folder", tint: .lavender)
+    let foreign = BrowserSpace(
+      profileID: stranger, name: "Foreign", symbol: "folder", tint: .lavender,
+      tabs: [pin("Foreign tab", "https://foreign.example/")])
+    let mail = URL(string: "https://mail.example/")!
+    let catalog = WorkspaceCatalog(
+      profiles: [], spaces: [clients, empty, foreign],
+      favorites: [
+        BrowserFavorite(profileID: profile, originalURL: mail, title: "Mail"),
+        BrowserFavorite(profileID: stranger, originalURL: mail, title: "Foreign mail"),
+      ])
+    let bookmarks: [Node] = [.page("Saved", "https://saved.example/")]
+
+    let file = try BookmarkFile(
+      tree(bar: [], other: bookmarks), sidebar: catalog.bookmarkFileEntries(for: profile))
+
+    let expected = try tree(
+      bar: [],
+      other: bookmarks + [
+        .folder("Favorites", [.page("Mail", "https://mail.example/")]),
+        .folder(
+          "Pinned tabs",
+          [
+            .folder(
+              "Clients",
+              [
+                .page("Drive", "https://drive.example/"),
+                .folder("Contracts", [.page("Signing", "https://sign.example/")]),
+              ])
+          ]),
+      ])
+    #expect(try outline(importAgain(file)) == outline(expected))
+    #expect(file.leftOutCount == 1 && !file.isEmpty)
+    #expect(catalog.bookmarkFileEntries(for: UUID()).isEmpty)
+  }
+
   @Test func aProfileWithoutBookmarksIsEmpty() throws {
     #expect(try BookmarkFile(tree(bar: [], other: [])).isEmpty)
     #expect(try !BookmarkFile(tree(bar: [.folder("Only a folder", [])], other: [])).isEmpty)

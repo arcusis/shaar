@@ -267,6 +267,22 @@
         }
       }
     },
+    "Pinned tabs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned tabs"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לשוניות נעוצות"
+          }
+        }
+      }
+    },
     "Favorites": {
       "localizations": {
         "he": {

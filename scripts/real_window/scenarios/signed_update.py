@@ -1,0 +1,112 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The update from 0.3.4 to the signed files of the next release, before anybody else can get them.
+
+0.3.4 reads the real appcast of the draft from a loopback address. Only the address of the archive in it is another
+one. The archive and its signature are the real ones, and 0.3.4 judges them with its own key. An archive with one
+changed byte is the control. Then the new build installs an update by itself, as in the scenario update.
+
+The published feed and the public download can only be tested after the release.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+import filecmp
+from functools import partial
+import os
+from pathlib import Path
+import sys
+import tempfile
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from browser import Browser, BrowserError
+from evidence import Evidence
+from install_build import install
+from release_feed import AppcastItem, load_config, parse_appcast
+from scenarios import update
+from scenarios.session import Steps, press
+from scenarios.update import (NEW_ARCHIVE, RELAUNCH, Feed, accept_update, accept_with_unsaved_page, check_new_app,
+                              download, read_info, refuse_changed_archive, replaced_app, run_case, wait_for_new_app)
+from scenarios.upgrade_retention import keychain_prompts
+
+
+FOLDER = "SIGNED_RELEASE"  # The variable that names the folder with the files of the draft.
+CASE = "update 0.3.4 to the signed release"
+
+
+def feed_with(directory: Path, archive: Path, appcast: str) -> Feed:
+    """Offers the archive with the appcast of the release. The address of the archive is all that changes in it."""
+    item = parse_appcast(appcast)
+    if not item.signature or appcast.count(item.url) != 1:
+        raise BrowserError("The appcast has no signature, or not exactly one address of the archive")
+    feed = Feed(directory, archive, item.signature)
+    local = f"{feed.url.rpartition('/')[0]}/{archive.name}"
+    (directory / "appcast.xml").write_text(appcast.replace(item.url, local), encoding="utf-8")
+    return feed
+
+
+def change_one_byte(source: Path, target: Path) -> None:
+    data = bytearray(source.read_bytes())
+    data[len(data) // 2] ^= 1
+    target.write_bytes(data)
+
+
+def same_program(browser: Browser) -> bool:
+    """Whether the updated app is the one in the disk image, which waits beside it."""
+    program = Path("Contents/MacOS") / browser.info["CFBundleExecutable"]
+    return filecmp.cmp(browser.app / program, browser.app.with_name("Shaar build under test") / program, shallow=False)
+
+
+def update_with_a_page(item: AppcastItem, steps: Steps) -> None:
+    browser = steps.browser
+    browser.open("/titled.html?name=kept", "kept")
+    accept_update(steps)
+    old = browser.running()
+    press(browser, RELAUNCH, "AXButton")
+    check_new_app(steps, old, wait_for_new_app(browser, old), "Page kept")
+    number = read_info(browser)["CFBundleVersion"]
+    steps.check("the app has the build number of the release", number == str(item.build_version), number)
+    steps.check("the update brings the same program as the disk image", same_program(browser))
+    asked = keychain_prompts(steps)
+    steps.check("macOS asks nothing about the Keychain after the update", not asked, asked)
+
+
+def update_0_3_4(browser: Browser, evidence: Evidence, directory: Path, release: Path) -> None:
+    config = load_config()
+    archive, appcast = release / config.zip_name, (release / config.appcast_name).read_text(encoding="utf-8")
+    item, old = parse_appcast(appcast), download(NEW_ARCHIVE, directory)
+    places = [directory / name for name in ("signed", "changed")]
+    for place in places:
+        place.mkdir()
+    good, changed = (place / archive.name for place in places)
+    good.write_bytes(archive.read_bytes())
+    change_one_byte(archive, changed)
+    offered, refused = feed_with(places[0], good, appcast), feed_with(places[1], changed, appcast)
+    cases: tuple[tuple[str, Callable[[Steps], None], Feed], ...] = (
+        (CASE, partial(update_with_a_page, item), offered),
+        (f"{CASE} with an unsaved page", accept_with_unsaved_page, offered),
+        (f"{CASE} with one changed byte", refuse_changed_archive, refused))
+    # The shared steps look for this version in the update window and in About.
+    with mock.patch.object(update, "NEW", item.bundle_version):
+        for name, action, feed in cases:
+            with replaced_app(browser):
+                install(old, browser.app.parent)
+                run_case(browser, evidence, name, action, feed)
+
+
+def run(browser: Browser, evidence: Evidence) -> None:
+    if not (release := os.environ.get(FOLDER)):
+        evidence.not_tested(CASE, "the update installs", "this run has no signed files of a release")
+        return
+    try:
+        with tempfile.TemporaryDirectory() as name:
+            update_0_3_4(browser, evidence, Path(name), Path(release))
+        browser.info = read_info(browser)
+        with tempfile.TemporaryDirectory() as name:
+            update.update_installed_build(browser, evidence, Path(name))
+    finally:
+        update.clear_feed(browser)

@@ -61,6 +61,7 @@ export function Footer(): string {
       "Learn",
       [
         ["/handbook/", "Handbook"],
+        ["/arc-alternative/", "Coming from Arc"],
         ["/verification/", "Security"],
       ],
     ],

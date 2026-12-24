@@ -6,6 +6,7 @@ import AppKit
 import BrowserCore
 import ChromiumBridge
 import SwiftUI
+import os
 
 @MainActor
 final class NativeBrowserMenu: NSMenu {
@@ -165,8 +166,7 @@ final class NativeBrowserHost:
   private var applicationDelegateInstalled = false
   private weak var installedApplication: NSApplication?
   private weak var previousApplicationDelegate: (any NSApplicationDelegate)?
-  private var reopenHandlerInstalled = false
-  private var fileOpenHandlerInstalled = false
+  private var handledEvents: [AEEventID] = []
   private var started = false
   private var startupFailed = false
   private(set) var restartRequested = false
@@ -179,6 +179,8 @@ final class NativeBrowserHost:
   private var previousHelpMenu: NSMenu?
   private var engineRequestedWindows: Set<String> = []
   private var authoredPopupWindows: Set<String> = []
+  var quitQuestion = QuitQuestion()
+  var terminate: () -> Void = { NSApp.terminate(nil) }
   /// Set only by the production entry point; probes and tests never check for updates.
   #if !SHAAR_APPSTORE
     var updater: AppUpdater?
@@ -1106,15 +1108,24 @@ final class NativeBrowserHost:
   }
 
   private func quit() {
-    if UserDefaults.standard.bool(forKey: "settingsWarnBeforeQuit") && presentation == .visible {
-      let alert = NSAlert()
-      alert.messageText = ShellL10n.format("Quit %@?", arguments: [.string(ProductIdentity.name)])
-      alert.informativeText = ShellL10n.string("Your windows and tabs will be saved.")
-      alert.addButton(withTitle: ShellL10n.string("Quit"))
-      alert.addButton(withTitle: ShellL10n.string("Cancel"))
-      guard alert.runModal() == .alertFirstButtonReturn else { return }
+    askBeforeQuitting(always: UserDefaults.standard.bool(forKey: "settingsWarnBeforeQuit")) {
+      [events] in events.quit()
     }
-    events.quit()
+  }
+
+  private func askBeforeQuitting(always: Bool, _ quit: @escaping () -> Void) {
+    guard presentation == .visible, !events.runtime.isQuitting else { return quit() }
+    quitQuestion.whenUserAgrees(always: always, count: countDownloads, quit: quit)
+  }
+
+  private func countDownloads(_ answer: @escaping (Int) -> Void) {
+    let engines = contexts.values.map(\.engine) + miniWindows.values.map(\.engine)
+    let profiles = workspace.workspace.catalog.profiles.map(\.id)
+    let ordinary =
+      events.runningDownloads.count(in: profiles)
+      + engines.reduce(0) { $0 + $1.webKitTabs.downloads.runningCount }
+    guard let privateHost else { return answer(ordinary) }
+    privateHost.countDownloads { answer(ordinary + $0) }
   }
 
   func restartForLanguageChange() -> String? {
@@ -1416,16 +1427,11 @@ final class NativeBrowserHost:
       previousApplicationDelegate = nil
       applicationDelegateInstalled = false
     }
-    if fileOpenHandlerInstalled {
+    for event in handledEvents {
       NSAppleEventManager.shared().removeEventHandler(
-        forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEOpenDocuments))
-      fileOpenHandlerInstalled = false
+        forEventClass: AEEventClass(kCoreEventClass), andEventID: event)
     }
-    if reopenHandlerInstalled {
-      NSAppleEventManager.shared().removeEventHandler(
-        forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEReopenApplication))
-      reopenHandlerInstalled = false
-    }
+    handledEvents = []
     events.onQuitRequested = nil
     events.onQuitCancelled = nil
     if let shortcutMonitor { NSEvent.removeMonitor(shortcutMonitor) }
@@ -1586,12 +1592,32 @@ final class NativeBrowserHost:
     applicationDelegateInstalled = true
   }
 
+  private func handle(_ event: AEEventID, with action: Selector) {
+    NSAppleEventManager.shared().setEventHandler(
+      self, andSelector: action, forEventClass: AEEventClass(kCoreEventClass), andEventID: event)
+    handledEvents.append(event)
+  }
+
   /// Install after Chromium starts so Dock reopen cannot create an unmanaged blank window.
   func installReopenHandler() {
-    NSAppleEventManager.shared().setEventHandler(
-      self, andSelector: #selector(handleReopen(_:reply:)),
-      forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEReopenApplication))
-    reopenHandlerInstalled = true
+    handle(AEEventID(kAEReopenApplication), with: #selector(handleReopen(_:reply:)))
+  }
+
+  /// Quit in the Dock's menu and in other apps. AppKit's own handler goes to the engine at once, and
+  /// AppKit installs it just before this call, so the engine's earlier `onReady` is too soon.
+  func applicationWillFinishLaunching(_ notification: Notification) {
+    handle(AEEventID(kAEQuitApplication), with: #selector(handleQuit(_:reply:)))
+  }
+
+  @objc func handleQuit(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+    // macOS gives a reason when it logs out, restarts or shuts down, and a question would hold it
+    // up. Before an update the user has agreed already.
+    let isDecided =
+      updateRelaunchPending
+      || event.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) != nil
+    guard isDecided else { return askBeforeQuitting(always: false, terminate) }
+    quitQuestion.withdraw()
+    terminate()
   }
 
   @objc func handleReopen(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
@@ -2684,6 +2710,21 @@ final class NativeBrowserHost:
     try ARCShaarRuntime(frameworkURL: frameworkURL)
   }
 
+  /// Before the first profile opens, so that each one hears the time when it does.
+  private static func keepHistoryAsChosen(
+    runtime: ARCChromiumRuntime, preferences: BrowserPreferencesStore,
+    workspace: BrowserWorkspaceStore
+  ) {
+    Task {
+      do {
+        try await HistoryKeepTime.apply(from: preferences, runtime: runtime, workspace: workspace)
+      } catch {
+        Logger(subsystem: "com.arcusis.browser", category: "history").error(
+          "Old history could not be deleted: \(error.localizedDescription, privacy: .private)")
+      }
+    }
+  }
+
   static func run(frameworkURL: URL) -> LaunchResult {
     BrowserLanguage.applyToCurrentProcess()
     let launchLanguage = BrowserLanguage.currentLaunchLanguage
@@ -2717,10 +2758,8 @@ final class NativeBrowserHost:
       NSAppleEventManager.shared().setEventHandler(
         host, andSelector: #selector(handleURL(_:reply:)),
         forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
-      NSAppleEventManager.shared().setEventHandler(
-        host, andSelector: #selector(handleOpenDocuments(_:reply:)),
-        forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEOpenDocuments))
-      host.fileOpenHandlerInstalled = true
+      host.handle(
+        AEEventID(kAEOpenDocuments), with: #selector(handleOpenDocuments(_:reply:)))
       runtime.onReady = { [weak host] in
         BrowserSettingsAppearance.apply(
           UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
@@ -2730,6 +2769,7 @@ final class NativeBrowserHost:
         #endif
         do {
           host?.installApplicationDelegate()
+          keepHistoryAsChosen(runtime: runtime, preferences: preferences, workspace: workspace)
           try host?.restore()
           host?.installReopenHandler()
         } catch {

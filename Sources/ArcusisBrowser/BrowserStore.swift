@@ -52,6 +52,8 @@ final class BrowserStore {
     }
   }
   private(set) var isPrivate = false
+  /// A private window ends with all its pages, so it has no pinned tabs and no Favorites.
+  var keepsPages: Bool { !isPrivate }
   var permissionFrames: [UUID: String] = [:]
   /// Tabs Chromium has discarded. Frozen tabs still hold memory, so they are not listed here.
   /// Not saved with the session.
@@ -468,7 +470,8 @@ final class BrowserStore {
         ?? session.selectedPage?.tab.url
     else { return }
     commandEditsCurrentURL = true
-    commandQuery = url.absoluteString
+    // The start page of a private window has an address only for the engine.
+    commandQuery = showsStartPage ? "" : url.absoluteString
   }
 
   func dismissCommand() {
@@ -977,7 +980,7 @@ final class BrowserStore {
 
   /// Also while the panel is open: the menu of a tab closes it first.
   func canAddTabToFavorites(_ tabID: UUID, in spaceID: UUID) -> Bool {
-    guard sheet == nil, session.selectedSpaceID == spaceID,
+    guard keepsPages, sheet == nil, session.selectedSpaceID == spaceID,
       let tab = session.selectedSpace.tabs.first(where: { $0.id == tabID })
     else { return false }
     return NavigationInput.isWebURL(tab.url)
@@ -985,9 +988,8 @@ final class BrowserStore {
 
   /// Whether the page could become a Favorite, ignoring the open launcher.
   var currentPageAllowsFavorite: Bool {
-    guard sheet == nil, let page = session.selectedPage, case .tab(let tab) = page else {
-      return false
-    }
+    guard keepsPages, sheet == nil, let page = session.selectedPage, case .tab(let tab) = page
+    else { return false }
     return NavigationInput.isWebURL(tab.url)
   }
 
@@ -1429,6 +1431,7 @@ final class BrowserStore {
   }
 
   func togglePin(_ id: UUID) {
+    guard keepsPages else { return }
     let icon = favicon(forPage: id)
     session.togglePin(id)
     save()
@@ -1457,7 +1460,7 @@ final class BrowserStore {
     _ id: UUID, from source: UUID, to destination: UUID, before target: UUID? = nil,
     pinned: Bool? = nil, folderID: UUID? = nil
   ) -> Bool {
-    guard sheet == nil else { return false }
+    guard sheet == nil, keepsPages || pinned != true else { return false }
     if let origin = session.spaces.first(where: { $0.id == source }),
       let targetSpace = session.spaces.first(where: { $0.id == destination }),
       origin.profileID != targetSpace.profileID
@@ -1505,7 +1508,7 @@ final class BrowserStore {
     _ item: SidebarTransfer, into space: UUID, before targetTab: UUID? = nil,
     pinned: Bool? = nil, beforeSpace: UUID? = nil, folderID: UUID? = nil, beforeFolder: UUID? = nil
   ) -> Bool {
-    guard sheet == nil, !commandIsOpen,
+    guard sheet == nil, !commandIsOpen, keepsPages || pinned != true,
       session.spaces.contains(where: { $0.id == space })
     else { return false }
     switch item {
@@ -1602,7 +1605,7 @@ final class BrowserStore {
 
   @discardableResult
   func acceptFavoritesDrop(_ item: SidebarTransfer, before target: UUID? = nil) -> Bool {
-    guard sheet == nil, !commandIsOpen else { return false }
+    guard keepsPages, sheet == nil, !commandIsOpen else { return false }
     let profile = session.selectedSpace.profileID
     guard target == nil || profileFavorites.contains(where: { $0.id == target }) else {
       return false
@@ -1645,17 +1648,29 @@ final class BrowserStore {
     return true
   }
 
+  /// Where a new folder goes when nothing else says so.
+  var newFolderSection: SidebarSection { keepsPages ? .pinned : .today }
+
+  /// Whether another tab that is held over this one makes a folder of both.
+  func makesFolder(from tab: BrowserTab) -> Bool { tab.isPinned || !keepsPages }
+
+  /// Whether a tab of a folder stands further in than the folder.
+  func indentsTab(_ tab: BrowserTab) -> Bool { tab.isPinned || !keepsPages }
+
   @discardableResult
   func createFolderFromDrop(_ item: SidebarTransfer, onto target: UUID, name: String) -> UUID? {
     guard sheet == nil, !commandIsOpen,
       case .tab(let token, let source, let tab) = item, token == dragSessionID,
       source == session.selectedSpaceID, tab != target,
-      let first = session.selectedSpace.tabs.first(where: { $0.id == target }), first.isPinned,
+      let first = session.selectedSpace.tabs.first(where: { $0.id == target }),
+      makesFolder(from: first),
       session.selectedSpace.tabs.contains(where: { $0.id == tab }),
       !session.selectedSpace.splits.contains(where: { $0.tabIDs.contains(target) })
     else { return nil }
     var draft = session
-    guard let folder = draft.addFolder(name: name, in: source, parentID: first.folderID),
+    guard
+      let folder = draft.addFolder(
+        name: name, in: source, section: newFolderSection, parentID: first.folderID),
       draft.moveTab(target, from: source, to: source, folderID: folder),
       draft.moveTab(tab, from: source, to: source, folderID: folder)
     else { return nil }
@@ -1680,18 +1695,11 @@ final class BrowserStore {
   }
 
   @discardableResult
-  func createFolder(name: String, in space: UUID, parentID: UUID? = nil) -> UUID? {
-    guard mayEditFolders(in: space),
-      let id = session.addFolder(name: name, in: space, parentID: parentID)
-    else { return nil }
-    save()
-    return id
-  }
-
-  func createFolder(name: String, in space: UUID, section: SidebarSection, parentID: UUID? = nil)
-    -> UUID?
-  {
-    guard mayEditFolders(in: space),
+  func createFolder(
+    name: String, in space: UUID, section: SidebarSection? = nil, parentID: UUID? = nil
+  ) -> UUID? {
+    let section = section ?? newFolderSection
+    guard keepsPages || !section.isPinned, mayEditFolders(in: space),
       let id = session.addFolder(name: name, in: space, section: section, parentID: parentID)
     else { return nil }
     save()
@@ -1726,7 +1734,7 @@ final class BrowserStore {
     _ id: UUID, from source: UUID, to destination: UUID, parentID: UUID? = nil,
     before target: UUID? = nil, pinned: Bool? = nil
   ) -> Bool {
-    guard sheet == nil else { return false }
+    guard sheet == nil, keepsPages || pinned != true else { return false }
     sidebarNotice = nil
     if let origin = session.spaces.first(where: { $0.id == source }),
       let targetSpace = session.spaces.first(where: { $0.id == destination })

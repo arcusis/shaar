@@ -7,12 +7,14 @@ import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { HomePage } from "../src/components/home";
+import { HomePage, homePage } from "../src/components/home";
 import { DocumentPage } from "../src/components/layout";
 import { siteOrigin } from "../src/content";
 import { notFoundPage, Pages } from "../src/pages";
 import { sitemapXML } from "../src/sitemap";
 import { prepareFonts } from "./fonts";
+import { indexNowKey } from "./indexnow";
+import { readPageDates } from "./page-dates";
 import { websiteScreenAssets } from "./screen-assets";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -45,7 +47,12 @@ await copyFile(
   resolve(repositoryRoot, ".github/assets/shaar-icon.png"),
   resolve(output, "assets/shaar-icon.png"),
 );
-for (const file of ["shaar.webp", "shaar-small.webp", "arcusis-logo-green.svg"]) {
+for (const file of [
+  "shaar.webp",
+  "shaar-small.webp",
+  "shaar-social.jpg",
+  "arcusis-logo-green.svg",
+]) {
   await copyFile(resolve(root, "art", file), resolve(output, "assets", file));
 }
 await mkdir(resolve(output, "assets/screens"), { recursive: true });
@@ -106,5 +113,10 @@ await writeAsset(
 `,
 );
 await writeAsset("robots.txt", `User-agent: *\nAllow: /\nSitemap: ${siteOrigin}/sitemap.xml\n`);
-await writeAsset("sitemap.xml", sitemapXML(pages));
+const pageDates = readPageDates();
+await writeAsset(
+  "sitemap.xml",
+  sitemapXML([homePage(), ...pages], (path) => pageDates[path].changed),
+);
+await writeAsset(`${indexNowKey}.txt`, indexNowKey);
 console.log(`Built ${pages.length + 2} pages into website/dist/ (including 404).`);

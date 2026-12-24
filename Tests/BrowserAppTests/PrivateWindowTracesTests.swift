@@ -70,11 +70,11 @@
         let address = URL(string: "https://\(site)/later")!
         store.nativeTabChanged(tab, url: address, title: "Title at \(site)")
       }
-      store.togglePin(tabs[0])
+      if store.keepsPages { store.togglePin(tabs[0]) }
       let space = store.session.selectedSpaceID
       let folder = store.createFolder(name: "Folder of \(site)", in: space)
       #expect(store.moveTab(tabs[1], from: space, to: space, folderID: try #require(folder)))
-      #expect(store.addCurrentPageAsFavorite())
+      #expect(store.addCurrentPageAsFavorite() == store.keepsPages)
       for tab in tabs[2..<4] {
         store.rememberFavicon(
           NSImage(size: NSSize(width: 16, height: 16)), forTab: tab, host: site)

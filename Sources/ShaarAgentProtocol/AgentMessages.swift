@@ -10,6 +10,8 @@ public enum AgentMethod: String, Codable, CaseIterable, Sendable {
   case windowList, windowOpen, windowFocus, windowClose
   case tabList, tabOpen, tabSelect, tabMove, tabClose
   case folderCreate, folderRename, folderDelete
+  case favoriteAdd, favoriteRemove, favoriteMove
+  case spaceCreate, spaceChange, spaceDelete
   case goto, back, forward, reload
   case snapshot, text, screenshot, wait
   case click, hover, fill, type, press, choose, scroll, drag, upload

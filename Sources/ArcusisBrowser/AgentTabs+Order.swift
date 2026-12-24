@@ -181,8 +181,11 @@
     }
 
     /// Spaces and folders are the same in every window, so any window without a question does.
-    private func organize(_ change: (inout BrowserSession) -> Bool) throws {
-      let windows = try [frontWindow()].compactMap(\.self) + openWindows()
+    func organize(
+      in window: NativeBrowserContext? = nil, _ change: (inout BrowserSession) -> Bool
+    ) throws {
+      if let window { try checkShowsNoQuestion(window) }
+      let windows = try [window, frontWindow()].compactMap(\.self) + openWindows()
       guard let window = windows.first(where: { $0.store.sheet == nil }) else {
         throw AgentError(
           .unsupported, "No window can be changed now. Each shows a question, or none is open.")

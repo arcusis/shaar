@@ -14,17 +14,31 @@
       return .array(
         catalog.profiles.map { profile in
           let spaces = catalog.spaces.filter { $0.profileID == profile.id }
-          return [
+          let favorites = catalog.favorites.filter { $0.profileID == profile.id }
+          var facts: [String: JSONValue] = [
             "id": .string(profile.id.uuidString), "name": .string(profile.name),
             "spaces": .array(spaces.map(describe)),
           ]
+          if !favorites.isEmpty { facts["favorites"] = .array(favorites.map(describe)) }
+          return .object(facts)
         })
     }
 
-    private func describe(_ space: BrowserSpace) -> JSONValue {
+    func describe(_ favorite: BrowserFavorite) -> JSONValue {
+      [
+        "id": .string(favorite.id.uuidString), "title": .string(favorite.title),
+        "url": .string(favorite.originalURL.absoluteString),
+      ]
+    }
+
+    func describe(_ space: BrowserSpace) -> JSONValue {
       var facts: [String: JSONValue] = [
         "id": .string(space.id.uuidString), "name": .string(space.name),
+        "color": .string(space.customRGB?.hex ?? space.tint.rawValue),
+        "symbol": .string(space.symbol),
       ]
+      let spaces = (try? openBrowser())?.workspace.workspace.catalog.spaces
+      facts["index"] = spaces?.firstIndex { $0.id == space.id }.map { .int(Int64($0)) }
       if !space.folders.isEmpty { facts["folders"] = .array(space.folders.map(describe)) }
       return .object(facts)
     }

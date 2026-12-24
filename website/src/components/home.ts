@@ -25,7 +25,7 @@ function Hero(): string {
       <p class="hero-lede">Shaar is a free, open-source Mac browser built on Chromium. Group tabs in Spaces and keep accounts separate with profiles.</p>
       <div class="hero-actions">
         ${DownloadButton()}
-        <a class="hero-secondary-link" href="#preview">View demo <span aria-hidden="true">↓</span></a>
+        <a class="hero-secondary-link" href="#preview">View demo<span aria-hidden="true">↓</span></a>
       </div>
       <p class="hero-meta">Apple silicon · macOS 26 or later <span>·</span> <a href="/changelog/">v${release.version} beta available</a></p>
       <p class="appstore-soon"><span class="appstore-soon-dot" aria-hidden="true"></span>${appStore.label}</p>
@@ -41,7 +41,7 @@ function Preview(): string {
     <div class="preview-copy">
       <h2 id="preview-title">Switch Spaces.</h2>
       <p><span class="preview-instruction">Choose a Space below the tabs. </span>Work and Freight share sign-ins through one profile. Hasbara uses a separate profile.</p>
-      <a class="text-link" href="/handbook/#spaces-and-profiles">Spaces in the Handbook <span aria-hidden="true">→</span></a>
+      <a class="text-link" href="/handbook/#spaces-and-profiles">Spaces in the Handbook<span aria-hidden="true">→</span></a>
     </div>
     ${ShaarDemo()}
   </section>`;

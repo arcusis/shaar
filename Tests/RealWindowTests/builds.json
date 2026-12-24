@@ -92,6 +92,8 @@
       "session offer after closed tabs / no restore offer when only recently closed tabs are missing": "#3990",
       "session offer after a closed window / the offer counts only unrestored tabs": "#3990",
       "extension install / the sheet shows its warning in full": "#3991",
+      "pinned extension / the icon is there after a relaunch, before the list was opened": "#4344",
+      "pinned extension / the icon stands between the site controls and the Extensions button": "#4344",
       "extension in a private window / Settings shows that extensions are disabled in private windows instead of a toggle": "#4001",
       "update 0.3.3 to 0.3.4 / the automatic update notice is visible": "#3989",
       "update the installed build / the automatic update notice is visible": "#3989",

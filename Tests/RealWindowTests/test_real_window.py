@@ -674,17 +674,17 @@ class ScenarioHelperTests(unittest.TestCase):
     def test_a_lost_screen_is_excused_only_for_an_ad_hoc_app(self):
         names = (upgrade_retention.SCREEN_LISTED, upgrade_retention.SCREEN_NOT_ASKED, upgrade_retention.SCREEN_LIVE)
         release = "Developer ID Application: Arcusis LTD (F9Z784RA6D)"
-        self.assertEqual(self.after_the_upgrade(None, v034=release, candidate="adhoc"),
+        self.assertEqual(self.after_the_upgrade(None, old=release, candidate="adhoc"),
                          dict.fromkeys(names, "not tested"))
         # Also when it could share: then the list of what is not tested would not hold for every run.
-        self.assertEqual(self.after_the_upgrade((None, {"state": "live"}), v034=release, candidate="adhoc"),
+        self.assertEqual(self.after_the_upgrade((None, {"state": "live"}), old=release, candidate="adhoc"),
                          dict.fromkeys(names, "not tested"))
         self.assertEqual((self.tried_to_share, self.only_opened), (False, ("Cancel",)))
-        self.assertEqual(self.after_the_upgrade((None, {"state": "live"}), v034=release, candidate=release),
+        self.assertEqual(self.after_the_upgrade((None, {"state": "live"}), old=release, candidate=release),
                          dict.fromkeys(names, "pass"))
         for candidate in (release, "Developer ID Application: Someone else", "unknown"):
             with self.subTest(candidate=candidate):
-                self.assertEqual(self.after_the_upgrade(None, v034=release, candidate=candidate),
+                self.assertEqual(self.after_the_upgrade(None, old=release, candidate=candidate),
                                  {upgrade_retention.SCREEN_LISTED: "fail"})
 
     def video_site(self, message):

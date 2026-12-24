@@ -25,6 +25,7 @@ import crash_reports
 import evidence
 import first_start
 import release_feed
+import releases
 from scenarios import public_update, signed_update, update
 import signed_release
 
@@ -215,8 +216,9 @@ class InstalledBuildTests(unittest.TestCase):
                     with self.assertRaises(BrowserError):
                         signed_update.signed_archive(release, directory)
                     continue
-                archive, found = signed_update.signed_archive(release, directory)
-                self.assertEqual((archive.parent, archive.read_bytes(), found), (directory, b"archive", signature))
+                found = signed_update.signed_archive(release, directory)
+                self.assertEqual((found.file.parent, found.file.read_bytes()), (directory, b"archive"))
+                self.assertEqual((found.signature, found.version), (signature, config.bundle_version))
                 self.assertEqual((release / config.appcast_name).read_text(encoding="utf-8"), appcast)
 
 

@@ -6,7 +6,7 @@
 
 Two kinds of update run here:
 
-- The release before the last finds the last one in the live appcast, as its users do.
+- 0.3.3 finds the last release in the public appcast, as its users do.
 - The installed build finds the last release again in a loopback appcast that gives it a higher
   build number. Only the feed address changes, through Sparkle's own preference. The archive, its
   signature and the app's checks are the real ones, so this shows the installed build's own
@@ -18,32 +18,28 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 import contextlib
+from dataclasses import replace
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import functools
 from pathlib import Path
 import plistlib
-import re
 import subprocess
 import tempfile
 import threading
 import time
-from urllib.request import urlopen
 
 from browser import TOOLTIP_LAYER, Browser, BrowserError
 from desktop import center, overlap, remove, require_hosted_runner, same_frame, wait_until
 from evidence import Evidence
 from install_build import install, require_digest
+from releases import RELEASES, SignedArchive, download, published, published_archive
 from scenarios.session import (Steps, choose_menu, close_settings, find, is_alive, kill, nodes, open_settings,
                                press, press_key, tabs, text_of)
 
 
-RELEASES = "https://github.com/arcusis/shaar/releases"
-OLD, NEW = "0.3.3", "0.3.4"
-OLD_IMAGE = (f"{RELEASES}/download/v{OLD}/Shaar_{OLD}_aarch64.dmg",
-             "22762d04ee2549bde77ba66e53b803715c532e269800cb79507f6b409a693756")
-NEW_ARCHIVE = (f"{RELEASES}/download/v{NEW}/Shaar-{NEW}-macos.zip",
-               "9e12293f992adf52e5f401778e8b36179f771feaab453ef94028cb6976ed46c0")
-LIVE_APPCAST = f"{RELEASES}/latest/download/appcast.xml"
+OLD = "0.3.3"  # The last release that stays open after Install and Relaunch (#3917).
+OLD_IMAGE = f"{RELEASES}/download/v{OLD}/Shaar_{OLD}_aarch64.dmg"
+OLD_DIGEST = "22762d04ee2549bde77ba66e53b803715c532e269800cb79507f6b409a693756"
 INSTALL, RELAUNCH = "Install Update", "Install and Relaunch"
 LATER = "SPUUserUpdateChoiceDismiss"  # The button Remind Me Later.
 NOTICE = "the automatic update notice is visible"
@@ -52,14 +48,12 @@ DRAFT = "unsaved words"
 KEYCHAIN_SERVICES = ("Shaar Safe Storage", "Ardia Safe Storage", "Chromium Safe Storage")
 
 
-def download(source: tuple[str, str], directory: Path) -> Path:
-    url, digest = source
-    file = directory / url.rpartition("/")[2]
-    with urlopen(url, timeout=60) as response, file.open("wb") as output:
-        while block := response.read(1 << 20):
-            output.write(block)
-    require_digest(file, digest)
-    return file
+class UpdateSteps(Steps):
+    """The steps of an update to this version."""
+
+    def __init__(self, browser: Browser, evidence: Evidence, case: str, version: str):
+        super().__init__(browser, evidence, case)
+        self.version = version
 
 
 def read_info(browser: Browser) -> dict:
@@ -102,7 +96,7 @@ def replaced_app(browser: Browser) -> Iterator[None]:
 class Feed:
     """A loopback appcast that offers an archive as a newer build. `delay` holds each answer back."""
 
-    def __init__(self, directory: Path, archive: Path, signature: str):
+    def __init__(self, directory: Path, archive: SignedArchive):
         self.delay = 0.0
         self.answers: list[float] = []
         feed = self
@@ -122,10 +116,10 @@ class Feed:
         self.url = f"{origin}/appcast.xml"
         (directory / "appcast.xml").write_text(f"""<?xml version="1.0"?>
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><item>
-<title>{NEW}</title><sparkle:version>1000</sparkle:version>
-<sparkle:shortVersionString>{NEW}</sparkle:shortVersionString>
-<enclosure url="{origin}/{archive.name}" length="{archive.stat().st_size}" type="application/octet-stream"
- sparkle:edSignature="{signature}"/></item></channel></rss>""", encoding="utf-8")
+<title>{archive.version}</title><sparkle:version>1000</sparkle:version>
+<sparkle:shortVersionString>{archive.version}</sparkle:shortVersionString>
+<enclosure url="{origin}/{archive.file.name}" length="{archive.file.stat().st_size}" type="application/octet-stream"
+ sparkle:edSignature="{archive.signature}"/></item></channel></rss>""", encoding="utf-8")
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
 
@@ -181,11 +175,11 @@ def update_window_is_visible(browser: Browser) -> bool:
     return False
 
 
-def notice_comes(steps: Steps) -> bool:
+def notice_comes(steps: UpdateSteps) -> bool:
     return find(steps.browser, INSTALL, "AXButton", timeout=120) is not None
 
 
-def check_notice(steps: Steps) -> bool:
+def check_notice(steps: UpdateSteps) -> bool:
     """A notice behind the browser window tells nobody."""
     browser = steps.browser
     time.sleep(2)
@@ -194,7 +188,7 @@ def check_notice(steps: Steps) -> bool:
                        [{key: item[key] for key in ("title", "layer", "frame")} for item in browser.windows()])
 
 
-def automatic_notice(steps: Steps) -> None:
+def automatic_notice(steps: UpdateSteps) -> None:
     """The app looks for updates by itself."""
     if notice_comes(steps):
         check_notice(steps)
@@ -209,7 +203,7 @@ def address_field_opens(browser: Browser) -> bool:
     return opened and browser.close_address_field()
 
 
-def answer_notice(steps: Steps) -> None:
+def answer_notice(steps: UpdateSteps) -> None:
     """The installed build shows its notice right after the start, in front and with the keyboard. It is answered first.
 
     A hidden notice is recorded, then fetched from the Window menu.
@@ -227,7 +221,7 @@ def answer_notice(steps: Steps) -> None:
     steps.check("after the notice, Command-T opens the address field", address_field_opens(browser))
 
 
-def open_offer(steps: Steps) -> None:
+def open_offer(steps: UpdateSteps) -> None:
     """Asks for updates in the menu. A hidden answer is recorded, then fetched from the Window menu."""
     browser = steps.browser
     choose_menu(browser, browser.info["CFBundleName"], "Check for Updates\u2026")
@@ -236,15 +230,15 @@ def open_offer(steps: Steps) -> None:
     steps.shoot("offer")
     visible = update_window_is_visible(browser)
     steps.check("Check for Updates shows the new version in a visible window",
-                offered and visible and any(NEW in text for text in visible_text(browser)),
-                [text for text in visible_text(browser) if NEW in text][:2])
+                offered and visible and any(steps.version in text for text in visible_text(browser)),
+                [text for text in visible_text(browser) if steps.version in text][:2])
     if offered and not visible:
         choose_menu(browser, "Window", "Software Update")
         time.sleep(1)
         steps.shoot("offer-from-window-menu")
 
 
-def accept_update(steps: Steps) -> None:
+def accept_update(steps: UpdateSteps) -> None:
     """From the menu to the button that replaces the app. Does not click it."""
     browser = steps.browser
     open_offer(steps)
@@ -270,7 +264,7 @@ def wait_for_new_app(browser: Browser, old: int, timeout: float = RELAUNCH_SECON
     return seconds
 
 
-def check_new_app(steps: Steps, old: int, seconds: float | None, page: str | None) -> None:
+def check_new_app(steps: UpdateSteps, old: int, seconds: float | None, page: str | None) -> None:
     browser = steps.browser
     steps.shoot("after-relaunch")
     steps.check("a new process opens by itself", seconds is not None,
@@ -279,17 +273,17 @@ def check_new_app(steps: Steps, old: int, seconds: float | None, page: str | Non
         return
     window = browser.window()
     steps.check("the new app shows its window", window, window and window["frame"])
-    steps.check("the app on disk is the new version", browser.info["CFBundleShortVersionString"] == NEW,
+    steps.check("the app on disk is the new version", browser.info["CFBundleShortVersionString"] == steps.version,
                 browser.info["CFBundleShortVersionString"])
     if page:
         steps.check("the open tab comes back", any(row.startswith(page) for row in tabs(browser)), tabs(browser))
     open_settings(browser, "about")
     steps.shoot("about")
-    steps.check("About shows the new version", find(browser, NEW, "AXStaticText"))
+    steps.check("About shows the new version", find(browser, steps.version, "AXStaticText"))
     close_settings(browser)
 
 
-def open_kept_page(steps: Steps) -> None:
+def open_kept_page(steps: UpdateSteps) -> None:
     browser = steps.browser
     browser.open("/titled.html?name=kept", "kept")
     before = read_info(browser)["CFBundleShortVersionString"]
@@ -298,7 +292,7 @@ def open_kept_page(steps: Steps) -> None:
     close_settings(browser)
 
 
-def update_with_kept_page(steps: Steps) -> None:
+def update_with_kept_page(steps: UpdateSteps) -> None:
     browser = steps.browser
     accept_update(steps)
     old, installed = browser.running(), browser.app.stat().st_ino
@@ -307,13 +301,13 @@ def update_with_kept_page(steps: Steps) -> None:
     steps.check("the update put another copy of the app in its place", browser.app.stat().st_ino != installed)
 
 
-def plain_update(steps: Steps) -> None:
+def plain_update(steps: UpdateSteps) -> None:
     open_kept_page(steps)
     automatic_notice(steps)
     update_with_kept_page(steps)
 
 
-def update_after_notice(steps: Steps) -> None:
+def update_after_notice(steps: UpdateSteps) -> None:
     answer_notice(steps)
     open_kept_page(steps)
     update_with_kept_page(steps)
@@ -326,7 +320,7 @@ def open_unsaved_page(browser: Browser) -> None:
     time.sleep(1)
 
 
-def stays_open(steps: Steps) -> int:
+def stays_open(steps: UpdateSteps) -> int:
     """Install and Relaunch in the old release with an unsaved page open (#3917). Returns the process."""
     browser = steps.browser
     open_unsaved_page(browser)
@@ -345,7 +339,7 @@ def stays_open(steps: Steps) -> int:
     return old
 
 
-def quit_old_release(steps: Steps, old: int) -> None:
+def quit_old_release(steps: UpdateSteps, old: int) -> None:
     """Command-Q, then Quit in the menu, then Force Quit, until the waiting update can install."""
     browser = steps.browser
     stopped = steps.check("then Command-Q quits", browser.quit())
@@ -364,7 +358,7 @@ def quit_old_release(steps: Steps, old: int) -> None:
     check_new_app(steps, old, wait_for_new_app(browser, old), None)
 
 
-def save_and_quit_old_release(steps: Steps) -> None:
+def save_and_quit_old_release(steps: UpdateSteps) -> None:
     """The release note's first advice: save the page, then quit."""
     old = stays_open(steps)
     steps.browser.click_page("unsaved", "draft")
@@ -378,7 +372,7 @@ def save_and_quit_old_release(steps: Steps) -> None:
     quit_old_release(steps, old)
 
 
-def close_and_quit_old_release(steps: Steps) -> None:
+def close_and_quit_old_release(steps: UpdateSteps) -> None:
     """The release note's second advice: close the page, then quit."""
     browser = steps.browser
     old = stays_open(steps)
@@ -393,7 +387,7 @@ def close_and_quit_old_release(steps: Steps) -> None:
     quit_old_release(steps, old)
 
 
-def update_sheet(steps: Steps) -> dict | None:
+def update_sheet(steps: UpdateSteps) -> dict | None:
     """The app's own question about the unsaved page."""
     found = find(steps.browser, "Install the update and quit anyway?", timeout=45)
     steps.shoot("question")
@@ -402,7 +396,7 @@ def update_sheet(steps: Steps) -> dict | None:
     return found
 
 
-def accept_with_unsaved_page(steps: Steps) -> None:
+def accept_with_unsaved_page(steps: UpdateSteps) -> None:
     browser = steps.browser
     open_unsaved_page(browser)
     accept_update(steps)
@@ -414,7 +408,7 @@ def accept_with_unsaved_page(steps: Steps) -> None:
     check_new_app(steps, old, wait_for_new_app(browser, old), "Unsaved page")
 
 
-def postpone_with_unsaved_page(steps: Steps) -> None:
+def postpone_with_unsaved_page(steps: UpdateSteps) -> None:
     browser = steps.browser
     open_unsaved_page(browser)
     accept_update(steps)
@@ -442,7 +436,7 @@ def postpone_with_unsaved_page(steps: Steps) -> None:
     check_new_app(steps, old, wait_for_new_app(browser, old), None)
 
 
-def refuse_changed_archive(steps: Steps) -> None:
+def refuse_changed_archive(steps: UpdateSteps) -> None:
     browser = steps.browser
     old, installed = browser.running(), read_info(browser)["CFBundleVersion"]
     open_offer(steps)
@@ -457,8 +451,9 @@ def refuse_changed_archive(steps: Steps) -> None:
                 and read_info(browser)["CFBundleVersion"] == installed)
 
 
-def run_case(browser: Browser, evidence: Evidence, case: str, action, feed: Feed | None = None) -> None:
-    steps = Steps(browser, evidence, case)
+def run_case(browser: Browser, evidence: Evidence, case: str, action: Callable[[UpdateSteps], None],
+             version: str, feed: Feed | None = None) -> None:
+    steps = UpdateSteps(browser, evidence, case, version)
     try:
         start(browser, feed)
         action(steps)
@@ -467,65 +462,57 @@ def run_case(browser: Browser, evidence: Evidence, case: str, action, feed: Feed
         steps.check("the case runs to its end", False, str(error))
 
 
-def accept_after_notice(steps: Steps) -> None:
+def accept_after_notice(steps: UpdateSteps) -> None:
     answer_notice(steps)
     accept_with_unsaved_page(steps)
 
 
-def postpone_after_notice(steps: Steps) -> None:
+def postpone_after_notice(steps: UpdateSteps) -> None:
     answer_notice(steps)
     postpone_with_unsaved_page(steps)
 
 
 def update_old_release(browser: Browser, evidence: Evidence, directory: Path) -> None:
-    image = download(OLD_IMAGE, directory)
-    for case, action in ((f"update {OLD} to {NEW}", plain_update),
+    image, version = download(OLD_IMAGE, directory), published(browser.info).bundle_version
+    require_digest(image, OLD_DIGEST)
+    for case, action in ((f"update {OLD} to the last release", plain_update),
                          (f"update {OLD}, save the page and quit", save_and_quit_old_release),
                          (f"update {OLD}, close the page and quit", close_and_quit_old_release)):
         with replaced_app(browser):
             install(image, browser.app.parent)
-            run_case(browser, evidence, case, action)
+            run_case(browser, evidence, case, action, version)
 
 
-def last_release(directory: Path) -> tuple[Path, str]:
-    """The archive of the last release and its signature in the live appcast."""
-    with urlopen(LIVE_APPCAST, timeout=60) as response:
-        signature = re.search(r'sparkle:edSignature="([^"]+)"', response.read().decode())[1]
-    return download(NEW_ARCHIVE, directory), signature
-
-
-def update_installed_build(browser: Browser, evidence: Evidence, directory: Path,
-                           signed_archive: Callable[[Path], tuple[Path, str]] = last_release) -> None:
+def update_installed_build(browser: Browser, evidence: Evidence, archive: SignedArchive) -> None:
     """The archive may not be older than the installed build, because Sparkle refuses to install an older app."""
-    case = "update the installed build"
-    if "SUFeedURL" not in browser.info:
-        evidence.not_tested(case, "Install and Relaunch", "a candidate has no update feed and no release signature")
-        return
-    archive, signature = signed_archive(directory)
-    feed = Feed(directory, archive, signature)
+    case, directory = "update the installed build", archive.file.parent
+    feed = Feed(directory, archive)
     changed_directory = directory / "changed"
     changed_directory.mkdir()
-    changed = changed_directory / archive.name
-    changed.write_bytes(archive.read_bytes() + b"\0")
+    changed = changed_directory / archive.file.name
+    changed.write_bytes(archive.file.read_bytes() + b"\0")
     cases = ((f"{case}", update_after_notice, feed),
              (f"{case} with an unsaved page", accept_after_notice, feed),
              (f"{case}, not now", postpone_after_notice, feed),
-             ("update with a changed archive", refuse_changed_archive, Feed(changed_directory, changed, signature)))
+             ("update with a changed archive", refuse_changed_archive,
+              Feed(changed_directory, replace(archive, file=changed))))
     stored = directory / "Shaar build under test.zip"
     subprocess.run(["ditto", "-c", "-k", "--keepParent", browser.app, stored], check=True)
     for name, action, source in cases:
         with replaced_app(browser):
             subprocess.run(["ditto", "-x", "-k", stored, browser.app.parent], check=True)
-            run_case(browser, evidence, name, action, source)
+            run_case(browser, evidence, name, action, archive.version, source)
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
     try:
         with tempfile.TemporaryDirectory() as name:
-            directory = Path(name)
-            if "SUFeedURL" in browser.info:
-                update_old_release(browser, evidence, directory)
-                browser.info = read_info(browser)
-            update_installed_build(browser, evidence, directory)
+            if "SUFeedURL" not in browser.info:
+                evidence.not_tested("update the installed build", "Install and Relaunch",
+                                    "a candidate has no update feed and no release signature")
+                return
+            update_old_release(browser, evidence, Path(name))
+            browser.info = read_info(browser)
+            update_installed_build(browser, evidence, published_archive(browser.info, Path(name)))
     finally:
         clear_feed(browser)

@@ -11,31 +11,21 @@ download. So this can only run after a release, with the build `baseline`.
 from __future__ import annotations
 
 from functools import partial
-from pathlib import Path
 import subprocess
-import sys
-from unittest import mock
-from urllib.request import urlopen
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from browser import Browser
 from evidence import Evidence
-from release_feed import AppcastItem, parse_appcast
+from release_feed import AppcastItem
+from releases import published
 from scenarios import update
-from scenarios.session import Steps
-from scenarios.update import read_info
+from scenarios.update import UpdateSteps, read_info
 from scenarios.upgrade_retention import keychain_prompts
 
 
 CASE = "update from the public feed"
 
 
-def published(browser: Browser) -> AppcastItem:
-    with urlopen(browser.info["SUFeedURL"], timeout=60) as response:
-        return parse_appcast(response.read().decode())
-
-
-def update_from_public_feed(item: AppcastItem, steps: Steps) -> None:
+def update_from_public_feed(item: AppcastItem, steps: UpdateSteps) -> None:
     browser = steps.browser
     preference = subprocess.run(["defaults", "read", browser.info["CFBundleIdentifier"], "SUFeedURL"],
                                 capture_output=True)
@@ -53,12 +43,12 @@ def run(browser: Browser, evidence: Evidence) -> None:
     if "SUFeedURL" not in installed:
         evidence.not_tested(CASE, "Install and Relaunch", "this build has no update feed")
         return
-    item = published(browser)
+    item = published(installed)
     found = {"installed": installed["CFBundleVersion"], "in the feed": item.build_version, "archive": item.url}
     if not evidence.check(CASE, "control: the feed offers a newer build",
                           item.build_version > int(installed["CFBundleVersion"]), found):
         return
     update.clear_feed(browser)
-    with mock.patch.object(update, "NEW", item.bundle_version), update.replaced_app(browser):
+    with update.replaced_app(browser):
         subprocess.run(["ditto", browser.app.with_name("Shaar build under test"), browser.app], check=True)
-        update.run_case(browser, evidence, CASE, partial(update_from_public_feed, item))
+        update.run_case(browser, evidence, CASE, partial(update_from_public_feed, item), item.bundle_version)

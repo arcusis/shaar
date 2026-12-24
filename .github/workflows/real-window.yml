@@ -32,6 +32,10 @@ on:
         description: Test for a release - every scenario, both builds, nothing excused for an older engine
         type: boolean
         default: false
+      update_from:
+        description: Release that the upgrade tests start from, for example v1.2.3 (empty uses the baseline)
+        type: string
+        default: ''
       draft_tag:
         description: Test only the signed files of this draft release, for example v1.2.3
         type: string
@@ -53,7 +57,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}-${{ inputs.release }}-${{ inputs.draft_tag }}
+  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}-${{ inputs.release }}-${{ inputs.update_from }}-${{ inputs.draft_tag }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -123,6 +127,7 @@ jobs:
           BUILD: ${{ matrix.build }}
           SCENARIOS: ${{ matrix.shard.scenarios }}
           RELEASE: ${{ inputs.release }}
+          UPDATE_FROM: ${{ inputs.update_from }}
         run: python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS" --release "$RELEASE"
       - name: Withhold raw memory dumps
         id: withhold
@@ -225,6 +230,7 @@ jobs:
         if: ${{ !startsWith(matrix.name, 'first_start') }}
         env:
           SCENARIO: ${{ matrix.name }}
+          UPDATE_FROM: ${{ inputs.update_from }}
         run: python3 scripts/real_window/run.py --build candidate --scenarios "$SCENARIO" --release true
       - name: Withhold raw memory dumps
         id: withhold

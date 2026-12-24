@@ -6,7 +6,7 @@
     "until": "2027-03-31",
     "checks": [
       "permission camera / the camera prompt",
-      "upgrade retention v0.3.4 to candidate / camera: permission stays granted after upgrade"
+      "upgrade retention / camera: permission stays granted after upgrade"
     ]
   },
   {
@@ -35,7 +35,7 @@
     "issue": "#3974",
     "person": "maintainer",
     "until": "2027-03-31",
-    "checks": ["upgrade retention v0.3.4 to candidate / notifications: ncprefs helper path refreshed after upgrade"]
+    "checks": ["upgrade retention / notifications: ncprefs helper path refreshed after upgrade"]
   },
   {
     "public_site": "YouTube",
@@ -178,15 +178,15 @@
     "person": "maintainer",
     "until": "2027-03-31",
     "checks": [
-      "update 0.3.3 to 0.3.4 / About shows the new version",
-      "update 0.3.3 to 0.3.4 / Check for Updates shows the new version in a visible window",
-      "update 0.3.3 to 0.3.4 / a new process opens by itself",
-      "update 0.3.3 to 0.3.4 / control: About shows the installed version first",
-      "update 0.3.3 to 0.3.4 / the app on disk is the new version",
-      "update 0.3.3 to 0.3.4 / the automatic update notice is visible",
-      "update 0.3.3 to 0.3.4 / the new app shows its window",
-      "update 0.3.3 to 0.3.4 / the open tab comes back",
-      "update 0.3.3 to 0.3.4 / the update put another copy of the app in its place",
+      "update 0.3.3 to the last release / About shows the new version",
+      "update 0.3.3 to the last release / Check for Updates shows the new version in a visible window",
+      "update 0.3.3 to the last release / a new process opens by itself",
+      "update 0.3.3 to the last release / control: About shows the installed version first",
+      "update 0.3.3 to the last release / the app on disk is the new version",
+      "update 0.3.3 to the last release / the automatic update notice is visible",
+      "update 0.3.3 to the last release / the new app shows its window",
+      "update 0.3.3 to the last release / the open tab comes back",
+      "update 0.3.3 to the last release / the update put another copy of the app in its place",
       "update 0.3.3, close the page and quit / 0.3.3 stays open after Install and Relaunch, as the release note says (#3917)",
       "update 0.3.3, close the page and quit / About shows the new version",
       "update 0.3.3, close the page and quit / Check for Updates shows the new version in a visible window",
@@ -250,14 +250,14 @@
     "person": "maintainer",
     "until": "2027-03-31",
     "checks": [
-      "update with much data, first start / macOS asks for the Keychain no more often than with 0.3.4",
-      "update with much data, in use / macOS asks for the Keychain no more often than with 0.3.4",
-      "upgrade retention v0.3.4 to candidate / keychain: encrypted cookie survives upgrade to candidate",
-      "upgrade retention v0.3.4 to candidate / keychain: no macOS SecurityAgent prompt appears on candidate launch",
-      "upgrade retention v0.3.4 to candidate / microphone: macOS does not re-prompt under the upgraded bundle",
-      "upgrade retention v0.3.4 to candidate / screen recording: macOS does not re-prompt after upgrade",
-      "upgrade retention v0.3.4 to candidate / screen recording: page receives a live monitor stream after upgrade",
-      "upgrade retention v0.3.4 to candidate / screen recording: picker still lists Screen after upgrade"
+      "update with much data, first start / macOS asks for the Keychain no more often than with the old version",
+      "update with much data, in use / macOS asks for the Keychain no more often than with the old version",
+      "upgrade retention / keychain: encrypted cookie survives upgrade to candidate",
+      "upgrade retention / keychain: no macOS SecurityAgent prompt appears on candidate launch",
+      "upgrade retention / microphone: macOS does not re-prompt under the upgraded bundle",
+      "upgrade retention / screen recording: macOS does not re-prompt after upgrade",
+      "upgrade retention / screen recording: page receives a live monitor stream after upgrade",
+      "upgrade retention / screen recording: picker still lists Screen after upgrade"
     ]
   },
   {

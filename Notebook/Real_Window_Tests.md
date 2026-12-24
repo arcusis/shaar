@@ -42,7 +42,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 
 Each shard installs the app into `/Applications`, then `scripts/real_window/run.py` runs its scenarios. Each scenario starts with a reset loopback server, a deleted profile and the first-run window. After the macOS jobs finish, an Ubuntu `verify` job (`scripts/real_window/verify_shards.py`) downloads all shard artifacts and checks merged completeness across every build.
 
-- `baseline` is the last release, from its published disk image.
+- `baseline` is the last release, from its published disk image. `Tests/RealWindowTests/builds.json` names it, and this is the only place that changes after a release ("The baseline after a release").
 - `candidate` is the shipping bundle of a "Source checks" run (`ci-shipping-*` artifact, kept for seven days). `Tests/RealWindowTests/builds.json` names the run; `null` means the newest successful production run. The `select` job chooses the run once, so all jobs test the same app. It has an ad-hoc signature, so signing, notarization and Gatekeeper are not covered.
 
 The workflow runs for a pull request that changes its own files, and by hand. A pull request that changes only scenario files runs only those scenarios; a change to shared code runs all. A manual run chooses the scenarios, the build, the candidate run and the runner (`macos-26` by default, or `xcode-27`):
@@ -101,7 +101,7 @@ Reading the accessibility tree switches on Chromium's accessibility mode, as a s
 
 ## Which bugs the scenarios cover
 
-Each file starts with what 0.3.4 does in the same steps. The expected results come from the bug reports. Add them to `known_failures` only after a baseline run has shown them.
+Each file starts with what 0.3.4 does in the same steps; it was the last release when most of them were written. The expected results come from the bug reports. Add them to `known_failures` only after a baseline run has shown them.
 
 | Scenario | Issues | Expected in 0.3.4 |
 | --- | --- | --- |
@@ -139,7 +139,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `clear_history` | #4121 | Settings says that the history could not be cleared, and the Library still lists every page. The local file of the second case does not open (#4030). |
 | `clear_site_data` | #4122 | Without an open page, Settings says that the cache and the site data could not be cleared. What a new tab finds afterwards has not been measured yet. |
 | `long_history` | none yet | The search in the Library finds only loaded pages, and Load more ends with an error. No file keeps the closed tabs, and Clear History leaves Recently Closed as it was. Read in the code, not run yet. |
-| `large_upgrade` | #3974 | Nothing fails in 0.3.4, where the scenario updates from 0.3.4 to itself. It guards everything that 0.3.4 saved: windows, Spaces, tabs, settings, sign-ins, history, a bookmark, a permission and an extension. `way-back.json` lists what 0.3.4 loses when it opens the data of the new build. With the large session nothing reads the elements of the app: pages report to the test server, files say what is saved, and pictures show the rest. `speed.json` has the seconds from Return to the loaded page and from the key for a far Space to its list, for both builds. 0.3.4 can lose the first letters of an address. Then the tab that opened instead is closed and the address is typed once more. When 0.3.4 still saves a Space that shows another page than one of the session, the comparison is not tested. |
+| `large_upgrade` | #3974 | Nothing fails in the last release, where the scenario updates it to itself. It guards everything that the old version saved: windows, Spaces, tabs, settings, sign-ins, history, a bookmark, a permission and an extension. `way-back.json` lists what the old version loses when it opens the data of the new build. With the large session nothing reads the elements of the app: pages report to the test server, files say what is saved, and pictures show the rest. `speed.json` has the seconds from Return to the loaded page and from the key for a far Space to its list, for both builds. 0.3.4 can lose the first letters of an address. Then the tab that opened instead is closed and the address is typed once more. When the old version still saves a Space that shows another page than one of the session, the comparison is not tested. |
 | `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |
 | `tab_comes_forward` | #4173 | Within five seconds of a click the tab comes forward in its own window, also when another Shaar window or another app is in front. The other Shaar window stays in front. The other app does not: Shaar becomes active and its window covers that app. Long after the click nothing changes at all. |
 | `certificate_choice` | #3974 | A site asks for a certificate. The choice is a window that never comes on the screen, and the page waits. With nothing to choose the page loads. Once the choice is shown, the test chooses in one case and cancels in the other, and the site notes what it received. The pictures `choice` have to show the whole long name of the site. With that name the link of the warning has two lines, and until 23 December the click went between them, so in the second case no site was ever asked. |
@@ -321,10 +321,21 @@ gh workflow run real-window.yml --ref <branch or tag of the release> -f draft_ta
 Only the `signed` jobs run then. Each stops unless the draft has exactly these three files with these sums (`signed_release.py`). GitHub shows a draft only to a token that may write, so one step gets the token, and that step only downloads.
 
 - `first_start` and `first_start_macos_27` open the disk image like a download, with the question of macOS about an app from the Internet, and start the app twice (`first_start.py`).
-- `upgrade_retention` and `large_upgrade` replace 0.3.4 with the signed app.
+- `upgrade_retention` and `large_upgrade` replace the last release with the signed app.
 - `signed_update`: the signed app installs an update by itself, also with an unsaved page and after Not Now, and refuses a changed archive. Sparkle does not install an older app over a newer one, so the feed of the test offers the draft's own archive with a higher build number.
 
 A published release is no draft any more, so these jobs only work before.
+
+### People who skipped a release
+
+Every run updates from the last release. Whoever skipped it updates straight from the one before. So start the same run once more before each release, with that version as `update_from`:
+
+```
+gh workflow run real-window.yml --ref <branch or tag of the release> -f draft_tag=v<version> \
+  -f dmg_sha256=<sum> -f zip_sha256=<sum> -f appcast_sha256=<sum> -f update_from=v<release before the last>
+```
+
+`upgrade_retention`, `large_upgrade` and `signed_update` then start from that release. Only the signed app can show that the permissions of macOS and the Keychain entry survive. `update_from` also works without a draft, for example with `-f scenarios=upgrade_retention -f build=candidate`, but a candidate has an ad-hoc signature, so those checks are not tested there.
 
 ## The public update after a release
 
@@ -335,6 +346,12 @@ gh workflow run real-window.yml --ref <branch> -f scenarios=public_update -f bui
 ```
 
 Run it after publishing and before `baseline` moves to the new release. It uses Check for Updates and does not wait for the automatic notice.
+
+## The baseline after a release
+
+Set `release` of `baseline` in `builds.json` to the new tag. `upgrade_retention`, `large_upgrade` and `signed_update` take the old version from there (`releases.py`). `update` reads the version, the archive and the signature of the last release from the public feed, so it needs no change.
+
+Every entry under `baseline` has to be shown again by a run on the new release. Start with the candidate's own `known_failures`, and remove the entries of repaired bugs. A case of `update` starts from 0.3.3, the last release that stays open after Install and Relaunch (#3917), and keeps that version.
 
 ## Evidence
 

@@ -6,7 +6,8 @@
 
 0.3.4 reads the real appcast of the draft from a loopback address. Only the address of the archive in it is another
 one. The archive and its signature are the real ones, and 0.3.4 judges them with its own key. An archive with one
-changed byte is the control. Then the new build installs an update by itself, as in the scenario update.
+changed byte is the control. Then the new build installs an update by itself, as in the scenario update. Sparkle
+refuses an older app, so the new build gets its own archive again, with a higher build number in the feed.
 
 The published feed and the public download can only be tested after the release.
 """
@@ -75,6 +76,23 @@ def update_with_a_page(item: AppcastItem, steps: Steps) -> None:
     steps.check("macOS asks nothing about the Keychain after the update", not asked, asked)
 
 
+def signed_archive(release: Path, directory: Path) -> tuple[Path, str]:
+    """A copy of the archive in the draft, and its signature in the appcast of the draft."""
+    config = load_config()
+    archive = directory / config.zip_name
+    archive.write_bytes((release / config.zip_name).read_bytes())
+    signature = parse_appcast((release / config.appcast_name).read_text(encoding="utf-8")).signature
+    if not signature:
+        raise BrowserError("The appcast has no signature")
+    return archive, signature
+
+
+def update_new_build(browser: Browser, evidence: Evidence, directory: Path, release: Path) -> None:
+    browser.info = read_info(browser)
+    with mock.patch.object(update, "NEW", browser.info["CFBundleShortVersionString"]):
+        update.update_installed_build(browser, evidence, directory, partial(signed_archive, release))
+
+
 def update_0_3_4(browser: Browser, evidence: Evidence, directory: Path, release: Path) -> None:
     config = load_config()
     archive, appcast = release / config.zip_name, (release / config.appcast_name).read_text(encoding="utf-8")
@@ -105,8 +123,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
     try:
         with tempfile.TemporaryDirectory() as name:
             update_0_3_4(browser, evidence, Path(name), Path(release))
-        browser.info = read_info(browser)
         with tempfile.TemporaryDirectory() as name:
-            update.update_installed_build(browser, evidence, Path(name))
+            update_new_build(browser, evidence, Path(name), Path(release))
     finally:
         update.clear_feed(browser)

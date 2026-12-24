@@ -25,7 +25,7 @@ import crash_reports
 import evidence
 import first_start
 import release_feed
-from scenarios import signed_update
+from scenarios import signed_update, update
 import signed_release
 
 
@@ -155,6 +155,69 @@ class FeedTests(unittest.TestCase):
             signed_update.change_one_byte(source, target)
             pairs = list(zip(source.read_bytes(), target.read_bytes(), strict=True))
         self.assertEqual(sum(first != second for first, second in pairs), 1)
+
+
+class InstalledBuildTests(unittest.TestCase):
+    """The new build shows its own notice first, then installs the archive of the draft."""
+
+    def answer(self, comes=True, visible=True, field=True):
+        steps, order = mock.Mock(), []
+        steps.check.side_effect = lambda name, passed, *_: order.append((name, bool(passed))) or bool(passed)
+        steps.browser.desktop.key.side_effect = lambda *keys: order.append(keys)
+        steps.browser.element.return_value, steps.browser.windows.return_value = field, []
+        shown = [comes]
+
+        def press(_browser, name, *_roles):
+            order.append(name)
+            shown[0] = False
+
+        with (mock.patch.object(update, "find", lambda *_args, **_more: {} if shown[0] else None),
+              mock.patch.object(update, "update_window_is_visible", return_value=visible),
+              mock.patch.object(update, "wait_until", lambda condition, *_: condition()),
+              mock.patch.object(update, "press", press), mock.patch("time.sleep"),
+              mock.patch.object(update, "choose_menu", lambda _browser, *names: order.append(names))):
+            update.answer_notice(steps)
+        steps.not_tested.assert_not_called()
+        return order
+
+    def test_the_notice_is_answered_before_command_t(self):
+        rest = [update.LATER, ("Remind Me Later closes the notice", True), ("t", "cmd"),
+                ("after the notice, Command-T opens the address field", True)]
+        self.assertEqual(self.answer(), [(update.NOTICE, True), *rest])
+        self.assertEqual(self.answer(visible=False), [(update.NOTICE, False), ("Window", "Software Update"), *rest])
+
+    def test_a_missing_notice_and_a_dead_command_t_are_red(self):
+        self.assertEqual(self.answer(comes=False), [(update.NOTICE, False)])
+        self.assertEqual(self.answer(field=None)[-1], ("after the notice, Command-T opens the address field", False))
+
+    def test_each_case_that_opens_a_page_answers_the_notice_first(self):
+        for case, then in ((update.update_after_notice, ("open_kept_page", "update_with_kept_page")),
+                           (update.accept_after_notice, ("accept_with_unsaved_page",)),
+                           (update.postpone_after_notice, ("postpone_with_unsaved_page",))):
+            calls, names = mock.Mock(), ("answer_notice", *then)
+            with self.subTest(case=case.__name__), \
+                    mock.patch.multiple(update, **{name: getattr(calls, name) for name in names}):
+                case("steps")
+                self.assertEqual(calls.mock_calls, [getattr(mock.call, name)("steps") for name in names])
+
+    def test_the_new_build_gets_the_archive_and_the_signature_of_the_draft(self):
+        config = release_feed.load_config()
+        with tempfile.TemporaryDirectory() as folder:
+            release, directory = Path(folder) / "release", Path(folder) / "feed"
+            release.mkdir()
+            directory.mkdir()
+            (release / config.zip_name).write_bytes(b"archive")
+            for signature in ("c2lnbmF0dXJl", None):
+                appcast = release_feed.render_appcast(config, length=7, signature=signature, notes_html="<li>News</li>",
+                                                      pub_date="Thu, 24 Dec 2026 10:00:00 +0000")
+                (release / config.appcast_name).write_text(appcast, encoding="utf-8")
+                if not signature:
+                    with self.assertRaises(BrowserError):
+                        signed_update.signed_archive(release, directory)
+                    continue
+                archive, found = signed_update.signed_archive(release, directory)
+                self.assertEqual((archive.parent, archive.read_bytes(), found), (directory, b"archive", signature))
+                self.assertEqual((release / config.appcast_name).read_text(encoding="utf-8"), appcast)
 
 
 class FirstStartTests(unittest.TestCase):

@@ -95,6 +95,8 @@
       "extension in a private window / Settings shows that extensions are disabled in private windows instead of a toggle": "#4001",
       "update 0.3.3 to 0.3.4 / the automatic update notice is visible": "#3989",
       "update the installed build / the automatic update notice is visible": "#3989",
+      "update the installed build with an unsaved page / the automatic update notice is visible": "#3989",
+      "update the installed build, not now / the automatic update notice is visible": "#3989",
       "update window, first run 1 / the automatic notice is in front and fully visible": "#3989",
       "update window, first run 2 / the automatic notice is in front and fully visible": "#3989",
       "update window, first run 3 / the automatic notice is in front and fully visible": "#3989",

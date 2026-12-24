@@ -16,7 +16,7 @@ Two kinds of update run here:
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 import contextlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import functools
@@ -45,6 +45,8 @@ NEW_ARCHIVE = (f"{RELEASES}/download/v{NEW}/Shaar-{NEW}-macos.zip",
                "9e12293f992adf52e5f401778e8b36179f771feaab453ef94028cb6976ed46c0")
 LIVE_APPCAST = f"{RELEASES}/latest/download/appcast.xml"
 INSTALL, RELAUNCH = "Install Update", "Install and Relaunch"
+LATER = "SPUUserUpdateChoiceDismiss"  # The button Remind Me Later.
+NOTICE = "the automatic update notice is visible"
 DOWNLOAD_SECONDS, RELAUNCH_SECONDS = 240, 90
 DRAFT = "unsaved words"
 KEYCHAIN_SERVICES = ("Shaar Safe Storage", "Ardia Safe Storage", "Chromium Safe Storage")
@@ -179,16 +181,50 @@ def update_window_is_visible(browser: Browser) -> bool:
     return False
 
 
-def automatic_notice(steps: Steps) -> None:
-    """The app looks for updates by itself. A notice behind the browser window tells nobody."""
+def notice_comes(steps: Steps) -> bool:
+    return find(steps.browser, INSTALL, "AXButton", timeout=120) is not None
+
+
+def check_notice(steps: Steps) -> bool:
+    """A notice behind the browser window tells nobody."""
     browser = steps.browser
-    if not find(browser, INSTALL, "AXButton", timeout=120):
-        steps.not_tested("the automatic update notice is visible", "no notice came within two minutes")
-        return
     time.sleep(2)
     steps.shoot("automatic-notice")
-    steps.check("the automatic update notice is visible", update_window_is_visible(browser),
-                [{key: item[key] for key in ("title", "layer", "frame")} for item in browser.windows()])
+    return steps.check(NOTICE, update_window_is_visible(browser),
+                       [{key: item[key] for key in ("title", "layer", "frame")} for item in browser.windows()])
+
+
+def automatic_notice(steps: Steps) -> None:
+    """The app looks for updates by itself."""
+    if notice_comes(steps):
+        check_notice(steps)
+    else:
+        steps.not_tested(NOTICE, "no notice came within two minutes")
+
+
+def address_field_opens(browser: Browser) -> bool:
+    """Whether Command-T opens the address field. Closes it again."""
+    browser.desktop.key("t", "cmd")
+    opened = bool(wait_until(lambda: browser.element("command-search"), 10))
+    return opened and browser.close_address_field()
+
+
+def answer_notice(steps: Steps) -> None:
+    """The installed build shows its notice right after the start, in front and with the keyboard. It is answered first.
+
+    A hidden notice is recorded, then fetched from the Window menu.
+    """
+    browser = steps.browser
+    if not notice_comes(steps):
+        steps.check(NOTICE, False, "no notice came within two minutes")
+        return
+    if not check_notice(steps):
+        choose_menu(browser, "Window", "Software Update")
+    press(browser, LATER, "AXButton")
+    closed = wait_until(lambda: not find(browser, "SUUpdateAlert", "AXWindow", timeout=0), 5)
+    steps.shoot("notice-answered")
+    steps.check("Remind Me Later closes the notice", closed)
+    steps.check("after the notice, Command-T opens the address field", address_field_opens(browser))
 
 
 def open_offer(steps: Steps) -> None:
@@ -253,18 +289,34 @@ def check_new_app(steps: Steps, old: int, seconds: float | None, page: str | Non
     close_settings(browser)
 
 
-def plain_update(steps: Steps) -> None:
+def open_kept_page(steps: Steps) -> None:
     browser = steps.browser
     browser.open("/titled.html?name=kept", "kept")
     before = read_info(browser)["CFBundleShortVersionString"]
     open_settings(browser, "about")
     steps.check("control: About shows the installed version first", find(browser, before, "AXStaticText"), before)
     close_settings(browser)
-    automatic_notice(steps)
+
+
+def update_with_kept_page(steps: Steps) -> None:
+    browser = steps.browser
     accept_update(steps)
-    old = browser.running()
+    old, installed = browser.running(), browser.app.stat().st_ino
     press(browser, RELAUNCH, "AXButton")
     check_new_app(steps, old, wait_for_new_app(browser, old), "Page kept")
+    steps.check("the update put another copy of the app in its place", browser.app.stat().st_ino != installed)
+
+
+def plain_update(steps: Steps) -> None:
+    open_kept_page(steps)
+    automatic_notice(steps)
+    update_with_kept_page(steps)
+
+
+def update_after_notice(steps: Steps) -> None:
+    answer_notice(steps)
+    open_kept_page(steps)
+    update_with_kept_page(steps)
 
 
 def open_unsaved_page(browser: Browser) -> None:
@@ -415,6 +467,16 @@ def run_case(browser: Browser, evidence: Evidence, case: str, action, feed: Feed
         steps.check("the case runs to its end", False, str(error))
 
 
+def accept_after_notice(steps: Steps) -> None:
+    answer_notice(steps)
+    accept_with_unsaved_page(steps)
+
+
+def postpone_after_notice(steps: Steps) -> None:
+    answer_notice(steps)
+    postpone_with_unsaved_page(steps)
+
+
 def update_old_release(browser: Browser, evidence: Evidence, directory: Path) -> None:
     image = download(OLD_IMAGE, directory)
     for case, action in ((f"update {OLD} to {NEW}", plain_update),
@@ -425,22 +487,29 @@ def update_old_release(browser: Browser, evidence: Evidence, directory: Path) ->
             run_case(browser, evidence, case, action)
 
 
-def update_installed_build(browser: Browser, evidence: Evidence, directory: Path) -> None:
+def last_release(directory: Path) -> tuple[Path, str]:
+    """The archive of the last release and its signature in the live appcast."""
+    with urlopen(LIVE_APPCAST, timeout=60) as response:
+        signature = re.search(r'sparkle:edSignature="([^"]+)"', response.read().decode())[1]
+    return download(NEW_ARCHIVE, directory), signature
+
+
+def update_installed_build(browser: Browser, evidence: Evidence, directory: Path,
+                           signed_archive: Callable[[Path], tuple[Path, str]] = last_release) -> None:
+    """The archive may not be older than the installed build, because Sparkle refuses to install an older app."""
     case = "update the installed build"
     if "SUFeedURL" not in browser.info:
         evidence.not_tested(case, "Install and Relaunch", "a candidate has no update feed and no release signature")
         return
-    with urlopen(LIVE_APPCAST, timeout=60) as response:
-        signature = re.search(r'sparkle:edSignature="([^"]+)"', response.read().decode())[1]
-    archive = download(NEW_ARCHIVE, directory)
+    archive, signature = signed_archive(directory)
     feed = Feed(directory, archive, signature)
     changed_directory = directory / "changed"
     changed_directory.mkdir()
     changed = changed_directory / archive.name
     changed.write_bytes(archive.read_bytes() + b"\0")
-    cases = ((f"{case}", plain_update, feed),
-             (f"{case} with an unsaved page", accept_with_unsaved_page, feed),
-             (f"{case}, not now", postpone_with_unsaved_page, feed),
+    cases = ((f"{case}", update_after_notice, feed),
+             (f"{case} with an unsaved page", accept_after_notice, feed),
+             (f"{case}, not now", postpone_after_notice, feed),
              ("update with a changed archive", refuse_changed_archive, Feed(changed_directory, changed, signature)))
     stored = directory / "Shaar build under test.zip"
     subprocess.run(["ditto", "-c", "-k", "--keepParent", browser.app, stored], check=True)

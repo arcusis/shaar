@@ -10,6 +10,14 @@
 }
 
 @font-face {
+  font-family: "Arcusis Sans";
+  src: url("/assets/fonts/ArcusisSans-Italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 300 900;
+  font-display: swap;
+}
+
+@font-face {
   font-family: "Geist Mono Variable";
   src: url("/assets/geist-mono.woff2") format("woff2");
   font-weight: 100 900;
@@ -24,17 +32,11 @@
   --ink: #1a1c12;
   --ink-2: #50533f;
   --ink-3: var(--ink-2);
-  --line: #d6dcbe;
-  --line-strong: var(--meadow);
-  --green: #184742;
-  --forest: #173c30;
+  --mist: #d6dcbe;
+  --line: var(--mist);
+  --forest: #184742;
   --olive: #556b2f;
-  --meadow: #83ad63;
-  --amber: #e29a45;
-  --tile-dark: var(--forest);
-  --tile-top: var(--green);
   --on-dark: var(--canvas);
-  --on-dark-secondary: #d6dcbe;
   --focus: var(--forest);
   --text: "Arcusis Sans", system-ui, sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, "SF Mono", monospace;
@@ -49,9 +51,10 @@
   --gap: clamp(1.5rem, 4.8vw, 5rem);
   --radius: 0.75rem;
   --target: 44px;
+  --shadow: color-mix(in srgb, var(--forest) 32%, transparent);
   --window-shadow:
-    0 1px 0 rgb(255 255 255 / 0.7) inset, 0 0 0 1px rgb(1 60 60 / 0.12),
-    0 32px 58px -24px rgb(7 38 24 / 0.28), 0 8px 18px -12px rgb(7 26 18 / 0.2);
+    0 1px 0 rgb(255 255 255 / 0.7) inset, 0 0 0 1px var(--line), 0 32px 58px -24px var(--shadow),
+    0 8px 18px -12px var(--shadow);
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --quick: 160ms var(--ease);
 }
@@ -72,7 +75,7 @@ body {
   margin: 0;
   background-color: var(--canvas);
   color: var(--ink);
-  font: 400 1rem / 1.55 var(--text);
+  font: 400 1rem / 1.6 var(--text);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -131,8 +134,8 @@ kbd {
   border-radius: 6px;
   background: var(--surface);
   box-shadow:
-    inset 0 0 0 1px var(--line-strong),
-    0 1px 0 var(--line-strong);
+    inset 0 0 0 1px var(--line),
+    0 1px 0 var(--line);
   font: 500 0.875rem / 1 var(--text);
   color: var(--ink);
 }
@@ -148,7 +151,7 @@ kbd {
   inset-block-start: -6rem;
   z-index: 100;
   padding: 0.75rem 1rem;
-  background: var(--tile-dark);
+  background: var(--forest);
   color: var(--on-dark);
   border-radius: var(--radius);
   text-decoration: none;
@@ -178,12 +181,12 @@ kbd {
 }
 
 .button {
-  background: var(--green);
+  background: var(--forest);
   color: var(--on-dark);
 }
 
 .button:hover {
-  background: var(--forest);
+  background: var(--ink);
 }
 
 .download-button {
@@ -210,21 +213,22 @@ kbd {
 
 .text-link,
 .hero-secondary-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: var(--target);
+  display: inline-block;
+  padding-block: calc((var(--target) - 1.6em) / 2);
   font-weight: 600;
-  text-decoration: none;
 }
 
 .text-link {
-  color: var(--forest);
+  color: var(--olive);
 }
 
+/* As inline blocks, the arrows stay out of the underline. */
 .text-link span,
 .hero-secondary-link span {
+  display: inline-block;
+  margin-inline-start: 0.5rem;
   font-size: 1.18em;
+  line-height: 1;
   transition: transform var(--quick);
 }
 
@@ -238,8 +242,7 @@ kbd {
 
 .text-link:hover,
 .hero-secondary-link:hover {
-  text-decoration: underline;
-  text-underline-offset: 0.3em;
+  text-decoration-thickness: 2px;
 }
 
 /* Queries follow the available reading width, including enlarged default text. */
@@ -260,7 +263,7 @@ main,
   align-items: center;
   gap: 0.25rem;
   inline-size: fit-content;
-  color: var(--green);
+  color: var(--forest);
   font: 600 1.625rem / 1 var(--text);
   letter-spacing: -0.035em;
   text-decoration: none;
@@ -312,6 +315,10 @@ main,
   text-decoration: underline;
   text-underline-offset: 0.38em;
   text-decoration-thickness: 2px;
+}
+
+:is(.desktop-nav, .mobile-nav) a:is(:hover, [aria-current="page"]) {
+  color: var(--olive);
 }
 
 .nav-actions {
@@ -380,7 +387,7 @@ main,
   min-height: max(42rem, min(92svh, 54rem), 51vw);
   isolation: isolate;
   background: var(--canvas);
-  color: var(--green);
+  color: var(--forest);
 }
 
 .landscape {
@@ -544,7 +551,6 @@ main,
   margin-block-start: 1.375rem;
   max-width: min(46vw, 26em);
   font-size: var(--lead);
-  line-height: 1.45;
   letter-spacing: -0.01em;
 }
 
@@ -559,9 +565,9 @@ main,
 .hero-meta {
   margin-block-start: 1rem;
   font-size: var(--small);
-  font-weight: 500;
 }
 
+/* Links over the landscape keep the color of the text. Olive is too faint there at dusk. */
 .hero-meta a {
   white-space: nowrap;
   text-decoration-thickness: 1px;
@@ -596,19 +602,15 @@ main,
   color: var(--on-dark);
 }
 
-:where(.hero-frame[data-night]) .wordmark img {
-  content: url("/assets/arcusis-symbol-white.svg");
-}
-
 .hero-frame[data-night] .appstore-soon {
-  border-color: color-mix(in srgb, var(--on-dark-secondary) 35%, transparent);
+  border-color: color-mix(in srgb, var(--mist) 35%, transparent);
   background: color-mix(in srgb, var(--on-dark) 8%, transparent);
-  color: var(--on-dark-secondary);
+  color: var(--on-dark);
 }
 
 .hero-frame[data-night] .appstore-soon-dot {
-  background: var(--on-dark-secondary);
-  box-shadow: 0 0 0 0.25rem color-mix(in srgb, var(--on-dark-secondary) 20%, transparent);
+  background: var(--mist);
+  box-shadow: 0 0 0 0.25rem color-mix(in srgb, var(--mist) 20%, transparent);
 }
 
 .hero-frame[data-twilight] {
@@ -617,7 +619,7 @@ main,
 
 .hero-frame[data-night] {
   --veil: #071e30ed;
-  --focus: var(--on-dark-secondary);
+  --focus: var(--mist);
   background: #061932;
   color: var(--on-dark);
 }
@@ -632,11 +634,11 @@ main,
 .hero-frame[data-night] .hero-nav .button-small:hover,
 .hero-frame[data-night] .menu-control:is(:hover, [aria-expanded="true"]) {
   background: var(--on-dark);
-  color: var(--tile-dark);
+  color: var(--forest);
 }
 
 .hero-frame[data-night] .download-button:hover {
-  background: var(--on-dark-secondary);
+  background: var(--mist);
 }
 
 .hero-bottom {
@@ -656,7 +658,7 @@ main,
 .hero-bottom p {
   font-size: var(--small);
   font-weight: 500;
-  text-shadow: 0 1px 3px var(--tile-dark);
+  text-shadow: 0 1px 3px var(--forest);
 }
 
 .sky-control:not([hidden]) {
@@ -665,7 +667,7 @@ main,
   gap: 0.125rem;
   padding: 0.25rem;
   border-radius: 99rem;
-  background: rgb(7 26 18 / 0.88);
+  background: color-mix(in srgb, var(--forest) 92%, transparent);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.32);
 }
 
@@ -699,7 +701,7 @@ main,
 }
 
 .sky-control button:focus-visible {
-  outline: 2px solid var(--on-dark-secondary);
+  outline: 2px solid var(--mist);
   outline-offset: 1px;
 }
 
@@ -1281,10 +1283,10 @@ main,
 /* Shaar window captures share the vertical rhythm of the sidebar. */
 .workbench-band,
 .closing-band {
-  --focus: var(--on-dark-secondary);
-  --line: rgb(192 233 209 / 0.21);
+  --focus: var(--mist);
+  --line: color-mix(in srgb, var(--mist) 28%, transparent);
   color: var(--on-dark);
-  background: var(--tile-dark);
+  background: var(--forest);
 }
 
 .workbench-inner,
@@ -1310,7 +1312,7 @@ main,
 }
 
 .workbench-hint {
-  color: var(--on-dark-secondary);
+  color: var(--on-dark);
   font-size: var(--small);
 }
 
@@ -1332,7 +1334,7 @@ main,
   place-items: center;
   color: inherit;
   border: 0;
-  border-inline-start: 1px solid var(--line-strong);
+  border-inline-start: 1px solid var(--line);
   background: transparent;
   cursor: pointer;
 }
@@ -1378,18 +1380,18 @@ main,
 }
 
 .workbench-tab {
-  color: var(--on-dark-secondary);
+  color: var(--on-dark);
   padding: 1.125rem 0.5rem;
 }
 
 .workbench-index {
-  color: var(--on-dark-secondary);
+  color: var(--on-dark);
   font-variant-numeric: tabular-nums;
 }
 
 .workbench-tab:hover {
   color: var(--on-dark);
-  background: rgb(235 255 235 / 0.05);
+  background: color-mix(in srgb, var(--on-dark) 6%, transparent);
 }
 
 .workbench-tab[aria-selected="true"],
@@ -1399,7 +1401,7 @@ main,
 }
 
 .workbench-tab[aria-selected="true"] {
-  box-shadow: inset 0 -2px var(--amber);
+  box-shadow: inset 0 -2px var(--on-dark);
 }
 
 .workbench-tab:focus-visible,
@@ -1468,9 +1470,8 @@ main,
 .workbench-description,
 .craft-copy p {
   margin-block-start: 0.75rem;
-  line-height: 1.55;
   max-width: 60ch;
-  color: var(--on-dark-secondary);
+  color: var(--on-dark);
 }
 
 .workbench-shortcuts {
@@ -1489,11 +1490,11 @@ main,
 
 .workbench-shortcut-row dd {
   margin: 0;
-  color: var(--on-dark-secondary);
+  color: var(--on-dark);
 }
 
 .workbench-shortcuts kbd {
-  background: var(--tile-top);
+  background: var(--forest);
   color: var(--on-dark);
   box-shadow: inset 0 0 0 1px var(--line);
 }
@@ -1506,7 +1507,7 @@ main,
 
 .craft-inspector .tour-selector {
   margin-block-end: clamp(1.75rem, 3.6vw, 3.5rem);
-  border-block-end: 1px solid var(--line-strong);
+  border-block-end: 1px solid var(--line);
 }
 
 .craft-tabs {
@@ -1524,14 +1525,14 @@ main,
 }
 
 .craft-tab:hover {
-  border-color: var(--forest);
-  color: var(--forest);
+  border-color: var(--olive);
+  color: var(--olive);
 }
 
 .craft-tab[aria-selected="true"] {
-  box-shadow: inset 0 -2px var(--forest);
-  color: var(--forest);
-  border-color: var(--forest);
+  box-shadow: inset 0 -2px var(--olive);
+  color: var(--olive);
+  border-color: var(--olive);
   font-weight: 650;
 }
 
@@ -1557,7 +1558,7 @@ main,
   height: auto;
   max-height: 22rem;
   object-fit: contain;
-  box-shadow: 0 12px 36px -14px rgb(7 26 18 / 0.32);
+  box-shadow: 0 12px 36px -14px var(--shadow);
 }
 
 .craft-shot--strip img {
@@ -1597,7 +1598,7 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
 
 /* Download and provenance. */
 .closing-band {
-  background: var(--tile-top);
+  background: var(--forest);
 }
 
 .closing-inner {
@@ -1615,7 +1616,7 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
 .closing-copy p {
   margin-block-start: 1rem;
   max-inline-size: 41ch;
-  color: var(--on-dark-secondary);
+  color: var(--on-dark);
   font-size: var(--lead);
 }
 
@@ -1633,18 +1634,18 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
 }
 
 .closing-band a:not(.button):hover {
-  color: var(--on-dark-secondary);
+  text-decoration-thickness: 2px;
 }
 
 .closing-band .button,
 .download-panel .button {
   background: var(--on-dark);
-  color: var(--tile-dark);
+  color: var(--forest);
 }
 
 .closing-band .button:hover,
 .download-panel .button:hover {
-  background: var(--on-dark-secondary);
+  background: var(--mist);
 }
 
 .trust > div {
@@ -1660,13 +1661,13 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
 }
 
 .trust dt {
-  color: var(--on-dark-secondary);
+  color: var(--on-dark);
   font-weight: 600;
 }
 
 .trust dd {
   margin: 0;
-  color: var(--on-dark-secondary);
+  color: var(--on-dark);
 }
 
 /* Footer */
@@ -1697,7 +1698,7 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
 
 .footer-group h2 {
   margin-block-end: 0.5rem;
-  font: 650 1rem / 1.4 var(--text);
+  font: 570 1rem / 1.4 var(--text);
   letter-spacing: 0;
 }
 
@@ -1707,13 +1708,12 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
   align-items: center;
   min-height: 2rem;
   font-size: 0.9375rem;
-  color: var(--ink-2);
-  text-decoration: none;
+  color: var(--olive);
 }
 
 .site-footer a:not(.wordmark):hover {
-  color: var(--forest);
-  text-decoration: underline;
+  color: var(--ink);
+  text-decoration-thickness: 2px;
 }
 
 .footer-bottom {
@@ -1742,12 +1742,12 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
 .document-heading {
   margin-block-end: 2.25rem;
   padding-block-end: 2rem;
-  border-block-end: 1px solid var(--line-strong);
+  border-block-end: 1px solid var(--line);
 }
 
 .document-heading h1 {
   font-size: clamp(2.75rem, 2rem + 3vw, 4.625rem);
-  color: var(--green);
+  color: var(--forest);
   line-height: 1.045;
 }
 
@@ -1807,7 +1807,7 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
   margin-block: 1rem;
   padding: 1.125rem;
   border-radius: var(--radius);
-  background: var(--tile-dark);
+  background: var(--forest);
   color: var(--on-dark);
   overflow: auto;
   font: 450 var(--small) / 1.65 var(--mono);
@@ -1835,13 +1835,13 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
 }
 
 .download-panel {
-  --focus: var(--on-dark-secondary);
+  --focus: var(--mist);
   display: flex;
   gap: 1.5rem;
   align-items: center;
   padding: 2rem;
   border-radius: 1rem;
-  background: var(--tile-top);
+  background: var(--forest);
   color: var(--on-dark);
 }
 
@@ -1863,7 +1863,7 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
 }
 
 .download-panel p {
-  color: var(--on-dark-secondary);
+  color: var(--on-dark);
   font-size: 0.9375rem;
 }
 
@@ -1897,7 +1897,7 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 1.5rem;
   margin-block-start: 2.5rem;
-  border-block-start: 1px solid var(--line-strong);
+  border-block-start: 1px solid var(--line);
 }
 
 .related-links a {
@@ -1907,11 +1907,6 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
   border-block-end: 1px solid var(--line);
   font-size: 0.9375rem;
   font-weight: 500;
-  text-decoration: none;
-}
-
-.related-links a:where(:hover) {
-  text-decoration: underline;
 }
 
 .release-heading h2 {
@@ -1932,7 +1927,7 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
 
 .handbook-toc {
   padding-block-end: 2rem;
-  border-block-end: 1px solid var(--line-strong);
+  border-block-end: 1px solid var(--line);
 }
 
 .handbook-toc-title {
@@ -1955,7 +1950,7 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
   border-radius: 0.5rem;
   box-shadow:
     0 0 0 1px var(--line),
-    0 10px 30px -18px rgb(7 26 18 / 0.3);
+    0 10px 30px -18px var(--shadow);
 }
 
 .handbook-figure figcaption {
@@ -2114,7 +2109,7 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
     --focus: var(--forest);
     background: var(--canvas);
     border-block-end: 1px solid var(--line);
-    box-shadow: 0 14px 20px -18px rgb(7 26 18 / 0.32);
+    box-shadow: 0 14px 20px -18px var(--shadow);
   }
 
   .mobile-nav a {
@@ -2527,7 +2522,7 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
   .hero-bottom {
     position: static;
     padding-block: 16px;
-    background: var(--tile-top);
+    background: var(--forest);
     text-align: center;
   }
   .sky-control:not([hidden]) {

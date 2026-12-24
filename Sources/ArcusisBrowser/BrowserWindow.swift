@@ -68,7 +68,7 @@ struct BrowserWindow: View {
     BrowserToastOverlay(message: store.toast, reduceMotion: spaceReduceMotion)
   }
 
-  var body: some View {
+  private var browser: some View {
     ZStack(alignment: .top) {
       SpaceChromeTint(space: store.session.selectedSpace).color(for: colorScheme)
       GeometryReader { geometry in
@@ -161,125 +161,135 @@ struct BrowserWindow: View {
       }
 
     }
-    .overlay { commandPanelLayer }
-    .overlay { TabSwitcherPanel(store: store) }
-    .overlay { topLayers }
-    .overlay(alignment: .top) {
-      if store.htmlFullscreenFillsWindow, let tab = store.htmlFullscreenTabID {
-        HTMLFullscreenHint(presented: store.htmlFullscreenPresented, exit: store.exitHTMLFullscreen)
+  }
+
+  /// While the gate covers the window, nothing behind it is there for VoiceOver or the keyboard.
+  var body: some View {
+    let isCovered = store.importGate?.coversWindow == true
+    browser
+      .disabled(isCovered)
+      .accessibilityHidden(isCovered)
+      .overlay { commandPanelLayer }
+      .overlay { TabSwitcherPanel(store: store) }
+      .overlay { topLayers }
+      .overlay(alignment: .top) {
+        if store.htmlFullscreenFillsWindow, let tab = store.htmlFullscreenTabID {
+          HTMLFullscreenHint(
+            presented: store.htmlFullscreenPresented, exit: store.exitHTMLFullscreen
+          )
           .id(tab)
-      }
-    }
-    .transaction(value: store.htmlFullscreenFillsWindow) {
-      $0.animation = nil
-      $0.disablesAnimations = true
-    }
-    .background { WindowFullScreenObserver(isFullScreen: $isFullScreen) }
-    .background { TitlebarInsetsObserver(insets: $titlebarInsets) }
-    .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.top }) { top in
-      titlebarHeight = top
-    }
-    .onGeometryChange(
-      for: Bool.self, of: { $0.size.width < BrowserChromeLayout.compactTitlebarRowWidth }
-    ) { isCompact in
-      titlebarRowIsCompact = isCompact
-    }
-    .background {
-      PrintDocumentTitleWindowBridge(pageTitle: store.session.selectedPage?.tab.title)
-        .frame(width: 0, height: 0)
-    }
-    .background { SavePromptAnchor(store: store) }
-    .environment(\.browserWindowIsFullScreen, isFullScreen)
-    .coordinateSpace(name: "browser-window")
-    .onPreferenceChange(WebContentFramePreferenceKey.self) { frame in
-      guard store.commandIsOpen else { return }
-      if webContentFrame != frame {
-        webContentFrame = frame
-      }
-    }
-    .animation(
-      spaceReduceMotion ? nil : .spring(duration: 0.18, bounce: 0.15), value: store.commandIsOpen
-    )
-    .animation(spaceReduceMotion ? nil : .easeOut(duration: 0.18), value: store.sidebarIsVisible)
-    .animation(
-      spaceReduceMotion ? nil : .easeOut(duration: 0.18),
-      value: SpaceChromeTint(space: store.session.selectedSpace)
-    )
-    .animation(spaceReduceMotion ? nil : .easeOut(duration: 0.18), value: sidebarVisibility)
-    .userActivity(BrowserHandoff.activityType, isActive: handoffURL != nil) { activity in
-      BrowserHandoff.update(
-        activity, for: handoffURL, title: store.session.selectedPage?.tab.title)
-    }
-    .onContinueUserActivity(BrowserHandoff.activityType) { activity in
-      BrowserHandoff.continueBrowsing(activity) { store.perform(.open($0)) }
-    }
-    .onAppear { sidebarVisibility.setPinned(store.sidebarIsVisible) }
-    .onChange(of: store.sidebarIsVisible) { _, pinned in
-      sidebarVisibility.setPinned(pinned)
-    }
-    .onChange(of: store.session.selectedSpaceID) { oldID, newID in
-      let spaces = store.session.spaces
-      if let oldIndex = spaces.firstIndex(where: { $0.id == oldID }),
-        let newIndex = spaces.firstIndex(where: { $0.id == newID }), oldIndex != newIndex
-      {
-        pageEntryEdge = newIndex > oldIndex ? .trailing : .leading
-      }
-    }
-    .modifier(SpaceMenuDialogs(store: store))
-    .alert(
-      ShellL10n.string("This connection would use HTTP"),
-      isPresented: Binding(
-        get: { store.privatePage?.pendingHTTP != nil },
-        set: { if !$0 { store.privatePage?.cancelHTTP() } })
-    ) {
-      Button(ShellL10n.string("Try HTTPS")) {
-        store.privatePage?.confirmHTTP(useHTTPS: true)
-      }
-      Button(ShellL10n.string("Continue with HTTP"), role: .destructive) {
-        store.privatePage?.confirmHTTP(useHTTPS: false)
-      }
-      Button(ShellL10n.string("Cancel"), role: .cancel) {
-        store.privatePage?.cancelHTTP()
-      }
-    }
-    .modifier(BrowserWindowSheets(store: store))
-    .onChange(of: store.commandIsOpen) { _, isOpen in
-      if isOpen {
-        store.engine?.extensionPanel = nil
-        pageIsFocused = false
-      } else if webContentFrame != .zero {
-        webContentFrame = .zero
-      }
-      if !isOpen && store.pageFind == nil {
-        if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {
-          focusPageAfterCommand(id) { privatePage.focusPage(id) }
-        } else if let engine = store.engine, let id = store.session.selectedPage?.tab.id {
-          focusPageAfterCommand(id) { engine.focusPage(id) }
-        } else {
-          pageIsFocused = true
         }
       }
-    }
-    .onChange(of: store.commandFocusRequest) { _, _ in
-      if store.commandIsOpen {
-        store.engine?.extensionPanel = nil
-        pageIsFocused = false
+      .transaction(value: store.htmlFullscreenFillsWindow) {
+        $0.animation = nil
+        $0.disablesAnimations = true
       }
-    }
-    .onChange(of: store.pageFind?.focusRequest) { _, newValue in
-      if newValue != nil {
-        store.engine?.extensionPanel = nil
-        pageIsFocused = false
+      .background { WindowFullScreenObserver(isFullScreen: $isFullScreen) }
+      .background { TitlebarInsetsObserver(insets: $titlebarInsets) }
+      .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.top }) { top in
+        titlebarHeight = top
       }
-    }
-    .onExitCommand {
-      if store.isHTMLFullscreen {
-        store.exitHTMLFullscreen()
-      } else if store.libraryDrawerSection != nil {
-        dismissLibraryDrawerAndFocusPage()
+      .onGeometryChange(
+        for: Bool.self, of: { $0.size.width < BrowserChromeLayout.compactTitlebarRowWidth }
+      ) { isCompact in
+        titlebarRowIsCompact = isCompact
       }
-    }
-    .shellLocalization()
+      .background {
+        PrintDocumentTitleWindowBridge(pageTitle: store.session.selectedPage?.tab.title)
+          .frame(width: 0, height: 0)
+      }
+      .background { SavePromptAnchor(store: store) }
+      .environment(\.browserWindowIsFullScreen, isFullScreen)
+      .coordinateSpace(name: "browser-window")
+      .onPreferenceChange(WebContentFramePreferenceKey.self) { frame in
+        guard store.commandIsOpen else { return }
+        if webContentFrame != frame {
+          webContentFrame = frame
+        }
+      }
+      .animation(
+        spaceReduceMotion ? nil : .spring(duration: 0.18, bounce: 0.15), value: store.commandIsOpen
+      )
+      .animation(spaceReduceMotion ? nil : .easeOut(duration: 0.18), value: store.sidebarIsVisible)
+      .animation(
+        spaceReduceMotion ? nil : .easeOut(duration: 0.18),
+        value: SpaceChromeTint(space: store.session.selectedSpace)
+      )
+      .animation(spaceReduceMotion ? nil : .easeOut(duration: 0.18), value: sidebarVisibility)
+      .userActivity(BrowserHandoff.activityType, isActive: handoffURL != nil) { activity in
+        BrowserHandoff.update(
+          activity, for: handoffURL, title: store.session.selectedPage?.tab.title)
+      }
+      .onContinueUserActivity(BrowserHandoff.activityType) { activity in
+        BrowserHandoff.continueBrowsing(activity) { store.perform(.open($0)) }
+      }
+      .onAppear { sidebarVisibility.setPinned(store.sidebarIsVisible) }
+      .onChange(of: store.sidebarIsVisible) { _, pinned in
+        sidebarVisibility.setPinned(pinned)
+      }
+      .onChange(of: store.session.selectedSpaceID) { oldID, newID in
+        let spaces = store.session.spaces
+        if let oldIndex = spaces.firstIndex(where: { $0.id == oldID }),
+          let newIndex = spaces.firstIndex(where: { $0.id == newID }), oldIndex != newIndex
+        {
+          pageEntryEdge = newIndex > oldIndex ? .trailing : .leading
+        }
+      }
+      .modifier(SpaceMenuDialogs(store: store))
+      .alert(
+        ShellL10n.string("This connection would use HTTP"),
+        isPresented: Binding(
+          get: { store.privatePage?.pendingHTTP != nil },
+          set: { if !$0 { store.privatePage?.cancelHTTP() } })
+      ) {
+        Button(ShellL10n.string("Try HTTPS")) {
+          store.privatePage?.confirmHTTP(useHTTPS: true)
+        }
+        Button(ShellL10n.string("Continue with HTTP"), role: .destructive) {
+          store.privatePage?.confirmHTTP(useHTTPS: false)
+        }
+        Button(ShellL10n.string("Cancel"), role: .cancel) {
+          store.privatePage?.cancelHTTP()
+        }
+      }
+      .modifier(BrowserWindowSheets(store: store))
+      .onChange(of: store.commandIsOpen) { _, isOpen in
+        if isOpen {
+          store.engine?.extensionPanel = nil
+          pageIsFocused = false
+        } else if webContentFrame != .zero {
+          webContentFrame = .zero
+        }
+        if !isOpen && store.pageFind == nil {
+          if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {
+            focusPageAfterCommand(id) { privatePage.focusPage(id) }
+          } else if let engine = store.engine, let id = store.session.selectedPage?.tab.id {
+            focusPageAfterCommand(id) { engine.focusPage(id) }
+          } else {
+            pageIsFocused = true
+          }
+        }
+      }
+      .onChange(of: store.commandFocusRequest) { _, _ in
+        if store.commandIsOpen {
+          store.engine?.extensionPanel = nil
+          pageIsFocused = false
+        }
+      }
+      .onChange(of: store.pageFind?.focusRequest) { _, newValue in
+        if newValue != nil {
+          store.engine?.extensionPanel = nil
+          pageIsFocused = false
+        }
+      }
+      .onExitCommand {
+        if store.isHTMLFullscreen {
+          store.exitHTMLFullscreen()
+        } else if store.libraryDrawerSection != nil {
+          dismissLibraryDrawerAndFocusPage()
+        }
+      }
+      .shellLocalization()
   }
 
   private var page: some View {

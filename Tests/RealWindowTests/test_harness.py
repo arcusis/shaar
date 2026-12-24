@@ -271,6 +271,19 @@ class SelectionTests(unittest.TestCase):
         paths = [self.SCENARIOS + "downloads.py", "Tests/RealWindowTests/pages/a.html", "Notebook/A.md"]
         self.assertEqual(select_runs.scenarios_for(paths, {"downloads", "launch"}), ["downloads"])
 
+    def test_a_unit_test_beside_a_scenario_adds_no_run(self):
+        paths = [self.SCENARIOS + "downloads.py", "Tests/RealWindowTests/test_downloads.py"]
+        self.assertEqual(select_runs.scenarios_for(paths, {"downloads", "launch"}), ["downloads"])
+        for shared in ("fake_desktop.py", "builds.json"):
+            with self.subTest(shared):
+                self.assertEqual(select_runs.scenarios_for([*paths, f"Tests/RealWindowTests/{shared}"], {"downloads"}), [])
+
+    def test_unit_tests_alone_do_not_start_the_workflow(self):
+        """No chosen scenario means all of them, so the run must not begin."""
+        workflow = (ROOT / ".github/workflows/real-window.yml").read_text(encoding="utf-8")
+        filters = workflow.split("    paths:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
+        self.assertTrue(filters.rstrip().endswith("- '!Tests/RealWindowTests/test_*.py'"))
+
     def test_a_change_to_shared_code_runs_everything(self):
         paths = [self.SCENARIOS + "downloads.py", "scripts/real_window/browser.py"]
         self.assertEqual(select_runs.scenarios_for(paths, {"downloads", "launch"}), [])

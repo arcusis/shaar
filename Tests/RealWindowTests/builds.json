@@ -21,6 +21,12 @@
       "Agents leave Shaar closed / while AI control is off a command says so, and does not open Shaar": "#4264",
       "typing at once in fullscreen from WebKit / an address typed with Command-T opens": "#4278",
       "typing at once in a fullscreen window of its own / an address typed with Command-T opens": "#4278",
+      "import of a long history / the import ends without an error (first import)": "#4276",
+      "import of a long history / every page is in the history (first import)": "#4276",
+      "import of a long history / every visit of a page is in the history (first import)": "#4276",
+      "import of a long history / the import ends without an error (the same again)": "#4276",
+      "import of a long history / every page is in the history (the same again)": "#4276",
+      "import of a long history / every visit of a page is in the history (the same again)": "#4276",
       "the sidebar of a private window / the private window has no Pinned section and no Favorites": "#4315",
       "the sidebar of a private window / the menu of a private tab offers no pin and no Favorite": "#4315",
       "the sidebar of a private window / the shortcut for a Favorite does nothing in a private window": "#4315",
@@ -38,7 +44,8 @@
       "every step in Hebrew / the step 'found' shows": "#4339",
       "every step in Hebrew / the case runs to its end": "#4339",
       "every step in English / the step 'found' shows": "#4339",
-      "every step in English / the case runs to its end": "#4339"
+      "every step in English / the case runs to its end": "#4339",
+      "open and close / the case runs to its end": "#4339"
     }
   },
   "candidate": {

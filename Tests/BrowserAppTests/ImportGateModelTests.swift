@@ -170,8 +170,9 @@ struct ImportGateModelTests {
     model.showPlace("clients")
     model.frontTarget = .new(name: "Studio")
     model.bringOver(withWalk: true)
-    #expect(!model.isOver(whenShowing: UUID()))
+    #expect(!model.isOver(whenShowing: UUID()) && model.coversWindow)
     model.arrive()
+    #expect(!model.coversWindow)
     let session = model.actions.workspace.workspace.windows[0].session
     #expect(session.selectedPage == nil && !model.isOver(whenShowing: nil))
     await model.undo()

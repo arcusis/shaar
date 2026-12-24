@@ -22,6 +22,7 @@ from evidence import Evidence
 from scenarios.departures import (Departure, another_space_that_closes, click_window, place_in_the_corner,
                                   repeat_rounds)
 from scenarios.fullscreen import Player
+from space_order import app_times, read_log
 from steps import Case, run_cases, with_new_profile
 
 
@@ -32,6 +33,8 @@ EARLIEST, LATEST = 50, 400  # Milliseconds from the departure to the new start o
 PLANNED = 130, 395
 SOONEST, AHEAD = 0.3, 1.5  # Seconds before the departure in which the clip's position is read.
 PATIENCE = 40
+MOST_LOST_ROUNDS = 1  # In a case. In 660 rounds the way out had no effect once, so a second time is no accident.
+NOT_LEFT = "The way out had no effect: Shaar is in front, and macOS reported no other active app"
 RESTARTS = f"the clip starts again {EARLIEST} to {LATEST} ms after leaving"
 
 
@@ -68,8 +71,14 @@ def space_that_closes(_: Browser) -> contextlib.AbstractContextManager[Callable]
     return contextlib.nullcontext(another_space_that_closes)
 
 
+class StayedInFront(Exception):
+    """The user never left, so the round says nothing about the floating video."""
+
+
 class TimedDeparture(Departure):
     """Has the way out ready first, and then leaves at a chosen moment of the clip."""
+    moment: str  # The check that says whether the round left at that moment.
+    lost_rounds = 0
 
     def wait_for_the_moment(self, number: int) -> None:
         raise NotImplementedError
@@ -77,7 +86,31 @@ class TimedDeparture(Departure):
     def leave_and_return(self, number: int, prepare: Callable) -> None:
         with prepare(self.browser) as leave:
             self.wait_for_the_moment(number)
-            super().leave_and_return(number, leave)
+            try:
+                super().leave_and_return(number, leave)
+            except StayedInFront:
+                self.lose_round(f"round {number}")
+
+    def lose_round(self, label: str) -> None:
+        self.lost_rounds += 1
+        self.view.not_tested(f"{self.moment} ({label})", NOT_LEFT)
+        if self.lost_rounds > MOST_LOST_ROUNDS:
+            raise BrowserError(f"{NOT_LEFT}, in {self.lost_rounds} rounds")
+
+    def check_away(self, label: str, since: float, leaving: str = "leaving") -> None:
+        """Asks macOS only when no video came, because a question costs time in the moment that counts."""
+        if not self.opened(since) and not self.has_left(since):
+            self.view.shoot(f"{label}-not-left")
+            super().record(label, since)
+            raise StayedInFront
+        super().check_away(label, since, leaving)
+
+    def has_left(self, since: float) -> bool:
+        """An app that comes back to the front by itself was left too: macOS reported that it became active."""
+        if self.browser.desktop.session()["frontmostPID"] != self.browser.pid:
+            return True
+        log = read_log(self.log.read_text(encoding="utf-8"))
+        return any(item["event"] == "active" for item in app_times(log, time.time() - (time.monotonic() - since)))
 
     def wait_until_before_the_end(self, seconds: float) -> None:
         """Waits for the last click to be forgotten too, so that only the browser's own request is recorded."""
@@ -100,8 +133,9 @@ class TimedDeparture(Departure):
     def check_moment(self, label: str, reports: list[dict]) -> None:
         raise NotImplementedError
 
-    def left_in_time(self, name: str, in_time: bool, detail: dict) -> None:
+    def left_in_time(self, label: str, in_time: bool, detail: dict) -> None:
         """A round that missed the moment proves nothing about the app."""
+        name = f"{self.moment} ({label})"
         if in_time:
             self.view.check(name, True, detail)
         else:
@@ -110,6 +144,7 @@ class TimedDeparture(Departure):
 
 class LoopDeparture(TimedDeparture):
     """Leaves when the clip is about to start again, and says when it did."""
+    moment = RESTARTS
 
     def wait_for_the_moment(self, number: int) -> None:
         self.wait_until_before_the_end(planned(number))
@@ -119,7 +154,7 @@ class LoopDeparture(TimedDeparture):
             ("clip starts again", "seeking"), ("clip has data again", "seeked"),
             ("video floats", "enterpictureinpicture"), ("page became active", "user activation"))}
         restarted = times["clip starts again"]
-        self.left_in_time(f"{RESTARTS} ({label})", restarted is not None and EARLIEST <= restarted <= LATEST, times)
+        self.left_in_time(label, restarted is not None and EARLIEST <= restarted <= LATEST, times)
 
 
 def timed_rounds(kind: type[TimedDeparture], player: Player, rounds: int, prepare: Callable, case: Case) -> None:

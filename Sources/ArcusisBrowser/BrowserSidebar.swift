@@ -206,14 +206,10 @@ struct BrowserSidebar: View {
               Button {
                 store.perform(.space(space.id))
               } label: {
-                if let custom = CustomSymbolIcon(rawValue: space.symbol) {
-                  Label {
-                    Text(space.name)
-                  } icon: {
-                    Image(nsImage: custom.templateNSImage(pointSize: 14))
-                  }
-                } else {
-                  Label(space.name, systemImage: space.symbol)
+                Label {
+                  Text(space.name)
+                } icon: {
+                  SymbolImage.forMenu(space.symbol)
                 }
               }
             }
@@ -311,7 +307,7 @@ struct BrowserSidebar: View {
         Label {
           Text(store.session.selectedSpace.name)
         } icon: {
-          SymbolImage(symbol: store.session.selectedSpace.symbol)
+          SymbolImage.forMenu(store.session.selectedSpace.symbol)
         }
         .font(.system(size: 13, weight: .semibold))
         .foregroundStyle(Color.primary.opacity(0.55))

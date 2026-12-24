@@ -30,6 +30,32 @@ struct SymbolCatalogTests {
     }
   }
 
+  /// The menu of the Space header lost the name of a Space whose icon is an emoji.
+  @MainActor @Test(arguments: ["🌱", "house", CustomSymbolIcon.allCases[0].rawValue])
+  func theSpaceHeaderShowsIconAndName(_ symbol: String) throws {
+    let label = Label {
+      Text("Garden")
+    } icon: {
+      SymbolImage.forMenu(symbol)
+    }
+    let menu = Menu {
+      Button("Rename") {}
+    } label: {
+      label
+    }
+    .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 180, height: 34)
+    let host = NSHostingView(rootView: menu)
+    host.frame = NSRect(x: 0, y: 0, width: 180, height: 34)
+    host.layoutSubtreeIfNeeded()
+    let button = try #require(Self.buttons(in: host).first)
+    #expect(button.title == "Garden" || button.attributedTitle.string == "Garden")
+    #expect((button.image?.size.width ?? 0) > 0)
+  }
+
+  @MainActor private static func buttons(in view: NSView) -> [NSButton] {
+    [view as? NSButton].compactMap(\.self) + view.subviews.flatMap(buttons)
+  }
+
   @Test func keywordSearchFindsExpectedSections() {
     #expect(
       SymbolCatalog.sections(matching: "money").contains {

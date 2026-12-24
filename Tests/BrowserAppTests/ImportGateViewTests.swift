@@ -168,6 +168,26 @@ struct ImportGateViewTests {
     #expect(store.importGate == nil)
   }
 
+  @Test func theGateLeavesNothingBehind() throws {
+    let store = BrowserStore()
+    store.importGateActions = try ImportGateExample.model().actions
+    store.openImportGate()
+    weak var model = store.importGate
+    weak var pictures: GatePictures?
+    try autoreleasepool {
+      let kept = GatePictures()
+      pictures = kept
+      let gate = try #require(store.importGate)
+      let stage = ImportGateStage(
+        model: gate, pictures: kept, layout: GateLayout(size: CGSize(width: 760, height: 520)),
+        page: .zero, frames: ImportGateFrames(), motion: GateMotion())
+      let png = try VisualCapture.pngOffscreen(stage, size: NSSize(width: 760, height: 520))
+      #expect(!png.isEmpty)
+    }
+    store.closeImportGate()
+    #expect(model == nil && pictures == nil)
+  }
+
   // MARK: - Help
 
   /// With SHAAR_GATE_CAPTURE the pictures stay in that folder.

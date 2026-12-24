@@ -293,6 +293,11 @@ final class ImportGateModel: Identifiable {
     if case .walking(let receipt) = step { step = .arrived(receipt) }
   }
 
+  /// Until the person has arrived. Then the gate lies on the page only.
+  var coversWindow: Bool {
+    if case .arrived = step { false } else { true }
+  }
+
   /// A page that comes to the front means that the person goes on browsing: they clicked a tab, or
   /// another app opened a link. The import and its Undo change the selection too, and stay.
   func isOver(whenShowing page: UUID?) -> Bool {

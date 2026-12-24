@@ -20,6 +20,7 @@ import time
 from browser import Browser, BrowserError
 from desktop import remove, require_hosted_runner, wait_until, without_isolates
 from evidence import Evidence
+from reduce_motion import reduce_motion
 from scenarios.clear_history import library
 from scenarios.session import find, press, press_key
 from steps import Case, app_nodes, run_cases, use_language, with_new_profile
@@ -43,6 +44,7 @@ WORDS = {
            "missing": "אין במק הזה נתונים של Arc.",
            "bring": "ייבוא שני מרחבים", "arrived": "ברוכים הבאים לשער."}}
 WALK_PICTURES = 5
+OPENINGS, GROWTH = 5, 6  # How often the gate opens, and how many megabytes more may stay after all of them.
 SIDEBAR = ARC / "StorableSidebar.json"
 PAGES = [FAVORITE, *(page for pages in SPACES.values() for page in pages)]
 
@@ -195,14 +197,48 @@ def expect(case: Case, words: dict[str, str], step: str, timeout: float = 15) ->
     case.look(step)
 
 
+def close_gate(case: Case) -> None:
+    for _ in range(2):  # To the browsers, and out of the gate.
+        press_key(case.browser, "escape")
+    if not wait_until(lambda: not any(WORDS["en"][step] in window_text(case) for step in ("found", "browsers")), 5):
+        raise BrowserError("Escape did not close the gate")
+
+
+def memory_stays(case: Case) -> None:
+    """Opens and closes the gate some times. What it leaves behind must not grow."""
+    open_tabs(case, [OWN])
+    sizes = [memory(case)]
+    for _ in range(OPENINGS):
+        open_gate(case)
+        if not wait_for_text(case, WORDS["en"]["found"]):
+            raise BrowserError("The gate did not open")
+        close_gate(case)
+        time.sleep(4)
+        sizes.append(memory(case))
+    case.save("memory.json", {"megabytes after each opening": sizes})
+    case.check("the memory does not grow with each opening", sizes[-1] - sizes[1] <= GROWTH, sizes)
+
+
+def with_motion(action: Callable[[Case], None]) -> Callable[[Case], None]:
+    """Hosted Macs reduce motion, and then there is no walk. The setting counts for an app that starts after it."""
+    def start(case: Case) -> None:
+        with reduce_motion(case.desktop, False) as changed:
+            case.check("control: macOS does not reduce motion", changed)
+            case.browser.start_clean()
+            action(case)
+            quit_app(case)
+    return start
+
+
 def every_step(language: str) -> Callable[[Case], None]:
     """A picture of each step. Without the file for a moment, to see the step for nothing found."""
     words = WORDS[language]
 
     def walk_through(case: Case) -> None:
-        use_language(case.browser, language)
-        case.browser.start_clean()
         open_tabs(case, [OWN])
+        quit_app(case)
+        use_language(case.browser, language)
+        case.browser.launch()
         open_gate(case, language)
         expect(case, words, "found")
         press(case.browser, words["choose"], "AXButton")
@@ -256,8 +292,7 @@ def skip_and_undo(case: Case) -> None:
     press(case.browser, "Undo Import", "AXButton")
     case.check("the gate is back after Undo", wait_for_text(case, "You have reached the gate.", 30), window_text(case))
     case.look("undone")
-    for _ in range(2):  # To the browsers, and out of the gate.
-        press_key(case.browser, "escape")
+    close_gate(case)
     case.check("the page from before is in front", comes_on_screen(case, OWN))
     quit_app(case)
     case.check("Undo leaves the Spaces, profiles and Favorites that were there", saved(case) == before, saved(case))
@@ -271,9 +306,10 @@ def run(browser: Browser, evidence: Evidence) -> None:
     SIDEBAR.write_text(json.dumps(sidebar(browser.site.origin)))
     try:
         run_cases(browser, evidence, {
-            "import and restart": with_new_profile(import_and_restart),
-            "skip the walk and undo": with_new_profile(skip_and_undo),
-            "every step in Hebrew": every_step("he"),
-            "every step in English": every_step("en")})
+            "import and restart": with_motion(import_and_restart),
+            "skip the walk and undo": with_motion(skip_and_undo),
+            "open and close": with_new_profile(memory_stays),
+            "every step in Hebrew": with_motion(every_step("he")),
+            "every step in English": with_motion(every_step("en"))})
     finally:
         remove(ARC)

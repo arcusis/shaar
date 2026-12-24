@@ -92,6 +92,16 @@ struct PrivateOpenedTabsTests {
     #expect(owner.store.showsStartPage)
   }
 
+  @Test func sourceOfAPageOpensInItsWindow() throws {
+    let (host, owner, first) = try makeHost()
+    defer { host.detach() }
+    let address = "view-source:https://example.com/"
+    let tab = try #require(open(address, opener: first, in: owner))
+    #expect(owner.store.selectedTab?.id == tab.uuidString)
+    #expect(owner.store.selectedTab?.url == address)
+    #expect(!owner.store.showsStartPage)
+  }
+
   @Test func pagesForAClosedWindowOrDuringQuitAreNotShown() throws {
     let (host, owner, first) = try makeHost()
     #expect(open(tab: first, in: owner) == nil)

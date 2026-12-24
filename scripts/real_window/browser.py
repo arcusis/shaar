@@ -394,6 +394,15 @@ class Browser:
         subprocess.run(["open", "-a", self.app], check=True)
         wait_until(lambda: self.desktop.session()["frontmostPID"] == self.pid, 5)
 
+    def show_pointer(self) -> None:
+        """Typing hides the pointer until the mouse moves, and a movement that a program makes does not count as one.
+        While it is hidden, nothing in the app looks pointed at. It comes back when another app was in front.
+        """
+        subprocess.run(["open", "-a", "Finder"], check=True)
+        if not wait_until(lambda: self.desktop.session()["frontmostPID"] != self.pid, 5):
+            raise BrowserError("Finder did not come to the front")
+        self.bring_to_front()
+
     def shown_address(self) -> str:
         """The address in the toolbar."""
         return next(iter(self.elements("browser.chrome.address")), {}).get("label", "")

@@ -17,16 +17,34 @@ extension JSONValue {
   }
 
   private static func plainText(of values: [String: JSONValue]) -> String {
+    if let part = partOfText(values) { return part }
     let names = values.keys.sorted()
-    let isLong = { (name: String) in values[name]?.stringValue?.contains("\n") ?? false }
-    let short = names.filter { !isLong($0) }.map { name -> String in
+    let short = names.filter { values[$0]?.longText == nil }.map { name -> String in
       guard case .array(let items)? = values[name], !items.isEmpty else {
         return "\(name): \(values[name]?.oneLine ?? "")"
       }
       return ([name + ":"] + items.map { "- " + $0.oneLine }).joined(separator: "\n")
     }
-    return (short + names.filter(isLong).compactMap { values[$0]?.stringValue })
-      .joined(separator: "\n")
+    return (short + names.compactMap { values[$0]?.longText }).joined(separator: "\n")
+  }
+
+  /// A text that gets lines of its own, after everything else.
+  private var longText: String? {
+    switch self {
+    case .string(let text) where text.contains("\n"): text
+    case .object(let values): Self.partOfText(values)
+    default: nil
+    }
+  }
+
+  /// The app gives a long text in parts. This is one with more behind it, and nothing else.
+  private static func partOfText(_ values: [String: JSONValue]) -> String? {
+    guard values.keys.sorted() == ["isCut", "length", "more", "text"],
+      let text = values["text"]?.stringValue, let length = values["length"]?.intValue,
+      let id = values["more"]?["id"]?.stringValue, let from = values["more"]?["from"]?.intValue
+    else { return nil }
+    let next = "The next part: shaar more \(id) --from \(from)"
+    return "\(text)\n(\(from) of \(length) characters. \(next))"
   }
 
   private var oneLine: String {

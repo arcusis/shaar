@@ -17,16 +17,19 @@ import subprocess
 import time
 
 from browser import Browser, BrowserError
-from desktop import wait_until
+from desktop import center, wait_until
 from evidence import Evidence
 from scenarios.panel_typing import FIND, FIRST, field_text, open_field, open_page
 from scenarios.session import choose_menu, close_settings
+from scenarios.spaces_overview import FOOTER
 from steps import Case, run_cases, wait_for_control, with_new_profile
 
 
 PRIVACY = "settings.section.privacy"
 QUESTION = "Clear all history for this profile?"
 WORD = "heron"
+CLOSE_LIBRARY = "Close Library"
+ROUNDS = 5
 COPY_BOLD = """
 ObjC.import('AppKit');
 function run(argv) {
@@ -117,8 +120,56 @@ def find_again(case: Case) -> None:
     case.browser.click_control("Done")
 
 
+def open_side_panel(case: Case) -> None:
+    footer = next(node for node in case.browser.elements(FOOTER) if node.get("label") == "Downloads")
+    case.desktop.click(*center(footer["frame"]))
+
+
+def typing_after_panels(case: Case) -> None:
+    """The field of the page has the cursor. Each panel takes the keyboard and closes, and the next letter is typed
+    without a click. The engine has to know that its page has the keyboard, not only the window.
+    """
+    open_page(case, FIRST)
+    clicked = case.browser.click_page(FIRST, "field")
+    typed, blurs = "", []
+
+    def arrives(letter: str) -> bool:
+        nonlocal typed
+        typed += letter
+        case.desktop.type(letter)
+        found = wait_until(lambda: next((item for item in case.site.events(FIRST, "typed", since=clicked)
+                                         if item["data"]["value"] == typed), None), 3)
+        if found:
+            blurs.append(found["state"]["counted"].get("blur", 0))
+        return bool(found)
+
+    case.check("control: a letter arrives in the field before any panel", arrives("a"))
+    keys = case.desktop.key
+    panels = {
+        "command panel": (lambda: keys("l", "cmd"), "command-search", lambda: keys("escape")),
+        "find field": (lambda: keys("f", "cmd"), FIND, lambda: keys("escape")),
+        "side panel": (lambda: open_side_panel(case), CLOSE_LIBRARY, lambda: case.browser.click_control(CLOSE_LIBRARY))}
+    for name, (opens, control, closes) in panels.items():
+        lost = []
+        for number in range(1, ROUNDS + 1):
+            opens()
+            wait_for_control(case, control)
+            closes()
+            if not wait_until(lambda: not case.browser.element(control), 5):
+                raise BrowserError(f"The {name} did not close")
+            if not arrives("bcdef"[number - 1]):
+                lost.append(number)
+                break
+        case.look(name.replace(" ", "-"))
+        case.check(f"letters go to the field of the page after the {name} closed, {ROUNDS} times", not lost,
+                   {"lost in round": lost, "expected": typed, "times the page lost the keyboard": blurs})
+        if lost:
+            return
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {
         "Clear History from a page": with_new_profile(clear_history),
         "Paste and Match Style in a page": with_new_profile(paste),
-        "find bar that is already open": with_new_profile(find_again)})
+        "find bar that is already open": with_new_profile(find_again),
+        "typing after a panel closed": with_new_profile(typing_after_panels)})

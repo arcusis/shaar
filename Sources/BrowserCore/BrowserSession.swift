@@ -702,7 +702,7 @@ public struct BrowserSession: Codable, Equatable, Sendable {
     let splitPeer = spaces[index].splits.first { $0.tabIDs.contains(tabID) }?.tabIDs.first {
       $0 != tabID
     }
-    if !NavigationInput.isWebBlobURL(spaces[index].tabs[tabIndex].url) {
+    if !NavigationInput.isTemporaryPageURL(spaces[index].tabs[tabIndex].url) {
       recordClosedTab(at: tabIndex, inSpaceAt: index)
     }
     spaces[index].tabs.remove(at: tabIndex)
@@ -728,10 +728,10 @@ public struct BrowserSession: Codable, Equatable, Sendable {
     }
   }
 
-  /// The session to write to disk. A later launch cannot open a blob page again.
-  func withoutBlobTabs() -> BrowserSession {
+  /// The session to write to disk. A later launch cannot open these pages again.
+  func withoutTemporaryTabs() -> BrowserSession {
     var saved = self
-    for tab in spaces.flatMap(\.tabs) where NavigationInput.isWebBlobURL(tab.url) {
+    for tab in spaces.flatMap(\.tabs) where NavigationInput.isTemporaryPageURL(tab.url) {
       saved.closeTab(tab.id)
     }
     return saved
@@ -799,7 +799,7 @@ public struct BrowserSession: Codable, Equatable, Sendable {
     guard let space = spaces.firstIndex(where: { $0.tabs.contains { $0.id == id } }),
       let tab = spaces[space].tabs.firstIndex(where: { $0.id == id }),
       Self.isPersistableURL(url)
-        || (NavigationInput.isWebBlobURL(url) && !spaces[space].tabs[tab].isPinned)
+        || (NavigationInput.isTemporaryPageURL(url) && !spaces[space].tabs[tab].isPinned)
         || (NavigationInput.isLocalFileURL(url)
           && NavigationInput.isLocalFileURL(spaces[space].tabs[tab].url))
     else { return false }
@@ -863,9 +863,9 @@ public struct BrowserSession: Codable, Equatable, Sendable {
     isPersistableURL(url) || NavigationInput.isLocalFileURL(url)
   }
 
-  /// An open tab may also show a blob page, but a pin must be able to load again.
+  /// An open tab may also show a temporary page, but a pin must be able to load again.
   static func canHoldTab(_ tab: BrowserTab) -> Bool {
-    isPersistableTabURL(tab.url) || (NavigationInput.isWebBlobURL(tab.url) && !tab.isPinned)
+    isPersistableTabURL(tab.url) || (NavigationInput.isTemporaryPageURL(tab.url) && !tab.isPinned)
   }
 
   static func canHoldFavoritePage(_ tab: BrowserTab) -> Bool {

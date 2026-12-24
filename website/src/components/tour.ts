@@ -159,8 +159,8 @@ export const tourCards: TourCard[] = [
       "Review camera, microphone and location requests together. Shaar remembers your choices for each profile.",
     shot: {
       file: "permission-camera-mic-location.webp",
-      width: 832,
-      height: 683,
+      width: 880,
+      height: 734,
       alt: "Shaar permission prompt asking to allow camera, microphone and location for arcusis.com",
     },
   },

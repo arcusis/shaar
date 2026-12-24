@@ -84,6 +84,19 @@ class CrashReportTests(unittest.TestCase):
                 found = self.run_scenarios(windows=[lambda: self.plant(program)])
                 self.assertEqual(found, {"tabs": evidence.PASS, "windows": evidence.FAIL, "launch": evidence.PASS})
 
+    def test_a_run_that_is_cut_off_names_the_scenario_and_does_not_wait_for_reports(self):
+        def stop():
+            raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_scenarios(windows=[stop])
+        self.assertEqual([(check.key, check.status, check.detail) for check in self.evidence.checks],
+                         [("session / every scenario runs to its end", evidence.FAIL,
+                           "The run was stopped during windows")])
+        with mock.patch.object(runner.signal, "signal") as handlers, self.assertRaises(KeyboardInterrupt):
+            runner.stop_once()
+        self.assertEqual({call.args[1] for call in handlers.call_args_list}, {runner.signal.SIG_IGN})
+
     def test_a_report_that_is_written_late_belongs_to_the_scenario_of_the_crash(self):
         found = self.run_scenarios(launch=[lambda: self.plant(ago=45)])
         self.assertEqual([name for name, status in found.items() if status == evidence.FAIL], ["windows"])

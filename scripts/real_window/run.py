@@ -36,7 +36,7 @@ SCENARIOS = ROOT / "scripts/real_window/scenarios"
 # The order for a full run. A scenario file that is not named here runs after these.
 FIRST = ("fullscreen", "fullscreen_trace", "launch", "windows", "public_sites")
 # In all others an update window would take the keyboard from the page.
-LOOK_FOR_UPDATES = ("update", "update_window")
+LOOK_FOR_UPDATES = ("update", "update_window", "public_update", "signed_update")
 
 
 def available_scenarios() -> list[str]:

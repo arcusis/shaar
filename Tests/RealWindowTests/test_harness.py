@@ -478,7 +478,8 @@ class FirstRunTests(unittest.TestCase):
 class UpdateCheckTests(unittest.TestCase):
     def test_only_the_scenarios_about_updates_look_for_one(self):
         self.assertLessEqual(set(runner.LOOK_FOR_UPDATES), set(runner.available_scenarios()))
-        for scenario, expected in (("update", True), ("upgrade_retention", False), ("downloads", False)):
+        for scenario, expected in (("update", True), ("public_update", True), ("signed_update", True),
+                                   ("upgrade_retention", False), ("downloads", False)):
             app, seen = mock.MagicMock(setup_clicks=[]), []
             app.desktop = mock.MagicMock(unsafe=True)
             app.running.return_value = 0

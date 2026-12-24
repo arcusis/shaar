@@ -232,6 +232,8 @@
       "Tidy and Clear / Tidy leaves the pinned tabs in their place": "#4237",
       "drops on rows / a tab held over a pinned one makes a folder, and typing names it": "#4237",
       "drops on rows / the list stays in place when a drag begins": "#4295",
+      "drops on the first places / both titles are back after a drag that Escape ends": "#4295",
+      "drops on the first places / a tab can be dropped on the place for the first pinned one": "#4295",
       "a swipe changes the Space while a tab is held / the list stays in place when a drag begins": "#4295",
       "Control-Tab after every launch / Control-Tab goes to the last used tab and back, also after 10 new launches": "#4086",
       "Control-Tab while the panel is open / Control-Tab does not change the page behind the open panel": "#4086",

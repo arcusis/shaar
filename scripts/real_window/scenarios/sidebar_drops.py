@@ -243,6 +243,7 @@ def drops_on_the_first_places(case: Case) -> None:
     # macOS does not report the end of the drag before the button is up.
     back = wait_until(lambda: all(map(case.browser.element, titles)), 2)
     case.check("both titles are back after a drag that Escape ends", covered == [True] and back, covered)
+    time.sleep(1)
     case.look("cancelled")
     case.check("a drag that Escape ends changes nothing", order(case) == rows, order(case))
     for name, title, arrived in (

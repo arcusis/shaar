@@ -88,7 +88,11 @@ struct EarlyKeysTests {
       _ = key.characters
       fixture.send(key)
     }
-    #expect(await fixture.eventually { fixture.store.commandQuery == "n\u{E9}" })
+    // The layout belongs to the whole Mac. Somebody can change it while the test runs.
+    let layout = EarlyKeysFixture.keyboardLayout ?? "none"
+    #expect(
+      await fixture.eventually { fixture.store.commandQuery == "n\u{E9}" },
+      "the keyboard layout is \(layout), \(fixture.whatHappened)")
     #expect(fixture.page.keys.isEmpty)
   }
 
@@ -336,8 +340,11 @@ private final class EarlyKeysFixture {
   }
 
   static var optionEIsADeadKey: Bool {
-    let layout = NSTextInputContext(client: NSTextView()).selectedKeyboardInputSource
-    return ["com.apple.keylayout.ABC", "com.apple.keylayout.US"].contains(layout)
+    ["com.apple.keylayout.ABC", "com.apple.keylayout.US"].contains(keyboardLayout)
+  }
+
+  static var keyboardLayout: String? {
+    NSTextInputContext(client: NSTextView()).selectedKeyboardInputSource
   }
 
   /// A key without text. macOS works that out from the keyboard layout, as for a real key.

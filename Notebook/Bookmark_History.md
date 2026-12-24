@@ -12,6 +12,6 @@ Library checks create, edit, move, and delete real Chromium bookmarks, visit and
 
 The engine does not list the bookmarks of a profile above 10,000 entries or 1 MiB of answer. Such a profile cannot be shown or exported.
 
-Unit tests cover the round trip with nested, empty and equally named folders, Hebrew, emoji, quotes, HTML signs, long names, dates and 20,000 bookmarks, and each message of the command. They apply the additions to a model of the engine and answer the save panel themselves. The real panel and the round trip through a running engine are not tested automatically.
+Unit tests cover the round trip with nested, empty and equally named folders, Hebrew, emoji, quotes, HTML signs, long names, dates and 20,000 bookmarks, and each message of the command. They apply the additions to a model of the engine and answer the save panel themselves. The window scenario `save_and_open` does the round trip with the shipping app: it imports a file with dates, an empty folder and two folders of one name, exports it through the real save panel, imports the result into a second profile and exports it there. See [[Real_Window_Tests]].
 
 Related: [[Profile_Space_Isolation]].

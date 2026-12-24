@@ -269,8 +269,10 @@ final class BrowserWorkspaceStore {
   }
 
   /// Adds Spaces and Favorites of another browser to all windows, as one saved change.
-  func importSidebar(_ parts: [SidebarImportPart]) throws -> SidebarImportReceipt {
-    let receipt = try workspace.importSidebar(parts)
+  func importSidebar(
+    _ parts: [SidebarImportPart], arrivingIn windowID: UUID? = nil
+  ) throws -> SidebarImportReceipt {
+    let receipt = try workspace.importSidebar(parts, arrivingIn: windowID)
     guard !receipt.isEmpty else { return receipt }
     lastSidebarImport = receipt
     saveAndBroadcast()

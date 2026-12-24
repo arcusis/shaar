@@ -80,11 +80,10 @@ package struct AgentSkillFolder {
   // MARK: - What is there
 
   package var isInstalled: Bool { isOurs }
-  /// Written by another version of Shaar, or by a copy in another place.
-  package var isOutdated: Bool { isOurs && writtenText != text }
 
-  private var writtenText: String? { try? String(contentsOf: file, encoding: .utf8) }
-  private var isOurs: Bool { writtenText?.contains(Self.mark) ?? false }
+  private var isOurs: Bool {
+    (try? String(contentsOf: file, encoding: .utf8))?.contains(Self.mark) ?? false
+  }
   private var isFreeOrOurs: Bool { isOurs || !exists(folder) || contents(of: folder) == [] }
   private var linkIsFreeOrOurs: Bool { leadsToOurs || !exists(claudeLink) }
 

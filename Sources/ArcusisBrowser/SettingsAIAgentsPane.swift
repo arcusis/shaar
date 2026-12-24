@@ -11,7 +11,7 @@
     @Binding var isOn: Bool
     /// Off although the switch is on, for example because another copy of Shaar answers.
     let isListening: Bool
-    let programs: AIProgramsModel
+    let programs: SettingsAIProgramsModel
     let command: SettingsShaarCommandModel
 
     var body: some View {
@@ -50,7 +50,7 @@
   }
 
   struct SettingsAIProgramsSection: View {
-    let model: AIProgramsModel
+    let model: SettingsAIProgramsModel
 
     var body: some View {
       Section {
@@ -59,9 +59,9 @@
             .foregroundStyle(.secondary)
         }
         ForEach(model.rows, content: row)
-        ForEach(model.connected, id: \.self) { Text(Self.isConnected($0)).font(.caption) }
-        ForEach(model.failures.map(Self.text(of:)) + refusedSkill, id: \.self) {
-          Text($0).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+        if let program = model.connected { Text(Self.isConnected(program)).font(.caption) }
+        if let failure = model.failure {
+          Text(Self.text(of: failure)).font(.caption).foregroundStyle(.red).textSelection(.enabled)
         }
       } header: {
         Text(SettingsL10n.string("AI programs"))
@@ -71,16 +71,7 @@
       .onAppear { model.refresh() }
     }
 
-    private var refusedSkill: [String] {
-      guard let file = model.refusedSkill else { return [] }
-      return [
-        SettingsL10n.format(
-          "Shaar could not change its skill for agents, %@. Something else is there, or you do not have permission.",
-          .string(Self.shown(file)))
-      ]
-    }
-
-    private func row(_ row: AIProgramsModel.Row) -> some View {
+    private func row(_ row: SettingsAIProgramsModel.Row) -> some View {
       LabeledContent {
         HStack(spacing: 10) {
           if model.busy == row.program { ProgressView().controlSize(.small) }
@@ -93,7 +84,7 @@
       }
     }
 
-    private func button(_ row: AIProgramsModel.Row) -> some View {
+    private func button(_ row: SettingsAIProgramsModel.Row) -> some View {
       Button(row.isConnected ? Self.disconnect : Self.connect) {
         Task {
           await row.isConnected ? model.disconnect(row.program) : model.connect(row.program)
@@ -103,17 +94,10 @@
 
     /// Cursor has a list of its own, and Shaar cannot see whether it counts.
     static func footer(for programs: [AIProgram]) -> String {
-      let texts = [
-        SettingsL10n.string(
-          "The switch connects every program here, also one that you install later. One that you disconnect stays disconnected."
-        ),
-        SettingsL10n.string(
-          "Connect also lets the program use Shaar without asking you each time."),
-        programs.contains(.cursor) ? SettingsL10n.string("Cursor may still ask you.") : nil,
-        SettingsL10n.format(
-          "The skill in %@ tells agents when to use Shaar.", .string("~/.agents/skills/shaar")),
-      ]
-      return texts.compactMap(\.self).joined(separator: " ")
+      let all = SettingsL10n.string(
+        "Connect also lets the program use Shaar without asking you each time.")
+      guard programs.contains(.cursor) else { return all }
+      return all + " " + SettingsL10n.string("Cursor may still ask you.")
     }
 
     static var connected: String { SettingsL10n.string("Connected") }
@@ -127,7 +111,7 @@
     }
 
     /// What failed, why, and what to do. A settings file stops the command in a terminal as well.
-    static func text(of failure: AIProgramsModel.Failure) -> String {
+    static func text(of failure: SettingsAIProgramsModel.Failure) -> String {
       let isAboutAFile =
         switch failure.reason {
         case .settingsNotReadable, .linkLeadsNowhere, .settingsNotWritable: true

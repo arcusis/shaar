@@ -2,12 +2,12 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""The page "AI Agents" in Settings: its switch, which connects the programs (#4263), and the guide for agents (#3999).
+"""The page "AI Agents" in Settings: its switch, its Connect buttons, and the guide for agents (#3999).
 
 0.3.4 has neither the page nor the tool, so the first check fails there and nothing else runs. The programs are
 stand-ins from Tests/RealWindowTests/stand_ins with a folder of their own. No real program and no account is used,
-and the settings of the runner's own programs must stay as they were. What the switch writes is then started as the
-program would start it, and used over MCP.
+and the settings of the runner's own programs must stay as they were. What Connect writes is then started as the program
+would start it, and used over MCP.
 """
 
 from __future__ import annotations
@@ -44,9 +44,7 @@ ENGLISH = ("Let AI agents use Shaar", "AI programs", "Not connected", "Connect")
 HEBREW = ("לאפשר לסוכני AI להשתמש ב-Shaar", "תוכנות AI", "לא מחוברת", "חיבור")
 NAMES = ("heron", "ibis")
 SWITCHED_OFF = 3  # The tool's exit code when nobody answers it, or when the switch goes off meanwhile.
-SKILL = Path.home() / ".agents/skills/shaar/SKILL.md"  # The home folder of the app cannot be another one.
-SKILL_LINK = ".claude/skills/shaar"
-OF_THE_RUNNER = (".claude", ".claude.json", ".codex", ".cursor", ".gemini")
+OF_THE_RUNNER = (".agents", ".claude", ".claude.json", ".codex", ".cursor", ".gemini")
 
 CLAUDE_RULES = """{
   // Rules of the user
@@ -333,11 +331,6 @@ def the_switch(case: Case, programs: Programs) -> None:
     close_settings(case.browser)
 
 
-# Title, settings after Connect, and the server that they name.
-CONNECTED = {"claude": ("Claude Code", with_claude, server_of_claude),
-             "codex": ("Codex", with_codex, server_of_codex)}
-
-
 def button_says(case: Case, program: str, text: str) -> bool:
     def shown() -> bool:
         button = case.browser.element(PROGRAM + program) or {}
@@ -346,67 +339,40 @@ def button_says(case: Case, program: str, text: str) -> bool:
     return bool(wait_until(shown, 40, 0.5))
 
 
-def expected(before: Contents, tool: str, *connected: str) -> Contents:
-    """The settings when the switch has connected these programs."""
-    for name in connected:
-        before = CONNECTED[name][1](before, tool)
-    return before
-
-
-def check_files(case: Case, name: str, wanted: Contents, programs: Programs) -> bool:
-    found = programs.contents()
-    found.pop(SKILL_LINK, None)  # The skill has a check of its own.
-    different = difference(wanted, found)
-    return case.check(name, not different, different)
-
-
-def check_skill(case: Case, name: str, there: bool) -> None:
-    text = SKILL.read_text(encoding="utf-8") if SKILL.is_file() else ""
-    case.check(name, (str(tool_of(case.browser)) in text) == there, text or "no file")
-
-
-def check_connected(case: Case, programs: Programs, program: str) -> None:
-    """The page and the tool say so, and the program can use Shaar with nothing but its settings."""
-    title, _, server = CONNECTED[program]
+def connect_and_disconnect(case: Case, programs: Programs, program: str, title: str,
+                           connected: Callable[[Contents, str], Contents],
+                           server: Callable[[Programs], dict]) -> None:
+    before = programs.contents()
+    expected = connected(before, str(tool_of(case.browser)))
+    if not button_says(case, program, "Connect"):
+        raise BrowserError(f"The page offers no Connect for {title}")
+    press(case.browser, PROGRAM + program)
     done = button_says(case, program, "Disconnect")
-    case.check(f"{title}: the switch connects it, and the page says so",
-               done and f"{title} is connected. Start it again, then it knows Shaar." in page_texts(case))
+    case.look(f"{program}-connected")
+    said = f"{title} is connected. Start it again, then it knows Shaar."
+    case.check(f"{title}: the page says that it is connected", done and said in page_texts(case))
+    found = difference(expected, programs.contents())
+    case.check(f"{title}: Connect adds the entry of Shaar and changes nothing else", not found, found)
     listed = ask(case.browser, "setup", environment=programs.environment())
     case.check(f"{title}: shaar setup says the same", f"{program}: connected" in listed["answer"].splitlines(), listed)
-    if done:
+    if done and not found:
         use_connected(case, title, server(programs), os.environ | programs.environment())
+    press(case.browser, PROGRAM + program)
+    undone = button_says(case, program, "Connect")
+    case.look(f"{program}-disconnected")
+    case.check(f"{title}: the page says that it is not connected", undone)
+    found = difference(before, programs.contents())
+    case.check(f"{title}: after Disconnect every file is as it was before", not found, found)
 
 
 def the_programs(case: Case, programs: Programs) -> None:
-    """One switch connects everything. A program that the user disconnects stays so, also after a new start."""
-    real, before, tool = settings_of_the_runner(), programs.contents(), str(tool_of(case.browser))
+    real = settings_of_the_runner()
     start(case, programs)
     open_tabs(case, NAMES)
     open_page(case)
     press(case.browser, SWITCH, "AXCheckBox", "AXSwitch")
-    for program in CONNECTED:
-        check_connected(case, programs, program)
-    case.look("switched-on")
-    check_files(case, "the switch adds the entries of Shaar and changes nothing else",
-                expected(before, tool, *CONNECTED), programs)
-    check_skill(case, "the switch installs the skill", there=True)
-
-    press(case.browser, PROGRAM + "claude")
-    undone = button_says(case, "claude", "Connect")
-    only_codex = expected(before, tool, "codex")
-    check_files(case, "Claude Code: after Disconnect its files are as they were before", only_codex, programs)
-    close_settings(case.browser)
-    start(case, programs)
-    open_page(case)
-    case.check("Claude Code: it stays disconnected when Shaar starts again",
-               undone and button_says(case, "claude", "Connect"))
-    check_files(case, "a new start of Shaar changes no settings", only_codex, programs)
-
-    press(case.browser, SWITCH, "AXCheckBox", "AXSwitch")
-    case.check("Codex: the switch disconnects it", button_says(case, "codex", "Connect"))
-    case.look("switched-off")
-    check_files(case, "after the switch goes off every file is as it was before", before, programs)
-    check_skill(case, "the switch takes the skill away", there=False)
+    connect_and_disconnect(case, programs, "claude", "Claude Code", with_claude, server_of_claude)
+    connect_and_disconnect(case, programs, "codex", "Codex", with_codex, server_of_codex)
     close_settings(case.browser)
     case.check("the settings of the runner's own programs stay as they were", settings_of_the_runner() == real)
 

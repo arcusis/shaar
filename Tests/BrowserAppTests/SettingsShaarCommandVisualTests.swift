@@ -64,7 +64,7 @@
           at: home.appending(path: folder), withIntermediateDirectories: true)
       }
       let installer = try installer()
-      let programs = AIProgramsModel(
+      let programs = SettingsAIProgramsModel(
         tool: "/Applications/Shaar.app/Contents/MacOS/shaar",
         places: AIProgramPlaces(home: home, environment: [:], root: home))
       let command = SettingsShaarCommandModel(installer: installer) { _ in }
@@ -113,7 +113,7 @@
       let home = root.appending(path: "home")
       try FileManager.default.createDirectory(
         at: home.appending(path: ".cursor"), withIntermediateDirectories: true)
-      let programs = AIProgramsModel(
+      let programs = SettingsAIProgramsModel(
         tool: "/Volumes/Shaar/Shaar.app/Contents/MacOS/shaar",
         places: AIProgramPlaces(home: home, environment: [:], root: home))
       let moving = ShaarCommandInstaller(

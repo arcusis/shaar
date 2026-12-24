@@ -2813,7 +2813,9 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   [self submitProfileID:profileID operation:SHAAR_OP_HISTORY_DELETE payload:payload
              completion:^(NSDictionary *result, NSError *error) {
     if (error) { completion(error); return; }
-    if (![result[key] isKindOfClass:NSNumber.class]) {
+    // The engine repeats what it was asked to delete: "all" or the website. Otherwise it answers with a count or yes.
+    id asked = what[key], answer = result[key];
+    if (asked ? ![answer isEqual:asked] : ![answer isKindOfClass:NSNumber.class]) {
       completion(ShaarError(@"Shaar did not confirm history deletion."));
       return;
     }

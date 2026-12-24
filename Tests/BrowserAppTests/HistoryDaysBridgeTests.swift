@@ -7,21 +7,31 @@ import Foundation
 import ShaarEngineC
 import Testing
 
-/// What the engine hears from the history page.
+@testable import ArcusisBrowser
+
+/// What the engine hears from the history page. The answers are those of Notebook/Engine_Module_history.md.
 @Suite @MainActor
 struct HistoryDaysBridgeTests {
   private let runtime = AnsweringRuntime(openProfiles: ["home"])
 
   @Test func theListAndTheCountsAskTheSameQuestion() async throws {
-    runtime.answer = ["days": [["pages": 2]]]
-    let days = try await runtime.historyDays(forProfileID: "home", question: ["text": "tea"])
-    let counts = try await runtime.countHistoryDays(
-      forProfileID: "home", question: ["text": "tea"])
+    let time = 1_700_000_000_000
+    runtime.answer = [
+      "schemaVersion": 1, "oldest": time,
+      "visits": [["url": "https://example.com/", "title": "Tea", "time": time]],
+    ]
+    let days = try HistoryAnswer(
+      await runtime.historyDays(forProfileID: "home", question: ["search": "tea"]))
+    runtime.answer = ["schemaVersion": 1, "days": [["start": time, "pages": 2]]]
+    let counts = try HistoryAnswer.pagesOfDays(
+      await runtime.countHistoryDays(forProfileID: "home", question: ["search": "tea"]))
 
-    #expect((days["days"] as? [Any])?.count == 1)
-    #expect((counts["days"] as? [Any])?.count == 1)
+    let date = Date(timeIntervalSince1970: 1_700_000_000)
+    #expect(days.visits.map(\.date) == [date])
+    #expect(days.oldest == date)
+    #expect(counts == [date: 2])
     #expect(runtime.requests.map(\.operation) == [606, 607])
-    #expect(runtime.requests.allSatisfy { $0.payload["text"] as? String == "tea" })
+    #expect(runtime.requests.allSatisfy { $0.payload["search"] as? String == "tea" })
   }
 
   /// The page starts a new search with each letter, and the older ones are no failures.
@@ -35,14 +45,24 @@ struct HistoryDaysBridgeTests {
 
   @Test func aDayAndAWebsiteAreDeletedByTheirOwnName() async throws {
     let start = Date(timeIntervalSince1970: 1_700_000_000)
-    runtime.answer = ["between": 3, "website": 2]
+    runtime.answer = ["schemaVersion": 1, "between": true]
     try await runtime.deleteHistory(
       forProfileID: "home", from: start, to: start.addingTimeInterval(86_400))
+    runtime.answer = ["schemaVersion": 1, "website": "example.com"]
     try await runtime.deleteHistory(forProfileID: "home", website: "example.com")
 
     #expect(runtime.requests[0].payload["from"] as? Int == 1_700_000_000_000)
     #expect(runtime.requests[0].payload["to"] as? Int == 1_700_086_400_000)
     #expect(runtime.requests[1].payload["website"] as? String == "example.com")
+  }
+
+  @Test func theAnswerHasToNameTheWebsiteThatWasAskedFor() async {
+    for answer in [["website": "example.org"], ["website": 2], [:]] as [[String: Any]] {
+      runtime.answer = answer
+      await #expect(throws: (any Error).self) {
+        try await runtime.deleteHistory(forProfileID: "home", website: "example.com")
+      }
+    }
   }
 
   @Test func anEngineWithoutDaysSaysSo() {

@@ -188,6 +188,7 @@ struct HistoryPageView: View {
         }
       if !model.isSearching {
         roundButton("trash", PanelsL10n.string("Delete Day"), action: deleteShownDay)
+          .accessibilityIdentifier("history.delete-day")
       }
     }
     .frame(height: 46)

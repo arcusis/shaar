@@ -37,6 +37,12 @@ final class AnsweringRuntime: ARCShaarRuntime {
   ) {
     requests.append(Request(profile: profile, operation: operation, payload: payload))
     let failure = failures[profile]
-    completion?(failure == nil ? answer as NSDictionary : nil, failure)
+    completion?(failure == nil ? answerFromJSON : nil, failure)
+  }
+
+  /// The engine answers with JSON, whose numbers have no Swift type yet.
+  private var answerFromJSON: NSDictionary? {
+    let json = try? JSONSerialization.data(withJSONObject: answer)
+    return json.flatMap { try? JSONSerialization.jsonObject(with: $0) as? NSDictionary }
   }
 }

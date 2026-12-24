@@ -104,6 +104,8 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored private var tabsKeptBehind: Set<UUID> = []
   /// Tabs whose close call is on the stack.
   @ObservationIgnored private var closesInFlight: Set<UUID> = []
+  /// macOS asks when the user allows the first website, and not when Shaar starts.
+  @ObservationIgnored var askForMacNotifications: () async -> Void = MacNotifications.askPermission
   @ObservationIgnored var windowClose = WindowClose()
   @ObservationIgnored var offScreen = ClosingOffScreen()
   /// Whether no other window has the keyboard, or gets it back when the user returns to the app.
@@ -601,7 +603,11 @@ final class BrowserEngine: PageKeyboard {
       let request = self.pendingPermissionRequests.removeValue(forKey: id)
       let devices =
         decision == .allow ? request.flatMap { self.store?.grantedMediaDevices(for: $0) } : nil
-      self.resolveMedia(id, decision: decision, devices: devices ?? MediaDeviceChoice())
+      if decision == .allow, request?.kinds.contains(.notifications) == true {
+        self.allowNotifications(id)
+      } else {
+        self.resolveMedia(id, decision: decision, devices: devices ?? MediaDeviceChoice())
+      }
       guard let request, let store = self.store else { return }
       switch decision {
       case .allow:
@@ -2354,6 +2360,14 @@ final class BrowserEngine: PageKeyboard {
         return false
       }
       return blockedSessionPermissions.contains(key)
+    }
+  }
+
+  /// The page hears the answer after macOS has its own. macOS drops what a page shows before that.
+  private func allowNotifications(_ id: String) {
+    Task {
+      await askForMacNotifications()
+      resolveMedia(id, decision: .allow)
     }
   }
 

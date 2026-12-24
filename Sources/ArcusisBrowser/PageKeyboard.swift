@@ -39,10 +39,12 @@ extension PageKeyboard {
   /// After a panel closed or a tab was chosen, whatever had the keyboard before. When another app
   /// or window is in use, the page takes it once its own window comes into use. Until then nothing
   /// may hold it here: AppKit passes it on to the next control when the page that had it is hidden.
+  /// A page that has it already is left alone: the engine takes it away for a moment first, and the
+  /// page notices.
   func focusPage(_ id: UUID) {
-    guard let (page, window) = pageInFront(id) else { return }
+    guard let (page, window) = pageInFront(id), !page.hasKeyboard(in: window) else { return }
     guard window.isKeyWindow else {
-      if !page.hasKeyboard(in: window) { window.makeFirstResponder(nil) }
+      window.makeFirstResponder(nil)
       return
     }
     focusInEngine(id)

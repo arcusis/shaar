@@ -243,6 +243,35 @@ struct FloatingWindowCommandTests {
     #expect(fixture.host.validateMenuItem(closeWindow))
   }
 
+  @Test(arguments: [BrowserMenuCommand.closeTab, .closeWindow])
+  func closingEndsTheWindowForConnectingAnAccount(_ command: BrowserMenuCommand) throws {
+    let fixture = try FloatingCommandFixture()
+    defer { fixture.cleanUp() }
+    let context = try #require(fixture.host.contexts.values.first)
+    let tabs = context.store.session.selectedSpace.tabs.map(\.id)
+    fixture.host.presentNewProfile()
+    let model = try #require(fixture.host.profileOnboarding?.model)
+    defer { model.cancel() }
+    model.name = "Work"
+    for _ in 0..<3 { model.continueToNext() }
+    model.connect(.google)
+    let flow = try #require(fixture.host.accountSignIns.values.first)
+    let popup = try #require(flow.requestedWindow(type: "popup", userGesture: true))
+
+    fixture.keyWindow = fixture.runtime.windows[popup]
+    #expect(fixture.host.canPerform(command))
+    fixture.host.perform(command)
+    #expect(fixture.runtime.closedWindows == [popup])
+    #expect(fixture.host.accountSignIns.count == 1)
+
+    fixture.keyWindow = flow.window
+    #expect(fixture.host.canPerform(command) && !fixture.host.canPerform(.newTab))
+    fixture.host.perform(command)
+    #expect(fixture.host.accountSignIns.isEmpty)
+    #expect(model.connecting == nil)
+    #expect(context.store.session.selectedSpace.tabs.map(\.id) == tabs)
+  }
+
   @Test func aPrivateWindowKeepsTheCommandsOfItsFloatingWindow() throws {
     let fixture = try FloatingCommandFixture()
     defer { fixture.cleanUp() }

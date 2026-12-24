@@ -68,7 +68,16 @@ extension PrivatePageSession {
       state: state, audible: audible, capturing: capturing, id: id, store: store)
   }
 
+  /// The downloads of the ordinary windows are not known here, and do not matter.
   private func considerSleepingTabs(now: Date, urgent: Bool) {
+    guard !isClosed else { return }
+    runtime.countDownloads(inPrivateContextID: contextID) { [weak self] running in
+      self?.isDownloading = running > 0
+      self?.requestSleep(now: now, urgent: urgent)
+    }
+  }
+
+  private func requestSleep(now: Date, urgent: Bool) {
     guard !isClosed, let store else { return }
     sleepingTabs.consider(
       sleepingCandidates(in: store), now: now, sleeping: store.sleepingTabIDs, urgent: urgent,
@@ -107,13 +116,6 @@ extension PrivatePageSession {
   }
 
   func sleepingCandidates(in store: BrowserStore) -> [SleepingTabScheduler.Candidate] {
-    let isProfileDownloading = profileIsDownloading
-    let session = store.session
-    var profileByTabID: [UUID: UUID] = [:]
-    for space in session.spaces {
-      for tab in space.tabs { profileByTabID[tab.id] = space.profileID }
-    }
-    var downloadingByProfile: [UUID: Bool] = [:]
     return SleepingTabScheduler.candidates(
       in: store, liveTabs: liveTabs,
       isPlaying: { store.media.sessions[$0]?.isPlaying == true },
@@ -121,12 +123,6 @@ extension PrivatePageSession {
       hasInspector: { self.inspectors[$0] != nil },
       hasDeveloperTools: { self.privateDeveloperTools.contains($0) },
       hasAgentConnection: { _ in false },
-      profileIsDownloading: { id in
-        guard let profile = profileByTabID[id] else { return false }
-        if let isDownloading = downloadingByProfile[profile] { return isDownloading }
-        let isDownloading = isProfileDownloading(profile)
-        downloadingByProfile[profile] = isDownloading
-        return isDownloading
-      })
+      profileIsDownloading: { _ in self.isDownloading })
   }
 }

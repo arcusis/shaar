@@ -54,7 +54,7 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
   /// The user closes the last page. The engine ends the session with it, so the window can ask
   /// first. The page closes when the closure runs, and else stays.
   @ObservationIgnored var onLastPageCloses: ((_ close: @escaping () -> Void) -> Void)?
-  @ObservationIgnored let profileIsDownloading: (UUID) -> Bool
+  @ObservationIgnored var isDownloading = false
 
   isolated deinit {
     suspensionTask?.cancel()
@@ -63,14 +63,12 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
 
   init(
     runtime: ARCChromiumRuntime, contextID: String, windowID: String,
-    firstTabID: UUID, store: BrowserStore,
-    profileIsDownloading: @escaping (UUID) -> Bool = { _ in false }
+    firstTabID: UUID, store: BrowserStore
   ) {
     self.runtime = runtime
     self.contextID = contextID
     self.windowID = windowID
     self.store = store
-    self.profileIsDownloading = profileIsDownloading
     liveTabs = [firstTabID]
     selectedTabID = firstTabID
     store.privatePage = self
@@ -249,6 +247,11 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
   func goForward(_ id: UUID) {
     guard liveTabs.contains(id) else { return }
     _ = runtime.goForwardPrivateTabID(id.uuidString, windowID: windowID, contextID: contextID)
+  }
+
+  /// The user closes the window or all its pages. One of them may still ask to stay.
+  var isEnding: Bool {
+    windowClose.close != nil || liveTabs.isSubset(of: store?.requestedTabCloses ?? [])
   }
 
   private func userCloses(_ id: UUID) {

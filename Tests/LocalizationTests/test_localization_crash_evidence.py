@@ -24,6 +24,24 @@ with patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path]):
     SPEC.loader.exec_module(FIXTURE)
 
 
+class SettingsTests(unittest.TestCase):
+    def test_the_settings_of_a_run_leave_no_file_behind(self):
+        with tempfile.TemporaryDirectory() as directory:
+            own, other = (Path(directory) / f"{name}.plist" for name in ("own", "other"))
+            other.touch()
+            commands = []
+
+            def macos(command, **_):
+                commands.append(command)
+                own.write_bytes(b"empty settings")
+
+            with (patch.object(FIXTURE, "PREFERENCES", Path(directory)),
+                  patch.object(FIXTURE.subprocess, "run", macos)):
+                FIXTURE.remove_settings("own")
+            self.assertEqual(commands, [["defaults", "delete", "own"]])
+            self.assertEqual([path.name for path in Path(directory).iterdir()], ["other.plist"])
+
+
 class LocalizationCrashEvidenceTests(unittest.TestCase):
     def test_failed_probe_records_its_crashpad_dump_without_publishing_it(self):
         with tempfile.TemporaryDirectory() as directory:

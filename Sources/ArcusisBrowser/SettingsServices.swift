@@ -21,8 +21,13 @@ enum BrowserSettingsAppearance {
 
 @MainActor
 enum SettingsHistory {
-  static func clear(runtime: ARCChromiumRuntime, profileID: UUID) async throws {
-    if runtime.clearsWholeHistory {
+  /// From `start` until now, or everything without one.
+  static func clear(
+    runtime: ARCChromiumRuntime, profileID: UUID, since start: Date? = nil
+  ) async throws {
+    if let start {
+      try await runtime.clearHistory(forProfileID: profileID.uuidString, since: start)
+    } else if runtime.clearsWholeHistory {
       try await runtime.clearHistory(forProfileID: profileID.uuidString)
     } else {
       try await clearPageByPage(runtime: runtime, profileID: profileID)

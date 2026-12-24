@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
 import SwiftUI
 import Testing
 
@@ -19,26 +20,29 @@ struct LaunchExperienceTests {
 
   @Test func gatewayLaunchStageViewRendersOffscreenInNormalAndReduceMotion() throws {
     let dumpDir = ProcessInfo.processInfo.environment["SHAAR_DUMP_LAUNCH_FRAMES"]
-    let samples: [(String, Bool, Double?)] = [
-      ("normal-orb", false, 1.8),
-      ("normal-expand", false, 3.55),
-      ("normal-cascade", false, 4.55),
-      ("normal-settled", false, 6.2),
-      ("reduce-motion", true, nil),
+    let moments: [(String, Bool, Double)] = [
+      ("orb", false, 1.8), ("expand", false, 3.55), ("icon", false, 4.2), ("opening", false, 4.8),
+      ("settled", false, 6.5), ("leaving", false, 8.2), ("reduce-motion", true, 1),
     ]
-    for (name, reduceMotion, elapsed) in samples {
-      let host = NSHostingView(
-        rootView: GatewayLaunchStageView(
-          reduceMotion: reduceMotion, previewElapsed: elapsed, onSkip: {}))
-      host.sizingOptions = []
-      host.frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
-      host.layoutSubtreeIfNeeded()
-      let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)
-      #expect(rep != nil)
-      if let rep {
-        host.cacheDisplay(in: host.bounds, to: rep)
-        if let dumpDir, let png = rep.representation(using: .png, properties: [:]) {
-          try png.write(to: URL(fileURLWithPath: dumpDir).appending(path: "\(name).png"))
+    let displays = [
+      ("small", CGSize(width: 1280, height: 772)), ("large", CGSize(width: 2560, height: 1410)),
+    ]
+    for language in BrowserLanguage.supported {
+      for (display, size) in displays {
+        for (moment, reduceMotion, elapsed) in moments {
+          let host = NSHostingView(
+            rootView: GatewayLaunchStageView(
+              reduceMotion: reduceMotion, language: language, previewElapsed: elapsed, onSkip: {}))
+          host.sizingOptions = []
+          host.frame = NSRect(origin: .zero, size: size)
+          host.layoutSubtreeIfNeeded()
+          let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+          host.cacheDisplay(in: host.bounds, to: rep)
+          guard let dumpDir, let png = rep.representation(using: .png, properties: [:]) else {
+            continue
+          }
+          let name = "\(language.rawValue)-\(display)-\(moment).png"
+          try png.write(to: URL(fileURLWithPath: dumpDir).appending(path: name))
         }
       }
     }

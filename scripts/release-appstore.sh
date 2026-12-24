@@ -79,6 +79,7 @@ if [[ ! -x "$python" ]]; then
 fi
 source scripts/release-config.sh
 source scripts/engine-signing.sh
+source scripts/builder-paths.sh
 sign_identity="${SHAAR_APPSTORE_SIGN_IDENTITY:-3rd Party Mac Developer Application: Arcusis LTD (F9Z784RA6D)}"
 installer_identity="${SHAAR_APPSTORE_INSTALLER_IDENTITY:-3rd Party Mac Developer Installer: Arcusis LTD (F9Z784RA6D)}"
 team_id=F9Z784RA6D
@@ -187,14 +188,8 @@ if [[ -n "$macos_entries" || ! -f "$app/Contents/MacOS/ArcusisBrowser" || -L "$a
   exit 1
 fi
 
-echo '==> Checking shipped binaries for build-machine paths'
-# A path under the builder's home folder reveals their user name to everyone who installs Shaar.
-leaks=$(find "$app" -type f \( -perm -u+x -o -name '*.dylib' \) -exec strings -a {} + 2>/dev/null \
-  | grep -c "$HOME/" || true)
-if ((leaks)); then
-  echo "error: $leaks strings under $HOME/ found in $app." >&2
-  exit 1
-fi
+echo '==> Checking the app for build-machine paths'
+assert_no_builder_paths "$app"
 
 sign() { codesign --force --options runtime --timestamp --sign "$sign_identity" "$@"; }
 

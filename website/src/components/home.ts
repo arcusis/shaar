@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { appStore, commandInterfaceName, release, repository, type SitePage } from "../content";
+import { appStore, release, repository, type SitePage } from "../content";
 import { ShaarDemo } from "./demo";
 import { Landscape, SkyControl } from "./landscape";
 import { Layout } from "./layout";
@@ -67,13 +67,18 @@ function Closing(): string {
   </section>`;
 }
 
-export function HomePage(): string {
-  const page: SitePage = {
+export function homePage(): SitePage {
+  return {
     path: "/",
-    title: "Shaar · Your gateway to the web",
-    description: `Shaar is a Mac browser built on Chromium with Spaces, separate profiles and ${commandInterfaceName} search. Free and open source, in public beta.`,
-    heading: "",
-    body: "",
+    title: "Shaar: free, open-source Mac browser with Spaces",
+    description:
+      "Shaar is a free, open-source browser for Mac, built on Chromium. It has Spaces, separate profiles, a sidebar for your tabs and split view. Public beta.",
+    heading: "Your gateway to the web.",
+    body: `${Hero()}${Preview()}${FeatureTour()}${Closing()}`,
   };
-  return Layout(page, `${Hero()}${Preview()}${FeatureTour()}${Closing()}`);
+}
+
+export function HomePage(): string {
+  const page = homePage();
+  return Layout(page, page.body);
 }

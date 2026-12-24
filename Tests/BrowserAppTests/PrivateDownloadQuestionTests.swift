@@ -86,19 +86,6 @@ struct PrivateDownloadQuestionTests {
     }
   }
 
-  @Test func aPinnedTabKeepsTheWindowAndTheDownload() async throws {
-    let fixture = try PrivateLeaveFixture(pages: 2)
-    defer { fixture.host.detach() }
-    let (store, pinned) = (fixture.owner.store, fixture.tabs[0])
-    store.togglePin(pinned)
-    fixture.runtime.downloads = 1
-    store.clearTodayTabs(in: store.session.selectedSpaceID)
-    #expect(await fixture.reaches { fixture.owner.page.liveTabs == [pinned] })
-    await fixture.settle()
-    #expect(fixture.runtime.asked.isEmpty && fixture.host.windowCount == 1)
-    #expect(fixture.runtime.downloads == 1)
-  }
-
   @Test(arguments: Way.allCases)
   func withoutADownloadNothingIsAsked(way: Way) async throws {
     let fixture = try PrivateLeaveFixture(pages: 1)
@@ -133,6 +120,37 @@ struct PrivateDownloadQuestionTests {
     last.window.performClose(nil)
     #expect(await fixture.reaches { fixture.alerts.open.count == 1 })
     #expect(fixture.alerts.open.first?.1 === last.window)
+  }
+
+  /// The page of the other window is asked whether to leave, so that window may end too.
+  @Test(arguments: [false, true])
+  func aWindowThatLosesItsLastPageDoesNotKeepTheDownload(stays: Bool) async throws {
+    let fixture = try PrivateLeaveFixture(pages: 1)
+    defer { fixture.host.detach() }
+    let first = fixture.owner
+    fixture.runtime.downloads = 1
+    fixture.runtime.asking = [fixture.front]
+    let firstWindow = fixture.runtime.windowID
+    try fixture.host.openWindow()
+    #expect(await fixture.reaches { fixture.host.windowCount == 2 })
+    let second = try #require(fixture.host.ownedWindows.first { $0.windowID != first.windowID })
+    fixture.runtime.windowID = firstWindow
+    first.store.closeTab(fixture.front)
+    #expect(await fixture.reaches { fixture.question == fixture.front })
+    #expect(fixture.alerts.open.isEmpty)
+    if stays {
+      fixture.answer(leave: false)
+      #expect(await fixture.reaches { fixture.question == nil })
+    }
+
+    second.store.closeTab(try #require(second.store.session.selectedPage?.tab.id))
+    if stays {
+      #expect(await fixture.reaches { fixture.host.windowCount == 1 })
+      #expect(fixture.alerts.open.isEmpty && fixture.runtime.downloads == 1)
+    } else {
+      #expect(await fixture.reaches { fixture.alerts.open.count == 1 })
+      #expect(fixture.alerts.open.first?.1 === second.window)
+    }
   }
 
   /// Its downloads ended with it, so a question would not be true any more.

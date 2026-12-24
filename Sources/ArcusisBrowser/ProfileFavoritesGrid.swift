@@ -121,6 +121,14 @@ struct ProfileFavoritesGrid: View {
     Self.coversSpaceTitle(hasFavorites: !favorites.isEmpty, isDragging: activeDrag != nil)
   }
 
+  /// The place over the title keeps its height while a tab is above it. Otherwise it would shrink to
+  /// the strip below it, and the pointer would be outside.
+  private var minHeight: CGFloat {
+    if coversSpaceTitle { return FavoritesGridLayout.height }
+    guard entries.isEmpty else { return 0 }
+    return activeDrag == nil ? Self.emptyHeight : FavoritesGridLayout.height
+  }
+
   private enum EntryID: Hashable {
     case tile(UUID)
     case gap
@@ -168,10 +176,7 @@ struct ProfileFavoritesGrid: View {
       .id(motionReduced ? String(describing: entries) : "favorites")
       .transition(.opacity)
       .padding(.vertical, favorites.isEmpty && insertionIndex == nil ? 0 : 1)
-      .frame(
-        minHeight: entries.isEmpty
-          ? (activeDrag == nil ? Self.emptyHeight : FavoritesGridLayout.height) : 0
-      )
+      .frame(minHeight: minHeight)
       .contentShape(Rectangle())
       .accessibilityElement(children: .contain)
       .accessibilityLabel(SettingsL10n.string("Favorite pages"))

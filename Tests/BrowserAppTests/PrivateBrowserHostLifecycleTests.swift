@@ -227,7 +227,7 @@ struct PrivateBrowserHostLifecycleTests {
     #expect(runtime.onPrivateTabFullscreenChanged == nil)
   }
 
-  @Test func nativeCopyURLValidationUsesPrivatePageIndependentlyOfEditSpace() throws {
+  @Test func nativeCopyURLValidationUsesThePageOfThePrivateWindow() throws {
     let runtime = PrivateHostLifecycleRuntime()
     var keyWindow: NSWindow?
     let host = NativeBrowserHost(
@@ -248,7 +248,6 @@ struct PrivateBrowserHostLifecycleTests {
     owner.page.tabChanged(
       tab, url: "https://private.example/path", title: "Private", loading: false,
       back: false, forward: false)
-    #expect(!host.canPerform(.editSpace))
     #expect(host.validateMenuItem(item))
     owner.store.showAddressEditor()
     #expect(!host.validateMenuItem(item))

@@ -607,7 +607,11 @@
       "typing at once with 1,000 tabs / the case runs to its end": "#4250",
       "waiting times with 1000 tabs in 20 Spaces / measured: seconds that a person waits, elements read": "#4249",
       "waiting times with 3000 tabs in 30 Spaces / measured: seconds that a person waits, elements untouched": "#4249",
-      "waiting times with 3000 tabs in 30 Spaces / measured: seconds that a person waits, elements read": "#4249"
+      "waiting times with 3000 tabs in 30 Spaces / measured: seconds that a person waits, elements read": "#4249",
+      "the sidebar of a private window / the private window has no Pinned section and no Favorites": "#4315",
+      "the sidebar of a private window / the shortcut for a Favorite does nothing in a private window": "#4315",
+      "the sidebar of a private window / control: the menu of a private tab opens": "#3988",
+      "the sidebar of a private window / the case runs to its end": "#3988"
     }
   },
   "candidate": {

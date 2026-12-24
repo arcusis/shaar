@@ -56,6 +56,10 @@ These are unsupported defaults, not completed guarantees. The start page disclos
 
 Source evidence: [pinned Ardia revision](https://github.com/mantrakp04/ardia/tree/91e17a5655519d2dc385ec8452432469232ff9af), specifically `ac_engine.cc` (`Call` and the `offTheRecord` selector), `ac_site_settings.cc` (`SiteOf`, `kTypes`, and `SetContentSettingDefaultScope`), `ardiacore_api.mm` (`IsHostPreference`, boolean setters, and primary OTR creation), and `ac_devtools_call.mm` (idle detach and reply-only dispatch). Vendored headers remain unchanged. No private engine symbols or modified engine build are used.
 
+## Tabs, folders and Spaces
+
+A private window has tabs, folders, Split View and Spaces, all in memory. It has no pinned tabs and no Favorites, because all its pages end with it: `BrowserStore.keepsPages` is false there. The menus, the menu bar, the drop places and the calls of the store all ask this one property. A new folder stands among the tabs (`newFolderSection`), and a tab that is held over another tab makes a folder of both (`makesFolder(from:)`); in other windows that works over a pinned tab. The menu of a Space is the same as in other windows, without **Set Profile**: a private window belongs to one profile.
+
 ## Verification
 
 `bash scripts/test-engine.sh --private-window` runs normal/OTR loopback checks in initial and restart phases. `*-private-privacy.json` separates supported behavior from observed unsupported controls: document and network cookies, local/session storage, IndexedDB, allow/revoke after reload, denied permission states, normal/OTR preference isolation, wildcard rejection, and ineffective CDP network commands. Negative capability checks do not mean tracker or HTTPS-only enforcement passed.

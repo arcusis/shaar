@@ -80,6 +80,12 @@ private final class OffscreenSidebar {
     host.layoutSubtreeIfNeeded()
     return host.firstDescendant(of: NSScrollView.self)
   }
+  /// Where the list begins, from the upper edge of the sidebar.
+  var listTop: CGFloat {
+    guard let list else { return -1 }
+    let frame = list.convert(list.bounds, to: host)
+    return host.isFlipped ? frame.minY : host.bounds.height - frame.maxY
+  }
   var offset: CGFloat { list?.contentView.bounds.minY ?? -1 }
   var contentHeight: CGFloat { list?.documentView?.frame.height ?? 0 }
   var viewportHeight: CGFloat { list?.contentView.bounds.height ?? 0 }
@@ -121,6 +127,26 @@ private final class OffscreenSidebar {
 
 @Suite(.serialized) @MainActor
 struct SidebarTabScrollTests {
+  /// A tab that is let go where it was taken would land on another row (and make a split) if the
+  /// list moved in between.
+  @Test func theListStaysInPlaceWhenADragBegins() async throws {
+    let sidebar = try OffscreenSidebar(tabCount: 12, reduceMotion: true)
+    defer { sidebar.close() }
+    await sidebar.waitForTheFirstReveal()
+    let (store, top) = (sidebar.store, sidebar.listTop)
+    #expect(top > 0 && store.profileFavorites.isEmpty)
+
+    store.sidebarDrag = .tab(
+      sessionID: store.dragSessionID, sourceSpaceID: store.session.selectedSpaceID,
+      tabID: sidebar.tabs[3].id)
+    await sidebar.wait(.milliseconds(400))
+    #expect(sidebar.listTop == top)
+
+    store.sidebarDrag = nil
+    await sidebar.wait(.milliseconds(400))
+    #expect(sidebar.listTop == top)
+  }
+
   @Test(arguments: [21, 60, 200])
   func theLastTabIsInFullViewAtTheEndOfTheList(tabCount: Int) async throws {
     let sidebar = try OffscreenSidebar(tabCount: tabCount, reduceMotion: true)

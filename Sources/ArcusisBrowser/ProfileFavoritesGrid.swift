@@ -109,6 +109,18 @@ struct ProfileFavoritesGrid: View {
     motionReduced ? .easeOut(duration: 0.16) : .spring(response: 0.32, dampingFraction: 0.82)
   }
 
+  static let emptyHeight: CGFloat = 8
+
+  /// During a drag the place for the first favorite lies over the title of the Space. The list
+  /// below stays where it is, so a tab let go where it was taken lands on its own row.
+  static func coversSpaceTitle(hasFavorites: Bool, isDragging: Bool) -> Bool {
+    !hasFavorites && isDragging
+  }
+
+  private var coversSpaceTitle: Bool {
+    Self.coversSpaceTitle(hasFavorites: !favorites.isEmpty, isDragging: activeDrag != nil)
+  }
+
   private enum EntryID: Hashable {
     case tile(UUID)
     case gap
@@ -156,7 +168,10 @@ struct ProfileFavoritesGrid: View {
       .id(motionReduced ? String(describing: entries) : "favorites")
       .transition(.opacity)
       .padding(.vertical, favorites.isEmpty && insertionIndex == nil ? 0 : 1)
-      .frame(minHeight: entries.isEmpty ? (activeDrag == nil ? 8 : 44) : 0)
+      .frame(
+        minHeight: entries.isEmpty
+          ? (activeDrag == nil ? Self.emptyHeight : FavoritesGridLayout.height) : 0
+      )
       .contentShape(Rectangle())
       .accessibilityElement(children: .contain)
       .accessibilityLabel(SettingsL10n.string("Favorite pages"))
@@ -237,6 +252,7 @@ struct ProfileFavoritesGrid: View {
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+    .frame(height: coversSpaceTitle ? Self.emptyHeight : nil, alignment: .top)
     .environment(\.sidebarMotionNamespace, sharedNamespace ?? tileNamespace)
     .preference(
       key: FavoritesGridPresentationKey.self,

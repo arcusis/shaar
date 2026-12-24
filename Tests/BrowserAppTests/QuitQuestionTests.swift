@@ -169,8 +169,43 @@ struct QuitQuestionTests {
     #expect(abs(hebrew.symbol.minX - (english.width - english.symbol.maxX)) < 1)
     #expect(hebrew.symbol.minY == english.symbol.minY)
     #expect(hebrew.texts.map(\.stringValue) == ["Title", "Text"])
-    #expect(hebrew.texts.allSatisfy { $0.alignment == .right })
-    #expect(english.texts.allSatisfy { $0.alignment != .right })
+    for (text, mirrored) in zip(english.texts, hebrew.texts) {
+      let (place, seen) = (try letters(of: text), try letters(of: mirrored))
+      #expect(abs(seen.lowerBound - (text.bounds.width - place.upperBound)) < 4)
+    }
+  }
+
+  /// macOS 26 gives the texts of an alert this alignment. It wins over the one of their field.
+  @Test func textAtTheLeftMovesToTheRight() throws {
+    for alignment in [NSTextAlignment.left, .natural] {
+      let field = NSTextField(labelWithAttributedString: text("Text", alignment))
+      field.frame = NSRect(x: 0, y: 0, width: 200, height: 18)
+      #expect(try letters(of: field).upperBound < 100)
+      field.attributedStringValue = NSAlert.fromTheRight(field.attributedStringValue)
+      #expect(try letters(of: field).lowerBound > 100)
+      #expect(field.stringValue == "Text")
+    }
+    #expect(NSAlert.fromTheRight(text("Text", .center)) == text("Text", .center))
+  }
+
+  private func text(_ string: String, _ alignment: NSTextAlignment) -> NSAttributedString {
+    let style = NSMutableParagraphStyle()
+    style.alignment = alignment
+    return NSAttributedString(string: string, attributes: [.paragraphStyle: style])
+  }
+
+  /// Where the letters are drawn, from the left edge of the field.
+  private func letters(of field: NSTextField) throws -> ClosedRange<CGFloat> {
+    let picture = try #require(field.bitmapImageRepForCachingDisplay(in: field.bounds))
+    field.cacheDisplay(in: field.bounds, to: picture)
+    let columns = (0..<picture.pixelsWide).filter { x in
+      (0..<picture.pixelsHigh).contains {
+        (picture.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.3
+      }
+    }
+    let scale = field.bounds.width / CGFloat(picture.pixelsWide)
+    let (first, last) = (try #require(columns.first), try #require(columns.last))
+    return CGFloat(first) * scale...CGFloat(last + 1) * scale
   }
 }
 

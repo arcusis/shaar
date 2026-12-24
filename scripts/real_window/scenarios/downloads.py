@@ -15,6 +15,7 @@ import time
 from browser import Browser
 from desktop import center, remove, wait_until, walk
 from evidence import Evidence
+from page_engine import LEAST_CONTRAST, grid
 from site_server import UNFINISHED_NAME, named_download
 from scenarios.install_notice import start_in_hebrew
 from steps import Case, run_cases, wait_for_file
@@ -224,13 +225,23 @@ def quit_without_a_download(case: Case) -> None:
         case.browser.launch()
 
 
+def free_beside_letters(case: Case, picture: Path, frame: dict) -> tuple[int, int]:
+    """How many points are empty at the left and at the right of the letters in this frame."""
+    width, height = int(frame["width"]), int(frame["height"])
+    points = grid(frame, width, height)
+    brightness = [sum(pixel) for pixel in case.desktop.pixels(picture, points)]
+    empty = brightness[0]
+    columns = [place % width for place, value in enumerate(brightness) if abs(value - empty) > LEAST_CONTRAST]
+    return (min(columns), width - 1 - max(columns)) if columns else (0, width)
+
+
 def quit_in_hebrew(case: Case) -> None:
     """The button that quits stands at the left, as in every app that is written from right to left."""
     start_in_hebrew(case)
     start_endless_download(case, f"{PAGE}-hebrew")
     case.desktop.key("q", "cmd")
     asked = wait_until(lambda: case.browser.element(IN_HEBREW["question"]), 8)
-    case.look("question")
+    picture = case.look("question")
     if not case.check("Command-Q asks first", asked):
         case.browser.launch()
         return
@@ -243,6 +254,10 @@ def quit_in_hebrew(case: Case) -> None:
     # macOS 26 puts the symbol at the edge where the language begins, macOS 27 in the middle.
     case.check("the symbol does not stand at the left", center(symbol)[0] >= center(dialog["frame"])[0] - 1,
                {"symbol": symbol, "question": dialog["frame"]})
+    free = [free_beside_letters(case, picture, node["frame"])
+            for node in walk(dialog) if node.get("role") == "AXStaticText"]
+    # The same for the texts. Their elements are as wide as the question, so only the letters tell.
+    case.check("no text begins at the left", len(free) == 2 and all(left >= right - 2 for left, right in free), free)
     case.browser.click_control(IN_HEBREW["cancel"])
     time.sleep(1.5)
     case.check("after Cancel the app stays", case.browser.running() == case.browser.pid)

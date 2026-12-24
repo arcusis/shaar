@@ -38,8 +38,25 @@ extension NSAlert {
 
   private static func turn(_ view: NSView) {
     view.userInterfaceLayoutDirection = .rightToLeft
-    (view as? NSTextField)?.alignment = .right
+    if let field = view as? NSTextField {
+      field.attributedStringValue = fromTheRight(field.attributedStringValue)
+    }
     view.subviews.forEach(turn)
+  }
+
+  /// The texts of an alert carry their own alignment, which wins over the one of their field:
+  /// macOS 26 puts them at the left, macOS 27 in the middle. The middle stays.
+  static func fromTheRight(_ text: NSAttributedString) -> NSAttributedString {
+    let whole = NSRange(location: 0, length: text.length)
+    let turned = NSMutableAttributedString(attributedString: text)
+    text.enumerateAttribute(.paragraphStyle, in: whole) { value, range, _ in
+      let given = value as? NSParagraphStyle ?? .default
+      guard given.alignment != .center, let style = given.mutableCopy() as? NSMutableParagraphStyle
+      else { return }
+      style.alignment = .right
+      turned.addAttribute(.paragraphStyle, value: style, range: range)
+    }
+    return turned
   }
 
   static func aboutRunningDownloads(

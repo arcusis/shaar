@@ -29,12 +29,19 @@ from probe_runner import remove_probe_directory
 ROOT = Path(__file__).resolve().parents[1]
 APP = Path(os.environ.get("SHAAR_VERIFICATION_APP", ROOT / "build/Shaar Verification.app"))
 MARKER = ".arcusis-localization-probe"
+PREFERENCES = Path.home() / "Library/Preferences"
 BACKTRACE_SETTING = "enable=yes,interactive=no,color=no,output-to=stderr,limit=128,top=0"
 
 
 def safe_environment():
     allowed = ("PATH", "HOME", "TMPDIR", "DEVELOPER_DIR", "SDKROOT", "TOOLCHAINS")
     return {key: os.environ[key] for key in allowed if key in os.environ}
+
+
+def remove_settings(domain):
+    """`defaults delete` leaves an empty file, and every run has a domain of its own. So the file goes after it."""
+    subprocess.run(["defaults", "delete", domain], capture_output=True, check=False)
+    (PREFERENCES / f"{domain}.plist").unlink(missing_ok=True)
 
 
 def redact(text):
@@ -367,7 +374,7 @@ def run():
     finally:
         server.shutdown()
         server.server_close()
-        subprocess.run(["defaults", "delete", domain], capture_output=True, check=False)
+        remove_settings(domain)
         remove_probe_directory(isolated_app, app=isolated_app)
 
 

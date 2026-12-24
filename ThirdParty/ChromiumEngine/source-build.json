@@ -49,9 +49,9 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "f441061a02b282fd96b91ce1285cee4e4005b4e05e46af8e569955124a5642c6",
+    "sha256": "33c4b454dc0403f48a6eed6110cd25637598e331d53469227f41015722e58618",
     "files": {
-      "chrome/browser/shaar/BUILD.gn": "1c3a5072a08bf28a907db40ce2ee998ef9fe9f475941b4626a2da633120a3263",
+      "chrome/browser/shaar/BUILD.gn": "294ccb05718dc1b2935ef6f5a5ef4816aa76213cc8494c144bbcf232f5d3a7ed",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.h": "15cd5f6fc6ee7c998f5c04e8e0bb9e6c9d5c276cd7ab810a22b83c6ef849cdb5",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks_lifecycle_adapter.cc": "02f28526c3d8d14b9efc59973dd8269650d079613085f4d910c2901aba020de7",
@@ -154,7 +154,7 @@
       "chrome/browser/shaar/permissions/shaar_asking_page_test_support.h": "e1f037f2186cc19b9e684d7c660040aacad1aed4caf59f5ffc5891f51a9c6784",
       "chrome/browser/shaar/permissions/shaar_asking_page_unittest.cc": "a416529e7b0cc33ea348e6009921596e4e481ef446afac5fc692920b1f261461",
       "chrome/browser/shaar/permissions/shaar_bluetooth_permission_unittest.mm": "518c23e13222352beeedd7c409c31a80844eebc31700c816aa6c3a5e9b027bcc",
-      "chrome/browser/shaar/permissions/shaar_permission_prompt.cc": "f44c08eccdb902dbe70942070201fccf8dae9221dcce32b7c2d41dfe8cee0c0b",
+      "chrome/browser/shaar/permissions/shaar_permission_prompt.cc": "a1e5850d8b94aba3ef0c4cce1dd7b8ce212ee0bb9c5730efb582aef521d08516",
       "chrome/browser/shaar/permissions/shaar_permission_prompt.h": "c693cd5a3dab5b60bb5cb0b8777931a06bfaec688350f9c3849e399a48bd7218",
       "chrome/browser/shaar/permissions/shaar_permission_prompt_unittest.cc": "d460d85444bb1f9c112264c45b4a97045a394b9b3f85787ec4e604711c7150a6",
       "chrome/browser/shaar/permissions/shaar_protocol_handler_registry_unittest.cc": "e8d5647f1f4cb886ec426d4edfd02f94a914eaaeef2e0b03245e36f6ef9fd623",
@@ -207,6 +207,7 @@
       "chrome/browser/shaar/windows_tabs/shaar_page_visibility.h": "8bbb620121551a046f1e495a80f65916b88cd97f6847419d8e1d592d2374df65",
       "chrome/browser/shaar/windows_tabs/shaar_page_visibility.mm": "80d77ac73d3da1b41b2e255dacf0f96d03e418352843fb168af277d89b81e6cf",
       "chrome/browser/shaar/windows_tabs/shaar_page_visibility_unittest.mm": "0e3d4534e3f5cf22dad1c0401c7c6b2ae483900d737dca0b5ab5cc4b1d2282cd",
+      "chrome/browser/shaar/windows_tabs/shaar_split_fullscreen_unittest.cc": "de02745680f54cb01342e970ca78d5fe85dc4acdd5c64fdecaebf21b555f14de",
       "chrome/browser/shaar/windows_tabs/shaar_visibility_probe_window.h": "9a32d2d20bb06a9f7303dde409970acd5c940c0ff71b2addfc3a4360a12cef58",
       "chrome/browser/shaar/windows_tabs/shaar_visibility_probe_window.mm": "f36856819b239d078b983b79002bda6469c503fb20cd16267899e599d203fd0c",
       "chrome/browser/shaar/windows_tabs/shaar_window_cover.h": "6668ace7b060b609217af491f0da85cf684c33daa617bccfb1e881370f15532a",
@@ -900,6 +901,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0223-shaar-what-an-uncaught-error-said.patch",
       "sha256": "71bd00f87356dee70ec047cf96ea291f36cff4c2628a46e439fbcebb7e69be7f"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0224-shaar-fullscreen-in-either-pane.patch",
+      "sha256": "c37c7e333a89744681fcf98fdf79ce7a69e242f770d88e1e639493fbab00987d"
     }
   ],
   "devtoolsFrontend157": {

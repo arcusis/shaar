@@ -412,7 +412,8 @@ class ShaarPermissionPrompt : public ::permissions::PermissionPrompt {
   }
 
   // Chromium blocks a site after some dismissed questions. So a question that
-  // nobody can see must not run out.
+  // nobody can see must not run out. The time starts again whenever the tab
+  // comes to the front, because the user reads the question anew.
   void CountTimeInFront() {
     const auto found = Pending().find(id_);
     if (found == Pending().end()) {

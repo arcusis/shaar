@@ -1,0 +1,27 @@
+diff --git a/chrome/browser/ui/exclusive_access/fullscreen_controller.cc b/chrome/browser/ui/exclusive_access/fullscreen_controller.cc
+--- a/chrome/browser/ui/exclusive_access/fullscreen_controller.cc
++++ b/chrome/browser/ui/exclusive_access/fullscreen_controller.cc
+@@ -71,6 +71,13 @@ bool IsAnotherScreen(const WebContents& web_contents,
+   return display_id != FullscreenController::GetDisplayId(web_contents);
+ }
+ 
++// Split View of Shaar shows two tabs of one browser. The press that asks for
++// fullscreen can also select its pane, and then the other tab is still active.
++bool IsShownBesideActiveTab(WebContents* web_contents) {
++  return base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder") &&
++         web_contents->GetVisibility() == content::Visibility::VISIBLE;
++}
++
+ // Returns whether fullscreen is allowed by the `kFullscreenAllowed` pref (set
+ // by the FullscreenAllowed enterprise policy). The pref is not registered on
+ // Mac, where fullscreen is always allowed.
+@@ -191,7 +198,8 @@ bool FullscreenController::CanEnterFullscreenModeForTab(
+ 
+   if (web_contents != exclusive_access_manager()
+                           ->context()
+-                          ->GetWebContentsForExclusiveAccess()) {
++                          ->GetWebContentsForExclusiveAccess() &&
++      (exclusive_access_tab() || !IsShownBesideActiveTab(web_contents))) {
+     return false;
+   }
+ 

@@ -46,16 +46,16 @@ test("privacy policy names both editions and the update feed only for the websit
   assert.match(body, /Data Not Collected/);
 });
 
-test("privacy policy says which pages open in the web engine of macOS and where their data is", () => {
-  const body = byPath("/privacy/")?.body ?? "";
-  assert.match(body, /opens some websites with protected video[^<]*in WebKit/);
-  assert.ok(body.includes("<code>~/Library/WebKit/com.arcusis.browser</code>"));
-});
-
 test("terms point the Mac App Store edition to Apple's Standard EULA", () => {
   const body = byPath("/terms/")?.body ?? "";
   assert.ok(body.includes("https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"));
   assert.match(body, /Mozilla Public License 2\.0/);
+});
+
+test("privacy policy says which pages open in the web engine of macOS and where their data is", () => {
+  const body = byPath("/privacy/")?.body ?? "";
+  assert.match(body, /opens some websites with protected video[^<]*in WebKit/);
+  assert.ok(body.includes("<code>~/Library/WebKit/com.arcusis.browser</code>"));
 });
 
 test("copyright page credits Arcusis LTD, MPL-2.0, Chromium and the tracker list", () => {

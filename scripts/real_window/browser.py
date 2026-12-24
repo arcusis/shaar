@@ -185,8 +185,12 @@ class Browser:
         if not window:
             return False
         self.bring_to_front()
-        self.desktop.raise_window(self.pid, window["frame"])
-        return bool(wait_until(lambda: self.window_is_front(window_id), 3))
+        # The tool raises the rearmost window with this frame, so windows of the same size come one after the other.
+        for _ in [item for item in self.ordinary_windows() if same_frame(item["frame"], window["frame"])]:
+            self.desktop.raise_window(self.pid, window["frame"])
+            if wait_until(lambda: self.window_is_front(window_id), 3):
+                return True
+        return False
 
     def close_window(self, window_id: int) -> bool:
         """Closes exactly this window with Command-W. Presses nothing unless it is in front."""

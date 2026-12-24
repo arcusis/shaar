@@ -46,6 +46,15 @@ import Testing
   #expect(BrowserImportPreviewView.headingTraits == .isHeader)
 }
 
+@Test func foldersAreNeitherBookmarksNorHistoryInThePreview() {
+  let counts = BrowserImportPreviewCounts.count([
+    BrowserImportItem(kind: .folder, title: "Work", address: ""),
+    BrowserImportItem(title: "Page", address: "https://example.com"),
+    BrowserImportItem(kind: .history, title: "Visited", address: "https://example.com"),
+  ])
+  #expect(counts.bookmarks == 1 && counts.history == 1)
+}
+
 @Test func browserImportPreviewCountBenchmark() {
   let items = (0..<50_000).map { index in
     BrowserImportItem(

@@ -352,6 +352,14 @@ class WindowTargetTests(unittest.TestCase):
         self.assertTrue(self.app.close_window(self.popup))
         self.assertEqual(self.mac.closed, ["placed-popup"])
 
+    def test_the_right_one_of_several_windows_of_the_same_size_comes_forward(self):
+        self.mac.add_window("second", OPENER_FRAME)
+        self.mac.add_window("third", OPENER_FRAME)
+        for window in [item["id"] for item in self.mac.stack]:
+            with self.subTest(window=window):
+                self.assertTrue(self.app.bring_window_forward(window))
+                self.assertEqual(self.mac.stack[0]["id"], window)
+
     def test_no_key_is_pressed_when_the_target_does_not_come_to_the_front(self):
         self.mac.can_raise = False
         self.assertFalse(self.app.close_window(self.popup))

@@ -23,8 +23,7 @@ final class BrowserSettingsState {
     let agentControl = AgentControl.shared
     // Made when the page opens for the first time, because they look at files of other programs.
     @ObservationIgnored private(set) lazy var shaarCommand = SettingsShaarCommandModel()
-    @ObservationIgnored private(set) lazy var aiPrograms = SettingsAIProgramsModel(
-      tool: shaarCommand.installer.tool.path)
+    @ObservationIgnored private(set) lazy var aiPrograms = AIProgramsModel.shared
   #endif
   private(set) var deletingProfileID: UUID?
   private(set) var selectedProfileID: UUID?

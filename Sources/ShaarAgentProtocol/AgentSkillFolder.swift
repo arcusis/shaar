@@ -29,9 +29,9 @@ package struct AgentSkillFolder {
   static let longestDescription = 1_024
   static let description = """
     Work in Shaar, the browser of the user on this Mac. Open, read and use web pages in their own \
-    tabs and profiles, with the logins that are there. Use it when the user asks for something in \
-    their browser, in a tab that is open, or on a site that needs their account. Not for a public \
-    page or a download that a simpler tool can get.
+    tabs and profiles, with the logins that are there. Use it when the user speaks of their browser \
+    or of an open tab, when a site needs their account, or when an application should be tried out \
+    in a browser. Not for a public page or a download that a simpler tool can get.
     """
 
   /// Marks the file as ours.
@@ -80,10 +80,11 @@ package struct AgentSkillFolder {
   // MARK: - What is there
 
   package var isInstalled: Bool { isOurs }
+  /// Written by another version of Shaar, or by a copy in another place.
+  package var isOutdated: Bool { isOurs && writtenText != text }
 
-  private var isOurs: Bool {
-    (try? String(contentsOf: file, encoding: .utf8))?.contains(Self.mark) ?? false
-  }
+  private var writtenText: String? { try? String(contentsOf: file, encoding: .utf8) }
+  private var isOurs: Bool { writtenText?.contains(Self.mark) ?? false }
   private var isFreeOrOurs: Bool { isOurs || !exists(folder) || contents(of: folder) == [] }
   private var linkIsFreeOrOurs: Bool { leadsToOurs || !exists(claudeLink) }
 

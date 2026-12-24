@@ -9,6 +9,7 @@ One switch in Settings lets every program of the same user work in the ordinary 
 | Commands and options, for the tool, MCP and the app alike | `Sources/ShaarAgentProtocol/AgentCommands.swift` |
 | Socket: one line of JSON for a request, one for its answer | `AgentSocket.swift`, `AgentServer.swift` |
 | The switch | `AgentControl.swift` |
+| The programs and the skill that follow the switch | `AIProgramsModel.swift`, `AIProgram.swift`, `AISetup.swift`, `AgentSkillFolder.swift` |
 | Which part does which command | `AgentService.swift` |
 | Tabs, windows, dialogs, downloads | `AgentTabs.swift` and `AgentTabs+….swift` |
 | Sign on a tab, Stop, dialogs of a page | `AgentTabUse.swift` |
@@ -45,6 +46,10 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 - Codex keeps commands in a terminal away from the socket with its sandbox (`EPERM`). The tool answers `notAllowed` then and names the tools over MCP. There is no way around the sandbox. An MCP server runs outside of it.
 - Codex repeats the instructions of an MCP server with every tool, and cuts off a list of tools that is too long. So the instructions are a few sentences, and the guide is a tool of its own, `shaar_guide`. A test holds the size of both together.
 - An entry in the settings of another program is written without a space after its name (`"allow":[`). So the objects and lists that Shaar made can be told from empty ones of the user and go away with the entry. A file that was not there before stays as `{}`. The list of allowed tools of Cursor stays when it is empty, because an empty one means something there.
+- The switch connects every AI program that is there and installs the skill, and off takes all of it back (`AIProgramsModel`). A program is connected once: `AIProgramsSettled` in the settings of the app holds those that were, so nobody who disconnects one is overruled. While the switch is on, Shaar looks again at its start and whenever it comes to the front, because a program may have been installed meanwhile. What is connected already stays as it is, also with another path or with `--ask`.
+- A program counts as there with its folder for settings, its command or its app. For Claude Code only its files count, because the skill makes the folder as well. A folder without a program is left alone without a word, unless the user presses Connect.
+- What fails is tried once until the switch changes or Shaar starts again, and the page says why. The changes run one after the other, so off right after on takes back what on did.
+- A preview of the engine and a copy of Shaar on a disk image connect nothing by themselves: the programs would start a tool that is gone tomorrow.
 - An app does not know the folders that the shell of the user knows, so Connect in Settings first looks in the usual ones. Only if the program is in none of them, it asks the login shell once for its `PATH`, in the background and for at most five seconds (`pathOfShell`). `shaar setup` does not: an interactive shell would take the terminal away from it, and it has the `PATH` of that terminal anyway.
 
 ## Real windows

@@ -103,6 +103,38 @@ class StandIns(unittest.TestCase):
         self.assertIn(".codex/config.toml", ai_agents.difference(self.before, self.programs.contents()))
 
 
+class Files(unittest.TestCase):
+    """What the switch writes, done here by the stand-ins."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.programs = ai_agents.Programs(Path(folder.name).resolve())
+        self.before = self.programs.contents()
+        self.case = mock.Mock(**{"check.side_effect": lambda name, passed, detail: passed})
+
+    def test_the_skill_does_not_count_and_a_changed_file_does(self) -> None:
+        link = self.programs.home / ai_agents.SKILL_LINK
+        link.parent.mkdir()
+        link.symlink_to(self.programs.home)
+        self.assertTrue(ai_agents.check_files(self.case, "", self.before, self.programs))
+        both = ai_agents.expected(self.before, TOOL, "claude", "codex")
+        self.assertFalse(ai_agents.check_files(self.case, "", both, self.programs))
+        self.assertEqual(set(ai_agents.difference(self.before, both)),
+                         {".claude/.claude.json", "dotfiles/claude.json", ".codex/config.toml"})
+
+    def test_the_skill_has_to_name_this_copy(self) -> None:
+        self.case.browser.app = Path("/Applications/Shaar.app")
+        skill = self.programs.home / "SKILL.md"
+        with mock.patch.object(ai_agents, "SKILL", skill):
+            for text, there, expected in ((None, False, True), (None, True, False), (TOOL, True, True),
+                                          ("/an/older/shaar", True, False), (TOOL, False, False)):
+                if text:
+                    skill.write_text(text, encoding="utf-8")
+                ai_agents.check_skill(self.case, "", there)
+                self.assertEqual(self.case.check.call_args.args[1], expected, (text, there))
+
+
 class Answers(unittest.TestCase):
     def test_off_needs_the_sentence_and_no_tab(self) -> None:
         off = {"code": 3, "answer": "", "problem": OFF}

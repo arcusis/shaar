@@ -23,6 +23,7 @@
       didSet {
         defaults.set(isOn, forKey: Self.key)
         update()
+        if isOn != oldValue { programs?.follow(isOn: isOn) }
       }
     }
 
@@ -30,6 +31,9 @@
     /// connection could not be made.
     private(set) var isListening = false
 
+    /// The AI programs that the switch connects. None in a copy of Shaar that does not stay where it
+    /// is.
+    @ObservationIgnored private(set) var programs: AIProgramsModel?
     @ObservationIgnored private let path: String?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let inUse: AgentTabUse
@@ -49,6 +53,17 @@
       self.service = service
       isQuitting = false
       update()
+    }
+
+    /// Connects what is new now, and what `lookForPrograms` finds later.
+    func connect(_ programs: AIProgramsModel) {
+      self.programs = programs
+      lookForPrograms()
+    }
+
+    /// Called whenever Shaar comes to the front, because a program may have been installed meanwhile.
+    func lookForPrograms() {
+      if isOn { programs?.lookForNew() }
     }
 
     /// Called when Shaar quits.

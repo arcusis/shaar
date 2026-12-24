@@ -26,7 +26,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `engine`: `page_menu`, `bluetooth_question`, `passkey_window`, `new_window_links`, `local_program`
 - `page_requests`: `tab_comes_forward`, `certificate_choice` (the second one makes a certificate and a keychain for the run and deletes the keychain afterwards)
 - `muted_tabs`: one scenario, because it waits until a tab goes to sleep
-- `agents`: `agent_pages`, `agent_tabs`, `agent_page_tools` (the last one takes about 15 minutes, because it waits until a recording ends; `agent_tabs` waits up to nine minutes for a tab to sleep)
+- `agents`: `agent_pages`, `agent_tabs`, `agent_start`, `agent_page_tools` (the last one takes about 15 minutes, because it waits until a recording ends; `agent_tabs` waits up to nine minutes for a tab to sleep)
 - `floating_video`: `pip_return_cases`, `floating_video_cases`
 - `departures`, `fullscreen_rounds`, `own_fullscreen_window`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit. `space_that_closes` may take 120 minutes instead of 90: on some Macs macOS puts Finder in front after every return, the video of 0.3.4 then never closes, and each round takes 38 seconds instead of eight
 - `loop_restart`: `jumping_clip`, `loop_restart`
@@ -164,6 +164,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `webkit_engine_change`, `webkit_failed_pages`, `webkit_pages` | #4238, #4122 | Settings has no "Your sites" section. One check says so, and the cases that need it do not run. Clear Cache and Clear Site Data report a failure while no page is open, and the engine did not answer later either, in 210 seconds. |
 | `agent_pages` | #4245 | The app has no tool `shaar`, so only the first check runs, and it fails. |
 | `agent_tabs` | #4245 | The app has no tool `shaar`, so only the first check runs, and it fails. A page that an agent uses reports that it is visible although it is behind, so the scenario looks at the colour on the screen. |
+| `agent_start` | #4264 | A command fails while Shaar is closed. Three agents ask at once while a window of another app has the keyboard. The scenario records every app that comes to the front, so a short moment counts too. Then a click in the Dock, and in another start a click in the window, must bring Shaar to the front with the keyboard, while the other app still runs. An unfinished setup must stay away. Not run yet. |
 | `agent_page_tools` | #4245 | The app has no tool `shaar`, so only the first check runs, and it fails. In a build with AI control a page that runs `debugger` may stop while an agent reads its console, but has to go on by itself within 15 seconds ([[Agent_Page_Record]]). |
 
 A floating window in the window list is no proof that the user sees the video. On another app's fullscreen Space the list can hold only Shaar's transparent controls, which have the frame of the video but no title. `Departure.check_drawn` therefore looks for the colour of the test clip in the picture of the screen, near the lower edge of that frame, where it is shaded least, and a little higher, because the Dock can cover the edge. `Departure.check_above_dock` then compares the video's lower edge with the visible screen area.

@@ -68,8 +68,8 @@ enum AgentGuide {
     - Parts of other sites inside a page are not in the snapshot. Take a screenshot and click a \
     point in it: `shaar click --tab T --point 120,300`.
     - A passkey, a fingerprint or a code on the phone is for the user. Ask them, then go on.
-    - If Shaar does not answer, AI control may be off. Tell the user to turn it on in Shaar, in \
-    Settings > AI Agents.
+    - If Shaar is closed, your command opens it behind the other programs. Only the user can turn \
+    AI control on: in Shaar, in Settings > AI Agents.
 
     ## More
 

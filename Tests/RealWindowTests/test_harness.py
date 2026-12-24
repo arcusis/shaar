@@ -716,6 +716,17 @@ class HelperTests(unittest.TestCase):
             ["watch", "5"], ["watch", "5", "everywhere"]])
 
 
+class AnotherAppTests(unittest.TestCase):
+    def test_a_case_gets_the_app_that_is_active(self):
+        other = mock.Mock(pid=5)
+        desktop = fake_desktop(mock.MagicMock)
+        desktop.other_app.return_value.__enter__.return_value = other
+        desktop.windows.return_value = [{"frame": {"x": 0, "y": 0, "width": 10, "height": 10}}]
+        desktop.session.return_value = {"frontmostPID": other.pid}
+        with steps.another_app_active(mock.Mock(desktop=desktop), "corner") as active:
+            self.assertIs(active, other)
+
+
 class ModifierGuardTests(unittest.TestCase):
     def make_desktop(self, responses):
         desktop = Desktop.__new__(Desktop)

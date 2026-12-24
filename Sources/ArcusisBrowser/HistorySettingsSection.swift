@@ -31,7 +31,7 @@ struct HistorySettingsSection: View {
     Section {
       Picker(
         SettingsL10n.string("Keep history for"),
-        selection: Binding(get: { shorterTime ?? keepTime }, set: choose)
+        selection: Binding(get: { shorterTime ?? keepTime }, set: { choose($0) })
       ) {
         ForEach(HistoryKeepTime.allCases, id: \.self) { Text($0.title).tag($0) }
       }

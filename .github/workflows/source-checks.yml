@@ -251,7 +251,8 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
     if: needs.plan.outputs.full == 'true'
     permissions:
-      actions: read
+      # For the job in there that stops a failed queue run. All others only read.
+      actions: write
       contents: read
     uses: ./.github/workflows/ci-build.yml
     with:
@@ -783,9 +784,9 @@ jobs:
           gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   stop-after-build:
-    name: Stop the queue run after a failed build or unit test
-    needs: [build, text]
-    if: ${{ failure() && github.event_name == 'merge_group' && (needs.build.result == 'failure' || needs.text.result == 'failure') }}
+    name: Stop the queue run after a failed build
+    needs: build
+    if: ${{ failure() && github.event_name == 'merge_group' && needs.build.result == 'failure' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -795,7 +796,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "::error::Build and unit tests failed, so this change cannot merge. The rest of the run was stopped."
+          echo "::error::The build or its coverage failed, so this change cannot merge. The rest of the run was stopped."
+          gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
+  stop-after-text:
+    name: Stop the queue run after a failed test that reads text
+    needs: text
+    if: ${{ failure() && github.event_name == 'merge_group' && needs.text.result == 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the other jobs of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::error::Tests that read text failed, so this change cannot merge. The rest of the run was stopped."
           gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   stop-after-shipping:

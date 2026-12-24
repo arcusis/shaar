@@ -86,6 +86,8 @@ source_set("engine") {
     # BEGIN Shaar history module.
     "history/shaar_history.cc",
     "history/shaar_history.h",
+    "history/shaar_history_days.cc",
+    "history/shaar_history_days.h",
     "history/shaar_history_lifecycle_adapter.cc",
     # END Shaar history module.
     # BEGIN site_data
@@ -189,6 +191,7 @@ source_set("engine") {
   frameworks = [ "AppKit.framework" ]
   deps = [
     "//base",
+    "//base:i18n",
     "//third_party/icu:icuuc",
     "//chrome/browser:chrome_browser_main",
     "//chrome/browser:browser",
@@ -218,6 +221,7 @@ source_set("engine") {
     "//components/embedder_support:user_agent",
     "//components/version_info",
     "//components/history/core/browser",
+    "//components/url_formatter",
     "//components/keep_alive_registry",
     # BEGIN site_data
     "//chrome/browser/browsing_data:constants",

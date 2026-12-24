@@ -215,6 +215,9 @@ typedef enum {
   // BEGIN history module operation IDs.
   SHAAR_OP_HISTORY_WATCH = 603,
   SHAAR_OP_HISTORY_UNWATCH = 604,
+  SHAAR_OP_HISTORY_KEEP = 605,
+  SHAAR_OP_HISTORY_DAYS = 606,
+  SHAAR_OP_HISTORY_COUNT_DAYS = 607,
   // END history module operation IDs.
 
   SHAAR_OP_SITE_SETTINGS_GET = 700,

@@ -17,4 +17,10 @@ extern "C" void shaar_history_register(ShaarModuleRegistry* registry) {
                      &HandleHistoryOperation);
   registry->Register(SHAAR_OP_HISTORY_UNWATCH, SHAAR_OP_HISTORY_UNWATCH,
                      &HandleHistoryOperation);
+  registry->Register(SHAAR_OP_HISTORY_KEEP, SHAAR_OP_HISTORY_KEEP,
+                     &HandleHistoryOperation);
+  registry->Register(SHAAR_OP_HISTORY_DAYS, SHAAR_OP_HISTORY_DAYS,
+                     &HandleHistoryOperation);
+  registry->Register(SHAAR_OP_HISTORY_COUNT_DAYS, SHAAR_OP_HISTORY_COUNT_DAYS,
+                     &HandleHistoryOperation);
 }

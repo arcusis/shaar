@@ -49,9 +49,9 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "a92833077cac19dd476047e58c88a1eabac0e03e341dd6e9159f5a7df505693f",
+    "sha256": "9080fea3a7cd15556ef308557bce2c111c57166e0c76c32678e0588199ec2932",
     "files": {
-      "chrome/browser/shaar/BUILD.gn": "e208692769c0d5d3c81124dec5c1cc21ad7cce210589f181771924f6a1459aa8",
+      "chrome/browser/shaar/BUILD.gn": "b2996698c0df3ff64a83adc30b6024a3cbb8fba7a03cbedb6f5bd43e21e06005",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.h": "15cd5f6fc6ee7c998f5c04e8e0bb9e6c9d5c276cd7ab810a22b83c6ef849cdb5",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks_lifecycle_adapter.cc": "02f28526c3d8d14b9efc59973dd8269650d079613085f4d910c2901aba020de7",
@@ -106,10 +106,12 @@
       "chrome/browser/shaar/find/shaar_page_zoom.cc": "73e29bcc3428dfab8cbf51fd2fb574693d96e30c21bd8c03a1acfb5af6a527bf",
       "chrome/browser/shaar/find/shaar_page_zoom.h": "4759ade60c474f9b1fee859bbe83f5db04215e47630ca4ec25e16c256462edad",
       "chrome/browser/shaar/find/shaar_page_zoom_unittest.cc": "730d75a3f065b2780964f47fb16a6f053b564ada7ea9a08e79bafc3bdbea7396",
-      "chrome/browser/shaar/history/shaar_history.cc": "1f64182640843f8f2abc4f85cd59b00c0a7af3589fd0864f66c334302156ede5",
+      "chrome/browser/shaar/history/shaar_history.cc": "4c75325497071f1ffe1c0520c067ee5bb1e20fbee9ea17af35f4202bbbbf02f8",
       "chrome/browser/shaar/history/shaar_history.h": "be7cf95eec6c7accc48a4cb28acb59577ceb6822407fddc4d665c3ee0532c579",
-      "chrome/browser/shaar/history/shaar_history_lifecycle_adapter.cc": "a84c4e8775c8d68e96f7c60912d0aafffa810db257d41db31c5a17337944d084",
-      "chrome/browser/shaar/history/shaar_history_unittest.cc": "b87399ac13b90dfac93dbbf458d991de9eb5b7cee9147283adc9c4c1f792b787",
+      "chrome/browser/shaar/history/shaar_history_days.cc": "0d334bfd64b986113c34ecb09169861bcfe72955f8987fb4ac3845fdc8695cb2",
+      "chrome/browser/shaar/history/shaar_history_days.h": "874364e26b7638e6596d1e2a34d5bb6f1a54c1471828ad8c47b280da3bd71d85",
+      "chrome/browser/shaar/history/shaar_history_lifecycle_adapter.cc": "909a49de261cffee8a1fec8dc8a00c0b855abf00660f229c938ec4efbf5cc721",
+      "chrome/browser/shaar/history/shaar_history_unittest.cc": "78e2f4b99a60329756cd9cab8692716da71376fd0a9305ec9560c1a5ea11b332",
       "chrome/browser/shaar/javascript_dialogs/shaar_javascript_dialogs.cc": "8fb42015bf4ef67565fdd7faeceeb4451f52a38c6705f462ff3d9b5f6d6be80b",
       "chrome/browser/shaar/javascript_dialogs/shaar_javascript_dialogs.h": "0ecc22ba665c576262bfa5973b720fd02854611154c9ed69ad489224089d12d5",
       "chrome/browser/shaar/javascript_dialogs/shaar_javascript_dialogs_unittest.cc": "e76f6fc76407a320e1f19866bd337740ecc428182988aa32ddf3af5cd718cb22",
@@ -170,7 +172,7 @@
       "chrome/browser/shaar/profiles/shaar_profiles.cc": "1b25b21ce9f74701715e7e4b277dcab2a64a6805449a69ba0cafe02d73951f56",
       "chrome/browser/shaar/profiles/shaar_profiles.h": "9c98f0e10c3e9155e3a963daccc779f56040977aa458c34baf7949224772670c",
       "chrome/browser/shaar/profiles/shaar_profiles_unittest.cc": "e164e43b5685e19bd74150b8a7a69405e30c3ba478d290a77070a8821ae6a251",
-      "chrome/browser/shaar/public/shaar_engine.h": "6aa824c2bfb0c675e8fc6fab716b76c04870623376c9bcd7931ecb11fa686f80",
+      "chrome/browser/shaar/public/shaar_engine.h": "1206170cbd6d669bd86a55c1c19c3398fa7e99f83491211aebee4ada816fdce6",
       "chrome/browser/shaar/quit_probe/shaar_quit_probe.h": "d82634ea53ea7a21100b28e8b7a756542f50f0c62f14164fa3430654d324b13b",
       "chrome/browser/shaar/quit_probe/shaar_quit_probe.mm": "9671f0dd818c18b7ddcf79494711ebc8eb4899db5ed82265219574d0e822f511",
       "chrome/browser/shaar/quit_probe/shaar_quit_probe_unittest.cc": "03c3dbbdfe2b0c6e3887ab84f54d8150e9353fb50e78bcac4f5703c81bdf276d",
@@ -294,6 +296,8 @@
       "history": [
         "chrome/browser/shaar/history/shaar_history.cc",
         "chrome/browser/shaar/history/shaar_history.h",
+        "chrome/browser/shaar/history/shaar_history_days.cc",
+        "chrome/browser/shaar/history/shaar_history_days.h",
         "chrome/browser/shaar/history/shaar_history_lifecycle_adapter.cc",
         "chrome/browser/shaar/history/shaar_history_unittest.cc"
       ],
@@ -910,6 +914,18 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0225-shaar-source-of-websites.patch",
       "sha256": "ec317c9bca1e4d231c008506b56dbcdf617e65d9c25fd2b7f987f9a5eeb01289"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0226-shaar-history-kept-for-a-chosen-time.patch",
+      "sha256": "808d03544632189b6fb00b9ba59105b1f35772bbf83bdd2a5b85c74e345bf736"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0227-shaar-history-by-day-abi.patch",
+      "sha256": "ca7df58621817e221bbe8b5c036a6e387f9e1bebc9defe37bd2e71b69fbf7f50"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0228-shaar-history-count-of-days-abi.patch",
+      "sha256": "0fe780dfac3e013722a18a961fc6e01fa6112834f497f41b240f6ab0d876ab50"
     }
   ],
   "devtoolsFrontend157": {
@@ -1088,12 +1104,14 @@
     "history": {
       "operationRange": [
         600,
-        604
+        607
       ],
       "layerFiles": [
         "chrome/browser/shaar/BUILD.gn",
         "chrome/browser/shaar/history/shaar_history.cc",
         "chrome/browser/shaar/history/shaar_history.h",
+        "chrome/browser/shaar/history/shaar_history_days.cc",
+        "chrome/browser/shaar/history/shaar_history_days.h",
         "chrome/browser/shaar/history/shaar_history_lifecycle_adapter.cc",
         "chrome/browser/shaar/history/shaar_history_unittest.cc"
       ]

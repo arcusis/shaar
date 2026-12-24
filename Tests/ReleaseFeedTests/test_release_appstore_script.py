@@ -171,7 +171,7 @@ class ReleaseAppStoreOptionTests(unittest.TestCase):
     def test_appstore_release_rejects_bundle_containing_shaar_cli(self):
         source = SCRIPT.read_text()
         start = source.index("# The Mac App Store build must never ship the standalone shaar CLI binary")
-        end = source.index("echo '==> Checking shipped binaries for build-machine paths'")
+        end = source.index("echo '==> Checking the app for build-machine paths'")
         self.assertLess(end, source.index("sign() {"))
         guard = source[start:end]
 

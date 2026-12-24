@@ -88,11 +88,12 @@ struct EarlyKeysTests {
       _ = key.characters
       fixture.send(key)
     }
+    let hasAccent = await fixture.eventually { fixture.store.commandQuery == "n\u{E9}" }
     // The layout belongs to the whole Mac. Somebody can change it while the test runs.
-    let layout = EarlyKeysFixture.keyboardLayout ?? "none"
-    #expect(
-      await fixture.eventually { fixture.store.commandQuery == "n\u{E9}" },
-      "the keyboard layout is \(layout), \(fixture.whatHappened)")
+    if !hasAccent && !EarlyKeysFixture.optionEIsADeadKey {
+      try Test.cancel("The keyboard layout of this Mac changed during the test.")
+    }
+    #expect(hasAccent, "\(fixture.whatHappened)")
     #expect(fixture.page.keys.isEmpty)
   }
 

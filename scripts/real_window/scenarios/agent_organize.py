@@ -18,13 +18,16 @@ from agent_tool import SETTING, AgentTool
 from browser import Browser
 from desktop import wait_until
 from evidence import Evidence
+from scenarios.long_history import check_kept
 from scenarios.long_sidebar import name_of, start_saved
 from scenarios.many_tabs import SAVE_SECONDS, loaded_pages, with_pages
+from scenarios.session import press_key
 from steps import Case, run_cases
 from tabs import check_on_screen, close_with_mouse, open_page, quit_app, row
 
 
 MANY, FEW = 300, 12
+WRONG, REOPENED = 40, 25  # Shaar keeps so many closed tabs of a Space for the shortcut.
 FRONT, NEW = "front", "new"
 PINNED, LOOSE = "pinned", "loose"
 TRAVEL, NEWS = "Travel", "News"
@@ -144,6 +147,27 @@ def closes_many(case: Case) -> None:
     case.check("the tab of the user is still there", row(case, FRONT))
 
 
+def comes_back(case: Case) -> None:
+    """The agent closed 40 tabs by mistake. The shortcut brings back the last 25, and Recently Closed has the others."""
+    names = [name_of(number) for number in range(1, WRONG + 5)]
+    start_saved(case, with_pages(FRONT, *names), FRONT)
+    tool = AgentTool(case.browser)
+    known, wrong = ids(tool), names[2:-2]
+    tool.ask("folder", "create", TRAVEL)
+    tool.ask("tab", "move", *(known[name] for name in wrong[-6:-2]), "--folder", TRAVEL)
+    before = lists(tool)
+    tool.ask("tab", "close", *(known[name] for name in wrong))
+    case.check("control: the tabs are closed", not set(wrong) & set(ids(tool)), sorted(ids(tool)))
+    check_kept(case, "Recently Closed has every one of them", wrong)
+    for back in range(1, REOPENED + 1):
+        press_key(case.browser, "t", "cmd+shift")
+        wait_until(lambda: len(ids(tool)) == len(known) - len(wrong) + back, 5, 0.3)
+    case.look("back")
+    lost = wrong[:-REOPENED]
+    expected = {place: [name for name in found if name not in lost] for place, found in before.items()}
+    check_lists(case, "the last ones are back where they were, also in their folder", tool, expected)
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     if not AgentTool(browser).is_in_app(evidence, "agents sort tabs"):
         return
@@ -151,4 +175,5 @@ def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {
         "agents sort hundreds of tabs": sorts_many,
         "agents sort tabs while the user works": user_works_meanwhile,
-        "agents close many tabs": closes_many})
+        "agents close many tabs": closes_many,
+        "the user takes back what an agent closed": comes_back})

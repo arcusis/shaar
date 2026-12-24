@@ -73,10 +73,10 @@
     func folder(
       _ name: String, in spaces: [BrowserSpace]
     ) throws -> (BrowserFolder, BrowserSpace) {
-      let folder = try only(
-        spaces.flatMap(\.folders), named: name, id: \.id, name: \.name, orElse: .invalidArgument,
+      let folders = spaces.flatMap { space in space.folders.map { ($0, space) } }
+      return try only(
+        folders, named: name, id: { $0.0.id }, name: { $0.0.name }, orElse: .invalidArgument,
         "a folder there. See shaar profiles")
-      return (folder, spaces.first { $0.folders.contains { $0.id == folder.id } } ?? spaces[0])
     }
 
     /// An id fits one thing. A name may fit several, and then only the id says which.

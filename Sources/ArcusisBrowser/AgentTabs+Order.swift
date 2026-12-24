@@ -22,30 +22,60 @@
       let window = try request.text("window").map(self.window)
       let destination = try destination(
         of: request, for: profile, in: (window ?? places[0].context).store.session)
-      if let window {
-        let others = places.filter { $0.context !== window }
-        guard !others.contains(where: \.tab.isPinned) else {
-          throw AgentError(
-            .unsupported, "A pinned tab stays in its window. It can only change space.")
+      let tabs = places.map(\.tab.id)
+      _ = try groups(of: tabs, goingTo: destination)
+      do {
+        if let window { try await bring(places, to: window, space: destination.space) }
+        try move(tabs, to: destination)
+      } catch {
+        let arrived = places.filter {
+          $0.context !== window && window?.store.session.page(forTabID: $0.tab.id) != nil
         }
-        for place in others { try await bring(place, to: window, space: destination.space) }
+        throw AgentError(error).naming(arrived.map(\.tab.id), "In that window now:")
       }
-      try move(places.map(\.tab.id), to: destination)
       guard places.count == 1 else { return ["moved": .int(Int64(places.count))] }
       return try describe(place(of: places[0].tab.id))
     }
 
-    /// Each window has its own tabs, and one change for all that are in it.
-    private func move(_ tabs: [UUID], to destination: TabDestination) throws {
+    /// The tabs by window, because each has its own. Fails if one of them cannot go there. The
+    /// Spaces and folders are the same in every window.
+    private func groups(
+      of tabs: [UUID], goingTo destination: TabDestination
+    ) throws -> [(window: NativeBrowserContext, tabs: [UUID])] {
       let places = try tabs.map(place)
-      for window in try openWindows() {
-        let group = places.filter { $0.context === window }.map(\.tab.id)
-        if group.isEmpty { continue }
-        try checkShowsNoQuestion(window)
-        guard window.store.organize({ $0.moveTabs(group, to: destination) }) else {
+      let groups = try openWindows().map { window in
+        (window: window, tabs: places.filter { $0.context === window }.map(\.tab.id))
+      }.filter { !$0.tabs.isEmpty }
+      for group in groups {
+        try checkShowsNoQuestion(group.window)
+        var draft = group.window.store.session
+        guard draft.moveTabs(group.tabs, to: destination) else {
           throw AgentError(.unsupported, "One of these tabs cannot go there.")
         }
       }
+      return groups
+    }
+
+    /// One change for each window, after a look at all of them.
+    private func move(_ tabs: [UUID], to destination: TabDestination) throws {
+      for group in try groups(of: tabs, goingTo: destination) {
+        guard group.window.store.organize({ $0.moveTabs(group.tabs, to: destination) }) else {
+          throw AgentError(.internalError, "Not every tab was moved. List the tabs again.")
+        }
+      }
+    }
+
+    /// One after the other, because the page of each tab has to end first and may ask.
+    private func bring(
+      _ places: [AgentTabPlace], to window: NativeBrowserContext, space: UUID?
+    ) async throws {
+      let guests = places.filter { $0.context !== window }
+      guard !guests.contains(where: \.tab.isPinned) else {
+        throw AgentError(
+          .unsupported, "A pinned tab stays in its window. It can only change space.")
+      }
+      try checkShowsNoQuestion(window)
+      for place in guests { try await bring(place, to: window, space: space) }
     }
 
     private func bring(
@@ -92,13 +122,18 @@
     func closeTabs(_ request: AgentRequest) async throws -> JSONValue {
       let places = try freePlaces(request)
       let tabs = places.map(\.tab.id)
-      try await close(
-        tabs,
-        by: {
-          for window in Dictionary(grouping: places, by: \.context.id).values {
-            window[0].context.store.closeTabs(window.map(\.tab))
-          }
-        }, until: { places.allSatisfy(isClosed) })
+      do {
+        try await close(
+          tabs,
+          by: {
+            for window in Dictionary(grouping: places, by: \.context.id).values {
+              window[0].context.store.closeTabs(window.map(\.tab))
+            }
+          }, until: { places.allSatisfy(isClosed) })
+      } catch {
+        throw AgentError(error).naming(
+          places.filter { !isClosed($0) }.map(\.tab.id), "Still open:")
+      }
       return ["closed": tabs.count == 1 ? .string(tabs[0].uuidString) : .int(Int64(tabs.count))]
     }
 
@@ -155,6 +190,15 @@
       guard window.store.organize(change) else {
         throw AgentError(.invalidArgument, "This change is not possible. A name must not be empty.")
       }
+    }
+  }
+
+  extension AgentError {
+    /// For a change that stopped in the middle. An agent has to know how far it came.
+    fileprivate func naming(_ tabs: [UUID], _ what: String) -> AgentError {
+      if tabs.isEmpty { return self }
+      let names = tabs.map(\.uuidString).joined(separator: ", ")
+      return AgentError(code, "\(message) \(what) \(names).")
     }
   }
 #endif

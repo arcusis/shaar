@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import BrowserTestSupport
   import Foundation
   import ShaarAgentProtocol
   import Testing
@@ -102,6 +103,64 @@
       }
       #expect(move?.code == .unsupported)
       #expect(fixture.store.session == before)
+    }
+
+    @Test func nothingMovesInAnyWindowIfOneShowsAQuestion() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let window = try await fixture.ask(.windowOpen, ["url": "https://new.example"])["id"]
+      let other = try #require(
+        fixture.host.contexts.values.first { $0.id.uuidString == window?.stringValue }?.store)
+      let there = try #require(other.session.selectedPage?.tab.id)
+      _ = try await fixture.ask(.folderCreate, ["name": "Travel"])
+      let before = [fixture.store.session, other.session]
+      let tabs: JSONValue = [fixture.id(fixture.behind), fixture.id(there)]
+      let places: [String: JSONValue] = ["folder": "Travel", "window": window ?? .null]
+      for asking in [fixture.store, other] {
+        asking.sheet = .downloads(profileID: fixture.profile.id)
+        for (name, place) in places {
+          let error = await #expect(throws: AgentError.self) {
+            try await fixture.ask(.tabMove, ["tab": tabs, name: place])
+          }
+          #expect(error?.code == .unsupported)
+        }
+        asking.sheet = nil
+      }
+      #expect([fixture.store.session, other.session] == before)
+    }
+
+    @Test func namesTheTabsThatDidMoveIfOneAsks() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let window = try await fixture.ask(.windowOpen, ["url": "https://new.example"])["id"]
+      let engine = try #require(fixture.store.engine)
+      _ = try await fixture.use(fixture.behind, by: "Helper")
+      fixture.runtime.asking = [fixture.behind]
+      let both: JSONValue = [fixture.id(fixture.front), fixture.id(fixture.behind)]
+      let move = Task { try await fixture.ask(.tabMove, ["tab": both, "window": window ?? .null]) }
+      #expect(await eventually { engine.isLeaving(fixture.behind) })
+      fixture.showDialog("beforeUnload", "Leave?", in: fixture.behind)
+      let error = await #expect(throws: AgentError.self) { try await move.value }
+      #expect(error?.code == .dialogOpen)
+      #expect(
+        error?.message.hasSuffix(" In that window now: \(fixture.front.uuidString).") == true)
+      let list = try await fixture.ask(.tabList).arrayValue ?? []
+      #expect(list.first { $0["id"] == fixture.id(fixture.front) }?["window"] == window)
+    }
+
+    @Test func namesTheTabsThatAreStillOpen() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let new = try await fixture.ask(.tabOpen, ["url": "https://new.example"])["id"] ?? .null
+      _ = try await fixture.use(fixture.behind, by: "Helper")
+      fixture.runtime.asking = [fixture.behind]
+      let both: JSONValue = [new, fixture.id(fixture.behind)]
+      let close = Task { try await fixture.ask(.tabClose, ["tab": both]) }
+      #expect(await eventually { fixture.space.tabs.count == 2 })
+      fixture.showDialog("beforeUnload", "Leave?", in: fixture.behind)
+      let error = await #expect(throws: AgentError.self) { try await close.value }
+      #expect(error?.code == .dialogOpen)
+      #expect(error?.message.hasSuffix(" Still open: \(fixture.behind.uuidString).") == true)
     }
 
     @Test func leavesTheSidebarAloneWhileTheWindowAsks() async throws {

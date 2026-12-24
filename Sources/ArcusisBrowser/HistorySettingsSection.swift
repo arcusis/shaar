@@ -16,40 +16,43 @@ struct HistorySettingsSection: View {
   /// Nil with an engine that has a time of its own.
   let setKeepTime: ((HistoryKeepTime) async throws -> Void)?
 
-  @State private var isClearing = false
-  @State private var clearMessage: String?
-  @State private var shorterTime: HistoryKeepTime?
-  @State private var isChangingTime = false
-  @State private var keepTimeError: String?
+  @State private var model = HistorySettingsModel()
 
   var body: some View {
-    if setKeepTime != nil { keepTimeSection }
+    if let setKeepTime { keepTimeSection(setKeepTime) }
     clearSection
   }
 
-  private var keepTimeSection: some View {
+  private func keepTimeSection(
+    _ apply: @escaping (HistoryKeepTime) async throws -> Void
+  ) -> some View {
     Section {
       Picker(
         SettingsL10n.string("Keep history for"),
-        selection: Binding(get: { shorterTime ?? keepTime }, set: { choose($0) })
+        selection: Binding(
+          get: { model.shorterTime ?? keepTime },
+          set: { model.choose($0, insteadOf: keepTime, apply: apply) })
       ) {
         ForEach(HistoryKeepTime.allCases, id: \.self) { Text($0.title).tag($0) }
       }
-      .disabled(isChangingTime)
+      .disabled(model.isChangingTime)
       .accessibilityIdentifier("settings.historyKeepTime")
       .confirmationDialog(
-        shorterTime?.deletionQuestion ?? "",
-        isPresented: Binding(get: { shorterTime != nil }, set: { if !$0 { shorterTime = nil } }),
-        presenting: shorterTime
+        model.shorterTime?.deletionQuestion ?? "",
+        isPresented: Binding(
+          get: { model.shorterTime != nil }, set: { if !$0 { model.cancelShorterTime() } }),
+        presenting: model.shorterTime
       ) { time in
-        Button(SettingsL10n.string("Delete Older History"), role: .destructive) { change(to: time) }
+        Button(SettingsL10n.string("Delete Older History"), role: .destructive) {
+          Task { await model.change(to: time, apply: apply) }
+        }
       } message: { _ in
         Text(
           SettingsL10n.string(
             "This deletes older visited pages and closed tabs in every profile. You cannot undo this."
           ))
       }
-      if let keepTimeError { Text(keepTimeError).foregroundStyle(.secondary) }
+      if let error = model.keepTimeError { Text(error).foregroundStyle(.secondary) }
     } header: {
       Text(SettingsL10n.string("Browsing History"))
     } footer: {
@@ -64,81 +67,30 @@ struct HistorySettingsSection: View {
         ForEach(profiles) { Text($0.name).tag(Optional($0.id)) }
       }
       LabeledContent(SettingsL10n.string("Clear all history")) {
-        Button(SettingsL10n.string(isClearing ? "Clearing…" : "Clear History…")) {
+        Button(SettingsL10n.string(model.isClearing ? "Clearing…" : "Clear History…")) {
           confirmsClear = true
         }
-        .disabled(clearHistory == nil || selectedProfileID == nil || isClearing)
+        .disabled(clearHistory == nil || selectedProfileID == nil || model.isClearing)
       }
       .confirmationDialog(
         SettingsL10n.string("Clear all history for this profile?"), isPresented: $confirmsClear
       ) {
-        Button(SettingsL10n.string("Clear History"), role: .destructive, action: clear)
+        Button(SettingsL10n.string("Clear History"), role: .destructive) {
+          Task { await model.clear(selectedProfileID, with: clearHistory) }
+        }
       } message: {
         Text(
           SettingsL10n.string(
             "This deletes the visited pages and the closed tabs of this profile. Open tabs stay open."
           ))
       }
-      if let clearMessage { Text(clearMessage).foregroundStyle(.secondary) }
+      if let message = model.clearMessage { Text(message).foregroundStyle(.secondary) }
     } header: {
       if setKeepTime == nil { Text(SettingsL10n.string("Browsing History")) }
     } footer: {
       Text(
         SettingsL10n.string(
           "Removes history for the selected profile. Cookies and cached files are not removed."))
-    }
-  }
-
-  private func choose(_ time: HistoryKeepTime) {
-    guard time != keepTime else { return }
-    if time.days < keepTime.days { shorterTime = time } else { change(to: time) }
-  }
-
-  private func change(to time: HistoryKeepTime) {
-    guard let setKeepTime else { return }
-    isChangingTime = true
-    keepTimeError = nil
-    Task {
-      do {
-        try await setKeepTime(time)
-      } catch {
-        keepTimeError = SettingsL10n.string(
-          "Could not apply this to all saved history. Restart Shaar to try again.")
-      }
-      isChangingTime = false
-    }
-  }
-
-  private func clear() {
-    guard let selectedProfileID, let clearHistory else { return }
-    isClearing = true
-    Task {
-      do {
-        try await clearHistory(selectedProfileID)
-        clearMessage = SettingsL10n.string("History cleared.")
-      } catch {
-        clearMessage = SettingsL10n.string("Could not clear history. Try again.")
-      }
-      isClearing = false
-    }
-  }
-}
-
-extension HistoryKeepTime {
-  var title: String {
-    switch self {
-    case .threeMonths: SettingsL10n.string("3 months")
-    case .oneYear: SettingsL10n.string("1 year")
-    case .forever: SettingsL10n.string("Forever")
-    }
-  }
-
-  /// Nobody is asked before "Forever", because it deletes nothing.
-  fileprivate var deletionQuestion: String? {
-    switch self {
-    case .threeMonths: SettingsL10n.string("Delete all history older than 3 months?")
-    case .oneYear: SettingsL10n.string("Delete all history older than 1 year?")
-    case .forever: nil
     }
   }
 }

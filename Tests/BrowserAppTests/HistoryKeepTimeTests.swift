@@ -65,6 +65,18 @@ struct HistoryKeepTimeTests {
     #expect(preferences.historyKeepTime == .oneYear)
   }
 
+  /// A folder has the name of the file, so nothing can be written there.
+  @Test func aChoiceThatFailsToSaveIsTakenBack() throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let preferences = BrowserPreferencesStore(fileURL: preferencesFile)
+    try preferences.setHistoryKeepTime(.forever)
+    try FileManager.default.removeItem(at: preferencesFile)
+    try FileManager.default.createDirectory(at: preferencesFile, withIntermediateDirectories: true)
+
+    #expect(throws: CocoaError.self) { try preferences.setHistoryKeepTime(.threeMonths) }
+    #expect(preferences.historyKeepTime == .forever)
+  }
+
   /// It has neither the file nor its backup.
   @Test func aFreshInstallKeepsHistoryForAYear() {
     #expect(BrowserPreferencesStore(fileURL: preferencesFile).historyKeepTimeChoice == .oneYear)

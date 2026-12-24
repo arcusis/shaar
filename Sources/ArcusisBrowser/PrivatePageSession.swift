@@ -334,7 +334,8 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
       loading: loading, canGoBack: back, canGoForward: forward, documentID: pages[id]?.documentID)
     if let parsed = URL(string: url) {
       if parsed.absoluteString != "about:blank" { failure = nil }
-      store?.nativeTabChanged(id, url: parsed, title: title)
+      let isNew = title.isEmpty && store?.isStartPage(id, url: parsed) == true
+      store?.nativeTabChanged(id, url: parsed, title: isNew ? ShellL10n.string("New tab") : title)
     }
   }
 
@@ -550,7 +551,7 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
     guard let pendingTabID, !liveTabs.contains(pendingTabID),
       let blank = URL(string: "about:blank")
     else { return }
-    store?.nativeTabChanged(pendingTabID, url: blank, title: "")
+    store?.nativeTabChanged(pendingTabID, url: blank, title: ShellL10n.string("New tab"))
   }
 }
 
@@ -636,15 +637,19 @@ extension BrowserStore {
   var contextID: String { privatePage?.contextID ?? "" }
   var showsStartPage: Bool {
     guard let tab = session.selectedPage?.tab else { return false }
-    return tab.url.absoluteString == "about:blank"
-      && privatePage?.pageOpenedTabs.contains(tab.id) != true
+    return isStartPage(tab.id, url: tab.url)
+  }
+  /// A new tab of a private window. A blank page that a website opened is not one.
+  func isStartPage(_ id: UUID, url: URL) -> Bool {
+    isPrivate && url.absoluteString == "about:blank"
+      && privatePage?.pageOpenedTabs.contains(id) != true
   }
   var searchEngine: BrowserSearchEngine {
     preferences.searchEngine(for: session.selectedSpace.profileID)
   }
 
   func openTab() {
-    let tab = BrowserTab(url: URL(string: "about:blank")!)
+    let tab = BrowserTab(url: URL(string: "about:blank")!, title: ShellL10n.string("New tab"))
     _ = nativeTabOpened(
       tab, profileID: session.selectedSpace.profileID,
       openerID: nil, foreground: true)

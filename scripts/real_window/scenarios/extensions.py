@@ -221,13 +221,22 @@ def pinned_icon(browser: Browser, timeout: float = 10) -> dict | None:
     return wait_until(beside_the_extensions_button, timeout, interval=0.3)
 
 
+def pin_in_list(browser: Browser) -> None:
+    """The menu of the icon has the pin. Up to 0.3.5 every line of the list had a button for it."""
+    if find(browser, f"Pin {NAME}", "AXButton", timeout=3):
+        press(browser, f"Pin {NAME}", "AXButton")
+        return
+    browser.desktop.right_click(*center(find(browser, NAME, "AXButton")["frame"]))
+    press(browser, "Pin to toolbar", "AXMenuItem")
+
+
 def pin(steps: Steps) -> None:
     browser = steps.browser
     switch_space(steps, "Personal")
     open_white_page(steps, "pin-page")
     steps.check("control: the toolbar has no icon before the pin", not pinned_icon(browser, timeout=1))
     extension_list(steps)
-    press(browser, f"Pin {NAME}", "AXButton")
+    pin_in_list(browser)
     extension_list(steps)
     icon = pinned_icon(browser)
     steps.shoot("pinned")

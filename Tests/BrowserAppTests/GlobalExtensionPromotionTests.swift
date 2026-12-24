@@ -654,6 +654,18 @@ extension SettingsExtensionsTransport {
 
 @Suite("Global extension profile opt-out") @MainActor
 struct GlobalExtensionOptOutTests {
+  @Test func turningItOffInAllProfilesKeepsItInstalledAndShared() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+
+    await fixture.model.turnOffEverywhere(extensionID: extensionID)
+
+    let changes = await fixture.transport.manageActions
+    #expect(Set(changes.map(\.profile)) == [fixture.first, fixture.second])
+    #expect(changes.map(\.action) == ["setEnabled", "setEnabled"])
+    #expect(fixture.model.isGlobal(extensionID))
+  }
+
   @Test func removingFromOneProfileKeepsItGlobalAndSkipsThatProfileOnReconcile() async throws {
     let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
     defer { fixture.cleanUp() }

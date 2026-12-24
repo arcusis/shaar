@@ -1902,6 +1902,10 @@ final class NativeBrowserHost:
       available: { [weak self] in self?.launcherCommands(inWindow: id) ?? [] },
       run: { [weak self] name in self?.performLauncherCommand(name, inWindow: id) })
     store.onNewProfile = { [weak self] spaceID in self?.presentNewProfile(assigningSpace: spaceID) }
+    store.onShowExtensionSettings = { [weak self, weak store] in
+      self?.settingsController?.show(
+        for: store?.session.selectedSpace.profileID, section: .extensions)
+    }
     engine.onClosed = { [weak self] quitting in self?.closed(id, quitting: quitting) }
     engine.onNativeWindowLost = { [weak self] in self?.recoverLostWindow(id) }
     engine.onQuitPromptPresented = { [weak self, weak window] in

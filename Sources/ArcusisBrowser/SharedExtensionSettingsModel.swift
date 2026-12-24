@@ -545,6 +545,17 @@ final class SharedExtensionSettingsModel {
     return SettingsL10n.string("Could not remove the extension from all profiles. Try again.")
   }
 
+  var profileCount: Int { profileNames().count }
+
+  /// Turns the extension off in every profile that has it. It stays installed and shared.
+  func turnOffEverywhere(extensionID: String) async {
+    await reload()
+    for profileID in profileIDsWithExtension(extensionID) {
+      await setEnabled(false, extensionID: extensionID, profileID: profileID)
+    }
+    ExtensionManagerModel.refreshInstalled()
+  }
+
   func setEnabled(_ enabled: Bool, extensionID: String, profileID: UUID) async {
     guard rows.first(where: { $0.id == extensionID })?.profiles[profileID]?.enabled != nil else {
       return

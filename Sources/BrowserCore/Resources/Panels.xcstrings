@@ -3901,6 +3901,22 @@
         }
       }
     },
+    "Pinned, no room in the toolbar": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "מוצמדים, אין מקום בסרגל הכלים"}}}},
+    "On in %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "פועלים ב: %@"}}}},
+    "Off in %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כבויים ב: %@"}}}},
+    "Extensions in %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "תוספים ב: %@"}}}},
+    "Search extensions": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "חיפוש תוספים"}}}},
+    "No Extensions": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "אין תוספים"}}}},
+    "No extensions found": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא נמצאו תוספים"}}}},
+    "Off": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כבוי"}}}},
+    "Manage…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ניהול…"}}}},
+    "Details…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "פרטים…"}}}},
+    "Remove…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה…"}}}},
+    "Turn Off in %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כיבוי ב: %@"}}}},
+    "Turn On in %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הפעלה ב: %@"}}}},
+    "Turn Off": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כיבוי"}}}},
+    "Turn On": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הפעלה"}}}},
+    "Turn Off in All Profiles": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כיבוי בכל הפרופילים"}}}},
     "Pin to toolbar": {
       "localizations": {
         "he": {

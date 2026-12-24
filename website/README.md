@@ -29,11 +29,22 @@ Wrangler's build hook generates `dist/` before serving at `http://localhost:8787
 - `Branding/shaar-logo.svg` and `.github/assets/`: existing repository artwork and screenshots. Build copies them without changing their visual content.
 - The hero layers the sky and animated grass over the Arcusis 2027 landscape in `art/shaar.webp`. Screens up to 30rem wide get `art/shaar-small.webp`, made with `cwebp -m 6 -q 82 -resize 1440 672 shaar.webp -o shaar-small.webp`; regenerate it when the landscape changes. `src/terrain.ts` maps the animated grass to the hillside and keeps the path clear in a 1600 × 900 coordinate system.
 
+- `src/arc.ts`: the page for people who come from Arc, `/arc-alternative/`. What is true for one version only is in `versionLimits` at the top. A test fails when the release changes; check each line in the new version, then set `checkedFor`.
+- `src/questions.ts`: questions with plain answers, shown on the download page and on `/arc-alternative/`.
+- `art/shaar-social.jpg`: the picture that other sites show with a link, 1200 × 630. Its source is `art/shaar-social.html`. After a change, render it with `chrome --headless=new --hide-scrollbars --window-size=1200,630 --screenshot=shaar-social.png art/shaar-social.html` and save it as a JPEG of quality 82.
+
 Design decisions and accessibility behavior: [Public Website Design](../Notebook/Public_Website_Design.md).
 
 For accessibility checks, start the local preview (`pnpm wrangler dev`), then run `pnpm check:a11y [url]` (default `http://localhost:8787/`). The script starts a headless Chrome or Chromium, loads the local page, and runs the installed axe-core rules through the DevTools protocol; it adds no scripts to production assets. It looks for Chrome or Chromium in the usual macOS and Linux locations; set `CHROME_PATH` to use another executable. Only local preview URLs are accepted. Check several viewport sizes, inspect screenshots, and verify keyboard navigation and reduced motion separately. Automated checks do not establish full accessibility conformance.
 
 `pnpm check:anchors` uses the same browser and preview. It opens chapters far down on long pages by their address, on a desktop and a phone screen and without cached pictures, and checks that the page lands on the chapter. `SITE_CHECK_ORIGIN` names another local port.
+
+## Search engines
+
+- Every page needs its own title of at most 60 characters and its own description. Tests check this.
+- `src/structured-data.ts` describes Shaar, its maker and the way to each page as JSON-LD. It must not say anything that the page does not show.
+- `src/page-dates.json` holds the day on which the text of each page last changed. The sitemap uses it. Run `pnpm page-dates` after you change a text; a test fails until you do.
+- `pnpm indexnow 2026-12-24` lists the pages of the live sitemap that changed on that day or later. With `--send` it also tells the search engines that take part in [IndexNow](https://www.indexnow.org/documentation). Run it after a deploy, with the day of the deploy before it. The key in `scripts/indexnow.ts` is not a secret: the build writes it to a file on the site.
 
 ## CI and deployment
 

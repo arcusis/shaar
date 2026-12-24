@@ -31,6 +31,7 @@ LATER = "kingfisher"
 FOLDER = Path.home() / "Shaar clear history"
 LOCAL_FILE, LOCAL_TITLE, LOCAL_COLOUR = FOLDER / "local.html", "Local page to forget", (24, 156, 104)
 CLEARED, NOT_CLEARED = "History cleared.", "Could not clear history. Try again."
+RANGE = "settings.clearHistoryRange"
 EMPTY = re.compile(r"\b0 recent pages")
 
 
@@ -82,8 +83,12 @@ def close_every_tab(case: Case) -> None:
 
 
 def clear_history(case: Case) -> str | None:
-    """Clears with Command-Shift-Delete and the button of the question. Gives what Settings says then."""
+    """Clears everything with Command-Shift-Delete and its question. Gives what Settings says then."""
     press_key(case.browser, "backspace", "cmd+shift")
+    # From interface 34 on the question has a menu with parts of the history.
+    if wait_until(lambda: case.browser.element(RANGE), 3):
+        press(case.browser, RANGE, "AXPopUpButton")
+        press(case.browser, "Everything", "AXMenuItem")
     case.look("question")
     press(case.browser, "Clear History", "AXButton")
     said = wait_until(lambda: next((text for text in (CLEARED, NOT_CLEARED) if case.browser.element(text)), None),

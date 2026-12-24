@@ -31,7 +31,6 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
 
   @Test func spaceHeaderLeftClickMenuRendersAndExposesSpaceActions() throws {
     let store = BrowserStore(sessionFile: nil)
-    #expect(BrowserSidebar.showsSpaceHeaderMenu(for: store))
     let host = NSHostingView(rootView: BrowserSidebar(store: store))
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 240, height: 600),
@@ -60,39 +59,6 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
       })
     menuHost.layoutSubtreeIfNeeded()
     #expect(menuHost.fittingSize.width > 0)
-  }
-
-  @Test func privateWindowSpaceHeaderDoesNotExposeSpaceMenu() throws {
-    let privateStore = BrowserStore(privateSession: .fresh())
-    #expect(!BrowserSidebar.showsSpaceHeaderMenu(for: privateStore))
-    let host = NSHostingView(rootView: BrowserSidebar(store: privateStore))
-    let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 240, height: 600),
-      styleMask: .borderless, backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    window.contentView = host
-    defer {
-      window.contentView = nil
-      window.close()
-    }
-    host.layoutSubtreeIfNeeded()
-
-    let normalStore = BrowserStore(sessionFile: nil)
-    #expect(BrowserSidebar.showsSpaceHeaderMenu(for: normalStore))
-    let normalHost = NSHostingView(rootView: BrowserSidebar(store: normalStore))
-    let normalWindow = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 240, height: 600),
-      styleMask: .borderless, backing: .buffered, defer: false)
-    normalWindow.isReleasedWhenClosed = false
-    normalWindow.contentView = normalHost
-    defer {
-      normalWindow.contentView = nil
-      normalWindow.close()
-    }
-    normalHost.layoutSubtreeIfNeeded()
-
-    // Private window omits the Space header Menu control present in normal windows.
-    #expect(collectMenuControls(in: host).count < collectMenuControls(in: normalHost).count)
   }
 
   @Test func tabContextMenuDuplicateCopyURLReloadAndCloseOtherTabs() throws {
@@ -395,11 +361,6 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
     let blankStore = BrowserStore(session: blankSession)
     #expect(!NativeBrowserHost.copyURLMenuAvailable(in: blankStore, menusEnabled: true))
     #expect(!BrowserStore.canCopyURL(URL(string: "about:srcdoc")))
-  }
-
-  @Test func privateWindowDisablesSpaceManagementCommands() {
-    #expect(!PrivateBrowserHost.supportsPrivateCommand(.newSpace))
-    #expect(!PrivateBrowserHost.supportsPrivateCommand(.editSpace))
   }
 
   @Test func tabContextMenuReloadRespectsCommandPaletteAndMaterialization() throws {

@@ -13,10 +13,10 @@ import {
 
 // Half of the pixels of each file.
 const figureDimensions: Record<string, [width: number, height: number]> = {
-  "spaces.webp": [1440, 960],
-  "profiles.webp": [900, 732],
-  "command-t.webp": [1440, 960],
-  "hebrew-window.webp": [1440, 960],
+  "spaces.webp": [1440, 900],
+  "profiles.webp": [900, 505],
+  "command-t.webp": [1440, 900],
+  "hebrew-window.webp": [1440, 900],
   "web-store-bitwarden-consent.webp": [436, 335],
   "extensions.webp": [1440, 960],
   "picture-in-picture.webp": [356, 200],
@@ -47,7 +47,7 @@ function figure(file: string, alt: string, caption: string): string {
 export function handbookPage(): SitePage {
   return {
     path: "/handbook/",
-    title: "Handbook",
+    title: "Handbook: Spaces, profiles and shortcuts",
     heading: "Shaar Handbook",
     description: `Learn how to use Spaces, profiles, split view, keyboard shortcuts, extensions, Mini windows, media, privacy controls and AI agents in Shaar ${release.version}.`,
     body: `<nav class="handbook-toc" aria-label="Handbook sections">
@@ -68,8 +68,8 @@ export function handbookPage(): SitePage {
       <p>Use separate <strong>profiles</strong> when you need different sign-ins. Each profile has its own cookies, browsing history, download list and extension data. Spaces that share a profile also share its sign-ins for sites like Gmail, Calendar, Drive, Outlook and Teams.</p>
       <p>During profile setup you can connect a Google, Microsoft or Apple account. For Microsoft, you can use a personal account or a work or school account through Entra ID. Choose a download folder for each profile in Settings → Profiles.</p>
       <p>To move a tab or a folder to another Space of the same profile, drag it there in <strong>Library → Spaces</strong>, or choose <strong>Move to Space</strong> in its menu. You can also drag your Spaces into another order there.</p>
-      ${figure("spaces.webp", "Shaar window showing the Hasbara site, pinned tab, and sidebar", "A Shaar browsing window with a pinned Hasbara tab and sidebar.")}
-      ${figure("profiles.webp", "Settings showing the Work profile, theme color, search engine, download folder, and Spaces", "Settings → Profiles shows profile appearance, search, downloads, and assigned Spaces.")}
+      ${figure("spaces.webp", "Three Spaces side by side, each with its own color, icon, folder and tabs", "The Library shows all Spaces side by side, each with its color, icon and tabs.")}
+      ${figure("profiles.webp", "Settings showing the profiles Work, Home and Studio, with the theme color and search engine of Work", "Settings → Profiles shows the appearance and search engine of each profile, and how many Spaces use it.")}
 
       <h3 id="split-view">Split view</h3>
       <p>Choose <strong>Tabs → Split View</strong> or press <code>⌃⇧=</code> to open the tab you used last beside the current one. Use <strong>New Tab to the Right</strong> or <strong>New Tab Below</strong> in a pane's menu to add more panes, and <strong>Separate from Split</strong> to move a tab back to the sidebar. A click inside a pane makes it the active one and works on its page right away; in fullscreen only the selected pane fills the screen.</p>
@@ -77,7 +77,7 @@ export function handbookPage(): SitePage {
       <h2 id="keyboard-and-nativ">2. Keyboard shortcuts &amp; ${commandInterfaceName}</h2>
       <p>Press <code>⌘T</code> anywhere to open <strong>${commandInterfaceName}</strong>, Shaar's keyboard-first launcher. Search open tabs, favorites, history, bookmarks, and browser commands from one bar. Use <code>⇧⌘C</code> to copy a clean link stripped of tracking parameters (<code>utm_*</code>, <code>fbclid</code>, <code>gclid</code>, X share codes) while preserving useful parameters like YouTube timestamps, or <code>⌥⇧⌘C</code> to copy structured page context for AI tools.</p>
       <p>All letter shortcuts resolve against your ASCII-capable layout, so <code>⌘C</code>, <code>⌘V</code>, <code>⌘T</code>, <code>⌘L</code>, and <code>⌘W</code> keep working when typing in Hebrew or other non-Latin layouts.</p>
-      ${figure("command-t.webp", "Nativ command bar open over a Shaar browsing Space", "Nativ (⌘T) searches tabs, history, bookmarks, and browser actions without leaving the keyboard.")}
+      ${figure("command-t.webp", "Nativ command bar with matching Favorites, open tabs and history over a Shaar browsing Space", "Nativ (⌘T) searches tabs, history, bookmarks, and browser actions without leaving the keyboard.")}
       <table class="handbook-shortcuts">
         <thead><tr><th>Action</th><th>Shortcut</th></tr></thead>
         <tbody>
@@ -94,7 +94,7 @@ export function handbookPage(): SitePage {
           <tr><td>Open Developer Tools</td><td><code>F12</code> or <code>⌥⌘I</code></td></tr>
         </tbody>
       </table>
-      ${figure("hebrew-window.webp", "Shaar running with Hebrew right-to-left interface layout", "Full Hebrew and right-to-left support across windows, sidebar, settings, and sheets.")}
+      ${figure("hebrew-window.webp", "Shaar in Hebrew, with the sidebar on the right and a Hebrew page beside it", "Full Hebrew and right-to-left support across windows, sidebar, settings, and sheets.")}
 
       <h2 id="extensions-and-passkeys">3. Extensions, Global Extensions &amp; passkeys</h2>
       <p><strong>Mac App Store edition:</strong> ${appStore.note} This section describes the download from this website.</p>

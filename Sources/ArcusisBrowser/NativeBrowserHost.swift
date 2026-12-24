@@ -6,6 +6,7 @@ import AppKit
 import BrowserCore
 import ChromiumBridge
 import SwiftUI
+import os
 
 @MainActor
 final class NativeBrowserMenu: NSMenu {
@@ -484,11 +485,6 @@ final class NativeBrowserHost:
       preferences: preferences,
       fullscreen: { [weak self] in
         self?.privateFullscreen($0) ?? HTMLFullscreenPresentation()
-      },
-      profileIsDownloading: { [weak self] profileID in
-        self?.contexts.values.contains { context in
-          context.engine.downloads.items(in: profileID).contains { $0.state == .downloading }
-        } ?? false
       },
       showSettings: { [weak self] in
         // No profile: Settings receives nothing from the private window.
@@ -2705,6 +2701,21 @@ final class NativeBrowserHost:
     try ARCShaarRuntime(frameworkURL: frameworkURL)
   }
 
+  /// Before the first profile opens, so that each one hears the time when it does.
+  private static func keepHistoryAsChosen(
+    runtime: ARCChromiumRuntime, preferences: BrowserPreferencesStore,
+    workspace: BrowserWorkspaceStore
+  ) {
+    Task {
+      do {
+        try await HistoryKeepTime.apply(from: preferences, runtime: runtime, workspace: workspace)
+      } catch {
+        Logger(subsystem: "com.arcusis.browser", category: "history").error(
+          "Old history could not be deleted: \(error.localizedDescription, privacy: .private)")
+      }
+    }
+  }
+
   static func run(frameworkURL: URL) -> LaunchResult {
     BrowserLanguage.applyToCurrentProcess()
     let launchLanguage = BrowserLanguage.currentLaunchLanguage
@@ -2749,6 +2760,7 @@ final class NativeBrowserHost:
         #endif
         do {
           host?.installApplicationDelegate()
+          keepHistoryAsChosen(runtime: runtime, preferences: preferences, workspace: workspace)
           try host?.restore()
           host?.installReopenHandler()
         } catch {

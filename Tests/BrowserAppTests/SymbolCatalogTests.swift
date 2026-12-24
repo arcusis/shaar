@@ -7,6 +7,7 @@ import SwiftUI
 import Testing
 
 @testable import ArcusisBrowser
+@testable import BrowserCore
 
 struct SymbolCatalogTests {
   @MainActor @Test func symbolSectionsAreVoiceOverHeadings() {
@@ -19,6 +20,13 @@ struct SymbolCatalogTests {
     #expect(Set(symbols).count == symbols.count)
     for symbol in symbols {
       #expect(SymbolCatalog.isAvailable(symbol), "Missing symbol: \(symbol)")
+    }
+  }
+
+  @Test func iconsOfImportedSpacesAreInThePicker() {
+    let symbols = Set(SymbolCatalog.all.flatMap(\.symbols))
+    for (name, symbol) in ArcSpaceLook.symbols {
+      #expect(symbols.contains(symbol), "No icon in the picker for: \(name)")
     }
   }
 

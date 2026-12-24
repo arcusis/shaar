@@ -34,6 +34,7 @@ OTHER_RUNNERS = {
     ("source-checks.yml", "debug-tests"): "builds the tests for the two jobs that read text",
     ("source-checks.yml", "visuals"): "reads the text of pictures, which the hosted macOS 27 cannot",
     ("real-window.yml", "test"): "drives the finished app on the macOS chosen for the run",
+    ("real-window.yml", "signed"): "drives the finished app, and starts it on two versions of macOS",
 }
 
 

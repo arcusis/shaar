@@ -182,6 +182,16 @@ sign_release_nested_code() {
   fi
 }
 
+# rights_that_need_a_profile <code> prints the entitlements that macOS grants only with a provisioning
+# profile. Only the app itself carries one, so macOS stops a helper with such an entitlement at its start.
+rights_that_need_a_profile() {
+  local entitlements
+  entitlements=$(codesign -d --entitlements - --xml "$1" 2>/dev/null) || return 1
+  { /usr/bin/grep -o '<key>[^<]*</key>' <<< "$entitlements" || true; } \
+    | sed -e 's/<key>//' -e 's/<\/key>//' \
+    | awk '!/^com\.apple\.security\./ || $0 == "com.apple.security.application-groups"'
+}
+
 # assert_replaces_release <app> <requirement> fails unless macOS takes the app for the published one.
 # macOS binds what a person allowed (screen, camera, microphone, keychain) to that requirement, so
 # an update that does not meet it loses all of it.
@@ -194,7 +204,7 @@ assert_replaces_release() {
 # An ad hoc or foreign nested signature still passes --deep --strict, yet dyld library
 # validation kills it at launch and notarization rejects it. Check every piece of code.
 assert_release_signed() {
-  local app="$1" team="$2" item details unsigned=0
+  local app="$1" team="$2" item details rights unsigned=0
   local widevine_team_id=EQHXZ8M8AV
   if [[ $team != - && ! $team =~ ^[A-Za-z0-9]{10}$ ]]; then
     echo "  !! invalid team identifier: $team" >&2
@@ -226,6 +236,14 @@ assert_release_signed() {
     fi
     if ! verify_codesign_details "$details" "$team" '' false; then
       echo "  !! ${item#"$app"/} lacks $identity, the hardened runtime, or a secure timestamp" >&2
+      unsigned=1
+    fi
+    # The app has its profile, and its command-line tool is checked below.
+    if [[ $item == "$app" || $item == "$app"/Contents/MacOS/* ]]; then
+      continue
+    fi
+    if ! rights=$(rights_that_need_a_profile "$item") || [[ -n "$rights" ]]; then
+      echo "  !! ${item#"$app"/} may not carry ${rights:-entitlements that cannot be read}" >&2
       unsigned=1
     fi
   done < <(

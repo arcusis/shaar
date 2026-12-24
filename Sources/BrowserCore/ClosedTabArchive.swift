@@ -54,13 +54,7 @@ public final class ClosedTabArchive: @unchecked Sendable {
   public func remove(_ id: UUID) { remove([id]) }
 
   public func remove(_ ids: [UUID]) {
-    queue.async { [self] in
-      try? inOneWrite {
-        for id in ids {
-          try run("DELETE FROM closed_tabs WHERE id = ?", [.text(id.uuidString)])
-        }
-      }
-    }
+    queue.async { [self] in try? delete(ids) }
   }
 
   public func remove(spaceID: UUID) {
@@ -75,24 +69,22 @@ public final class ClosedTabArchive: @unchecked Sendable {
   }
 
   public func ids(closedBefore date: Date) async throws -> Set<UUID> {
-    try await perform { archive in
-      var ids = Set<UUID>()
-      try archive.run(
-        "SELECT id FROM closed_tabs WHERE closed_at < ?", [.real(date.timeIntervalSince1970)]
-      ) { row in
-        guard let text = sqlite3_column_text(row, 0) else { return }
-        if let id = UUID(uuidString: String(cString: text)) { ids.insert(id) }
-      }
-      return ids
+    try await perform {
+      try $0.ids(where: "closed_at < ?", [.real(date.timeIntervalSince1970)])
+    }
+  }
+
+  public func ids(ofProfile profileID: UUID, closedSince date: Date) async throws -> Set<UUID> {
+    try await perform {
+      try $0.ids(
+        where: "profile = ? AND closed_at >= ?",
+        [.text(profileID.uuidString), .real(date.timeIntervalSince1970)])
     }
   }
 
   /// Returns only after the rows are gone from the file.
-  public func remove(closedBefore date: Date) async throws {
-    try await perform {
-      try $0.run(
-        "DELETE FROM closed_tabs WHERE closed_at < ?", [.real(date.timeIntervalSince1970)])
-    }
+  public func removeNow(_ ids: Set<UUID>) async throws {
+    try await perform { try $0.delete(ids) }
   }
 
   /// Every closed tab, the last closed first.
@@ -133,6 +125,14 @@ public final class ClosedTabArchive: @unchecked Sendable {
     }
   }
 
+  private func delete(_ ids: some Sequence<UUID>) throws {
+    try inOneWrite {
+      for id in ids {
+        try run("DELETE FROM closed_tabs WHERE id = ?", [.text(id.uuidString)])
+      }
+    }
+  }
+
   private func delete(profileID: UUID) throws {
     try run("DELETE FROM closed_tabs WHERE profile = ?", [.text(profileID.uuidString)])
   }
@@ -156,6 +156,15 @@ extension ClosedTabArchive {
   }
 
   private static let copied = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+  private func ids(where condition: String, _ values: [Value]) throws -> Set<UUID> {
+    var ids = Set<UUID>()
+    try run("SELECT id FROM closed_tabs WHERE \(condition)", values) { row in
+      guard let text = sqlite3_column_text(row, 0) else { return }
+      if let id = UUID(uuidString: String(cString: text)) { ids.insert(id) }
+    }
+    return ids
+  }
 
   private func run(
     _ sql: String, _ values: [Value] = [], row: (OpaquePointer) -> Void = { _ in }

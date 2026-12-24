@@ -42,7 +42,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 
 Each shard installs the app into `/Applications`, then `scripts/real_window/run.py` runs its scenarios. Each scenario starts with a reset loopback server, a deleted profile and the first-run window. After the macOS jobs finish, an Ubuntu `verify` job (`scripts/real_window/verify_shards.py`) downloads all shard artifacts and checks merged completeness across every build.
 
-- `baseline` is the last release, from its published disk image.
+- `baseline` is the last release, from its published disk image. `Tests/RealWindowTests/builds.json` names it, and this is the only place that changes after a release ("The baseline after a release").
 - `candidate` is the shipping bundle of a "Source checks" run (`ci-shipping-*` artifact, kept for seven days). `Tests/RealWindowTests/builds.json` names the run; `null` means the newest successful production run. The `select` job chooses the run once, so all jobs test the same app. It has an ad-hoc signature, so signing, notarization and Gatekeeper are not covered.
 
 The workflow runs for a pull request that changes its own files, and by hand. A pull request that changes only scenario files runs only those scenarios; a change to shared code runs all. What others merged into production in the meantime does not count. A manual run chooses the scenarios, the build, the candidate run and the runner (`macos-26` by default, or `xcode-27`):
@@ -63,7 +63,7 @@ A full run of both builds has 62 macOS jobs and needs about twelve hours of runn
 
 The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions. A single case called from a Python shell refuses too: files outside a run's own folder, such as those in Downloads, are deleted only through `desktop.remove`, and a unit test finds every other call that deletes.
 
-After its last scenario each job looks at the crash reports of macOS, about the app, its command line tool and all helpers. Every scenario has a check for that, "no program of the app crashes", and a report counts for the scenario that ran at the time of the crash (`crash_reports.py`). Only the reason and the stacks go into the evidence, as `crash-<name>.json`. Beside it, `log-<name>.json` has the last lines of the log of the app, its helpers and the kernel from the two minutes before the crash, without paths and addresses, and the memory of the Mac after the job. In 0.3.4 a crash is noted and does not count. The step that withholds memory dumps deletes raw reports.
+After its last scenario each job looks at the crash reports of macOS, about the app, its command line tool and all helpers. Every scenario has a check for that, "no program of the app crashes", and a report counts for the scenario that ran at the time of the crash (`crash_reports.py`). Only the reason and the stacks go into the evidence, as `crash-<name>.json`. Beside it, `log-<name>.json` has the last lines of the log of the app, its helpers and the kernel from the two minutes before the crash, without paths and addresses, and the memory of the Mac after the job. In a released build a crash is noted and does not count. An update test runs two versions, and until 0.3.4 the helpers had another name. So the job looks for the helpers of both, and the UUID in the report tells whether the crashed program is one of the build under test. If not, the crash is noted too. A report that does not tell counts. The step that withholds memory dumps deletes raw reports.
 
 A job that is stopped, by its time limit or by hand, has a failed check "every scenario runs to its end" that names the scenario it was in. It does not wait for crash reports, because GitHub ends the job ten seconds after its first request to stop. Without this check the results before the stop looked complete.
 
@@ -103,7 +103,7 @@ Reading the accessibility tree switches on Chromium's accessibility mode, as a s
 
 ## Which bugs the scenarios cover
 
-Each file starts with what 0.3.4 does in the same steps. The expected results come from the bug reports. Add them to `known_failures` only after a baseline run has shown them.
+Each file starts with what 0.3.4 does in the same steps; it was the last release when most of them were written. The expected results come from the bug reports. Add them to `known_failures` only after a baseline run has shown them.
 
 | Scenario | Issues | Expected in 0.3.4 |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `long_sidebar` | #4143 | A trackpad gesture whose first point goes slightly to the side does not move the list at all. A gesture right after a Space swipe ends at the start of the list. A swipe to the next Space and back brings the selected tab into view again, so the list loses its place. With 200 tabs the selected one stands in the faded lower edge after the launch. With Reduce Motion, closing a tab moves the list to another place. The wheel does reach the last tab; the wrong height of the list was only measured offscreen. |
 | `spaces_overview` | none | Nothing in the overview can be dragged and its rows have no menu, so every check of a move fails. |
 | `sidebar_drops` | #4237 | Tidy moves the list by 94 points, so the first two pinned tabs are no longer in view. Their order stays. The name field of a new folder, a drop on the button of a far Space and a drop after a swipe work. After a drop on a row the list stood 241 points lower in the one run that shows it. The list moves down by about a row when a drag begins, so a tab that is let go where it was taken makes a split with the row above it. The test therefore looks for the row while it holds the tab. A tab held over a pinned one shows "Create folder", but letting it go makes a split: the app forgot the hold before the drop arrived. It guards drops on rows, on the button of a far Space and after a swipe changed the Space while a tab was held, the name field of a new folder, and Tidy and Clear in a list that was built again. The shortcut for the next Space does nothing during a drag, and a tab let go on New tab does not move. Before it looks at rows under the pointer, another app comes to the front once: typing hides the pointer, and the movements of a test do not bring it back. |
-| `private_sidebar` | #4315 | A private window with three tabs stands beside an ordinary one. It must show no Pinned section and no Favorites, and its tab menu and the shortcut must offer none. A new folder stands among the tabs, and a tab held over another makes a folder of both. The menu of the Space renames, moves and deletes one. Clear says what it closes. In the ordinary window a tab can still be pinned. 0.3.4 shows both parts and adds a Favorite, and a page in a new private tab covers its sidebar (#3988), so the case ends there. |
+| `private_sidebar` | #4315 | A private window with three tabs stands beside an ordinary one. It must show no Pinned section and no Favorites, and its tab menu and the shortcut must offer none. A new folder stands among the tabs, and a tab held over another makes a folder of both. The menu of the Space renames, moves and deletes one. Clear says what it closes. In the ordinary window a tab can still be pinned. 0.3.5 shows both parts, and the shortcut moves the third tab to the Favorites. The next step has to drag that tab, so the case ends there. |
 | `launch_shortcuts` | #4083 | Shortcuts pressed during the launch animation do nothing. Opening its tabs can lose a typed address (#4026). |
 | `tab_order` | #4086 | Control-Tab follows the sidebar after some launches and the last used tab after others. It can also change while the app is open. |
 | `command_panel_clicks` | #4097, #4114 | The first click only closes the command panel. A press in the other Split View pane gives no click, and typing, selecting, dragging and fullscreen (#4127) do not work there. A right-click does. |
@@ -142,7 +142,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `clear_history` | #4121 | Settings says that the history could not be cleared, and the Library still lists every page. The local file of the second case does not open (#4030). |
 | `clear_site_data` | #4122 | Without an open page, Settings says that the cache and the site data could not be cleared. What a new tab finds afterwards has not been measured yet. |
 | `long_history` | none yet | The search in the Library finds only loaded pages, and Load more ends with an error. No file keeps the closed tabs, and Clear History leaves Recently Closed as it was. Read in the code, not run yet. |
-| `large_upgrade` | #3974 | Nothing fails in 0.3.4, where the scenario updates from 0.3.4 to itself. It guards everything that 0.3.4 saved: windows, Spaces, tabs, settings, sign-ins, history, a bookmark, a permission and an extension. `way-back.json` lists what 0.3.4 loses when it opens the data of the new build. With the large session nothing reads the elements of the app: pages report to the test server, files say what is saved, and pictures show the rest. `speed.json` has the seconds from Return to the loaded page and from the key for a far Space to its list, for both builds. 0.3.4 can lose the first letters of an address. Then the tab that opened instead is closed and the address is typed once more. When 0.3.4 still saves a Space that shows another page than one of the session, the comparison is not tested. |
+| `large_upgrade` | #3974 | Nothing fails in the last release, where the scenario updates it to itself. It guards everything that the old version saved: windows, Spaces, tabs, settings, sign-ins, history, a bookmark, a permission and an extension. `way-back.json` lists what the old version loses when it opens the data of the new build. With the large session nothing reads the elements of the app: pages report to the test server, files say what is saved, and pictures show the rest. `speed.json` has the seconds from Return to the loaded page and from the key for a far Space to its list, for both builds. 0.3.4 can lose the first letters of an address. Then the tab that opened instead is closed and the address is typed once more. When the old version still saves a Space that shows another page than one of the session, the comparison is not tested. |
 | `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |
 | `tab_comes_forward` | #4173 | Within five seconds of a click the tab comes forward in its own window, also when another Shaar window or another app is in front. The other Shaar window stays in front. The other app does not: Shaar becomes active and its window covers that app. Long after the click nothing changes at all. |
 | `certificate_choice` | #3974 | A site asks for a certificate. The choice is a window that never comes on the screen, and the page waits. With nothing to choose the page loads. Once the choice is shown, the test chooses in one case and cancels in the other, and the site notes what it received. The pictures `choice` have to show the whole long name of the site. With that name the link of the warning has two lines, and until 23 December the click went between them, so in the second case no site was ever asked. |
@@ -276,6 +276,14 @@ A click in `command_panel_clicks` that failed is not repeated by the scenario. T
 
 `known_failures` in `builds.json` maps a check (`<case> / <check>`) to the issue that describes it. A listed check must fail: if it passes, degrades to `not tested`, or is never checked on a full run, the run fails. On sharded full runs, the `verify` job enforces this completeness across the merged shard results for each build. This keeps proof that a check can see its bug. Remove the entry when a build with the fix becomes the baseline.
 
+A pull request that adds a check says what the last release does with it, because a failure without an entry turns the baseline of every later full run red. Before the merge, run its scenarios on both builds and enter each line that the baseline fails, with its issue. Enter only lines that a run has shown. If you cancel the automatic run to save time, start the scenarios by hand:
+
+```sh
+gh workflow run real-window.yml --ref <branch> -f scenarios=<scenarios> -f build=both
+```
+
+A run with `build=candidate` is not enough: #4294 and #4317 had only that, and 0.3.5 fails nine of their new checks (run 51625445471). No unit test looks for this, because many names of checks and cases are put together while the scenario runs.
+
 `only_with_scenario` holds the known failures of a scenario that a full run can leave out, such as `muted_tabs` while its engine is not pinned. They count only in a run that has the scenario.
 
 A run where every check is `not tested` (zero passes and zero failures) also fails.
@@ -313,6 +321,50 @@ A run with `release` tests every scenario and both builds, also the scenarios th
 A check of the candidate that was not tested, or that is missing, stops the release unless `Tests/RealWindowTests/not_tested.json` names it with a reason, an issue, a responsible person and a last day (`until`). After that day the entry stops the release, and so does an entry that is no longer needed. Two kinds of checks are never missing, because chance decides whether they exist: those that only a failed case has, and the first click on Skip Setup, as long as one scenario of the candidate has it. A round of `loop_restart` that misses the new start of the clip says nothing about Shaar: up to two of 20 rounds in a case are allowed without an entry, and `check` names them. One exception for entries: a public site decides whether it plays a video for a hosted runner. An entry with `public_site`, the name of a site in `public_sites.py`, may be there without being needed. It can only name checks of that site. In return, fullscreen must have held on at least three different sites in the run (YouTube and Vimeo count once each), so a day without network does not pass. A failure on any site stops the release. The other exception is `"needed": "sometimes"` for "the page stays fullscreen" of "two quick swipes": macOS decides in every run whether it takes the second swipe, and a repeat cannot tell a lost swipe from an app that put the page back in its window. The gate refuses this mark for every other check.
 
 To see the result without building: `bash scripts/release.sh --real-window-run <run id> --check-only`, in a checkout of the release commit.
+
+## The signed files before they are published
+
+The gate tests the package that Source checks built, not the signed files. `draft_tag` tests the files of the draft itself, before anybody publishes it:
+
+```
+gh workflow run real-window.yml --ref <branch or tag of the release> -f draft_tag=v<version> \
+  -f dmg_sha256=<sum> -f zip_sha256=<sum> -f appcast_sha256=<sum>
+```
+
+Only the `signed` jobs run then. Each stops unless the draft has exactly these three files with these sums (`signed_release.py`). GitHub shows a draft only to a token that may write, so one step gets the token, and that step only downloads.
+
+- `first_start` and `first_start_macos_27` open the disk image like a download, with the question of macOS about an app from the Internet, and start the app twice (`first_start.py`).
+- `upgrade_retention` and `large_upgrade` replace the last release with the signed app.
+- `signed_update`: the signed app installs an update by itself, also with an unsaved page and after Not Now, and refuses a changed archive. Sparkle does not install an older app over a newer one, so the feed of the test offers the draft's own archive with a higher build number.
+
+A published release is no draft any more, so these jobs only work before.
+
+### People who skipped a release
+
+Every run updates from the last release. Whoever skipped it updates straight from the one before. So start the same run once more before each release, with that version as `update_from`:
+
+```
+gh workflow run real-window.yml --ref <branch or tag of the release> -f draft_tag=v<version> \
+  -f dmg_sha256=<sum> -f zip_sha256=<sum> -f appcast_sha256=<sum> -f update_from=v<release before the last>
+```
+
+`upgrade_retention`, `large_upgrade` and `signed_update` then start from that release. Only the signed app can show that the permissions of macOS and the Keychain entry survive. `update_from` also works without a draft, for example with `-f scenarios=upgrade_retention -f build=candidate`, but a candidate has an ad-hoc signature, so those checks are not tested there.
+
+## The public update after a release
+
+`public_update` starts the last release (`baseline` in `builds.json`), which reads its own public feed, and installs the new version from the public download. Nothing stands in for a public part:
+
+```
+gh workflow run real-window.yml --ref <branch> -f scenarios=public_update -f build=baseline
+```
+
+Run it after publishing and before `baseline` moves to the new release. It uses Check for Updates and does not wait for the automatic notice.
+
+## The baseline after a release
+
+Set `release` of `baseline` in `builds.json` to the new tag. `upgrade_retention`, `large_upgrade` and `signed_update` take the old version from there (`releases.py`). `update` reads the version, the archive and the signature of the last release from the public feed, so it needs no change.
+
+Every entry under `baseline` has to be shown again by a run on the new release. Start with the candidate's own `known_failures`, and remove the entries of repaired bugs. A case of `update` starts from 0.3.3, the last release that stays open after Install and Relaunch (#3917), and keeps that version. The six entries for these cases (#3989, #4018) belong to 0.3.3, so they stay with every baseline.
 
 ## Evidence
 

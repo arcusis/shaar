@@ -126,7 +126,7 @@ struct ArcSidebarReader {
   {
     let look = space["customInfo"] as? Object
     return ImportedSpace(
-      id: id,
+      source: .arc, id: id,
       name: ImportedSidebarIntake.cleanName(space["title"] as? String)
         ?? BrowserLocalization.string("Untitled Space"),
       symbol: ArcSpaceLook.symbol(look?["iconType"]),

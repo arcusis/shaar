@@ -11,7 +11,7 @@ import Testing
 @MainActor
 struct WorkspaceStoreSidebarImportTests {
   private let garden = ImportedSpace(
-    id: "garden", name: "Garden", symbol: nil, color: nil, folders: [],
+    source: .arc, id: "garden", name: "Garden", symbol: nil, color: nil, folders: [],
     pinnedTabs: [BrowserTab(url: URL(string: "https://garden.example/")!)], openTabs: [])
 
   @Test func anImportShowsInAllWindowsAndCanBeUndone() throws {

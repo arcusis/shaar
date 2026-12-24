@@ -221,11 +221,12 @@ final class ExtensionManagerModel {
 
   private static func scopeFailure(_ error: Error, global: Bool) -> String {
     if error as? GlobalExtensionError == .notFromWebStore {
-      return SettingsL10n.string("Only extensions from the Chrome Web Store can be made global.")
+      return SettingsL10n.string(
+        "Only extensions from the Chrome Web Store can be used in all profiles.")
     }
     return global
-      ? SettingsL10n.string("Could not make the extension global. Try again.")
-      : SettingsL10n.string("Could not make the extension profile-only. Try again.")
+      ? SettingsL10n.string("Could not use the extension in all profiles. Try again.")
+      : SettingsL10n.string("Could not limit the extension to some profiles. Try again.")
   }
 
   func setEnabled(_ id: String, enabled: Bool) {

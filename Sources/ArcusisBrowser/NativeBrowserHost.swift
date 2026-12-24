@@ -486,11 +486,6 @@ final class NativeBrowserHost:
       fullscreen: { [weak self] in
         self?.privateFullscreen($0) ?? HTMLFullscreenPresentation()
       },
-      profileIsDownloading: { [weak self] profileID in
-        self?.contexts.values.contains { context in
-          context.engine.downloads.items(in: profileID).contains { $0.state == .downloading }
-        } ?? false
-      },
       showSettings: { [weak self] in
         // No profile: Settings receives nothing from the private window.
         self?.settingsController?.show(for: nil)
@@ -2712,12 +2707,10 @@ final class NativeBrowserHost:
     workspace: BrowserWorkspaceStore
   ) {
     Task {
-      do {
-        try await HistoryKeepTime.apply(from: preferences, runtime: runtime, workspace: workspace)
-      } catch {
-        Logger(subsystem: "com.arcusis.browser", category: "history").error(
-          "Old history could not be deleted: \(error.localizedDescription, privacy: .private)")
-      }
+      await HistoryKeepTime.apply(
+        from: preferences, runtime: runtime, workspace: workspace,
+        everyDay: NotificationCenter.default.notifications(named: .NSCalendarDayChanged)
+          .map { _ in })
     }
   }
 

@@ -36,7 +36,8 @@ public struct ImportedSidebarProfile: Identifiable, Equatable, Sendable {
 }
 
 public struct ImportedSpace: Identifiable, Equatable, Sendable {
-  /// The identity in the other browser. It is the same each time the sidebar is read.
+  public let source: BrowserImportSource
+  /// The identity in that browser. It is the same each time the sidebar is read.
   public let id: String
   public let name: String
   public let symbol: String?

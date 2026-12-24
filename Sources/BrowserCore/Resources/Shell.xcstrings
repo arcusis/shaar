@@ -43,6 +43,7 @@
     "Next Window": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Next Window"}},"he":{"stringUnit":{"state":"translated","value":"החלון הבא"}}}},
     "Browser sidebar": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Browser sidebar"}},"he":{"stringUnit":{"state":"translated","value":"סרגל הצד של הדפדפן"}}}},
     "Enter Full Screen": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Enter Full Screen"}},"he":{"stringUnit":{"state":"translated","value":"כניסה למסך מלא"}}}},
+    "This closes all tabs in this Space.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This closes all tabs in this Space."}},"he":{"stringUnit":{"state":"translated","value":"הפעולה סוגרת את כל הלשוניות במרחב הזה."}}}},
     "This page is in full screen": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This page is in full screen"}},"he":{"stringUnit":{"state":"translated","value":"הדף הזה מוצג במסך מלא"}}}},
     "Exit Full Screen": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Exit Full Screen"}},"he":{"stringUnit":{"state":"translated","value":"יציאה ממסך מלא"}}}},
     "Press Esc to exit full screen": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Press Esc to exit full screen"}},"he":{"stringUnit":{"state":"translated","value":"ליציאה ממסך מלא יש ללחוץ על Esc"}}}},

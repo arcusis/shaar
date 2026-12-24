@@ -86,19 +86,6 @@ struct PrivateDownloadQuestionTests {
     }
   }
 
-  @Test func aPinnedTabKeepsTheWindowAndTheDownload() async throws {
-    let fixture = try PrivateLeaveFixture(pages: 2)
-    defer { fixture.host.detach() }
-    let (store, pinned) = (fixture.owner.store, fixture.tabs[0])
-    store.togglePin(pinned)
-    fixture.runtime.downloads = 1
-    store.clearTodayTabs(in: store.session.selectedSpaceID)
-    #expect(await fixture.reaches { fixture.owner.page.liveTabs == [pinned] })
-    await fixture.settle()
-    #expect(fixture.runtime.asked.isEmpty && fixture.host.windowCount == 1)
-    #expect(fixture.runtime.downloads == 1)
-  }
-
   @Test(arguments: Way.allCases)
   func withoutADownloadNothingIsAsked(way: Way) async throws {
     let fixture = try PrivateLeaveFixture(pages: 1)

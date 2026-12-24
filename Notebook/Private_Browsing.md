@@ -4,6 +4,10 @@ Private windows use the pinned engine's primary off-the-record (OTR) profile for
 
 New private tabs show a native start page with the shared browser search command and live protection status. `about:blank` remains an internal engine placeholder; it is not the presented start page or address-field text. If a security interstitial's "Back to safety" action has no earlier page and Chromium navigates the tab to its internal New Tab page (`chrome://newtab/`), `PrivatePageSession` redirects the tab to `about:blank` so the native private start page returns instead of Chromium's New Tab page. The Privacy & Security settings pane lists the private-window controls. These are engine defaults, not user preference switches. The private site controls retain the exact-origin cookie allowance.
 
+## Tabs, folders and Spaces
+
+A private window has tabs, folders, Split View and Spaces, all in memory. It has no pinned tabs and no Favorites, because all its pages end with it: `BrowserStore.keepsPages` is false there. The menus, the menu bar, the drop places and the calls of the store all ask this one property. A new folder stands among the tabs (`newFolderSection`), and a tab that is held over another tab makes a folder of both (`makesFolder(from:)`); in other windows that works over a pinned tab. The menu of a Space is the same as in other windows, without **Set Profile**: a private window belongs to one profile.
+
 ## Shaar private-session defaults (#364)
 
 The Shaar bridge opens a private session for an already loaded regular profile and installs the bundled tracker rules. Before creating a private window, it reads `shaar_private_session_privacy_status` and `shaar_private_session_tracker_status` from that session. Creation fails unless the readback confirms an OTR profile, a global cookie block, HTTPS-Only Mode, disabled referrers, `disable_non_proxied_udp` WebRTC policy without IP exceptions, disabled extensions, and an installed nonempty tracker ruleset. The bridge uses `dlsym` for the new ABI symbol so a missing engine capability fails closed rather than silently claiming protection. It never writes these defaults to a regular profile.

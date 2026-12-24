@@ -113,13 +113,6 @@ extension PrivatePageSession {
     for space in session.spaces {
       for tab in space.tabs { profileByTabID[tab.id] = space.profileID }
     }
-    let profileByFavoriteID = Dictionary(
-      uniqueKeysWithValues: session.favorites.map { ($0.id, $0.profileID) })
-    for page in session.favoritePages {
-      if let profileID = profileByFavoriteID[page.favoriteID] {
-        profileByTabID[page.tab.id] = profileID
-      }
-    }
     var downloadingByProfile: [UUID: Bool] = [:]
     return SleepingTabScheduler.candidates(
       in: store, liveTabs: liveTabs,

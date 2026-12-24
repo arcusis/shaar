@@ -150,7 +150,7 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
     else { return }
     reconciling = true
     defer { reconciling = false }
-    let tabs = store.session.spaces.flatMap(\.tabs) + store.session.favoritePages.map(\.tab)
+    let tabs = store.session.spaces.flatMap(\.tabs)
     let expected = Set(tabs.map(\.id))
     for tab in tabs where !liveTabs.contains(tab.id) && !windowClose.ended.contains(tab.id) {
       guard allow(tab.url, for: tab.id) else { continue }

@@ -10,6 +10,10 @@ public struct SidebarImportPart: Equatable, Sendable {
   public enum Target: Hashable, Sendable {
     case existing(UUID)
     case new(name: String)
+
+    fileprivate var existingProfileID: UUID? {
+      if case .existing(let id) = self { id } else { nil }
+    }
   }
 
   public var target: Target
@@ -25,7 +29,11 @@ public struct SidebarImportPart: Equatable, Sendable {
 
 /// What an import added, so that it can be undone as a whole.
 public struct SidebarImportReceipt: Equatable, Sendable {
+  /// The profiles that it made.
   public fileprivate(set) var profileIDs: [UUID] = []
+  /// Where each part went, in the order of the parts, for data that is not in the workspace such as
+  /// bookmarks. Nil for a part that brought nothing and would have needed a new profile.
+  public fileprivate(set) var targetProfileIDs: [UUID?] = []
   /// As they arrived. A difference means that the person used them since.
   public fileprivate(set) var spaces: [BrowserSpace] = []
   public fileprivate(set) var favorites: [BrowserFavorite] = []
@@ -49,8 +57,13 @@ extension BrowserWorkspace {
   public mutating func importSidebar(_ parts: [SidebarImportPart]) throws -> SidebarImportReceipt {
     var draft = self
     var receipt = SidebarImportReceipt()
-    for part in parts where !part.favorites.isEmpty || !part.spaces.isEmpty {
+    for part in parts {
+      guard !part.favorites.isEmpty || !part.spaces.isEmpty else {
+        receipt.targetProfileIDs.append(part.target.existingProfileID)
+        continue
+      }
       let profileID = try draft.profile(for: part.target, receipt: &receipt)
+      receipt.targetProfileIDs.append(profileID)
       let overflow = draft.addFavorites(part.favorites, to: profileID, receipt: &receipt)
       draft.addSpaces(part.spaces, overflow: overflow, to: profileID, receipt: &receipt)
     }
@@ -215,9 +228,11 @@ extension BrowserSession {
 extension ImportedSpace {
   fileprivate static let defaultTint = SpaceTint.ocean
 
-  /// Made from the identity in the other browser, so that a second import knows its Spaces.
+  /// Made from the identity in the other browser, so that a second import knows its Spaces. Two
+  /// browsers can use the same identity, so the name of the browser is part of it.
   fileprivate var stableID: UUID {
-    var bytes = Array(SHA256.hash(data: Data("shaar.imported-space:\(id)".utf8)).prefix(16))
+    var bytes = Array(
+      SHA256.hash(data: Data("shaar.imported-space:\(source.rawValue):\(id)".utf8)).prefix(16))
     bytes[6] = bytes[6] & 0x0F | 0x80
     bytes[8] = bytes[8] & 0x3F | 0x80
     return bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }

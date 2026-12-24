@@ -14,6 +14,7 @@ One switch in Settings lets every program of the same user work in the ordinary 
 | Sign on a tab, Stop, dialogs of a page | `AgentTabUse.swift` |
 | Snapshot, mouse, keys, pictures, waiting | `AgentPages.swift` and `AgentPageInput.swift` |
 | Scripts, console, network | `AgentPageTools.swift` |
+| Pointer over the page | `AgentPointers.swift`, `AgentPointerLayer.swift` |
 | Tool `shaar` and `shaar mcp` | `Sources/ShaarCLI` |
 
 A new command is one entry in `AgentCommands.swift` and one case in the part that does it. Help, checks and the MCP tool come from the entry.
@@ -41,6 +42,7 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 - A page an agent works in acts as if it were in front. The engine ends that by itself 30 seconds after the last command, also after Stop and when AI control goes off (`kAutomationIdleLimit` in the patch for background automation, test `EndsAfterThirtySecondsWithoutACommand`). It knows nothing of an agent that only waits, so the app tells it again every 20 seconds for as long as the wait lasts.
 - Stop also ends the recording of the console and the requests of the tab (`onTakenBack`).
 - Nothing takes away a question that the user looks at: while a window shows one, no agent selects or moves a tab there.
+- The pointer of an agent is a view of Shaar over the page, in a tab that is on the screen. The page, the engine and the pictures that agents take know nothing of it, and a click of the user goes through it. The agent never waits for it: clicks, drags and scrolling use the place that is known already, and only for a field that gets text its place is asked for, beside the command. The points are those of the page, so the layer converts them to the size of the view when the page is zoomed. It goes away with the sign of the tab. Each program has its own shade, the same in every tab, and its name goes to the other side of the arrow where the page ends ([picture](Assets/AI_Control/agent-pointers.png)).
 - A click on an element presses nothing if something else covers it, such as a cookie banner, and says what lies there. It counts as the element if the point is on something inside it or on its label. The mouse goes there before the look, because a menu can open under it, and an element under a bar at the edge is brought to the middle once. A click on a point always happens.
 - The answer to a step says what is known at once, so that an agent needs no snapshot after each: the line of the element after `fill`, `type`, `choose`, `upload` and a click that ticks or opens something, the field that the page gave the focus to (`focused`), the address and title if they changed, that the page loads, and the tabs it opened. Nothing is waited for. What a page does later is not in there.
 - `fill`, `choose`, `type` and `press` compare the element with the focus to the one that was named, because some pages move the focus on. Scripts do not know the numbers of the engine, so tag, id, name, type and value are compared, and then the element with the focus in the accessibility tree, because two fields can look the same.

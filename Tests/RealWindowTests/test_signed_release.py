@@ -25,7 +25,7 @@ import crash_reports
 import evidence
 import first_start
 import release_feed
-from scenarios import signed_update, update
+from scenarios import public_update, signed_update, update
 import signed_release
 
 
@@ -218,6 +218,28 @@ class InstalledBuildTests(unittest.TestCase):
                 archive, found = signed_update.signed_archive(release, directory)
                 self.assertEqual((archive.parent, archive.read_bytes(), found), (directory, b"archive", signature))
                 self.assertEqual((release / config.appcast_name).read_text(encoding="utf-8"), appcast)
+
+
+class PublicUpdateTests(unittest.TestCase):
+    def run_with(self, info, build=12):
+        browser, found = mock.Mock(info=info), mock.Mock()
+        found.check.side_effect = lambda _case, _name, passed, *_: passed
+        browser.app.with_name.return_value = "stored"
+        with (mock.patch.object(public_update, "published", return_value=mock.Mock(build_version=build)),
+              mock.patch.object(update, "clear_feed"), mock.patch.object(update, "replaced_app", mock.MagicMock()),
+              mock.patch.object(subprocess, "run"), mock.patch.object(update, "run_case") as case):
+            public_update.run(browser, found)
+        return found, case
+
+    def test_only_a_release_with_an_older_build_than_the_feed_is_updated(self):
+        info = {"SUFeedURL": "https://example.com/appcast.xml", "CFBundleVersion": "11"}
+        self.assertEqual(self.run_with(info)[1].call_count, 1)
+        found, case = self.run_with(info, build=11)
+        case.assert_not_called()
+        self.assertFalse(found.check.call_args.args[2])
+        found, case = self.run_with({"CFBundleVersion": "11"})
+        case.assert_not_called()
+        found.not_tested.assert_called_once()
 
 
 class FirstStartTests(unittest.TestCase):

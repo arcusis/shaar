@@ -1360,7 +1360,9 @@ final class NativeBrowserHost:
 
   func detach() {
     #if !SHAAR_APPSTORE
-      if presentation == .visible { AgentControl.shared.end() }
+      if presentation == .visible {
+        AgentControl.shared.end(updating: updateRelaunchPending, restarting: restartRequested)
+      }
     #endif
     if applicationDelegateInstalled {
       if installedApplication?.delegate === self {

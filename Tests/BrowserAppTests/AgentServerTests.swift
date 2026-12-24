@@ -156,12 +156,34 @@
       other.start(AgentServiceTests.service())
       #expect(other.isOn && !other.isListening)
 
+      control.end()
+      #expect(defaults.object(forKey: AgentStart.quit) == nil)
+      control.start(AgentServiceTests.service())
       inUse.mark(UUID(), by: "Helper")
       control.end()
+      #expect(AgentStart.isLeftClosed(since: defaults.object(forKey: AgentStart.quit) as? Date))
       #expect(!control.isListening)
       #expect(inUse.names.isEmpty)
       #expect(
         await ShaarConnection(path: path).answer(AgentRequest(.status)).error?.code == .notRunning)
+      other.start(AgentServiceTests.service())
+      #expect(defaults.object(forKey: AgentStart.quit) == nil)
+      other.end()
+    }
+
+    @Test(arguments: [(updating: true, restarting: false), (updating: false, restarting: true)])
+    func anUpdateOrARestartIsNoQuitByTheUser(updating: Bool, restarting: Bool) throws {
+      let name = "AgentControlTests.\(UUID().uuidString)"
+      let defaults = try #require(UserDefaults(suiteName: name))
+      defer { defaults.removePersistentDomain(forName: name) }
+      let inUse = AgentTabUse()
+      inUse.mark(UUID(), by: "Helper")
+      let control = AgentControl(path: path, defaults: defaults, inUse: inUse)
+      control.end(updating: updating, restarting: restarting)
+      #expect(defaults.object(forKey: AgentStart.quit) == nil)
+      #expect((defaults.object(forKey: AgentStart.update) != nil) == updating)
+      control.start(AgentServiceTests.service())
+      #expect(defaults.object(forKey: AgentStart.update) == nil)
     }
   }
 #endif

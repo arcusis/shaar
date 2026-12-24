@@ -15,6 +15,8 @@ final class PrivateSiteControlsModel: Identifiable {
   let contextID: String
   let origin: String
   private(set) var allowed: Bool?
+  /// Whether every website may save here until the last private window closes.
+  private(set) var keepsSiteData = false
   private(set) var saving = false
   private(set) var failure: String?
   private let runtime: ARCChromiumRuntime
@@ -71,6 +73,12 @@ final class PrivateSiteControlsModel: Identifiable {
       }
       failure = Self.loadFailure()
     }
+  }
+
+  func loadRule() async {
+    let status = await runtime.privatePrivacyStatus(forContextID: contextID)
+    guard !Task.isCancelled else { return }
+    keepsSiteData = PrivateProtectionStatus(status).keepsSiteData
   }
 
   func setAllowed(_ value: Bool) async {
@@ -149,13 +157,18 @@ struct PrivateSiteControlsPanel: View {
       .disabled(model.allowed == nil || model.saving)
       ShellL10n.text("Also allows site storage. Reload the page after changing this setting.")
       ShellL10n.text(
-        "Private windows for this profile share this setting. Closing the window that allowed it blocks the site again. Turning it off blocks it in every private window; existing data is erased when the last private window closes."
+        model.keepsSiteData
+          ? "Cookies and data of websites are erased when the last private window of this profile closes. Until then, turning this off blocks the site in every private window of the profile."
+          : "Private windows for this profile share this setting. Closing the window that allowed it blocks the site again. Turning it off blocks it in every private window; existing data is erased when the last private window closes."
       )
       if let failure = model.failure { Text(failure).foregroundStyle(.red) }
     }
     .font(.callout)
     .padding(18)
     .frame(width: 340)
-    .task { await model.load() }
+    .task {
+      await model.loadRule()
+      await model.load()
+    }
   }
 }

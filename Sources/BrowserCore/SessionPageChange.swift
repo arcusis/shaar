@@ -54,7 +54,8 @@ extension BrowserSession {
     var changed: [BrowserTab] = []
     for (tab, previous) in zip(tabs, old) where tab != previous {
       guard tab.id == previous.id, tab.isPinned == previous.isPinned,
-        tab.folderID == previous.folderID, tab.keepAlive == previous.keepAlive
+        tab.folderID == previous.folderID, tab.keepAlive == previous.keepAlive,
+        tab.givenName == previous.givenName
       else { return nil }
       changed.append(tab)
     }

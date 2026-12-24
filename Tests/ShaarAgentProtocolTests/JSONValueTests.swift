@@ -42,4 +42,18 @@ import Testing
     #expect(JSONValue.array(["a", 1]).plainText == "a\n1")
     #expect(JSONValue.null.plainText == "null")
   }
+
+  @Test func writesAPartOfALongTextAsText() {
+    let first: JSONValue = [
+      "text": "- button \"Send\"\n- link", "length": 90, "isCut": true,
+      "more": ["id": "t1", "from": 23],
+    ]
+    let end = "\n(23 of 90 characters. The next part: shaar more t1 --from 23)"
+    let page: JSONValue = ["title": "Home", "snapshot": first]
+    #expect(page.plainText == "title: Home\n- button \"Send\"\n- link" + end)
+    #expect(first.plainText == "- button \"Send\"\n- link" + end)
+    // A script on a page can answer something like it.
+    let other: JSONValue = ["text": "a", "length": 90, "width": 5]
+    #expect(other.plainText == "length: 90\ntext: a\nwidth: 5")
+  }
 }

@@ -466,7 +466,7 @@ final class BrowserWorkspaceStore {
       return false
     }
     guard let sourceTab = sourceSpace.tabs.first(where: { $0.id == tabID }) else { return false }
-    guard !NavigationInput.isWebBlobURL(sourceTab.url) else {
+    guard !NavigationInput.isTemporaryPageURL(sourceTab.url) else {
       destinationStore.setSidebarNotice(
         ShellL10n.string("Temporary pages cannot move between windows."))
       return false

@@ -14,6 +14,9 @@ struct PageAddressField: View {
   @State private var pasteboardChangeCount = NSPasteboard.general.changeCount
 
   static func displayAddress(for url: URL?) -> String? {
+    if let website = url.flatMap(NavigationInput.websiteOfSourcePage) {
+      return displayAddress(for: website).map { "view-source:\($0)" }
+    }
     guard let url, let host = url.host(), !host.isEmpty else { return nil }
     let shownHost = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
     return url.port.map { "\(shownHost):\($0)" } ?? shownHost

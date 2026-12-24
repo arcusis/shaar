@@ -9,7 +9,7 @@ import ShaarAgentProtocol
 enum ShaarMain {
   static func main() async {
     signal(SIGPIPE, SIG_IGN)
-    let connection = ShaarConnection(path: socketPath)
+    let connection = Self.connection
     let arguments = Array(CommandLine.arguments.dropFirst())
     if arguments.first == "mcp" { return await serve(connection) }
     let output = await ShaarTool(answer: connection.answer).run(arguments)
@@ -46,8 +46,13 @@ enum ShaarMain {
     return Bundle(url: tool.appending(path: "../../..").standardizedFileURL)
   }
 
-  private static var socketPath: String? {
-    ProcessInfo.processInfo.environment["SHAAR_SOCKET"]
-      ?? AgentSocket.path(isPreview: app?.bundleIdentifier?.hasSuffix(".engine-preview") == true)
+  /// Whoever listens at a place of the user's own is not opened from here.
+  private static var connection: ShaarConnection {
+    if let place = ProcessInfo.processInfo.environment["SHAAR_SOCKET"] {
+      return ShaarConnection(path: place)
+    }
+    let isPreview = app?.bundleIdentifier?.hasSuffix(".engine-preview") == true
+    return ShaarConnection(
+      path: AgentSocket.path(isPreview: isPreview), app: app.flatMap(ShaarApp.init))
   }
 }

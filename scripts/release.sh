@@ -162,6 +162,7 @@ if $check_only; then
   exit 0
 fi
 source scripts/engine-signing.sh
+source scripts/builder-paths.sh
 source scripts/release-signing.sh
 signing_name="Developer ID Application: Arcusis LTD (F9Z784RA6D)"
 team_id="${TEAM_ID:-F9Z784RA6D}"
@@ -249,14 +250,8 @@ if /usr/bin/grep -q '<key>ShaarUseMockKeychain</key>' "$app/Contents/Info.plist"
   exit 1
 fi
 
-echo '==> Checking shipped binaries for build-machine paths'
-# A path under the builder's home folder reveals their user name to everyone who installs Shaar.
-leaks=$(find "$app" -type f \( -perm -u+x -o -name '*.dylib' \) -exec strings -a {} + 2>/dev/null \
-  | grep -c "$HOME/" || true)
-if ((leaks)); then
-  echo "error: $leaks strings under $HOME/ found in $app." >&2
-  exit 1
-fi
+echo '==> Checking the app for build-machine paths'
+assert_no_builder_paths "$app"
 
 if [[ -n "$real_window_run" ]]; then
   echo '==> Comparing the bundle with the one that was tested'

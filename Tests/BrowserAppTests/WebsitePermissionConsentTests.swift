@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import ObjectiveC
@@ -864,6 +865,59 @@ struct WebsitePermissionConsentTests {
     #expect(store.sheet == nil)
     #expect(runtime.resolved.count == 4)
     #expect(runtime.resolved[3].id == "live-4" && runtime.resolved[3].accepted == false)
+  }
+
+  @Test func macOSAsksForNotificationsWhenTheUserAllowsAWebsite() async throws {
+    let store = store()
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    let runtime = SavedMediaSettingsRuntime()
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engine = try BrowserEngine(events: events, store: store)
+    defer { engine.suspensionTask?.cancel() }
+    engine.memoryPressureSource?.cancel()
+    engine.memoryPressureSource = nil
+    var questions = 0
+    var answerOfMacOS: CheckedContinuation<Void, Never>?
+    engine.askForMacNotifications = {
+      questions += 1
+      await withCheckedContinuation { answerOfMacOS = $0 }
+    }
+    engine.reconcile()
+    runtime.ownedWindowID = engine.windowID
+    engine.liveTabs.insert(tab.id)
+    _ = events.router.bindTab(tab.id.uuidString, windowID: engine.windowID)
+    func answer(_ kind: String, _ decision: WebsitePermissionDecision) {
+      let id = "\(kind)-\(decision)"
+      runtime.onWebsiteMediaRequest?([
+        "schemaVersion": 1, "kind": "websitePermissionRequested", "id": id,
+        "windowID": engine.windowID, "tabID": tab.id.uuidString,
+        "profileID": store.session.selectedSpace.profileID.uuidString,
+        "pageURL": tab.url.absoluteString, "origin": "https://meet.google.com",
+        "frameID": "0123456789abcdef0123456789abcdef", "permissions": [kind],
+      ])
+      #expect(store.sheet?.id == "permission-\(id)")
+      store.resolveWebsitePermission(id, decision: decision)
+    }
+
+    answer("location", .allow)
+    answer("notifications", .dismiss)
+    #expect(questions == 0)
+    #expect(runtime.resolved.map(\.accepted) == [true, false])
+    answer("notifications", .allow)
+    #expect(await eventually { questions == 1 })
+    // What the page shows before the answer of macOS would be lost.
+    #expect(runtime.resolved.count == 2)
+    answerOfMacOS?.resume()
+    #expect(await eventually { runtime.resolved.last?.id == "notifications-allow" })
+    #expect(runtime.resolved.last?.accepted == true)
+
+    let target = try #require(engine.siteControlTarget)
+    try await engine.setPermission(.notifications, allowed: false, for: target)
+    try await engine.setPermission(.camera, allowed: true, for: target)
+    #expect(questions == 1)
+    try await engine.setPermission(.notifications, allowed: true, for: target)
+    #expect(await eventually { questions == 2 })
+    answerOfMacOS?.resume()
   }
 
   @Test func siteDataSettingsChangedEventNotifiesRuntimeCallback() {

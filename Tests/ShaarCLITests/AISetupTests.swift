@@ -205,6 +205,23 @@ import Testing
     #expect(places().executable("some-program")?.path == file.path)
   }
 
+  @Test func aProgramThatWasNeverStartedIsFound() throws {
+    func places() -> AIProgramPlaces {
+      AIProgramPlaces(home: home.folder, environment: [:], root: home.folder)
+    }
+    // The skill also makes a folder for Claude Code, and that is no program.
+    try AgentSkillFolder(places: places(), tool: tool).install()
+    #expect(AIProgram.allCases.filter(places().isInstalled).isEmpty)
+    try home.write("Applications/Cursor.app/Contents/Info.plist", "")
+    #expect(AIProgram.allCases.filter(places().isInstalled) == [.cursor])
+    for command in ["opt/homebrew/bin/agy", ".local/bin/claude"] {
+      try home.write(command, "")
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o755], ofItemAtPath: home.folder.appending(path: command).path)
+    }
+    #expect(AIProgram.allCases.filter(places().isInstalled) == [.claude, .antigravity, .cursor])
+  }
+
   @Test func aCommandThatFailsIsReported() throws {
     #expect(throws: AISetup.Failure.commandFailed("codex mcp remove shaar", output: "no")) {
       try apply(places().disconnect(.codex), code: 1)
@@ -379,7 +396,7 @@ import Testing
   private func run(_ arguments: String..., tool: String? = nil) -> ShaarTool.Output {
     AgentSetup.run(
       arguments, tool: tool ?? self.tool,
-      places: AIProgramPlaces(home: home.folder, environment: [:]))
+      places: AIProgramPlaces(home: home.folder, environment: [:], root: home.folder))
   }
 
   @Test func oneCommandConnectsAndTheListSaysSo() throws {

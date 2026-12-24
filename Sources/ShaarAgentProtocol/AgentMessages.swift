@@ -18,7 +18,7 @@ public enum AgentMethod: String, Codable, CaseIterable, Sendable {
 
 public enum AgentErrorCode: String, Codable, CaseIterable, Sendable {
   case invalidRequest, invalidArgument
-  /// Shaar does not run, or AI control is off.
+  /// Shaar does not run and could not be opened, or AI control is off.
   case notRunning, switchedOff
   /// The program that asks may not connect to Shaar.
   case notAllowed

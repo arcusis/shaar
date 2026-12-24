@@ -65,6 +65,29 @@ enum MacPermissionStatus: Equatable {
   }
 }
 
+/// The notifications of macOS, as Shaar sends them for websites.
+enum MacNotifications {
+  /// The notification center traps outside an .app bundle, such as in test runners.
+  static var areAvailable: Bool { Bundle.main.bundleURL.pathExtension == "app" }
+
+  /// Returns with the answer of the user. macOS shows its question only once, and answers by itself
+  /// after that. The user can also leave it open, so this waits no longer than half a minute.
+  static func askPermission() async {
+    guard areAvailable else { return }
+    let (answers, answer) = AsyncStream.makeStream(of: Void.self)
+    Task {
+      _ = try? await UNUserNotificationCenter.current().requestAuthorization(
+        options: [.alert, .sound, .badge])
+      answer.finish()
+    }
+    Task {
+      try? await Task.sleep(for: .seconds(30))
+      answer.finish()
+    }
+    for await _ in answers {}
+  }
+}
+
 enum MacPermissionStatusReader {
   static func status(of permission: MacPermission) async -> MacPermissionStatus {
     switch permission {
@@ -94,8 +117,7 @@ enum MacPermissionStatusReader {
   }
 
   private static func notifications() async -> MacPermissionStatus {
-    // The notification center traps outside an .app bundle, such as in test runners.
-    guard Bundle.main.bundleURL.pathExtension == "app" else { return .notDetermined }
+    guard MacNotifications.areAvailable else { return .notDetermined }
     switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
     case .authorized, .provisional, .ephemeral: return .allowed
     case .notDetermined: return .notDetermined

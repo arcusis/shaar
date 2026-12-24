@@ -95,11 +95,43 @@ class FixCaseTests(unittest.TestCase):
         with mock.patch.object(page_keyboard, "run_cases") as run_cases:
             page_keyboard.run(self.case.browser, self.case.evidence)
         cases = run_cases.call_args.args[2]
-        self.assertEqual(len(cases), 3)
+        self.assertEqual(len(cases), 4)
         for action in cases.values():
             self.case.browser.start_clean.side_effect = BrowserError("started")
             with self.assertRaisesRegex(BrowserError, "started"):
                 action(self.case)
+
+    def type_after_panels(self, deaf_after=""):
+        """The page gets each letter, but none after the panel with this control closed."""
+        shown, typed, deaf = [], [], []
+
+        def key(name, *_):
+            if name == "escape":
+                deaf.extend(control for control in shown if control == deaf_after)
+                shown.clear()
+            else:
+                shown.append({"l": "command-search", "f": page_keyboard.FIND}[name])
+
+        def letter(text):
+            if not deaf:
+                typed.append(text)
+
+        event = lambda: {"data": {"value": "".join(typed)}, "state": {"counted": {"blur": 1}}}
+        self.case.desktop.key.side_effect, self.case.desktop.type.side_effect = key, letter
+        self.case.browser.element.side_effect = lambda text: text in shown
+        self.case.browser.click_control.side_effect = lambda _: shown.clear()
+        self.case.site.events.side_effect = lambda *_, **__: [event()]
+        with mock.patch.multiple(page_keyboard, open_page=mock.DEFAULT, wait_for_control=mock.DEFAULT,
+                                 wait_until=lambda probe, *_: probe(),
+                                 open_side_panel=lambda _: shown.append(page_keyboard.CLOSE_LIBRARY)):
+            page_keyboard.typing_after_panels(self.case)
+        return list(self.results().values())
+
+    def test_letters_after_each_panel_are_checked(self):
+        self.assertEqual(self.type_after_panels(), ["pass"] * 4)
+
+    def test_letters_that_a_closed_panel_swallows_fail(self):
+        self.assertEqual(self.type_after_panels(deaf_after=page_keyboard.FIND), ["pass", "pass", "fail"])
 
     def test_a_paste_that_keeps_the_style_or_does_nothing_fails(self):
         plain, bold = ({"text": page_keyboard.WORD, "bold": value} for value in (False, True))

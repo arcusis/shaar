@@ -45,13 +45,7 @@ await copyFile(
   resolve(repositoryRoot, ".github/assets/shaar-icon.png"),
   resolve(output, "assets/shaar-icon.png"),
 );
-for (const file of [
-  "shaar.webp",
-  "shaar-small.webp",
-  "arcusis-symbol-green.svg",
-  "arcusis-symbol-white.svg",
-  "arcusis-logo-green.svg",
-]) {
+for (const file of ["shaar.webp", "shaar-small.webp", "arcusis-logo-green.svg"]) {
   await copyFile(resolve(root, "art", file), resolve(output, "assets", file));
 }
 await mkdir(resolve(output, "assets/screens"), { recursive: true });

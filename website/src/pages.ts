@@ -16,6 +16,7 @@ import { escapeHtml } from "./html";
 import { copyrightPage, fontCredits } from "./legal/copyright";
 import { legalHubPage } from "./legal/hub";
 import { privacyPage } from "./legal/privacy";
+import { privacyEffective } from "./legal/shared";
 import { termsPage } from "./legal/terms";
 import { websiteTermsPage } from "./legal/website-terms";
 
@@ -57,7 +58,7 @@ export function Pages(license: string, notice: string, thirdPartyNotices: string
       title: "Changelog",
       heading: "Changelog",
       description: `Release notes for Shaar ${release.version}.`,
-      body: `<article class="release-notes"><div class="release-heading"><h2>${release.version} <span class="tag">Current release</span></h2></div><p>Public beta for macOS 26 or later on Apple silicon. <a href="/handbook/">Read the Shaar Handbook</a> or <a href="/#spaces">see it on the homepage</a>. Feedback belongs in <a href="${repository}/issues">GitHub Issues</a>.</p>${releaseNotesHtml}</article><p class="source-note"><a href="/download/">Download Shaar ${release.version}</a>. <a href="${release.url}">Release ${release.version} notes and assets</a>.</p>`,
+      body: `<article class="release-notes"><div class="release-heading"><h2>${release.version} <span class="tag">Current release</span></h2></div><p>Public beta for macOS 26 or later on Apple silicon. <a href="/handbook/">Read the Shaar Handbook</a> or <a href="/#spaces">see it on the homepage</a>. Feedback belongs in <a href="${repository}/issues">GitHub Issues</a>.</p>${releaseNotesHtml}</article><p class="source-note">The <a href="/privacy/">Privacy Policy</a> changed on ${privacyEffective}. It now describes <a href="/privacy/#ai-control">what AI programs can read and do in Shaar</a> after you let them in.</p><p class="source-note"><a href="/download/">Download Shaar ${release.version}</a>. <a href="${release.url}">Release ${release.version} notes and assets</a>.</p>`,
     },
     {
       path: "/building/",

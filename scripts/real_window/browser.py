@@ -34,6 +34,7 @@ class AddressLost(BrowserError):
 
 class Browser:
     lost_addresses: list[dict] | None = None  # A list allows to type an address once more.
+    looks_for_updates = False  # A released app would find the newest version and open a window for it.
 
     def __init__(self, app: Path, desktop: Desktop, site: Site):
         self.app, self.desktop, self.site = app, desktop, site
@@ -70,8 +71,11 @@ class Browser:
         for directory in self.data_directories():
             remove(directory)
         subprocess.run(["defaults", "delete", self.info["CFBundleIdentifier"]], capture_output=True)
-        for name in self.hidden_settings:
-            subprocess.run(["defaults", "write", self.info["CFBundleIdentifier"], name, "-bool", "YES"], check=True)
+        settings = dict.fromkeys(self.hidden_settings, "YES")
+        if not self.looks_for_updates:
+            settings["SUEnableAutomaticChecks"] = "NO"
+        for name, value in settings.items():
+            subprocess.run(["defaults", "write", self.info["CFBundleIdentifier"], name, "-bool", value], check=True)
 
     def knows_setting(self, name: str) -> bool:
         """Whether this build has the hidden setting. An older one ignores it without a word."""

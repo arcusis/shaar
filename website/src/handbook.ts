@@ -37,7 +37,7 @@ export function handbookPage(): SitePage {
     path: "/handbook/",
     title: "Handbook",
     heading: "Shaar Handbook",
-    description: `Learn how to use Spaces, profiles, split view, keyboard shortcuts, extensions, Mini windows, media and privacy controls in Shaar ${release.version}.`,
+    description: `Learn how to use Spaces, profiles, split view, keyboard shortcuts, extensions, Mini windows, media, privacy controls and AI agents in Shaar ${release.version}.`,
     body: `<nav class="handbook-toc" aria-label="Handbook sections">
         <p class="handbook-toc-title">On this page</p>
         <ol>
@@ -47,6 +47,7 @@ export function handbookPage(): SitePage {
           <li><a href="#smart-mini-windows">Smart Mini windows for CLI &amp; OAuth links</a></li>
           <li><a href="#media-meetings-pip">Media, meetings, fullscreen &amp; smart PiP</a></li>
           <li><a href="#privacy-and-devtools">Privacy, site controls &amp; developer tools</a></li>
+          <li><a href="#ai-agents">AI agents</a></li>
         </ol>
       </nav>
 
@@ -126,6 +127,29 @@ export function handbookPage(): SitePage {
       ${figure("https-first-warning.webp", "HTTPS-first warning before opening an unencrypted public website", "HTTPS-first warns before loading public pages over plain HTTP.")}
       ${figure("sleeping-tabs-settings.webp", "General settings showing inactive-tab timeout and sites that never sleep", "Settings → General controls inactive-tab timeout and sites that stay awake.")}
       ${figure("private-window-light.webp", "Shaar private browsing window in light appearance", "Private windows in the same profile share temporary site data until you close the last one. Downloaded files stay on your Mac.")}
+
+      <h2 id="ai-agents">7. AI agents</h2>
+      <p>An AI agent is a program that does tasks for you, for example a coding assistant. From version 0.3.5, an agent on your Mac can use Shaar: read pages, click, type, and open and close tabs. This is off until you turn it on. The Mac App Store edition does not include it.</p>
+
+      <h3 id="connect-an-agent">Connect an agent</h3>
+      <ol>
+        <li>Open <strong>Settings → AI Agents</strong> and turn on <strong>Let AI agents use Shaar</strong>.</li>
+        <li>Under <strong>AI programs</strong>, click <strong>Connect</strong> beside your program. Shaar finds Claude Code, Codex, Antigravity and Cursor. The program can then use Shaar without asking you each time. Cursor may still ask you.</li>
+        <li>Start the program again, and keep Shaar open. Then ask for something, for example “Open these three pages in Shaar and compare the prices”.</li>
+      </ol>
+      <p>For another program that supports MCP, copy <strong>Setup for AI apps (MCP)</strong> on the same page and paste it into the settings of that program. For an agent that works in a terminal, <strong>Install Command</strong> adds the <code>shaar</code> command. <code>shaar help</code> lists everything it can do.</p>
+
+      <h3 id="what-agents-can-do">What an agent can do</h3>
+      <ul>
+        <li>It can use the tabs of all your regular profiles, with everything you are signed in to. <strong>Private windows</strong> stay closed to it.</li>
+        <li>Shaar <strong>does not ask you before a step</strong>, also not before something is sent or bought. You set the rules in the agent.</li>
+        <li>While the switch is on, every program that runs under your macOS user account can use Shaar, also one that you did not connect.</li>
+        <li>Shaar itself sends nothing to an AI provider. The agent can send what it reads to its maker. The <a href="/privacy/#ai-control">Privacy Policy</a> has the details.</li>
+        <li>An agent works in the background and leaves you in the tab where you are, unless you ask it to show you a page.</li>
+      </ul>
+
+      <h3 id="stop-an-agent">Stop an agent</h3>
+      <p>A tab that an agent uses has a sign in the sidebar. To stop it there, choose <strong>Stop AI in this tab</strong> in the menu of the tab. No agent can use the tab then, until you choose <strong>Let AI use this tab again</strong>, close the tab or start Shaar again. To stop everything at once, turn off <strong>Let AI agents use Shaar</strong>.</p>
 
       <div class="related-links">
         <a href="/download/">Download Shaar ${release.version} ↗</a>

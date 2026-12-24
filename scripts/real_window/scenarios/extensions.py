@@ -155,8 +155,9 @@ def use_popup(steps: Steps) -> None:
 
 
 def press_either(browser: Browser, new: str, old: str) -> None:
-    """Up to 0.3.5 Settings had other names for the same buttons."""
-    press_in_settings(browser, new if find(browser, new, "AXButton", timeout=5) else old, "AXButton")
+    """Up to 0.3.5 Settings had other names for the same actions, and one of them was a link."""
+    name = new if find(browser, new, "AXButton", timeout=5) else old
+    press_in_settings(browser, name, "AXButton", "AXLink")
 
 
 def open_details(steps: Steps) -> None:

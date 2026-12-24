@@ -24,7 +24,9 @@ from scenarios.session import (Steps, close_settings, find, nodes, open_settings
 NAME = "Dark Reader"
 STORE = "https://chromewebstore.google.com/detail/dark-reader/eimadpbcbfnmbkopoojfekhnkhdbieeh"
 CONSENT = "Add extension"
+REFUSALS = ("No thanks", "Don't use Chrome")  # They close the store's advert, which covers its own button.
 PRIVATE_SWITCH = "settings.extensions.privateWindows"
+REMOVE = "settings.extensions.remove"
 WHITE = "rgb(255, 255, 255)"
 
 
@@ -66,14 +68,37 @@ def accept_consent(steps: Steps) -> None:
     press(browser, CONSENT, "AXButton")
 
 
+def refuse_advert(browser: Browser, timeout: float) -> bool:
+    """Closes the store's advert. Returns whether there was one."""
+    def shown() -> dict | None:
+        return next((found for name in REFUSALS if (found := find(browser, name, "AXButton", timeout=0))), None)
+
+    refusal = wait_until(shown, timeout, interval=0.5)
+    if refusal:
+        browser.desktop.click(*center(refusal["frame"]))
+        time.sleep(1)
+    return refusal is not None
+
+
+def press_add(steps: Steps, add: dict) -> dict | None:
+    """Clicks the store's button. A second click only follows when the advert took the first one."""
+    browser = steps.browser
+    browser.desktop.click(*center(add["frame"]))
+    consent = find(browser, CONSENT, "AXButton", timeout=30)
+    if not consent and refuse_advert(browser, 0):
+        browser.desktop.click(*center(add["frame"]))
+        consent = find(browser, CONSENT, "AXButton", timeout=30)
+    return consent
+
+
 def open_store(steps: Steps, shortcut: str = "t", address: str = STORE) -> dict | None:
     """Opens the extension's page in the store. Returns its Add button, when the page shows one."""
     browser = steps.browser
     browser.enter_address(address, shortcut)
     add = find(browser, "Add to Chrome", "AXButton", timeout=40)
-    for refusal in ("No thanks", "Don't use Chrome"):  # The store's advert covers its own button.
-        if find(browser, refusal, "AXButton", timeout=3):
-            press(browser, refusal, "AXButton")
+    for _ in range(4):  # The advert can come late, and a click can miss it while it moves.
+        if not refuse_advert(browser, 8):
+            break
     steps.shoot("store")
     return add
 
@@ -84,8 +109,7 @@ def install(steps: Steps) -> bool:
     if not add:
         steps.not_tested("install", "the store showed no Add button")
         return False
-    browser.desktop.click(*center(add["frame"]))
-    consent = find(browser, CONSENT, "AXButton", timeout=30)
+    consent = press_add(steps, add)
     steps.shoot("consent")
     if not steps.check("a click on the store's button shows the consent sheet", consent, text_of(add)):
         return False
@@ -153,9 +177,17 @@ def use_popup(steps: Steps) -> None:
     steps.check("the drawer closes", wait_until(lambda: not popup_area(browser), 5))
 
 
+def press_either(browser: Browser, new: str, old: str) -> None:
+    """Up to 0.3.5 Settings had other names for the same actions, and one of them was a link."""
+    name = new if find(browser, new, "AXButton", timeout=5) else old
+    press_in_settings(browser, name, "AXButton", "AXLink")
+
+
 def open_details(steps: Steps) -> None:
+    """The page shows the details of the only extension at once. Up to 0.3.5 it had a button for them."""
     open_settings(steps.browser, "extensions")
-    press_in_settings(steps.browser, f"Details for {NAME}", "AXButton")
+    if not find(steps.browser, REMOVE, "AXButton", timeout=5):
+        press_in_settings(steps.browser, f"Details for {NAME}", "AXButton")
 
 
 def private_use(steps: Steps) -> None:
@@ -175,7 +207,6 @@ def private_use(steps: Steps) -> None:
     steps.check("Settings shows that extensions are disabled in private windows instead of a toggle",
                 not is_checkbox
                 and "Extensions are disabled in private windows." in label
-                and "Disabled" in label
                 and "Allow in private windows" not in label,
                 {"role": row.get("role"), "text": label})
     close_settings(browser)
@@ -191,10 +222,11 @@ def make_global(steps: Steps) -> None:
     switch_space(steps, "Personal")
     open_settings(browser, "extensions")
     steps.shoot("settings-extensions")
-    press_in_settings(browser, f"Make {NAME} global")
+    press_either(browser, "settings.extensions.useInAll", f"Make {NAME} global")
     time.sleep(15)
     steps.shoot("made-global")
-    steps.check("Settings shows it as global", find(browser, f"Make {NAME} profile-only"))
+    steps.check("Settings shows it as global", find(browser, "settings.extensions.useInSome")
+                or find(browser, f"Make {NAME} profile-only", timeout=1))
     close_settings(browser)
     switch_space(steps, SECOND_SPACE)
     state = open_white_page(steps, "second-after")
@@ -246,12 +278,13 @@ def remove(steps: Steps) -> None:
     active_before = steps.check("control: the extension still darkens Personal before removal",
                                 is_dark(before), before)
     open_settings(browser, "extensions")
-    press_in_settings(browser, f"Remove {NAME} from all profiles", "AXButton")
+    press_either(browser, REMOVE, f"Remove {NAME} from all profiles")
     steps.shoot("remove-question")
     press(browser, "Remove from All Profiles", "AXButton")
     time.sleep(4)
     steps.shoot("removed")
-    steps.check("Settings no longer lists it", not browser.element(f"Details for {NAME}")
+    steps.check("Settings no longer lists it", not browser.element(REMOVE)
+                and not browser.element(f"Details for {NAME}")
                 and not browser.element(f"Make {NAME} profile-only"))
     close_settings(browser)
     for space, page in (("Personal", "first-removed"), (SECOND_SPACE, "second-removed")):

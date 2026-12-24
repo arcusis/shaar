@@ -234,8 +234,7 @@ struct SidebarTabList: View, Equatable {
         SidebarTabItem(
           store: store,
           model: SidebarTabItem.Model(
-            tab: tab, depth: store.indentsTab(tab) ? depth : 0, in: space, index: tabIndex,
-            selectedPageID: selectedPageID),
+            tab: tab, depth: depth, in: space, index: tabIndex, selectedPageID: selectedPageID),
           targets: targets, drafts: drafts)
       }
     }

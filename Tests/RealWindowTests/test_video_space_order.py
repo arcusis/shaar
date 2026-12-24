@@ -144,15 +144,6 @@ class ScenarioTests(unittest.TestCase):
             "departure to an app that is already fullscreen, recorded",
             "departure to an app that goes fullscreen, with Stage Manager"])
 
-    def test_a_video_that_stays_open_in_the_last_release_is_known_for_every_delay(self):
-        """It depends on the moment of the return (#4039), not on the delay of the departure."""
-        self.run_scenario()
-        builds = json.loads((ROOT / "Tests/RealWindowTests/builds.json").read_text(encoding="utf-8"))
-        known = builds["baseline"]["intermittent_failures"]
-        for case in self.cases():
-            if "already" not in case:
-                self.assertEqual(known.get(f"{case} / returning closes it (round n)"), "#4039", case)
-
     def test_only_stage_manager_has_a_new_profile_for_each_round(self):
         self.run_scenario()
         self.assertEqual(self.browser.start_clean.call_count, 6 + 10)

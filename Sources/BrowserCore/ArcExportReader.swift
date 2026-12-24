@@ -15,7 +15,8 @@ struct ArcExportReader {
 
     var space: ImportedSpace {
       ImportedSpace(
-        id: id, name: name, symbol: nil, color: nil, folders: folders, pinnedTabs: tabs,
+        source: .arc, id: id, name: name, symbol: nil, color: nil, folders: folders,
+        pinnedTabs: tabs,
         openTabs: [])
     }
   }

@@ -25,7 +25,7 @@ test("site build includes only screenshots referenced by page content", () => {
   }
 });
 
-test("homepage tour uses smaller lossless WebP screenshots", () => {
+test("homepage tour uses WebP screenshots that are smaller than their PNG", () => {
   const home = HomePage();
   assert.equal(home.includes("REFERENCE CAPTURE"), false);
   assert.equal(home.includes("capture pending"), false);

@@ -14,6 +14,13 @@ import Testing
   private let calendar = HistorySourceFixture.calendar
   private let today = HistorySourceFixture.day(ago: 0)
 
+  /// At the edge of the window it would be cut off.
+  @Test func theNameOfADayStaysOverTheBars() {
+    #expect(HistoryBars.start(of: 100, around: 300, within: 600) == 250)
+    #expect(HistoryBars.start(of: 100, around: 599, within: 600) == 500)
+    #expect(HistoryBars.start(of: 100, around: 2, within: 600) == 0)
+  }
+
   @Test(arguments: [
     (1224, 365, true), (1500, 365, true), (900, 257, true), (684, 212, false), (484, 145, false),
   ])

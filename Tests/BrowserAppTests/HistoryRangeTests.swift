@@ -29,6 +29,10 @@ struct HistoryRangeTests {
     #expect(HistoryRange.everything.start(at: now, calendar: calendar) == nil)
   }
 
+  @Test func eachRangeHasItsOwnName() {
+    #expect(Set(HistoryRange.allCases.map(\.title)).count == HistoryRange.allCases.count)
+  }
+
   @Test(arguments: [
     (HistoryRange.lastSevenDays, ["30", "8"]), (.everything, []),
   ])

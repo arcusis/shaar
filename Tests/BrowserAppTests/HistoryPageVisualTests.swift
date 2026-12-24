@@ -33,10 +33,12 @@ final class HistoryPageVisualTests: XCTestCase {
     }
   }
 
-  func testDrawsADayLongAgo() async throws {
-    try await draw("jump", themes: [.light]) { model, _ in
-      model.show(day: HistorySourceFixture.day(ago: 256))
-      try await self.waitUntil { model.shownDay == HistorySourceFixture.day(ago: 256) }
+  func testDrawsTheNameOfAnotherDay() async throws {
+    for (name, daysAgo) in [("jump", 256), ("yesterday", 1)] {
+      try await draw(name, themes: [.light]) { model, _ in
+        model.show(day: HistorySourceFixture.day(ago: daysAgo))
+        try await self.waitUntil { model.shownDay == HistorySourceFixture.day(ago: daysAgo) }
+      }
     }
   }
 

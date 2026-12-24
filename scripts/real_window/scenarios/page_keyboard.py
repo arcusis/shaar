@@ -25,7 +25,7 @@ from steps import Case, run_cases, wait_for_control, with_new_profile
 
 
 PRIVACY = "settings.section.privacy"
-QUESTION = "Clear all history for this profile?"
+QUESTIONS = ("Clear all history for this profile?", "How much history of this profile do you want to clear?")
 WORD = "heron"
 COPY_BOLD = """
 ObjC.import('AppKit');
@@ -40,9 +40,12 @@ function run(argv) {
 
 def cancel_question(case: Case) -> None:
     """The shortcut also asks whether to clear the history. Settings cannot close while the question is open."""
-    if wait_until(lambda: case.browser.element(QUESTION), 5):
+    def asks() -> bool:
+        return any(case.browser.element(question) for question in QUESTIONS)
+
+    if wait_until(asks, 5):
         case.browser.click_control("Cancel")
-        if not wait_until(lambda: not case.browser.element(QUESTION), 5):
+        if not wait_until(lambda: not asks(), 5):
             raise BrowserError("Cancel did not close the question about the history")
 
 

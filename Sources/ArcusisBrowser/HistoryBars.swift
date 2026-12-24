@@ -113,22 +113,30 @@ struct HistoryBars: View {
 
   @ViewBuilder private var pin: some View {
     if let pinned {
-      Rectangle().fill(colors.accent)
-        .frame(width: 1.5, height: Self.height + 4)
-        .overlay(alignment: .top) {
-          Text(hovered == nil ? text.dayAndMonth(days.days[pinned]) : name(days.days[pinned]))
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(colors.card)
-            .fixedSize()
-            .padding(.horizontal, 9)
-            .frame(height: 20)
-            .background(colors.accent, in: Capsule())
-            .fixedSize()
-            .offset(y: -20)
-        }
-        .offset(x: x(pinned) + pitch / 3 - 0.75, y: -4)
-        .allowsHitTesting(false)
+      let middle = x(pinned) + pitch / 3
+      ZStack(alignment: .topLeading) {
+        Rectangle().fill(colors.accent)
+          .frame(width: 1.5, height: Self.height + 4)
+          .offset(x: middle - 0.75, y: -4)
+        Text(hovered == nil ? text.dayAndMonth(days.days[pinned]) : name(days.days[pinned]))
+          .font(.system(size: 11, weight: .semibold))
+          .foregroundStyle(colors.card)
+          .fixedSize()
+          .padding(.horizontal, 9)
+          .frame(height: 20)
+          .background(colors.accent, in: Capsule())
+          .alignmentGuide(.leading) {
+            -Self.start(of: $0.width, around: middle, within: width)
+          }
+          .offset(y: -24)
+      }
+      .allowsHitTesting(false)
     }
+  }
+
+  /// Where a name starts that stands over its bar, but not beyond the first and the last one.
+  static func start(of name: CGFloat, around middle: CGFloat, within width: CGFloat) -> CGFloat {
+    max(0, min(middle - name / 2, width - name))
   }
 
   private var months: some View {

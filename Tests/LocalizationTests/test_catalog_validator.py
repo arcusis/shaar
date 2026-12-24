@@ -240,7 +240,7 @@ class CatalogValidatorTests(unittest.TestCase):
             catalog["strings"][key]["localizations"]["he"]["stringUnit"]["value"],
             "לא ניתן למחוק את ההיסטוריה. כדאי לנסות שוב.",
         )
-        source = (ROOT / "Sources/ArcusisBrowser/HistorySettingsSection.swift").read_text(
+        source = (ROOT / "Sources/ArcusisBrowser/HistorySettingsModel.swift").read_text(
             encoding="utf-8"
         )
         self.assertIn('SettingsL10n.string("Could not clear history. Try again.")', source)
@@ -717,7 +717,7 @@ class CatalogValidatorTests(unittest.TestCase):
         key = "Could not clear history. Try again."
         catalog = json.loads((ROOT / "Sources/BrowserCore/Resources/Settings.xcstrings").read_text(encoding="utf-8"))
         self.assertEqual(catalog["strings"][key]["localizations"]["he"]["stringUnit"]["value"], "לא ניתן למחוק את ההיסטוריה. כדאי לנסות שוב.")
-        source = (ROOT / "Sources/ArcusisBrowser/HistorySettingsSection.swift").read_text(encoding="utf-8")
+        source = (ROOT / "Sources/ArcusisBrowser/HistorySettingsModel.swift").read_text(encoding="utf-8")
         self.assertIn('clearMessage = SettingsL10n.string("Could not clear history. Try again.")', source)
         self.assertNotIn('error.localizedDescription))', source)
 

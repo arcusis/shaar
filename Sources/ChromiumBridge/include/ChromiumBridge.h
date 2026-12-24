@@ -287,6 +287,19 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 @property(nonatomic, readonly) BOOL clearsRecentHistory;
 /// Deletes every visit from this moment on. Needs `clearsRecentHistory`.
 - (void)clearHistoryForProfileID:(NSString *)profileID since:(NSDate *)start completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Whether the loaded engine lists the history by day, counts the pages of each day, and deletes a day or a website.
+@property(nonatomic, readonly) BOOL knowsHistoryByDay;
+/// Answers a question of SHAAR_OP_HISTORY_DAYS, whose keys and answer are in Notebook/Engine_Module_history.md.
+/// A newer question with the same searcher ends it with NSUserCancelledError.
+- (void)historyDaysForProfileID:(NSString *)profileID question:(NSDictionary<NSString *, id> *)question
+                     completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// The same for SHAAR_OP_HISTORY_COUNT_DAYS.
+- (void)countHistoryDaysForProfileID:(NSString *)profileID question:(NSDictionary<NSString *, id> *)question
+                          completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Deletes every visit from `start` until just before `end`.
+- (void)deleteHistoryForProfileID:(NSString *)profileID from:(NSDate *)start to:(NSDate *)end completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Deletes every page of one host, given in lower case and without "www.".
+- (void)deleteHistoryForProfileID:(NSString *)profileID website:(NSString *)website completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 /// Whether the loaded engine keeps history as long as the app says. An engine before 73 always deletes it after 90 days.
 @property(nonatomic, readonly) BOOL keepsHistoryForChosenTime;
 /// Deletes what is older in every open profile, and tells each profile that opens later.

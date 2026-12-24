@@ -286,7 +286,7 @@ struct BrowserWindow: View {
         PageFindBar(store: store, state: find)
         Divider().opacity(0.4)
       }
-      if !store.htmlFullscreenFillsWindow, let engine = store.engine,
+      if !store.htmlFullscreenFillsWindow, !store.showsHistoryPage, let engine = store.engine,
         let id = store.session.selectedPage?.tab.id, let notice = engine.engineNotices[id]
       {
         PageEngineNoticeBar(
@@ -299,7 +299,9 @@ struct BrowserWindow: View {
       }
       ZStack {
         Color(nsColor: .textBackgroundColor)
-        if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {
+        if store.showsHistoryPage, let history = store.historyPage {
+          HistoryPageView(store: store, model: history)
+        } else if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {
           if !store.htmlFullscreenFillsWindow, let split = store.selectedSplit {
             PrivateSplitPageView(store: store, session: privatePage, split: split)
           } else {

@@ -802,6 +802,7 @@ final class NativeBrowserHost:
   ) -> Bool {
     let store = context.store
     guard store.sheet == nil, context.window.attachedSheet == nil else { return false }
+    if store.showsHistoryPage, let answer = store.historyPageCanPerform(command) { return answer }
     switch command {
     case .back:
       guard let id = store.session.selectedPage?.tab.id else { return false }
@@ -1148,7 +1149,7 @@ final class NativeBrowserHost:
   }
 
   static func showAllHistory(in store: BrowserStore) {
-    store.showLibrary(.history)
+    store.showHistory()
   }
 
   static func presentSharePicker(for url: URL, in window: NSWindow) {
@@ -1167,6 +1168,7 @@ final class NativeBrowserHost:
 
   private func perform(_ command: BrowserMenuCommand, in context: NativeBrowserContext) {
     let store = context.store
+    if store.showsHistoryPage, store.performOnHistoryPage(command) { return }
     switch command {
     case .newTab:
       store.showCommand()
@@ -1852,6 +1854,16 @@ final class NativeBrowserHost:
       available: { [weak self] in self?.launcherCommands(inWindow: id) ?? [] },
       run: { [weak self] name in self?.performLauncherCommand(name, inWindow: id) })
     store.onNewProfile = { [weak self] spaceID in self?.presentNewProfile(assigningSpace: spaceID) }
+    store.historyCommands = HistoryCommands(
+      makeSource: { [events, workspace] in
+        EngineHistorySource(events: events, workspace: workspace)
+      },
+      clear: { [weak self, weak store] in
+        self?.settingsController?.showClearHistory(for: store?.historyPage?.filter.profileID)
+      },
+      showSettings: { [weak self, weak store] in
+        self?.settingsController?.showHistorySettings(for: store?.historyPage?.filter.profileID)
+      })
     engine.onClosed = { [weak self] quitting in self?.closed(id, quitting: quitting) }
     engine.onNativeWindowLost = { [weak self] in self?.recoverLostWindow(id) }
     engine.onQuitPromptPresented = { [weak self, weak window] in

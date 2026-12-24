@@ -22,7 +22,7 @@ final class BrowserWorkspaceStore {
   @ObservationIgnored private var maySave = true
   @ObservationIgnored private let snapshotScheduler = SnapshotSaveScheduler()
   @ObservationIgnored private let faviconCache: FaviconCache?
-  @ObservationIgnored private let closedTabArchive: ClosedTabArchive?
+  @ObservationIgnored let closedTabArchive: ClosedTabArchive?
   /// The window that Reopen Last Closed Window brings back.
   @ObservationIgnored private(set) var lastClosedWindow: WorkspaceWindow?
   @ObservationIgnored var onRestoreSessionBackup: ((WorkspaceFile.SessionBackup) -> Void)?
@@ -327,9 +327,18 @@ final class BrowserWorkspaceStore {
   /// The same for the tabs that were closed since a moment. The archive knows when that was.
   func clearClosedTabs(ofProfile profileID: UUID, since date: Date) async throws {
     guard
-      let ids = try await closedTabArchive?.ids(ofProfile: profileID, closedSince: date),
-      !ids.isEmpty
+      let ids = try await closedTabArchive?.ids(ofProfile: profileID, closedSince: date)
     else { return }
+    try await forgetClosedTabs(ids)
+  }
+
+  var openTabIDs: Set<UUID> {
+    Set(workspace.windows.flatMap { $0.session.spaces.flatMap(\.tabs).map(\.id) })
+  }
+
+  /// Takes these tabs out of the archive, every window and the saved copies.
+  func forgetClosedTabs(_ ids: Set<UUID>) async throws {
+    guard !ids.isEmpty else { return }
     workspace.forgetClosedTabs(ids)
     saveAndBroadcast()
     let removed = await updateSavedCopies(

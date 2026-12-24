@@ -49,9 +49,15 @@ final class BrowserStore {
       } else {
         dismissSavePromptIfSelectionLeft(oldValue)
       }
+      updateHistoryPage(after: oldValue)
     }
   }
   private(set) var isPrivate = false
+  /// The History page of this window. It keeps its row in the sidebar until it is closed.
+  var historyPage: HistoryPageModel?
+  /// Whether the History page is in front of the tabs.
+  var showsHistoryPage = false
+  @ObservationIgnored var historyCommands: HistoryCommands?
   var permissionFrames: [UUID: String] = [:]
   /// Tabs Chromium has discarded. Frozen tabs still hold memory, so they are not listed here.
   /// Not saved with the session.
@@ -582,7 +588,8 @@ final class BrowserStore {
   }
 
   var canFindCurrentPage: Bool {
-    sheet == nil && session.selectedPage.map { rendererFailures[$0.tab.id] == nil } == true
+    sheet == nil && !showsHistoryPage
+      && session.selectedPage.map { rendererFailures[$0.tab.id] == nil } == true
   }
 
   func showPageFind() {
@@ -780,6 +787,7 @@ final class BrowserStore {
   }
 
   private func showTab(_ tabID: UUID, in spaceID: UUID) {
+    showsHistoryPage = false
     if session.selectedSpaceID != spaceID { tabArrival = TabArrival(spaceID: spaceID) }
     session.selectTab(tabID, in: spaceID)
   }
@@ -1010,6 +1018,7 @@ final class BrowserStore {
         $0.id == id && $0.profileID == session.selectedSpace.profileID
       }), session.selectFavorite(id, in: session.selectedSpaceID)
     else { return false }
+    showsHistoryPage = false
     dismissPageFind()
     engine?.extensionPanel = nil
     save(deferred: true)

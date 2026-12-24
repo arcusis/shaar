@@ -430,7 +430,7 @@ private struct BrowserApplication: App {
           .disabled(!store.canBookmarkCurrentPage)
         Button(ShellL10n.string("Bookmarks…")) { store.showLibrary(.bookmarks) }.disabled(
           store.sheet != nil)
-        Button(BrowserMenuCommand.showAllHistoryTitle) { store.showLibrary(.history) }
+        Button(BrowserMenuCommand.showAllHistoryTitle) { store.showHistory() }
           .keyboardShortcut("y")
           .disabled(
             store.sheet != nil)

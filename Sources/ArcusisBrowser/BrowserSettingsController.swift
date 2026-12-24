@@ -683,6 +683,10 @@ final class BrowserSettingsController: NSObject {
     }
   }
 
+  func showHistorySettings(for profileID: UUID?) {
+    show(for: profileID, section: .privacy)
+  }
+
   func showClearHistory(for profileID: UUID?) {
     show(for: profileID, section: .privacy, confirmsClearHistory: true)
   }

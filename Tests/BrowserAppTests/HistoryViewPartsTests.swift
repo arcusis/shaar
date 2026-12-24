@@ -1,0 +1,76 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import BrowserCore
+import Foundation
+import SwiftUI
+import Testing
+
+@testable import ArcusisBrowser
+
+@MainActor @Suite struct HistoryViewPartsTests {
+  private let calendar = HistorySourceFixture.calendar
+  private let today = HistorySourceFixture.day(ago: 0)
+
+  @Test(arguments: [
+    (1224, 365, true), (1500, 365, true), (900, 257, true), (684, 212, false), (484, 145, false),
+  ])
+  func aNarrowPageShowsFewerDays(_ width: CGFloat, _ days: Int, _ isWide: Bool) {
+    let layout = HistoryPageLayout(width: width)
+    #expect(layout.barDays == days && layout.isWide == isWide)
+    #expect(CGFloat(layout.barDays) * layout.barPitch <= width - 2 * layout.inset + 0.01)
+  }
+
+  @Test func theBarsEndWithTodayOrGoBackByWholePages() {
+    let now = HistoryBarDays(
+      count: 365, showing: today, today: today, pages: [:], calendar: calendar)
+    #expect(now.days.last == today && now.days.first == HistorySourceFixture.day(ago: 364))
+
+    let old = HistorySourceFixture.day(ago: 800)
+    let past = HistoryBarDays(
+      count: 365, showing: old, today: today, pages: [:], calendar: calendar)
+    #expect(past.days.last == HistorySourceFixture.day(ago: 730) && past.days.contains(old))
+  }
+
+  @Test func oneDayWithManyPagesDoesNotFlattenTheOthers() {
+    var pages = Dictionary(
+      uniqueKeysWithValues: (0..<100).map { (HistorySourceFixture.day(ago: $0), 40) })
+    pages[today] = 9000
+    let bars = HistoryBarDays(
+      count: 100, showing: today, today: today, pages: pages, calendar: calendar)
+    #expect(bars.shares.allSatisfy { $0 == 1 })
+  }
+
+  /// Any colour that somebody chose for a Space has to be readable on the page.
+  @Test(arguments: [
+    (0, 0, 0), (255, 255, 255), (255, 255, 0), (0, 0, 255), (112, 166, 133), (207, 135, 156),
+  ])
+  func theAccentIsReadable(_ red: UInt8, _ green: UInt8, _ blue: UInt8) {
+    let rgb = SpaceRGBColor(red: red, green: green, blue: blue)
+    for page in [1, 0x1E / 255.0] {
+      let card = NSColor(srgbRed: page, green: page, blue: page, alpha: 1)
+      #expect(
+        HistoryColors.contrast(HistoryColors.readable(rgb, on: page), card)
+          >= HistoryColors.contrast - 0.01)
+    }
+  }
+
+  @Test func daysHaveTheirNames() {
+    let text = HistoryDateText(
+      calendar: calendar, today: today, locale: Locale(identifier: "en_GB"))
+    #expect(text.date(today) == "Thursday 24 December")
+    let day = HistorySourceFixture.day(ago: 12)
+    #expect(text.title(day) == "Saturday" && text.date(day) == "12 December")
+    #expect(text.date(HistorySourceFixture.day(ago: 400)) == "19 November 2025")
+    #expect(text.shortMonth(HistorySourceFixture.day(ago: 357)) == "Jan 2026")
+  }
+
+  @Test func everyWordOfTheSearchIsMarked() {
+    let title = HistoryMarks.marked("Café Menu, menu", search: "MENU cafe", color: .green)
+    let marked = title.runs.filter { $0.backgroundColor != nil }
+      .map { String(title[$0.range].characters) }
+    #expect(marked == ["Café", "Menu", "menu"])
+  }
+}

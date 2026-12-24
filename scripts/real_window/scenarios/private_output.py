@@ -17,11 +17,12 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, remove, wait_until
 from evidence import Evidence
+import history_view
 from scenarios.printing import SHEETS, panel_is_open
 from scenarios.private_settings import PAGE, close_private_window, open_private_page, window_texts
 from scenarios.private_windows import open_private_window, open_privately
 from scenarios.save_and_open import NAME_FIELD, SINGLE_FILE, TEXT, choose_files, choose_html, parts
-from scenarios.session import find, nodes, press, press_key
+from scenarios.session import find, nodes, press
 from site_server import PAGES
 from steps import (Case, clear_system_prompt, has_lines, print_panel, print_to_pdf, run_cases, save_in_panel,
                    wait_for_control, wait_for_file, with_new_profile)
@@ -159,13 +160,14 @@ def recent_items(case: Case) -> str | None:
 def regular_window(case: Case) -> None:
     """The regular window of the same profile, after the private one has saved its page and closed."""
     case.browser.open("/titled.html?name=regular-gull", "regular-gull", "l")
-    press_key(case.browser, "y", "cmd")
-    listed = wait_until(lambda: "Page regular-gull" in window_texts(case), 8)
+    history_view.open_history(case.browser)
+    text = history_view.wait_for(case.browser, lambda shown: "Page regular-gull" in shown)
+    listed = "Page regular-gull" in text
     case.look("history")
-    found = in_text(TITLES, window_texts(case))
-    case.check("control: history lists a page from the regular window", bool(listed))
-    case.check("history does not list the private pages", bool(listed) and not found, found)
-    case.desktop.key("escape")
+    found = in_text(TITLES, text)
+    case.check("control: history lists a page from the regular window", listed)
+    case.check("history does not list the private pages", listed and not found, found)
+    history_view.close_history(case.browser)
     time.sleep(1)
 
     case.desktop.key("j", "cmd+shift")

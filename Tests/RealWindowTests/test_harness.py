@@ -431,13 +431,9 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(self.verdict(record, 71, "pane / press")[0], [])
         self.assertEqual(self.verdict(record, 71, *known, sometimes)[0], ["link / opens: fail", "popup / drawn: fail"])
 
-    def test_the_candidate_may_fail_only_the_known_limit(self):
+    def test_the_candidate_may_fail_nothing(self):
         record = json.loads(verify_shards.BUILDS.read_text(encoding="utf-8"))["candidate"]
-        problems, known, intermittent = self.verdict(record, 71)
-        self.assertEqual((list(known.values()), intermittent), (["#4127"], {}))
-        self.assertEqual(self.verdict(record, 71, *known)[0], [])
-        self.assertEqual(len(problems), 1)
-        self.assertTrue(problems[0].endswith("unexpected pass"), problems)
+        self.assertEqual(evidence.expected_failures(record, None), ({}, {}))
 
     def test_verify_uses_the_engine_of_the_tested_app(self):
         record = {"known_failures": {}, "before_engine": {"71": {"known_failures": {"link / opens": "#4113"}}}}

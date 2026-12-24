@@ -32,13 +32,23 @@
       "drops on the first places / both titles are back after a drag that Escape ends": "#4295",
       "drops on the first places / a tab can be dropped on the place for the first pinned one": "#4295",
       "a swipe changes the Space while a tab is held / the list stays in place when a drag begins": "#4295",
+      "page menu / the menu has View Page Source once": "#4077",
+      "page menu in a frame / the menu has View Frame Source once": "#4077",
+      "page source / the case runs to its end": "#4077",
+      "frame source / the case runs to its end": "#4077",
+      "find in a page source / the case runs to its end": "#4077",
+      "copy the address of a page source / the case runs to its end": "#4077",
+      "print a page source / the case runs to its end": "#4077",
+      "page source at the next start / the case runs to its end": "#4077",
+      "agent, console / both say what was thrown": "#4284",
+      "agent, a page with debugger / the page goes on while an agent reads its console": "#4284",
+      "notification after another site / the banner is on screen": "#4358",
+      "notification after another site / the case runs to its end": "#4358",
       "fullscreen on a press in the other pane / fullscreen on a press works in the other pane, in both directions": "#4127"
     }
   },
   "candidate": {
     "run": null,
-    "known_failures": {
-      "fullscreen on a press in the other pane / fullscreen on a press works in the other pane, in both directions": "#4127"
-    }
+    "known_failures": {}
   }
 }

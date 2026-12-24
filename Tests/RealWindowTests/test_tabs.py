@@ -160,17 +160,18 @@ class EngineCheckTests(unittest.TestCase):
         page_menu.check_menu(case, titles, "View Frame Source", ("Back", "Reload Frame"))
         return [item.status for item in case.evidence.checks]
 
-    def test_either_source_command_fails_the_menu_check(self):
+    def test_the_menu_needs_its_source_command_once(self):
         usual = ["Back", "Reload", "Reload Frame", "Inspect"]
-        self.assertEqual(self.results(usual), ["pass", "pass"])
-        self.assertEqual(self.results([*usual, "View Page Source"]), ["fail", "pass"])
-        self.assertEqual(self.results([*usual, "View Frame Source"]), ["fail", "pass"])
+        for more, result in (((), "fail"), (("View Page Source",), "fail"), (("View Frame Source",), "pass"),
+                             (("View Page Source", "View Frame Source"), "pass"), (("View Frame Source",) * 2, "fail")):
+            with self.subTest(more=more):
+                self.assertEqual(self.results([*usual, *more]), [result, "pass"])
 
     def test_the_inspector_command_is_not_a_page_source_command(self):
         self.assertEqual(page_menu.source_commands(["Open source", "View Page Source"]), ["View Page Source"])
 
     def test_a_menu_without_its_usual_commands_is_no_proof(self):
-        self.assertEqual(self.results(["Back"]), ["pass", "fail"])
+        self.assertEqual(self.results(["Back", "View Frame Source"]), ["pass", "fail"])
 
     def test_the_bluetooth_answer_is_forgotten_on_hosted_runners_only(self):
         with mock.patch.dict(os.environ, GITHUB_ACTIONS=""), mock.patch.object(

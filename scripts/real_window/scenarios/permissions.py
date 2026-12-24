@@ -14,6 +14,7 @@ from browser import Browser, BrowserError
 from desktop import PROMPT_OWNERS, center, static_text, wait_until, walk
 from evidence import Evidence
 from scenarios.dialogs import PromptCase, keyboard_reaches, run_prompt_cases, texts
+from scenarios.notifications import answer_macos, start_notification_center
 
 
 # The macOS processes that ask on behalf of an app.
@@ -159,7 +160,11 @@ def decide(case: PromptCase, page: str, name: str, button: str, expected: str | 
         target_state = expected
     case.press(next((item for item in buttons if item and item.startswith(button)), button))
     case.check(f"{button}: the sheet closes", case.gone())
-    late = answer_late_prompt(case, button) if target_state == "granted" else None
+    late = None
+    if target_state == "granted" and name == "notifications":
+        answer_macos(case)
+    elif target_state == "granted":
+        late = answer_late_prompt(case, button)
     outcome = case.site.wait(page, "outcome", since=started, timeout=17)
     case.shoot(f"{button}-answered")
     if late:
@@ -214,6 +219,8 @@ def permission_case(name: str):
                 raise BrowserError("The app did not quit")
             switch_location_services_on()
             case.browser.launch()
+        if name == "notifications":
+            start_notification_center(case)
         refused = f"{name}-refused"
         case.open(f"{case.site.other_origin}/permissions.html?name={refused}", refused)
         if name == "camera" and not capture_devices()["SPCameraDataType"]:

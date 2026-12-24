@@ -11,6 +11,7 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, wait_until, walk
 from evidence import Evidence
+import history_view
 from site_server import Handler
 from scenarios.session import (AccountHandler, Steps, account, close_settings, find, history_shows, is_on, is_user,
                                nodes, open_account, open_settings, press, press_in_settings, press_key, sign_in)
@@ -366,12 +367,12 @@ def regular_window_is_untouched(steps: Steps) -> None:
     steps.shoot("regular-window")
     steps.check("the regular window keeps its own sign-in", is_user(state, "alice"), state)
     browser.open("/titled.html?name=regular-visit", "regular-visit")
-    press_key(browser, "y", "cmd")
-    time.sleep(1)
+    history_view.open_history(browser)
+    history_view.wait_for(browser, lambda shown: "Page regular-visit" in shown)
     steps.shoot("history")
     steps.check("control: history lists the regular page", history_shows(browser, "Page regular-visit"))
     steps.check("history does not list the private page", not history_shows(browser, "Page private-visit"))
-    browser.desktop.key("escape")
+    history_view.close_history(browser)
 
 
 def run(browser: Browser, evidence: Evidence) -> None:

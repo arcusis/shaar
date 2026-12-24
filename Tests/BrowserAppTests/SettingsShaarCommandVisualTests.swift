@@ -46,7 +46,7 @@
 
       let copyButtons = page.elements.filter { $0.role == .button && $0.text == string("Copy") }
       XCTAssertEqual(copyButtons.count, 2)
-      copyButtons.first.map(page.press)
+      copyButtons.first.map { page.press($0) { !copied.isEmpty } }
       XCTAssertEqual(copied, [ShaarCommandInstaller.searchPathLine])
       try press(string("Copy"), in: page)
       XCTAssertEqual(copied.last, AIProgramPlaces.entry(tool: installer.tool.path))
@@ -66,12 +66,13 @@
       let installer = try installer()
       let programs = SettingsAIProgramsModel(
         tool: "/Applications/Shaar.app/Contents/MacOS/shaar",
-        places: AIProgramPlaces(home: home, environment: [:]))
+        places: AIProgramPlaces(home: home, environment: [:], root: home))
       let command = SettingsShaarCommandModel(installer: installer) { _ in }
       func openPage(isOn: Bool) throws -> UnseenPage {
         try open(
           SettingsAIAgentsPane(
-            isOn: .constant(isOn), isListening: false, programs: programs, command: command),
+            isOn: .constant(isOn), showsPointer: .constant(true), isListening: false,
+            programs: programs, command: command),
           height: 780)
       }
       let off = try openPage(isOn: false)
@@ -115,12 +116,13 @@
         at: home.appending(path: ".cursor"), withIntermediateDirectories: true)
       let programs = SettingsAIProgramsModel(
         tool: "/Volumes/Shaar/Shaar.app/Contents/MacOS/shaar",
-        places: AIProgramPlaces(home: home, environment: [:]))
+        places: AIProgramPlaces(home: home, environment: [:], root: home))
       let moving = ShaarCommandInstaller(
         app: root.appending(path: "Shaar.app"), folders: [personal], isInPassingPlace: true)
       let page = try open(
         SettingsAIAgentsPane(
-          isOn: .constant(true), isListening: true, programs: programs,
+          isOn: .constant(true), showsPointer: .constant(true), isListening: true,
+          programs: programs,
           command: SettingsShaarCommandModel(installer: moving) { _ in }), height: 780)
       defer { page.close() }
       XCTAssertNil(page.button(SettingsAIProgramsSection.connect))

@@ -385,9 +385,9 @@
       let long = texts.shorten(String(repeating: "x", count: 100))
       let path = FileManager.default.temporaryDirectory
         .appending(path: "s\(UUID().uuidString.prefix(8))/control.sock").path
-      let name = "AgentPageToolsTests.\(UUID().uuidString)"
-      let defaults = try #require(UserDefaults(suiteName: name))
-      defer { defaults.removePersistentDomain(forName: name) }
+      let settings = try TemporaryDefaults()
+      defer { settings.remove() }
+      let defaults = settings.defaults
       let control = AgentControl(path: path, defaults: defaults, inUse: AgentTabUse())
       control.start(
         AgentService(tabs: FakeAgentTabs(), page: tools, tools: tools, texts: texts))

@@ -22,9 +22,11 @@ final class BrowserWorkspaceStore {
   @ObservationIgnored private var maySave = true
   @ObservationIgnored private let snapshotScheduler = SnapshotSaveScheduler()
   @ObservationIgnored private let faviconCache: FaviconCache?
-  @ObservationIgnored private let closedTabArchive: ClosedTabArchive?
+  @ObservationIgnored let closedTabArchive: ClosedTabArchive?
   /// The window that Reopen Last Closed Window brings back.
   @ObservationIgnored private(set) var lastClosedWindow: WorkspaceWindow?
+  /// The last import from another browser, for its Undo. It is known until Shaar quits.
+  private(set) var lastSidebarImport: SidebarImportReceipt?
   @ObservationIgnored var onRestoreSessionBackup: ((WorkspaceFile.SessionBackup) -> Void)?
 
   init(
@@ -252,29 +254,52 @@ final class BrowserWorkspaceStore {
     saveAndBroadcast()
   }
 
+  /// Adds Spaces and Favorites of another browser to all windows, as one saved change.
+  func importSidebar(_ parts: [SidebarImportPart]) throws -> SidebarImportReceipt {
+    let receipt = try workspace.importSidebar(parts)
+    guard !receipt.isEmpty else { return receipt }
+    lastSidebarImport = receipt
+    saveAndBroadcast()
+    return receipt
+  }
+
+  /// Takes the last import out again. Returns the profiles that it made and that are empty now;
+  /// their saved data is deleted with them.
+  func undoLastSidebarImport() throws -> [UUID] {
+    guard let receipt = lastSidebarImport else { return [] }
+    try workspace.undoSidebarImport(receipt)
+    lastSidebarImport = nil
+    saveAndBroadcast()
+    return workspace.emptyProfiles(of: receipt)
+  }
+
   /// Takes a deleted profile out of everything that is kept beside the workspace file.
   func forgetDeletedProfile(_ id: UUID) async throws {
     guard maySave else { return }
     let copies = await updateSavedCopies(
-      ofProfile: id, lastWindow: lastClosedWindow?.withoutProfile(id)
-    ) { workspace in
-      guard workspace.catalog.profiles.contains(where: { $0.id == id }) else { return }
-      try workspace.deleteProfile(id, movingSpacesTo: nil)
-    }
+      lastWindow: lastClosedWindow?.withoutProfile(id),
+      archive: { try await $0.remove(profileID: id) },
+      copies: { workspace in
+        guard workspace.catalog.profiles.contains(where: { $0.id == id }) else { return }
+        try workspace.deleteProfile(id, movingSpacesTo: nil)
+      })
     guard copies else { throw SavedCopiesError() }
   }
 
-  /// Removes the closed tabs of a profile from the archive, and applies a change that the
-  /// workspace already has to its older copies. The session file of the first versions is deleted.
+  /// Removes closed tabs from the archive, and applies a change that the workspace already has to
+  /// its older copies. The session file of the first versions is deleted.
   /// Each place is tried even if another fails; false says that something is left.
   private func updateSavedCopies(
-    ofProfile profileID: UUID, lastWindow: WorkspaceWindow?,
-    _ change: @escaping @Sendable (inout BrowserWorkspace) throws -> Void
+    lastWindow: WorkspaceWindow?,
+    archive removeFromArchive: @escaping (ClosedTabArchive) async throws -> Void,
+    copies change: @escaping @Sendable (inout BrowserWorkspace) throws -> Void
   ) async -> Bool {
     saveLastClosedWindow(lastWindow)
     guard maySave else { return true }
     let window = file.map { $0.loadLastClosedWindow() == lastWindow } ?? true
-    let archive = await succeeds { try await self.closedTabArchive?.remove(profileID: profileID) }
+    let archive = await succeeds {
+      if let archive = self.closedTabArchive { try await removeFromArchive(archive) }
+    }
     let olderCopies = await updateOlderCopies(change)
     let session = await succeeds { try self.file?.removeLegacySession() }
     return window && archive && olderCopies && session
@@ -314,9 +339,45 @@ final class BrowserWorkspaceStore {
     workspace.clearClosedTabs(ofProfile: profileID)
     saveAndBroadcast()
     let removed = await updateSavedCopies(
-      ofProfile: profileID, lastWindow: lastClosedWindow?.forgettingTabs(ofProfile: profileID)
-    ) { $0.clearClosedTabs(ofProfile: profileID) }
+      lastWindow: lastClosedWindow?.forgettingTabs(ofProfile: profileID),
+      archive: { try await $0.remove(profileID: profileID) },
+      copies: { $0.clearClosedTabs(ofProfile: profileID) })
     guard removed else { throw SavedCopiesError() }
+  }
+
+  /// The same for the tabs that were closed since a moment. The archive knows when that was.
+  func clearClosedTabs(ofProfile profileID: UUID, since date: Date) async throws {
+    guard
+      let ids = try await closedTabArchive?.ids(ofProfile: profileID, closedSince: date)
+    else { return }
+    try await forgetClosedTabs(ids)
+  }
+
+  var openTabIDs: Set<UUID> {
+    Set(workspace.windows.flatMap { $0.session.spaces.flatMap(\.tabs).map(\.id) })
+  }
+
+  /// Takes these tabs out of the archive, every window and the saved copies.
+  func forgetClosedTabs(_ ids: Set<UUID>) async throws {
+    guard !ids.isEmpty else { return }
+    workspace.forgetClosedTabs(ids)
+    saveAndBroadcast()
+    let removed = await updateSavedCopies(
+      lastWindow: lastClosedWindow?.forgettingTabs(ids),
+      archive: { try await $0.removeNow(ids) },
+      copies: { $0.forgetClosedTabs(ids) })
+    guard removed else { throw SavedCopiesError() }
+  }
+
+  /// Only the archive knows when a tab was closed, so its rows go last. If the app ends in
+  /// between, the next start does it again.
+  func forgetTabs(closedBefore date: Date) async throws {
+    guard maySave, let closedTabArchive else { return }
+    let old = try await closedTabArchive.ids(closedBefore: date)
+    guard !old.isEmpty else { return }
+    workspace.forgetClosedTabs(old)
+    saveAndBroadcast()
+    try await closedTabArchive.removeNow(old)
   }
 
   func setGeometry(_ geometry: WorkspaceWindowGeometry, for id: UUID, deferred: Bool = true) throws
@@ -435,7 +496,7 @@ final class BrowserWorkspaceStore {
       return false
     }
     guard let sourceTab = sourceSpace.tabs.first(where: { $0.id == tabID }) else { return false }
-    guard !NavigationInput.isWebBlobURL(sourceTab.url) else {
+    guard !NavigationInput.isTemporaryPageURL(sourceTab.url) else {
       destinationStore.setSidebarNotice(
         ShellL10n.string("Temporary pages cannot move between windows."))
       return false

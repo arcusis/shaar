@@ -50,23 +50,6 @@ shaar_tab *PrivateTab(NSDictionary *entry) {
   return (shaar_tab *)((NSValue *)entry[@"handle"]).pointerValue;
 }
 
-BOOL PrivatePoliciesReady(NSDictionary *status) {
-  if (![status isKindOfClass:NSDictionary.class] || status[@"error"]) return NO;
-  if (![status[@"trackerDomainCount"] isKindOfClass:NSNumber.class] ||
-      ![status[@"trackerRulesRevision"] isKindOfClass:NSString.class]) return NO;
-  return [status[@"offTheRecord"] isEqual:@YES] &&
-    [status[@"globalCookies"] isEqual:@"block"] &&
-    [status[@"httpsOnly"] isEqual:@YES] &&
-    [status[@"referrersEnabled"] isEqual:@NO] &&
-    [status[@"webRTCIPHandlingPolicy"] isEqual:@"disable_non_proxied_udp"] &&
-    [status[@"webRTCPolicyExceptionCount"] isEqual:@0] &&
-    [status[@"localIPExceptionCount"] isEqual:@0] &&
-    [status[@"extensionsDisabled"] isEqual:@YES] &&
-    [status[@"trackerProtectionEnabled"] isEqual:@YES] &&
-    [status[@"trackerDomainCount"] intValue] > 0 &&
-    [status[@"trackerRulesRevision"] length] > 0;
-}
-
 BOOL PrivateIsJSONBoolean(id value) {
   return [value isKindOfClass:NSNumber.class] &&
       CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID();
@@ -98,11 +81,15 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   return webURL || [url isEqualToString:@"about:blank"];
 }
 
-/// A page can also open a document that a web page created, at `blob:https://…`.
+/// A page can also open a document that a web page created, at `blob:https://…`, and its menu the
+/// source of a website, at `view-source:https://…`.
 - (BOOL)privateOpenedURLIsAllowed:(NSString *)url {
-  if (![url hasPrefix:@"blob:"]) return [self privateURLIsAllowed:url];
-  NSString *source = [url substringFromIndex:@"blob:".length];
-  return [source hasPrefix:@"http"] && [self privateURLIsAllowed:source];
+  for (NSString *prefix in @[ @"blob:", @"view-source:" ]) {
+    if (![url hasPrefix:prefix]) continue;
+    NSString *website = [url substringFromIndex:prefix.length];
+    return [website hasPrefix:@"http"] && [self privateURLIsAllowed:website];
+  }
+  return [self privateURLIsAllowed:url];
 }
 
 - (BOOL)privateContextEnabled {
@@ -170,15 +157,17 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
     completion(NO, ARCBridgeError(@"Private site protections could not be applied."));
     return;
   }
+  BOOL keepsSiteData = self.keepsPrivateSiteData && ARCPrivateShaarKeepSiteData(session);
   NSMutableDictionary *state = ARCPrivateShaarState(self);
   state[@"contexts"][contextID] = [@{@"sourceProfileID": sourceProfileID,
     @"session": [NSValue valueWithPointer:session],
+    @"keepsSiteData": @(keepsSiteData),
     @"windows": [NSMutableSet set]} mutableCopy];
   __block NSDictionary *readback = nil;
   [self privatePrivacyStatusForContextID:contextID completion:^(NSDictionary *value) {
     readback = value;
   }];
-  if (!PrivatePoliciesReady(readback)) {
+  if (!ARCPrivateProtectionsAreActive(readback, keepsSiteData)) {
     [state[@"contexts"] removeObjectForKey:contextID];
     auto close = PrivateSymbol<decltype(&shaar_private_session_close)>(
         "shaar_private_session_close");

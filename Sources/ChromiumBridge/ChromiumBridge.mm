@@ -99,6 +99,12 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
 - (BOOL)automationSupported { return NO; }
 - (BOOL)clearsWholeHistory { return NO; }
 - (BOOL)answersDataClearing { return NO; }
+- (BOOL)clearsRecentHistory { return NO; }
+- (BOOL)knowsHistoryByDay { return NO; }
+- (BOOL)keepsHistoryForChosenTime { return NO; }
+- (void)keepHistoryForDays:(NSInteger)days completion:(void (^)(NSError *))completion {
+  completion([NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:nil]);
+}
 
 - (void)automationCall:(NSString *)method params:(NSDictionary *)params tabID:(NSString *)tabID
              profileID:(NSString *)profileID windowID:(NSString *)windowID
@@ -124,6 +130,11 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
 - (void)freezeTabID:(NSString *)tabID completion:(void (^)(BOOL))completion {
   if (completion) completion(NO);
 }
+- (void)countDownloadsForPrivateContextID:(NSString *)contextID
+                               completion:(void (^)(NSInteger))completion {
+  completion(0);
+}
+
 - (void)probePrivateTabLifecycleForTabID:(NSString *)tabID windowID:(NSString *)windowID
                               contextID:(NSString *)contextID completion:(void (^)(BOOL))completion {
   if (completion) completion(NO);

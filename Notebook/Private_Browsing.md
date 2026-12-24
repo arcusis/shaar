@@ -4,6 +4,19 @@ Private windows use the pinned engine's primary off-the-record (OTR) profile for
 
 New private tabs show a native start page with the shared browser search command and live protection status. `about:blank` remains an internal engine placeholder; it is not the presented start page or address-field text. If a security interstitial's "Back to safety" action has no earlier page and Chromium navigates the tab to its internal New Tab page (`chrome://newtab/`), `PrivatePageSession` redirects the tab to `about:blank` so the native private start page returns instead of Chromium's New Tab page. The Privacy & Security settings pane lists the private-window controls. These are engine defaults, not user preference switches. The private site controls retain the exact-origin cookie allowance.
 
+## Cookies and data of websites
+
+**Settings > Privacy & Security > Private Windows** decides whether websites may save cookies and data in private windows (`PrivateWindowPreferences`). They may until the user chooses **Block for every site**. The choice counts for every profile. It is read when the first private window of a profile opens and holds until the last one of that profile closed, so an open page never loses its data.
+
+This needs an engine with `shaar_private_session_site_data`, from interface 1.34 on. With an older one Settings offers no choice, and private windows block what websites save.
+
+- A session always opens with the rule that nothing may be saved. `createPrivateContextID` calls the function once, right after that. If the engine refuses, the session keeps the strict rule and the window opens with it.
+- `ARCPrivateProtectionsAreActive` compares the status of the engine with the rule that the session was given. Where websites may save, the engine also has to say that cookies of other companies are blocked. Without that no window opens.
+- The start page and the site controls show what the engine reports, not what the setting asks for.
+- Where websites may save, the bridge writes no rule before a navigation. **Allow cookies for this site** is on, and turning it off blocks the site until the last private window of the profile closes.
+
+All of it is in the memory of the engine's off-the-record profile and ends with it. Trackers, cookies of other companies, HTTPS-only browsing, referrers and permissions are the same with both choices. The next section describes the strict rule.
+
 ## Shaar private-session defaults (#364)
 
 The Shaar bridge opens a private session for an already loaded regular profile and installs the bundled tracker rules. Before creating a private window, it reads `shaar_private_session_privacy_status` and `shaar_private_session_tracker_status` from that session. Creation fails unless the readback confirms an OTR profile, a global cookie block, HTTPS-Only Mode, disabled referrers, `disable_non_proxied_udp` WebRTC policy without IP exceptions, disabled extensions, and an installed nonempty tracker ruleset. The bridge uses `dlsym` for the new ABI symbol so a missing engine capability fails closed rather than silently claiming protection. It never writes these defaults to a regular profile.
@@ -42,6 +55,10 @@ These are unsupported defaults, not completed guarantees. The start page disclos
 6. **Permission scope remains bounded.** Per-origin content settings and denied delegate requests do not establish a universal denial across every inherited permission, frame, and redirect. Browser-domain CDP permission overrides are session state, not a durable substitute for a private profile policy.
 
 Source evidence: [pinned Ardia revision](https://github.com/mantrakp04/ardia/tree/91e17a5655519d2dc385ec8452432469232ff9af), specifically `ac_engine.cc` (`Call` and the `offTheRecord` selector), `ac_site_settings.cc` (`SiteOf`, `kTypes`, and `SetContentSettingDefaultScope`), `ardiacore_api.mm` (`IsHostPreference`, boolean setters, and primary OTR creation), and `ac_devtools_call.mm` (idle detach and reply-only dispatch). Vendored headers remain unchanged. No private engine symbols or modified engine build are used.
+
+## Tabs, folders and Spaces
+
+A private window has tabs, folders, Split View and Spaces, all in memory. It has no pinned tabs and no Favorites, because all its pages end with it: `BrowserStore.keepsPages` is false there. The menus, the menu bar, the drop places and the calls of the store all ask this one property. A new folder stands among the tabs (`newFolderSection`), and a tab that is held over another tab makes a folder of both (`makesFolder(from:)`); in other windows that works over a pinned tab. The menu of a Space is the same as in other windows, without **Set Profile**: a private window belongs to one profile.
 
 ## Verification
 

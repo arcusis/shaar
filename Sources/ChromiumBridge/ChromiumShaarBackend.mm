@@ -575,6 +575,8 @@ NSDictionary<NSString *, id> *ARCWebsitePermissionDecisionPayload(
   NSString *_shaarStartupNotice;
   NSURL *_shaarUserDataDirectory;
   NSMutableDictionary<NSString *, NSNumber *> *_shaarHttpsOnly;
+  // Zero until the app has named a time.
+  NSInteger _shaarHistoryDays;
   NSMutableSet<NSString *> *_shaarHttpsOnlyDirtyProfiles;
   NSMutableDictionary<NSString *, NSArray<NSString *> *> *_shaarProfileFilesBeforeOpen;
 }
@@ -687,7 +689,18 @@ static const uint32_t kShaarDataClearingAnswerABIMinor = 30;
 static const uint32_t kShaarDocumentQuestionsABIMinor = 32;
 // From ABI minor 33 it does the same with the other website questions.
 static const uint32_t kShaarDocumentPermissionsABIMinor = 33;
+// From ABI minor 34 the app says how long history is kept, and SHAAR_OP_HISTORY_DELETE takes times.
+static const uint32_t kShaarHistoryTimesABIMinor = 34;
+static const shaar_operation kShaarOpHistoryKeep = static_cast<shaar_operation>(605);
+static const shaar_operation kShaarOpHistoryDays = static_cast<shaar_operation>(606);
+// ABI minor 35 adds the count of pages for each day.
+static const uint32_t kShaarHistoryCountABIMinor = 35;
+static const shaar_operation kShaarOpHistoryCountDays = static_cast<shaar_operation>(607);
 static const NSUInteger kShaarMaxUnhandledFileDropURLs = 64;
+
+static NSNumber *ShaarMilliseconds(NSDate *date) {
+  return @(floor(date.timeIntervalSince1970 * 1000));
+}
 
 BOOL ARCWebsiteQuestionIsBoundToDocument(NSString *kind, uint32_t abiMinor) {
   return abiMinor >= ([kind isEqualToString:@"websiteMediaRequested"]
@@ -1684,6 +1697,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     [weakSelf submitProfileID:profileID operation:SHAAR_OP_BOOKMARK_WATCH
                        payload:@{@"schemaVersion": @1, @"enabled": @YES}
                     completion:nil];
+    [weakSelf keepHistoryOfProfileID:profileID completion:nil];
     [weakSelf shaarPrimeSiteControlsForProfileID:profileID completion:^{
       [weakSelf shaarPrimeEngineServicesForProfileID:profileID completion:^{
         [weakSelf finishProfileLoadID:profileID error:nil];
@@ -2746,6 +2760,52 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   [self deleteHistory:@{@"all": @YES} confirmedBy:@"all" profileID:profileID completion:completion];
 }
 
+- (BOOL)clearsRecentHistory {
+  return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarHistoryTimesABIMinor;
+}
+
+- (void)clearHistoryForProfileID:(NSString *)profileID since:(NSDate *)start
+                      completion:(void (^)(NSError *))completion {
+  [self deleteHistory:@{@"from": ShaarMilliseconds(start)} confirmedBy:@"between" profileID:profileID completion:completion];
+}
+
+- (BOOL)knowsHistoryByDay {
+  return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarHistoryCountABIMinor;
+}
+
+- (void)historyDaysForProfileID:(NSString *)profileID question:(NSDictionary<NSString *, id> *)question
+                     completion:(void (^)(NSDictionary<NSString *, id> *, NSError *))completion {
+  [self askHistory:kShaarOpHistoryDays question:question profileID:profileID completion:completion];
+}
+
+- (void)countHistoryDaysForProfileID:(NSString *)profileID question:(NSDictionary<NSString *, id> *)question
+                          completion:(void (^)(NSDictionary<NSString *, id> *, NSError *))completion {
+  [self askHistory:kShaarOpHistoryCountDays question:question profileID:profileID completion:completion];
+}
+
+- (void)askHistory:(shaar_operation)operation question:(NSDictionary<NSString *, id> *)question
+         profileID:(NSString *)profileID
+        completion:(void (^)(NSDictionary<NSString *, id> *, NSError *))completion {
+  NSMutableDictionary *payload = [@{@"schemaVersion": @1} mutableCopy];
+  [payload addEntriesFromDictionary:question];
+  [self submitProfileID:profileID operation:operation payload:payload
+             completion:^(NSDictionary *answer, NSError *error) {
+    const BOOL stopped = [error.domain isEqualToString:@"org.arcusis.shaar.engine"] && error.code == SHAAR_CANCELLED;
+    completion(answer, stopped ? [NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil] : error);
+  }];
+}
+
+- (void)deleteHistoryForProfileID:(NSString *)profileID from:(NSDate *)start to:(NSDate *)end
+                       completion:(void (^)(NSError *))completion {
+  NSDictionary *times = @{@"from": ShaarMilliseconds(start), @"to": ShaarMilliseconds(end)};
+  [self deleteHistory:times confirmedBy:@"between" profileID:profileID completion:completion];
+}
+
+- (void)deleteHistoryForProfileID:(NSString *)profileID website:(NSString *)website
+                       completion:(void (^)(NSError *))completion {
+  [self deleteHistory:@{@"website": website} confirmedBy:@"website" profileID:profileID completion:completion];
+}
+
 - (void)deleteHistory:(NSDictionary *)what confirmedBy:(NSString *)key profileID:(NSString *)profileID
            completion:(void (^)(NSError *))completion {
   NSMutableDictionary *payload = [@{@"schemaVersion": @1} mutableCopy];
@@ -2753,13 +2813,45 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   [self submitProfileID:profileID operation:SHAAR_OP_HISTORY_DELETE payload:payload
              completion:^(NSDictionary *result, NSError *error) {
     if (error) { completion(error); return; }
-    if (![result[key] isKindOfClass:NSNumber.class]) {
+    // The engine repeats what it was asked to delete: "all" or the website. Otherwise it answers with a count or yes.
+    id asked = what[key], answer = result[key];
+    if (asked ? ![answer isEqual:asked] : ![answer isKindOfClass:NSNumber.class]) {
       completion(ShaarError(@"Shaar did not confirm history deletion."));
       return;
     }
     if (self.onLibraryChanged) self.onLibraryChanged(profileID, @"history");
     completion(nil);
   }];
+}
+
+- (BOOL)keepsHistoryForChosenTime {
+  return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarHistoryTimesABIMinor;
+}
+
+- (void)keepHistoryForDays:(NSInteger)days completion:(void (^)(NSError *))completion {
+  if (!self.keepsHistoryForChosenTime || days < 1) {
+    completion(ShaarError(@"The engine cannot keep history for this time."));
+    return;
+  }
+  _shaarHistoryDays = days;
+  dispatch_group_t answers = dispatch_group_create();
+  __block NSError *failure = nil;
+  for (NSString *profileID in _shaarProfiles.allKeys) {
+    dispatch_group_enter(answers);
+    [self keepHistoryOfProfileID:profileID completion:^(NSDictionary *result, NSError *error) {
+      failure = failure ?: error;
+      dispatch_group_leave(answers);
+    }];
+  }
+  dispatch_group_notify(answers, dispatch_get_main_queue(), ^{ completion(failure); });
+}
+
+- (void)keepHistoryOfProfileID:(NSString *)profileID
+                    completion:(void (^)(NSDictionary *, NSError *))completion {
+  if (!_shaarHistoryDays) return;
+  [self submitProfileID:profileID operation:kShaarOpHistoryKeep
+                payload:@{@"schemaVersion": @1, @"days": @(_shaarHistoryDays)}
+             completion:completion];
 }
 
 - (void)importHistoryRows:(NSArray<NSDictionary *> *)rows source:(NSString *)source

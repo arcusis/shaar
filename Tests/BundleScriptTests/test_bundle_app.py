@@ -47,7 +47,7 @@ class BundleAppTests(unittest.TestCase):
         (self.root / "scripts").mkdir()
         shutil.copy2(SCRIPT, self.root / "scripts" / "bundle-app.sh")
         for name in (
-            "release-config.sh", "release_feed.py", "engine-signing.sh",
+            "release-config.sh", "release_feed.py", "engine-signing.sh", "builder-paths.sh",
             "check-shipping-harness.py", "stage-engine-framework.sh", "swap-test-engine.sh",
         ):
             shutil.copy2(REPO / "scripts" / name, self.root / "scripts" / name)
@@ -63,6 +63,8 @@ class BundleAppTests(unittest.TestCase):
         shutil.copy2(ICON, icon)
         shutil.copytree(REPO / "Resources" / "ExtensionManager", self.root / "Resources" / "ExtensionManager")
         shutil.copytree(REPO / "Resources" / "FrameworkDevTools", self.root / "Resources" / "FrameworkDevTools")
+        shutil.copytree(REPO / "Resources" / "Fonts", self.root / "Resources" / "Fonts")
+        shutil.copytree(REPO / "Resources" / "Gate", self.root / "Resources" / "Gate")
         shutil.copytree(REPO / "Resources" / "Localizations", self.root / "Resources" / "Localizations")
         shutil.copytree(REPO / "Resources" / "Privacy", self.root / "Resources" / "Privacy")
         catalog_dir = self.root / "Sources" / "BrowserCore" / "Resources"
@@ -172,6 +174,7 @@ class BundleAppTests(unittest.TestCase):
         self._tool("security", "printf 'unexpected security invocation\\n' >&2; exit 97\n")
         self._tool("install_name_tool", "printf 'install_name_tool %s\\n' \"$*\" >> \"$BUNDLE_TEST_LOG\"\n")
         self._tool("otool", "printf '         path %s/PackageFrameworks (offset 12)\\n' \"$BUNDLE_TEST_BIN\"\n")
+        self._tool("strip", "printf 'strip %s\\n' \"$*\" >> \"$BUNDLE_TEST_LOG\"\n")
         self._tool(
             "ditto",
             "printf 'ditto %s\\n' \"$*\" >> \"$BUNDLE_TEST_LOG\"\n"
@@ -224,6 +227,13 @@ class BundleAppTests(unittest.TestCase):
             (resources / "Privacy" / "tracker-domains.json").read_bytes(),
             (REPO / "Resources" / "Privacy" / "tracker-domains.json").read_bytes(),
         )
+        for name in ("ArcusisSans.ttf", "OFL.txt"):
+            self.assertEqual(
+                (resources / "Fonts" / name).read_bytes(),
+                (REPO / "Resources" / "Fonts" / name).read_bytes(),
+            )
+        pictures = sorted(path.name for path in (REPO / "Resources" / "Gate").iterdir())
+        self.assertEqual(sorted(path.name for path in (resources / "Gate").iterdir()), pictures)
         self.assertEqual((bundle / "Info.plist").read_text(), "fixture plist")
         audit = resources / "ArcusisBrowser_ArcusisBrowser.bundle" / "Contents/Resources/InspectorAudit"
         self.assertEqual((audit / "axe.min.js").read_text(), "axe")
@@ -426,6 +436,8 @@ class BundleAppTests(unittest.TestCase):
                 self.assertIn(strip_cli, log)
                 self.assertIn(sign_cli, log)
                 self.assertIn(sign_app, log)
+                for program in ("shaar", "ArcusisBrowser"):
+                    self.assertLess(log.index(f"strip -S {app_path}/Contents/MacOS/{program}\n"), log.index(sign_cli))
                 self.assertLess(log.index(strip_cli), log.index(sign_cli))
                 self.assertLess(log.index(sign_cli), log.index(sign_app))
                 self.assertLess(log.index(sign_app), log.index(verify_app))

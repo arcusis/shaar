@@ -11,42 +11,55 @@ import {
   type SitePage,
 } from "./content";
 
+// Half of the pixels of each file.
 const figureDimensions: Record<string, [width: number, height: number]> = {
-  "spaces.webp": [1440, 960],
-  "profiles.webp": [900, 732],
-  "command-t.webp": [1440, 960],
-  "hebrew-window.webp": [1440, 960],
+  "spaces.webp": [1440, 900],
+  "profiles.webp": [900, 505],
+  "command-t.webp": [1440, 900],
+  "hebrew-window.webp": [1440, 900],
   "web-store-bitwarden-consent.webp": [436, 335],
   "extensions.webp": [1440, 960],
   "picture-in-picture.webp": [356, 200],
-  "permission-camera-mic-location.webp": [416, 342],
+  "permission-camera-mic-location.webp": [440, 367],
   "site-controls.webp": [1440, 960],
   "https-first-warning.webp": [1440, 960],
   "sleeping-tabs-settings.webp": [900, 732],
   "private-window-light.webp": [1100, 720],
 };
 
-function figure(file: string, alt: string, caption: string): string {
+const tallestFigure = 576;
+
+// The largest size on the page, so that a picture has its place before it is loaded. Otherwise the
+// pictures push away the chapter that an address such as /handbook/#ai-agents opens.
+function figureSize(file: string): string {
   const dimensions = figureDimensions[file];
-  const size = dimensions ? ` width="${dimensions[0]}" height="${dimensions[1]}"` : "";
+  if (!dimensions) return "";
+  const [width, height] = dimensions;
+  const scale = Math.min(2, tallestFigure / height);
+  return ` width="${Math.round(width * scale)}" height="${Math.round(height * scale)}"`;
+}
+
+function figure(file: string, alt: string, caption: string): string {
+  const size = figureSize(file);
   return `<figure class="handbook-figure"><img src="/assets/screens/${file}"${size} alt="${alt}" loading="lazy" decoding="async"><figcaption>${caption}</figcaption></figure>`;
 }
 
 export function handbookPage(): SitePage {
   return {
     path: "/handbook/",
-    title: "Handbook",
+    title: "Handbook: Spaces, profiles and shortcuts",
     heading: "Shaar Handbook",
-    description: `Learn how to use Spaces, profiles, split view, keyboard shortcuts, extensions, Mini windows, media and privacy controls in Shaar ${release.version}.`,
+    description: `Learn how to use Spaces, profiles, split view, keyboard shortcuts, extensions, Mini windows, media, privacy controls and AI agents in Shaar ${release.version}.`,
     body: `<nav class="handbook-toc" aria-label="Handbook sections">
         <p class="handbook-toc-title">On this page</p>
         <ol>
           <li><a href="#spaces-and-profiles">Spaces &amp; profiles</a></li>
           <li><a href="#keyboard-and-nativ">Keyboard shortcuts &amp; ${commandInterfaceName}</a></li>
-          <li><a href="#extensions-and-passkeys">Extensions, Global Extensions &amp; passkeys</a></li>
+          <li><a href="#extensions-and-passkeys">Extensions &amp; passkeys</a></li>
           <li><a href="#smart-mini-windows">Smart Mini windows for CLI &amp; OAuth links</a></li>
           <li><a href="#media-meetings-pip">Media, meetings, fullscreen &amp; smart PiP</a></li>
           <li><a href="#privacy-and-devtools">Privacy, site controls &amp; developer tools</a></li>
+          <li><a href="#ai-agents">AI agents</a></li>
         </ol>
       </nav>
 
@@ -54,16 +67,17 @@ export function handbookPage(): SitePage {
       <p>Use a <strong>Space</strong> for each project. Each Space has its own sidebar with tabs, pinned items and folders. Choose a color and a monochrome icon to recognize it at a glance. The icon picker includes faith symbols and the Israeli flag.</p>
       <p>Use separate <strong>profiles</strong> when you need different sign-ins. Each profile has its own cookies, browsing history, download list and extension data. Spaces that share a profile also share its sign-ins for sites like Gmail, Calendar, Drive, Outlook and Teams.</p>
       <p>During profile setup you can connect a Google, Microsoft or Apple account. For Microsoft, you can use a personal account or a work or school account through Entra ID. Choose a download folder for each profile in Settings → Profiles.</p>
-      ${figure("spaces.webp", "Shaar window showing the Hasbara site, pinned tab, and sidebar", "A Shaar browsing window with a pinned Hasbara tab and sidebar.")}
-      ${figure("profiles.webp", "Settings showing the Work profile, theme color, search engine, download folder, and Spaces", "Settings → Profiles shows profile appearance, search, downloads, and assigned Spaces.")}
+      <p>To move a tab or a folder to another Space of the same profile, drag it there in <strong>Library → Spaces</strong>, or choose <strong>Move to Space</strong> in its menu. You can also drag your Spaces into another order there.</p>
+      ${figure("spaces.webp", "Three Spaces side by side, each with its own color, icon, folder and tabs", "The Library shows all Spaces side by side, each with its color, icon and tabs.")}
+      ${figure("profiles.webp", "Settings showing the profiles Work, Home and Studio, with the theme color and search engine of Work", "Settings → Profiles shows the appearance and search engine of each profile, and how many Spaces use it.")}
 
       <h3 id="split-view">Split view</h3>
-      <p>Choose <strong>Tabs → Split View</strong> or press <code>⌃⇧=</code> to open the tab you used last beside the current one. Use <strong>New Tab to the Right</strong> or <strong>New Tab Below</strong> in a pane's menu to add more panes, and <strong>Separate from Split</strong> to move a tab back to the sidebar. A click inside a pane makes it the active one; in fullscreen only the selected pane fills the screen.</p>
+      <p>Choose <strong>Tabs → Split View</strong> or press <code>⌃⇧=</code> to open the tab you used last beside the current one. Use <strong>New Tab to the Right</strong> or <strong>New Tab Below</strong> in a pane's menu to add more panes, and <strong>Separate from Split</strong> to move a tab back to the sidebar. A click inside a pane makes it the active one and works on its page right away; in fullscreen only the selected pane fills the screen.</p>
 
       <h2 id="keyboard-and-nativ">2. Keyboard shortcuts &amp; ${commandInterfaceName}</h2>
       <p>Press <code>⌘T</code> anywhere to open <strong>${commandInterfaceName}</strong>, Shaar's keyboard-first launcher. Search open tabs, favorites, history, bookmarks, and browser commands from one bar. Use <code>⇧⌘C</code> to copy a clean link stripped of tracking parameters (<code>utm_*</code>, <code>fbclid</code>, <code>gclid</code>, X share codes) while preserving useful parameters like YouTube timestamps, or <code>⌥⇧⌘C</code> to copy structured page context for AI tools.</p>
       <p>All letter shortcuts resolve against your ASCII-capable layout, so <code>⌘C</code>, <code>⌘V</code>, <code>⌘T</code>, <code>⌘L</code>, and <code>⌘W</code> keep working when typing in Hebrew or other non-Latin layouts.</p>
-      ${figure("command-t.webp", "Nativ command bar open over a Shaar browsing Space", "Nativ (⌘T) searches tabs, history, bookmarks, and browser actions without leaving the keyboard.")}
+      ${figure("command-t.webp", "Nativ command bar with matching Favorites, open tabs and history over a Shaar browsing Space", "Nativ (⌘T) searches tabs, history, bookmarks, and browser actions without leaving the keyboard.")}
       <table class="handbook-shortcuts">
         <thead><tr><th>Action</th><th>Shortcut</th></tr></thead>
         <tbody>
@@ -80,12 +94,13 @@ export function handbookPage(): SitePage {
           <tr><td>Open Developer Tools</td><td><code>F12</code> or <code>⌥⌘I</code></td></tr>
         </tbody>
       </table>
-      ${figure("hebrew-window.webp", "Shaar running with Hebrew right-to-left interface layout", "Full Hebrew and right-to-left support across windows, sidebar, settings, and sheets.")}
+      ${figure("hebrew-window.webp", "Shaar in Hebrew, with the sidebar on the right and a Hebrew page beside it", "Full Hebrew and right-to-left support across windows, sidebar, settings, and sheets.")}
 
-      <h2 id="extensions-and-passkeys">3. Extensions, Global Extensions &amp; passkeys</h2>
+      <h2 id="extensions-and-passkeys">3. Extensions &amp; passkeys</h2>
       <p><strong>Mac App Store edition:</strong> ${appStore.note} This section describes the download from this website.</p>
       <p>Install extensions directly from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand <strong>side drawer</strong> that stays open when you switch apps — handy when copying a 2FA code from Apple Passwords or an authenticator app.</p>
-      <p>Each profile keeps its own extensions and extension data. In <strong>Settings → Extensions</strong>, <strong>Make Global</strong> turns a Chrome Web Store extension into a <strong>Global Extension</strong>: it is installed in every profile, keeps one toolbar pin order, and shares its sign-in, so you sign in to a password manager or VPN extension once. <strong>Make Profile-Only</strong> turns it back into a per-profile extension and keeps the sign-in in each profile that has it. Private windows keep their own extension storage.</p>
+      <p><strong>Settings → Extensions</strong> lists every extension once and says where it is on. Choose one to see a switch for each profile, its place in the toolbar, its site access and its permissions.</p>
+      <p>Each profile keeps its own extensions and extension data. <strong>Use in All Profiles</strong> installs a Chrome Web Store extension in every profile, with one place in the toolbar and one sign-in, so you sign in to a password manager or VPN extension once. You can still turn it off or remove it in a single profile. <strong>Use in Some Profiles</strong> ends the sharing and keeps the sign-in in each profile that has the extension. Extensions are off in private windows.</p>
       <p>Shaar turns off Chromium’s built-in password prompts so they don’t interrupt your <strong>password manager</strong>. ${passkeyNotice}</p>
       ${figure("web-store-bitwarden-consent.webp", "Native Shaar consent sheet when installing Bitwarden from the Chrome Web Store", "Shaar shows requested permissions in a native consent sheet before installing any extension.")}
       ${figure("extensions.webp", "Shaar window showing arcusis.com and extension icons in the toolbar", "A Shaar browsing window with extension icons beside the address bar.")}
@@ -99,22 +114,55 @@ export function handbookPage(): SitePage {
       </ul>
 
       <h2 id="media-meetings-pip">5. Media, meetings, fullscreen &amp; smart PiP</h2>
-      <p>In <strong>HTML5 fullscreen video</strong>, the sidebar and toolbar disappear so the player fills the screen.</p>
+      <p>In <strong>HTML5 fullscreen video</strong>, the sidebar and toolbar disappear so the player fills the screen. The video stays in fullscreen until you leave it.</p>
       <ul>
-        <li>Leaving a tab or covering Shaar can open <strong>Picture-in-Picture</strong> for playing videos and active Google Meet or Microsoft Teams calls.</li>
+        <li>Leaving a tab or covering Shaar can open <strong>Picture-in-Picture</strong> for playing videos and active Google Meet or Microsoft Teams calls. The floating window stays visible on another desktop and above an app in fullscreen, and closes when you come back to its page.</li>
         <li>When Shaar remains visible on another monitor, switching apps can leave the video in place.</li>
-        <li>Shaar remembers <strong>camera and microphone permissions</strong> for Meet and Teams for each profile.</li>
+        <li>Shaar remembers <strong>camera and microphone permissions</strong> for each website and profile, for example for Meet and Teams.</li>
+        <li>In a call you can <strong>share a tab, a window or the entire screen</strong>. Only a tab can be shared with its sound.</li>
       </ul>
       ${figure("picture-in-picture.webp", "Floating Picture-in-Picture video window with native Shaar controls", "Automatic Picture-in-Picture keeps videos and active meetings in view when you switch tabs or Spaces.")}
       ${figure("permission-camera-mic-location.webp", "Native Shaar website permission sheet for camera, microphone, and location", "Camera, microphone, location, notifications, and MIDI requests use one consistent native consent sheet.")}
 
+      <h3 id="protected-video">Protected video</h3>
+      <p>Some streaming websites open in the <strong>web engine of macOS</strong>, which can play protected video. The page stays in an ordinary tab. We cannot promise that every video plays there.</p>
+      <ul>
+        <li>Extensions do not work on these pages, and you may need to sign in again. The notice above the page has a button, <strong>Use Chromium for This Site</strong>, that takes the website back to Shaar's usual engine.</li>
+        <li>A page in this engine cannot ask before it closes. Save your text there before you close the tab or quit Shaar.</li>
+        <li>If protected video does not play on another website, open the site controls and choose <strong>Open This Site in macOS Web Engine</strong>.</li>
+        <li>To keep streaming websites in the usual engine, turn off <strong>Open streaming services in the macOS web engine</strong> in Settings → Privacy &amp; Security.</li>
+      </ul>
+
       <h2 id="privacy-and-devtools">6. Privacy, site controls &amp; developer tools</h2>
-      <p>Click the site controls button in the address bar to inspect HTTPS status, adjust per-site permissions (camera, microphone, location, pop-ups, auto-PiP), or clear cookies and storage for a single site. Shaar tries HTTPS first and warns before loading an insecure public page.</p>
+      <p>Click the site controls button in the address bar to inspect HTTPS status, adjust per-site permissions (camera, microphone, location, pop-ups, auto-PiP), or clear cookies and storage for a single site. When a website asks for a permission, <strong>Not now</strong> lets it ask again later, and <strong>Block</strong> stops it from asking. Shaar also asks before a website connects to an app on your Mac or to devices on your local network. Shaar tries HTTPS first and warns before loading an insecure public page.</p>
       <p>Inactive tabs can sleep automatically to save memory. In Settings → General, choose an inactivity timeout and sites that should stay awake. Shaar keeps pinned and visible tabs awake, along with tabs that have unsaved form input or use audio, camera, microphone, or screen capture. Press <code>F12</code> or <code>⌥⌘I</code> for full Chromium Developer Tools, or use Shaar's built-in Inspector with <strong>Copy for AI</strong> to capture clean element context.</p>
       ${figure("site-controls.webp", "Shaar site controls popover showing permissions and data controls", "Adjust per-site permissions and clear site storage from the address bar.")}
       ${figure("https-first-warning.webp", "HTTPS-first warning before opening an unencrypted public website", "HTTPS-first warns before loading public pages over plain HTTP.")}
       ${figure("sleeping-tabs-settings.webp", "General settings showing inactive-tab timeout and sites that never sleep", "Settings → General controls inactive-tab timeout and sites that stay awake.")}
       ${figure("private-window-light.webp", "Shaar private browsing window in light appearance", "Private windows in the same profile share temporary site data until you close the last one. Downloaded files stay on your Mac.")}
+
+      <h2 id="ai-agents">7. AI agents</h2>
+      <p>An AI agent is a program that does tasks for you, for example a coding assistant. From version 0.3.5, an agent on your Mac can use Shaar: read pages, click, type, and open and close tabs. This is off until you turn it on. The Mac App Store edition does not include it.</p>
+
+      <h3 id="connect-an-agent">Connect an agent</h3>
+      <ol>
+        <li>Open <strong>Settings → AI Agents</strong> and turn on <strong>Let AI agents use Shaar</strong>.</li>
+        <li>Under <strong>AI programs</strong>, click <strong>Connect</strong> beside your program. Shaar finds Claude Code, Codex, Antigravity and Cursor. The program can then use Shaar without asking you each time. Cursor may still ask you.</li>
+        <li>Start the program again, and keep Shaar open. Then ask for something, for example “Open these three pages in Shaar and compare the prices”.</li>
+      </ol>
+      <p>For another program that supports MCP, copy <strong>Setup for AI apps (MCP)</strong> on the same page and paste it into the settings of that program. For an agent that works in a terminal, <strong>Install Command</strong> adds the <code>shaar</code> command. <code>shaar help</code> lists everything it can do.</p>
+
+      <h3 id="what-agents-can-do">What an agent can do</h3>
+      <ul>
+        <li>It can use the tabs of all your regular profiles, with everything you are signed in to. <strong>Private windows</strong> stay closed to it.</li>
+        <li>Shaar <strong>does not ask you before a step</strong>, also not before something is sent or bought. You set the rules in the agent.</li>
+        <li>While the switch is on, every program that runs under your macOS user account can use Shaar, also one that you did not connect.</li>
+        <li>Shaar itself sends nothing to an AI provider. The agent can send what it reads to its maker. The <a href="/privacy/#ai-control">Privacy Policy</a> has the details.</li>
+        <li>An agent works in the background and leaves you in the tab where you are, unless you ask it to show you a page.</li>
+      </ul>
+
+      <h3 id="stop-an-agent">Stop an agent</h3>
+      <p>A tab that an agent uses has a sign in the sidebar. To stop it there, choose <strong>Stop AI in this tab</strong> in the menu of the tab. No agent can use the tab then, until you choose <strong>Let AI use this tab again</strong>, close the tab or start Shaar again. To stop everything at once, turn off <strong>Let AI agents use Shaar</strong>.</p>
 
       <div class="related-links">
         <a href="/download/">Download Shaar ${release.version} ↗</a>

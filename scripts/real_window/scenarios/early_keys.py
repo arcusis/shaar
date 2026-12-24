@@ -12,16 +12,20 @@ for. The test pages report every key they get.
 from __future__ import annotations
 
 from collections.abc import Callable
+import time
 
 from browser import Browser
 from desktop import wait_until
 from evidence import Evidence
+from page_engine import open_player, takes_player_sites, with_player_site
 from scenarios.long_sidebar import name_of, start_with
+from scenarios.own_fullscreen_window import SETTING
 from scenarios.panel_typing import FIND, field_text
-from steps import Case, run_cases
+from steps import Case, run_cases, with_new_profile
 
 
 ROUNDS = 5
+SETTLE_SECONDS = 2  # For the animation of macOS after the page has said that it is in fullscreen.
 WORD, ACCENT = "heron", "né"
 
 
@@ -31,7 +35,10 @@ def keys_of(case: Case, page: str, since: float) -> list[str]:
 
 def open_at_once(case: Case, page: str, name: str) -> tuple[bool, list[str]]:
     """Types the address of a new page together with Command-T. Whether it opens, and the keys that `page` got."""
-    clicked = case.browser.click_page(page, "heading")
+    return address_at_once(case, page, name, case.browser.click_page(page, "heading"))
+
+
+def address_at_once(case: Case, page: str, name: str, clicked: float) -> tuple[bool, list[str]]:
     case.desktop.press_and_type("t", "cmd", f"{case.site.origin}/titled.html?name={name}\n")
     opened = bool(case.site.wait(name, "load", since=clicked, timeout=10))
     if not opened:
@@ -76,7 +83,32 @@ def with_tabs(count: int) -> Callable[[Case], None]:
     return action
 
 
+def in_fullscreen(case: Case) -> None:
+    """The page leaves fullscreen because of Command-T, and its window can have the keyboard until then."""
+    page, name = "fullscreen", "early-fullscreen"
+    open_player(case, page, "player.html")
+    clicked = case.browser.click_page(page, "toggle")
+    entered = wait_until(lambda: (case.site.state(page) or {}).get("fullscreen"), 8)
+    time.sleep(SETTLE_SECONDS)
+    case.look("fullscreen")
+    if not case.check("control: the page is in fullscreen", entered):
+        return
+    opened, keys = address_at_once(case, page, name, clicked)
+    case.look("afterwards")
+    case.check("an address typed with Command-T opens", opened)
+    case.check("the page in fullscreen gets no letter of it", not keys, keys)
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {
         "typing at once with one tab": with_tabs(1),
-        "typing at once with 1,000 tabs": with_tabs(1000)})
+        "typing at once with 1,000 tabs": with_tabs(1000),
+        "typing at once in fullscreen": with_new_profile(in_fullscreen)})
+    if takes_player_sites(browser, evidence):
+        run_cases(browser, evidence, {
+            "typing at once in fullscreen from WebKit": with_player_site(in_fullscreen)})
+    if not browser.knows_setting(SETTING):
+        return
+    browser.hidden_settings = (SETTING,)
+    run_cases(browser, evidence, {
+        "typing at once in a fullscreen window of its own": with_new_profile(in_fullscreen)})

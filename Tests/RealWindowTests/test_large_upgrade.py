@@ -12,7 +12,6 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
 from unittest import mock
 
@@ -665,7 +664,7 @@ class ScenarioTests(unittest.TestCase):
         line = "Command-T: the typed address is not lost"
         for name, action in large_upgrade.CASES.items():  # The same for the new app and for the build to compare.
             self.case.evidence.checks.clear()
-            before = name.endswith(("0.3.4 makes it", "0.3.4 shows it"))
+            before = name.endswith(("the old version makes it", "the old version shows it"))
             step = large_upgrade.noting_lost_addresses(self.lose_an_address) if before else self.lose_an_address
             with self.subTest(name=name):
                 self.assertEqual(action.__name__ == "noted", before)
@@ -676,14 +675,15 @@ class ScenarioTests(unittest.TestCase):
 
     def test_only_what_0_3_4_does_before_the_update_may_be_typed_twice(self):
         noted = [name for name, action in large_upgrade.CASES.items() if action.__name__ == "noted"]
-        self.assertEqual(noted, [f"{large_upgrade.CASE}, 0.3.4 makes it", f"{large_upgrade.CASE}, 0.3.4 shows it"])
+        self.assertEqual(noted, [f"{large_upgrade.CASE}, the old version makes it",
+                                 f"{large_upgrade.CASE}, the old version shows it"])
 
     def test_the_large_session_comes_after_the_last_step_by_hand(self):
         order = mock.Mock()
         names = ("open_account", "sign_in", "open_page", "bookmark_page", "add_extension", "finish",
                  "write_large_session")
         self.browser.element.return_value = {"label": "Work, Profile: Work"}
-        self.replace(first_spaces=lambda update: (["Personal", "Work"], MADE), grant_on_v034=mock.Mock(),
+        self.replace(first_spaces=lambda update: (["Personal", "Work"], MADE), grant_in_old_version=mock.Mock(),
                      stop=mock.Mock(), is_user=lambda *_: True, **{name: getattr(order, name) for name in names})
         with mock.patch.object(self.case, "open"):
             large_upgrade.make_data(self.case, self.update)
@@ -748,31 +748,33 @@ class SpeedTests(unittest.TestCase):
         self.addCleanup(self.site.shutdown)
         browser = mock.Mock(desktop=fake_desktop(), site=self.site, pid=7)
         browser.desktop.stacks.return_value = "stacks"
-        browser.desktop.screenshot.side_effect = lambda path: path.write_text(str(self.colour))
+        browser.desktop.screenshot.side_effect = self.take_picture
         browser.desktop.pixels.side_effect = lambda path, points: [[int(path.read_text())] * 3] * len(points)
-        self.colour = 0
+        self.colour, self.pictures, self.in_picture = 0, 0, {}
         case = Case(browser, evidence.Evidence(Path(directory)), "speed")
         case.path("").mkdir(parents=True)
         self.enterContext(mock.patch.object(speed, "processor_seconds", return_value=0))
         self.enterContext(mock.patch.multiple(speed, SETTLE=0.2, STUCK=0.1, LIMIT=3))
+        clock = mock.Mock(monotonic=lambda: 100 + self.pictures / 10)
+        for module in (speed, site_server):
+            self.enterContext(mock.patch.object(module, "time", clock))
         return case
 
-    def later(self, seconds, action):
-        timer = threading.Timer(seconds, action)
-        timer.start()
-        self.addCleanup(timer.join)
+    def take_picture(self, path):
+        """Each picture takes a tenth of a second, and no other time passes. The first one is before the key."""
+        self.pictures += 1
+        self.in_picture.get(self.pictures, lambda: None)()
+        path.write_text(str(self.colour))
 
     def test_the_list_and_the_page_have_times_of_their_own(self):
         far = speed.Far("Space 06", "s06-t05", {"x": 0, "y": 0, "width": 180, "height": 90})
         page = {"page": "s06-t05", "event": "state", "state": {"hidden": False}}
         with tempfile.TemporaryDirectory() as directory:
             case = self.case(directory)
-            self.later(0.3, lambda: setattr(self, "colour", 90))
-            self.later(0.8, lambda: self.site.receive(page))
+            self.in_picture = {4: lambda: setattr(self, "colour", 90), 9: lambda: self.site.receive(page)}
             found = speed.list_wait(case, far)
             self.assertEqual(case.path("slow-Space 06.txt").read_text(), "stacks")
-        self.assertLessEqual(found["not before"], found["seconds"])
-        self.assertTrue(0.2 < found["seconds"] < found["seconds until its page"], found)
+        self.assertEqual((found["not before"], found["seconds"], found["seconds until its page"]), (0.2, 0.3, 0.8))
 
     def test_a_list_that_never_comes_has_no_time(self):
         far = speed.Far("Space 06", "s06-t05", {"x": 0, "y": 0, "width": 180, "height": 90})

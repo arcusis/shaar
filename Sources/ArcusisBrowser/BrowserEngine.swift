@@ -348,10 +348,18 @@ final class BrowserEngine: PageKeyboard {
       }
       return navigated
     }
-    callbacks.onQuitRequested = { [weak self] in self?.saveWaitingVisits() }
-    callbacks.onHistoryClearing = { [weak self] in self?.forgetWaitingVisits(of: $0) }
+    // The engine takes nothing more once it quits, and the windows close only after that.
+    callbacks.onQuitRequested = { [weak self] in
+      self?.saveWaitingVisits()
+      self?.store?.historyPage?.deleteNow()
+    }
+    callbacks.onHistoryClearing = { [weak self] profileID in
+      self?.forgetWaitingVisits(of: profileID)
+      self?.store?.historyClearing(ofProfile: profileID)
+    }
     callbacks.onWindowClosed = { [weak self] quitting in
       guard let self else { return }
+      self.store?.closeHistoryPage()
       for request in self.store?.externalAppRequests ?? [] {
         self.store?.resolveExternalApp(request.id, accepted: false)
       }
@@ -526,6 +534,7 @@ final class BrowserEngine: PageKeyboard {
         let section = LibrarySection(rawValue: value),
         store.session.profiles.contains(where: { $0.id == profile })
       else { return }
+      if section == .history { store.historyChanged(ofProfile: profile) }
       if section == .history && !store.isHistorySurfaceOpen && store.library.history[profile] == nil
       {
         store.library.markDirty(profile, section: .history)
@@ -1313,8 +1322,9 @@ final class BrowserEngine: PageKeyboard {
         return restarted
       }
       if mode == .newRenderer {
-        // A blob page would be gone once its document closes, so it is never restarted.
-        if let url = store?.session.page(forTabID: tab)?.tab.url, NavigationInput.isWebBlobURL(url)
+        // A temporary page would be gone once its document closes, so it is never restarted.
+        if let url = store?.session.page(forTabID: tab)?.tab.url,
+          NavigationInput.isTemporaryPageURL(url)
         {
           return false
         }

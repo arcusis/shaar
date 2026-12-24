@@ -3,26 +3,27 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import Foundation
 import Testing
 
 struct SavePromptPreferencesTests {
   @Test func cardAndAddressOffersAreOnByDefault() throws {
-    let name = "save-prompt-preferences-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: name))
-    defer { defaults.removePersistentDomain(forName: name) }
+    let settings = try TemporaryDefaults()
+    defer { settings.remove() }
+    let defaults = settings.defaults
 
     #expect(SavePromptPreferences.offersCardsAndAddresses(defaults: defaults))
     #expect(SavePromptPreferences.browserWindowKinds(defaults: defaults) == [.card, .address])
   }
 
   @Test func turningTheSettingOffPersistsAndRemovesCardAndAddressOffers() throws {
-    let name = "save-prompt-preferences-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: name))
-    defer { defaults.removePersistentDomain(forName: name) }
+    let settings = try TemporaryDefaults()
+    defer { settings.remove() }
+    let defaults = settings.defaults
 
     defaults.set(false, forKey: SavePromptPreferences.cardsAndAddressesKey)
-    let reopened = try #require(UserDefaults(suiteName: name))
+    let reopened = try #require(UserDefaults(suiteName: settings.domain))
 
     #expect(!SavePromptPreferences.offersCardsAndAddresses(defaults: reopened))
     #expect(SavePromptPreferences.browserWindowKinds(defaults: reopened).isEmpty)
@@ -32,9 +33,9 @@ struct SavePromptPreferencesTests {
   }
 
   @Test func browserWindowsNeverOfferToSavePasswords() throws {
-    let name = "save-prompt-preferences-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: name))
-    defer { defaults.removePersistentDomain(forName: name) }
+    let settings = try TemporaryDefaults()
+    defer { settings.remove() }
+    let defaults = settings.defaults
 
     for enabled in [true, false] {
       defaults.set(enabled, forKey: SavePromptPreferences.cardsAndAddressesKey)

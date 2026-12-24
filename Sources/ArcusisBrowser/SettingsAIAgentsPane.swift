@@ -9,6 +9,7 @@
   /// Settings → AI Agents: the one switch, and how an AI program gets to know Shaar.
   struct SettingsAIAgentsPane: View {
     @Binding var isOn: Bool
+    @Binding var showsPointer: Bool
     /// Off although the switch is on, for example because another copy of Shaar answers.
     let isListening: Bool
     let programs: SettingsAIProgramsModel
@@ -31,6 +32,9 @@
         if isOn, !isListening {
           SettingsAIAgentsWarning(text: Self.notListening)
         }
+        Toggle(SettingsL10n.string("Show a pointer where an agent works"), isOn: $showsPointer)
+          .disabled(!isOn)
+          .accessibilityIdentifier("settings.aiAgents.showsPointer")
       } footer: {
         Text(Self.switchFooter)
       }

@@ -16,12 +16,11 @@
   final class AgentControl {
     static let shared = AgentControl(
       path: AgentSocket.path(isPreview: ProductIdentity.isEnginePreviewBundle))
-    private static let key = "AIControlIsOn"
 
     /// Set by the switch in Settings and remembered.
     var isOn: Bool {
       didSet {
-        defaults.set(isOn, forKey: Self.key)
+        defaults.set(isOn, forKey: AgentStart.setting)
         update()
       }
     }
@@ -41,18 +40,25 @@
       self.path = path
       self.defaults = defaults
       self.inUse = inUse
-      isOn = defaults.bool(forKey: Self.key)
+      isOn = defaults.bool(forKey: AgentStart.setting)
     }
 
     /// Called once the windows of Shaar are there.
     func start(_ service: AgentService) {
       self.service = service
       isQuitting = false
+      for note in [AgentStart.quit, AgentStart.update] { defaults.removeObject(forKey: note) }
       update()
     }
 
-    /// Called when Shaar quits.
-    func end() {
+    /// Called when Shaar quits. The next command of an agent would open it again at once, so the
+    /// tool finds a note if the user quit it during the work of an agent, or if an update comes.
+    func end(updating: Bool = false, restarting: Bool = false) {
+      if updating {
+        defaults.set(Date.now, forKey: AgentStart.update)
+      } else if !restarting, !inUse.names.isEmpty {
+        defaults.set(Date.now, forKey: AgentStart.quit)
+      }
       isQuitting = true
       update()
     }

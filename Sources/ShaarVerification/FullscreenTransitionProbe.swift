@@ -196,15 +196,14 @@ final class FullscreenTransitionProbe {
     try await click(tab, "start playback")
     report["eligible"] = await wait(seconds: 15) { self.isEligible(tab) }
 
-    let entries = browser.entries
-    let frame = place.window.frame
+    let before = FullscreenWindowState(place.window, browser)
     report["beforeEntry"] = await page(tab)
     try await click(tab, "enter fullscreen")
     report["granted"] = await wait(seconds: 10) { self.store.isHTMLFullscreen }
     browser.setOnScreen(true)
     report["transitioned"] = await wait(seconds: 5) {
       guard self.separatesWindow else {
-        return browser.entries == entries + 1 && !browser.isAnimating
+        return browser.entries == before.entries + 1 && !browser.isAnimating
       }
       return self.pageWindow.map { $0.entries == 1 && !$0.isAnimating } == true
     }
@@ -215,8 +214,7 @@ final class FullscreenTransitionProbe {
     report["afterTransition"] = held
     report["appFullscreen"] = store.isHTMLFullscreen
     report["windowFullscreen"] = window.isFullscreen
-    report["browserWindowChanges"] = changes(
-      of: place.window, browser, since: (entries: entries, frame: frame))
+    report["browserWindowChanges"] = before.changes(to: place.window, browser)
 
     if held["fullscreen"] as? Bool == true {
       window.report(departure)
@@ -313,19 +311,6 @@ final class FullscreenTransitionProbe {
     pageURL.appending(queryItems: [
       URLQueryItem(name: "player", value: player), URLQueryItem(name: "case", value: name),
     ])
-  }
-
-  /// What a page's own window did to the browser window, which has to stay as it was.
-  func changes(
-    of window: NSWindow, _ browser: SimulatedFullscreenWindow,
-    since before: (entries: Int, frame: NSRect)
-  ) -> [String] {
-    [
-      browser.entries == before.entries
-        ? nil : "entries \(before.entries) to \(browser.entries)",
-      browser.isFullscreen ? "fullscreen" : nil,
-      window.frame == before.frame ? nil : "frame \(before.frame) to \(window.frame)",
-    ].compactMap(\.self)
   }
 
   /// Returns the window to the state the next case starts from, and stops this page's video.

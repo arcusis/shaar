@@ -185,8 +185,12 @@ class Browser:
         if not window:
             return False
         self.bring_to_front()
-        self.desktop.raise_window(self.pid, window["frame"])
-        return bool(wait_until(lambda: self.window_is_front(window_id), 3))
+        # The tool raises the rearmost window with this frame, so windows of the same size come one after the other.
+        for _ in [item for item in self.ordinary_windows() if same_frame(item["frame"], window["frame"])]:
+            self.desktop.raise_window(self.pid, window["frame"])
+            if wait_until(lambda: self.window_is_front(window_id), 3):
+                return True
+        return False
 
     def close_window(self, window_id: int) -> bool:
         """Closes exactly this window with Command-W. Presses nothing unless it is in front."""
@@ -393,6 +397,15 @@ class Browser:
             return
         subprocess.run(["open", "-a", self.app], check=True)
         wait_until(lambda: self.desktop.session()["frontmostPID"] == self.pid, 5)
+
+    def show_pointer(self) -> None:
+        """Typing hides the pointer until the mouse moves, and a movement that a program makes does not count as one.
+        While it is hidden, nothing in the app looks pointed at. It comes back when another app was in front.
+        """
+        subprocess.run(["open", "-a", "Finder"], check=True)
+        if not wait_until(lambda: self.desktop.session()["frontmostPID"] != self.pid, 5):
+            raise BrowserError("Finder did not come to the front")
+        self.bring_to_front()
 
     def shown_address(self) -> str:
         """The address in the toolbar."""

@@ -25,6 +25,7 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, require_hosted_runner, wait_until, walk
 from evidence import Evidence
+from releases import SignedArchive
 from scenarios.session import Steps, choose_menu, find, press
 from scenarios.update import (Feed, clear_feed, forget_keychain_item, read_info, replaced_app, stop,
                               update_window_is_visible, use_feed)
@@ -53,7 +54,7 @@ def make_feed(directory: Path) -> tuple[Feed, str]:
     script.write_text(SIGN, encoding="utf-8")
     public_key, signature = subprocess.run(["xcrun", "swift", script, archive], check=True, capture_output=True,
                                            text=True).stdout.split()
-    return Feed(served, archive, signature), public_key
+    return Feed(served, SignedArchive(archive, signature, "1000.0")), public_key
 
 
 @contextlib.contextmanager

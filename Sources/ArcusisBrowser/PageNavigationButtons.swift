@@ -22,39 +22,40 @@ struct PageNavigationButtons: View {
 
   var body: some View {
     let id = tabID ?? store.session.selectedPage?.tab.id
-    let state = id.flatMap { engine?.pages[$0] ?? store.privatePage?.pages[$0] }
+    let state =
+      isForHistoryPage ? nil : id.flatMap { engine?.pages[$0] ?? store.privatePage?.pages[$0] }
     let loadingPresentation = NavigationLoadingPresentation.forLoadingState(state?.loading == true)
 
     HStack(spacing: tabID == nil ? 4 : 0) {
       navigationButton("chevron.backward", label: ShellL10n.string("Back")) {
         goBack()
       }
-      .disabled(state?.canGoBack != true)
+      .disabled(isForHistoryPage ? store.session.selectedPage == nil : state?.canGoBack != true)
       .browserChromeControl("browser.chrome.back")
 
       navigationButton("chevron.forward", label: ShellL10n.string("Forward")) {
         goForward()
       }
-      .disabled(state?.canGoForward != true)
+      .disabled(isForHistoryPage || state?.canGoForward != true)
       .browserChromeControl("browser.chrome.forward")
 
       navigationButton(
         loadingPresentation.symbol,
         label: ShellL10n.string(loadingPresentation.labelKey)
       ) {
-        if let tabID { store.focusSplitTab(tabID) }
-        if state?.loading == true { store.stopCurrentPage() } else { store.reloadCurrentPage() }
+        reloadOrStop(isLoading: state?.loading == true)
       }
-      .disabled(
-        state?.loading == true
-          ? false : (tabID.map { !store.canReloadTab($0) } ?? !store.canReloadCurrentPage)
-      )
+      .disabled(state?.loading != true && !canReload)
       .browserChromeControl(
         state?.loading == true ? "browser.chrome.stop" : "browser.chrome.reload")
     }
   }
 
   func goBack() {
+    if isForHistoryPage {
+      store.showsHistoryPage = false
+      return
+    }
     guard let id = tabID ?? store.session.selectedPage?.tab.id else { return }
     if tabID != nil { store.focusSplitTab(id) }
     if let privatePage = store.privatePage {
@@ -72,6 +73,23 @@ struct PageNavigationButtons: View {
     } else {
       engine?.goForward(id)
     }
+  }
+
+  /// The buttons are for the History page while it is in front. Back shows the tab again.
+  private var isForHistoryPage: Bool { tabID == nil && store.showsHistoryPage }
+
+  private var canReload: Bool {
+    if isForHistoryPage { return true }
+    return tabID.map(store.canReloadTab) ?? store.canReloadCurrentPage
+  }
+
+  private func reloadOrStop(isLoading: Bool) {
+    if isForHistoryPage {
+      store.historyPage?.open()
+      return
+    }
+    if let tabID { store.focusSplitTab(tabID) }
+    if isLoading { store.stopCurrentPage() } else { store.reloadCurrentPage() }
   }
 
   private func navigationButton(

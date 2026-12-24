@@ -129,6 +129,13 @@ FOUNDATION_EXPORT NSArray<NSString *> * _Nullable ARCUnhandledFileDropURLsFromPa
 FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
     NSDictionary<NSString *, id> *payload);
 
+/// Whether the engine can let websites save in private windows until the last one closes.
+FOUNDATION_EXPORT BOOL ARCPrivateSiteDataAvailable(void);
+
+/// Whether a private session reports every protection that belongs to it. When websites may save,
+/// it has to say so, and that cookies of other companies are blocked.
+FOUNDATION_EXPORT BOOL ARCPrivateProtectionsAreActive(NSDictionary *status, BOOL keepsSiteData);
+
 /// All methods and callbacks run on the main thread. The engine owns the AppKit run loop.
 @protocol ARCBrowserCoreBackend <NSObject>
 - (int)runWithDataDirectory:(NSURL *)directory testing:(BOOL)testing;
@@ -150,6 +157,8 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 @interface ARCChromiumRuntime : NSObject <ARCBrowserCoreBackend>
 /// Set before `runWithDataDirectory:testing:`; configures Chromium UI locale and Accept-Language.
 @property(nonatomic, copy) NSString *languageIdentifier;
+/// Lets websites save in private contexts that are created from now on, if the engine can.
+@property(nonatomic) BOOL keepsPrivateSiteData;
 /// Tab-scoped simulations and page diagnostics share the in-process protocol bridge.
 - (BOOL)beginDeveloperSessionForTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID;
 - (void)endDeveloperSessionForTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID;
@@ -283,6 +292,28 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 @property(nonatomic, readonly) BOOL answersDataClearing;
 /// Deletes every visit of the profile, also the ones that the history does not list. Needs `clearsWholeHistory`.
 - (void)clearHistoryForProfileID:(NSString *)profileID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Whether the loaded engine can delete only the newest visits of a profile.
+@property(nonatomic, readonly) BOOL clearsRecentHistory;
+/// Deletes every visit from this moment on. Needs `clearsRecentHistory`.
+- (void)clearHistoryForProfileID:(NSString *)profileID since:(NSDate *)start completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Whether the loaded engine lists the history by day, counts the pages of each day, and deletes a day or a website.
+@property(nonatomic, readonly) BOOL knowsHistoryByDay;
+/// Lists the visits by day. The keys of the question and the answer are in Notebook/Engine_Module_history.md.
+/// A newer question with the same searcher ends it with NSUserCancelledError.
+- (void)historyDaysForProfileID:(NSString *)profileID question:(NSDictionary<NSString *, id> *)question
+                     completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Counts the pages of each day. The question is the same, without `enoughVisits`.
+- (void)countHistoryDaysForProfileID:(NSString *)profileID question:(NSDictionary<NSString *, id> *)question
+                          completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Deletes every visit from `start` until just before `end`.
+- (void)deleteHistoryForProfileID:(NSString *)profileID from:(NSDate *)start to:(NSDate *)end completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Deletes every page of one host, given in lower case and without "www.".
+- (void)deleteHistoryForProfileID:(NSString *)profileID website:(NSString *)website completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Whether the loaded engine keeps history as long as the app says. An engine before 73 always deletes it after 90 days.
+@property(nonatomic, readonly) BOOL keepsHistoryForChosenTime;
+/// Deletes what is older in every open profile, and tells each profile that opens later.
+/// Without a call nothing is deleted by age. Needs `keepsHistoryForChosenTime`.
+- (void)keepHistoryForDays:(NSInteger)days completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 - (void)importHistoryRows:(NSArray<NSDictionary<NSString *, id> *> *)rows source:(NSString *)source
   profileID:(NSString *)profileID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 @property(copy, nullable) void (^onTabChanged)(NSString *tabID, NSString *url, NSString *title,

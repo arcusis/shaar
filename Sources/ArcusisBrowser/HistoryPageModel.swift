@@ -79,7 +79,11 @@ final class HistoryPageModel {
   // MARK: What is shown
 
   var today: Date { calendar.startOfDay(for: now()) }
-  var shownDay: Date { topDay ?? days.first?.id ?? today }
+  var shownDay: Date {
+    guard let topDay else { return days.first?.id ?? today }
+    // All pages of that day can be deleted by now. Then the next older day stands at the top.
+    return (days.first { $0.id <= topDay } ?? days.last)?.id ?? today
+  }
   var isSearching: Bool { !trimmedSearch.isEmpty }
   var isEmpty: Bool { hasAnswer && days.isEmpty }
   var hasOlderPages: Bool { olderBefore != nil }

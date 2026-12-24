@@ -152,6 +152,22 @@ import Testing
     try await waitUntil { model.failure == nil }
   }
 
+  /// Otherwise the pages of the next day stand under the name of the deleted one.
+  @Test func afterTheShownDayIsDeletedTheNextOlderOneIsShown() async throws {
+    for daysAgo in 0...2 { source.visit("https://a.test/\(daysAgo)", daysAgo: daysAgo) }
+    let model = try await opened()
+    let days = (0...2).map(HistorySourceFixture.day(ago:))
+    model.topDay = days[1]
+    model.deleteDay(model.shownDay)
+    #expect(model.shownDay == days[2])
+    model.undoDeletion()
+    #expect(model.shownDay == days[1])
+
+    model.topDay = days[2]
+    model.deleteDay(model.shownDay)
+    #expect(model.shownDay == days[1])
+  }
+
   @Test func theDeletedDayLosesItsBar() async throws {
     source.visit("https://a.test/", daysAgo: 0)
     source.visit("https://b.test/", daysAgo: 1)

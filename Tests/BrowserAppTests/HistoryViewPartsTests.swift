@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import Foundation
 import SwiftUI
 import Testing
@@ -72,6 +73,37 @@ import Testing
     #expect(text.title(day) == "Saturday" && text.date(day) == "12 December")
     #expect(text.date(HistorySourceFixture.day(ago: 400)) == "19 November 2025")
     #expect(text.shortMonth(HistorySourceFixture.day(ago: 357)) == "Jan 2026")
+  }
+
+  /// A selected row shows the same buttons as the row under the pointer. A click on Reopen must not
+  /// hit the trash because it came there.
+  @Test func reopenStaysInItsPlaceWhenTheOtherButtonsAppear() async throws {
+    let example = try HistoryExample.make(inHebrew: false)
+    let model = HistoryPageModel(
+      source: example.source, profileID: example.store.session.selectedSpace.profileID,
+      calendar: calendar, now: { HistorySourceFixture.now })
+    model.open()
+    #expect(await eventually { model.hasAnswer })
+    let page = try #require(model.pages.first { $0.closedTab != nil })
+    let colors = HistoryColors(space: example.store.session.selectedSpace, scheme: .light)
+
+    func buttons(isSelected: Bool) throws -> (reopen: NSRect, hasTrash: Bool) {
+      let row = HistoryRow(
+        page: page, icon: nil, spaceName: "Work", search: "", isSelected: isSelected,
+        isCompact: false, text: HistoryDateText(calendar: calendar, today: today), colors: colors,
+        actions: HistoryRowActions(
+          open: { _ in }, openInBackground: { _ in }, reopen: { _ in }, delete: { _ in },
+          deleteWebsite: { _ in }, showWebsite: { _ in }, copyLink: { _ in }))
+      let unseen = UnseenPage(row, size: NSSize(width: 760, height: HistoryRow.height))
+      defer { unseen.close() }
+      return (
+        try #require(unseen.button(PanelsL10n.string("Reopen"))).frame,
+        unseen.button(PanelsL10n.string("Delete from History")) != nil
+      )
+    }
+    let (resting, active) = (try buttons(isSelected: false), try buttons(isSelected: true))
+    #expect(!resting.hasTrash && active.hasTrash)
+    #expect(resting.reopen == active.reopen)
   }
 
   @Test func everyWordOfTheSearchIsMarked() {

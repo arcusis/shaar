@@ -40,8 +40,9 @@ struct HistoryRow: View {
         .buttonStyle(.plain)
         .accessibilityLabel(spokenName)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-      if let tab = page.closedTab { reopenButton(tab) }
+      // These come and go with the pointer, so what is always there stands after them and stays in place.
       if showsActions { rowButtons }
+      if let tab = page.closedTab { reopenButton(tab) }
       Text(text.time(page.date))
         .font(.system(size: 12))
         .monospacedDigit()

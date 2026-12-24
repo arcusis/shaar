@@ -689,8 +689,8 @@ static const uint32_t kShaarDataClearingAnswerABIMinor = 30;
 static const uint32_t kShaarDocumentQuestionsABIMinor = 32;
 // From ABI minor 33 it does the same with the other website questions.
 static const uint32_t kShaarDocumentPermissionsABIMinor = 33;
-// From ABI minor 34 the app says how long history is kept.
-static const uint32_t kShaarHistoryKeepABIMinor = 34;
+// From ABI minor 34 the app says how long history is kept, and SHAAR_OP_HISTORY_DELETE takes times.
+static const uint32_t kShaarHistoryTimesABIMinor = 34;
 static const shaar_operation kShaarOpHistoryKeep = static_cast<shaar_operation>(605);
 static const NSUInteger kShaarMaxUnhandledFileDropURLs = 64;
 
@@ -2752,6 +2752,16 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   [self deleteHistory:@{@"all": @YES} confirmedBy:@"all" profileID:profileID completion:completion];
 }
 
+- (BOOL)clearsRecentHistory {
+  return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarHistoryTimesABIMinor;
+}
+
+- (void)clearHistoryForProfileID:(NSString *)profileID since:(NSDate *)start
+                      completion:(void (^)(NSError *))completion {
+  NSNumber *from = @(floor(start.timeIntervalSince1970 * 1000));
+  [self deleteHistory:@{@"from": from} confirmedBy:@"between" profileID:profileID completion:completion];
+}
+
 - (void)deleteHistory:(NSDictionary *)what confirmedBy:(NSString *)key profileID:(NSString *)profileID
            completion:(void (^)(NSError *))completion {
   NSMutableDictionary *payload = [@{@"schemaVersion": @1} mutableCopy];
@@ -2769,7 +2779,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 - (BOOL)keepsHistoryForChosenTime {
-  return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarHistoryKeepABIMinor;
+  return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarHistoryTimesABIMinor;
 }
 
 - (void)keepHistoryForDays:(NSInteger)days completion:(void (^)(NSError *))completion {

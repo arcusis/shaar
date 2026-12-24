@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import SwiftUI
 import Testing
@@ -51,9 +52,9 @@ struct MiniBrowserTests {
   }
 
   @Test func miniWindowsFollowTheCardAndAddressSetting() throws {
-    let name = "save-prompt-mini-window-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: name))
-    defer { defaults.removePersistentDomain(forName: name) }
+    let settings = try TemporaryDefaults()
+    defer { settings.remove() }
+    let defaults = settings.defaults
     let runtime = MiniWindowCreationRuntime()
     runtime.providesWindows = true
     let targetWindow = NSWindow(

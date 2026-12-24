@@ -1,6 +1,6 @@
 # Shared extension home (#287)
 
-A global extension is available in every regular profile, Space and window. Promotion is explicit: a Web Store install stays in the profile that installed it until the user chooses **Make Global** in Settings → Extensions, and **Make Profile-Only** returns it to profile scope (#3796). Unpacked extensions cannot be global. Demotion removes the catalog entry and the shared pin but uninstalls nothing: the acting profile keeps its copy with a profile pin, and other profiles keep unmanaged copies.
+A global extension is available in every regular profile, Space and window. Promotion is explicit: a Web Store install stays in the profile that installed it until the user chooses **Use in All Profiles** in Settings → Extensions, and **Use in Some Profiles…** asks and then returns it to profile scope (#3796). Unpacked extensions cannot be global. Demotion removes the catalog entry and the shared pin but uninstalls nothing: the acting profile keeps its copy with a profile pin, and other profiles keep unmanaged copies.
 
 Global extensions have one browser-wide toolbar pin order, stored as the optional `pinned` list in `shared-extensions.json`; pinning or unpinning from any profile's toolbar updates every profile. Profile-only extensions keep per-profile pins in the browser preferences. A catalog written before global pins existed adopts every profile's pins for its global extensions once.
 
@@ -8,12 +8,18 @@ The extensions module (`SHAAR_MODULE_EXTENSIONS = 1300`) treats a promoted Web S
 
 Keep package identity, updates, permissions, and install policy in Chromium's extension service. Do not share an extension directory, `Profile`, or cookies across profiles. Each profile keeps its own installed instance, enable flag, incognito grant and non-extension site data. A shared extension context cannot directly run content scripts in tabs belonging to another Chromium profile.
 
+## The page in Settings (#4349)
+
+Settings → Extensions is a list with details beside it (`SettingsExtensionsPane`, `InstalledExtensionDetails`). `InstalledExtension.list` joins the copies of all profiles into one row for each extension, so nobody has to choose a profile before a switch. The profile's own `ExtensionManagerModel` answers whether a copy is on; the shared rows only explain why a profile has no copy (removed, installing, failed). The page holds the models of all profiles, because their cache is weak.
+
+The app says "in all profiles" and never "global". The code keeps the word.
+
 ## Removing a global extension (#3856)
 
-Global is a flagship feature, so removing a copy never silently ends it. Two explicit actions exist in Settings → Extensions, in the profile's extension details and in the Global Extensions list:
+Global is a flagship feature, so removing a copy never silently ends it. Two explicit actions exist in Settings → Extensions, behind the **Remove…** button of an extension:
 
-- **Remove from This Profile** uninstalls the copy in that profile and records a per-profile *opt-out* in `shared-extensions.json` (`optOuts`: extension ID to profile IDs, absent in older files). `ShaarExtensionHome.reconcileDetails` and the install fan-out skip opted-out profiles, so the extension is not installed there again after a restart, a profile reopen or Sync All Profiles. It stays global for every other profile and keeps its shared pin and storage. The Global Extensions list shows the profile as *Removed from this profile* with **Add Back**, which clears the opt-out and installs it again. If the uninstall fails the opt-out is rolled back.
-- **Remove from All Profiles** removes the extension from the catalog first (the same engine demote, which copies shared storage out and drops the ID, so reconcile cannot bring it back mid-removal), then uninstalls every copy and deletes its data. A copy that cannot be removed stays as a profile-only extension and the UI says so. Make Profile-Only still exists for keeping every copy.
+- **Remove from** one profile uninstalls the copy in that profile and records a per-profile *opt-out* in `shared-extensions.json` (`optOuts`: extension ID to profile IDs, absent in older files). `ShaarExtensionHome.reconcileDetails` and the install fan-out skip opted-out profiles, so the extension is not installed there again after a restart, a profile reopen or Sync All Profiles. It stays global for every other profile and keeps its shared pin and storage. The details of the extension show the profile as *Removed* with **Add Back**, which clears the opt-out and installs it again. If the uninstall fails the opt-out is rolled back.
+- **Remove from All Profiles** removes the extension from the catalog first (the same engine demote, which copies shared storage out and drops the ID, so reconcile cannot bring it back mid-removal), then uninstalls every copy and deletes its data. A copy that cannot be removed stays as a profile-only extension and the UI says so. Use in Some Profiles still exists for keeping every copy.
 
 Demote and Remove from All Profiles forget the opt-outs of that ID, so a later promotion starts clean. Opt-outs for IDs outside the catalog or unreadable profile IDs are dropped on load.
 

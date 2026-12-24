@@ -43,7 +43,7 @@ export function handbookPage(): SitePage {
         <ol>
           <li><a href="#spaces-and-profiles">Spaces &amp; profiles</a></li>
           <li><a href="#keyboard-and-nativ">Keyboard shortcuts &amp; ${commandInterfaceName}</a></li>
-          <li><a href="#extensions-and-passkeys">Extensions, Global Extensions &amp; passkeys</a></li>
+          <li><a href="#extensions-and-passkeys">Extensions &amp; passkeys</a></li>
           <li><a href="#smart-mini-windows">Smart Mini windows for CLI &amp; OAuth links</a></li>
           <li><a href="#media-meetings-pip">Media, meetings, fullscreen &amp; smart PiP</a></li>
           <li><a href="#privacy-and-devtools">Privacy, site controls &amp; developer tools</a></li>
@@ -83,10 +83,11 @@ export function handbookPage(): SitePage {
       </table>
       ${figure("hebrew-window.webp", "Shaar running with Hebrew right-to-left interface layout", "Full Hebrew and right-to-left support across windows, sidebar, settings, and sheets.")}
 
-      <h2 id="extensions-and-passkeys">3. Extensions, Global Extensions &amp; passkeys</h2>
+      <h2 id="extensions-and-passkeys">3. Extensions &amp; passkeys</h2>
       <p><strong>Mac App Store edition:</strong> ${appStore.note} This section describes the download from this website.</p>
       <p>Install extensions directly from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand <strong>side drawer</strong> that stays open when you switch apps — handy when copying a 2FA code from Apple Passwords or an authenticator app.</p>
-      <p>Each profile keeps its own extensions and extension data. In <strong>Settings → Extensions</strong>, <strong>Make Global</strong> turns a Chrome Web Store extension into a <strong>Global Extension</strong>: it is installed in every profile, keeps one toolbar pin order, and shares its sign-in, so you sign in to a password manager or VPN extension once. <strong>Make Profile-Only</strong> turns it back into a per-profile extension and keeps the sign-in in each profile that has it. Private windows keep their own extension storage.</p>
+      <p><strong>Settings → Extensions</strong> lists every extension once and says where it is on. Choose one to see a switch for each profile, its place in the toolbar, its site access and its permissions.</p>
+      <p>Each profile keeps its own extensions and extension data. <strong>Use in All Profiles</strong> installs a Chrome Web Store extension in every profile, with one place in the toolbar and one sign-in, so you sign in to a password manager or VPN extension once. You can still turn it off or remove it in a single profile. <strong>Use in Some Profiles</strong> ends the sharing and keeps the sign-in in each profile that has the extension. Extensions are off in private windows.</p>
       <p>Shaar turns off Chromium’s built-in password prompts so they don’t interrupt your <strong>password manager</strong>. ${passkeyNotice}</p>
       ${figure("web-store-bitwarden-consent.webp", "Native Shaar consent sheet when installing Bitwarden from the Chrome Web Store", "Shaar shows requested permissions in a native consent sheet before installing any extension.")}
       ${figure("extensions.webp", "Shaar window showing arcusis.com and extension icons in the toolbar", "A Shaar browsing window with extension icons beside the address bar.")}

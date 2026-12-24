@@ -25,6 +25,7 @@ NAME = "Dark Reader"
 STORE = "https://chromewebstore.google.com/detail/dark-reader/eimadpbcbfnmbkopoojfekhnkhdbieeh"
 CONSENT = "Add extension"
 PRIVATE_SWITCH = "settings.extensions.privateWindows"
+REMOVE = "settings.extensions.remove"
 WHITE = "rgb(255, 255, 255)"
 
 
@@ -153,9 +154,16 @@ def use_popup(steps: Steps) -> None:
     steps.check("the drawer closes", wait_until(lambda: not popup_area(browser), 5))
 
 
+def press_either(browser: Browser, new: str, old: str) -> None:
+    """Up to 0.3.5 Settings had other names for the same buttons."""
+    press_in_settings(browser, new if find(browser, new, "AXButton", timeout=5) else old, "AXButton")
+
+
 def open_details(steps: Steps) -> None:
+    """The page shows the details of the only extension at once. Up to 0.3.5 it had a button for them."""
     open_settings(steps.browser, "extensions")
-    press_in_settings(steps.browser, f"Details for {NAME}", "AXButton")
+    if not find(steps.browser, REMOVE, "AXButton", timeout=5):
+        press_in_settings(steps.browser, f"Details for {NAME}", "AXButton")
 
 
 def private_use(steps: Steps) -> None:
@@ -175,7 +183,6 @@ def private_use(steps: Steps) -> None:
     steps.check("Settings shows that extensions are disabled in private windows instead of a toggle",
                 not is_checkbox
                 and "Extensions are disabled in private windows." in label
-                and "Disabled" in label
                 and "Allow in private windows" not in label,
                 {"role": row.get("role"), "text": label})
     close_settings(browser)
@@ -191,10 +198,11 @@ def make_global(steps: Steps) -> None:
     switch_space(steps, "Personal")
     open_settings(browser, "extensions")
     steps.shoot("settings-extensions")
-    press_in_settings(browser, f"Make {NAME} global")
+    press_either(browser, "settings.extensions.useInAll", f"Make {NAME} global")
     time.sleep(15)
     steps.shoot("made-global")
-    steps.check("Settings shows it as global", find(browser, f"Make {NAME} profile-only"))
+    steps.check("Settings shows it as global", find(browser, "settings.extensions.useInSome")
+                or find(browser, f"Make {NAME} profile-only", timeout=1))
     close_settings(browser)
     switch_space(steps, SECOND_SPACE)
     state = open_white_page(steps, "second-after")
@@ -246,12 +254,13 @@ def remove(steps: Steps) -> None:
     active_before = steps.check("control: the extension still darkens Personal before removal",
                                 is_dark(before), before)
     open_settings(browser, "extensions")
-    press_in_settings(browser, f"Remove {NAME} from all profiles", "AXButton")
+    press_either(browser, REMOVE, f"Remove {NAME} from all profiles")
     steps.shoot("remove-question")
     press(browser, "Remove from All Profiles", "AXButton")
     time.sleep(4)
     steps.shoot("removed")
-    steps.check("Settings no longer lists it", not browser.element(f"Details for {NAME}")
+    steps.check("Settings no longer lists it", not browser.element(REMOVE)
+                and not browser.element(f"Details for {NAME}")
                 and not browser.element(f"Make {NAME} profile-only"))
     close_settings(browser)
     for space, page in (("Personal", "first-removed"), (SECOND_SPACE, "second-removed")):

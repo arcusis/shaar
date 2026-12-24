@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import json
 from pathlib import Path
 import subprocess
@@ -24,6 +25,7 @@ FIRST, SECOND = "harbour notes.txt", "harbour notes (1).txt"
 CONTENT = {FIRST: named_download("first tide"), SECOND: named_download("second tide")}
 LIBRARY = "sidebar-space-footer"
 QUESTION = "A download is still running"
+QUIT_LIMIT = 5  # Seconds that a quit without a question may take on a busy runner.
 
 
 def frontmost(case: Case) -> dict:
@@ -168,6 +170,10 @@ def quit_from_dock(case: Case) -> None:
     subprocess.run(["osascript", "-l", "JavaScript", "-e", script], check=True, timeout=20)
 
 
+def ways_to_quit(case: Case) -> dict[str, Callable[[], object]]:
+    return {"Command-Q": lambda: case.desktop.key("q", "cmd"), "the Dock": lambda: quit_from_dock(case)}
+
+
 def quit_while_downloading(case: Case) -> None:
     remove(FOLDER / UNFINISHED_NAME)
     page = f"{PAGE}-unfinished"
@@ -175,7 +181,7 @@ def quit_while_downloading(case: Case) -> None:
     before = set(partial_files())
     case.browser.click_page(page, "unfinished")
     case.check("control: the download runs", wait_until(lambda: set(partial_files()) - before, 10), partial_files())
-    for way, ask in (("Command-Q", lambda: case.desktop.key("q", "cmd")), ("the Dock", lambda: quit_from_dock(case))):
+    for way, ask in ways_to_quit(case).items():
         ask()
         asked = wait_until(lambda: case.browser.element(QUESTION), 8)
         case.shoot(f"question-{way}")
@@ -195,7 +201,23 @@ def quit_while_downloading(case: Case) -> None:
     case.browser.launch()
 
 
+def quit_without_a_download(case: Case) -> None:
+    """The list still has finished downloads, and the one that ended with the app."""
+    for way, ask in ways_to_quit(case).items():
+        case.browser.bring_to_front()
+        started = time.monotonic()
+        ask()
+        ended = wait_until(lambda: not case.browser.running(), QUIT_LIMIT)
+        seconds = round(time.monotonic() - started, 1)
+        if not ended:
+            case.shoot(f"still-runs-{way}")
+        if not case.check(f"{way} ends the app at once", ended, seconds):
+            return
+        case.browser.launch()
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {"download the same name twice": same_name_twice,
                                   "downloads window": downloads_window, "downloads in the library": library,
-                                  "quitting while a download runs": quit_while_downloading})
+                                  "quitting while a download runs": quit_while_downloading,
+                                  "quitting without a download": quit_without_a_download})

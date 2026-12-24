@@ -1118,6 +1118,17 @@ final class NativeBrowserHost:
     ShellL10n.string(store.session.selectedPage == nil ? "Close window" : "Close tab")
   }
 
+  /// While Close Tab closes the window, the menu shows that once. The shortcut of the hidden item
+  /// still works.
+  private static func retitleCloseTab(_ item: NSMenuItem, to title: String) {
+    item.title = title
+    let closeWindow = item.menu?.items.first {
+      $0.representedObject as? String == BrowserMenuCommand.closeWindow.rawValue
+    }
+    closeWindow?.allowsKeyEquivalentWhenHidden = true
+    closeWindow?.isHidden = closeWindow?.title == title
+  }
+
   static func shareURL(for store: BrowserStore?) -> URL? {
     guard let url = store?.session.selectedPage?.tab.url,
       NavigationInput.isWebURL(url)
@@ -2259,7 +2270,8 @@ final class NativeBrowserHost:
     else { return false }
     if command == .closeTab {
       let store = floatingWindow(closedBy: command) == nil ? activeBrowserStore : nil
-      item.title = store.map(Self.closeTabTitle(for:)) ?? ShellL10n.string("Close window")
+      Self.retitleCloseTab(
+        item, to: store.map(Self.closeTabTitle(for:)) ?? ShellL10n.string("Close window"))
     }
     if command == .fullScreen {
       let mini = activeMiniWindow

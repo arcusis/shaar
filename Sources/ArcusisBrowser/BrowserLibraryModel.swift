@@ -200,8 +200,9 @@ final class BrowserLibraryModel {
     var mutations: [LibraryMutation] = []
     let bookmarkOperations = BrowserImport.operations(for: items, otherFolderID: otherFolderID)
     if !bookmarkOperations.isEmpty { mutations.append(.bookmarks(bookmarkOperations)) }
-    let historyRows = BrowserImport.historyRows(for: items)
-    if !historyRows.isEmpty { mutations.append(.importHistory(source: source, rows: historyRows)) }
+    mutations += BrowserImport.historyParts(for: items).map {
+      .importHistory(source: source, rows: $0)
+    }
     guard !mutations.isEmpty else { return false }
 
     func apply(_ index: Int) {

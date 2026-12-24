@@ -2707,12 +2707,10 @@ final class NativeBrowserHost:
     workspace: BrowserWorkspaceStore
   ) {
     Task {
-      do {
-        try await HistoryKeepTime.apply(from: preferences, runtime: runtime, workspace: workspace)
-      } catch {
-        Logger(subsystem: "com.arcusis.browser", category: "history").error(
-          "Old history could not be deleted: \(error.localizedDescription, privacy: .private)")
-      }
+      await HistoryKeepTime.apply(
+        from: preferences, runtime: runtime, workspace: workspace,
+        everyDay: NotificationCenter.default.notifications(named: .NSCalendarDayChanged)
+          .map { _ in })
     }
   }
 

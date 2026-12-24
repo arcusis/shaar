@@ -14,9 +14,11 @@ export const browserHeaders = {
 
 const siteScripts = new Set(["/assets/client.js", "/assets/home.js"]);
 
-/** Every script in a served page that the build did not put there, inline scripts included. */
+/** Every script in a served page that the build did not put there, inline scripts included. Structured data does not run. */
 export function unexpectedScripts(html: string): string[] {
-  return [...parseHTML(html).document.querySelectorAll("script")].flatMap((script) => {
+  return [
+    ...parseHTML(html).document.querySelectorAll('script:not([type="application/ld+json"])'),
+  ].flatMap((script) => {
     const source = script.getAttribute("src");
     if (source === null) return [`inline: ${(script.textContent ?? "").trim().slice(0, 80)}`];
     return siteScripts.has(source) ? [] : [source];

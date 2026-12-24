@@ -54,6 +54,24 @@ jobs:
             build/ci/unit/metadata.json
           if-no-files-found: error
 
+  # It waits for this one job, not for the coverage of the base commit, which can take 40 minutes more. The
+  # tests run code of the change, so they do not get the right to cancel runs themselves.
+  stop-after-unit:
+    name: Stop the queue run after a failed unit test
+    needs: unit
+    if: ${{ failure() && github.event_name == 'merge_group' && needs.unit.result == 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the other jobs of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::error::Build and unit tests failed, so this change cannot merge. The rest of the run was stopped."
+          gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
   reuse-base:
     name: Coverage of the base commit from its own run
     runs-on: ubuntu-24.04

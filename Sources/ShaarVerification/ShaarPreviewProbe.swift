@@ -225,7 +225,10 @@ final class ShaarPreviewProbe {
     await check("privateWindow") {
       let privateHost = PrivateBrowserHost(
         runtime: self.runtime, presentsWindows: false,
-        keyWindow: { nil }, sourceProfileID: { self.firstProfileID.uuidString })
+        keyWindow: { nil },
+        // The checks below are about windows where no website may save anything.
+        keepsSiteData: { false },
+        sourceProfileID: { self.firstProfileID.uuidString })
       self.privateHost = privateHost
       privateHost.installCallbacks()
       try privateHost.openWindow()

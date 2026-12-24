@@ -16,6 +16,23 @@ struct SpaceMenuContent: View {
     Button(ShellL10n.string("Change Space Icon…")) { edit(.icon) }
     Button(ShellL10n.string("Rename Space…")) { edit(.name) }
     Button(ShellL10n.string("Edit Theme Color…")) { edit(.theme) }
+    if !store.isPrivate { profileMenu }
+    Divider()
+    Button(ShellL10n.string("New Folder")) {
+      store.perform(.space(space.id))
+      store.showFolderEditor(.create(spaceID: space.id, parentID: nil))
+    }
+    Divider()
+    shiftButton("Move left", by: isRightToLeft ? 1 : -1)
+    shiftButton("Move right", by: isRightToLeft ? -1 : 1)
+    Divider()
+    Button(ShellL10n.string("Delete Space"), role: .destructive) {
+      store.spacePendingDeletion = space.id
+    }
+    .disabled(!Self.canDeleteSpace(spaceCount: store.session.spaces.count))
+  }
+
+  private var profileMenu: some View {
     Menu(ShellL10n.string("Set Profile")) {
       ForEach(store.session.profiles) { profile in
         Toggle(
@@ -32,19 +49,6 @@ struct SpaceMenuContent: View {
       Button(ShellL10n.string("New Profile…")) { store.onNewProfile?(space.id) }
         .disabled(store.onNewProfile == nil)
     }
-    Divider()
-    Button(ShellL10n.string("New Folder")) {
-      store.perform(.space(space.id))
-      store.showFolderEditor(.create(spaceID: space.id, parentID: nil))
-    }
-    Divider()
-    shiftButton("Move left", by: isRightToLeft ? 1 : -1)
-    shiftButton("Move right", by: isRightToLeft ? -1 : 1)
-    Divider()
-    Button(ShellL10n.string("Delete Space"), role: .destructive) {
-      store.spacePendingDeletion = space.id
-    }
-    .disabled(!Self.canDeleteSpace(spaceCount: store.session.spaces.count))
   }
 
   private var isRightToLeft: Bool { BrowserLanguage.currentLaunchLanguage.isRightToLeft }

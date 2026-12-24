@@ -10,6 +10,8 @@ Every persisted model change schedules a save. Ordinary saves run on a backgroun
 
 `BrowserWorkspace.updateWindow` takes a short path when only pages (title, address, bookmark), the selection or collapsed folders changed. Those stay inside their window, so `BrowserSession.changedPages(since:)` checks only the changed tabs and the shared catalog stays as it is. Any other change is still projected into the catalog and all windows, and the whole workspace is validated. With 10 profiles, 30 Spaces and 3,000 tabs, one title change went from 4.8 to 0.34 ms on the main thread. A new `BrowserSession` or `BrowserSpace` property is covered without further work: a change of it does not take the short path.
 
+A tab can hold a name of its own in `givenName`, next to the `title` that its page reports. The key is absent without a name, so files of older versions open as before. Shaar 0.3.5 ignores the key and drops it with its next save. The name of a pinned tab is part of the shared catalog, like its folder: `updateWindow` writes it there and `project` gives it to all windows. Unpinning leaves every window its tab with the name. Moving a tab to another window and reopening a closed one keep the name too.
+
 Quit intent is shared by the native bridge, event router and managed host. A host
 Quit or native `engine.quitRequested`/`engine.willShutDown` notification checkpoints
 the workspace before teardown. Tab removal is ignored during that teardown, and

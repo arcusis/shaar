@@ -31,12 +31,13 @@ final class PrivateBrowserHost {
   private let presentsWindows: Bool
   private let preferences: BrowserPreferencesStore
   private let fullscreen: (FullscreenPageWindows) -> any HTMLFullscreenPresenting
-  private let profileIsDownloading: (UUID) -> Bool
   private let showSettings: () -> Void
   private let reportError: (Error) -> Void
   /// How long the windows of a deleted profile may take to close.
   var deletionPatience: Duration = .seconds(5)
   let downloadQuestion: PrivateDownloadQuestion
+  /// Read when the first private window of a profile opens. It then counts until the last one closed.
+  private let keepsSiteData: () -> Bool
   private var owners: [String: Owner] = [:]
   private var contextsBySource: [String: String] = [:]
   private var windowsByContext: [String: Set<String>] = [:]
@@ -57,10 +58,10 @@ final class PrivateBrowserHost {
     fullscreen: @escaping (FullscreenPageWindows) -> any HTMLFullscreenPresenting = { _ in
       HTMLFullscreenPresentation()
     },
-    profileIsDownloading: @escaping (UUID) -> Bool = { _ in false },
     showSettings: @escaping () -> Void = {},
     reportError: @escaping (Error) -> Void = { NSApp.presentError($0) },
     downloadQuestion: PrivateDownloadQuestion? = nil,
+    keepsSiteData: @escaping () -> Bool = { PrivateWindowPreferences.keepsSiteData() },
     sourceProfileID: @escaping () -> String?
   ) {
     self.runtime = runtime
@@ -73,9 +74,9 @@ final class PrivateBrowserHost {
     self.isUpdateRelaunchPending = isUpdateRelaunchPending
     self.preferences = preferences
     self.fullscreen = fullscreen
-    self.profileIsDownloading = profileIsDownloading
     self.showSettings = showSettings
     self.reportError = reportError
+    self.keepsSiteData = keepsSiteData
     self.sourceProfileID = sourceProfileID
   }
 
@@ -234,13 +235,13 @@ final class PrivateBrowserHost {
     _ request: [String: Any], context: String, window: String, tab: String
   ) {
     downloadQuestion.hide(window: window)
-    guard let owner = owner(context: context, window: window),
-      owner.page.receiveLeaveQuestion(
-        request, tabID: tab,
-        isUpdateRelaunch: runtime.isQuitting && isUpdateRelaunchPending())
-    else {
+    let owner = owner(context: context, window: window)
+    let question = owner?.page.receiveLeaveQuestion(
+      request, tabID: tab, isUpdateRelaunch: runtime.isQuitting && isUpdateRelaunchPending())
+    guard let owner, question == .isShown else {
       if let id = request["id"] as? String {
-        runtime.resolveJavaScriptDialogRequestID(id, accepted: false, input: nil)
+        let leaves = question != .stays && JavaScriptDialogRequest.answerWhenUnseen(request)
+        runtime.resolveJavaScriptDialogRequestID(id, accepted: leaves, input: nil)
       }
       return
     }
@@ -342,6 +343,7 @@ final class PrivateBrowserHost {
     windowsByContext[contextID] = []
     pendingWindowRequests[contextID] = [(windowID, tabID, url)]
     let runtime = self.runtime
+    runtime.keepsPrivateSiteData = keepsSiteData()
     runtime.createPrivateContextID(contextID, sourceProfileID: source) {
       [weak self, runtime] success, error in
       guard let self else {
@@ -408,8 +410,8 @@ final class PrivateBrowserHost {
 
   static func supportsPrivateCommand(_ command: BrowserMenuCommand) -> Bool {
     switch command {
-    case .bookmarkPage, .bookmarks, .history, .downloads, .extensions,
-      .newMiniWindow, .checkForUpdates, .newSpace, .editSpace:
+    case .addFavorite, .bookmarkPage, .bookmarks, .history, .downloads, .extensions,
+      .newMiniWindow, .checkForUpdates:
       false
     default: true
     }
@@ -444,7 +446,6 @@ final class PrivateBrowserHost {
         .aiCopy.canCopy == true
     case .reopenClosed: store.canReopenClosedTab
     case .splitView: store.canSplitSelectedTab
-    case .addFavorite: store.canFavoriteCurrentPage
     case .nextSpace, .previousSpace: store.canCycleSpace
     case .reload, .hardReload: store.canReloadCurrentPage
     case .stopLoading: store.canStopCurrentPage
@@ -512,7 +513,6 @@ final class PrivateBrowserHost {
     case .closeWindow: closeWindow(owner)
     case .reopenClosed: store.reopenLastClosedTab()
     case .recentlyClosed: store.showRecentlyClosed()
-    case .addFavorite: _ = store.addCurrentPageAsFavorite()
     case .sidebar: store.sidebarIsVisible.toggle()
     case .nextSpace: store.cycleSpace(by: 1)
     case .previousSpace: store.cycleSpace(by: -1)
@@ -588,7 +588,8 @@ final class PrivateBrowserHost {
     guard !runtime.isQuitting, let sourceID = UUID(uuidString: source),
       let firstTabID = UUID(uuidString: tab),
       let session = try? BrowserSession.privateWindow(
-        sourceProfileID: sourceID, firstTabID: firstTabID)
+        sourceProfileID: sourceID, firstTabID: firstTabID,
+        firstTabTitle: ShellL10n.string("New tab"))
     else { return }
     do {
       try runtime.createPrivateWindowID(
@@ -623,8 +624,7 @@ final class PrivateBrowserHost {
     store.mediaDevices = MediaDeviceCatalog.forEngine(runtime)
     let page = PrivatePageSession(
       runtime: runtime, contextID: context, windowID: window,
-      firstTabID: firstTabID, store: store,
-      profileIsDownloading: profileIsDownloading)
+      firstTabID: firstTabID, store: store)
     let hosting = NSHostingView<BrowserWindow?>(rootView: BrowserWindow(store: store))
     hosting.frame = container.bounds
     hosting.autoresizingMask = [.width, .height]
@@ -682,6 +682,11 @@ final class PrivateBrowserHost {
     whenDownloadsMayEnd(with: owner) { [weak self] in self?.endWindow(owner) }
   }
 
+  /// How many downloads of private windows would end with the app.
+  func countDownloads(_ answer: @escaping (Int) -> Void) {
+    downloadQuestion.count(in: Array(windowsByContext.keys), answer: answer)
+  }
+
   private func whenDownloadsMayEnd(with owner: Owner, _ close: @escaping () -> Void) {
     guard owner.page.windowClose.close == nil, !runtime.isQuitting, isLastOfItsContext(owner)
     else { return close() }
@@ -697,7 +702,7 @@ final class PrivateBrowserHost {
   private func isLastOfItsContext(_ owner: Owner) -> Bool {
     !owners.values.contains {
       $0.contextID == owner.contextID && $0.windowID != owner.windowID
-        && $0.page.windowClose.close == nil
+        && !$0.page.isEnding
     }
   }
 

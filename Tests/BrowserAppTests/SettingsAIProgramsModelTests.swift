@@ -25,11 +25,22 @@
     private func model(apply: SettingsAIProgramsModel.Apply? = nil) -> SettingsAIProgramsModel {
       SettingsAIProgramsModel(
         tool: "/Applications/Shaar.app/Contents/MacOS/shaar",
-        places: AIProgramPlaces(home: home, environment: [:]), apply: apply)
+        places: AIProgramPlaces(home: home, environment: [:], root: home), apply: apply)
     }
 
     @Test func onlyProgramsOnThisMacAreListed() {
       #expect(model().rows.map(\.program) == [.codex, .cursor])
+    }
+
+    @Test func aProgramThatWasNeverStartedCanBeConnected() async throws {
+      try FileManager.default.createDirectory(
+        at: home.appending(path: "Applications/Antigravity.app"), withIntermediateDirectories: true)
+      let model = model()
+      #expect(model.rows.map(\.program) == [.codex, .antigravity, .cursor])
+      #expect(model.rows.allSatisfy { !$0.isConnected })
+      await model.connect(.antigravity)
+      #expect(model.connected == .antigravity)
+      #expect(model.rows.map(\.isConnected) == [false, true, false])
     }
 
     @Test func aProgramIsConnectedAndTakenBack() async {

@@ -270,6 +270,7 @@ def pointer_over_moving_lists(case: Case) -> None:
     start_with(case, COUNT, SELECTED, mixed=True)
     found = bring_loose(case)
     row, other = place(case, found[-1]), place(case, found[0])
+    case.browser.show_pointer()
     case.desktop.move(*row)
     time.sleep(0.5)
     if not pointed(case):

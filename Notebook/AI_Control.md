@@ -48,6 +48,8 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 - Codex keeps commands in a terminal away from the socket with its sandbox (`EPERM`). The tool answers `notAllowed` then and names the tools over MCP. There is no way around the sandbox. An MCP server runs outside of it.
 - Codex repeats the instructions of an MCP server with every tool, and cuts off a list of tools that is too long. So the instructions are a few sentences, and the guide is a tool of its own, `shaar_guide`. A test holds the size of both together.
 - An entry in the settings of another program is written without a space after its name (`"allow":[`). So the objects and lists that Shaar made can be told from empty ones of the user and go away with the entry. A file that was not there before stays as `{}`. The list of allowed tools of Cursor stays when it is empty, because an empty one means something there.
+- Shaar connects no AI program by itself, also not after an update or when one is installed later. The user presses Connect for each.
+- Settings lists a program if its folder for settings, its command or its app is there, so also one that was never started. For Claude Code only its files count, because the skill makes the folder as well.
 - An app does not know the folders that the shell of the user knows, so Connect in Settings first looks in the usual ones. Only if the program is in none of them, it asks the login shell once for its `PATH`, in the background and for at most five seconds (`pathOfShell`). `shaar setup` does not: an interactive shell would take the terminal away from it, and it has the `PATH` of that terminal anyway.
 
 ## Real windows

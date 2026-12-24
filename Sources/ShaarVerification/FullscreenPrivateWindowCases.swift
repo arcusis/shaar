@@ -53,7 +53,7 @@ extension FullscreenTransitionProbe {
     _ tab: UUID, browser: SimulatedFullscreenWindow, of owner: PrivateBrowserHost.Owner
   ) async throws -> [String: Any] {
     var report: [String: Any] = [:]
-    let frame = owner.window.frame
+    let before = FullscreenWindowState(owner.window, browser)
     report["beforeEntry"] = await privatePage(tab)
     report["transitioned"] = await enterFullscreen(tab, browser: browser)
     try await Task.sleep(for: Self.settle)
@@ -76,8 +76,7 @@ extension FullscreenTransitionProbe {
     try await restoreWindows(browser: browser, owner.htmlFullscreen)
     report["pageIsBack"] = view(tab, owner)?.window === owner.window
     report["afterReturn"] = await privatePage(tab)
-    report["browserWindowChanges"] = changes(
-      of: owner.window, browser, since: (entries: 0, frame: frame))
+    report["browserWindowChanges"] = before.changes(to: owner.window, browser)
     return report
   }
 

@@ -1,14 +1,22 @@
-## Summary
+## Problem
 
-Describe the change and user-visible effect.
+What goes wrong or is missing today, and for whom.
 
-## Verification
+## Change
 
-- [ ] `swift build`
-- [ ] Relevant tests
+What is different for the user after this pull request, and how it works.
+
+## Tests
+
+- [ ] New or changed tests cover this
+- [ ] `swift test`, or the tests this change can affect
 - [ ] `swift format lint --strict --recursive Package.swift Sources Tests`
-- [ ] `Notebook/` updated (see [CONTRIBUTING](https://github.com/arcusis/shaar/blob/production/CONTRIBUTING.md#code-and-documentation))
+- [ ] Tried in the app (for changes of the interface: pictures in English and Hebrew)
 
-## Notes
+Not tested:
 
-List the relevant issue, screenshots for UI changes, and any verification limits.
+## Issue
+
+Closes #
+
+<!-- If this changes how something works, update its note in Notebook/. See CONTRIBUTING.md. -->

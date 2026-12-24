@@ -45,7 +45,7 @@ Each shard installs the app into `/Applications`, then `scripts/real_window/run.
 - `baseline` is the last release, from its published disk image.
 - `candidate` is the shipping bundle of a "Source checks" run (`ci-shipping-*` artifact, kept for seven days). `Tests/RealWindowTests/builds.json` names the run; `null` means the newest successful production run. The `select` job chooses the run once, so all jobs test the same app. It has an ad-hoc signature, so signing, notarization and Gatekeeper are not covered.
 
-The workflow runs for a pull request that changes its own files, and by hand. A pull request that changes only scenario files runs only those scenarios; a change to shared code runs all. A manual run chooses the scenarios, the build, the candidate run and the runner (`macos-26` by default, or `xcode-27`):
+The workflow runs for a pull request that changes its own files, and by hand. A pull request that changes only scenario files runs only those scenarios; a change to shared code runs all. What others merged into production in the meantime does not count. A manual run chooses the scenarios, the build, the candidate run and the runner (`macos-26` by default, or `xcode-27`):
 
 ```sh
 gh workflow run real-window.yml -f scenarios=fullscreen,windows -f build=candidate -f candidate_run=<run id> -f runner=macos-26

@@ -4,6 +4,7 @@
 
 import BrowserTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import ArcusisBrowser
@@ -52,6 +53,70 @@ struct SnapshotSaveSchedulerTests {
     }
     #expect(written)
     #expect(changes > 1)
+  }
+
+  /// A busy Mac starts a write some time after it was due. Changes in that time must not put it off again.
+  @Test func changesDoNotPutOffAWriteThatIsDue() async throws {
+    let queue = DispatchQueue(label: "test.snapshot")
+    let scheduler = SnapshotSaveScheduler(
+      deferredDelay: .seconds(60), maximumDelay: .milliseconds(500), queue: queue)
+    let written = Mutex<[String]>([])
+    var completed: [String] = []
+    func change(_ name: String) {
+      scheduler.schedule(
+        { written.withLock { $0.append(name) } }, completion: { _ in completed.append(name) })
+    }
+
+    queue.suspend()
+    change("first")
+    try await Task.sleep(for: .milliseconds(600))
+    for name in ["second", "third", "last"] { change(name) }
+    queue.resume()
+    queue.sync {}
+
+    #expect(written.withLock { $0 } == ["last"])
+    #expect(await eventually { completed == ["last"] })
+  }
+
+  @Test func aDeferredChangeDoesNotPutOffAnOrdinaryWrite() {
+    let queue = DispatchQueue(label: "test.snapshot")
+    let scheduler = SnapshotSaveScheduler(deferredDelay: .seconds(60), queue: queue)
+    let written = Mutex<[String]>([])
+
+    queue.suspend()
+    scheduler.schedule(
+      deferred: false, { written.withLock { $0.append("ordinary") } }, completion: { _ in })
+    scheduler.schedule({ written.withLock { $0.append("deferred") } }, completion: { _ in })
+    queue.resume()
+    queue.sync {}
+
+    #expect(written.withLock { $0 } == ["deferred"])
+  }
+
+  /// The change came too late for the write that runs, so it needs one of its own, but only one, and not at once.
+  @Test func changesDuringAWriteLeadToOneMoreWrite() throws {
+    let queue = DispatchQueue(label: "test.snapshot")
+    let scheduler = SnapshotSaveScheduler(deferredDelay: .seconds(60), queue: queue)
+    let written = Mutex<[String]>([])
+    let started = DispatchSemaphore(value: 0)
+    let end = DispatchSemaphore(value: 0)
+    scheduler.schedule(
+      deferred: false,
+      {
+        started.signal()
+        end.wait()
+        written.withLock { $0.append("first") }
+      }, completion: { _ in })
+    started.wait()
+    for name in ["second", "third"] {
+      scheduler.schedule({ written.withLock { $0.append(name) } }, completion: { _ in })
+    }
+    end.signal()
+    queue.sync {}
+
+    #expect(written.withLock { $0 } == ["first"])
+    try scheduler.flush()
+    #expect(written.withLock { $0 } == ["first", "third"])
   }
 
   @Test func flushNeverRepeatsAWriteThatAlreadyRan() async throws {

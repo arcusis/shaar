@@ -45,11 +45,14 @@ final class HistorySettingsModel {
     isChangingTime = false
   }
 
-  func clear(_ profileID: UUID?, with clearHistory: ((UUID) async throws -> Void)?) async {
+  func clear(
+    _ range: HistoryRange, of profileID: UUID?,
+    with clearHistory: ((UUID, HistoryRange) async throws -> Void)?
+  ) async {
     guard let profileID, let clearHistory else { return }
     isClearing = true
     do {
-      try await clearHistory(profileID)
+      try await clearHistory(profileID, range)
       clearMessage = SettingsL10n.string("History cleared.")
     } catch {
       clearMessage = SettingsL10n.string("Could not clear history. Try again.")

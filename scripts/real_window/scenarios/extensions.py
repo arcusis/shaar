@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""An extension from the Chrome Web Store: consent, popup, private window, global and removal.
+"""An extension from the Chrome Web Store: consent, popup, private window, global, pin and removal.
 
 Dark Reader needs no account and changes every page, so its effect is visible: a white page turns
 dark. The store is a public site; when it cannot be driven, the case is recorded as not tested.
@@ -24,6 +24,7 @@ from scenarios.session import (Steps, close_settings, find, nodes, open_settings
 NAME = "Dark Reader"
 STORE = "https://chromewebstore.google.com/detail/dark-reader/eimadpbcbfnmbkopoojfekhnkhdbieeh"
 CONSENT = "Add extension"
+REFUSALS = ("No thanks", "Don't use Chrome")  # They close the store's advert, which covers its own button.
 PRIVATE_SWITCH = "settings.extensions.privateWindows"
 WHITE = "rgb(255, 255, 255)"
 
@@ -66,14 +67,37 @@ def accept_consent(steps: Steps) -> None:
     press(browser, CONSENT, "AXButton")
 
 
+def refuse_advert(browser: Browser, timeout: float) -> bool:
+    """Closes the store's advert. Returns whether there was one."""
+    def shown() -> dict | None:
+        return next((found for name in REFUSALS if (found := find(browser, name, "AXButton", timeout=0))), None)
+
+    refusal = wait_until(shown, timeout, interval=0.5)
+    if refusal:
+        browser.desktop.click(*center(refusal["frame"]))
+        time.sleep(1)
+    return refusal is not None
+
+
+def press_add(steps: Steps, add: dict) -> dict | None:
+    """Clicks the store's button. A second click only follows when the advert took the first one."""
+    browser = steps.browser
+    browser.desktop.click(*center(add["frame"]))
+    consent = find(browser, CONSENT, "AXButton", timeout=30)
+    if not consent and refuse_advert(browser, 0):
+        browser.desktop.click(*center(add["frame"]))
+        consent = find(browser, CONSENT, "AXButton", timeout=30)
+    return consent
+
+
 def open_store(steps: Steps, shortcut: str = "t", address: str = STORE) -> dict | None:
     """Opens the extension's page in the store. Returns its Add button, when the page shows one."""
     browser = steps.browser
     browser.enter_address(address, shortcut)
     add = find(browser, "Add to Chrome", "AXButton", timeout=40)
-    for refusal in ("No thanks", "Don't use Chrome"):  # The store's advert covers its own button.
-        if find(browser, refusal, "AXButton", timeout=3):
-            press(browser, refusal, "AXButton")
+    for _ in range(4):  # The advert can come late, and a click can miss it while it moves.
+        if not refuse_advert(browser, 8):
+            break
     steps.shoot("store")
     return add
 
@@ -84,8 +108,7 @@ def install(steps: Steps) -> bool:
     if not add:
         steps.not_tested("install", "the store showed no Add button")
         return False
-    browser.desktop.click(*center(add["frame"]))
-    consent = find(browser, CONSENT, "AXButton", timeout=30)
+    consent = press_add(steps, add)
     steps.shoot("consent")
     if not steps.check("a click on the store's button shows the consent sheet", consent, text_of(add)):
         return False
@@ -202,6 +225,43 @@ def make_global(steps: Steps) -> None:
     steps.check("the global extension runs in the other profile", is_dark(state), state)
 
 
+def pinned_icon(browser: Browser, timeout: float = 10) -> dict | None:
+    """The icon of the extension in the toolbar. Tabs in the sidebar can have the same name."""
+    def beside_the_extensions_button() -> dict | None:
+        found = nodes(browser)
+        button = next((node for node in found if text_of(node).startswith("Extensions for ")), None)
+        return button and next(
+            (node for node in found if node.get("role") == "AXButton" and text_of(node).startswith(NAME)
+             and abs(center(node["frame"])[1] - center(button["frame"])[1]) < 10), None)
+    return wait_until(beside_the_extensions_button, timeout, interval=0.3)
+
+
+def pin(steps: Steps) -> None:
+    browser = steps.browser
+    switch_space(steps, "Personal")
+    open_white_page(steps, "pin-page")
+    steps.check("control: the toolbar has no icon before the pin", not pinned_icon(browser, timeout=1))
+    extension_list(steps)
+    press(browser, f"Pin {NAME}", "AXButton")
+    extension_list(steps)
+    icon = pinned_icon(browser)
+    steps.shoot("pinned")
+    if not steps.check("the pinned extension has an icon in the toolbar", icon):
+        return
+    row = [find(browser, "Show site controls for this page", "AXButton"), icon,
+           find(browser, "Extensions for ", "AXButton", prefix=True)]
+    frames = [node and node["frame"] for node in row]
+    steps.check("the icon stands between the site controls and the Extensions button",
+                all(frames) and all(left["x"] + left["width"] <= right["x"]
+                                    for left, right in zip(frames, frames[1:])), frames)
+    steps.check("the app quits", browser.quit())
+    browser.launch()
+    switch_space(steps, "Personal")
+    open_white_page(steps, "pinned-later")
+    steps.shoot("pinned-after-relaunch")
+    steps.check("the icon is there after a relaunch, before the list was opened", pinned_icon(browser))
+
+
 def remove(steps: Steps) -> None:
     browser = steps.browser
     switch_space(steps, "Personal")
@@ -241,7 +301,8 @@ def run(browser: Browser, evidence: Evidence) -> None:
     if not install(steps):
         return
     for case, action in (("extension popup", use_popup), ("extension in a private window", private_use),
-                         ("global extension", make_global), ("extension removal", remove)):
+                         ("global extension", make_global), ("pinned extension", pin),
+                         ("extension removal", remove)):
         steps = Steps(browser, evidence, case)
         try:
             action(steps)

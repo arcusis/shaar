@@ -27,6 +27,7 @@
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
@@ -172,6 +173,9 @@ shaar_error_code PrivateSessionRegistry::Open(
   }
   if (retired_ids_.contains(session_id))
     return SHAAR_CONFLICT;
+  // A new session must not get the profile of one that is about to end.
+  if (!windows_tabs::EndSessionsOfClosedWindows())
+    return SHAAR_NOT_READY;
 
   const bool already_has_otr =
       parent->GetPrimaryOTRProfile(/*create_if_needed=*/false) != nullptr;

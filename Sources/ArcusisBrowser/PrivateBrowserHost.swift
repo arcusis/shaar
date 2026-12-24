@@ -234,13 +234,13 @@ final class PrivateBrowserHost {
     _ request: [String: Any], context: String, window: String, tab: String
   ) {
     downloadQuestion.hide(window: window)
-    guard let owner = owner(context: context, window: window),
-      owner.page.receiveLeaveQuestion(
-        request, tabID: tab,
-        isUpdateRelaunch: runtime.isQuitting && isUpdateRelaunchPending())
-    else {
+    let owner = owner(context: context, window: window)
+    let question = owner?.page.receiveLeaveQuestion(
+      request, tabID: tab, isUpdateRelaunch: runtime.isQuitting && isUpdateRelaunchPending())
+    guard let owner, question == .isShown else {
       if let id = request["id"] as? String {
-        runtime.resolveJavaScriptDialogRequestID(id, accepted: false, input: nil)
+        let leaves = question != .stays && JavaScriptDialogRequest.answerWhenUnseen(request)
+        runtime.resolveJavaScriptDialogRequestID(id, accepted: leaves, input: nil)
       }
       return
     }

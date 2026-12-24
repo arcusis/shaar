@@ -145,7 +145,9 @@ struct PrivateLeaveQuestionTests {
     #expect(fixture.front == behind)
   }
 
-  @Test func aQuestionWithoutItsWindowOrPageKeepsThePage() async throws {
+  /// Nobody could close a page that stays unseen, and Shaar could not quit. An ordinary window
+  /// answers the same.
+  @Test func aQuestionWithoutItsWindowOrPageLetsThePageLeave() async throws {
     let fixture = try Fixture(pages: 1)
     let ask = try #require(fixture.runtime.onPrivateLeaveQuestion)
     let page = fixture.front.uuidString
@@ -154,7 +156,7 @@ struct PrivateLeaveQuestionTests {
     ask(fixture.owner.contextID, fixture.owner.windowID, UUID().uuidString, request)
     fixture.host.detach()
     ask(fixture.owner.contextID, fixture.owner.windowID, page, request)
-    #expect(fixture.runtime.replies == [false, false, false])
+    #expect(fixture.runtime.replies == [true, true, true])
     #expect(fixture.question == nil)
   }
 

@@ -1382,7 +1382,7 @@ final class BrowserStore {
     -> Bool
   {
     guard
-      NavigationInput.isWebURL(tab.url) || NavigationInput.isWebBlobURL(tab.url)
+      NavigationInput.isWebURL(tab.url) || NavigationInput.isTemporaryPageURL(tab.url)
         || tab.url.absoluteString == "about:blank"
     else { return false }
     let previousSpaceID = session.selectedSpaceID

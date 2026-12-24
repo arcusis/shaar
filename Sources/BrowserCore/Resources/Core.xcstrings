@@ -567,6 +567,16 @@
         }
       }
     },
+    "Untitled Space": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מרחב ללא שם"
+          }
+        }
+      }
+    },
     "Untitled folder": {
       "localizations": {
         "he": {

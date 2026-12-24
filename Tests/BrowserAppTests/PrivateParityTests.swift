@@ -64,16 +64,6 @@ struct PrivateParityTests {
     #expect(store.sidebarNotice == "Tabs cannot move to or from a private window.")
   }
 
-  @Test func splitMemberFavoriteActionRejectsNonWebPages() throws {
-    let store = try makeStore()
-    let blank = try #require(store.session.selectedSpace.selectedTabID)
-    store.perform(.open(URL(string: "https://example.com/private")!))
-    let web = try #require(store.session.selectedSpace.selectedTabID)
-    store.splitTabs(blank, web)
-    #expect(!store.canAddTabToFavorites(blank, in: store.session.selectedSpaceID))
-    #expect(store.canAddTabToFavorites(web, in: store.session.selectedSpaceID))
-  }
-
   @Test func privateCommandSurfaceIncludesBrowserTabCommands() {
     for command in [
       BrowserMenuCommand.newTab, .search, .closeTab, .reopenClosed, .createFolder,
@@ -88,13 +78,6 @@ struct PrivateParityTests {
     #expect(ShortcutCatalog.shortcut(for: .createFolder)?.key == "n")
     #expect(!PrivateBrowserHost.supportsPrivateCommand(.history))
     #expect(!PrivateBrowserHost.supportsPrivateCommand(.downloads))
-  }
-
-  @Test func privateFavoriteMenuRequiresWebPage() throws {
-    let store = try makeStore()
-    #expect(!PrivateBrowserHost.windowCanPerform(.addFavorite, store: store))
-    store.perform(.open(URL(string: "https://example.com/private")!))
-    #expect(PrivateBrowserHost.windowCanPerform(.addFavorite, store: store))
   }
 
   @Test func closeTabMenuIsDisabledWhileCommandBarOwnsSelectedPage() throws {
@@ -179,7 +162,6 @@ struct PrivateParityTests {
     let store = try makeStore()
     store.faviconCache = FaviconCache(directory: root)
     store.perform(.open(URL(string: "https://example.com/private")!))
-    #expect(store.addCurrentPageAsFavorite())
     let tab = try #require(store.session.selectedPage?.tab.id)
     store.rememberFavicon(NSImage(size: NSSize(width: 16, height: 16)), forTab: tab)
     #expect(!FileManager.default.fileExists(atPath: root.path))
@@ -203,10 +185,6 @@ struct PrivateParityTests {
     engine.seedFavicon(FaviconFixture.icon(.blue), for: tab.id)
     let shown = try #require(store.favicon(for: tab, profileID: profileID))
     #expect(FaviconFixture.matches(shown, .blue))
-    #expect(store.addCurrentPageAsFavorite())
-    let favorite = try #require(store.session.favorites.first)
-    let favoriteIcon = try #require(store.favicon(for: favorite))
-    #expect(FaviconFixture.matches(favoriteIcon, .blue))
     #expect(!FileManager.default.fileExists(atPath: root.path))
   }
 

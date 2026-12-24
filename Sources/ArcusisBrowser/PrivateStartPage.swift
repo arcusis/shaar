@@ -6,6 +6,9 @@ import BrowserCore
 import SwiftUI
 
 struct PrivateProtectionStatus {
+  /// Whether websites may save until the last private window of the profile closes.
+  let keepsSiteData: Bool
+  /// Nothing is saved, or, where websites may save, cookies of other companies are blocked.
   let cookiesAndStorage: Bool
   let trackers: Bool
   let httpsOnly: Bool
@@ -15,9 +18,12 @@ struct PrivateProtectionStatus {
 
   init(_ status: [AnyHashable: Any]) {
     let privateProfile = status["offTheRecord"] as? Bool == true && status["error"] == nil
+    let cookies = status["globalCookies"] as? String
+    keepsSiteData = privateProfile && cookies == "allow"
     cookiesAndStorage =
       privateProfile
-      && status["globalCookies"] as? String == "block"
+      && (cookies == "block"
+        || cookies == "allow" && status["thirdPartyCookiesBlocked"] as? Bool == true)
     trackers =
       privateProfile
       && status["trackerProtectionEnabled"] as? Bool == true
@@ -61,7 +67,9 @@ struct PrivateStartPage: View {
             .font(.system(size: 30, weight: .semibold, design: .rounded))
             .accessibilityAddTraits(Self.titleAccessibilityTraits)
           ShellL10n.text(
-            "Your browsing history stays out of this Mac’s saved history. Private windows for the same profile share temporary site data until the last one closes."
+            status?.keepsSiteData == true
+              ? "Your browsing history stays out of this Mac’s saved history. Websites can save cookies and data while you browse here. They are erased when you close the last private window of this profile."
+              : "Your browsing history stays out of this Mac’s saved history. Private windows for the same profile share temporary site data until the last one closes."
           )
           .foregroundStyle(.secondary)
         }
@@ -85,7 +93,10 @@ struct PrivateStartPage: View {
           ShellL10n.text("Private protections").font(.headline)
             .accessibilityAddTraits(.isHeader)
           protection(
-            "Cookies and site storage blocked by default", active: status?.cookiesAndStorage)
+            status?.keepsSiteData == true
+              ? "Cookies of other companies blocked"
+              : "Cookies and site storage blocked by default",
+            active: status?.cookiesAndStorage)
           protection("Trackers blocked", active: status?.trackers)
           protection("HTTPS-only browsing", active: status?.httpsOnly)
           protection("Referrers trimmed", active: status?.referrers)

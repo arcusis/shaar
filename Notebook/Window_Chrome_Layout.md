@@ -6,4 +6,6 @@ A normal window has one chrome row: the page toolbar (sidebar toggle, back/forwa
 
 Measured in a titled offscreen window at 1200x780: the web content frame starts 40 points from the window top instead of 75, a gain of 35 points (the full toolbar row and its divider). `TitlebarChromeCaptureTests` renders sidebar shown/hidden, private and split windows, checks that measurement, and checks hit testing against the real traffic lights. It runs without the engine, so the split capture shows the layout controls but not the per-pane toolbars.
 
+The address field and the pinned extensions share the room that the other controls leave. Pinned icons that do not fit are left out from the end; the Extensions button always stays and its list has every extension. A fixed size around the row of icons only hides the fault: the icons then cover their neighbours. `ExtensionToolbarLayoutTests` measures 3 to 60 pinned extensions in wide, narrow and Split View toolbars, in both directions. The row of icons also has to hold its `ExtensionManagerModel`, because the shared models are kept weakly and an answer of the engine is lost without an owner.
+
 Related: [[Browser_Architecture]], [[Hebrew_Localization]].

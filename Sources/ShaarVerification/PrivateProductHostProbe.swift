@@ -597,7 +597,8 @@ final class PrivateProductHostProbe {
     func textFields(in view: NSView) -> [NSTextField] {
       (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap { textFields(in: $0) }
     }
-    guard let field = textFields(in: hosting).first,
+    // The label of the menu of the Space is a text field too, and comes first.
+    guard let field = textFields(in: hosting).first(where: \.isEditable),
       window.makeFirstResponder(field),
       let editor = window.fieldEditor(true, for: field) as? NSTextView
     else { return nil }

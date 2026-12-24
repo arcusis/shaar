@@ -81,6 +81,7 @@ def without_data(found: dict) -> bool:
 
 class JumpingDeparture(TimedDeparture):
     """Leaves as soon as the page says that the clip jumps."""
+    moment = NO_DATA
 
     def wait_for_the_moment(self, number: int) -> None:
         """Skips jumps that start while the last click still counts: the page must be able to show the browser's."""
@@ -93,19 +94,19 @@ class JumpingDeparture(TimedDeparture):
 
     def check_moment(self, label: str, reports: list[dict]) -> None:
         found = gap(reports)
-        self.left_in_time(f"{NO_DATA} ({label})", without_data(found), found)
+        self.left_in_time(label, without_data(found), found)
 
 
 class QuietDeparture(TimedDeparture):
     """The same departure long before the clip starts again."""
+    moment = QUIET
 
     def wait_for_the_moment(self, number: int) -> None:
         self.wait_until_before_the_end(SECONDS_LEFT)
 
     def check_moment(self, label: str, reports: list[dict]) -> None:
         jumps, floats = first_time(reports, "seeking"), first_time(reports, FLOATS)
-        self.left_in_time(f"{QUIET} ({label})", jumps is None or jumps > 2000,
-                          {"clip jumps": jumps, "video floats": floats})
+        self.left_in_time(label, jumps is None or jumps > 2000, {"clip jumps": jumps, "video floats": floats})
 
 
 def jumps_while_the_user_stays(case: Case) -> None:

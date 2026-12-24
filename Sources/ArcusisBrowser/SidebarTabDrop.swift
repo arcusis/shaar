@@ -116,7 +116,9 @@ struct SidebarTabDrop: ViewModifier {
         let folder = store.createFolderFromDrop(
           item, onto: tab.id, name: ShellL10n.string("Untitled"))
       else { return false }
-      drafts.begin(SidebarNameDraft(folder: .edit(spaceID: space.id, folderID: folder)))
+      drafts.begin(
+        SidebarNameDraft(
+          folder: .edit(spaceID: space.id, folderID: folder), section: store.newFolderSection))
       return true
     }
     if let split = space.splits.first(where: { $0.tabIDs.contains(tab.id) }),
@@ -151,7 +153,9 @@ struct SidebarTabDrop: ViewModifier {
       if targets.tabIntent != intent { targets.tabIntent = intent }
       if !intent.combinesTabs {
         targets.cancelHover()
-      } else if tab.isPinned, !joinsSplit, let drag = store.tabDrag, drag.tabID != tab.id {
+      } else if store.makesFolder(from: tab), !joinsSplit, let drag = store.tabDrag,
+        drag.tabID != tab.id
+      {
         targets.scheduleFolder(over: tab.id)
       }
     case .exiting, .ended(.cancel), .ended(.forbidden):

@@ -332,7 +332,8 @@ private func bookmarkPayload(children: [[String: Any]]) -> [String: Any] {
     .write(
       to: firefox, atomically: true, encoding: .utf8)
   let firefoxItems = try BrowserImport.read(firefox)
-  #expect(firefoxItems.map(\.address) == ["https://home.example.com"])
+  #expect(firefoxItems.map(\.kind) == [.folder, .bookmark])
+  #expect(firefoxItems.last?.address == "https://home.example.com")
 
   let rootID = UUID()
   let operations = BrowserImport.operations(
@@ -466,10 +467,9 @@ private func bookmarkPayload(children: [[String: Any]]) -> [String: Any] {
     #"<DL><p><DT><H3>Work</H3><DL><p><DT><H3>Research</H3><DL><p><DT><A href='https://example.com/?a=1&amp;b=2' title='ignored'>A &amp; B</A></DL><p></DL><p><DT><A HREF="javascript:bad()">bad</A></DL>"#
     .write(to: html, atomically: true, encoding: .utf8)
   let htmlItems = try BrowserImport.read(html)
-  #expect(htmlItems.count == 1)
-  #expect(htmlItems[0].address == "https://example.com/?a=1&b=2")
-  #expect(htmlItems[0].title == "A & B")
-  #expect(htmlItems[0].folder == "Work / Research")
+  #expect(htmlItems.map(\.title) == ["Work", "Research", "A & B"])
+  #expect(htmlItems[2].address == "https://example.com/?a=1&b=2")
+  #expect(htmlItems[2].folder == "Work / Research")
 
   let emptyHTML = directory.appendingPathComponent("Empty.html")
   try "<DL><DT>No bookmarks</DT></DL>".write(
@@ -550,8 +550,8 @@ private func bookmarkPayload(children: [[String: Any]]) -> [String: Any] {
   try #"<DL><DT><H3>   </H3><DL><DT><A HREF="https://html.example">   </A></DL></DL>"#
     .write(to: htmlURL, atomically: true, encoding: .utf8)
   let htmlItems = try BrowserImport.read(htmlURL)
-  #expect(htmlItems.map(\.folderComponents) == [[folderFallback]])
-  #expect(htmlItems.map(\.title) == [bookmarkFallback])
+  #expect(htmlItems.map(\.folderComponents) == [[], [folderFallback]])
+  #expect(htmlItems.map(\.title) == [folderFallback, bookmarkFallback])
   let htmlOperations = BrowserImport.operations(for: htmlItems, otherFolderID: otherFolderID)
   #expect(htmlOperations.map { $0["t"] as? String } == [folderFallback, bookmarkFallback])
 

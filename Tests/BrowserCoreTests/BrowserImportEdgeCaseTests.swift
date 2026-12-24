@@ -57,7 +57,7 @@ struct BrowserImportEdgeCaseTests {
     let file = root.appending(path: "bookmarks.html")
     try Data(html.utf8).write(to: file)
 
-    let items = try BrowserImport.read(file)
+    let items = try BrowserImport.read(file).filter { $0.kind == .bookmark }
     #expect(items.count == 2)
     #expect(items[0].address == "https://single.example/path?a=1&b=2")
     #expect(items[0].title == "Single & Quoted")

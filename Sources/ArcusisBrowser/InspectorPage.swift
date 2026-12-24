@@ -21,6 +21,9 @@ struct InspectorPage: View {
             engine: engine, tabID: tabID, autofocus: autofocus,
             isInWebKit: engine.webKitTabs.page(tabID) != nil
           )
+          #if !SHAAR_APPSTORE
+            .overlay { AgentPointerLayer(tabID: tabID) }
+          #endif
           .overlay {
             if let store = engine.store, store.pageWindowTabID == tabID {
               PageInFullscreenPlaceholder(exit: store.exitHTMLFullscreen)

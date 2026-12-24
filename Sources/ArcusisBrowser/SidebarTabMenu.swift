@@ -39,14 +39,16 @@ struct SidebarTabMenu: View {
     .disabled(!BrowserStore.canCopyURL(tab.url))
     Divider()
     splitMenu(for: tab, in: space)
-    Button(ShellL10n.string("Add to Favorites")) {
-      store.dismissCommand()
-      addToFavorites(tabID: tab.id, spaceID: space.id, profileID: space.profileID)
+    if store.keepsPages {
+      Button(ShellL10n.string("Add to Favorites")) {
+        store.dismissCommand()
+        addToFavorites(tabID: tab.id, spaceID: space.id, profileID: space.profileID)
+      }
+      .disabled(!store.canAddTabToFavorites(tab.id, in: space.id))
+      Divider()
+      Button(ShellL10n.string(tab.isPinned ? "Unpin tab" : "Pin tab")) { store.togglePin(tab.id) }
+        .disabled(NavigationInput.isTemporaryPageURL(tab.url))
     }
-    .disabled(!store.canAddTabToFavorites(tab.id, in: space.id))
-    Divider()
-    Button(ShellL10n.string(tab.isPinned ? "Unpin tab" : "Pin tab")) { store.togglePin(tab.id) }
-      .disabled(NavigationInput.isTemporaryPageURL(tab.url))
     SidebarRenameButton(tab: tab, spaceID: space.id, drafts: drafts)
     Button(ShellL10n.string(tab.keepAlive ? "Stop keeping tab alive" : "Keep tab alive")) {
       store.setKeepAlive(!tab.keepAlive, for: tab.id)
@@ -174,12 +176,14 @@ struct SidebarSplitMemberMenu: View {
     }
     .disabled(!BrowserStore.canCopyURL(tab.url))
     Divider()
-    Button(ShellL10n.string("Add to Favorites")) {
-      store.dismissCommand()
-      _ = store.acceptFavoritesDrop(
-        .tab(sessionID: store.dragSessionID, sourceSpaceID: space.id, tabID: tab.id))
+    if store.keepsPages {
+      Button(ShellL10n.string("Add to Favorites")) {
+        store.dismissCommand()
+        _ = store.acceptFavoritesDrop(
+          .tab(sessionID: store.dragSessionID, sourceSpaceID: space.id, tabID: tab.id))
+      }
+      .disabled(!store.canAddTabToFavorites(tab.id, in: space.id))
     }
-    .disabled(!store.canAddTabToFavorites(tab.id, in: space.id))
     Menu(ShellL10n.string("Move to Folder")) {
       ForEach(space.folders) { folder in
         Button(space.folderLabel(folder.id)) {

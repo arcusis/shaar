@@ -106,7 +106,6 @@ struct FirstRunSetupView: View {
   /// Less than half the 12-point gap, so neighboring swatches never overlap.
   private static let swatchHitMargin: CGFloat = 4
 
-  private static let brandEmerald = Color(red: 0.16, green: 0.72, blue: 0.45)
   private static let brandDeepTop = Color(red: 0.03, green: 0.24, blue: 0.17)
   private static let brandDeepBottom = Color(red: 0.02, green: 0.08, blue: 0.06)
 
@@ -150,7 +149,7 @@ struct FirstRunSetupView: View {
         red: Double(rgb.red) / 255.0, green: Double(rgb.green) / 255.0,
         blue: Double(rgb.blue) / 255.0)
     }
-    return Self.brandEmerald
+    return Color.brandEmerald
   }
 
   var body: some View {
@@ -400,7 +399,7 @@ struct FirstRunSetupView: View {
             systemImage: "checkmark.circle.fill"
           )
           .font(.callout.weight(.medium))
-          .foregroundStyle(Self.brandEmerald)
+          .foregroundStyle(Color.brandEmerald)
         } else {
           Button(SettingsL10n.string("Set as Default Browser")) { setDefault() }
             .buttonStyle(.bordered)

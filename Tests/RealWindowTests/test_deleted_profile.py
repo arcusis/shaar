@@ -49,6 +49,33 @@ class FilesWithTests(unittest.TestCase):
         self.assertEqual(files_with("tern", self.folder / "none", 0), [])
 
 
+class AccountWindowTests(unittest.TestCase):
+    def run_case(self, closes=("account",)):
+        """The checks that fail when one of the two shortcuts closes these windows."""
+        found = evidence.Evidence(Path("unused"))
+        case = mock.Mock(check=lambda name, passed, detail="": found.check("case", name, bool(passed), detail))
+        shown = {"browser"}
+        browser = case.browser
+        browser.window.return_value = {"id": "browser"}
+        browser.large_windows.side_effect = lambda: [{"id": name} for name in shown]
+        browser.keyboard_window.return_value = {"title": "Apple sign-in"}
+        case.desktop.key.side_effect = lambda *_: shown.difference_update(closes)
+        with mock.patch.multiple(
+                scenario, open_tabs=mock.DEFAULT, titles=mock.Mock(return_value=["Lake", "Mill"]),
+                open_settings=lambda *_: shown.add("settings"), close_settings=lambda _: shown.discard("settings"),
+                press_in_settings=lambda *_: shown.add("account"), wait_until=lambda probe, *_: probe()):
+            scenario.account_window(case)
+        return [check.name for check in found.checks if check.status == evidence.FAIL], len(found.checks)
+
+    def test_both_shortcuts_are_checked(self):
+        self.assertEqual(self.run_case(), ([], 6))
+
+    def test_a_window_that_stays_or_takes_the_browser_window_along_is_seen(self):
+        self.assertEqual(self.run_case(closes=())[0], ["Command-W closes the window for the account"])
+        self.assertEqual(self.run_case(closes=("account", "browser"))[0][0],
+                         "Command-W there leaves the browser window and its tabs")
+
+
 class DeletedProfileTests(unittest.TestCase):
     def run_case(self, *, texts=(set(),), files=([COPY, ENGINE], [], []), names=("Personal",), mini=False,
                  open_mini=()):

@@ -86,7 +86,7 @@ class ScenarioListTests(unittest.TestCase):
                                  "own_fullscreen_window", "space_that_closes", "video_space_order", "loop_restart",
                                  "intermittent", "popup_blank_repeats", "webkit_change", "webkit_pages",
                                  "webkit_video", "panel_click_rounds", "many_tabs", "profile_start",
-                                 "drag_rounds", "pane_sizes"])
+                                 "drag_rounds", "pane_sizes", "signed_update", "public_update"])
         prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
         self.assertLess(prompts.index("notifications"), prompts.index("permissions"))
         self.assertEqual(prompts[-1], "screen_sharing")
@@ -139,6 +139,19 @@ class ScenarioListTests(unittest.TestCase):
         self.assertEqual(self.selection("engine-1.2.3-shaar.72"), (available, "true"))
         self.assertEqual(self.selection("engine-1.2.3-shaar.70", "--scenarios", "clear_history"),
                          ({"clear_history"}, "false"))
+
+    def test_only_a_pull_request_is_compared_with_production(self):
+        changed = ["scripts/real_window/scenarios/clear_history.py"]
+        with mock.patch.object(select_runs, "changed_paths", return_value=changed) as changes:
+            for by_hand in ((), ("--pull-request", "false")):
+                self.assertEqual(self.outputs("engine-1.2.3-shaar.72", *by_hand)["full_run"], "true")
+            changes.assert_not_called()
+            names, full_run = self.selection("engine-1.2.3-shaar.72", "--pull-request", "true")
+        self.assertEqual((names, full_run), ({"clear_history"}, "false"))
+        workflow = (select_runs.ROOT / ".github/workflows/real-window.yml").read_text(encoding="utf-8")
+        select = workflow.split("\n  select:\n", 1)[1].split("\n  test:\n", 1)[0]
+        self.assertIn("PULL_REQUEST: ${{ github.event_name == 'pull_request' }}", select)
+        self.assertIn('--pull-request "$PULL_REQUEST"', select)
 
     def test_a_measurement_runs_only_when_it_is_named(self):
         self.assertLessEqual(select_runs.ONLY_BY_NAME, set(runner.available_scenarios()))
@@ -565,6 +578,17 @@ class ScenarioHelperTests(unittest.TestCase):
         self.assertEqual(len(found["microphone"]), 1)
         self.assertEqual(len(found["all"]), 2)
 
+    def test_the_sign_in_before_the_upgrade_clicks_in_the_page(self):
+        """The tab in the sidebar has the name of the button."""
+        for value, stored in ((upgrade_retention.COOKIE_VALUE, True), (None, False)):
+            case = mock.Mock()
+            case.site.wait.return_value = {"data": {"cookie": value}}
+            case.check.side_effect = lambda _name, passed, *_: passed
+            with self.subTest(value=value), mock.patch("time.sleep"):
+                self.assertEqual(upgrade_retention.sign_in_to_old_version(case), stored)
+            self.assertEqual([call.args[1] for call in case.browser.click_page.call_args_list],
+                             ["username", "password", "submit"])
+
     def test_upgrade_retention_login_handler_redirects_without_error(self):
         class NoRedirect(HTTPRedirectHandler):
             def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -674,17 +698,17 @@ class ScenarioHelperTests(unittest.TestCase):
     def test_a_lost_screen_is_excused_only_for_an_ad_hoc_app(self):
         names = (upgrade_retention.SCREEN_LISTED, upgrade_retention.SCREEN_NOT_ASKED, upgrade_retention.SCREEN_LIVE)
         release = "Developer ID Application: Arcusis LTD (F9Z784RA6D)"
-        self.assertEqual(self.after_the_upgrade(None, v034=release, candidate="adhoc"),
+        self.assertEqual(self.after_the_upgrade(None, old=release, candidate="adhoc"),
                          dict.fromkeys(names, "not tested"))
         # Also when it could share: then the list of what is not tested would not hold for every run.
-        self.assertEqual(self.after_the_upgrade((None, {"state": "live"}), v034=release, candidate="adhoc"),
+        self.assertEqual(self.after_the_upgrade((None, {"state": "live"}), old=release, candidate="adhoc"),
                          dict.fromkeys(names, "not tested"))
         self.assertEqual((self.tried_to_share, self.only_opened), (False, ("Cancel",)))
-        self.assertEqual(self.after_the_upgrade((None, {"state": "live"}), v034=release, candidate=release),
+        self.assertEqual(self.after_the_upgrade((None, {"state": "live"}), old=release, candidate=release),
                          dict.fromkeys(names, "pass"))
         for candidate in (release, "Developer ID Application: Someone else", "unknown"):
             with self.subTest(candidate=candidate):
-                self.assertEqual(self.after_the_upgrade(None, v034=release, candidate=candidate),
+                self.assertEqual(self.after_the_upgrade(None, old=release, candidate=candidate),
                                  {upgrade_retention.SCREEN_LISTED: "fail"})
 
     def video_site(self, message):

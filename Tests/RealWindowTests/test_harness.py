@@ -203,6 +203,14 @@ class SiteTests(unittest.TestCase):
             self.assertEqual(response.headers["Content-Disposition"], 'attachment; filename="harbour notes.txt"')
             self.assertEqual(response.read(), site_server.named_download("tide"))
 
+    def test_an_unfinished_download_sends_only_its_first_half(self):
+        half = len(site_server.DOWNLOAD)
+        with urlopen(self.site.origin + "/unfinished-download", timeout=2) as response:
+            self.assertEqual(int(response.headers["Content-Length"]), 2 * half)
+            self.assertEqual(response.read(half), site_server.DOWNLOAD)
+            with self.assertRaises(TimeoutError):
+                response.read(1)
+
     def test_every_page_reports(self):
         pages = sorted((ROOT / "Tests/RealWindowTests/pages").glob("*.html"))
         self.assertTrue(pages)
@@ -263,9 +271,63 @@ class SelectionTests(unittest.TestCase):
         paths = [self.SCENARIOS + "downloads.py", "Tests/RealWindowTests/pages/a.html", "Notebook/A.md"]
         self.assertEqual(select_runs.scenarios_for(paths, {"downloads", "launch"}), ["downloads"])
 
+    def test_a_unit_test_beside_a_scenario_adds_no_run(self):
+        paths = [self.SCENARIOS + "downloads.py", "Tests/RealWindowTests/test_downloads.py"]
+        self.assertEqual(select_runs.scenarios_for(paths, {"downloads", "launch"}), ["downloads"])
+        for shared in ("fake_desktop.py", "builds.json"):
+            with self.subTest(shared):
+                self.assertEqual(select_runs.scenarios_for([*paths, f"Tests/RealWindowTests/{shared}"], {"downloads"}), [])
+
+    def test_unit_tests_alone_do_not_start_the_workflow(self):
+        """No chosen scenario means all of them, so the run must not begin."""
+        workflow = (ROOT / ".github/workflows/real-window.yml").read_text(encoding="utf-8")
+        filters = workflow.split("    paths:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
+        self.assertTrue(filters.rstrip().endswith("- '!Tests/RealWindowTests/test_*.py'"))
+
     def test_a_change_to_shared_code_runs_everything(self):
         paths = [self.SCENARIOS + "downloads.py", "scripts/real_window/browser.py"]
         self.assertEqual(select_runs.scenarios_for(paths, {"downloads", "launch"}), [])
+
+    def repository(self):
+        """A pull request that changes one scenario, merged after production got a change of shared code."""
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        person = {f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER")
+                  for key, value in (("NAME", "Test"), ("EMAIL", "test@example.com"))}
+        environment = {"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"} | person
+
+        def git(*arguments):
+            subprocess.run(["git", *arguments], cwd=folder, env=environment, check=True, capture_output=True)
+
+        def commit(path):
+            file = folder / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(path, encoding="utf-8")
+            git("add", ".")
+            git("commit", "-m", path)
+
+        git("init", "-b", "production")
+        commit("README.md")
+        git("switch", "-c", "pull-request")
+        commit(self.SCENARIOS + "downloads.py")
+        git("switch", "production")
+        commit("scripts/real_window/browser.py")
+        return folder, git
+
+    def test_only_the_changes_of_the_pull_request_count(self):
+        folder, git = self.repository()
+        git("merge", "--no-ff", "pull-request")
+        with patch.object(select_runs, "ROOT", folder):
+            self.assertEqual(select_runs.changed_paths(), [self.SCENARIOS + "downloads.py"])
+
+    def test_everything_runs_when_the_changes_cannot_be_told(self):
+        folder, git = self.repository()
+        with patch.object(select_runs, "ROOT", folder), contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(select_runs.changed_paths(), [])
+            git("merge", "--no-ff", "pull-request")
+            (folder / ".git/shallow").write_bytes(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=folder))
+            self.assertEqual(select_runs.changed_paths(), [])
+        self.assertEqual(output.getvalue().count("::warning::"), 2)
+        self.assertEqual(select_runs.scenarios_for([], {"downloads", "launch"}), [])
 
     def test_an_unknown_scenario_is_an_error(self):
         self.assertEqual(runner.selected_scenarios("", ["a", "b"]), ["a", "b"])
@@ -478,7 +540,8 @@ class FirstRunTests(unittest.TestCase):
 class UpdateCheckTests(unittest.TestCase):
     def test_only_the_scenarios_about_updates_look_for_one(self):
         self.assertLessEqual(set(runner.LOOK_FOR_UPDATES), set(runner.available_scenarios()))
-        for scenario, expected in (("update", True), ("upgrade_retention", False), ("downloads", False)):
+        for scenario, expected in (("update", True), ("public_update", True), ("signed_update", True),
+                                   ("upgrade_retention", False), ("downloads", False)):
             app, seen = mock.MagicMock(setup_clicks=[]), []
             app.desktop = mock.MagicMock(unsafe=True)
             app.running.return_value = 0
@@ -1014,6 +1077,14 @@ TeamIdentifier=not set
         output = "Load command 9\n     cmd LC_UUID\n cmdsize 24\n    uuid 4C4C4400-5555-3144-A1DE-2E0DEEDF8A3B\n"
         self.assertEqual(toolchain.parse_uuid(output), "4C4C4400-5555-3144-A1DE-2E0DEEDF8A3B")
         self.assertEqual(toolchain.parse_uuid("Load command 9\n"), "unknown")
+
+    @unittest.skipUnless(shutil.which("otool"), "needs the tools of macOS")
+    def test_brackets_in_the_name_of_a_program_do_not_hide_its_uuid(self):
+        with tempfile.TemporaryDirectory() as folder:
+            helper = Path(folder) / "Helper (GPU)"
+            shutil.copyfile("/usr/bin/true", helper)
+            self.assertRegex(toolchain.binary_uuid(helper), "^[0-9A-F-]{36}$")
+            self.assertEqual(toolchain.binary_uuid(Path(folder) / "missing"), "unknown")
 
     def test_inspect_helper_plists_and_missing_tools_fallback(self):
         with tempfile.TemporaryDirectory() as directory:

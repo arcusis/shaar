@@ -30,6 +30,7 @@ ENGINE_PIN = ROOT / "ThirdParty/ChromiumEngine/pin.json"
 HARNESS = (".github/workflows/real-window.yml", "scripts/real_window/", "Tests/RealWindowTests/")
 SCENARIO = re.compile(r"scripts/real_window/scenarios/(\w+)\.py")
 PAGE = "Tests/RealWindowTests/pages/"
+UNIT_TEST = re.compile(r"Tests/RealWindowTests/test_\w+\.py")  # No window test uses these.
 DEFAULT_RUNNER = "macos-26"
 ALLOWED_RUNNERS = ("macos-26", "xcode-27")
 
@@ -58,7 +59,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("temporary_pages", ("temporary_pages",)),
     ("setup", ("setup_clicks", "install_notice", "start_inherited", "ai_agents")),
     ("calls", ("call_with_sharing",)),
-    ("private_commands", ("private_settings", "private_output")),
+    ("private_commands", ("private_settings", "private_output", "private_sidebar", "private_site_data")),
     ("engine", ("page_menu", "bluetooth_question", "passkey_window", "new_window_links", "local_program")),
     ("page_requests", ("tab_comes_forward", "certificate_choice")),
     ("muted_tabs", ("muted_tabs",)),
@@ -80,20 +81,23 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("profile_start", ("profile_start",)),
     ("drag_rounds", ("drag_rounds",)),
     ("pane_sizes", ("pane_sizes",)),
+    ("signed_update", ("signed_update",)),
+    ("public_update", ("public_update",)),
 )
 
 # These test what a newer engine brings. A run of all scenarios leaves them out until pin.json names that
 # engine. A release run never does.
 NEEDS_ENGINE = {"call_with_sharing": 72, "certificate_choice": 72, "local_program": 72, "muted_tabs": 72,
-                "pane_sizes": 72}
-# These only measure, or need public servers that others run. No run of all scenarios has them, also no release run.
-ONLY_BY_NAME = {"drag_rounds", "panel_click_rounds", "profile_start", "webkit_protected_video",
-                "webkit_public_sites", "webkit_public_music"}
+                "pane_sizes": 72, "private_site_data": 73}
+# These only measure, or need public servers that others run, the files of a draft release, or a new release
+# that is already public. No run of all scenarios has them, also no release run.
+ONLY_BY_NAME = {"drag_rounds", "panel_click_rounds", "profile_start", "public_update", "signed_update",
+                "webkit_protected_video", "webkit_public_sites", "webkit_public_music"}
 
 
 def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:
     """Scenario names to run, or an empty list for all of them."""
-    harness = [path for path in changed if path.startswith(HARNESS)]
+    harness = [path for path in changed if path.startswith(HARNESS) and not UNIT_TEST.fullmatch(path)]
     # A page is only reachable through a scenario, so it needs no run of its own.
     others = [path for path in harness if not SCENARIO.fullmatch(path) and not path.startswith(PAGE)]
     names = sorted({match[1] for path in harness if (match := SCENARIO.fullmatch(path))} & existing)
@@ -142,15 +146,23 @@ def runner_for(requested: str) -> str:
     return label
 
 
-def changed_paths(base: str) -> list[str]:
-    output = subprocess.run(["git", "diff", "--name-only", "-z", f"{base}...HEAD"], cwd=ROOT,
+def changed_paths() -> list[str]:
+    """What the pull request changes, or an empty list, which runs everything, if that cannot be told.
+
+    GitHub checks out the merge of the pull request with production as it is now. The first parent is
+    that production. The base in the event is older, so changes that others merged since would count too.
+    """
+    if subprocess.run(["git", "rev-parse", "--quiet", "--verify", "HEAD^2"], cwd=ROOT, capture_output=True).returncode:
+        print("::warning::All scenarios run, because the checked-out commit is not a merge with its parents")
+        return []
+    output = subprocess.run(["git", "diff", "--name-only", "-z", "HEAD^1", "HEAD"], cwd=ROOT,
                             check=True, capture_output=True, text=True).stdout
     return [path for path in output.split("\0") if path]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", default="")
+    parser.add_argument("--pull-request", default="")
     parser.add_argument("--scenarios", default="")
     parser.add_argument("--build", default="")
     parser.add_argument("--runner", default="")
@@ -163,8 +175,8 @@ def main() -> None:
     existing = {path.stem for path in (ROOT / "scripts/real_window/scenarios").glob("*.py")}
     if options.scenarios:
         selected = [name.strip() for name in options.scenarios.split(",") if name.strip()]
-    elif options.base:
-        selected = scenarios_for(changed_paths(options.base), existing)
+    elif options.pull_request == "true":
+        selected = scenarios_for(changed_paths(), existing)
     else:
         selected = []
     complete = existing - ONLY_BY_NAME

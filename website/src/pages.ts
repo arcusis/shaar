@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { arcPage } from "./arc";
 import {
   appcast,
   appStore,
@@ -19,8 +20,12 @@ import { privacyPage } from "./legal/privacy";
 import { privacyEffective } from "./legal/shared";
 import { termsPage } from "./legal/terms";
 import { websiteTermsPage } from "./legal/website-terms";
+import { commonQuestions, questionList } from "./questions";
 
 const source = `${repository}/blob/production`;
+const checksums = [release.dmg, release.zip]
+  .map(({ url, sha256 }) => `${sha256}  ${url.split("/").at(-1)}`)
+  .join("\n");
 
 export function Pages(license: string, notice: string, thirdPartyNotices: string): SitePage[] {
   const releaseNotesHtml = [
@@ -36,29 +41,32 @@ export function Pages(license: string, notice: string, thirdPartyNotices: string
   return [
     {
       path: "/download/",
-      title: "Download",
+      title: "Download for Mac",
       heading: "Download Shaar",
       description:
-        "Shaar for Apple silicon Macs running macOS 26 or later. Free and open source, in public beta.",
-      body: `<div class="download-panel"><img src="/assets/shaar-icon.png" width="96" height="96" alt="Shaar app icon"><div><h2>Shaar ${release.version}</h2><p>Apple silicon · macOS 26 or later</p><a class="button" href="${release.dmg}">Download .dmg <span aria-hidden="true">↓</span></a></div></div>
+        "Download Shaar for Macs with Apple silicon and macOS 26 or later. Free and open source, in public beta.",
+      body: `<div class="download-panel"><img src="/assets/shaar-icon.png" width="96" height="96" alt="Shaar app icon"><div><h2>Shaar ${release.version}</h2><p>Apple silicon · macOS 26 or later · ${release.dmg.size}</p><a class="button" href="${release.dmg.url}">Download .dmg <span aria-hidden="true">↓</span></a></div></div>
         <aside class="callout"><h2>Public beta</h2><p>${escapeHtml(streamingNotice)}</p><p>Shaar works for daily browsing but still has bugs and missing features. <a href="${repository}/issues">Report problems and ideas</a>.</p></aside>
         <h2>Mac App Store</h2><p class="appstore-soon"><span class="appstore-soon-dot" aria-hidden="true"></span>${appStore.label}</p><p>${escapeHtml(appStore.note)}</p>
         <h2>Install</h2><ol class="install-steps"><li><strong>Open the disk image.</strong> Download the DMG above on an Apple silicon Mac running macOS 26 or later.</li><li><strong>Drag Shaar to Applications.</strong> The published app is Developer ID signed and notarized by Apple.</li><li><strong>Open Shaar from Applications.</strong> Create a profile and a Space, then start browsing.</li></ol>
-        <p>Prefer an archive? <a href="${release.zip}">Download the ZIP</a>. Intel Macs, Windows and Linux are not currently supported.</p>
-        <h2>Updates</h2><p>Release builds use Sparkle for automatic updates. The update feed remains at <a href="${appcast}">${appcast}</a>.</p>
-        <div class="related-links"><a href="/handbook/">Read the Shaar Handbook ↗</a><a href="/changelog/">Read release notes ↗</a><a href="/#spaces">Explore Shaar ${release.version} ↗</a><a href="/verification/">Security & verification ↗</a><a href="/building/">Build from source ↗</a><a href="${repository}/releases">All published releases ↗</a></div>`,
+        <p>Prefer an archive? <a href="${release.zip.url}">Download the ZIP</a> (${release.zip.size}). Intel Macs, Windows and Linux are not currently supported.</p>
+        <h2 id="check-the-file">Check the file</h2><p>To make sure that a download is complete and unchanged, compare its SHA-256 sum. In Terminal, run <code>shasum -a 256</code> with the file.</p><pre tabindex="0"><code>${checksums}</code></pre>
+        <h2>Updates</h2><p>Release builds use Sparkle for automatic updates. The update feed remains at <a href="${appcast}">${appcast}</a>.</p><p>Before you update from Shaar 0.3.3 or earlier, save your work and close every page with unsaved changes. If Shaar stays open after <strong>Install and Relaunch</strong> and its menus are empty, press Option-Command-Escape, select Shaar and choose <strong>Force Quit</strong>. The update then finishes, and Shaar opens again by itself.</p>
+        <h2>Questions</h2>${questionList(commonQuestions)}
+        <div class="related-links"><a href="/handbook/">Read the Shaar Handbook ↗</a><a href="/changelog/">Read release notes ↗</a><a href="/#spaces">Explore Shaar ${release.version} ↗</a><a href="/arc-alternative/">Coming from Arc ↗</a><a href="/verification/">Security & verification ↗</a><a href="/building/">Build from source ↗</a><a href="${repository}/releases">All published releases ↗</a></div>`,
     },
     handbookPage(),
+    arcPage(),
     {
       path: "/changelog/",
-      title: "Changelog",
+      title: "Changelog and release notes",
       heading: "Changelog",
-      description: `Release notes for Shaar ${release.version}.`,
-      body: `<article class="release-notes"><div class="release-heading"><h2>${release.version} <span class="tag">Current release</span></h2></div><p>Public beta for macOS 26 or later on Apple silicon. <a href="/handbook/">Read the Shaar Handbook</a> or <a href="/#spaces">see it on the homepage</a>. Feedback belongs in <a href="${repository}/issues">GitHub Issues</a>.</p>${releaseNotesHtml}</article><p class="source-note">The <a href="/privacy/">Privacy Policy</a> changed on ${privacyEffective}. It now describes <a href="/privacy/#ai-control">what AI programs can read and do in Shaar</a> after you let them in.</p><p class="source-note"><a href="/download/">Download Shaar ${release.version}</a>. <a href="${release.url}">Release ${release.version} notes and assets</a>.</p>`,
+      description: `What is new in Shaar ${release.version}, the free, open-source Mac browser with Spaces and profiles.`,
+      body: `<article class="release-notes"><div class="release-heading"><h2>${release.version} <span class="tag">Current release</span></h2></div><p>Public beta for macOS 26 or later on Apple silicon. <a href="/handbook/">Read the Shaar Handbook</a> or <a href="/#spaces">see it on the homepage</a>. Feedback belongs in <a href="${repository}/issues">GitHub Issues</a>.</p>${releaseNotesHtml}</article><p class="source-note">The <a href="/privacy/">Privacy Policy</a> changed on ${privacyEffective}. It now describes <a href="/privacy/#ai-control">what AI programs can read and do in Shaar</a> after you let them in, and <a href="/privacy/#what-we-do-not-collect">the pages that open in the web engine of macOS</a>.</p><p class="source-note"><a href="/download/">Download Shaar ${release.version}</a>. <a href="${release.url}">Release ${release.version} notes and assets</a>.</p>`,
     },
     {
       path: "/building/",
-      title: "Build from source",
+      title: "Build the browser from source",
       heading: "Build Shaar from source",
       description:
         "Clone the repository, build the app with its Chromium engine, and run the checks.",
@@ -84,7 +92,7 @@ pnpm wrangler dev</code></pre><p>Local development needs no Cloudflare token. Se
     copyrightPage(),
     {
       path: "/verification/",
-      title: "Security & verification",
+      title: "Security and download checks",
       heading: "Security and verification",
       description: "Release checks, security reporting and the limits of our verification.",
       body: `<h2>Report a vulnerability</h2><p>Use <a href="${repository}/security/advisories/new">GitHub Security Advisories</a>. Include the affected version or commit, impact and safe reproduction steps. Do not publish unpatched vulnerabilities or include secrets and unrelated personal information.</p><aside class="callout"><h2>Support window</h2><p>Shaar has no fixed support window or promised security update service. The bundled Chromium engine is pinned; a pin does not provide ongoing security updates. Read the <a href="${source}/SECURITY.md">security policy</a>.</p></aside>

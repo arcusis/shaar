@@ -60,31 +60,8 @@ struct SidebarTabList: View, Equatable {
       groups: pinnedGroups + unpinnedGroups, reduceMotion: sidebarReduceMotion, tracker: tracker
     ) {
       VStack(alignment: .leading, spacing: 4) {
-        HStack {
-          ShellL10n.text("Pinned").font(.system(size: 11, weight: .semibold))
-            .accessibilityAddTraits(BrowserSidebar.pinnedSectionHeadingTraits)
-            .foregroundStyle(.secondary)
-          Spacer()
-          Button {
-            drafts.begin(parentID: nil, in: store.session)
-          } label: {
-            Image(systemName: "folder.badge.plus").frame(width: 26, height: 26)
-          }
-          .help(ShellL10n.string("New Folder"))
-          .accessibilityLabel(ShellL10n.string("New Folder"))
-          .accessibilityIdentifier("sidebar-pinned-new-folder")
-        }
-        SidebarSectionDropTarget(
-          store: store, pinned: true,
-          height: pinnedItems.isEmpty ? 8 : 12,
-          hint: pinnedItems.isEmpty ? ShellL10n.string("Drop to pin in this Space") : nil,
-          targets: targets)
-        if let draft, draft.createsFolder(in: .pinned, parentID: nil) {
-          folderDraftRow(draft, depth: 0)
-        }
-        rowGroups(pinnedGroups) { item in
-          sidebarItemRow(
-            item, tabIndex: tabIndex, folderRowIndex: folderRowIndex)
+        if store.keepsPages {
+          pinnedSection(pinnedGroups, tabIndex: tabIndex, folderRowIndex: folderRowIndex)
         }
         VStack(alignment: .leading, spacing: 4) {
           if !space.tabs.isEmpty || !space.folders.isEmpty {
@@ -137,7 +114,9 @@ struct SidebarTabList: View, Equatable {
         store.clearTodayTabs(in: space.id)
       }
     } message: {
-      ShellL10n.text("Pinned tabs and favorites will be kept.")
+      ShellL10n.text(
+        store.keepsPages
+          ? "Pinned tabs and favorites will be kept." : "This closes all tabs in this Space.")
     }
     .sidebarScrollFade(
       showsFade: !sidebarReduceTransparency, reduceMotion: sidebarReduceMotion
@@ -158,6 +137,21 @@ struct SidebarTabList: View, Equatable {
       if let draft { focusedDraft = draft.route }
     }
     .onDisappear { targets.cancelHover() }
+  }
+
+  @ViewBuilder
+  private func pinnedSection(
+    _ groups: [SidebarRowGroup], tabIndex: SidebarTabIndex, folderRowIndex: SidebarFolderRowIndex
+  ) -> some View {
+    SidebarPinnedHeader(
+      store: store, drafts: drafts, targets: targets, hasItems: !groups.isEmpty)
+    if let draft, draft.createsFolder(in: .pinned, parentID: nil) {
+      folderDraftRow(draft, depth: 0)
+    }
+    rowGroups(groups) { item in
+      sidebarItemRow(
+        item, tabIndex: tabIndex, folderRowIndex: folderRowIndex)
+    }
   }
 
   /// The tab a list shows when the selection changes. A Favorite is not in the list.
@@ -232,8 +226,7 @@ struct SidebarTabList: View, Equatable {
         SidebarTabItem(
           store: store,
           model: SidebarTabItem.Model(
-            tab: tab, depth: depth, in: space, index: tabIndex,
-            selectedPageID: selectedPageID),
+            tab: tab, depth: depth, in: space, index: tabIndex, selectedPageID: selectedPageID),
           targets: targets, drafts: drafts)
       }
     }

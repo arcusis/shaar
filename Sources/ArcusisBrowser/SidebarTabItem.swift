@@ -32,7 +32,7 @@ struct SidebarTabItem: View {
       selectedPageID: UUID?
     ) {
       self.tab = tab
-      indentation = tab.isPinned ? SidebarRowGroup.indentation(depth) : 0
+      indentation = SidebarRowGroup.indentation(depth)
       spaceID = space.id
       profileID = space.profileID
       let members = index.split(ledBy: tab.id).map { ($0.id, $0.tabIDs.compactMap(index.tab)) }

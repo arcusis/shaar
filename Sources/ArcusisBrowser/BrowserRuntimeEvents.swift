@@ -15,6 +15,7 @@ final class BrowserRuntimeEvents {
 
   let runtime: ARCChromiumRuntime
   let router = BrowserRuntimeRouter()
+  private(set) var runningDownloads = RunningDownloads()
   var onWindowClosed: ((String, Bool) -> Void)?
   var onDeviceChooserResolution: ((String, String, String?) -> Void)?
   var onTabClosed: ((String, String) -> Void)?
@@ -330,16 +331,19 @@ final class BrowserRuntimeEvents {
       self?.router.client(for: .savePrompt, id: id, removing: true)?.onSavePromptDismissed?(id)
     }
     runtime.onDownloadChanged = { [weak self] profile, record in
+      self?.runningDownloads.changed(record, profile: profile)
       for client in self?.router.clients(forProfile: profile) ?? [] {
         client.onDownloadChanged?(profile, record)
       }
     }
     runtime.onDownloadRemoved = { [weak self] profile, id in
+      self?.runningDownloads.removed(id, profile: profile)
       for client in self?.router.clients(forProfile: profile) ?? [] {
         client.onDownloadRemoved?(profile, id)
       }
     }
     runtime.onDownloadsRestored = { [weak self] profile, rows in
+      self?.runningDownloads.restored(rows, profile: profile)
       for client in self?.router.clients(forProfile: profile) ?? [] {
         client.onDownloadsRestored?(profile, rows)
       }

@@ -6,6 +6,7 @@ import AppKit
 import BrowserCore
 import ChromiumBridge
 import SwiftUI
+import os
 
 @MainActor
 final class NativeBrowserMenu: NSMenu {
@@ -38,7 +39,7 @@ enum BrowserMenuCommand: String, CaseIterable {
     print, savePage, closeWindow, addFavorite
   case openFile
   case reopenClosed, reopenClosedWindow, restorePreviousSession, recentlyClosed, bookmarkPage,
-    bookmarks, history,
+    bookmarks, exportBookmarks, history,
     clearHistory, downloads, pasteAndGo
   case back, forward, find, findNext, findPrevious, sidebar, nextSpace, previousSpace, reload,
     hardReload, stopLoading, developerTools, chromiumDeveloperTools, zoomIn, zoomOut, actualSize
@@ -126,6 +127,8 @@ final class NativeBrowserHost:
   private var fullscreenEnd: FullscreenEndObserver?
   private let floatingPages = FloatingPageWindows()
   private let locationQuestion = LocationQuestion()
+  /// Nil for a hidden host, which must not open a panel.
+  var bookmarkExport: BookmarkExportCommand?
   private let screens: () -> [NSRect]
   private let runOpenFilePanel: (NSOpenPanel) -> NSApplication.ModalResponse
   private let deferReveal: (@escaping () -> Void) -> Void
@@ -165,8 +168,7 @@ final class NativeBrowserHost:
   private var applicationDelegateInstalled = false
   private weak var installedApplication: NSApplication?
   private weak var previousApplicationDelegate: (any NSApplicationDelegate)?
-  private var reopenHandlerInstalled = false
-  private var fileOpenHandlerInstalled = false
+  private var handledEvents: [AEEventID] = []
   private var started = false
   private var startupFailed = false
   private(set) var restartRequested = false
@@ -179,6 +181,8 @@ final class NativeBrowserHost:
   private var previousHelpMenu: NSMenu?
   private var engineRequestedWindows: Set<String> = []
   private var authoredPopupWindows: Set<String> = []
+  var quitQuestion = QuitQuestion()
+  var terminate: () -> Void = { NSApp.terminate(nil) }
   /// Set only by the production entry point; probes and tests never check for updates.
   #if !SHAAR_APPSTORE
     var updater: AppUpdater?
@@ -217,6 +221,7 @@ final class NativeBrowserHost:
       downloadDirectoryApplier = nil
     }
     self.presentation = presentation
+    bookmarkExport = presentation == .visible ? BookmarkExportCommand() : nil
     self.usesPrimaryWindow = usesPrimaryWindow
     self.keyWindow = keyWindow
     self.screens = screens
@@ -483,11 +488,6 @@ final class NativeBrowserHost:
       preferences: preferences,
       fullscreen: { [weak self] in
         self?.privateFullscreen($0) ?? HTMLFullscreenPresentation()
-      },
-      profileIsDownloading: { [weak self] profileID in
-        self?.contexts.values.contains { context in
-          context.engine.downloads.items(in: profileID).contains { $0.state == .downloading }
-        } ?? false
       },
       showSettings: { [weak self] in
         // No profile: Settings receives nothing from the private window.
@@ -1106,15 +1106,24 @@ final class NativeBrowserHost:
   }
 
   private func quit() {
-    if UserDefaults.standard.bool(forKey: "settingsWarnBeforeQuit") && presentation == .visible {
-      let alert = NSAlert()
-      alert.messageText = ShellL10n.format("Quit %@?", arguments: [.string(ProductIdentity.name)])
-      alert.informativeText = ShellL10n.string("Your windows and tabs will be saved.")
-      alert.addButton(withTitle: ShellL10n.string("Quit"))
-      alert.addButton(withTitle: ShellL10n.string("Cancel"))
-      guard alert.runModal() == .alertFirstButtonReturn else { return }
+    askBeforeQuitting(always: UserDefaults.standard.bool(forKey: "settingsWarnBeforeQuit")) {
+      [events] in events.quit()
     }
-    events.quit()
+  }
+
+  private func askBeforeQuitting(always: Bool, _ quit: @escaping () -> Void) {
+    guard presentation == .visible, !events.runtime.isQuitting else { return quit() }
+    quitQuestion.whenUserAgrees(always: always, count: countDownloads, quit: quit)
+  }
+
+  private func countDownloads(_ answer: @escaping (Int) -> Void) {
+    let engines = contexts.values.map(\.engine) + miniWindows.values.map(\.engine)
+    let profiles = workspace.workspace.catalog.profiles.map(\.id)
+    let ordinary =
+      events.runningDownloads.count(in: profiles)
+      + engines.reduce(0) { $0 + $1.webKitTabs.downloads.runningCount }
+    guard let privateHost else { return answer(ordinary) }
+    privateHost.countDownloads { answer(ordinary + $0) }
   }
 
   func restartForLanguageChange() -> String? {
@@ -1251,6 +1260,7 @@ final class NativeBrowserHost:
     case .recentlyClosed: store.showRecentlyClosed()
     case .bookmarkPage: Self.bookmarkCurrentPage(in: store)
     case .bookmarks: Self.showBookmarks(in: store)
+    case .exportBookmarks: exportBookmarks(in: context)
     case .history: Self.showAllHistory(in: store)
     case .clearHistory: break  // Routed through the settings controller above.
     case .downloads: store.showDownloads()
@@ -1406,7 +1416,9 @@ final class NativeBrowserHost:
 
   func detach() {
     #if !SHAAR_APPSTORE
-      if presentation == .visible { AgentControl.shared.end() }
+      if presentation == .visible {
+        AgentControl.shared.end(updating: updateRelaunchPending, restarting: restartRequested)
+      }
     #endif
     if applicationDelegateInstalled {
       if installedApplication?.delegate === self {
@@ -1416,16 +1428,11 @@ final class NativeBrowserHost:
       previousApplicationDelegate = nil
       applicationDelegateInstalled = false
     }
-    if fileOpenHandlerInstalled {
+    for event in handledEvents {
       NSAppleEventManager.shared().removeEventHandler(
-        forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEOpenDocuments))
-      fileOpenHandlerInstalled = false
+        forEventClass: AEEventClass(kCoreEventClass), andEventID: event)
     }
-    if reopenHandlerInstalled {
-      NSAppleEventManager.shared().removeEventHandler(
-        forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEReopenApplication))
-      reopenHandlerInstalled = false
-    }
+    handledEvents = []
     events.onQuitRequested = nil
     events.onQuitCancelled = nil
     if let shortcutMonitor { NSEvent.removeMonitor(shortcutMonitor) }
@@ -1586,12 +1593,32 @@ final class NativeBrowserHost:
     applicationDelegateInstalled = true
   }
 
+  private func handle(_ event: AEEventID, with action: Selector) {
+    NSAppleEventManager.shared().setEventHandler(
+      self, andSelector: action, forEventClass: AEEventClass(kCoreEventClass), andEventID: event)
+    handledEvents.append(event)
+  }
+
   /// Install after Chromium starts so Dock reopen cannot create an unmanaged blank window.
   func installReopenHandler() {
-    NSAppleEventManager.shared().setEventHandler(
-      self, andSelector: #selector(handleReopen(_:reply:)),
-      forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEReopenApplication))
-    reopenHandlerInstalled = true
+    handle(AEEventID(kAEReopenApplication), with: #selector(handleReopen(_:reply:)))
+  }
+
+  /// Quit in the Dock's menu and in other apps. AppKit's own handler goes to the engine at once, and
+  /// AppKit installs it just before this call, so the engine's earlier `onReady` is too soon.
+  func applicationWillFinishLaunching(_ notification: Notification) {
+    handle(AEEventID(kAEQuitApplication), with: #selector(handleQuit(_:reply:)))
+  }
+
+  @objc func handleQuit(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+    // macOS gives a reason when it logs out, restarts or shuts down, and a question would hold it
+    // up. Before an update the user has agreed already.
+    let isDecided =
+      updateRelaunchPending
+      || event.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) != nil
+    guard isDecided else { return askBeforeQuitting(always: false, terminate) }
+    quitQuestion.withdraw()
+    terminate()
   }
 
   @objc func handleReopen(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
@@ -1902,6 +1929,9 @@ final class NativeBrowserHost:
       available: { [weak self] in self?.launcherCommands(inWindow: id) ?? [] },
       run: { [weak self] name in self?.performLauncherCommand(name, inWindow: id) })
     store.onNewProfile = { [weak self] spaceID in self?.presentNewProfile(assigningSpace: spaceID) }
+    store.onExportBookmarks = { [weak self, weak context] in
+      if let context { self?.exportBookmarks(in: context) }
+    }
     engine.onClosed = { [weak self] quitting in self?.closed(id, quitting: quitting) }
     engine.onNativeWindowLost = { [weak self] in self?.recoverLostWindow(id) }
     engine.onQuitPromptPresented = { [weak self, weak window] in
@@ -2296,6 +2326,20 @@ final class NativeBrowserHost:
     }
   }
 
+  /// Exports the bookmarks of the profile in front. The Bookmarks window stays open behind it.
+  private func exportBookmarks(in context: NativeBrowserContext) {
+    guard let bookmarkExport else { return }
+    let store = context.store
+    let profileID = store.session.selectedSpace.profileID
+    let window = context.window.attachedSheet ?? context.window
+    Task {
+      await bookmarkExport.run(
+        profileName: store.profileName, in: window,
+        mayAsk: { !context.engine.isClosed && window.attachedSheet == nil },
+        read: { try await store.library.currentBookmarks(profileID) })
+    }
+  }
+
   private func report(_ error: Error) {
     let message = Self.localizedFailureNotice(for: error)
     lastError = message
@@ -2477,6 +2521,7 @@ final class NativeBrowserHost:
     let bookmarks = section("Bookmarks")
     add(.bookmarkPage, "Bookmark this page", to: bookmarks)
     add(.bookmarks, "Bookmarks…", to: bookmarks)
+    add(.exportBookmarks, "Export Bookmarks…", to: bookmarks)
     let extensions = section("Extensions")
     add(.extensions, "Manage Extensions…", to: extensions)
     let window = section("Window")
@@ -2680,6 +2725,19 @@ final class NativeBrowserHost:
     try ARCShaarRuntime(frameworkURL: frameworkURL)
   }
 
+  /// Before the first profile opens, so that each one hears the time when it does.
+  private static func keepHistoryAsChosen(
+    runtime: ARCChromiumRuntime, preferences: BrowserPreferencesStore,
+    workspace: BrowserWorkspaceStore
+  ) {
+    Task {
+      await HistoryKeepTime.apply(
+        from: preferences, runtime: runtime, workspace: workspace,
+        everyDay: NotificationCenter.default.notifications(named: .NSCalendarDayChanged)
+          .map { _ in })
+    }
+  }
+
   static func run(frameworkURL: URL) -> LaunchResult {
     BrowserLanguage.applyToCurrentProcess()
     let launchLanguage = BrowserLanguage.currentLaunchLanguage
@@ -2713,10 +2771,8 @@ final class NativeBrowserHost:
       NSAppleEventManager.shared().setEventHandler(
         host, andSelector: #selector(handleURL(_:reply:)),
         forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
-      NSAppleEventManager.shared().setEventHandler(
-        host, andSelector: #selector(handleOpenDocuments(_:reply:)),
-        forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEOpenDocuments))
-      host.fileOpenHandlerInstalled = true
+      host.handle(
+        AEEventID(kAEOpenDocuments), with: #selector(handleOpenDocuments(_:reply:)))
       runtime.onReady = { [weak host] in
         BrowserSettingsAppearance.apply(
           UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
@@ -2726,6 +2782,7 @@ final class NativeBrowserHost:
         #endif
         do {
           host?.installApplicationDelegate()
+          keepHistoryAsChosen(runtime: runtime, preferences: preferences, workspace: workspace)
           try host?.restore()
           host?.installReopenHandler()
         } catch {

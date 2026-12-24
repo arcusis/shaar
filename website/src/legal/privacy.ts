@@ -36,7 +36,7 @@ const editionTable = legalTable(
     ],
     [
       "Where data is stored",
-      "<code>~/Library/Application Support/Arcusis Browser</code>, <code>~/Library/Caches/Arcusis Browser</code>, <code>~/Library/Caches/Shaar</code> and <code>~/Library/Preferences/com.arcusis.browser.plist</code>",
+      "<code>~/Library/Application Support/Arcusis Browser</code>, <code>~/Library/Caches/Arcusis Browser</code>, <code>~/Library/Caches/Shaar</code>, <code>~/Library/Caches/com.arcusis.browser</code>, <code>~/Library/WebKit/com.arcusis.browser</code> and <code>~/Library/Preferences/com.arcusis.browser.plist</code>",
       "The app's sandbox container in <code>~/Library/Containers/</code>",
     ],
     [
@@ -146,7 +146,8 @@ function definitionsAndScope(): string {
 
     <h2 id="what-we-do-not-collect">4. Information we do not collect</h2>
     <p>Shaar contains no analytics, advertising, attribution or telemetry software, and no crash-reporting service operated by Arcusis or by anyone on our behalf. Arcusis does not receive the pages you visit, your searches, your tabs, your bookmarks, your passwords, your downloads, the contents of your forms, your extensions or information about how you use Shaar. Shaar does not assign you an identifier, and you do not need an account to use it.</p>
-    <p>Shaar's browser engine is built from Chromium using the changes published by the ungoogled-chromium project, which remove or disable Google services. As a result, Shaar does not use Chrome Sync, Google sign-in to the browser, Google Safe Browsing, Google's translation service, Chromium usage statistics or crash uploads, or Chromium's component updater. Because Google Safe Browsing is not used, Shaar does not warn you about sites on Google's list of dangerous sites.</p>`;
+    <p>Shaar's browser engine is built from Chromium using the changes published by the ungoogled-chromium project, which remove or disable Google services. As a result, Shaar does not use Chrome Sync, Google sign-in to the browser, Google Safe Browsing, Google's translation service, Chromium usage statistics or crash uploads, or Chromium's component updater. Because Google Safe Browsing is not used, Shaar does not warn you about sites on Google's list of dangerous sites.</p>
+    <p>From version 0.3.5, Shaar opens some websites with protected video, and the websites that you choose for it, in WebKit, the web engine that Apple provides with macOS. The changes of the ungoogled-chromium project do not apply to these pages. WebKit has its own warnings about fraudulent websites, which are on. The cookies and site data of these pages are stored on your Mac, separately for each profile. Shaar removes them when you clear the site data of the profile or delete it. You can turn this off for streaming services in Shaar's settings, under Privacy &amp; Security.</p>`;
 }
 
 function onYourMac(): string {
@@ -199,7 +200,7 @@ function transmissions(): string {
     <p>Shaar makes the address and title of the page in the active window available to Apple's Handoff, except in private windows, so that you can continue browsing on another Apple device signed in to the same Apple Account. Handoff is operated by Apple under <a href="${applePrivacy}">Apple's Privacy Policy</a>. You can turn it off in macOS System Settings, under General, AirDrop &amp; Handoff.</p>
 
     <h3 id="permissions">6.8 Website permissions and devices</h3>
-    <p>A website may ask to use your camera, microphone, location, notifications or other capabilities, or to connect to a USB, serial, HID or Bluetooth device. Shaar asks you before it grants a request, and macOS may ask as well. If you grant access, the data from the camera, microphone, location service or device goes to that website, not to Arcusis. You can review and revoke permissions in Shaar's site controls at any time. In the Mac App Store Edition, the app sandbox does not allow access to USB devices.</p>
+    <p>A website may ask to use your camera, microphone, location, notifications or other capabilities, or to connect to a USB, serial, HID or Bluetooth device, to an app on your Mac or to a device on your local network. Shaar asks you before it grants a request, and macOS may ask as well. If you grant access, the data from the camera, microphone, location service or device goes to that website, not to Arcusis. You can review and revoke permissions in Shaar's site controls at any time. In the Mac App Store Edition, the app sandbox does not allow access to USB devices.</p>
 
     <h3 id="developer-tools">6.9 Developer tools</h3>
     <p>The Inspector can retrieve source maps for the page you are inspecting from the same origin as that page. If you copy page details for use with an AI tool, Shaar places them on your clipboard and sends them nowhere. If you enable the agent bridge, a tool running on your Mac can control one tab: it can read the page, its network responses and screenshots, run scripts in the page with your signed-in session, and reload the page or navigate within the same site. The agent bridge accepts connections only from your own Mac (<code>127.0.0.1</code>), is not available in private windows, and ends when you revoke it or after ten minutes.</p>

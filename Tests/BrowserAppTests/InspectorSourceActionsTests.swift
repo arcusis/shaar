@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserTestSupport
 import Foundation
 import Testing
 
@@ -81,8 +82,7 @@ struct InspectorSourceActionsTests {
   private struct Workspace {
     let folder: URL
     let file: URL
-    let defaults: UserDefaults
-    private let suite: String
+    private let settings: TemporaryDefaults
 
     init() throws {
       let base = FileManager.default.temporaryDirectory
@@ -92,15 +92,15 @@ struct InspectorSourceActionsTests {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       file = folder.appending(path: "App.tsx")
       try Data().write(to: file)
-      suite = "InspectorWorkspaceTests-" + UUID().uuidString
-      defaults = UserDefaults(suiteName: suite)!
+      settings = try TemporaryDefaults()
     }
 
     func remove() {
-      defaults.removePersistentDomain(forName: suite)
+      settings.remove()
       try? FileManager.default.removeItem(at: folder.deletingLastPathComponent())
     }
 
+    var defaults: UserDefaults { settings.defaults }
     var location: InspectorSourceLocation { .init(path: file.path, line: 3, column: 1) }
   }
 

@@ -1739,6 +1739,25 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
   overflow-wrap: anywhere;
 }
 
+.breadcrumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+  font-size: var(--small);
+  color: var(--ink-2);
+}
+
+.breadcrumbs li + li::before {
+  content: "/";
+  margin-inline: 0.5rem;
+}
+
+.breadcrumbs a {
+  color: var(--olive);
+}
+
 .document-heading {
   margin-block-end: 2.25rem;
   padding-block-end: 2rem;
@@ -1943,8 +1962,6 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
 }
 
 .handbook-figure img {
-  width: auto;
-  max-height: 36rem;
   height: auto;
   margin-inline: auto;
   border-radius: 0.5rem;

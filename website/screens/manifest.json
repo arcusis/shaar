@@ -18,36 +18,100 @@
   ],
   "images": [
     {
+      "appVersion": "0.3.5",
       "appearance": "light",
-      "bytes": 893970,
-      "description": "Public page viewport only; no Shaar chrome.",
-      "document": {
-        "dark": false,
-        "dpr": 2,
-        "fonts": "loaded",
-        "height": 900,
-        "images": true,
-        "ready": "complete",
-        "text": 1713,
-        "title": "Arcusis - AI Platforms, Enterprise Software & Game Development",
-        "url": "https://arcusis.com/",
-        "width": 1440
-      },
-      "engineVersion": "155.0.8059.84",
-      "file": "page-arcusis.png",
-      "maxChannelRMSE": 0,
-      "optimization": "Pillow lossless PNG optimization",
+      "bytes": 1695394,
+      "captureMethod": "Released app in a visible window of 1440x900 points on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-24",
+      "description": "Work Space with Favorites, a pinned tab and an open folder, showing arcusis.com.",
+      "file": "hero.png",
+      "optimization": "256-color palette, no resizing",
       "pixelSize": {
         "height": 1800,
         "width": 2880
       },
       "scale": 2,
-      "sha256": "2e425e6e235421cc47cb0b38333e6a07824fcb3db1fa14cabb1bfd04bb7efabe",
-      "viewportSize": {
-        "height": 900,
-        "unit": "CSS pixels",
-        "width": 1440
-      }
+      "sha256": "30bf3ecdc88165c81c7106889bb5b49865f8c395e79872bc50d58f5447fca28d"
+    },
+    {
+      "appVersion": "0.3.5",
+      "appearance": "light",
+      "bytes": 116544,
+      "captureMethod": "Released app in a visible window of 1440x900 points on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-24",
+      "description": "Library with the Spaces Work, Research and Launch side by side.",
+      "file": "spaces.png",
+      "optimization": "256-color palette, no resizing",
+      "pixelSize": {
+        "height": 1800,
+        "width": 2880
+      },
+      "scale": 2,
+      "sha256": "e0c57a0e4d4c17f0d3c84d00b3929f621519c8b307be0deba9d972c9b3806fd7"
+    },
+    {
+      "appVersion": "0.3.5",
+      "appearance": "light",
+      "bytes": 1216049,
+      "captureMethod": "Released app in a visible window of 1440x900 points on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-24",
+      "description": "Command-T searching for shaar over arcusis.com.",
+      "file": "command-t.png",
+      "optimization": "256-color palette, no resizing",
+      "pixelSize": {
+        "height": 1800,
+        "width": 2880
+      },
+      "scale": 2,
+      "sha256": "40d17e31a44ee0f937aab02073b375b2c01d324c02ad265f5e6bfa6ad9b8edf5"
+    },
+    {
+      "appVersion": "0.3.5",
+      "appearance": "light",
+      "bytes": 104464,
+      "captureMethod": "Released app in a visible window of 1440x900 points on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-24",
+      "description": "Settings > Profiles with the profiles Work, Home and Studio.",
+      "file": "profiles.png",
+      "optimization": "256-color palette, no resizing",
+      "pixelSize": {
+        "height": 1010,
+        "width": 1800
+      },
+      "scale": 2,
+      "sha256": "04722cd62fc14d9a4869c11d4cec0a021d81f1f80a3e1730a4b775c5b1cec289"
+    },
+    {
+      "appVersion": "0.3.5",
+      "appearance": "light",
+      "bytes": 1657693,
+      "captureMethod": "Released app in a visible window of 1440x900 points on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-24",
+      "description": "Shaar in Hebrew, showing the Hebrew page of arcusis.com.",
+      "file": "hebrew-window.png",
+      "optimization": "256-color palette, no resizing",
+      "pixelSize": {
+        "height": 1800,
+        "width": 2880
+      },
+      "scale": 2,
+      "sha256": "f33dc3c3bb05e8f8c67ff42842d34b51f03532d776cc2db78007c9944a4893a5"
+    },
+    {
+      "appVersion": "0.3.5",
+      "appearance": "light",
+      "bytes": 731409,
+      "captureMethod": "Released app in a visible window of 1440x900 points on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-24",
+      "description": "The page inside hero.png, without the window around it.",
+      "file": "page-arcusis.png",
+      "optimization": "256-color palette, resized to 1600x1085",
+      "pixelSize": {
+        "height": 1085,
+        "width": 1600
+      },
+      "scale": 2,
+      "sha256": "7e5fea191a9fd91fcb5e6af405a486784b54ffa4c8408c48767f5050f54c0ff2"
     },
     {
       "appearance": "light",
@@ -147,102 +211,6 @@
     },
     {
       "appearance": "light",
-      "bytes": 752930,
-      "description": "Green Work Space with the public Arcusis website.",
-      "document": {
-        "dark": false,
-        "dpr": 2,
-        "fonts": "loaded",
-        "height": 877,
-        "images": true,
-        "ready": "complete",
-        "text": 1716,
-        "title": "Arcusis - AI Platforms, Enterprise Software & Game Development",
-        "url": "https://arcusis.com/",
-        "width": 1224
-      },
-      "engineVersion": "155.0.8059.84",
-      "file": "hero.png",
-      "maxChannelRMSE": 0,
-      "optimization": "Pillow lossless PNG optimization",
-      "pixelSize": {
-        "height": 1920,
-        "width": 2880
-      },
-      "scale": 2,
-      "sha256": "4158e15b8ddd68684f1740bcd20dbc08d3a2acb98aa73e014e4ba90dccf79d5c",
-      "windowSize": {
-        "height": 960,
-        "unit": "points",
-        "width": 1440
-      }
-    },
-    {
-      "appearance": "light",
-      "bytes": 462305,
-      "description": "Blue Hasbara Space with hasbara.co.il and the sidebar visible.",
-      "document": {
-        "dark": false,
-        "dpr": 2,
-        "fonts": "loaded",
-        "height": 877,
-        "images": true,
-        "ready": "complete",
-        "text": 4722,
-        "title": "Hasbara - Accurate Information About Israel | Trusted\u2026",
-        "url": "https://hasbara.co.il/",
-        "width": 1224
-      },
-      "engineVersion": "155.0.8059.84",
-      "file": "spaces.png",
-      "maxChannelRMSE": 1.5638,
-      "optimization": "libimagequant 256-color palette, no resizing",
-      "pixelSize": {
-        "height": 1920,
-        "width": 2880
-      },
-      "scale": 2,
-      "sha256": "38c8247b2bd5922f0ccbd0851d9c782e94920541fb0011e967dbb18f5d9ed5e0",
-      "windowSize": {
-        "height": 960,
-        "unit": "points",
-        "width": 1440
-      }
-    },
-    {
-      "appearance": "light",
-      "bytes": 687694,
-      "description": "Nativ searching freight across real public tabs over arcusis.com.",
-      "document": {
-        "dark": false,
-        "dpr": 2,
-        "fonts": "loaded",
-        "height": 877,
-        "images": true,
-        "ready": "complete",
-        "text": 1704,
-        "title": "Arcusis - AI Platforms, Enterprise Software & Game Development",
-        "url": "https://arcusis.com/",
-        "width": 1224
-      },
-      "engineVersion": "155.0.8059.84",
-      "file": "command-t.png",
-      "maxChannelRMSE": 0,
-      "optimization": "Pillow lossless PNG optimization",
-      "pixelSize": {
-        "height": 1920,
-        "width": 2880
-      },
-      "scale": 2,
-      "sha256": "aa6f1b7e96295942476474e6513a733bbf71c43c240006f0133ef8e7d047e15e",
-      "windowSize": {
-        "height": 960,
-        "unit": "points",
-        "width": 1440
-      }
-    },
-    {
-      "appearance": "light",
       "bytes": 873083,
       "description": "Live HTTPS site control center on https://arcusis.com.",
       "document": {
@@ -271,26 +239,6 @@
         "height": 960,
         "unit": "points",
         "width": 1440
-      }
-    },
-    {
-      "appearance": "light",
-      "bytes": 362003,
-      "description": "Settings > Profiles with the disposable Work and Personal profiles.",
-      "engineVersion": "155.0.8059.84",
-      "file": "profiles.png",
-      "maxChannelRMSE": 0,
-      "optimization": "Pillow lossless PNG optimization",
-      "pixelSize": {
-        "height": 1464,
-        "width": 1800
-      },
-      "scale": 2,
-      "sha256": "c0c0530fc12c269ef1f342569fca29b1e887d55a25c2c6437955159b6415c480",
-      "windowSize": {
-        "height": 732,
-        "unit": "points",
-        "width": 900
       }
     },
     {

@@ -591,7 +591,8 @@ final class PrivateBrowserHost {
     guard !runtime.isQuitting, let sourceID = UUID(uuidString: source),
       let firstTabID = UUID(uuidString: tab),
       let session = try? BrowserSession.privateWindow(
-        sourceProfileID: sourceID, firstTabID: firstTabID)
+        sourceProfileID: sourceID, firstTabID: firstTabID,
+        firstTabTitle: ShellL10n.string("New tab"))
     else { return }
     do {
       try runtime.createPrivateWindowID(

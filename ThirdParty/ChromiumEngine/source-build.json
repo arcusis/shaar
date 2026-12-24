@@ -896,6 +896,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0222-shaar-inspector-pauses-no-page.patch",
       "sha256": "0bb60976a1ddb2531965e34b656fef00557f2fceb6ce403424a878e29eb096b7"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0223-shaar-what-an-uncaught-error-said.patch",
+      "sha256": "71bd00f87356dee70ec047cf96ea291f36cff4c2628a46e439fbcebb7e69be7f"
     }
   ],
   "devtoolsFrontend157": {

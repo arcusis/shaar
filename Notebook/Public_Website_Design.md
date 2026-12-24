@@ -14,6 +14,14 @@ An original vector landscape opens the home page: layered green hills, a winding
 
 `/handbook/` (`website/src/handbook.ts`, #3767) is a task-oriented guide with a table of contents, real WebP screenshots under `website/screens`, and a keyboard shortcut table. Its sections cover Spaces and profiles, keyboard shortcuts and the command launcher, extensions and passkeys, Mini windows for CLI and OAuth links, media, meetings, fullscreen and Picture in Picture, privacy, site controls and developer tools, and AI agents. The navigation and footer link to it. It describes only behavior in the released browser; update it with the release, not ahead of it.
 
+## Search and the page for people who come from Arc
+
+`/arc-alternative/` (`website/src/arc.ts`) says what carries over from Arc, what does not, and who should choose another browser. It names Arc because people search for that name, and says that Shaar has no tie with its maker. No other browser is named. The steps for the import were tried with the import code of 0.3.5 and invented data: an Arc profile folder brings bookmarks, folders and visits; Arc's list of links and its `StorableSidebar.json` are refused; the bookmarks file that arc-export writes keeps all folders. Lines that hold for one version are in `versionLimits`, and a test fails when the release changes.
+
+Titles say what a page is in words that people search for. The large line on the home page is not a title and stays. Structured data repeats only what a page shows, so there are no ratings. There is no `llms.txt` and no markup for questions: [Google's guide](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) says that AI answers use the same pages and signals as search.
+
+`website/src/page-dates.json` holds the last change of each page, because a build date in the sitemap would claim changes that did not happen.
+
 ## Release snapshot and limits
 
 `website/src/content.ts` holds the `version` constant and, beside it, the size and SHA-256 sum of the DMG and the ZIP. The download page, both links, the release page link and the changelog derive from them (#3788). A release changes the version, the two sizes and sums (GitHub shows them for each file of the release) and the highlights, and only after the matching GitHub release is public. The Sparkle feed URL does not change.

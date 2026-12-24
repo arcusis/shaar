@@ -19,7 +19,7 @@ test("legal hub and every legal document exist and keep /privacy/", () => {
   for (const path of legalPaths) {
     assert.ok(byPath(path), path);
   }
-  const sitemap = sitemapXML(pages);
+  const sitemap = sitemapXML(pages, () => "2026-12-24");
   for (const path of legalPaths) {
     assert.ok(sitemap.includes(`${path}</loc>`), path);
   }

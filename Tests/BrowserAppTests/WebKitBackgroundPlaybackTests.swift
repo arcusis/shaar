@@ -101,7 +101,9 @@ struct WebKitBackgroundPlaybackTests {
       try await window.run("clip.pause()")
     }
     try await waitUntil("The player goes") { window.card == nil }
-    try await Task.sleep(for: .milliseconds(400))
+    // The first of these answers can still be about the page before.
+    let answered = window.answers.count
+    try await waitUntil("The page answers twice") { window.answers.count >= answered + 2 }
     #expect(window.card == nil)
 
     try await window.press()
@@ -214,6 +216,54 @@ struct WebKitBackgroundPlaybackTests {
   }
 }
 
+/// What a page says too late. Nothing plays here: the test answers for the page.
+@Suite(.serialized) @MainActor
+struct WebKitLatePlaybackAnswerTests {
+  @Test(arguments: [true, false])
+  func anAnswerCountsOnlyForThePageThatWasAsked(_ goesOn: Bool) async throws {
+    let question = HeldQuestion()
+    let playback = WebKitBackgroundPlayback(
+      interval: .milliseconds(10), plays: { _ in await question.ask() })
+    let fixture = try WebKitTabFixture(playback: playback)
+    let page = try await fixture.open()
+    fixture.engine.reconcile()
+    fixture.store.selectPage(fixture.other.id)
+    try await waitUntil("The page is asked") { question.isOpen }
+
+    if goesOn {
+      try await fixture.show("<title>Next</title>", at: "https://player.example/next", in: page)
+    }
+    question.answer(true)
+    try await waitUntil("The page is asked again") { question.isOpen }
+    let card = fixture.store.media.sessions[page.tabID]
+    #expect((card?.isPlaying == true) != goesOn)
+
+    question.answer(true)
+    try await waitUntil("The page is asked once more") { question.isOpen }
+    #expect(fixture.store.media.sessions[page.tabID]?.isPlaying == true)
+    fixture.store.closeTab(page.tabID)
+    question.answer(false)
+    try await waitUntil("Nobody asks any more") { !playback.isWatching }
+  }
+}
+
+/// Keeps the question to the page open until the test answers it.
+@MainActor
+private final class HeldQuestion {
+  private var waiting: CheckedContinuation<Bool, Never>?
+  var isOpen: Bool { waiting != nil }
+
+  func ask() async -> Bool { await withCheckedContinuation { waiting = $0 } }
+
+  func answer(_ plays: Bool) {
+    waiting?.resume(returning: plays)
+    waiting = nil
+  }
+}
+
+@MainActor
+private final class AnswerCount { var count = 0 }
+
 /// Why a page that has played off screen is silent for a while.
 private enum Gap: CaseIterable {
   case stops, nextPage, waitsAfterPlay
@@ -225,6 +275,7 @@ private final class PlayingTab {
   let fixture: WebKitTabFixture
   let page: WebKitPage
   let playback: WebKitBackgroundPlayback
+  let answers = AnswerCount()
 
   var store: BrowserStore { fixture.store }
   var tab: UUID { page.tabID }
@@ -234,7 +285,13 @@ private final class PlayingTab {
   }
 
   init(patience: Duration = .seconds(60), canMute: Bool = true) async throws {
-    playback = WebKitBackgroundPlayback(interval: .milliseconds(100), patience: patience)
+    playback = WebKitBackgroundPlayback(
+      interval: .milliseconds(100), patience: patience,
+      plays: { [answers] view in
+        let plays = await WebKitBackgroundPlayback.plays(view)
+        answers.count += 1
+        return plays
+      })
     fixture = try WebKitTabFixture(playback: playback, canMute: canMute)
     page = try await fixture.open(Self.html)
     fixture.engine.reconcile()

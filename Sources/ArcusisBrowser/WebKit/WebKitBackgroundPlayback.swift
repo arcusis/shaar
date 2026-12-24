@@ -34,13 +34,18 @@ final class WebKitBackgroundPlayback {
   /// Pages that the user paused in the sidebar. WebKit lets nothing play in them until that ends.
   private var suspended: Set<UUID> = []
   private var watching: Task<Void, Never>?
+  private let plays: @MainActor (WKWebView?) async -> Bool
 
   /// Whether any page is still asked. Nothing runs otherwise.
   var isWatching: Bool { watching != nil }
 
-  init(interval: Duration = .seconds(3), patience: Duration = .seconds(60)) {
+  init(
+    interval: Duration = .seconds(3), patience: Duration = .seconds(60),
+    plays: @escaping @MainActor (WKWebView?) async -> Bool = WebKitBackgroundPlayback.plays
+  ) {
     self.interval = interval
     self.patience = patience
+    self.plays = plays
   }
 
   func pagesOnScreenChanged(to onScreen: Set<UUID>) {
@@ -123,9 +128,13 @@ final class WebKitBackgroundPlayback {
     }
     for id in watched.keys {
       let page = tabs?.page(id)
-      let plays = await Self.plays(page?.view)
-      // The page may have been closed, paused or shown while WebKit answered.
-      guard let end = watched[id], tabs?.page(id) === page else { continue }
+      let document = tabs?.engine?.pages[id]?.documentID
+      let plays = await self.plays(page?.view)
+      // The page may have been closed, paused, shown or replaced by the next one while WebKit
+      // answered.
+      guard let end = watched[id], tabs?.page(id) === page,
+        tabs?.engine?.pages[id]?.documentID == document
+      else { continue }
       show(plays ? .playing : .none, for: id)
       if plays {
         watched[id] = .now + patience
@@ -136,7 +145,7 @@ final class WebKitBackgroundPlayback {
     return true
   }
 
-  private static func plays(_ view: WKWebView?) async -> Bool {
+  static func plays(_ view: WKWebView?) async -> Bool {
     let answer = try? await view?.evaluateJavaScript(
       playsScript, in: nil, contentWorld: .defaultClient)
     return answer as? Bool ?? false

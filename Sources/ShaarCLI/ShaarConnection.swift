@@ -49,6 +49,10 @@ struct ShaarConnection: Sendable {
         .switchedOff,
         "AI control is off. The user can turn it on in Shaar, in Settings > AI Agents.")
     }
+    guard !app.isLeftClosed() else {
+      throw AgentError(
+        .notRunning, "The user has quit Shaar. Ask them to open it if you still need it.")
+    }
     guard request.method != .status else {
       throw AgentError(.notRunning, "Shaar does not run. Any other command opens it.")
     }
@@ -71,7 +75,7 @@ struct ShaarConnection: Sendable {
 
   private func open(_ app: ShaarApp) async throws(AgentError) -> AgentSocket {
     for _ in 0..<Self.starts where !Task.isCancelled {
-      guard app.open() else {
+      guard app.comesBack() || app.open() else {
         throw AgentError(
           .notRunning, "Shaar does not run, and it could not be opened. Ask the user to open it.")
       }

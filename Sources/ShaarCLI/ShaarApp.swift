@@ -9,6 +9,10 @@ import ShaarAgentProtocol
 struct ShaarApp: Sendable {
   /// Whether the switch in Settings is on.
   let letsAgentsIn: @Sendable () -> Bool
+  /// Whether the user has just quit the app while an agent worked in it.
+  let isLeftClosed: @Sendable () -> Bool
+  /// Whether the app installs an update and then starts by itself.
+  let comesBack: @Sendable () -> Bool
   /// Asks macOS to open the app in the background. However many ask at once, one copy starts.
   let open: @Sendable () -> Bool
 }
@@ -18,13 +22,14 @@ extension ShaarApp {
   init?(_ app: Bundle) {
     guard let identifier = app.bundleIdentifier else { return nil }
     let place = app.bundlePath
-    letsAgentsIn = {
-      // An MCP server lives for hours, and the user can change the switch meanwhile.
+    let setting: @Sendable (String) -> Any? = { name in
+      // An MCP server lives for hours, and the app changes its settings meanwhile.
       CFPreferencesAppSynchronize(identifier as CFString)
-      let setting = CFPreferencesCopyAppValue(
-        AgentStart.setting as CFString, identifier as CFString)
-      return setting as? Bool ?? false
+      return CFPreferencesCopyAppValue(name as CFString, identifier as CFString)
     }
+    letsAgentsIn = { setting(AgentStart.setting) as? Bool ?? false }
+    isLeftClosed = { AgentStart.isLeftClosed(since: setting(AgentStart.quit) as? Date) }
+    comesBack = { AgentStart.comesBack(since: setting(AgentStart.update) as? Date) }
     open = {
       let process = Process()
       process.executableURL = URL(filePath: "/usr/bin/open")

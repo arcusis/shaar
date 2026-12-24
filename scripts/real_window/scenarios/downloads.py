@@ -238,6 +238,11 @@ def quit_in_hebrew(case: Case) -> None:
     case.check("the button that quits stands at the left of Cancel",
                leave["x"] + leave["width"] <= cancel["x"] and leave["y"] == cancel["y"],
                {"quit": leave, "cancel": cancel})
+    dialog = next(node for node in walk(case.desktop.tree(case.browser.pid)) if node.get("subrole") == "AXDialog")
+    symbol = next(node for node in walk(dialog) if node.get("role") == "AXImage")["frame"]
+    # macOS 26 puts the symbol at the edge where the language begins, macOS 27 in the middle.
+    case.check("the symbol does not stand at the left", center(symbol)[0] >= center(dialog["frame"])[0] - 1,
+               {"symbol": symbol, "question": dialog["frame"]})
     case.browser.click_control(IN_HEBREW["cancel"])
     time.sleep(1.5)
     case.check("after Cancel the app stays", case.browser.running() == case.browser.pid)

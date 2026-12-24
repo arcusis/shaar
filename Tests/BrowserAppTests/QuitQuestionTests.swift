@@ -149,6 +149,29 @@ struct QuitQuestionTests {
     #expect(first.minY == second.minY, "\(places)")
     #expect(isRightToLeft ? first.maxX < second.minX : second.maxX < first.minX, "\(places)")
   }
+
+  /// macOS decides where the symbol stands. In Hebrew it is the same place, seen from the right.
+  @Test func symbolAndTextsAreMirrored() throws {
+    func parts(isRightToLeft: Bool) throws -> (width: CGFloat, symbol: NSRect, texts: [NSTextField])
+    {
+      let alert = NSAlert.question(
+        "Title", "Text", button: "Quit", losesSomething: true, isRightToLeft: isRightToLeft)
+      if !isRightToLeft { alert.layout() }
+      alert.window.layoutIfNeeded()
+      let content = try #require(alert.window.contentView)
+      let symbol = try #require(content.subviews.first { $0 is NSImageView })
+      return (
+        content.bounds.width, symbol.frame, content.subviews.compactMap { $0 as? NSTextField }
+      )
+    }
+    let (english, hebrew) = (try parts(isRightToLeft: false), try parts(isRightToLeft: true))
+    #expect(hebrew.width == english.width)
+    #expect(abs(hebrew.symbol.minX - (english.width - english.symbol.maxX)) < 1)
+    #expect(hebrew.symbol.minY == english.symbol.minY)
+    #expect(hebrew.texts.map(\.stringValue) == ["Title", "Text"])
+    #expect(hebrew.texts.allSatisfy { $0.alignment == .right })
+    #expect(english.texts.allSatisfy { $0.alignment != .right })
+  }
 }
 
 @Suite @MainActor

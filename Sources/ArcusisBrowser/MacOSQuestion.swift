@@ -21,15 +21,25 @@ extension NSAlert {
       goOn.keyEquivalent = ""
     }
     alert.addButton(withTitle: ShellL10n.string("Cancel")).keyEquivalent = "\u{1b}"
-    if isRightToLeft { alert.mirrorButtons() }
+    if isRightToLeft { alert.mirror() }
     return alert
   }
 
-  /// The app itself is left to right in every language, and macOS puts Cancel at the left of it,
-  /// also when it is added first. After its layout an alert keeps what is changed, until the next one.
-  private func mirrorButtons() {
+  /// The app itself is left to right in every language, and so are its alerts. After its layout an
+  /// alert keeps what is changed. macOS 26 puts the symbol at the edge, macOS 27 in the middle.
+  private func mirror() {
     layout()
-    buttons.first?.superview?.userInterfaceLayoutDirection = .rightToLeft
+    guard let content = window.contentView else { return }
+    let parts = content.subviews.map { ($0, content.bounds.width - $0.frame.maxX) }
+    Self.turn(content)
+    content.layoutSubtreeIfNeeded()
+    for (part, x) in parts where part.frame.minX != x { part.frame.origin.x = x }
+  }
+
+  private static func turn(_ view: NSView) {
+    view.userInterfaceLayoutDirection = .rightToLeft
+    (view as? NSTextField)?.alignment = .right
+    view.subviews.forEach(turn)
   }
 
   static func aboutRunningDownloads(

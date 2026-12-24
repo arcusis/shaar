@@ -49,9 +49,9 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "2823bec8b49e22c704144f07df4d716b8ed1b717f07e4151df47bb182d89e9f2",
+    "sha256": "f441061a02b282fd96b91ce1285cee4e4005b4e05e46af8e569955124a5642c6",
     "files": {
-      "chrome/browser/shaar/BUILD.gn": "70a9898d74db9f94af4050afa1d64c209955ab1bb950545a90327799fcc5efec",
+      "chrome/browser/shaar/BUILD.gn": "1c3a5072a08bf28a907db40ce2ee998ef9fe9f475941b4626a2da633120a3263",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.h": "15cd5f6fc6ee7c998f5c04e8e0bb9e6c9d5c276cd7ab810a22b83c6ef849cdb5",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks_lifecycle_adapter.cc": "02f28526c3d8d14b9efc59973dd8269650d079613085f4d910c2901aba020de7",
@@ -145,6 +145,7 @@
       "chrome/browser/shaar/navigation/shaar_navigation_context.h": "2e08bb5166249ecd7ceb38a16a09adbbd10e650f0fe555663928c01c12a38f75",
       "chrome/browser/shaar/navigation/shaar_navigation_lifecycle_adapter.cc": "e8d1b24370175a0fbba2161c17c094a8cbe5a14b0cddd5b58a3620b51886e997",
       "chrome/browser/shaar/navigation/shaar_navigation_unittest.cc": "936a00c4d68915d15e6a07339148ce34e522de242addd598b81e336d805a78a2",
+      "chrome/browser/shaar/notifications/shaar_notification_start_unittest.cc": "5bfae7bfbc6ae0eac93d1d4cb71c813afa6617c3ba57f2601b7338ca322c97f9",
       "chrome/browser/shaar/payments/shaar_payments.h": "490dbd01c0729596e0246b5b321d71270ac69d0ff5a326f28c8780cfe78b4660",
       "chrome/browser/shaar/payments/shaar_payments.mm": "27f45a132ab8586c376c3a3b92eef801babb9e88faf6556f76eea679c970c7ad",
       "chrome/browser/shaar/payments/shaar_payments_unittest.cc": "eaad1f2eb368d74e203ce4865273900506e8b710ccdd52fc0d38ce2d012e4839",
@@ -887,6 +888,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0220-shaar-questions-of-a-document-abi.patch",
       "sha256": "a0a5c445253a3a7c1f87bf8b9d96f532ffbb07711e88fed82f471445e7cca769"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0221-shaar-notification-service-at-first-use.patch",
+      "sha256": "fb93f8df103b2966b190ced610aa7a58f87f2ba0d1b502a12c46c336bd9cdd04"
     }
   ],
   "devtoolsFrontend157": {

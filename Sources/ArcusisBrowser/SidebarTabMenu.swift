@@ -10,6 +10,7 @@ struct SidebarTabMenu: View {
   let store: BrowserStore
   let tabID: UUID
   let spaceID: UUID
+  let drafts: SidebarNameDrafts
   @Environment(\.layoutDirection) private var layoutDirection
 
   var body: some View {
@@ -46,6 +47,7 @@ struct SidebarTabMenu: View {
     Divider()
     Button(ShellL10n.string(tab.isPinned ? "Unpin tab" : "Pin tab")) { store.togglePin(tab.id) }
       .disabled(NavigationInput.isTemporaryPageURL(tab.url))
+    SidebarRenameButton(tab: tab, spaceID: space.id, drafts: drafts)
     Button(ShellL10n.string(tab.keepAlive ? "Stop keeping tab alive" : "Keep tab alive")) {
       store.setKeepAlive(!tab.keepAlive, for: tab.id)
     }
@@ -105,11 +107,11 @@ struct SidebarTabMenu: View {
       Menu(ShellL10n.string("Split View with…")) {
         ForEach(candidateRanges.before, id: \.self) { index in
           let candidate = space.tabs[index]
-          Button(candidate.title) { store.splitTabs(tab.id, candidate.id) }
+          Button(candidate.displayName) { store.splitTabs(tab.id, candidate.id) }
         }
         ForEach(candidateRanges.after, id: \.self) { index in
           let candidate = space.tabs[index]
-          Button(candidate.title) { store.splitTabs(tab.id, candidate.id) }
+          Button(candidate.displayName) { store.splitTabs(tab.id, candidate.id) }
         }
       }
     }
@@ -146,6 +148,7 @@ struct SidebarSplitMemberMenu: View {
   let store: BrowserStore
   let tabID: UUID
   let spaceID: UUID
+  let drafts: SidebarNameDrafts
 
   var body: some View {
     if let space = store.session.spaces.first(where: { $0.id == spaceID }),
@@ -187,6 +190,7 @@ struct SidebarSplitMemberMenu: View {
       if space.folders.isEmpty { ShellL10n.text("Create a folder first") }
     }
     Button(ShellL10n.string("Separate from Split")) { store.unsplitTab(tab.id) }
+    SidebarRenameButton(tab: tab, spaceID: space.id, drafts: drafts)
     Button(ShellL10n.string(tab.keepAlive ? "Stop keeping tab alive" : "Keep tab alive")) {
       store.setKeepAlive(!tab.keepAlive, for: tab.id)
     }
@@ -197,6 +201,21 @@ struct SidebarSplitMemberMenu: View {
       _ = store.closeOtherTabs(keeping: tab.id, in: space.id)
     }
     .disabled(!store.canCloseOtherTabs(keeping: tab.id, in: space.id))
+  }
+}
+
+/// Only pinned tabs get names. One that was unpinned keeps its name, so it can still be changed there.
+private struct SidebarRenameButton: View {
+  let tab: BrowserTab
+  let spaceID: UUID
+  let drafts: SidebarNameDrafts
+
+  var body: some View {
+    if tab.isPinned || tab.givenName != nil {
+      Button(ShellL10n.string("Rename Tab…")) {
+        drafts.begin(SidebarNameDraft(tab: tab, spaceID: spaceID))
+      }
+    }
   }
 }
 

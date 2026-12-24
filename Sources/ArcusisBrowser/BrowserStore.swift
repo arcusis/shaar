@@ -1434,6 +1434,10 @@ final class BrowserStore {
     carryFavicon(icon, toTab: id)
   }
 
+  func renameTab(_ id: UUID, to name: String) {
+    if session.renameTab(id, to: name) { save() }
+  }
+
   func setKeepAlive(_ enabled: Bool, for id: UUID) {
     guard session.setKeepAlive(enabled, for: id) else { return }
     save()

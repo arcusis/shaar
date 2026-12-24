@@ -16,9 +16,9 @@ struct SidebarTabList: View, Equatable {
   /// The page on screen, when this Space is in front.
   let selectedPageID: UUID?
   let arrival: BrowserStore.TabArrival?
-  /// The folder being named in this Space.
-  let draft: SidebarFolderDraft?
-  let drafts: SidebarFolderDrafts
+  /// The folder or tab being named in this Space.
+  let draft: SidebarNameDraft?
+  let drafts: SidebarNameDrafts
   let tracker: SidebarScrollTracker
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -27,7 +27,7 @@ struct SidebarTabList: View, Equatable {
   @State private var targets = SidebarDropTargets()
   @State private var confirmsClearing = false
   @State private var tidyInProgress = false
-  @FocusState private var focusedDraft: SidebarFolderDraft.Place?
+  @FocusState private var focusedDraft: SidebarNameDraft.Route?
 
   nonisolated static func == (old: Self, new: Self) -> Bool {
     old.store === new.store && old.space == new.space && old.isFront == new.isFront
@@ -79,10 +79,8 @@ struct SidebarTabList: View, Equatable {
           height: pinnedItems.isEmpty ? 8 : 12,
           hint: pinnedItems.isEmpty ? ShellL10n.string("Drop to pin in this Space") : nil,
           targets: targets)
-        if let draft, draft.section == .pinned, draft.parentID == nil,
-          draft.editingFolderID == nil
-        {
-          folderDraftRow(depth: 0)
+        if let draft, draft.createsFolder(in: .pinned, parentID: nil) {
+          folderDraftRow(draft, depth: 0)
         }
         rowGroups(pinnedGroups) { item in
           sidebarItemRow(
@@ -110,10 +108,8 @@ struct SidebarTabList: View, Equatable {
           SidebarNewTabButton(store: store, drafts: drafts)
           SidebarSectionDropTarget(
             store: store, pinned: false, targets: targets)
-          if let draft, draft.section == .today, draft.parentID == nil,
-            draft.editingFolderID == nil
-          {
-            folderDraftRow(depth: 0)
+          if let draft, draft.createsFolder(in: .today, parentID: nil) {
+            folderDraftRow(draft, depth: 0)
           }
           rowGroups(unpinnedGroups) { item in
             sidebarItemRow(
@@ -159,7 +155,7 @@ struct SidebarTabList: View, Equatable {
       if isFront { drafts.focus = $focusedDraft }
     }
     .onAppear {
-      if let draft { focusedDraft = draft.place }
+      if let draft { focusedDraft = draft.route }
     }
     .onDisappear { targets.cancelHover() }
   }
@@ -199,8 +195,8 @@ struct SidebarTabList: View, Equatable {
     switch item {
     case .folder(let folder, let depth):
       VStack(alignment: .leading, spacing: folder.isPinned ? SidebarRowGroup.rowSpacing : 0) {
-        if draft?.editingFolderID == folder.id {
-          folderDraftRow(depth: depth)
+        if let draft, draft.editingFolderID == folder.id {
+          folderDraftRow(draft, depth: depth)
         } else {
           SidebarFolderItem(
             store: store, folder: folder, spaceID: space.id,
@@ -212,14 +208,27 @@ struct SidebarTabList: View, Equatable {
           )
           .equatable()
         }
-        if let draft, draft.editingFolderID == nil,
-          draft.parentID == folder.id
+        if let draft,
+          draft.createsFolder(in: folder.isPinned ? .pinned : .today, parentID: folder.id)
         {
-          folderDraftRow(depth: depth + 1)
+          folderDraftRow(draft, depth: depth + 1)
         }
       }
     case .tab(let tab, let depth):
-      if tabIndex.isSplitRowLeader(tab.id) {
+      if !tabIndex.isSplitRowLeader(tab.id) {
+        EmptyView()
+      } else if let draft, let renamed = renamedTab(draft, inRowOf: tab, tabIndex: tabIndex) {
+        nameField(
+          draft, prompt: renamed.title,
+          indentation: tab.isPinned ? SidebarRowGroup.indentation(depth) : 0
+        ) {
+          SidebarTabIcon(
+            favicon: store.favicon(for: renamed, profileID: space.profileID),
+            isPinned: renamed.isPinned
+          )
+          .frame(height: 20)  // Makes the field as high as the row it stands in for.
+        }
+      } else {
         SidebarTabItem(
           store: store,
           model: SidebarTabItem.Model(
@@ -230,30 +239,52 @@ struct SidebarTabList: View, Equatable {
     }
   }
 
-  private func commitFolderDraft() {
-    guard let draft = drafts.current, draft.isValid(in: store.session),
-      commitFolder(draft)
-    else { return }
+  /// The tab being renamed, when it stands in this row. In a Split View it can be any of its tabs,
+  /// and the field takes the whole row.
+  private func renamedTab(
+    _ draft: SidebarNameDraft, inRowOf leader: BrowserTab, tabIndex: SidebarTabIndex
+  ) -> BrowserTab? {
+    guard let id = draft.editingTabID else { return nil }
+    let members = tabIndex.split(ledBy: leader.id)?.tabIDs ?? [leader.id]
+    return members.contains(id) ? tabIndex.tab(for: id) : nil
+  }
+
+  private func commitDraft() {
+    guard let draft = drafts.current, draft.isValid(in: store.session), commit(draft) else {
+      return
+    }
     drafts.end()
   }
 
-  private func commitFolder(_ draft: SidebarFolderDraft) -> Bool {
+  private func commit(_ draft: SidebarNameDraft) -> Bool {
     switch draft.route {
-    case .create:
-      return store.createFolder(
-        name: draft.name, in: draft.spaceID, section: draft.section, parentID: draft.parentID)
+    case .folder(.create(let space, let parent), let section):
+      return store.createFolder(name: draft.name, in: space, section: section, parentID: parent)
         != nil
-    case .edit(_, let folder):
-      return store.renameFolder(folder, in: draft.spaceID, name: draft.name)
+    case .folder(.edit(let space, let folder), _):
+      return store.renameFolder(folder, in: space, name: draft.name)
+    case .tab(_, let tab):
+      store.renameTab(tab, to: draft.name)
+      return true
     }
   }
 
-  private func folderDraftRow(depth: Int) -> some View {
-    let cancelLabel = draft?.cancelAccessibilityLabel ?? ShellL10n.string("Cancel")
-    return HStack(spacing: 8) {
+  private func folderDraftRow(_ draft: SidebarNameDraft, depth: Int) -> some View {
+    nameField(
+      draft, prompt: ShellL10n.string("Untitled"), indentation: SidebarRowGroup.indentation(depth)
+    ) {
       Image(systemName: "folder").font(.system(size: 12)).foregroundStyle(.secondary)
+    }
+  }
+
+  private func nameField(
+    _ draft: SidebarNameDraft, prompt: String, indentation: CGFloat,
+    @ViewBuilder icon: () -> some View
+  ) -> some View {
+    HStack(spacing: 8) {
+      icon()
       TextField(
-        ShellL10n.string("Untitled"),
+        prompt,
         // When the field ends it writes what it can read here, so that has to be the name of now.
         text: Binding(
           get: { drafts.current?.name ?? "" },
@@ -262,9 +293,10 @@ struct SidebarTabList: View, Equatable {
       )
       .font(.system(size: 13))
       .textFieldStyle(.plain)
-      .accessibilityLabel(PanelsL10n.string("Folder name"))
-      .focused($focusedDraft, equals: draft?.place)
-      .onSubmit(commitFolderDraft)
+      .accessibilityLabel(draft.fieldAccessibilityLabel)
+      .accessibilityIdentifier("sidebar-name-field")
+      .focused($focusedDraft, equals: draft.route)
+      .onSubmit(commitDraft)
       .onExitCommand { drafts.end() }
       Button(role: .cancel) {
         drafts.end()
@@ -272,11 +304,11 @@ struct SidebarTabList: View, Equatable {
         Image(systemName: "xmark")
       }
       .font(.system(size: 9, weight: .medium))
-      .help(cancelLabel)
-      .accessibilityLabel(cancelLabel)
+      .help(draft.cancelAccessibilityLabel)
+      .accessibilityLabel(draft.cancelAccessibilityLabel)
     }
     .padding(.vertical, 7).padding(.horizontal, 10)
-    .padding(.leading, SidebarRowGroup.indentation(depth))
+    .padding(.leading, indentation)
     .background(
       sidebarReduceTransparency
         ? AnyShapeStyle(Color(nsColor: .controlBackgroundColor)) : AnyShapeStyle(.thinMaterial),

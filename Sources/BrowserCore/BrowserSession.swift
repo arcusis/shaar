@@ -120,6 +120,9 @@ public struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
   /// What the user sees as the name of the tab.
   public var displayName: String { givenName ?? title }
 
+  /// The title of the page while the tab shows a name of its own. Nil without one.
+  public var titleBehindName: String? { givenName == nil ? nil : title }
+
   static func usableName(_ name: String?) -> String? {
     let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
     return trimmed?.isEmpty == true ? nil : trimmed

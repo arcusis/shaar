@@ -668,9 +668,9 @@ class CatalogValidatorTests(unittest.TestCase):
         self.assertEqual(hebrew, "הפרופיל נטען…")
 
     def test_folder_name_accessibility_uses_panels_catalog(self):
-        source = (ROOT / "Sources/ArcusisBrowser/SidebarTabList.swift").read_text(encoding="utf-8")
-        self.assertIn('accessibilityLabel(PanelsL10n.string("Folder name"))', source)
-        self.assertNotIn('accessibilityLabel(ShellL10n.string("Folder name"))', source)
+        source = (ROOT / "Sources/ArcusisBrowser/SidebarNameDraft.swift").read_text(encoding="utf-8")
+        self.assertIn('PanelsL10n.string("Folder name")', source)
+        self.assertNotIn('ShellL10n.string("Folder name")', source)
         catalog = json.loads((ROOT / "Sources/BrowserCore/Resources/Panels.xcstrings").read_text(encoding="utf-8"))
         self.assertEqual(catalog["strings"]["Folder name"]["localizations"]["he"]["stringUnit"]["value"], "שם התיקייה")
 

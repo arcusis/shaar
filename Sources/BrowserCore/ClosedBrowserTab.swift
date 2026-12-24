@@ -13,8 +13,8 @@ public struct ClosedBrowserTab: Codable, Equatable, Identifiable, Sendable {
   public let index: Int
 
   public var recoveryTitle: String {
-    tab.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      ? tab.url.host() ?? tab.url.absoluteString : tab.title
+    tab.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      ? tab.url.host() ?? tab.url.absoluteString : tab.displayName
   }
 
   public init(tab: BrowserTab, spaceID: UUID, profileID: UUID, index: Int) {

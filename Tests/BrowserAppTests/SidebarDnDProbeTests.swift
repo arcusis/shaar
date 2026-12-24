@@ -146,13 +146,13 @@ private final class OffscreenSidebarMount {
   let measurements = Measurements()
 
   init(
-    store: BrowserStore, draft: SidebarFolderDraft? = nil, rtl: Bool = false, reduced: Bool = false
+    store: BrowserStore, draft: SidebarNameDraft? = nil, rtl: Bool = false, reduced: Bool = false
   ) {
     _ = NSApplication.shared
     let measurements = measurements
     host = NSHostingView(
       rootView: AnyView(
-        BrowserSidebar(store: store, previewFolderDraft: draft)
+        BrowserSidebar(store: store, previewNameDraft: draft)
           .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
           .environment(
             \.browserChromeAccessibilityOverrides,
@@ -473,7 +473,7 @@ extension SidebarDnDProbeTests {
       try await mounted.settle()
       try mounted.capture("initial.png", root: root)
       let draftMount = OffscreenSidebarMount(
-        store: store, draft: SidebarFolderDraft(route: .create(spaceID: space, parentID: nil)))
+        store: store, draft: SidebarNameDraft(folder: .create(spaceID: space, parentID: nil)))
       defer { draftMount.close() }
       try await draftMount.settle()
       try draftMount.capture("inline-folder.png", root: root)

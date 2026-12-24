@@ -133,6 +133,25 @@ import Testing
     #expect(model.pages.count == 1)
   }
 
+  /// The engine can have deleted pages before the rest failed. The list must not show them again.
+  @Test func afterAFailureTheListShowsWhatIsReallyLeft() async throws {
+    source.visit("https://a.test/", daysAgo: 0)
+    source.visit("https://b.test/", daysAgo: 0)
+    source.deletionFailure = LibraryDataError.invalidHistory
+    let model = try await opened()
+    source.visits.removeAll { $0.address == "https://a.test/" }
+    model.deleteForGood(.website("a.test"))
+    try await waitUntil { model.pages.map(\.id.address) == ["https://b.test/"] }
+    #expect(model.failure == .deleting)
+
+    model.historyChanged()
+    let asked = source.questions.count
+    try await waitUntil { source.questions.count > asked }
+    #expect(model.failure == .deleting)
+    model.show(day: HistorySourceFixture.day(ago: 0))
+    try await waitUntil { model.failure == nil }
+  }
+
   @Test func theDeletedDayLosesItsBar() async throws {
     source.visit("https://a.test/", daysAgo: 0)
     source.visit("https://b.test/", daysAgo: 1)

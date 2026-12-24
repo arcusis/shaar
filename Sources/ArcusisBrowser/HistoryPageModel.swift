@@ -220,6 +220,7 @@ final class HistoryPageModel {
     needsRefresh = false
     ask(.list, question(before: before), after: delay) { [self] answer in
       topDay = nil
+      failure = nil
       take(answer, visits: answer.visits)
       listNumber += 1
       if isSearching, typedTime == nil { selection = pages.first?.id }
@@ -300,7 +301,8 @@ final class HistoryPageModel {
     olderBefore = answer.olderBefore
     oldest = answer.oldest
     hasAnswer = true
-    failure = nil
+    // That a deletion failed stays to be read until another list comes.
+    if failure == .loading { failure = nil }
     list()
   }
 
@@ -458,6 +460,7 @@ final class HistoryPageModel {
   /// Without Undo, for what was asked before.
   func deleteForGood(_ deletion: HistoryDeletion) {
     deleting.append(deletion)
+    if failure == .deleting { failure = nil }
     list()
     let profileID = filter.profileID
     // Begins at once, because the window or the app may be closing.
@@ -475,6 +478,8 @@ final class HistoryPageModel {
         finish(deletion)
         failure = .deleting
         list()
+        // A part of it can be gone, for example the closed tabs.
+        refresh()
       }
     }
   }

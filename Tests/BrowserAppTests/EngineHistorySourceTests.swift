@@ -14,13 +14,15 @@ import Testing
 struct EngineHistorySourceTests {
   private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   private let runtime = HistoryByDayRuntime()
+  private let events: BrowserRuntimeEvents
+
+  init() { events = BrowserRuntimeEvents(runtime: runtime) }
 
   private func opened(ofDaysAgo days: [Int] = []) throws -> (
     source: EngineHistorySource, workspace: BrowserWorkspaceStore, archive: ClosedTabArchive
   ) {
     let (workspace, archive) = try BrowserWorkspaceStore.withClosedTabs(ofDaysAgo: days, in: folder)
-    let source = try #require(
-      EngineHistorySource(events: BrowserRuntimeEvents(runtime: runtime), workspace: workspace))
+    let source = try #require(EngineHistorySource(events: events, workspace: workspace))
     return (source, workspace, archive)
   }
 
@@ -88,13 +90,26 @@ struct EngineHistorySourceTests {
     #expect(try await archive.pages() == ["0"])
   }
 
-  /// When the app quits, the answer of the engine may never come.
-  @Test func theClosedTabsGoWithoutWaitingForTheEngine() async throws {
+  @Test func theClosedTabsStayWhenTheEngineRefuses() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (source, workspace, archive) = try opened(ofDaysAgo: [3, 0])
+    let profile = try #require(workspace.stores.values.first).session.selectedSpace.profileID
+    runtime.failure = LibraryDataError.invalidHistory
+    let everything = Date.distantPast..<Date.distantFuture
+    await #expect(throws: LibraryDataError.self) {
+      try await source.delete(.day(everything), ofProfile: profile)
+    }
+    #expect(Set(try await archive.pages()) == ["3", "0"])
+  }
+
+  /// Its answer may never come then.
+  @Test func atAQuitTheClosedTabsDoNotWaitForTheEngine() async throws {
     defer { try? FileManager.default.removeItem(at: folder) }
     let (source, workspace, archive) = try opened(ofDaysAgo: [3, 0])
     let profile = try #require(workspace.stores.values.first).session.selectedSpace.profileID
     let day = Date(timeIntervalSinceNow: -4 * 86_400)..<Date(timeIntervalSinceNow: -2 * 86_400)
     runtime.holdsDeletions = true
+    events.router.prepareForQuit()
     let deletion = Task { try await source.delete(.day(day), ofProfile: profile) }
     var left: [String] = []
     for _ in 0..<500 where left != ["0"] {
@@ -145,6 +160,6 @@ private final class HistoryByDayRuntime: ARCChromiumRuntime {
     completion: @escaping @MainActor @Sendable (Error?) -> Void
   ) {
     deletedTimes.append(start..<end)
-    if holdsDeletions { heldDeletions.append(completion) } else { completion(nil) }
+    if holdsDeletions { heldDeletions.append(completion) } else { completion(failure) }
   }
 }

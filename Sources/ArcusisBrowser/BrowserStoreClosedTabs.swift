@@ -23,6 +23,7 @@ extension BrowserStore {
   func archiveClosedTab(_ id: UUID) {
     guard let closed = session.closedTabs.last, closed.id == id else { return }
     closedTabArchive?.record(closed)
+    historyChanged(ofProfile: closed.profileID)
   }
 
   private func mayUseClosedTabs(in spaceID: UUID) -> Bool {

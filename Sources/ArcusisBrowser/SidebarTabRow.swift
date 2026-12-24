@@ -82,12 +82,12 @@ struct SidebarTabRow: View {
     closeIsVisible || focusedControl != nil
   }
 
-  private var rowBackground: Color {
+  static func background(isSelected: Bool, isHovered: Bool, scheme: ColorScheme) -> Color {
     if isSelected {
-      return colorScheme == .dark ? .white.opacity(0.20) : .primary.opacity(0.13)
+      return scheme == .dark ? .white.opacity(0.20) : .primary.opacity(0.13)
     }
-    if closeIsVisible {
-      return colorScheme == .dark ? .white.opacity(0.08) : .primary.opacity(0.06)
+    if isHovered {
+      return scheme == .dark ? .white.opacity(0.08) : .primary.opacity(0.06)
     }
     return .clear
   }
@@ -100,7 +100,8 @@ struct SidebarTabRow: View {
     .padding(.horizontal, 8)
     .frame(height: SidebarRowGroup.rowHeight)
     .background(
-      rowBackground,
+      Self.background(
+        isSelected: isSelected, isHovered: closeIsVisible, scheme: colorScheme),
       in: RoundedRectangle(cornerRadius: 9, style: .continuous)
     )
     .overlay {

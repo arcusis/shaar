@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Close History": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Close History"}},"he":{"stringUnit":{"state":"translated","value":"סגירת ההיסטוריה"}}}},
     "An AI agent is using this tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "An AI agent is using this tab"}}, "he": {"stringUnit": {"state": "translated", "value": "סוכן AI משתמש בלשונית הזאת"}}}},
     "%@ is using this tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ is using this tab"}}, "he": {"stringUnit": {"state": "translated", "value": "%@ משתמש בלשונית הזאת"}}}},
     "Stop AI in this tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Stop AI in this tab"}}, "he": {"stringUnit": {"state": "translated", "value": "עצירת AI בלשונית הזאת"}}}},

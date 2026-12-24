@@ -10,4 +10,6 @@ On macOS, `AudioManagerMac::GetInputStreamParameters` previously opened an input
 
 macOS asks whether Shaar may show notifications when the user allows the first website, in the sheet or in Site Controls (`MacNotifications.askPermission`). It asks only once, and the page hears the answer to its own request after that, but at the latest after half a minute: macOS drops what a page shows before (`MacNotificationServiceUN::DoDisplayNotification` does not wait). Engines before ABI minor 33 start the notification service with the app, so macOS asked at the first start; from then on the service starts with the first notification.
 
+The app and the engine have to use the same interface of macOS. Once an app has used `UNUserNotificationCenter`, macOS drops what it sends through the older `NSUserNotificationCenter`, also after a restart, and the page still hears that its notification was shown. Chromium 157 has no switch for this and uses the older one, so patch `0229` gives the notifications of the app to `MacNotificationServiceUN`. Notifications that stay until they are answered come from a helper program, which is another app for macOS. It has a permission of its own and keeps the older interface.
+
 Related: [[Project_State]], [[Automatic_Picture_In_Picture]], [[Site_Control_Center]].

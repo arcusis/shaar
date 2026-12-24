@@ -926,6 +926,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0228-shaar-history-count-of-days-abi.patch",
       "sha256": "0fe780dfac3e013722a18a961fc6e01fa6112834f497f41b240f6ab0d876ab50"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0229-shaar-notifications-through-the-new-interface.patch",
+      "sha256": "e64a9deef71b1bbf35d8e83a7cc4b3f7131852c7173e03076866db14efc69218"
     }
   ],
   "devtoolsFrontend157": {

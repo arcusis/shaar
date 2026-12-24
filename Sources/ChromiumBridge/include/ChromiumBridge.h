@@ -289,11 +289,11 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 - (void)clearHistoryForProfileID:(NSString *)profileID since:(NSDate *)start completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 /// Whether the loaded engine lists the history by day, counts the pages of each day, and deletes a day or a website.
 @property(nonatomic, readonly) BOOL knowsHistoryByDay;
-/// Answers a question of SHAAR_OP_HISTORY_DAYS, whose keys and answer are in Notebook/Engine_Module_history.md.
+/// Lists the visits by day. The keys of the question and the answer are in Notebook/Engine_Module_history.md.
 /// A newer question with the same searcher ends it with NSUserCancelledError.
 - (void)historyDaysForProfileID:(NSString *)profileID question:(NSDictionary<NSString *, id> *)question
                      completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
-/// The same for SHAAR_OP_HISTORY_COUNT_DAYS.
+/// Counts the pages of each day. The question is the same, without `enoughVisits`.
 - (void)countHistoryDaysForProfileID:(NSString *)profileID question:(NSDictionary<NSString *, id> *)question
                           completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 /// Deletes every visit from `start` until just before `end`.

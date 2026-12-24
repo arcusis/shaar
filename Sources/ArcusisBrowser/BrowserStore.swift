@@ -178,7 +178,11 @@ final class BrowserStore {
 
   func receiveHTMLFullscreen(_ id: UUID, active: Bool) {
     if active {
-      guard session.selectedPage?.tab.id == id else { return }
+      if session.selectedPage?.tab.id != id {
+        // A page can ask on mouse down. The click selects its pane only when the button is up.
+        guard !isHTMLFullscreen, selectedSplit?.tabIDs.contains(id) == true else { return }
+        focusSplitTab(id)
+      }
       htmlFullscreenTabs.insert(id)
     } else {
       guard htmlFullscreenTabs.remove(id) != nil else { return }

@@ -317,6 +317,14 @@ final class NativeBrowserHost:
     if let controls { controls.close() } else { window.close() }
   }
 
+  /// The close shortcuts close the window for connecting an account, which has no tabs to close.
+  private func accountSignIn(closedBy command: BrowserMenuCommand) -> ProfileAccountSignIn? {
+    guard command == .closeTab || command == .closeWindow, let window = keyWindow() else {
+      return nil
+    }
+    return accountSignIns.values.first { $0.owns(window) }
+  }
+
   var activeContext: NativeBrowserContext? {
     let window = commandWindow
     if let owned = contexts.values.first(where: {
@@ -727,7 +735,11 @@ final class NativeBrowserHost:
 
   func canPerform(_ command: BrowserMenuCommand) -> Bool {
     guard !events.runtime.isQuitting else { return false }
-    if command == .quit || floatingWindow(closedBy: command) != nil { return true }
+    if command == .quit || floatingWindow(closedBy: command) != nil
+      || accountSignIn(closedBy: command) != nil
+    {
+      return true
+    }
     if command == .reopenClosedWindow { return lastClosedWindowSnapshot != nil }
     if command == .restorePreviousSession { return workspace.previousSessionBackup != nil }
     if command == .bringAllToFront { return true }
@@ -866,6 +878,10 @@ final class NativeBrowserHost:
     guard canPerform(command) else { return }
     if let floating = floatingWindow(closedBy: command) {
       closeFloatingWindow(floating)
+      return
+    }
+    if let window = keyWindow(), let signIn = accountSignIn(closedBy: command) {
+      signIn.close(window)
       return
     }
     if command == .reopenClosed, activeBrowserStore?.canReopenClosedTab != true {
@@ -1126,6 +1142,17 @@ final class NativeBrowserHost:
   /// Close Tab closes the window when no page is selected, and says so.
   static func closeTabTitle(for store: BrowserStore) -> String {
     ShellL10n.string(store.session.selectedPage == nil ? "Close window" : "Close tab")
+  }
+
+  /// While Close Tab closes the window, the menu shows that once. The shortcut of the hidden item
+  /// still works.
+  private static func retitleCloseTab(_ item: NSMenuItem, to title: String) {
+    item.title = title
+    let closeWindow = item.menu?.items.first {
+      $0.representedObject as? String == BrowserMenuCommand.closeWindow.rawValue
+    }
+    closeWindow?.allowsKeyEquivalentWhenHidden = true
+    closeWindow?.isHidden = closeWindow?.title == title
   }
 
   static func shareURL(for store: BrowserStore?) -> URL? {
@@ -2284,7 +2311,8 @@ final class NativeBrowserHost:
     else { return false }
     if command == .closeTab {
       let store = floatingWindow(closedBy: command) == nil ? activeBrowserStore : nil
-      item.title = store.map(Self.closeTabTitle(for:)) ?? ShellL10n.string("Close window")
+      Self.retitleCloseTab(
+        item, to: store.map(Self.closeTabTitle(for:)) ?? ShellL10n.string("Close window"))
     }
     if command == .fullScreen {
       let mini = activeMiniWindow

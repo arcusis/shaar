@@ -104,6 +104,8 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored private var tabsKeptBehind: Set<UUID> = []
   /// Tabs whose close call is on the stack.
   @ObservationIgnored private var closesInFlight: Set<UUID> = []
+  /// macOS asks when the user allows the first website, and not when Shaar starts.
+  @ObservationIgnored var askForMacNotifications: () async -> Void = MacNotifications.askPermission
   @ObservationIgnored var windowClose = WindowClose()
   @ObservationIgnored var pageLeaves = PageLeaves()
   /// How long a closing window waits when no page ends and nobody is asked.
@@ -516,7 +518,7 @@ final class BrowserEngine: PageKeyboard {
         self.events.deleteHistoryURL(url, profileID: profile.uuidString, completion: done)
       case .importHistory(let source, let rows):
         self.runtime.importHistoryRows(
-          rows, source: source.rawValue, profileID: profile.uuidString, completion: done)
+          rows, source: source.engineName, profileID: profile.uuidString, completion: done)
       }
     }
     callbacks.onLibraryChanged = { [weak store] owner, value in
@@ -593,7 +595,11 @@ final class BrowserEngine: PageKeyboard {
       let request = self.pendingPermissionRequests.removeValue(forKey: id)
       let devices =
         decision == .allow ? request.flatMap { self.store?.grantedMediaDevices(for: $0) } : nil
-      self.resolveMedia(id, decision: decision, devices: devices ?? MediaDeviceChoice())
+      if decision == .allow, request?.kinds.contains(.notifications) == true {
+        self.allowNotifications(id)
+      } else {
+        self.resolveMedia(id, decision: decision, devices: devices ?? MediaDeviceChoice())
+      }
       guard let request, let store = self.store else { return }
       switch decision {
       case .allow:
@@ -2332,6 +2338,14 @@ final class BrowserEngine: PageKeyboard {
         return false
       }
       return blockedSessionPermissions.contains(key)
+    }
+  }
+
+  /// The page hears the answer after macOS has its own. macOS drops what a page shows before that.
+  private func allowNotifications(_ id: String) {
+    Task {
+      await askForMacNotifications()
+      resolveMedia(id, decision: .allow)
     }
   }
 

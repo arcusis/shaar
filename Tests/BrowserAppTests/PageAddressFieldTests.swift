@@ -21,6 +21,9 @@ struct PageAddressFieldTests {
         == "[::1]:8080")
     #expect(
       PageAddressField.displayAddress(for: URL(string: "https://example.com/")) == "example.com")
+    #expect(
+      PageAddressField.displayAddress(for: URL(string: "view-source:https://example.com/a"))
+        == "view-source:example.com")
     #expect(PageAddressField.displayAddress(for: nil) == nil)
   }
 }

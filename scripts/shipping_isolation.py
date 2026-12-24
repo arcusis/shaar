@@ -36,7 +36,7 @@ SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 from engine_fixture import UNSAFE_NAVIGATION_CHECK  # noqa: E402
-from probe_runner import crash_names, wait_for_helpers  # noqa: E402
+from probe_runner import SYSTEM_FAULT_PREFIXES, crash_names, wait_for_helpers  # noqa: E402
 
 ROOT = SCRIPTS.parent
 # Schema 2 measures the engine and the signing mode instead of trusting the build arguments.
@@ -318,6 +318,7 @@ def run(options) -> int:
     # Whole-second slack for file systems with coarse timestamps.
     started = time.time() - 1
     crashes_before = crash_names()
+    faults_before = crash_names(prefixes=SYSTEM_FAULT_PREFIXES)
     home = Path(tempfile.mkdtemp(prefix='shaar-isolation-home-')).resolve()
     navigation_code, navigation_root = run_fixture(
         'basic-browsing', app, home, evidence / 'basic-browsing.log')
@@ -330,6 +331,7 @@ def run(options) -> int:
     audit = disk_audit(
         scan_roots(home, temp, started, probe_roots, cache, bundle['identifier'] or ''), markers)
     crashes = sorted(crash_names() - crashes_before)
+    faults = sorted(crash_names(prefixes=SYSTEM_FAULT_PREFIXES) - faults_before)
     passed = (signature['verifiedDeepStrict'] and signature['hardenedRuntime']
               and engine['matchesPin'] and navigation['passed'] and private['passed']
               and audit['passed'] and not crashes)
@@ -338,7 +340,7 @@ def run(options) -> int:
         createdAt=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
         bundle=bundle, engine=engine, signature=signature, unsafeNavigation=navigation,
         privateWindow=private, postExitDiskAudit=audit, crashReports=crashes,
-        scope=proof_scope(signature, bundle))
+        systemFaults=faults, scope=proof_scope(signature, bundle))
     write_json(options.receipt, receipt)
     print(json.dumps(receipt, indent=2, sort_keys=True))
     if passed:

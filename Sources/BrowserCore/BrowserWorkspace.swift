@@ -57,6 +57,15 @@ public struct WorkspaceWindow: Codable, Identifiable, Equatable, Sendable {
     return saved.tabsOfItsOwn.isEmpty ? nil : saved
   }
 
+  /// The window to keep after a part of the history was cleared: without these closed tabs, which
+  /// were open in it until it closed. Nil if no tab of its own is left.
+  public func forgettingTabs(_ ids: Set<UUID>) -> WorkspaceWindow? {
+    var saved = self
+    for tab in tabsOfItsOwn where ids.contains(tab.id) { saved.session.closeTab(tab.id) }
+    saved.session.closedTabs.removeAll { ids.contains($0.id) }
+    return saved.tabsOfItsOwn.isEmpty ? nil : saved
+  }
+
   /// The window to keep after a profile is deleted: without its Spaces, Favorites, tabs and name.
   /// Nil if no tab of its own is left.
   public func withoutProfile(_ profileID: UUID) -> WorkspaceWindow? {

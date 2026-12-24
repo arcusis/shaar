@@ -24,6 +24,7 @@ struct WorkspaceSidebarImportTests {
     #expect(workspace.catalog.spaces[0] == before.catalog.spaces[0])
     #expect(workspace.catalog.favorites.map(\.title) == ["Kept", "mail.example", "drive.example"])
     #expect(receipt.profileIDs == [workspace.catalog.profiles[1].id])
+    #expect(receipt.targetProfileIDs == [own.id, receipt.profileIDs[0]])
     #expect(receipt.spaces == Array(workspace.catalog.spaces.dropFirst()))
     #expect(receipt.favorites == Array(workspace.catalog.favorites.dropFirst()))
     #expect(workspace.windows.count == 2)
@@ -86,6 +87,14 @@ struct WorkspaceSidebarImportTests {
     #expect(workspace.earlierImport(of: garden)?.id == first.spaces[0].id)
   }
 
+  @Test func theSameIdentityInAnotherBrowserIsAnotherSpace() throws {
+    var workspace = try usedWorkspace()
+    try workspace.importSidebar([part(.existing(own.id), spaces: [clients(of: .arc)])])
+
+    #expect(workspace.earlierImport(of: clients(of: .arc)) != nil)
+    #expect(workspace.earlierImport(of: clients(of: .chrome)) == nil)
+  }
+
   @Test func favoritesAreNotDoubledAndTheRestBecomesPinnedTabs() throws {
     var workspace = try usedWorkspace()
     let addresses = (0..<14).map { "https://page\($0).example/" }
@@ -125,6 +134,7 @@ struct WorkspaceSidebarImportTests {
     ])
 
     #expect(receipt.isEmpty)
+    #expect(receipt.targetProfileIDs == [nil, own.id])
     #expect(receipt.knownFavorites == 1)
     #expect(workspace == before)
   }
@@ -254,7 +264,7 @@ struct WorkspaceSidebarImportTests {
     let outer = BrowserFolder(name: "Garden")
     let inner = BrowserFolder(name: "Raised beds", parentID: outer.id)
     return ImportedSpace(
-      id: "garden", name: "Garden", symbol: "leaf.fill",
+      source: .arc, id: "garden", name: "Garden", symbol: "leaf.fill",
       color: SpaceRGBColor(red: 0x33, green: 0x66, blue: 0x99), folders: [outer, inner],
       pinnedTabs: [
         BrowserTab(
@@ -264,9 +274,12 @@ struct WorkspaceSidebarImportTests {
       ], openTabs: [])
   }
 
-  private var clients: ImportedSpace {
+  private var clients: ImportedSpace { clients(of: .arc) }
+
+  private func clients(of source: BrowserImportSource) -> ImportedSpace {
     ImportedSpace(
-      id: "clients", name: "Clients", symbol: nil, color: nil, folders: [], pinnedTabs: [],
+      source: source, id: "clients", name: "Clients", symbol: nil, color: nil, folders: [],
+      pinnedTabs: [],
       openTabs: [])
   }
 

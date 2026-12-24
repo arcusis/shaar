@@ -56,8 +56,24 @@ import Testing
 
     #expect(try await archive.ids(closedBefore: limit) == [old.id])
     #expect(try await archive.tabs().count == 2)
-    try await archive.remove(closedBefore: limit)
+    try await archive.removeNow([old.id])
     #expect(try await archive.tabs().map(\.closed.tab.title) == ["edge"])
+  }
+
+  @Test func theNewestTabsOfOneProfileAreFoundByTime() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let archive = ClosedTabArchive(url: file)
+    let profile = UUID()
+    let edge = tab("edge", space: UUID(), profile: profile)
+    archive.record(
+      tab("old", space: UUID(), profile: profile), at: Date(timeIntervalSince1970: 999))
+    archive.record(edge, at: Date(timeIntervalSince1970: 1_000))
+    archive.record(
+      tab("other", space: UUID(), profile: UUID()), at: Date(timeIntervalSince1970: 1_001))
+
+    let found = try await archive.ids(
+      ofProfile: profile, closedSince: Date(timeIntervalSince1970: 1_000))
+    #expect(found == [edge.id])
   }
 
   @Test func removingFollowsTabSpaceAndProfile() async throws {

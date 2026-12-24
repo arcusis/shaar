@@ -79,15 +79,18 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("profile_start", ("profile_start",)),
     ("drag_rounds", ("drag_rounds",)),
     ("pane_sizes", ("pane_sizes",)),
+    ("signed_update", ("signed_update",)),
+    ("public_update", ("public_update",)),
 )
 
 # These test what a newer engine brings. A run of all scenarios leaves them out until pin.json names that
 # engine. A release run never does.
 NEEDS_ENGINE = {"call_with_sharing": 72, "certificate_choice": 72, "local_program": 72, "muted_tabs": 72,
                 "pane_sizes": 72, "private_site_data": 73}
-# These only measure, or need public servers that others run. No run of all scenarios has them, also no release run.
-ONLY_BY_NAME = {"drag_rounds", "panel_click_rounds", "profile_start", "webkit_protected_video",
-                "webkit_public_sites", "webkit_public_music"}
+# These only measure, or need public servers that others run, the files of a draft release, or a new release
+# that is already public. No run of all scenarios has them, also no release run.
+ONLY_BY_NAME = {"drag_rounds", "panel_click_rounds", "profile_start", "public_update", "signed_update",
+                "webkit_protected_video", "webkit_public_sites", "webkit_public_music"}
 
 
 def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:

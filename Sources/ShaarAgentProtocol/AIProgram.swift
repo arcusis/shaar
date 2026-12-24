@@ -17,6 +17,25 @@ package enum AIProgram: String, CaseIterable, Sendable {
     }
   }
 
+  /// How it is started in a terminal.
+  var command: String {
+    switch self {
+    case .claude: "claude"
+    case .codex: "codex"
+    case .antigravity: "agy"
+    case .cursor: "cursor-agent"
+    }
+  }
+
+  /// The app, for those that can be there without a command.
+  var app: String? {
+    switch self {
+    case .claude, .codex: nil
+    case .antigravity: "Antigravity"
+    case .cursor: "Cursor"
+    }
+  }
+
   package static var names: String { allCases.map(\.rawValue).joined(separator: ", ") }
 }
 
@@ -56,13 +75,17 @@ package struct AIProgramPlaces: Sendable {
 
   package let home: URL
   package let environment: [String: String]
+  /// What all users of this Mac share, such as `Applications`, is in here.
+  let root: URL
 
   package init(
     home: URL = FileManager.default.homeDirectoryForCurrentUser,
-    environment: [String: String] = ProcessInfo.processInfo.environment
+    environment: [String: String] = ProcessInfo.processInfo.environment,
+    root: URL = URL(filePath: "/", directoryHint: .isDirectory)
   ) {
     self.home = home
     self.environment = environment
+    self.root = root
   }
 
   // MARK: - Steps
@@ -140,16 +163,28 @@ package struct AIProgramPlaces: Sendable {
 
   // MARK: - What is there
 
+  /// A program that was never started has no folder for its settings yet.
   package func isInstalled(_ program: AIProgram) -> Bool {
-    let folders =
-      switch program {
-      case .claude: [claudeSettings.deletingLastPathComponent()]
-      case .codex: [codexSettings.deletingLastPathComponent()]
-      case .antigravity:
-        [antigravityServers, antigravitySettings].map { $0.deletingLastPathComponent() }
-      case .cursor: [cursorServers.deletingLastPathComponent()]
-      }
-    return folders.contains { FileManager.default.fileExists(atPath: $0.path) }
+    (traces(of: program) + apps(of: program))
+      .contains { FileManager.default.fileExists(atPath: $0.path) }
+      || executable(program.command) != nil
+  }
+
+  /// What a program leaves behind once it was used. The folder of Claude Code says nothing, because
+  /// the skill of Shaar makes it as well.
+  private func traces(of program: AIProgram) -> [URL] {
+    switch program {
+    case .claude: [claudeState, claudeSettings]
+    case .codex: [codexSettings.deletingLastPathComponent()]
+    case .antigravity:
+      [antigravityServers, antigravitySettings].map { $0.deletingLastPathComponent() }
+    case .cursor: [cursorServers.deletingLastPathComponent()]
+    }
+  }
+
+  private func apps(of program: AIProgram) -> [URL] {
+    guard let app = program.app else { return [] }
+    return [root, home].map { $0.appending(path: "Applications/\(app).app") }
   }
 
   package func isConnected(_ program: AIProgram) -> Bool {

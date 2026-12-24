@@ -66,7 +66,7 @@
       let installer = try installer()
       let programs = SettingsAIProgramsModel(
         tool: "/Applications/Shaar.app/Contents/MacOS/shaar",
-        places: AIProgramPlaces(home: home, environment: [:]))
+        places: AIProgramPlaces(home: home, environment: [:], root: home))
       let command = SettingsShaarCommandModel(installer: installer) { _ in }
       func openPage(isOn: Bool) throws -> UnseenPage {
         try open(
@@ -115,7 +115,7 @@
         at: home.appending(path: ".cursor"), withIntermediateDirectories: true)
       let programs = SettingsAIProgramsModel(
         tool: "/Volumes/Shaar/Shaar.app/Contents/MacOS/shaar",
-        places: AIProgramPlaces(home: home, environment: [:]))
+        places: AIProgramPlaces(home: home, environment: [:], root: home))
       let moving = ShaarCommandInstaller(
         app: root.appending(path: "Shaar.app"), folders: [personal], isInPassingPlace: true)
       let page = try open(

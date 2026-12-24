@@ -32,8 +32,17 @@ public struct BrowserBookmark: Identifiable, Equatable, Sendable {
   public let depth: Int
   public let path: String
   public let isPermanent: Bool
+  public var addedAt: Date?
   public var isFolder: Bool { address == nil }
   public var destination: URL? { address.flatMap(LibraryAddress.destination) }
+}
+
+/// The dates that the engine takes for a bookmark: after 1970 and before the year 10000.
+enum BookmarkDate {
+  static func date(_ secondsSince1970: Double) -> Date? {
+    guard secondsSince1970 > 0, secondsSince1970 < 253_402_300_799 else { return nil }
+    return Date(timeIntervalSince1970: secondsSince1970)
+  }
 }
 
 public struct BookmarkTree: Equatable, Sendable {
@@ -85,7 +94,8 @@ public struct BookmarkTree: Equatable, Sendable {
       items.append(
         BrowserBookmark(
           id: id, profileID: profileID, parentID: parent, title: text, address: address,
-          depth: depth, path: ownPath, isPermanent: parent == nil))
+          depth: depth, path: ownPath, isPermanent: parent == nil,
+          addedAt: (node["a"] as? NSNumber).flatMap { BookmarkDate.date($0.doubleValue / 1000) }))
     }
     self.items = items
     self.parents = parents

@@ -63,6 +63,7 @@ enum LauncherCommands {
     case .recentlyClosed: "clock.arrow.circlepath"
     case .bookmarkPage: "bookmark"
     case .bookmarks: "book"
+    case .exportBookmarks: "square.and.arrow.up"
     case .history: "clock"
     case .downloads: "arrow.down.circle"
     case .find: "magnifyingglass"

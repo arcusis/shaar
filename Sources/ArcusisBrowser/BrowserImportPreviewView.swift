@@ -8,10 +8,10 @@ import SwiftUI
 enum BrowserImportPreviewCounts {
   static func count(_ items: [BrowserImportItem]) -> (bookmarks: Int, history: Int) {
     items.reduce(into: (bookmarks: 0, history: 0)) { counts, item in
-      if item.kind == .bookmark {
-        counts.bookmarks += 1
-      } else {
-        counts.history += 1
+      switch item.kind {
+      case .bookmark: counts.bookmarks += 1
+      case .history: counts.history += 1
+      case .folder: break
       }
     }
   }
@@ -93,7 +93,7 @@ struct BrowserImportPreviewView: View {
             .font(.callout).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
-        List(items.prefix(40)) { item in
+        List(Array(items.lazy.filter { $0.kind != .folder }.prefix(40))) { item in
           VStack(alignment: .leading) {
             HStack {
               Text(item.title).lineLimit(1)

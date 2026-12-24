@@ -609,7 +609,8 @@ class SettingTests(unittest.TestCase):
             app.reset_profile()
         self.assertEqual([call.args[0] for call in command.call_args_list], [
             ["defaults", "delete", "org.example.app"],
-            ["defaults", "write", "org.example.app", own.SETTING, "-bool", "YES"]])
+            ["defaults", "write", "org.example.app", own.SETTING, "-bool", "YES"],
+            ["defaults", "write", "org.example.app", "SUEnableAutomaticChecks", "-bool", "NO"]])
 
     def test_a_build_is_asked_for_the_setting(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -51,6 +52,28 @@ struct HTMLFullscreenWindowHostTests {
     #expect(!fixture.store.commandIsOpen)
     try await fixture.finishExit()
     #expect(fixture.store.commandIsOpen)
+  }
+
+  /// The page's window has the keyboard until the page is back.
+  @Test func whatIsTypedOnTheWayOutGoesToTheAddressField() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    try await fixture.enterFullscreen()
+    let own = try #require(fixture.pageWindow)
+    let browser = fixture.context.window
+    fixture.store.earlyKeys.send = { key in
+      if !fixture.takesKey(key) { browser.sendEvent(key) }
+    }
+    fixture.host.perform(.newTab)
+    for letter in "heron" {
+      #expect(fixture.takesKey(try keyDown(String(letter), keyCode: 0, [], in: own)))
+    }
+    try await fixture.finishExit()
+    #expect(
+      await eventually(within: .seconds(5)) {
+        browser.contentView?.layoutSubtreeIfNeeded()
+        return fixture.store.commandQuery == "heron"
+      })
   }
 
   @Test func swipeToTheBrowserWindowNeverFloatsTheVideo() async throws {
@@ -299,13 +322,14 @@ struct HTMLFullscreenWindowHostTests {
   private func closeTabKey() throws -> NSEvent { try keyDown("w", keyCode: 13, .command) }
 
   private func keyDown(
-    _ key: String, keyCode: UInt16, _ modifiers: NSEvent.ModifierFlags
+    _ key: String, keyCode: UInt16, _ modifiers: NSEvent.ModifierFlags, in window: NSWindow? = nil
   ) throws -> NSEvent {
     try #require(
       NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
-        context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
-        keyCode: keyCode))
+        with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+        windowNumber: window?.windowNumber ?? 0, context: nil, characters: key,
+        charactersIgnoringModifiers: key,
+        isARepeat: false, keyCode: keyCode))
   }
 
   @Test func webKitFullscreenEndsWithItsOwnCommand() async throws {
@@ -361,6 +385,7 @@ private final class Fixture {
   let host: NativeBrowserHost
   let context: NativeBrowserContext
   let tab: UUID
+  private let menu: NSMenu?
   var store: BrowserStore { context.store }
   var pageWindow: OnScreenWindowDouble? {
     context.htmlFullscreen.pageWindow as? OnScreenWindowDouble
@@ -380,6 +405,7 @@ private final class Fixture {
       presentation: .hiddenProbe, usesPrimaryWindow: false,
       keyWindow: { [runtime] in runtime.keyWindow })
     try host.restore()
+    menu = NSApp.mainMenu
     context = try #require(host.contexts.values.first)
     tab = try #require(context.store.session.selectedPage?.tab.id)
     // The hidden presentation does not bind fullscreen by itself.
@@ -409,6 +435,14 @@ private final class Fixture {
     window.contentView = view
     window.makeKeyAndOrderFront(nil)
     return view
+  }
+
+  /// The hosts of other tests put their own menu in place of this one.
+  func takesKey(_ event: NSEvent) -> Bool {
+    let other = NSApp.mainMenu
+    NSApp.mainMenu = menu
+    defer { NSApp.mainMenu = other }
+    return host.takesKey(event)
   }
 
   func openMiniWindow() throws -> MiniBrowserController {

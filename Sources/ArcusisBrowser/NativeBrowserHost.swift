@@ -316,6 +316,14 @@ final class NativeBrowserHost:
     if let controls { controls.close() } else { window.close() }
   }
 
+  /// The close shortcuts close the window for connecting an account, which has no tabs to close.
+  private func accountSignIn(closedBy command: BrowserMenuCommand) -> ProfileAccountSignIn? {
+    guard command == .closeTab || command == .closeWindow, let window = keyWindow() else {
+      return nil
+    }
+    return accountSignIns.values.first { $0.owns(window) }
+  }
+
   var activeContext: NativeBrowserContext? {
     let window = commandWindow
     if let owned = contexts.values.first(where: {
@@ -726,7 +734,11 @@ final class NativeBrowserHost:
 
   func canPerform(_ command: BrowserMenuCommand) -> Bool {
     guard !events.runtime.isQuitting else { return false }
-    if command == .quit || floatingWindow(closedBy: command) != nil { return true }
+    if command == .quit || floatingWindow(closedBy: command) != nil
+      || accountSignIn(closedBy: command) != nil
+    {
+      return true
+    }
     if command == .reopenClosedWindow { return lastClosedWindowSnapshot != nil }
     if command == .restorePreviousSession { return workspace.previousSessionBackup != nil }
     if command == .bringAllToFront { return true }
@@ -867,6 +879,10 @@ final class NativeBrowserHost:
       closeFloatingWindow(floating)
       return
     }
+    if let window = keyWindow(), let signIn = accountSignIn(closedBy: command) {
+      signIn.close(window)
+      return
+    }
     if command == .reopenClosed, activeBrowserStore?.canReopenClosedTab != true {
       _ = performAppCommand(.reopenClosedWindow)
       return
@@ -874,8 +890,7 @@ final class NativeBrowserHost:
     if performAppCommand(command) { return }
     bringFloatingOwnerForward()
     if let context = activeContext,
-      context.htmlFullscreen.endsFullscreen(
-        of: context.store, for: command, thenRun: { [weak self] in self?.perform(command) })
+      leavePageFullscreen(for: command, in: context)
         || leaveWebKitFullscreen(for: command, in: context)
     {
       return
@@ -905,6 +920,22 @@ final class NativeBrowserHost:
     perform(command, in: context)
   }
 
+  private func leavePageFullscreen(
+    for command: BrowserMenuCommand, in context: NativeBrowserContext
+  ) -> Bool {
+    context.htmlFullscreen.endsFullscreen(
+      of: context.store, for: command, beforeExit: { keepKeys(for: command, in: context) },
+      thenRun: { [weak self, weak context] in
+        self?.perform(command)
+        if command.opensField { context?.store.earlyKeys.fullscreenEnded() }
+      })
+  }
+
+  /// What is typed from now on is for the field that the command opens after fullscreen.
+  private func keepKeys(for command: BrowserMenuCommand, in context: NativeBrowserContext) {
+    if command.opensField { context.store.earlyKeys.startAtFullscreenEnd(in: context.window) }
+  }
+
   /// The same for a page that WebKit shows in a window of its own. Close Tab closes that page, also
   /// when another tab came to the front behind it.
   private func leaveWebKitFullscreen(
@@ -920,7 +951,11 @@ final class NativeBrowserHost:
       context.store.closeTab(page.tabID)
       return true
     }
+    // This takes the place of a command that waited before, with its keys.
+    context.store.earlyKeys.stop()
+    keepKeys(for: command, in: context)
     page.leaveFullscreen { [weak self, weak context, weak page] in
+      defer { context?.store.earlyKeys.fullscreenEnded() }
       // WebKit gives the keyboard back only after it has said that fullscreen ended.
       context?.window.makeKeyAndOrderFront(nil)
       // A page that is still there after the limit would only start this again.
@@ -2135,7 +2170,7 @@ final class NativeBrowserHost:
     saveGeometry(context)
     if !quitting {
       context.store.save()
-      let snapshot = workspace.workspace.window(id)?.withoutBlobTabs()
+      let snapshot = workspace.workspace.window(id)?.withoutTemporaryTabs()
       if let snapshot,
         Self.shouldRecordClosedWindow(snapshot, isPopup: wasEngineRequested || wasAuthoredPopup)
       {
@@ -2534,8 +2569,10 @@ final class NativeBrowserHost:
   /// While WebKit's window goes into fullscreen, AppKit drops most keys before it asks the monitor.
   /// The tab switcher also needs the release of Control, which could be dropped as well.
   func routeFullscreenShortcut(_ event: NSEvent) -> Bool {
-    contexts.values.contains { $0.engine.webKitTabs.hasFullscreenPage }
-      && !ControlTabRouting.matches(event) && takesKey(event)
+    let isNeeded = contexts.values.contains {
+      $0.engine.webKitTabs.hasFullscreenPage || $0.store.earlyKeys.waitsForFullscreenEnd
+    }
+    return isNeeded && !ControlTabRouting.matches(event) && takesKey(event)
   }
 
   func takesKey(_ event: NSEvent) -> Bool {
@@ -2544,12 +2581,23 @@ final class NativeBrowserHost:
 
   /// Whether the key waits for a field of its window that was asked for and has no keyboard yet.
   private func keepsEarlyKey(_ event: NSEvent) -> Bool {
+    if keepsKeyUntilFullscreenEnds(event) { return true }
     let owner = activeMiniWindow.map { ($0.store, $0.window) } ?? activeBrowser
     // The tab switcher closes when Control is let go, so it cannot open later than the key.
     guard let (store, window) = owner, event.window === window, window.attachedSheet == nil,
       NSApp.modalWindow == nil, !ControlTabRouting.matches(event)
     else { return false }
     return store.earlyKeys.keep(event, holder: store.keyboardHolder)
+  }
+
+  /// The page's own window has the keyboard then, or no window has it.
+  private func keepsKeyUntilFullscreenEnds(_ event: NSEvent) -> Bool {
+    guard
+      let context = contexts.values.first(where: { $0.store.earlyKeys.waitsForFullscreenEnd }),
+      event.window == nil || activeContext === context, context.window.attachedSheet == nil,
+      NSApp.modalWindow == nil, !ControlTabRouting.matches(event)
+    else { return false }
+    return context.store.earlyKeys.keep(event, holder: context.store.keyboardHolder)
   }
 
   /// Runs the shortcut and returns true when Shaar handles it.

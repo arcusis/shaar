@@ -27,6 +27,6 @@ public struct SessionFile: Sendable {
   }
 
   public func save(_ session: BrowserSession) throws {
-    try snapshot.save(session.withoutBlobTabs())
+    try snapshot.save(session.withoutTemporaryTabs())
   }
 }

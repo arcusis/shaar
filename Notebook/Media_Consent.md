@@ -8,4 +8,6 @@ Media checks use Chromium fake camera/microphone devices and its simulated syste
 
 On macOS, `AudioManagerMac::GetInputStreamParameters` previously opened an input `ScopedAudioUnit` in `GetInputDeviceChannels` during Blink's `GetAudioInputCapabilities` pre-check, which triggered the macOS microphone permission prompt before Shaar's site-consent sheet could appear (#4020). Patch `0191-shaar-mic-channels-without-audio-unit.patch` reads input channel counts from CoreAudio's `kAudioDevicePropertyStreamConfiguration` (`GetDeviceTotalChannelCount`) instead, so Shaar's sheet appears first and macOS asks only after the site is allowed. This fix rides the next engine build.
 
+macOS asks whether Shaar may show notifications when the user allows the first website, in the sheet or in Site Controls (`MacNotifications.askPermission`). It asks only once, and the page hears the answer to its own request after that, but at the latest after half a minute: macOS drops what a page shows before (`MacNotificationServiceUN::DoDisplayNotification` does not wait). Engines before ABI minor 33 start the notification service with the app, so macOS asked at the first start; from then on the service starts with the first notification.
+
 Related: [[Project_State]], [[Automatic_Picture_In_Picture]], [[Site_Control_Center]].

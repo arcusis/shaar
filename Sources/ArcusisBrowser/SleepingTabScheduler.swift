@@ -242,8 +242,8 @@ final class SleepingTabScheduler {
       candidates.append(
         Candidate(
           id: tab.id, host: tab.url.host() ?? "", isPinned: tab.isPinned,
-          // Waking reloads the address, and a page may already have revoked its blob.
-          keepAlive: tab.keepAlive || NavigationInput.isWebBlobURL(tab.url),
+          // Waking opens the address again, which a temporary page does not allow.
+          keepAlive: tab.keepAlive || NavigationInput.isTemporaryPageURL(tab.url),
           isVisible: visible.contains(tab.id),
           isPrivateActive: store.isPrivate && tab.id == selected, isPlaying: isPlaying(tab.id),
           isCapturing: isCapturing(tab.id), hasInspector: hasInspector(tab.id),

@@ -8,7 +8,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
     <title>Social picture of Shaar, 1200 by 630</title>
     <style>
       @font-face {
-        font-family: "Arcusis Sans", sans-serif;
+        font-family: "Arcusis Sans";
         src: url("../fonts/ArcusisSans.woff2") format("woff2");
         font-weight: 300 900;
       }
@@ -29,6 +29,11 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
         height: 100%;
         object-fit: cover;
         object-position: 60% 100%;
+      }
+      .light {
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(ellipse 600px 330px at 290px 270px, #fbfaf6e6 0 35%, #fbfaf6b0 65%, #fbfaf600 100%);
       }
       .copy {
         position: absolute;
@@ -56,6 +61,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
   </head>
   <body>
     <img class="landscape" src="shaar.webp" alt="">
+    <div class="light"></div>
     <div class="copy">
       <div class="name"><img src="../../Branding/shaar-logo.svg" width="64" height="64" alt="">Shaar</div>
       <h1>Your gateway<br>to the web.</h1>

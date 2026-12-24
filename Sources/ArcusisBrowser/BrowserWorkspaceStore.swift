@@ -319,6 +319,17 @@ final class BrowserWorkspaceStore {
     guard removed else { throw SavedCopiesError() }
   }
 
+  /// Only the archive knows when a tab was closed, so its rows go last. If the app ends in
+  /// between, the next start does it again.
+  func forgetTabs(closedBefore date: Date) async throws {
+    guard maySave, let closedTabArchive else { return }
+    let old = try await closedTabArchive.ids(closedBefore: date)
+    guard !old.isEmpty else { return }
+    workspace.forgetClosedTabs(old)
+    saveAndBroadcast()
+    try await closedTabArchive.remove(closedBefore: date)
+  }
+
   func setGeometry(_ geometry: WorkspaceWindowGeometry, for id: UUID, deferred: Bool = true) throws
   {
     guard workspace.window(id)?.geometry != geometry else { return }

@@ -59,7 +59,8 @@ extension BrowserSession {
     let tab = BrowserTab(
       url: snapshot.tab.url, title: snapshot.tab.title,
       isPinned: folder?.isPinned ?? (isBack && snapshot.tab.isPinned), folderID: folder?.id,
-      keepAlive: snapshot.tab.keepAlive, fileBookmark: snapshot.tab.fileBookmark)
+      keepAlive: snapshot.tab.keepAlive, fileBookmark: snapshot.tab.fileBookmark,
+      givenName: snapshot.tab.givenName)
     let end = spaces[space].tabs.count
     spaces[space].tabs.insert(tab, at: isBack ? min(snapshot.index, end) : end)
     spaces[space].selectedTabID = tab.id

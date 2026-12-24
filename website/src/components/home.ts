@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { appStore, commandInterfaceName, release, repository, type SitePage } from "../content";
+import { appStore, release, repository, type SitePage } from "../content";
 import { ShaarDemo } from "./demo";
 import { Landscape, SkyControl } from "./landscape";
 import { Layout } from "./layout";
@@ -58,7 +58,7 @@ function Closing(): string {
         <p class="closing-meta">Current release <a href="/changelog/">${release.version}</a> · Apple silicon · macOS 26 or later</p>
       </div>
       <dl class="trust">
-        <div><dt>Source</dt><dd>Licensed under MPL-2.0. <a href="${repository}">View on GitHub</a> or <a href="/building/">build with Xcode 26 and Swift 6.2</a>.</dd></div>
+        <div><dt>Source</dt><dd>Licensed under MPL-2.0. <a href="${repository}">View on GitHub</a> or <a href="/building/">build with Xcode 26 or later</a>.</dd></div>
         <div><dt>Signing</dt><dd>Signed with Developer ID and notarized by Apple. <a href="/verification/">Verify your download</a>.</dd></div>
         <div><dt>Updates</dt><dd>Sparkle checks for updates and verifies signed release archives.</dd></div>
         <div><dt>Website</dt><dd>No third-party trackers, analytics scripts or external font requests. <a href="/privacy/">Read about privacy</a>.</dd></div>
@@ -67,13 +67,18 @@ function Closing(): string {
   </section>`;
 }
 
-export function HomePage(): string {
-  const page: SitePage = {
+export function homePage(): SitePage {
+  return {
     path: "/",
-    title: "Shaar · Your gateway to the web",
-    description: `Shaar is a Mac browser built on Chromium with Spaces, separate profiles and ${commandInterfaceName} search. Free and open source, in public beta.`,
-    heading: "",
-    body: "",
+    title: "Shaar: free, open-source Mac browser with Spaces",
+    description:
+      "Shaar is a free, open-source browser for Mac, built on Chromium. It has Spaces, separate profiles, a sidebar for your tabs and split view. Public beta.",
+    heading: "Your gateway to the web.",
+    body: `${Hero()}${Preview()}${FeatureTour()}${Closing()}`,
   };
-  return Layout(page, `${Hero()}${Preview()}${FeatureTour()}${Closing()}`);
+}
+
+export function HomePage(): string {
+  const page = homePage();
+  return Layout(page, page.body);
 }

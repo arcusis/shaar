@@ -19,7 +19,7 @@ test("legal hub and every legal document exist and keep /privacy/", () => {
   for (const path of legalPaths) {
     assert.ok(byPath(path), path);
   }
-  const sitemap = sitemapXML(pages);
+  const sitemap = sitemapXML(pages, () => "2026-12-24");
   for (const path of legalPaths) {
     assert.ok(sitemap.includes(`${path}</loc>`), path);
   }
@@ -87,6 +87,12 @@ test("terms point the Mac App Store edition to Apple's Standard EULA", () => {
   const body = byPath("/terms/")?.body ?? "";
   assert.ok(body.includes("https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"));
   assert.match(body, /Mozilla Public License 2\.0/);
+});
+
+test("privacy policy says which pages open in the web engine of macOS and where their data is", () => {
+  const body = byPath("/privacy/")?.body ?? "";
+  assert.match(body, /opens some websites with protected video[^<]*in WebKit/);
+  assert.ok(body.includes("<code>~/Library/WebKit/com.arcusis.browser</code>"));
 });
 
 test("copyright page credits Arcusis LTD, MPL-2.0, Chromium and the tracker list", () => {

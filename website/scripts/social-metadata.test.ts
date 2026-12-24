@@ -20,7 +20,7 @@ test("layout provides matching Twitter metadata for page shares", () => {
 
   assert.equal(
     document.querySelector('meta[name="twitter:card"]')?.getAttribute("content"),
-    "summary",
+    "summary_large_image",
   );
   assert.equal(
     document.querySelector('meta[name="twitter:title"]')?.getAttribute("content"),
@@ -32,14 +32,14 @@ test("layout provides matching Twitter metadata for page shares", () => {
   );
   assert.equal(
     document.querySelector('meta[name="twitter:image"]')?.getAttribute("content"),
-    "https://shaar.arcusis.com/assets/shaar-icon.png",
+    "https://shaar.arcusis.com/assets/shaar-social.jpg",
   );
   assert.equal(
     document.querySelector('meta[property="og:image:alt"]')?.getAttribute("content"),
-    "Shaar app icon",
+    "Shaar, a free, open-source Mac browser, above a green landscape with a gateway",
   );
   assert.equal(
     document.querySelector('meta[name="twitter:image:alt"]')?.getAttribute("content"),
-    "Shaar app icon",
+    "Shaar, a free, open-source Mac browser, above a green landscape with a gateway",
   );
 });

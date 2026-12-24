@@ -23,7 +23,8 @@ struct SidebarFolderNameTests {
       store.perform(.space(store.session.spaces[number].id))
       page.settle()
       #expect(!nameHasTheKeyboard(), "The field of the last Space is gone")
-      page.press(try #require(page.element("sidebar-pinned-new-folder")))
+      page.press(
+        try #require(page.element("sidebar-pinned-new-folder")), until: nameHasTheKeyboard)
       #expect(nameHasTheKeyboard())
       // It must not lose the keyboard when the lists have come to rest.
       for _ in 0..<3 { page.settle() }
@@ -55,7 +56,9 @@ struct SidebarFolderNameTests {
     defer { page.close() }
     let old = store.session.selectedSpace.folders.map(\.name)
     for (number, name) in ["One", "Two"].enumerated() {
-      page.press(try #require(page.element("sidebar-pinned-new-folder")))
+      page.press(try #require(page.element("sidebar-pinned-new-folder"))) {
+        page.host.window?.firstResponder is NSTextView
+      }
       let field = try #require(page.host.window?.firstResponder as? NSTextView)
       field.selectAll(nil)
       for letter in name {

@@ -78,6 +78,7 @@ jobs:
           fi
           pnpm check:served
           pnpm check:a11y
+          pnpm check:anchors
       - name: Withhold raw memory dumps
         id: withhold
         working-directory: .

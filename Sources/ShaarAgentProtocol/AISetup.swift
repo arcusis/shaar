@@ -60,7 +60,8 @@ package struct AISetup {
     guard programs.contains(where: { places.executable($0) == nil }) else { return places }
     let path = pathOfShell() ?? places.searchPath
     let wider = AIProgramPlaces(
-      home: places.home, environment: places.environment.merging(["PATH": path]) { $1 })
+      home: places.home, environment: places.environment.merging(["PATH": path]) { $1 },
+      root: places.root)
     if let missing = programs.first(where: { wider.executable($0) == nil }) {
       throw Failure.programNotFound(missing)
     }
@@ -161,9 +162,11 @@ package struct AISetup {
 extension AIProgramPlaces {
   /// An app that was not started from a terminal has only the folders of the system.
   var searchPath: String {
-    let known = Self.personalFolders.map { home.appending(path: $0).path }
+    let known =
+      Self.personalFolders.map { home.appending(path: $0) }
+      + Self.commonFolders.map { root.appending(path: $0) }
     let folders = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
-    return (folders + known + Self.commonFolders).joined(separator: ":")
+    return (folders + known.map(\.path)).joined(separator: ":")
   }
 
   func executable(_ name: String) -> URL? {
@@ -180,8 +183,8 @@ extension AIProgramPlaces {
 
   /// The last one is the command that comes with the ChatGPT app.
   private static let commonFolders = [
-    "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin",
-    "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS",
+    "opt/homebrew/bin", "usr/local/bin", "usr/bin", "bin",
+    "Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS",
   ]
 }
 

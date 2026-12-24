@@ -162,9 +162,15 @@ final class EngineHistorySource: HistorySource {
 
   var openTabIDs: Set<UUID> { workspace.openTabIDs }
 
+  /// The closed tabs do not wait until the engine has deleted the pages, because the app may be quitting.
   func delete(_ deletion: HistoryDeletion, ofProfile profileID: UUID) async throws {
     events.historyClearing(profileID: profileID)
-    let profile = profileID.uuidString
+    async let closedTabs: Void = forgetClosedTabs(deletion, ofProfile: profileID)
+    try await deletePages(deletion, ofProfile: profileID.uuidString)
+    try await closedTabs
+  }
+
+  private func deletePages(_ deletion: HistoryDeletion, ofProfile profile: String) async throws {
     switch deletion {
     case .page(let address):
       try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
@@ -178,6 +184,10 @@ final class EngineHistorySource: HistorySource {
     case .website(let website):
       try await runtime.deleteHistory(forProfileID: profile, website: website)
     }
+  }
+
+  private func forgetClosedTabs(_ deletion: HistoryDeletion, ofProfile profileID: UUID) async throws
+  {
     let closed = try await closedTabs().filter {
       $0.closed.profileID == profileID && deletion.includes($0)
     }

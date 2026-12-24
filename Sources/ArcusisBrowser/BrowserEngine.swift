@@ -348,7 +348,11 @@ final class BrowserEngine: PageKeyboard {
       }
       return navigated
     }
-    callbacks.onQuitRequested = { [weak self] in self?.saveWaitingVisits() }
+    // The engine takes nothing more once it quits, and the windows close only after that.
+    callbacks.onQuitRequested = { [weak self] in
+      self?.saveWaitingVisits()
+      self?.store?.historyPage?.deleteNow()
+    }
     callbacks.onHistoryClearing = { [weak self] profileID in
       self?.forgetWaitingVisits(of: profileID)
       self?.store?.historyClearing(ofProfile: profileID)

@@ -447,7 +447,7 @@ final class HistoryPageModel {
     list()
   }
 
-  /// Also when the page or the app closes, so that nothing stays by accident.
+  /// Also when the page closes or the app is about to quit, so that nothing stays by accident.
   func deleteNow() {
     undoTask?.cancel()
     guard let deletion = undoable else { return }

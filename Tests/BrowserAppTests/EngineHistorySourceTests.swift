@@ -87,6 +87,25 @@ struct EngineHistorySourceTests {
     #expect(runtime.deletedTimes == [day])
     #expect(try await archive.pages() == ["0"])
   }
+
+  /// When the app quits, the answer of the engine may never come.
+  @Test func theClosedTabsGoWithoutWaitingForTheEngine() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (source, workspace, archive) = try opened(ofDaysAgo: [3, 0])
+    let profile = try #require(workspace.stores.values.first).session.selectedSpace.profileID
+    let day = Date(timeIntervalSinceNow: -4 * 86_400)..<Date(timeIntervalSinceNow: -2 * 86_400)
+    runtime.holdsDeletions = true
+    let deletion = Task { try await source.delete(.day(day), ofProfile: profile) }
+    var left: [String] = []
+    for _ in 0..<500 where left != ["0"] {
+      left = try await archive.pages()
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(left == ["0"])
+    #expect(runtime.deletedTimes == [day] && runtime.heldDeletions.count == 1)
+    for done in runtime.heldDeletions { done(nil) }
+    try await deletion.value
+  }
 }
 
 @MainActor
@@ -95,6 +114,8 @@ private final class HistoryByDayRuntime: ARCChromiumRuntime {
   var failure: Error?
   private(set) var question: NSDictionary?
   private(set) var deletedTimes: [Range<Date>] = []
+  var holdsDeletions = false
+  private(set) var heldDeletions: [@MainActor @Sendable (Error?) -> Void] = []
 
   override var knowsHistoryByDay: Bool { true }
 
@@ -124,6 +145,6 @@ private final class HistoryByDayRuntime: ARCChromiumRuntime {
     completion: @escaping @MainActor @Sendable (Error?) -> Void
   ) {
     deletedTimes.append(start..<end)
-    completion(nil)
+    if holdsDeletions { heldDeletions.append(completion) } else { completion(nil) }
   }
 }

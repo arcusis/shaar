@@ -224,6 +224,26 @@ final class BrowserSplitStoreTests: XCTestCase {
     XCTAssertNil(store.tabDragCleanupTask)
   }
 
+  func testADragThatEndsWithoutADropIsOverAtOnce() throws {
+    var session = BrowserSession.fresh()
+    let tab = try XCTUnwrap(session.open(URL(string: "https://drag.example")!))
+    let store = BrowserStore(session: session)
+    store.dragCleanupDelay = .seconds(60)
+    for end in [DragSession.Phase.ended(.cancel), .ended(.forbidden)] {
+      _ = store.beginTabDrag(tab, spaceID: store.session.selectedSpaceID, fromSplitPane: false)
+      let tasks = [store.sidebarDragCleanupTask, store.tabDragCleanupTask].compactMap { $0 }
+      // A drop can still arrive after these.
+      for phase in [DragSession.Phase.active, .ended(.move)] { store.followDrag(phase) }
+      XCTAssertNotNil(store.sidebarDrag)
+      XCTAssertNotNil(store.tabDrag)
+
+      store.followDrag(end)
+      XCTAssertNil(store.sidebarDrag)
+      XCTAssertNil(store.tabDrag)
+      XCTAssertEqual(tasks.map(\.isCancelled), [true, true])
+    }
+  }
+
   func testDragCleanupLeavesADragItNoLongerOwns() async throws {
     var session = BrowserSession.fresh()
     let tab = try XCTUnwrap(session.open(URL(string: "https://drag.example")!))

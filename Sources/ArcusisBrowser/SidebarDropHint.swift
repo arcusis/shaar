@@ -6,6 +6,8 @@ import SwiftUI
 
 /// Dashed placeholder shown in an empty sidebar section while a tab is dragged, like Arc.
 struct SidebarDropHint: View {
+  static let height: CGFloat = 40
+
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
   let title: String
@@ -25,7 +27,7 @@ struct SidebarDropHint: View {
       .font(.system(size: 12, weight: .medium))
       .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
       .frame(maxWidth: .infinity)
-      .frame(height: 40)
+      .frame(height: Self.height)
       .background(
         Color.accentColor.opacity(isTargeted ? 0.14 : 0),
         in: RoundedRectangle(cornerRadius: 10)

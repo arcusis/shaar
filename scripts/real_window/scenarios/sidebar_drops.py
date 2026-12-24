@@ -17,6 +17,7 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, wait_until, walk
 from evidence import Evidence
+from scenarios.agent_tabs import SPACE_HEADER, favorite_tile
 from scenarios.long_sidebar import LAST_OF_MIXED, List, look_at, name_of, start_with, switch_to, turn_until
 from steps import Case, run_cases
 from tabs import CLOSE_BUTTON
@@ -226,6 +227,36 @@ def drop_on_a_far_dot(case: Case) -> None:
     moved(case, "a tab dropped on the button of a far Space moves there", FIRST_TODAY)
 
 
+def drops_on_the_first_places(case: Case) -> None:
+    """The far Space has no pinned tab and its profile no favorite. Both places lie over a title during a drag."""
+    start_with(case, COUNT, SELECTED, mixed=True)
+    switch_to(case, FAR)
+    titles, rows = ("sidebar-pinned-new-folder", SPACE_HEADER), order(case)
+    start = center(first_row(look_at(case)))
+    back = []
+
+    def cancel() -> None:
+        hidden = not any(map(case.browser.element, titles))
+        case.desktop.key("escape")
+        back.append(hidden and wait_until(lambda: all(map(case.browser.element, titles)), 2))
+        case.look("cancelled")
+
+    case.desktop.drag(start, (start[0], start[1] + 60), cancel)
+    case.check("Escape brings both titles back while the button is still down", back == [True], back)
+    case.check("a drag that Escape ends changes nothing", order(case) == rows, order(case))
+    for name, title, arrived in (
+            ("pinned", "sidebar-pinned-new-folder", lambda page: f"{page}, Pinned" in look_at(case).rows),
+            ("favorite", SPACE_HEADER, lambda page: page not in order(case) and favorite_tile(case))):
+        first = order(case)[0]
+        start = center(first_row(look_at(case)))
+        target = start[0], center(case.browser.control(title)["frame"])[1]
+        case.desktop.drag(start, target, lambda: case.shoot(f"held-{name}"))
+        time.sleep(1.5)
+        case.look(f"after-{name}")
+        case.check(f"a tab can be dropped on the place for the first {name} one", arrived(first), order(case))
+        case.check(f"both titles are back after the drop on the {name} one", all(map(case.browser.element, titles)))
+
+
 def far_is_in_front(case: Case) -> bool:
     return bool(wait_until(lambda: any(FAR.lower() in name for name in order(case)), 3, 0.3))
 
@@ -320,6 +351,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "drops on rows": drops_on_rows,
         "names of new folders": name_new_folders,
         "a drop on a far dot": drop_on_a_far_dot,
+        "drops on the first places": drops_on_the_first_places,
         "a swipe changes the Space while a tab is held": drop_after_the_space_changed,
         "the pointer over lists that move": pointer_over_moving_lists,
         "Tidy and Clear": tidy_and_clear})

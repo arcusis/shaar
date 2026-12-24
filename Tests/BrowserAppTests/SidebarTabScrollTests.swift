@@ -133,18 +133,22 @@ struct SidebarTabScrollTests {
     let sidebar = try OffscreenSidebar(tabCount: 12, reduceMotion: true)
     defer { sidebar.close() }
     await sidebar.waitForTheFirstReveal()
-    let (store, top) = (sidebar.store, sidebar.listTop)
-    #expect(top > 0 && store.profileFavorites.isEmpty)
+    let (store, top, height) = (sidebar.store, sidebar.listTop, sidebar.contentHeight)
+    #expect(top > 0 && height > 0 && store.profileFavorites.isEmpty)
+    #expect(!sidebar.tabs.contains { $0.isPinned })
 
+    // The places for the first favorite and for the first pinned tab listen to one of these each.
+    store.tabDrag = .init(tabID: sidebar.tabs[3].id, fromSplitPane: false)
     store.sidebarDrag = .tab(
       sessionID: store.dragSessionID, sourceSpaceID: store.session.selectedSpaceID,
       tabID: sidebar.tabs[3].id)
     await sidebar.wait(.milliseconds(400))
-    #expect(sidebar.listTop == top)
+    #expect(sidebar.listTop == top && sidebar.contentHeight == height)
 
+    store.tabDrag = nil
     store.sidebarDrag = nil
     await sidebar.wait(.milliseconds(400))
-    #expect(sidebar.listTop == top)
+    #expect(sidebar.listTop == top && sidebar.contentHeight == height)
   }
 
   @Test(arguments: [21, 60, 200])

@@ -137,7 +137,8 @@ private struct SidebarTabItemContent: View, Equatable {
         store.beginSidebarDrag(
           .split(
             sessionID: store.dragSessionID, sourceSpaceID: model.spaceID, splitID: split.id))
-      }
+      },
+      onDragUpdate: store.followDrag
     )
   }
 
@@ -167,5 +168,6 @@ private struct SidebarTabItemContent: View, Equatable {
     )
     .sidebarPageMotion(id: tab.id, reduceMotion: sidebarReduceMotion)
     .draggable(store.beginTabDrag(tab.id, spaceID: model.spaceID, fromSplitPane: false))
+    .onDragSessionUpdated { store.followDrag($0.phase) }
   }
 }

@@ -892,6 +892,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0221-shaar-notification-service-at-first-use.patch",
       "sha256": "fb93f8df103b2966b190ced610aa7a58f87f2ba0d1b502a12c46c336bd9cdd04"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0222-shaar-inspector-pauses-no-page.patch",
+      "sha256": "0bb60976a1ddb2531965e34b656fef00557f2fceb6ce403424a878e29eb096b7"
     }
   ],
   "devtoolsFrontend157": {

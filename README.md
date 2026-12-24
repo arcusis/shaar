@@ -60,9 +60,9 @@ Search open tabs, favorites, history, bookmarks and browser actions. Four round 
 
 **Command-Shift-C** copies the current page's link without tracking parameters: `utm_*`, `fbclid`, `gclid`, Instagram `igsh`, X share codes, Amazon referral segments and more. Parameters a page needs, such as a YouTube timestamp, stay.
 
-### Extensions & Global Extensions
+### Extensions
 
-Install extensions from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand **side drawer** that stays open when you switch apps. Each profile keeps its own extensions and storage. In **Settings → Extensions**, **Make Global** turns a Chrome Web Store extension into one every regular profile shares: it is installed everywhere, keeps one toolbar pin order, and shares its storage, so signing in to an extension such as a password manager or a VPN once applies in every profile. Private windows keep their own storage. Shaar disables Chromium's built-in password prompts. The Bitwarden extension can show its own passkey prompt. Shaar cannot use passkeys from iCloud Keychain yet.
+Install extensions from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand **side drawer** that stays open when you switch apps. Each profile keeps its own extensions and storage. **Settings → Extensions** lists every extension once, with a switch for each profile. **Use in All Profiles** makes a Chrome Web Store extension one that every regular profile shares: it is installed everywhere, keeps one toolbar pin order, and shares its storage, so signing in to an extension such as a password manager or a VPN once applies in every profile. Private windows keep their own storage. Shaar disables Chromium's built-in password prompts. The Bitwarden extension can show its own passkey prompt. Shaar cannot use passkeys from iCloud Keychain yet.
 
 <p align="center">
   <img src=".github/assets/profile-extensions.png" alt="Extensions section in profile settings" width="420">

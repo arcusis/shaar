@@ -106,7 +106,8 @@ jobs:
           BUILD: ${{ matrix.build }}
           SCENARIOS: ${{ matrix.shard.scenarios }}
           RELEASE: ${{ inputs.release }}
-        run: python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS" --release "$RELEASE"
+        # exec: a request to stop goes to this process only, and the report should say which scenario was cut off.
+        run: exec python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS" --release "$RELEASE"
       - name: Withhold raw memory dumps
         id: withhold
         if: always()

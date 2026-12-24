@@ -12,7 +12,7 @@ An original vector landscape opens the home page: layered green hills, a winding
 
 ## Handbook
 
-`/handbook/` (`website/src/handbook.ts`, #3767) is a task-oriented guide with a table of contents, real WebP screenshots under `website/screens`, and a keyboard shortcut table. Its sections cover Spaces and profiles, keyboard shortcuts and the command launcher, extensions and passkeys, Mini windows for CLI and OAuth links, media, meetings, fullscreen and Picture in Picture, and privacy, site controls and developer tools. The navigation and footer link to it. It describes only behavior in the released browser; update it with the release, not ahead of it.
+`/handbook/` (`website/src/handbook.ts`, #3767) is a task-oriented guide with a table of contents, real WebP screenshots under `website/screens`, and a keyboard shortcut table. Its sections cover Spaces and profiles, keyboard shortcuts and the command launcher, extensions and passkeys, Mini windows for CLI and OAuth links, media, meetings, fullscreen and Picture in Picture, privacy, site controls and developer tools, and AI agents. The navigation and footer link to it. It describes only behavior in the released browser; update it with the release, not ahead of it.
 
 ## Release snapshot and limits
 

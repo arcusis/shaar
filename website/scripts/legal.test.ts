@@ -46,6 +46,34 @@ test("privacy policy names both editions and the update feed only for the websit
   assert.match(body, /Data Not Collected/);
 });
 
+test("privacy policy says what an AI program can do and how to stop it", () => {
+  const { document } = parseHTML(`<main>${byPath("/privacy/")?.body}</main>`);
+  const start = document.querySelector("#ai-control");
+  assert.ok(start);
+  const texts: string[] = [];
+  for (let part = start.nextElementSibling; part; part = part.nextElementSibling) {
+    if (/^H[23]$/.test(part.tagName)) break;
+    texts.push(part.textContent ?? "");
+  }
+  const section = texts.join(" ");
+  for (const claim of [
+    "off until you turn on “Let AI agents use Shaar”",
+    "every program that runs under your macOS user account",
+    "does not ask you before any of these steps",
+    "Private windows are not available",
+    "may send it to its publisher",
+    "“Stop AI in this tab”",
+  ]) {
+    assert.ok(section.includes(claim), claim);
+  }
+});
+
+test("handbook links the privacy policy for AI agents", () => {
+  const { document } = parseHTML(`<main>${byPath("/handbook/")?.body}</main>`);
+  assert.ok(document.querySelector("#ai-agents"));
+  assert.ok(document.querySelector('a[href="/privacy/#ai-control"]'));
+});
+
 test("terms point the Mac App Store edition to Apple's Standard EULA", () => {
   const body = byPath("/terms/")?.body ?? "";
   assert.ok(body.includes("https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"));

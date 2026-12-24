@@ -24,8 +24,8 @@ export function mailLink(): string {
   return `<a href="mailto:${legalEmail}">${legalEmail}</a>`;
 }
 
-export function updatedLine(): string {
-  return `<p class="source-note">Effective ${legalEffective}. Issued by ${company}.</p>`;
+export function updatedLine(effective = legalEffective): string {
+  return `<p class="source-note">Effective ${effective}. Issued by ${company}.</p>`;
 }
 
 /** A small data table. Cells are trusted HTML written in this repository. */

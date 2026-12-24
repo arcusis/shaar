@@ -140,6 +140,19 @@ class ScenarioListTests(unittest.TestCase):
         self.assertEqual(self.selection("engine-1.2.3-shaar.70", "--scenarios", "clear_history"),
                          ({"clear_history"}, "false"))
 
+    def test_only_a_pull_request_is_compared_with_production(self):
+        changed = ["scripts/real_window/scenarios/clear_history.py"]
+        with mock.patch.object(select_runs, "changed_paths", return_value=changed) as changes:
+            for by_hand in ((), ("--pull-request", "false")):
+                self.assertEqual(self.outputs("engine-1.2.3-shaar.72", *by_hand)["full_run"], "true")
+            changes.assert_not_called()
+            names, full_run = self.selection("engine-1.2.3-shaar.72", "--pull-request", "true")
+        self.assertEqual((names, full_run), ({"clear_history"}, "false"))
+        workflow = (select_runs.ROOT / ".github/workflows/real-window.yml").read_text(encoding="utf-8")
+        select = workflow.split("\n  select:\n", 1)[1].split("\n  test:\n", 1)[0]
+        self.assertIn("PULL_REQUEST: ${{ github.event_name == 'pull_request' }}", select)
+        self.assertIn('--pull-request "$PULL_REQUEST"', select)
+
     def test_a_measurement_runs_only_when_it_is_named(self):
         self.assertLessEqual(select_runs.ONLY_BY_NAME, set(runner.available_scenarios()))
         for name in select_runs.ONLY_BY_NAME:

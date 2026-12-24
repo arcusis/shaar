@@ -84,10 +84,14 @@ import SwiftUI
     elements.first { $0.identifier == identifier }
   }
 
-  func press(_ element: Element) {
+  /// SwiftUI may run the action later, on a busy Mac also after the pause. A test that closes the
+  /// page or reads the result at once says what it waits for.
+  func press(_ element: Element, until isDone: () -> Bool = { true }) {
     // A switch answers "no" and changes all the same.
     _ = element.node.accessibilityPerformPress()
     settle()
+    let limit = Date().addingTimeInterval(5)
+    while !isDone(), Date() < limit { settle() }
   }
 
   /// Chooses from the menu of a right click, or from a menu in it. The menu is made, but never shown.

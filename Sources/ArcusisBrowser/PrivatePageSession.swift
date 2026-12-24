@@ -127,18 +127,20 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
     store.leavePages(ofProfile: store.session.selectedSpace.profileID)
   }
 
-  /// Shows the question of a page whether to leave it. False when the page stays without one.
-  func receiveLeaveQuestion(_ payload: [String: Any], tabID: String, isUpdateRelaunch: Bool) -> Bool
-  {
+  enum LeaveQuestion { case isShown, stays, leaves }
+
+  /// Shows the question of a page whether to leave it. A page that nobody can see leaves, as in an
+  /// ordinary window: if it stayed, it could not be closed, and Shaar not quit.
+  func receiveLeaveQuestion(
+    _ payload: [String: Any], tabID: String, isUpdateRelaunch: Bool
+  ) -> LeaveQuestion {
     guard let store, var request = JavaScriptDialogRequest(payload: payload),
-      request.tabID.uuidString == tabID, liveTabs.contains(request.tabID)
-    else { return false }
-    if leavesWithoutAsking {
-      runtime.resolveJavaScriptDialogRequestID(request.id, accepted: true, input: nil)
-      return true
-    }
+      request.tabID.uuidString == tabID, liveTabs.contains(request.tabID), !leavesWithoutAsking
+    else { return .leaves }
     request.isUpdateRelaunch = isUpdateRelaunch
-    return mayAsk(request) && store.requestJavaScriptDialog(request)
+    // After one Stay the other pages of a closing window stay too.
+    guard mayAsk(request) else { return .stays }
+    return store.requestJavaScriptDialog(request) ? .isShown : .leaves
   }
 
   var selectedState: PageState? {

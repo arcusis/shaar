@@ -212,6 +212,19 @@ struct PrivateDownloadQuestionTests {
       !PrivateDownloadQuestion.alert(running: 1).window.preventsApplicationTerminationWhenModal)
   }
 
+  @Test(arguments: [true, false])
+  func theAppLearnsHowManyRunBeforeItQuits(answers: Bool) async throws {
+    let fixture = try PrivateLeaveFixture(pages: 1)
+    defer { fixture.host.detach() }
+    if !answers { fixture.host.downloadQuestion.patience = .milliseconds(50) }
+    fixture.runtime.downloads = 2
+    fixture.runtime.tellsDownloads = answers
+    var counts: [Int] = []
+    fixture.host.countDownloads { counts.append($0) }
+    #expect(await fixture.reaches { counts == [answers ? 2 : 0] })
+    #expect(fixture.runtime.asked == [fixture.owner.contextID])
+  }
+
   @Test func theDeletionOfAProfileAsksNothing() async throws {
     let fixture = try PrivateLeaveFixture(pages: 1)
     defer { fixture.host.detach() }

@@ -21,6 +21,7 @@ import traceback
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from browser import Browser
+from crash_reports import CHECK as CRASH_CHECK, CrashWatch
 from desktop import ClickNotCounted, Desktop, DesktopError
 from evidence import (FIRST_CLICK, MOST_LOST_CLICKS, Evidence, apply_known_failures, expected_failures,
                       lost_clicks_text, problems, short_report, write_report)
@@ -132,6 +133,19 @@ def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
                 evidence.check(name, "no modifier keys are held afterwards", False, str(modifier_error))
 
 
+def run_all(names: list[str], browser: Browser, evidence: Evidence, crashes: CrashWatch) -> None:
+    try:
+        for name in names:
+            with crashes.scenario(name):
+                run_scenario(name, browser, evidence)
+    finally:
+        try:
+            crashes.judge(evidence)
+        except Exception as error:  # Without this look a crash could pass unnoticed.
+            traceback.print_exc()
+            evidence.check("session", CRASH_CHECK, False, f"{type(error).__name__}: {error}")
+
+
 def load_install_meta(output: Path) -> dict | None:
     candidates = [output / "install-meta.json"]
     if env_meta := os.environ.get("REAL_WINDOW_META"):
@@ -177,13 +191,13 @@ def main() -> int:
     if install_meta := load_install_meta(options.output):
         build["install"] = install_meta
     known, intermittent = expected_failures(record, toolchain.tested_engine(build), options.release == "true")
+    crashes = CrashWatch(options.app, browser.info, compared_only="release" in record)
     desktop_first = clicks_desktop_first(options.build, chosen[0], int(os.environ.get("GITHUB_RUN_NUMBER", "0")))
     try:
         if desktop_first:
             browser.click_empty_desktop()
             desktop.screenshot(evidence.path("session", "desktop-clicked.png"))
-        for name in chosen:
-            run_scenario(name, browser, evidence)
+        run_all(chosen, browser, evidence, crashes)
     finally:
         evidence.save("session", "first-clicks.json",
                       {"desktop clicked first": desktop_first, "clicks": browser.counted_clicks})

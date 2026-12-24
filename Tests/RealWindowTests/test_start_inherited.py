@@ -36,14 +36,22 @@ class StartInheritedTests(unittest.TestCase):
         self.reports = self.folder / "reports"
         self.reports.mkdir()
         self.evidence = evidence.Evidence(self.folder / "evidence")
-        self.browser = mock.Mock(desktop=fake_desktop(mock.MagicMock), pid=7, app=Path("/Applications/Shaar.app"),
+        self.browser = mock.Mock(desktop=fake_desktop(mock.MagicMock), pid=7, app=self.folder / "Shaar.app",
                                  info={"CFBundleExecutable": "Shaar"})
+        helpers = self.browser.app / "Contents/Frameworks/E.framework/Versions/1/Helpers"
+        (helpers / "Shaar Helper (GPU).app").mkdir(parents=True)
         self.browser.running.return_value = 7
         self.case = Case(self.browser, self.evidence, "start")
         for patch in (mock.patch.object(start_inherited, "CRASH_REPORTS", (self.reports, self.folder / "none")),
                       mock.patch.object(start_inherited.time, "sleep")):
             patch.start()
             self.addCleanup(patch.stop)
+
+    def started(self, start):
+        """A real process. It may still write into the folder of the test, so the folder goes only after its end."""
+        process = start()
+        self.addCleanup(process.wait, 30)
+        return process
 
     def statuses(self):
         return {check.name: check.status for check in self.evidence.checks}
@@ -109,13 +117,14 @@ class StartInheritedTests(unittest.TestCase):
         program.chmod(0o755)
         starts = []
         self.browser.app = self.folder / "Shaar.app"
-        self.browser.launch = lambda start=None: starts.append(start() if start else "open")
+        self.browser.launch = lambda start=None: starts.append(self.started(start) if start else "open")
         self.browser.window.return_value = {"frame": {"x": 0, "y": 0, "width": 800, "height": 600}}
         self.browser.desktop.windows.return_value = []
         self.browser.desktop.pixels.return_value = [CLIP_COLOUR]
         start_inherited.run(self.browser, self.evidence)
         self.assertEqual({check.status for check in self.evidence.checks}, {evidence.PASS})
         self.assertEqual(len(starts), 3)
+        self.assertEqual([process.wait(30) for process in starts if process != "open"], [0, 0])
         self.assertEqual(self.browser.start_clean.call_count, 4)
         same = {"the browser window opens", "a page loads and is drawn", "the app still runs 20 seconds later",
                 "macOS wrote no crash report"}

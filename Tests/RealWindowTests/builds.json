@@ -19,6 +19,11 @@
       "Agents leave Shaar closed / while AI control is off a command says so, and does not open Shaar": "#4264",
       "typing at once in fullscreen from WebKit / an address typed with Command-T opens": "#4278",
       "typing at once in a fullscreen window of its own / an address typed with Command-T opens": "#4278",
+      "the sidebar of a private window / the private window has no Pinned section and no Favorites": "#4315",
+      "the sidebar of a private window / the menu of a private tab offers no pin and no Favorite": "#4315",
+      "the sidebar of a private window / the shortcut for a Favorite does nothing in a private window": "#4315",
+      "the sidebar of a private window / a new folder stands among the tabs": "#4315",
+      "the sidebar of a private window / the case runs to its end": "#4315",
       "fullscreen on a press in the other pane / fullscreen on a press works in the other pane, in both directions": "#4127"
     }
   },

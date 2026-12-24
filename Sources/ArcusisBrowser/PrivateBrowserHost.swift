@@ -413,8 +413,8 @@ final class PrivateBrowserHost {
 
   static func supportsPrivateCommand(_ command: BrowserMenuCommand) -> Bool {
     switch command {
-    case .bookmarkPage, .bookmarks, .history, .downloads, .extensions,
-      .newMiniWindow, .checkForUpdates, .newSpace, .editSpace:
+    case .addFavorite, .bookmarkPage, .bookmarks, .history, .downloads, .extensions,
+      .newMiniWindow, .checkForUpdates:
       false
     default: true
     }
@@ -449,7 +449,6 @@ final class PrivateBrowserHost {
         .aiCopy.canCopy == true
     case .reopenClosed: store.canReopenClosedTab
     case .splitView: store.canSplitSelectedTab
-    case .addFavorite: store.canFavoriteCurrentPage
     case .nextSpace, .previousSpace: store.canCycleSpace
     case .reload, .hardReload: store.canReloadCurrentPage
     case .stopLoading: store.canStopCurrentPage
@@ -517,7 +516,6 @@ final class PrivateBrowserHost {
     case .closeWindow: closeWindow(owner)
     case .reopenClosed: store.reopenLastClosedTab()
     case .recentlyClosed: store.showRecentlyClosed()
-    case .addFavorite: _ = store.addCurrentPageAsFavorite()
     case .sidebar: store.sidebarIsVisible.toggle()
     case .nextSpace: store.cycleSpace(by: 1)
     case .previousSpace: store.cycleSpace(by: -1)

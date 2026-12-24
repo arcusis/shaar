@@ -224,6 +224,11 @@ struct LibraryPanel: View {
         } label: {
           Label(PanelsL10n.string("Import…"), systemImage: "square.and.arrow.down")
         }
+        if section == .bookmarks {
+          Button(PanelsL10n.string("Export…")) { store.onExportBookmarks?() }
+            .help(ShellL10n.string("Export Bookmarks…"))
+            .accessibilityLabel(ShellL10n.string("Export Bookmarks…"))
+        }
         if loading || busy {
           ProgressView().controlSize(.small)
             .accessibilityLabel(LibraryPanelFooterAccessibility.footerProgressLabel())
@@ -311,7 +316,7 @@ struct LibraryPanel: View {
     items: [BrowserImportItem], hasBookmarkTree: Bool, busy: Bool, loading: Bool
   ) -> Bool {
     !items.isEmpty && !busy && !loading
-      && (hasBookmarkTree || !items.contains { $0.kind == .bookmark })
+      && (hasBookmarkTree || !items.contains { $0.kind != .history })
   }
 
   private func applyImport() {

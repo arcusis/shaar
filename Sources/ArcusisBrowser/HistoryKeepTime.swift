@@ -4,6 +4,7 @@
 
 import ChromiumBridge
 import Foundation
+import OSLog
 
 /// How long visited pages and closed tabs are kept, in every profile.
 enum HistoryKeepTime: String, CaseIterable, Codable, Sendable {
@@ -33,5 +34,24 @@ enum HistoryKeepTime: String, CaseIterable, Codable, Sendable {
     else { return }
     try await runtime.keepHistory(forDays: time.days)
     try await workspace.forgetTabs(closedBefore: time.oldestKept())
+  }
+
+  /// Applies it now and at the start of each day. The engine goes on deleting old visits by
+  /// itself, but closed tabs also get too old while Shaar stays open for weeks.
+  @MainActor
+  static func apply(
+    from preferences: BrowserPreferencesStore, runtime: ARCChromiumRuntime,
+    workspace: BrowserWorkspaceStore, everyDay days: some AsyncSequence<Void, Never>
+  ) async {
+    func applyNow() async {
+      do {
+        try await apply(from: preferences, runtime: runtime, workspace: workspace)
+      } catch {
+        Logger(subsystem: "com.arcusis.browser", category: "history").error(
+          "Old history could not be deleted: \(error.localizedDescription, privacy: .private)")
+      }
+    }
+    await applyNow()
+    for await _ in days { await applyNow() }
   }
 }

@@ -46,7 +46,7 @@ HELP = """Usage: shaar <command>
   click             Clicks an element
   help [<command>]  Shows this
 """
-OFF = "notRunning: Shaar does not run, or AI control is off. The user can turn it on in Settings > AI Agents.\n"
+OFF = "switchedOff: AI control is off. The user can turn it on in Shaar, in Settings > AI Agents.\n"
 
 
 class StandIns(unittest.TestCase):

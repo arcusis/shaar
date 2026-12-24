@@ -63,17 +63,17 @@ class FixCaseTests(unittest.TestCase):
                     mock.patch.object(page_keyboard, "wait_until", side_effect=lambda probe, *_: probe()):
                 self.assertEqual(page_keyboard.opens_privacy(self.case), expected)
 
-    def close_privacy(self, cancel_works=True):
+    def close_privacy(self, question, cancel_works=True):
         """Settings with the question about the history in front. Command-W works only without the question."""
-        shown = {page_keyboard.PRIVACY, page_keyboard.QUESTION}
+        shown = {page_keyboard.PRIVACY, question}
 
         def click(name):
             self.assertEqual(name, "Cancel")
             if cancel_works:
-                shown.discard(page_keyboard.QUESTION)
+                shown.discard(question)
 
         def close_settings(_):
-            self.assertNotIn(page_keyboard.QUESTION, shown)
+            self.assertNotIn(question, shown)
             shown.clear()
 
         self.case.browser.element.side_effect = lambda text: {"selected": True} if text in shown else None
@@ -83,21 +83,55 @@ class FixCaseTests(unittest.TestCase):
         return shown
 
     def test_the_question_about_the_history_is_answered_before_settings_close(self):
-        self.assertEqual(self.close_privacy(), set())
+        for question in page_keyboard.QUESTIONS:
+            with self.subTest(question=question):
+                self.assertEqual(self.close_privacy(question), set())
 
     def test_a_question_that_stays_open_stops_the_case(self):
         with self.assertRaises(BrowserError):
-            self.close_privacy(cancel_works=False)
+            self.close_privacy(page_keyboard.QUESTIONS[0], cancel_works=False)
 
     def test_each_keyboard_case_starts_with_a_new_profile(self):
         with mock.patch.object(page_keyboard, "run_cases") as run_cases:
             page_keyboard.run(self.case.browser, self.case.evidence)
         cases = run_cases.call_args.args[2]
-        self.assertEqual(len(cases), 3)
+        self.assertEqual(len(cases), 4)
         for action in cases.values():
             self.case.browser.start_clean.side_effect = BrowserError("started")
             with self.assertRaisesRegex(BrowserError, "started"):
                 action(self.case)
+
+    def type_after_panels(self, deaf_after=""):
+        """The page gets each letter, but none after the panel with this control closed."""
+        shown, typed, deaf = [], [], []
+
+        def key(name, *_):
+            if name == "escape":
+                deaf.extend(control for control in shown if control == deaf_after)
+                shown.clear()
+            else:
+                shown.append({"l": "command-search", "f": page_keyboard.FIND}[name])
+
+        def letter(text):
+            if not deaf:
+                typed.append(text)
+
+        event = lambda: {"data": {"value": "".join(typed)}, "state": {"counted": {"blur": 1}}}
+        self.case.desktop.key.side_effect, self.case.desktop.type.side_effect = key, letter
+        self.case.browser.element.side_effect = lambda text: text in shown
+        self.case.browser.click_control.side_effect = lambda _: shown.clear()
+        self.case.site.events.side_effect = lambda *_, **__: [event()]
+        with mock.patch.multiple(page_keyboard, open_page=mock.DEFAULT, wait_for_control=mock.DEFAULT,
+                                 wait_until=lambda probe, *_: probe(),
+                                 open_side_panel=lambda _: shown.append(page_keyboard.CLOSE_LIBRARY)):
+            page_keyboard.typing_after_panels(self.case)
+        return list(self.results().values())
+
+    def test_letters_after_each_panel_are_checked(self):
+        self.assertEqual(self.type_after_panels(), ["pass"] * 4)
+
+    def test_letters_that_a_closed_panel_swallows_fail(self):
+        self.assertEqual(self.type_after_panels(deaf_after=page_keyboard.FIND), ["pass", "pass", "fail"])
 
     def test_a_paste_that_keeps_the_style_or_does_nothing_fails(self):
         plain, bold = ({"text": page_keyboard.WORD, "bold": value} for value in (False, True))

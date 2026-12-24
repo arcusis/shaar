@@ -19,7 +19,8 @@ struct DownloadsPanelTests {
 
   @Test func emptyProfileShowsDownloadsEmptyState() async throws {
     let store = BrowserStore()
-    let profileID = try #require(store.session.profiles.first?.id)
+    let profile = try #require(store.session.profiles.first)
+    let profileID = profile.id
     let engine = try BrowserEngine(
       events: BrowserRuntimeEvents(runtime: ARCShaarRuntime()),
       windowID: "downloads-panel-test", store: store)
@@ -32,6 +33,7 @@ struct DownloadsPanelTests {
       size: NSSize(width: 560, height: 440), appearance: .aqua, to: imageURL)
     let lines = try await VisualTextRecognition.lines(in: imageURL).map { $0.lowercased() }
 
+    #expect(lines.contains("\(profile.name) profile".lowercased()))
     #expect(lines.contains { $0.contains("no downloads") })
     #expect(lines.contains { $0.contains("downloads for this profile appear here") })
   }

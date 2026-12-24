@@ -17,6 +17,8 @@ private struct UnopenedMenu {
   init(_ content: some View) { self.init(menu: NSHostingMenu(rootView: content)) }
 
   private init(menu: NSMenu) {
+    // An item sends its action through the app, which exists only after its first use.
+    _ = NSApplication.shared
     self.menu = menu
     menu.delegate?.menuNeedsUpdate?(menu)
     menu.update()
@@ -126,13 +128,17 @@ struct LibrarySpaceActionsTests {
     let fixture = try LibraryMovesFixture()
     let store = fixture.store
     let cards = try library(store)
-    cards.press(try #require(cards.button(title("Shared", profile: "Daily"))))
+    cards.press(try #require(cards.button(title("Shared", profile: "Daily")))) {
+      store.libraryDrawerSection == nil
+    }
     cards.close()
     #expect(store.session.selectedSpaceID == fixture.shared)
     #expect(store.libraryDrawerSection == nil)
 
     let rows = try library(store)
-    rows.press(try #require(rows.button("Tab 1, https://tab1.example")))
+    rows.press(try #require(rows.button("Tab 1, https://tab1.example"))) {
+      store.libraryDrawerSection == nil
+    }
     rows.close()
     #expect(store.session.selectedSpaceID == fixture.source)
     #expect(store.session.selectedSpace.selectedTabID == fixture.tabs[1])
@@ -147,7 +153,7 @@ struct LibrarySpaceActionsTests {
       (PanelsL10n.string("New Space"), .create),
     ] {
       let page = try library(store)
-      page.press(try #require(page.button(label)))
+      page.press(try #require(page.button(label))) { store.spaceEditor == route }
       page.close()
       #expect(store.spaceEditor == route)
       store.spaceEditor = nil
@@ -166,10 +172,10 @@ struct LibrarySpaceActionsTests {
     let tab = "Tab 1, https://tab1.example"
     let label = PanelsL10n.format("Folder: %@", .string("Reading"))
     #expect(page.button(tab) != nil)
-    page.press(try #require(page.button(label)))
+    page.press(try #require(page.button(label))) { page.button(tab) == nil }
     #expect(page.button(tab) == nil)
     #expect(page.button("Tab 2, https://tab2.example") != nil)
-    page.press(try #require(page.button(label)))
+    page.press(try #require(page.button(label))) { page.button(tab) != nil }
     #expect(page.button(tab) != nil)
   }
 }

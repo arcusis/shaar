@@ -32,10 +32,10 @@ public struct WorkspaceWindow: Codable, Identifiable, Equatable, Sendable {
   public internal(set) var pins: [WorkspacePinReference]
   public internal(set) var geometry: WorkspaceWindowGeometry? = nil
 
-  /// The window to keep for reopening. A blob page cannot be opened again.
-  public func withoutBlobTabs() -> WorkspaceWindow {
+  /// The window to keep for reopening. A temporary page cannot be opened again.
+  public func withoutTemporaryTabs() -> WorkspaceWindow {
     var saved = self
-    saved.session = session.withoutBlobTabs()
+    saved.session = session.withoutTemporaryTabs()
     return saved
   }
 
@@ -54,6 +54,15 @@ public struct WorkspaceWindow: Codable, Identifiable, Equatable, Sendable {
     var saved = self
     for tab in tabsOfItsOwn where tab.profileID == profileID { saved.session.closeTab(tab.id) }
     saved.session.closedTabs.removeAll { $0.profileID == profileID }
+    return saved.tabsOfItsOwn.isEmpty ? nil : saved
+  }
+
+  /// The window to keep after a part of the history was cleared: without these closed tabs, which
+  /// were open in it until it closed. Nil if no tab of its own is left.
+  public func forgettingTabs(_ ids: Set<UUID>) -> WorkspaceWindow? {
+    var saved = self
+    for tab in tabsOfItsOwn where ids.contains(tab.id) { saved.session.closeTab(tab.id) }
+    saved.session.closedTabs.removeAll { ids.contains($0.id) }
     return saved.tabsOfItsOwn.isEmpty ? nil : saved
   }
 
@@ -128,8 +137,8 @@ private struct LegacyWorkspaceWindow: Decodable {
 public struct BrowserWorkspace: Codable, Equatable, Sendable {
   public static let currentVersion = 2
   public let version: Int
-  public private(set) var catalog: WorkspaceCatalog
-  public private(set) var windows: [WorkspaceWindow]
+  public internal(set) var catalog: WorkspaceCatalog
+  public internal(set) var windows: [WorkspaceWindow]
   public private(set) var focusedWindowID: UUID?
 
   public init(session: BrowserSession) throws {
@@ -581,12 +590,30 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     }
   }
 
-  private mutating func projectAllWindows() throws {
+  /// Forgets single closed tabs in every window.
+  public mutating func forgetClosedTabs(_ ids: Set<UUID>) {
+    for index in windows.indices {
+      windows[index].session.closedTabs.removeAll { ids.contains($0.id) }
+    }
+  }
+
+  mutating func projectAllWindows() throws {
     var allocated = allocatedIDs
     for index in windows.indices {
       windows[index] = try project(windows[index], allocated: &allocated)
     }
     try validate()
+  }
+
+  /// Sessions need one Space. Removing all others must not keep one of their pages alive merely
+  /// to satisfy that invariant.
+  mutating func keepOneSpace(in profile: BrowserProfile) {
+    guard catalog.spaces.isEmpty else { return }
+    var allocated = allocatedIDs
+    catalog.spaces.append(
+      BrowserSpace(
+        id: Self.allocate(&allocated), profileID: profile.id, name: profile.name,
+        symbol: "square.stack.3d.up", tint: profile.tint ?? .ocean, customRGB: profile.customRGB))
   }
 
   /// Deletes a profile atomically. A nil destination removes its Spaces and their pages.
@@ -604,17 +631,8 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
       }
     } else {
       draft.catalog.spaces.removeAll { $0.profileID == id }
-      // Sessions need one Space. Removing all of the deleted profile's Spaces must not keep
-      // one of its pages alive merely to satisfy that invariant.
-      if draft.catalog.spaces.isEmpty,
-        let remaining = draft.catalog.profiles.first(where: { $0.id != id })
-      {
-        var allocated = draft.allocatedIDs
-        draft.catalog.spaces.append(
-          BrowserSpace(
-            id: Self.allocate(&allocated), profileID: remaining.id, name: remaining.name,
-            symbol: "square.stack.3d.up", tint: remaining.tint ?? .ocean,
-            customRGB: remaining.customRGB))
+      if let remaining = draft.catalog.profiles.first(where: { $0.id != id }) {
+        draft.keepOneSpace(in: remaining)
       }
     }
     draft.catalog.favorites.removeAll { $0.profileID == id }
@@ -631,9 +649,9 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     windows[index].geometry = geometry
   }
 
-  func withoutBlobTabs() -> BrowserWorkspace {
+  func withoutTemporaryTabs() -> BrowserWorkspace {
     var saved = self
-    saved.windows = windows.map { $0.withoutBlobTabs() }
+    saved.windows = windows.map { $0.withoutTemporaryTabs() }
     return saved
   }
 
@@ -713,7 +731,8 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
         return BrowserTab(
           id: pinID, url: definition?.url ?? tab.url, title: definition?.title ?? tab.title,
           isPinned: true, folderID: tab.folderID, keepAlive: tab.keepAlive,
-          fileBookmark: definition.map(\.fileBookmark) ?? tab.fileBookmark)
+          fileBookmark: definition.map(\.fileBookmark) ?? tab.fileBookmark,
+          givenName: tab.givenName)
       }
       space.splits = source.splits.compactMap { split in
         split.root.mappingPanes(bindings).map { BrowserSplit(id: split.id, root: $0) }
@@ -782,6 +801,7 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
             keepAlive: pin.keepAlive, fileBookmark: pin.fileBookmark)
         tab.isPinned = true
         tab.folderID = pin.folderID
+        tab.givenName = pin.givenName
         references.append(WorkspacePinReference(tabID: tab.id, pinID: pin.id))
         return tab
       }

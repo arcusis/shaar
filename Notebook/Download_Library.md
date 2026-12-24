@@ -1,9 +1,21 @@
 # Profile-owned downloads
 
-Downloads use Chromium's authenticated transfer pipeline and a native profile-scoped panel (Shift-Command-J). It shows progress, pause/resume/cancel, completed-file actions, and removal from the list. Transfers continue across space switches; engine history owns their persistence. Normal files use the engine's Downloads directory. File actions require the selected owning profile, a completed non-blocked record, and an existing regular file. Blocked-file approval is not implemented. Closing with active downloads asks before cancellation. Interactive file opening, Finder, and close-dialog behavior still require native-window acceptance.
+Downloads use Chromium's authenticated transfer pipeline and a native profile-scoped panel (Shift-Command-J). It shows progress, pause/resume/cancel, completed-file actions, and removal from the list. Transfers continue across space switches; engine history owns their persistence. Normal files use the engine's Downloads directory. File actions require the selected owning profile, a completed non-blocked record, and an existing regular file. Blocked-file approval is not implemented. A download goes on after its window closed and ends with the app, so quitting asks first. Interactive file opening, Finder, and close-dialog behavior still require native-window acceptance.
+
+The panel names its profile with the same line as Library and Extensions ("Work profile").
 
 Download checks use real engine transfers from authenticated loopback fixtures into the marked temporary directory. They verify account-specific file bytes, pause/resume/cancel, background completion across space switches, profile-scoped actions/history, removal without deleting the file, and restart restoration. Links receive trusted in-process renderer input, without a debugging socket or permission bypass. The runner uses only disposable child processes. It does not open downloaded files, launch Finder, or display native dialogs. Native Shaar download parity, real Workspace exports/uploads, interrupted-download recovery, blocked-file approval, and native file/quit interactions remain separate acceptance checks.
 
+
+## The question before quitting
+
+`QuitQuestion` asks once for the whole app when a download runs or is paused. The setting "Warn before quitting with Command-Q" uses the same question, so there are never two.
+
+- `RunningDownloads` in `BrowserRuntimeEvents` counts what the engine reports for every profile, because the lists of the windows do not know a download whose window is closed. Downloads of WebKit pages and of private windows are added. A private window that does not answer within a second counts as none.
+- Command-Q and the menu go through `NativeBrowserHost.quit`. Quit in the Dock and in other apps is the Apple event `kAEQuitApplication`; `handleQuit` takes it in place of AppKit, whose own handler goes to the engine at once. It is installed in `applicationWillFinishLaunching`: AppKit registers its handlers right before that and long after the engine said that it is ready, and the last one wins.
+- No question when macOS logs out, restarts or shuts down: the event then has the attribute `kAEQuitReason`. None before an update that the user started, and none while a quit already runs.
+- The alert starts in a turn of its own, because the count can arrive in the middle of an engine callback and the Dock waits until its event returns.
+- The restart after a change of the language does not ask.
 
 ## Chromium's own download windows (#3948)
 

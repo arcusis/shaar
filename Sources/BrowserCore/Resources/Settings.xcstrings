@@ -1,6 +1,21 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Last hour": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Last hour"}},"he":{"stringUnit":{"state":"translated","value":"השעה האחרונה"}}}},
+    "Today": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Today"}},"he":{"stringUnit":{"state":"translated","value":"היום"}}}},
+    "Last 7 days": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Last 7 days"}},"he":{"stringUnit":{"state":"translated","value":"7 הימים האחרונים"}}}},
+    "Everything": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Everything"}},"he":{"stringUnit":{"state":"translated","value":"הכול"}}}},
+    "How much history of this profile do you want to clear?": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"How much history of this profile do you want to clear?"}},"he":{"stringUnit":{"state":"translated","value":"איזה חלק מההיסטוריה של הפרופיל הזה למחוק?"}}}},
+    "Keep history for": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Keep history for"}},"he":{"stringUnit":{"state":"translated","value":"שמירת ההיסטוריה למשך"}}}},
+    "3 months": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"3 months"}},"he":{"stringUnit":{"state":"translated","value":"3 חודשים"}}}},
+    "1 year": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"1 year"}},"he":{"stringUnit":{"state":"translated","value":"שנה"}}}},
+    "Forever": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Forever"}},"he":{"stringUnit":{"state":"translated","value":"ללא הגבלת זמן"}}}},
+    "Applies to every profile. Older visits and closed tabs are deleted.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Applies to every profile. Older visits and closed tabs are deleted."}},"he":{"stringUnit":{"state":"translated","value":"חל על כל הפרופילים. ביקורים ולשוניות סגורות ישנים יותר נמחקים."}}}},
+    "Delete all history older than 3 months?": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Delete all history older than 3 months?"}},"he":{"stringUnit":{"state":"translated","value":"למחוק את כל ההיסטוריה שלפני יותר מ-3 חודשים?"}}}},
+    "Delete all history older than 1 year?": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Delete all history older than 1 year?"}},"he":{"stringUnit":{"state":"translated","value":"למחוק את כל ההיסטוריה שלפני יותר משנה?"}}}},
+    "Delete Older History": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Delete Older History"}},"he":{"stringUnit":{"state":"translated","value":"מחיקת ההיסטוריה הישנה"}}}},
+    "This deletes older visited pages and closed tabs in every profile. You cannot undo this.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This deletes older visited pages and closed tabs in every profile. You cannot undo this."}},"he":{"stringUnit":{"state":"translated","value":"דפים שביקרתם בהם ולשוניות סגורות ישנים יותר יימחקו בכל הפרופילים. לא ניתן לבטל פעולה זו."}}}},
+    "Could not apply this to all saved history. Restart Shaar to try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not apply this to all saved history. Restart Shaar to try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן להחיל את הבחירה על כל ההיסטוריה השמורה. הפעילו מחדש את Shaar כדי לנסות שוב."}}}},
     "Protected video": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Protected video"}},"he":{"stringUnit":{"state":"translated","value":"וידאו מוגן"}}}},
     "Open streaming services in the macOS web engine": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open streaming services in the macOS web engine"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת שירותי סטרימינג במנוע האינטרנט של macOS"}}}},
     "Some streaming services do not play protected video in Chromium. Extensions and Picture in Picture do not work in the macOS web engine.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Some streaming services do not play protected video in Chromium. Extensions and Picture in Picture do not work in the macOS web engine."}},"he":{"stringUnit":{"state":"translated","value":"חלק משירותי הסטרימינג לא מציגים וידאו מוגן ב-Chromium. תוספים ותמונה בתוך תמונה לא פועלים במנוע האינטרנט של macOS."}}}},
@@ -65,6 +80,9 @@
     "Start Browsing": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"מתחילים לגלוש"}}}},
     "Private Windows": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"חלונות פרטיים"}}}},
     "Cookies and site storage": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"קובצי Cookie ואחסון אתרים"}}}},
+    "Keep until the last private window closes": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"שמירה עד לסגירת החלון הפרטי האחרון"}}}},
+    "Block for every site": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"חסימה בכל האתרים"}}}},
+    "Some sites do not work when it is blocked. A change applies after the last private window has closed.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"יש אתרים שלא פועלים כשהשמירה חסומה. שינוי ייכנס לתוקף אחרי סגירת החלון הפרטי האחרון."}}}},
     "Trackers": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"עוקבים"}}}},
     "HTTPS-only browsing": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"גלישה ב-HTTPS בלבד"}}}},
     "Always use secure connections": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"תמיד להשתמש בחיבורים מאובטחים"}}}},
@@ -779,16 +797,6 @@
         }
       }
     },
-    "Make an extension global to use it in every profile.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הפכו תוסף לגלובלי כדי להשתמש בו בכל הפרופילים."
-          }
-        }
-      }
-    },
     "Installing…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "מתקין…"}}}},
     "Install failed": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ההתקנה נכשלה"}}}},
     "Could not update the extension. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן לעדכן את התוסף. נסו שוב."}}}},
@@ -811,18 +819,7 @@
         }
       }
     },
-    "Global Extensions": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "תוספים גלובליים"}}}},
-    "Global": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "גלובלי"}}}},
-    "Make Global": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הפיכה לגלובלי"}}}},
-    "Make Profile-Only": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הגבלה לפרופיל"}}}},
-    "Make %@ global": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הפיכת התוסף %@ לגלובלי"}}}},
-    "Make %@ profile-only": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הגבלת התוסף %@ לפרופיל"}}}},
-    "Only extensions from the Chrome Web Store can be made global.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "רק תוספים מחנות האינטרנט של Chrome יכולים להיות גלובליים."}}}},
-    "Could not make the extension global. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן להפוך את התוסף לגלובלי. נסו שוב."}}}},
-    "Could not make the extension profile-only. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן להגביל את התוסף לפרופיל. נסו שוב."}}}},
     "Sync All Profiles": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "סנכרון כל הפרופילים"}}}},
-    "Installed in Profile": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "מותקנים בפרופיל"}}}},
-    "Global extensions install in every profile automatically and share one toolbar pin. Use Make Global in the list below to add one. You can turn any extension on or off per profile.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "תוספים גלובליים מותקנים אוטומטית בכל הפרופילים, וההצמדה שלהם לסרגל הכלים משותפת. כדי להוסיף תוסף, בחרו בהפיכה לגלובלי ברשימה שלמטה. אפשר להפעיל או לכבות כל תוסף בנפרד בכל פרופיל."}}}},
     "Developer mode": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "מצב מפתח"}}}},
     "Load unpacked…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "טעינת תוסף לא ארוז…"}}}},
     "Load an unpacked Manifest V3 extension from a folder on this Mac.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "טענו תוסף Manifest V3 לא ארוז מתיקייה ב‑Mac הזה."}}}},
@@ -2614,6 +2611,22 @@
         }
       }
     },
+    "Export Bookmarks…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Bookmarks…"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ייצוא סימניות…"
+          }
+        }
+      }
+    },
     "Bookmarks…": {
       "localizations": {
         "he": {
@@ -2927,9 +2940,40 @@
     "Remove from This Profile": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה מהפרופיל הזה"}}}},
     "Remove from All Profiles": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה מכל הפרופילים"}}}},
     "Remove from All Profiles…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה מכל הפרופילים…"}}}},
-    "Removing it from this profile keeps it in every other profile and it is not added back here. Removing it from all profiles deletes its data everywhere and it stops being global.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה מהפרופיל הזה משאירה את התוסף בכל שאר הפרופילים, והוא לא יתווסף לכאן מחדש. הסרה מכל הפרופילים מוחקת את הנתונים שלו בכל מקום והוא מפסיק להיות גלובלי."}}}},
-    "It is removed from every profile, its data is deleted and it stops being global.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "התוסף יוסר מכל הפרופילים, הנתונים שלו יימחקו והוא יפסיק להיות גלובלי."}}}},
     "Removed from this profile": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הוסר מהפרופיל הזה"}}}},
+    "On in all profiles": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "פועל בכל הפרופילים"}}}},
+    "On": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "פועל"}}}},
+    "Off": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כבוי"}}}},
+    "Off in %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כבוי ב: %@"}}}},
+    "Only in %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "רק ב: %@"}}}},
+    "Removed from %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הוסר מ: %@"}}}},
+    "Installing in %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "בהתקנה ב: %@"}}}},
+    "Install failed in %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ההתקנה נכשלה ב: %@"}}}},
+    "Not installed in %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא מותקן ב: %@"}}}},
+    "In all profiles": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "בכל הפרופילים"}}}},
+    "Only in some": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "רק בחלק"}}}},
+    "All profiles": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כל הפרופילים"}}}},
+    "Search extensions": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "חיפוש תוספים"}}}},
+    "Show in toolbar": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הצגה בסרגל הכלים"}}}},
+    "In %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ב: %@"}}}},
+    "Version %@ · Chrome Web Store": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "גרסה %@ · חנות האינטרנט של Chrome"}}}},
+    "Removed": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הוסר"}}}},
+    "Remove…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה…"}}}},
+    "Remove from %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה מ: %@"}}}},
+    "Use in All Profiles": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "שימוש בכל הפרופילים"}}}},
+    "Use in Some Profiles": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "שימוש בחלק מהפרופילים"}}}},
+    "Use in Some Profiles…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "שימוש בחלק מהפרופילים…"}}}},
+    "Use %@ only in some profiles?": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "להשתמש בתוסף %@ רק בחלק מהפרופילים?"}}}},
+    "Every profile that has it keeps its own copy and stays signed in. From then on, the profiles no longer share its sign-in and its place in the toolbar, and new profiles do not get it.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "בכל פרופיל שהתוסף מותקן בו יישאר עותק נפרד, והחשבון יישאר מחובר. מכאן והלאה ההתחברות והמקום בסרגל הכלים לא יהיו משותפים לפרופילים, ופרופילים חדשים לא יקבלו את התוסף."}}}},
+    "Its data is deleted. You can add it again from the Chrome Web Store.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הנתונים שלו יימחקו. אפשר להוסיף אותו מחדש מחנות האינטרנט של Chrome."}}}},
+    "Removing it from one profile keeps it in the others. Removing it from all profiles deletes its data everywhere.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה מפרופיל אחד משאירה את התוסף בשאר הפרופילים. הסרה מכל הפרופילים מוחקת את הנתונים שלו בכל מקום."}}}},
+    "Add extensions from the Chrome Web Store.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "אפשר להוסיף תוספים מחנות האינטרנט של Chrome."}}}},
+    "Choose Use in All Profiles in Settings > Extensions to have an extension in every profile.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כדי שתוסף יהיה בכל הפרופילים, בחרו ״שימוש בכל הפרופילים״ בהגדרות > תוספים."}}}},
+    "Only extensions from the Chrome Web Store can be used in all profiles.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "רק תוספים מחנות האינטרנט של Chrome יכולים לפעול בכל הפרופילים."}}}},
+    "Could not use the extension in all profiles. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן להשתמש בתוסף בכל הפרופילים. נסו שוב."}}}},
+    "Could not limit the extension to some profiles. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן להגביל את התוסף לחלק מהפרופילים. נסו שוב."}}}},
+    "Removing it from this profile keeps it in every other profile and it is not added back here. Removing it from all profiles deletes its data everywhere.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה מהפרופיל הזה משאירה את התוסף בכל שאר הפרופילים, והוא לא יתווסף לכאן מחדש. הסרה מכל הפרופילים מוחקת את הנתונים שלו בכל מקום."}}}},
+    "It is removed from every profile and its data is deleted.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "התוסף יוסר מכל הפרופילים והנתונים שלו יימחקו."}}}},
     "Add Back": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הוספה מחדש"}}}},
     "Could not remove the extension from this profile. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן להסיר את התוסף מהפרופיל הזה. נסו שוב."}}}},
     "Could not remove the extension from every profile. Remove the rest in each profile.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן להסיר את התוסף מכל הפרופילים. הסירו את שאר העותקים בכל פרופיל בנפרד."}}}},
@@ -2939,6 +2983,7 @@
     "Add %@ back to %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הוספת התוסף %@ בחזרה לפרופיל %@"}}}},
     "AI Agents": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "AI Agents"}}, "he": {"stringUnit": {"state": "translated", "value": "סוכני AI"}}}},
     "Let AI agents use Shaar": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Let AI agents use Shaar"}}, "he": {"stringUnit": {"state": "translated", "value": "לאפשר לסוכני AI להשתמש ב-Shaar"}}}},
+    "Show a pointer where an agent works": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Show a pointer where an agent works"}}, "he": {"stringUnit": {"state": "translated", "value": "להציג סמן במקום שבו סוכן פועל"}}}},
     "AI programs that run on this Mac can then read and use the open tabs of all your profiles, with your logins. Shaar does not ask you before a step, also not before something is sent or bought. You set the rules in your AI program. Private windows stay closed to it.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "AI programs that run on this Mac can then read and use the open tabs of all your profiles, with your logins. Shaar does not ask you before a step, also not before something is sent or bought. You set the rules in your AI program. Private windows stay closed to it."}}, "he": {"stringUnit": {"state": "translated", "value": "תוכנות AI שפועלות ב-Mac הזה יוכלו לקרוא את הלשוניות הפתוחות בכל הפרופילים שלכם ולהשתמש בהן, עם החשבונות שאתם מחוברים אליהם. הדפדפן Shaar אינו שואל אתכם לפני פעולה, גם לא לפני שליחה או קנייה. את הכללים קובעים בתוכנת ה-AI שלכם. חלונות פרטיים נשארים סגורים בפניה."}}}},
     "Agents cannot reach this copy of Shaar. If another copy is open, quit it. Then turn this off and on again.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Agents cannot reach this copy of Shaar. If another copy is open, quit it. Then turn this off and on again."}}, "he": {"stringUnit": {"state": "translated", "value": "סוכנים אינם יכולים להגיע לעותק הזה של Shaar. אם פתוח עותק נוסף, יש לצאת ממנו. לאחר מכן יש לכבות את האפשרות הזאת ולהפעיל אותה שוב."}}}},
     "AI programs": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "AI programs"}}, "he": {"stringUnit": {"state": "translated", "value": "תוכנות AI"}}}},

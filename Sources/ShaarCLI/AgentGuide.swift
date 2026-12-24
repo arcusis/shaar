@@ -67,12 +67,12 @@ enum AgentGuide {
     ## When something is in the way
 
     - An alert or a question of the page stops everything in its tab. Answer it with `shaar dialog`.
-    - A long answer ends with an id. `shaar more <id>` gives the next part.
+    - A long answer ends with the command for its next part, `shaar more t1 --from 20000`.
     - Parts of other sites inside a page are not in the snapshot. Take a screenshot and click a \
     point in it: `shaar click --tab T --point 120,300`.
     - A passkey, a fingerprint or a code on the phone is for the user. Ask them, then go on.
-    - If Shaar does not answer, AI control may be off. Tell the user to turn it on in Shaar, in \
-    Settings > AI Agents.
+    - If Shaar is closed, your command opens it behind the other programs. Only the user can turn \
+    AI control on: in Shaar, in Settings > AI Agents.
 
     ## More
 

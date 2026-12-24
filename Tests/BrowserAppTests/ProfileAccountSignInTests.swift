@@ -159,9 +159,9 @@ struct ProfileAccountSignInTests {
   }
 
   @Test func browserWindowDeclinesPasswordOffersAndPresentsCardOffers() async throws {
-    let defaultsName = "save-prompt-browser-window-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: defaultsName))
-    defer { defaults.removePersistentDomain(forName: defaultsName) }
+    let settings = try TemporaryDefaults()
+    defer { settings.remove() }
+    let defaults = settings.defaults
     let runtime = SignInWindowTestRuntime()
     let events = BrowserRuntimeEvents(runtime: runtime)
     let profile = BrowserProfile(id: UUID(), name: "Personal")

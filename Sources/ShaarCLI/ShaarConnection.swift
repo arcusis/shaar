@@ -5,17 +5,26 @@
 import Foundation
 import ShaarAgentProtocol
 
-/// Gives one request to Shaar and waits for the answer.
+/// Gives one request to Shaar and waits for the answer. Opens Shaar first if it does not run.
 struct ShaarConnection: Sendable {
   let path: String?
+  var app: ShaarApp?
+  /// How long a start is waited for before Shaar is opened once more. One that is just quitting
+  /// does not open again.
+  var patience = Duration.seconds(15)
+  private static let starts = 4
 
   func answer(_ request: AgentRequest) async -> AgentResponse {
-    let socket: AgentSocket
     do {
-      socket = try AgentSocket.open(path ?? "")
+      return try await send(request, over: socket(for: request))
     } catch {
-      return AgentResponse(Self.explain(error))
+      return AgentResponse(error)
     }
+  }
+
+  private func send(_ request: AgentRequest, over socket: AgentSocket) async throws(AgentError)
+    -> AgentResponse
+  {
     let line = await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         DispatchQueue(label: "com.arcusis.browser.tool").async {
@@ -27,22 +36,55 @@ struct ShaarConnection: Sendable {
     }
     socket.close()
     guard let line, let response = try? JSONDecoder().decode(AgentResponse.self, from: line) else {
-      return AgentResponse(AgentError(.notRunning, "Shaar closed the connection."))
+      throw AgentError(.notRunning, "Shaar closed the connection.")
     }
     return response
   }
 
-  private static func explain(_ problem: POSIXError) -> AgentError {
-    guard [.EPERM, .EACCES].contains(problem.code) else {
-      return AgentError(
-        .notRunning,
-        "Shaar does not run, or AI control is off. The user can turn it on in Settings > AI Agents."
-      )
+  private func socket(for request: AgentRequest) async throws(AgentError) -> AgentSocket {
+    if let socket = try listeningSocket() { return socket }
+    guard let app else { throw AgentError(.notRunning, "Shaar does not run.") }
+    guard app.letsAgentsIn() else {
+      throw AgentError(
+        .switchedOff,
+        "AI control is off. The user can turn it on in Shaar, in Settings > AI Agents.")
     }
-    return AgentError(
-      .notAllowed,
-      "This command may not connect to Shaar. The sandbox of your AI program is in the way, not "
-        + "Shaar. Use the tools of Shaar over MCP instead. If they are missing, ask the user to "
-        + "connect the program in Shaar, in Settings > AI Agents.")
+    guard !app.isLeftClosed() else {
+      throw AgentError(
+        .notRunning, "The user has quit Shaar. Ask them to open it if you still need it.")
+    }
+    guard request.method != .status else {
+      throw AgentError(.notRunning, "Shaar does not run. Any other command opens it.")
+    }
+    return try await open(app)
+  }
+
+  /// `nil` if nobody listens there.
+  private func listeningSocket() throws(AgentError) -> AgentSocket? {
+    do {
+      return try AgentSocket.open(path ?? "")
+    } catch {
+      guard [.EPERM, .EACCES].contains(error.code) else { return nil }
+      throw AgentError(
+        .notAllowed,
+        "This command may not connect to Shaar. The sandbox of your AI program is in the way, not "
+          + "Shaar. Use the tools of Shaar over MCP instead. If they are missing, ask the user to "
+          + "connect the program in Shaar, in Settings > AI Agents.")
+    }
+  }
+
+  private func open(_ app: ShaarApp) async throws(AgentError) -> AgentSocket {
+    for _ in 0..<Self.starts where !Task.isCancelled {
+      guard app.comesBack() || app.open() else {
+        throw AgentError(
+          .notRunning, "Shaar does not run, and it could not be opened. Ask the user to open it.")
+      }
+      let end = ContinuousClock.now + patience
+      while ContinuousClock.now < end, !Task.isCancelled {
+        if let socket = try listeningSocket() { return socket }
+        try? await Task.sleep(for: .milliseconds(100))
+      }
+    }
+    throw AgentError(.notRunning, "Shaar was opened, but it does not answer yet. Try again.")
   }
 }

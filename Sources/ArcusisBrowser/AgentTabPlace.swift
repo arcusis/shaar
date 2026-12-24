@@ -39,14 +39,15 @@
     func openWindows() throws -> [NativeBrowserContext] {
       let browser = try openBrowser()
       return browser.workspace.workspace.windows.compactMap { browser.contexts[$0.id] }
-        .filter { !$0.engine.isClosed }
+        .filter { !$0.engine.isClosed && !$0.engine.hasLeftScreen }
     }
 
     /// The window the user works in, or worked in last.
     func frontWindow() throws -> NativeBrowserContext? {
       let browser = try openBrowser()
-      let last = browser.workspace.workspace.focusedWindowID.flatMap { browser.contexts[$0] }
-      return try browser.activeContext ?? last ?? openWindows().first
+      let windows = try openWindows()
+      let last = windows.first { $0.id == browser.workspace.workspace.focusedWindowID }
+      return browser.activeContext ?? last ?? windows.first
     }
 
     func window(_ id: String) throws -> NativeBrowserContext {
@@ -91,10 +92,10 @@
       return session.spaces.flatMap(\.tabs).map(\.id) + session.favoritePages.map(\.tab.id)
     }
 
-    /// A tab that is gone for good is not kept as taken back.
+    /// A tab that is gone for good is not kept as taken back. One of a window that closes can return.
     func forgetClosedTabs() throws {
       guard !inUse.stopped.isEmpty else { return }
-      inUse.keepStopped(only: Set(try openWindows().flatMap(allTabs)))
+      inUse.keepStopped(only: Set(try openBrowser().contexts.values.flatMap(allTabs)))
     }
 
     func place(of tab: String?) throws -> AgentTabPlace {

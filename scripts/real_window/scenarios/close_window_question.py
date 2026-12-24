@@ -6,7 +6,9 @@
 
 The window is closed with Shift-Command-W, with its red button, and with Command-W on its last tab. After Stay the
 window must still work and the page must have its text. After Leave the window and its pages must be gone. A Mini
-window has only the red button. A page that hangs must not keep its window open. When no question comes, the case goes
+window has only the red button. The window leaves the screen as soon as the page in front has ended, and comes back when
+one behind asks later. The question may not take the keyboard from another window: Return would answer it with Leave.
+A page that hangs must not keep its window open. When no question comes, the case goes
 on and says what is left of the window and its pages.
 """
 
@@ -30,9 +32,12 @@ TEXT, LATER = "typed text", "later"
 SHORTCUT, RED_BUTTON, LAST_TAB = "Shift-Command-W", "red button", "Command-W on the last tab"
 MINI_WINDOW = "red button of a Mini window"
 HANGS = "hangs"
+IN_USE, SECOND = "in-use", "second"
+THINKS_MS = 700  # After a second Chromium takes a page for one that hangs.
 # The pages in the order in which they open, so the last one is in front, and whether each one holds text.
 LAYOUTS = {"one page": {"first": True}, "page behind": {"first": True, "front": False},
-           "two pages": {"first": True, "second": True}, "no text": {"first": False}}
+           "two pages": {"first": True, "second": True}, "no text": {"first": False},
+           "no text, two pages": {"first": False, "front": False}}
 
 
 def press_red_button(case: PromptCase) -> None:
@@ -61,10 +66,11 @@ def write(case: PromptCase, page: str) -> None:
         raise BrowserError(f"The page {page} did not receive the typed text")
 
 
-def open_window(case: PromptCase, layout: str) -> int:
+def open_window(case: PromptCase, layout: str, thinks_ms: int = 0) -> int:
     """Opens the pages in the only window of a new profile, and drives this window from now on."""
     for number, (page, writes) in enumerate(LAYOUTS[layout].items()):
-        open_page(case, f"/leave.html?name={page}&title=Page%20{page}", page, "t" if number else "l")
+        open_page(case, f"/leave.html?name={page}&title=Page%20{page}&wait={thinks_ms}", page,
+                  "t" if number else "l")
         if writes:
             write(case, page)
     case.refuse_system_prompts()
@@ -151,9 +157,12 @@ def check_works(case: PromptCase) -> None:
 
 
 def check_pages_end(case: PromptCase, layout: str) -> None:
+    """The window can be gone a little before its last page."""
+    def alive() -> list[str]:
+        return [page for page in LAYOUTS[layout] if case.site.state(page, timeout=2.5)]
+
     time.sleep(1)
-    alive = [page for page in LAYOUTS[layout] if case.site.state(page, timeout=2.5)]
-    case.check("no page runs on without its window", not alive, alive)
+    case.check("no page runs on without its window", wait_until(lambda: not alive(), 10), alive())
 
 
 def check_closed(case: PromptCase, layout: str, window: int) -> None:
@@ -200,6 +209,73 @@ def stay(way: str, layout: str, first: tuple[str, ...] = ()) -> Callable[[Prompt
             click_tabs(case, list(LAYOUTS[layout])[-1])  # The page in front is the same as at the first try.
             leave_all(case, way, layout, window, " of the second try")
     return action
+
+
+def comes_back(case: PromptCase) -> None:
+    """The page behind asks when the window is gone already. After Stay everything is as before."""
+    window = open_window(case, "page behind", THINKS_MS)
+    close(case, SHORTCUT, window)
+    left = wait_until(lambda: not is_open(case, window), 5, 0.01)
+    case.check("the window leaves the screen before the page behind asks", left)
+    if answer(case, [STAY]):
+        case.check("the window is back", wait_until(lambda: is_open(case, window), 5))
+        found = has_text(case, "first")
+        case.check("the page that stays has its text", found == TEXT, found)
+        check_works(case)
+
+
+def types_on(case: PromptCase, page: str) -> str | None:
+    """Types a letter and Return into whatever has the keyboard, and says what the field of this page got."""
+    started = time.monotonic()
+    case.desktop.type("x")
+    case.desktop.key("return")
+    found = case.site.wait(page, "draft", since=started, timeout=5)
+    return found and found["data"]["value"]
+
+
+def asks_beside_a_window_in_use(case: PromptCase) -> None:
+    """The user closes a window and types in the other one when a page of the first asks. A question would take
+    the keyboard, and Return would answer it with Leave. So it waits until the user goes to its window."""
+    open_page(case, f"/leave.html?name={IN_USE}&title=Page%20{IN_USE}", IN_USE, "l")
+    write(case, IN_USE)
+    case.browser.open_window("cmd")
+    window = open_window(case, "page behind", THINKS_MS)
+    close(case, SHORTCUT, window)
+    left = wait_until(lambda: not is_open(case, window), 5, 0.01)
+    case.check("the window leaves the screen before the page behind asks", left)
+    if not case.check("the window is back", wait_until(lambda: is_open(case, window), 20), titles(case.browser)):
+        return
+    time.sleep(1)
+    case.look("back")
+    typed = types_on(case, IN_USE)
+    time.sleep(1)
+    case.look("typed")
+    case.check("a typed letter goes to the window in use", typed == f"{TEXT}x", typed)
+    case.click_page("first", "draft")
+    sheet = case.wait_sheet(QUESTION)
+    case.look("question")
+    if case.check("the question comes with the keyboard", sheet, titles(case.browser)):
+        time.sleep(0.6)  # As in answer().
+        case.press(STAY)
+
+
+def comes_back_in_order(case: PromptCase) -> None:
+    """The window that was closed first ends last. Shift-Command-T brings back the other one."""
+    first = open_window(case, "no text, two pages", THINKS_MS)
+    case.browser.open_window("cmd")
+    open_page(case, f"/titled.html?name={SECOND}", SECOND, "l")
+    second = case.browser.window()["id"]
+    for window in (first, second):
+        close(case, SHORTCUT, window)
+        if not wait_until(lambda: not is_open(case, window), 10, 0.01):
+            raise BrowserError("A window did not close")
+    time.sleep(3)
+    case.browser.window_id = None
+    case.desktop.key("t", "cmd+shift")
+    wait_until(lambda: titles(case.browser), 10)
+    case.look("reopened")
+    shown = titles(case.browser)
+    case.check("the window that was closed last comes back", len(shown) == 1 and f"Page {SECOND}" in shown[0], shown)
 
 
 def close_without_text(way: str) -> Callable[[PromptCase], None]:
@@ -278,6 +354,9 @@ def cases() -> dict[str, Callable[[PromptCase], None]]:
             found[f"{way}, {layout}, Stay"] = stay(way, layout)
             found[f"{way}, {layout}, Leave"] = leave(way, layout)
         found[f"{way}, two pages, Leave and then Stay"] = stay(way, "two pages", (LEAVE,))
+    found["a page behind asks after its window is gone"] = comes_back
+    found["a page behind asks beside a window in use"] = asks_beside_a_window_in_use
+    found["two windows closed one after the other"] = comes_back_in_order
     found[f"{MINI_WINDOW}, no text"] = close_mini_window("no text", ())
     found[f"{MINI_WINDOW}, Stay and then Leave"] = close_mini_window("one page", (STAY, LEAVE))
     found["red button, a page that hangs"] = close_with_a_page_that_hangs(False)

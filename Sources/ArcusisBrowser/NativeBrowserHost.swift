@@ -291,7 +291,7 @@ final class NativeBrowserHost:
         window: window, pageTitles: Set(tabs.map(\.title)),
         video: engine?.pictureInPictureControls.videoWindow)
     }
-    return contexts.values.map { owner($0.window, $0.store, $0.engine) }
+    return openContexts.map { owner($0.window, $0.store, $0.engine) }
       + miniWindows.values.map { owner($0.window, $0.store, $0.engine) }
       + privateWindowOwners.map { owner($0.window, $0.store, nil) }
   }
@@ -315,6 +315,31 @@ final class NativeBrowserHost:
       .map(\.pictureInPictureControls).first { $0.videoWindow === window }
     if let controls { controls.close() } else { window.close() }
   }
+
+  /// The windows without those that are closing and off the screen already.
+  private var openContexts: [NativeBrowserContext] {
+    contexts.values.filter { !$0.engine.hasLeftScreen }
+  }
+
+  /// The window in use, or the one used last.
+  private var currentContext: NativeBrowserContext? { activeContext ?? lastContext }
+
+  private var lastContext: NativeBrowserContext? {
+    openContexts.first { $0.id == workspace.workspace.focusedWindowID } ?? openContexts.first
+  }
+
+  /// The window that is closing and off the screen already. Reopening brings it back, unless another
+  /// one was closed after it.
+  private var leavingContext: NativeBrowserContext? {
+    let leaving = contexts.values.filter(\.engine.canComeBack).compactMap { context in
+      context.engine.offScreen.since.map { (context: context, since: $0) }
+    }
+    guard let last = leaving.max(by: { $0.since < $1.since }) else { return nil }
+    if let closed = workspace.lastClosedAt, closed > last.since { return nil }
+    return last.context
+  }
+
+  private var canReopenWindow: Bool { leavingContext != nil || lastClosedWindowSnapshot != nil }
 
   var activeContext: NativeBrowserContext? {
     let window = commandWindow
@@ -443,11 +468,6 @@ final class NativeBrowserHost:
   ) -> BrowserMenuCommand? {
     if canReopenTab { return .reopenClosed }
     return hasClosedWindow ? .reopenClosedWindow : nil
-  }
-
-  private var miniWindowTarget: NativeBrowserContext? {
-    activeContext ?? workspace.workspace.focusedWindowID.flatMap { contexts[$0] }
-      ?? contexts.values.first
   }
 
   func restore() throws {
@@ -703,7 +723,7 @@ final class NativeBrowserHost:
 
   func openSpaceFromSettings(_ spaceID: UUID) {
     let context: NativeBrowserContext
-    if let existing = contexts.values.first(where: {
+    if let existing = openContexts.first(where: {
       $0.store.session.spaces.contains { $0.id == spaceID }
     }) {
       context = existing
@@ -727,13 +747,13 @@ final class NativeBrowserHost:
   func canPerform(_ command: BrowserMenuCommand) -> Bool {
     guard !events.runtime.isQuitting else { return false }
     if command == .quit || floatingWindow(closedBy: command) != nil { return true }
-    if command == .reopenClosedWindow { return lastClosedWindowSnapshot != nil }
+    if command == .reopenClosedWindow { return canReopenWindow }
     if command == .restorePreviousSession { return workspace.previousSessionBackup != nil }
     if command == .bringAllToFront { return true }
     if command == .openFile { return true }
     if command == .newWindow { return true }
     if command == .newMiniWindow {
-      return privateHost?.hasActiveWindow != true && miniWindowTarget != nil
+      return privateHost?.hasActiveWindow != true && currentContext != nil
     }
     if activeMiniWindow?.fullscreenExit(for: command) != nil { return true }
     if command == .fullScreen, activeMiniWindow != nil { return false }
@@ -750,7 +770,7 @@ final class NativeBrowserHost:
       if command == .reopenClosed {
         let owner = privateHost?.activeOwner
         let canReopenWindow =
-          lastClosedWindowSnapshot != nil
+          self.canReopenWindow
           && owner?.store.sheet == nil && owner?.window.attachedSheet == nil
         return Self.reopenClosedShortcutCommand(
           canReopenTab: privateHost?.canPerform(.reopenClosed) == true,
@@ -768,13 +788,13 @@ final class NativeBrowserHost:
     guard let context = activeContext else {
       if command == .reopenClosed {
         return Self.reopenClosedShortcutCommand(
-          canReopenTab: false, hasClosedWindow: lastClosedWindowSnapshot != nil) != nil
+          canReopenTab: false, hasClosedWindow: canReopenWindow) != nil
       }
       return false
     }
     if command == .reopenClosed {
       let canReopenWindow =
-        lastClosedWindowSnapshot != nil
+        self.canReopenWindow
         && context.store.sheet == nil && context.window.attachedSheet == nil
       return Self.reopenClosedShortcutCommand(
         canReopenTab: windowCanPerform(command, in: context, afterLauncher: false),
@@ -938,6 +958,10 @@ final class NativeBrowserHost:
       do { _ = try newWindow(from: activeContext?.id ?? workspace.workspace.focusedWindowID) } catch
       { report(error) }
     case .reopenClosedWindow:
+      if let leavingContext {
+        leavingContext.engine.bringWindowBack()
+        return true
+      }
       guard let closedWindow = lastClosedWindowSnapshot else { return true }
       do {
         _ = try restoreWindow(closedWindow)
@@ -1270,7 +1294,7 @@ final class NativeBrowserHost:
     case .minimizeWindow: context.window.performMiniaturize(nil)
     case .zoomWindow: context.window.zoom(nil)
     case .bringAllToFront:
-      for browser in contexts.values { browser.window.orderFront(nil) }
+      for browser in openContexts { browser.window.orderFront(nil) }
       context.window.makeKeyAndOrderFront(nil)
     case .newWindow, .newPrivateWindow, .newMiniWindow, .reopenClosedWindow,
       .restorePreviousSession, .nextWindow,
@@ -1595,9 +1619,7 @@ final class NativeBrowserHost:
     }
     do {
       let context: NativeBrowserContext
-      if let existing = workspace.workspace.focusedWindowID.flatMap({ contexts[$0] })
-        ?? contexts.values.first
-      {
+      if let existing = lastContext {
         context = existing
       } else {
         let id = try newWindow()
@@ -1683,9 +1705,7 @@ final class NativeBrowserHost:
 
   private func openReadableFileURL(_ fileURL: URL) {
     let context: NativeBrowserContext
-    if let existing = activeContext ?? workspace.workspace.focusedWindowID.flatMap({ contexts[$0] })
-      ?? contexts.values.first
-    {
+    if let existing = currentContext {
       context = existing
     } else {
       do {
@@ -1710,9 +1730,7 @@ final class NativeBrowserHost:
         url, inMainWindow: UserDefaults.standard.bool(forKey: "externalLinksInMainWindow"))
     else { return }
     let context: NativeBrowserContext
-    if let existing = activeContext ?? workspace.workspace.focusedWindowID.flatMap({ contexts[$0] })
-      ?? contexts.values.first
-    {
+    if let existing = currentContext {
       context = existing
     } else {
       do {
@@ -1749,6 +1767,8 @@ final class NativeBrowserHost:
     let closing = miniWindows.values.filter { $0.profileID == profileID }
     for mini in closing {
       await mini.engine.prepareForProfileDeletion(profileID)
+      // One that the user is closing ends with its last page.
+      guard mini.engine.windowClose.close == nil else { continue }
       _ = mini.engine.runtime.closeWindowID(mini.engine.windowID)
     }
     for _ in 0..<80 where closing.contains(where: { !$0.engine.isClosed }) {
@@ -1760,7 +1780,7 @@ final class NativeBrowserHost:
   private func openMiniWindow(
     url: URL?, context: NativeBrowserContext? = nil, destination: UUID? = nil
   ) -> Bool {
-    guard let target = context ?? miniWindowTarget else { return false }
+    guard let target = context ?? currentContext else { return false }
     let initialHost = url.flatMap { MiniLinkRouter.routingHost(for: $0) }
     do {
       let mini = try MiniBrowserController(
@@ -1997,7 +2017,7 @@ final class NativeBrowserHost:
       guard let self, self.presentation == .visible,
         !self.events.runtime.isQuitting,
         let context = self.contexts.values.first(where: { $0.nativeID == nativeID }),
-        !context.engine.isClosed
+        !context.engine.isClosed, !context.engine.hasLeftScreen
       else { return }
       self.showForPage(context, givingKeyboard: active && context.mayTakeKeyboard)
     }
@@ -2133,15 +2153,19 @@ final class NativeBrowserHost:
     let wasAuthoredPopup = authoredPopupWindows.remove(context.nativeID) != nil
     stopObserving(context)
     saveGeometry(context)
-    if !quitting {
+    // For the user a window that left the screen is closed, also when the app quits before its last
+    // page has ended.
+    if !quitting || context.engine.hasLeftScreen {
       context.store.save()
       let snapshot = workspace.workspace.window(id)?.withoutBlobTabs()
       if let snapshot,
         Self.shouldRecordClosedWindow(snapshot, isPopup: wasEngineRequested || wasAuthoredPopup)
       {
-        workspace.recordClosedWindow(snapshot)
+        workspace.recordClosedWindow(snapshot, closedAt: context.engine.offScreen.since ?? .now)
       }
       do { try workspace.removeWindow(id) } catch { report(error) }
+    }
+    if !quitting {
       retargetMiniWindows(closing: context)
     } else {
       workspace.capturePreCloseBackup()
@@ -2177,7 +2201,7 @@ final class NativeBrowserHost:
   private func miniReplacement(
     for mini: MiniBrowserController, excluding closing: NativeBrowserContext
   ) -> NativeBrowserContext? {
-    let candidates = [activeContext].compactMap { $0 } + Array(contexts.values)
+    let candidates = [activeContext].compactMap { $0 } + openContexts
     return candidates.first { candidate in
       candidate !== closing && !candidate.engine.isClosed
         && candidate.store.session.spaces.contains { $0.profileID == mini.profileID }

@@ -25,20 +25,25 @@ Through engine 64 a quit could never show a page's "Leave this page?" prompt. `s
 
 The engine asks the pages of a quit, not those of a window. `shaar_window_close` marks the window as closing first, and `FindBeforeUnloadTab` skips such a window, so a page's question is never shown and the engine answers Stay itself (read in the layer of engine 71). The close button had no delegate that could refuse, so the window went away at once.
 
-The app therefore ends the pages before the engine hears about the window. `BrowserEngine.closeWindow` serves Shift-Command-W, the menu, Command-W in an empty window and the close button, which passes `windowShouldClose`:
+The app therefore ends the pages before the engine hears about the window. `closeWindow` (`BrowserEngineWindowClose.swift`, for private windows too) serves Shift-Command-W, the menu, Command-W in an empty window and the close button, which passes `windowShouldClose`:
 
-- The page in front, or all pages of a Split View, end first and alone, each as if its tab were closed. When nobody there wants to stay, all others follow together.
+- The page in front, or all pages of a Split View, end first and alone, each as if its tab were closed. When nobody there wants to stay, the window leaves the screen, and the others follow one in each turn of the main thread.
+- One in each turn, because a call to the engine takes time: told in one go, 300 pages held the window on a hosted Mac for six seconds. That is about 11 ms for each page with 100 pages and 20 ms with 300, worked out from the times of a run and not measured by itself. A page that does not listen for its end is taken down inside its call.
+- While a page asks, no other page is told. After Stay those pages are as before.
 - The session keeps the tabs, so the closed window can be opened again with all of them and with the same page in front.
-- A page that asks comes to the front with its question. One Stay keeps the window, refuses the other open questions and keeps their pages.
+- A page that asks comes to the front with its question. A window that has left the screen comes back with it.
+- A sheet makes its window the one with the keyboard, also when that window was only ordered to the front (seen in a real window: a typed Return answered Leave). When another window has the keyboard, the window therefore comes back with a notice, and the question begins when the user goes to it. Besides, Leave takes no yes in its first half second.
+- One Stay keeps the window, refuses the other open questions and keeps their pages.
 - The engine shows at most eight questions at a time and answers Stay to the ninth without a word. The pages that are left are told again once the open questions are answered.
 - A page that hangs or crashes does not hold the window. Chromium 157 ends a hanging page itself after half a second, except a page with a `beforeunload` handler while developer tools are attached to it. When nothing ends for three seconds and nobody is asked, the app therefore asks the pages that it has not told yet, and after that closes the window.
-- A quit does not go this way. The engine asks every page itself, see above.
+- For the user a window that has left the screen is closed (`hasLeftScreen`). The Dock, a link from another app and an agent do not get it, Reopen Last Closed Window brings it back, and it stays closed when the app quits before its last page has ended. A fullscreen window, a private window and one that an agent closes stay on the screen until all pages have ended.
+- A quit does not go this way. The engine asks every page itself, see above. A question that waits for the keyboard begins when the app is told to quit, because a quit waits for every answer.
 
 One thing cannot be right without the engine: a page that has nothing to ask ends before a page behind it says Stay. Its tab stays and loads again, but its scroll position and whatever else it held are gone.
 
 ### Wish for the next engine
 
-A way to ask all pages of one window first and to close only after every page answered Leave, as the quit does for all windows. In Chromium 157 `UnloadController::RunBeforeUnloadForShutdown` asks the pages of one browser without closing any, and `ResetBeforeUnloadForShutdown` takes that back. A Shaar window has one hidden browser for each profile, so the engine would ask them one after the other and remember for each window how far it is. `shaar_window_close` would mark the window as closing only after the last answer, `FindBeforeUnloadTab` would then need no change, and a Stay would be reported with an event like `engine.quitCancelled`, but with the window's id. The app then needs neither the order of pages nor a memory of ended tabs.
+A way to ask all pages of one window first and to close only after every page answered Leave, as the quit does for all windows. In Chromium 157 `UnloadController::RunBeforeUnloadForShutdown` asks the pages of one browser without closing any, and `ResetBeforeUnloadForShutdown` takes that back. A Shaar window has one hidden browser for each profile, so the engine would ask them one after the other and remember for each window how far it is. `shaar_window_close` would mark the window as closing only after the last answer, `FindBeforeUnloadTab` would then need no change, and a Stay would be reported with an event like `engine.quitCancelled`, but with the window's id. The app then needs neither the order of pages nor a memory of ended tabs. The last page would also end earlier. 0.3.4 closed all pages of a window with one call to the engine, and there the last of 300 was told to end after 3 to 6 seconds. Told one by one it is 6 to 11 seconds, although the window is gone long before.
 
 ## Which pages can ask
 

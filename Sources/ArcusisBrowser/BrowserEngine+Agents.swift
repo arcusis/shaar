@@ -87,6 +87,15 @@ extension BrowserEngine {
     #endif
   }
 
+  /// An agent closes this window. It gets the questions, and finds only pages of a window on screen.
+  var isClosedByAgent: Bool {
+    #if SHAAR_APPSTORE
+      return false
+    #else
+      return !liveTabs.isDisjoint(with: AgentTabUse.shared.closing)
+    #endif
+  }
+
   func isUsedByAgent(_ tab: UUID) -> Bool {
     #if SHAAR_APPSTORE
       return false

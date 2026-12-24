@@ -441,7 +441,7 @@ private final class FloatingCommandRuntime: ARCShaarRuntime, @unchecked Sendable
 }
 
 /// Never shown; it only says that it is.
-private class TestWindow: NSWindow {
+class TestWindow: NSWindow {
   var onScreen = true
   var inThisSpace = true
   var closeCount = 0
@@ -462,7 +462,7 @@ private class TestWindow: NSWindow {
 
 /// The class name prefix, level and Spaces behavior are what marks Chromium's own window.
 @objc(NativeWidgetMacTestWindow)
-private final class NativeWidgetMacTestWindow: TestWindow {
+final class NativeWidgetMacTestWindow: TestWindow {
   override init() {
     super.init()
     level = .floating

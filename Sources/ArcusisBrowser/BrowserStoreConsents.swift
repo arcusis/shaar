@@ -599,8 +599,12 @@ extension BrowserStore {
     presentedConsentID = request.id
     sheet = request
     consentDidAppear()
-    if case .javascriptDialog(let dialog) = request, dialog.kind == .beforeUnload {
-      onLeaveQuestionShown?(dialog.tabID)
+    if case .javascriptDialog(let dialog) = request, dialog.kind == .beforeUnload,
+      !mayShowLeaveQuestion(dialog.tabID)
+    {
+      // SwiftUI has not looked yet, so no sheet has begun.
+      presentedConsentID = nil
+      sheet = nil
     }
   }
 

@@ -57,10 +57,6 @@ class CloseWindowTimeTests(unittest.TestCase):
                 mock.patch.object(scenario, "wait_until", side_effect=lambda condition, *_: condition()):
             scenario.open_many(self.case, count)
 
-    def closing_time(self):
-        with mock.patch.object(scenario.time, "sleep"):
-            return scenario.closing_time(self.case)
-
     def test_each_link_is_clicked_once_and_a_lost_click_again(self):
         self.lost = [3, 27]
         self.open_many(60)
@@ -87,6 +83,8 @@ class CloseWindowTimeTests(unittest.TestCase):
     def test_the_time_ends_when_this_window_is_gone(self):
         self.browser.windows.side_effect = [[{"id": WINDOW}, {"id": OTHER}], [{"id": WINDOW}], [{"id": OTHER}]]
         self.browser.desktop.key.side_effect = lambda *_: self.report("first", "pagehide")
+        for page in ("older", "first"):
+            self.report(page, "load")
         self.report("older", "pagehide")
         taken = scenario.closing_time(self.case)
         self.assertGreaterEqual(taken["window"], 20)
@@ -96,21 +94,33 @@ class CloseWindowTimeTests(unittest.TestCase):
 
     def test_a_window_that_stays_has_no_time(self):
         with mock.patch.object(scenario, "wait_until", return_value=False):
-            self.assertEqual(self.closing_time(), {"window": None, "pages": 0, "first page": None, "last page": None})
+            self.assertEqual(scenario.closing_time(self.case),
+                             {"window": None, "pages": 0, "first page": None, "last page": None})
 
     def passes(self, action, *times):
         with mock.patch.multiple(scenario, open_page=mock.Mock(), open_many=mock.Mock(),
                                  closing_time=mock.Mock(side_effect=[{"window": taken} for taken in times])):
             action(self.case)
-        return self.case.check.call_args.args[1]
+        return self.case.check.call_args_list[-2].args[1]
 
-    def test_every_window_has_to_close(self):
+    def test_only_a_page_that_still_reports_runs_on(self):
+        self.report("first", "load")
+        with mock.patch.object(scenario, "LONGEST_SILENCE", 0):
+            scenario.check_pages_end(self.case)  # Its end got lost.
+            self.assertTrue(self.case.check.call_args.args[1])
+            with mock.patch.object(scenario.time, "monotonic", return_value=0):
+                self.report("first", "state")
+                scenario.check_pages_end(self.case)
+            self.assertFalse(self.case.check.call_args.args[1])
+
+    def test_every_window_has_to_be_gone_in_time(self):
         times = [40] * scenario.SHORT_ROUNDS
         self.assertTrue(self.passes(scenario.one_page, *times))
         self.assertEqual(self.browser.open_window.call_count, scenario.SHORT_ROUNDS - 1)
         self.assertFalse(self.passes(scenario.one_page, *times[1:], None))
         self.assertTrue(self.passes(scenario.many_pages(100), 900))
         self.assertFalse(self.passes(scenario.many_pages(100), None))
+        self.assertFalse(self.passes(scenario.many_pages(300), scenario.LIMIT_MS))
 
 
 class QuitTests(unittest.TestCase):

@@ -521,6 +521,12 @@
         }
       }
     },
+    "This page asks whether to leave it. Click its window to answer.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "This page asks whether to leave it. Click its window to answer." } },
+        "he": { "stringUnit": { "state": "translated", "value": "הדף שואל אם לעזוב אותו. יש ללחוץ על החלון שלו כדי לענות." } }
+      }
+    },
     "This tab could not be opened. Try reloading it.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "This tab could not be opened. Try reloading it." } },

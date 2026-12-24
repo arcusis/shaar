@@ -136,6 +136,38 @@ struct BrowserImportSnapshotTests {
     }
   }
 
+  @Test func aLockedFileGivesACopyThatCanBeDeleted() throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let source = folder.appending(path: "History")
+    try Data("history".utf8).write(to: source)
+    #expect(chflags(source.path, UInt32(UF_IMMUTABLE)) == 0)
+    defer { chflags(source.path, 0) }
+
+    let snapshot = try BrowserImportSnapshot(of: source, in: folder, maximumSize: 100)
+    #expect(try Data(contentsOf: snapshot.database) == Data("history".utf8))
+    snapshot.remove()
+
+    #expect(try Set(contents(of: folder).keys) == ["History"])
+  }
+
+  @Test func anAccessListOfTheOriginalDoesNotComeAlong() throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let source = folder.appending(path: "History")
+    try Data("history".utf8).write(to: source)
+    let change = try Process.run(
+      URL(filePath: "/bin/chmod"),
+      arguments: ["+a", "everyone allow read,write,delete", source.path])
+    change.waitUntilExit()
+    #expect(hasAccessList(source))
+
+    let snapshot = try BrowserImportSnapshot(of: source, in: folder, maximumSize: 100)
+    defer { snapshot.remove() }
+
+    #expect(!hasAccessList(snapshot.database))
+  }
+
   @Test func theCopyIsForThisAccountOnly() throws {
     let folder = try temporaryFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -149,6 +181,12 @@ struct BrowserImportSnapshotTests {
     var info = stat()
     #expect(lstat(snapshot.database.path, &info) == 0)
     #expect(info.st_mode & 0o777 == 0o600)
+  }
+
+  private func hasAccessList(_ url: URL) -> Bool {
+    guard let list = acl_get_file(url.path, ACL_TYPE_EXTENDED) else { return false }
+    acl_free(UnsafeMutableRawPointer(list))
+    return true
   }
 
   private func pages(in source: URL, copyingTo folder: URL) throws -> Int64? {

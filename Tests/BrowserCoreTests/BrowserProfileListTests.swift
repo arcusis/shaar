@@ -31,6 +31,22 @@ struct BrowserProfileListTests {
     #expect(profiles[1].url.lastPathComponent == "Default")
   }
 
+  @Test func aNameThatNobodyChoseCountsOnlyBesideOthers() throws {
+    let folder = try ProfileFixture()
+    try folder.makeFolders("Default", "Profile 1")
+    let first = #""Default":{"name":"Your browser","is_using_default_name":true}"#
+    func names(_ profiles: String) throws -> [String?] {
+      let state = #"{"profile":{"info_cache":{\#(profiles)}}}"#
+      try folder.write(Data(state.utf8), to: "Local State")
+      return try BrowserProfileList.read(folder.url, source: .edge).map(\.name)
+    }
+
+    #expect(try names(first) == [nil])
+    #expect(try names(first + #","Guest Profile":{"name":"Guest"}"#) == [nil])
+    #expect(try names(first + #","Profile 1":{"name":"Work"}"#) == ["Your browser", "Work"])
+    #expect(try names(#""Default":{"name":"Mine","is_using_default_name":false}"#) == ["Mine"])
+  }
+
   @Test func withoutTheListTheFoldersTell() throws {
     let folder = try ProfileFixture()
     try folder.makeFolders("Profile 11", "Profile 2", "Default", "Profile x", "Crashpad")
@@ -45,7 +61,8 @@ struct BrowserProfileListTests {
   @Test func firefoxProfilesComeFromTheListAndFromTheNewerGroups() throws {
     let folder = try ProfileFixture()
     try folder.makeFolders(
-      "Profiles/aa.old", "Profiles/bb.release", "Profiles/cc.work", "Profiles/dd.alone")
+      "Profiles/aa.old", "Profiles/bb.release", "Profiles/cc.work", "Profiles/dd.alone",
+      "Profiles/ee.lost")
     let list = """
       [Profile1]
       Name=old
@@ -74,6 +91,12 @@ struct BrowserProfileListTests {
       Path=Profiles/dd.alone
       StoreID=../../missing
 
+      [Profile5]
+      Name=Lost group
+      IsRelative=1
+      Path=Profiles/ee.lost
+      StoreID=ffff
+
       [General]
       StartWithLastProfile=1
       no value
@@ -88,8 +111,28 @@ struct BrowserProfileListTests {
 
     let profiles = try BrowserProfileList.read(folder.url, source: .firefox)
 
-    #expect(profiles.map(\.id) == ["bb.release", "cc.work", "aa.old", "dd.alone"])
-    #expect(profiles.map(\.name) == ["Home", "Work", "old", "Alone"])
+    #expect(profiles.map(\.id) == ["bb.release", "cc.work", "aa.old", "dd.alone", "ee.lost"])
+    #expect(profiles.map(\.name) == ["Home", "Work", "old", "Alone", "Lost group"])
+  }
+
+  @Test func namesThatFirefoxGivesItselfAreNotShown() throws {
+    let folder = try ProfileFixture()
+    try folder.makeFolders("Profiles/aa.default", "Profiles/bb.own")
+    let list = """
+      [Profile1]
+      Name=default-release
+      IsRelative=1
+      Path=Profiles/aa.default
+
+      [Profile0]
+      Name=Reading
+      IsRelative=1
+      Path=Profiles/bb.own
+      """
+    try folder.write(Data(list.utf8), to: "profiles.ini")
+
+    #expect(
+      try BrowserProfileList.read(folder.url, source: .firefox).map(\.name) == [nil, "Reading"])
   }
 
   @Test func linksAreNotFollowed() throws {

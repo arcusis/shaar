@@ -26,8 +26,8 @@ public enum BrowserProfileList {
     case .arc, .safari: return nil
     }
     // Asked from the account, because the sandbox has a home of its own.
-    let home = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
-    return URL(filePath: home, directoryHint: .isDirectory)
+    guard let account = getpwuid(getuid()) else { return nil }
+    return URL(filePath: String(cString: account.pointee.pw_dir), directoryHint: .isDirectory)
       .appending(path: "Library/Application Support/\(path)", directoryHint: .isDirectory)
   }
 
@@ -64,20 +64,23 @@ public enum BrowserProfileList {
       with: BrowserImportFileReader.read(folder.appending(path: "Local State")))
     let known = (state as? [String: Any])?["profile"] as? [String: Any]
     let listed = known?["info_cache"] as? [String: Any]
-    let ids = listed.map { Array($0.keys) } ?? chromiumFolders(in: folder)
+    let ids = (listed.map { Array($0.keys) } ?? chromiumFolders(in: folder))
+      .filter { !chromiumProfilesOfNobody.contains($0) }
     let order = known?["profiles_order"] as? [String] ?? []
-    return ids.filter { !chromiumProfilesOfNobody.contains($0) }
-      .sorted { place(of: $0, in: order) < place(of: $1, in: order) }
+    return ids.sorted { place(of: $0, in: order) < place(of: $1, in: order) }
       .compactMap { id in
         let details = listed?[id] as? [String: Any]
         guard details?["is_ephemeral"] as? Bool != true else { return nil }
-        return profile(at: id, name: details?["name"] as? String, in: folder)
+        // "Your Chrome" or "Person 1" says nothing as long as there is no other profile.
+        let isUnnamed = ids.count == 1 && details?["is_using_default_name"] as? Bool == true
+        return profile(at: id, name: isUnnamed ? nil : details?["name"] as? String, in: folder)
       }
   }
 
   /// Without the list, the folders have the names that the browser gives them.
   private static func chromiumFolders(in folder: URL) -> [String] {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+    let files = FileManager.default
+    guard let names = try? files.contentsOfDirectory(atPath: folder.path) else { return [] }
     return names.filter {
       $0 == firstChromiumProfile || Int($0.dropPrefix(otherChromiumProfile) ?? "") != nil
     }
@@ -90,6 +93,12 @@ public enum BrowserProfileList {
   }
 
   // MARK: - Firefox
+
+  /// Firefox gives these names itself, one for each edition.
+  private static let firefoxOwnNames: Set<String> = [
+    "default", "default-release", "default-esr", "default-beta", "default-nightly",
+    "dev-edition-default",
+  ]
 
   private static func firefoxProfiles(in folder: URL) -> [BrowserProfileFolder] {
     guard let data = try? BrowserImportFileReader.read(folder.appending(path: "profiles.ini"))
@@ -107,7 +116,8 @@ public enum BrowserProfileList {
       // A profile elsewhere on the disk is left out, because this file must not lead anywhere.
       let own = profile["IsRelative"] == "1" ? profile["Path"] : nil
       guard let own, !group.contains(where: { $0.path == own }) else { return group }
-      return [(own, profile["Name"])] + group
+      let name = profile["Name"].flatMap { firefoxOwnNames.contains($0) ? nil : $0 }
+      return [(own, name)] + group
     }.compactMap { path, name in
       known.insert(path).inserted ? self.profile(at: path, name: name, in: folder) : nil
     }
@@ -118,9 +128,9 @@ public enum BrowserProfileList {
   {
     guard isPlainName(id) else { return [] }
     let database = folder.appending(path: "Profile Groups/\(id).sqlite")
-    let rows = try? BrowserImportSQLite.rows(
-      at: database, query: "SELECT path, name FROM Profiles ORDER BY id")
-    return (rows ?? []).compactMap { row in
+    let query = "SELECT path, name FROM Profiles ORDER BY id"
+    guard let rows = try? BrowserImportSQLite.rows(at: database, query: query) else { return [] }
+    return rows.compactMap { row in
       row["path"]?.string.map { ($0, row["name"]?.string) }
     }
   }

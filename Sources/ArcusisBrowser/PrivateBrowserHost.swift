@@ -682,6 +682,11 @@ final class PrivateBrowserHost {
     whenDownloadsMayEnd(with: owner) { [weak self] in self?.endWindow(owner) }
   }
 
+  /// How many downloads of private windows would end with the app.
+  func countDownloads(_ answer: @escaping (Int) -> Void) {
+    downloadQuestion.count(in: Array(windowsByContext.keys), answer: answer)
+  }
+
   private func whenDownloadsMayEnd(with owner: Owner, _ close: @escaping () -> Void) {
     guard owner.page.windowClose.close == nil, !runtime.isQuitting, isLastOfItsContext(owner)
     else { return close() }

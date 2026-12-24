@@ -527,6 +527,7 @@
       "update window, later 2 / the automatic notice is in front and fully visible": "#3989",
       "PDF printing / no question from macOS names Chromium": "#3997",
       "quit after a cancelled print / Command-Q quits the app after a cancelled print": "#4017",
+      "quitting while a download runs / Command-Q asks first": "#4272",
       "alert / Command-T: the typed address is not lost": "#4026",
       "confirm / Command-T: the typed address is not lost": "#4026",
       "prompt / Command-T: the typed address is not lost": "#4026",

@@ -9,7 +9,7 @@ Your tabs are in a sidebar, sorted into Spaces, and each profile has its own sig
 
 [**Download Shaar for Mac**](https://github.com/arcusis/shaar/releases/latest) &nbsp;·&nbsp; macOS 26 or later &nbsp;·&nbsp; Apple silicon
 
-<img src="website/screens/spaces.webp" alt="A Shaar window: the sidebar with a Space and its pinned tab, and a web page beside it" width="860">
+<img src="website/screens/hero.webp" alt="A Shaar window: the sidebar with Favorites, a pinned tab and an open folder, and a web page beside it" width="860">
 
 [Website](https://shaar.arcusis.com) ·
 [Handbook](https://shaar.arcusis.com/handbook/) ·

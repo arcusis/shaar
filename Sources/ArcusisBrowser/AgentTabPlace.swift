@@ -85,6 +85,15 @@
       return item
     }
 
+    /// None for a page that is not on the screen, or if the user does not want to see it.
+    func pointer(for request: AgentRequest, in target: AgentEngineTarget) -> AgentPointer? {
+      guard AgentPointers.shared.isOn, let place = try? place(of: target.tabID),
+        place.context.store.visiblePageIDs.contains(place.tab.id)
+      else { return nil }
+      return AgentPointer(
+        pointers: .shared, tab: place.tab.id, agent: String((request.agent ?? "").prefix(40)))
+    }
+
     /// Every tab of a window, also favorites and tabs without a page.
     func allTabs(of window: NativeBrowserContext) -> [UUID] {
       let session = window.store.session

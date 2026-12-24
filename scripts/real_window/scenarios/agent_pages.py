@@ -19,13 +19,14 @@ import time
 
 from agent_tool import SETTING, AgentTool
 from browser import Browser, BrowserError
-from desktop import center, wait_until
+from desktop import center, near_colour, wait_until
 from evidence import Evidence
 from steps import Case, run_cases, with_new_profile
 
 
 PAGE = "curlew"
 FILE = "agent-pages.html"
+POINTER = (41, 184, 115)
 
 
 class Page:
@@ -222,6 +223,29 @@ def alert(case: Case) -> None:
     case.check("the page goes on afterwards", page.arrives("send", "--ref", page.ref("Send letter")))
 
 
+def has_pointer(case: Case, image: Path, place: tuple[float, float]) -> bool:
+    x, y = place
+    seen = case.desktop.pixels(image, [(x + 8, y + 10), (x + 10, y + 11)])
+    return all(near_colour(pixel, POINTER, 40) for pixel in seen)
+
+
+def pointer(case: Case) -> None:
+    """The user sees where the agent clicks. The page and the pictures of the agent know nothing of it."""
+    page = shown_page(case)
+    on_screen = center(case.browser.box(PAGE, "send"))
+    on_page = center(case.site.state(PAGE)["boxes"]["send"])
+    case.check("control: no pointer before the first click", not has_pointer(case, case.shoot("before"), on_screen))
+    send = page.ref("Send letter")
+    case.check("the click goes through the pointer", page.arrives("send", "--ref", send))
+    time.sleep(1)
+    case.check("a pointer shows where the agent clicked", has_pointer(case, case.look("pointer"), on_screen))
+    picture = Path(page.ask("screenshot")["path"])
+    case.check("the picture that the agent takes has no pointer", not has_pointer(case, picture, on_page))
+    page.ask("click", "--ref", send, "--count", 2)
+    case.check("a click by the user goes through it as well",
+               case.site.wait(PAGE, "click", since=case.browser.click_page(PAGE, "send"), timeout=5))
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     if not AgentTool(browser).is_in_app(evidence, "agent pages"):
         return
@@ -232,4 +256,5 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "a page with larger letters": zoomed,
         "bars and lists over a button": bars,
         "an alert": alert,
+        "the pointer": pointer,
     }.items()})

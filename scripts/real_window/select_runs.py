@@ -30,6 +30,7 @@ ENGINE_PIN = ROOT / "ThirdParty/ChromiumEngine/pin.json"
 HARNESS = (".github/workflows/real-window.yml", "scripts/real_window/", "Tests/RealWindowTests/")
 SCENARIO = re.compile(r"scripts/real_window/scenarios/(\w+)\.py")
 PAGE = "Tests/RealWindowTests/pages/"
+UNIT_TEST = re.compile(r"Tests/RealWindowTests/test_\w+\.py")  # No window test uses these.
 DEFAULT_RUNNER = "macos-26"
 ALLOWED_RUNNERS = ("macos-26", "xcode-27")
 
@@ -95,7 +96,7 @@ ONLY_BY_NAME = {"drag_rounds", "panel_click_rounds", "profile_start", "public_up
 
 def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:
     """Scenario names to run, or an empty list for all of them."""
-    harness = [path for path in changed if path.startswith(HARNESS)]
+    harness = [path for path in changed if path.startswith(HARNESS) and not UNIT_TEST.fullmatch(path)]
     # A page is only reachable through a scenario, so it needs no run of its own.
     others = [path for path in harness if not SCENARIO.fullmatch(path) and not path.startswith(PAGE)]
     names = sorted({match[1] for path in harness if (match := SCENARIO.fullmatch(path))} & existing)

@@ -15,7 +15,10 @@
       let texts = AgentLongTexts()
       let tools = AgentPageTools(engine: engine, runtime: runtime, texts: texts)
       tabs.inUse.onTakenBack = { [weak tools] in tools?.stop(in: $0) }
-      let page = AgentPages(engine: engine, texts: texts)
+      tabs.inUse.onForgotten = { AgentPointers.shared.forget($0) }
+      let page = AgentPages(engine: engine, texts: texts) { [weak tabs] in
+        tabs?.pointer(for: $0, in: $1)
+      }
       start(AgentService(tabs: tabs, page: page, tools: tools, texts: texts))
     }
   }

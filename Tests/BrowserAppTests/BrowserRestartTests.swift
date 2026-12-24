@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import Darwin
 import Foundation
 import XCTest
@@ -88,9 +89,9 @@ final class BrowserRestartTests: XCTestCase {
     let second = try XCTUnwrap(workspace.stores[secondID])
     first.perform(.open(try XCTUnwrap(URL(string: "https://example.test/first"))))
     second.perform(.open(try XCTUnwrap(URL(string: "https://example.test/second"))))
-    let name = "BrowserRestartTests.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-    defer { defaults.removePersistentDomain(forName: name) }
+    let settings = try TemporaryDefaults()
+    defer { settings.remove() }
+    let defaults = settings.defaults
     defaults.set(true, forKey: "settingsStartFresh")
     let latestURL = try XCTUnwrap(URL(string: "https://example.test/latest"))
     var geometryFlushed = false

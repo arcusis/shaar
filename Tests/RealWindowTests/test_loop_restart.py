@@ -120,6 +120,44 @@ class LoopRestartTests(unittest.TestCase):
         for reports in ((), (report(-0.1, "seeking"),), (report(0.049, "seeking"),), (report(0.401, "seeking"),)):
             self.assertEqual(self.restart(*reports)[0], evidence.NOT_TESTED, reports)
 
+    def leave(self, *events, front=7, video=False, rounds=1):
+        """Leaves in so many rounds. macOS names the app in front and what became active, in seconds after the way out."""
+        self.browser.pid = 7
+        self.desktop.session.side_effect = lambda: {"frontmostPID": front}
+        self.browser.site.events.side_effect = lambda *_, **__: []
+        self.departure.log = self.departure.view.path("macos.jsonl")
+        self.departure.log.parent.mkdir(parents=True, exist_ok=True)
+        self.departure.log.write_text("".join(
+            json.dumps({"event": "NSWorkspaceDidActivateApplicationNotification", "app": app, "time": NOW + at}) + "\n"
+            for app, at in events), encoding="utf-8")
+        away = mock.Mock()
+        with (self.fake_time(), mock.patch.object(self.departure, "opened", return_value=video),
+              mock.patch.object(self.departure, "wait_for_the_moment"),
+              mock.patch.object(departures.Departure, "check_away", away),
+              mock.patch.object(self.departure, "check_above_dock", side_effect=BrowserError("The round went on")),
+              mock.patch.object(self.departure.view, "shoot")):
+            for number in range(1, rounds + 1):
+                self.departure.leave_and_return(number, lambda _: contextlib.nullcontext(mock.MagicMock()))
+        return away
+
+    def test_a_round_that_never_left_is_not_tested_and_says_why(self):
+        away = self.leave(("desktop", -5))
+        away.assert_not_called()
+        self.assertEqual([(item.name, item.status, item.detail) for item in self.evidence.checks],
+                         [(f"{loop_restart.RESTARTS} (round 1)", evidence.NOT_TESTED, loop_restart.NOT_LEFT)])
+
+    def test_a_second_round_that_never_left_stops_the_case(self):
+        with self.assertRaisesRegex(BrowserError, "in 2 rounds"):
+            self.leave(rounds=2)
+        self.assertEqual([item.status for item in self.evidence.checks], [evidence.NOT_TESTED] * 2)
+
+    def test_a_missing_video_still_fails_when_the_user_left(self):
+        for name, how in (("another app is in front", {"front": 8}), ("the video is there", {"video": True}),
+                          ("the app came back by itself", {"events": (("desktop", 0.1), ("Shaar", 0.4))})):
+            with self.subTest(name), self.assertRaisesRegex(BrowserError, "The round went on"):
+                self.leave(*how.pop("events", ()), **how)
+        self.assertNotIn(loop_restart.NOT_LEFT, [item.detail for item in self.evidence.checks])
+
     def test_both_ways_out_get_twenty_rounds(self):
         order = []
         click = mock.Mock(side_effect=lambda: order.append("click"))

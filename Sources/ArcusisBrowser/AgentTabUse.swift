@@ -48,6 +48,8 @@
     @ObservationIgnored private var ends: [UUID: Task<Void, Never>] = [:]
     /// Told about a tab that the user takes back.
     @ObservationIgnored var onTakenBack: ((UUID) -> Void)?
+    /// Told about a tab whose sign goes away.
+    @ObservationIgnored var onForgotten: ((UUID) -> Void)?
     /// An agent thinks between two commands. The sign must not come and go.
     @ObservationIgnored private let lasting: Duration
 
@@ -135,6 +137,7 @@
       ends.removeValue(forKey: tab)?.cancel()
       names[tab] = nil
       opened[tab] = nil
+      onForgotten?(tab)
       // Nobody sees this dialog and nobody will answer it. The page would wait for ever.
       if let dialog = dialogs[tab], !dialog.isShown { answer(dialog, false, nil) }
     }

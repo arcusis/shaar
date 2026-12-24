@@ -202,6 +202,23 @@ def zoomed(case: Case) -> None:
     case.check("the pointer is where the agent clicked", has_pointer(case, case.look("pointer"), place))
 
 
+def one_element(case: Case) -> None:
+    """What 0.3.5 cannot do has a case of its own, because the case ends there at the first command."""
+    page = shown_page(case)
+    button = page.tool.value(page.tab, "(({x, y, width, height}) => [x, y, width, height])("
+                             "document.getElementById('send').getBoundingClientRect())")
+    size = picture_size(page.ask("screenshot", "--ref", page.ref("Send letter")))
+    case.check("a picture of a button shows only the button",
+               all(0 <= found - wanted < 2 for found, wanted in zip(size, button[2:])),
+               {"picture": size, "button": button})
+    page.ask("fill", "--ref", page.ref("Mail"), "new")
+    page.ask("fill", "--ref", page.ref("Mail"), " and more", "--append")
+    refused = page.error("fill", "--ref", page.ref("Day"), "2026-12-23", "--append")
+    mail, day = (page.tool.value(page.tab, f"{name}.value") for name in ("mail", "day"))
+    case.check("a text is added to a field", mail == "new and more", mail)
+    case.check("nothing can be added to a date", refused.get("code") == "pageError" and not day, refused)
+
+
 def bars(case: Case) -> None:
     page = shown_page(case, "agent-bars.html")
     below = page.ref("Under the bar")
@@ -276,6 +293,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "a tab that was never shown": all_steps(hidden_page),
         "the tab in front": all_steps(shown_page),
         "a page with larger letters": zoomed,
+        "one element and more text": one_element,
         "bars and lists over a button": bars,
         "an alert": alert,
         "the pointer": pointer,

@@ -107,6 +107,7 @@
         "isSelected": .bool(place.context.store.session.selectedPage?.tab.id == id),
         "isLoading": .bool(place.context.engine.pages[id]?.loading == true),
       ]
+      facts["name"] = place.tab.givenName.map(JSONValue.string)
       facts["space"] = place.space.map { .string($0.id.uuidString) }
       if place.space == nil { facts["isFavorite"] = true }
       facts["folder"] = place.tab.folderID.map { .string($0.uuidString) }

@@ -49,20 +49,21 @@ struct HistorySettingsModelTests {
 
   @Test func clearingSaysWhetherTheHistoryIsGone() async {
     let profile = UUID()
-    await model.clear(profile) { cleared in
+    await model.clear(.today, of: profile) { cleared, range in
       #expect(cleared == profile)
+      #expect(range == .today)
       #expect(model.isClearing)
     }
     let cleared = model.clearMessage
     #expect(!model.isClearing)
 
-    await model.clear(profile) { _ in throw CocoaError(.fileWriteUnknown) }
+    await model.clear(.today, of: profile) { _, _ in throw CocoaError(.fileWriteUnknown) }
     #expect(!model.isClearing)
     #expect(cleared != nil && model.clearMessage != nil && model.clearMessage != cleared)
   }
 
   @Test func withoutAProfileNothingIsCleared() async {
-    await model.clear(nil) { _ in Issue.record("No profile was chosen") }
+    await model.clear(.today, of: nil) { _, _ in Issue.record("No profile was chosen") }
     #expect(model.clearMessage == nil)
   }
 

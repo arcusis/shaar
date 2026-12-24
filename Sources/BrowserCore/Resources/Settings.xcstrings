@@ -1,6 +1,11 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Last hour": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Last hour"}},"he":{"stringUnit":{"state":"translated","value":"השעה האחרונה"}}}},
+    "Today": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Today"}},"he":{"stringUnit":{"state":"translated","value":"היום"}}}},
+    "Last 7 days": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Last 7 days"}},"he":{"stringUnit":{"state":"translated","value":"7 הימים האחרונים"}}}},
+    "Everything": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Everything"}},"he":{"stringUnit":{"state":"translated","value":"הכול"}}}},
+    "How much history of this profile do you want to clear?": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"How much history of this profile do you want to clear?"}},"he":{"stringUnit":{"state":"translated","value":"איזה חלק מההיסטוריה של הפרופיל הזה למחוק?"}}}},
     "Keep history for": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Keep history for"}},"he":{"stringUnit":{"state":"translated","value":"שמירת ההיסטוריה למשך"}}}},
     "3 months": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"3 months"}},"he":{"stringUnit":{"state":"translated","value":"3 חודשים"}}}},
     "1 year": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"1 year"}},"he":{"stringUnit":{"state":"translated","value":"שנה"}}}},

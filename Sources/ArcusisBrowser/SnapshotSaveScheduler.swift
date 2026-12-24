@@ -3,29 +3,36 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import Foundation
+import Synchronization
 
 /// Serializes writes off the main thread and replaces snapshots that have not started yet.
 ///
 /// Each write flushes to the storage device, which takes milliseconds, so ordinary changes never
 /// wait for it. Deferred changes, such as rapid Space switches, also coalesce, but changes that
-/// never pause are still written once per `maximumDelay`.
+/// never pause are still written once per `maximumDelay`. A write that is due keeps its place in the
+/// queue: on a busy Mac it can start late, and a change before that only replaces what it writes.
 @MainActor
 final class SnapshotSaveScheduler {
-  private let queue = DispatchQueue(label: "browser.snapshot.persistence", qos: .utility)
+  private let queue: DispatchQueue
   private let deferredDelay: DispatchTimeInterval
   private let maximumDelay: DispatchTimeInterval
   /// When the oldest deferred change must be written, however many changes follow it.
   private var deadline: DispatchTime?
+  /// From when on the pending write may start.
+  private var due: DispatchTime?
   private var pending: DispatchWorkItem?
   private var pendingWrite: SnapshotWrite?
+  private var pendingCompletion: (@MainActor @Sendable (String?) -> Void)?
   private var generation = 0
 
   init(
     deferredDelay: DispatchTimeInterval = .milliseconds(250),
-    maximumDelay: DispatchTimeInterval = .seconds(2)
+    maximumDelay: DispatchTimeInterval = .seconds(2),
+    queue: DispatchQueue = DispatchQueue(label: "browser.snapshot.persistence", qos: .utility)
   ) {
     self.deferredDelay = deferredDelay
     self.maximumDelay = maximumDelay
+    self.queue = queue
   }
 
   func schedule(
@@ -33,28 +40,44 @@ final class SnapshotSaveScheduler {
     _ write: @escaping @Sendable () throws -> Void,
     completion: @escaping @MainActor @Sendable (String?) -> Void
   ) {
+    let now = DispatchTime.now()
+    if let due, now >= due, pendingWrite?.replace(with: write) == true {
+      pendingCompletion = completion
+      return
+    }
+    if pendingWrite?.hasStarted == true { deadline = nil }
     pending?.cancel()
     generation += 1
     let current = generation
     let snapshotWrite = SnapshotWrite(write)
     let item = Self.makeWork(snapshotWrite) { [weak self] failure in
       guard let self, self.generation == current else { return }
-      self.pending = nil
-      self.pendingWrite = nil
-      self.deadline = nil
-      completion(failure)
+      let completion = self.pendingCompletion
+      self.forgetPending()
+      completion?(failure)
     }
     pending = item
     pendingWrite = snapshotWrite
-    let now = DispatchTime.now()
-    let latest = deadline ?? now + maximumDelay
-    if deferred, now < latest {
+    pendingCompletion = completion
+    if deferred {
+      let latest = deadline ?? now + maximumDelay
+      let start = min(now + deferredDelay, latest)
       deadline = latest
-      queue.asyncAfter(deadline: min(now + deferredDelay, latest), execute: item)
+      due = start
+      queue.asyncAfter(deadline: start, execute: item)
     } else {
       deadline = nil
+      due = now
       queue.async(execute: item)
     }
+  }
+
+  private func forgetPending() {
+    pending = nil
+    pendingWrite = nil
+    pendingCompletion = nil
+    deadline = nil
+    due = nil
   }
 
   nonisolated private static func makeWork(
@@ -77,17 +100,13 @@ final class SnapshotSaveScheduler {
   func flush() throws {
     guard let pendingWrite else { return queue.sync {} }
     pending?.cancel()
-    pending = nil
-    self.pendingWrite = nil
-    deadline = nil
+    forgetPending()
     try queue.sync { try pendingWrite.run() }
   }
 
   func writeNow(_ write: @Sendable () throws -> Void) throws {
     pending?.cancel()
-    pending = nil
-    pendingWrite = nil
-    deadline = nil
+    forgetPending()
     generation += 1
     try queue.sync(execute: write)
   }
@@ -103,17 +122,44 @@ final class SnapshotSaveScheduler {
 
 /// One snapshot write that runs at most once, from its scheduled work item or from a flush.
 /// Writing it twice would rotate the backup onto the same snapshot.
-private final class SnapshotWrite: @unchecked Sendable {
-  private let write: @Sendable () throws -> Void
-  private let lock = NSLock()
-  private var result: Result<Void, Error>?
+private final class SnapshotWrite: Sendable {
+  private enum State {
+    case waiting(@Sendable () throws -> Void)
+    case started
+    case ended(Result<Void, Error>)
+  }
 
-  init(_ write: @escaping @Sendable () throws -> Void) { self.write = write }
+  private let state: Mutex<State>
 
+  init(_ write: @escaping @Sendable () throws -> Void) { state = Mutex(.waiting(write)) }
+
+  var hasStarted: Bool {
+    state.withLock { if case .waiting = $0 { false } else { true } }
+  }
+
+  /// Whether the write had not started yet, so that it now writes this instead.
+  func replace(with write: @escaping @Sendable () throws -> Void) -> Bool {
+    state.withLock {
+      guard case .waiting = $0 else { return false }
+      $0 = .waiting(write)
+      return true
+    }
+  }
+
+  /// Runs on the queue of the scheduler only. The lock is free during the write, so no change waits for the disk.
   func run() throws {
-    lock.lock()
-    defer { lock.unlock() }
-    if result == nil { result = Result { try write() } }
-    try result?.get()
+    let previous = state.withLock { state in
+      let previous = state
+      if case .waiting = state { state = .started }
+      return previous
+    }
+    switch previous {
+    case .waiting(let write):
+      let result = Result { try write() }
+      state.withLock { $0 = .ended(result) }
+      try result.get()
+    case .started: break
+    case .ended(let result): try result.get()
+    }
   }
 }

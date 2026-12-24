@@ -63,17 +63,17 @@ class FixCaseTests(unittest.TestCase):
                     mock.patch.object(page_keyboard, "wait_until", side_effect=lambda probe, *_: probe()):
                 self.assertEqual(page_keyboard.opens_privacy(self.case), expected)
 
-    def close_privacy(self, cancel_works=True):
+    def close_privacy(self, question, cancel_works=True):
         """Settings with the question about the history in front. Command-W works only without the question."""
-        shown = {page_keyboard.PRIVACY, page_keyboard.QUESTION}
+        shown = {page_keyboard.PRIVACY, question}
 
         def click(name):
             self.assertEqual(name, "Cancel")
             if cancel_works:
-                shown.discard(page_keyboard.QUESTION)
+                shown.discard(question)
 
         def close_settings(_):
-            self.assertNotIn(page_keyboard.QUESTION, shown)
+            self.assertNotIn(question, shown)
             shown.clear()
 
         self.case.browser.element.side_effect = lambda text: {"selected": True} if text in shown else None
@@ -83,11 +83,13 @@ class FixCaseTests(unittest.TestCase):
         return shown
 
     def test_the_question_about_the_history_is_answered_before_settings_close(self):
-        self.assertEqual(self.close_privacy(), set())
+        for question in page_keyboard.QUESTIONS:
+            with self.subTest(question=question):
+                self.assertEqual(self.close_privacy(question), set())
 
     def test_a_question_that_stays_open_stops_the_case(self):
         with self.assertRaises(BrowserError):
-            self.close_privacy(cancel_works=False)
+            self.close_privacy(page_keyboard.QUESTIONS[0], cancel_works=False)
 
     def test_each_keyboard_case_starts_with_a_new_profile(self):
         with mock.patch.object(page_keyboard, "run_cases") as run_cases:

@@ -188,7 +188,8 @@ struct BrowserSettingsView: View {
   let onLoadUnpacked: (UUID) -> Void
   let pageOrigin: (UUID) -> String?
   let selectedTabID: (UUID) -> UUID?
-  let clearHistory: ((UUID) async throws -> Void)?
+  let clearHistory: ((UUID, HistoryRange) async throws -> Void)?
+  let historyRanges: [HistoryRange]
   let setHistoryKeepTime: ((HistoryKeepTime) async throws -> Void)?
   let profileBackend: (any ProfileSettingsBackend)?
   let preferences: BrowserPreferencesStore?
@@ -226,7 +227,8 @@ struct BrowserSettingsView: View {
     pageOrigin: @escaping (UUID) -> String? = { _ in nil },
     selectedTabID: @escaping (UUID) -> UUID? = { _ in nil },
     profileBackend: (any ProfileSettingsBackend)? = nil,
-    clearHistory: ((UUID) async throws -> Void)? = nil,
+    clearHistory: ((UUID, HistoryRange) async throws -> Void)? = nil,
+    historyRanges: [HistoryRange] = [.everything],
     setHistoryKeepTime: ((HistoryKeepTime) async throws -> Void)? = nil,
     preferences: BrowserPreferencesStore? = nil,
     httpsOnlyModeEnabled: @escaping (UUID) -> Bool,
@@ -259,6 +261,7 @@ struct BrowserSettingsView: View {
     self.pageOrigin = pageOrigin
     self.selectedTabID = selectedTabID
     self.clearHistory = clearHistory
+    self.historyRanges = historyRanges
     self.setHistoryKeepTime = setHistoryKeepTime
     self.profileBackend = profileBackend
     self.preferences = preferences
@@ -513,8 +516,8 @@ struct BrowserSettingsView: View {
     Form {
       HistorySettingsSection(
         profiles: profiles, selectedProfileID: $selectedProfileID, clearHistory: clearHistory,
-        confirmsClear: $confirmHistory, keepTime: preferences?.historyKeepTime ?? .oneYear,
-        setKeepTime: setHistoryKeepTime)
+        ranges: historyRanges, confirmsClear: $confirmHistory,
+        keepTime: preferences?.historyKeepTime ?? .oneYear, setKeepTime: setHistoryKeepTime)
       if let selectedProfileID, profiles.contains(where: { $0.id == selectedProfileID }) {
         Section {
           Toggle(

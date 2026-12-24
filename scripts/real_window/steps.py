@@ -136,7 +136,7 @@ def run_cases(browser: Browser, evidence: Evidence, cases: dict[str, Callable[[C
 
 
 @contextlib.contextmanager
-def another_app_active(case: Case, place: str) -> Iterator[None]:
+def another_app_active(case: Case, place: str) -> Iterator[subprocess.Popen]:
     """Clicks a small window of another app. Shaar's window stays in view, but is no longer active."""
     with case.desktop.other_app(place) as other:
         window = next(iter(case.desktop.windows(other.pid)), None)
@@ -145,7 +145,7 @@ def another_app_active(case: Case, place: str) -> Iterator[None]:
         case.desktop.click(*center(window["frame"]))
         if not wait_until(lambda: case.desktop.session()["frontmostPID"] == other.pid, 5):
             raise BrowserError("The other app did not become active")
-        yield
+        yield other
 
 
 def click_dock_icon(case: Case, app: str) -> bool:

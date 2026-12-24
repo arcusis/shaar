@@ -80,6 +80,7 @@
 #include "content/public/browser/save_page_type.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
+#include "content/public/common/url_constants.h"
 #include "net/base/filename_util.h"
 #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
 #include "ui/gfx/image/image.h"
@@ -1531,6 +1532,15 @@ bool AdoptPageWebContents(content::WebContents* source,
     return true;
   }
 
+  // The website decides whether its source may be shown.
+  const GURL source_of = WebsiteOfSourcePage(**contents);
+  const bool shows_source = !source_of.is_empty();
+  if (target_url.SchemeIs(content::kViewSourceScheme) != shows_source) {
+    contents->reset();
+    return true;
+  }
+  const GURL& page_url = shows_source ? source_of : target_url;
+
   shaar_engine* const opener_engine = opener->engine;
   shaar_profile* const opener_profile = opener->profile;
   shaar_private_session* const opener_private_session = opener->private_session;
@@ -1539,9 +1549,10 @@ bool AdoptPageWebContents(content::WebContents* source,
   const std::string opener_tab_id = opener->tab_id;
   const shaar_window_kind opener_window_kind = opener->window->kind;
   const bool is_private = opener_window_kind == SHAAR_WINDOW_PRIVATE;
-  const GURL visible_url = (*contents)->GetVisibleURL();
+  const GURL visible_url =
+      shows_source ? source_of : (*contents)->GetVisibleURL();
   const GURL pending_url = PendingURLForContents(contents->get());
-  if (is_private && (!IsAllowedPrivateAdoptionURL(target_url) ||
+  if (is_private && (!IsAllowedPrivateAdoptionURL(page_url) ||
                      !IsAllowedPrivateAdoptionURL(visible_url) ||
                      !IsAllowedPrivateAdoptionURL(pending_url))) {
     contents->reset();
@@ -1606,7 +1617,7 @@ bool AdoptPageWebContents(content::WebContents* source,
                                  !destination_state->closing && browser &&
                                  browser->GetTabStripModel() != nullptr;
   const TabAdoptionAction action = DecidePageAdoptionAction(
-      opener_window_kind, disposition, user_gesture, target_url, visible_url,
+      opener_window_kind, disposition, user_gesture, page_url, visible_url,
       destination_ready, opener_engine && opener_engine->on_event != nullptr);
   if (action != TabAdoptionAction::kAdoptForeground &&
       action != TabAdoptionAction::kAdoptBackground) {
@@ -1670,7 +1681,9 @@ bool AdoptPageWebContents(content::WebContents* source,
   payload.Set("kind", "opened");
   payload.Set("schemaVersion", 1);
   payload.Set("openerTabID", opener_tab_id);
-  payload.Set("url", target_url.spec());
+  payload.Set("url", shows_source
+                         ? shaar::navigation::PageReadableURL(target_url)
+                         : target_url.spec());
   payload.Set("foreground", foreground);
   std::string json;
   if (!base::JSONWriter::Write(base::Value(std::move(payload)), &json)) {

@@ -107,6 +107,12 @@ TEST(ShaarNavigationHandlerTest,
   EXPECT_EQ(canonical, "https://example.test/");
 }
 
+TEST(ShaarNavigationHandlerTest, TheAddressOfASourcePageHasNoCredentials) {
+  EXPECT_EQ(PageReadableURL(GURL("view-source:https://name:word@site.test/a")),
+            "view-source:https://site.test/a");
+  EXPECT_EQ(PageReadableURL(GURL("view-source:")), "");
+}
+
 TEST(ShaarNavigationHandlerTest, ReportsHistoryBoundaryAndMapsReloadModes) {
   FakeBackend backend;
   std::string reason;

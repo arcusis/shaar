@@ -65,6 +65,10 @@ bool IsKeptOffScreen(BrowserWindowInterface::Type type);
 // non-web schemes are closed.
 bool IsAllowedPrivateAdoptionURL(const GURL& url);
 
+// The website whose source `contents` shows after the command View Page Source,
+// and an empty address for every other page.
+GURL WebsiteOfSourcePage(content::WebContents& contents);
+
 enum class TabAdoptionAction {
   kAdoptForeground,
   kAdoptBackground,

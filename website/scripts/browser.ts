@@ -88,14 +88,16 @@ export async function startBrowser(
   return startBrowser(executable, { limitMs, startsLeft: startsLeft - 1 });
 }
 
+// Whether the group is still there. macOS answers EPERM, not ESRCH, for a group that has ended while
+// Node has not collected its processes yet.
 function signalGroup({ process: browser }: LaunchedBrowser, signal: NodeJS.Signals | 0): boolean {
   if (!browser.pid) return false;
   try {
     // Negative pid targets the process group, which holds Chrome's helper processes.
     process.kill(-browser.pid, signal);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
   }
 }
 

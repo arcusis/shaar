@@ -7,6 +7,7 @@ import test from "node:test";
 import { parseHTML } from "linkedom";
 import { Footer } from "../src/components/navigation";
 import { appcast } from "../src/content";
+import { privacyEffective } from "../src/legal/shared";
 import { Pages } from "../src/pages";
 import { sitemapXML } from "../src/sitemap";
 
@@ -59,6 +60,7 @@ test("privacy policy says what an AI program can do and how to stop it", () => {
   for (const claim of [
     "off until you turn on “Let AI agents use Shaar”",
     "every program that runs under your macOS user account",
+    "a password that is in a password field",
     "does not ask you before any of these steps",
     "Private windows are not available",
     "may send it to its publisher",
@@ -66,6 +68,13 @@ test("privacy policy says what an AI program can do and how to stop it", () => {
   ]) {
     assert.ok(section.includes(claim), claim);
   }
+});
+
+test("changelog announces the change of the privacy policy with its date", () => {
+  const { document } = parseHTML(`<main>${byPath("/changelog/")?.body}</main>`);
+  const link = document.querySelector('a[href="/privacy/#ai-control"]');
+  assert.ok(link?.closest("p")?.textContent?.includes(`changed on ${privacyEffective}`));
+  assert.ok(byPath("/privacy/")?.body.includes(`Effective ${privacyEffective}.`));
 });
 
 test("handbook links the privacy policy for AI agents", () => {

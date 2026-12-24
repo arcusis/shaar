@@ -10,6 +10,7 @@ import {
   legalLinks,
   legalTable,
   mailLink,
+  privacyEffective,
   updatedLine,
   websiteHost,
 } from "./shared";
@@ -19,8 +20,6 @@ const githubPrivacy =
 const applePrivacy = "https://www.apple.com/legal/privacy/";
 const cloudflarePrivacy = "https://www.cloudflare.com/privacypolicy/";
 const googlePrivacy = "https://policies.google.com/privacy";
-
-const effective = "December 24, 2026";
 
 const editionTable = legalTable(
   ["", "Website Download Edition", "Mac App Store Edition"],
@@ -116,7 +115,7 @@ const basesTable = legalTable(
 );
 
 function introduction(): string {
-  return `${updatedLine(effective)}
+  return `${updatedLine(privacyEffective)}
     <p>This Privacy Policy (the “<strong>Policy</strong>”) describes how ${company}, a company incorporated in Israel (“<strong>Arcusis</strong>”, “<strong>we</strong>”, “<strong>us</strong>” or “<strong>our</strong>”), handles personal data in connection with:</p>
     <ol type="a">
       <li>the Shaar web browser for macOS, in each edition that we distribute (“<strong>Shaar</strong>” or the “<strong>Software</strong>”); and</li>
@@ -164,7 +163,8 @@ const aiPrograms = `<h3 id="ai-control">6.10 AI programs that use Shaar (Website
     <p>While it is on, every program that runs under your macOS user account can use Shaar, including a program that you have not connected in Shaar's settings. In the windows of all your regular profiles, and with the accounts you are signed in to there, such a program can:</p>
     <ul>
       <li>see your profiles, Spaces, windows, tabs and downloads;</li>
-      <li>read the pages in your tabs, including what is in their fields, take pictures of them, and read their console messages and network requests with the responses; and</li>
+      <li>read the pages in your tabs, including what is in their fields. By running a script in the page, a program can also read a password that is in a password field;</li>
+      <li>take pictures of the pages, and read their console messages and network requests with the responses; and</li>
       <li>open, move and close tabs and windows, open addresses, click, type, upload files from your Mac, answer the dialogs of a page, and run scripts in a page with your signed-in session.</li>
     </ul>
     <p>Shaar does not ask you before any of these steps, including before something is sent, bought or deleted. You set the rules in the AI program. Private windows are not available to AI programs.</p>

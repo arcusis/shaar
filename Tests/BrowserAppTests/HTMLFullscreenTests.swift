@@ -546,6 +546,26 @@ struct HTMLFullscreenTests {
     #expect(store.visiblePageIDs == [first, second])
   }
 
+  @Test func pageInTheOtherPaneOfASplitSelectsItsPaneAndFillsTheScreen() throws {
+    var session = BrowserSession.fresh()
+    let tabs = ["left", "right", "behind"].map {
+      session.open(URL(string: "https://\($0).example")!)
+    }
+    let (left, right) = (try #require(tabs[0]), try #require(tabs[1]))
+    let behind = try #require(tabs[2])
+    let store = BrowserStore(session: session)
+    store.splitTabs(left, right)
+    store.focusSplitTab(left)
+
+    store.receiveHTMLFullscreen(behind, active: true)
+    #expect(!store.isHTMLFullscreen && store.session.selectedPage?.tab.id == left)
+    store.receiveHTMLFullscreen(right, active: true)
+    #expect(store.session.selectedPage?.tab.id == right)
+    #expect(store.visiblePageIDs == [right])
+    store.receiveHTMLFullscreen(right, active: false)
+    #expect(store.visiblePageIDs == [left, right])
+  }
+
   @Test func htmlFullscreenTracksActiveTabAndResetsOnExitOrTabSwitch() throws {
     let store = BrowserStore()
     store.perform(.open(URL(string: "https://x.com/i/status/1")!))

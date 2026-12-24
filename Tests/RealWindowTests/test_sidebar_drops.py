@@ -21,17 +21,17 @@ import steps
 
 
 class Sidebar:
-    """Two Spaces with a list each. While a tab is held, the list stands 20 points lower."""
+    """Two Spaces with a list each."""
 
     def __init__(self, changes_while_held=True, takes_drops=True):
         self.changes, self.takes = changes_while_held, takes_drops
         self.lists = {"Personal": [f"tab-{number:03}" for number in range(1, 12)],
                       "Garden": [f"garden-{number}" for number in range(1, 6)]}
-        self.front, self.down, self.held = "Personal", 0, False
+        self.front, self.held = "Personal", False
 
     def tree(self, pid):
         rows = [{"identifier": f"sidebar-tab-select-{name}", "label": f"Page {name}, 127.0.0.1",
-                 "frame": {"x": 10, "y": 100 + self.down + 38 * place, "width": 200, "height": 34}}
+                 "frame": {"x": 10, "y": 100 + 38 * place, "width": 200, "height": 34}}
                 for place, name in enumerate(self.lists[self.front])]
         return {"children": [{"role": "AXScrollArea", "frame": {"x": 10, "y": 100, "width": 200, "height": 600},
                               "children": rows}]}
@@ -41,11 +41,11 @@ class Sidebar:
 
     def drag_on(self, start, target, during):
         name = self.lists[self.front][int((start[1] - 100) // 38)]
-        self.held, self.down = True, 20
+        self.held = True
         places = [target]
         during(lambda *place: places.append(place))
-        place = (places[-1][1] - 120) / 38
-        self.held, self.down = False, 0
+        place = (places[-1][1] - 100) / 38
+        self.held = False
         if self.takes and name != dict(enumerate(self.lists[self.front])).get(int(place)):
             next(names for names in self.lists.values() if name in names).remove(name)
             self.lists[self.front].insert(int(place), name)
@@ -61,11 +61,11 @@ class Sidebar:
 class MixedSidebar:
     """The first Space as a hosted Mac showed it: pinned tabs, loose ones, and a folder under the loose ones.
 
-    While a tab is held, the list stands 36 points lower.
+    While a tab is held, the list can stand lower.
     """
 
-    def __init__(self, height):
-        self.height, self.offset, self.down = height, 0, 0
+    def __init__(self, height, falls):
+        self.height, self.offset, self.down, self.falls = height, 0, 0, falls
         self.pinned, self.folder = [*range(1, 9)], [*range(20, 28)]
         self.loose, self.splits, self.pointers = [*range(9, 20), 28, 29, 30], [], []
 
@@ -95,7 +95,7 @@ class MixedSidebar:
     def drag_on(self, start, target, during):
         """The release counts where the pointer is then, and the list has moved under it."""
         held, _ = self.at(start[1])
-        self.down = 36
+        self.down = self.falls
         places = [target]
         during(lambda *place: places.append(place))
         number, below = self.at(places[-1][1])
@@ -113,12 +113,12 @@ class MixedSidebar:
 
 
 class SidebarDropsTests(unittest.TestCase):
-    def mixed(self, height):
+    def mixed(self, height, falls=0):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.enterContext(mock.patch("time.sleep"))
         self.enterContext(mock.patch.object(sidebar_drops, "start_with"))
-        sidebar, desktop = MixedSidebar(height), fake_desktop()
+        sidebar, desktop = MixedSidebar(height, falls), fake_desktop()
         for name in ("tree", "scroll", "drag_on", "move"):
             getattr(desktop, name).side_effect = getattr(sidebar, name)
         app = mock.Mock(desktop=desktop, pid=7)
@@ -131,11 +131,18 @@ class SidebarDropsTests(unittest.TestCase):
         for height in (400, 534, 900):
             sidebar, case = self.mixed(height)
             sidebar_drops.drops_on_loose_tabs(case)
-            self.assertEqual([item.status for item in case.evidence.checks], ["pass"] * 3, height)
+            self.assertEqual([item.status for item in case.evidence.checks], ["pass"] * 4, height)
             self.assertEqual(len(sidebar.splits), 1)
 
+    def test_a_list_that_moves_is_named_and_the_drops_still_find_their_rows(self):
+        sidebar, case = self.mixed(534, falls=36)
+        sidebar_drops.drops_on_loose_tabs(case)
+        self.assertEqual([item.name for item in case.evidence.checks if item.status == "fail"],
+                         ["the list stays in place when a drag begins"])
+        self.assertEqual(len(sidebar.splits), 1)
+
     def test_a_tab_let_go_where_it_was_taken_makes_a_split_with_the_row_that_stands_there_now(self):
-        sidebar, case = self.mixed(534)
+        sidebar, case = self.mixed(534, falls=36)
         first = sidebar_drops.bring_loose(case)[2]
         with mock.patch.object(sidebar_drops, "aim"):
             sidebar_drops.push(case, lambda shown: shown.row(first))
@@ -183,13 +190,14 @@ class SidebarDropsTests(unittest.TestCase):
         return [item.status for item in case.evidence.checks]
 
     def test_a_held_tab_arrives_in_the_far_space(self):
-        self.assertEqual(self.run_with(Sidebar()), ["pass"] * 3)
+        self.assertEqual(self.run_with(Sidebar()), ["pass"] * 4)
 
     def test_a_lost_drop_fails(self):
-        self.assertEqual(self.run_with(Sidebar(takes_drops=False)), ["pass", "fail", "fail"])
+        self.assertEqual(self.run_with(Sidebar(takes_drops=False)), ["pass", "pass", "fail", "fail"])
 
     def test_a_space_that_does_not_change_proves_nothing(self):
-        self.assertEqual(self.run_with(Sidebar(changes_while_held=False)), ["pass", evidence.NOT_TESTED])
+        self.assertEqual(self.run_with(Sidebar(changes_while_held=False)),
+                         ["pass", "pass", evidence.NOT_TESTED])
 
 
 if __name__ == "__main__":

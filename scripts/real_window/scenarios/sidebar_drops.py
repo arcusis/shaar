@@ -94,9 +94,10 @@ def aim(case: Case, go: Callable[[float, float], None], row: Callable[[List], di
 
 
 def push(case: Case, row: Callable[[List], dict | None]) -> float:
-    """How far the list moves down while this tab is held. It is let go on itself, which changes nothing.
+    """How far the list moves down while this tab is held. It should not move at all.
 
-    Where it was taken, another row can stand by then, and a drop there would make a split.
+    The tab is let go on itself, which changes nothing. If the list moved, another row stands where the tab was
+    taken, and a drop there would make a split.
     """
     names, before, held = order(case), row(look_at(case)), []
 
@@ -110,7 +111,9 @@ def push(case: Case, row: Callable[[List], dict | None]) -> float:
                {"before": names, "after": order(case)})
     if not held[0]:
         raise BrowserError("The tab list cannot be read while a tab is held")
-    return held[0]["y"] - before["y"]
+    down = held[0]["y"] - before["y"]
+    case.check("the list stays in place when a drag begins", down == 0, {"points": down})
+    return down
 
 
 def drop(case: Case, name: str, number: int, target: tuple[float, float],

@@ -65,6 +65,8 @@ The scripts take over the screen and delete the app's profile, so they refuse to
 
 After its last scenario each job looks at the crash reports of macOS, about the app, its command line tool and all helpers. Every scenario has a check for that, "no program of the app crashes", and a report counts for the scenario that ran at the time of the crash (`crash_reports.py`). Only the reason and the stacks go into the evidence, as `crash-<name>.json`. Beside it, `log-<name>.json` has the last lines of the log of the app, its helpers and the kernel from the two minutes before the crash, without paths and addresses, and the memory of the Mac after the job. In 0.3.4 a crash is noted and does not count. The step that withholds memory dumps deletes raw reports.
 
+A job that is stopped, by its time limit or by hand, has a failed check "every scenario runs to its end" that names the scenario it was in. It does not wait for crash reports, because GitHub ends the job ten seconds after its first request to stop. Without this check the results before the stop looked complete.
+
 ## What is real
 
 - `desktop.swift` posts `CGEvent`s at the HID level, so they take the same path as a mouse and keyboard.

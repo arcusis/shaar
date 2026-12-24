@@ -117,6 +117,9 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsitePermissionDecisionPayl
     NSString *_Nullable videoDeviceID, BOOL deviceChoiceSupported,
     BOOL decisionSupported);
 
+/// Whether the engine ends this website question together with the document that asks.
+FOUNDATION_EXPORT BOOL ARCWebsiteQuestionIsBoundToDocument(NSString *kind, uint32_t abiMinor);
+
 /// Validates an engine `unhandled_file_drop` tab event payload for ABI minor 29+,
 /// returning up to 64 non-empty URL strings, or nil when gated out or invalid.
 FOUNDATION_EXPORT NSArray<NSString *> * _Nullable ARCUnhandledFileDropURLsFromPayload(
@@ -125,6 +128,13 @@ FOUNDATION_EXPORT NSArray<NSString *> * _Nullable ARCUnhandledFileDropURLsFromPa
 /// Returns the `foreground` flag from an `unhandled_file_drop` payload (defaults to YES).
 FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
     NSDictionary<NSString *, id> *payload);
+
+/// Whether the engine can let websites save in private windows until the last one closes.
+FOUNDATION_EXPORT BOOL ARCPrivateSiteDataAvailable(void);
+
+/// Whether a private session reports every protection that belongs to it. When websites may save,
+/// it has to say so, and that cookies of other companies are blocked.
+FOUNDATION_EXPORT BOOL ARCPrivateProtectionsAreActive(NSDictionary *status, BOOL keepsSiteData);
 
 /// All methods and callbacks run on the main thread. The engine owns the AppKit run loop.
 @protocol ARCBrowserCoreBackend <NSObject>
@@ -147,6 +157,8 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 @interface ARCChromiumRuntime : NSObject <ARCBrowserCoreBackend>
 /// Set before `runWithDataDirectory:testing:`; configures Chromium UI locale and Accept-Language.
 @property(nonatomic, copy) NSString *languageIdentifier;
+/// Lets websites save in private contexts that are created from now on, if the engine can.
+@property(nonatomic) BOOL keepsPrivateSiteData;
 /// Tab-scoped simulations and page diagnostics share the in-process protocol bridge.
 - (BOOL)beginDeveloperSessionForTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID;
 - (void)endDeveloperSessionForTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID;
@@ -280,6 +292,11 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 @property(nonatomic, readonly) BOOL answersDataClearing;
 /// Deletes every visit of the profile, also the ones that the history does not list. Needs `clearsWholeHistory`.
 - (void)clearHistoryForProfileID:(NSString *)profileID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Whether the loaded engine keeps history as long as the app says. An engine before 73 always deletes it after 90 days.
+@property(nonatomic, readonly) BOOL keepsHistoryForChosenTime;
+/// Deletes what is older in every open profile, and tells each profile that opens later.
+/// Without a call nothing is deleted by age. Needs `keepsHistoryForChosenTime`.
+- (void)keepHistoryForDays:(NSInteger)days completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 - (void)importHistoryRows:(NSArray<NSDictionary<NSString *, id> *> *)rows source:(NSString *)source
   profileID:(NSString *)profileID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 @property(copy, nullable) void (^onTabChanged)(NSString *tabID, NSString *url, NSString *title,

@@ -34,7 +34,7 @@ struct DownloadsPanel: View {
         VStack(alignment: .leading, spacing: 4) {
           Text(PanelsL10n.string("Downloads")).font(.title2.weight(.semibold))
             .accessibilityAddTraits(Self.headingTraits)
-          Text(profileName).font(.callout).foregroundStyle(.secondary)
+          Text(profileLine).font(.callout).foregroundStyle(.secondary)
         }
         Spacer()
         Button(PanelsL10n.string("Done"), role: .cancel) { dismiss() }
@@ -66,9 +66,11 @@ struct DownloadsPanel: View {
   }
 
   private var items: [BrowserDownload] { engine.downloads.items(in: profileID) }
-  private var profileName: String {
-    store.session.profiles.first { $0.id == profileID }?.name
-      ?? PanelsL10n.string("Unavailable profile")
+  private var profileLine: String {
+    guard let profile = store.session.profiles.first(where: { $0.id == profileID }) else {
+      return PanelsL10n.string("Unavailable profile")
+    }
+    return PanelsL10n.format("%@ profile", .string(profile.name))
   }
 
   private func row(_ item: BrowserDownload) -> some View {

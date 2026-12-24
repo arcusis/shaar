@@ -5,7 +5,6 @@
 import AppKit
 import BrowserCore
 import Foundation
-import SwiftUI
 
 extension BrowserStore {
   var selectedSplit: BrowserSplit? {
@@ -163,16 +162,6 @@ extension BrowserStore {
       self.tabDrag = nil
     }
     return beginSidebarDrag(.tab(sessionID: dragSessionID, sourceSpaceID: spaceID, tabID: tabID))
-  }
-
-  /// Escape can end a drag while the mouse button is still down, and no drop follows a drag that ends
-  /// this way. After any other end a drop can still arrive, and the tasks above wait for it.
-  func followDrag(_ phase: DragSession.Phase) {
-    guard phase == .ended(.cancel) || phase == .ended(.forbidden) else { return }
-    sidebarDragCleanupTask?.cancel()
-    tabDragCleanupTask?.cancel()
-    (sidebarDragCleanupTask, tabDragCleanupTask) = (nil, nil)
-    (sidebarDrag, tabDrag) = (nil, nil)
   }
 
   /// Whether dropping the dragged tab beside `target` would change anything.

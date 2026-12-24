@@ -23,6 +23,7 @@ using CookieSetting = decltype(&shaar_private_session_cookie_setting);
 using TrackerRules = decltype(&shaar_private_session_tracker_rules);
 using TrackerStatus = decltype(&shaar_private_session_tracker_status);
 using TrackerAllowance = decltype(&shaar_private_session_tracker_allowance);
+using SiteData = shaar_error_code (*)(shaar_private_session *, int, shaar_error *);
 using PrivacyStatus = shaar_error_code (*)(shaar_private_session *, char *, size_t,
                                            shaar_error *);
 
@@ -48,6 +49,10 @@ TrackerAllowance PrivateTrackerAllowanceSymbol() {
   static auto function = reinterpret_cast<TrackerAllowance>(dlsym(RTLD_DEFAULT,
       "shaar_private_session_tracker_allowance"));
   return function;
+}
+
+SiteData PrivateSiteDataSymbol() {
+  return reinterpret_cast<SiteData>(dlsym(RTLD_DEFAULT, "shaar_private_session_site_data"));
 }
 
 PrivacyStatus PrivatePrivacyStatusSymbol() {
@@ -88,6 +93,32 @@ BOOL SetCookie(NSDictionary *context, NSString *origin, BOOL set, BOOL allow,
   return YES;
 }
 }  // namespace
+
+BOOL ARCPrivateSiteDataAvailable(void) { return PrivateSiteDataSymbol() != nullptr; }
+
+BOOL ARCPrivateShaarKeepSiteData(shaar_private_session *session) {
+  auto keep = PrivateSiteDataSymbol();
+  shaar_error error = ARCPrivateShaarEmptyError();
+  return session && keep && keep(session, 1, &error) == SHAAR_OK;
+}
+
+BOOL ARCPrivateProtectionsAreActive(NSDictionary *status, BOOL keepsSiteData) {
+  if (![status isKindOfClass:NSDictionary.class] || status[@"error"]) return NO;
+  if (![status[@"trackerDomainCount"] isKindOfClass:NSNumber.class] ||
+      ![status[@"trackerRulesRevision"] isKindOfClass:NSString.class]) return NO;
+  if (keepsSiteData && ![status[@"thirdPartyCookiesBlocked"] isEqual:@YES]) return NO;
+  return [status[@"offTheRecord"] isEqual:@YES] &&
+    [status[@"globalCookies"] isEqual:keepsSiteData ? @"allow" : @"block"] &&
+    [status[@"httpsOnly"] isEqual:@YES] &&
+    [status[@"referrersEnabled"] isEqual:@NO] &&
+    [status[@"webRTCIPHandlingPolicy"] isEqual:@"disable_non_proxied_udp"] &&
+    [status[@"webRTCPolicyExceptionCount"] isEqual:@0] &&
+    [status[@"localIPExceptionCount"] isEqual:@0] &&
+    [status[@"extensionsDisabled"] isEqual:@YES] &&
+    [status[@"trackerProtectionEnabled"] isEqual:@YES] &&
+    [status[@"trackerDomainCount"] intValue] > 0 &&
+    [status[@"trackerRulesRevision"] length] > 0;
+}
 
 BOOL ARCPrivateShaarInstallTrackerRules(shaar_private_session *session) {
   auto install = PrivateTrackerRulesSymbol();
@@ -227,7 +258,8 @@ BOOL ARCPrivateShaarInstallTrackerRules(shaar_private_session *session) {
   tab[@"requestedURL"] = url;
   tab[@"navigationStage"] = @"cookie-setting";
   NSString *origin = ARCPrivateOrigin(url);
-  if (origin) {
+  // Where websites may save, only the user blocks one, and that stays until the last window closes.
+  if (origin && ![context[@"keepsSiteData"] boolValue]) {
     BOOL grant = [self shaarPrivateOriginAllowed:origin
                                 sourceProfileID:context[@"sourceProfileID"]
                               excludingWindowID:nil];
@@ -357,7 +389,8 @@ BOOL ARCPrivateShaarInstallTrackerRules(shaar_private_session *session) {
     if ([owner[@"sourceProfileID"] isEqual:context[@"sourceProfileID"]])
       [other[@"cookieOrigins"] removeObject:origin];
   }
-  if (allowed) {
+  // A window takes back what it allowed when it closes. Where every website may save, it allows nothing.
+  if (allowed && ![context[@"keepsSiteData"] boolValue]) {
     if (!window[@"cookieOrigins"]) window[@"cookieOrigins"] = [NSMutableSet set];
     [window[@"cookieOrigins"] addObject:origin];
   }

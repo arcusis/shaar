@@ -52,6 +52,26 @@ class EarlyKeysTests(unittest.TestCase):
     def test_letters_that_the_page_got_fail_every_check(self):
         self.assertEqual(len(self.failed("ron", False, ["h", "e"])), 6)
 
+    def failed_in_fullscreen(self, entered, opened, keys):
+        self.case.site.state.return_value = {"fullscreen": "player" if entered else None}
+        self.case.site.wait.return_value = {"event": "load"} if opened else None
+        self.case.site.events.return_value = [{"data": {"key": key}} for key in keys]
+        with mock.patch.multiple(early_keys, open_player=mock.DEFAULT, time=mock.DEFAULT,
+                                 wait_until=mock.Mock(side_effect=lambda look, *_: look())):
+            early_keys.in_fullscreen(self.case)
+        return [item.name for item in self.case.evidence.checks if item.status == "fail"]
+
+    def test_nothing_is_lost_in_fullscreen(self):
+        self.assertEqual(self.failed_in_fullscreen(True, True, []), [])
+
+    def test_letters_that_the_page_in_fullscreen_got_fail(self):
+        self.assertEqual(self.failed_in_fullscreen(True, False, ["h"]), [
+            "an address typed with Command-T opens", "the page in fullscreen gets no letter of it"])
+
+    def test_a_page_that_never_was_in_fullscreen_proves_nothing(self):
+        self.assertEqual(self.failed_in_fullscreen(False, True, []), ["control: the page is in fullscreen"])
+        self.case.desktop.press_and_type.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

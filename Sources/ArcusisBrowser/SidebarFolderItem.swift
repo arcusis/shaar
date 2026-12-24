@@ -54,7 +54,6 @@ struct SidebarFolderItem: View, Equatable {
       store.beginSidebarDrag(
         .folder(sessionID: store.dragSessionID, sourceSpaceID: spaceID, folderID: folder.id))
     )
-    .onDragSessionUpdated { store.followDrag($0.phase) }
     .dropDestination(for: SidebarTransfer.self) { items, _ in
       guard items.count == 1, let item = items.first else { return false }
       return store.acceptSidebarDrop(

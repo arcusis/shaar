@@ -22,15 +22,28 @@ public enum NavigationInput {
     return url.path().count > 1 && !url.hasDirectoryPath
   }
 
-  /// A page a website made with `URL.createObjectURL`. It exists only inside the running engine, so
-  /// a tab can show it but nothing can open it again later.
+  /// A page that exists only inside the running engine, so a tab can show it but nothing can open it
+  /// again later.
+  public static func isTemporaryPageURL(_ url: URL) -> Bool {
+    isWebBlobURL(url) || websiteOfSourcePage(url) != nil
+  }
+
+  /// A page a website made with `URL.createObjectURL`.
   public static func isWebBlobURL(_ url: URL) -> Bool {
-    guard url.scheme?.lowercased() == "blob",
-      // Foundation percent-encodes the brackets of an IPv6 host inside a blob address.
-      let inner = url.absoluteString.dropFirst("blob:".count).removingPercentEncoding,
-      let creator = URL(string: inner)
-    else { return false }
-    return isWebURL(creator)
+    websiteAddress(in: url, after: "blob") != nil
+  }
+
+  /// The page whose source `view-source:` shows. Only the menu of that page opens such a tab.
+  public static func websiteOfSourcePage(_ url: URL) -> URL? {
+    websiteAddress(in: url, after: "view-source")
+  }
+
+  private static func websiteAddress(in url: URL, after scheme: String) -> URL? {
+    guard url.scheme?.lowercased() == scheme else { return nil }
+    let address = String(url.absoluteString.dropFirst(scheme.count + 1))
+    // Foundation percent-encodes the brackets of an IPv6 host inside such an address.
+    return [address, address.removingPercentEncoding].lazy
+      .compactMap { $0.flatMap(URL.init(string:)) }.first(where: isWebURL)
   }
 
   /// Only engine-requested Node inspector frontends may use Chromium's internal scheme.

@@ -7,12 +7,22 @@
 
   /// The scripts that Shaar runs in a page. Each is one expression.
   enum AgentPageScript {
-    /// `document` is another one after every load.
+    /// `document` is another one after every load. `field` names the field that takes the keys, if one
+    /// does.
     static let facts = """
-      ({document: String(performance.timeOrigin), url: location.href, title: document.title,
-        state: document.readyState, width: innerWidth, height: innerHeight, scrollX, scrollY,
-        fullWidth: document.documentElement.scrollWidth,
-        fullHeight: document.documentElement.scrollHeight})
+      (() => {
+        \(signature)
+        \(focused)
+        const element = focused();
+        const isField = element?.isContentEditable || element?.matches('textarea, select, input:not('
+          + '[type=button], [type=submit], [type=reset], [type=image], [type=checkbox], [type=radio], '
+          + '[type=file])');
+        return {document: String(performance.timeOrigin), url: location.href, title: document.title,
+          state: document.readyState, width: innerWidth, height: innerHeight, scrollX, scrollY,
+          fullWidth: document.documentElement.scrollWidth,
+          fullHeight: document.documentElement.scrollHeight,
+          field: isField ? signature(element) : ''};
+      })()
       """
 
     /// The text as it is shown, with that of the frames of the same site.

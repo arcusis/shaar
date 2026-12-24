@@ -37,13 +37,14 @@ struct BrowserWorkspaceStoreTests {
     try manager.workspace.validate()
   }
 
-  @Test func blobTabStaysInItsWindow() throws {
+  @Test(arguments: ["blob:https://shop.example/550e8400", "view-source:https://shop.example/"])
+  func temporaryPageStaysInItsWindow(address: String) throws {
     let manager = try BrowserWorkspaceStore(initialSession: fixture())
     let sourceID = manager.workspace.windows[0].id
     let destinationID = try manager.newWindow(from: sourceID)
     let source = try #require(manager.stores[sourceID])
     let destination = try #require(manager.stores[destinationID])
-    let page = BrowserTab(url: URL(string: "blob:https://shop.example/550e8400")!)
+    let page = BrowserTab(url: URL(string: address)!)
     #expect(
       source.nativeTabOpened(
         page, profileID: source.session.selectedSpace.profileID, openerID: nil, foreground: true))

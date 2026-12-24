@@ -274,6 +274,12 @@ class RebrandEngineTextsTests(unittest.TestCase):
         self.assertEqual([name for name, _ in after[1]], [name for name, _ in entries])
         self.assertEqual(REBRAND.pak_bytes(encoding, entries, aliases), pak(REBRAND.ENGLISH_TEXTS))
 
+    def test_a_second_time_changes_nothing(self):
+        REBRAND.rebrand_engine_texts(self.resources)
+        renamed = {name: (self.resources / name).read_bytes() for name in REBRAND.ENGINE_TEXTS}
+        REBRAND.rebrand_engine_texts(self.resources)
+        self.assertEqual({name: (self.resources / name).read_bytes() for name in REBRAND.ENGINE_TEXTS}, renamed)
+
     def test_a_text_that_is_gone_stops_the_build(self):
         for name, texts in REBRAND.ENGINE_TEXTS.items():
             for missing in texts:

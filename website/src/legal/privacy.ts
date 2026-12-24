@@ -10,6 +10,7 @@ import {
   legalLinks,
   legalTable,
   mailLink,
+  privacyEffective,
   updatedLine,
   websiteHost,
 } from "./shared";
@@ -35,13 +36,18 @@ const editionTable = legalTable(
     ],
     [
       "Where data is stored",
-      "<code>~/Library/Application Support/Arcusis Browser</code>, <code>~/Library/Caches/Arcusis Browser</code>, <code>~/Library/Caches/Shaar</code> and <code>~/Library/Preferences/com.arcusis.browser.plist</code>",
+      "<code>~/Library/Application Support/Arcusis Browser</code>, <code>~/Library/Caches/Arcusis Browser</code>, <code>~/Library/Caches/Shaar</code>, <code>~/Library/Caches/com.arcusis.browser</code>, <code>~/Library/WebKit/com.arcusis.browser</code> and <code>~/Library/Preferences/com.arcusis.browser.plist</code>",
       "The app's sandbox container in <code>~/Library/Containers/</code>",
     ],
     [
       "Crash handler",
       "Chromium's crash handler is included. It writes crash dumps to your Mac only and cannot upload them",
       "Removed",
+    ],
+    [
+      "Control by AI programs",
+      "Included, and off until you turn it on (Section 6.10)",
+      "Not included",
     ],
   ],
 );
@@ -109,7 +115,7 @@ const basesTable = legalTable(
 );
 
 function introduction(): string {
-  return `${updatedLine()}
+  return `${updatedLine(privacyEffective)}
     <p>This Privacy Policy (the “<strong>Policy</strong>”) describes how ${company}, a company incorporated in Israel (“<strong>Arcusis</strong>”, “<strong>we</strong>”, “<strong>us</strong>” or “<strong>our</strong>”), handles personal data in connection with:</p>
     <ol type="a">
       <li>the Shaar web browser for macOS, in each edition that we distribute (“<strong>Shaar</strong>” or the “<strong>Software</strong>”); and</li>
@@ -140,7 +146,8 @@ function definitionsAndScope(): string {
 
     <h2 id="what-we-do-not-collect">4. Information we do not collect</h2>
     <p>Shaar contains no analytics, advertising, attribution or telemetry software, and no crash-reporting service operated by Arcusis or by anyone on our behalf. Arcusis does not receive the pages you visit, your searches, your tabs, your bookmarks, your passwords, your downloads, the contents of your forms, your extensions or information about how you use Shaar. Shaar does not assign you an identifier, and you do not need an account to use it.</p>
-    <p>Shaar's browser engine is built from Chromium using the changes published by the ungoogled-chromium project, which remove or disable Google services. As a result, Shaar does not use Chrome Sync, Google sign-in to the browser, Google Safe Browsing, Google's translation service, Chromium usage statistics or crash uploads, or Chromium's component updater. Because Google Safe Browsing is not used, Shaar does not warn you about sites on Google's list of dangerous sites.</p>`;
+    <p>Shaar's browser engine is built from Chromium using the changes published by the ungoogled-chromium project, which remove or disable Google services. As a result, Shaar does not use Chrome Sync, Google sign-in to the browser, Google Safe Browsing, Google's translation service, Chromium usage statistics or crash uploads, or Chromium's component updater. Because Google Safe Browsing is not used, Shaar does not warn you about sites on Google's list of dangerous sites.</p>
+    <p>From version 0.3.5, Shaar opens some websites with protected video, and the websites that you choose for it, in WebKit, the web engine that Apple provides with macOS. The changes of the ungoogled-chromium project do not apply to these pages. WebKit has its own warnings about fraudulent websites, which are on. The cookies and site data of these pages are stored on your Mac, separately for each profile. Shaar removes them when you clear the site data of the profile or delete it. You can turn this off for streaming services in Shaar's settings, under Privacy &amp; Security.</p>`;
 }
 
 function onYourMac(): string {
@@ -151,6 +158,20 @@ function onYourMac(): string {
     <h3 id="private-windows">5.1 Private windows</h3>
     <p>A private window uses a temporary profile that is held in memory and erased when the last private window of that profile closes. In private windows, Shaar does not record history, does not save passwords, addresses or payment cards, and does not add the window's tabs to your saved workspace. It also blocks cookies and site storage unless you allow them for a site, blocks requests to known tracking domains using a bundled copy of the EasyPrivacy list, sends no referrer to other sites, upgrades connections to HTTPS, limits the IP addresses that WebRTC can expose, runs no extensions, denies camera, microphone, location and notification requests, and does not offer its pages to Handoff. Private windows do not make you anonymous. The websites you visit, your employer or school, and your internet service provider can still see your activity.</p>`;
 }
+
+const aiPrograms = `<h3 id="ai-control">6.10 AI programs that use Shaar (Website Download Edition)</h3>
+    <p>From version 0.3.5, the Website Download Edition can let AI programs on your Mac use the browser. This is off until you turn on “Let AI agents use Shaar” in Shaar's settings, under AI Agents.</p>
+    <p>While it is on, every program that runs under your macOS user account can use Shaar, including a program that you have not connected in Shaar's settings. In the windows of all your regular profiles, and with the accounts you are signed in to there, such a program can:</p>
+    <ul>
+      <li>see your profiles, Spaces, windows, tabs and downloads;</li>
+      <li>read the pages in your tabs, including what is in their fields. By running a script in the page, a program can also read a password that is in a password field;</li>
+      <li>take pictures of the pages, and read their console messages and network requests with the responses; and</li>
+      <li>open, move and close tabs and windows, open addresses, click, type, upload files from your Mac, answer the dialogs of a page, and run scripts in a page with your signed-in session.</li>
+    </ul>
+    <p>Shaar does not ask you before any of these steps, including before something is sent, bought or deleted. You set the rules in the AI program. Private windows are not available to AI programs.</p>
+    <p><strong>What leaves your Mac.</strong> Shaar takes requests only from your macOS user account on the same Mac. They cannot come from the network. Shaar gives its answers to the program that asked, and sends nothing of this to Arcusis or to an AI provider. The AI program receives what it reads, however, and may send it to its publisher or to another provider, for example to process it with an AI model. That is governed by the terms and the privacy policy of that program. Read them before you turn this on.</p>
+    <p><strong>What stays on your Mac.</strong> Shaar stores whether the switch is on, and keeps no list of what an AI program did. Pages that a program opens become part of the browsing data of the profile (Section 5), like the pages you open. Console messages and network requests that a program asks for are held in memory only. If you connect an AI program in Shaar's settings, Shaar adds an entry to the settings of that program on your Mac, which also lets it use Shaar without asking you each time. A picture that a program takes with Shaar's command-line tool is saved as a file on your Mac.</p>
+    <p><strong>How to stop it.</strong> A tab that an AI program uses has a sign in the sidebar. “Stop AI in this tab” in the menu of that tab ends the access of all AI programs to it. That lasts until you allow it again, close the tab, turn the switch off or quit Shaar. Turning the switch off ends the access of all programs to every tab at once.</p>`;
 
 function transmissions(): string {
   return `<h2 id="transmissions">6. Information Shaar sends to others</h2>
@@ -179,10 +200,12 @@ function transmissions(): string {
     <p>Shaar makes the address and title of the page in the active window available to Apple's Handoff, except in private windows, so that you can continue browsing on another Apple device signed in to the same Apple Account. Handoff is operated by Apple under <a href="${applePrivacy}">Apple's Privacy Policy</a>. You can turn it off in macOS System Settings, under General, AirDrop &amp; Handoff.</p>
 
     <h3 id="permissions">6.8 Website permissions and devices</h3>
-    <p>A website may ask to use your camera, microphone, location, notifications or other capabilities, or to connect to a USB, serial, HID or Bluetooth device. Shaar asks you before it grants a request, and macOS may ask as well. If you grant access, the data from the camera, microphone, location service or device goes to that website, not to Arcusis. You can review and revoke permissions in Shaar's site controls at any time. In the Mac App Store Edition, the app sandbox does not allow access to USB devices.</p>
+    <p>A website may ask to use your camera, microphone, location, notifications or other capabilities, or to connect to a USB, serial, HID or Bluetooth device, to an app on your Mac or to a device on your local network. Shaar asks you before it grants a request, and macOS may ask as well. If you grant access, the data from the camera, microphone, location service or device goes to that website, not to Arcusis. You can review and revoke permissions in Shaar's site controls at any time. In the Mac App Store Edition, the app sandbox does not allow access to USB devices.</p>
 
     <h3 id="developer-tools">6.9 Developer tools</h3>
-    <p>The Inspector can retrieve source maps for the page you are inspecting from the same origin as that page. If you copy page details for use with an AI tool, Shaar places them on your clipboard and sends them nowhere. If you enable the agent bridge, a tool running on your Mac can control one tab: it can read the page, its network responses and screenshots, run scripts in the page with your signed-in session, and reload the page or navigate within the same site. The agent bridge accepts connections only from your own Mac (<code>127.0.0.1</code>), is not available in private windows, and ends when you revoke it or after ten minutes.</p>`;
+    <p>The Inspector can retrieve source maps for the page you are inspecting from the same origin as that page. If you copy page details for use with an AI tool, Shaar places them on your clipboard and sends them nowhere. If you enable the agent bridge, a tool running on your Mac can control one tab: it can read the page, its network responses and screenshots, run scripts in the page with your signed-in session, and reload the page or navigate within the same site. The agent bridge accepts connections only from your own Mac (<code>127.0.0.1</code>), is not available in private windows, and ends when you revoke it or after ten minutes.</p>
+
+    ${aiPrograms}`;
 }
 
 function arcusisProcessing(): string {

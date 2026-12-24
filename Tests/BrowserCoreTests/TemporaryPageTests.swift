@@ -8,8 +8,11 @@ import Testing
 @testable import BrowserCore
 
 @Suite
-struct BlobTabTests {
-  private let blob = URL(string: "blob:https://shop.example/550e8400-e29b-41d4-a716-446655440000")!
+struct TemporaryPageTests {
+  private static let pages = [
+    URL(string: "blob:https://shop.example/550e8400-e29b-41d4-a716-446655440000")!,
+    URL(string: "view-source:https://shop.example/orders?page=2")!,
+  ]
 
   @Test(arguments: [
     "blob:https://shop.example/550e8400-e29b-41d4-a716-446655440000",
@@ -35,44 +38,70 @@ struct BlobTabTests {
     #expect(!NavigationInput.isWebBlobURL(url))
   }
 
-  @Test func blobAddressesCannotBeTyped() {
-    #expect(NavigationInput.destination(for: blob.absoluteString) == nil)
+  @Test(arguments: [
+    ("view-source:https://shop.example/orders?page=2", "https://shop.example/orders?page=2"),
+    ("view-source:http://localhost:3000/100%25#top", "http://localhost:3000/100%25#top"),
+    ("view-source:http://[::1]:8080/", "http://[::1]:8080/"),
+  ])
+  func sourcePageNamesItsWebsite(address: String, website: String) throws {
+    let url = try #require(URL(string: address))
+    #expect(NavigationInput.websiteOfSourcePage(url) == URL(string: website))
+    #expect(NavigationInput.isTemporaryPageURL(url) && !NavigationInput.isWebBlobURL(url))
   }
 
-  @Test func anOpenTabFollowsItsPageToABlobAddress() throws {
+  @Test(arguments: [
+    "view-source:", "view-source:file:///Users/example/page.html", "view-source:chrome://settings",
+    "view-source:chrome-extension://abcdefghijklmnop/page.html",
+    "view-source:view-source:https://shop.example/", "view-source:data:text/html,hello",
+    "view-source:https://user:password@shop.example/", "https://shop.example/",
+  ])
+  func otherSourceAddressesAreRejected(address: String) throws {
+    #expect(!NavigationInput.isTemporaryPageURL(try #require(URL(string: address))))
+  }
+
+  @Test(arguments: pages)
+  func temporaryAddressesCannotBeTyped(page: URL) {
+    #expect(NavigationInput.destination(for: page.absoluteString) == nil)
+  }
+
+  @Test(arguments: pages)
+  func anOpenTabFollowsItsPageToATemporaryAddress(page: URL) throws {
     var session = BrowserSession.fresh()
     let opened = BrowserTab(url: URL(string: "about:blank")!)
     session.insertNativeTab(
       opened, profileID: session.selectedSpace.profileID, openerID: nil, foreground: true)
 
-    let followed = session.updateTab(opened.id, url: blob, title: "Receipt")
+    let followed = session.updateTab(opened.id, url: page, title: "Receipt")
     #expect(followed)
-    #expect(session.page(forTabID: opened.id)?.tab.url == blob)
+    #expect(session.page(forTabID: opened.id)?.tab.url == page)
     session.updateTab(opened.id, url: URL(string: "blob:null/550e8400")!, title: "")
-    #expect(session.page(forTabID: opened.id)?.tab.url == blob)
+    #expect(session.page(forTabID: opened.id)?.tab.url == page)
     try session.validate()
   }
 
-  @Test func aPinKeepsAnAddressThatCanLoadAgain() throws {
-    var (session, web, blobTab) = try sessionShowingABlobPage()
-    session.togglePin(blobTab)
-    #expect(session.page(forTabID: blobTab)?.tab.isPinned == false)
+  @Test(arguments: pages)
+  func aPinKeepsAnAddressThatCanLoadAgain(page: URL) throws {
+    var (session, web, temporary) = try session(showing: page)
+    session.togglePin(temporary)
+    #expect(session.page(forTabID: temporary)?.tab.isPinned == false)
 
     session.togglePin(web)
-    session.updateTab(web, url: blob, title: "Receipt")
+    session.updateTab(web, url: page, title: "Receipt")
     #expect(session.page(forTabID: web)?.tab.url.host() == "shop.example")
     try session.validate()
   }
 
-  @Test func aClosedBlobTabCannotBeReopened() throws {
-    var (session, _, blobTab) = try sessionShowingABlobPage()
-    session.closeTab(blobTab)
-    #expect(session.page(forTabID: blobTab) == nil)
+  @Test(arguments: pages)
+  func aClosedTemporaryPageCannotBeReopened(page: URL) throws {
+    var (session, _, temporary) = try session(showing: page)
+    session.closeTab(temporary)
+    #expect(session.page(forTabID: temporary) == nil)
     #expect(session.closedTabs.isEmpty)
   }
 
-  @Test func sessionFileLeavesOutBlobTabs() throws {
-    let (session, web, _) = try sessionShowingABlobPage()
+  @Test(arguments: pages)
+  func sessionFileLeavesOutTemporaryPages(page: URL) throws {
+    let (session, web, _) = try session(showing: page)
     try withTemporaryDirectory { directory in
       let file = SessionFile(url: directory.appending(path: "session.json"))
       try file.save(session)
@@ -83,10 +112,11 @@ struct BlobTabTests {
     }
   }
 
-  @Test func workspaceFileAndItsBackupsLeaveOutBlobTabs() throws {
-    let (session, web, blobTab) = try sessionShowingABlobPage()
+  @Test(arguments: pages)
+  func workspaceFileAndItsBackupsLeaveOutTemporaryPages(page: URL) throws {
+    let (session, web, temporary) = try session(showing: page)
     let workspace = try BrowserWorkspace(session: session)
-    #expect(workspace.windows[0].session.page(forTabID: blobTab) != nil)
+    #expect(workspace.windows[0].session.page(forTabID: temporary) != nil)
     try withTemporaryDirectory { directory in
       let saving = workspaceFile(in: directory.appending(path: "saved"))
       try saving.save(workspace)
@@ -102,11 +132,13 @@ struct BlobTabTests {
     }
   }
 
-  private func sessionShowingABlobPage() throws -> (BrowserSession, web: UUID, blob: UUID) {
+  private func session(
+    showing url: URL
+  ) throws -> (BrowserSession, web: UUID, temporary: UUID) {
     var session = BrowserSession.fresh()
     let opened = session.open(URL(string: "https://shop.example/orders")!)
     let web = try #require(opened)
-    let page = BrowserTab(url: blob)
+    let page = BrowserTab(url: url)
     let space = session.insertNativeTab(
       page, profileID: session.selectedSpace.profileID, openerID: web, foreground: true)
     try #require(space != nil)

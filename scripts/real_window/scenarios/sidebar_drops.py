@@ -233,16 +233,17 @@ def drops_on_the_first_places(case: Case) -> None:
     switch_to(case, FAR)
     titles, rows = ("sidebar-pinned-new-folder", SPACE_HEADER), order(case)
     start = center(first_row(look_at(case)))
-    back = []
+    covered = []
 
     def cancel() -> None:
-        hidden = not any(map(case.browser.element, titles))
+        covered.append(not any(map(case.browser.element, titles)))
         case.desktop.key("escape")
-        back.append(hidden and wait_until(lambda: all(map(case.browser.element, titles)), 2))
-        case.look("cancelled")
 
     case.desktop.drag(start, (start[0], start[1] + 60), cancel)
-    case.check("Escape brings both titles back while the button is still down", back == [True], back)
+    # macOS does not report the end of the drag before the button is up.
+    back = wait_until(lambda: all(map(case.browser.element, titles)), 2)
+    case.check("both titles are back after a drag that Escape ends", covered == [True] and back, covered)
+    case.look("cancelled")
     case.check("a drag that Escape ends changes nothing", order(case) == rows, order(case))
     for name, title, arrived in (
             ("pinned", "sidebar-pinned-new-folder", lambda page: f"{page}, Pinned" in look_at(case).rows),
@@ -304,6 +305,7 @@ def pointer_over_moving_lists(case: Case) -> None:
     start_with(case, COUNT, SELECTED, mixed=True)
     found = bring_loose(case)
     row, other = place(case, found[-1]), place(case, found[0])
+    case.browser.show_pointer()
     case.desktop.move(*row)
     time.sleep(0.5)
     if not pointed(case):

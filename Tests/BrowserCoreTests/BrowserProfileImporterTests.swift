@@ -74,6 +74,38 @@ private func threadCPUSeconds() -> Double {
   #expect(row["l"] as? Double == 1_700_000_001_999)
 }
 
+@Test func historyPartsStayWithinTheSizeOfOneRequest() throws {
+  let time = Date(timeIntervalSince1970: 1_700_000_000)
+  let long = String(repeating: "/\"\u{1}", count: 1_000)
+  let items = (0..<900).map {
+    BrowserImportItem(
+      kind: .history, source: .firefox, title: long,
+      address: "https://example.com/\($0)/" + String(repeating: "/a", count: 1_000),
+      visitTimes: Array(repeating: time, count: 100))
+  }
+  let parts = BrowserImport.historyParts(for: items)
+  #expect(parts.count > 1 && parts.joined().count == 900)
+  for part in parts {
+    let pages = part.map { ["url": $0["u"]!, "title": $0["t"]!, "visits": $0["v"]!] }
+    #expect(try JSONSerialization.data(withJSONObject: ["pages": pages]).count < 4 * 1_024 * 1_024)
+  }
+}
+
+@Test func historyPartsLeaveNothingThatTheEngineRefuses() {
+  func item(_ address: String, title: String) -> BrowserImportItem {
+    BrowserImportItem(
+      kind: .history, source: .safari, title: title, address: address,
+      visitTimes: [Date(timeIntervalSince1970: 1_700_000_000)])
+  }
+  let rows = BrowserImport.historyParts(for: [
+    item("https://example.com/", title: String(repeating: "\u{1F600}", count: 5_000)),
+    item("https://example.com/" + String(repeating: "a", count: 16_384), title: "Too long"),
+  ]).joined()
+  #expect(rows.count == 1)
+  #expect((rows.first?["t"] as? String)?.utf8.count == 8_192)
+  #expect(BrowserImport.historyParts(for: []).isEmpty)
+}
+
 @Test func historyImportRowAllocationBenchmark() {
   let items = (0..<2_500).map { itemIndex in
     BrowserImportItem(

@@ -141,6 +141,27 @@ struct PageKeyboardTests {
     #expect(await reaches(browser) { browser.window.firstResponder === fixture.keyView(of: page) })
   }
 
+  /// A page would see a `blur` and a `focus` that nobody caused.
+  @Test func aPageThatHasTheKeyboardDoesNotLoseItForAMoment() async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let browser = try await fixture.browserWindow()
+    let id = try #require(browser.context.store.session.selectedPage?.tab.id)
+    let page = try #require(fixture.runtime.pages[id.uuidString] as? PageStandIn)
+    browser.window.comeIntoUse()
+    #expect(await reaches(browser) { browser.window.firstResponder === page.keyView })
+    await settle(browser)
+
+    let losses = page.inner.losses
+    browser.context.engine.focusPage(id)
+    #expect(browser.window.firstResponder === page.keyView)
+    #expect(page.inner.losses == losses)
+
+    browser.window.makeFirstResponder(nil)
+    browser.context.engine.focusPage(id)
+    #expect(browser.window.firstResponder === page.keyView)
+  }
+
   @Test func thePageThatChromiumMovesGetsTheKeyboardBack() async throws {
     let fixture = try KeyboardFixture()
     defer { fixture.cleanUp() }
@@ -391,15 +412,22 @@ private final class KeyboardFixture {
 
 /// Shaped like a page in the engine: the outer view takes no keys, the one inside does.
 private final class PageStandIn: NSView {
+  let inner = Inner(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+
   init() {
-    super.init(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
-    addSubview(Inner(frame: bounds))
+    super.init(frame: inner.frame)
+    addSubview(inner)
   }
 
   required init?(coder: NSCoder) { nil }
 
-  private final class Inner: NSView {
+  final class Inner: NSView {
+    private(set) var losses = 0
     override var acceptsFirstResponder: Bool { true }
+    override func resignFirstResponder() -> Bool {
+      losses += 1
+      return super.resignFirstResponder()
+    }
   }
 }
 

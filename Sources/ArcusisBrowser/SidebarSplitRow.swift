@@ -59,7 +59,6 @@ struct SidebarSplitRow: View {
   let onDrag: (UUID) -> SidebarTransfer
   var memberMenu: ((UUID) -> AnyView)? = nil
   var onStackDrag: (() -> SidebarTransfer)? = nil
-  var onDragUpdate: (DragSession.Phase) -> Void = { _ in }
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
   @Environment(\.sidebarPointer) private var pointer
@@ -78,7 +77,6 @@ struct SidebarSplitRow: View {
             .help(ShellL10n.string("Drag split stack"))
             .accessibilityLabel(ShellL10n.string("Drag split stack"))
             .draggable(onStackDrag())
-            .onDragSessionUpdated { onDragUpdate($0.phase) }
         }
         ForEach(segments) { segment in
           segmentView(segment, showsTitle: showsTitle)
@@ -162,7 +160,6 @@ struct SidebarSplitRow: View {
         systemSetting: reduceMotion, override: accessibilityOverrides.reduceMotion)
     )
     .draggable(onDrag(segment.id))
-    .onDragSessionUpdated { onDragUpdate($0.phase) }
     .contextMenu { if let memberMenu { memberMenu(segment.id) } }
   }
 

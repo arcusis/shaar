@@ -74,6 +74,27 @@ public final class ClosedTabArchive: @unchecked Sendable {
     try await perform { try $0.delete(profileID: profileID) }
   }
 
+  public func ids(closedBefore date: Date) async throws -> Set<UUID> {
+    try await perform { archive in
+      var ids = Set<UUID>()
+      try archive.run(
+        "SELECT id FROM closed_tabs WHERE closed_at < ?", [.real(date.timeIntervalSince1970)]
+      ) { row in
+        guard let text = sqlite3_column_text(row, 0) else { return }
+        if let id = UUID(uuidString: String(cString: text)) { ids.insert(id) }
+      }
+      return ids
+    }
+  }
+
+  /// Returns only after the rows are gone from the file.
+  public func remove(closedBefore date: Date) async throws {
+    try await perform {
+      try $0.run(
+        "DELETE FROM closed_tabs WHERE closed_at < ?", [.real(date.timeIntervalSince1970)])
+    }
+  }
+
   /// Every closed tab, the last closed first.
   public func tabs() async throws -> [ArchivedTab] {
     try await perform { archive in

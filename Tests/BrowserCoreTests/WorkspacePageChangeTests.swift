@@ -86,6 +86,7 @@ private func largeSession() throws -> BrowserSession {
       { _ = $0.open(URL(string: "https://example.com/opened")!) },
       { $0.togglePin(space.tabs[50].id) },
       { _ = $0.setKeepAlive(true, for: space.tabs[50].id) },
+      { _ = $0.renameTab(space.tabs[2].id, to: "Mail") },
       {
         _ = $0.moveTab(space.tabs[50].id, from: space.id, to: space.id, before: space.tabs[30].id)
       },

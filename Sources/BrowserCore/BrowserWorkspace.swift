@@ -32,10 +32,10 @@ public struct WorkspaceWindow: Codable, Identifiable, Equatable, Sendable {
   public internal(set) var pins: [WorkspacePinReference]
   public internal(set) var geometry: WorkspaceWindowGeometry? = nil
 
-  /// The window to keep for reopening. A blob page cannot be opened again.
-  public func withoutBlobTabs() -> WorkspaceWindow {
+  /// The window to keep for reopening. A temporary page cannot be opened again.
+  public func withoutTemporaryTabs() -> WorkspaceWindow {
     var saved = self
-    saved.session = session.withoutBlobTabs()
+    saved.session = session.withoutTemporaryTabs()
     return saved
   }
 
@@ -581,6 +581,13 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     }
   }
 
+  /// Forgets single closed tabs in every window.
+  public mutating func forgetClosedTabs(_ ids: Set<UUID>) {
+    for index in windows.indices {
+      windows[index].session.closedTabs.removeAll { ids.contains($0.id) }
+    }
+  }
+
   private mutating func projectAllWindows() throws {
     var allocated = allocatedIDs
     for index in windows.indices {
@@ -631,9 +638,9 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     windows[index].geometry = geometry
   }
 
-  func withoutBlobTabs() -> BrowserWorkspace {
+  func withoutTemporaryTabs() -> BrowserWorkspace {
     var saved = self
-    saved.windows = windows.map { $0.withoutBlobTabs() }
+    saved.windows = windows.map { $0.withoutTemporaryTabs() }
     return saved
   }
 
@@ -713,7 +720,8 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
         return BrowserTab(
           id: pinID, url: definition?.url ?? tab.url, title: definition?.title ?? tab.title,
           isPinned: true, folderID: tab.folderID, keepAlive: tab.keepAlive,
-          fileBookmark: definition.map(\.fileBookmark) ?? tab.fileBookmark)
+          fileBookmark: definition.map(\.fileBookmark) ?? tab.fileBookmark,
+          givenName: tab.givenName)
       }
       space.splits = source.splits.compactMap { split in
         split.root.mappingPanes(bindings).map { BrowserSplit(id: split.id, root: $0) }
@@ -782,6 +790,7 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
             keepAlive: pin.keepAlive, fileBookmark: pin.fileBookmark)
         tab.isPinned = true
         tab.folderID = pin.folderID
+        tab.givenName = pin.givenName
         references.append(WorkspacePinReference(tabID: tab.id, pinID: pin.id))
         return tab
       }

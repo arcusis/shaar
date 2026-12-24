@@ -35,7 +35,7 @@ function figure(file: string, alt: string, caption: string): string {
 export function handbookPage(): SitePage {
   return {
     path: "/handbook/",
-    title: "Handbook",
+    title: "Handbook: Spaces, profiles and shortcuts",
     heading: "Shaar Handbook",
     description: `Learn how to use Spaces, profiles, split view, keyboard shortcuts, extensions, Mini windows, media, privacy controls and AI agents in Shaar ${release.version}.`,
     body: `<nav class="handbook-toc" aria-label="Handbook sections">

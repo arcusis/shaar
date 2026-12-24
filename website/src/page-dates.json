@@ -1,0 +1,58 @@
+{
+  "/": {
+    "changed": "2026-12-24",
+    "sum": "fa9a40736c22"
+  },
+  "/download/": {
+    "changed": "2026-12-24",
+    "sum": "fc92150cd6f6"
+  },
+  "/handbook/": {
+    "changed": "2026-12-24",
+    "sum": "a3ce0aee9036"
+  },
+  "/arc-alternative/": {
+    "changed": "2026-12-24",
+    "sum": "f4a1988636a6"
+  },
+  "/changelog/": {
+    "changed": "2026-12-24",
+    "sum": "8d43f53cf6e6"
+  },
+  "/building/": {
+    "changed": "2026-12-24",
+    "sum": "22c484391563"
+  },
+  "/privacy/": {
+    "changed": "2026-12-24",
+    "sum": "67ccd851711f"
+  },
+  "/legal/": {
+    "changed": "2026-12-19",
+    "sum": "5f14408472d7"
+  },
+  "/terms/": {
+    "changed": "2026-12-17",
+    "sum": "e6ccd33a0df0"
+  },
+  "/website-terms/": {
+    "changed": "2026-12-17",
+    "sum": "d17e09841dab"
+  },
+  "/copyright/": {
+    "changed": "2026-12-19",
+    "sum": "801412cec8fa"
+  },
+  "/verification/": {
+    "changed": "2026-12-24",
+    "sum": "d45cdf11e452"
+  },
+  "/license/": {
+    "changed": "2026-12-17",
+    "sum": "40e05b013066"
+  },
+  "/notice/": {
+    "changed": "2026-11-13",
+    "sum": "3ecacc78b789"
+  }
+}

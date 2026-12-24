@@ -89,6 +89,12 @@ test("terms point the Mac App Store edition to Apple's Standard EULA", () => {
   assert.match(body, /Mozilla Public License 2\.0/);
 });
 
+test("privacy policy says which pages open in the web engine of macOS and where their data is", () => {
+  const body = byPath("/privacy/")?.body ?? "";
+  assert.match(body, /opens some websites with protected video[^<]*in WebKit/);
+  assert.ok(body.includes("<code>~/Library/WebKit/com.arcusis.browser</code>"));
+});
+
 test("copyright page credits Arcusis LTD, MPL-2.0, Chromium and the tracker list", () => {
   const body = byPath("/copyright/")?.body ?? "";
   for (const text of ["Arcusis LTD", "MPL-2.0", "Chromium", "CC BY-SA 3.0", "chrome://credits"]) {

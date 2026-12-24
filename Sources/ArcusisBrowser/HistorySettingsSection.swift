@@ -9,7 +9,9 @@ import SwiftUI
 struct HistorySettingsSection: View {
   let profiles: [BrowserSettingsProfile]
   @Binding var selectedProfileID: UUID?
-  let clearHistory: ((UUID) async throws -> Void)?
+  let clearHistory: ((UUID, HistoryRange) async throws -> Void)?
+  /// Only everything, if the engine cannot delete a part.
+  let ranges: [HistoryRange]
   /// Belongs to the page, because the menu command Clear History opens it with this question.
   @Binding var confirmsClear: Bool
   let keepTime: HistoryKeepTime
@@ -63,16 +65,23 @@ struct HistorySettingsSection: View {
       Picker(SettingsL10n.string("Profile"), selection: $selectedProfileID) {
         ForEach(profiles) { Text($0.name).tag(Optional($0.id)) }
       }
-      LabeledContent(SettingsL10n.string("Clear all history")) {
+      LabeledContent(SettingsL10n.string(choosesRange ? "Clear History" : "Clear all history")) {
         Button(SettingsL10n.string(isClearing ? "Clearing…" : "Clear History…")) {
           confirmsClear = true
         }
         .disabled(clearHistory == nil || selectedProfileID == nil || isClearing)
       }
       .confirmationDialog(
-        SettingsL10n.string("Clear all history for this profile?"), isPresented: $confirmsClear
+        SettingsL10n.string(
+          choosesRange
+            ? "How much history of this profile do you want to clear?"
+            : "Clear all history for this profile?"), isPresented: $confirmsClear
       ) {
-        Button(SettingsL10n.string("Clear History"), role: .destructive, action: clear)
+        ForEach(ranges, id: \.self) { range in
+          Button(
+            choosesRange ? range.title : SettingsL10n.string("Clear History"), role: .destructive
+          ) { clear(range) }
+        }
       } message: {
         Text(
           SettingsL10n.string(
@@ -109,12 +118,14 @@ struct HistorySettingsSection: View {
     }
   }
 
-  private func clear() {
+  private var choosesRange: Bool { ranges.count > 1 }
+
+  private func clear(_ range: HistoryRange) {
     guard let selectedProfileID, let clearHistory else { return }
     isClearing = true
     Task {
       do {
-        try await clearHistory(selectedProfileID)
+        try await clearHistory(selectedProfileID, range)
         clearMessage = SettingsL10n.string("History cleared.")
       } catch {
         clearMessage = SettingsL10n.string("Could not clear history. Try again.")

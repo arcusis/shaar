@@ -85,7 +85,9 @@ def clear_history(case: Case) -> str | None:
     """Clears with Command-Shift-Delete and the button of the question. Gives what Settings says then."""
     press_key(case.browser, "backspace", "cmd+shift")
     case.look("question")
-    press(case.browser, "Clear History", "AXButton")
+    # From interface 34 on the question offers times.
+    everything = "Everything" if case.browser.element("Everything") else "Clear History"
+    press(case.browser, everything, "AXButton")
     said = wait_until(lambda: next((text for text in (CLEARED, NOT_CLEARED) if case.browser.element(text)), None),
                       30, 0.5)
     case.look("answer")

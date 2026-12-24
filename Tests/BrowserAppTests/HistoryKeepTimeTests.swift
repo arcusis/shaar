@@ -14,27 +14,6 @@ struct HistoryKeepTimeTests {
   private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   private var preferencesFile: URL { folder.appending(path: "preferences.json") }
 
-  private func workspaceWithTabs(closed ages: [Int]) throws
-    -> (workspace: BrowserWorkspaceStore, archive: ClosedTabArchive)
-  {
-    // The archive makes the folder too, but in the background.
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let archive = ClosedTabArchive(url: folder.appending(path: "closed-tabs.sqlite"))
-    let workspace = try BrowserWorkspaceStore(closedTabArchive: archive)
-    let store = try #require(workspace.stores.values.first)
-    for age in ages {
-      store.perform(.open(try #require(URL(string: "https://example.com/\(age)"))))
-      store.nativeTabClosed(try #require(store.session.selectedSpace.selectedTabID))
-      let closed = try #require(store.session.closedTabs.last)
-      archive.record(closed, at: Date(timeIntervalSinceNow: -Double(age) * 86_400))
-    }
-    return (workspace, archive)
-  }
-
-  private func pages(_ archive: ClosedTabArchive) async throws -> [String] {
-    try await archive.tabs().map(\.closed.tab.url.lastPathComponent)
-  }
-
   @Test func historyIsKeptForAYearUntilSomebodyChooses() throws {
     defer { try? FileManager.default.removeItem(at: folder) }
     #expect(BrowserPreferencesStore().historyKeepTimeChoice == .oneYear)
@@ -94,15 +73,16 @@ struct HistoryKeepTimeTests {
   @Test func theEngineAndTheClosedTabsFollowTheChoice() async throws {
     defer { try? FileManager.default.removeItem(at: folder) }
     let runtime = HistoryKeepRuntime()
-    let (workspace, archive) = try workspaceWithTabs(closed: [400, 100, 1])
+    let (workspace, archive) = try BrowserWorkspaceStore.withClosedTabs(
+      ofDaysAgo: [400, 100, 1], in: folder)
     let state = BrowserSettingsState(
       workspace: workspace, preferences: BrowserPreferencesStore(), runtime: runtime)
 
     try await state.setHistoryKeepTime(runtime: runtime, .forever)
-    #expect(try await pages(archive) == ["1", "100", "400"])
+    #expect(try await archive.pages() == ["1", "100", "400"])
     try await state.setHistoryKeepTime(runtime: runtime, .threeMonths)
     #expect(runtime.days == [36_500, 90])
-    #expect(try await pages(archive) == ["1"])
+    #expect(try await archive.pages() == ["1"])
     let store = try #require(workspace.stores.values.first)
     #expect(store.session.closedTabs.map(\.tab.url.lastPathComponent) == ["1"])
   }
@@ -111,26 +91,28 @@ struct HistoryKeepTimeTests {
   @Test func anEngineWithATimeOfItsOwnChangesNothing() async throws {
     defer { try? FileManager.default.removeItem(at: folder) }
     let runtime = HistoryKeepRuntime(isSupported: false)
-    let (workspace, archive) = try workspaceWithTabs(closed: [400])
+    let (workspace, archive) = try BrowserWorkspaceStore.withClosedTabs(
+      ofDaysAgo: [400], in: folder)
 
     try await HistoryKeepTime.apply(
       from: BrowserPreferencesStore(), runtime: runtime, workspace: workspace)
     #expect(runtime.days.isEmpty)
-    #expect(try await pages(archive) == ["400"])
+    #expect(try await archive.pages() == ["400"])
   }
 
   /// The file may say "Forever".
   @Test func unreadablePreferencesDeleteNothing() async throws {
     defer { try? FileManager.default.removeItem(at: folder) }
     let runtime = HistoryKeepRuntime()
-    let (workspace, archive) = try workspaceWithTabs(closed: [400])
+    let (workspace, archive) = try BrowserWorkspaceStore.withClosedTabs(
+      ofDaysAgo: [400], in: folder)
     try Data("{".utf8).write(to: preferencesFile)
 
     try await HistoryKeepTime.apply(
       from: BrowserPreferencesStore(fileURL: preferencesFile), runtime: runtime,
       workspace: workspace)
     #expect(runtime.days.isEmpty)
-    #expect(try await pages(archive) == ["400"])
+    #expect(try await archive.pages() == ["400"])
   }
 
   @Test func aFailureOfTheEngineIsReported() async throws {

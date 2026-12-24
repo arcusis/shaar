@@ -52,48 +52,84 @@ struct ExtensionToolbar: View {
   }
 
   var body: some View {
-    HStack(spacing: 6) {
-      ForEach(extensionModel.pinnedExtensions) { pinned in
-        Button {
-          engine.executeExtension(pinned.id)
-        } label: {
-          ExtensionIcon(image: extensionModel.icons[pinned.id], size: 16)
-        }
-        .buttonStyle(.plain)
-        .modifier(
-          ExtensionActionHelp(
-            model: extensionModel, item: pinned, tabID: store.session.selectedPage?.tab.id)
-        )
-        .disabled(!engine.selectedPageIsChromium)
-      }
+    HStack(spacing: 4) {
+      PinnedExtensionIcons(engine: engine, store: store, model: extensionModel)
       Button {
         engine.showExtensionList()
       } label: {
         Image(systemName: "puzzlepiece.extension")
+          .frame(
+            width: BrowserChromeLayout.toolbarControlHeight,
+            height: BrowserChromeLayout.toolbarControlHeight
+          )
+          .contentShape(Rectangle())
       }
       .help(Self.accessibilityLabel(profileName: store.profileName))
       .accessibilityLabel(Self.accessibilityLabel(profileName: store.profileName))
-      .accessibilityLabel(PanelsL10n.format("Extensions for %@", .string(store.profileName)))
-    }
-    .popover(
-      isPresented: Binding(
-        get: {
-          guard engine.presentsNativePanels, case .list = engine.extensionPanel else {
-            return false
-          }
-          return true
-        },
-        set: { shown in
-          if !shown, case .list = engine.extensionPanel {
-            engine.extensionPanel = nil
-          }
-        }
-      ),
-      arrowEdge: .top
-    ) {
-      ExtensionManagerPanel(engine: engine, store: store).shellLocalization()
+      .popover(isPresented: listIsPresented, arrowEdge: .top) {
+        ExtensionManagerPanel(engine: engine, store: store).shellLocalization()
+      }
     }
     .task(id: store.session.selectedSpace.profileID) { extensionModel.refresh() }
+  }
+
+  private var listIsPresented: Binding<Bool> {
+    Binding(
+      get: {
+        guard engine.presentsNativePanels, case .list = engine.extensionPanel else {
+          return false
+        }
+        return true
+      },
+      set: { shown in
+        if !shown, case .list = engine.extensionPanel {
+          engine.extensionPanel = nil
+        }
+      })
+  }
+}
+
+/// The pinned extensions that have room, in their order. The others stay in the list that the
+/// Extensions button opens. This view also keeps the list of extensions while the toolbar shows it.
+private struct PinnedExtensionIcons: View {
+  private static let iconWidth: CGFloat = 22
+
+  let engine: BrowserEngine
+  let store: BrowserStore
+  let model: ExtensionManagerModel
+
+  var body: some View {
+    let pinned = model.pinnedExtensions
+    if !pinned.isEmpty {
+      GeometryReader { room in
+        HStack(spacing: 0) {
+          ForEach(pinned.prefix(Self.count(in: room.size.width)), content: icon)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+      }
+      .frame(maxWidth: Self.iconWidth * CGFloat(pinned.count))
+      .frame(height: BrowserChromeLayout.toolbarControlHeight)
+    }
+  }
+
+  private func icon(for item: ManagedExtension) -> some View {
+    Button {
+      engine.executeExtension(item.id)
+    } label: {
+      ExtensionIcon(image: model.icons[item.id], size: 16)
+        .frame(width: Self.iconWidth, height: BrowserChromeLayout.toolbarControlHeight)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .modifier(
+      ExtensionActionHelp(model: model, item: item, tabID: store.session.selectedPage?.tab.id)
+    )
+    .disabled(!engine.selectedPageIsChromium)
+  }
+
+  /// Half a point more, because SwiftUI may round the width down.
+  private static func count(in width: CGFloat) -> Int {
+    Int((width + 0.5) / iconWidth)
   }
 }
 

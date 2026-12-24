@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""An extension from the Chrome Web Store: consent, popup, private window, global and removal.
+"""An extension from the Chrome Web Store: consent, popup, private window, global, pin and removal.
 
 Dark Reader needs no account and changes every page, so its effect is visible: a white page turns
 dark. The store is a public site; when it cannot be driven, the case is recorded as not tested.
@@ -202,6 +202,37 @@ def make_global(steps: Steps) -> None:
     steps.check("the global extension runs in the other profile", is_dark(state), state)
 
 
+def pinned_icon(browser: Browser, timeout: float = 10) -> dict | None:
+    """The icon of the extension in the toolbar. The list has to be closed, it shows the same name."""
+    return find(browser, NAME, "AXButton", prefix=True, timeout=timeout)
+
+
+def pin(steps: Steps) -> None:
+    browser = steps.browser
+    switch_space(steps, "Personal")
+    open_white_page(steps, "pin-page")
+    steps.check("control: the toolbar has no icon before the pin", not pinned_icon(browser, timeout=1))
+    extension_list(steps)
+    press(browser, f"Pin {NAME}", "AXButton")
+    extension_list(steps)
+    icon = pinned_icon(browser)
+    steps.shoot("pinned")
+    if not steps.check("the pinned extension has an icon in the toolbar", icon):
+        return
+    row = [find(browser, "Show site controls for this page", "AXButton"), icon,
+           find(browser, "Extensions for ", "AXButton", prefix=True)]
+    frames = [node and node["frame"] for node in row]
+    steps.check("the icon stands between the site controls and the Extensions button",
+                all(frames) and all(left["x"] + left["width"] <= right["x"]
+                                    for left, right in zip(frames, frames[1:])), frames)
+    steps.check("the app quits", browser.quit())
+    browser.launch()
+    switch_space(steps, "Personal")
+    open_white_page(steps, "pinned-later")
+    steps.shoot("pinned-after-relaunch")
+    steps.check("the icon is there after a relaunch, before the list was opened", pinned_icon(browser))
+
+
 def remove(steps: Steps) -> None:
     browser = steps.browser
     switch_space(steps, "Personal")
@@ -241,7 +272,8 @@ def run(browser: Browser, evidence: Evidence) -> None:
     if not install(steps):
         return
     for case, action in (("extension popup", use_popup), ("extension in a private window", private_use),
-                         ("global extension", make_global), ("extension removal", remove)):
+                         ("global extension", make_global), ("pinned extension", pin),
+                         ("extension removal", remove)):
         steps = Steps(browser, evidence, case)
         try:
             action(steps)

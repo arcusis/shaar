@@ -91,6 +91,7 @@ Reading the accessibility tree switches on Chromium's accessibility mode, as a s
 3. Use `browser.open`, `browser.click_page` and `browser.click_control` to act, and `check` of a `steps.Case` to record a result. Take a screenshot before, during and after.
 4. Add a control: the same steps in a case where the bug cannot happen. It shows that the check can pass.
 5. Use `not_tested` when the runner or a public site stops the test. It is never counted as a pass.
+6. A released app looks for updates and opens a window when there is a newer version, which takes the keyboard from the page. So every new profile gets Sparkle's setting `SUEnableAutomaticChecks` = NO, also where a scenario starts an older version first. A scenario that needs the check goes into `LOOK_FOR_UPDATES` in `scripts/real_window/run.py`. Builds of a branch have no update feed and never look.
 
 ## Many tabs and the start with many profiles
 

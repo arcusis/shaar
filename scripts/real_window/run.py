@@ -36,6 +36,8 @@ BUILDS = ROOT / "Tests/RealWindowTests/builds.json"
 SCENARIOS = ROOT / "scripts/real_window/scenarios"
 # The order for a full run. A scenario file that is not named here runs after these.
 FIRST = ("fullscreen", "fullscreen_trace", "launch", "windows", "public_sites")
+# In all others an update window would take the keyboard from the page.
+LOOK_FOR_UPDATES = ("update", "update_window")
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 CUT_OFF_CHECK = "every scenario runs to its end"
 
@@ -82,6 +84,7 @@ def report_stop(name: str, evidence: Evidence, error: Exception) -> None:
 def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
     """Each scenario starts with a new profile and the first-run window."""
     browser.ignored_clicks, browser.setup_clicks, browser.hidden_settings = [], [], ()
+    browser.looks_for_updates = name in LOOK_FOR_UPDATES
     browser.site.reset()
     try:
         browser.desktop.assert_no_modifiers(f"at the start of scenario {name}")

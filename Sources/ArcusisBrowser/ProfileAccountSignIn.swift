@@ -206,6 +206,18 @@ final class ProfileAccountSignIn {
     !finished && (id == engine.windowID || popups[id] != nil)
   }
 
+  func owns(_ window: NSWindow) -> Bool { windowID(of: window) != nil }
+
+  /// Closes a window that the sign-in page opened, or ends the flow with its own window.
+  func close(_ window: NSWindow) {
+    guard let id = windowID(of: window) else { return }
+    if id == engine.windowID { cancel() } else { engine.runtime.closeWindowID(id) }
+  }
+
+  private func windowID(of window: NSWindow) -> String? {
+    windowIDs.first { engine.runtime.window(forID: $0) === window }
+  }
+
   var windowIDs: Set<String> {
     finished ? [] : Set(popups.keys).union([engine.windowID])
   }

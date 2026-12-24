@@ -316,6 +316,14 @@ final class NativeBrowserHost:
     if let controls { controls.close() } else { window.close() }
   }
 
+  /// The close shortcuts close the window for connecting an account, which has no tabs to close.
+  private func accountSignIn(closedBy command: BrowserMenuCommand) -> ProfileAccountSignIn? {
+    guard command == .closeTab || command == .closeWindow, let window = keyWindow() else {
+      return nil
+    }
+    return accountSignIns.values.first { $0.owns(window) }
+  }
+
   var activeContext: NativeBrowserContext? {
     let window = commandWindow
     if let owned = contexts.values.first(where: {
@@ -726,7 +734,11 @@ final class NativeBrowserHost:
 
   func canPerform(_ command: BrowserMenuCommand) -> Bool {
     guard !events.runtime.isQuitting else { return false }
-    if command == .quit || floatingWindow(closedBy: command) != nil { return true }
+    if command == .quit || floatingWindow(closedBy: command) != nil
+      || accountSignIn(closedBy: command) != nil
+    {
+      return true
+    }
     if command == .reopenClosedWindow { return lastClosedWindowSnapshot != nil }
     if command == .restorePreviousSession { return workspace.previousSessionBackup != nil }
     if command == .bringAllToFront { return true }
@@ -865,6 +877,10 @@ final class NativeBrowserHost:
     guard canPerform(command) else { return }
     if let floating = floatingWindow(closedBy: command) {
       closeFloatingWindow(floating)
+      return
+    }
+    if let window = keyWindow(), let signIn = accountSignIn(closedBy: command) {
+      signIn.close(window)
       return
     }
     if command == .reopenClosed, activeBrowserStore?.canReopenClosedTab != true {

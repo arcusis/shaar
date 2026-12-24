@@ -752,6 +752,18 @@
       #expect(await code(of: gone) == .tabNotFound)
     }
 
+    @Test func onlyAPageOnTheScreenGetsAPointer() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let request = AgentRequest(.click, [:], agent: "Helper")
+      for (tab, name) in [(fixture.front, "Helper"), (fixture.behind, nil)] {
+        _ = try await fixture.use(tab) { target in
+          #expect(fixture.tabs.pointer(for: request, in: target)?.agent == name)
+          return .null
+        }
+      }
+    }
+
     @Test func opensAWindowBehindAndMovesATabThere() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

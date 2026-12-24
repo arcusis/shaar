@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import BrowserTestSupport
   import Foundation
   import ShaarAgentProtocol
   import Synchronization
@@ -139,9 +140,9 @@
       .appending(path: "s\(UUID().uuidString.prefix(8))/control.sock").path
 
     @Test func theSwitchDecides() async throws {
-      let name = "AgentControlTests.\(UUID().uuidString)"
-      let defaults = try #require(UserDefaults(suiteName: name))
-      defer { defaults.removePersistentDomain(forName: name) }
+      let settings = try TemporaryDefaults()
+      defer { settings.remove() }
+      let defaults = settings.defaults
       let inUse = AgentTabUse()
       let control = AgentControl(path: path, defaults: defaults, inUse: inUse)
       #expect(!control.isOn)

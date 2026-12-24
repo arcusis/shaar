@@ -119,6 +119,33 @@
     }
   }
 
+  /// An agent at work, with the pointer that the user sees.
+  @MainActor
+  private struct AgentWithPointer {
+    let pointers = AgentPointers(defaults: UserDefaults(suiteName: "AgentPages-\(UUID())")!)
+    let tab = UUID()
+    private let pages: AgentPages
+
+    init(on engine: FakeAgentEngine) {
+      pages = AgentPages(engine: engine, texts: AgentLongTexts()) { [pointers, tab] request, _ in
+        AgentPointer(pointers: pointers, tab: tab, agent: request.agent ?? "")
+      }
+    }
+
+    func ask(_ method: AgentMethod, _ params: [String: JSONValue] = [:]) async throws {
+      _ = try await pages.answer(
+        AgentRequest(method, params, agent: "Helper"), in: FakeAgentTabs.target)
+    }
+
+    /// Without the mouse the pointer comes a little later, because no command waits for it.
+    func points(at place: CGPoint) async -> Bool {
+      for _ in 0..<500 where pointers.pointers[tab]?.first?.point != place {
+        try? await Task.sleep(for: .milliseconds(10))
+      }
+      return pointers.pointers[tab]?.first?.point == place
+    }
+  }
+
   @MainActor
   @Suite struct AgentPagesTests {
     private let engine = FakeAgentEngine()
@@ -395,6 +422,33 @@
         try await ask(.click, ["ref": "e1"]) == [
           "done": true, "url": "https://example.com/#sent", "title": "Example",
         ])
+    }
+
+    @Test func thePointerIsWhereTheMouseWorks() async throws {
+      let agent = AgentWithPointer(on: engine)
+      try await agent.ask(.snapshot)
+      #expect(agent.pointers.pointers.isEmpty)
+      let calls = engine.calls.count
+      try await agent.ask(.click, ["point": "30,40", "count": 2])
+      let pointer = AgentPointers.Pointer(
+        id: "Helper", shade: 0, point: CGPoint(x: 30, y: 40), clicks: 2)
+      #expect(agent.pointers.pointers[agent.tab] == [pointer])
+      let withPointer = engine.calls.count - calls
+      try await ask(.click, ["point": "30,40", "count": 2])
+      #expect(engine.calls.count - calls == 2 * withPointer, "The pointer asks the page nothing")
+    }
+
+    @Test func thePointerGoesAlongWithoutTheMouse() async throws {
+      let agent = AgentWithPointer(on: engine)
+      let (field, middle) = (CGPoint(x: 30, y: 30), CGPoint(x: 400, y: 300))
+      try await agent.ask(.snapshot)
+      try await agent.ask(.fill, ["ref": "e2", "value": "new"])
+      #expect(await agent.points(at: field))
+      engine.scriptResult = true
+      try await agent.ask(.scroll, ["direction": "down"])
+      #expect(await agent.points(at: middle), "What scrolls is the page")
+      try await agent.ask(.scroll, ["ref": "e2"])
+      #expect(await agent.points(at: field))
     }
 
     @Test func saysWhichFieldAStepOpened() async throws {

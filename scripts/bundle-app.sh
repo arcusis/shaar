@@ -284,6 +284,7 @@ if [[ -d Resources/Audio ]]; then
 fi
 mkdir -p "$app/Contents/Resources/Fonts"
 cp Resources/Fonts/ArcusisSans.ttf Resources/Fonts/OFL.txt "$app/Contents/Resources/Fonts/"
+cp -R Resources/Gate "$app/Contents/Resources/Gate"
 cp -R Resources/ExtensionManager "$app/Contents/Resources/ExtensionManager"
 "$python" scripts/fetch-framework-devtools.py \
   --output "$app/Contents/Resources/FrameworkDevTools"

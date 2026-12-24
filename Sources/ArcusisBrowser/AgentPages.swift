@@ -14,15 +14,21 @@
     private let texts: AgentLongTexts
     /// What the snapshots of each tab have named.
     private var names: [String: AgentElementNames] = [:]
+    private let pointer: (AgentRequest, AgentEngineTarget) -> AgentPointer?
 
-    init(engine: any AgentEngine, texts: AgentLongTexts) {
+    init(
+      engine: any AgentEngine, texts: AgentLongTexts,
+      pointer: @escaping (AgentRequest, AgentEngineTarget) -> AgentPointer? = { _, _ in nil }
+    ) {
       self.engine = engine
       self.texts = texts
+      self.pointer = pointer
     }
 
     func answer(_ request: AgentRequest, in target: AgentEngineTarget) async throws -> JSONValue {
       let page = AgentPageInput(
-        engine: engine, target: target, document: names[target.tabID]?.document)
+        engine: engine, target: target, document: names[target.tabID]?.document,
+        pointer: pointer(request, target))
       switch request.method {
       case .snapshot: return try await snapshot(isShort: request.isSet("interactive"), of: page)
       case .text: return texts.shorten(try await page.run(AgentPageScript.text).stringValue ?? "")
@@ -32,6 +38,7 @@
         return ["done": true]
       default:
         let before = try await page.run(AgentPageScript.facts)
+        page.pointer?.measure(before)
         let element = try await element("ref", of: request, on: page)
         try await act(request, on: element, of: page)
         return try await news(after: request, on: element, of: page, since: before)
@@ -49,7 +56,9 @@
       case (.press, _): try await page.press(AgentKey(request.text("key") ?? ""), in: element)
       case (.choose, let element?):
         try await page.choose(request.text("option") ?? "", in: element)
-      case (.scroll, let element?): try await page.show(element)
+      case (.scroll, let element?):
+        try await page.show(element)
+        page.pointer?.move(onto: element, of: page)
       case (.scroll, nil):
         try await page.scroll(request.text("direction") ?? "", by: request.number("amount") ?? 600)
       case (.drag, let element?):

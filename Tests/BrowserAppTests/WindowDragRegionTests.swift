@@ -36,9 +36,9 @@ final class WindowDragRegionTests: XCTestCase {
   }
 
   func testTitlebarDoubleClickInFullScreenIgnoresDefaults() throws {
-    let suite = "WindowDragRegionTests.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = try TemporaryDefaults()
+    defer { settings.remove() }
+    let defaults = settings.defaults
 
     defaults.set("Maximize", forKey: "AppleActionOnDoubleClick")
     XCTAssertEqual(TitlebarDoubleClickAction.current(in: defaults), .zoom)
@@ -47,9 +47,9 @@ final class WindowDragRegionTests: XCTestCase {
   }
 
   func testTitlebarDoubleClickReadsTheSettingFromDefaults() throws {
-    let suite = "WindowDragRegionTests.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = try TemporaryDefaults()
+    defer { settings.remove() }
+    let defaults = settings.defaults
 
     // A value in the suite wins over whatever this Mac's global domain holds.
     defaults.set("None", forKey: "AppleActionOnDoubleClick")

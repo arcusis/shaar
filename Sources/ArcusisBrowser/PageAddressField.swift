@@ -38,12 +38,13 @@ struct PageAddressField: View {
   }
 
   var body: some View {
-    let url =
+    let tab =
       if let tabID {
-        store.session.page(forTabID: tabID)?.tab.url
+        store.session.page(forTabID: tabID)?.tab
       } else {
-        store.session.selectedPage?.tab.url
+        store.session.selectedPage?.tab
       }
+    let url = tab.flatMap { store.isStartPage($0.id, url: $0.url) ? nil : $0.url }
     Button {
       if let tabID { store.focusSplitTab(tabID) }
       store.showAddressEditor(tabID: tabID)

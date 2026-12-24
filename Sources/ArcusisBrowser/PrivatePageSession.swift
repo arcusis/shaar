@@ -54,7 +54,7 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
   /// The user closes the last page. The engine ends the session with it, so the window can ask
   /// first. The page closes when the closure runs, and else stays.
   @ObservationIgnored var onLastPageCloses: ((_ close: @escaping () -> Void) -> Void)?
-  @ObservationIgnored let profileIsDownloading: (UUID) -> Bool
+  @ObservationIgnored var isDownloading = false
 
   isolated deinit {
     suspensionTask?.cancel()
@@ -63,14 +63,12 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
 
   init(
     runtime: ARCChromiumRuntime, contextID: String, windowID: String,
-    firstTabID: UUID, store: BrowserStore,
-    profileIsDownloading: @escaping (UUID) -> Bool = { _ in false }
+    firstTabID: UUID, store: BrowserStore
   ) {
     self.runtime = runtime
     self.contextID = contextID
     self.windowID = windowID
     self.store = store
-    self.profileIsDownloading = profileIsDownloading
     liveTabs = [firstTabID]
     selectedTabID = firstTabID
     store.privatePage = self
@@ -152,7 +150,7 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
     else { return }
     reconciling = true
     defer { reconciling = false }
-    let tabs = store.session.spaces.flatMap(\.tabs) + store.session.favoritePages.map(\.tab)
+    let tabs = store.session.spaces.flatMap(\.tabs)
     let expected = Set(tabs.map(\.id))
     for tab in tabs where !liveTabs.contains(tab.id) && !windowClose.ended.contains(tab.id) {
       guard allow(tab.url, for: tab.id) else { continue }
@@ -251,6 +249,11 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
     _ = runtime.goForwardPrivateTabID(id.uuidString, windowID: windowID, contextID: contextID)
   }
 
+  /// The user closes the window or all its pages. One of them may still ask to stay.
+  var isEnding: Bool {
+    windowClose.close != nil || liveTabs.isSubset(of: store?.requestedTabCloses ?? [])
+  }
+
   private func userCloses(_ id: UUID) {
     guard let store, liveTabs.contains(id), liveTabs.isSubset(of: store.requestedTabCloses),
       let onLastPageCloses
@@ -334,7 +337,8 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
       loading: loading, canGoBack: back, canGoForward: forward, documentID: pages[id]?.documentID)
     if let parsed = URL(string: url) {
       if parsed.absoluteString != "about:blank" { failure = nil }
-      store?.nativeTabChanged(id, url: parsed, title: title)
+      let isNew = title.isEmpty && store?.isStartPage(id, url: parsed) == true
+      store?.nativeTabChanged(id, url: parsed, title: isNew ? ShellL10n.string("New tab") : title)
     }
   }
 
@@ -550,7 +554,7 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
     guard let pendingTabID, !liveTabs.contains(pendingTabID),
       let blank = URL(string: "about:blank")
     else { return }
-    store?.nativeTabChanged(pendingTabID, url: blank, title: "")
+    store?.nativeTabChanged(pendingTabID, url: blank, title: ShellL10n.string("New tab"))
   }
 }
 
@@ -636,15 +640,19 @@ extension BrowserStore {
   var contextID: String { privatePage?.contextID ?? "" }
   var showsStartPage: Bool {
     guard let tab = session.selectedPage?.tab else { return false }
-    return tab.url.absoluteString == "about:blank"
-      && privatePage?.pageOpenedTabs.contains(tab.id) != true
+    return isStartPage(tab.id, url: tab.url)
+  }
+  /// A new tab of a private window. A blank page that a website opened is not one.
+  func isStartPage(_ id: UUID, url: URL) -> Bool {
+    isPrivate && url.absoluteString == "about:blank"
+      && privatePage?.pageOpenedTabs.contains(id) != true
   }
   var searchEngine: BrowserSearchEngine {
     preferences.searchEngine(for: session.selectedSpace.profileID)
   }
 
   func openTab() {
-    let tab = BrowserTab(url: URL(string: "about:blank")!)
+    let tab = BrowserTab(url: URL(string: "about:blank")!, title: ShellL10n.string("New tab"))
     _ = nativeTabOpened(
       tab, profileID: session.selectedSpace.profileID,
       openerID: nil, foreground: true)

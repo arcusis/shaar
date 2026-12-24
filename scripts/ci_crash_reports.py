@@ -27,6 +27,7 @@ from probe_runner import DEFAULT_CRASH_PREFIXES, DEFAULT_CRASHES_DIR, crash_path
 # ReportCrash can write a report well after the process died. The probe runners wait as long.
 SETTLE_SECONDS = 30
 MAXIMUM_REPORTS = 20
+MAXIMUM_HEADER_BYTES = 64 * 1024
 MAXIMUM_REPORT_BYTES = 20_000_000
 MAXIMUM_FRAMES = 60
 MAXIMUM_TEXT = 500
@@ -149,6 +150,16 @@ def read_report(path: Path) -> dict | None:
     except (OSError, ValueError, IndexError):
         return None
     return body if isinstance(body, dict) else None
+
+
+def crashed_program_uuid(path: Path) -> str | None:
+    """The identifier in the .ips header line: that of the program that crashed, not of a library."""
+    try:
+        with path.open(errors="replace") as report:
+            uuid = json.loads(report.readline(MAXIMUM_HEADER_BYTES)).get("slice_uuid")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return uuid.upper() if isinstance(uuid, str) else None
 
 
 def public_evidence(path: Path, body: dict) -> dict:

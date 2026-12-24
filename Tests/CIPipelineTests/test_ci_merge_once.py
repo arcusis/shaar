@@ -186,7 +186,7 @@ class ProductionPushPlanTests(unittest.TestCase):
 
 class RepositoryMetadataSelectionTests(unittest.TestCase):
     def test_github_templates_and_settings_do_not_select_native_stages(self):
-        for path in (".github/ISSUE_TEMPLATE/bug_report.md", ".github/pull_request_template.md",
+        for path in (".github/ISSUE_TEMPLATE/bug_report.yml", ".github/pull_request_template.md",
                      ".github/dependabot.yml", ".github/production-ruleset.json"):
             with self.subTest(path=path):
                 self.assertEqual(PLAN.select_stages([path], "merge_group"), (False, False))
@@ -272,19 +272,21 @@ class WorkflowWiringTests(unittest.TestCase):
 class StoppedQueueRunTests(unittest.TestCase):
     """A merge queue run stops at its first blocking failure, and that can never merge it."""
 
-    def section(self, job):
-        workflow = (ROOT / ".github/workflows/source-checks.yml").read_text()
+    STOPS = (("source-checks.yml", "python-tests"), ("source-checks.yml", "build"), ("source-checks.yml", "text"),
+             ("source-checks.yml", "shipping"), ("ci-build.yml", "unit"))
+
+    def section(self, job, file="source-checks.yml"):
+        workflow = (ROOT / ".github/workflows" / file).read_text()
         return workflow.split(f"\n  {job}:\n", 1)[1].split("\n\n  ", 1)[0]
 
     def test_only_a_failed_blocking_stage_of_a_queue_run_stops_it(self):
-        for stage, needs, failed in (
-                ("python-tests", "python-tests", "needs.python-tests.result == 'failure'"),
-                ("shipping", "shipping", "needs.shipping.result == 'failure'"),
-                ("build", "[build, text]", "(needs.build.result == 'failure' || needs.text.result == 'failure')")):
+        for file, stage in self.STOPS:
             with self.subTest(stage=stage):
-                section = self.section(f"stop-after-{stage}")
-                self.assertIn(f"    needs: {needs}\n", section)
-                self.assertIn(f"if: ${{{{ failure() && github.event_name == 'merge_group' && {failed}", section)
+                section = self.section(f"stop-after-{stage}", file)
+                # One job each: with two, the first failure waits for the end of the other job.
+                self.assertIn(f"    needs: {stage}\n", section)
+                self.assertIn("if: ${{ failure() && github.event_name == 'merge_group' && "
+                              f"needs.{stage}.result == 'failure'", section)
                 self.assertIn('gh run cancel "$GITHUB_RUN_ID"', section)
                 # A forced cancel would also skip CI required.
                 self.assertNotIn("force", section)
@@ -295,9 +297,14 @@ class StoppedQueueRunTests(unittest.TestCase):
     def test_only_the_stopping_jobs_may_change_runs(self):
         writers = {path.name: path.read_text().count("actions: write")
                    for path in (ROOT / ".github").rglob("*.yml") if "actions: write" in path.read_text()}
-        self.assertEqual(writers, {"source-checks.yml": 3})
-        for stage in ("python-tests", "build", "shipping"):
-            self.assertIn("    permissions:\n      actions: write\n    steps:", self.section(f"stop-after-{stage}"))
+        # The fifth in source-checks.yml allows the called build workflow to have its stopping job.
+        self.assertEqual(writers, {"source-checks.yml": 5, "ci-build.yml": 1})
+        for file, stage in self.STOPS:
+            self.assertIn("    permissions:\n      actions: write\n    steps:",
+                          self.section(f"stop-after-{stage}", file))
+        self.assertIn("    uses: ./.github/workflows/ci-build.yml\n", self.section("build"))
+        self.assertIn("\npermissions:\n  contents: read\njobs:\n",
+                      (ROOT / ".github/workflows/ci-build.yml").read_text())
 
     def test_required_check_runs_in_a_stopped_run_and_fails(self):
         required = self.section("required")

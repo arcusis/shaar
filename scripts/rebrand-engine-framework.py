@@ -126,14 +126,16 @@ def pak_bytes(encoding: int, entries: list[tuple[int, bytes]], aliases: bytes) -
 
 
 def rebranded_texts(raw: bytes, texts: tuple[str, ...]) -> bytes:
-    """The pak file with Shaar in each of the texts. A text that is not there stops the build."""
+    """The pak file with Shaar in each of the texts. A text that is not there stops the build.
+    One that names Shaar already stays, because an engine can get its names before it is in an app."""
     encoding, entries, aliases = pak_entries(raw)
     for text in texts:
-        places = [place for place, (_, data) in enumerate(entries) if data == text.encode()]
+        renamed = text.replace("Chrome", "Shaar").encode()
+        places = [place for place, (_, data) in enumerate(entries) if data in (text.encode(), renamed)]
         if not places:
             raise ValueError(f"The engine no longer has this text: {text}")
         for place in places:
-            entries[place] = (entries[place][0], text.replace("Chrome", "Shaar").encode())
+            entries[place] = (entries[place][0], renamed)
     return pak_bytes(encoding, entries, aliases)
 
 

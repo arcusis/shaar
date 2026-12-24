@@ -282,6 +282,7 @@ if [[ -d Resources/Audio ]]; then
   mkdir -p "$app/Contents/Resources/Audio"
   cp Resources/Audio/*.m4a "$app/Contents/Resources/Audio/" 2>/dev/null || true
 fi
+cp -R Resources/Gate "$app/Contents/Resources/Gate"
 cp -R Resources/ExtensionManager "$app/Contents/Resources/ExtensionManager"
 "$python" scripts/fetch-framework-devtools.py \
   --output "$app/Contents/Resources/FrameworkDevTools"

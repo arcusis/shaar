@@ -9,6 +9,7 @@
       "update 0.3.3, close the page and quit / then Command-Q quits": "#4018",
       "update 0.3.3, close the page and quit / then Quit in the menu quits": "#4018",
       "the window for an account / Command-W closes the window for the account": "#4289",
+      "quitting in Hebrew / Command-Q asks first": "#4272",
       "quitting while a download runs / Command-Q asks first": "#4272",
       "agent, the pointer / a pointer shows where the agent clicked": "#4266",
       "Agents open Shaar / the first command of every agent opens Shaar and lists the tabs of the user": "#4264",

@@ -468,7 +468,7 @@ final class BrowserStore {
 
   func dismissCommand() {
     commandIsOpen = false
-    earlyKeys.stop()
+    earlyKeys.fieldClosed()
     pendingSplitPlacement = nil
   }
 
@@ -658,7 +658,7 @@ final class BrowserStore {
   func dismissPageFind() {
     guard let current = pageFind else { return }
     pageFind = nil
-    earlyKeys.stop()
+    earlyKeys.fieldClosed()
     onStopFinding?(current.tabID)
   }
 

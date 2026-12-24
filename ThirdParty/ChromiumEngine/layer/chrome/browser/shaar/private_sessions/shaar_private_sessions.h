@@ -29,6 +29,8 @@ inline bool PrivateExtensionsDisabled(const Profile* profile) {
 }
 
 shaar_error_code ConfigurePrivateProfile(Profile* otr);
+// Lets websites save until the profile ends, or lets no website save anything.
+shaar_error_code SetPrivateSiteData(Profile* otr, bool keep);
 bool RestorePrivateProfileAutofillPreferences(Profile* otr);
 std::string PrivateProfilePrivacyStatus(Profile* otr);
 

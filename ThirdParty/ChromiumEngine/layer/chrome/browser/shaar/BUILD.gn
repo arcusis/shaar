@@ -227,6 +227,9 @@ source_set("engine") {
     "//chrome/browser/browsing_data:constants",
     "//chrome/browser/content_settings:content_settings_factory_impl",
     # END site_data
+    # BEGIN private_sessions
+    "//components/content_settings/core/browser:cookie_settings",
+    # END private_sessions
     # BEGIN find
     "//components/find_in_page",
     "//components/zoom",
@@ -535,6 +538,7 @@ test("shaar_layer_unittests") {
     "//components/bookmarks/test",
     "//chrome/browser/extensions:test_support",
     "//components/content_settings/core/browser",
+    "//components/content_settings/core/browser:cookie_settings",
     "//chrome/common:constants",
     "//components/download/public/common:test_support",
     "//components/history/core/browser",

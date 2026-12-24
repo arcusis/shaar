@@ -58,7 +58,7 @@ function Closing(): string {
         <p class="closing-meta">Current release <a href="/changelog/">${release.version}</a> · Apple silicon · macOS 26 or later</p>
       </div>
       <dl class="trust">
-        <div><dt>Source</dt><dd>Licensed under MPL-2.0. <a href="${repository}">View on GitHub</a> or <a href="/building/">build with Xcode 26 and Swift 6.2</a>.</dd></div>
+        <div><dt>Source</dt><dd>Licensed under MPL-2.0. <a href="${repository}">View on GitHub</a> or <a href="/building/">build with Xcode 26 or later</a>.</dd></div>
         <div><dt>Signing</dt><dd>Signed with Developer ID and notarized by Apple. <a href="/verification/">Verify your download</a>.</dd></div>
         <div><dt>Updates</dt><dd>Sparkle checks for updates and verifies signed release archives.</dd></div>
         <div><dt>Website</dt><dd>No third-party trackers, analytics scripts or external font requests. <a href="/privacy/">Read about privacy</a>.</dd></div>

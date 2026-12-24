@@ -10,6 +10,13 @@ public enum BrowserImportSource: String, CaseIterable, Identifiable, Sendable {
 
   public var id: String { rawValue }
   public var title: String { rawValue.capitalized }
+  /// The engine knows four sources only. It treats what comes from these two like Chrome's.
+  public var engineName: String {
+    switch self {
+    case .edge, .brave: Self.chrome.rawValue
+    case .chrome, .arc, .safari, .firefox: rawValue
+    }
+  }
 }
 
 /// Reasons an import completed with less data than the profile holds.

@@ -516,7 +516,7 @@ final class BrowserEngine: PageKeyboard {
         self.events.deleteHistoryURL(url, profileID: profile.uuidString, completion: done)
       case .importHistory(let source, let rows):
         self.runtime.importHistoryRows(
-          rows, source: source.rawValue, profileID: profile.uuidString, completion: done)
+          rows, source: source.engineName, profileID: profile.uuidString, completion: done)
       }
     }
     callbacks.onLibraryChanged = { [weak store] owner, value in

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import ChromiumBridge
 import Foundation
 import Testing
 
@@ -38,5 +39,42 @@ struct BrowserLibraryModelTests {
     #expect(result == false)
     #expect(bookmarkMutations == 1)
     #expect(historyMutations == 0)
+  }
+
+  /// Without an engine the bridge still says which requests it would never send.
+  @Test(arguments: BrowserImportSource.allCases)
+  func aLongHistoryIsSentInPartsThatTheBridgeTakes(source: BrowserImportSource) throws {
+    let start = Date(timeIntervalSince1970: 1_700_000_000)
+    let often = BrowserImportItem(
+      kind: .history, source: source, title: "Often", address: "https://often.example/",
+      visitTimes: (0..<2_500).map { start.addingTimeInterval(Double($0)) })
+    let once = (0..<5_001).map {
+      BrowserImportItem(
+        kind: .history, source: source, title: "Once", address: "https://once.example/\($0)",
+        visitTimes: [start])
+    }
+    let bridge = ARCShaarRuntime()
+    let model = BrowserLibraryModel()
+    var visits: [String: Int] = [:]
+    model.onMutation = { _, mutation, completion in
+      guard case .importHistory(let source, let rows) = mutation else { return completion(nil) }
+      for row in rows {
+        let times = row["v"] as? [Double] ?? []
+        #expect(times.count <= 1_000)
+        visits[row["u"] as? String ?? "", default: 0] += times.count
+      }
+      bridge.importHistoryRows(rows, source: source.engineName, profileID: UUID().uuidString) {
+        #expect($0?.localizedDescription == "Shaar profile operation is unavailable.")
+      }
+      completion(nil)
+    }
+
+    var succeeded: Bool?
+    let accepted = model.importBrowserData(
+      [often] + once, profile: UUID(), otherFolderID: UUID()
+    ) { succeeded = $0 }
+
+    #expect(accepted && succeeded == true)
+    #expect(visits.count == 5_002 && visits["https://often.example/"] == 2_500)
   }
 }

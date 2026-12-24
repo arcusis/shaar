@@ -21,7 +21,10 @@ from typing import Iterator
 
 
 DEFAULT_CRASHES_DIR = Path.home() / "Library/Logs/DiagnosticReports"
-DEFAULT_CRASH_PREFIXES = ("Shaar", "ArcusisBrowser", "Chromium")
+# The app and its helpers, the command line tool and the program that collects crashes.
+DEFAULT_CRASH_PREFIXES = ("Shaar", "ArcusisBrowser", "Chromium", "shaar", "chrome_crashpad_handler")
+# macOS writes these about a program that made a mistake and went on running.
+SYSTEM_FAULT_PREFIXES = tuple(f"ExcUserFault_{prefix}" for prefix in DEFAULT_CRASH_PREFIXES)
 PROCESS_TYPE = re.compile(r" --type=([a-z-]+)")
 HELPER_EXIT_SECONDS = 30
 

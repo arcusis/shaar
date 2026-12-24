@@ -15,12 +15,12 @@ import contextlib
 import fcntl
 import os
 from pathlib import Path
-import shutil
 import socket
 import subprocess
 import time
 
 from browser import Browser
+from crash_reports import FOLDERS, keep, programs, reports_about
 from desktop import center
 from evidence import Evidence
 from scenarios.fullscreen import is_clip
@@ -29,8 +29,7 @@ from steps import Case, run_cases, with_new_profile
 
 RUNS_FOR = 20
 HIGHER_NUMBER = 64
-# macOS writes them for the user, or for the whole Mac.
-CRASH_REPORTS = (Path.home() / "Library/Logs/DiagnosticReports", Path("/Library/Logs/DiagnosticReports"))
+CRASH_REPORTS = FOLDERS
 PIPE_AND_FILE = '"$0" 2>"$1" | cat >"$2"'  # Its output is a pipe, its errors go into a file.
 
 
@@ -58,9 +57,8 @@ def shell_command(started: str, folder: Path) -> list[str]:
 
 
 def crash_reports(browser: Browser) -> set[Path]:
-    """The reports about the app and its helpers, whose names all start with the name of the app."""
-    name = browser.info["CFBundleExecutable"]
-    return {path for folder in CRASH_REPORTS for path in folder.glob(f"{name}*") if path.is_file()}
+    """The reports about the app and its helpers."""
+    return reports_about(programs(browser.app, browser.info["CFBundleExecutable"]), CRASH_REPORTS)
 
 
 @contextlib.contextmanager
@@ -84,8 +82,7 @@ def check_running(case: Case) -> None:
 def check_no_crash(case: Case, before: set[Path]) -> None:
     reports = crash_reports(case.browser) - before
     for report in reports:
-        with contextlib.suppress(OSError):  # Only the name is needed, and some belong to the system.
-            shutil.copy(report, case.path(report.name))
+        keep(report, case.path(f"crash-{report.stem}.json"))
     case.check("macOS wrote no crash report", not reports, sorted(path.name for path in reports))
 
 

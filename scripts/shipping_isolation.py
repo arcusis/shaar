@@ -36,9 +36,10 @@ SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 from engine_fixture import UNSAFE_NAVIGATION_CHECK  # noqa: E402
-from probe_runner import crash_names, wait_for_helpers  # noqa: E402
+from probe_runner import SYSTEM_FAULT_PREFIXES, crash_names, wait_for_helpers  # noqa: E402
 
 ROOT = SCRIPTS.parent
+REPORT_SETTLE_SECONDS = 60  # The first report on a new runner came 25 seconds after the crash.
 # Schema 2 measures the engine and the signing mode instead of trusting the build arguments.
 SCHEMA = 2
 ENGINE_BINARY = 'Versions/Current/Chromium Framework'
@@ -306,6 +307,13 @@ def proof_scope(signature: dict, bundle: dict) -> str:
             'pages, disposable HOME, no visible windows or desktop input.')
 
 
+def reports_since(crashes_before: set[str], faults_before: set[str]) -> tuple[list[str], list[str]]:
+    """New crash reports and new system faults. macOS writes a report some seconds after the end."""
+    time.sleep(REPORT_SETTLE_SECONDS)
+    return (sorted(crash_names() - crashes_before),
+            sorted(crash_names(prefixes=SYSTEM_FAULT_PREFIXES) - faults_before))
+
+
 def run(options) -> int:
     app = options.app.resolve()
     signature = signing_evidence(app)
@@ -318,6 +326,7 @@ def run(options) -> int:
     # Whole-second slack for file systems with coarse timestamps.
     started = time.time() - 1
     crashes_before = crash_names()
+    faults_before = crash_names(prefixes=SYSTEM_FAULT_PREFIXES)
     home = Path(tempfile.mkdtemp(prefix='shaar-isolation-home-')).resolve()
     navigation_code, navigation_root = run_fixture(
         'basic-browsing', app, home, evidence / 'basic-browsing.log')
@@ -329,7 +338,7 @@ def run(options) -> int:
     probe_roots = [root for root in (navigation_root, private_root) if root]
     audit = disk_audit(
         scan_roots(home, temp, started, probe_roots, cache, bundle['identifier'] or ''), markers)
-    crashes = sorted(crash_names() - crashes_before)
+    crashes, faults = reports_since(crashes_before, faults_before)
     passed = (signature['verifiedDeepStrict'] and signature['hardenedRuntime']
               and engine['matchesPin'] and navigation['passed'] and private['passed']
               and audit['passed'] and not crashes)
@@ -338,7 +347,7 @@ def run(options) -> int:
         createdAt=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
         bundle=bundle, engine=engine, signature=signature, unsafeNavigation=navigation,
         privateWindow=private, postExitDiskAudit=audit, crashReports=crashes,
-        scope=proof_scope(signature, bundle))
+        systemFaults=faults, scope=proof_scope(signature, bundle))
     write_json(options.receipt, receipt)
     print(json.dumps(receipt, indent=2, sort_keys=True))
     if passed:

@@ -15,6 +15,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -50,6 +51,24 @@ def passing_receipt():
         "privateWindow": {"passed": True},
         "postExitDiskAudit": {"passed": True},
     }
+
+
+class CrashReportTests(unittest.TestCase):
+    def test_a_report_that_macos_writes_late_is_found(self):
+        reports = {"crash": {"Shaar-old.ips"}, "fault": set()}
+
+        def names(prefixes=None):
+            return set(reports["fault" if prefixes else "crash"])
+
+        def write_late(seconds):
+            if seconds >= 25:
+                reports["crash"].add("Shaar-new.ips")
+                reports["fault"].add("ExcUserFault_Shaar-new.ips")
+
+        with patch.object(isolation, "crash_names", names), \
+                patch.object(isolation.time, "sleep", write_late):
+            found = isolation.reports_since({"Shaar-old.ips"}, set())
+        self.assertEqual(found, (["Shaar-new.ips"], ["ExcUserFault_Shaar-new.ips"]))
 
 
 class PrivateWindowEvidenceTests(unittest.TestCase):

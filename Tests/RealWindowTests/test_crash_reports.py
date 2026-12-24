@@ -1,0 +1,137 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""A report of macOS turns the scenario red in which the program ended. The reports here are planted."""
+
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/real_window"))
+import crash_reports
+import evidence
+import run as runner
+
+
+HELPER = "Shaar Helper (GPU)"
+INFO = {"CFBundleExecutable": "ArcusisBrowser", "CFBundleShortVersionString": "0.3.5"}
+
+
+class CrashReportTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+        self.reports = self.folder / "DiagnosticReports"
+        self.reports.mkdir()
+        self.app = self.folder / "Shaar.app"
+        (self.app / f"Contents/Frameworks/E.framework/Versions/1/Helpers/{HELPER}.app").mkdir(parents=True)
+        self.evidence = evidence.Evidence(self.folder / "evidence")
+        self.now = 1_800_000_000.0
+        self.said = "opened https://example.com/a?b=c\nread /tmp/somebody/file\nthe last words"
+        self.commands = mock.Mock(side_effect=lambda command, **_: mock.Mock(stdout=self.said))
+        for patch in (mock.patch.object(crash_reports.subprocess, "run", self.commands),
+                      mock.patch.object(crash_reports.reports_about, "__defaults__", ((self.reports,),)),
+                      mock.patch.object(crash_reports.time, "time", lambda: self.now),
+                      mock.patch.object(crash_reports.time, "sleep"),
+                      mock.patch.object(crash_reports, "wait_until", lambda ready, *_: ready()),
+                      mock.patch("builtins.print")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def plant(self, program="ArcusisBrowser", version="0.3.5", ago=0.0, body=None):
+        moment = datetime.fromtimestamp(self.now - ago, timezone.utc)
+        report = body or json.dumps({"procName": program, "captureTime": moment.strftime("%Y-%m-%d %H:%M:%S.%f %z"),
+                                     "bundleInfo": {"CFBundleShortVersionString": version},
+                                     "exception": {"type": "EXC_BREAKPOINT"}, "procPath": "somebody",
+                                     "threads": [], "usedImages": []})
+        number = len(list(self.reports.iterdir()))
+        (self.reports / f"{program}-2026-12-24-00000{number}.ips").write_text('{"app_name":"x"}\n' + report)
+
+    def run_scenarios(self, compared_only=False, **planted):
+        """Runs three scenarios of a minute each. `planted`: what happens in one of them, by its name."""
+        def run_scenario(name, *_):
+            self.now += 30
+            for plant in planted.get(name, ()):
+                plant()
+            self.now += 30
+
+        watch = crash_reports.CrashWatch(self.app, INFO, compared_only)
+        with mock.patch.object(runner, "run_scenario", run_scenario):
+            runner.run_all(["tabs", "windows", "launch"], mock.Mock(), self.evidence, watch)
+        return {check.case: check.status for check in self.evidence.checks if check.name == crash_reports.CHECK}
+
+    def test_a_job_without_a_report_is_green_in_every_scenario(self):
+        self.plant(ago=500)  # Of an earlier job.
+        self.assertEqual(self.run_scenarios(), dict.fromkeys(("tabs", "windows", "launch"), evidence.PASS))
+
+    def test_a_report_about_the_app_or_a_helper_turns_its_scenario_red(self):
+        for program in ("ArcusisBrowser", HELPER):
+            with self.subTest(program=program):
+                self.evidence.checks.clear()
+                found = self.run_scenarios(windows=[lambda: self.plant(program)])
+                self.assertEqual(found, {"tabs": evidence.PASS, "windows": evidence.FAIL, "launch": evidence.PASS})
+
+    def test_a_report_that_is_written_late_belongs_to_the_scenario_of_the_crash(self):
+        found = self.run_scenarios(launch=[lambda: self.plant(ago=45)])
+        self.assertEqual([name for name, status in found.items() if status == evidence.FAIL], ["windows"])
+
+    def test_a_crash_at_the_very_end_is_seen_although_its_report_takes_25_seconds(self):
+        def sleep(seconds):
+            if seconds >= 25:
+                self.plant()
+
+        with mock.patch.object(crash_reports.time, "sleep", sleep):
+            self.assertEqual(self.run_scenarios()["launch"], evidence.FAIL)
+
+    def test_what_is_kept_can_be_published(self):
+        self.run_scenarios(tabs=[self.plant])
+        (kept,) = (self.folder / "evidence/tabs").glob("crash-*.json")
+        self.assertEqual(json.loads(kept.read_text())["exception"], {"type": "EXC_BREAKPOINT"})
+        self.assertNotIn("somebody", kept.read_text())
+
+    def test_the_log_before_the_end_stays_without_paths_and_addresses(self):
+        self.run_scenarios(tabs=[self.plant])
+        (kept,) = (self.folder / "evidence/tabs").glob("log-*.json")
+        said = json.loads(kept.read_text())
+        self.assertEqual(said["log"][-1], "the last words")
+        self.assertTrue(said["memory now"])
+        for hidden in ("example.com", "somebody"):
+            self.assertNotIn(hidden, kept.read_text())
+        command = self.commands.call_args_list[0].args[0]
+        start, end = (datetime.strptime(command[command.index(name) + 1], "%Y-%m-%d %H:%M:%S").timestamp()
+                      for name in ("--start", "--end"))
+        self.assertEqual((start, end), (1_800_000_030 - 120, 1_800_000_030 + 15))
+
+    def test_without_a_report_nobody_reads_the_log(self):
+        self.run_scenarios()
+        self.commands.assert_not_called()
+
+    def test_a_report_that_cannot_be_read_is_red_too(self):
+        self.assertEqual(self.run_scenarios(tabs=[lambda: self.plant(body="half a rep")])["tabs"], evidence.FAIL)
+
+    def test_other_programs_do_not_count(self):
+        found = self.run_scenarios(tabs=[lambda: self.plant("Finder"), lambda: self.plant("ArcusisBrowserTests")])
+        self.assertEqual(found["tabs"], evidence.PASS)
+
+    def test_an_older_version_is_only_noted(self):
+        self.assertEqual(self.run_scenarios(tabs=[lambda: self.plant(version="0.3.4")])["tabs"], evidence.NOT_TESTED)
+        self.evidence.checks.clear()
+        both = [lambda: self.plant(version="0.3.4"), self.plant]
+        self.assertEqual(self.run_scenarios(tabs=both)["tabs"], evidence.FAIL)
+        self.evidence.checks.clear()
+        self.assertEqual(self.run_scenarios(compared_only=True, tabs=[self.plant])["tabs"], evidence.NOT_TESTED)
+
+    def test_a_look_that_fails_is_no_pass(self):
+        with mock.patch.object(crash_reports.CrashWatch, "judge", side_effect=OSError("no folder")), \
+                mock.patch("traceback.print_exc"):
+            self.assertEqual(self.run_scenarios(), {"session": evidence.FAIL})
+
+
+if __name__ == "__main__":
+    unittest.main()

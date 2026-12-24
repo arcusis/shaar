@@ -179,10 +179,7 @@ import SwiftUI
     try expect(
       page?["language"] as? String == "fr-FR" && page?["zone"] as? String == "America/New_York",
       "language and timezone affect page APIs")
-    let locationResult = try await sampleGeolocation(model)
-    try JSONSerialization.data(withJSONObject: locationResult ?? [:], options: [.prettyPrinted])
-      .write(to: root.appending(path: "\(phase)-geolocation.json"))
-    try await expectLocationOverride(locationResult)
+    try await locationSimulation(model)
     try await cpuSimulations(model, value: value)
     value.cpu = .six
     value.network = .slow3G
@@ -484,9 +481,29 @@ import SwiftUI
     throw DeveloperModeFailure("Simulation did not settle.")
   }
 
+  /// While macOS was never asked about this app, an allowed page makes Chromium ask it.
+  /// Nobody answers that question in a hidden run, and it stays on the screen afterwards.
+  nonisolated static func canSampleLocation(_ status: MacPermissionStatus) -> Bool {
+    status != .notDetermined
+  }
+
+  private func locationSimulation(_ model: DeveloperPageModel) async throws {
+    guard Self.canSampleLocation(await MacPermissionStatusReader.status(of: .location)) else {
+      checks.append(Self.locationNotVerifiable)
+      return
+    }
+    let reading = try await sampleGeolocation(model)
+    try JSONSerialization.data(withJSONObject: reading ?? [:], options: [.prettyPrinted])
+      .write(to: root.appending(path: "\(phase)-geolocation.json"))
+    try await expectLocationOverride(reading)
+  }
+
+  private static let locationNotVerifiable =
+    "location override not verifiable: macOS location access is not authorized on this host"
+
   /// Chromium does not start `getCurrentPosition`, or its timeout, while the page
-  /// is hidden. The sample stays off-screen. A location prompt that still appears
-  /// is allowed here; the latitude check is unchanged.
+  /// is hidden. The sample stays off-screen. A location prompt of the page that still
+  /// appears is allowed here; the latitude check is unchanged.
   /// Chromium refuses geolocation, overrides included, while macOS has not authorized
   /// location for this app. Hosts without that authorization (such as CI runners)
   /// cannot verify the override, so record that instead of failing; an authorized
@@ -497,8 +514,7 @@ import SwiftUI
     if latitude == nil, systemDenied,
       await MacPermissionStatusReader.status(of: .location) != .allowed
     {
-      checks.append(
-        "location override not verifiable: macOS location access is not authorized on this host")
+      checks.append(Self.locationNotVerifiable)
       return
     }
     try expect(

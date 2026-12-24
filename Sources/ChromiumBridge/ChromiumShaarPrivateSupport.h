@@ -41,6 +41,8 @@
 @end
 
 NSMutableDictionary *ARCPrivateShaarState(ARCShaarRuntime *runtime);
+/// Call it once, right after the session opened. A session that refuses stays without site data.
+BOOL ARCPrivateShaarKeepSiteData(shaar_private_session *session);
 void ARCClearPrivateShaarState(ARCShaarRuntime *runtime);
 shaar_bytes ARCPrivateShaarBytes(NSString *value);
 shaar_error ARCPrivateShaarEmptyError(void);

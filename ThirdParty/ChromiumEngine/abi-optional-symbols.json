@@ -9,6 +9,7 @@
     "shaar_tab_open_file": "engine-157.0.8103.51-shaar.69",
     "shaar_test_private_runtime_audit": "engine-157.0.8103.51-shaar.70",
     "shaar_tab_set_local_network_refused": "engine-157.0.8103.51-shaar.72",
-    "shaar_tab_load_allowed_local_url": "engine-157.0.8103.51-shaar.72"
+    "shaar_tab_load_allowed_local_url": "engine-157.0.8103.51-shaar.72",
+    "shaar_private_session_site_data": "engine-157.0.8103.51-shaar.74"
   }
 }

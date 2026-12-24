@@ -48,6 +48,22 @@ struct LaunchLinkWindowOrderTests {
     #expect(contexts.values.allSatisfy { !$0.mayTakeKeyboard })
   }
 
+  @Test func aStartForAnAgentLeavesTheSetupToTheNextStartByTheUser() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "first-run-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let marker = try #require(try FirstRunState.pendingMarker(in: root))
+    let fixture = try LaunchOrderFixture(firstRunMarker: marker, startsBehind: true)
+    defer { fixture.cleanUp() }
+    try fixture.host.restore()
+    try fixture.runDeferredReveal()
+
+    let window = try #require(fixture.mainWindow)
+    #expect(fixture.presentedFirstRunSetup == nil)
+    #expect(fixture.events == [.orderBack(window)])
+    #expect(FileManager.default.fileExists(atPath: marker.path))
+  }
+
   @Test func linkArrivingDuringLaunchSplashOpensMiniWindowInFrontAfterReveal() throws {
     let fixture = try LaunchOrderFixture()
     defer { fixture.cleanUp() }

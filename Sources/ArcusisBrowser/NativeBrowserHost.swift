@@ -596,7 +596,8 @@ final class NativeBrowserHost:
         guard let self, !self.events.runtime.isQuitting, !self.events.router.isQuitting else {
           return
         }
-        if let firstRunMarker = self.firstRunMarker,
+        // The setup waits for a start by the user.
+        if !self.startsBehind, let firstRunMarker = self.firstRunMarker,
           let context = focused.flatMap({ self.contexts[$0] }) ?? self.contexts.values.first
         {
           let setup = FirstRunSetupWindow(

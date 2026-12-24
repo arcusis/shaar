@@ -41,8 +41,9 @@ class AgentStartTests(unittest.TestCase):
         self.case.look = mock.Mock()
         self.tool = mock.Mock()
         self.log = ""
-        self.front = [OTHER, SHAAR]
-        self.enterContext(mock.patch.object(scenario, "close_with_tabs"))
+        self.front = OTHER
+        for step in ("close_with_tabs", "quit_app"):
+            self.enterContext(mock.patch.object(scenario, step))
         self.enterContext(mock.patch.object(scenario, "AgentTool", return_value=self.tool))
         self.enterContext(mock.patch.object(scenario, "click_dock_icon", return_value=True))
         self.enterContext(mock.patch.object(scenario, "another_app_active", self.other))
@@ -65,7 +66,7 @@ class AgentStartTests(unittest.TestCase):
 
     def opened(self, *replies: dict) -> list[str]:
         self.case.desktop.watch = self.watch
-        self.case.desktop.session = mock.Mock(side_effect=[{"frontmostPID": pid} for pid in self.front])
+        self.case.desktop.session = mock.Mock(return_value={"frontmostPID": self.front})
         self.tool.reply.side_effect = replies or [TABS] * 3
         return self.failed(scenario.opened_by_agents)
 
@@ -85,8 +86,29 @@ class AgentStartTests(unittest.TestCase):
         name = "the other program keeps the keyboard all the time"
         self.log = CAME_FORWARD
         self.assertEqual(self.opened(), [name])
-        self.log, self.front = "", [SHAAR, SHAAR]
+        self.log, self.front = "", SHAAR
         self.assertEqual(self.opened(), [name])
+
+    def clicked(self, before: int, after: int, has_keyboard: bool = True) -> list[str]:
+        self.case.browser.window.return_value = {"frame": {"x": 0, "y": 0, "width": 800, "height": 600}}
+        self.case.browser.address_field_opens.return_value = has_keyboard
+        self.case.desktop.session = mock.Mock(side_effect=[{"frontmostPID": before}, {"frontmostPID": after}])
+        return self.failed(scenario.comes_with(scenario.click_window))
+
+    def test_a_click_must_bring_it_to_the_front_with_the_keyboard(self):
+        came, keyboard = "the click brings Shaar to the front", "Shaar then has the keyboard"
+        self.assertEqual(self.clicked(OTHER, SHAAR), [])
+        self.assertEqual(self.clicked(SHAAR, SHAAR), [came])
+        self.assertEqual(self.clicked(OTHER, OTHER), [came, keyboard])
+        self.assertEqual(self.clicked(OTHER, SHAAR, has_keyboard=False), [keyboard])
+
+    def test_the_setup_waits_for_the_user(self):
+        self.case.browser.data_directories.return_value = [self.case.evidence.directory]
+        self.case.desktop.session = mock.Mock(return_value={"frontmostPID": OTHER})
+        shown = {"title": "Skip Setup"}
+        for seen, failures in (([None, shown], 0), ([shown, shown], 1), ([None, None], 1)):
+            self.case.browser.element.side_effect = seen
+            self.assertEqual(len(self.failed(scenario.setup_waits)), failures)
 
     def test_status_and_a_refused_command_leave_it_closed(self):
         self.case.browser.pids.return_value = []

@@ -8,6 +8,8 @@ on:
       - .github/workflows/real-window.yml
       - scripts/real_window/**
       - Tests/RealWindowTests/**
+      # Unit tests of the scenarios run in Source checks. No window test uses them.
+      - '!Tests/RealWindowTests/test_*.py'
   workflow_dispatch:
     inputs:
       candidate_run:

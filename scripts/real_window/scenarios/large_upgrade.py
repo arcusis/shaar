@@ -2,13 +2,15 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""The update from 0.3.4 for somebody with much data: 6 profiles, 20 Spaces and 1,000 tabs.
+"""The update from the last release for somebody with much data: 6 profiles, 20 Spaces and 1,000 tabs.
 
-A person first uses 0.3.4 with its two empty Spaces: two sign-ins, a visited page, a bookmark, a permission and an
+The old version is the last release, or the one in UPDATE_FROM.
+
+A person first uses it with its two empty Spaces: two sign-ins, a visited page, a bookmark, a permission and an
 extension. Then the windows, Spaces, tabs and closed tabs come in as a file, because 0.3.4 can leave a person waiting
-for most of a minute with that many. What 0.3.4 shows and saves after its next start is what the new build has to show
-and keep, also when it is killed during its first start. At the end 0.3.4 opens the data again. What gets lost on this
-way back is only written down.
+for most of a minute with that many. What the old version shows and saves after its next start is what the new build
+has to show and keep, also when it is killed during its first start. At the end the old version opens the data again.
+What gets lost on this way back is only written down.
 
 In between the scenario measures both builds with the same data: from Return to the loaded page, and from the key that
 goes to a far Space to its list. A long time fails nothing. Only a missing one does.
@@ -17,8 +19,8 @@ Once the large session is there, nothing asks the app about its elements. That m
 still for up to a minute, which no person sees. The pages tell the test server when they are on screen, the files say
 what is saved, and pictures show the rest.
 
-When 0.3.4 itself is under test, it is both builds, so its run is the control of this scenario. 0.3.4 gets more time
-for everything and shows fewer Spaces. The new build has the time of every other scenario.
+When the last release itself is under test, it is both builds, so its run is the control of this scenario. It
+gets more time for everything and shows fewer Spaces. The new build has the time of every other scenario.
 
 Two settings stay as they are in a new installation: a start without the last tabs would leave nothing to compare,
 and a question before quitting would stop every Command-Q here.
@@ -48,14 +50,15 @@ import saved_data
 from saved_data import Items
 from scenarios.certificate_choice import PASSWORD, app_signature, named_keychains, own_keychain, security
 from scenarios.dialogs import PromptCase
-from scenarios.extensions import NAME as EXTENSION, STORE, accept_consent, is_dark, open_store, open_white_page
+from scenarios.extensions import (NAME as EXTENSION, STORE, accept_consent, is_dark, open_store, open_white_page,
+                                  press_add)
 from scenarios.links_and_mini_windows import open_link
 from scenarios.open_from_other_apps import mini_windows
 from scenarios.profiles import HEADER
 from scenarios.session import AccountHandler, account, is_user, kill, open_account, press, press_key, sign_in, text_of
 from scenarios.update import KEYCHAIN_SERVICES, forget_keychain_item, read_info, replaced_app, stop
-from scenarios.upgrade_retention import (CROSS_SIG_REASON, dismiss_security_agent, grant_on_v034, install_v034,
-                                         is_cross_signature_adhoc, keychain_prompts)
+from scenarios.upgrade_retention import (CROSS_SIG_REASON, dismiss_security_agent, grant_in_old_version,
+                                         install_old_version, is_cross_signature_adhoc, keychain_prompts)
 from site_server import Handler
 import speed
 from steps import run_cases
@@ -63,7 +66,7 @@ from tabs import comes_on_screen, open_page, quit_app
 import toolchain
 
 
-OLD, NEW = "0.3.4", "the new build"
+OLD, NEW = "the old version", "the new build"
 # Where a build waits while the other one is installed. replaced_app puts the first one back.
 PARKED = {NEW: "Shaar build under test", OLD: "Shaar before the update"}
 SETTINGS: Items = {"settingsAppearance": "dark", "settingsSleepInactiveTabs": False, "settingsSleepTimeoutMinutes": 30,
@@ -77,11 +80,11 @@ SECOND_WINDOW = ("second-1", "second-2", "second-3")
 START_LIMIT, QUIET = 90, 12  # Seconds for a window to appear, and then for a question of macOS.
 SAVE_SECONDS = 4
 KILL_AFTER = (2, 5, 9)
-PATIENCE = 160  # More seconds for 0.3.4. It stood still for up to 55 with this session.
-SPACES_OF_OLD = 3  # How many Spaces of 0.3.4 are looked at. The third one has the split.
+PATIENCE = 160  # More seconds for the old version. 0.3.4 stood still for up to 55 with this session.
+SPACES_OF_OLD = 3  # How many Spaces of the old version are looked at. The third one has the split.
 CASE = "update with much data"
-FIT_TO_COMPARE = "every Space that 0.3.4 has saved shows a page of the large session"
-NO_MORE_QUESTIONS = "macOS asks for the Keychain no more often than with 0.3.4"
+FIT_TO_COMPARE = "every Space that the old version has saved shows a page of the large session"
+NO_MORE_QUESTIONS = "macOS asks for the Keychain no more often than with the old version"
 SIGNED_IN = "both profiles are still signed in"
 
 
@@ -91,14 +94,14 @@ class Update:
     browser: Browser
     folder: Path  # For copies. The app does not know it.
     crossed: bool  # The new build has no signature of a release, so macOS takes it for another app.
-    control: bool = False  # 0.3.4 is also the new build.
+    control: bool = False  # The old version is also the new build.
     before: dict[str, Items] = field(default_factory=dict)
     resets: dict[str, list[str]] = field(default_factory=dict)
     used: dict[str, Items] = field(default_factory=dict)
     workspace: dict = field(default_factory=dict)
     shown: dict = field(default_factory=dict)
     questions: int = 0
-    made: bool = False  # The large session lies in the folder of 0.3.4.
+    made: bool = False  # The large session lies in the folder of the old version.
     extension: bool = False
     starts: list[dict] = field(default_factory=list)
     speed: dict[str, dict] = field(default_factory=dict)
@@ -143,7 +146,7 @@ class Update:
 
     def require_data(self) -> None:
         if not self.before:
-            raise BrowserError("0.3.4 left no data to compare with")
+            raise BrowserError("The old version left no data to compare with")
 
 
 class UpdateCase(PromptCase):
@@ -167,7 +170,7 @@ class UpdateCase(PromptCase):
         return path
 
     def judge_typing(self, url: str, arrived: bool) -> None:
-        """What 0.3.4 loses before the update is only written down, like every other address that it loses there."""
+        """What the old version loses before the update is only written down, like its other lost addresses."""
         if self.browser.lost_addresses is None:
             super().judge_typing(url, arrived)
         elif not arrived:
@@ -346,14 +349,14 @@ def settings_window(case: UpdateCase) -> bool:
     return any(item["title"] == "Settings" for item in case.browser.ordinary_windows())
 
 
-# 0.3.4 makes the data
+# The old version makes the data
 
 def first_spaces(update: Update) -> tuple[list[str], list[str]]:
-    """The names of the first two Spaces that 0.3.4 made, and their profiles."""
+    """The names of the first two Spaces that the old version made, and their profiles."""
     spaces = saved_data.read_json(update.data / "workspace.json")["catalog"]["spaces"][:2]
     profiles = [space["profileID"] for space in spaces]
     if len(set(profiles)) != 2:
-        raise BrowserError("0.3.4 did not start with two Spaces of two profiles")
+        raise BrowserError("The old version did not start with two Spaces of two profiles")
     return [space["name"] for space in spaces], profiles
 
 
@@ -389,7 +392,7 @@ def add_extension(case: UpdateCase) -> bool:
     add = open_store(case)
     if not add:
         return False
-    press(case.browser, text_of(add), "AXButton")
+    press_add(case, add)
     accept_consent(case)
     time.sleep(8)
     state = open_white_page(case, "white-after")
@@ -410,7 +413,7 @@ def finish(case: UpdateCase) -> None:
 
 
 def make_data(case: UpdateCase, update: Update) -> None:
-    """By hand while 0.3.4 has two empty Spaces. The large session then takes their place."""
+    """By hand while the old version has two empty Spaces. The large session then takes their place."""
     browser = case.browser
     update.install(OLD)
     browser.reset_profile()
@@ -422,7 +425,7 @@ def make_data(case: UpdateCase, update: Update) -> None:
     open_page(case, f"/titled.html?name={KEPT}", KEPT)
     bookmark_page(case)
     case.open(f"{case.site.origin}/permissions.html?name=asks", "asks")
-    case.check("the page gets the microphone", grant_on_v034(case, "asks", "microphone"))
+    case.check("the page gets the microphone", grant_in_old_version(case, "asks", "microphone"))
     browser.close_tab()
     update.extension = add_extension(case)
     if not update.extension:
@@ -438,33 +441,34 @@ def make_data(case: UpdateCase, update: Update) -> None:
 
 
 def noting_lost_addresses(action: Callable[[UpdateCase, Update], None]) -> Callable[[UpdateCase, Update], None]:
-    """Goes on although 0.3.4 can lose letters of an address. That is not the question here."""
+    """Goes on although the old version can lose letters of an address. That is not the question here."""
     def noted(case: UpdateCase, update: Update) -> None:
         lost = case.browser.lost_addresses = []
         try:
             action(case, update)
         finally:
             case.browser.lost_addresses = None
-            case.check("control: addresses that 0.3.4 did not take whole are written down", True, lost)
+            case.check("control: addresses that the old version did not take whole are written down", True, lost)
     return noted
 
 
 def show_data(case: UpdateCase, update: Update) -> None:
-    """What 0.3.4 shows of the large session and keeps on its own. A Mini window is open when it quits."""
+    """What the old version shows of the large session and keeps on its own. A Mini window is open when it quits."""
     if not (update.data / "workspace.json").is_file():
         raise BrowserError("There is no large session")
     update.install(OLD)
     start(case, update, OLD)
     windows = windows_shown(case)
-    case.check("control: 0.3.4 opens its second window",
+    case.check("control: the old version opens its second window",
                windows["windows"] == 2 and windows["width of the second one"], windows)
     differ = missing_spaces(case, saved_data.read_json(update.data / "workspace.json"), SPACES_OF_OLD)
-    case.check("control: 0.3.4 shows its first Spaces with their selected tab, and the split", not differ, differ)
+    case.check("control: the old version shows its first Spaces with their selected tab, and the split",
+               not differ, differ)
     take_pictures(case)
     if update.extension:
         case.check(f"control: {EXTENSION} changes the page", extension_works(case))
     users = who_is_signed_in(case)
-    case.check("control: 0.3.4 keeps both sign-ins", users == ["alice", "bob"], users)
+    case.check("control: the old version keeps both sign-ins", users == ["alice", "bob"], users)
     update.shown = {"windows": windows, "signed in": users}
     case.save("shown.json", update.shown)
     open_mini_window(case)
@@ -473,14 +477,15 @@ def show_data(case: UpdateCase, update: Update) -> None:
     before, found = update.read(), saved_data.counts(update.workspace)
     case.save("saved.json", before)
     enough = all(found[kind] >= least for kind, least in saved_data.LEAST.items())
-    if not case.check("control: 0.3.4 has saved the large session", enough,
+    if not case.check("control: the old version has saved the large session", enough,
                       {"saved": found, "at least": saved_data.LEAST}):
         return
     if strange := saved_data.strange_pages(update.workspace, case.site.origin):
         case.not_tested(FIT_TO_COMPARE, f"the new build would be blamed for {strange}")
         return
     case.check(FIT_TO_COMPARE, True)
-    case.check("control: 0.3.4 has kept every changed setting", before["settings"] == SETTINGS, before["settings"])
+    case.check("control: the old version has kept every changed setting",
+               before["settings"] == SETTINGS, before["settings"])
     check_kinds(case, before)
     update.keep_copy()
     update.before, update.questions = before, len(case.questions)
@@ -557,7 +562,7 @@ def answers(path: Path) -> bool:
 
 
 def check_nothing_lost(case: UpdateCase, update: Update, after: dict[str, Items], *kinds: str) -> None:
-    """Compares what is saved now with what 0.3.4 had saved, in all kinds or only in these."""
+    """Compares what is saved now with what the old version had saved, in all kinds or only in these."""
     before = {kind: items for kind, items in update.before.items() if not kinds or kind in kinds}
     for kind, missing in saved_data.all_lost(before, after).items():
         if case.questions and update.crossed:
@@ -575,7 +580,7 @@ def check_questions(case: UpdateCase, update: Update) -> None:
         case.not_tested(NO_MORE_QUESTIONS, f"{CROSS_SIG_REASON} (questions: {len(case.questions)})")
     else:
         case.check(NO_MORE_QUESTIONS, len(case.questions) <= update.questions,
-                   {"0.3.4": update.questions, "now": case.questions})
+                   {"the old version": update.questions, "now": case.questions})
 
 
 def check_signed_in(case: UpdateCase, update: Update, users: list[str | None]) -> None:
@@ -597,7 +602,7 @@ def first_start(case: UpdateCase, update: Update) -> None:
     case.check("the session opens by itself", opened, first)
     shown = windows_shown(case)
     case.check("the same windows are open", shown == update.shown["windows"],
-               {"0.3.4": update.shown["windows"], "now": shown})
+               {"the old version": update.shown["windows"], "now": shown})
     listening = [path.name for path in sockets if answers(path)]
     switch = update.settings().get(AI_CONTROL_SWITCH, False)
     case.check("old files of AI control switch nothing on", not listening and not switch,
@@ -623,7 +628,7 @@ def in_use(case: UpdateCase, update: Update) -> None:
     if update.extension:
         case.check(f"{EXTENSION} still changes the page", extension_works(case))
     else:
-        case.not_tested(f"{EXTENSION} still changes the page", "it could not be installed in 0.3.4")
+        case.not_tested(f"{EXTENSION} still changes the page", "it could not be installed in the old version")
     check_signed_in(case, update, who_is_signed_in(case))
     check_questions(case, update)
     finish(case)
@@ -632,7 +637,7 @@ def in_use(case: UpdateCase, update: Update) -> None:
 
 
 def way_back(case: UpdateCase, update: Update) -> None:
-    """0.3.4 opens what the new build has saved. A loss is written down and fails nothing."""
+    """The old version opens what the new build has saved. A loss is written down and fails nothing."""
     if not update.used:
         raise BrowserError("The new build left no data to go back with")
     update.install(OLD)
@@ -650,7 +655,7 @@ def way_back(case: UpdateCase, update: Update) -> None:
     missing = saved_data.all_lost(update.used, update.read())
     case.save("way-back.json", {**found, "lost": missing})
     summary = {kind: saved_data.shortened(items) for kind, items in missing.items() if items}
-    case.check("control: what 0.3.4 loses on the way back is written down", True, {**found, "lost": summary})
+    case.check("control: what the old version loses on the way back is written down", True, {**found, "lost": summary})
 
 
 def killed_early(seconds: int) -> Callable[[UpdateCase, Update], None]:
@@ -666,7 +671,7 @@ def killed_early(seconds: int) -> Callable[[UpdateCase, Update], None]:
         start(case, update, NEW)
         shown = windows_shown(case)
         case.check("the next start opens the same windows", shown == update.shown["windows"],
-                   {"0.3.4": update.shown["windows"], "now": shown})
+                   {"the old version": update.shown["windows"], "now": shown})
         finish(case)
         check_nothing_lost(case, update, update.read())
         start(case, update, NEW)
@@ -697,9 +702,9 @@ def shared_keychain(folder: Path, *apps: Path) -> Iterator[None]:
 
 
 CASES: dict[str, Callable[[UpdateCase, Update], None]] = {
-    f"{CASE}, 0.3.4 makes it": noting_lost_addresses(make_data),
-    f"{CASE}, 0.3.4 shows it": noting_lost_addresses(show_data),
-    f"{CASE}, speed of 0.3.4": measure(OLD),
+    f"{CASE}, the old version makes it": noting_lost_addresses(make_data),
+    f"{CASE}, the old version shows it": noting_lost_addresses(show_data),
+    f"{CASE}, speed of the old version": measure(OLD),
     f"{CASE}, first start": first_start,
     f"{CASE}, in use": in_use,
     f"{CASE}, the way back": way_back,
@@ -709,23 +714,24 @@ CASES: dict[str, Callable[[UpdateCase, Update], None]] = {
 
 
 def cases_for(control: bool) -> dict[str, Callable[[UpdateCase, Update], None]]:
-    """0.3.4 stands still so often that all kills would not fit into the time of a job. One shows that the case works."""
+    """The old version can stand still so often that all kills would not fit into a job. One is enough."""
     left_out = [f"{CASE}, killed {seconds} seconds after its first start" for seconds in KILL_AFTER[1:] if control]
     return {name: action for name, action in CASES.items() if name not in left_out}
 
 
 def run_in_order(browser: Browser, evidence: Evidence, update: Update) -> None:
-    """0.3.4 makes the data, then shows it. Without that the other cases have nothing to say."""
+    """The old version makes the data, then shows it. Without that the other cases have nothing to say."""
     cases = [(name, partial(action, update=update)) for name, action in cases_for(update.control).items()]
     for group, is_ready in ((cases[:1], None), (cases[1:2], lambda: update.made), (cases[2:], lambda: update.before)):
         if is_ready and not is_ready():
-            UpdateCase(browser, evidence, CASE).not_tested("the cases after it", "0.3.4 left no data to compare with")
+            UpdateCase(browser, evidence, CASE).not_tested("the cases after it",
+                                                           "the old version left no data to compare with")
             return
         run_cases(browser, evidence, dict(group), UpdateCase)
 
 
 def same_program(info: dict, *apps: Path) -> bool:
-    """The build under test can carry the number of 0.3.4 as well, so only the program itself tells."""
+    """The build under test can have the number of the old version as well, so only the program itself tells."""
     return filecmp.cmp(*(app / "Contents/MacOS" / info["CFBundleExecutable"] for app in apps), shallow=False)
 
 
@@ -735,7 +741,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
     try:
         with tempfile.TemporaryDirectory() as directory, replaced_app(browser):
             folder = Path(directory)
-            install_v034(browser, folder)
+            install_old_version(browser, folder)
             parked = app.with_name(PARKED[NEW])
             signings = [toolchain.inspect_bundle(place).get("signing", "") for place in (app, parked)]
             update = Update(browser, folder, is_cross_signature_adhoc(*signings),

@@ -128,8 +128,8 @@ let package = Package(
     .testTarget(
       name: "ShaarVerificationTests",
       dependencies: [
-        "ArcusisBrowser", "BrowserCore", "ChromiumBridge", "ChromiumBridgeVerification",
-        "ShaarEngineC", "ShaarVerification",
+        "ArcusisBrowser", "BrowserCore", "BrowserTestSupport", "ChromiumBridge",
+        "ChromiumBridgeVerification", "ShaarEngineC", "ShaarVerification",
       ]),
     .testTarget(name: "ShaarEngineABITests", dependencies: ["ShaarEngineABI"]),
     .testTarget(name: "ShaarAgentProtocolTests", dependencies: ["ShaarAgentProtocol"]),

@@ -2,7 +2,10 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Camera, microphone, screen recording, notifications, and Keychain storage survive upgrading from v0.3.4."""
+"""Camera, microphone, screen recording, notifications, and Keychain storage survive an update.
+
+It starts from the last release, or from the one in UPDATE_FROM.
+"""
 
 from __future__ import annotations
 
@@ -18,16 +21,14 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, remove, static_text, wait_until, walk
 from evidence import Evidence
-from install_build import install
+from releases import archive_before_the_update, install_release
 from scenarios.dialogs import PromptCase, texts
 from scenarios.notifications import (alerts, allow_questions, banner, close_alerts, question_title,
                                      start_notification_center)
 from scenarios.permissions import (TITLES, allow_system_prompt, capture_devices, decision, save_system_state,
                                    worked)
 from scenarios.screen_sharing import PICKER, allow_screen_access, choose_whole_screen
-from scenarios.session import find
-from scenarios.update import (KEYCHAIN_SERVICES, NEW_ARCHIVE, download, forget_keychain_item, read_info,
-                              replaced_app, stop)
+from scenarios.update import KEYCHAIN_SERVICES, forget_keychain_item, read_info, replaced_app, stop
 from site_server import Handler
 from tabs import tab_count
 import toolchain
@@ -37,18 +38,18 @@ TEST_USER = "upgrade-user"
 TEST_PASS = "upgrade-test-1"
 COOKIE_NAME = "upgrade_session"
 COOKIE_VALUE = "retained-035"
-COOKIE_CHECK = "setup on v0.3.4: persistent session cookie is stored"
+COOKIE_CHECK = "setup in the old version: persistent session cookie is stored"
 NCPREFS_PATH = Path.home() / "Library/Preferences/com.apple.ncprefs.plist"
-CROSS_SIG_REASON = ("candidate is ad-hoc signed while v0.3.4 uses Developer ID; "
+CROSS_SIG_REASON = ("candidate is ad-hoc signed while the old version uses Developer ID; "
                     "macOS SecurityAgent/TCC csreq checks require matching release signatures")
 SCREEN_LISTED = "screen recording: picker still lists Screen after upgrade"
 SCREEN_NOT_ASKED = "screen recording: macOS does not re-prompt after upgrade"
 SCREEN_LIVE = "screen recording: page receives a live monitor stream after upgrade"
 
 
-def is_cross_signature_adhoc(v034_signing: str, candidate_signing: str) -> bool:
-    """True when candidate is ad-hoc signed while v0.3.4 used a different (e.g. Developer ID) signature."""
-    return candidate_signing == "adhoc" and v034_signing != candidate_signing
+def is_cross_signature_adhoc(old_signing: str, candidate_signing: str) -> bool:
+    """True when candidate is ad-hoc signed while the old version used a different (e.g. Developer ID) signature."""
+    return candidate_signing == "adhoc" and old_signing != candidate_signing
 
 
 class LoginHandler(Handler):
@@ -156,14 +157,14 @@ def dismiss_security_agent(case: PromptCase) -> None:
         time.sleep(0.5)
 
 
-def install_v034(browser: Browser, directory: Path) -> None:
-    """Installs the published v0.3.4 in the place of the build under test."""
-    install(download(NEW_ARCHIVE, directory), browser.app.parent)
+def install_old_version(browser: Browser, directory: Path) -> None:
+    """Installs a published release in the place of the build under test."""
+    install_release(archive_before_the_update(directory), browser.app.parent)
     browser.info = read_info(browser)
 
 
 def swap_to_candidate(browser: Browser) -> None:
-    """Replaces v0.3.4 with the candidate bundle while keeping the user profile untouched."""
+    """Replaces the old version with the candidate bundle while keeping the user profile untouched."""
     stored = browser.app.with_name("Shaar build under test")
     if not stored.exists():
         raise BrowserError("The backed-up candidate bundle is missing")
@@ -173,12 +174,12 @@ def swap_to_candidate(browser: Browser) -> None:
     browser.info = read_info(browser)
 
 
-def grant_on_v034(case: PromptCase, page: str, name: str) -> bool:
-    """Grants one permission on v0.3.4 and answers any macOS prompt. Returns True if granted."""
+def grant_in_old_version(case: PromptCase, page: str, name: str) -> bool:
+    """Grants one permission on the old version and answers any macOS prompt. Returns True if granted."""
     started = case.click_page(page, name)
     if not case.wait_sheet(TITLES[name], 4):
-        allow_system_prompt(case, f"v034-{name}-early", timeout=5)
-    sheet = case.expect_sheet(f"v034-{name}-asked", TITLES[name])
+        allow_system_prompt(case, f"old-{name}-early", timeout=5)
+    sheet = case.expect_sheet(f"old-{name}-asked", TITLES[name])
     buttons = [item.get("title") or item.get("label") for item in walk(sheet) if item.get("role") == "AXButton"]
     case.press(next((item for item in buttons if item and item.startswith("Allow")), "Allow"))
     case.gone()
@@ -188,40 +189,35 @@ def grant_on_v034(case: PromptCase, page: str, name: str) -> bool:
         close_alerts(case)
         case.browser.give_keyboard_back()
     else:
-        allow_system_prompt(case, f"v034-{name}-late", timeout=8)
+        allow_system_prompt(case, f"old-{name}-late", timeout=8)
     outcome = case.site.wait(page, "outcome", since=started, timeout=17)
     state = decision(case, page, name)
-    case.shoot(f"v034-{name}-granted")
+    case.shoot(f"old-{name}-granted")
     return state == "granted" and worked(name, outcome and outcome["data"])
 
 
-def sign_in_on_v034(case: PromptCase) -> bool:
-    """Submits login.html on v0.3.4, which never offers to save the password. Returns whether the cookie is stored."""
-    browser = case.browser
-    browser.open("/login.html?name=upgrade-login", "upgrade-login")
-    user_field = find(browser, "Username", "AXTextField", timeout=5)
-    pass_field = find(browser, "Password", "AXTextField", timeout=5) or find(
-        browser, "Password", "AXSecureTextField", timeout=5)
-    submit = find(browser, "Sign in", "AXButton", timeout=5)
-    if not (user_field and pass_field and submit):
-        return case.check(COOKIE_CHECK, False, "the login form is not in the accessibility tree")
-    started = time.monotonic()
-    browser.desktop.click(*center(user_field["frame"]))
-    time.sleep(0.2)
-    browser.desktop.type(TEST_USER)
-    browser.desktop.click(*center(pass_field["frame"]))
-    time.sleep(0.2)
-    browser.desktop.type(TEST_PASS)
-    browser.desktop.click(*center(submit["frame"]))
-    cookie_event = case.site.wait("upgrade-login", "cookie", since=started, timeout=10)
+def sign_in_to_old_version(case: PromptCase) -> bool:
+    """Submits login.html. Returns whether the cookie is stored.
+
+    The page tells where its elements are. In the element tree the tab in the sidebar is a button "Sign in" as well.
+    """
+    browser, page = case.browser, "upgrade-login"
+    browser.open(f"/login.html?name={page}", page)
+    for field, words in (("username", TEST_USER), ("password", TEST_PASS)):
+        browser.click_page(page, field)
+        time.sleep(0.2)
+        browser.desktop.type(words)
+    started = browser.click_page(page, "submit")
+    cookie_event = case.site.wait(page, "cookie", since=started, timeout=10)
+    case.shoot("old-signed-in")
     cookie_stored = bool(cookie_event and cookie_event["data"].get("cookie") == COOKIE_VALUE)
     return case.check(COOKIE_CHECK, cookie_stored, cookie_event and cookie_event["data"])
 
 
 def verify_permission_after_upgrade(case: PromptCase, page: str, name: str,
                                     signatures: dict[str, str]) -> None:
-    """Asserts a permission granted on v0.3.4 stays granted, usable, and prompt-free on the candidate."""
-    cross_sig = is_cross_signature_adhoc(signatures.get("v034", ""), signatures.get("candidate", ""))
+    """Asserts a permission granted on the old version stays granted, usable, and prompt-free on the candidate."""
+    cross_sig = is_cross_signature_adhoc(signatures.get("old", ""), signatures.get("candidate", ""))
     state = decision(case, page, name)
     started = case.click_page(page, name)
     asked = case.wait_sheet(TITLES[name], 5)
@@ -315,7 +311,7 @@ def is_live(result: tuple[str | None, dict | None] | None) -> bool:
 
 def verify_screen_recording_after_upgrade(case: PromptCase, shared_before: bool, signatures: dict[str, str]) -> None:
     """Verifies screen sharing still lists and captures the screen on candidate without re-prompting."""
-    if is_cross_signature_adhoc(signatures.get("v034", ""), signatures.get("candidate", "")):
+    if is_cross_signature_adhoc(signatures.get("old", ""), signatures.get("candidate", "")):
         open_share_sheet(case, "candidate")
         case.press("Cancel")
         for name in (SCREEN_LISTED, SCREEN_NOT_ASKED, SCREEN_LIVE):
@@ -326,7 +322,7 @@ def verify_screen_recording_after_upgrade(case: PromptCase, shared_before: bool,
         return
     macos_prompt, received = result
     if not shared_before:
-        case.not_tested(SCREEN_NOT_ASKED, {"the screen was not shared on v0.3.4": macos_prompt})
+        case.not_tested(SCREEN_NOT_ASKED, {"the screen was not shared on the old version": macos_prompt})
     else:
         case.check(SCREEN_NOT_ASKED, macos_prompt is None, macos_prompt)
     case.check(SCREEN_LIVE, is_live(result), received)
@@ -352,7 +348,7 @@ def verify_ncprefs_after_upgrade(case: PromptCase, ncprefs: dict[str, object]) -
 def verify_keychain_and_session_after_upgrade(case: PromptCase, cookie_stored: bool,
                                               signatures: dict[str, str]) -> None:
     """Verifies Shaar Safe Storage Keychain access and cookie decryption after upgrade."""
-    cross_sig = is_cross_signature_adhoc(signatures.get("v034", ""), signatures.get("candidate", ""))
+    cross_sig = is_cross_signature_adhoc(signatures.get("old", ""), signatures.get("candidate", ""))
     prompts = keychain_prompts(case)
     if prompts and cross_sig:
         dismiss_security_agent(case)
@@ -384,13 +380,13 @@ def verify_keychain_and_session_after_upgrade(case: PromptCase, cookie_stored: b
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    case = PromptCase(browser, evidence, "upgrade retention v0.3.4 to candidate")
+    case = PromptCase(browser, evidence, "upgrade retention")
     has_camera = bool(capture_devices()["SPCameraDataType"])
     browser.site.RequestHandlerClass = LoginHandler
     try:
         with tempfile.TemporaryDirectory() as directory, replaced_app(browser):
             forget_keychain_item()
-            install_v034(browser, Path(directory))
+            install_old_version(browser, Path(directory))
             start_notification_center(case)
             screen_problem = allow_screen_access(browser)
             if screen_problem:
@@ -405,22 +401,23 @@ def run(browser: Browser, evidence: Evidence) -> None:
                 if name == "camera" and not has_camera:
                     case.not_tested("camera: permission stays granted after upgrade", "this Mac has no camera")
                     continue
-                if case.check(f"setup on v0.3.4: {name} is granted", grant_on_v034(case, "upgrade-before", name)):
+                if case.check(f"setup in the old version: {name} is granted",
+                              grant_in_old_version(case, "upgrade-before", name)):
                     granted.append(name)
-            save_system_state(case, "v034")
-            v034_signing = toolchain.inspect_bundle(browser.app).get("signing", "unknown")
-            case.save("ncprefs-v034.json", inspect_ncprefs())
-            case.save("keychain-v034.json", inspect_keychain_storage())
-            cookie_stored = sign_in_on_v034(case)
+            save_system_state(case, "old")
+            old_signing = toolchain.inspect_bundle(browser.app).get("signing", "unknown")
+            case.save("ncprefs-old.json", inspect_ncprefs())
+            case.save("keychain-old.json", inspect_keychain_storage())
+            cookie_stored = sign_in_to_old_version(case)
             close_alerts(case)
             shared_before = False
             if not screen_problem:  # macOS asks at the first sharing of the screen, with or without an upgrade.
-                result = share_screen(case, "v034")
-                shared_before = case.check("setup on v0.3.4: the screen is shared", is_live(result), result)
+                result = share_screen(case, "old")
+                shared_before = case.check("setup in the old version: the screen is shared", is_live(result), result)
 
             swap_to_candidate(browser)
             candidate_signing = toolchain.inspect_bundle(browser.app).get("signing", "unknown")
-            signatures = {"v034": v034_signing, "candidate": candidate_signing}
+            signatures = {"old": old_signing, "candidate": candidate_signing}
             case.save("signatures.json", signatures)
             browser.launch()
             time.sleep(2)

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import Foundation
 import Testing
 
@@ -10,32 +11,31 @@ import Testing
 
 @Suite struct LocalizationProbeTests {
   @Test @MainActor func languageDispatchPersistsOnlyForOwnedFixtureApplications() throws {
-    let domain = "com.arcusis.localization-fixture.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: domain))
-    defer { defaults.removePersistentDomain(forName: domain) }
-    for (arguments, identifier) in [
-      ([String](), Optional(domain)),
-      (["--probe-store-language"], Optional(domain)),
-      (["--probe-store-language", "fr"], Optional(domain)),
-      (["--probe-store-language", "he"], Optional("com.arcusis.browser")),
-      (["--probe-store-language", "he"], nil),
-    ] {
-      #expect(
-        ShaarVerificationMain.storeLanguage(
-          arguments: arguments, bundleIdentifier: identifier, defaults: defaults, domainName: domain
-        )
-          == nil)
-      #expect(defaults.persistentDomain(forName: domain)?.isEmpty != false)
-    }
-    defaults.set(["he"], forKey: "AppleLanguages")
-    for selection in [BrowserLanguage.english, .hebrew, .systemDefault] {
-      #expect(
-        ShaarVerificationMain.storeLanguage(
-          arguments: ["probe", "--probe-store-language", selection.rawValue],
-          bundleIdentifier: domain, defaults: defaults, domainName: domain) == 0)
-      #expect(defaults.string(forKey: BrowserLanguage.selectionDefaultsKey) == selection.rawValue)
-      #expect(
-        defaults.stringArray(forKey: "AppleLanguages") == [selection == .english ? "en" : "he"])
+    let application = "com.arcusis.localization-fixture.\(UUID().uuidString)"
+    try withTemporaryDefaults { defaults, domain in
+      for (arguments, identifier) in [
+        ([String](), Optional(application)),
+        (["--probe-store-language"], Optional(application)),
+        (["--probe-store-language", "fr"], Optional(application)),
+        (["--probe-store-language", "he"], Optional("com.arcusis.browser")),
+        (["--probe-store-language", "he"], nil),
+      ] {
+        #expect(
+          ShaarVerificationMain.storeLanguage(
+            arguments: arguments, bundleIdentifier: identifier, defaults: defaults,
+            domainName: domain) == nil)
+        #expect(defaults.persistentDomain(forName: domain)?.isEmpty != false)
+      }
+      defaults.set(["he"], forKey: "AppleLanguages")
+      for selection in [BrowserLanguage.english, .hebrew, .systemDefault] {
+        #expect(
+          ShaarVerificationMain.storeLanguage(
+            arguments: ["probe", "--probe-store-language", selection.rawValue],
+            bundleIdentifier: application, defaults: defaults, domainName: domain) == 0)
+        #expect(defaults.string(forKey: BrowserLanguage.selectionDefaultsKey) == selection.rawValue)
+        #expect(
+          defaults.stringArray(forKey: "AppleLanguages") == [selection == .english ? "en" : "he"])
+      }
     }
   }
 

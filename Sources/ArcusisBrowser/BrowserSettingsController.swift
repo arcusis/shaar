@@ -74,10 +74,17 @@ final class BrowserSettingsState {
   }
 
   /// The windows first drop the visits that still wait to be saved.
-  func clearHistory(runtime: ARCChromiumRuntime, profileID: UUID) async throws {
+  func clearHistory(
+    runtime: ARCChromiumRuntime, profileID: UUID, range: HistoryRange = .everything
+  ) async throws {
+    let start = range.start()
     onClearHistory(profileID)
-    try await SettingsHistory.clear(runtime: runtime, profileID: profileID)
-    try await workspace.clearClosedTabs(ofProfile: profileID)
+    try await SettingsHistory.clear(runtime: runtime, profileID: profileID, since: start)
+    if let start {
+      try await workspace.clearClosedTabs(ofProfile: profileID, since: start)
+    } else {
+      try await workspace.clearClosedTabs(ofProfile: profileID)
+    }
   }
 
   /// Nothing is deleted before the choice is saved.
@@ -528,8 +535,12 @@ struct BrowserSettingsRoot: View {
       selectedTabID: { state.selectedTabID(for: $0) },
       profileBackend: state.profileBackend,
       clearHistory: state.runtime.map { runtime in
-        { profileID in try await state.clearHistory(runtime: runtime, profileID: profileID) }
+        { profileID, range in
+          try await state.clearHistory(runtime: runtime, profileID: profileID, range: range)
+        }
       },
+      historyRanges: state.runtime?.clearsRecentHistory == true
+        ? HistoryRange.allCases : [.everything],
       setHistoryKeepTime: state.runtime.flatMap { runtime in
         guard runtime.keepsHistoryForChosenTime else { return nil }
         return { time in try await state.setHistoryKeepTime(runtime: runtime, time) }

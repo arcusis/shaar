@@ -467,7 +467,8 @@ final class BrowserStore {
         ?? session.selectedPage?.tab.url
     else { return }
     commandEditsCurrentURL = true
-    commandQuery = url.absoluteString
+    // The start page of a private window has an address only for the engine.
+    commandQuery = showsStartPage ? "" : url.absoluteString
   }
 
   func dismissCommand() {

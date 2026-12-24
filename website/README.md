@@ -37,6 +37,8 @@ Design decisions and accessibility behavior: [Public Website Design](../Notebook
 
 For accessibility checks, start the local preview (`pnpm wrangler dev`), then run `pnpm check:a11y [url]` (default `http://localhost:8787/`). The script starts a headless Chrome or Chromium, loads the local page, and runs the installed axe-core rules through the DevTools protocol; it adds no scripts to production assets. It looks for Chrome or Chromium in the usual macOS and Linux locations; set `CHROME_PATH` to use another executable. Only local preview URLs are accepted. Check several viewport sizes, inspect screenshots, and verify keyboard navigation and reduced motion separately. Automated checks do not establish full accessibility conformance.
 
+`pnpm check:anchors` uses the same browser and preview. It opens chapters far down on long pages by their address, on a desktop and a phone screen and without cached pictures, and checks that the page lands on the chapter. `SITE_CHECK_ORIGIN` names another local port.
+
 ## Search engines
 
 - Every page needs its own title of at most 60 characters and its own description. Tests check this.

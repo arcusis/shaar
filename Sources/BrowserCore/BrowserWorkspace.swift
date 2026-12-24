@@ -32,10 +32,10 @@ public struct WorkspaceWindow: Codable, Identifiable, Equatable, Sendable {
   public internal(set) var pins: [WorkspacePinReference]
   public internal(set) var geometry: WorkspaceWindowGeometry? = nil
 
-  /// The window to keep for reopening. A blob page cannot be opened again.
-  public func withoutBlobTabs() -> WorkspaceWindow {
+  /// The window to keep for reopening. A temporary page cannot be opened again.
+  public func withoutTemporaryTabs() -> WorkspaceWindow {
     var saved = self
-    saved.session = session.withoutBlobTabs()
+    saved.session = session.withoutTemporaryTabs()
     return saved
   }
 
@@ -631,9 +631,9 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     windows[index].geometry = geometry
   }
 
-  func withoutBlobTabs() -> BrowserWorkspace {
+  func withoutTemporaryTabs() -> BrowserWorkspace {
     var saved = self
-    saved.windows = windows.map { $0.withoutBlobTabs() }
+    saved.windows = windows.map { $0.withoutTemporaryTabs() }
     return saved
   }
 

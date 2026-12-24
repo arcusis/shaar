@@ -1313,8 +1313,9 @@ final class BrowserEngine: PageKeyboard {
         return restarted
       }
       if mode == .newRenderer {
-        // A blob page would be gone once its document closes, so it is never restarted.
-        if let url = store?.session.page(forTabID: tab)?.tab.url, NavigationInput.isWebBlobURL(url)
+        // A temporary page would be gone once its document closes, so it is never restarted.
+        if let url = store?.session.page(forTabID: tab)?.tab.url,
+          NavigationInput.isTemporaryPageURL(url)
         {
           return false
         }

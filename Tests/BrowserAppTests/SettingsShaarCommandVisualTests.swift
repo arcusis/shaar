@@ -46,7 +46,7 @@
 
       let copyButtons = page.elements.filter { $0.role == .button && $0.text == string("Copy") }
       XCTAssertEqual(copyButtons.count, 2)
-      copyButtons.first.map(page.press)
+      copyButtons.first.map { page.press($0) { !copied.isEmpty } }
       XCTAssertEqual(copied, [ShaarCommandInstaller.searchPathLine])
       try press(string("Copy"), in: page)
       XCTAssertEqual(copied.last, AIProgramPlaces.entry(tool: installer.tool.path))

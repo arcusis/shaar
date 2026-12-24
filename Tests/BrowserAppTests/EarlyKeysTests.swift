@@ -88,7 +88,11 @@ struct EarlyKeysTests {
       _ = key.characters
       fixture.send(key)
     }
-    #expect(await fixture.eventually { fixture.store.commandQuery == "n\u{E9}" })
+    // The layout belongs to the whole Mac. Somebody can change it while the test runs.
+    let layout = EarlyKeysFixture.keyboardLayout ?? "none"
+    #expect(
+      await fixture.eventually { fixture.store.commandQuery == "n\u{E9}" },
+      "the keyboard layout is \(layout), \(fixture.whatHappened)")
     #expect(fixture.page.keys.isEmpty)
   }
 
@@ -108,6 +112,69 @@ struct EarlyKeysTests {
     #expect(fixture.page.keys.isEmpty && fixture.store.commandQuery.isEmpty)
     #expect(await fixture.eventually { fixture.store.commandQuery == "heron" })
     #expect(fixture.page.keys.isEmpty)
+  }
+
+  /// The panel opens only once the page is back in the browser window. Until then its own window has
+  /// the keyboard.
+  @Test func keysWaitWhileThePageLeavesFullscreen() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    let view = try fixture.showWebKitWindow()
+    for address in ["https://heron.example/", "https://ibis.example/"] {
+      try fixture.press("t", .command)
+      try fixture.type(address + "\r")
+    }
+    #expect(!fixture.store.commandIsOpen && fixture.page.keys.isEmpty)
+    view.move(to: .notInFullscreen)
+    #expect(await fixture.eventually { fixture.selected == "https://ibis.example/" })
+    let urls = fixture.store.session.selectedSpace.tabs.map(\.url.absoluteString)
+    #expect(urls.contains("https://heron.example/"))
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  @Test func findGetsItsWordAfterFullscreen() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    let view = try fixture.showWebKitWindow()
+    try fixture.press("f", .command, code: 3)
+    try fixture.type("heron")
+    view.move(to: .notInFullscreen)
+    #expect(await fixture.eventually { fixture.store.pageFind?.query == "heron" })
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  /// Escape and shortcuts that open no field still go where they went before.
+  @Test func keysOfThePageDoNotWaitForTheEndOfFullscreen() throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    _ = try fixture.showWebKitWindow()
+    try fixture.press("t", .command)
+    #expect(!fixture.host.takesKey(try fixture.key(.keyDown, "\u{1B}", code: 53)))
+    #expect(!fixture.host.takesKey(try fixture.key(.keyDown, "k", .command, code: 40)))
+    #expect(fixture.host.takesKey(try fixture.key(.keyDown, "a")))
+  }
+
+  @Test func aShortcutWithoutAFieldKeepsNoKeys() throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    _ = try fixture.showWebKitWindow()
+    for command in [BrowserMenuCommand.reload, .sidebar] {
+      fixture.host.perform(command)
+      #expect(!fixture.host.takesKey(try fixture.key(.keyDown, "a")))
+    }
+  }
+
+  @Test func aPageThatStaysInFullscreenGetsItsKeysAgain() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    _ = try fixture.showWebKitWindow(limit: .milliseconds(100))
+    try fixture.press("t", .command)
+    try fixture.type("a")
+    #expect(
+      await fixture.eventually {
+        (try? fixture.key(.keyDown, "b")).map { !fixture.host.takesKey($0) } == true
+      })
+    #expect(!fixture.store.commandIsOpen && fixture.page.keys.isEmpty)
   }
 
   /// The tab switcher closes when Control is let go. If it opened later, nothing would close it.
@@ -331,13 +398,16 @@ private final class EarlyKeysFixture {
     try #require(
       NSEvent.keyEvent(
         with: type, location: .zero, modifierFlags: flags, timestamp: 0,
-        windowNumber: window.windowNumber, context: nil, characters: characters,
+        windowNumber: keyboardWindow.windowNumber, context: nil, characters: characters,
         charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
   }
 
   static var optionEIsADeadKey: Bool {
-    let layout = NSTextInputContext(client: NSTextView()).selectedKeyboardInputSource
-    return ["com.apple.keylayout.ABC", "com.apple.keylayout.US"].contains(layout)
+    ["com.apple.keylayout.ABC", "com.apple.keylayout.US"].contains(keyboardLayout)
+  }
+
+  static var keyboardLayout: String? {
+    NSTextInputContext(client: NSTextView()).selectedKeyboardInputSource
   }
 
   /// A key without text. macOS works that out from the keyboard layout, as for a real key.
@@ -345,7 +415,7 @@ private final class EarlyKeysFixture {
     let key = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true))
     key.flags = flags
     // The field without a public name that holds the number of the window.
-    key.setIntegerValueField(CGEventField(rawValue: 51)!, value: Int64(window.windowNumber))
+    key.setIntegerValueField(CGEventField(rawValue: 51)!, value: Int64(keyboardWindow.windowNumber))
     return try #require(NSEvent(cgEvent: key))
   }
 
@@ -356,7 +426,7 @@ private final class EarlyKeysFixture {
     defer { NSApp.mainMenu = other }
     let (kept, receiver, wasOpen) = (keptKeys, keyboardOwner, store.commandIsOpen)
     let isTaken = host.takesKey(event)
-    if !isTaken { window.sendEvent(event) }
+    if !isTaken { event.window?.sendEvent(event) }
     guard event.type == .keyDown else { return }
     let way = !isTaken ? "to \(receiver)" : keptKeys > kept ? "kept" : "taken by the app"
     let closed = wasOpen && !store.commandIsOpen ? ", closed the panel" : ""
@@ -413,6 +483,28 @@ private final class EarlyKeysFixture {
         view: FullscreenView(state: .inFullscreen)))
   }
 
+  /// The page in front in the window that WebKit makes for fullscreen, which has the keyboard.
+  func showWebKitWindow(limit: Duration = .seconds(600)) throws -> FullscreenView {
+    let context = try #require(host.contexts.values.first)
+    let tab = try #require(store.session.selectedPage?.tab)
+    let view = FullscreenView(state: .inFullscreen)
+    let shown = WebKitPage(
+      tabID: tab.id, profileID: store.session.selectedSpace.profileID, address: tab.url, view: view)
+    shown.longestFullscreenExit = limit
+    context.engine.webKitTabs.add(shown)
+    try runtime.createWindowID("webkit")
+    let own = try #require(runtime.windows["webkit"])
+    own.contentView = view
+    view.addSubview(page)
+    #expect(own.makeFirstResponder(page))
+    giveKeyboard(to: own)
+    return view
+  }
+
+  private var keyboardWindow: NSWindow {
+    runtime.windows.values.first(where: \.isKeyWindow) ?? window
+  }
+
   /// Lays the window out while it waits: macOS does not update windows while the screen is off.
   func eventually(_ condition: () -> Bool) async -> Bool {
     await BrowserTestSupport.eventually(within: .seconds(5)) {
@@ -452,6 +544,12 @@ private final class EarlyKeysWindow: NSWindow {
   /// Only one window at a time: the fields of two would take the keyboard from each other for ever.
   var hasKeyboard = true
   override var isKeyWindow: Bool { hasKeyboard }
+  var others: () -> [NSWindow] = { [] }
+  /// Takes the keyboard without coming on the screen.
+  override func makeKeyAndOrderFront(_ sender: Any?) {
+    for case let other as EarlyKeysWindow in others() { other.hasKeyboard = false }
+    hasKeyboard = true
+  }
 }
 
 private final class EarlyKeysRuntime: ARCShaarRuntime, @unchecked Sendable {
@@ -464,6 +562,7 @@ private final class EarlyKeysRuntime: ARCShaarRuntime, @unchecked Sendable {
         contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720), styleMask: [.titled, .closable],
         backing: .buffered, defer: false)
       window.isReleasedWhenClosed = false
+      window.others = { [weak self] in self.map { Array($0.windows.values) } ?? [] }
       windows[windowID] = window
     }
   }

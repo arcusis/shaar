@@ -1962,8 +1962,6 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
 }
 
 .handbook-figure img {
-  width: auto;
-  max-height: 36rem;
   height: auto;
   margin-inline: auto;
   border-radius: 0.5rem;

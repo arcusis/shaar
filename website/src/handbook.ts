@@ -11,6 +11,7 @@ import {
   type SitePage,
 } from "./content";
 
+// Half of the pixels of each file.
 const figureDimensions: Record<string, [width: number, height: number]> = {
   "spaces.webp": [1440, 960],
   "profiles.webp": [900, 732],
@@ -26,9 +27,20 @@ const figureDimensions: Record<string, [width: number, height: number]> = {
   "private-window-light.webp": [1100, 720],
 };
 
-function figure(file: string, alt: string, caption: string): string {
+const tallestFigure = 576;
+
+// The largest size on the page, so that a picture has its place before it is loaded. Otherwise the
+// pictures push away the chapter that an address such as /handbook/#ai-agents opens.
+function figureSize(file: string): string {
   const dimensions = figureDimensions[file];
-  const size = dimensions ? ` width="${dimensions[0]}" height="${dimensions[1]}"` : "";
+  if (!dimensions) return "";
+  const [width, height] = dimensions;
+  const scale = Math.min(2, tallestFigure / height);
+  return ` width="${Math.round(width * scale)}" height="${Math.round(height * scale)}"`;
+}
+
+function figure(file: string, alt: string, caption: string): string {
+  const size = figureSize(file);
   return `<figure class="handbook-figure"><img src="/assets/screens/${file}"${size} alt="${alt}" loading="lazy" decoding="async"><figcaption>${caption}</figcaption></figure>`;
 }
 

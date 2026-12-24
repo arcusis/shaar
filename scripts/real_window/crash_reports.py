@@ -28,8 +28,8 @@ from ci_crash_reports import public_text, read_report, report_time, save_public_
 
 FOLDERS = (Path.home() / "Library/Logs/DiagnosticReports", Path("/Library/Logs/DiagnosticReports"))
 CHECK = "no program of the app crashes"
-SETTLE_SECONDS = 20
-LAST_LINES = 600
+SETTLE_SECONDS = 60  # The first report on a new runner came 25 seconds after the crash.
+LAST_LINES = 3000
 LOG_LINES = ('process == "ArcusisBrowser" OR process BEGINSWITH "Shaar Helper" OR '
              'process BEGINSWITH "Chromium Helper" OR (process == "kernel" AND '
              '(eventMessage CONTAINS "memorystatus" OR eventMessage CONTAINS[c] "memory pressure"))')

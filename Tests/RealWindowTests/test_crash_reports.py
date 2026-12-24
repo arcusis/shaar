@@ -81,6 +81,14 @@ class CrashReportTests(unittest.TestCase):
         found = self.run_scenarios(launch=[lambda: self.plant(ago=45)])
         self.assertEqual([name for name, status in found.items() if status == evidence.FAIL], ["windows"])
 
+    def test_a_crash_at_the_very_end_is_seen_although_its_report_takes_25_seconds(self):
+        def sleep(seconds):
+            if seconds >= 25:
+                self.plant()
+
+        with mock.patch.object(crash_reports.time, "sleep", sleep):
+            self.assertEqual(self.run_scenarios()["launch"], evidence.FAIL)
+
     def test_what_is_kept_can_be_published(self):
         self.run_scenarios(tabs=[self.plant])
         (kept,) = (self.folder / "evidence/tabs").glob("crash-*.json")

@@ -60,9 +60,10 @@ class CrashReportTests(unittest.TestCase):
         def names(prefixes=None):
             return set(reports["fault" if prefixes else "crash"])
 
-        def write_late(_seconds):
-            reports["crash"].add("Shaar-new.ips")
-            reports["fault"].add("ExcUserFault_Shaar-new.ips")
+        def write_late(seconds):
+            if seconds >= 25:
+                reports["crash"].add("Shaar-new.ips")
+                reports["fault"].add("ExcUserFault_Shaar-new.ips")
 
         with patch.object(isolation, "crash_names", names), \
                 patch.object(isolation.time, "sleep", write_late):

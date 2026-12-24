@@ -39,7 +39,7 @@ from engine_fixture import UNSAFE_NAVIGATION_CHECK  # noqa: E402
 from probe_runner import SYSTEM_FAULT_PREFIXES, crash_names, wait_for_helpers  # noqa: E402
 
 ROOT = SCRIPTS.parent
-REPORT_SETTLE_SECONDS = 20
+REPORT_SETTLE_SECONDS = 60  # The first report on a new runner came 25 seconds after the crash.
 # Schema 2 measures the engine and the signing mode instead of trusting the build arguments.
 SCHEMA = 2
 ENGINE_BINARY = 'Versions/Current/Chromium Framework'

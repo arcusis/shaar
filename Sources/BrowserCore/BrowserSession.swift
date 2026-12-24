@@ -80,6 +80,8 @@ public struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
   public let id: UUID
   public var url: URL
   public var title: String
+  /// The name the user gave to this tab. The page keeps changing `title` behind it. Nil without one.
+  public internal(set) var givenName: String?
   public var isPinned: Bool
   public var keepAlive: Bool
   /// The user muted this tab, and its page is in WebKit. It stays silent after a restart. Where
@@ -92,7 +94,7 @@ public struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
   public init(
     id: UUID = UUID(), url: URL, title: String? = nil, isPinned: Bool = false,
     folderID: UUID? = nil, keepAlive: Bool = false, fileBookmark: Data? = nil,
-    soundNeedsPress: Bool = false
+    soundNeedsPress: Bool = false, givenName: String? = nil
   ) {
     self.id = id
     self.url = url
@@ -101,6 +103,7 @@ public struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
     } else {
       self.title = Self.fallbackTitle(for: url)
     }
+    self.givenName = Self.usableName(givenName)
     self.isPinned = isPinned
     self.keepAlive = keepAlive
     self.soundNeedsPress = soundNeedsPress
@@ -114,8 +117,16 @@ public struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
     return url.host() ?? url.absoluteString
   }
 
+  /// What the user sees as the name of the tab.
+  public var displayName: String { givenName ?? title }
+
+  static func usableName(_ name: String?) -> String? {
+    let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed?.isEmpty == true ? nil : trimmed
+  }
+
   private enum CodingKeys: String, CodingKey {
-    case id, url, title, isPinned, folderID, keepAlive, fileBookmark, soundNeedsPress
+    case id, url, title, givenName, isPinned, folderID, keepAlive, fileBookmark, soundNeedsPress
   }
 
   public init(from decoder: Decoder) throws {
@@ -123,6 +134,7 @@ public struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
     id = try values.decode(UUID.self, forKey: .id)
     url = try values.decode(URL.self, forKey: .url)
     title = try values.decode(String.self, forKey: .title)
+    givenName = Self.usableName(try values.decodeIfPresent(String.self, forKey: .givenName))
     isPinned = try values.decode(Bool.self, forKey: .isPinned)
     folderID = try values.decodeIfPresent(UUID.self, forKey: .folderID)
     keepAlive = try values.decodeIfPresent(Bool.self, forKey: .keepAlive) ?? false
@@ -136,6 +148,7 @@ public struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
     try values.encode(id, forKey: .id)
     try values.encode(url, forKey: .url)
     try values.encode(title, forKey: .title)
+    try values.encodeIfPresent(givenName, forKey: .givenName)
     try values.encode(isPinned, forKey: .isPinned)
     try values.encodeIfPresent(folderID, forKey: .folderID)
     if keepAlive { try values.encode(true, forKey: .keepAlive) }
@@ -759,7 +772,8 @@ public struct BrowserSession: Codable, Equatable, Sendable {
     let movedTab = BrowserTab(
       id: tab.id, url: tab.url, title: tab.title,
       isPinned: isPinned, folderID: folderID, keepAlive: tab.keepAlive,
-      fileBookmark: tab.fileBookmark, soundNeedsPress: tab.soundNeedsPress)
+      fileBookmark: tab.fileBookmark, soundNeedsPress: tab.soundNeedsPress,
+      givenName: tab.givenName)
     if let targetID {
       guard let target = targetSpace.tabs.first(where: { $0.id == targetID }),
         target.isPinned == isPinned, target.folderID == folderID
@@ -813,6 +827,21 @@ public struct BrowserSession: Codable, Equatable, Sendable {
     if spaces[space].tabs[tab].url != url { spaces[space].tabs[tab].fileBookmark = nil }
     spaces[space].tabs[tab].url = url
     spaces[space].tabs[tab].title = title
+    return true
+  }
+
+  /// Gives a tab a name of its own. An empty name brings back the title of the page. The name it
+  /// already shows changes nothing, so the title of the page stays free to change.
+  @discardableResult
+  public mutating func renameTab(_ id: UUID, to name: String) -> Bool {
+    guard let space = spaces.firstIndex(where: { $0.tabs.contains { $0.id == id } }),
+      let tab = spaces[space].tabs.firstIndex(where: { $0.id == id })
+    else { return false }
+    let givenName = BrowserTab.usableName(name)
+    guard givenName != spaces[space].tabs[tab].givenName,
+      givenName != spaces[space].tabs[tab].displayName
+    else { return false }
+    spaces[space].tabs[tab].givenName = givenName
     return true
   }
 

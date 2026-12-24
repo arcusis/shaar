@@ -266,6 +266,8 @@ final class BrowserPreferencesStore {
     let previous = historyKeepTime
     historyKeepTime = time
     save()
+    // Again, so that the backup has it too. See `keepTimeWithoutFile`.
+    save()
     guard storageNotice == nil else {
       historyKeepTime = previous
       throw CocoaError(.fileWriteUnknown)
@@ -301,8 +303,22 @@ final class BrowserPreferencesStore {
     if storageNotice != nil { throw CocoaError(.fileWriteUnknown) }
   }
 
+  /// A lost file must never lead to a shorter time than the person chose: the backup has the choice,
+  /// and if it cannot be read, everything stays. Without a backup nothing was ever chosen.
+  private static func keepTimeWithoutFile(backup: URL) -> HistoryKeepTime {
+    guard FileManager.default.fileExists(atPath: backup.path) else { return .oneYear }
+    let document = (try? Data(contentsOf: backup)).flatMap {
+      try? JSONDecoder().decode(PreferencesDocument.self, from: $0)
+    }
+    return document?.historyKeepTime ?? .forever
+  }
+
   private func load() {
-    guard let fileURL, FileManager.default.fileExists(atPath: fileURL.path) else { return }
+    guard let fileURL else { return }
+    guard FileManager.default.fileExists(atPath: fileURL.path) else {
+      historyKeepTime = Self.keepTimeWithoutFile(backup: backupURL(of: fileURL))
+      return
+    }
 
     do {
       let values = try fileURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
@@ -350,6 +366,8 @@ final class BrowserPreferencesStore {
     }
   }
 
+  private func backupURL(of file: URL) -> URL { file.appendingPathExtension("backup") }
+
   private func preserveWithNotice(_ notice: String) {
     preservesExistingFile = true
     storageNotice = notice
@@ -381,7 +399,7 @@ final class BrowserPreferencesStore {
         return
       }
       try DurableFileWriter.replace(
-        fileURL, with: data, backup: fileURL.appendingPathExtension("backup"))
+        fileURL, with: data, backup: backupURL(of: fileURL))
       storageNotice = nil
     } catch {
       storageNotice = SettingsL10n.string(

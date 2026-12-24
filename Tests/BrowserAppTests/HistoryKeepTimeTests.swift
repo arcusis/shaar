@@ -65,6 +65,32 @@ struct HistoryKeepTimeTests {
     #expect(preferences.historyKeepTime == .oneYear)
   }
 
+  /// It has neither the file nor its backup.
+  @Test func aFreshInstallKeepsHistoryForAYear() {
+    #expect(BrowserPreferencesStore(fileURL: preferencesFile).historyKeepTimeChoice == .oneYear)
+  }
+
+  @Test(arguments: HistoryKeepTime.allCases)
+  func aLostFileDoesNotLoseTheChoice(_ time: HistoryKeepTime) throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try BrowserPreferencesStore(fileURL: preferencesFile).setHistoryKeepTime(time)
+    try FileManager.default.removeItem(at: preferencesFile)
+
+    let preferences = BrowserPreferencesStore(fileURL: preferencesFile)
+    #expect(preferences.historyKeepTimeChoice == time)
+    preferences.setSidebarInitiallyVisible(false)
+    #expect(BrowserPreferencesStore(fileURL: preferencesFile).historyKeepTimeChoice == time)
+  }
+
+  @Test func aLostFileWithADamagedBackupKeepsEverything() throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data("{".utf8).write(to: preferencesFile.appendingPathExtension("backup"))
+
+    #expect(
+      BrowserPreferencesStore(fileURL: preferencesFile).historyKeepTimeChoice == .forever)
+  }
+
   @Test func theEngineAndTheClosedTabsFollowTheChoice() async throws {
     defer { try? FileManager.default.removeItem(at: folder) }
     let runtime = HistoryKeepRuntime()

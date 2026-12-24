@@ -203,6 +203,14 @@ class SiteTests(unittest.TestCase):
             self.assertEqual(response.headers["Content-Disposition"], 'attachment; filename="harbour notes.txt"')
             self.assertEqual(response.read(), site_server.named_download("tide"))
 
+    def test_an_unfinished_download_sends_only_its_first_half(self):
+        half = len(site_server.DOWNLOAD)
+        with urlopen(self.site.origin + "/unfinished-download", timeout=2) as response:
+            self.assertEqual(int(response.headers["Content-Length"]), 2 * half)
+            self.assertEqual(response.read(half), site_server.DOWNLOAD)
+            with self.assertRaises(TimeoutError):
+                response.read(1)
+
     def test_every_page_reports(self):
         pages = sorted((ROOT / "Tests/RealWindowTests/pages").glob("*.html"))
         self.assertTrue(pages)

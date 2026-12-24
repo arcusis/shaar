@@ -2,18 +2,19 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""The list of downloads: bytes, names, Open and Show in Finder."""
+"""The list of downloads: bytes, names, Open and Show in Finder, and the question before quitting."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
+import subprocess
 import time
 
 from browser import Browser
 from desktop import center, remove, wait_until, walk
 from evidence import Evidence
-from site_server import named_download
+from site_server import UNFINISHED_NAME, named_download
 from steps import Case, run_cases, wait_for_file
 
 
@@ -22,6 +23,7 @@ FOLDER = Path.home() / "Downloads"
 FIRST, SECOND = "harbour notes.txt", "harbour notes (1).txt"
 CONTENT = {FIRST: named_download("first tide"), SECOND: named_download("second tide")}
 LIBRARY = "sidebar-space-footer"
+QUESTION = "A download is still running"
 
 
 def frontmost(case: Case) -> dict:
@@ -155,6 +157,45 @@ def library(case: Case) -> None:
     check_opened(case, FIRST, lambda: case.desktop.click(*library_row(case, FIRST), count=2))
 
 
+def partial_files() -> list[str]:
+    return [item.name for item in FOLDER.glob("*.crdownload")]
+
+
+def quit_from_dock(case: Case) -> None:
+    """The event that Quit in the Dock's menu sends."""
+    script = "ObjC.import('AppKit'); " \
+             f"$.NSRunningApplication.runningApplicationWithProcessIdentifier({case.browser.pid}).terminate"
+    subprocess.run(["osascript", "-l", "JavaScript", "-e", script], check=True, timeout=20)
+
+
+def quit_while_downloading(case: Case) -> None:
+    remove(FOLDER / UNFINISHED_NAME)
+    page = f"{PAGE}-unfinished"
+    case.browser.open(f"/downloads.html?name={page}", page)
+    before = set(partial_files())
+    case.browser.click_page(page, "unfinished")
+    case.check("control: the download runs", wait_until(lambda: set(partial_files()) - before, 10), partial_files())
+    for way, ask in (("Command-Q", lambda: case.desktop.key("q", "cmd")), ("the Dock", lambda: quit_from_dock(case))):
+        ask()
+        asked = wait_until(lambda: case.browser.element(QUESTION), 8)
+        case.shoot(f"question-{way}")
+        if not case.check(f"{way} asks first", asked):
+            break
+        case.browser.click_control("Cancel")
+        time.sleep(1.5)
+        case.check(f"after Cancel the app stays, {way}", case.browser.running() == case.browser.pid)
+        case.check(f"after Cancel the question is gone, {way}", not case.browser.element(QUESTION))
+        case.check(f"after Cancel the download goes on, {way}", set(partial_files()) - before, partial_files())
+    if case.browser.running():
+        case.browser.bring_to_front()
+        case.desktop.key("q", "cmd")
+        if wait_until(lambda: case.browser.element(QUESTION), 8):
+            case.browser.click_control("Quit")
+        case.check("Quit ends the app", wait_until(lambda: not case.browser.running(), 20))
+    case.browser.launch()
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {"download the same name twice": same_name_twice,
-                                  "downloads window": downloads_window, "downloads in the library": library})
+                                  "downloads window": downloads_window, "downloads in the library": library,
+                                  "quitting while a download runs": quit_while_downloading})

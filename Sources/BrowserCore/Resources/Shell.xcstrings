@@ -2515,6 +2515,18 @@
         "he": { "stringUnit": { "state": "translated", "value": "הן ייפסקו כשהחלון הזה ייסגר." } }
       }
     },
+    "It stops when you quit.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "It stops when you quit." } },
+        "he": { "stringUnit": { "state": "translated", "value": "היא תיפסק ביציאה מהדפדפן." } }
+      }
+    },
+    "They stop when you quit.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "They stop when you quit." } },
+        "he": { "stringUnit": { "state": "translated", "value": "הן ייפסקו ביציאה מהדפדפן." } }
+      }
+    },
     "Leave this page?": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Leave this page?" } },

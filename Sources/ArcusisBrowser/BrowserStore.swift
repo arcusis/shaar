@@ -342,6 +342,8 @@ final class BrowserStore {
   @ObservationIgnored var onSetSpaceProfile: ((UUID, UUID) -> Bool)?
   /// Opens New Profile onboarding for a Space; nil when no host can present it.
   @ObservationIgnored var onNewProfile: ((UUID) -> Void)?
+  /// Asks where to save the bookmarks of the current profile; nil when no host can ask.
+  @ObservationIgnored var onExportBookmarks: (() -> Void)?
   @ObservationIgnored var onSpaceRemovalImpact: ((UUID) -> SpaceRemovalImpact)?
   @ObservationIgnored var presentedConsentID: String?
   @ObservationIgnored var consentShownAt: ContinuousClock.Instant?
@@ -1661,9 +1663,6 @@ final class BrowserStore {
 
   /// Whether another tab that is held over this one makes a folder of both.
   func makesFolder(from tab: BrowserTab) -> Bool { tab.isPinned || !keepsPages }
-
-  /// Whether a tab of a folder stands further in than the folder.
-  func indentsTab(_ tab: BrowserTab) -> Bool { tab.isPinned || !keepsPages }
 
   @discardableResult
   func createFolderFromDrop(_ item: SidebarTransfer, onto target: UUID, name: String) -> UUID? {

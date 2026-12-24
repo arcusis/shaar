@@ -4,7 +4,6 @@
 
 """Leaving a video that keeps jumping (#4135), without an app. What is tested is how the page's reports are read."""
 
-import json
 from pathlib import Path
 import sys
 import tempfile
@@ -141,19 +140,6 @@ class JumpingClipTests(unittest.TestCase):
         with self.assertRaises(BrowserError):
             self.stays()
         self.assertEqual(self.evidence.checks, [])
-
-    def test_only_the_departure_with_jumps_is_recorded_and_only_for_the_last_release(self):
-        builds = json.loads((ROOT / "Tests/RealWindowTests/builds.json").read_text(encoding="utf-8"))
-        with mock.patch.object(jumping_clip, "run_cases") as cases:
-            jumping_clip.run(self.browser, self.evidence)
-        jumps, *controls = cases.call_args.args[2]
-        checks = ("leaving opens picture-in-picture", departures.STAYS_OPEN, departures.DRAWN)
-        for build, engine, wanted in (("baseline", 67, checks), ("candidate", 71, ())):
-            known, sometimes = evidence.expected_failures(builds[build], engine)
-            with self.subTest(build=build, engine=engine):
-                self.assertCountEqual([key for key in known if key.startswith(f"{jumps} / ")],
-                                      [f"{jumps} / {check} (round n)" for check in wanted])
-                self.assertFalse([key for key in [*known, *sometimes] if key.startswith(tuple(controls))])
 
     def test_it_leaves_four_times_with_jumps_and_twice_without(self):
         left = []

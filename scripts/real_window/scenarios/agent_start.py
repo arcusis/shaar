@@ -133,6 +133,22 @@ def setup_waits(case: Case) -> None:
     case.browser.skip_first_run()
 
 
+def left_closed(case: Case) -> None:
+    """The user quits Shaar while an agent works there. The next command must not open it again."""
+    close_with_tabs(case, on=True)
+    case.browser.launch()
+    tool = AgentTool(case.browser)
+    tool.ask("text", "--tab", tool.tab(NAMES[0]))
+    quit_app(case)
+    refused = tool.reply("tab", "list")
+    time.sleep(SETTLED)
+    case.check("a command after the quit says that the user has quit Shaar, and does not open it",
+               "has quit" in refused.get("error", {}).get("message", "") and not case.browser.pids(), refused)
+    case.browser.launch()
+    listed = tool.reply("tab", "list")
+    case.check("once the user opens Shaar again, agents can use it", lists_the_tabs(listed), listed)
+
+
 def stays_closed(case: Case) -> None:
     """What must not happen gets time to happen."""
     close_with_tabs(case, on=True)
@@ -158,4 +174,5 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "A click in the Dock after that": with_new_profile(comes_with(click_dock)),
         "A click in the window after that": with_new_profile(comes_with(click_window)),
         "The setup waits for the user": with_new_profile(setup_waits),
+        "A quit by the user holds": with_new_profile(left_closed),
         "Agents leave Shaar closed": with_new_profile(stays_closed)})

@@ -676,7 +676,7 @@ private func importOperationSignatures(_ operations: [[String: Any]]) -> [String
     try BrowserImportSQLite.rows(at: absent, query: "SELECT 1")
   }
   #expect(throws: BrowserImport.ImportError.self) {
-    try BrowserImportSQLite.openSource(at: absent.path)
+    try BrowserImportSQLite.openSnapshot(at: absent.path)
   }
 
   let profile = try profileDirectory(name: "SQLiteQuery")

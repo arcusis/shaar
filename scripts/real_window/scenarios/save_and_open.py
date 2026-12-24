@@ -2,21 +2,29 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Save Page and Open File through their shortcuts and panels."""
+"""Save Page and Open File through their shortcuts and panels, and a bookmarks file that goes in and out.
+
+The bookmarks go through the engine twice: an import, an export, an import into another profile and an export there.
+Each exported file must hold the same folders, names, addresses and dates. A build without the command is not tested.
+"""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import email
 import email.policy
+from html import escape
+from html.parser import HTMLParser
 from pathlib import Path
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, near_colour, remove, wait_until
+from desktop import center, near_colour, remove, static_text, wait_until, walk
 from evidence import Evidence
+from scenarios.session import choose_menu, find, press, press_key
 from site_server import PAGES
 from steps import (Case, app_nodes, go_to, run_cases, save_in_panel, wait_for_control, wait_for_file,
-                   wait_for_new_window)
+                   wait_for_new_window, with_new_profile)
 from tabs import ROW, tab_count
 
 
@@ -29,6 +37,18 @@ LOCAL_PAGES = {"first.html": "First local page", "second.html": "Second local pa
 LOCAL_COLOURS = {"first.html": LOCAL_COLOUR, "second.html": SECOND_LOCAL_COLOUR}
 HEBREW_PAGE = {"עמוד מקומי.html": "Local page with a Hebrew name"}
 OPEN_FAILURE_NOTICE = "This tab could not be opened. Try reloading it."
+EXPORT, SECOND_SPACE = "Export Bookmarks\u2026", "Work"
+# Depth, name, address of a page or None for a folder, and the second in which it was added.
+BOOKMARKS = [
+    (0, "Harbour & <quay>", None, 1_600_000_000),
+    (1, "Tide \"table\"", "https://tides.example/?day=1&place=quay", 1_600_000_100),
+    (1, "Nothing here yet", None, 1_600_000_200),
+    (0, "Same name", None, 1_610_000_000),
+    (1, "In the first", "https://first.example/", 1_610_000_100),
+    (0, "Same name", None, 1_620_000_000),
+    (1, "In the second", "https://second.example/", 1_620_000_100),
+    (0, "\u05e7\u05e8\u05d9\u05d0\u05d4 \U0001f4da", "https://reading.example/", 1_700_000_000),
+]
 
 
 def open_save_panel(case: Case) -> None:
@@ -258,10 +278,137 @@ def open_saved_page(case: Case) -> None:
     check_file_page(case, TEXT, STYLESHEET_COLOUR)
 
 
+def bookmarks_html(entries: list[tuple]) -> str:
+    lines, depth = ["<!DOCTYPE NETSCAPE-Bookmark-file-1>", "<DL><p>"], 0
+    for level, name, address, added in entries:
+        lines += ["</DL><p>"] * (depth - level)
+        depth = level
+        if address:
+            lines.append(f'<DT><A HREF="{escape(address)}" ADD_DATE="{added}">{escape(name)}</A>')
+        else:
+            lines += [f'<DT><H3 ADD_DATE="{added}">{escape(name)}</H3>', "<DL><p>"]
+            depth += 1
+    return "\n".join(lines + ["</DL><p>"] * (depth + 1))
+
+
+class BookmarksReader(HTMLParser):
+    """Reads a bookmarks file into the form of BOOKMARKS, without any code of the app."""
+
+    def __init__(self, text: str):
+        super().__init__()
+        self.entries: list[tuple] = []
+        self.depth, self.open, self.name = -1, None, ""
+        self.feed(text)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "dl":
+            self.depth += 1
+        elif tag in ("a", "h3"):
+            self.open, self.name = dict(attrs), ""
+
+    def handle_data(self, data: str) -> None:
+        self.name += data
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "dl":
+            self.depth -= 1
+        elif tag in ("a", "h3") and self.open is not None:
+            added = self.open.get("add_date")
+            self.entries.append((self.depth, self.name, self.open.get("href"), added and int(added)))
+            self.open = None
+
+
+def bookmark_rows(case: Case) -> list[str]:
+    """What the rows in view say. Each is a button with the name of the bookmark, and with its address."""
+    return [node["label"] for node in walk(case.desktop.sheet(case.browser.pid) or {})
+            if node.get("role") == "AXButton" and node.get("label")]
+
+
+def rows_named(case: Case, name: str) -> int:
+    """How many rows have this name while the window searches for it. Without a search only some rows are in view."""
+    press(case.browser, "Search Bookmarks", "AXTextField")
+    case.desktop.key("a", "cmd")
+    case.desktop.type(name)
+    time.sleep(1.5)
+    case.look("search")
+    return sum(row.startswith(name) for row in bookmark_rows(case))
+
+
+def bookmarks_window(case: Case) -> list[str]:
+    """Opens the Bookmarks window, gives it time to load, and returns its rows."""
+    press_key(case.browser, "b", "cmd+alt")
+    if not wait_until(lambda: case.desktop.sheet(case.browser.pid), 10, 0.3):
+        raise BrowserError("Option-Command-B did not open the Bookmarks window")
+    time.sleep(2)
+    case.look("bookmarks-window")
+    return bookmark_rows(case)
+
+
+def import_bookmarks(case: Case, file: Path) -> None:
+    """Imports a file through the open Bookmarks window."""
+    press(case.browser, "Import\u2026")
+    wait_for_new_window(case, lambda: press(case.browser, "Chrome", "AXMenuItem"))
+    go_to(case, file)
+    case.look("import-panel")
+    case.desktop.key("return")
+    if not find(case.browser, "Import Data", "AXButton", timeout=15):
+        raise BrowserError("The preview of the import did not appear")
+    case.look("import-preview")
+    press(case.browser, "Import Data", "AXButton")
+    closed = wait_until(lambda: not case.browser.element("Import Data"), 20, 0.5)
+    time.sleep(2)
+    case.look("imported")
+    case.check("the engine takes every entry, so the import ends", closed)
+
+
+def check_export(case: Case, start: Callable[[], object], name: str) -> Path:
+    """Starts an export, saves it with the real panel and compares the file with what was imported."""
+    wait_for_new_window(case, start)
+    save_in_panel(case, FOLDER / name)
+    file = FOLDER / f"{name}.html"
+    entries = BookmarksReader(wait_for_file(file).decode("utf-8")).entries
+    time.sleep(1)
+    case.look("exported")
+    case.save(f"{name}.json", entries)
+    case.check(f"the file {name!r} has every folder, name, address and date", entries == BOOKMARKS, entries)
+    return file
+
+
+def bookmarks_in_and_out(case: Case) -> None:
+    if not case.browser.knows_setting(EXPORT):
+        case.not_tested("bookmarks come back from an exported file", "this build cannot export bookmarks")
+        return
+    case.check("control: the reader finds what is in the first file",
+               BookmarksReader(bookmarks_html(BOOKMARKS)).entries == BOOKMARKS)
+    source = FOLDER / "bookmarks-to-import.html"
+    source.write_text(bookmarks_html(BOOKMARKS), encoding="utf-8")
+    names = tuple(name for _, name, _, _ in BOOKMARKS)
+
+    rows = bookmarks_window(case)
+    case.check("control: a new profile has none of the bookmarks", not any(row.startswith(names) for row in rows), rows)
+    import_bookmarks(case, source)
+    found = {name: rows_named(case, name) for name in ("Same name", "Nothing here yet")}
+    case.check("the Bookmarks window has both folders of one name and the empty folder",
+               found == {"Same name": 2, "Nothing here yet": 1}, found)
+    first = check_export(case, lambda: press(case.browser, EXPORT, "AXButton"), "from-the-window")
+
+    press(case.browser, "Done", "AXButton")
+    press(case.browser, f"Switch to {SECOND_SPACE}")
+    time.sleep(2)
+    rows = bookmarks_window(case)
+    case.check("the second profile has none of the bookmarks", not any(row.startswith(names) for row in rows), rows)
+    case.check("control: the window belongs to the second profile",
+               f"{SECOND_SPACE} profile" in static_text(case.desktop.sheet(case.browser.pid) or {}))
+    import_bookmarks(case, first)
+    press(case.browser, "Done", "AXButton")
+    check_export(case, lambda: choose_menu(case.browser, "Bookmarks", EXPORT), "from-the-menu")
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     remove(FOLDER)
     FOLDER.mkdir()
     run_cases(browser, evidence, {
         "Save Page as a single file": single_file, "Save Page as HTML only": html_only,
         "Save Page cancelled": cancelled, "Open File": open_one_file, "Open File with two files": open_two_files,
-        "Open File with a Hebrew name": open_hebrew_name, "Open File with a saved page": open_saved_page})
+        "Open File with a Hebrew name": open_hebrew_name, "Open File with a saved page": open_saved_page,
+        "bookmarks file in and out": with_new_profile(bookmarks_in_and_out)})

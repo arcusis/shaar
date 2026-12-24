@@ -110,6 +110,16 @@ class AgentStartTests(unittest.TestCase):
             self.case.browser.element.side_effect = seen
             self.assertEqual(len(self.failed(scenario.setup_waits)), failures)
 
+    def test_a_quit_by_the_user_holds(self):
+        quit_by_user = {"error": {"code": "notRunning", "message": "The user has quit Shaar."}}
+        self.case.browser.pids.return_value = []
+        for replies, failures in (([quit_by_user, TABS], 0), ([CLOSED, TABS], 1), ([quit_by_user, CLOSED], 1)):
+            self.tool.reply.side_effect = replies
+            self.assertEqual(len(self.failed(scenario.left_closed)), failures)
+        self.case.browser.pids.return_value = [SHAAR]
+        self.tool.reply.side_effect = [quit_by_user, TABS]
+        self.assertEqual(len(self.failed(scenario.left_closed)), 1)
+
     def test_status_and_a_refused_command_leave_it_closed(self):
         self.case.browser.pids.return_value = []
         self.tool.reply.side_effect = [CLOSED, OFF]

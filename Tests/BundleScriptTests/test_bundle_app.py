@@ -63,6 +63,8 @@ class BundleAppTests(unittest.TestCase):
         shutil.copy2(ICON, icon)
         shutil.copytree(REPO / "Resources" / "ExtensionManager", self.root / "Resources" / "ExtensionManager")
         shutil.copytree(REPO / "Resources" / "FrameworkDevTools", self.root / "Resources" / "FrameworkDevTools")
+        shutil.copytree(REPO / "Resources" / "Fonts", self.root / "Resources" / "Fonts")
+        shutil.copytree(REPO / "Resources" / "Gate", self.root / "Resources" / "Gate")
         shutil.copytree(REPO / "Resources" / "Localizations", self.root / "Resources" / "Localizations")
         shutil.copytree(REPO / "Resources" / "Privacy", self.root / "Resources" / "Privacy")
         catalog_dir = self.root / "Sources" / "BrowserCore" / "Resources"
@@ -225,6 +227,13 @@ class BundleAppTests(unittest.TestCase):
             (resources / "Privacy" / "tracker-domains.json").read_bytes(),
             (REPO / "Resources" / "Privacy" / "tracker-domains.json").read_bytes(),
         )
+        for name in ("ArcusisSans.ttf", "OFL.txt"):
+            self.assertEqual(
+                (resources / "Fonts" / name).read_bytes(),
+                (REPO / "Resources" / "Fonts" / name).read_bytes(),
+            )
+        pictures = sorted(path.name for path in (REPO / "Resources" / "Gate").iterdir())
+        self.assertEqual(sorted(path.name for path in (resources / "Gate").iterdir()), pictures)
         self.assertEqual((bundle / "Info.plist").read_text(), "fixture plist")
         audit = resources / "ArcusisBrowser_ArcusisBrowser.bundle" / "Contents/Resources/InspectorAudit"
         self.assertEqual((audit / "axe.min.js").read_text(), "axe")

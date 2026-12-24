@@ -271,6 +271,19 @@ class SelectionTests(unittest.TestCase):
         paths = [self.SCENARIOS + "downloads.py", "Tests/RealWindowTests/pages/a.html", "Notebook/A.md"]
         self.assertEqual(select_runs.scenarios_for(paths, {"downloads", "launch"}), ["downloads"])
 
+    def test_a_unit_test_beside_a_scenario_adds_no_run(self):
+        paths = [self.SCENARIOS + "downloads.py", "Tests/RealWindowTests/test_downloads.py"]
+        self.assertEqual(select_runs.scenarios_for(paths, {"downloads", "launch"}), ["downloads"])
+        for shared in ("fake_desktop.py", "builds.json"):
+            with self.subTest(shared):
+                self.assertEqual(select_runs.scenarios_for([*paths, f"Tests/RealWindowTests/{shared}"], {"downloads"}), [])
+
+    def test_unit_tests_alone_do_not_start_the_workflow(self):
+        """No chosen scenario means all of them, so the run must not begin."""
+        workflow = (ROOT / ".github/workflows/real-window.yml").read_text(encoding="utf-8")
+        filters = workflow.split("    paths:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
+        self.assertTrue(filters.rstrip().endswith("- '!Tests/RealWindowTests/test_*.py'"))
+
     def test_a_change_to_shared_code_runs_everything(self):
         paths = [self.SCENARIOS + "downloads.py", "scripts/real_window/browser.py"]
         self.assertEqual(select_runs.scenarios_for(paths, {"downloads", "launch"}), [])
@@ -527,7 +540,8 @@ class FirstRunTests(unittest.TestCase):
 class UpdateCheckTests(unittest.TestCase):
     def test_only_the_scenarios_about_updates_look_for_one(self):
         self.assertLessEqual(set(runner.LOOK_FOR_UPDATES), set(runner.available_scenarios()))
-        for scenario, expected in (("update", True), ("upgrade_retention", False), ("downloads", False)):
+        for scenario, expected in (("update", True), ("public_update", True), ("signed_update", True),
+                                   ("upgrade_retention", False), ("downloads", False)):
             app, seen = mock.MagicMock(setup_clicks=[]), []
             app.desktop = mock.MagicMock(unsafe=True)
             app.running.return_value = 0
@@ -1063,6 +1077,14 @@ TeamIdentifier=not set
         output = "Load command 9\n     cmd LC_UUID\n cmdsize 24\n    uuid 4C4C4400-5555-3144-A1DE-2E0DEEDF8A3B\n"
         self.assertEqual(toolchain.parse_uuid(output), "4C4C4400-5555-3144-A1DE-2E0DEEDF8A3B")
         self.assertEqual(toolchain.parse_uuid("Load command 9\n"), "unknown")
+
+    @unittest.skipUnless(shutil.which("otool"), "needs the tools of macOS")
+    def test_brackets_in_the_name_of_a_program_do_not_hide_its_uuid(self):
+        with tempfile.TemporaryDirectory() as folder:
+            helper = Path(folder) / "Helper (GPU)"
+            shutil.copyfile("/usr/bin/true", helper)
+            self.assertRegex(toolchain.binary_uuid(helper), "^[0-9A-F-]{36}$")
+            self.assertEqual(toolchain.binary_uuid(Path(folder) / "missing"), "unknown")
 
     def test_inspect_helper_plists_and_missing_tools_fallback(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserTestSupport
 import Foundation
 import Testing
 
@@ -95,10 +96,10 @@ import Testing
     #expect(policy.memoryPressureTabs([eligible] + exempt) == [eligible.id])
   }
 
-  @Test func preferencesDefaultToTwoHoursAndParseNeverSleepHosts() {
-    let name = "sleeping-tabs-policy-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+  @Test func preferencesDefaultToTwoHoursAndParseNeverSleepHosts() throws {
+    let settings = try TemporaryDefaults()
+    defer { settings.remove() }
+    let defaults = settings.defaults
     let fresh = SleepingTabPreferences.policy(defaults: defaults)
     #expect(fresh.enabled)
     #expect(fresh.timeout == SleepingTabsPolicy.defaultTimeout)

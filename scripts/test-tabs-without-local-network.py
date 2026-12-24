@@ -127,6 +127,18 @@ window.shareWorker = () => new Promise((done, failed) => {
 });
 // A file field and the three pickers. Each tells what the page hears: a name, or how it ended.
 const named = entries => [entries].flat().map(entry => entry.name).join();
+// The click and the question of a picker reach the browser on two channels. A question that comes before its click is
+// refused and takes nothing away, so it is asked again. Whoever is refused for good hears it within a second.
+const ask = async picker => {
+  for (let tries = 0; ; tries++) {
+    try {
+      return named(await picker());
+    } catch (error) {
+      if (error.name !== 'NotAllowedError' || tries === 20) throw error;
+      await settle(20);
+    }
+  }
+};
 const fileWays = {
   field: () => new Promise(done => {
     const field = Object.assign(document.createElement('input'), {type: 'file'});
@@ -135,9 +147,9 @@ const fileWays = {
     document.body.append(field);
     field.click();
   }),
-  open: () => showOpenFilePicker().then(named),
-  save: () => showSaveFilePicker().then(named),
-  directory: () => showDirectoryPicker().then(named),
+  open: () => ask(() => showOpenFilePicker()),
+  save: () => ask(() => showSaveFilePicker()),
+  directory: () => ask(() => showDirectoryPicker()),
 };
 const choose = way => () => {
   fileWays[way]().catch(error => error.name).then(answer => { window.__picked = answer; });

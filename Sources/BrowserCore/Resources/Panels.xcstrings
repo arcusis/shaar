@@ -309,6 +309,22 @@
         }
       }
     },
+    "Export…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export…"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ייצוא…"
+          }
+        }
+      }
+    },
     "Import…": {
       "localizations": {
         "en": {

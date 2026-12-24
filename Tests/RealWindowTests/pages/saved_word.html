@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<!-- Reports the word that this site saved in a cookie, in local storage, in a database, in a cache and
+     through a service worker. ?word=<word> saves the word in all five first. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Saved word</title>
+<link rel="icon" href="data:,">
+<style>body { margin: 24px; background: rgb(64, 128, 192); font: 24px system-ui; }</style>
+<h1 id="heading"></h1>
+<p id="saved">Looking</p>
+<script src="/report.js"></script>
+<script>
+  document.title = document.getElementById('heading').textContent = 'Page ' + pageName;
+
+  const done = request => new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+
+  async function words(mode) {
+    const opening = indexedDB.open('words', 1);
+    opening.onupgradeneeded = () => opening.result.createObjectStore('words');
+    return (await done(opening)).transaction('words', mode).objectStore('words');
+  }
+
+  async function wordInCache(name) {
+    const found = await (await caches.open(name)).match('/word');
+    return found ? found.text() : null;
+  }
+
+  async function saveThroughWorker(word) {
+    await navigator.serviceWorker.register('/saved_word_worker.js');
+    const { active } = await navigator.serviceWorker.ready;
+    const answer = new MessageChannel();
+    const saved = new Promise(resolve => { answer.port1.onmessage = resolve; });
+    active.postMessage(word, [answer.port2]);
+    await saved;
+  }
+
+  // The value of a cookie is encrypted in the file. Its name is not, so the word is in the name too.
+  const places = {
+    cookie: {
+      save: word => { document.cookie = `kept-${word}=${word}; Max-Age=604800; Path=/`; },
+      read: () => document.cookie.match(/kept-\w+=(\w+)/)?.[1] ?? null,
+    },
+    storage: {
+      save: word => localStorage.setItem('word', word),
+      read: () => localStorage.getItem('word'),
+    },
+    database: {
+      save: async word => done((await words('readwrite')).put(word, 'word')),
+      read: async () => await done((await words('readonly')).get('word')) ?? null,
+    },
+    cache: {
+      save: async word => (await caches.open('page')).put('/word', new Response(word)),
+      read: () => wordInCache('page'),
+    },
+    worker: { save: saveThroughWorker, read: () => wordInCache('worker') },
+  };
+
+  const inTime = work => Promise.race([work, new Promise((_, reject) => {
+    setTimeout(() => reject(new DOMException('No answer', 'TimeoutError')), 5000);
+  })]);
+
+  async function savedIn({ save, read }, word) {
+    try {
+      if (word) await inTime(save(word));
+      return await inTime(read());
+    } catch (error) {
+      return error.name;
+    }
+  }
+
+  addEventListener('load', async () => {
+    const word = new URLSearchParams(location.search).get('word');
+    const saved = {};
+    for (const [name, place] of Object.entries(places)) saved[name] = await savedIn(place, word);
+    document.getElementById('saved').textContent = JSON.stringify(saved);
+    report('saved', saved);
+  });
+</script>
+</html>

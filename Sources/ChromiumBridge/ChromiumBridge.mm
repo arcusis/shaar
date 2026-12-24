@@ -130,6 +130,11 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
 - (void)freezeTabID:(NSString *)tabID completion:(void (^)(BOOL))completion {
   if (completion) completion(NO);
 }
+- (void)countDownloadsForPrivateContextID:(NSString *)contextID
+                               completion:(void (^)(NSInteger))completion {
+  completion(0);
+}
+
 - (void)probePrivateTabLifecycleForTabID:(NSString *)tabID windowID:(NSString *)windowID
                               contextID:(NSString *)contextID completion:(void (^)(BOOL))completion {
   if (completion) completion(NO);

@@ -32,17 +32,38 @@ on:
         description: Test for a release - every scenario, both builds, nothing excused for an older engine
         type: boolean
         default: false
+      update_from:
+        description: Release that the upgrade tests start from, for example v1.2.3 (empty uses the baseline)
+        type: string
+        default: ''
+      draft_tag:
+        description: Test only the signed files of this draft release, for example v1.2.3
+        type: string
+        default: ''
+      dmg_sha256:
+        description: Expected SHA-256 of the disk image in the draft
+        type: string
+        default: ''
+      zip_sha256:
+        description: Expected SHA-256 of the update archive in the draft
+        type: string
+        default: ''
+      appcast_sha256:
+        description: Expected SHA-256 of the appcast in the draft
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}-${{ inputs.release }}
+  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}-${{ inputs.release }}-${{ inputs.update_from }}-${{ inputs.draft_tag }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   select:
     name: Select scenarios and builds
+    if: ${{ !inputs.draft_tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -59,11 +80,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          # The merge of a pull request and both its parents.
+          fetch-depth: 2
       - id: select
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.pull_request.base.sha }}
+          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
           SCENARIOS: ${{ inputs.scenarios }}
           BUILD: ${{ inputs.build }}
           RUNNER: ${{ inputs.runner }}
@@ -71,7 +93,7 @@ jobs:
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
         run: >
           python3 scripts/real_window/select_runs.py
-          --base "$BASE"
+          --pull-request "$PULL_REQUEST"
           --scenarios "$SCENARIOS"
           --build "$BUILD"
           --runner "$RUNNER"
@@ -106,7 +128,9 @@ jobs:
           BUILD: ${{ matrix.build }}
           SCENARIOS: ${{ matrix.shard.scenarios }}
           RELEASE: ${{ inputs.release }}
-        run: python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS" --release "$RELEASE"
+          UPDATE_FROM: ${{ inputs.update_from }}
+        # exec: a request to stop goes to this process only, and the report should say which scenario was cut off.
+        run: exec python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS" --release "$RELEASE"
       - name: Withhold raw memory dumps
         id: withhold
         if: always()
@@ -163,5 +187,64 @@ jobs:
         with:
           name: verified-real-window-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/real-window-result.json
+          if-no-files-found: error
+          retention-days: 30
+  # The files that a release will ship, before it is published. The other jobs do not run then.
+  signed:
+    name: Signed release (${{ matrix.name }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.draft_tag }}
+    runs-on: ${{ matrix.name == 'first_start_macos_27' && 'xcode-27' || 'macos-26' }}
+    timeout-minutes: 90
+    # GitHub shows a draft only to a token that may write. Only the step that reads the draft gets the token.
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [large_upgrade, upgrade_retention, signed_update, first_start, first_start_macos_27]
+    env:
+      SIGNED_RELEASE: ${{ github.workspace }}/build/signed-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Read the draft and compare its files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.draft_tag }}
+          DMG: ${{ inputs.dmg_sha256 }}
+          ZIP: ${{ inputs.zip_sha256 }}
+          APPCAST: ${{ inputs.appcast_sha256 }}
+        run: >
+          python3 scripts/real_window/signed_release.py read
+          --directory "$SIGNED_RELEASE"
+          --tag "$TAG"
+          --dmg "$DMG"
+          --zip "$ZIP"
+          --appcast "$APPCAST"
+      - name: Start the download for the first time
+        if: ${{ startsWith(matrix.name, 'first_start') }}
+        run: python3 scripts/real_window/first_start.py --directory "$SIGNED_RELEASE"
+      - name: Install the signed app
+        if: ${{ !startsWith(matrix.name, 'first_start') }}
+        run: python3 scripts/real_window/signed_release.py install --directory "$SIGNED_RELEASE"
+      - name: Drive the signed app on the runner's screen
+        if: ${{ !startsWith(matrix.name, 'first_start') }}
+        env:
+          SCENARIO: ${{ matrix.name }}
+          UPDATE_FROM: ${{ inputs.update_from }}
+        run: python3 scripts/real_window/run.py --build candidate --scenarios "$SCENARIO" --release true
+      - name: Withhold raw memory dumps
+        id: withhold
+        if: always()
+        env:
+          EVIDENCE: build/real-window/
+        run: python3 scripts/ci_withhold_dumps.py "$EVIDENCE"
+      - name: Upload screenshots, window lists and results
+        if: always() && steps.withhold.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: signed-release-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/real-window/
           if-no-files-found: error
           retention-days: 30

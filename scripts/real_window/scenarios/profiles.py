@@ -28,8 +28,8 @@ from scenarios.links_and_mini_windows import open_link
 from scenarios.open_from_other_apps import mini_windows
 from scenarios.session import (AccountHandler, Steps, close_settings, find, is_user, open_account, open_settings,
                                press, press_in_settings, sign_in, text_of)
-from steps import Case, run_cases
-from tabs import quit_app
+from steps import Case, run_cases, with_new_profile
+from tabs import open_tabs, quit_app, titles
 
 
 FIRST_SPACE, SECOND_SPACE, SHARED_SPACE = "Reading", "Office", "Errands"
@@ -261,6 +261,35 @@ def deleted_profile(mini: bool) -> Callable[[PromptCase], None]:
     return action
 
 
+def account_window(case: PromptCase) -> None:
+    """Command-W in the window for connecting an account (#4289). Nobody signs in, and it need not load its page."""
+    open_tabs(case, ("Lake", "Mill"))
+    before, tabs = {item["id"] for item in case.browser.large_windows()}, titles(case.browser)
+    browser_window = case.browser.window()["id"]
+    for name, modifiers in {"Command-W": "cmd", "Shift-Command-W": "cmd+shift"}.items():
+        open_settings(case.browser, "profiles")
+        settings = {item["id"] for item in case.browser.large_windows()} - before
+        press_in_settings(case.browser, "settings.connect.apple")
+        opened = lambda: {item["id"] for item in case.browser.large_windows()} - before - settings
+        if not wait_until(opened, 10):
+            raise BrowserError("The window for connecting an account did not open")
+        has_keyboard = wait_until(lambda: (case.browser.keyboard_window() or {}).get("title") == "Apple sign-in", 5)
+        case.look(f"{name}-before")
+        if not case.check(f"control: the window for the account has the keyboard before {name}", has_keyboard):
+            return
+        case.desktop.key("w", modifiers)
+        closed = wait_until(lambda: not opened(), 5)
+        case.look(f"{name}-after")
+        left = {item["id"] for item in case.browser.large_windows()}
+        case.check(f"{name} closes the window for the account", closed, {"windows": sorted(left)})
+        case.check(f"{name} there leaves the browser window and its tabs", browser_window in left
+                   and titles(case.browser) == tabs, titles(case.browser))
+        if not closed:
+            return
+        if case.browser.element("settings.section.general"):
+            close_settings(case.browser)
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     browser.site.RequestHandlerClass = AccountHandler
     try:
@@ -272,4 +301,5 @@ def run(browser: Browser, evidence: Evidence) -> None:
     finally:
         browser.site.RequestHandlerClass = Handler
     run_cases(browser, evidence, {"a deleted profile": deleted_profile(mini=False),
-                                  "a deleted profile with a Mini window": deleted_profile(mini=True)}, PromptCase)
+                                  "a deleted profile with a Mini window": deleted_profile(mini=True),
+                                  "the window for an account": with_new_profile(account_window)}, PromptCase)

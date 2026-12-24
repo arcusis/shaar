@@ -621,7 +621,7 @@ struct GlobalExtensionCatalogFileTests {
       globalExtensions: fixture.model, preferences: BrowserPreferencesStore(fileURL: nil))
 
     let list = ExtensionManagerList(
-      model: model, canRun: false, run: { _ in }, showDetails: { _ in }, showsScope: true)
+      model: model, canRun: false, run: { _ in }, showDetails: { _ in })
     let host = NSHostingView(rootView: list)
     host.frame = NSRect(x: 0, y: 0, width: 720, height: 240)
     host.layoutSubtreeIfNeeded()
@@ -632,9 +632,6 @@ struct GlobalExtensionCatalogFileTests {
     #expect(model.pinnedIDs == [otherID])
     #expect(model.canChangeScope(of: item(extensionID, "Store", fromWebStore: true)))
     #expect(!model.canChangeScope(of: item(unpacked, "Local", fromWebStore: false)))
-    let globalTitle = ExtensionScopeControl.buttonTitle(isGlobal: true)
-    let profileTitle = ExtensionScopeControl.buttonTitle(isGlobal: false)
-    #expect(globalTitle != profileTitle)
   }
 }
 

@@ -4,17 +4,16 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { homePage } from "../src/components/home";
 import { siteOrigin } from "../src/content";
 import { notFoundPage, Pages } from "../src/pages";
 import { sitemapXML } from "../src/sitemap";
 
-test("sitemap includes canonical pages and excludes the not-found page", () => {
-  const pages = [...Pages("", "", ""), notFoundPage];
-  const urls = [...sitemapXML(pages).matchAll(/<loc>(.*?)<\/loc>/g)].map((match) => match[1]);
+test("sitemap lists canonical pages with their dates and excludes the not-found page", () => {
+  const pages = Pages("", "", "");
+  const sitemap = sitemapXML([homePage(), ...pages, notFoundPage], () => "2026-12-24");
+  const urls = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map((match) => match[1]);
 
-  assert.deepEqual(urls, [
-    `${siteOrigin}/`,
-    ...Pages("", "", "").map((page) => `${siteOrigin}${page.path}`),
-  ]);
-  assert.ok(!urls.includes(`${siteOrigin}/404.html`));
+  assert.deepEqual(urls, [`${siteOrigin}/`, ...pages.map((page) => `${siteOrigin}${page.path}`)]);
+  assert.equal(sitemap.match(/<lastmod>2026-12-24<\/lastmod>/g)?.length, urls.length);
 });

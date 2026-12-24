@@ -14,6 +14,7 @@ fi
 "$python" scripts/release_feed.py describe >/dev/null
 source scripts/release-config.sh
 source scripts/engine-signing.sh
+source scripts/builder-paths.sh
 source scripts/stage-engine-framework.sh
 # Development bundles are signed ad hoc for local use only.
 adhoc_sign() { codesign --force --timestamp=none --sign - "$@"; }
@@ -265,10 +266,12 @@ strip_package_rpath() {
   fi
 }
 strip_package_rpath "$app/Contents/MacOS/$executable"
+strip_debug_symbols "$app/Contents/MacOS/$executable"
 if $bundle_cli; then
   cp "$binary_dir/shaar" "$app/Contents/MacOS/shaar"
   assert_no_verification_code "$app/Contents/MacOS/shaar"
   strip_package_rpath "$app/Contents/MacOS/shaar"
+  strip_debug_symbols "$app/Contents/MacOS/shaar"
 fi
 # Stage every shipping SwiftPM resource bundle, including the Audits scripts.
 # A produced ArcusisBrowser_*.bundle that is not copied into Contents/Resources fails the build.
@@ -279,6 +282,8 @@ if [[ -d Resources/Audio ]]; then
   mkdir -p "$app/Contents/Resources/Audio"
   cp Resources/Audio/*.m4a "$app/Contents/Resources/Audio/" 2>/dev/null || true
 fi
+mkdir -p "$app/Contents/Resources/Fonts"
+cp Resources/Fonts/ArcusisSans.ttf Resources/Fonts/OFL.txt "$app/Contents/Resources/Fonts/"
 cp -R Resources/ExtensionManager "$app/Contents/Resources/ExtensionManager"
 "$python" scripts/fetch-framework-devtools.py \
   --output "$app/Contents/Resources/FrameworkDevTools"

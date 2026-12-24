@@ -4,6 +4,7 @@
 
 import AVFoundation
 import AppKit
+import BrowserCore
 import SwiftUI
 
 /// Orchestrates Shaar's cinematic Gateway launch reveal and rotating ambient launch audio.
@@ -160,9 +161,10 @@ final class LaunchExperience {
     window.makeKeyAndOrderFront(nil)
     splashWindow = window
 
+    let browserAppears = LaunchTimeline.current(reduceMotion: reduceMotion).browserAppears
     dismissTask = Task { @MainActor [weak self] in
       if reduceMotion {
-        try? await Task.sleep(for: .milliseconds(2000))
+        try? await Task.sleep(for: .seconds(browserAppears))
         guard let self, !Task.isCancelled else { return }
         self.flushPendingReveal()
         try? await Task.sleep(for: .milliseconds(160))
@@ -171,7 +173,7 @@ final class LaunchExperience {
         return
       }
       // Reveal the browser workspace right as the desktop veil lifts at ~8.6s.
-      try? await Task.sleep(for: .milliseconds(8600))
+      try? await Task.sleep(for: .seconds(browserAppears))
       guard let self, !Task.isCancelled else { return }
       self.flushPendingReveal()
       try? await Task.sleep(for: .milliseconds(320))
@@ -284,6 +286,7 @@ struct OrganicOrbShape: Shape {
 
 struct GatewayLaunchStageView: View {
   let reduceMotion: Bool
+  var language = BrowserLanguage.currentLaunchLanguage
   var previewElapsed: Double?
   var onWindowRevealed: (() -> Void)?
   let onSkip: () -> Void
@@ -299,19 +302,11 @@ struct GatewayLaunchStageView: View {
   private static let deepJade = Color(red: 0.04, green: 0.30, blue: 0.24)
   private static let tealMist = Color(red: 0.10, green: 0.56, blue: 0.54)
 
-  private static var icon: NSImage {
-    let bundled = Bundle.main.url(forResource: "Shaar", withExtension: "icns")
-    let preview = URL(filePath: "Resources/Branding/Shaar.icns")
-    return NSImage(contentsOf: bundled ?? preview) ?? NSImage()
-  }
-
   var body: some View {
     GeometryReader { geometry in
-      let paused = reduceMotion || previewElapsed != nil
-      TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: paused)) { timeline in
-        let elapsed =
-          previewElapsed
-          ?? (reduceMotion ? 6.0 : max(0, timeline.date.timeIntervalSince(startedAt)))
+      TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: previewElapsed != nil)) {
+        timeline in
+        let elapsed = previewElapsed ?? max(0, timeline.date.timeIntervalSince(startedAt))
         stageContent(elapsed: elapsed, size: geometry.size)
       }
     }
@@ -334,27 +329,6 @@ struct GatewayLaunchStageView: View {
     onWindowRevealed?()
   }
 
-  private static func clamp01(_ value: Double) -> Double {
-    min(1.0, max(0.0, value))
-  }
-
-  private static func easeOutCubic(_ t: Double) -> Double {
-    let u = 1.0 - clamp01(t)
-    return 1.0 - u * u * u
-  }
-
-  private static func easeInOutCubic(_ t: Double) -> Double {
-    let x = clamp01(t)
-    return x < 0.5 ? 4.0 * x * x * x : 1.0 - pow(-2.0 * x + 2.0, 3.0) / 2.0
-  }
-
-  private static func easeOutBack(_ t: Double) -> Double {
-    let x = clamp01(t)
-    let c1 = 1.45
-    let c3 = c1 + 1.0
-    return 1.0 + c3 * pow(x - 1.0, 3.0) + c1 * pow(x - 1.0, 2.0)
-  }
-
   @ViewBuilder
   private func stageContent(elapsed: Double, size: CGSize) -> some View {
     let maxDimension = max(size.width, size.height)
@@ -365,21 +339,21 @@ struct GatewayLaunchStageView: View {
     // 0.8 -> 3.0s:  Orb breathes and swells organically (scale 0.62 -> 1.38)
     // 3.0 -> 4.05s: Orb surges outward to flood the full display (scale 1.38 -> expandScale)
     // 3.4 -> 4.25s: Living silk gradient cross-fades cleanly in as the orb fills the frame
-    // 4.15 -> 8.0s: Shaar lockup + staggered per-character headline cascade and linger
-    let appearT = Self.easeOutCubic(elapsed / 0.80)
-    let swellT = Self.easeInOutCubic((elapsed - 0.80) / 2.20)
-    let expandT = Self.easeInOutCubic((elapsed - 3.00) / 1.05)
-    let surfaceOpacity = reduceMotion ? 1.0 : Self.easeOutCubic((elapsed - 3.35) / 0.85)
+    // 4.0 -> 8.45s: Icon, name and line come in, stand, and leave before the browser appears
+    let appearT = LaunchEasing.easeOutCubic(elapsed / 0.80)
+    let swellT = LaunchEasing.easeInOutCubic((elapsed - 0.80) / 2.20)
+    let expandT = LaunchEasing.easeInOutCubic((elapsed - 3.00) / 1.05)
+    let surfaceOpacity = reduceMotion ? 1.0 : LaunchEasing.easeOutCubic((elapsed - 3.35) / 0.85)
     let orbOpacity =
       reduceMotion
       ? 0.0
-      : appearT * (1.0 - Self.easeOutCubic((elapsed - 3.70) / 0.55))
+      : appearT * (1.0 - LaunchEasing.easeOutCubic((elapsed - 3.70) / 0.55))
     let orbScale: CGFloat =
       CGFloat(0.16 + 0.46 * appearT + 0.76 * swellT) + CGFloat(expandT) * (expandScale - 1.38)
     let orbWobble: CGFloat = CGFloat(1.0 - 0.72 * expandT)
 
-    let backdropIn = reduceMotion ? 0.0 : Self.easeOutCubic(elapsed / 0.90)
-    let backdropOut = reduceMotion ? 1.0 : Self.easeInOutCubic((elapsed - 7.60) / 1.00)
+    let backdropIn = reduceMotion ? 0.0 : LaunchEasing.easeOutCubic(elapsed / 0.90)
+    let backdropOut = reduceMotion ? 1.0 : LaunchEasing.easeInOutCubic((elapsed - 7.60) / 1.00)
     let backdropOpacity = 0.86 * backdropIn * (1.0 - backdropOut)
     let stageInset: CGFloat = 22
     let cardSize = CGSize(
@@ -403,8 +377,8 @@ struct GatewayLaunchStageView: View {
             .opacity(orbOpacity)
         }
 
-        // Shaar emblem + staggered character-by-character headline.
-        headlineLockup(elapsed: elapsed)
+        LaunchLockup(
+          elapsed: elapsed, displaySize: size, language: language, reduceMotion: reduceMotion)
       }
       .frame(width: cardSize.width, height: cardSize.height)
       .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
@@ -574,78 +548,20 @@ struct GatewayLaunchStageView: View {
           center: center, startRadius: 0, endRadius: scrimRadius))
     }
   }
-
-  @ViewBuilder
-  private func headlineLockup(elapsed: Double) -> some View {
-    let markT = reduceMotion ? 1.0 : Self.easeOutBack((elapsed - 3.95) / 0.65)
-    let markOpacity = reduceMotion ? 1.0 : Self.easeOutCubic((elapsed - 3.95) / 0.50)
-
-    VStack(spacing: 18) {
-      HStack(spacing: 14) {
-        Image(nsImage: Self.icon)
-          .resizable()
-          .interpolation(.high)
-          .frame(width: 52, height: 52)
-          .shadow(color: Color.black.opacity(0.24), radius: 12, y: 6)
-        Text(verbatim: "שער")
-          .font(.system(size: 38, weight: .semibold, design: .rounded))
-          .foregroundStyle(.white.opacity(0.96))
-      }
-      .opacity(markOpacity)
-      .scaleEffect(0.86 + 0.14 * markT)
-      .offset(y: (1.0 - markT) * 14)
-
-      StaggeredLaunchText(
-        text: SettingsL10n.string("A gateway to your web."),
-        elapsed: elapsed,
-        startTime: 4.15,
-        reduceMotion: reduceMotion)
-    }
-    .shadow(color: Self.deepJade.opacity(0.34), radius: 18, y: 6)
-  }
 }
 
-/// Cascading character-by-character spring typography driven deterministically by elapsed time.
-private struct StaggeredLaunchText: View {
-  let text: String
-  let elapsed: Double
-  let startTime: Double
-  let reduceMotion: Bool
-
-  private var characters: [(offset: Int, value: String)] {
-    Array(text.enumerated()).map { ($0.offset, String($0.element)) }
-  }
-
-  private static func easeOutBack(_ t: Double) -> Double {
-    let x = min(1.0, max(0.0, t))
-    let c1 = 1.45
-    let c3 = c1 + 1.0
-    return 1.0 + c3 * pow(x - 1.0, 3.0) + c1 * pow(x - 1.0, 2.0)
-  }
-
-  private static func easeOutCubic(_ t: Double) -> Double {
-    let u = 1.0 - min(1.0, max(0.0, t))
+enum LaunchEasing {
+  static func easeOutCubic(_ t: Double) -> Double {
+    let u = 1.0 - clamp01(t)
     return 1.0 - u * u * u
   }
 
-  var body: some View {
-    HStack(spacing: 0) {
-      ForEach(characters, id: \.offset) { item in
-        let localT =
-          reduceMotion
-          ? 1.0 : (elapsed - (startTime + Double(item.offset) * 0.032)) / 0.55
-        let progress = reduceMotion ? 1.0 : Self.easeOutBack(localT)
-        let alpha = reduceMotion ? 1.0 : Self.easeOutCubic(localT * 1.2)
-        Text(verbatim: item.value)
-          .font(.system(size: 46, weight: .bold, design: .rounded))
-          .foregroundStyle(.white)
-          .opacity(alpha)
-          .offset(y: (1.0 - progress) * 20)
-          .rotationEffect(.degrees((1.0 - progress) * -7))
-          .scaleEffect(0.84 + 0.16 * progress)
-      }
-    }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(text)
+  static func easeInOutCubic(_ t: Double) -> Double {
+    let x = clamp01(t)
+    return x < 0.5 ? 4.0 * x * x * x : 1.0 - pow(-2.0 * x + 2.0, 3.0) / 2.0
+  }
+
+  private static func clamp01(_ value: Double) -> Double {
+    min(1.0, max(0.0, value))
   }
 }

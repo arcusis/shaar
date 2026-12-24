@@ -22,7 +22,7 @@ function links(currentPath: string): string {
 }
 
 export function Wordmark(): string {
-  return `<a class="wordmark" href="/" aria-label="Shaar home"><img src="/assets/arcusis-symbol-green.svg" width="36" height="36" alt="">Shaar</a>`;
+  return `<a class="wordmark" href="/" aria-label="Shaar home"><img src="/assets/shaar-logo.svg" width="36" height="36" alt="">Shaar</a>`;
 }
 
 function downloadButton(): string {
@@ -61,6 +61,7 @@ export function Footer(): string {
       "Learn",
       [
         ["/handbook/", "Handbook"],
+        ["/arc-alternative/", "Coming from Arc"],
         ["/verification/", "Security"],
       ],
     ],
@@ -87,5 +88,5 @@ export function Footer(): string {
       <div class="footer-brand">${Wordmark()}<p>A native Mac browser built on Chromium.</p></div>
       ${groups.map(([title, items]) => `<div class="footer-group"><h2>${title}</h2>${items.map(([href, label]) => `<a href="${href}">${label}</a>`).join("")}</div>`).join("")}
     </div>
-    <div class="footer-bottom wrap"><img src="/assets/arcusis-logo-green.svg" width="106" height="35" alt="" loading="lazy"><small>© 2026 Arcusis LTD. All rights reserved.</small><span class="mono">Shaar ${release.version} · MPL-2.0</span><a class="mono" href="#top">Back to top ↑</a></div></footer>`;
+    <div class="footer-bottom wrap"><img src="/assets/arcusis-logo-green.svg" width="114" height="30" alt="" loading="lazy"><small>© 2026 Arcusis LTD. All rights reserved.</small><span class="mono">Shaar ${release.version} · MPL-2.0</span><a class="mono" href="#top">Back to top ↑</a></div></footer>`;
 }

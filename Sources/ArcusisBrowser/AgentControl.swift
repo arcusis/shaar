@@ -16,12 +16,11 @@
   final class AgentControl {
     static let shared = AgentControl(
       path: AgentSocket.path(isPreview: ProductIdentity.isEnginePreviewBundle))
-    private static let key = "AIControlIsOn"
 
     /// Set by the switch in Settings and remembered.
     var isOn: Bool {
       didSet {
-        defaults.set(isOn, forKey: Self.key)
+        defaults.set(isOn, forKey: AgentStart.setting)
         update()
       }
     }
@@ -41,7 +40,7 @@
       self.path = path
       self.defaults = defaults
       self.inUse = inUse
-      isOn = defaults.bool(forKey: Self.key)
+      isOn = defaults.bool(forKey: AgentStart.setting)
     }
 
     /// Called once the windows of Shaar are there.

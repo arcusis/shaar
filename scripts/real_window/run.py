@@ -16,6 +16,7 @@ import importlib
 import json
 import os
 from pathlib import Path
+import signal
 import sys
 import traceback
 
@@ -35,6 +36,10 @@ BUILDS = ROOT / "Tests/RealWindowTests/builds.json"
 SCENARIOS = ROOT / "scripts/real_window/scenarios"
 # The order for a full run. A scenario file that is not named here runs after these.
 FIRST = ("fullscreen", "fullscreen_trace", "launch", "windows", "public_sites")
+# In all others an update window would take the keyboard from the page.
+LOOK_FOR_UPDATES = ("update", "update_window", "public_update", "signed_update")
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+CUT_OFF_CHECK = "every scenario runs to its end"
 
 
 def available_scenarios() -> list[str]:
@@ -79,6 +84,7 @@ def report_stop(name: str, evidence: Evidence, error: Exception) -> None:
 def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
     """Each scenario starts with a new profile and the first-run window."""
     browser.ignored_clicks, browser.setup_clicks, browser.hidden_settings = [], [], ()
+    browser.looks_for_updates = name in LOOK_FOR_UPDATES
     browser.site.reset()
     try:
         browser.desktop.assert_no_modifiers(f"at the start of scenario {name}")
@@ -133,17 +139,32 @@ def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
                 evidence.check(name, "no modifier keys are held afterwards", False, str(modifier_error))
 
 
-def run_all(names: list[str], browser: Browser, evidence: Evidence, crashes: CrashWatch) -> None:
+def judge_crashes(evidence: Evidence, crashes: CrashWatch) -> None:
     try:
-        for name in names:
+        crashes.judge(evidence)
+    except Exception as error:  # Without this look a crash could pass unnoticed.
+        traceback.print_exc()
+        evidence.check("session", CRASH_CHECK, False, f"{type(error).__name__}: {error}")
+
+
+def stop_once(*_: object) -> None:
+    """GitHub asks a job to stop up to two times and ends it ten seconds later. The first request ends the
+    scenarios, and the second must not disturb the report.
+    """
+    for number in STOP_SIGNALS:
+        signal.signal(number, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
+def run_all(names: list[str], browser: Browser, evidence: Evidence, crashes: CrashWatch) -> None:
+    for name in names:
+        try:
             with crashes.scenario(name):
                 run_scenario(name, browser, evidence)
-    finally:
-        try:
-            crashes.judge(evidence)
-        except Exception as error:  # Without this look a crash could pass unnoticed.
-            traceback.print_exc()
-            evidence.check("session", CRASH_CHECK, False, f"{type(error).__name__}: {error}")
+        except KeyboardInterrupt:  # There is no time left to wait for crash reports.
+            evidence.check("session", CUT_OFF_CHECK, False, f"The run was stopped during {name}")
+            raise
+    judge_crashes(evidence, crashes)
 
 
 def load_install_meta(output: Path) -> dict | None:
@@ -193,6 +214,8 @@ def main() -> int:
     known, intermittent = expected_failures(record, toolchain.tested_engine(build), options.release == "true")
     crashes = CrashWatch(options.app, browser.info, compared_only="release" in record)
     desktop_first = clicks_desktop_first(options.build, chosen[0], int(os.environ.get("GITHUB_RUN_NUMBER", "0")))
+    for number in STOP_SIGNALS:
+        signal.signal(number, stop_once)
     try:
         if desktop_first:
             browser.click_empty_desktop()

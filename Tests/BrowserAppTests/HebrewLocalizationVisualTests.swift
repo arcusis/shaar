@@ -71,6 +71,16 @@ final class HebrewLocalizationVisualTests: XCTestCase {
     }
   }
 
+  func testClearHistoryQuestionRendersOffscreen() throws {
+    for (theme, appearance) in [(ColorScheme.light, NSAppearance.Name.aqua), (.dark, .darkAqua)] {
+      try capture(
+        ClearHistoryQuestion(ranges: HistoryRange.allCases, onClear: { _ in }, onDismiss: {})
+          .settingsLocalization().environment(\.colorScheme, theme),
+        name: "clear-history-\(theme == .dark ? "dark" : "light").png",
+        size: NSSize(width: 420, height: 220), appearance: appearance)
+    }
+  }
+
   override func setUpWithError() throws {
     let arguments = ProcessInfo.processInfo.arguments
     if let selectionIndex = arguments.firstIndex(of: "-BrowserLanguage.selection") {

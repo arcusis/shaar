@@ -126,6 +126,22 @@ final class BrowserLibraryModel {
     }
   }
 
+  /// Asks the engine, because the loaded bookmarks can be older than the last change.
+  func currentBookmarks(_ profile: UUID) async throws -> BookmarkTree {
+    guard let onLoad else { throw LibraryDataError.invalidBookmarks }
+    return try await withCheckedThrowingContinuation { continuation in
+      onLoad(LibraryKey(profileID: profile, section: .bookmarks), 0) { answer in
+        continuation.resume(
+          with: Result {
+            guard let payload = try answer.get() as? [String: Any] else {
+              throw LibraryDataError.invalidBookmarks
+            }
+            return try BookmarkTree(profileID: profile, payload: payload)
+          })
+      }
+    }
+  }
+
   func invalidate(_ profile: UUID, section: LibrarySection) {
     let key = LibraryKey(profileID: profile, section: section)
     deferredDirty.remove(key)
@@ -200,8 +216,9 @@ final class BrowserLibraryModel {
     var mutations: [LibraryMutation] = []
     let bookmarkOperations = BrowserImport.operations(for: items, otherFolderID: otherFolderID)
     if !bookmarkOperations.isEmpty { mutations.append(.bookmarks(bookmarkOperations)) }
-    let historyRows = BrowserImport.historyRows(for: items)
-    if !historyRows.isEmpty { mutations.append(.importHistory(source: source, rows: historyRows)) }
+    mutations += BrowserImport.historyParts(for: items).map {
+      .importHistory(source: source, rows: $0)
+    }
     guard !mutations.isEmpty else { return false }
 
     func apply(_ index: Int) {

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseHTML } from "linkedom";
 import { Layout } from "../src/components/layout";
+import { Footer, HeroNavigation, Navigation } from "../src/components/navigation";
 import type { SitePage } from "../src/content";
 
 test("layout defers the client script", () => {
@@ -36,4 +37,13 @@ test("layout preloads only font files available to the build", () => {
     "/assets/fonts/ArcusisSans.woff2",
   );
   assert.equal(withOneFont.querySelectorAll('link[rel="preload"][as="font"]').length, 1);
+});
+
+test("headers show the symbol of Shaar and the footer shows the logo of Arcusis", () => {
+  for (const html of [Navigation("/"), HeroNavigation()]) {
+    const symbol = parseHTML(html).document.querySelector(".wordmark img");
+    assert.equal(symbol?.getAttribute("src"), "/assets/shaar-logo.svg");
+  }
+  const footer = parseHTML(Footer()).document;
+  assert.ok(footer.querySelector('.footer-bottom img[src="/assets/arcusis-logo-green.svg"]'));
 });

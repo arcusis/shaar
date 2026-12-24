@@ -8,10 +8,20 @@ Each 0.3.x release can carry both new features and bug fixes. See
 [Versions](Notebook/Versions.md) for the version numbers and the
 [milestones](https://github.com/arcusis/shaar/milestones) for planned work.
 
+## In short
+
+1. Find or open an [issue](https://github.com/arcusis/shaar/issues) and say that you want to work on it.
+2. Fork the repository, run `bash scripts/bootstrap.sh`, and make a branch such as `fix/sidebar-scrolling`.
+3. Change one thing, with a test for it.
+4. Run `swift test` and the format check below.
+5. Open a pull request against `production` that names the issue.
+
+The rest of this page has the details of each step.
+
 ## Requirements
 
 - macOS 26 or later on Apple silicon
-- Xcode 26 and Swift 6.2 or later
+- Xcode 26 or later with Swift 6.2 or later
 - Python 3.13 for Python tooling (`.python-version`); stock macOS Python 3.9 cannot import the hook support code
 - `curl` and `jq` for the script that downloads the engine
 - pnpm for the website and the Inspector renderer contracts only
@@ -79,10 +89,12 @@ Add comments to explain why behavior is required, not to restate code. Keep
 documentation accurate and free of personal data. Preserve upstream license and
 notice files when changing bundled components.
 
-Every pull request must update `Notebook/` for its changes, including tooling,
-tests, CI, and documentation. Update an existing note or add a short atomic note
-for each new concept. Link every note directly from at least one `_INDEX_*.md`
-using a `[[Note_Name]]` wiki link; links from other notes alone do not count.
+Update `Notebook/` when a pull request changes how something works or why,
+including tooling, tests and CI. A repair that brings back the described
+behavior, or a corrected text, needs no note. Update an existing note or add a
+short atomic note for each new concept. Link every note directly from at least
+one `_INDEX_*.md` using a `[[Note_Name]]` wiki link; links from other notes
+alone do not count.
 Keep index links current when renaming or removing notes. Describe behavior
 present on the target branch separately from proposals in open pull requests,
 and state verification limits. Run `.venv/bin/python scripts/check-notebook-links.py`
@@ -140,13 +152,17 @@ not bypass those CI gates. See [Commit gates](Notebook/Commit_Gates.md).
 
 ## Changes and commits
 
-Use imperative Conventional Commit subjects, for example:
+Write the title of a commit and of a pull request as an instruction that names
+the effect, without a prefix:
 
 ```text
-feat: add profile export
-fix: preserve tab selection on restore
-docs: clarify local engine build
+Keep the selected tab when a window is restored
+Name the site in the question about notifications
+Explain how to build the engine from source
 ```
+
+Name branches after the kind of work and the subject: `feat/`, `fix/`, `docs/`,
+`ci/`, `test/` or `refactor/`, and a few plain words.
 
 Commits must be signed. GitHub explains
 [how to sign commits](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits).
@@ -155,5 +171,6 @@ Open pull requests against `production`, the default branch. The `CI required`
 check must pass. Pull requests then merge through a merge queue, which runs the
 checks again and squashes the commits into one.
 
-Keep each change reviewable. Describe user-visible behavior, relevant tests, and
-known verification limits in the pull request.
+Keep one subject in each pull request. Say what the problem is, what you change
+and how you tested it, link the issue, and name what you could not test. Changes
+of the interface need a picture in English and in Hebrew.

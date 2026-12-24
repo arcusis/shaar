@@ -112,7 +112,8 @@ final class FullscreenPageWindows {
 extension HTMLFullscreenPresenting {
   /// Returns true when `command` has to end the fullscreen of `store`, alone or before it runs.
   func endsFullscreen(
-    of store: BrowserStore, for command: BrowserMenuCommand, thenRun run: @escaping () -> Void
+    of store: BrowserStore, for command: BrowserMenuCommand, beforeExit: () -> Void = {},
+    thenRun run: @escaping () -> Void
   ) -> Bool {
     guard let controller = self as? HTMLFullscreenWindowController,
       store.isHTMLFullscreen || pageWindow != nil
@@ -125,6 +126,7 @@ extension HTMLFullscreenPresenting {
     guard pageWindow != nil, !BrowserMenuCommand.fullscreenPageCommands.contains(command) else {
       return false
     }
+    beforeExit()
     store.exitHTMLFullscreen()
     controller.whenPageIsBack(run)
     return true

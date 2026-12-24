@@ -12,13 +12,14 @@ from browser import Browser, BrowserError
 from desktop import center, wait_until, walk
 from evidence import Evidence
 from site_server import Handler
-from scenarios.session import (AccountHandler, Steps, account, find, history_shows, is_on, is_user, nodes,
-                               open_account, press, press_key, sign_in)
+from scenarios.session import (AccountHandler, Steps, account, close_settings, find, history_shows, is_on, is_user,
+                               nodes, open_account, open_settings, press, press_in_settings, press_key, sign_in)
 from tabs import ROW
 
 
 MARKER = "browser.private.marker"
 ALLOW_COOKIES = "Allow cookies for this site"
+SITE_DATA = "settings.privateSiteData"
 
 
 def private_windows(browser: Browser) -> int:
@@ -41,6 +42,19 @@ def close_window(steps: Steps) -> None:
         steps.shoot("window-stays")
         raise BrowserError("Shift-Command-W did not close the private window")
     time.sleep(2)
+
+
+def block_site_data(steps: Steps) -> bool:
+    """Chooses that websites save nothing in private windows. An older app always blocks it and has no choice."""
+    browser = steps.browser
+    open_settings(browser, "privacy")
+    offered = bool(find(browser, SITE_DATA, "AXPopUpButton", timeout=3))
+    if offered:
+        press_in_settings(browser, SITE_DATA, "AXPopUpButton")
+        press(browser, "Block for every site", "AXMenuItem")
+        steps.shoot("site-data-blocked")
+    close_settings(browser)
+    return offered
 
 
 def open_privately(steps: Steps, path: str, page: str, shortcut: str = "l",
@@ -368,6 +382,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
         steps = Steps(browser, evidence, "private windows")
         open_account(browser, "regular")
         steps.check("the regular window signs in", is_user(sign_in(browser, "regular", "alice"), "alice"))
+        block_site_data(steps)
         sign_in_privately(steps)
         open_privately(steps, "/titled.html?name=private-visit", "private-visit")
         closing_one_window(steps)

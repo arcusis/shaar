@@ -67,16 +67,16 @@ test("homepage workbench and craft inspector render distinct screenshots with AR
   assert.equal(text.includes("127.0.0.1"), false);
   assert.equal(text.includes("0.1.0"), false);
   assert.equal(text.includes("0.2.0"), false);
-  assert.match(text, /v0\.3\.4 beta available/);
-  assert.match(text, /Current release 0\.3\.4/);
-  assert.match(text, /Shaar 0\.3\.4 · MPL-2\.0/);
+  assert.match(text, /v0\.3\.5 beta available/);
+  assert.match(text, /Current release 0\.3\.5/);
+  assert.match(text, /Shaar 0\.3\.5 · MPL-2\.0/);
   assert.ok(document.querySelector("#extensions .workbench-shot img"));
   assert.ok(document.querySelector("#launcher .workbench-shortcuts kbd"));
   assert.ok(document.querySelector("#extension-consent .craft-shot img"));
   assert.ok(document.querySelector("#stop-loading .craft-shot img"));
 });
 
-test("download, handbook, and changelog treat 0.3.4 as the current release", () => {
+test("download, handbook, and changelog treat 0.3.5 as the current release", () => {
   const pages = Pages("", "", "");
   const download = pages.find((page) => page.path === "/download/");
   const handbook = pages.find((page) => page.path === "/handbook/");
@@ -85,13 +85,19 @@ test("download, handbook, and changelog treat 0.3.4 as the current release", () 
   assert.ok(handbook);
   assert.ok(changelog);
   const releases = "https://github.com/arcusis/shaar/releases";
-  assert.ok(download.body.includes(`${releases}/download/v0.3.4/Shaar_0.3.4_aarch64.dmg`));
-  assert.ok(download.body.includes(`${releases}/download/v0.3.4/Shaar-0.3.4-macos.zip`));
-  assert.ok(changelog.body.includes(`${releases}/tag/v0.3.4`));
-  assert.match(download.body, /Shaar 0\.3\.4/);
+  assert.ok(download.body.includes(`${releases}/download/v0.3.5/Shaar_0.3.5_aarch64.dmg`));
+  assert.ok(download.body.includes(`${releases}/download/v0.3.5/Shaar-0.3.5-macos.zip`));
+  assert.ok(changelog.body.includes(`${releases}/tag/v0.3.5`));
+  const sums = parseHTML(download.body).document.querySelector("#check-the-file + p + pre");
+  assert.match(
+    sums?.textContent ?? "",
+    /^[0-9a-f]{64} {2}Shaar_0\.3\.5_aarch64\.dmg\n[0-9a-f]{64} {2}Shaar-0\.3\.5-macos\.zip$/,
+  );
+  assert.match(download.body, /Shaar 0\.3\.5/);
   assert.match(handbook.body, /\/assets\/screens\/spaces\.webp/);
   assert.match(handbook.body, /\/assets\/screens\/command-t\.webp/);
   assert.match(handbook.body, /⌥⇧⌘C/);
+  assert.match(handbook.body, /id="protected-video"/);
   const handbookDoc = parseHTML(handbook.body).document;
   for (const image of handbookDoc.querySelectorAll("img")) {
     assert.ok(image.getAttribute("width"), image.getAttribute("src") ?? "handbook img");
@@ -106,7 +112,7 @@ test("download, handbook, and changelog treat 0.3.4 as the current release", () 
 
 test("passkey guidance distinguishes Bitwarden prompts from iCloud Keychain support", () => {
   const notice =
-    "The Bitwarden extension can open its own passkey prompt. Shaar 0.3.4 does not support passkeys from iCloud Keychain.";
+    "The Bitwarden extension can open its own passkey prompt. Shaar 0.3.5 does not support passkeys from iCloud Keychain.";
   const home = HomePage();
   assert.match(home, /Bitwarden can open its own passkey prompt/);
   assert.doesNotMatch(home, /Apple Passkeys/i);
@@ -120,7 +126,7 @@ test("passkey guidance distinguishes Bitwarden prompts from iCloud Keychain supp
 
 test("streaming limits appear near the download and in release highlights", () => {
   const notice =
-    "Shaar 0.3.4 does not include Google Widevine. Some protected audio and video may not play.";
+    "Shaar 0.3.5 does not include Google Widevine. Some protected audio and video may not play.";
   assert.doesNotMatch(HomePage(), /Widevine/i);
   for (const page of Pages("", "", "")) {
     const { document } = parseHTML(page.body);
@@ -128,7 +134,7 @@ test("streaming limits appear near the download and in release highlights", () =
       assert.equal(document.querySelector(".download-panel + .callout p")?.textContent, notice);
     } else if (page.path === "/changelog/") {
       const heading = document.querySelector(".release-notes h3");
-      assert.equal(heading?.textContent, "Highlights in 0.3.4");
+      assert.equal(heading?.textContent, "Highlights in 0.3.5");
       const highlights = heading?.nextElementSibling;
       assert.ok(highlights);
       assert.equal(highlights.localName, "ul");

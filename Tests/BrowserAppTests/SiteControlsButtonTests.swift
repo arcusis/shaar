@@ -40,7 +40,7 @@ import XCTest
 
     let button = try XCTUnwrap(
       page.button(ShellL10n.string("Show site controls for this page")))
-    page.press(button)
+    page.press(button) { !popovers.contents.isEmpty }
     let panel = try XCTUnwrap(popovers.contents.last, "The button did not open the panel")
     let room = SiteControlsPanel.room(
       beside: window.convertToScreen(button.frame), on: Self.screen)

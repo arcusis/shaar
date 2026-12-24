@@ -6,9 +6,9 @@ Loading validates the primary before using it. If it is damaged and a valid back
 
 `SnapshotSaveScheduler` serializes ordinary saves on a background queue without a delay; rapid Space switches coalesce for 250 ms. Tab URL/title, Favorite navigation, selection, profile/catalog edits, window focus, geometry and window lifecycle changes schedule saves. Launch, restoration and quit can write synchronously and drain pending work. A crash before a queued save completes can lose the latest change. A scheduled write runs at most once even if a flush races it, preserving the previous backup.
 
-Changes that never pause, such as many pages loading together, do not postpone a coalesced save without end: the oldest unsaved change is written after 2 seconds at the latest.
+Changes that never pause, such as many pages loading together, do not postpone a coalesced save without end: the save of the oldest unsaved change is due after 2 seconds at the latest. A save that is due keeps its place in the queue. Until it starts, a new change only replaces what it writes, so a busy Mac cannot put it off again and again (#4361). A change during a write leads to one more save.
 
-A tab showing a `blob:` page that a http or https page made with `URL.createObjectURL` stays in the live session, because the page exists only while its document is open. `SessionFile` and `WorkspaceFile` remove those tabs when they write, and a closed window is remembered without them. For the same reason a blob tab cannot be pinned, reopened, moved to another window, put to sleep or restarted in a new renderer (#4081).
+A tab showing a `blob:` page that a http or https page made with `URL.createObjectURL` stays in the live session, because the page exists only while its document is open. The source of a website at `view-source:` counts as such a temporary page too (`NavigationInput.isTemporaryPageURL`), because only the page menu can open it. `SessionFile` and `WorkspaceFile` remove those tabs when they write, and a closed window is remembered without them. For the same reason such a tab cannot be pinned, reopened, moved to another window, put to sleep or restarted in a new renderer (#4081).
 
 ## Crash recovery
 

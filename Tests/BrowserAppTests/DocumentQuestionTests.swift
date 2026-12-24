@@ -301,6 +301,34 @@ struct DocumentQuestionTests {
     #expect(store.sheet == nil)
   }
 
+  @Test func locationQuestionOfAnotherSpaceWaitsUntilItsTabIsInFront() throws {
+    let page = try CallPage(self)
+    defer { page.close() }
+    let store = page.store
+    let space = store.session.selectedSpace.id
+    let profile = store.session.selectedSpace.profileID
+    #expect(store.createSpace(name: "Other", sharingProfile: profile, tint: .forest))
+    #expect(store.session.selectedSpace.id != space)
+
+    page.askForLocation("waits")
+    page.engine.reconcile()
+    #expect(store.sheet == nil && page.engine.notice == nil && page.runtime.answers.isEmpty)
+    store.perform(.tab(space: space, tab: page.tab.id))
+    page.engine.reconcile()
+    #expect(store.sheet?.id == "permission-waits")
+    store.resolveWebsitePermission("waits", decision: .allow)
+    #expect(page.runtime.answers == ["waits": "allow"])
+  }
+
+  @Test func eachKindOfQuestionIsBoundToItsDocumentFromItsOwnEngineOn() {
+    let camera = "websiteMediaRequested"
+    let location = "websitePermissionRequested"
+    #expect(!ARCWebsiteQuestionIsBoundToDocument(camera, 31))
+    #expect(ARCWebsiteQuestionIsBoundToDocument(camera, 32))
+    #expect(!ARCWebsiteQuestionIsBoundToDocument(location, 32))
+    #expect(ARCWebsiteQuestionIsBoundToDocument(location, 33))
+  }
+
   @Test func hiddenCameraQuestionEndsWhenItsTabLeaves() throws {
     let page = try CallPage(self)
     defer { page.close() }
@@ -378,6 +406,11 @@ struct DocumentQuestionTests {
         payload(id, adding: ["kind": "websiteMediaRequested", "permissions": ["camera"]]))
     }
 
+    func askForLocation(_ id: String) {
+      runtime.onWebsiteMediaRequest?(
+        payload(id, adding: ["kind": "websitePermissionRequested", "permissions": ["location"]]))
+    }
+
     func askToShare(_ id: String) { runtime.onDesktopCaptureRequest?(payload(id)) }
 
     private func payload(_ id: String, adding more: [String: Any] = [:]) -> [String: Any] {
@@ -388,13 +421,14 @@ struct DocumentQuestionTests {
 }
 
 private final class CallRuntime: ARCChromiumRuntime {
-  var cameraAnswers: [String: Bool] = [:]
+  var answers: [String: String] = [:]
+  var cameraAnswers: [String: Bool] { answers.mapValues { $0 == "allow" } }
   var sharingAnswers: [String: String?] = [:]
 
   override func resolveWebsitePermissionRequestID(
     _ requestID: String, decision: String, audioDeviceID: String?, videoDeviceID: String?
   ) {
-    cameraAnswers[requestID] = decision == "allow"
+    answers[requestID] = decision
   }
 
   override func resolveDesktopCaptureRequestID(

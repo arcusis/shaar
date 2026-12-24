@@ -33,13 +33,70 @@ enum BrowserImportFileReader {
   }
 }
 
-private struct BrowserImportFolderKey: Hashable {
-  let parentID: UUID
-  let name: String
+/// Turns imported bookmarks and folders into the additions that the engine applies in order.
+private struct BookmarkOperations {
+  private struct FolderKey: Hashable {
+    let parentID: UUID
+    let name: String
+  }
+
+  /// The engine refuses a longer name, and one refusal would end the whole import.
+  private static let maximumTitleBytes = 4096
+
+  let rootID: UUID
+  private(set) var operations: [[String: Any]] = []
+  private var folders: [FolderKey: UUID] = [:]
+
+  init(rootID: UUID) { self.rootID = rootID }
+
+  mutating func add(_ item: BrowserImportItem) {
+    var parent = rootID
+    for name in item.folderComponents ?? [] {
+      parent =
+        folders[FolderKey(parentID: parent, name: name)]
+        ?? addFolder(name, id: UUID(), in: parent, addedAt: nil)
+    }
+    if item.kind == .folder {
+      // Always a folder of its own. What follows under this name belongs into it.
+      _ = addFolder(item.title, id: item.id, in: parent, addedAt: item.addedAt)
+    } else {
+      append(item.title, id: item.id, in: parent, addedAt: item.addedAt, address: item.address)
+    }
+  }
+
+  private mutating func addFolder(
+    _ name: String, id: UUID, in parent: UUID, addedAt: Date?
+  ) -> UUID {
+    folders[FolderKey(parentID: parent, name: name)] = id
+    append(name, id: id, in: parent, addedAt: addedAt, address: nil)
+    return id
+  }
+
+  private mutating func append(
+    _ title: String, id: UUID, in parent: UUID, addedAt: Date?, address: String?
+  ) {
+    var operation: [String: Any] = [
+      "op": "add", "id": id.uuidString.lowercased(), "parent": parent.uuidString.lowercased(),
+      "k": address == nil ? "f" : "u", "t": Self.shortened(title),
+    ]
+    if let address { operation["u"] = address }
+    if let addedAt { operation["a"] = Double(Int64(addedAt.timeIntervalSince1970 * 1_000)) }
+    operations.append(operation)
+  }
+
+  private static func shortened(_ title: String) -> String {
+    guard title.utf8.count > maximumTitleBytes else { return title }
+    var bytes = 0
+    return String(
+      title.prefix { character in
+        bytes += character.utf8.count
+        return bytes <= maximumTitleBytes
+      })
+  }
 }
 
 public struct BrowserImportItem: Identifiable, Equatable, Sendable {
-  public enum Kind: String, Sendable { case bookmark, history }
+  public enum Kind: String, Sendable { case bookmark, folder, history }
   public let id: UUID
   public let kind: Kind
   public let source: BrowserImportSource
@@ -48,11 +105,13 @@ public struct BrowserImportItem: Identifiable, Equatable, Sendable {
   public let folder: String?
   public let folderComponents: [String]?
   public let visitTimes: [Date]
+  /// When a bookmark or folder was added, if the file says so.
+  public let addedAt: Date?
 
   public init(
     id: UUID = UUID(), kind: Kind = .bookmark, source: BrowserImportSource = .chrome,
     title: String, address: String, folder: String? = nil, folderComponents: [String]? = nil,
-    visitTimes: [Date] = []
+    visitTimes: [Date] = [], addedAt: Date? = nil
   ) {
     self.id = id
     self.kind = kind
@@ -64,6 +123,7 @@ public struct BrowserImportItem: Identifiable, Equatable, Sendable {
       folderComponents
       ?? folder.map { $0.components(separatedBy: " / ") }
     self.visitTimes = visitTimes
+    self.addedAt = addedAt
   }
 }
 
@@ -154,36 +214,9 @@ public enum BrowserImport {
   public static func operations(for items: [BrowserImportItem], otherFolderID: UUID) -> [[String:
     Any]]
   {
-    var operations: [[String: Any]] = []
-    var folders: [BrowserImportFolderKey: UUID] = [:]
-    for item in items where item.kind == .bookmark {
-      let parent: UUID
-      if let components = item.folderComponents {
-        var currentParent = otherFolderID
-        for component in components {
-          let key = BrowserImportFolderKey(parentID: currentParent, name: component)
-          if let existing = folders[key] {
-            currentParent = existing
-          } else {
-            let id = UUID()
-            folders[key] = id
-            operations.append([
-              "op": "add", "id": id.uuidString.lowercased(),
-              "parent": currentParent.uuidString.lowercased(), "k": "f", "t": component,
-            ])
-            currentParent = id
-          }
-        }
-        parent = currentParent
-      } else {
-        parent = otherFolderID
-      }
-      operations.append([
-        "op": "add", "id": item.id.uuidString.lowercased(),
-        "parent": parent.uuidString.lowercased(), "k": "u", "t": item.title, "u": item.address,
-      ])
-    }
-    return operations
+    var builder = BookmarkOperations(rootID: otherFolderID)
+    for item in items where item.kind != .history { builder.add(item) }
+    return builder.operations
   }
 
   @MainActor
@@ -312,8 +345,8 @@ public enum BrowserImport {
     let bytes = Array(html.utf8)
     var result: [BrowserImportItem] = []
     var folderStack: [String] = []
-    var pendingFolder: String?
-    var capture: (tag: String, start: Int, href: String?)?
+    var pendingFolder: (title: String, addedAt: Date?)?
+    var capture: (tag: String, start: Int, href: String?, addedAt: Date?)?
     var index = 0
     while index < bytes.count {
       guard bytes[index] == 60 else {
@@ -348,7 +381,9 @@ public enum BrowserImport {
       if let active = capture, closing, name == active.tag {
         let content = String(decoding: bytes[active.start..<tokenStart], as: UTF8.self)
         if active.tag == "h3" {
-          pendingFolder = importTitle(htmlText(content), fallback: "Untitled folder")
+          pendingFolder = (
+            importTitle(htmlText(content), fallback: "Untitled folder"), active.addedAt
+          )
         } else if let href = active.href {
           let address = htmlText(href)
           if valid(address) {
@@ -356,7 +391,8 @@ public enum BrowserImport {
             let folder = folderStack.isEmpty ? nil : folderStack.joined(separator: " / ")
             result.append(
               BrowserImportItem(
-                title: title, address: address, folder: folder, folderComponents: folderStack))
+                title: title, address: address, folder: folder, folderComponents: folderStack,
+                addedAt: active.addedAt))
           }
         }
         capture = nil
@@ -364,12 +400,17 @@ public enum BrowserImport {
       if closing && name == "dl" {
         if !folderStack.isEmpty { folderStack.removeLast() }
       } else if !closing && name == "dl", let folder = pendingFolder {
-        folderStack.append(folder)
+        result.append(
+          BrowserImportItem(
+            kind: .folder, title: folder.title, address: "", folderComponents: folderStack,
+            addedAt: folder.addedAt))
+        folderStack.append(folder.title)
         pendingFolder = nil
       } else if !closing && (name == "h3" || name == "a") {
+        let tag = bytes[tokenStart..<tokenEnd]
         capture = (
-          name, tokenEnd,
-          name == "a" ? htmlAttribute(bytes[tokenStart..<tokenEnd], named: "href") : nil
+          name, tokenEnd, name == "a" ? htmlAttribute(tag, named: "href") : nil,
+          htmlAttribute(tag, named: "add_date").flatMap(Double.init).flatMap(BookmarkDate.date)
         )
       }
     }
@@ -378,6 +419,11 @@ public enum BrowserImport {
 
   private static func isNameByte(_ byte: UInt8) -> Bool {
     (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57)
+  }
+
+  /// Includes the signs in `ADD_DATE` and `DATA-HREF`, so neither is taken for its last word.
+  private static func isAttributeNameByte(_ byte: UInt8) -> Bool {
+    isNameByte(byte) || byte == 45 || byte == 95
   }
 
   private static func htmlAttribute(_ tag: ArraySlice<UInt8>, named target: String) -> String? {
@@ -392,7 +438,7 @@ public enum BrowserImport {
           || bytes[index] == 47 || bytes[index] == 62)
       { index += 1 }
       let start = index
-      while index < bytes.count && isNameByte(bytes[index]) { index += 1 }
+      while index < bytes.count && isAttributeNameByte(bytes[index]) { index += 1 }
       if index == start {
         index += 1
         continue
@@ -541,6 +587,6 @@ extension BrowserImportItem {
   func with(source: BrowserImportSource) -> BrowserImportItem {
     BrowserImportItem(
       id: id, kind: kind, source: source, title: title, address: address, folder: folder,
-      folderComponents: folderComponents, visitTimes: visitTimes)
+      folderComponents: folderComponents, visitTimes: visitTimes, addedAt: addedAt)
   }
 }

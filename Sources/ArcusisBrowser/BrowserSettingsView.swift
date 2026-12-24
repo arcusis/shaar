@@ -166,8 +166,6 @@ struct BrowserSettingsView: View {
   @State private var restartError: String?
   @State private var defaultStatus = false
   @State private var defaultError: String?
-  @State private var historyMessage: String?
-  @State private var clearingHistory = false
   @State private var confirmHistory = false
   @Binding var sidebarInitiallyVisible: Bool
   @Binding var selectedSearchEngine: String
@@ -190,7 +188,9 @@ struct BrowserSettingsView: View {
   let onLoadUnpacked: (UUID) -> Void
   let pageOrigin: (UUID) -> String?
   let selectedTabID: (UUID) -> UUID?
-  let clearHistory: ((UUID) async throws -> Void)?
+  let clearHistory: ((UUID, HistoryRange) async throws -> Void)?
+  let historyRanges: [HistoryRange]
+  let setHistoryKeepTime: ((HistoryKeepTime) async throws -> Void)?
   let profileBackend: (any ProfileSettingsBackend)?
   let preferences: BrowserPreferencesStore?
   let httpsOnlyModeEnabled: (UUID) -> Bool
@@ -227,7 +227,9 @@ struct BrowserSettingsView: View {
     pageOrigin: @escaping (UUID) -> String? = { _ in nil },
     selectedTabID: @escaping (UUID) -> UUID? = { _ in nil },
     profileBackend: (any ProfileSettingsBackend)? = nil,
-    clearHistory: ((UUID) async throws -> Void)? = nil,
+    clearHistory: ((UUID, HistoryRange) async throws -> Void)? = nil,
+    historyRanges: [HistoryRange] = [.everything],
+    setHistoryKeepTime: ((HistoryKeepTime) async throws -> Void)? = nil,
     preferences: BrowserPreferencesStore? = nil,
     httpsOnlyModeEnabled: @escaping (UUID) -> Bool,
     onSetHttpsOnlyMode: @escaping (UUID, Bool) -> Bool,
@@ -259,6 +261,8 @@ struct BrowserSettingsView: View {
     self.pageOrigin = pageOrigin
     self.selectedTabID = selectedTabID
     self.clearHistory = clearHistory
+    self.historyRanges = historyRanges
+    self.setHistoryKeepTime = setHistoryKeepTime
     self.profileBackend = profileBackend
     self.preferences = preferences
     self.httpsOnlyModeEnabled = httpsOnlyModeEnabled
@@ -510,24 +514,10 @@ struct BrowserSettingsView: View {
 
   private var privacyContent: some View {
     Form {
-      Section {
-        Picker(SettingsL10n.string("Profile"), selection: $selectedProfileID) {
-          ForEach(profiles) { Text($0.name).tag(Optional($0.id)) }
-        }
-        LabeledContent(SettingsL10n.string("Clear all history")) {
-          Button(SettingsL10n.string(clearingHistory ? "Clearing…" : "Clear History…")) {
-            confirmHistory = true
-          }
-          .disabled(clearHistory == nil || selectedProfileID == nil || clearingHistory)
-        }
-        if let historyMessage { Text(historyMessage).foregroundStyle(.secondary) }
-      } header: {
-        Text(SettingsL10n.string("Browsing History"))
-      } footer: {
-        Text(
-          SettingsL10n.string(
-            "Removes history for the selected profile. Cookies and cached files are not removed."))
-      }
+      HistorySettingsSection(
+        profiles: profiles, selectedProfileID: $selectedProfileID, clearHistory: clearHistory,
+        ranges: historyRanges, confirmsClear: $confirmHistory,
+        keepTime: preferences?.historyKeepTime ?? .oneYear, setKeepTime: setHistoryKeepTime)
       if let selectedProfileID, profiles.contains(where: { $0.id == selectedProfileID }) {
         Section {
           Toggle(
@@ -564,59 +554,11 @@ struct BrowserSettingsView: View {
             "Asks to save a card or address after you submit a form. Applies to every profile. Passwords are left to your password manager, such as Bitwarden."
           ))
       }
-      Section {
-        LabeledContent(
-          SettingsL10n.string("Cookies and site storage"),
-          value: SettingsL10n.string("Engine controlled"))
-        LabeledContent(
-          SettingsL10n.string("Trackers"),
-          value: SettingsL10n.string("Engine controlled"))
-        LabeledContent(
-          SettingsL10n.string("HTTPS-only browsing"),
-          value: SettingsL10n.string("Engine controlled"))
-        LabeledContent(
-          SettingsL10n.string("Referrers"),
-          value: SettingsL10n.string("Engine controlled"))
-        LabeledContent(
-          SettingsL10n.string("WebRTC local IP exposure"),
-          value: SettingsL10n.string("Engine controlled"))
-        LabeledContent(
-          SettingsL10n.string("Extensions"),
-          value: SettingsL10n.string("Engine controlled"))
-      } header: {
-        Text(SettingsL10n.string("Private Windows"))
-      } footer: {
-        Text(
-          SettingsL10n.string(
-            "The private start page shows which protections are active. Use site controls to allow cookies for a specific site."
-          ))
-      }
+      PrivateWindowsSettingsSection()
       MacPermissionsSection()
     }.formStyle(.grouped)
       .onAppear { refreshHttpsOnlyMode() }
       .onChange(of: selectedProfileID) { _, _ in refreshHttpsOnlyMode() }
-      .confirmationDialog(
-        SettingsL10n.string("Clear all history for this profile?"), isPresented: $confirmHistory
-      ) {
-        Button(SettingsL10n.string("Clear History"), role: .destructive) {
-          guard let id = selectedProfileID, let clearHistory else { return }
-          clearingHistory = true
-          Task {
-            do {
-              try await clearHistory(id)
-              historyMessage = SettingsL10n.string("History cleared.")
-            } catch {
-              historyMessage = SettingsL10n.string("Could not clear history. Try again.")
-            }
-            clearingHistory = false
-          }
-        }
-      } message: {
-        Text(
-          SettingsL10n.string(
-            "This deletes the visited pages and the closed tabs of this profile. Open tabs stay open."
-          ))
-      }
   }
 
   private var httpsOnlyFooter: String {

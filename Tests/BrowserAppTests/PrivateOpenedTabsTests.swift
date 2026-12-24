@@ -92,6 +92,51 @@ struct PrivateOpenedTabsTests {
     #expect(owner.store.showsStartPage)
   }
 
+  @Test func sourceOfAPageOpensInItsWindow() throws {
+    let (host, owner, first) = try makeHost()
+    defer { host.detach() }
+    let address = "view-source:https://example.com/"
+    let tab = try #require(open(address, opener: first, in: owner))
+    #expect(owner.store.selectedTab?.id == tab.uuidString)
+    #expect(owner.store.selectedTab?.url == address)
+    #expect(!owner.store.showsStartPage)
+  }
+
+  @Test func aNewTabHasANameAndABlankPageOfAWebsiteKeepsItsAddress() throws {
+    let (host, owner, first) = try makeHost()
+    defer { host.detach() }
+    let store = owner.store
+    #expect(store.selectedTab?.title == "New tab")
+    owner.page.tabChanged(
+      first, url: "about:blank", title: "", loading: false, back: false, forward: false)
+    #expect(store.selectedTab?.title == "New tab")
+    store.openTab()
+    #expect(store.selectedTab?.title == "New tab")
+
+    let opened = try #require(open("about:blank", in: owner))
+    #expect(store.selectedTab?.title == "about:blank")
+    store.showAddressEditor(tabID: opened)
+    #expect(store.commandQuery == "about:blank")
+
+    owner.page.tabChanged(
+      first, url: "https://example.com/page", title: "", loading: false, back: false,
+      forward: false)
+    #expect(store.session.page(forTabID: first)?.tab.title == "example.com")
+  }
+
+  @Test func theAddressFieldNamesNoAddressOnTheStartPage() throws {
+    let tab = UUID()
+    let store = BrowserStore(
+      privateSession: try .privateWindow(sourceProfileID: UUID(), firstTabID: tab))
+    let field = UnseenPage(PageAddressField(store: store), size: NSSize(width: 400, height: 40))
+    defer { field.close() }
+    #expect(field.elements.contains { $0.role == .button && $0.text == CommandPanel.searchPrompt })
+
+    store.nativeTabChanged(tab, url: URL(string: "https://example.com/page")!, title: "Page")
+    field.settle()
+    #expect(field.elements.contains { $0.role == .button && $0.text.contains("example.com/page") })
+  }
+
   @Test func pagesForAClosedWindowOrDuringQuitAreNotShown() throws {
     let (host, owner, first) = try makeHost()
     #expect(open(tab: first, in: owner) == nil)

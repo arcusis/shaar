@@ -34,6 +34,36 @@ struct LaunchLinkWindowOrderTests {
       ])
   }
 
+  @Test func aStartForAnAgentShowsEveryWindowBehindTheOtherPrograms() throws {
+    let fixture = try LaunchOrderFixture(additionalWindow: true, startsBehind: true)
+    defer { fixture.cleanUp() }
+    try fixture.host.restore()
+    try fixture.runDeferredReveal()
+
+    let focused = try #require(fixture.workspace.workspace.focusedWindowID)
+    let contexts = fixture.host.contexts
+    let front = try #require(contexts[focused]?.window)
+    let other = try #require(contexts.values.first { $0.id != focused }?.window)
+    #expect(fixture.events == [.orderBack(front), .orderBack(other)])
+    #expect(contexts.values.allSatisfy { !$0.mayTakeKeyboard })
+  }
+
+  @Test func aStartForAnAgentLeavesTheSetupToTheNextStartByTheUser() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "first-run-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let marker = try #require(try FirstRunState.pendingMarker(in: root))
+    let fixture = try LaunchOrderFixture(firstRunMarker: marker, startsBehind: true)
+    defer { fixture.cleanUp() }
+    try fixture.host.restore()
+    try fixture.runDeferredReveal()
+
+    let window = try #require(fixture.mainWindow)
+    #expect(fixture.presentedFirstRunSetup == nil)
+    #expect(fixture.events == [.orderBack(window)])
+    #expect(FileManager.default.fileExists(atPath: marker.path))
+  }
+
   @Test func linkArrivingDuringLaunchSplashOpensMiniWindowInFrontAfterReveal() throws {
     let fixture = try LaunchOrderFixture()
     defer { fixture.cleanUp() }
@@ -382,6 +412,7 @@ struct LaunchLinkWindowOrderTests {
 private enum WindowOrderEvent: Equatable {
   case orderFront(ObjectIdentifier)
   case makeKeyAndOrderFront(ObjectIdentifier)
+  case orderBack(ObjectIdentifier)
 
   static func orderFront(_ window: NSWindow) -> Self {
     .orderFront(ObjectIdentifier(window))
@@ -389,6 +420,10 @@ private enum WindowOrderEvent: Equatable {
 
   static func makeKeyAndOrderFront(_ window: NSWindow) -> Self {
     .makeKeyAndOrderFront(ObjectIdentifier(window))
+  }
+
+  static func orderBack(_ window: NSWindow) -> Self {
+    .orderBack(ObjectIdentifier(window))
   }
 }
 
@@ -408,7 +443,8 @@ private final class LaunchOrderFixture {
   var mainWindow: NSWindow? { host.contexts.values.first?.window }
 
   init(
-    additionalWindow: Bool = false, firstRunMarker: URL? = nil, isAppActive: Bool = true
+    additionalWindow: Bool = false, firstRunMarker: URL? = nil, isAppActive: Bool = true,
+    startsBehind: Bool = false
   ) throws {
     let defaults = UserDefaults.standard
     previousExternalLinkPreference = defaults.object(forKey: "externalLinksInMainWindow")
@@ -439,7 +475,8 @@ private final class LaunchOrderFixture {
       skipLaunchAnimation: { [weak self] in
         self?.skippedAnimations += 1
         try? self?.runDeferredReveal()
-      })
+      },
+      startsBehind: startsBehind)
   }
 
   /// Restores the host with the last of three tabs selected; the launch animation still runs.
@@ -491,6 +528,10 @@ private final class LaunchOrderRecordingWindow: NSWindow {
 
   override func makeKeyAndOrderFront(_ sender: Any?) {
     onEvent?(.makeKeyAndOrderFront(self))
+  }
+
+  override func orderBack(_ sender: Any?) {
+    onEvent?(.orderBack(self))
   }
 }
 

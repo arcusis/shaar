@@ -7,38 +7,78 @@ import AppKit
 /// Keys that arrive after the command panel or Find was asked for and before its field has the
 /// keyboard. The page would get them. They are kept as events and not as text, because input
 /// methods and dead keys need those, and the field gets them in the same order.
+///
+/// A page in a fullscreen window of its own has to leave that first, and the field is asked for only
+/// then. The keys of that time wait too.
 @MainActor
 final class EarlyKeys {
   /// Tests replace this: AppKit gives no key to a window that is not on screen.
   var send: (NSEvent) -> Void = { NSApp.sendEvent($0) }
-  private var field: KeyboardHolder?
+  private enum Wait: Equatable {
+    case fullscreenEnd
+    case field(KeyboardHolder)
+  }
+
+  private var wait: Wait?
+  /// The browser window, for keys that the page's own window gets on its way out.
+  private weak var browserWindow: NSWindow?
   private var keys: [NSEvent] = []
   private var limit: Task<Void, Never>?
 
+  var waitsForFullscreenEnd: Bool { wait == .fullscreenEnd }
+
   func start(for field: KeyboardHolder) {
+    if !waitsForFullscreenEnd { stop() }
+    wait = .field(field)
+    startLimit(seconds: 2)
+  }
+
+  /// WebKit alone may take four seconds to end its fullscreen.
+  func startAtFullscreenEnd(in browserWindow: NSWindow) {
     stop()
-    self.field = field
+    wait = .fullscreenEnd
+    self.browserWindow = browserWindow
+    startLimit(seconds: 5)
+  }
+
+  /// Fullscreen has ended or has not, and the command has run. Without a field nothing waits.
+  func fullscreenEnded() {
+    if waitsForFullscreenEnd { stop() }
+  }
+
+  /// The panel or Find is closed. Opening one closes the other, also at the end of fullscreen.
+  func fieldClosed() {
+    if !waitsForFullscreenEnd { stop() }
+  }
+
+  func stop() {
+    limit?.cancel()
+    limit = nil
+    wait = nil
+    browserWindow = nil
+    keys = []
+  }
+
+  private func startLimit(seconds: Int) {
+    limit?.cancel()
     limit = Task { [weak self] in
-      // Two seconds in which the app answers. A longer pause of the main thread counts once.
-      for _ in 0..<20 {
+      // Time in which the app answers. A longer pause of the main thread counts once.
+      for _ in 0..<(seconds * 10) {
         do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
       }
       self?.stop()
     }
   }
 
-  func stop() {
-    limit?.cancel()
-    limit = nil
-    field = nil
-    keys = []
-  }
-
   /// True if the key waits for the field, so nothing else may get it. `holder` is who may have the
   /// keyboard now: once the panel is closed or covered by a sheet, no key waits any more.
   func keep(_ key: NSEvent, holder: KeyboardHolder) -> Bool {
-    guard let field else { return false }
-    guard holder == field else {
+    switch wait {
+    case nil: return false
+    case .fullscreenEnd where holder != .sheet:
+      if key.type == .keyDown && !isForField(key) { return false }
+    case .field(holder): break
+    default:
       stop()
       return false
     }
@@ -52,28 +92,53 @@ final class EarlyKeys {
   /// are not typed anywhere, but a shortcut of the app still counts: a second Command-T opens the
   /// panel again, and it keeps the keys after it once more.
   func deliver(holder: () -> KeyboardHolder) {
-    guard let field else { return }
-    let waiting = keys
+    guard case .field(let field) = wait else { return }
+    let (waiting, browserWindow) = (keys, browserWindow)
     stop()
     for key in waiting {
-      guard key.window?.isKeyWindow == true else { return }
-      if self.field != nil || holder() == field || isAppShortcut(key) { send(fresh(key)) }
+      guard let window = browserWindow ?? key.window, window.isKeyWindow else { return }
+      if wait != nil || holder() == field || isAppShortcut(key) { send(fresh(key, in: window)) }
     }
   }
 
   /// An event keeps the text that somebody read from it first. For the letter after a dead key that
   /// is the letter without its accent, as long as the field has not got the dead key.
-  private func fresh(_ key: NSEvent) -> NSEvent {
-    guard let copy = key.cgEvent?.copy().flatMap(NSEvent.init(cgEvent:)),
-      copy.window === key.window
+  private func fresh(_ key: NSEvent, in window: NSWindow) -> NSEvent {
+    guard key.window === window else { return moved(key, to: window) }
+    guard let copy = key.cgEvent?.copy().flatMap(NSEvent.init(cgEvent:)), copy.window === window
     else { return key }
     return copy
   }
 
-  private func isAppShortcut(_ key: NSEvent) -> Bool {
-    guard let menu = NSApp.mainMenu else { return false }
-    return ShortcutPageRouting.items(matching: key, in: menu).contains {
-      $0.representedObject is String
+  /// A key that the page's own window got. An accent typed there before a letter is lost.
+  private func moved(_ key: NSEvent, to window: NSWindow) -> NSEvent {
+    NSEvent.keyEvent(
+      with: key.type, location: .zero, modifierFlags: key.modifierFlags, timestamp: key.timestamp,
+      windowNumber: window.windowNumber, context: nil, characters: key.characters ?? "",
+      charactersIgnoringModifiers: key.charactersIgnoringModifiers ?? "",
+      isARepeat: key.isARepeat, keyCode: key.keyCode) ?? key
+  }
+
+  /// While the page is still in fullscreen, Escape and most shortcuts are not for the field.
+  private func isForField(_ key: NSEvent) -> Bool {
+    if key.keyCode == 53 { return false }
+    guard !key.modifierFlags.isDisjoint(with: [.command, .control]) else { return true }
+    return menuItems(for: key).contains { item in
+      let command = (item.representedObject as? String).flatMap(BrowserMenuCommand.init(rawValue:))
+      return item.action == #selector(NSText.paste(_:)) || command?.opensField == true
     }
   }
+
+  private func isAppShortcut(_ key: NSEvent) -> Bool {
+    menuItems(for: key).contains { $0.representedObject is String }
+  }
+
+  private func menuItems(for key: NSEvent) -> [NSMenuItem] {
+    NSApp.mainMenu.map { ShortcutPageRouting.items(matching: key, in: $0) } ?? []
+  }
+}
+
+extension BrowserMenuCommand {
+  /// The command panel or Find, whose field gets what is typed right after the shortcut.
+  var opensField: Bool { self == .newTab || self == .search || self == .find }
 }

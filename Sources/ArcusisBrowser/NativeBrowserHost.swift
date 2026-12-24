@@ -38,7 +38,7 @@ enum BrowserMenuCommand: String, CaseIterable {
     print, savePage, closeWindow, addFavorite
   case openFile
   case reopenClosed, reopenClosedWindow, restorePreviousSession, recentlyClosed, bookmarkPage,
-    bookmarks, history,
+    bookmarks, exportBookmarks, history,
     clearHistory, downloads, pasteAndGo
   case back, forward, find, findNext, findPrevious, sidebar, nextSpace, previousSpace, reload,
     hardReload, stopLoading, developerTools, chromiumDeveloperTools, zoomIn, zoomOut, actualSize
@@ -126,6 +126,8 @@ final class NativeBrowserHost:
   private var fullscreenEnd: FullscreenEndObserver?
   private let floatingPages = FloatingPageWindows()
   private let locationQuestion = LocationQuestion()
+  /// Nil for a hidden host, which must not open a panel.
+  var bookmarkExport: BookmarkExportCommand?
   private let screens: () -> [NSRect]
   private let runOpenFilePanel: (NSOpenPanel) -> NSApplication.ModalResponse
   private let deferReveal: (@escaping () -> Void) -> Void
@@ -217,6 +219,7 @@ final class NativeBrowserHost:
       downloadDirectoryApplier = nil
     }
     self.presentation = presentation
+    bookmarkExport = presentation == .visible ? BookmarkExportCommand() : nil
     self.usesPrimaryWindow = usesPrimaryWindow
     self.keyWindow = keyWindow
     self.screens = screens
@@ -1251,6 +1254,7 @@ final class NativeBrowserHost:
     case .recentlyClosed: store.showRecentlyClosed()
     case .bookmarkPage: Self.bookmarkCurrentPage(in: store)
     case .bookmarks: Self.showBookmarks(in: store)
+    case .exportBookmarks: exportBookmarks(in: context)
     case .history: Self.showAllHistory(in: store)
     case .clearHistory: break  // Routed through the settings controller above.
     case .downloads: store.showDownloads()
@@ -1902,6 +1906,9 @@ final class NativeBrowserHost:
       available: { [weak self] in self?.launcherCommands(inWindow: id) ?? [] },
       run: { [weak self] name in self?.performLauncherCommand(name, inWindow: id) })
     store.onNewProfile = { [weak self] spaceID in self?.presentNewProfile(assigningSpace: spaceID) }
+    store.onExportBookmarks = { [weak self, weak context] in
+      if let context { self?.exportBookmarks(in: context) }
+    }
     engine.onClosed = { [weak self] quitting in self?.closed(id, quitting: quitting) }
     engine.onNativeWindowLost = { [weak self] in self?.recoverLostWindow(id) }
     engine.onQuitPromptPresented = { [weak self, weak window] in
@@ -2296,6 +2303,20 @@ final class NativeBrowserHost:
     }
   }
 
+  /// Exports the bookmarks of the profile in front. The Bookmarks window stays open behind it.
+  private func exportBookmarks(in context: NativeBrowserContext) {
+    guard let bookmarkExport else { return }
+    let store = context.store
+    let profileID = store.session.selectedSpace.profileID
+    let window = context.window.attachedSheet ?? context.window
+    Task {
+      await bookmarkExport.run(
+        profileName: store.profileName, in: window,
+        mayAsk: { !context.engine.isClosed && window.attachedSheet == nil },
+        read: { try await store.library.currentBookmarks(profileID) })
+    }
+  }
+
   private func report(_ error: Error) {
     let message = Self.localizedFailureNotice(for: error)
     lastError = message
@@ -2477,6 +2498,7 @@ final class NativeBrowserHost:
     let bookmarks = section("Bookmarks")
     add(.bookmarkPage, "Bookmark this page", to: bookmarks)
     add(.bookmarks, "Bookmarks…", to: bookmarks)
+    add(.exportBookmarks, "Export Bookmarks…", to: bookmarks)
     let extensions = section("Extensions")
     add(.extensions, "Manage Extensions…", to: extensions)
     let window = section("Window")

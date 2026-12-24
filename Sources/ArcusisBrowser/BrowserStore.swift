@@ -334,6 +334,8 @@ final class BrowserStore {
   @ObservationIgnored var onSetSpaceProfile: ((UUID, UUID) -> Bool)?
   /// Opens New Profile onboarding for a Space; nil when no host can present it.
   @ObservationIgnored var onNewProfile: ((UUID) -> Void)?
+  /// Asks where to save the bookmarks of the current profile; nil when no host can ask.
+  @ObservationIgnored var onExportBookmarks: (() -> Void)?
   @ObservationIgnored var onSpaceRemovalImpact: ((UUID) -> SpaceRemovalImpact)?
   @ObservationIgnored var presentedConsentID: String?
   @ObservationIgnored var consentShownAt: ContinuousClock.Instant?

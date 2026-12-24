@@ -2614,6 +2614,22 @@
         }
       }
     },
+    "Export Bookmarks…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Bookmarks…"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ייצוא סימניות…"
+          }
+        }
+      }
+    },
     "Bookmarks…": {
       "localizations": {
         "he": {

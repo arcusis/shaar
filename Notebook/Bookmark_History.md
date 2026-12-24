@@ -4,4 +4,14 @@ Bookmarks and History use native panels backed by Chromium's profile databases. 
 
 Library checks create, edit, move, and delete real Chromium bookmarks, visit and close authored pages, and verify bookmark/history persistence without revisiting those closed pages after restart. The MV3 fixture reads native entries, writes bookmarks, and triggers native library refresh through engine events. Checks cover profile isolation, explicit profile sharing, unknown-profile rejection, foreign bookmark IDs, permanent-root/cycle protection, bounded history queries, URL-specific deletion, and preservation of live tabs/accounts. Unit checks cover malformed responses, stale reads and actions, coalesced events, history loading, and late acknowledgements. Native bookmark light/dark, history, editor, and compact launcher layouts are captured offscreen. Actual native shortcut/menu/dialog input, large-library performance, and private-session behavior remain separate acceptance checks.
 
+## Export and import of the bookmarks file
+
+**Export Bookmarks…** in the Bookmarks menu and **Export…** in the Bookmarks window save the bookmarks of the current profile as the HTML file that browsers exchange. `BookmarkExportCommand` asks the engine for the bookmarks first, so a failure or an empty profile is told before the user chooses a place. `BookmarkFile` writes the text. The bookmarks bar is a folder with the usual mark, and the contents of "Other bookmarks" lie at the top level. Only HTTP(S) addresses are written; the others are counted in a message. The file is written beside its place and then moved there, so a failed save leaves the old file whole. Private windows do not offer the command.
+
+`BrowserImport` reads the same file. A folder is an entry of its own, so empty folders arrive and two folders with the same name stay two. Dates of bookmarks and folders come along (`ADD_DATE`, in seconds). The bookmarks bar arrives as a folder inside "Other bookmarks". A name of more than 4,096 bytes is shortened, because the engine refuses it and would stop the import there.
+
+The engine does not list the bookmarks of a profile above 10,000 entries or 1 MiB of answer. Such a profile cannot be shown or exported.
+
+Unit tests cover the round trip with nested, empty and equally named folders, Hebrew, emoji, quotes, HTML signs, long names, dates and 20,000 bookmarks, and each message of the command. They apply the additions to a model of the engine and answer the save panel themselves. The real panel and the round trip through a running engine are not tested automatically.
+
 Related: [[Profile_Space_Isolation]].

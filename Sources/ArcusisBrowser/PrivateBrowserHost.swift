@@ -408,7 +408,7 @@ final class PrivateBrowserHost {
 
   static func supportsPrivateCommand(_ command: BrowserMenuCommand) -> Bool {
     switch command {
-    case .bookmarkPage, .bookmarks, .history, .downloads, .extensions,
+    case .bookmarkPage, .bookmarks, .exportBookmarks, .history, .downloads, .extensions,
       .newMiniWindow, .checkForUpdates, .newSpace, .editSpace:
       false
     default: true

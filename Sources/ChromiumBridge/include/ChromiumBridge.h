@@ -117,6 +117,9 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsitePermissionDecisionPayl
     NSString *_Nullable videoDeviceID, BOOL deviceChoiceSupported,
     BOOL decisionSupported);
 
+/// Whether the engine ends this website question together with the document that asks.
+FOUNDATION_EXPORT BOOL ARCWebsiteQuestionIsBoundToDocument(NSString *kind, uint32_t abiMinor);
+
 /// Validates an engine `unhandled_file_drop` tab event payload for ABI minor 29+,
 /// returning up to 64 non-empty URL strings, or nil when gated out or invalid.
 FOUNDATION_EXPORT NSArray<NSString *> * _Nullable ARCUnhandledFileDropURLsFromPayload(

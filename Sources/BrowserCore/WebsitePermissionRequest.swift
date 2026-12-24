@@ -36,9 +36,9 @@ public struct WebsitePermissionRequest: Identifiable, Equatable, Sendable {
   public let kinds: [WebsitePermissionKind]
   /// Chromium frame token for prompts that name a frame. Camera and microphone may omit it.
   public let frameID: String?
-  /// The engine ends this question together with the document that asks (from ABI minor 32).
-  /// A new address in the same document then changes nothing, and the question waits while
-  /// another tab is in front.
+  /// The engine ends this question together with the document that asks (camera and microphone from
+  /// ABI minor 32, the others from 33). A new address in the same document then changes nothing, and
+  /// the question waits while another tab is in front.
   public let isBoundToDocument: Bool
 
   /// The top-level page's canonical `scheme://host[:port]` origin, or nil if not http(s).

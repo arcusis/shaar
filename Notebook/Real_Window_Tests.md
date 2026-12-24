@@ -22,7 +22,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `temporary_pages`: one scenario, because it waits until other tabs go to sleep
 - `setup`: `setup_clicks`, `install_notice`, `start_inherited`, `ai_agents`
 - `calls`: `call_with_sharing`
-- `private_commands`: `private_settings`, `private_output`
+- `private_commands`: `private_settings`, `private_output`, `private_sidebar`, `private_site_data`
 - `engine`: `page_menu`, `bluetooth_question`, `passkey_window`, `new_window_links`, `local_program`
 - `page_requests`: `tab_comes_forward`, `certificate_choice` (the second one makes a certificate and a keychain for the run and deletes the keychain afterwards)
 - `muted_tabs`: one scenario, because it waits until a tab goes to sleep
@@ -134,6 +134,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `install_notice` | #4085 | The open sheet and an ended request say nothing. |
 | `private_settings` | #4084 | Settings cannot be opened. |
 | `private_output` | #4098 | Print and Save Page As are off. |
+| `private_site_data` | #4321 | It needs engine 73. Older apps block what websites save in a private window. The scenario saves one word in an ordinary window and another in a private one, in five ways: cookie, local storage, IndexedDB, cache and service worker. It then searches every file of the data folder for both, after the last private window closed and after the app was ended by force. The ordinary word has to be found, or the search would prove nothing. |
 | `page_menu` | #4076 | The menu of a page lists View Page Source, and View Frame Source inside a frame. |
 | `bluetooth_question` | #3983 | macOS asks for Bluetooth while a page loads. |
 | `passkey_window` | #296 | 0.3.4 has not been measured. In the app of `production`, a page that asks for a passkey opens a window that names the site, and Cancel or Escape closes it and tells the page no (run 51221090329). No passkey is made or used. The hosted Mac has no Bluetooth, so the QR code for a phone is not tested, and `not_tested.json` names that check. |

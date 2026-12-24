@@ -203,8 +203,14 @@ def make_global(steps: Steps) -> None:
 
 
 def pinned_icon(browser: Browser, timeout: float = 10) -> dict | None:
-    """The icon of the extension in the toolbar. The list has to be closed, it shows the same name."""
-    return find(browser, NAME, "AXButton", prefix=True, timeout=timeout)
+    """The icon of the extension in the toolbar. Tabs in the sidebar can have the same name."""
+    def beside_the_extensions_button() -> dict | None:
+        found = nodes(browser)
+        button = next((node for node in found if text_of(node).startswith("Extensions for ")), None)
+        return button and next(
+            (node for node in found if node.get("role") == "AXButton" and text_of(node).startswith(NAME)
+             and abs(center(node["frame"])[1] - center(button["frame"])[1]) < 10), None)
+    return wait_until(beside_the_extensions_button, timeout, interval=0.3)
 
 
 def pin(steps: Steps) -> None:

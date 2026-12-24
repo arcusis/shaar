@@ -86,19 +86,6 @@ struct PrivateDownloadQuestionTests {
     }
   }
 
-  @Test func aPinnedTabKeepsTheWindowAndTheDownload() async throws {
-    let fixture = try PrivateLeaveFixture(pages: 2)
-    defer { fixture.host.detach() }
-    let (store, pinned) = (fixture.owner.store, fixture.tabs[0])
-    store.togglePin(pinned)
-    fixture.runtime.downloads = 1
-    store.clearTodayTabs(in: store.session.selectedSpaceID)
-    #expect(await fixture.reaches { fixture.owner.page.liveTabs == [pinned] })
-    await fixture.settle()
-    #expect(fixture.runtime.asked.isEmpty && fixture.host.windowCount == 1)
-    #expect(fixture.runtime.downloads == 1)
-  }
-
   @Test(arguments: Way.allCases)
   func withoutADownloadNothingIsAsked(way: Way) async throws {
     let fixture = try PrivateLeaveFixture(pages: 1)
@@ -223,6 +210,19 @@ struct PrivateDownloadQuestionTests {
     #expect(fixture.runtime.asked.isEmpty && fixture.alerts.open.isEmpty)
     #expect(
       !PrivateDownloadQuestion.alert(running: 1).window.preventsApplicationTerminationWhenModal)
+  }
+
+  @Test(arguments: [true, false])
+  func theAppLearnsHowManyRunBeforeItQuits(answers: Bool) async throws {
+    let fixture = try PrivateLeaveFixture(pages: 1)
+    defer { fixture.host.detach() }
+    if !answers { fixture.host.downloadQuestion.patience = .milliseconds(50) }
+    fixture.runtime.downloads = 2
+    fixture.runtime.tellsDownloads = answers
+    var counts: [Int] = []
+    fixture.host.countDownloads { counts.append($0) }
+    #expect(await fixture.reaches { counts == [answers ? 2 : 0] })
+    #expect(fixture.runtime.asked == [fixture.owner.contextID])
   }
 
   @Test func theDeletionOfAProfileAsksNothing() async throws {

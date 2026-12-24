@@ -24,7 +24,7 @@ import XCTest
     XCTAssertNotNil(page.view.element("settings.extensions.allProfiles"))
     let second = try XCTUnwrap(page.placeSwitch("Example 1", in: "Profile 2"))
     XCTAssertTrue(second.isOn)
-    page.view.press(second)
+    page.view.press(second) { page.engine.enabled("Example 1") == [true, false, true] }
 
     XCTAssertEqual(page.engine.enabled("Example 1"), [true, false, true])
     let isOff = await page.settles {
@@ -38,13 +38,17 @@ import XCTest
     let page = try await Page(profiles: 3, extensions: 1, shared: 1, size: Self.usual)
     defer { page.close() }
 
-    page.view.press(try XCTUnwrap(page.view.element("settings.extensions.allProfiles")))
+    page.view.press(try XCTUnwrap(page.view.element("settings.extensions.allProfiles"))) {
+      page.engine.enabled("Example 1") == [false, false, false]
+    }
     XCTAssertEqual(page.engine.enabled("Example 1"), [false, false, false])
     let isOff = await page.settles {
       page.view.element("settings.extensions.allProfiles").map { !$0.isOn } ?? false
     }
     XCTAssertTrue(isOff)
-    page.view.press(try XCTUnwrap(page.view.element("settings.extensions.allProfiles")))
+    page.view.press(try XCTUnwrap(page.view.element("settings.extensions.allProfiles"))) {
+      page.engine.enabled("Example 1") == [true, true, true]
+    }
     XCTAssertEqual(page.engine.enabled("Example 1"), [true, true, true])
   }
 

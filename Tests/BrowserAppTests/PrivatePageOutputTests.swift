@@ -37,6 +37,18 @@ struct PrivatePageOutputTests {
     #expect(!PrivateBrowserHost.windowCanPerform(.savePage, store: fixture.store))
   }
 
+  @Test func theAddressFieldIsEmptyOnTheStartPageAndHasTheAddressOfAPage() throws {
+    let fixture = try PageOutputFixture()
+    fixture.store.showAddressEditor()
+    #expect(fixture.store.commandQuery.isEmpty)
+    #expect(fixture.store.commandEditsCurrentURL)
+
+    fixture.store.dismissCommand()
+    fixture.store.perform(.open(page))
+    fixture.store.showAddressEditor()
+    #expect(fixture.store.commandQuery == page.absoluteString)
+  }
+
   @Test func bothUseTheTabWindowAndContextOfThePrivateWindow() throws {
     let fixture = try PageOutputFixture()
     fixture.store.perform(.open(page))

@@ -1,36 +1,27 @@
 <div align="center">
 
-<img src=".github/assets/shaar-icon.png" alt="Shaar app icon" width="140">
+<img src=".github/assets/shaar-icon.png" alt="Shaar app icon" width="96">
 
 # Shaar
 
-**A native macOS browser built on Chromium, with Spaces, profiles and a keyboard-first launcher.**
+Shaar is a free, open-source browser for the Mac with a native interface, built on Chromium.<br>
+Your tabs are in a sidebar, sorted into Spaces, and each profile has its own sign-ins, history and extensions.
 
-<sub>Shaar (Hebrew שער) means “gateway”.</sub>
+[**Download Shaar for Mac**](https://github.com/arcusis/shaar/releases/latest) &nbsp;·&nbsp; macOS 26 or later &nbsp;·&nbsp; Apple silicon
 
-<br>
+<img src="website/screens/spaces.webp" alt="A Shaar window: the sidebar with a Space and its pinned tab, and a web page beside it" width="860">
 
-[![Source checks](https://github.com/arcusis/shaar/actions/workflows/source-checks.yml/badge.svg?branch=production)](https://github.com/arcusis/shaar/actions/workflows/source-checks.yml)
-[![Latest release](https://img.shields.io/github/v/release/arcusis/shaar?label=release&color=45BC52)](https://github.com/arcusis/shaar/releases/latest)
-[![Status: beta](https://img.shields.io/badge/status-beta-C8F736)](#status)
-[![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-026748)](LICENSE)
-<br>
-[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-000000?logo=apple&logoColor=white)](#requirements)
-[![Apple silicon](https://img.shields.io/badge/Apple%20silicon-arm64-000000?logo=apple&logoColor=white)](#requirements)
-[![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)](https://www.swift.org)
-[![Chromium 157](https://img.shields.io/badge/Chromium-157-4285F4?logo=googlechrome&logoColor=white)](ThirdParty/ChromiumEngine)
-[![Open issues](https://img.shields.io/github/issues/arcusis/shaar?color=71E122)](https://github.com/arcusis/shaar/issues)
-
-[**Download**](https://github.com/arcusis/shaar/releases/latest) ·
-[**Handbook**](https://shaar.arcusis.com/handbook/) ·
+[Website](https://shaar.arcusis.com) ·
+[Handbook](https://shaar.arcusis.com/handbook/) ·
 [Features](#features) ·
+[Install](#install) ·
 [Build from source](#build-from-source) ·
-[Architecture](#architecture) ·
+[Roadmap](#roadmap) ·
 [Contributing](#contributing)
 
-<br>
-
-<img src=".github/assets/command-t.png" alt="Shaar with Nativ open over a Space" width="860">
+[![Latest release](https://img.shields.io/github/v/release/arcusis/shaar?label=release&color=45BC52)](https://github.com/arcusis/shaar/releases/latest)
+[![Source checks](https://github.com/arcusis/shaar/actions/workflows/source-checks.yml/badge.svg?branch=production)](https://github.com/arcusis/shaar/actions/workflows/source-checks.yml)
+[![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-026748)](LICENSE)
 
 </div>
 
@@ -38,6 +29,8 @@
 
 > [!NOTE]
 > Shaar is in **early public beta**. It is usable day to day, but expect rough edges and missing features. Please report problems and ideas in [GitHub Issues](https://github.com/arcusis/shaar/issues).
+
+The name Shaar (Hebrew שער) means “gateway”.
 
 ## Features
 
@@ -69,7 +62,7 @@ Search open tabs, favorites, history, bookmarks and browser actions. Four round 
 
 ### Extensions
 
-Install extensions from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand **side drawer** that stays open when you switch apps. Each profile keeps its own extensions and storage. **Settings → Extensions** lists every extension once, with a switch for each profile. **Use in All Profiles** makes a Chrome Web Store extension one that every regular profile shares: it is installed everywhere, keeps one toolbar pin order, and shares its storage, so signing in to an extension such as a password manager or a VPN once applies in every profile. Private windows keep their own storage. Shaar disables Chromium's built-in password prompts. The Bitwarden extension can show its own passkey prompt. Shaar 0.3.4 does not support native passkeys from iCloud Keychain.
+Install extensions from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand **side drawer** that stays open when you switch apps. Each profile keeps its own extensions and storage. **Settings → Extensions** lists every extension once, with a switch for each profile. **Use in All Profiles** makes a Chrome Web Store extension one that every regular profile shares: it is installed everywhere, keeps one toolbar pin order, and shares its storage, so signing in to an extension such as a password manager or a VPN once applies in every profile. Private windows keep their own storage. Shaar disables Chromium's built-in password prompts. The Bitwarden extension can show its own passkey prompt. Shaar cannot use passkeys from iCloud Keychain yet.
 
 <p align="center">
   <img src=".github/assets/profile-extensions.png" alt="Extensions section in profile settings" width="420">
@@ -79,9 +72,14 @@ Install extensions from the Chrome Web Store through Shaar's native consent shee
 
 Links opened from CLI tools, MCP servers, or other Mac apps open in a lightweight **Mini window** routed automatically to the matching Space and profile using OAuth hints (`login_hint`, `hd`, `domain_hint`), unique site ownership, and remembered profile switches.
 
+### AI agents
+
+Programs such as Claude Code and Codex can use Shaar when you turn on **Let AI agents use Shaar** in **Settings → AI Agents**. An agent reads pages, clicks, types, and opens and closes tabs, with everything you are signed in to. Shaar does not ask at each step; you set the rules in the agent. A tab in use has a sign in the sidebar, and **Stop AI in this tab** in its menu ends the work there. Agents never see private windows. Other programs connect through MCP or the `shaar` command.
+
 ### And more
 
-- **Media, meetings & smart PiP:** Native edge-to-edge HTML5 fullscreen video, smart multi-screen automatic Picture-in-Picture (for playing videos and active Google Meet / Microsoft Teams calls), and sticky one-click mic/camera permissions. Shaar 0.3.4 does not include Google Widevine, so some protected audio or video may not play.
+- **Media, meetings & smart PiP:** Native edge-to-edge HTML5 fullscreen video, smart multi-screen automatic Picture-in-Picture (for playing videos and active Google Meet / Microsoft Teams calls), and sticky one-click mic/camera permissions.
+- **Protected video:** Some streaming websites open in the web engine of macOS, in the same tab. Extensions do not work there. Shaar does not include Google Widevine, so some protected audio and video may not play.
 - **Hebrew & right-to-left:** Full Hebrew UI and RTL layout support, with ASCII-aware letter shortcuts so `⌘C`/`⌘V`/`⌘T`/`⌘L`/`⌘W` work on any keyboard layout.
 - **Search engines per profile:** Google, DuckDuckGo, Brave Search, Kagi, Startpage, Ecosia, Bing or Perplexity.
 - **Library & sleeping tabs:** Downloads, media, and Spaces in a Library drawer, Split View, inactive tab sleeping, recently closed tabs, and find in page.
@@ -105,7 +103,7 @@ The full release list also contains engine builds, which only the build scripts 
 
 ## Build from source
 
-You need Xcode 26 with Swift 6.2, plus `bash`, `curl`, `jq` and Python 3.13 (see `.python-version`). The bundle, release and test scripts use the repository's `.venv/bin/python`, which `scripts/bootstrap.sh` creates once per checkout:
+You need Xcode 26 or later with Swift 6.2 or later, plus `bash`, `curl`, `jq` and Python 3.13 (see `.python-version`). The bundle, release and test scripts use the repository's `.venv/bin/python`, which `scripts/bootstrap.sh` creates once per checkout:
 
 ```sh
 git clone https://github.com/arcusis/shaar.git
@@ -179,11 +177,11 @@ Every pull request that changes code runs the same checks on GitHub-hosted runne
 
 ## Roadmap
 
-Planned work is grouped into [GitHub milestones](https://github.com/arcusis/shaar/milestones):
+Planned work is grouped into [milestones](https://github.com/arcusis/shaar/milestones). There are no dates: a version comes out when its tests pass.
 
-- [Shaar 0.3.5](https://github.com/arcusis/shaar/milestone/6): a large release with bug fixes and new features, including a built-in command line tool for AI agents ([#3999](https://github.com/arcusis/shaar/issues/3999))
-- [Shaar 0.3.6](https://github.com/arcusis/shaar/milestone/7): the release after it, including passkeys from iCloud Keychain in release builds ([#296](https://github.com/arcusis/shaar/issues/296))
-- [Mac App Store 1.0](https://github.com/arcusis/shaar/milestone/8): the Mac App Store edition
+- [Shaar 0.3.6](https://github.com/arcusis/shaar/milestone/7) is the next version.
+- [Mac App Store 1.0](https://github.com/arcusis/shaar/milestone/8) is the edition for the Mac App Store.
+- [Later](https://github.com/arcusis/shaar/milestone/9) holds work without a version.
 
 ## Contributing
 

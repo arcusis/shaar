@@ -27,6 +27,7 @@ final class BrowserPreferencesStore {
   private(set) var preservesExistingFile = false
 
   private(set) var sidebarInitiallyVisible = true
+  private(set) var historyKeepTime = HistoryKeepTime.oneYear
   private(set) var storageNotice: String?
 
   init(fileURL: URL? = nil) {
@@ -255,6 +256,24 @@ final class BrowserPreferencesStore {
     save()
   }
 
+  /// Nil when the preferences file could not be read. Then nothing may be deleted, because the
+  /// person may have chosen to keep everything.
+  var historyKeepTimeChoice: HistoryKeepTime? { preservesExistingFile ? nil : historyKeepTime }
+
+  /// Fails if the choice is not on disk. Otherwise the next start would delete by the old one.
+  func setHistoryKeepTime(_ time: HistoryKeepTime) throws {
+    guard !preservesExistingFile else { throw CocoaError(.fileWriteNoPermission) }
+    let previous = historyKeepTime
+    historyKeepTime = time
+    save()
+    // Again, so that the backup has it too. See `keepTimeWithoutFile`.
+    save()
+    guard storageNotice == nil else {
+      historyKeepTime = previous
+      throw CocoaError(.fileWriteUnknown)
+    }
+  }
+
   func flushSaves() { save() }
 
   /// Verifies preferences can be persisted before engine deletion becomes irreversible.
@@ -284,8 +303,22 @@ final class BrowserPreferencesStore {
     if storageNotice != nil { throw CocoaError(.fileWriteUnknown) }
   }
 
+  /// A lost file must never lead to a shorter time than the person chose: the backup has the choice,
+  /// and if it cannot be read, everything stays. Without a backup nothing was ever chosen.
+  private static func keepTimeWithoutFile(backup: URL) -> HistoryKeepTime {
+    guard FileManager.default.fileExists(atPath: backup.path) else { return .oneYear }
+    let document = (try? Data(contentsOf: backup)).flatMap {
+      try? JSONDecoder().decode(PreferencesDocument.self, from: $0)
+    }
+    return document?.historyKeepTime ?? .forever
+  }
+
   private func load() {
-    guard let fileURL, FileManager.default.fileExists(atPath: fileURL.path) else { return }
+    guard let fileURL else { return }
+    guard FileManager.default.fileExists(atPath: fileURL.path) else {
+      historyKeepTime = Self.keepTimeWithoutFile(backup: backupURL(of: fileURL))
+      return
+    }
 
     do {
       let values = try fileURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
@@ -313,6 +346,7 @@ final class BrowserPreferencesStore {
         return
       }
       sidebarInitiallyVisible = document.sidebarInitiallyVisible
+      historyKeepTime = document.historyKeepTime
       profileSearchEngines = document.profileSearchEngines
       profileDownloadDirectories = document.profileDownloadDirectories
       profileDownloadBookmarks = document.profileDownloadBookmarks
@@ -331,6 +365,8 @@ final class BrowserPreferencesStore {
       )
     }
   }
+
+  private func backupURL(of file: URL) -> URL { file.appendingPathExtension("backup") }
 
   private func preserveWithNotice(_ notice: String) {
     preservesExistingFile = true
@@ -353,7 +389,7 @@ final class BrowserPreferencesStore {
         mediaDeviceChoices: mediaDeviceChoices,
         profileHttpsOnlyMode: profileHttpsOnlyMode,
         developerSimulations: developerSimulations,
-        miniLinkRoutes: miniLinkRoutes, webKit: webKit)
+        miniLinkRoutes: miniLinkRoutes, webKit: webKit, historyKeepTime: historyKeepTime)
       let encoder = JSONEncoder()
       encoder.outputFormatting = [.sortedKeys]
       let data = try encoder.encode(document)
@@ -363,7 +399,7 @@ final class BrowserPreferencesStore {
         return
       }
       try DurableFileWriter.replace(
-        fileURL, with: data, backup: fileURL.appendingPathExtension("backup"))
+        fileURL, with: data, backup: backupURL(of: fileURL))
       storageNotice = nil
     } catch {
       storageNotice = SettingsL10n.string(
@@ -388,6 +424,7 @@ private struct PreferencesDocument: Codable {
   let developerSimulations: [UUID: [String: DeveloperSimulation]]
   let miniLinkRoutes: [String: UUID]
   let webKit: WebKitPreferences
+  let historyKeepTime: HistoryKeepTime
 
   private enum CodingKeys: String, CodingKey {
     case version
@@ -404,6 +441,7 @@ private struct PreferencesDocument: Codable {
     case developerSimulations
     case miniLinkRoutes
     case webKit
+    case historyKeepTime
   }
 
   init(
@@ -419,7 +457,8 @@ private struct PreferencesDocument: Codable {
     profileHttpsOnlyMode: [UUID: Bool] = [:],
     developerSimulations: [UUID: [String: DeveloperSimulation]] = [:],
     miniLinkRoutes: [String: UUID] = [:],
-    webKit: WebKitPreferences = WebKitPreferences()
+    webKit: WebKitPreferences = WebKitPreferences(),
+    historyKeepTime: HistoryKeepTime = .oneYear
   ) {
     self.version = version
     self.sidebarInitiallyVisible = sidebarInitiallyVisible
@@ -435,6 +474,7 @@ private struct PreferencesDocument: Codable {
     self.developerSimulations = developerSimulations
     self.miniLinkRoutes = miniLinkRoutes
     self.webKit = webKit
+    self.historyKeepTime = historyKeepTime
   }
 
   init(from decoder: Decoder) throws {
@@ -456,6 +496,8 @@ private struct PreferencesDocument: Codable {
       try values.decodeIfPresent([String: UUID].self, forKey: .miniLinkRoutes) ?? [:]
     webKit =
       try values.decodeIfPresent(WebKitPreferences.self, forKey: .webKit) ?? WebKitPreferences()
+    historyKeepTime =
+      try values.decodeIfPresent(HistoryKeepTime.self, forKey: .historyKeepTime) ?? .oneYear
     autoPictureInPictureOffSites =
       try values.decodeIfPresent([UUID: [String]].self, forKey: .autoPictureInPictureOffSites)
       ?? [:]

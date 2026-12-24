@@ -292,6 +292,11 @@ FOUNDATION_EXPORT BOOL ARCPrivateProtectionsAreActive(NSDictionary *status, BOOL
 @property(nonatomic, readonly) BOOL answersDataClearing;
 /// Deletes every visit of the profile, also the ones that the history does not list. Needs `clearsWholeHistory`.
 - (void)clearHistoryForProfileID:(NSString *)profileID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Whether the loaded engine keeps history as long as the app says. An engine before 73 always deletes it after 90 days.
+@property(nonatomic, readonly) BOOL keepsHistoryForChosenTime;
+/// Deletes what is older in every open profile, and tells each profile that opens later.
+/// Without a call nothing is deleted by age. Needs `keepsHistoryForChosenTime`.
+- (void)keepHistoryForDays:(NSInteger)days completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 - (void)importHistoryRows:(NSArray<NSDictionary<NSString *, id> *> *)rows source:(NSString *)source
   profileID:(NSString *)profileID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 @property(copy, nullable) void (^onTabChanged)(NSString *tabID, NSString *url, NSString *title,

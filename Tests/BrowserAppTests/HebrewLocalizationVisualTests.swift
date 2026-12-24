@@ -168,6 +168,7 @@ final class HebrewLocalizationVisualTests: XCTestCase {
           searchEngines: [BrowserSettingsChoice(id: "google", title: "Google")],
           selectedProfileID: .constant(id), sidebarInitiallyVisible: .constant(true),
           selectedSearchEngine: .constant("google"),
+          setHistoryKeepTime: { _ in },
           httpsOnlyModeEnabled: { _ in true },
           onSetHttpsOnlyMode: { _, _ in true },
           initialSection: section

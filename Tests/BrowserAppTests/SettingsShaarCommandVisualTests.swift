@@ -71,7 +71,8 @@
       func openPage(isOn: Bool) throws -> UnseenPage {
         try open(
           SettingsAIAgentsPane(
-            isOn: .constant(isOn), isListening: false, programs: programs, command: command),
+            isOn: .constant(isOn), showsPointer: .constant(true), isListening: false,
+            programs: programs, command: command),
           height: 780)
       }
       let off = try openPage(isOn: false)
@@ -120,7 +121,8 @@
         app: root.appending(path: "Shaar.app"), folders: [personal], isInPassingPlace: true)
       let page = try open(
         SettingsAIAgentsPane(
-          isOn: .constant(true), isListening: true, programs: programs,
+          isOn: .constant(true), showsPointer: .constant(true), isListening: true,
+          programs: programs,
           command: SettingsShaarCommandModel(installer: moving) { _ in }), height: 780)
       defer { page.close() }
       XCTAssertNil(page.button(SettingsAIProgramsSection.connect))

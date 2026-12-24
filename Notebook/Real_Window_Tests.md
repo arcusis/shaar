@@ -159,7 +159,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `webkit_public_sites` | #4096 | Settings has no "Your sites" section, so every case stops there. |
 | `webkit_public_music` | #4096 | Settings has no "Your sites" section, so the case stops there. With the web engine of macOS, on a real Mac with macOS 27.3: a public set of free tracks played without an account and went on through four changes of track during 150 seconds in a background tab. The tracks are not protected. |
 | `webkit_engine_change`, `webkit_failed_pages`, `webkit_pages` | #4238, #4122 | Settings has no "Your sites" section. One check says so, and the cases that need it do not run. Clear Cache and Clear Site Data report a failure while no page is open, and the engine did not answer later either, in 210 seconds. |
-| `agent_pages` | #4245 | The app has no tool `shaar`, so only the first check runs, and it fails. |
+| `agent_pages` | #4245, #4266 | The app has no tool `shaar`, so only the first check runs, and it fails. The case with the pointer looks at the colour on the screen and in the picture that the agent takes. |
 | `agent_tabs` | #4245 | The app has no tool `shaar`, so only the first check runs, and it fails. A page that an agent uses reports that it is visible although it is behind, so the scenario looks at the colour on the screen. |
 | `agent_page_tools` | #4245 | The app has no tool `shaar`, so only the first check runs, and it fails. In a build with AI control a page that runs `debugger` may stop while an agent reads its console, but has to go on by itself within 15 seconds ([[Agent_Page_Record]]). |
 

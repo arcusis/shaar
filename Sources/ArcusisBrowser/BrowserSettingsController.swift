@@ -487,6 +487,8 @@ struct BrowserSettingsRoot: View {
       SettingsAIAgentsPane(
         isOn: Binding(
           get: { state.agentControl.isOn }, set: { state.agentControl.isOn = $0 }),
+        showsPointer: Binding(
+          get: { AgentPointers.shared.isOn }, set: { AgentPointers.shared.isOn = $0 }),
         isListening: state.agentControl.isListening, programs: state.aiPrograms,
         command: state.shaarCommand)
     }

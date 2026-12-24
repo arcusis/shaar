@@ -398,6 +398,28 @@
     }
 
     /// What was done is done, also if the page does not answer any more.
+    @Test func thePointerIsWhereTheMouseWorks() async throws {
+      let shown = AgentPointers(defaults: UserDefaults(suiteName: "AgentPages-\(UUID())")!)
+      let tab = UUID()
+      let pages = AgentPages(engine: engine, texts: AgentLongTexts()) { request, _ in
+        AgentPointer(pointers: shown, tab: tab, agent: request.agent ?? "")
+      }
+      func ask(_ method: AgentMethod, _ params: [String: JSONValue] = [:]) async throws {
+        _ = try await pages.answer(
+          AgentRequest(method, params, agent: "Helper"), in: FakeAgentTabs.target)
+      }
+      try await ask(.snapshot)
+      #expect(shown.pointers.isEmpty)
+      let calls = engine.calls.count
+      try await ask(.click, ["point": "30,40", "count": 2])
+      let pointer = AgentPointers.Pointer(
+        id: "Helper", shade: 0, point: CGPoint(x: 30, y: 40), clicks: 2)
+      #expect(shown.pointers[tab] == [pointer])
+      let withPointer = engine.calls.count - calls
+      _ = try await self.ask(.click, ["point": "30,40", "count": 2])
+      #expect(engine.calls.count - calls == 2 * withPointer, "The pointer asks the page nothing")
+    }
+
     @Test func saysWhichFieldAStepOpened() async throws {
       _ = try await ask(.snapshot)
       engine.onCall = { [engine] in

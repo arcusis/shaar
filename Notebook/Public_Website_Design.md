@@ -12,7 +12,7 @@ An original vector landscape opens the home page: layered green hills, a winding
 
 ## Handbook
 
-`/handbook/` (`website/src/handbook.ts`, #3767) is a task-oriented guide with a table of contents, real WebP screenshots under `website/screens`, and a keyboard shortcut table. Its sections cover Spaces and profiles, keyboard shortcuts and the command launcher, extensions and passkeys, Mini windows for CLI and OAuth links, media, meetings, fullscreen and Picture in Picture, and privacy, site controls and developer tools. The navigation and footer link to it. It describes only behavior in the released browser; update it with the release, not ahead of it.
+`/handbook/` (`website/src/handbook.ts`, #3767) is a task-oriented guide with a table of contents, real WebP screenshots under `website/screens`, and a keyboard shortcut table. Its sections cover Spaces and profiles, keyboard shortcuts and the command launcher, extensions and passkeys, Mini windows for CLI and OAuth links, media, meetings, fullscreen and Picture in Picture, privacy, site controls and developer tools, and AI agents. The navigation and footer link to it. It describes only behavior in the released browser; update it with the release, not ahead of it.
 
 ## Release snapshot and limits
 
@@ -34,7 +34,12 @@ Tables on the legal pages keep words whole on phones and tablets and scroll side
 
 ## Visual system
 
-Self-hosted Cabinet Grotesk and Switzer (Fontshare) provide headings and body text, and Geist Mono (Fontsource) the monospace. Fontshare's license allows self-hosting but not redistribution, so those two files are downloaded at build time into the git-ignored `website/.font-cache/`, verified against SHA-256 pins in `website/scripts/fonts.ts`, and a missing or changed font fails the build (#3853). Update the pins when Fontshare ships a new version. Fluid sizes preserve readable line lengths. The palette uses `Branding/DESIGN.md`: forest `#026748`, deep teal `#013C3C`, dark tile `#071A12`, mint `#83F0B4` and lime `#C8F736`, with warm paper and tinted dark surfaces. The master logo remains unchanged. Light/dark follows the system with an explicit override.
+The site follows the Arcusis 2027 brand. Arcusis Sans, upright and italic, sets headings and text, and Geist Mono sets code. Both Arcusis Sans files are in `website/fonts/` with their license. `website/scripts/fonts.ts` checks their SHA-256 sums, so a missing or changed font fails the build. Update the sums together with the files.
+
+- The palette is the first block of variables in `website/src/styles.css`. Dark surfaces are Forest `#184742` with Paper text. Links are Olive with an underline, and Paper on Forest. Links over the landscape keep the color of the text, because Olive falls below 4.5:1 there at dusk. Lines are Mist. Arcusis Green appears only in the logo.
+- English headings have weight 570. Text has weight 400 and a line height of 1.6. Text and its background have a contrast of at least 4.5:1.
+- The header shows the symbol of Shaar from `Branding/shaar-logo.svg`, because each product keeps its own symbol and name. The footer shows the Arcusis logo, unchanged and in Arcusis Green.
+- The sky and the landscape have their own colors in `website/src/sky.ts` and `website/src/scene.ts`. The sample window shows the colors of the app. Neither uses the palette.
 
 ## Motion and accessibility
 

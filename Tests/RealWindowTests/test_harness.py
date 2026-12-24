@@ -475,6 +475,31 @@ class FirstRunTests(unittest.TestCase):
             self.skip(3)
 
 
+class UpdateCheckTests(unittest.TestCase):
+    def test_only_the_scenarios_about_updates_look_for_one(self):
+        self.assertLessEqual(set(runner.LOOK_FOR_UPDATES), set(runner.available_scenarios()))
+        for scenario, expected in (("update", True), ("upgrade_retention", False), ("downloads", False)):
+            app, seen = mock.MagicMock(setup_clicks=[]), []
+            app.desktop = mock.MagicMock(unsafe=True)
+            app.running.return_value = 0
+            app.reset_profile.side_effect = lambda: seen.append(app.looks_for_updates)
+            with self.subTest(scenario=scenario), patch.object(runner.importlib, "import_module"):
+                runner.run_scenario(scenario, app, mock.MagicMock())
+                self.assertEqual(seen, [expected])
+
+    def test_every_other_new_profile_gets_the_setting(self):
+        app = browser.Browser.__new__(browser.Browser)
+        app.info, app.hidden_settings = {"CFBundleIdentifier": "org.example.app"}, ()
+        delete = ["defaults", "delete", "org.example.app"]
+        switch_off = ["defaults", "write", "org.example.app", "SUEnableAutomaticChecks", "-bool", "NO"]
+        for app.looks_for_updates, expected in ((False, [delete, switch_off]), (True, [delete])):
+            with (self.subTest(expected=expected), patch.dict("os.environ", GITHUB_ACTIONS="true"),
+                  patch.object(app, "running", return_value=0),
+                  patch.object(app, "data_directories", return_value=[]), patch("subprocess.run") as command):
+                app.reset_profile()
+                self.assertEqual([call.args[0] for call in command.call_args_list], expected)
+
+
 class BrowserHelperTests(unittest.TestCase):
     def test_element_excludes_menu_bar_and_zero_size_nodes(self):
         tree = {

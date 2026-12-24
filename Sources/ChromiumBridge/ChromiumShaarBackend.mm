@@ -685,7 +685,15 @@ static const uint32_t kShaarDataClearingAnswerABIMinor = 30;
 // From ABI minor 32 the engine ends a question for the camera, the microphone or the screen
 // together with the document that asks, and takes the choice to share a tab's sound.
 static const uint32_t kShaarDocumentQuestionsABIMinor = 32;
+// From ABI minor 33 it does the same with the other website questions.
+static const uint32_t kShaarDocumentPermissionsABIMinor = 33;
 static const NSUInteger kShaarMaxUnhandledFileDropURLs = 64;
+
+BOOL ARCWebsiteQuestionIsBoundToDocument(NSString *kind, uint32_t abiMinor) {
+  return abiMinor >= ([kind isEqualToString:@"websiteMediaRequested"]
+                          ? kShaarDocumentQuestionsABIMinor
+                          : kShaarDocumentPermissionsABIMinor);
+}
 
 NSArray<NSString *> *ARCUnhandledFileDropURLsFromPayload(
     NSDictionary<NSString *, id> *payload, uint32_t abiMinor, BOOL isPrivateSession) {
@@ -1223,9 +1231,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     request[@"profileID"] = profileID;
     request[@"tabID"] = tabID;
     request[@"windowID"] = windowID;
-    // The other website questions still belong to an address.
     request[@"boundToDocument"] = @(
-        self.questionsAreBoundToDocuments && [kind isEqualToString:@"websiteMediaRequested"]);
+        ARCWebsiteQuestionIsBoundToDocument(kind, _symbols.abi_minor ? _symbols.abi_minor() : 0));
     if (self.onWebsiteMediaRequest) {
       self.onWebsiteMediaRequest(request);
     } else {

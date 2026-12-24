@@ -34,16 +34,19 @@ enum AgentGuide {
     shaar tab open https://example.com            # gives the id of a new tab in the background
     shaar snapshot --tab T --interactive          # what one can act on, each with a ref
     shaar fill --tab T --ref e15 "text"
+    shaar choose --tab T --ref e9 "Large"
+    shaar upload --tab T --ref e7 /full/path/of/a/file
     shaar click --tab T e14
     shaar wait --tab T --text "Saved"
+    shaar console --tab T --contains "ready" --wait 60000
     shaar snapshot --tab T
     ```
 
     1. Look as cheaply as you can: `snapshot --interactive`, then `snapshot` or `text` for the \
     words, then `screenshot`.
-    2. The answer to a step shows the element after it, a new address, tabs that opened, and \
-    whether the page loads. Take a new snapshot only if you need more. Refs such as e14 belong to \
-    one tab and end when another page loads there.
+    2. The answer to a step shows the element after it, the field that got the focus, a new \
+    address, tabs that opened, and whether the page loads. Take a new snapshot only if you need \
+    more. Refs such as e14 belong to one tab and end when another page loads there.
     3. Wait for one thing that shows the step is done, a text, an address or an element. Do not \
     guess a pause.
     4. Say that something is done only after you saw it on the page.
@@ -53,6 +56,7 @@ enum AgentGuide {
     - Every command names its tab. You can work in several tabs at once, and so can other agents.
     - Open a tab of your own unless the user means one that is open. Close only tabs that you \
     opened, unless they ask for it.
+    - `shaar profiles` lists the profiles, and `tab open` takes `--profile Work`.
     - Tabs work in the background. Use `--focus`, `tab select` and `window focus` only if the user \
     wants to see the page.
     - Private windows are not there.
@@ -60,7 +64,7 @@ enum AgentGuide {
     ## When something is in the way
 
     - An alert or a question of the page stops everything in its tab. Answer it with `shaar dialog`.
-    - A long answer ends with an id. `shaar more <id>` gives the next part.
+    - A long answer ends with the command for its next part, `shaar more t1 --from 20000`.
     - Parts of other sites inside a page are not in the snapshot. Take a screenshot and click a \
     point in it: `shaar click --tab T --point 120,300`.
     - A passkey, a fingerprint or a code on the phone is for the user. Ask them, then go on.

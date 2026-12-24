@@ -98,11 +98,15 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   return webURL || [url isEqualToString:@"about:blank"];
 }
 
-/// A page can also open a document that a web page created, at `blob:https://…`.
+/// A page can also open a document that a web page created, at `blob:https://…`, and its menu the
+/// source of a website, at `view-source:https://…`.
 - (BOOL)privateOpenedURLIsAllowed:(NSString *)url {
-  if (![url hasPrefix:@"blob:"]) return [self privateURLIsAllowed:url];
-  NSString *source = [url substringFromIndex:@"blob:".length];
-  return [source hasPrefix:@"http"] && [self privateURLIsAllowed:source];
+  for (NSString *prefix in @[ @"blob:", @"view-source:" ]) {
+    if (![url hasPrefix:prefix]) continue;
+    NSString *website = [url substringFromIndex:prefix.length];
+    return [website hasPrefix:@"http"] && [self privateURLIsAllowed:website];
+  }
+  return [self privateURLIsAllowed:url];
 }
 
 - (BOOL)privateContextEnabled {

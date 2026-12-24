@@ -178,7 +178,11 @@ final class BrowserStore {
 
   func receiveHTMLFullscreen(_ id: UUID, active: Bool) {
     if active {
-      guard session.selectedPage?.tab.id == id else { return }
+      if session.selectedPage?.tab.id != id {
+        // A page can ask on mouse down. The click selects its pane only when the button is up.
+        guard !isHTMLFullscreen, selectedSplit?.tabIDs.contains(id) == true else { return }
+        focusSplitTab(id)
+      }
       htmlFullscreenTabs.insert(id)
     } else {
       guard htmlFullscreenTabs.remove(id) != nil else { return }
@@ -468,7 +472,7 @@ final class BrowserStore {
 
   func dismissCommand() {
     commandIsOpen = false
-    earlyKeys.stop()
+    earlyKeys.fieldClosed()
     pendingSplitPlacement = nil
   }
 
@@ -658,7 +662,7 @@ final class BrowserStore {
   func dismissPageFind() {
     guard let current = pageFind else { return }
     pageFind = nil
-    earlyKeys.stop()
+    earlyKeys.fieldClosed()
     onStopFinding?(current.tabID)
   }
 
@@ -1382,7 +1386,7 @@ final class BrowserStore {
     -> Bool
   {
     guard
-      NavigationInput.isWebURL(tab.url) || NavigationInput.isWebBlobURL(tab.url)
+      NavigationInput.isWebURL(tab.url) || NavigationInput.isTemporaryPageURL(tab.url)
         || tab.url.absoluteString == "about:blank"
     else { return false }
     let previousSpaceID = session.selectedSpaceID

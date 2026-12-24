@@ -4,7 +4,7 @@ When a page requests element fullscreen, as a video player on YouTube or X does,
 
 ## Engine event
 
-Engine 56 (#3767) bridges Chromium's `WebContentsObserver::DidToggleFullscreenModeForTab` in `shaar_windows_tabs_lifecycle.cc`. It emits a tab event of kind `fullscreen` with an `active` flag. `BrowserEngine` forwards it to `BrowserStore.receiveHTMLFullscreen(_:active:)`. Only the selected tab can enter. `syncHTMLFullscreen()` follows selection changes, so switching tabs ends the presented state of the old tab.
+Engine 56 (#3767) bridges Chromium's `WebContentsObserver::DidToggleFullscreenModeForTab` in `shaar_windows_tabs_lifecycle.cc`. It emits a tab event of kind `fullscreen` with an `active` flag. `BrowserEngine` forwards it to `BrowserStore.receiveHTMLFullscreen(_:active:)`. Only the selected tab can enter, or the page in another pane of its Split View while no page fills the screen: its pane is selected then, because the click that opens fullscreen selects it only when the button is up (#4127; the engine allows it from ABI minor 33 on). `syncHTMLFullscreen()` follows selection changes, so switching tabs ends the presented state of the old tab.
 
 ## Presentation
 

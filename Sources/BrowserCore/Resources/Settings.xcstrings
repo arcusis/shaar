@@ -2944,6 +2944,8 @@
     "Use in Some Profiles…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "שימוש בחלק מהפרופילים…"}}}},
     "Use %@ only in some profiles?": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "להשתמש בתוסף %@ רק בחלק מהפרופילים?"}}}},
     "Every profile that has it keeps its own copy and stays signed in. From then on, the profiles no longer share its sign-in and its place in the toolbar, and new profiles do not get it.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "בכל פרופיל שהתוסף מותקן בו יישאר עותק נפרד, והחשבון יישאר מחובר. מכאן והלאה ההתחברות והמקום בסרגל הכלים לא יהיו משותפים לפרופילים, ופרופילים חדשים לא יקבלו את התוסף."}}}},
+    "Its data is deleted.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הנתונים שלו יימחקו."}}}},
+    "Its data in this profile is deleted.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הנתונים שלו בפרופיל הזה יימחקו."}}}},
     "Its data is deleted. You can add it again from the Chrome Web Store.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הנתונים שלו יימחקו. אפשר להוסיף אותו מחדש מחנות האינטרנט של Chrome."}}}},
     "Removing it from one profile keeps it in the others. Removing it from all profiles deletes its data everywhere.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה מפרופיל אחד משאירה את התוסף בשאר הפרופילים. הסרה מכל הפרופילים מוחקת את הנתונים שלו בכל מקום."}}}},
     "Add extensions from the Chrome Web Store.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "אפשר להוסיף תוספים מחנות האינטרנט של Chrome."}}}},

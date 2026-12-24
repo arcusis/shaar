@@ -112,6 +112,12 @@ def parse_uuid(output: str) -> str:
     return match[1] if match else UNKNOWN
 
 
+def binary_uuid(binary: Path) -> str:
+    """`-m`, because otool otherwise takes the brackets in a helper's name for the member of an archive."""
+    code, output, _ = _run(["otool", "-m", "-l", str(binary)])
+    return parse_uuid(output) if code == 0 else UNKNOWN
+
+
 def parse_codesign(output: str) -> str:
     """Parse `codesign -dvv` stderr output for signing authority or adhoc status."""
     for raw in output.splitlines():
@@ -199,7 +205,6 @@ def inspect_bundle(app: Path) -> dict:
     signing = parse_codesign(err_sign or out_sign) if rc_sign == 0 else UNKNOWN
 
     engine = app / "Contents/Frameworks/Chromium Framework.framework/Versions/Current/Chromium Framework"
-    rc_engine, out_engine, _ = _run(["otool", "-l", str(engine)])
 
     helpers = inspect_helper_plists(app)
     host = runner_os()
@@ -210,7 +215,7 @@ def inspect_bundle(app: Path) -> dict:
         "libs": libs,
         "dt_xcode_build": helpers["dt_xcode_build"],
         "dt_sdk_build": helpers["dt_sdk_build"],
-        "engine_uuid": parse_uuid(out_engine) if rc_engine == 0 else UNKNOWN,
+        "engine_uuid": binary_uuid(engine),
         "signing": signing,
         "engine": engine_tag(app / "Contents/Resources/ChromiumEngine/pin.json"),
         "runner_macos": host["runner_macos"],

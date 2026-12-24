@@ -19,6 +19,8 @@ import run as runner
 
 
 HELPER = "Shaar Helper (GPU)"
+OTHER_HELPERS = ("Chromium Helper", "Chromium Helper (GPU)", "Shaar Helper", HELPER)
+OWN, OTHER = "4C4C4490-5555-3144-A11E-4CCAFED62FDC", "9E3EBCEE-D4B7-3CFA-AE67-F9D7A6544E97"
 INFO = {"CFBundleExecutable": "ArcusisBrowser", "CFBundleShortVersionString": "0.3.5"}
 
 
@@ -30,7 +32,11 @@ class CrashReportTests(unittest.TestCase):
         self.reports = self.folder / "DiagnosticReports"
         self.reports.mkdir()
         self.app = self.folder / "Shaar.app"
-        (self.app / f"Contents/Frameworks/E.framework/Versions/1/Helpers/{HELPER}.app").mkdir(parents=True)
+        for program in ("Contents/MacOS/ArcusisBrowser",
+                        f"Contents/Frameworks/E.framework/Versions/1/Helpers/{HELPER}.app/Contents/MacOS/{HELPER}"):
+            (self.app / program).parent.mkdir(parents=True)
+            (self.app / program).touch()
+        self.own_uuid = OWN
         self.evidence = evidence.Evidence(self.folder / "evidence")
         self.now = 1_800_000_000.0
         self.said = "opened https://example.com/a?b=c\nread /tmp/somebody/file\nthe last words"
@@ -40,18 +46,19 @@ class CrashReportTests(unittest.TestCase):
                       mock.patch.object(crash_reports.time, "time", lambda: self.now),
                       mock.patch.object(crash_reports.time, "sleep"),
                       mock.patch.object(crash_reports, "wait_until", lambda ready, *_: ready()),
+                      mock.patch.object(crash_reports, "binary_uuid", lambda _: self.own_uuid),
                       mock.patch("builtins.print")):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def plant(self, program="ArcusisBrowser", version="0.3.5", ago=0.0, body=None):
+    def plant(self, program="ArcusisBrowser", uuid=OWN, ago=0.0, body=None):
         moment = datetime.fromtimestamp(self.now - ago, timezone.utc)
         report = body or json.dumps({"procName": program, "captureTime": moment.strftime("%Y-%m-%d %H:%M:%S.%f %z"),
-                                     "bundleInfo": {"CFBundleShortVersionString": version},
                                      "exception": {"type": "EXC_BREAKPOINT"}, "procPath": "somebody",
                                      "threads": [], "usedImages": []})
         number = len(list(self.reports.iterdir()))
-        (self.reports / f"{program}-2026-12-24-00000{number}.ips").write_text('{"app_name":"x"}\n' + report)
+        (self.reports / f"{program}-2026-12-24-00000{number}.ips").write_text(
+            json.dumps({"app_name": "x", "slice_uuid": uuid and uuid.lower()}) + "\n" + report)
 
     def run_scenarios(self, compared_only=False, **planted):
         """Runs three scenarios of a minute each. `planted`: what happens in one of them, by its name."""
@@ -119,13 +126,31 @@ class CrashReportTests(unittest.TestCase):
         found = self.run_scenarios(tabs=[lambda: self.plant("Finder"), lambda: self.plant("ArcusisBrowserTests")])
         self.assertEqual(found["tabs"], evidence.PASS)
 
-    def test_an_older_version_is_only_noted(self):
-        self.assertEqual(self.run_scenarios(tabs=[lambda: self.plant(version="0.3.4")])["tabs"], evidence.NOT_TESTED)
+    def test_another_version_is_only_noted_whatever_its_helpers_are_called(self):
+        for program in ("ArcusisBrowser", *OTHER_HELPERS):
+            with self.subTest(program=program):
+                self.evidence.checks.clear()
+                found = self.run_scenarios(tabs=[lambda: self.plant(program, uuid=OTHER)])
+                self.assertEqual(found["tabs"], evidence.NOT_TESTED)
         self.evidence.checks.clear()
-        both = [lambda: self.plant(version="0.3.4"), self.plant]
+        both = [lambda: self.plant(uuid=OTHER), self.plant]
         self.assertEqual(self.run_scenarios(tabs=both)["tabs"], evidence.FAIL)
-        self.evidence.checks.clear()
+
+    def test_a_released_build_is_only_compared(self):
         self.assertEqual(self.run_scenarios(compared_only=True, tabs=[self.plant])["tabs"], evidence.NOT_TESTED)
+
+    def test_a_crash_counts_when_nobody_can_tell_the_version(self):
+        self.assertEqual(self.run_scenarios(tabs=[lambda: self.plant(uuid=None)])["tabs"], evidence.FAIL)
+        self.evidence.checks.clear()
+        self.own_uuid = crash_reports.UNKNOWN
+        self.assertEqual(self.run_scenarios(tabs=[lambda: self.plant(uuid=OTHER)])["tabs"], evidence.FAIL)
+
+    def test_the_log_names_the_helpers_of_both_versions(self):
+        self.run_scenarios(tabs=[self.plant])
+        asked = self.commands.call_args_list[0].args[0]
+        predicate = asked[asked.index("--predicate") + 1]
+        for name in ("Chromium Helper", "Shaar Helper"):
+            self.assertIn(f'process BEGINSWITH "{name}"', predicate)
 
     def test_a_look_that_fails_is_no_pass(self):
         with mock.patch.object(crash_reports.CrashWatch, "judge", side_effect=OSError("no folder")), \

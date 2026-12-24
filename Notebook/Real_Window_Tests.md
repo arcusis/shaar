@@ -63,7 +63,7 @@ A full run of both builds has 62 macOS jobs and needs about twelve hours of runn
 
 The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions. A single case called from a Python shell refuses too: files outside a run's own folder, such as those in Downloads, are deleted only through `desktop.remove`, and a unit test finds every other call that deletes.
 
-After its last scenario each job looks at the crash reports of macOS, about the app, its command line tool and all helpers. Every scenario has a check for that, "no program of the app crashes", and a report counts for the scenario that ran at the time of the crash (`crash_reports.py`). Only the reason and the stacks go into the evidence, as `crash-<name>.json`. Beside it, `log-<name>.json` has the last lines of the log of the app, its helpers and the kernel from the two minutes before the crash, without paths and addresses, and the memory of the Mac after the job. In 0.3.4 a crash is noted and does not count. The step that withholds memory dumps deletes raw reports.
+After its last scenario each job looks at the crash reports of macOS, about the app, its command line tool and all helpers. Every scenario has a check for that, "no program of the app crashes", and a report counts for the scenario that ran at the time of the crash (`crash_reports.py`). Only the reason and the stacks go into the evidence, as `crash-<name>.json`. Beside it, `log-<name>.json` has the last lines of the log of the app, its helpers and the kernel from the two minutes before the crash, without paths and addresses, and the memory of the Mac after the job. In a released build a crash is noted and does not count. An update test runs two versions, and until 0.3.4 the helpers had another name. So the job looks for the helpers of both, and the UUID in the report tells whether the crashed program is one of the build under test. If not, the crash is noted too. A report that does not tell counts. The step that withholds memory dumps deletes raw reports.
 
 ## What is real
 
@@ -308,6 +308,33 @@ A run with `release` tests every scenario and both builds, also the scenarios th
 A check of the candidate that was not tested, or that is missing, stops the release unless `Tests/RealWindowTests/not_tested.json` names it with a reason, an issue, a responsible person and a last day (`until`). After that day the entry stops the release, and so does an entry that is no longer needed. Two kinds of checks are never missing, because chance decides whether they exist: those that only a failed case has, and the first click on Skip Setup, as long as one scenario of the candidate has it. A round of `loop_restart` that misses the new start of the clip says nothing about Shaar: up to two of 20 rounds in a case are allowed without an entry, and `check` names them. One exception for entries: a public site decides whether it plays a video for a hosted runner. An entry with `public_site`, the name of a site in `public_sites.py`, may be there without being needed. It can only name checks of that site. In return, fullscreen must have held on at least three different sites in the run (YouTube and Vimeo count once each), so a day without network does not pass. A failure on any site stops the release. The other exception is `"needed": "sometimes"` for "the page stays fullscreen" of "two quick swipes": macOS decides in every run whether it takes the second swipe, and a repeat cannot tell a lost swipe from an app that put the page back in its window. The gate refuses this mark for every other check.
 
 To see the result without building: `bash scripts/release.sh --real-window-run <run id> --check-only`, in a checkout of the release commit.
+
+## The signed files before they are published
+
+The gate tests the package that Source checks built, not the signed files. `draft_tag` tests the files of the draft itself, before anybody publishes it:
+
+```
+gh workflow run real-window.yml --ref <branch or tag of the release> -f draft_tag=v<version> \
+  -f dmg_sha256=<sum> -f zip_sha256=<sum> -f appcast_sha256=<sum>
+```
+
+Only the `signed` jobs run then. Each stops unless the draft has exactly these three files with these sums (`signed_release.py`). GitHub shows a draft only to a token that may write, so one step gets the token, and that step only downloads.
+
+- `first_start` and `first_start_macos_27` open the disk image like a download, with the question of macOS about an app from the Internet, and start the app twice (`first_start.py`).
+- `upgrade_retention` and `large_upgrade` replace 0.3.4 with the signed app.
+- `signed_update`: the signed app installs an update by itself, also with an unsaved page and after Not Now, and refuses a changed archive. Sparkle does not install an older app over a newer one, so the feed of the test offers the draft's own archive with a higher build number.
+
+A published release is no draft any more, so these jobs only work before.
+
+## The public update after a release
+
+`public_update` starts the last release (`baseline` in `builds.json`), which reads its own public feed, and installs the new version from the public download. Nothing stands in for a public part:
+
+```
+gh workflow run real-window.yml --ref <branch> -f scenarios=public_update -f build=baseline
+```
+
+Run it after publishing and before `baseline` moves to the new release. It uses Check for Updates and does not wait for the automatic notice.
 
 ## Evidence
 

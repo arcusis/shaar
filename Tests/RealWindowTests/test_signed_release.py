@@ -296,6 +296,7 @@ class FirstStartTests(unittest.TestCase):
             with (mock.patch.object(crash_reports.reports_about, "__defaults__", ((Path(folder),),)),
                   mock.patch.multiple(crash_reports, SETTLE_SECONDS=0, log_around=mock.Mock(return_value=[]),
                                       memory=mock.Mock(return_value=[])),
+                  mock.patch.object(first_start, "APP", Path(folder) / "Shaar.app"),
                   mock.patch.object(first_start, "first_start", crashes), contextlib.redirect_stdout(io.StringIO())):
                 with self.assertRaises(RuntimeError):
                     first_start.watched_start(case)

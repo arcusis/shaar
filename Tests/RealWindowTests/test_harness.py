@@ -1004,6 +1004,14 @@ TeamIdentifier=not set
         self.assertEqual(toolchain.parse_uuid(output), "4C4C4400-5555-3144-A1DE-2E0DEEDF8A3B")
         self.assertEqual(toolchain.parse_uuid("Load command 9\n"), "unknown")
 
+    @unittest.skipUnless(shutil.which("otool"), "needs the tools of macOS")
+    def test_brackets_in_the_name_of_a_program_do_not_hide_its_uuid(self):
+        with tempfile.TemporaryDirectory() as folder:
+            helper = Path(folder) / "Helper (GPU)"
+            shutil.copyfile("/usr/bin/true", helper)
+            self.assertRegex(toolchain.binary_uuid(helper), "^[0-9A-F-]{36}$")
+            self.assertEqual(toolchain.binary_uuid(Path(folder) / "missing"), "unknown")
+
     def test_inspect_helper_plists_and_missing_tools_fallback(self):
         with tempfile.TemporaryDirectory() as directory:
             app = Path(directory) / "Shaar.app"

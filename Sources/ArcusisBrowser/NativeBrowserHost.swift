@@ -1198,10 +1198,6 @@ final class NativeBrowserHost:
     return CleanLink.clean(url)
   }
 
-  static func showRecentlyClosed(in store: BrowserStore) {
-    store.showRecentlyClosed()
-  }
-
   static func pasteAndGoDestination(for store: BrowserStore) -> URL? {
     PasteAndGoCommand.destination(
       in: NSPasteboard.general,

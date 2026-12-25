@@ -414,10 +414,6 @@ final class WebsitePermissionPromptProbe {
     return names
   }
 
-  private func checkSurfaces() {
-    unexpectedSurfaces.append(contentsOf: unexpectedWindowNames())
-  }
-
   private func unexpectedWindowNames() -> [String] {
     let owned = host.contexts.values.map(\.window)
     var names: [String] = []

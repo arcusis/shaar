@@ -19,13 +19,13 @@ enum ReloadWindowProbeEvidence {
 
 /// Hidden, two-origin link and failed-page reload exercise for issue 1066.
 @MainActor
-final class ReloadWindowProbe {
+final class ReloadWindowProbe: ReportingProbe {
   let runtime: ARCChromiumRuntime
   let events: BrowserRuntimeEvents
   let root: URL
   let fixture: URL
   let profile: BrowserProfile
-  private var checks: [String] = []
+  private(set) var checks: [String] = []
 
   init(
     runtime: ARCChromiumRuntime, events: BrowserRuntimeEvents, root: URL, fixture: URL,
@@ -38,18 +38,7 @@ final class ReloadWindowProbe {
     self.profile = profile
   }
 
-  func run() async throws -> [String] {
-    do {
-      try await exercise()
-      try report(error: nil)
-      return checks
-    } catch {
-      try? report(error: error)
-      throw error
-    }
-  }
-
-  private func exercise() async throws {
+  func exercise() async throws {
     let originA = fixture.deletingLastPathComponent().appending(path: "cross-site-a")
     let host = try makeHost(profile: profile, originA: originA, fileStem: "reload-window")
     defer { host.detach() }
@@ -184,7 +173,7 @@ final class ReloadWindowProbe {
     return "fresh profile materializes its first tab in a second hidden regular window"
   }
 
-  private func report(error: Error?) throws {
+  func report(error: Error?) throws {
     let proof: [String: Any] = [
       "schema": 1, "passed": error == nil, "checks": checks,
       "error": error?.localizedDescription as Any? ?? NSNull(),

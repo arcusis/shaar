@@ -1,31 +1,31 @@
 {
   "/": {
-    "changed": "2026-12-24",
-    "sum": "9130eed12e1f"
+    "changed": "2026-12-25",
+    "sum": "74a183547dbe"
   },
   "/download/": {
-    "changed": "2026-12-24",
-    "sum": "fc92150cd6f6"
+    "changed": "2026-12-25",
+    "sum": "0a67abb3ec75"
   },
   "/handbook/": {
-    "changed": "2026-12-24",
-    "sum": "f0d4c290619f"
+    "changed": "2026-12-25",
+    "sum": "46327a095d3a"
   },
   "/arc-alternative/": {
-    "changed": "2026-12-24",
-    "sum": "f4a1988636a6"
+    "changed": "2026-12-25",
+    "sum": "757f7bcd80a1"
   },
   "/changelog/": {
-    "changed": "2026-12-24",
-    "sum": "315bf844b94a"
+    "changed": "2026-12-25",
+    "sum": "1fd172cb1b3c"
   },
   "/building/": {
     "changed": "2026-12-24",
     "sum": "22c484391563"
   },
   "/privacy/": {
-    "changed": "2026-12-24",
-    "sum": "67ccd851711f"
+    "changed": "2026-12-25",
+    "sum": "33b3dbad0896"
   },
   "/legal/": {
     "changed": "2026-12-19",

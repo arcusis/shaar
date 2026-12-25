@@ -53,7 +53,7 @@ import Foundation
         return code
       }
     } catch {
-      write(["passed": false, "error": error.localizedDescription], to: outputURL)
+      writeJSON(["passed": false, "error": error.localizedDescription], to: outputURL)
       return 1
     }
   }
@@ -76,7 +76,7 @@ import Foundation
     defer {
       let hidden = NSApp.windows.allSatisfy { !$0.isVisible }
       let passed = rows.count == 2 && rows.allSatisfy { $0["passed"] as? Bool == true } && hidden
-      write(
+      writeJSON(
         ["passed": passed, "rows": rows, "allWindowsHidden": hidden],
         to: outputURL)
       host.events.quit()
@@ -85,7 +85,7 @@ import Foundation
       try host.restore()
       guard let context = host.contexts.values.first else { throw Failure("No hidden window") }
       context.store.perform(.open(pageURL))
-      let ready = await wait {
+      let ready = await waitUntil(seconds: 20) {
         guard let target = context.engine.siteControlTarget, target.url == pageURL else {
           return false
         }
@@ -126,7 +126,7 @@ import Foundation
     }
     let fired = fire()
     if context.window.isVisible { context.window.orderOut(nil) }
-    let opened = await wait {
+    let opened = await waitUntil(seconds: 20) {
       chromiumDockIsOpen(context: context, tab: tab)
     }
     let shot = snapshot(context: context, tab: tab, name: name, outputURL: outputURL)
@@ -244,20 +244,6 @@ import Foundation
     } catch {
       return ""
     }
-  }
-
-  private static func wait(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<200 {
-      if condition() { return true }
-      try? await Task.sleep(for: .milliseconds(100))
-    }
-    return condition()
-  }
-
-  private static func write(_ value: [String: Any], to url: URL) {
-    guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted])
-    else { return }
-    try? data.write(to: url, options: .atomic)
   }
 
   private final class ProbeKeyWindow {

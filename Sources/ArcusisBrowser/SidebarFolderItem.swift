@@ -16,7 +16,7 @@ struct SidebarFolderItem: View, Equatable {
   let hasContents: Bool
   let path: String
   let targets: SidebarDropTargets
-  let drafts: SidebarFolderDrafts
+  let drafts: SidebarNameDrafts
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
   @Environment(\.sidebarWork) private var work
@@ -105,7 +105,7 @@ private struct SidebarFolderMenu: View {
   let store: BrowserStore
   let folder: BrowserFolder
   let spaceID: UUID
-  let drafts: SidebarFolderDrafts
+  let drafts: SidebarNameDrafts
 
   var body: some View {
     if let space = store.session.spaces.first(where: { $0.id == spaceID }) { content(in: space) }

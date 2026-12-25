@@ -52,27 +52,23 @@ final class GlobalExtensionInstallProbe {
   private var finished = false
 
   private init(arguments: [String]) throws {
-    func value(after flag: String) throws -> String {
-      guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1)
-      else { throw Failure("Missing \(flag).") }
-      return arguments[index + 1]
-    }
-    let framework = URL(filePath: try value(after: "--probe-framework"))
+    let framework = URL(filePath: try arguments.requiredValue(after: "--probe-framework"))
     guard let executable = Bundle.main.executableURL,
       ShaarFirstTabProbe.isBundledFramework(framework, for: executable)
     else { throw Failure("The probe requires Shaar Verification.app and its bundled engine.") }
-    guard let page = URL(string: try value(after: "--probe-url")),
+    guard let page = URL(string: try arguments.requiredValue(after: "--probe-url")),
       PlatformPromptProbeConfiguration.acceptsPageURL(page)
     else { throw Failure("The probe requires an authored loopback page.") }
     pageURL = page
-    extensionID = try value(after: "--probe-extension-id")
-    approvedVersion = try value(after: "--probe-approved-version")
-    missingID = try value(after: "--probe-missing-id")
+    extensionID = try arguments.requiredValue(after: "--probe-extension-id")
+    approvedVersion = try arguments.requiredValue(after: "--probe-approved-version")
+    missingID = try arguments.requiredValue(after: "--probe-missing-id")
     guard Self.isExtensionID(extensionID), Self.isExtensionID(missingID),
       extensionID != missingID, Self.isVersion(approvedVersion)
     else { throw Failure("Invalid extension IDs or approved version.") }
-    output = URL(filePath: try value(after: "--probe-output"))
-    dataRoot = URL(filePath: try value(after: "--probe-data-dir"), directoryHint: .isDirectory)
+    output = URL(filePath: try arguments.requiredValue(after: "--probe-output"))
+    dataRoot = URL(
+      filePath: try arguments.requiredValue(after: "--probe-data-dir"), directoryHint: .isDirectory)
     guard
       let selected = try NativeBrowserHost.makeRuntime(frameworkURL: framework)
         as? ARCShaarRuntime
@@ -175,13 +171,13 @@ final class GlobalExtensionInstallProbe {
     // Neither profile has a copy, so each one downloads the approved version from the store.
     step = "install"
     for profile in profiles { await model.reconcile(profileID: profile) }
-    checks["installEvents"] = await wait(seconds: 120) {
+    checks["installEvents"] = await waitUntil(seconds: 120) {
       profiles.allSatisfy { self.eventCount(self.extensionID, $0, installed: true) >= 1 }
     }
     checks["installedInEveryProfile"] = await installed(in: profiles, adapter: adapter)
     checks["copiesOnDisk"] = extensionDirectories(extensionID).count >= 2
     evidence["copiesOnDisk"] = extensionDirectories(extensionID)
-    checks["missingFailsEverywhere"] = await wait(seconds: 60) {
+    checks["missingFailsEverywhere"] = await waitUntil(seconds: 60) {
       profiles.allSatisfy { self.eventCount(self.missingID, $0, installed: false) >= 1 }
     }
     await model.reload()
@@ -201,7 +197,7 @@ final class GlobalExtensionInstallProbe {
     }
     let before = eventCount(extensionID, profileB, installed: true)
     await model.reconcile(profileID: profileB)
-    let reinstalled = await wait(seconds: 120) {
+    let reinstalled = await waitUntil(seconds: 120) {
       self.eventCount(self.extensionID, profileB, installed: true) > before
     }
     let listedInB = await installed(in: [profileB], adapter: adapter)
@@ -210,7 +206,7 @@ final class GlobalExtensionInstallProbe {
     step = "retry"
     let failures = eventCount(missingID, profileA, installed: false)
     await model.reconcile(profileID: profileA)
-    checks["retryOnReconcile"] = await wait(seconds: 60) {
+    checks["retryOnReconcile"] = await waitUntil(seconds: 60) {
       self.eventCount(self.missingID, profileA, installed: false) > failures
     }
     await model.reload()
@@ -330,14 +326,6 @@ final class GlobalExtensionInstallProbe {
   }
 
   // MARK: - Ending
-
-  private func wait(seconds: Double, _ condition: () -> Bool) async -> Bool {
-    for _ in 0..<Int(seconds * 10) {
-      if condition() { return true }
-      try? await Task.sleep(for: .milliseconds(100))
-    }
-    return condition()
-  }
 
   private func finish(_ message: String?) {
     guard !finished else { return }

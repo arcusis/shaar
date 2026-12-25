@@ -103,12 +103,11 @@ struct SettingsExtensionsPane: View {
         addItems(for: profile.id, model)
       }
     } label: {
-      Image(systemName: "plus")
+      Image(systemName: "plus").spoken(as: SettingsL10n.string("Add Extensions…"))
     }
     .menuIndicator(.hidden)
     .fixedSize()
     .help(SettingsL10n.string("Add Extensions…"))
-    .accessibilityLabel(SettingsL10n.string("Add Extensions…"))
     .accessibilityIdentifier("settings.extensions.add")
   }
 

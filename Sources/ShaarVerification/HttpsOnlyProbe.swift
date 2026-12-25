@@ -83,13 +83,7 @@ final class HttpsOnlyProbe {
   private var reads = 0
 
   private init(arguments: [String]) throws {
-    func value(after flag: String) throws -> String {
-      guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1)
-      else { throw Failure("Missing \(flag).") }
-      return arguments[index + 1]
-    }
-
-    let framework = URL(filePath: try value(after: "--probe-framework"))
+    let framework = URL(filePath: try arguments.requiredValue(after: "--probe-framework"))
     guard let executable = Bundle.main.executableURL,
       ShaarFirstTabProbe.isBundledFramework(framework, for: executable)
     else {
@@ -97,9 +91,10 @@ final class HttpsOnlyProbe {
         "The HTTPS-only probe requires Shaar Verification.app and its bundled Chromium framework. Build it with scripts/bundle-app.sh --with-engine --verification."
       )
     }
-    output = URL(filePath: try value(after: "--probe-output"))
-    dataRoot = URL(filePath: try value(after: "--probe-data-dir"), directoryHint: .isDirectory)
-    guard let url = URL(string: try value(after: "--probe-http-url")),
+    output = URL(filePath: try arguments.requiredValue(after: "--probe-output"))
+    dataRoot = URL(
+      filePath: try arguments.requiredValue(after: "--probe-data-dir"), directoryHint: .isDirectory)
+    guard let url = URL(string: try arguments.requiredValue(after: "--probe-http-url")),
       url.scheme == "http", url.host == "trackertest.org", url.path == "/plain",
       let port = url.port, port != 80
     else {

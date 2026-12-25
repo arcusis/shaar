@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { release, repository } from "../content";
+import { arcusisUrl, release, repository } from "../content";
 import { escapeHtml } from "../html";
 
 const primaryLinks = [
@@ -47,6 +47,10 @@ export function Navigation(currentPath: string): string {
     </header>`;
 }
 
+function ParentCompany(): string {
+  return `<a class="footer-parent" href="${arcusisUrl}"><img src="/assets/arcusis-logo-green.svg" width="114" height="30" alt="Arcusis" loading="lazy"> <span>The company behind Shaar</span></a>`;
+}
+
 export function Footer(): string {
   const groups = [
     [
@@ -88,5 +92,5 @@ export function Footer(): string {
       <div class="footer-brand">${Wordmark()}<p>A native Mac browser built on Chromium.</p></div>
       ${groups.map(([title, items]) => `<div class="footer-group"><h2>${title}</h2>${items.map(([href, label]) => `<a href="${href}">${label}</a>`).join("")}</div>`).join("")}
     </div>
-    <div class="footer-bottom wrap"><img src="/assets/arcusis-logo-green.svg" width="114" height="30" alt="" loading="lazy"><small>© 2026 Arcusis LTD. All rights reserved.</small><span class="mono">Shaar ${release.version} · MPL-2.0</span><a class="mono" href="#top">Back to top ↑</a></div></footer>`;
+    <div class="footer-bottom wrap">${ParentCompany()}<small>© 2026 Arcusis LTD. All rights reserved.</small><span class="mono">Shaar ${release.version} · MPL-2.0</span><a class="mono" href="#top">Back to top ↑</a></div></footer>`;
 }

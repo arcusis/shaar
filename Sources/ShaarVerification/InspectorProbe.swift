@@ -13,13 +13,13 @@ import SwiftUI
 
 /// Real renderer input and native Inspector captures in disposable, offscreen windows.
 @MainActor
-final class InspectorProbe {
+final class InspectorProbe: ReportingProbe {
   let engine: BrowserEngine
   let store: BrowserStore
   let root: URL
   let fixture: URL
   let phase: String
-  private var checks: [String] = []
+  private(set) var checks: [String] = []
 
   init(engine: BrowserEngine, store: BrowserStore, root: URL, fixture: URL, phase: String) {
     self.engine = engine
@@ -29,18 +29,7 @@ final class InspectorProbe {
     self.phase = phase
   }
 
-  func run() async throws -> [String] {
-    do {
-      try await exercise()
-      try report(nil)
-      return checks
-    } catch {
-      try? report(error)
-      throw error
-    }
-  }
-
-  private func exercise() async throws {
+  func exercise() async throws {
     let returning = store.session.selectedSpaceID
     try expect(
       store.createSpace(
@@ -1010,7 +999,7 @@ final class InspectorProbe {
   private func json(_ value: String) -> String {
     String(data: try! JSONEncoder().encode(value), encoding: .utf8)!
   }
-  private func report(_ error: Error?) throws {
+  func report(error: Error?) throws {
     try Self.reportData(checks: checks, error: error).write(
       to: root.appending(path: "\(phase)-inspector-report.json"))
   }

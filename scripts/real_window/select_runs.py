@@ -46,6 +46,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
                "clear_site_data", "long_history", "history_import")),
     ("updates", ("update", "update_window", "upgrade_retention")),
     ("large_upgrade", ("large_upgrade",)),
+    ("arc_import", ("arc_import", "chrome_import", "firefox_and_edge_import")),
     ("history_page", ("history_page",)),
     ("files", ("upload", "finder_drops", "downloads", "pdf_viewer", "printing",
                "save_and_open", "certificate_and_media", "sidebar_order")),
@@ -53,7 +54,8 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("windows", ("file_tab_relaunch", "signin_popups", "multiple_windows", "links_and_mini_windows",
                  "move_between_windows")),
     ("close_window_question", ("close_window_question", "close_window_time")),
-    ("tabs", ("launch_shortcuts", "tab_order", "hidden_pages", "long_sidebar", "sidebar_drops")),
+    ("tabs", ("launch_shortcuts", "tab_order", "hidden_pages", "long_sidebar", "sidebar_drops",
+              "tab_names")),
     ("spaces_overview", ("spaces_overview",)),
     ("panels", ("command_panel_clicks", "panel_typing", "panel_return", "site_controls_low_screen")),
     ("keyboard", ("popup_keyboard", "location_answers", "page_keyboard", "early_keys")),
@@ -82,6 +84,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("many_tabs", ("many_tabs",)),
     ("profile_start", ("profile_start",)),
     ("drag_rounds", ("drag_rounds",)),
+    ("early_keys_rounds", ("early_keys_rounds",)),
     ("pane_sizes", ("pane_sizes",)),
     ("signed_update", ("signed_update",)),
     ("public_update", ("public_update",)),
@@ -92,8 +95,8 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 NEEDS_ENGINE = {"history_page": 73, "page_source": 73, "private_site_data": 73}
 # These only measure, or need public servers that others run, the files of a draft release, or a new release
 # that is already public. No run of all scenarios has them, also no release run.
-ONLY_BY_NAME = {"drag_rounds", "panel_click_rounds", "profile_start", "public_update", "signed_update",
-                "webkit_protected_video", "webkit_public_sites", "webkit_public_music"}
+ONLY_BY_NAME = {"drag_rounds", "early_keys_rounds", "panel_click_rounds", "profile_start", "public_update",
+                "signed_update", "webkit_protected_video", "webkit_public_sites", "webkit_public_music"}
 
 
 def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:

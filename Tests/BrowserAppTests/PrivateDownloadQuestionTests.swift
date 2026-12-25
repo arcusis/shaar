@@ -240,7 +240,8 @@ struct PrivateDownloadQuestionTests {
     await fixture.settle()
     #expect(fixture.runtime.asked.isEmpty && fixture.alerts.open.isEmpty)
     #expect(
-      !PrivateDownloadQuestion.alert(running: 1).window.preventsApplicationTerminationWhenModal)
+      !PrivateDownloadQuestion.alert(running: 1).kept().window
+        .preventsApplicationTerminationWhenModal)
   }
 
   @Test(arguments: [true, false])
@@ -270,7 +271,7 @@ struct PrivateDownloadQuestionTests {
 
   @Test func theQuestionNamesNothingAndReturnDoesNotClose() {
     for running in [1, 3] {
-      let alert = PrivateDownloadQuestion.alert(running: running)
+      let alert = PrivateDownloadQuestion.alert(running: running).kept()
       #expect(alert.buttons.map(\.keyEquivalent) == ["", "\u{1b}"])
       #expect(!alert.messageText.isEmpty && !alert.informativeText.isEmpty)
     }

@@ -78,7 +78,8 @@ class ScenarioListTests(unittest.TestCase):
         shards = select_runs.shards_for([], available)
         names = [item["name"] for item in shards]
         self.assertEqual(names, ["core", "prompts", "notifications_refused", "state", "updates",
-                                 "large_upgrade", "history_page", "files", "opening", "windows",
+                                 "large_upgrade", "arc_import", "history_page", "files", "opening",
+                                 "windows",
                                  "close_window_question", "tabs", "spaces_overview", "panels", "keyboard",
                                  "temporary_pages", "setup", "calls", "private_commands", "engine",
                                  "page_requests", "muted_tabs",
@@ -87,7 +88,7 @@ class ScenarioListTests(unittest.TestCase):
                                  "own_fullscreen_window", "space_that_closes", "video_space_order", "loop_restart",
                                  "intermittent", "popup_blank_repeats", "webkit_change", "webkit_pages",
                                  "webkit_video", "panel_click_rounds", "many_tabs", "profile_start",
-                                 "drag_rounds", "pane_sizes", "signed_update", "public_update"])
+                                 "drag_rounds", "early_keys_rounds", "pane_sizes", "signed_update", "public_update"])
         prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
         self.assertLess(prompts.index("notifications"), prompts.index("permissions"))
         self.assertEqual(prompts[-1], "screen_sharing")

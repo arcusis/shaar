@@ -58,13 +58,13 @@ struct SplitPaneToolbar: View {
         .font(.system(size: 12, weight: .medium))
         .frame(width: 26, height: 26)
         .contentShape(Rectangle())
+        .spoken(as: ShellL10n.string("Pane options"))
     }
     .menuStyle(.button)
     .buttonStyle(.plain)
     .menuIndicator(.hidden)
     .fixedSize()
     .help(ShellL10n.string("Pane options"))
-    .accessibilityLabel(ShellL10n.string("Pane options"))
   }
 
   private var physicalRightEdge: SplitEdge {

@@ -192,12 +192,12 @@ struct HistoryTopRow: View {
         .frame(width: 30, height: 30)
         .background(colors.control, in: Circle())
         .contentShape(Circle())
+        .spoken(as: PanelsL10n.string("More"))
     }
     .menuStyle(.button)
     .menuIndicator(.hidden)
     .buttonStyle(.plain)
     .fixedSize()
-    .accessibilityLabel(PanelsL10n.string("More"))
     .accessibilityIdentifier("history.more")
   }
 }

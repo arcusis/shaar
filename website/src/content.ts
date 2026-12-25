@@ -4,24 +4,28 @@
 
 export const repository = "https://github.com/arcusis/shaar";
 export const siteOrigin = "https://shaar.arcusis.com";
+// The company that makes Shaar. The identifier is meant to be the same in the structured data of every
+// Arcusis website, so that search engines see one organization and not one for each site.
+export const arcusisUrl = "https://arcusis.com/";
+export const organizationId = `${arcusisUrl}#organization`;
 export const appcast = "https://arcusis.github.io/shaar/appcast.xml";
 export const commandInterfaceName = "Nativ";
 
 // Current public release. Asset names follow scripts/release_feed.py: Shaar_<version>_aarch64.dmg and Shaar-<version>-macos.zip.
 // Sizes and sums are those that GitHub shows for the files of the release.
-const version = "0.3.5";
+const version = "0.3.6";
 export const release = {
   version,
   url: `${repository}/releases/tag/v${version}`,
   dmg: {
     url: `${repository}/releases/download/v${version}/Shaar_${version}_aarch64.dmg`,
-    size: "178 MB",
-    sha256: "0b44e4cd02b57aee5f5980f07ab47ceb36869da727da2961b6ef87cf7b7395f5",
+    size: "180 MB",
+    sha256: "1220e62a7f5d70e04da173a91e6fa644ff6834916b65709ff6ac2c148be0d842",
   },
   zip: {
     url: `${repository}/releases/download/v${version}/Shaar-${version}-macos.zip`,
-    size: "164 MB",
-    sha256: "33efae4bf4e4805162460b399688abb68d069c107f890d6e0aa90a0ef4b6e12b",
+    size: "166 MB",
+    sha256: "41b25098d6df8c9950765f777c0e45a3e0900f12faabe14df7390655c0970fc3",
   },
 };
 
@@ -38,19 +42,18 @@ export const passkeyNotice = `The Bitwarden extension can open its own passkey p
 // Release-note groups for the current public beta. The download itself is `release`.
 export const releaseNotes = {
   highlights: [
-    "AI agents such as Claude Code and Codex can use Shaar when you turn this on in Settings > AI Agents. A tab in use has a sign in the sidebar, and you can stop the agent there.",
-    "Shaar is much faster with many tabs. In our test with 3,000 tabs in 30 Spaces, it starts and shows your page in 1.7 seconds instead of 15.5.",
-    "Websites stay in full screen until you leave it. Before, many video players dropped out by themselves.",
-    "A floating video stays visible on another desktop and above an app in full screen, and it closes when you come back to its page.",
-    "Some websites with protected video open in the web engine of macOS, which can play such video. We cannot promise that every video plays there, and extensions do not work on these pages.",
-    "Video and voice calls can use a direct connection, and you can share a tab with its sound, a window or the entire screen.",
-    "Popup windows open at the size that the website asks for and no longer turn blank. Shift-click and Open Link in New Window open a new window.",
-    "When you close a window or quit, a page with unsaved changes can ask before it closes.",
-    "Shaar opens web pages and PDF files from your Mac: with File > Open File…, from Finder, or when you drop a file on a page. Printing a PDF prints the whole document.",
-    "Permission questions have a Block button, and Not now lets the site ask again later. Shaar also asks before a website connects to an app on your Mac or to devices on your local network.",
-    "One click is enough beside the open address panel and in the other pane of Split View. Letters that you type right after Command-T arrive in the panel.",
-    "In Library > Spaces, you can drag tabs and folders to another Space of the same profile, and put your Spaces in another order.",
-    "Clear History deletes the history and the closed tabs of the profile. Clear Cache and Clear Site Data also work while no page is open.",
+    "Come from Arc, Chrome, Firefox or Edge with your tabs, bookmarks and history. Shaar shows what it found before anything is copied, and you leave out what you do not want.",
+    "History is now a page. Press Command-Y. You see the last year day by day, search it, and delete a page, a day or a whole website.",
+    "Shaar now keeps history for one year instead of 90 days. You can choose 3 months or forever in Settings, Privacy & Security.",
+    "In private windows, websites can now keep cookies and data until the last private window closes. You can block this in Settings, Privacy & Security.",
+    "Private windows no longer have pinned tabs or Favorites. They have folders and Spaces.",
+    "Give a pinned tab your own name. Choose Rename Tab… in its menu.",
+    "Export your bookmarks to one file with Bookmarks > Export Bookmarks….",
+    "Settings lists every extension once, and you choose for each profile whether it is on. The Extensions button shows large icons.",
+    "If you let AI agents use Shaar, they can now open it, and keep your tabs, folders, Favorites and Spaces in order. A pointer shows where an agent works on the page you look at.",
+    "Website notifications arrive again after you opened Privacy & Security in Settings.",
+    "If a download is running when you quit, Shaar asks you first.",
+    "macOS 27 keeps other apps out of the data of browsers such as Chrome, Edge and Firefox. Shaar then shows what you can do: choose the folder, or allow Shaar in System Settings, Privacy & Security, Files & Folders. You can also choose a bookmarks file that you exported in the other browser.",
     "Private windows do not offer websites the camera, the microphone or screen sharing.",
     streamingNotice,
   ],

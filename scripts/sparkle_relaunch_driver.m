@@ -273,13 +273,23 @@ static NSUInteger VisibleSparkleWindows(void) {
   return count;
 }
 
+// Shaar's question takes no yes in its first half second, so a press waits until it has passed.
+static void PressAfterHalfSecond(id button, NSString *message, void (^then)(void)) {
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
+                 dispatch_get_main_queue(), ^{
+                   ProbeLog(@"%@", message);
+                   [button accessibilityPerformPress];
+                   if (then) then();
+                 });
+}
+
 // After Not Now the user quits later; the page asks again with its ordinary prompt.
 static void LeaveOnPagePrompt(int attempt) {
   for (NSWindow *window in WindowsAndSheets()) {
     id leave = FindAccessibleButton(window, @"Leave", 0);
     if (!leave) continue;
-    ProbeLog(@"driver page-prompt pressed \"Leave\" in %@", NSStringFromClass(window.class));
-    [leave accessibilityPerformPress];
+    PressAfterHalfSecond(leave, [NSString stringWithFormat:@"driver page-prompt pressed \"Leave\" in %@",
+                                                         NSStringFromClass(window.class)], nil);
     return;
   }
   if (attempt >= 1200) return;
@@ -305,9 +315,10 @@ static void AnswerUpdateSheet(int attempt) {
   NSWindow *owner = nil;
   id button = UpdateSheetButton(title, &owner);
   if (button) {
-    ProbeLog(@"driver update-sheet pressed \"%@\" in %@", title, NSStringFromClass(owner.class));
-    [button accessibilityPerformPress];
-    if (!install) ReportAfterNotNow();
+    PressAfterHalfSecond(button, [NSString stringWithFormat:@"driver update-sheet pressed \"%@\" in %@",
+                                                          title, NSStringFromClass(owner.class)], ^{
+      if (!install) ReportAfterNotNow();
+    });
     return;
   }
   if (attempt >= 120) {

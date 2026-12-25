@@ -164,6 +164,35 @@ private func sessionWithNamedPin() -> (session: BrowserSession, tab: UUID, folde
     #expect(try pinnedNames(in: workspace.windows[0].id, of: restored) == ["Mail"])
   }
 
+  @Test(arguments: ["mail", "inbox"])
+  func searchFindsTheNameAndTheTitle(query: String) throws {
+    var (session, tab, _) = sessionWithNamedPin()
+    _ = session.updateTab(tab, url: address, title: "Inbox (3)")
+    let space = session.selectedSpaceID
+
+    let found = CommandSearch.results(for: query, in: session)
+      .first { $0.action == .tab(space: space, tab: tab) }
+    #expect(found?.title == "Mail")
+
+    session.closeTab(tab)
+    let closed = CommandSearch.results(for: query, in: session)
+      .first { $0.action == .reopen(space: space, tab: tab) }
+    #expect(closed?.title == "Mail")
+  }
+
+  @Test func aFavoriteTakesTheNameAndGivesItBack() throws {
+    var (session, tab, _) = sessionWithNamedPin()
+    _ = session.updateTab(tab, url: address, title: "Inbox (3)")
+
+    let promoted = session.promoteTabToFavorite(tab, in: session.selectedSpaceID)
+
+    let favorite = try #require(promoted)
+    #expect(session.favorites.map(\.title) == ["Mail"])
+    #expect(session.favoritePages.map(\.tab.title) == ["Inbox (3)"])
+    _ = session.removeFavorite(favorite, disposition: .preserveAsTab)
+    #expect(session.tab(tab)?.givenName == "Mail")
+  }
+
   private func emptyCopy(of space: BrowserSpace) -> BrowserSpace {
     BrowserSpace(
       id: space.id, profileID: space.profileID, name: space.name, symbol: space.symbol,

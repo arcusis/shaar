@@ -248,7 +248,7 @@ final class PrivateLeaveFixture {
       bringForward: { [shown] in shown.windows.append($0) }, floatingWindowIsInUse: { true },
       fullscreen: { _ in fullscreen ?? HTMLFullscreenPresentation() },
       downloadQuestion: PrivateDownloadQuestion(runtime: runtime) { [alerts] in
-        alerts.open.append(($0, $1, $2))
+        alerts.open.append(($0.kept(), $1, $2))
       },
       sourceProfileID: { source })
     host.downloadQuestion.patience = .seconds(3600)

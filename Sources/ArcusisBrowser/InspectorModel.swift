@@ -144,15 +144,6 @@ final class InspectorModel {
     pollTask = nil
   }
 
-  /// Hide Inspector immediately. Page commands still run until `close()`.
-  func stopPresenting() {
-    presentation.dismiss()
-    mode = .closed
-    endPoll()
-    fontTask?.cancel()
-    fontTask = nil
-  }
-
   func close() {
     presentation.dismiss()
     aiCopy.cancel()
@@ -522,63 +513,6 @@ final class InspectorModel {
       throw CancellationError()
     }
     return value
-  }
-
-  func selectDOMNode(_ id: Int) async throws {
-    guard try await selectResolvedNode(id) else { return }
-    await refresh()
-  }
-
-  /// CSS and XPath from the Inspector page script for a CDP node, when the page can select it.
-  func pathsForDOMNode(_ id: Int) async -> (css: String, xpath: String)? {
-    guard isOpen, id > 0 else { return nil }
-    if !installed { await refresh() }
-    guard installed, isOpen else { return nil }
-    let revision = generation
-    do {
-      guard try await selectResolvedNode(id), generation == revision else { return nil }
-      await refreshWhenIdle()
-    } catch {
-      return nil
-    }
-    guard generation == revision, isOpen, let selection else { return nil }
-    if selection.css.isEmpty, selection.xpath.isEmpty { return nil }
-    return (selection.css, selection.xpath)
-  }
-
-  private func selectResolvedNode(_ id: Int) async throws -> Bool {
-    guard id > 0 else { return false }
-    let resolved = try await call("DOM.resolveNode", params: ["nodeId": id])
-    guard let objectID = (resolved["object"] as? [String: Any])?["objectId"] as? String else {
-      return false
-    }
-    let invoked = try await call(
-      "Runtime.callFunctionOn",
-      params: [
-        "objectId": objectID,
-        "functionDeclaration":
-          "function() { return window.top.__shaarInspectorV2?.select(this) === true; }",
-        "returnByValue": true,
-      ])
-    return ((invoked["result"] as? [String: Any])?["value"] as? Bool) == true
-  }
-
-  private func refreshWhenIdle() async {
-    guard await Self.waitForRefreshToBecomeIdle(isRefreshing: { self.refreshing }) else { return }
-    await refresh()
-  }
-
-  static func waitForRefreshToBecomeIdle(isRefreshing: () -> Bool) async -> Bool {
-    for _ in 0..<20 {
-      guard !Task.isCancelled else { return false }
-      guard isRefreshing() else { return true }
-      do {
-        try await Task.sleep(for: .milliseconds(20))
-      } catch {
-        return false
-      }
-    }
-    return !Task.isCancelled
   }
 
   func evaluate(_ expression: String) async throws -> Any? {

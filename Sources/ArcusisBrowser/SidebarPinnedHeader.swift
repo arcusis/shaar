@@ -10,7 +10,7 @@ import SwiftUI
 /// rows below stay where they are and a tab let go where it was taken lands on its own row.
 struct SidebarPinnedHeader: View {
   let store: BrowserStore
-  let drafts: SidebarFolderDrafts
+  let drafts: SidebarNameDrafts
   let targets: SidebarDropTargets
   let hasItems: Bool
 

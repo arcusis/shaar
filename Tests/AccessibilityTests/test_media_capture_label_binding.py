@@ -14,11 +14,11 @@ class MediaCaptureLabelBindingTests(unittest.TestCase):
         source = (ROOT / "Sources/ArcusisBrowser/MediaCaptureIndicator.swift").read_text(
             encoding="utf-8"
         )
-        menu = source.split("Menu {", 1)[1].split("private var captureSymbol", 1)[0]
+        label = source.split("} label: {", 2)[2].split(".menuIndicator(", 1)[0]
 
         self.assertIn(
-            '.accessibilityLabel(PanelsL10n.plural("%d active capture tabs", count: capturingTabs.count))',
-            menu,
+            '.spoken(as: PanelsL10n.plural("%d active capture tabs", count: capturingTabs.count))',
+            label,
         )
 
 

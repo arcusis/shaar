@@ -22,13 +22,13 @@ struct RecoveryIdentities: Codable {
 }
 
 @MainActor
-final class ReopenProbe {
+final class ReopenProbe: ReportingProbe {
   let runtime: ARCChromiumRuntime
   let engine: BrowserEngine
   let store: BrowserStore
   let root: URL
   let phase: String
-  private var checks: [String] = []
+  private(set) var checks: [String] = []
   private var previewWindow: NSWindow?
 
   init(
@@ -42,18 +42,7 @@ final class ReopenProbe {
     self.phase = phase
   }
 
-  func run() async throws -> [String] {
-    do {
-      try await exercise()
-      try report(error: nil)
-      return checks
-    } catch {
-      try? report(error: error)
-      throw error
-    }
-  }
-
-  private func exercise() async throws {
+  func exercise() async throws {
     let base = store.session.spaces[0]
     let other = store.session.spaces[1]
     let url = base.selectedTab!.url
@@ -290,13 +279,7 @@ final class ReopenProbe {
   }
 
   private func evaluate(_ id: UUID, _ script: String) async -> [String: Any]? {
-    let json: String? = await withCheckedContinuation { continuation in
-      runtime.evaluate(inTabID: id.uuidString, script: script) {
-        continuation.resume(returning: $0)
-      }
-    }
-    guard let data = json?.data(using: .utf8) else { return nil }
-    return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    await runtime.scriptValue(in: id, script) as? [String: Any]
   }
 
   private func document(_ id: UUID) async throws -> [String: Any] {
@@ -350,7 +333,7 @@ final class ReopenProbe {
     checks.append(message)
   }
 
-  private func report(error: Error?) throws {
+  func report(error: Error?) throws {
     try JSONSerialization.data(
       withJSONObject: [
         "passed": error == nil, "checks": checks,

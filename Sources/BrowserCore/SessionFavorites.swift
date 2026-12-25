@@ -96,7 +96,7 @@ extension BrowserSession {
     favorites.append(
       BrowserFavorite(
         id: favoriteID, profileID: spaces[spaceIndex].profileID,
-        originalURL: source.url, title: title))
+        originalURL: source.url, title: source.givenName ?? title))
     favoritePages.append(BrowserFavoritePage(favoriteID: favoriteID, tab: tab))
     selectedSpaceID = spaceID
     spaces[spaceIndex].selectedFavoriteID = favoriteID

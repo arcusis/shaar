@@ -201,6 +201,25 @@ class InstalledBuildTests(unittest.TestCase):
                 case("steps")
                 self.assertEqual(calls.mock_calls, [getattr(mock.call, name)("steps") for name in names])
 
+    def test_a_notice_of_the_old_version_is_answered_only_when_it_comes(self):
+        for shown in ({}, None):
+            with self.subTest(shown=shown), mock.patch.object(update, "find", return_value=shown), \
+                    mock.patch.object(update, "answer_notice") as answer:
+                update.answer_notice_if_it_comes(mock.Mock())
+                self.assertEqual(answer.call_count, int(shown is not None))
+
+    def test_each_update_of_the_old_version_answers_its_notice_first(self):
+        calls = mock.Mock()
+        with mock.patch.object(signed_update, "answer_notice_if_it_comes", calls.answer), \
+                mock.patch.object(signed_update, "accept_with_unsaved_page", calls.accept):
+            signed_update.update_with_an_unsaved_page("steps")
+        self.assertEqual(calls.mock_calls, [mock.call.answer("steps"), mock.call.accept("steps")])
+        steps = mock.Mock()
+        with mock.patch.object(signed_update, "answer_notice_if_it_comes", side_effect=InterruptedError), \
+                self.assertRaises(InterruptedError):
+            signed_update.update_with_a_page(mock.Mock(), steps)
+        steps.browser.open.assert_not_called()
+
     def test_the_new_build_gets_the_archive_and_the_signature_of_the_draft(self):
         config = release_feed.load_config()
         with tempfile.TemporaryDirectory() as folder:

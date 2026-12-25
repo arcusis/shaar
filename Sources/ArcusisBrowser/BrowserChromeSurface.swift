@@ -90,6 +90,7 @@ struct BrowserChromeSurface: View {
         Label(ShellL10n.string("Private browsing"), systemImage: "eye.slash.fill")
           .font(.system(size: 11, weight: .semibold))
           .foregroundStyle(.purple)
+          .spoken(as: ShellL10n.string("Private browsing"))
           .accessibilityIdentifier("browser.private.marker")
       }
       if let split = store.selectedSplit {

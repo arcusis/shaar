@@ -20,8 +20,11 @@ HOLD_SECONDS = 5
 # The test clip is one flat colour, so its pixels at the screen edges show who really owns them.
 CLIP_COLOUR = (224, 96, 16)
 COLOUR_TOLERANCE = 40
-# Distance of the fullscreen button of Chromium's own controls from the video's bottom-right corner.
+# Distance of the middle of the fullscreen button of Chromium's own controls from the video's bottom-right corner.
 NATIVE_BUTTON = (72, 48)
+# From this width on, as in fullscreen on a large screen, Chromium draws larger controls further from the edges.
+LARGE_CONTROLS_WIDTH = 1441
+LARGE_NATIVE_BUTTON = (112, 56)
 
 
 @dataclass(frozen=True)
@@ -73,6 +76,12 @@ def is_shaded_clip(pixel: list[int]) -> bool:
     return brightness > 0.5 and near_colour(pixel, (red, green, blue), COLOUR_TOLERANCE / 2)
 
 
+def native_fullscreen_button(clip: dict) -> tuple[float, float]:
+    """The middle of the fullscreen button on a video with Chromium's own controls."""
+    right, bottom = LARGE_NATIVE_BUTTON if clip["width"] >= LARGE_CONTROLS_WIDTH else NATIVE_BUTTON
+    return clip["x"] + clip["width"] - right, clip["y"] + clip["height"] - bottom
+
+
 class FullscreenCase(Case):
     def __init__(self, browser: Browser, evidence: Evidence, player: Player, name: str = ""):
         super().__init__(browser, evidence, name or f"fullscreen {player.name}")
@@ -122,8 +131,7 @@ class FullscreenCase(Case):
         if self.player.target != "video":
             return self.browser.click_page(self.player.page, "toggle", self.player.host)
         clip = self.browser.box(self.player.page, "clip", self.player.host)
-        x = clip["x"] + clip["width"] - NATIVE_BUTTON[0]
-        y = clip["y"] + clip["height"] - NATIVE_BUTTON[1]
+        x, y = native_fullscreen_button(clip)
         self.desktop.move(x, y)
         time.sleep(0.5)
         started = time.monotonic()

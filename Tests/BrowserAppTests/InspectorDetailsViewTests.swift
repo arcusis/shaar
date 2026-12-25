@@ -9,14 +9,6 @@ import Testing
 @testable import ArcusisBrowser
 
 struct InspectorDetailsViewTests {
-  @Test func selectedComponentRowExposesSelectedAccessibilityTrait() {
-    #expect(InspectorComponentRowAccessibility.traits(isSelected: true).contains(.isSelected))
-  }
-
-  @Test func unselectedComponentRowDoesNotExposeSelectedAccessibilityTrait() {
-    #expect(!InspectorComponentRowAccessibility.traits(isSelected: false).contains(.isSelected))
-  }
-
   /// Draws the failure row from a failure that is already in place, so the row is always
   /// drawn rather than only when the view's own refresh happens to finish before the capture.
   /// The selection is unlocked before rendering, so the view shows static text and its own

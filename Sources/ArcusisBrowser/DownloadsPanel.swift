@@ -15,18 +15,12 @@ enum DownloadAccessibility {
   }
 }
 
-enum DownloadsPanelAccessibility {
-  static let titleTraits: AccessibilityTraits = .isHeader
-}
-
 struct DownloadsPanel: View {
   static let headingTraits: AccessibilityTraits = .isHeader
   let store: BrowserStore
   let engine: BrowserEngine
   let profileID: UUID
   @Environment(\.dismiss) private var dismiss
-
-  static var titleAccessibilityTraits: AccessibilityTraits { .isHeader }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {

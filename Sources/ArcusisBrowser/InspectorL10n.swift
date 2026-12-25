@@ -19,11 +19,6 @@ enum InspectorL10n {
       arguments: arguments)
   }
 
-  static func plural(_ key: String, count: Int) -> String {
-    BrowserLocalization.plural(
-      key, count: count, table: "Inspector", language: BrowserLanguage.currentLaunchLanguage)
-  }
-
   static func text(_ key: String) -> Text { Text(string(key)) }
 
   /// Translate only known Inspector-authored descriptors; leave renderer and page values intact.

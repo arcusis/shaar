@@ -2406,21 +2406,6 @@ final class BrowserEngine: PageKeyboard {
     }
   }
 
-  func syncSessionPermission(
-    _ permission: SitePermission, allowed: Bool, origin: String, profileID: UUID
-  ) {
-    guard let kind = permission.websitePermissionKind else { return }
-    let key = ApprovedPermissionKey(
-      profileID: profileID, origin: origin, kind: kind, privateTabID: nil)
-    if allowed {
-      approvedSessionPermissions.insert(key)
-      blockedSessionPermissions.remove(key)
-    } else {
-      blockedSessionPermissions.insert(key)
-      approvedSessionPermissions.remove(key)
-    }
-  }
-
   /// Answers the engine that asked.
   private func resolveMedia(
     _ id: String, decision: WebsitePermissionDecision,

@@ -274,8 +274,6 @@ final class BrowserPreferencesStore {
     }
   }
 
-  func flushSaves() { save() }
-
   /// Verifies preferences can be persisted before engine deletion becomes irreversible.
   func validateProfileRemoval() throws {
     guard !preservesExistingFile else { throw CocoaError(.fileWriteNoPermission) }

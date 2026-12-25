@@ -10,10 +10,6 @@ import Testing
 
 @Suite @MainActor
 struct DownloadsTests {
-  @Test func downloadsPanelTitleIsAHeading() {
-    #expect(DownloadsPanel.titleAccessibilityTraits.contains(.isHeader))
-  }
-
   @Test func downloadsPanelTitleIsVoiceOverHeading() {
     #expect(DownloadsPanel.headingTraits == .isHeader)
   }

@@ -16,10 +16,23 @@ enum ProfilePrivacyAccessibility {
   }
 }
 
+/// One value for the question, its button and what is cleared, so they always belong together.
+enum WebsiteDataClearing {
+  case siteData, cache
+
+  var question: String {
+    self == .siteData ? "Clear site data for this profile?" : "Clear cache for this profile?"
+  }
+  var button: String { self == .siteData ? "Clear Site Data" : "Clear Cache" }
+
+  @MainActor func start(in model: ProfilePrivacyModel) async {
+    await model.clear(siteData: self == .siteData)
+  }
+}
+
 struct ProfilePrivacySections: View {
   @State private var model: ProfilePrivacyModel
-  @State private var confirmClear = false
-  @State private var clearSiteData = true
+  @State private var clearing: WebsiteDataClearing?
   @State private var resettingOrigin: String?
   @State private var expandedSites: Set<String> = []
 
@@ -36,18 +49,12 @@ struct ProfilePrivacySections: View {
     Group {
       Section {
         LabeledContent(SettingsL10n.string("Cookies and Site Data")) {
-          Button(SettingsL10n.string("Clear Site Data…")) {
-            clearSiteData = true
-            confirmClear = true
-          }
-          .accessibilityIdentifier("settings.clearSiteData")
+          Button(SettingsL10n.string("Clear Site Data…")) { clearing = .siteData }
+            .accessibilityIdentifier("settings.clearSiteData")
         }
         LabeledContent(SettingsL10n.string("Cached Files")) {
-          Button(SettingsL10n.string("Clear Cache…")) {
-            clearSiteData = false
-            confirmClear = true
-          }
-          .accessibilityIdentifier("settings.clearCache")
+          Button(SettingsL10n.string("Clear Cache…")) { clearing = .cache }
+            .accessibilityIdentifier("settings.clearCache")
         }
       } header: {
         Text(SettingsL10n.string("Website Data"))
@@ -59,15 +66,12 @@ struct ProfilePrivacySections: View {
       }
       .task { await model.load() }
       .confirmationDialog(
-        SettingsL10n.string(
-          clearSiteData ? "Clear site data for this profile?" : "Clear cache for this profile?"),
-        isPresented: $confirmClear
-      ) {
-        Button(
-          SettingsL10n.string(clearSiteData ? "Clear Site Data" : "Clear Cache"), role: .destructive
-        ) {
-          let siteData = clearSiteData
-          Task { await model.clear(siteData: siteData) }
+        clearing.map { SettingsL10n.string($0.question) } ?? "",
+        isPresented: Binding(get: { clearing != nil }, set: { if !$0 { clearing = nil } }),
+        presenting: clearing
+      ) { chosen in
+        Button(SettingsL10n.string(chosen.button), role: .destructive) {
+          Task { await chosen.start(in: model) }
         }
       }
       Section {

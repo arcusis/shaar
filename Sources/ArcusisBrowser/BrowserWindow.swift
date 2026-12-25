@@ -260,15 +260,10 @@ struct BrowserWindow: View {
         } else if webContentFrame != .zero {
           webContentFrame = .zero
         }
-        if !isOpen && store.pageFind == nil {
-          if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {
-            focusPageAfterCommand(id) { privatePage.focusPage(id) }
-          } else if let engine = store.engine, let id = store.session.selectedPage?.tab.id {
-            focusPageAfterCommand(id) { engine.focusPage(id) }
-          } else {
-            pageIsFocused = true
-          }
-        }
+        if !isOpen { focusPageAfterPanel() }
+      }
+      .onChange(of: store.importGate == nil) { _, isGone in
+        if isGone && !store.commandIsOpen { focusPageAfterPanel() }
       }
       .onChange(of: store.commandFocusRequest) { _, _ in
         if store.commandIsOpen {
@@ -531,6 +526,18 @@ struct BrowserWindow: View {
         spaceReduceMotion ? nil : .spring(duration: 0.24, bounce: 0.1), value: resultsHeight
       )
       .transition(.scale(scale: 0.94, anchor: anchor).combined(with: .opacity))
+  }
+
+  /// The command panel or the import gate has closed.
+  private func focusPageAfterPanel() {
+    guard store.pageFind == nil else { return }
+    if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {
+      focusPageAfterCommand(id) { privatePage.focusPage(id) }
+    } else if let engine = store.engine, let id = store.session.selectedPage?.tab.id {
+      focusPageAfterCommand(id) { engine.focusPage(id) }
+    } else {
+      pageIsFocused = true
+    }
   }
 
   /// Gives the page the keyboard, unless the click that closed the panel went to the developer

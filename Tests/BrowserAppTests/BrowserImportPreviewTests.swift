@@ -146,3 +146,17 @@ import Testing
     library, size: NSSize(width: 600, height: 480), appearance: .aqua, to: destination)
   #expect(libraryImage.size == NSSize(width: 600, height: 480))
 }
+
+/// The preview says why there is nothing to import. It never offers an empty import.
+@Test @MainActor func anImportWithNothingInItSaysSo() {
+  let empty = LibraryImportOffer(BrowserImportBatch(source: .brave, items: []), language: .english)
+  #expect(empty.error?.hasPrefix("No bookmarks or history were found there.") == true)
+  let folder = BrowserImportItem(kind: .folder, title: "Work", address: "")
+  #expect(LibraryImportOffer(BrowserImportBatch(source: .brave, items: [folder])).error != nil)
+
+  let page = BrowserImportItem(
+    kind: .history, title: "Page", address: "https://example.com", visitTimes: [Date()])
+  let batch = BrowserImportBatch(source: .brave, items: [page], warnings: [.historyTruncated])
+  let offer = LibraryImportOffer(batch)
+  #expect(offer.items == [page] && offer.warnings == [.historyTruncated] && offer.error == nil)
+}

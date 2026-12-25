@@ -285,10 +285,6 @@ private final class ShortcutFocusableView: NSView {
   }
 }
 
-@MainActor private func menuSection(for item: NSMenuItem, in menu: NSMenu) -> NSMenu {
-  menu.items.compactMap(\.submenu).first { $0.items.contains { $0 === item } }!
-}
-
 @MainActor private func shortcutTestMenu(copying source: NSMenu, target: ShortcutTestTarget)
   -> NSMenu
 {

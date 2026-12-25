@@ -68,7 +68,6 @@
     "Move %@ to Applications before setting it as your default browser.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"העבירו את %@ לתיקיית היישומים לפני שתגדירו אותו כדפדפן ברירת המחדל."}}}},
     "%@ is your default browser": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"%@ הוא דפדפן ברירת המחדל שלכם"}}}},
     "Could not set the default browser.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"לא ניתן להגדיר את דפדפן ברירת המחדל."}}}},
-    "Could not set Shaar as the default browser.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"לא ניתן להגדיר את Shaar כדפדפן ברירת המחדל."}}}},
     "Set as Default Browser": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"הגדרה כדפדפן ברירת המחדל"}}}},
     "Spaces keep different parts of your web in reach. Start with a name you recognize.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"מרחבים שומרים על חלקים שונים של הגלישה בהישג יד. התחילו עם שם שתזהו."}}}},
     "%@ uses macOS Keychain to protect saved website passwords. macOS may ask for Keychain access when a saved password is needed. You can manage passwords in Settings later.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"%@ משתמש בצרור המפתחות של macOS כדי להגן על סיסמאות אתרים שמורות. macOS עשוי לבקש גישה לצרור המפתחות כשנדרשת סיסמה שמורה. אפשר לנהל סיסמאות בהגדרות מאוחר יותר."}}}},
@@ -125,7 +124,6 @@
     "Could not load profile privacy settings. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן לטעון את הגדרות הפרטיות של הפרופיל. נסו שוב."}}}},
     "Could not reset site permissions. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן לאפס את הרשאות האתר. נסו שוב."}}}},
     "Could not update the third-party cookie setting. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן לשנות את הגדרת קובצי ה-Cookie של צד שלישי. נסו שוב."}}}},
-    "Site permissions reset to defaults.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הרשאות האתר אופסו לברירות המחדל."}}}},
     "Site permissions for %@ reset to defaults.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הרשאות האתר עבור %@ אופסו לברירות המחדל."}}}},
     "Cookies and Site Data": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "קובצי Cookie ונתוני אתרים"}}}},
     "Clear Site Data…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ניקוי נתוני אתרים…"}}}},
@@ -213,7 +211,6 @@
     "Choose": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"בחירה"}}}},
     "Choose a download folder for this profile.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"יש לבחור תיקיית הורדות לפרופיל הזה."}}}},
     "The download folder could not be changed. Try again.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"לא ניתן לשנות את תיקיית ההורדות. נסו שוב."}}}},
-    "This folder is saved for this profile. Browser downloads will use it when engine support is available.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"התיקייה נשמרת לפרופיל הזה. הדפדפן ישתמש בה להורדות כשהמנוע יתמוך בכך."}}}},
     "Profiles": {
       "localizations": {
         "he": {
@@ -250,16 +247,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "למחוק את %@?"
-          }
-        }
-      }
-    },
-    "Its Spaces will move to %@. Its favorites will be removed.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "המרחבים שלו יועברו אל %@. המועדפים שלו יוסרו."
           }
         }
       }
@@ -390,16 +377,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "חלון ראשי"
-          }
-        }
-      }
-    },
-    "Show sidebar in new windows": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הצגת סרגל הצד בחלונות חדשים"
           }
         }
       }
@@ -800,8 +777,6 @@
     "Installing…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "מתקין…"}}}},
     "Install failed": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ההתקנה נכשלה"}}}},
     "Could not update the extension. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן לעדכן את התוסף. נסו שוב."}}}},
-    "Enable %@ for %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הפעלת התוסף %@ בפרופיל %@"}}}},
-    "Disable %@ for %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "השבתת התוסף %@ בפרופיל %@"}}}},
     "Extension %@ for profile %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "התוסף %@ בפרופיל %@"}}}},
     "Extensions unavailable": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "התוספים אינם זמינים"}}}},
     "Could not load extensions. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן לטעון את התוספים. נסו שוב."}}}},
@@ -993,16 +968,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "יש להשלים את ההתחברות אל %@ בחלון ההתחברות."
-          }
-        }
-      }
-    },
-    "Optional. A profile connects one account, Google or Microsoft. You can also connect it later in Settings > Profiles.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "אפשר לחבר לפרופיל חשבון Google או Microsoft. אפשר לעשות זאת גם מאוחר יותר דרך הגדרות > פרופילים."
           }
         }
       }
@@ -1277,36 +1242,6 @@
         }
       }
     },
-    "Name, icon and color": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "שם, סמל וצבע"
-          }
-        }
-      }
-    },
-    "Connect Google": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "חיבור ל‑Google"
-          }
-        }
-      }
-    },
-    "Connect Microsoft": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "חיבור ל‑Microsoft"
-          }
-        }
-      }
-    },
     "Ready": {
       "localizations": {
         "he": {
@@ -1457,16 +1392,6 @@
         }
       }
     },
-    "%s color": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "צבע %s"
-          }
-        }
-      }
-    },
     "Save Page As…": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Save Page As…" } },
@@ -1545,42 +1470,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "לא ניתן ליצור את הפרופיל. כדאי לנסות שוב."
-          }
-        }
-      }
-    },
-    "The profile could not be created. Try again.": {
-      "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The profile could not be created. Try again." } },
-        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן ליצור את הפרופיל. כדאי לנסות שוב." } }
-      }
-    },
-    "The profile could not be created. %@": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לא ניתן ליצור את הפרופיל. %@"
-          }
-        }
-      }
-    },
-    "Sign in with a personal Google account or a Google Workspace account. If your company signs in through its own identity provider, that page opens in the same window and returns to Google.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "אפשר להתחבר באמצעות חשבון Google אישי או חשבון Google Workspace. אם החברה משתמשת בספק זהויות משלה, הדף שלו ייפתח באותו חלון ויחזור ל‑Google."
-          }
-        }
-      }
-    },
-    "Sign in with a personal Microsoft account or a work or school account. Company sign-in through Okta, Azure AD, ADFS, Ping or a similar provider opens in the same window and returns to Microsoft.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "אפשר להתחבר באמצעות חשבון Microsoft אישי או חשבון עבודה או לימודים. התחברות ארגונית דרך Okta,‏ Azure AD,‏ ADFS,‏ Ping או שירות דומה תיפתח באותו חלון ותחזור ל‑Microsoft."
           }
         }
       }
@@ -2011,16 +1900,6 @@
         }
       }
     },
-    "Close Window": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "סגירת חלון"
-          }
-        }
-      }
-    },
     "Find": {
       "localizations": {
         "he": {
@@ -2047,16 +1926,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "הקודם"
-          }
-        }
-      }
-    },
-    "Show Sidebar": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הצגת סרגל הצד"
           }
         }
       }
@@ -2101,52 +1970,12 @@
         }
       }
     },
-    "Edit Space": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "עריכת המרחב"
-          }
-        }
-      }
-    },
-    "Add Favorite": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הוספת מועדף"
-          }
-        }
-      }
-    },
-    "Create Folder": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "יצירת תיקייה"
-          }
-        }
-      }
-    },
     "Close Tab": {
       "localizations": {
         "he": {
           "stringUnit": {
             "state": "translated",
             "value": "סגירת לשונית"
-          }
-        }
-      }
-    },
-    "Reopen Closed Tab": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "פתיחת הלשונית שנסגרה מחדש"
           }
         }
       }
@@ -2161,32 +1990,12 @@
         }
       }
     },
-    "Bookmark Page": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הוספת סימנייה לדף"
-          }
-        }
-      }
-    },
     "Downloads": {
       "localizations": {
         "he": {
           "stringUnit": {
             "state": "translated",
             "value": "הורדות"
-          }
-        }
-      }
-    },
-    "Zoom Window": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הגדלת החלון"
           }
         }
       }
@@ -2439,16 +2248,6 @@
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Restore Previous Session" } },
         "he": { "stringUnit": { "state": "translated", "value": "שחזור ההפעלה הקודמת" } }
-      }
-    },
-    "New window": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "חלון חדש"
-          }
-        }
       }
     },
     "New tab": {
@@ -2871,16 +2670,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "יער"
-          }
-        }
-      }
-    },
-    "the selected profile": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הפרופיל שנבחר"
           }
         }
       }

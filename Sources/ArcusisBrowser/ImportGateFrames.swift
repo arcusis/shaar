@@ -11,10 +11,16 @@ final class ImportGateFrames {
   struct Result: Equatable {
     let frames: Int
     let perSecond: Double
-    /// The longest time without a new picture, and at which part of the walk it was.
-    let longestGap: Duration
-    let gapAt: Double
+    /// The longest times without a new picture, and at which part of the walk they were.
+    let gaps: [Gap]
   }
+
+  struct Gap: Equatable {
+    let length: Duration
+    let place: Double
+  }
+
+  private static let named = 3
 
   private var moments: [(walk: Double, time: ContinuousClock.Instant)] = []
 
@@ -28,23 +34,25 @@ final class ImportGateFrames {
     guard let first = moments.first, let last = moments.last, last.time > first.time else {
       return nil
     }
-    let gaps = zip(moments, moments.dropFirst()).map { ($0.time.duration(to: $1.time), $0.walk) }
-    let longest = gaps.max { $0.0 < $1.0 } ?? (.zero, 0)
+    let gaps = zip(moments, moments.dropFirst()).map {
+      Gap(length: $0.time.duration(to: $1.time), place: $0.walk)
+    }
     return Result(
       frames: moments.count,
       perSecond: Double(gaps.count) / (first.time.duration(to: last.time) / .seconds(1)),
-      longestGap: longest.0, gapAt: longest.1)
+      gaps: Array(gaps.sorted { $0.length > $1.length }.prefix(Self.named)))
   }
 
   /// Writes the result and starts again.
   func report() {
     defer { moments = [] }
     guard let result else { return }
-    let gap = Int(result.longestGap / .milliseconds(1))
     let rate = Int(result.perSecond.rounded())
-    let place = Int(result.gapAt * 100)
+    let gaps = result.gaps.map {
+      "\(Int($0.length / .milliseconds(1))) ms at \(Int($0.place * 100)) %"
+    }.joined(separator: ", ")
     Logger(subsystem: "com.arcusis.browser", category: "import").info(
-      "Walk through the gate: \(result.frames) pictures, \(rate) a second, longest gap \(gap) ms at \(place) %"
+      "Walk through the gate: \(result.frames) pictures, \(rate) a second, longest gaps \(gaps)"
     )
   }
 }

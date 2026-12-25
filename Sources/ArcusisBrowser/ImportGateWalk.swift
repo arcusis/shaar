@@ -114,15 +114,14 @@ struct ImportGateWalk {
   // MARK: - Window
 
   /// What the picture still covers. The real window comes out from behind it.
-  var picture: (frame: CGRect, radius: Double) {
+  var picture: GateScene.Closing {
     let closed = Curve.smooth(Curve.part(walk, from: 0.72, to: 1))
     let whole = CGRect(origin: .zero, size: layout.size)
     let mix = { (from: CGFloat, to: CGFloat) in Curve.mix(from, to, closed) }
-    return (
-      CGRect(
+    return GateScene.Closing(
+      frame: CGRect(
         x: mix(whole.minX, page.minX), y: mix(whole.minY, page.minY),
         width: mix(whole.width, page.width), height: mix(whole.height, page.height)),
-      closed * BrowserChromeLayout.pageCardRadius
-    )
+      radius: closed * BrowserChromeLayout.pageCardRadius)
   }
 }

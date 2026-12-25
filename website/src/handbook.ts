@@ -92,7 +92,7 @@ const otherBrowsers = `<h2 id="other-browsers">8. Come from another browser</h2>
       <p>If you import again later, Shaar chooses only what is new. To bring a Space once more, click its round sign. You then have a second copy of it.</p>
 
       <h3 id="export-bookmarks">Take your bookmarks with you</h3>
-      <p><strong>Bookmarks → Export Bookmarks…</strong> saves the bookmarks of the profile in one file that other browsers can import. You can include your Favorites and pinned tabs.</p>`;
+      <p><strong>Bookmarks → Export Bookmarks…</strong> saves the bookmarks of the profile in one file, in the format that browsers use for bookmarks. You can include your Favorites and pinned tabs.</p>`;
 
 export function handbookPage(): SitePage {
   return {

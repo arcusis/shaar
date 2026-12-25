@@ -88,7 +88,7 @@ const bookmarksAndHistory = `<h2 id="bookmarks-and-history">Bring your bookmarks
   </ol>
   <h3 id="import-limits">Know the limits</h3>
   <ul>${versionLimits.import.map((limit) => `<li>${limit}</li>`).join("")}</ul>
-  <p>To take your bookmarks out of Shaar again, choose <strong>Bookmarks → Export Bookmarks…</strong>. Other browsers can import that file.</p>`;
+  <p>To take your bookmarks out of Shaar again, choose <strong>Bookmarks → Export Bookmarks…</strong>. It is saved in the format that browsers use for bookmarks.</p>`;
 
 const setUpAgain = `<h2 id="set-up-again">What you set up again</h2>
   <ul>

@@ -34,7 +34,7 @@ body:
     attributes:
       label: Version of Shaar
       description: You find it in Shaar > About Shaar, or enter the commit if you built Shaar yourself.
-      placeholder: 0.3.5 (12)
+      placeholder: 0.3.6 (13)
     validations:
       required: true
   - type: input

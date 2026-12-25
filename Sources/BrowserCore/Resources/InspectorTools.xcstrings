@@ -1,22 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Could not create the bug report. Try again.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not create the bug report. Try again."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לא ניתן ליצור את דוח התקלה. כדאי לנסות שוב."
-          }
-        }
-      }
-    },
     "Could not apply developer settings. Try again.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Could not apply developer settings. Try again." } },
@@ -621,22 +605,6 @@
         }
       }
     },
-    "Cookie and authorization headers are redacted by default. URLs, console messages and screenshot content are not redacted. Nothing is uploaded.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cookie and authorization headers are redacted by default. URLs, console messages and screenshot content are not redacted. Nothing is uploaded."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "כותרות Cookie ו‑Authorization מוסתרות כברירת מחדל. כתובות URL, הודעות מסוף ותוכן צילום המסך אינם מוסתרים. שום מידע אינו מועלה."
-          }
-        }
-      }
-    },
     "Sensitive header values are redacted by default. Console text redacts common credential patterns and strips URL credentials, queries and fragments. URL paths, screenshots and unrecognized secrets may still contain sensitive data. Nothing is uploaded.": {
       "localizations": {
         "en": {
@@ -1113,22 +1081,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "לא מקוון"
-          }
-        }
-      }
-    },
-    "slower": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "slower"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "איטי יותר"
           }
         }
       }

@@ -544,5 +544,5 @@ def run(browser: Browser, evidence: Evidence) -> None:
     subprocess.run(["defaults", "write", "-g", "AppleShowScrollBars", "WhenScrolling"], check=True)
     with retina_display(ROOT / "build/real-window-tools", *SCREEN) as display:
         evidence.save("website_pictures", "display.json", {**display, "session": browser.desktop.session()})
-        for language in ("en",):
+        for language in LANGUAGES:
             run_cases(browser, evidence, in_language(language), Pictures)

@@ -140,7 +140,7 @@ final class OffscreenSidebarDrag: NSObject, NSDraggingInfo {
 @MainActor
 private final class OffscreenSidebarMount {
   let host: NSHostingView<AnyView>
-  let window: NSWindow
+  let window: FieldKeyboardWindow
   private(set) var lastOperation: NSDragOperation = []
   final class Measurements { var grid = FavoritesGridPresentation() }
   let measurements = Measurements()
@@ -160,7 +160,7 @@ private final class OffscreenSidebarMount {
           )
           .onPreferenceChange(FavoritesGridPresentationKey.self) { measurements.grid = $0 }
       ))
-    window = NSWindow(
+    window = FieldKeyboardWindow(
       contentRect: NSRect(x: 0, y: 0, width: 260, height: 700), styleMask: .borderless,
       backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -185,7 +185,7 @@ private final class OffscreenSidebarMount {
   func givesTheKeyboardToAField() async -> Bool {
     await eventually {
       host.layoutSubtreeIfNeeded()
-      return window.firstResponder is NSTextView
+      return window.fieldThatGotTheKeyboard != nil
     }
   }
 
@@ -382,6 +382,7 @@ extension SidebarDnDProbeTests {
     // explicitly, as AppKit does throughout a real mouse or trackpad hold.
     let transfer = SidebarTransfer.tab(
       sessionID: store.dragSessionID, sourceSpaceID: space, tabID: second)
+    #expect(mounted.window.fieldThatGotTheKeyboard == nil)
     #expect(
       try await mounted.drop(
         transfer, on: target, hold: .milliseconds(750), busyMainActor: busyMainActor,

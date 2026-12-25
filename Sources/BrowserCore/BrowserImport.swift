@@ -7,6 +7,8 @@ import Foundation
 
 /// GUID of the Firefox places root whose folders list tagged bookmarks.
 let firefoxTagsRootGUID = "tags________"
+/// GUID of the Firefox places root that is the bookmarks toolbar.
+let firefoxToolbarRootGUID = "toolbar_____"
 
 enum BrowserImportFileReader {
   static let maximumSize = 64 * 1024 * 1024
@@ -43,13 +45,10 @@ private struct BookmarkOperations {
   /// The engine refuses a longer name, and one refusal would end the whole import.
   private static let maximumTitleBytes = 4096
 
-  let rootID: UUID
   private(set) var operations: [[String: Any]] = []
   private var folders: [FolderKey: UUID] = [:]
 
-  init(rootID: UUID) { self.rootID = rootID }
-
-  mutating func add(_ item: BrowserImportItem) {
+  mutating func add(_ item: BrowserImportItem, in rootID: UUID) {
     var parent = rootID
     for name in item.folderComponents ?? [] {
       parent =
@@ -107,11 +106,13 @@ public struct BrowserImportItem: Identifiable, Equatable, Sendable {
   public let visitTimes: [Date]
   /// When a bookmark or folder was added, if the file says so.
   public let addedAt: Date?
+  /// Whether it was in the bookmarks bar of the other browser, where that is known.
+  public let isInBar: Bool
 
   public init(
     id: UUID = UUID(), kind: Kind = .bookmark, source: BrowserImportSource = .chrome,
     title: String, address: String, folder: String? = nil, folderComponents: [String]? = nil,
-    visitTimes: [Date] = [], addedAt: Date? = nil
+    visitTimes: [Date] = [], addedAt: Date? = nil, isInBar: Bool = false
   ) {
     self.id = id
     self.kind = kind
@@ -124,6 +125,7 @@ public struct BrowserImportItem: Identifiable, Equatable, Sendable {
       ?? folder.map { $0.components(separatedBy: " / ") }
     self.visitTimes = visitTimes
     self.addedAt = addedAt
+    self.isInBar = isInBar
   }
 }
 
@@ -211,11 +213,14 @@ public enum BrowserImport {
     return rows
   }
 
-  public static func operations(for items: [BrowserImportItem], otherFolderID: UUID) -> [[String:
-    Any]]
-  {
-    var builder = BookmarkOperations(rootID: otherFolderID)
-    for item in items where item.kind != .history { builder.add(item) }
+  /// Without `barID`, what was in the bookmarks bar goes to the other bookmarks too.
+  public static func operations(
+    for items: [BrowserImportItem], otherFolderID: UUID, barID: UUID? = nil
+  ) -> [[String: Any]] {
+    var builder = BookmarkOperations()
+    for item in items where item.kind != .history {
+      builder.add(item, in: item.isInBar ? barID ?? otherFolderID : otherFolderID)
+    }
     return builder.operations
   }
 
@@ -273,7 +278,9 @@ public enum BrowserImport {
     var result: [BrowserImportItem] = []
     for key in ["bookmark_bar", "other", "synced", "mobile"] {
       if let root = roots[key] as? [String: Any] {
-        walk(root["children"] as? [[String: Any]] ?? [], path: nil, into: &result)
+        walk(
+          root["children"] as? [[String: Any]] ?? [], path: nil, isInBar: key == "bookmark_bar",
+          into: &result)
       }
     }
     return result
@@ -518,7 +525,8 @@ public enum BrowserImport {
   }
 
   private static func walk(
-    _ nodes: [[String: Any]], path: [String]?, into result: inout [BrowserImportItem]
+    _ nodes: [[String: Any]], path: [String]?, isInBar: Bool = false,
+    into result: inout [BrowserImportItem]
   ) {
     for node in nodes {
       // Firefox keeps tag entries under a synthetic root; they duplicate real bookmarks.
@@ -530,13 +538,14 @@ public enum BrowserImport {
           .init(
             id: UUID(), kind: .bookmark,
             title: importTitle(rawTitle, fallback: "Untitled bookmark"), address: address,
-            folder: path?.joined(separator: " / "), folderComponents: path))
+            folder: path?.joined(separator: " / "), folderComponents: path,
+            isInBar: isInBar))
       } else if let children = node["children"] as? [[String: Any]] ?? node["c"] as? [[String: Any]]
       {
         walk(
           children,
           path: (path ?? []) + [importTitle(rawTitle, fallback: "Untitled folder")],
-          into: &result)
+          isInBar: isInBar, into: &result)
       }
     }
   }
@@ -598,6 +607,7 @@ extension BrowserImportItem {
   func with(source: BrowserImportSource) -> BrowserImportItem {
     BrowserImportItem(
       id: id, kind: kind, source: source, title: title, address: address, folder: folder,
-      folderComponents: folderComponents, visitTimes: visitTimes, addedAt: addedAt)
+      folderComponents: folderComponents, visitTimes: visitTimes, addedAt: addedAt,
+      isInBar: isInBar)
   }
 }

@@ -70,13 +70,14 @@ private struct ChromiumProfileImporter: BrowserProfileImporter {
       url.hasDirectoryPath
       || (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
     guard isDirectory else { throw BrowserImport.ImportError.unsupported }
-    let bookmarksURL = url.appending(path: "Bookmarks")
+    // A person who signed in to the browser has the bookmarks of the account in a file of its own.
+    let bookmarkFiles = ["Bookmarks", "AccountBookmarks"].map { url.appending(path: $0) }
+      .filter(isRegularProfileFile)
     let historyURL = url.appending(path: "History")
-    let hasBookmarks = isRegularProfileFile(bookmarksURL)
     let hasHistory = isRegularProfileFile(historyURL)
-    guard hasBookmarks || hasHistory else { throw BrowserImport.ImportError.unsupported }
-    let bookmarkItems =
-      hasBookmarks ? try BrowserImport.read(bookmarksURL).map { $0.with(source: source) } : []
+    guard !bookmarkFiles.isEmpty || hasHistory else { throw BrowserImport.ImportError.unsupported }
+    let bookmarkItems = try bookmarkFiles.flatMap { try BrowserImport.read($0) }
+      .map { $0.with(source: source) }
     return try batch(source: source, bookmarks: bookmarkItems) {
       hasHistory ? try ChromiumHistoryReader.read(historyURL, source: source) : .empty
     }
@@ -304,8 +305,10 @@ private enum FirefoxHistoryReader {
       var parent = node.parent
       var seen: Set<Int64> = []
       var isTagEntry = false
+      var isInBar = false
       while let folder = byID[parent], folder.type == 2, seen.insert(parent).inserted {
         if folder.guid == firefoxTagsRootGUID { isTagEntry = true }
+        if folder.guid == firefoxToolbarRootGUID { isInBar = true }
         if !isFirefoxRootFolder(folder, in: byID) { folders.append(folder.title) }
         parent = folder.parent
       }
@@ -316,7 +319,7 @@ private enum FirefoxHistoryReader {
         BrowserImportItem(
           kind: .bookmark, source: .firefox, title: node.title, address: address,
           folder: folderComponents.isEmpty ? nil : folderComponents.joined(separator: " / "),
-          folderComponents: folderComponents.isEmpty ? nil : folderComponents))
+          folderComponents: folderComponents.isEmpty ? nil : folderComponents, isInBar: isInBar))
     }
     return result
   }

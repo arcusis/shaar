@@ -22,6 +22,8 @@ EXCLUDED_UNIT_TEST_SOURCES = {("ShaarVerification", "PrivateProductHostProbe.swi
 UNIT_COVERAGE_EXCLUDES = {
     ("ShaarVerification", "BasicBrowsingProbe.swift"),
     ("ShaarVerification", "ShaarFirstTabProbe.swift"),
+    # The import step into the bookmarks of the engine. Its unit tests use a library in memory.
+    ("ShaarVerification", "LibraryImportProbe.swift"),
     # The permission prompt probe needs a bundled engine and a loopback fixture.
     ("ShaarVerification", "WebsitePermissionPromptProbe.swift"),
     # Hidden device-chooser proof needs the staged Chromium engine and a loopback page.

@@ -22,6 +22,7 @@ from desktop import remove, require_hosted_runner, wait_until, without_isolates
 from evidence import Evidence
 import history_view
 from reduce_motion import reduce_motion
+from scenarios.panel_typing import FIRST as TYPED, open_page
 from scenarios.session import find, press, press_key
 from steps import Case, app_nodes, run_cases, use_language, with_new_profile
 from tabs import comes_on_screen, open_tabs, quit_app
@@ -226,6 +227,35 @@ def memory_stays(case: Case) -> None:
     case.check("the memory does not grow with each opening", sizes[-1] - sizes[1] <= GROWTH, sizes)
 
 
+def keys_stay_at_the_gate(case: Case) -> None:
+    """A page with the cursor in a field lies under the gate. Nobody sees it, so no key may reach it (#4368)."""
+    open_page(case, TYPED)
+    clicked = case.browser.click_page(TYPED, "field")
+    case.desktop.type("a")
+    case.check("control: a letter arrives in the page before the gate opens",
+               case.site.wait(TYPED, "keydown", since=clicked, timeout=5))
+    open_gate(case)
+    if not wait_for_text(case, WORDS["en"]["found"]):
+        raise BrowserError("The gate did not open")
+    time.sleep(2)  # The Library is a sheet, and the window comes into use again when it has gone.
+    opened = time.monotonic()
+    press_key(case.browser, "right")
+    case.desktop.type("x")
+    press_key(case.browser, "escape")
+    case.check("Escape goes back to the browsers", wait_for_text(case, WORDS["en"]["browsers"], 5), window_text(case))
+    press_key(case.browser, "return")
+    press_key(case.browser, "escape")
+    closed = wait_until(lambda: WORDS["en"]["browsers"] not in window_text(case), 5)
+    heard = [item["data"].get("key") for item in case.site.events(TYPED, "keydown", since=opened)]
+    case.look("closed")
+    case.check("Escape at the browsers closes the gate", closed, window_text(case))
+    case.check("the page under the gate hears no key", not heard, heard)
+    after = time.monotonic()
+    case.desktop.type("b")
+    case.check("the page has the keyboard again after the gate",
+               case.site.wait(TYPED, "keydown", since=after, timeout=5))
+
+
 def with_motion(action: Callable[[Case], None]) -> Callable[[Case], None]:
     """Hosted Macs reduce motion, and then there is no walk. The setting counts for an app that starts after it."""
     def start(case: Case) -> None:
@@ -319,6 +349,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
             "import and restart": with_motion(import_and_restart),
             "skip the walk and undo": with_motion(skip_and_undo),
             "open and close": with_new_profile(memory_stays),
+            "keys at the gate": with_new_profile(keys_stay_at_the_gate),
             "every step in Hebrew": with_motion(every_step("he")),
             "every step in English": with_motion(every_step("en"))})
     finally:

@@ -160,8 +160,7 @@ struct PageKeyboardTests {
     #expect(browser.window.firstResponder !== fixture.keyView(of: page))
 
     store.closeImportGate()
-    browser.context.engine.focusPage(page)
-    #expect(browser.window.firstResponder === fixture.keyView(of: page))
+    #expect(await reaches(browser) { browser.window.firstResponder === fixture.keyView(of: page) })
   }
 
   /// A page would see a `blur` and a `focus` that nobody caused.

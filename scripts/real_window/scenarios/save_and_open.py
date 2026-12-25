@@ -21,7 +21,8 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, near_colour, remove, static_text, wait_until, walk
 from evidence import Evidence
-from scenarios.session import choose_menu, find, press, press_key
+from scenarios.arc_import import wait_for_text, window_text
+from scenarios.session import choose_menu, press, press_key
 from site_server import PAGES
 from steps import (Case, app_nodes, go_to, run_cases, save_in_panel, wait_for_control, wait_for_file,
                    wait_for_new_window, with_new_profile)
@@ -345,20 +346,28 @@ def bookmarks_window(case: Case) -> list[str]:
 
 
 def import_bookmarks(case: Case, file: Path) -> None:
-    """Imports a file through the open Bookmarks window."""
+    """Imports a file from the open Bookmarks window through the gate, and opens the window again. The first release
+    with the gate, 0.3.6, is also the first that exports bookmarks, so no older one comes here.
+    """
     press(case.browser, "Import\u2026")
-    wait_for_new_window(case, lambda: press(case.browser, "Chrome", "AXMenuItem"))
+    press(case.browser, "Chrome", "AXMenuItem")
+    if not wait_for_text(case, "No Chrome data on this Mac."):
+        raise BrowserError("The gate does not say that this Mac has no Chrome")
+    wait_for_new_window(case, lambda: press(case.browser, "Choose a File\u2026", "AXButton"))
     go_to(case, file)
     case.look("import-panel")
     case.desktop.key("return")
-    if not find(case.browser, "Import Data", "AXButton", timeout=15):
-        raise BrowserError("The preview of the import did not appear")
+    links = sum(address is not None for _, _, address, _ in BOOKMARKS)
+    offered = wait_for_text(case, f"Shaar will copy {links} bookmarks from Chrome.")
     case.look("import-preview")
-    press(case.browser, "Import Data", "AXButton")
-    closed = wait_until(lambda: not case.browser.element("Import Data"), 20, 0.5)
-    time.sleep(2)
+    case.check("the gate says how many bookmarks the file has", offered, window_text(case))
+    press(case.browser, "Import", "AXButton")
+    arrived = wait_for_text(case, f"Now in Shaar: {links} bookmarks.", 30)
     case.look("imported")
-    case.check("the engine takes every entry, so the import ends", closed)
+    case.check("the engine takes every entry, so the import ends", arrived, window_text(case))
+    press(case.browser, "Start Browsing", "AXButton")
+    time.sleep(2)
+    bookmarks_window(case)
 
 
 def check_export(case: Case, start: Callable[[], object], name: str) -> Path:

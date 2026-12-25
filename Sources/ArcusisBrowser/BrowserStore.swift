@@ -843,7 +843,7 @@ final class BrowserStore {
 
   /// Closes a group of tabs with one save. A save after each would also open the next selected
   /// page, only for the group to close it again.
-  private func closeTabs(_ tabs: [BrowserTab]) {
+  func closeTabs(_ tabs: [BrowserTab]) {
     isClosingTabGroup = true
     for tab in tabs { closeTab(tab.id) }
     isClosingTabGroup = false

@@ -155,6 +155,8 @@ final class WebsitePermissionPromptProbe {
       guard await waitForLiveTab() else {
         throw Failure("The permission fixture tab did not become live.")
       }
+      // Nobody answers macOS here, and the app waits up to half a minute for that before it tells the page.
+      engine?.askForMacNotifications = {}
       for page in FixturePage.checks {
         checks.append(await run(page))
       }

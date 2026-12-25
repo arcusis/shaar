@@ -13,7 +13,7 @@ enum BrowserImportFileReader {
 
   static func read(_ url: URL, maximumSize: Int = maximumSize) throws -> Data {
     let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-    guard descriptor >= 0 else { throw BrowserImport.ImportError.unsupported }
+    guard descriptor >= 0 else { throw BrowserImport.ImportError(openingFailedWith: errno) }
     defer { _ = close(descriptor) }
     var info = stat()
     guard fstat(descriptor, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
@@ -554,9 +554,16 @@ public enum BrowserImport {
 
   public enum ImportError: Error, LocalizedError {
     case unsupported
+    /// macOS keeps the data of another app from this one.
+    case accessDenied
     case privateProfile
     case databaseUnavailable(String)
     case tooManyRows
+
+    init(openingFailedWith code: Int32) {
+      self = [EPERM, EACCES].contains(code) ? .accessDenied : .unsupported
+    }
+
     public var errorDescription: String? {
       description(language: .currentLaunchLanguage)
     }
@@ -566,6 +573,10 @@ public enum BrowserImport {
       case .unsupported:
         BrowserLocalization.string(
           "Choose a Chrome, Edge, Brave, Arc, Safari, or Firefox profile folder or bookmark export.",
+          language: language)
+      case .accessDenied:
+        BrowserLocalization.string(
+          "macOS did not let Shaar read this folder. Allow it in System Settings, Privacy & Security, Files & Folders, then try again.",
           language: language)
       case .privateProfile:
         BrowserLocalization.string(

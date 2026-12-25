@@ -341,6 +341,7 @@ def take_pictures(case: UpdateCase) -> None:
         press_key(case.browser, key, modifiers)
         speed.wait_for_calm(case)
         case.look(name)
+        # The history page of engine 73 stays open. It is no tab, and the next tab that opens takes its place.
         case.desktop.key("escape")
         speed.wait_for_calm(case)
 

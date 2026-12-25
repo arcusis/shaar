@@ -16,10 +16,26 @@
           let spaces = catalog.spaces.filter { $0.profileID == profile.id }
           return [
             "id": .string(profile.id.uuidString), "name": .string(profile.name),
-            "spaces": .array(
-              spaces.map { ["id": .string($0.id.uuidString), "name": .string($0.name)] }),
+            "spaces": .array(spaces.map(describe)),
           ]
         })
+    }
+
+    private func describe(_ space: BrowserSpace) -> JSONValue {
+      var facts: [String: JSONValue] = [
+        "id": .string(space.id.uuidString), "name": .string(space.name),
+      ]
+      if !space.folders.isEmpty { facts["folders"] = .array(space.folders.map(describe)) }
+      return .object(facts)
+    }
+
+    private func describe(_ folder: BrowserFolder) -> JSONValue {
+      var facts: [String: JSONValue] = [
+        "id": .string(folder.id.uuidString), "name": .string(folder.name),
+      ]
+      if folder.isPinned { facts["isPinned"] = true }
+      facts["folder"] = folder.parentID.map { .string($0.uuidString) }
+      return .object(facts)
     }
 
     func windows(_ request: AgentRequest) throws -> JSONValue {
@@ -79,6 +95,7 @@
       ]
       facts["space"] = place.space.map { .string($0.id.uuidString) }
       if place.space == nil { facts["isFavorite"] = true }
+      facts["folder"] = place.tab.folderID.map { .string($0.uuidString) }
       if place.tab.isPinned { facts["isPinned"] = true }
       if place.usesWebKit { facts["engine"] = "webkit" }
       if place.hasCrashed { facts["hasCrashed"] = true }

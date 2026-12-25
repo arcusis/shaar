@@ -27,7 +27,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `calls`: `call_with_sharing`
 - `private_commands`: `private_settings`, `private_output`, `private_sidebar`, `private_site_data`
 - `engine`: `page_menu`, `page_source`, `bluetooth_question`, `passkey_window`, `new_window_links`, `local_program`
-- `page_requests`: `tab_comes_forward`, `certificate_choice` (the second one makes a certificate and a keychain for the run and deletes the keychain afterwards)
+- `page_requests`: `tab_comes_forward`, `certificate_choice`, `space_questions` (`certificate_choice` makes a certificate and a keychain for the run and deletes the keychain afterwards)
 - `muted_tabs`: one scenario, because it waits until a tab goes to sleep
 - `agents`: `agent_pages`, `agent_tabs`, `agent_start`, `agent_organize`, `agent_page_tools` (the last one takes about 15 minutes, because it waits until a recording ends; `agent_tabs` waits up to nine minutes for a tab to sleep)
 - `floating_video`: `pip_return_cases`, `floating_video_cases`

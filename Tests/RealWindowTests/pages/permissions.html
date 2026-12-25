@@ -12,6 +12,7 @@
 <button id="geolocation" type="button">Location</button>
 <button id="microphone" type="button">Microphone</button>
 <button id="camera" type="button">Camera</button>
+<button id="away" type="button">Ask once away, then close</button>
 <p id="result">No answer yet</p>
 <script src="/report.js"></script>
 <script>
@@ -35,20 +36,41 @@
   };
   const state = async name => (await navigator.permissions.query({ name })).state;
 
-  for (const [name, request] of Object.entries(ask)) {
-    document.getElementById(name).addEventListener('click', async () => {
-      const before = await state(name);
-      let outcome;
-      try {
-        outcome = { value: await request() };
-      } catch (error) {
-        outcome = { error: error.name || `position error ${error.code}`, message: error.message };
-      }
-      const data = { name, before, after: await state(name), ...outcome };
-      document.getElementById('result').textContent = JSON.stringify(data);
-      report('outcome', data);
-    });
+  const request = async name => {
+    const before = await state(name);
+    let outcome;
+    try {
+      outcome = { value: await ask[name]() };
+    } catch (error) {
+      outcome = { error: error.name || `position error ${error.code}`, message: error.message };
+    }
+    const data = { name, before, after: await state(name), ...outcome };
+    document.getElementById('result').textContent = JSON.stringify(data);
+    report('outcome', data);
+  };
+  for (const name of Object.keys(ask)) {
+    document.getElementById(name).addEventListener('click', () => request(name));
   }
+
+  // A change of Space can show a page again for a moment, so only unbroken time in view counts.
+  const closeOnceSeen = milliseconds => {
+    let timer;
+    document.addEventListener('visibilitychange', () => {
+      clearTimeout(timer);
+      if (!document.hidden) timer = setTimeout(() => window.close(), milliseconds);
+    });
+  };
+  // Asks for notifications only once the page is hidden, and closes itself after it was seen again.
+  document.getElementById('away').addEventListener('click', () => {
+    const askWhenHidden = () => {
+      if (!document.hidden) return;
+      document.removeEventListener('visibilitychange', askWhenHidden);
+      report('asking');
+      request('notifications');
+      closeOnceSeen(8000);
+    };
+    document.addEventListener('visibilitychange', askWhenHidden);
+  });
   // The stored decision, also while a request waits for macOS.
   setInterval(async () => {
     const entries = await Promise.all(Object.keys(ask).map(async name => [name, await state(name)]));

@@ -141,7 +141,7 @@ RULES = (
           "scripts/ci-coverage-base-repair.patch", "scripts/check-coverage.py",
           "scripts/check-release-ci.py", "scripts/codeql-build.py", "scripts/check-codeql-extraction.py",
           "scripts/sync-code-scanning-issues.py", "scripts/swift_build_plan.py",
-          "scripts/sidebar_dnd_fixture.py", "scripts/probe_runner.py", "scripts/v02*",
+          "scripts/sidebar_dnd_fixture.py", "scripts/probe_runner.py",
           "scripts/test-shaar-*.py", "scripts/test-devtools-f12-route.py",
           "scripts/test-inspector-idle-shipping.py", "scripts/test-platform-prompts.py",
           "scripts/test-beforeunload-quit.py", "scripts/test-save-page.py",

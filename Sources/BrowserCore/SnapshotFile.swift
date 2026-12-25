@@ -158,7 +158,7 @@ public enum DurableFileWriter {
   /// One process owns the file and writes serially, so leftovers belong to a killed writer.
   /// An unreadable directory is skipped without a branch of its own: it only happens when the
   /// directory vanishes mid-write, so such a branch would make line coverage timing-dependent.
-  private static func removeStaleTemporaryFiles(of url: URL) {
+  static func removeStaleTemporaryFiles(of url: URL) {
     let directory = url.deletingLastPathComponent()
     let prefix = ".\(url.lastPathComponent)."
     if let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) {

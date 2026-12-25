@@ -164,6 +164,32 @@ extension DeletedProfileFilesTests {
     #expect(copy.windows[0].tabsOfItsOwn.contains { $0.id == kept })
   }
 
+  /// The names are those of the atomic writes. Such a file stays if the app ends before the rename.
+  @Test(arguments: [false, true])
+  func noFileOfAnUnfinishedWriteStays(deletingTheProfile: Bool) async throws {
+    _ = try open(Self.openPage, in: try store)
+    manager.capturePreCloseBackup()
+    try await waitForWrites()
+    let written = try #require(file.listBackups().first).id
+    for name in [
+      "workspace.json", "workspace.json.backup", "last-closed-window.json", "session.json",
+      "session.json.backup",
+    ] {
+      try Data(Self.closedPage.utf8).write(to: folder.appending(path: ".\(name).\(UUID()).tmp"))
+    }
+    try Data(Self.closedPage.utf8).write(
+      to: file.backupsDirectoryURL.appending(path: ".\(written).\(UUID()).tmp"))
+    #expect(try files(with: Self.closedPage).count == 6)
+
+    if deletingTheProfile {
+      try await delete(movingSpaces: false)
+    } else {
+      try await manager.clearClosedTabs(ofProfile: deleted)
+    }
+
+    try expectNoFile(with: Self.closedPage)
+  }
+
   /// The app ended without a goodbye and lost the tabs. They stay until the user takes the offer.
   @Test func clearHistoryKeepsTheTabsThatAreOfferedAfterACrash() async throws {
     let store = try store

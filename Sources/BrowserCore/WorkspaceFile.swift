@@ -108,6 +108,7 @@ public struct WorkspaceFile: Sendable {
   /// Persists the most recently closed window so Reopen Last Closed Window survives restarts.
   public func saveLastClosedWindow(_ window: WorkspaceWindow?) {
     let fm = FileManager.default
+    DurableFileWriter.removeStaleTemporaryFiles(of: lastClosedWindowURL)
     guard let window else {
       try? fm.removeItem(at: lastClosedWindowURL)
       return
@@ -211,6 +212,7 @@ public struct WorkspaceFile: Sendable {
   public func changeBackups(_ change: (inout BrowserWorkspace) throws -> Void) throws {
     var failure: Error?
     backupIndex.update(loading: listBackups) { backups in
+      do { try removeUnfinishedBackups() } catch { failure = error }
       backups = listBackups().compactMap { backup in
         do {
           return try changed(backup, by: change)
@@ -221,6 +223,17 @@ public struct WorkspaceFile: Sendable {
       }
     }
     if let failure { throw failure }
+  }
+
+  /// Deletes what is left of backups whose writer ended before the rename. No save lists the
+  /// directory, so nothing else finds them. Call it only while no backup can be written.
+  private func removeUnfinishedBackups() throws {
+    let files = FileManager.default
+    guard files.fileExists(atPath: backupsDirectoryURL.path) else { return }
+    for name in try files.contentsOfDirectory(atPath: backupsDirectoryURL.path)
+    where name.hasPrefix(".workspace-") && name.hasSuffix(".tmp") {
+      try files.removeItem(at: backupsDirectoryURL.appending(path: name))
+    }
   }
 
   /// The backup after the change, under a name with its new tab count. Nil if it was deleted.

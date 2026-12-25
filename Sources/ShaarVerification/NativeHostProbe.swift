@@ -330,7 +330,7 @@ private enum HiddenRendererResizeFlush {
 
 /// Exercises the production host class without ordering windows onscreen or sending OS input.
 @MainActor
-final class NativeHostProbe {
+final class NativeHostProbe: ReportingProbe {
   let primary: BrowserEngine
   let store: BrowserStore
   let root: URL
@@ -342,7 +342,7 @@ final class NativeHostProbe {
   private var quitReadiness = NativeHostQuitReadiness()
   private var focused: NSWindow?
   private var closures: [UUID: Bool] = [:]
-  private var checks: [String] = []
+  private(set) var checks: [String] = []
   private var faviconProof: [String: Any]?
   private var expectedAfterQuit: BrowserWorkspace?
 
@@ -359,18 +359,7 @@ final class NativeHostProbe {
       legacySessionURL: directory.appending(path: "session.json"))
   }
 
-  func run() async throws -> [String] {
-    do {
-      try await exercise()
-      try report(error: nil)
-      return checks
-    } catch {
-      try? report(error: error)
-      throw error
-    }
-  }
-
-  private func exercise() async throws {
+  func exercise() async throws {
     try await verifyParentLock()
     let bases = Array(store.session.spaces.prefix(2))
     if phase == "initial" {
@@ -1937,7 +1926,7 @@ final class NativeHostProbe {
     checks.append(message)
   }
 
-  private func report(error: Error?) throws {
+  func report(error: Error?) throws {
     try JSONSerialization.data(
       withJSONObject: [
         "passed": error == nil, "checks": checks,

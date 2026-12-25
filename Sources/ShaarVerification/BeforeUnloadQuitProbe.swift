@@ -66,27 +66,23 @@ final class BeforeUnloadQuitProbe {
   private var leaveAnswered = false
 
   private init(arguments: [String]) throws {
-    func value(after flag: String) throws -> String {
-      guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1)
-      else { throw Failure("Missing \(flag).") }
-      return arguments[index + 1]
-    }
-    let framework = URL(filePath: try value(after: "--probe-framework"))
+    let framework = URL(filePath: try arguments.requiredValue(after: "--probe-framework"))
     guard let executable = Bundle.main.executableURL,
       ShaarFirstTabProbe.isBundledFramework(framework, for: executable)
     else { throw Failure("The probe requires Shaar Verification.app and its bundled engine.") }
-    guard let page = URL(string: try value(after: "--probe-url")),
-      let other = URL(string: try value(after: "--probe-other-url")),
+    guard let page = URL(string: try arguments.requiredValue(after: "--probe-url")),
+      let other = URL(string: try arguments.requiredValue(after: "--probe-other-url")),
       PlatformPromptProbeConfiguration.acceptsPageURL(page),
       PlatformPromptProbeConfiguration.acceptsPageURL(other)
     else { throw Failure("The probe requires authored loopback pages.") }
-    guard let route = Route(rawValue: try value(after: "--probe-route")),
-      let placement = Placement(rawValue: try value(after: "--probe-placement"))
+    guard let route = Route(rawValue: try arguments.requiredValue(after: "--probe-route")),
+      let placement = Placement(rawValue: try arguments.requiredValue(after: "--probe-placement"))
     else { throw Failure("Unknown quit route or page placement.") }
     self.route = route
     self.placement = placement
-    output = URL(filePath: try value(after: "--probe-output"))
-    dataRoot = URL(filePath: try value(after: "--probe-data-dir"), directoryHint: .isDirectory)
+    output = URL(filePath: try arguments.requiredValue(after: "--probe-output"))
+    dataRoot = URL(
+      filePath: try arguments.requiredValue(after: "--probe-data-dir"), directoryHint: .isDirectory)
     pageURL = page
     otherURL = other
     guard
@@ -151,7 +147,7 @@ final class BeforeUnloadQuitProbe {
   private func scenario() async {
     guard let tab = guardedTab else { return fail("The fresh workspace has no first tab.") }
     step = "page"
-    guard await wait(seconds: 25, { self.loaded(tab, self.pageURL) }) else {
+    guard await waitUntil(seconds: 25, { self.loaded(tab, self.pageURL) }) else {
       return fail("The guarded page did not load.")
     }
     checks["pageReady"] = true
@@ -177,7 +173,7 @@ final class BeforeUnloadQuitProbe {
     recordStrings()
     checks["screenshot"] = await render(stay)
     store.resolveJavaScriptDialog(stay.id, accepted: false, input: nil)
-    checks["stayCancelsQuit"] = await wait(seconds: 5) { !self.runtime.isQuitting }
+    checks["stayCancelsQuit"] = await waitUntil(seconds: 5) { !self.runtime.isQuitting }
     try? await Task.sleep(for: .seconds(1))
     let alive = await evaluate(tab, "document.title === 'Guarded'")
     checks["stayKeepsPage"] =
@@ -221,7 +217,7 @@ final class BeforeUnloadQuitProbe {
     store.perform(.open(otherURL))
     guard let other = selectedTab(), other != tab else { return false }
     otherTab = other
-    return await wait(seconds: 20) { self.loaded(other, self.otherURL) }
+    return await waitUntil(seconds: 20) { self.loaded(other, self.otherURL) }
       && store.session.page(forTabID: tab) != nil
   }
 
@@ -234,11 +230,7 @@ final class BeforeUnloadQuitProbe {
   private func selectedTab() -> UUID? { store.session.selectedPage?.tab.id }
 
   private func evaluate(_ tab: UUID, _ script: String) async -> String? {
-    await withCheckedContinuation { continuation in
-      runtime.evaluate(inTabID: tab.uuidString, script: script) {
-        continuation.resume(returning: $0)
-      }
-    }
+    await runtime.scriptResult(in: tab.uuidString, script)
   }
 
   private func sessionKeepsGuardedPage() -> Bool {
@@ -258,7 +250,7 @@ final class BeforeUnloadQuitProbe {
       NSApp.terminate(nil)
     case .appleEvent: sendQuitAppleEvent()
     }
-    return await wait(seconds: 3) { self.runtime.isQuitting }
+    return await waitUntil(seconds: 3) { self.runtime.isQuitting }
   }
 
   private func sendCommandQ() {
@@ -299,7 +291,7 @@ final class BeforeUnloadQuitProbe {
 
   private func prompt(for tab: UUID) async -> JavaScriptDialogRequest? {
     var found: JavaScriptDialogRequest?
-    _ = await wait(seconds: 8) {
+    _ = await waitUntil(seconds: 8) {
       if case .javascriptDialog(let request) = self.store.sheet, request.kind == .beforeUnload,
         request.tabID == tab
       {
@@ -353,14 +345,6 @@ final class BeforeUnloadQuitProbe {
   }
 
   // MARK: - Ending
-
-  private func wait(seconds: Double, _ condition: () -> Bool) async -> Bool {
-    for _ in 0..<Int(seconds * 10) {
-      if condition() { return true }
-      try? await Task.sleep(for: .milliseconds(100))
-    }
-    return condition()
-  }
 
   /// Records the failure, then removes the page's handler so the closing quit cannot stall.
   private func fail(_ message: String) {

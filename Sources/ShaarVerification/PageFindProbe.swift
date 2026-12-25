@@ -217,13 +217,7 @@ final class PageFindProbe {
   }
 
   private func evaluate(_ tab: UUID, _ expression: String) async -> [String: Any]? {
-    let json: String? = await withCheckedContinuation { continuation in
-      runtime.evaluate(inTabID: tab.uuidString, script: expression) {
-        continuation.resume(returning: $0)
-      }
-    }
-    guard let data = json?.data(using: .utf8) else { return nil }
-    return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    await runtime.scriptValue(in: tab, expression) as? [String: Any]
   }
 
   private func captureNative(width: CGFloat, name: String) async throws {

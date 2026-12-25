@@ -83,7 +83,7 @@ const otherBrowsers = `<h2 id="other-browsers">8. Come from another browser</h2>
 
       <h3 id="import-help">If something is in the way</h3>
       <ul>
-        <li>macOS can protect the data of other browsers. Shaar then says so and opens the right place in System Settings for you. You can also choose the folder of the browser, or a file with bookmarks that you exported there.</li>
+        <li>macOS 27 keeps other apps out of the data of browsers such as Chrome, Edge and Firefox. Shaar then says so and shows what you can do: choose the folder of the browser, or allow Shaar under <strong>System Settings → Privacy &amp; Security → Files &amp; Folders</strong>. You can also choose a file with bookmarks that you exported there.</li>
         <li>From another Mac, bring the bookmarks file that Chrome, Edge and Firefox export. From Arc, bring the file <code>StorableSidebar.json</code> or the list from <strong>Export Data</strong>.</li>
       </ul>
 

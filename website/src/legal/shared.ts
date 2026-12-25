@@ -7,7 +7,7 @@ import { repository, siteOrigin } from "../content";
 export const company = "Arcusis LTD";
 export const legalEffective = "December 17, 2026";
 // The day on which the last change of the Privacy Policy is published.
-export const privacyEffective = "December 24, 2026";
+export const privacyEffective = "December 25, 2026";
 export const sourceBlob = `${repository}/blob/production`;
 export const contactIssues = `${repository}/issues`;
 export const contactAdvisory = `${repository}/security/advisories/new`;

@@ -14,7 +14,7 @@ const dataFile = `${support}/StorableSidebar.json`;
  * release, change it here, and then set `checkedFor`. A site test compares that with the release.
  */
 export const versionLimits = {
-  checkedFor: "0.3.5",
+  checkedFor: "0.3.6",
   import: [
     "Shaar brings up to 100,000 of the newest visits of a profile. The newest come first. A very long history can take 20 minutes or more. You can browse meanwhile, but do not quit Shaar until the import is done.",
     "Shaar keeps history for one year, imported visits too. In <strong>Settings → Privacy &amp; Security</strong> you can choose three months or no limit. Older visits are deleted.",
@@ -76,7 +76,7 @@ const sidebar = `<h2 id="sidebar">Bring your Spaces, folders and tabs</h2>
   <p><strong>What comes along:</strong> Spaces with their name, icon and color, folders, pinned tabs with the names you gave them, and Favorites. The pages of a Split View arrive as separate tabs. A tab loads its page when you click it.</p>
   <p><strong>What does not:</strong> archived tabs, Easels, Notes and Boosts.</p>
   <p>Is Arc on another Mac? Bring the file <code>${dataFile}</code> from there, or the list that Arc saves with <strong>Export Data</strong>. If this Mac has no data of Arc, Shaar asks for the file. The list has no icons, colors or profiles.</p>
-  <p>If macOS does not let Shaar read the data of Arc, Shaar says so and shows what to do.</p>
+  <p><strong>On macOS 27, expect one more step.</strong> macOS can keep Shaar out of the data of Arc. Shaar then says so and shows what you can do: choose the folder of Arc, or allow Shaar under <strong>System Settings → Privacy &amp; Security → Files &amp; Folders</strong>.</p>
   <p>We tried this with sample data, not with every version of Arc.</p>`;
 
 const bookmarksAndHistory = `<h2 id="bookmarks-and-history">Bring your bookmarks and history</h2>

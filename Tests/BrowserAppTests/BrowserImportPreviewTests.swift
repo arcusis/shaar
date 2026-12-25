@@ -42,6 +42,26 @@ import Testing
       == "ההיסטוריה ארוכה מכדי לייבא את כולה. ייובאו רק הביקורים האחרונים.")
 }
 
+@Test func bookmarksWithoutRoomAreToldAndNotCountedAsReady() {
+  func message(_ count: Int, _ language: BrowserLanguage) -> String {
+    BrowserImportWarningCopy.withoutRoom(count, language: language)
+  }
+  #expect(
+    message(1, .english)
+      == "There is no room for 1 bookmark in this profile. It will not be imported.")
+  #expect(message(300, .english).contains("300 bookmarks"))
+  #expect(message(1, .hebrew) == "אין מקום לסימנייה אחת בפרופיל הזה. היא לא תיובא.")
+  #expect(message(2, .hebrew) == "אין מקום לשתי סימניות בפרופיל הזה. הן לא ייובאו.")
+  #expect(message(300, .hebrew).contains("300"))
+  let items = [
+    BrowserImportItem(title: "One", address: "https://one.example"),
+    BrowserImportItem(title: "Two", address: "https://two.example"),
+    BrowserImportItem(kind: .history, title: "Visited", address: "https://visited.example"),
+  ]
+  let arriving = BrowserImportPreviewCounts.arriving(items, withoutRoom: 2)
+  #expect(arriving.bookmarks == 0 && arriving.history == 1)
+}
+
 @MainActor @Test func browserImportPreviewTitleIsVoiceOverHeading() {
   #expect(BrowserImportPreviewView.headingTraits == .isHeader)
 }

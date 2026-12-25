@@ -11,6 +11,63 @@ import Testing
 
 @Suite @MainActor
 struct BrowserLibraryModelTests {
+  @Test func anImportNeverHidesTheBookmarksThatWereThereBefore() {
+    let (model, profile, other) = library(withBookmarks: 8_000)
+    var added = 0
+    model.onMutation = { _, mutation, completion in
+      if case .bookmarks(let operations) = mutation { added += operations.count }
+      completion(nil)
+    }
+    let items = (0..<2_000).map { BrowserImportItem(title: "\($0)", address: "https://a.b/") }
+
+    let withoutRoom = model.bookmarksWithoutRoom(items, profile: profile)
+    #expect(model.importBookmarks(items, profile: profile, otherFolderID: other) { _ in })
+
+    #expect(added > 0 && withoutRoom > 0)
+    #expect(added + withoutRoom == items.count)
+    #expect(model.bookmarksWithoutRoom(items, profile: UUID()) == 0)
+  }
+
+  @Test func aFullProfileStillTakesHistory() {
+    let (model, profile, other) = library(withBookmarks: 9_900)
+    var sections: [LibrarySection] = []
+    model.onMutation = { _, mutation, completion in
+      sections.append(mutation.section)
+      completion(nil)
+    }
+    let bookmark = BrowserImportItem(title: "Saved", address: "https://saved.example")
+    let visit = BrowserImportItem(
+      kind: .history, title: "Visited", address: "https://visited.example",
+      visitTimes: [Date(timeIntervalSince1970: 1_700_000_000)])
+    var succeeded: Bool?
+
+    #expect(!model.importBookmarks([bookmark], profile: profile, otherFolderID: other) { _ in })
+    #expect(
+      model.importBrowserData([bookmark, visit], profile: profile, otherFolderID: other) {
+        succeeded = $0
+      })
+
+    #expect(sections == [.history])
+    #expect(succeeded == true)
+  }
+
+  private func library(withBookmarks count: Int) -> (BrowserLibraryModel, UUID, other: UUID) {
+    let model = BrowserLibraryModel()
+    let (profile, other) = (UUID(), UUID())
+    let own = (0..<count).map {
+      ["id": UUID().uuidString, "k": "u", "t": "\($0)", "u": "https://a.b/"]
+    }
+    func folder(_ id: UUID, _ content: [[String: String]]) -> [String: Any] {
+      ["id": id.uuidString, "k": "f", "t": "", "c": content]
+    }
+    model.onLoad = { _, _, completion in
+      completion(.success(["bar": folder(UUID(), own), "other": folder(other, [])]))
+    }
+    model.refresh(profile, section: .bookmarks)
+    #expect(model.bookmarks[profile]?.items.count == count + 2)
+    return (model, profile, other)
+  }
+
   @Test func failedBookmarkImportDoesNotContinueToHistory() {
     let model = BrowserLibraryModel()
     var bookmarkMutations = 0

@@ -197,12 +197,26 @@ final class BrowserLibraryModel {
     refresh(profile, section: .history)
   }
 
+  /// How many bookmarks an import would leave out, because the profile cannot take more.
+  func bookmarksWithoutRoom(_ items: [BrowserImportItem], profile: UUID) -> Int {
+    additions(for: items, profile: profile, otherFolderID: profile).withoutRoom
+  }
+
+  private func additions(
+    for items: [BrowserImportItem], profile: UUID, otherFolderID: UUID
+  ) -> (fitting: [[String: Any]], withoutRoom: Int) {
+    let all = BrowserImport.operations(for: items, otherFolderID: otherFolderID)
+    var room = BookmarkRoom(in: bookmarks[profile])
+    let fitting = room.fitting(all)
+    return (fitting, BookmarkRoom.bookmarks(in: all) - BookmarkRoom.bookmarks(in: fitting))
+  }
+
   @discardableResult
   func importBookmarks(
     _ items: [BrowserImportItem], profile: UUID, otherFolderID: UUID,
     completion: @escaping @MainActor (Bool) -> Void
   ) -> Bool {
-    let operations = BrowserImport.operations(for: items, otherFolderID: otherFolderID)
+    let operations = additions(for: items, profile: profile, otherFolderID: otherFolderID).fitting
     guard !operations.isEmpty else { return false }
     return mutate(.bookmarks(operations), profile: profile, completion: completion)
   }
@@ -214,7 +228,9 @@ final class BrowserLibraryModel {
   ) -> Bool {
     guard let source = items.first?.source else { return false }
     var mutations: [LibraryMutation] = []
-    let bookmarkOperations = BrowserImport.operations(for: items, otherFolderID: otherFolderID)
+    let bookmarkOperations = additions(
+      for: items, profile: profile, otherFolderID: otherFolderID
+    ).fitting
     if !bookmarkOperations.isEmpty { mutations.append(.bookmarks(bookmarkOperations)) }
     mutations += BrowserImport.historyParts(for: items).map {
       .importHistory(source: source, rows: $0)

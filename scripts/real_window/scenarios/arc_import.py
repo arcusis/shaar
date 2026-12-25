@@ -43,7 +43,7 @@ WORDS = {
            "browsers": "מאיזה דפדפן אתם מגיעים?",
            "missing": "אין במק הזה נתונים של Arc.",
            "bring": "ייבוא שני מרחבים", "arrived": "ברוכים הבאים לשער."}}
-WALK_PICTURES = 5
+WALK, WALK_PICTURES = 3.6, 5  # How many seconds the walk takes, and how many pictures the cases take of it.
 OPENINGS, GROWTH = 5, 6  # How often the gate opens, and how many megabytes more may stay after all of them.
 SIDEBAR = ARC / "StorableSidebar.json"
 PAGES = [FAVORITE, *(page for pages in SPACES.values() for page in pages)]
@@ -171,8 +171,7 @@ def import_and_restart(case: Case) -> None:
     with_gate = memory(case)
     started = time.monotonic()
     press(case.browser, "Import 2 Spaces", "AXButton")
-    time.sleep(1.2)
-    case.shoot("walk")
+    time.sleep(WALK + 1)  # A picture or a look at the elements would hold up the walk that is measured.
     case.check("the welcome comes after the walk", wait_for_text(case, "Welcome to Shaar."), window_text(case))
     case.look("arrived")
     walk = walk_report(started)

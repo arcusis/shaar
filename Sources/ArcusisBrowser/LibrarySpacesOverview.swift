@@ -165,10 +165,10 @@ private struct LibrarySpaceCardView: View {
         SpaceMenuContent(store: store, space: card.space)
       } label: {
         Image(systemName: "ellipsis")
+          .spoken(as: PanelsL10n.format("Space options for %@", .string(card.space.name)))
       }
       .menuStyle(.borderlessButton)
       .fixedSize()
-      .accessibilityLabel(PanelsL10n.format("Space options for %@", .string(card.space.name)))
     }
     .font(.system(size: 13, weight: .medium))
     .foregroundStyle(.secondary)

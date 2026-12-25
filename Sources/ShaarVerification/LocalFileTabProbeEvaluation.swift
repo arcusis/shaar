@@ -17,17 +17,12 @@ struct LocalFileTabProbeConfiguration: Equatable {
   static func parse(
     arguments: [String], executableURL: URL?
   ) throws -> LocalFileTabProbeConfiguration {
-    func value(after flag: String) throws -> String {
-      guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1)
-      else { throw Failure("Missing \(flag).") }
-      return arguments[index + 1]
-    }
-    let framework = URL(filePath: try value(after: "--probe-framework"))
+    let framework = URL(filePath: try arguments.requiredValue(after: "--probe-framework"))
     guard let executableURL,
       ShaarFirstTabProbe.isBundledFramework(framework, for: executableURL)
     else { throw Failure("The probe requires Shaar Verification.app and its bundled engine.") }
     func fixtureURL(after flag: String) throws -> URL {
-      let rawURL = URL(filePath: try value(after: flag))
+      let rawURL = URL(filePath: try arguments.requiredValue(after: flag))
       let resolved = rawURL.resolvingSymlinksInPath().standardizedFileURL
       guard NavigationInput.isLocalFileURL(rawURL), NavigationInput.isLocalFileURL(resolved) else {
         throw Failure("Invalid local file fixture URL: \(rawURL.absoluteString)")
@@ -39,8 +34,10 @@ struct LocalFileTabProbeConfiguration: Equatable {
     let unicodeHTMLURL = try fixtureURL(after: "--probe-unicode-html")
     return LocalFileTabProbeConfiguration(
       frameworkURL: framework,
-      outputURL: URL(filePath: try value(after: "--probe-output")),
-      dataRoot: URL(filePath: try value(after: "--probe-data-dir"), directoryHint: .isDirectory),
+      outputURL: URL(filePath: try arguments.requiredValue(after: "--probe-output")),
+      dataRoot: URL(
+        filePath: try arguments.requiredValue(after: "--probe-data-dir"),
+        directoryHint: .isDirectory),
       htmlURL: htmlURL,
       pdfURL: pdfURL,
       unicodeHTMLURL: unicodeHTMLURL)

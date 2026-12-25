@@ -38,7 +38,7 @@ import Foundation
         return code
       }
     } catch {
-      write(["passed": false, "error": error.localizedDescription], to: outputURL)
+      writeJSON(["passed": false, "error": error.localizedDescription], to: outputURL)
       return 1
     }
   }
@@ -58,14 +58,14 @@ import Foundation
       if !hidden {
         report["passed"] = false
       }
-      write(report, to: outputURL)
+      writeJSON(report, to: outputURL)
       host.events.quit()
     }
     do {
       try host.restore()
       guard let context = host.contexts.values.first else { throw Failure("No hidden window") }
       context.store.perform(.open(pageURL))
-      let ready = await wait {
+      let ready = await waitUntil(seconds: 20) {
         context.engine.siteControlTarget?.url == pageURL
           && context.engine.siteControlTarget.flatMap { context.engine.pages[$0.tabID] }?.loading
             == false
@@ -122,20 +122,6 @@ import Foundation
       "credentialsGet": credentialsGet, "secureContext": secureContext,
       "rendererQuiet": quiet,
     ]
-  }
-
-  private static func wait(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<200 {
-      if condition() { return true }
-      try? await Task.sleep(for: .milliseconds(100))
-    }
-    return condition()
-  }
-
-  private static func write(_ value: [String: Any], to url: URL) {
-    guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted])
-    else { return }
-    try? data.write(to: url, options: .atomic)
   }
 
   /// Starts the platform-authenticator query and returns the latest dataset value.

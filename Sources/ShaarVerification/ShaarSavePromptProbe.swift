@@ -223,7 +223,7 @@ final class ShaarSavePromptRenderSurface {
         return code
       }
     } catch {
-      write(["passed": false, "error": error.localizedDescription], to: outputURL)
+      writeJSON(["passed": false, "error": error.localizedDescription], to: outputURL)
       return 1
     }
   }
@@ -261,7 +261,7 @@ final class ShaarSavePromptRenderSurface {
         && rows.allSatisfy { $0["passed"] as? Bool == true }
         && surfacePresentedSafely && surfaceOrderedOut && renderFramesCaptured
         && hidden && !onScreen
-      write(
+      writeJSON(
         [
           "passed": passed, "rows": rows, "allWindowsHidden": hidden,
           "windowsOnScreen": onScreen,
@@ -315,7 +315,7 @@ final class ShaarSavePromptRenderSurface {
   /// A failing report that is replaced by the final one; it survives a killed run.
   private static func writePartialReport() {
     guard let progressURL else { return }
-    write(
+    writeJSON(
       [
         "passed": false, "partial": true, "rows": progress.rows, "progress": progress.json,
         "trustedTextDiagnostics": trustedTextDiagnostics,
@@ -441,7 +441,7 @@ final class ShaarSavePromptRenderSurface {
 
   static func waitForCleared(in context: NativeBrowserContext) async -> Bool {
     markStage("wait-cleared")
-    return await wait {
+    return await waitUntil(seconds: 20) {
       context.store.savePrompt == nil && promptPanel()?.isVisible != true
     }
   }
@@ -451,7 +451,7 @@ final class ShaarSavePromptRenderSurface {
     _ kind: SavePromptRequest.Kind, after count: Int, in context: NativeBrowserContext
   ) async -> Bool {
     markStage("wait-declined \(kind.rawValue)")
-    return await wait {
+    return await waitUntil(seconds: 20) {
       context.engine.declinedSavePromptCount > count
         && context.engine.declinedSavePromptKind == kind
     }
@@ -501,7 +501,7 @@ final class ShaarSavePromptRenderSurface {
   private static func open(_ url: URL, context: NativeBrowserContext) async -> Bool {
     markStage("open \(url.path)")
     context.store.perform(.open(url))
-    return await wait {
+    return await waitUntil(seconds: 20) {
       context.engine.siteControlTarget?.url.path == url.path
         && context.engine.siteControlTarget.flatMap { context.engine.pages[$0.tabID] }?.loading
           == false
@@ -584,7 +584,7 @@ final class ShaarSavePromptRenderSurface {
     in context: NativeBrowserContext, kind: SavePromptRequest.Kind
   ) async -> SavePromptRequest? {
     markStage("wait-prompt \(kind.rawValue)")
-    let appeared = await wait {
+    let appeared = await waitUntil(seconds: 20) {
       context.store.savePrompt?.kind == kind && promptPanel()?.isVisible == true
     }
     if appeared { _ = movePromptPanelOffscreen() }
@@ -675,20 +675,6 @@ final class ShaarSavePromptRenderSurface {
     }
     guard let data = json?.data(using: .utf8) else { return nil }
     return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-  }
-
-  private static func wait(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<200 {
-      if condition() { return true }
-      try? await Task.sleep(for: .milliseconds(100))
-    }
-    return condition()
-  }
-
-  private static func write(_ value: [String: Any], to url: URL) {
-    guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted])
-    else { return }
-    try? data.write(to: url, options: .atomic)
   }
 
   private struct Failure: LocalizedError {

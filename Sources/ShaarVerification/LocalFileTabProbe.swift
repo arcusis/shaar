@@ -120,7 +120,7 @@ final class LocalFileTabProbe {
       step = "html-reload"
       let htmlDocBefore = engine.pages[htmlTab]?.documentID
       if store.reloadTab(htmlTab) {
-        _ = await wait(seconds: 10) { engine.pages[htmlTab]?.documentID != htmlDocBefore }
+        _ = await waitUntil(seconds: 10) { engine.pages[htmlTab]?.documentID != htmlDocBefore }
         let htmlReloaded = await waitForHTML(
           tabID: htmlTab, requested: config.htmlURL,
           expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
@@ -219,7 +219,7 @@ final class LocalFileTabProbe {
     if let duplicateTab {
       step = "reopen-closed"
       store.closeTab(duplicateTab)
-      let closed = await wait(seconds: 15) {
+      let closed = await waitUntil(seconds: 15) {
         !engine.liveTabs.contains(duplicateTab)
           && store.session.page(forTabID: duplicateTab) == nil
       }
@@ -250,11 +250,11 @@ final class LocalFileTabProbe {
       let now = Date()
       engine.suspendInactiveTabs(now: now)
       engine.suspendInactiveTabs(now: now.addingTimeInterval(Self.idleGap))
-      let slept = await wait(seconds: 15) { store.sleepingTabIDs.contains(htmlTab) }
+      let slept = await waitUntil(seconds: 15) { store.sleepingTabIDs.contains(htmlTab) }
       store.session.selectTab(htmlTab, in: spaceID)
       engine.reconcile()
       engine.wakeIfSleeping(htmlTab)
-      let woke = await wait(seconds: 15) { !store.sleepingTabIDs.contains(htmlTab) }
+      let woke = await waitUntil(seconds: 15) { !store.sleepingTabIDs.contains(htmlTab) }
       let wokeReady = await waitForHTML(
         tabID: htmlTab, requested: config.htmlURL,
         expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
@@ -284,7 +284,7 @@ final class LocalFileTabProbe {
     context: NativeBrowserContext, profileID: UUID, key: String
   ) async -> Bool {
     var lastDocTitle: String?
-    let ok = await wait(seconds: 20) {
+    let ok = await waitUntil(seconds: 20) {
       guard context.engine.liveTabs.contains(tabID),
         context.engine.pages[tabID]?.loading == false,
         context.engine.notice == nil,
@@ -416,14 +416,6 @@ final class LocalFileTabProbe {
       let result = reply["result"] as? [String: Any]
     else { return nil }
     return result["value"] as? String
-  }
-
-  private func wait(seconds: Double, _ condition: () -> Bool) async -> Bool {
-    for _ in 0..<Int(seconds * 10) {
-      if condition() { return true }
-      try? await Task.sleep(for: .milliseconds(100))
-    }
-    return condition()
   }
 
   private func recordError(_ message: String) {

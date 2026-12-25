@@ -48,12 +48,7 @@ final class DeviceChooserProbe {
   private var pageSettlements: [String: PageSettlement] = [:]
 
   private init(arguments: [String]) throws {
-    func value(after flag: String) throws -> String {
-      guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1)
-      else { throw Failure("Missing \(flag).") }
-      return arguments[index + 1]
-    }
-    let framework = URL(filePath: try value(after: "--probe-framework"))
+    let framework = URL(filePath: try arguments.requiredValue(after: "--probe-framework"))
     guard let executable = Bundle.main.executableURL,
       ShaarFirstTabProbe.isBundledFramework(framework, for: executable)
     else {
@@ -61,9 +56,10 @@ final class DeviceChooserProbe {
         "The device chooser probe requires Shaar Verification.app. Build it with scripts/bundle-app.sh --with-engine --verification."
       )
     }
-    output = URL(filePath: try value(after: "--probe-output"))
-    let dataRoot = URL(filePath: try value(after: "--probe-data-dir"), directoryHint: .isDirectory)
-    guard let page = URL(string: try value(after: "--probe-base-url")),
+    output = URL(filePath: try arguments.requiredValue(after: "--probe-output"))
+    let dataRoot = URL(
+      filePath: try arguments.requiredValue(after: "--probe-data-dir"), directoryHint: .isDirectory)
+    guard let page = URL(string: try arguments.requiredValue(after: "--probe-base-url")),
       DeviceChooserProbeConfiguration.acceptsBaseURL(page)
     else { throw Failure("The device chooser probe requires an authored loopback base URL.") }
     baseURL = page
@@ -355,11 +351,7 @@ final class DeviceChooserProbe {
   }
 
   private func evaluate(_ script: String) async -> String? {
-    await withCheckedContinuation { continuation in
-      runtime.evaluate(inTabID: tabID.uuidString, script: script) {
-        continuation.resume(returning: $0)
-      }
-    }
+    await runtime.scriptResult(in: tabID.uuidString, script)
   }
 
   private func render(

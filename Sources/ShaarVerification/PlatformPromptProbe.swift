@@ -48,12 +48,7 @@ final class PlatformPromptProbe {
   private var decisions: [String: String] = [:]
 
   private init(arguments: [String]) throws {
-    func value(after flag: String) throws -> String {
-      guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1)
-      else { throw Failure("Missing \(flag).") }
-      return arguments[index + 1]
-    }
-    let framework = URL(filePath: try value(after: "--probe-framework"))
+    let framework = URL(filePath: try arguments.requiredValue(after: "--probe-framework"))
     guard let executable = Bundle.main.executableURL,
       ShaarFirstTabProbe.isBundledFramework(framework, for: executable)
     else {
@@ -61,11 +56,12 @@ final class PlatformPromptProbe {
         "The platform prompt probe requires Shaar Verification.app and its bundled Chromium framework."
       )
     }
-    guard let page = URL(string: try value(after: "--probe-url")),
+    guard let page = URL(string: try arguments.requiredValue(after: "--probe-url")),
       PlatformPromptProbeConfiguration.acceptsPageURL(page)
     else { throw Failure("The platform prompt probe requires an authored loopback page.") }
-    output = URL(filePath: try value(after: "--probe-output"))
-    dataRoot = URL(filePath: try value(after: "--probe-data-dir"), directoryHint: .isDirectory)
+    output = URL(filePath: try arguments.requiredValue(after: "--probe-output"))
+    dataRoot = URL(
+      filePath: try arguments.requiredValue(after: "--probe-data-dir"), directoryHint: .isDirectory)
     pageURL = page
     let selected = try NativeBrowserHost.makeRuntime(frameworkURL: framework)
     guard let selected = selected as? ARCShaarRuntime else {
@@ -262,11 +258,7 @@ final class PlatformPromptProbe {
   }
 
   private func evaluate(_ script: String) async -> String? {
-    await withCheckedContinuation { continuation in
-      runtime.evaluate(inTabID: tabID.uuidString, script: script) { raw in
-        continuation.resume(returning: raw)
-      }
-    }
+    await runtime.scriptResult(in: tabID.uuidString, script)
   }
 
   nonisolated private static func javaScriptString(_ value: String) -> String {

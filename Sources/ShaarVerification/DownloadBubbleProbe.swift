@@ -51,22 +51,18 @@ final class DownloadBubbleProbe {
   private var finished = false
 
   private init(arguments: [String]) throws {
-    func value(after flag: String) throws -> String {
-      guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1)
-      else { throw Failure("Missing \(flag).") }
-      return arguments[index + 1]
-    }
-    let framework = URL(filePath: try value(after: "--probe-framework"))
+    let framework = URL(filePath: try arguments.requiredValue(after: "--probe-framework"))
     guard let executable = Bundle.main.executableURL,
       ShaarFirstTabProbe.isBundledFramework(framework, for: executable)
     else { throw Failure("The probe requires Shaar Verification.app and its bundled engine.") }
-    guard let page = URL(string: try value(after: "--probe-url")),
+    guard let page = URL(string: try arguments.requiredValue(after: "--probe-url")),
       PlatformPromptProbeConfiguration.acceptsPageURL(page)
     else { throw Failure("The probe requires an authored loopback page.") }
     pageURL = page
     showsPage = arguments.contains("--probe-shown")
-    output = URL(filePath: try value(after: "--probe-output"))
-    dataRoot = URL(filePath: try value(after: "--probe-data-dir"), directoryHint: .isDirectory)
+    output = URL(filePath: try arguments.requiredValue(after: "--probe-output"))
+    dataRoot = URL(
+      filePath: try arguments.requiredValue(after: "--probe-data-dir"), directoryHint: .isDirectory)
     runtime = try ARCShaarRuntime(frameworkURL: framework)
     let workspace = try BrowserWorkspaceStore()
     guard let window = workspace.workspace.windows.first,
@@ -272,11 +268,7 @@ final class DownloadBubbleProbe {
   // MARK: - Helpers
 
   private func evaluate(_ tab: UUID, _ script: String) async -> String? {
-    await withCheckedContinuation { continuation in
-      runtime.evaluate(inTabID: tab.uuidString, script: script) {
-        continuation.resume(returning: $0)
-      }
-    }
+    await runtime.scriptResult(in: tab.uuidString, script)
   }
 
   private func wait(seconds: Double, _ condition: () -> Bool) async -> Bool {

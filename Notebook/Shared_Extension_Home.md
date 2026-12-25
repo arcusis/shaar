@@ -1,6 +1,6 @@
-# Shared extension home (#287)
+# Shared extension home
 
-A global extension is available in every regular profile, Space and window. Promotion is explicit: a Web Store install stays in the profile that installed it until the user chooses **Use in All Profiles** in Settings → Extensions, and **Use in Some Profiles…** asks and then returns it to profile scope (#3796). Unpacked extensions cannot be global. Demotion removes the catalog entry and the shared pin but uninstalls nothing: the acting profile keeps its copy with a profile pin, and other profiles keep unmanaged copies.
+A global extension is available in every regular profile, Space and window. Promotion is explicit: a Web Store install stays in the profile that installed it until the user chooses **Use in All Profiles** in Settings → Extensions, and **Use in Some Profiles…** asks and then returns it to profile scope. Unpacked extensions cannot be global. Demotion removes the catalog entry and the shared pin but uninstalls nothing: the acting profile keeps its copy with a profile pin, and other profiles keep unmanaged copies.
 
 Global extensions have one browser-wide toolbar pin order, stored as the optional `pinned` list in `shared-extensions.json`; pinning or unpinning from any profile's toolbar updates every profile. Profile-only extensions keep per-profile pins in the browser preferences. A catalog written before global pins existed adopts every profile's pins for its global extensions once.
 
@@ -8,7 +8,7 @@ The extensions module (`SHAAR_MODULE_EXTENSIONS = 1300`) treats a promoted Web S
 
 Keep package identity, updates, permissions, and install policy in Chromium's extension service. Do not share an extension directory, `Profile`, or cookies across profiles. Each profile keeps its own installed instance, enable flag, incognito grant and non-extension site data. A shared extension context cannot directly run content scripts in tabs belonging to another Chromium profile.
 
-## The page in Settings (#4349)
+## The page in Settings
 
 Settings → Extensions is a list with details beside it (`SettingsExtensionsPane`, `InstalledExtensionDetails`). `InstalledExtension.list` joins the copies of all profiles into one row for each extension, so nobody has to choose a profile before a switch. The profile's own `ExtensionManagerModel` answers whether a copy is on; the shared rows only explain why a profile has no copy (removed, installing, failed). The page holds the models of all profiles, because their cache is weak.
 
@@ -16,9 +16,9 @@ The Extensions button opens `ExtensionGrid`: large icons, first the pinned ones 
 
 The app says "in all profiles" and never "global". The code keeps the word.
 
-## Removing a global extension (#3856)
+## Removing a global extension
 
-Global is a flagship feature, so removing a copy never silently ends it. Two explicit actions exist in Settings → Extensions, behind the **Remove…** button of an extension:
+Removing one copy never silently ends a shared extension. Two explicit actions exist in Settings → Extensions, behind the **Remove…** button of an extension:
 
 - **Remove from** one profile uninstalls the copy in that profile and records a per-profile *opt-out* in `shared-extensions.json` (`optOuts`: extension ID to profile IDs, absent in older files). `ShaarExtensionHome.reconcileDetails` and the install fan-out skip opted-out profiles, so the extension is not installed there again after a restart, a profile reopen or Sync All Profiles. It stays global for every other profile and keeps its shared pin and storage. The details of the extension show the profile as *Removed* with **Add Back**, which clears the opt-out and installs it again. If the uninstall fails the opt-out is rolled back.
 - **Remove from All Profiles** removes the extension from the catalog first (the same engine demote, which copies shared storage out and drops the ID, so reconcile cannot bring it back mid-removal), then uninstalls every copy and deletes its data. A copy that cannot be removed stays as a profile-only extension and the UI says so. Use in Some Profiles still exists for keeping every copy.
@@ -29,7 +29,7 @@ Reconcile cost: `SharedExtensionSettingsModel.reconcile(profileID:)` refreshes o
 
 The switch of one extension in one profile also lists only that profile again (`setEnabled`), not all of them.
 
-## Shared storage for global extensions (#3797)
+## Shared storage for global extensions
 
 Signing in once must work in every regular profile, Space and window. The storage contract is therefore split by scope:
 
@@ -38,7 +38,7 @@ Signing in once must work in every regular profile, Space and window. The storag
 - **Private sessions never use the shared store.** An off-the-record caller is routed to the profile's own storage, so a private session neither reads nor writes global extension data.
 - **Managed storage, cookies, IndexedDB, extension-page `localStorage` and the extension directory are not shared.** Only the three `chrome.storage` areas above are.
 
-The app tells the engine the global ID set through `SHAAR_OP_EXTENSION_GLOBAL_SET` (808, ABI minor 20; see [[Engine_Module_extensions]]). `SharedExtensionSettingsModel` sends a `sync` with the catalog IDs once per session from the first reconcile (retrying after a failure), a `promote` before installing in other profiles, and a `demote` before removing the catalog entry; promote, demote and the startup sync run one at a time so each reads the catalog after the previous finished. The engine also persists the set in `<user-data-dir>/Shaar Global Extensions/global-extensions.json`, so storage is routed correctly before the app's first call. An engine older than ABI minor 20 answers `SHAAR_UNSUPPORTED_CAPABILITY`; the app treats that as nothing to move and carries on with per-profile storage.
+The app tells the engine the global ID set through `SHAAR_OP_EXTENSION_GLOBAL_SET` (808, ABI minor 20; see [[Engine_Layer]]). `SharedExtensionSettingsModel` sends a `sync` with the catalog IDs once per session from the first reconcile (retrying after a failure), a `promote` before installing in other profiles, and a `demote` before removing the catalog entry; promote, demote and the startup sync run one at a time so each reads the catalog after the previous finished. The engine also persists the set in `<user-data-dir>/Shaar Global Extensions/global-extensions.json`, so storage is routed correctly before the app's first call. An engine older than ABI minor 20 answers `SHAAR_UNSUPPORTED_CAPABILITY`; the app treats that as nothing to move and carries on with per-profile storage.
 
 Data moves only on explicit choices:
 
@@ -58,4 +58,4 @@ From engine 66, `shaar_shared_extension_install.cc` handles a missing copy itsel
 
 The Web Store serves its current version, which can be newer than the approved one, so the install is bound to what the user approved. The engine looks for an approved copy in another loaded regular profile: a Web Store extension at the approved version or newer that is not disabled for a permissions increase. With one, the installer gets that copy's manifest as an `InstallApproval` with a loose manifest check and the approved version as the minimum, so a package that asks for more permissions or is older is rejected. Without one, only the approved version itself installs (`set_expected_version`); if the Web Store has moved on, the install fails with *Install failed*. The next reconcile of that profile retries it, and it succeeds once a profile with an approved copy is loaded at the same time. The manager page is loaded only from the app bundle, and popup views are borrowed for their native lifetime.
 
-`scripts/test-global-extension-install.py` (flag `--probe-global-extension-install`, `GlobalExtensionInstallProbe.swift`) proves the install against the real Web Store. It is not a CI runner because it needs the network. It reads the store's current version from the update check, then one hidden launch per language starts from a saved global catalog that lists the extension at that version (and an ID the store does not serve), as a browser that made them global earlier leaves it. Reconcile installs the extension into two profiles without a copy; the probe waits for both `installCompleted` events and checks each profile lists the extension from the Web Store at that version, with its own `Extensions/<id>` folder. It uninstalls the copy in the second profile and reconciles, which installs it again against the first profile's approved copy. An ID the store does not serve must fail in both profiles, show *Install failed*, and be retried by the next reconcile. It renders the global extensions settings section in English and Hebrew. `SimpleURLLoader` writes the CRX to its temp file with `BEST_EFFORT` tasks, which Chromium holds until startup completes; startup completes when a visible tab loads, so the hidden probe sets the 5 second failsafe like the extension update runner ([[Extension_Updates]]). Without it the download stalls for the 3 minute failsafe. See [[Engine_Module_extensions]] and [[Profile_Space_Isolation]].
+`scripts/test-global-extension-install.py` (flag `--probe-global-extension-install`, `GlobalExtensionInstallProbe.swift`) proves the install against the real Web Store. It is not a CI runner because it needs the network. It reads the store's current version from the update check, then one hidden launch per language starts from a saved global catalog that lists the extension at that version (and an ID the store does not serve), as a browser that made them global earlier leaves it. Reconcile installs the extension into two profiles without a copy; the probe waits for both `installCompleted` events and checks each profile lists the extension from the Web Store at that version, with its own `Extensions/<id>` folder. It uninstalls the copy in the second profile and reconciles, which installs it again against the first profile's approved copy. An ID the store does not serve must fail in both profiles, show *Install failed*, and be retried by the next reconcile. It renders the global extensions settings section in English and Hebrew. `SimpleURLLoader` writes the CRX to its temp file with `BEST_EFFORT` tasks, which Chromium holds until startup completes; startup completes when a visible tab loads, so the hidden probe sets the 5 second failsafe like the extension update runner ([[Extension_Updates]]). Without it the download stalls for the 3 minute failsafe. See [[Profile_Space_Isolation]].

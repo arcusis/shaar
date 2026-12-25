@@ -1,29 +1,41 @@
-# Project overview and verification boundaries
+# Project state
 
-Shaar ([[Product_Identity]]) is an early public beta macOS browser built with SwiftUI/AppKit and a pinned Chromium engine. Its architecture includes Profiles for isolated browser data, Spaces for tab organization, native and private windows, a command launcher, bookmarks/history, downloads, a sidebar media player and automatic picture-in-picture.
+Shaar ([[Product_Identity]]) is a native macOS browser in public beta. It has a SwiftUI and AppKit shell and an embedded, pinned Chromium framework. It offers Profiles for separate browser data, Spaces for tab organization, normal and private windows, a command launcher, bookmarks and history, downloads, extensions, AI control ([[AI_Control]]), a sidebar media player and automatic picture-in-picture. Some pages, such as players of protected video, run in the web engine of macOS ([[Protected_Video]]).
 
-A Profile owns browser accounts, persistent engine data, and Profile preferences. A Space references a Profile and owns its tab organization and theme. Explicitly shared Profiles allow multiple Spaces to use the same website account data. Each native window owns its live tab identities and selection.
+A Profile owns accounts, engine data and preferences. A Space uses one Profile and owns its tabs and theme. Spaces that share a Profile share its website accounts. Each window owns its live tabs and selection.
 
-Source builds and authored fixtures establish only their stated code and integration boundaries. They do not by themselves establish physical input behavior, compatibility with external services, release provenance, signing, notarization or distribution. See [[Source_And_Native_Verification]] and [[Build_And_Run]].
+The package targets macOS 26 and Swift 6.2. `scripts/release-config.sh` names the current version and build, and `ThirdParty/ChromiumEngine/pin.json` the engine; see [[Versions]] and [[Releasing]]. App builds use the prebuilt, hash-pinned framework. Chromium source builds run on a separate build Mac; see [[Engine_Source_Build]].
 
-[[Versions]] explains the version numbers. The current Shaar version and build are in `scripts/release-config.sh`, the pinned engine is in `ThirdParty/ChromiumEngine/pin.json`, and [[Releasing]] lists every release. Shaar `v0.3.0` (build 4, engine `shaar.56`) shipped on 2026-12-09, following `v0.2.1` on 2026-11-22. Shaar `v0.3.1` (build 8, engine `shaar.59`) shipped on 2026-12-13. The 0.3 line adds authenticated Widevine playback (0.3.0 only), docked extension side drawers, immediate Global Extensions sync, Bitwarden passkey, popup and `window.close()` fixes, Edit and Hebrew keyboard shortcuts, native HTML5 fullscreen video, smart Mini window routing, page context actions and Inspector Copy for AI, while the SwiftUI DevTools panels remain retired. See [[Shaar_0.3_Releases]] for scope, engine tags and limits, and [[Releasing]] for the release process.
+## Modules
 
-Shaar 0.3.4 has three user-visible limits. It does not include Google Widevine, so some protected audio and video may not play. It disables FedCM sign-in prompts to prevent a crash. It cannot use passkeys from iCloud Keychain ([issue #296](https://github.com/arcusis/shaar/issues/296)); Bitwarden's own passkey prompts are separate and work. See [[Bitwarden_Compatibility]].
+- `Sources/ArcusisBrowser`: the app, its windows, the browser store, command launcher, settings, library, Inspector, WebKit pages and feature coordinators.
+- `Sources/BrowserCore`: browser state and rules without UI: profiles, Spaces, tabs, sessions, permissions, import, sleeping tabs and persistence.
+- `Sources/ChromiumBridge`: the Objective-C++ boundary to the engine.
+- `Sources/ShaarEngineABI`: the extensions adapter and the shared extension home. `Sources/ShaarEngineC`: the C ABI header.
+- `Sources/ShaarCLI` and `Sources/ShaarAgentProtocol`: the command line tool for AI agents and what it says to the app.
+- `Sources/ShaarVerification` and `Sources/ChromiumBridgeVerification`: hidden probes and their bridge. They are not part of the shipped app; see [[Verification_Harness]].
+- `ThirdParty/ChromiumEngine`: the Shaar layer and the ordered patch set for Chromium. Patch files in no manifest are under `patches/legacy/`.
+- `Tests` holds Swift and Python tests, `scripts` the repository checks and CI, `website` the public site.
 
-Production work between `v0.2.1` and `v0.3.1` (merged pull requests #3760 to #3788):
+## How a request travels
 
-- Hardening of the Swift and Objective-C++ engine boundary, importers, signing and the Chromium 157 layer (#3760); see [[Engine_Interop_Boundary]], [[Engine_Module_lifecycle]] and [[Engine_Source_Build]].
-- Sign-in typing, Profile Color layout and launch reveal fixes (#3761); the full-screen launch animation (#3765); see [[Launch_Experience]].
-- Extensions, Bitwarden passkeys and Copy for AI (#3765); see [[Bitwarden_Compatibility]], [[Shared_Extension_Home]] and [[Shaar_Inspector_AI_Copy]].
-- Sidebar polish, Faith and Flags Space icons, Meet and Teams permissions, automatic Picture in Picture triggers, OAuth popups and Mini routing (#3766); see [[Space_Icon_Picker]], [[Media_Consent]], [[Automatic_Picture_In_Picture]] and [[Native_Window_Ownership]].
-- HTML5 fullscreen video, immediate Global Extensions sync, Command-click background tabs, the handbook (#3767); see [[HTML5_Fullscreen_Video]] and [[Public_Website_Design]].
-- Private privacy probe defaults and hidden popup focus (#3768); real file URLs for download drags (#3769); see [[Download_Library]].
-- Favicon persistence for all non-private tabs with a host fallback (#3773); see [[Favicon_Cache]].
-- Page context actions, engine 58, fullscreen and Space fixes, the 0.3.1 version bump (#3775); the Space icon grid and deterministic verification (#3777); see [[Page_Context_Actions]].
-- Inspector simulations that survive Chromium Developer Tools closing (#3781); see [[Shaar_Inspector_Page_Tools]].
-- Automatic Picture in Picture ownership on quick switches (#3784) and delayed close on engine 59 (#3787).
-- Public download links and playback limits for 0.3.1 (#3788).
+Views send user actions to app coordinators and `BrowserStore`. BrowserCore checks scope and rules, then the app calls the engine through `ChromiumBridge` and the Shaar ABI. Engine events come back through the bridge to `BrowserRuntimeEvents` and `BrowserRuntimeRouter`, which update the owning window. Profile, window, tab and private session stay bound along this path, and stale or foreign events and replies are rejected. See [[Browser_Architecture]], [[Engine_Interop_Boundary]] and [[Engine_ABI_Conventions]].
 
-The current production source is the authority for implementation state. Source and authored fixtures establish only their stated code and integration boundaries, not shipping-engine behavior or release provenance. See [[Shaar_State]] for the module map and [[Source_And_Native_Verification]] for proof boundaries. The Chromium 157 source-build runner exists, but normal bundles use the pinned prebuilt engine; see [[Engine_Source_Build]].
+## Boundaries to keep
 
-Related: [[Product_Identity]], [[Arc_Settings_Design]], [[Profile_Space_Isolation]], [[Notebook_Maintenance]].
+- The C, Objective-C++ and Swift boundary has explicit handle lifetimes and asynchronous replies that can race a close or restart. Handles are cleared when the engine stops and each reply completes once.
+- Never infer a profile, Space, window, tab or private session from a path or an untrusted identifier; see [[Profile_Space_Isolation]] and [[Private_Browsing]].
+- Import and persistence code reads data on disk that can be malformed, truncated or changed meanwhile, so every read is bounded and checked; see [[Session_Durability]].
+- Source builds and fixtures prove only their own code and integration points, not behavior of the shipped engine, signing or distribution; see [[Source_And_Native_Verification]].
+
+## Website
+
+`https://shaar.arcusis.com` is served by the `shaar-website` Cloudflare Worker. There is no staging site. CI checks the website without Cloudflare credentials and never deploys: a deploy is done by hand, as [website/README.md](../website/README.md) describes. See [[Public_Website_Design]].
+
+## Known limits
+
+- The release does not include Google Widevine. Protected video plays where the site works with the web engine of macOS.
+- Shaar turns FedCM sign-in prompts off, so some sites ask you to sign in another way.
+- Shaar cannot use passkeys from iCloud Keychain ([issue #296](https://github.com/arcusis/shaar/issues/296)). The passkey prompts of Bitwarden work; see [[Bitwarden_Compatibility]].
+
+Related: [[Build_And_Run]], [[Notebook_Maintenance]].

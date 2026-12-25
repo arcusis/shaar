@@ -1,6 +1,6 @@
 # AI agent pages in the background
 
-An agent window opens behind the user's window and never takes focus. Chromium then treats its page as hidden and not focused: a click may never be handled, and a wheel event gets no answer because the page draws no frame. Patch `0199-shaar-devtools-background-automation.patch` adds two DevTools commands for this. Both are open to the automation capability only (see [[Engine_ABI_Conventions]]) and need ABI minor 30.
+An agent window opens behind the user's window and never takes focus. Chromium then treats its page as hidden and not focused: a click may never be handled, and a wheel event gets no answer because the page draws no frame. Patch `0199-shaar-devtools-background-automation.patch` adds two DevTools commands for this. Both are open to the automation capability only (see [[Engine_ABI_Conventions]]) and need ABI minor 30 or later.
 
 | ID | Command | Parameters |
 | --- | --- | --- |
@@ -17,8 +17,6 @@ ABI minor 31 adds command 92, `Page.getLayoutMetrics`, without parameters. It gi
 - The short-lived client for file uploads never takes or releases the hold.
 - The page keeps its own view size.
 - The patch does not touch sound. The app must mute agent tabs unless the user unmutes them, because media that pauses in a hidden page keeps playing here.
-
-Read in the source, still to be measured with a built engine: frames in a minimized window, and with a sleeping display.
 
 ## Which element is at a point
 

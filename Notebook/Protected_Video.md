@@ -56,6 +56,10 @@ On macOS 27.3 the next protected title of a playlist got its licence and played 
 
 The site controls of a Chromium page offer this for every site, because protected video on a site that is not on the list fails without a word. It moves the tab and saves the choice, as "Add a website" in Settings does. The notice then shows again even if the profile has seen it, because its button is the quickest way back. The choice is saved only once the page has closed: a user who answers "Leave this page?" with Stay has changed nothing. The row is missing where WebKit may not open the address: other addresses than http and https, plain http while the profile requires secure connections, private windows and the small window for links.
 
+### An offer when protection fails (#4285, open)
+
+A Chromium page on a site that is not on the list could offer the web engine of macOS by itself, with a notice above the page. Only a failed or refused request for protection should count. A request alone is not enough, because scripts also ask only to learn what the browser supports. The report belongs in the engine, not in a script put into the page. Clear Key can stand in for the test, because a test page can refuse its licence.
+
 ## The WebKit page
 
 `WebKitTabs` holds the WebKit pages of one window. `ChromiumPage` asks `BrowserEngine.pageView(for:)` for the view, which picks it by tab. SwiftUI asks again only when something it reads has changed, so `InspectorPage` reads whether WebKit has the tab and hands that on. Without it, a tab that changes its engine keeps an empty page.

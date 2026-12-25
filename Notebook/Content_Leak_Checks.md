@@ -1,6 +1,6 @@
 # Content leak checks and commit-message rules
 
-Hardening for [issue #3873](https://github.com/arcusis/shaar/issues/3873). This repository is public, so personal data or tool attribution in a commit stays visible even after a later commit removes it. Local hooks and CI therefore share one set of checks over new content only. They extend [[Commit_Gates]] and run inside the shared fast entrypoint described in [[CI_Pipeline]].
+This repository is public, so personal data or tool attribution in a commit stays visible even after a later commit removes it. Local hooks and CI therefore share one set of checks over new content only. They extend [[Commit_Gates]] and run inside the shared fast entrypoint described in [[CI_Pipeline]].
 
 ## What is rejected
 
@@ -48,21 +48,6 @@ Pre-commit used to run the full Python suite on a snapshot of the index. `script
 
 Integrity tests keep the table honest: every Python test directory is listed, every rule glob matches a tracked file, every named suite exists, and every Python test file selects its own suite.
 
-The pre-commit snapshot now borrows the history of HEAD so tests that read Git history work; previously one such test failed on every pre-commit run of the full suite.
+The pre-commit snapshot borrows the history of HEAD, so tests that read Git history work.
 
-## Measured pre-commit time
-
-One-line staged change, `hook-checks.py pre-commit` on a shared development laptop, wall-clock seconds:
-
-| Hooks | Change | Seconds |
-| --- | --- | --- |
-| Before (full Python suite on every commit) | any path | 157 at load average 50 and 123 at load average 9; both runs also failed on one history-reading test |
-| After | Notebook note | 20 |
-| After | `scripts/sensitive_files.py` (HookTests) | 27 |
-| After | `scripts/release_feed.py` (release, engine-bundle and bundle-script suites) | 95 |
-
-The fast gates cost about 20 seconds; the rest is the selected suites. The bundle-script suite alone takes about 80 seconds, so only changes to the scripts it exercises pay for it. Measured at the revision that introduced the selection map; Swift test selection was not timed because Swift builds depend on the local build cache.
-
-## Limits
-
-Detection is pattern based. A host name or number in an unusual format passes, and a placeholder that matches a pattern needs an allowlist entry. Pre-existing violations are deliberately not rescanned. Local hooks can be bypassed; CI repeats every check.
+Related: [[Commit_Gates]].

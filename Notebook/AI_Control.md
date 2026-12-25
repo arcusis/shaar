@@ -63,13 +63,11 @@ A new command is one entry in `AgentCommands.swift` and one case in the part tha
 
 ## Real windows
 
-The unit tests use a stand-in for the engine. The scenarios `agent_tabs`, `agent_pages` and `agent_page_tools` ask the real one, see [[Real_Window_Tests]]. In run 51247540126 reading, filling, clicking and pictures worked in the tab in front and in a tab that was never shown, also with larger letters, under bars and in frames. In run 51261618666 dragging worked too. Uploading did not: the engine takes only the real path of a file, and the folder for temporary files lies behind a link. The app gives the real path now (`realPlace`), and in run 51279552374 a file and a link to one were uploaded.
+The unit tests use a stand-in for the engine. The scenarios `agent_tabs`, `agent_pages`, `agent_page_tools` and `agent_start` ask the real one, see [[Real_Window_Tests]]. The engine takes only the real path of a file to upload, so the app resolves links first (`realPlace`).
 
 ## Limits
 
-- Whether the engine itself brings Shaar to the front in a start for an agent is not known yet. The scenario `agent_start` shows it.
 - If the user reloads a tab behind that an agent uses, and the page asks whether to leave it, the question goes to the agent. The user sees it once they choose or close the tab.
-- A window that a page opens with `noopener` does not say which page opened it. The engine names another tab of the profile then, so such a window may come to the front.
 - A tab that moves to another window is shown there, and its page loads again, as when the user drags it. A pinned tab stays in its window.
 - A page in the macOS web engine ([[Protected_Video]]) cannot be read or used, and a command says so at once. Opening, going to an address, Back, Forward, Reload, listing, moving and closing work. Its tab has `engine: webkit` in the answers. Its dialogs go to the window only.
 - A favorite shows no sign on its tile. Its menu has the item to stop AI there.

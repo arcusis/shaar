@@ -18,4 +18,4 @@ A card is dragged by its title or by the bar with the arrows at its bottom. Drop
 
 A drag held at the left or right edge scrolls the strip. macOS does this by itself at up to 200 points a second, which takes 45 seconds for 30 Spaces. `LibraryEdgeScroll` adds to it within 32 points of the edge and speeds up the longer the drag stays: about one card in the first second, 30 Spaces in about five. Leaving the edge starts it again from slow. It is the same with Reduce Motion, because the user moves the strip. Both work only while something under the pointer takes the drag, so the strip is a destination too: it covers the gaps between the cards and accepts nothing.
 
-Related: [[Download_Library]], [[Profile_Space_Isolation]], [[Profile_Favorites]], [[Keyboard_Commands]], [[Arc_Reference_Library]].
+Related: [[Download_Library]], [[Profile_Space_Isolation]], [[Profile_Favorites]], [[Keyboard_Commands]].

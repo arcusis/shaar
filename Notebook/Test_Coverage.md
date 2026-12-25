@@ -1,6 +1,6 @@
 # Test coverage
 
-The coverage tables below are a historical snapshot measured with Swift 6.4.2 (Apple LLVM 21) on macOS 27 against `production` at `192491b` plus the tests added for issue #252. They are not current coverage percentages or line counts. The feature-to-test map is maintained separately against current source.
+How to measure coverage, which tests cover which feature, and how the merge queue compares coverage.
 
 ## Reproduce
 
@@ -15,44 +15,7 @@ xcrun llvm-cov report \
 
 Use `xcrun llvm-cov export -summary-only` with the same arguments for JSON. Both test bundles must be passed, or BrowserCore lines exercised only by `BrowserCoreTests` count as missed.
 
-## Line coverage by module
-
-| Module | Lines | Covered | Before #252 |
-| --- | ---: | ---: | ---: |
-| BrowserCore | 3,554 | 98.11% | 95.27% |
-| ArcusisBrowser, without probes | 22,590 | 51.08% | 50.49% |
-| ArcusisBrowser, including probes | 34,664 | 33.29% | 32.90% |
-| ChromiumBridge | 3,745 | 2.51% | 2.51% |
-| All Swift and Objective-C++ sources | 41,963 | 36.03% | 35.47% |
-
-In that measurement, "probes" were the `*Probe.swift` files and `ChromiumProbeTLS.mm` (12,152 lines), excluded from the "without probes" row. Probes now live in the separate `ShaarVerification` target; its test-only bridge API lives in `ChromiumBridge.Verification`. Future coverage reports must account for this target split rather than reuse the old subtraction. See [[Verification_Harness]].
-
-ChromiumBridge and the engine-facing parts of ArcusisBrowser (`BrowserEngine`, `NativeBrowserHost`, `BrowserRuntimeEvents`, `PrivateBrowserHost`) need a loaded Chromium runtime. Their behaviour is verified by the native engine fixture (see [[Source_And_Native_Verification]]), not by line coverage. SwiftUI view bodies are partly covered by offscreen layout tests. Some capture suites require GitHub Actions macOS CI with `ARCUSIS_SIDEBAR_VISUAL_CI=1`; others, including media player and PiP control tests, render offscreen locally. A skipped capture is not local visual proof.
-
-Files raised by the #252 tests:
-
-| File | Before | After |
-| --- | ---: | ---: |
-| `BrowserCore/BrowserDownload.swift` | 95.8% | 100.0% |
-| `BrowserCore/BrowserExtension.swift` | 83.7% | 100.0% |
-| `BrowserCore/BrowserLibrary.swift` | 98.1% | 99.1% |
-| `BrowserCore/BrowserSession.swift` | 95.2% | 98.6% |
-| `BrowserCore/BrowserSpaceSymbol.swift` | 87.5% | 100.0% |
-| `BrowserCore/BrowserSplitLayout.swift` | 86.9% | 98.9% |
-| `BrowserCore/BrowserWorkspace.swift` | 96.6% | 98.4% |
-| `BrowserCore/CommandSearch.swift` | 95.6% | 97.6% |
-| `BrowserCore/SessionFolders.swift` | 88.4% | 100.0% |
-| `BrowserCore/WorkspaceProcessLock.swift` | 62.5% | 84.4% |
-| `ArcusisBrowser/BookmarkEditorRoute.swift` | 68.2% | 81.8% |
-| `ArcusisBrowser/BrowserPreferencesStore.swift` | 88.0% | 89.4% |
-| `ArcusisBrowser/BrowserStoreLibrary.swift` | 64.4% | 98.9% |
-| `ArcusisBrowser/DownloadsModel.swift` | 95.2% | 100.0% |
-| `ArcusisBrowser/ExtensionManagement.swift` | 89.0% | 91.5% |
-| `ArcusisBrowser/ExtensionManagerModel.swift` | 14.5% | 16.2% |
-| `ArcusisBrowser/LibraryDownloadQuery.swift` | 87.3% | 98.0% |
-| `ArcusisBrowser/PrivateBrowserStore.swift` | 65.8% | 98.7% |
-| `ArcusisBrowser/ProfileAccounts.swift` | 79.1% | 97.7% |
-| `ArcusisBrowser/SplitDropZone.swift` | 9.8% | 10.7% |
+ChromiumBridge and the engine-facing parts of the app (`BrowserEngine`, `NativeBrowserHost`, `BrowserRuntimeEvents`, `PrivateBrowserHost`) need a loaded Chromium runtime. The native engine fixture verifies them (see [[Source_And_Native_Verification]]), not line coverage. Probes are in the separate `ShaarVerification` target; see [[Verification_Harness]]. Some capture suites run only on GitHub's Macs with `ARCUSIS_SIDEBAR_VISUAL_CI=1`; a skipped capture is not visual proof.
 
 ## Feature to test map
 
@@ -115,7 +78,7 @@ Related: [[Source_And_Native_Verification]], [[Project_State]].
 
 ## Deleted files in the coverage comparison
 
-The merge queue compares the average coverage of each module with the base commit (`scripts/check-coverage.py`). A source file that the change deletes does not count in the base. Before, a change that deleted well tested code failed although no test was lost: run [51202799791](https://github.com/arcusis/shaar/actions/runs/51202799791) deleted 13 files with 2102 of 2175 lines covered, and the average of ArcusisBrowser fell from 83.86 to 83.48 percent. Without those files the base is 61341/73478 and the candidate 61350/73489, which is a difference of 0.0002 percentage points. The limit is 0.025.
+The merge queue compares the average coverage of each module with the base commit (`scripts/check-coverage.py`). A source file that the change deletes does not count in the base. Otherwise deleting well tested code would fail although no test was lost. The limit is 0.025 percentage points.
 
 Nothing else is less strict:
 
@@ -125,10 +88,3 @@ Nothing else is less strict:
 
 It also works the other way: deleting badly tested code no longer makes room for new code without tests.
 
-## Deterministic thumbnail lifecycle coverage
-
-Merge-group run [41432220347](https://github.com/arcusis/shaar/actions/runs/41432220347) compared immutable production `37deacc` with the #375 queue commit. App sources and app tests were identical. BrowserCore and ShaarVerification counts matched; ArcusisBrowser differed by three lines, all in `LibraryDownloadsView.swift`: the failed-thumbnail guard and Quick Look cancellation forwarding. Baseline covered 19699/33015 app lines; candidate covered 19696/33015. This was incidental asynchronous capture teardown coverage, not a changed-source regression or an incorrect merge-group baseline.
-
-Keep the exact per-module no-regression comparison. Extract the existing Quick Look request lifecycle into an internal request object with injected start/cancel operations. Production defaults use the same system generator. Unit tests explicitly drive a failed result through the loader and cancel an already-started request before completing it. The cancellation handshake uses an async stream rather than a sleep or a Quick Look timing assumption. Its parameterized cases exercise both injected cancellation forwarding and the real system cancellation operation, with request generation controlled in both cases. Existing real-thumbnail capture assertions remain. Related: [[Commit_Gates]], [[CI_Run_Time]].
-
-Local verification: `swift build --jobs 2 --force-resolved-versions` passed; both focused lifecycle tests passed (2/2; three parameter cases), without windows or real thumbnail generation. All ten shared fast gates passed, including 215 Python tests. Exact-head hosted coverage remains required before delivery.

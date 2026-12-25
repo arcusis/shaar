@@ -1,6 +1,6 @@
 # Sparkle update simulation
 
-Design for the second #334 PR, following [[CI_Pipeline]]. This design precedes implementation. Developer ID signing, notarization, release publishing and production Sparkle credentials remain under the approved local process.
+A hosted check that Sparkle really installs an update, as part of the shipping stage of [[CI_Pipeline]]. Developer ID signing, notarization, publishing and the production Sparkle key are not part of CI.
 
 ## Installation proof
 
@@ -22,9 +22,9 @@ Bounded randomized tests use reproducible seeds for clean links, sessions, prefe
 
 ## Integration and verification
 
-Simulation failure fails shipping and `CI required`; production attestation follows the complete shipping job. Preserve every existing engine probe, private/Quit repetition, hosted visual and release guard. Focused Python tests cover preparation and assertions; hosted macOS proves actual installation. Locally verify build, focused Swift/Python tests and shared fast gates with native CI flags absent. Record final hosted head and each installer result before declaring success.
+Simulation failure fails shipping and `CI required`; production attestation follows the complete shipping job. Preserve every existing engine probe, private/Quit repetition, hosted visual and release guard. Focused Python tests cover preparation and assertions; only hosted macOS proves installation.
 
-Sources: [Sparkle CLI](https://sparkle-project.org/documentation/sparkle-cli/), [publishing updates](https://sparkle-project.org/documentation/publishing/), and the exact pinned checkout's CLI/signing sources. Related: [[CI_Pipeline_Design]], [[Releasing]], [[Test_Coverage]].
+Sources: [Sparkle CLI](https://sparkle-project.org/documentation/sparkle-cli/), [publishing updates](https://sparkle-project.org/documentation/publishing/), and the exact pinned checkout's CLI/signing sources. Related: [[CI_Pipeline]], [[Releasing]], [[Test_Coverage]].
 
 ## Implementation and proof boundary
 
@@ -35,7 +35,5 @@ The pinned SDK wraps pre-extraction signature failures in `SUInstallationError` 
 The driver's copied SDK helpers are sealed ad hoc inside out, retaining Downloader entitlements. Otherwise upstream Developer ID helpers would require a caller with their team identity and reject the ad-hoc fixture driver. Only this disposable SDK copy is resealed; original candidate, prior-release archive and local release signing remain unchanged.
 
 Six authored JSON fixtures cover session schemas 1–4 and preference schemas 1–2. Schema 4 and preferences 2 match the published release's document shape; these are synthetic fixtures, not captured user profiles. The same files feed current Swift decoder tests and the real updater's preservation checks. Shared `BrowserTestSupport` supplies fixture paths and deterministic seeds without adding app behavior. Three seeds exercise 384 clean links, 192 sessions, 96 preference documents and 192 release feeds, with seed/case context on failures.
-
-Local test-target build passed in 63.83 seconds with two jobs. Focused Swift tests passed all five parameterized tests (15 seed/schema cases); all schema/data assertions passed with hosted UI flags absent. All eight fast gates passed, including 200 Python tests, nine focused fixture checks and the archive-symlink regression. Native updater execution remains hosted-only and is not established by those local results.
 
 The simulation never launches the old app. [[Sparkle_Relaunch_Probe]] covers Install and Relaunch with a running app.

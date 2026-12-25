@@ -26,7 +26,7 @@ Titles say what a page is in words that people search for. The large line on the
 
 `website/src/content.ts` holds the `version` constant and, beside it, the size and SHA-256 sum of the DMG and the ZIP. The download page, both links, the release page link and the changelog derive from them (#3788). A release changes the version, the two sizes and sums (GitHub shows them for each file of the release) and the highlights, and only after the matching GitHub release is public. The Sparkle feed URL does not change.
 
-The same file defines the two public limitations: `streamingNotice` (this build does not include Google Widevine, so some protected audio and video may not play) and `passkeyNotice` (the Bitwarden extension can open its own passkey prompt, but iCloud Keychain passkeys are not supported). The download page, the changelog and the handbook reuse them, and site tests cover the published links and this guidance. After a deploy, verify the public pages, release links and the desktop and mobile layouts. See [[Shaar_0.3_Releases]].
+The same file defines the two public limitations: `streamingNotice` (this build does not include Google Widevine, so some protected audio and video may not play) and `passkeyNotice` (the Bitwarden extension can open its own passkey prompt, but iCloud Keychain passkeys are not supported). The download page, the changelog and the handbook reuse them, and site tests cover the published links and this guidance. After a deploy, verify the public pages, release links and the desktop and mobile layouts.
 
 ## Page headers and Cloudflare
 

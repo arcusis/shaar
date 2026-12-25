@@ -103,6 +103,10 @@ Reading the accessibility tree switches on Chromium's accessibility mode, as a s
 
 `profile_start` compares starts with 10 profiles and with one, with the same 3,000 tabs: the time until the window is there, until the page has loaded and until Command-L opens the address field after that, and the memory of all processes of the app after 10, 30 and 60 seconds. Memory is the physical footprint, as in Activity Monitor. The profiles have no extensions, so real ones cost more. Run both with `-f scenarios=many_tabs,profile_start`.
 
+## A map of the ways a page reaches the browser (not made)
+
+Shaar shows Chromium pages in its own windows, so faults can sit between engine code and those windows, which Chromium's own tests do not run. A map could list every method of `content::WebContentsDelegate` and every feature that Chromium serves outside it, such as permission prompts, choosers, passkeys, payments and sharing. Each line would name its scenario, a manual check, or why a page on a Mac cannot reach it. With a check in the engine build, a new Chromium version could not add a method without a line (#3974).
+
 ## Which bugs the scenarios cover
 
 Each file starts with what 0.3.4 does in the same steps; it was the last release when most of them were written. The expected results come from the bug reports. Add them to `known_failures` only after a baseline run has shown them.

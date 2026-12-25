@@ -1,0 +1,82 @@
+diff --git a/components/history/core/browser/expire_history_backend.h b/components/history/core/browser/expire_history_backend.h
+--- a/components/history/core/browser/expire_history_backend.h
++++ b/components/history/core/browser/expire_history_backend.h
+@@ -81,6 +81,12 @@
+   // Begins periodic expiration of history older than the given threshold. This
+   // will continue until the object is deleted.
+   void StartExpiringOldStuff(base::TimeDelta expiration_threshold);
++
++  // Zero until StartExpiringOldStuff(). The setter is for the time after it.
++  base::TimeDelta expiration_threshold() const { return expiration_threshold_; }
++  void set_expiration_threshold(base::TimeDelta threshold) {
++    expiration_threshold_ = threshold;
++  }
+ 
+   // Deletes everything associated with a URL until `end_time`.
+   void DeleteURL(const GURL& url, base::Time end_time);
+diff --git a/components/history/core/browser/history_backend.cc b/components/history/core/browser/history_backend.cc
+--- a/components/history/core/browser/history_backend.cc
++++ b/components/history/core/browser/history_backend.cc
+@@ -1392,8 +1392,11 @@
+   db_->GetStartDate(&first_recorded_time_);
+ 
+   // Start expiring old stuff.
+-  if (!base::CommandLine::ForCurrentProcess()->HasSwitch("keep-old-history"))
++  // The app says how long Shaar keeps history, see KeepHistoryFor().
++  if (!base::CommandLine::ForCurrentProcess()->HasSwitch("keep-old-history") &&
++      !base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
+     expirer_.StartExpiringOldStuff(base::Days(kExpireDaysThreshold));
++  }
+ }
+ 
+ void HistoryBackend::CloseAllDatabases() {
+@@ -1621,7 +1624,7 @@
+ }
+ 
+ bool HistoryBackend::IsExpiredVisitTime(const base::Time& time) const {
+-  if (base::CommandLine::ForCurrentProcess()->HasSwitch("keep-old-history"))
++  if (expirer_.expiration_threshold().is_zero())
+     return false;
+   return time < expirer_.GetCurrentExpirationTime();
+ }
+@@ -3764,6 +3767,26 @@
+   Commit();
+ }
+ 
++void HistoryBackend::KeepHistoryFor(base::TimeDelta time) {
++  if (!db_) {
++    return;
++  }
++
++  if (expirer_.expiration_threshold().is_zero()) {
++    expirer_.StartExpiringOldStuff(time);
++  } else {
++    expirer_.set_expiration_threshold(time);
++  }
++
++  const base::Time oldest_kept = expirer_.GetCurrentExpirationTime();
++  base::Time oldest;
++  db_->GetStartDate(&oldest);
++  if (oldest < oldest_kept) {
++    ExpireHistoryBetween({}, std::nullopt, base::Time(), oldest_kept,
++                         /*user_initiated=*/false);
++  }
++}
++
+ void HistoryBackend::ExpireHistoryBetween(
+     const std::set<GURL>& restrict_urls,
+     std::optional<std::string> restrict_app_id,
+diff --git a/components/history/core/browser/history_backend.h b/components/history/core/browser/history_backend.h
+--- a/components/history/core/browser/history_backend.h
++++ b/components/history/core/browser/history_backend.h
+@@ -806,6 +806,10 @@
+   // Deletes all visits to urls until the corresponding timestamp.
+   void DeleteURLsUntil(
+       const std::vector<std::pair<GURL, base::Time>>& urls_and_timestamps);
++
++  // Deletes everything older than `time` now, and from now on whatever gets
++  // older. Shaar's backends delete nothing by age before the first call.
++  void KeepHistoryFor(base::TimeDelta time);
+ 
+   // Calls ExpireHistoryBackend::ExpireHistoryBetween and commits the change.
+   void ExpireHistoryBetween(const std::set<GURL>& restrict_urls,

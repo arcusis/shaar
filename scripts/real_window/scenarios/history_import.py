@@ -18,7 +18,7 @@ import time
 from browser import Browser, BrowserError
 from desktop import remove, wait_until
 from evidence import Evidence
-from scenarios.clear_history import library
+import history_view
 from scenarios.long_history import chromium_time, history_database
 from scenarios.session import press, press_key
 from steps import Case, go_to, run_cases, wait_for_new_window, with_new_profile
@@ -60,9 +60,9 @@ def stored(path: Path, address: str) -> dict[str, int]:
 
 def import_folder(case: Case, folder: Path, name: str) -> bool:
     """Imports the folder in the Library. Whether the question about it closes, which it does only without an error."""
-    press_key(case.browser, "y", "cmd")
-    if not wait_until(lambda: library(case), 8, 0.3):
-        raise BrowserError("Command-Y did not open the Library")
+    press_key(case.browser, "b", "cmd+alt")  # The history page of engine 73 also imports through the bookmarks.
+    if not wait_until(lambda: history_view.text(case.browser), 8, 0.3):
+        raise BrowserError("Option-Command-B did not open the Library")
     press(case.browser, "Import…")
     wait_for_new_window(case, lambda: press(case.browser, SOURCE, "AXMenuItem"))
     go_to(case, folder)

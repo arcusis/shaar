@@ -23,6 +23,10 @@
 #include "chrome/browser/ui/incognito_allowed_url.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/web_contents.h"
+#include "content/public/common/url_constants.h"
 #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
 #include "ui/gfx/geometry/rect.h"
 #include "url/gurl.h"
@@ -82,6 +86,14 @@ bool IsAllowedPrivateAdoptionURL(const GURL& url) {
   return spec == "about:blank";
 }
 
+GURL WebsiteOfSourcePage(content::WebContents& contents) {
+  content::NavigationEntry* entry = contents.GetController().GetVisibleEntry();
+  return entry && entry->IsViewSourceMode() &&
+                 entry->GetURL().SchemeIsHTTPOrHTTPS()
+             ? entry->GetURL()
+             : GURL();
+}
+
 WindowOpenDisposition DecidePrivateNavigation(
     bool window_is_open,
     const GURL& url,
@@ -135,8 +147,10 @@ TabAdoptionAction DecideEngineCreatedTabAction(
     bool has_opener,
     bool is_active_contents,
     bool has_event_callback) {
-  if (!kind || !has_opener || !has_event_callback)
+  if (!kind || !has_opener || !has_event_callback ||
+      visible_url.SchemeIs(content::kViewSourceScheme)) {
     return TabAdoptionAction::kCloseImmediately;
+  }
   if (*kind == SHAAR_WINDOW_PRIVATE &&
       (!IsAllowedPrivateAdoptionURL(visible_url) ||
        !IsAllowedPrivateAdoptionURL(pending_url))) {

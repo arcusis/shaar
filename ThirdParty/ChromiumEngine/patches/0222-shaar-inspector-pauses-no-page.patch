@@ -1,0 +1,13 @@
+diff --git a/chrome/browser/shaar/devtools/shaar_devtools_panel.cc b/chrome/browser/shaar/devtools/shaar_devtools_panel.cc
+--- a/chrome/browser/shaar/devtools/shaar_devtools_panel.cc
++++ b/chrome/browser/shaar/devtools/shaar_devtools_panel.cc
+@@ -1550,6 +1550,9 @@ class PanelClient final : public content::DevToolsAgentHostClient,
+         R"({"id":-8,"method":"IndexedDB.enable"})",
+         R"({"id":-9,"method":"ServiceWorker.enable"})",
+         R"({"id":-10,"method":"PerformanceTimeline.enable","params":{"eventTypes":["largest-contentful-paint","layout-shift"]}})",
++        // The panel has no way to go on, so no page may stop for it. Comes
++        // first, because enabling can stop at once.
++        R"({"id":-12,"method":"Debugger.setSkipAllPauses","params":{"skip":true}})",
+         R"({"id":-11,"method":"Debugger.enable"})"};
+     for (const char* command : commands) {
+       host_->DispatchProtocolMessage(this, base::as_byte_span(std::string_view(command)));

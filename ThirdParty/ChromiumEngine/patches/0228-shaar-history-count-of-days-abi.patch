@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/shaar/public/shaar_engine.h b/chrome/browser/shaar/public/shaar_engine.h
+--- a/chrome/browser/shaar/public/shaar_engine.h
++++ b/chrome/browser/shaar/public/shaar_engine.h
+@@ -13,7 +13,7 @@ extern "C" {
+ #endif
+ 
+ #define SHAAR_ENGINE_ABI_MAJOR 1u
+-#define SHAAR_ENGINE_ABI_MINOR 34u
++#define SHAAR_ENGINE_ABI_MINOR 35u
+ #define SHAAR_EXPORT __attribute__((visibility("default")))
+ 
+ typedef struct shaar_engine shaar_engine;

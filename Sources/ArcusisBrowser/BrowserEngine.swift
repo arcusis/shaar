@@ -105,7 +105,7 @@ final class BrowserEngine: PageKeyboard {
   /// Tabs whose close call is on the stack.
   @ObservationIgnored private var closesInFlight: Set<UUID> = []
   /// macOS asks when the user allows the first website, and not when Shaar starts.
-  @ObservationIgnored var askForMacNotifications: () async -> Void = MacNotifications.askPermission
+  @ObservationIgnored var askForMacNotifications: () async -> Bool = MacNotifications.askPermission
   @ObservationIgnored var windowClose = WindowClose()
   @ObservationIgnored var pageLeaves = PageLeaves()
   /// How long a closing window waits when no page ends and nobody is asked.
@@ -602,13 +602,12 @@ final class BrowserEngine: PageKeyboard {
     store.onWebsitePermissionDecision = { [weak self] id, decision in
       guard let self else { return }
       let request = self.pendingPermissionRequests.removeValue(forKey: id)
+      if decision == .allow, let request, request.kinds.contains(.notifications) {
+        return self.allowNotifications(request)
+      }
       let devices =
         decision == .allow ? request.flatMap { self.store?.grantedMediaDevices(for: $0) } : nil
-      if decision == .allow, request?.kinds.contains(.notifications) == true {
-        self.allowNotifications(id)
-      } else {
-        self.resolveMedia(id, decision: decision, devices: devices ?? MediaDeviceChoice())
-      }
+      self.resolveMedia(id, decision: decision, devices: devices ?? MediaDeviceChoice())
       guard let request, let store = self.store else { return }
       switch decision {
       case .allow:
@@ -2351,11 +2350,13 @@ final class BrowserEngine: PageKeyboard {
     }
   }
 
-  /// The page hears the answer after macOS has its own. macOS drops what a page shows before that.
-  private func allowNotifications(_ id: String) {
+  /// macOS has the last word, and drops what a page shows before that. Without its yes the page hears
+  /// that nobody decided, so that it can ask again when macOS allows Shaar later.
+  private func allowNotifications(_ request: WebsitePermissionRequest) {
     Task {
-      await askForMacNotifications()
-      resolveMedia(id, decision: .allow)
+      let isAllowed = await askForMacNotifications()
+      resolveMedia(request.id, decision: isAllowed ? .allow : .dismiss)
+      if isAllowed, let store { recordApprovedWebsitePermission(request, in: store) }
     }
   }
 

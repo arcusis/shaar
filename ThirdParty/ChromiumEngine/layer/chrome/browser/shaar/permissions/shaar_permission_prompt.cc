@@ -16,6 +16,7 @@
 #include "base/no_destructor.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "base/values.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
@@ -35,6 +36,10 @@
 namespace shaar::permissions {
 namespace {
 
+// A question ends when its tab was in front for this long without an answer.
+constexpr base::TimeDelta kQuestionLifetime = base::Minutes(2);
+constexpr base::TimeDelta kLifetimeStep = base::Seconds(10);
+
 struct PendingPermission {
   shaar_engine* engine = nullptr;
   content::WebContents* contents = nullptr;
@@ -43,7 +48,6 @@ struct PendingPermission {
   std::string profile_id;
   std::string window_id;
   std::string tab_id;
-  GURL page_url;
   GURL origin;
   std::vector<std::string> shown_kinds;
   std::size_t shown_request_count = 0;
@@ -178,18 +182,29 @@ bool FrameMatches(const PendingPermission& pending) {
   return FrameStillBound(stored, SnapshotFor(pending.contents, frame));
 }
 
+// The tab of a regular window with this page. It may be behind another Space,
+// where the app keeps the question until its tab is in front.
+std::optional<windows_tabs::PageTab> RegularTabOf(
+    content::WebContents* contents) {
+  if (!contents || contents->GetBrowserContext()->IsOffTheRecord()) {
+    return std::nullopt;
+  }
+  std::optional<windows_tabs::PageTab> tab =
+      TabDirectory::Get().TabOf(contents);
+  return tab && tab->session_id.empty() ? tab : std::nullopt;
+}
+
+// The same document still asks, and its tab is in front. The address may have
+// changed inside that document.
 bool IsCurrent(const PendingPermission& pending) {
-  if (!lifecycle::EngineIsReady(pending.engine) || !pending.contents ||
-      !pending.delegate)
+  if (!pending.contents || !pending.delegate) {
     return false;
-  const auto identity = windows_tabs::Registry().FindSelectedRegularTab(
-      pending.engine, pending.contents);
-  return identity && identity->window == pending.window &&
-         identity->tab == pending.tab &&
-         identity->profile_id == pending.profile_id &&
-         identity->window_id == pending.window_id &&
-         identity->tab_id == pending.tab_id &&
-         pending.contents->GetLastCommittedURL() == pending.page_url &&
+  }
+  const auto tab = RegularTabOf(pending.contents);
+  return tab && tab->selected && tab->engine == pending.engine &&
+         tab->window == pending.window && tab->tab == pending.tab &&
+         tab->profile_id == pending.profile_id &&
+         tab->window_id == pending.window_id && tab->tab_id == pending.tab_id &&
          pending.delegate->GetRequestingOrigin() == pending.origin &&
          FrameMatches(pending);
 }
@@ -315,25 +330,21 @@ class ShaarPermissionPrompt : public ::permissions::PermissionPrompt {
             std::vector<std::string> kinds) {
     if (kinds.empty())
       return false;
-    shaar_engine* engine = lifecycle::ActiveEngine();
-    const auto identity =
-        windows_tabs::Registry().FindSelectedRegularTab(engine, contents);
+    const auto tab = RegularTabOf(contents);
     const GURL page_url = contents ? contents->GetLastCommittedURL() : GURL();
     const GURL origin = delegate ? delegate->GetRequestingOrigin() : GURL();
-    content::BrowserContext* context =
-        contents ? contents->GetBrowserContext() : nullptr;
     const std::optional<content::GlobalRenderFrameHostId> frame_id =
         SharedFrameID(delegate);
     content::RenderFrameHost* frame =
         frame_id ? content::RenderFrameHost::FromID(*frame_id) : nullptr;
     const FrameSnapshot frame_snapshot = SnapshotFor(contents, frame);
-    if (!lifecycle::EngineIsReady(engine) || !contents || !delegate ||
-        !context || !identity || identity->profile_id.empty() ||
-        identity->window_id.empty() || identity->tab_id.empty() ||
+    if (!tab || !delegate || tab->profile_id.empty() ||
+        tab->window_id.empty() || tab->tab_id.empty() ||
         !page_url.SchemeIsHTTPOrHTTPS() || !origin.SchemeIsHTTPOrHTTPS() ||
         !FrameStillBound(frame_snapshot, frame_snapshot) ||
-        Pending().size() >= 32)
+        Pending().size() >= 32) {
       return false;
+    }
 
     const std::string id = "permission-" + std::to_string(++NextRequestID());
     if (id.size() > 128)
@@ -343,7 +354,8 @@ class ShaarPermissionPrompt : public ::permissions::PermissionPrompt {
       if (kind == "protocolHandler")
         protocol_handler = true;
     }
-    const bool private_profile = context->IsOffTheRecord();
+    const bool private_profile =
+        contents->GetBrowserContext()->IsOffTheRecord();
     const GURL reported_origin = url::Origin::Create(origin).GetURL();
     base::DictValue payload;
     payload.Set("schemaVersion", 1);
@@ -362,14 +374,13 @@ class ShaarPermissionPrompt : public ::permissions::PermissionPrompt {
 
     id_ = id;
     PendingPermission pending;
-    pending.engine = engine;
+    pending.engine = tab->engine;
     pending.contents = contents;
-    pending.window = identity->window;
-    pending.tab = identity->tab;
-    pending.profile_id = identity->profile_id;
-    pending.window_id = identity->window_id;
-    pending.tab_id = identity->tab_id;
-    pending.page_url = page_url;
+    pending.window = tab->window;
+    pending.tab = tab->tab;
+    pending.profile_id = tab->profile_id;
+    pending.window_id = tab->window_id;
+    pending.tab_id = tab->tab_id;
     pending.origin = origin;
     pending.shown_kinds = std::move(kinds);
     pending.shown_request_count = delegate->Requests().size();
@@ -385,23 +396,43 @@ class ShaarPermissionPrompt : public ::permissions::PermissionPrompt {
     frame_watcher_ = std::make_unique<FrameWatcher>(
         contents, frame_snapshot, base::BindOnce(&Expire, id));
     const shaar_error_code emitted = shaar::EmitEvent(
-        engine, SHAAR_EVENT_PERMISSION,
-        {identity->profile_id.data(), identity->profile_id.size()}, {},
-        {identity->window_id.data(), identity->window_id.size()},
-        {identity->tab_id.data(), identity->tab_id.size()},
-        {json.data(), json.size()});
+        tab->engine, SHAAR_EVENT_PERMISSION,
+        {tab->profile_id.data(), tab->profile_id.size()}, {},
+        {tab->window_id.data(), tab->window_id.size()},
+        {tab->tab_id.data(), tab->tab_id.size()}, {json.data(), json.size()});
     if (emitted != SHAAR_OK) {
       base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
           FROM_HERE, base::BindOnce(&DismissPending, id));
       return true;
     }
     delegate->SetPromptShown();
-    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
-        FROM_HERE, base::BindOnce(&Expire, id), base::Minutes(2));
+    lifetime_timer_.Start(FROM_HERE, kLifetimeStep, this,
+                          &ShaarPermissionPrompt::CountTimeInFront);
     return true;
   }
 
+  // Chromium blocks a site after some dismissed questions. So a question that
+  // nobody can see must not run out. The time starts again whenever the tab
+  // comes to the front, because the user reads the question anew.
+  void CountTimeInFront() {
+    const auto found = Pending().find(id_);
+    if (found == Pending().end()) {
+      return;
+    }
+    const auto tab = RegularTabOf(found->second.contents);
+    if (!tab || !tab->selected) {
+      time_in_front_ = base::TimeDelta();
+      return;
+    }
+    time_in_front_ += kLifetimeStep;
+    if (time_in_front_ >= kQuestionLifetime) {
+      Expire(id_);  // Deletes this.
+    }
+  }
+
   std::string id_;
+  base::RepeatingTimer lifetime_timer_;
+  base::TimeDelta time_in_front_;
   bool one_time_ = false;
   std::unique_ptr<FrameWatcher> frame_watcher_;
 };

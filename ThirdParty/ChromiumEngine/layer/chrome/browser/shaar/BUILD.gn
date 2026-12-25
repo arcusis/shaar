@@ -86,6 +86,8 @@ source_set("engine") {
     # BEGIN Shaar history module.
     "history/shaar_history.cc",
     "history/shaar_history.h",
+    "history/shaar_history_days.cc",
+    "history/shaar_history_days.h",
     "history/shaar_history_lifecycle_adapter.cc",
     # END Shaar history module.
     # BEGIN site_data
@@ -189,6 +191,7 @@ source_set("engine") {
   frameworks = [ "AppKit.framework" ]
   deps = [
     "//base",
+    "//base:i18n",
     "//third_party/icu:icuuc",
     "//chrome/browser:chrome_browser_main",
     "//chrome/browser:browser",
@@ -218,11 +221,15 @@ source_set("engine") {
     "//components/embedder_support:user_agent",
     "//components/version_info",
     "//components/history/core/browser",
+    "//components/url_formatter",
     "//components/keep_alive_registry",
     # BEGIN site_data
     "//chrome/browser/browsing_data:constants",
     "//chrome/browser/content_settings:content_settings_factory_impl",
     # END site_data
+    # BEGIN private_sessions
+    "//components/content_settings/core/browser:cookie_settings",
+    # END private_sessions
     # BEGIN find
     "//components/find_in_page",
     "//components/zoom",
@@ -317,8 +324,9 @@ test("shaar_lifecycle_unittests") {
 
 test("shaar_private_sessions_unittests") {
   sources = [ "private_sessions/shaar_private_sessions_unittest.cc" ]
-  deps = [ ":engine", "//chrome/test:test_support", "//services/network:test_support",
-           "//testing/gtest", "//url" ]
+  deps = [ ":engine", "//chrome/browser/ui/browser_window/test:test_support",
+           "//chrome/test:test_support", "//services/network:test_support",
+           "//testing/gmock", "//testing/gtest", "//url" ]
 }
 
 test("shaar_profiles_unittests") {
@@ -430,7 +438,12 @@ test("shaar_media_unittests") {
 # BEGIN permissions
 test("shaar_permission_unittests") {
   sources = [ "permissions/shaar_permission_prompt_unittest.cc" ]
-  deps = [ ":engine", "//testing/gtest" ]
+  deps = [
+    ":engine",
+    "//chrome/test:test_support",
+    "//content/test:test_support",
+    "//testing/gtest",
+  ]
 }
 # END permissions
 
@@ -474,6 +487,7 @@ test("shaar_layer_unittests") {
     "save_prompts/shaar_save_prompts_unittest.cc",
     "javascript_dialogs/shaar_javascript_dialogs_unittest.cc",
     "navigation/shaar_navigation_unittest.cc",
+    "notifications/shaar_notification_start_unittest.cc",
     "payments/shaar_payments_unittest.cc",
     "permissions/shaar_asking_page_test_support.h",
     "permissions/shaar_asking_page_unittest.cc",
@@ -495,6 +509,8 @@ test("shaar_layer_unittests") {
     "windows_tabs/shaar_page_place_unittest.mm",
     "windows_tabs/shaar_page_view_host_unittest.mm",
     "windows_tabs/shaar_page_visibility_unittest.mm",
+    "windows_tabs/shaar_source_page_unittest.cc",
+    "windows_tabs/shaar_split_fullscreen_unittest.cc",
     "windows_tabs/shaar_visibility_probe_window.h",
     "windows_tabs/shaar_visibility_probe_window.mm",
     "windows_tabs/shaar_window_cover_unittest.mm",
@@ -510,6 +526,10 @@ test("shaar_layer_unittests") {
     "//base/test:test_support",
     "//chrome/browser/content_settings:content_settings_factory_impl",
     "//chrome/browser/media/webrtc",
+    "//chrome/browser/notifications",
+    "//chrome/browser/ui/browser_window/test:test_support",
+    "//chrome/browser/ui/exclusive_access",
+    "//chrome/services/mac_notifications/public/mojom",
     "//components/tabs:test_support",
     "//chrome/browser/custom_handlers",
     "//components/custom_handlers",
@@ -518,6 +538,7 @@ test("shaar_layer_unittests") {
     "//components/bookmarks/test",
     "//chrome/browser/extensions:test_support",
     "//components/content_settings/core/browser",
+    "//components/content_settings/core/browser:cookie_settings",
     "//chrome/common:constants",
     "//components/download/public/common:test_support",
     "//components/history/core/browser",

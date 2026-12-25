@@ -70,21 +70,27 @@ enum MacNotifications {
   /// The notification center traps outside an .app bundle, such as in test runners.
   static var areAvailable: Bool { Bundle.main.bundleURL.pathExtension == "app" }
 
-  /// Returns with the answer of the user. macOS shows its question only once, and answers by itself
-  /// after that. The user can also leave it open, so this waits no longer than half a minute.
-  static func askPermission() async {
-    guard areAvailable else { return }
-    let (answers, answer) = AsyncStream.makeStream(of: Void.self)
-    Task {
-      _ = try? await UNUserNotificationCenter.current().requestAuthorization(
-        options: [.alert, .sound, .badge])
-      answer.finish()
+  /// Whether macOS lets Shaar show notifications. macOS shows its question only once, and answers by
+  /// itself after that.
+  static func askPermission() async -> Bool {
+    guard areAvailable else { return true }
+    return await answer(within: .seconds(30)) {
+      let center = UNUserNotificationCenter.current()
+      return (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
+  }
+
+  /// The user can leave the question open. That is no yes, and the website waits no longer than this.
+  static func answer(
+    within limit: Duration, _ ask: @escaping @MainActor () async -> Bool
+  ) async -> Bool {
+    let (answers, answer) = AsyncStream.makeStream(of: Bool.self)
+    Task { answer.yield(await ask()) }
     Task {
-      try? await Task.sleep(for: .seconds(30))
-      answer.finish()
+      try? await Task.sleep(for: limit)
+      answer.yield(false)
     }
-    for await _ in answers {}
+    return await answers.first { _ in true } ?? false
   }
 }
 

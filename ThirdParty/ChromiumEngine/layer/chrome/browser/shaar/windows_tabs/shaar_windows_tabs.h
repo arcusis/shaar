@@ -65,6 +65,10 @@ bool IsKeptOffScreen(BrowserWindowInterface::Type type);
 // non-web schemes are closed.
 bool IsAllowedPrivateAdoptionURL(const GURL& url);
 
+// The website whose source `contents` shows after the command View Page Source,
+// and an empty address for every other page.
+GURL WebsiteOfSourcePage(content::WebContents& contents);
+
 enum class TabAdoptionAction {
   kAdoptForeground,
   kAdoptBackground,
@@ -410,6 +414,10 @@ shaar_error_code ValidateSelectedTabScope(shaar_engine* engine,
                                          shaar_tab* tab,
                                          content::WebContents* contents);
 void StopObservingLifecycle();
+// Ends the sessions of closed windows. False, with nothing done, while Chromium
+// has not deleted the browser of such a window yet, because the profile of the
+// session owns that browser.
+bool EndSessionsOfClosedWindows();
 
 // Validates a complete caller order against the IDs currently bound to this
 // strip. The caller must perform this check before mutating Chromium state.
@@ -433,7 +441,15 @@ uint64_t RegisterTabForTesting(shaar_engine* engine,
                                std::string profile_id,
                                std::string tab_id,
                                content::WebContents* contents = nullptr);
+// What the end of a page does at once. CleanupTab follows in a posted task.
+void EndPageForTesting(uint64_t serial);
 void CleanupTabForTesting(uint64_t serial);
+// A private window without a real browser. `browser` is only compared.
+shaar_window* AddPrivateWindowForTesting(shaar_engine* engine,
+                                         shaar_private_session* session,
+                                         std::string window_id,
+                                         BrowserWindowInterface* browser);
+void ReportBrowserClosedForTesting(BrowserWindowInterface* browser);
 
 }  // namespace shaar::windows_tabs
 

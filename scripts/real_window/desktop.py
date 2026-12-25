@@ -19,11 +19,11 @@ import time
 
 HELPER_SOURCE = Path(__file__).with_name("desktop.swift")
 KEYS = {
-    "b": 11, "d": 2,
+    "b": 11, "c": 8, "d": 2,
     "return": 36, "tab": 48, "space": 49, "backspace": 51, "escape": 53, "a": 0, "f": 3, "l": 37, "q": 12, "t": 17,
     "w": 13, "g": 5, "h": 4, "j": 38, "n": 45, "o": 31, "p": 35, "r": 15, "s": 1, "0": 29, "=": 24, "-": 27,
     "end": 119, "down": 125, "2": 19, "i": 34, "`": 50, "comma": 43, "m": 46, "left": 123, "right": 124, "[": 33, "]": 30,
-    "y": 16, "u": 32, "v": 9, "1": 18, "9": 25, "k": 40,
+    "y": 16, "u": 32, "v": 9, "1": 18, "9": 25, "k": 40, "up": 126, "z": 6,
 }
 
 Moves = list[tuple[int, int]]

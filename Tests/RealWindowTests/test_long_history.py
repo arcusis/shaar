@@ -107,7 +107,7 @@ class LongHistoryTests(unittest.TestCase):
             path = ROOT / f"Sources/BrowserCore/Resources/{name}.xcstrings"
             return json.loads(path.read_text(encoding="utf-8"))["strings"]
 
-        for name, texts in (("Settings", long_history.SENTENCE), ("Settings", long_history.CLEAR),
+        for name, texts in (("Settings", long_history.SENTENCE), ("Settings", long_history.CLEAR), ("Settings", long_history.EVERYTHING),
                             ("Settings", long_history.CLEARED), ("Panels", long_history.NOTHING_CLOSED)):
             with self.subTest(text=texts["en"]):
                 entry = catalog(name)[texts["en"]]["localizations"]["he"]["stringUnit"]

@@ -17,6 +17,7 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, same_frame, wait_until
 from evidence import Evidence
+import history_view
 from page_engine import (CHROMIUM, WEBKIT, check_engine, check_text, coloured, is_drawn, open_ordinary, open_player,
                          open_url, page_url, reload, shows_sentence, takes_player_sites, with_player_site)
 from saved_data import read_json
@@ -25,7 +26,7 @@ from scenarios.downloads import PAGE as DOWNLOADS, same_name_twice
 from scenarios.fullscreen import FullscreenCase, Player, is_clip
 from scenarios.muted_tabs import OPPOSITE, press_in_player
 from scenarios.profiles import delete_in_settings
-from scenarios.session import (close_settings, find, nodes, open_settings, press, press_in_settings, press_key,
+from scenarios.session import (choose_range, close_settings, find, nodes, open_settings, press, press_in_settings,
                                tabs, text_of)
 from steps import Case, run_cases, with_new_profile
 from tabs import close_row, quit_app, row_with
@@ -48,6 +49,8 @@ ANSWER_LIMIT = 210  # Seconds. Chromium holds work of low priority for up to 3 m
 def clear(case: Case, button: str) -> None:
     """Presses one of the clear buttons in the open Settings, and confirms it."""
     press_in_settings(case.browser, f"{button}…", "AXButton")
+    if button == "Clear History":
+        choose_range(case.browser)
     press(case.browser, button, "AXButton")
     time.sleep(5)
     case.shoot(button.replace(" ", "-").lower())  # The app may be gone, and then it has no element tree.
@@ -186,19 +189,10 @@ def delete_profile(case: Case) -> None:
 
 # History
 
-def history_rows(case: Case) -> list[str]:
-    """The titles and addresses in the open history, read from each row's own Remove button."""
-    labels = [node.get("label", "") for node in nodes(case.browser) if node.get("role") == "AXButton"]
-    return sorted(label.removeprefix("Remove ").removesuffix(" from history") for label in labels
-                  if label.startswith("Remove ") and label.endswith(" from history"))
-
-
 def open_history(case: Case) -> list[str]:
-    press_key(case.browser, "y", "cmd")
-    if not find(case.browser, "Search History"):
-        raise BrowserError("Command-Y did not open the history")
+    history_view.open_history(case.browser)
     time.sleep(1.5)
-    return history_rows(case)
+    return sorted(history_view.titles(case.browser))
 
 
 def history(case: Case) -> None:
@@ -208,17 +202,14 @@ def history(case: Case) -> None:
     check_engine(case, "the pages are in the macOS web engine", "weir", WEBKIT)
     reload(case, "weir")
     time.sleep(3)
-    pages = {"harbour": case.site.other_origin, "lock": case.site.origin, "weir": case.site.origin}
-    expected = {page: f"Page {page} at {page_url(origin, page)}" for page, origin in pages.items()}
     shown = open_history(case)
     case.look("history")
-    case.check("history lists each page once, with its title and address", shown == sorted(expected.values()), shown)
+    case.check("history lists each page once", shown == ["Page harbour", "Page lock", "Page weir"], shown)
 
-    press(case.browser, f"Remove {expected['lock']} from history", "AXButton")
-    time.sleep(1)
-    shown = history_rows(case)
-    case.check("one entry can be removed", shown == sorted(expected[page] for page in ("harbour", "weir")), shown)
-    case.desktop.key("escape")
+    history_view.remove(case.browser, "Page lock")
+    shown = sorted(history_view.titles(case.browser))
+    case.check("one entry can be removed", shown == ["Page harbour", "Page weir"], shown)
+    history_view.close_history(case.browser)
 
     open_settings(case.browser, "privacy")
     clear(case, "Clear History")
@@ -227,7 +218,7 @@ def history(case: Case) -> None:
     shown = open_history(case)
     case.look("cleared")
     case.check("Clear History removes the pages of both engines", not shown, shown)
-    case.desktop.key("escape")
+    history_view.close_history(case.browser)
 
 
 # Commands for the page

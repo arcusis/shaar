@@ -74,7 +74,6 @@ Recording does not change a verdict: a fixture mode still passes when only a hel
 | --- | --- |
 | `test-shaar-media.py` | Accepts only one engine tag, written in the script, not the tag of `pin.json`. |
 | `test-browsing-qa.py`, `test-browsing-edge-probe.py` | Memory-measuring and up to 660 s. Too expensive and too environment-sensitive for a PR shard. |
-| `test-shaar-devtools-route.py`, `test-shaar-system-quit.py` | Need extra fixtures or a Node inspector (`--with-node-inspector`, `--fixture-url`). |
 | `test-platform-parity.py` | A 1000-line, multi-launch matrix that duplicates several of the runners above, plus Widevine. |
 | `test-inspector-idle-shipping.py`, `test-tab-adoption-shipping.py`, `test-passkey-availability.py` | Need the shipping bundle, which the shards do not carry. |
 | `test-localization.py` | Already covered by the localization jobs. |

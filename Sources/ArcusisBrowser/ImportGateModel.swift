@@ -15,8 +15,8 @@ struct ImportGateActions {
   /// Deletes an empty profile together with its saved data.
   let deleteProfile: (UUID) async throws -> Void
 
-  func undoLast() async throws {
-    for profileID in try workspace.undoLastSidebarImport() { try await deleteProfile(profileID) }
+  func undo(_ receipt: SidebarImportReceipt) async throws {
+    for profileID in try workspace.undoSidebarImport(receipt) { try await deleteProfile(profileID) }
   }
 }
 
@@ -320,7 +320,7 @@ final class ImportGateModel: Identifiable {
 
   /// Asks first when the person used the imported Spaces since.
   func undo() async {
-    guard case .arrived(let receipt) = step else { return }
+    guard case .arrived(let receipt) = step, !isWorking else { return }
     if workspace.hasChanges(since: receipt) {
       asksBeforeUndo = true
     } else {
@@ -329,11 +329,11 @@ final class ImportGateModel: Identifiable {
   }
 
   func undoWithoutAsking() async {
-    guard case .arrived = step, !isWorking else { return }
+    guard case .arrived(let receipt) = step, !isWorking else { return }
     isWorking = true
     defer { isWorking = false }
     var problem: Failure?
-    do { try await actions.undoLast() } catch { problem = .undoing }
+    do { try await actions.undo(receipt) } catch { problem = .undoing }
     // What is known and where it goes can be different now.
     if let sidebar { show(sidebar) }
     failure = problem

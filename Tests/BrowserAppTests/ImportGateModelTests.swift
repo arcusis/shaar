@@ -158,6 +158,55 @@ struct ImportGateModelTests {
     #expect(model.actions.workspace.workspace == before)
   }
 
+  /// Each window takes back what it brought itself, in both orders.
+  @Test(arguments: [true, false])
+  func twoWindowsUndoTheirOwnImport(_ firstGoesFirst: Bool) async throws {
+    let first = try ImportGateExample.model()
+    let manager = first.actions.workspace
+    let before = manager.workspace.catalog
+    let second = ImportGateModel(
+      actions: ImportGateActions(workspace: manager, windowID: try manager.newWindow()) {
+        try manager.deleteProfile($0, movingSpacesTo: nil)
+      }, frontProfileID: first.profiles[0].id, usualPlace: { _ in nil })
+    for (model, own) in [(first, "home"), (second, "clients")] {
+      model.show(ImportGateExample.sidebar)
+      for place in model.places where place.id != own {
+        model.showPlace(place.id)
+        model.updateFront { $0.isChosen = false }
+      }
+      model.bringOver()
+    }
+    #expect(manager.workspace.catalog.spaces.map(\.name) == ["Mine", "Home", "Clients"])
+
+    let (early, late) = firstGoesFirst ? (first, second) : (second, first)
+    await early.undo()
+    #expect(!early.asksBeforeUndo && early.step == .found && early.failure == nil)
+    #expect(
+      manager.workspace.catalog.spaces.map(\.name) == ["Mine", firstGoesFirst ? "Clients" : "Home"])
+    await early.undo()
+    #expect(manager.workspace.catalog.spaces.count == 2)
+    await late.undo()
+    #expect(!late.asksBeforeUndo && late.step == .found)
+    #expect(manager.workspace.catalog == before)
+  }
+
+  @Test func undoPressedTwiceAtOnceWorksOnce() async throws {
+    var deletions = 0
+    let model = try ImportGateExample.model { _ in
+      deletions += 1
+      await Task.yield()
+    }
+    model.show(ImportGateExample.sidebar)
+    model.showPlace("clients")
+    model.frontTarget = .new(name: "Studio")
+    model.bringOver()
+    async let once: Void = model.undo()
+    async let twice: Void = model.undo()
+    _ = await (once, twice)
+    #expect(deletions == 1 && !model.asksBeforeUndo && model.step == .found)
+    #expect(model.actions.workspace.workspace.catalog.spaces.map(\.name) == ["Mine"])
+  }
+
   @Test func undoAsksWhenTheImportWasUsed() async throws {
     let model = try ImportGateExample.model()
     model.show(ImportGateExample.sidebar)

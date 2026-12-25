@@ -1950,7 +1950,11 @@ final class NativeBrowserHost:
     }
     store.importGateActions = ImportGateActions(workspace: workspace, windowID: id) {
       [weak self] profileID in
-      try await self?.settingsController?.state.deleteProfile(profileID, movingSpacesTo: nil)
+      // Without it the profile would stay, and the gate has to say so.
+      guard let settings = self?.settingsController?.state else {
+        throw CocoaError(.featureUnsupported)
+      }
+      try await settings.deleteProfile(profileID, movingSpacesTo: nil)
     }
     engine.onClosed = { [weak self] quitting in self?.closed(id, quitting: quitting) }
     engine.onNativeWindowLost = { [weak self] in self?.recoverLostWindow(id) }

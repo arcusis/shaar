@@ -25,8 +25,6 @@ final class BrowserWorkspaceStore {
   @ObservationIgnored let closedTabArchive: ClosedTabArchive?
   /// The window that Reopen Last Closed Window brings back.
   @ObservationIgnored private(set) var lastClosedWindow: WorkspaceWindow?
-  /// The last import from another browser, for its Undo. It is known until Shaar quits.
-  private(set) var lastSidebarImport: SidebarImportReceipt?
   @ObservationIgnored var onRestoreSessionBackup: ((WorkspaceFile.SessionBackup) -> Void)?
 
   init(
@@ -274,17 +272,14 @@ final class BrowserWorkspaceStore {
   ) throws -> SidebarImportReceipt {
     let receipt = try workspace.importSidebar(parts, arrivingIn: windowID)
     guard !receipt.isEmpty else { return receipt }
-    lastSidebarImport = receipt
     saveAndBroadcast()
     return receipt
   }
 
-  /// Takes the last import out again. Returns the profiles that it made and that are empty now;
-  /// their saved data is deleted with them.
-  func undoLastSidebarImport() throws -> [UUID] {
-    guard let receipt = lastSidebarImport else { return [] }
+  /// Takes this import out again, whatever other windows have imported since. Returns the profiles
+  /// that it made and that are empty now; their saved data is deleted with them.
+  func undoSidebarImport(_ receipt: SidebarImportReceipt) throws -> [UUID] {
     try workspace.undoSidebarImport(receipt)
-    lastSidebarImport = nil
     saveAndBroadcast()
     return workspace.emptyProfiles(of: receipt)
   }

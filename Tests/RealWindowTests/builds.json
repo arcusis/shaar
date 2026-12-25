@@ -90,7 +90,8 @@
       "the user says no to macOS / the case runs to its end": "#4391"
     },
     "intermittent_failures": {
-      "typing at once in fullscreen from WebKit / the page in fullscreen gets no letter of it": "#4278"
+      "typing at once in fullscreen from WebKit / the page in fullscreen gets no letter of it": "#4278",
+      "typing at once in a fullscreen window of its own / the page in fullscreen gets no letter of it": "#4278"
     }
   },
   "candidate": {

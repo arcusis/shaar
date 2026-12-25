@@ -131,10 +131,12 @@ def answer_macos(case: PromptCase, seconds: float = 10) -> list[str]:
     return asked
 
 
-def close_alerts(case: PromptCase) -> None:
-    """Closes what is left at the top right, which would cover the page's and the sheets' controls."""
+def close_alerts(case: PromptCase, questions: bool = True) -> None:
+    """Closes what is left at the top right, which would cover the page's and the sheets' controls.
+
+    macOS does not ask again after its question was closed."""
     for _ in range(6):
-        left = alerts(case)
+        left = [item for item in alerts(case) if questions or not question_title(item)]
         if not left:
             return
         frame = left[0]["frame"]
@@ -181,7 +183,8 @@ def control(case: PromptCase) -> None:
     if not case.browser.quit():
         raise BrowserError("The app did not quit")
     start_notification_center(case)
-    close_alerts(case)  # macOS can hold back a banner while older messages lie there.
+    # macOS can hold back a banner while older messages lie there. 0.3.5 was asked about at its start already.
+    close_alerts(case, questions=False)
     app = Path("/Applications/Control.app")
     build = Path(tempfile.mkdtemp())
     try:

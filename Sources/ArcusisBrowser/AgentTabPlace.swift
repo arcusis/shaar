@@ -80,7 +80,7 @@
     }
 
     /// An id fits one thing. A name may fit several, and then only the id says which.
-    private func only<Item>(
+    func only<Item>(
       _ items: [Item], named name: String, id: (Item) -> UUID, name itsName: (Item) -> String,
       orElse code: AgentErrorCode, _ what: String
     ) throws -> Item {

@@ -341,6 +341,62 @@
         }
       }
     },
+    "This profile has no room for more bookmarks, so nothing was saved.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אין בפרופיל הזה מקום לעוד סימניות, ולכן לא נשמר דבר."
+          }
+        }
+      }
+    },
+    "There is no room for %d bookmarks in this profile.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "There is no room for 1 bookmark in this profile. It will not be imported."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "There is no room for %d bookmarks in this profile. They will not be imported."
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "אין מקום לסימנייה אחת בפרופיל הזה. היא לא תיובא."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "אין מקום לשתי סימניות בפרופיל הזה. הן לא ייובאו."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "אין מקום ל-%d סימניות בפרופיל הזה. הן לא ייובאו."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%d bookmark": {
       "localizations": {
         "en": {
@@ -3919,6 +3975,22 @@
         }
       }
     },
+    "Pinned, no room in the toolbar": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "מוצמדים, אין מקום בסרגל הכלים"}}}},
+    "On in %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "פועלים ב: %@"}}}},
+    "Off in %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כבויים ב: %@"}}}},
+    "Extensions in %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "תוספים ב: %@"}}}},
+    "Search extensions": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "חיפוש תוספים"}}}},
+    "No Extensions": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "אין תוספים"}}}},
+    "No extensions found": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא נמצאו תוספים"}}}},
+    "Off": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כבוי"}}}},
+    "Manage…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ניהול…"}}}},
+    "Details…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "פרטים…"}}}},
+    "Remove…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה…"}}}},
+    "Turn Off in %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כיבוי ב: %@"}}}},
+    "Turn On in %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הפעלה ב: %@"}}}},
+    "Turn Off": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כיבוי"}}}},
+    "Turn On": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הפעלה"}}}},
+    "Turn Off in All Profiles": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כיבוי בכל הפרופילים"}}}},
     "Pin to toolbar": {
       "localizations": {
         "he": {

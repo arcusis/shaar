@@ -25,9 +25,14 @@ extension AgentCommand {
   private static let tabs = Option(
     name: "tab", kind: .list, summary: "Ids of one or many tabs.", isRequired: true)
   private static let folder = text("folder", "Id or name.", isRequired: true)
+  private static let favorite = text("favorite", "Id or title.", isRequired: true)
+  private static let space = text("space", "Id or name.", isRequired: true)
+  private static let color = text("color", "Such as ocean, rose or #4A90D9.")
+  private static let symbol = text("symbol", "An SF Symbol or an emoji.")
+  private static let index = number("index", "The new place in the list, from 0. Usually the end.")
   private static let window = text("window", "Id of the window.", isRequired: true)
-  private static let element = text("ref", "Such as e14, from a snapshot.", isRequired: true)
-  private static let anElement = text("ref", "Such as e14, from a snapshot.")
+  private static let element = text("ref", "From a snapshot: e14.", isRequired: true)
+  private static let anElement = text("ref", "From a snapshot: e14.")
   private static let profile = text("profile", "Id or name.")
   private static let timeout = number("timeout", "In milliseconds.")
 
@@ -36,7 +41,9 @@ extension AgentCommand {
 
   public static let all: [AgentCommand] = [
     .init(.status, "status", "Say whether Shaar runs and lets agents in.", onlyReads: true),
-    .init(.profiles, "profiles", "List the profiles, their spaces and folders.", onlyReads: true),
+    .init(
+      .profiles, "profiles", "List the profiles with their favorites, spaces and folders.",
+      onlyReads: true),
     .init(
       .windowList, "window list", "List the open windows.", [profile], onlyReads: true),
     .init(
@@ -67,7 +74,7 @@ extension AgentCommand {
         text("space", "The space to move them to."),
         text("folder", "Id or name. Empty to take them out of their folder."),
         flag("pinned", "Whether they are pinned."),
-        number("index", "The new place in the list, from 0. Usually the end."),
+        index,
       ], bare: "tab"),
     .init(.tabClose, "tab close", "Close tabs.", [tabs], bare: "tab"),
     .init(
@@ -82,15 +89,35 @@ extension AgentCommand {
     .init(
       .folderDelete, "folder delete", "Delete a folder and keep its tabs.", [folder],
       bare: "folder"),
+    .init(
+      .favoriteAdd, "favorite add", "Make a tab a favorite of its profile.", [tab], bare: "tab"),
+    .init(
+      .favoriteRemove, "favorite remove", "Remove a favorite. Its open page stays as a tab.",
+      [favorite], bare: "favorite"),
+    .init(
+      .favoriteMove, "favorite move", "Change the order of favorites.",
+      [favorite, index], bare: "favorite"),
+    .init(
+      .spaceCreate, "space create", "Make a space.",
+      [text("name", "Its name.", isRequired: true), profile, color, symbol], bare: "name"),
+    .init(
+      .spaceChange, "space change", "Change a space, also its profile.",
+      [
+        space, text("name", "The new name."), profile, color, symbol,
+        number("index", "Its new place, from 0."),
+      ], bare: "space"),
+    .init(
+      .spaceDelete, "space delete", "Delete a space and its tabs. Lists what was in it.", [space],
+      bare: "space"),
 
     .init(
-      .goto, "goto", "Open an address in a tab and wait until it is loaded.",
+      .goto, "goto", "Open an address in a tab and wait for the page.",
       [tab, text("url", "The address to open.", isRequired: true), timeout], bare: "url"),
     .init(.back, "back", "Go back in a tab.", [tab]),
     .init(.forward, "forward", "Go forward in a tab.", [tab]),
     .init(
       .reload, "reload", "Load a page again.",
-      [tab, flag("hard", "Also load again what is saved on this Mac.")]),
+      [tab, flag("hard", "Without what is saved on this Mac.")]),
 
     .init(
       .snapshot, "snapshot",
@@ -98,8 +125,9 @@ extension AgentCommand {
       [tab, flag("interactive", "Only what one can act on, without the text.")], onlyReads: true),
     .init(.text, "text", "Read the text of a page.", [tab], onlyReads: true),
     .init(
-      .screenshot, "screenshot", "Take a picture of a page.",
-      [tab, flag("fullPage", "The whole page, not only the visible part.")], onlyReads: true),
+      .screenshot, "screenshot", "Take a picture of a page or of one element.",
+      [tab, anElement, flag("fullPage", "Also what is not visible.")],
+      onlyReads: true),
     .init(
       .wait, "wait", "Wait for one thing on a page.",
       [
@@ -112,14 +140,16 @@ extension AgentCommand {
     .init(
       .click, "click", "Click an element, or a point of the visible part of the page.",
       [
-        tab, anElement, text("point", "Two numbers from the top left corner, such as 120,300."),
+        tab, anElement, text("point", "From the top left corner, such as 120,300."),
         number("count", "2 for a double click."),
       ], bare: "ref", oneOf: ["ref", "point"]),
     .init(.hover, "hover", "Move the mouse over an element.", [tab, element], bare: "ref"),
     .init(
       .fill, "fill", "Replace what is in a field.",
-      [tab, element, text("value", "The new content. Empty to clear it.", isRequired: true)],
-      bare: "value"),
+      [
+        tab, element, text("value", "The new content. Empty to clear it.", isRequired: true),
+        flag("append", "Add it to what is there."),
+      ], bare: "value"),
     .init(
       .type, "type", "Type text key by key, where the focus is or in an element.",
       [tab, anElement, text("text", "What to type.", isRequired: true)], bare: "text"),
@@ -147,7 +177,7 @@ extension AgentCommand {
       ], bare: "files"),
 
     .init(
-      .eval, "eval", "Run a script in a page and give its result. A promise is waited for.",
+      .eval, "eval", "Run a script in a page and give its result, also of a promise.",
       [tab, text("script", "One JavaScript expression.", isRequired: true)], bare: "script"),
     .init(
       .console, "console",
@@ -156,7 +186,7 @@ extension AgentCommand {
       [
         tab, number("limit", "Only the last ones. Usually 100."), after,
         flag("errors", "Only errors and warnings."), text("contains", "Only lines with this text."),
-        number("wait", "If there is nothing yet, wait for up to this many milliseconds."),
+        number("wait", "Wait so many milliseconds if there is nothing yet."),
       ], onlyReads: true),
     .init(
       .network, "network",
@@ -164,7 +194,7 @@ extension AgentCommand {
       [
         tab, number("limit", "Only the last ones. Usually 100."),
         after, text("contains", "Only addresses with this part."),
-        text("request", "The id of one request, to get the content of its answer."),
+        text("request", "Id of one request, to get its answer."),
       ], onlyReads: true),
 
     .init(

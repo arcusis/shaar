@@ -56,10 +56,8 @@
         profile == nil || $0.profileID == profile?.id
       }
       if let name = request.text("space") { return (window, try self.space(name, in: spaces)) }
-      guard let space = spaces.first(where: { $0.id == selected.id }) ?? spaces.first else {
-        throw AgentError(.profileNotFound, "This profile has no space. Create one in Shaar.")
-      }
-      return (window, space)
+      let space = spaces.first { $0.id == selected.id } ?? spaces.first
+      return try (window, space ?? firstSpace(of: profile))
     }
 
     private func window(showing profile: BrowserProfile?) throws -> NativeBrowserContext {
@@ -74,12 +72,11 @@
     private func spaceForNewWindow(_ request: AgentRequest) throws -> BrowserSpace {
       let front = try frontWindow()?.store.session.selectedSpace
       let spaces = try openBrowser().workspace.workspace.catalog.spaces
-      let profile = try request.text("profile").map { try self.profile($0).id } ?? front?.profileID
-      let matching = spaces.filter { profile == nil || $0.profileID == profile }
-      guard let space = matching.first(where: { $0.id == front?.id }) ?? matching.first else {
-        throw AgentError(.profileNotFound, "This profile has no space. Create one in Shaar.")
-      }
-      return space
+      let profile = try request.text("profile").map(self.profile)
+      let wanted = profile?.id ?? front?.profileID
+      let matching = spaces.filter { wanted == nil || $0.profileID == wanted }
+      let space = matching.first { $0.id == front?.id } ?? matching.first
+      return try space ?? firstSpace(of: profile)
     }
 
     func selectTab(_ request: AgentRequest) throws -> JSONValue {
@@ -143,9 +140,14 @@
       guard !tabs.isEmpty, Set(tabs).count == tabs.count else {
         throw AgentError(.invalidArgument, "Name every tab once, and at least one.")
       }
+      try take(tabs, for: request)
+      return places
+    }
+
+    /// From now on what these pages ask is for the agent.
+    func take(_ tabs: [UUID], for request: AgentRequest) throws {
       try checkFree(tabs)
       for tab in tabs { inUse.mark(tab, by: request.agent) }
-      return places
     }
 
     private func checkFree(_ tabs: [UUID]) throws {

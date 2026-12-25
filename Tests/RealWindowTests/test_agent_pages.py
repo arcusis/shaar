@@ -100,6 +100,24 @@ class AgentPagesTests(unittest.TestCase):
                 self.assertEqual({item.name for item in self.case.evidence.checks if item.status != "pass"}, wrong)
                 self.assertEqual(list(Path(home).iterdir()), [])
 
+    def test_a_pointer_counts_only_in_the_colour_of_its_agent(self):
+        blue = [scenario.SECOND_POINTER] * 2
+        self.case.desktop.pixels.return_value = blue
+        self.assertFalse(scenario.has_pointer(self.case, Path("a.png"), (10, 20)))
+        self.assertTrue(scenario.has_pointer(self.case, Path("a.png"), (10, 20), scenario.SECOND_POINTER))
+        self.case.desktop.pixels.return_value = [scenario.SECOND_POINTER, (214, 226, 240)]
+        self.assertFalse(scenario.has_pointer(self.case, Path("a.png"), (10, 20), scenario.SECOND_POINTER))
+
+    def test_the_pointer_on_a_larger_page_is_looked_for_where_the_button_is(self):
+        self.case.browser.origin.return_value = (200, 70)
+        self.case.browser.window.return_value = {"frame": {"x": 0, "y": 0, "width": 1000, "height": 700}}
+        button = {"send": {"x": 10, "y": 20, "width": 40, "height": 20}}
+        self.case.site.state.side_effect = [{"innerWidth": 800}] + [{"innerWidth": 400, "boxes": button}] * 3
+        with (mock.patch.object(scenario, "shown_page", return_value=self.page), mock.patch.object(scenario, "clicks"),
+              mock.patch.object(scenario, "has_pointer", return_value=True) as looked):
+            scenario.zoomed(self.case)
+        self.assertEqual(looked.call_args.args[2], [260, 130])
+
     def test_it_reads_the_size_of_a_picture(self):
         picture = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 800, 600)
         with tempfile.NamedTemporaryFile(suffix=".png") as file:

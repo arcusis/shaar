@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""An AI agent keeps the sidebar in order: many tabs with one command, pins and folders (#4265).
+"""An AI agent keeps the sidebar in order: many tabs with one command, pins, folders, Spaces, favorites (#4265).
 
 The unit tests cover what each command changes. Here the sidebar of a real window has hundreds of tabs, the user works
 in it at the same time, and the app starts again. An older version does not know the commands, so the first check fails.
@@ -31,6 +31,7 @@ WRONG, REOPENED = 40, 25  # Shaar keeps so many closed tabs of a Space for the s
 FRONT, NEW = "front", "new"
 PINNED, LOOSE = "pinned", "loose"
 TRAVEL, NEWS = "Travel", "News"
+TRIP = "Trip"
 
 
 def page_of(tab: dict) -> str:
@@ -168,6 +169,38 @@ def comes_back(case: Case) -> None:
     check_lists(case, "the last ones are back where they were, also in their folder", tool, expected)
 
 
+def spaces(tool: AgentTool) -> dict[str, dict]:
+    return {space["name"]: space for profile in tool.ask("profiles") for space in profile["spaces"]}
+
+
+def makes_a_space(case: Case) -> None:
+    """The user goes on looking at their page while a Space comes and goes."""
+    names = [name_of(number) for number in range(1, FEW + 1)]
+    start_saved(case, with_pages(FRONT, *names), FRONT)
+    tool = AgentTool(case.browser)
+    known, moved, favorite = ids(tool), names[:5], names[5]
+    made = tool.ask("space", "create", TRIP, "--color", "rose", "--symbol", "airplane")
+    tool.ask("tab", "move", *(known[name] for name in moved), "--space", made["id"])
+    tool.ask("favorite", "add", known[favorite])
+    case.look("space-made")
+    check_on_screen(case, "the user still sees the same page", FRONT, [FRONT])
+
+    time.sleep(SAVE_SECONDS)
+    quit_app(case)
+    case.browser.launch()
+    kept = spaces(tool).get(TRIP, {})
+    case.check("the Space is there after a new start, with its look",
+               (kept.get("id"), kept.get("color"), kept.get("symbol")) == (made["id"], "rose", "airplane"), kept)
+    favorites = [page_of(one) for profile in tool.ask("profiles") for one in profile.get("favorites", [])]
+    case.check("the favorite is there after a new start", favorites == [favorite], favorites)
+    deleted = tool.ask("space", "delete", TRIP)
+    case.check("the answer names the pages of the deleted Space", [page_of(tab) for tab in deleted["tabs"]] == moved,
+               deleted)
+    left = [name for name in ids(tool) if name != favorite]
+    case.check("no other tab went with it", left == [FRONT, *names[6:]], left)
+    check_on_screen(case, "the user still sees the same page after that", FRONT, [FRONT])
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     if not AgentTool(browser).is_in_app(evidence, "agents sort tabs"):
         return
@@ -176,4 +209,5 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "agents sort hundreds of tabs": sorts_many,
         "agents sort tabs while the user works": user_works_meanwhile,
         "agents close many tabs": closes_many,
-        "the user takes back what an agent closed": comes_back})
+        "the user takes back what an agent closed": comes_back,
+        "agents make and delete a Space": makes_a_space})

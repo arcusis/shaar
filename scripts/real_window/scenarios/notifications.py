@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import tempfile
@@ -23,6 +24,8 @@ from scenarios.session import close_settings, open_settings
 PAGE = "notifier"
 CONTROL_TITLE = "Real window control note"
 CONTROL_TRIES = 3
+# From macOS 27 on, other programs cannot read the open menu of a question. Its entries are this far below "Options".
+BELOW_OPTIONS = {"Allow": 27, "Don’t Allow": 51}
 # Another app that asks for and posts a notification through the same macOS interface as Chromium.
 CONTROL_SOURCE = f"""
 import AppKit
@@ -97,6 +100,14 @@ def answer_question(case: PromptCase, name: str, answer: str = "Allow") -> None:
     time.sleep(1)
     case.shoot(f"{name}-options")
     choice = menu_item(case, answer)
+    if not choice and int(platform.mac_ver()[0].partition(".")[0]) >= 27:
+        def questions() -> int:
+            return [question_title(item) for item in alerts(case)].count(name)
+
+        before = questions()  # 0.3.5 can ask twice.
+        case.desktop.click(corner[0], corner[1] + BELOW_OPTIONS[answer])
+        if wait_until(lambda: questions() < before, 5, 0.3):
+            return
     if not choice:
         window = next(item for item in case.desktop.windows() if item["owner"] == "Notification Center")
         case.save(f"{name}-options.json", case.desktop.tree(window["pid"]))

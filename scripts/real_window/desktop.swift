@@ -710,6 +710,12 @@ func describe(_ attribute: (String) -> AnyObject?) -> [String: Any] {
   ] {
     if let text = attribute(name) as? String, !text.isEmpty { result[key] = text }
   }
+  // From macOS 27 on, SwiftUI gives the name of a menu button as its title, and the label names its picture.
+  if #available(macOS 27, *), result["role"] as? String == kAXMenuButtonRole,
+    let title = result["title"]
+  {
+    result["label"] = title
+  }
   let value = attribute(kAXValueAttribute)
   if let text = value as? String, !text.isEmpty { result["value"] = String(text.prefix(300)) }
   for (key, name) in [

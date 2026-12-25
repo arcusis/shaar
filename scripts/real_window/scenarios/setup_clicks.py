@@ -191,17 +191,24 @@ def beside_color(case: Case) -> None:
 
 
 def drag_window(case: Case) -> None:
-    """Holds the empty space between the two buttons at the bottom."""
+    """Holds the empty space between the two buttons at the bottom, and then the top edge."""
     open_setup(case)
-    before = setup_frame(case)
     left, right = (case.browser.element(name)["frame"] for name in (SKIP, "Continue"))
-    start = (left["x"] + left["width"] + right["x"]) / 2, center(right)[1]
+    space = (left["x"] + left["width"] + right["x"]) / 2, center(right)[1]
+    drag_from(case, space, "dragging an empty part moves the window")
+    case.look("dragged")
+    top = setup_frame(case)
+    drag_from(case, (top["x"] + top["width"] * 0.7, top["y"] + 12), "dragging the top edge moves the window")
+    case.look("dragged-at-the-top")
+
+
+def drag_from(case: Case, start: tuple[float, float], name: str) -> None:
+    before = setup_frame(case)
     case.desktop.drag(start, (start[0] + DRAG[0], start[1] + DRAG[1]))
     time.sleep(1)
     after = setup_frame(case)
-    case.look("dragged")
     moved = bool(before and after) and abs(after["x"] - before["x"]) > 30 and abs(after["y"] - before["y"]) > 20
-    case.check("dragging an empty part moves the window", moved, {"before": before, "after": after})
+    case.check(name, moved, {"before": before, "after": after})
 
 
 def run(browser: Browser, evidence: Evidence) -> None:

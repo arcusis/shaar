@@ -35,6 +35,8 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
 - `popup_blank_repeats`: one scenario with 100 popups
 - `panel_click_rounds`, `drag_rounds`, `early_keys_rounds`: measurements that run only when they are named
+- `window_endings`, `window_reopening`: closing windows and quitting many times, before a release and only when they are named
+- `website_pictures`: takes the pictures for the website, only when it is named
 - `pane_sizes`: one scenario, because it changes the pane about a hundred times
 - `webkit_change`: `webkit_failed_pages`, `webkit_engine_change`
 - `webkit_pages`: one scenario, because each of its cases starts with a new profile
@@ -362,6 +364,22 @@ gh workflow run real-window.yml --ref <branch or tag of the release> -f draft_ta
 ```
 
 `upgrade_retention`, `large_upgrade` and `signed_update` then start from that release. Only the signed app can show that the permissions of macOS and the Keychain entry survive. `update_from` also works without a draft, for example with `-f scenarios=upgrade_retention -f build=candidate`, but a candidate has an ad-hoc signature, so those checks are not tested there.
+
+## Closing and quitting before a release
+
+`window_endings` and `window_reopening` close windows and quit many times: with a download, with typed text, with several windows, and while a window closes. Every round has to end normally, without a report of macOS and with the ordinary pages saved. Run them with the app that will be released:
+
+```
+gh workflow run real-window.yml --ref production -f scenarios=window_endings,window_reopening -f build=candidate -f candidate_run=<Source checks run>
+```
+
+## Pictures for the website
+
+`website_pictures` takes them from the last release, in English and Hebrew, on a display with two pixels per point:
+
+```
+gh workflow run real-window.yml --ref production -f scenarios=website_pictures -f build=baseline
+```
 
 ## The public update after a release
 

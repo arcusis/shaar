@@ -56,6 +56,7 @@ struct ProfileOnboardingView: View {
     }
     .frame(minWidth: ProfileOnboardingView.size.width, minHeight: ProfileOnboardingView.size.height)
     .background(.regularMaterial)
+    .movesWindowAtEmptyParts()
     .animation(
       reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88), value: model.step)
   }

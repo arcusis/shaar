@@ -4,6 +4,7 @@
 
 """The case for typing right after a shortcut sees lost letters. The app itself runs only in CI."""
 
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -27,6 +28,7 @@ class EarlyKeysTests(unittest.TestCase):
         app = mock.Mock(desktop=fake_desktop(), pid=7)
         self.case = steps.Case(app, evidence.Evidence(Path(directory.name)), "case")
         self.case.look = mock.Mock()
+        self.case.desktop.tree.return_value = {}
         self.case.site.other_origin = "http://localhost:1"
 
     def typed(self):
@@ -51,6 +53,23 @@ class EarlyKeysTests(unittest.TestCase):
 
     def test_letters_that_the_page_got_fail_every_check(self):
         self.assertEqual(len(self.failed("ron", False, ["h", "e"])), 6)
+
+    def test_a_panel_that_stays_open_after_escape_is_recorded(self):
+        field = {"identifier": "command-search", "focused": True, "value": "http"}
+        self.case.desktop.tree.return_value = {"children": [field]}
+        with mock.patch.object(early_keys, "wait_until"):
+            early_keys.press_escape_after_failure(self.case)
+        self.case.desktop.key.assert_called_once_with("escape")
+        [check] = self.case.evidence.checks
+        self.assertEqual(check.status, "fail")
+        self.assertIn("command-search", str(check.detail))
+
+    def test_a_closed_panel_is_recorded_without_a_check(self):
+        self.case.desktop.tree.return_value = {"children": [{"role": "AXWebArea", "focused": True}]}
+        early_keys.press_escape_after_failure(self.case)
+        self.assertEqual(self.case.evidence.checks, [])
+        found = json.loads(self.case.path("escape-after-failure.json").read_text())
+        self.assertEqual([found[when]["keyboard"][0]["role"] for when in ("before", "after")], ["AXWebArea"] * 2)
 
     def failed_in_fullscreen(self, entered, opened, keys):
         self.case.site.state.return_value = {"fullscreen": "player" if entered else None}

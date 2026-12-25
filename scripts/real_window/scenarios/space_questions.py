@@ -14,6 +14,7 @@ from __future__ import annotations
 import time
 
 from browser import Browser
+from desktop import wait_until
 from evidence import Evidence
 from scenarios.dialogs import PromptCase, run_prompt_cases, texts
 from scenarios.permissions import TITLES, decision
@@ -43,7 +44,7 @@ def close_with_question(case: PromptCase, page: str, first_space: str) -> dict:
     case.shoot(f"{page}-in-front")
     shown = bool(sheet) and case.names(sheet, case.site.origin)
     said = sheet and texts(sheet)
-    closed = not case.site.state(page, timeout=1.5) or case.site.wait(page, "pagehide", timeout=12)
+    closed = wait_until(lambda: not case.site.state(page, timeout=1.5), 15)
     gone = case.gone()
     case.shoot(f"{page}-closed")
     return {"quiet": quiet, "waits": not early, "shown": shown, "ended": shown and bool(closed) and gone,

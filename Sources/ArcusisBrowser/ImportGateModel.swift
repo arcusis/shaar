@@ -385,12 +385,18 @@ final class ImportGateModel: Identifiable {
     let profileIDs = Set(chosen.map(\.profileID))
     let libraries = chosen.compactMap(\.library)
     return ImportGateCounts(
-      spaces: spaces.count, tabs: spaces.reduce(0) { $0 + $1.pinnedTabs.count },
+      spaces: spaces.count, tabs: spaces.reduce(0) { $0 + countedTabs(in: $1.pinnedTabs).count },
       favorites: profileIDs.reduce(0) { $0 + favorites(ofProfile: $1).count },
       groups: source == .arc ? 0 : spaces.reduce(0) { $0 + $1.folders.count },
       bookmarks: libraries.reduce(0) { $0 + ($1.takesBookmarks ? $1.bookmarks : 0) },
       hasHistory: libraries.contains { $0.takesHistory && $0.historyPages > 0 },
       areProfiles: source != .arc)
+  }
+
+  /// Arc has folders of pinned tabs. In the other browsers a group is named as a group, so its tabs
+  /// are not counted a second time.
+  private func countedTabs(in tabs: [BrowserTab]) -> [BrowserTab] {
+    source == .arc ? tabs : tabs.filter { $0.folderID == nil }
   }
 
   private func favorites(ofProfile id: String?) -> [BrowserTab] {

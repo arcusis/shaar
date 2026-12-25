@@ -90,7 +90,8 @@ struct ImportGateText {
   func arrived(
     _ receipt: SidebarImportReceipt, delivery: ImportGateDelivery?, areProfiles: Bool
   ) -> String {
-    let tabs = receipt.spaces.reduce(0) { $0 + $1.tabs.count }
+    // The tabs of a group come with the group.
+    let tabs = receipt.spaces.flatMap(\.tabs).filter { !areProfiles || $0.folderID == nil }.count
     let bookmarks = delivery?.bookmarks ?? 0
     let groups = receipt.spaces.reduce(0) { $0 + $1.folders.count }
     let spaces = receipt.spaces.count

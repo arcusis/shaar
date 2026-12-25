@@ -43,7 +43,7 @@ struct ImportGateBrowsersTests {
   private let hebrew = ImportGateText(language: .hebrew)
 
   @Test func oneProfileSaysWhatComesAndNotHowMany() throws {
-    let model = try model(FakeLibrary([]))
+    let model = try model(FakeLibrary([ImportGateDelivery()]))
     show([profile("Default")], in: model)
 
     #expect(model.counts == counts(tabs: 1, groups: 1, bookmarks: 3))
@@ -55,6 +55,20 @@ struct ImportGateBrowsersTests {
         == "שער יעתיק 3 סימניות, ההיסטוריה שלכם, לשונית נעוצה אחת וקבוצת לשוניות אחת מ־Chrome.")
     #expect(english.importButton(model.counts) == "Import")
     #expect(model.front?.preview.symbol == "person")
+    let group = try #require(model.front?.preview.folders.first)
+    #expect(model.front?.tabCounts[group.id] == 2)
+    model.toggleEntry(group.id)
+    #expect(model.counts == counts(tabs: 1, groups: 0, bookmarks: 3))
+    model.toggleEntry(group.id)
+    model.bringOver()
+    guard case .arrived(let receipt) = model.step else {
+      Issue.record("The import did not end")
+      return
+    }
+    #expect(receipt.spaces[0].tabs.count == 3)
+    #expect(
+      readable(english.arrived(receipt, delivery: nil, areProfiles: true)).hasPrefix(
+        "Now in Shaar: 1 pinned tab and 1 tab group."))
     #expect(model.front?.library?.folders == ["News", "Recipes"])
   }
 
@@ -301,7 +315,9 @@ struct ImportGateBrowsersTests {
     }
     let space = ImportedSpace(
       source: .chrome, id: id, name: id, symbol: nil, color: nil, folders: tabs ? [group] : [],
-      pinnedTabs: tabs ? [page("mail", nil)] : [], openTabs: [])
+      pinnedTabs: tabs
+        ? [page("mail", nil), page("hotel", group.id), page("train", group.id)] : [],
+      openTabs: [])
     let items = [("News", "a"), ("Recipes", "b"), ("News", "c")].map { folder, host in
       BrowserImportItem(
         source: .chrome, title: host, address: "https://\(host).example/", folder: folder)

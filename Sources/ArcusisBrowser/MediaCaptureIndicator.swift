@@ -22,13 +22,13 @@ struct MediaCaptureIndicator: View {
       } label: {
         Label(PanelsL10n.string("In use"), systemImage: captureSymbol)
           .font(.caption.weight(.semibold)).foregroundStyle(.red)
+          .spoken(as: PanelsL10n.plural("%d active capture tabs", count: capturingTabs.count))
       }
       .menuIndicator(.hidden)
       .help(
         PanelsL10n.string(
           "Camera, microphone, or screen capture is active. Choose a tab to return to it.")
       )
-      .accessibilityLabel(PanelsL10n.plural("%d active capture tabs", count: capturingTabs.count))
     }
   }
 

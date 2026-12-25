@@ -71,6 +71,13 @@ import XCTest
     XCTAssertNil(page.view.element("settings.extensions.remove"))
   }
 
+  func testTheButtonWithThePlusSaysWhatItAdds() async throws {
+    let page = try await Page(profiles: 2, extensions: 1, shared: 0, size: Self.usual)
+    defer { page.close() }
+    XCTAssertTrue(
+      page.view.menuNames.contains([Self.text("Add Extensions…")]), "\(page.view.menuNames)")
+  }
+
   func testNothingReachesOverTheEdge() async throws {
     for (profiles, extensions, shared) in [(1, 3, 0), (6, 30, 12), (10, 30, 12)] {
       for direction in [LayoutDirection.leftToRight, .rightToLeft] {

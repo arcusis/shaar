@@ -141,9 +141,9 @@ struct BrowserSidebar: View {
             .font(.system(size: 16))
             .foregroundStyle(Color.primary.opacity(0.55))
             .frame(width: 30, height: 30)
+            .spoken(as: ShellL10n.string("Add Folder or Space"))
         }
         .help(ShellL10n.string("Create a folder or space"))
-        .accessibilityLabel(ShellL10n.string("Add Folder or Space"))
       }
       .frame(height: 32)
       .background {
@@ -217,12 +217,12 @@ struct BrowserSidebar: View {
             Image(systemName: "ellipsis")
               .font(.system(size: 12))
               .frame(width: layout.overflowWidth, height: 30)
+              .spoken(as: ShellL10n.string("More Spaces"))
           }
           .menuStyle(.borderlessButton)
           .menuIndicator(.hidden)
           .fixedSize()
           .help(ShellL10n.string("More Spaces"))
-          .accessibilityLabel(ShellL10n.string("More Spaces"))
         }
       }
       .frame(width: geometry.size.width, height: geometry.size.height)

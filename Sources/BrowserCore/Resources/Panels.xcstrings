@@ -341,6 +341,62 @@
         }
       }
     },
+    "This profile has no room for more bookmarks, so nothing was saved.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אין בפרופיל הזה מקום לעוד סימניות, ולכן לא נשמר דבר."
+          }
+        }
+      }
+    },
+    "There is no room for %d bookmarks in this profile.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "There is no room for 1 bookmark in this profile. It will not be imported."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "There is no room for %d bookmarks in this profile. They will not be imported."
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "אין מקום לסימנייה אחת בפרופיל הזה. היא לא תיובא."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "אין מקום לשתי סימניות בפרופיל הזה. הן לא ייובאו."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "אין מקום ל-%d סימניות בפרופיל הזה. הן לא ייובאו."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%d bookmark": {
       "localizations": {
         "en": {

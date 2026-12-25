@@ -269,8 +269,6 @@ def build_base_coverage(checks: Commands) -> None:
     with tarfile.open(archive) as source:
         source.extractall(base, filter="data")
     archive.unlink()
-    repair_legacy_coverage_base(base)
-    repair_async_popup_probe_yield(base)
     if test_commands(
         checks,
         cwd=base,
@@ -278,79 +276,6 @@ def build_base_coverage(checks: Commands) -> None:
         split_targets=manifest_test_targets(base),
     ):
         raise RuntimeError("Baseline coverage build/tests failed")
-
-
-def repair_legacy_coverage_base(base: Path) -> None:
-    # The production base predating the CI outage has a missing closure return,
-    # two C enum import errors, and wall-clock microbenchmarks vulnerable to
-    # shared-runner contention. Repair those exact defects in its archived tree.
-    # The open-page benchmark prints thread CPU time and does not gate on it.
-    # Newer bases already contain the repairs and are tested as archived.
-    importer = (base / "Sources/BrowserCore/BrowserProfileImporters.swift").read_text()
-    if "    markers.contains { marker in" in importer:
-        patch = ROOT / "scripts/ci-coverage-base-repair.patch"
-        command = ["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-d", str(base),
-                   "-i", str(patch)]
-        subprocess.run(["patch", "--dry-run", *command[1:]], check=True)
-        subprocess.run(command, check=True)
-
-
-_POPUP_YIELD_WAIT = """\
-  dispatchProbePopupEvaluation(runtime, popupID: "popup", script: "return true")
-
-  for _ in 0..<10 where runtime.evaluations.isEmpty {
-    await Task.yield()
-  }
-"""
-
-_POPUP_CONTINUATION_WAIT = """\
-  // The bridge hops through an unstructured task. Suspending lets that task
-  // run; a fixed yield count returns before it is scheduled under coverage.
-  await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-    runtime.onEvaluate = { continuation.resume() }
-    dispatchProbePopupEvaluation(runtime, popupID: "popup", script: "return true")
-  }
-"""
-
-_POPUP_RUNTIME_FIELDS = """\
-  var evaluations: [(String, String)] = []
-
-  override func evaluateProbePopupID(_ popupID: String, script: String) async -> String? {
-    evaluations.append((popupID, script))
-    return nil
-  }
-"""
-
-_POPUP_RUNTIME_FIELDS_WITH_NOTIFY = """\
-  var evaluations: [(String, String)] = []
-  var onEvaluate: (@MainActor () -> Void)?
-
-  override func evaluateProbePopupID(_ popupID: String, script: String) async -> String? {
-    evaluations.append((popupID, script))
-    let notify = onEvaluate
-    onEvaluate = nil
-    notify?()
-    return nil
-  }
-"""
-
-
-def repair_async_popup_probe_yield(base: Path) -> None:
-    """The archived popup-bridge test only yielded 10 times.
-
-    Coverage instrumentation can leave that unstructured task queued past
-    those yields, so the evaluation count stays 0. Wait by suspending until
-    the override runs. A base that already does so is left alone.
-    """
-    path = base / "Tests/ShaarVerificationTests/ProbePopupEvaluationTests.swift"
-    if not path.is_file():
-        return
-    text = path.read_text(encoding="utf-8")
-    if _POPUP_YIELD_WAIT not in text or _POPUP_RUNTIME_FIELDS not in text:
-        return
-    text = text.replace(_POPUP_RUNTIME_FIELDS, _POPUP_RUNTIME_FIELDS_WITH_NOTIFY, 1)
-    text = text.replace(_POPUP_YIELD_WAIT, _POPUP_CONTINUATION_WAIT, 1)
-    path.write_text(text, encoding="utf-8")
 
 
 def load_coverage_metadata(path: Path, label: str) -> dict:

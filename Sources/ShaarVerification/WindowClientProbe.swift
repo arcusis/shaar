@@ -19,14 +19,14 @@ enum WindowClientProbeEvidence {
 
 /// Exercises two real application clients with one runtime, without showing either window.
 @MainActor
-final class WindowClientProbe {
+final class WindowClientProbe: ReportingProbe {
   let primary: BrowserEngine
   let store: BrowserStore
   let root: URL
   let fixture: URL
   let phase: String
   private var runtime: ARCChromiumRuntime { primary.runtime }
-  private var checks: [String] = []
+  private(set) var checks: [String] = []
   private var secondary: BrowserEngine?
   private var secondStore: BrowserStore?
   private var hosting: NSHostingView<BrowserWindow>?
@@ -40,18 +40,7 @@ final class WindowClientProbe {
     self.phase = phase
   }
 
-  func run() async throws -> [String] {
-    do {
-      try await exercise()
-      try report(error: nil)
-      return checks
-    } catch {
-      try? report(error: error)
-      throw error
-    }
-  }
-
-  private func exercise() async throws {
+  func exercise() async throws {
     let base = store.session.spaces[0]
     store.perform(.space(base.id))
     store.dismissPageFind()
@@ -311,7 +300,7 @@ final class WindowClientProbe {
     checks.append(message)
   }
 
-  private func report(error: Error?) throws {
+  func report(error: Error?) throws {
     try JSONSerialization.data(
       withJSONObject: [
         "passed": error == nil, "checks": checks,

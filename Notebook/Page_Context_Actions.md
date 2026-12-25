@@ -1,6 +1,6 @@
 # Page context actions
 
-Shaar 0.3.1 (#3775) extends Chromium's page context menu with copy and download actions. They work in regular, private and Mini windows.
+Shaar extends Chromium's page context menu with copy and download actions. They work in regular, private and Mini windows.
 
 ## Actions
 
@@ -11,7 +11,7 @@ Shaar 0.3.1 (#3775) extends Chromium's page context menu with copy and download 
 | Image | Download Image |
 | Page background (native menu) | Copy URL |
 
-When Chromium's native menu is not available, the same items appear in a Shaar fallback menu together with Open Link in New Tab, Copy Link Address, Open Image in New Tab, Copy Image and Copy Image Address. With the native menu, Chromium supplies its own versions of those. With engine 58 and later the native menu is extended through a page menu protocol, so Shaar's items join Chromium's instead of replacing them. Engine 56, used by 0.3.0, has no such protocol and keeps the fallback.
+When Chromium's native menu is not available, the same items appear in a Shaar fallback menu together with Open Link in New Tab, Copy Link Address, Open Image in New Tab, Copy Image and Copy Image Address. With the native menu, Chromium supplies its own versions of those. The native menu is extended through a page menu protocol, so Shaar's items join Chromium's instead of replacing them.
 
 From ABI minor 33 on, Chromium's menu has View Page Source and View Frame Source again (#4077), for http and https pages. The engine opens the source in a tab in front, also in a private window, and reports it as `view-source:https://…`. Only this menu command can open such a tab: an address that a page, an extension or an agent asks for is refused, and typing it opens nothing. The tab follows the rules for a temporary page in [[Session_Durability]].
 

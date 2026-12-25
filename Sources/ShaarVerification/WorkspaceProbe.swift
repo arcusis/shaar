@@ -38,14 +38,14 @@ struct WorkspaceProbeIdentity: Codable, Equatable {
 
 /// Uses the managed workspace writer and actual window clients; the production host is not involved.
 @MainActor
-final class WorkspaceProbe {
+final class WorkspaceProbe: ReportingProbe {
   let primary: BrowserEngine
   let store: BrowserStore
   let root: URL
   let fixture: URL
   let phase: String
   private var runtime: ARCChromiumRuntime { primary.runtime }
-  private var checks: [String] = []
+  private(set) var checks: [String] = []
   private var hosts: [NSHostingView<BrowserWindow>] = []
   private var clients: [UUID: BrowserEngine] = [:]
 
@@ -57,18 +57,7 @@ final class WorkspaceProbe {
     self.phase = phase
   }
 
-  func run() async throws -> [String] {
-    do {
-      try await exercise()
-      try report(error: nil)
-      return checks
-    } catch {
-      try? report(error: error)
-      throw error
-    }
-  }
-
-  private func exercise() async throws {
+  func exercise() async throws {
     let bases = Array(store.session.spaces.prefix(3))
     let mainSession = store.session
     let a = bases[0].profileID
@@ -351,7 +340,7 @@ final class WorkspaceProbe {
     checks.append(message)
   }
 
-  private func report(error: Error?) throws {
+  func report(error: Error?) throws {
     try JSONSerialization.data(
       withJSONObject: [
         "passed": error == nil, "checks": checks,

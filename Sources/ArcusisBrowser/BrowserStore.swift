@@ -102,12 +102,6 @@ final class BrowserStore {
     }
   }
 
-  func dismissToast() {
-    toastGeneration += 1
-    toastTask?.cancel()
-    toastTask = nil
-    toast = nil
-  }
   var commandIsOpen = false {
     didSet {
       if commandIsOpen && !oldValue {

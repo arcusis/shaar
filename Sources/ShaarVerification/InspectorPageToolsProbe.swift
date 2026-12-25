@@ -13,13 +13,13 @@ import SwiftUI
 @testable import ArcusisBrowser
 
 /// Native page tools on a disposable loopback site, with real protocol/renderer effects.
-@MainActor final class InspectorPageToolsProbe {
+@MainActor final class InspectorPageToolsProbe: ReportingProbe {
   let engine: BrowserEngine
   let store: BrowserStore
   let root: URL
   let fixture: URL
   let phase: String
-  private var checks: [String] = []
+  private(set) var checks: [String] = []
   init(engine: BrowserEngine, store: BrowserStore, root: URL, fixture: URL, phase: String) {
     self.engine = engine
     self.store = store
@@ -27,17 +27,7 @@ import SwiftUI
     self.fixture = fixture
     self.phase = phase
   }
-  func run() async throws -> [String] {
-    do {
-      try await exercise()
-      try report(nil)
-      return checks
-    } catch {
-      try? report(error)
-      throw error
-    }
-  }
-  private func exercise() async throws {
+  func exercise() async throws {
     let originalPreferences = store.preferences
     store.usePreferences(
       BrowserPreferencesStore(fileURL: root.appending(path: "page-tools-preferences.json")))
@@ -803,7 +793,7 @@ import SwiftUI
     }
     throw InspectorFailure("Timed out: \(message)")
   }
-  private func report(_ error: Error?) throws {
+  func report(error: Error?) throws {
     try InspectorProbe.reportData(checks: checks, error: error).write(
       to: root.appending(path: "\(phase)-page-tools-report.json"))
   }

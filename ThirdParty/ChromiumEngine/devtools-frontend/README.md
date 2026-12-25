@@ -38,7 +38,7 @@ applies there with `git apply -p4`.
 3. Add `"<feature>:meta"` to the `ts_deps` list in `BUILD.gn` beside that file.
 4. Add `"<feature>:unittests"` to the `unittests` group in that same file.
 
-Reserved directories:
+Panel directories:
 
 | Directory | Issue |
 | --- | --- |
@@ -74,4 +74,4 @@ it stays on the Chromium tree.
 `shaar-meta.js` once. The proof panel is `build-info`, titled Shaar, and lists
 the overlay id, the Chromium version, and the frontend revision.
 
-Feature agents follow `Notebook/Shaar_DevTools_Frontend_Panel.md`.
+How to build a panel: [Shaar DevTools frontend panel](../../../Notebook/Shaar_DevTools_Frontend_Panel.md).

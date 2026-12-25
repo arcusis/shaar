@@ -58,7 +58,7 @@ struct ShaarTabAdoptionEvidence {
         return code
       }
     } catch {
-      write(["passed": false, "error": error.localizedDescription], to: outputURL)
+      writeJSON(["passed": false, "error": error.localizedDescription], to: outputURL)
       return 1
     }
   }
@@ -70,7 +70,7 @@ struct ShaarTabAdoptionEvidence {
     defer {
       let hidden = NSApp.windows.allSatisfy { !$0.isVisible }
       let passed = rows.count == 2 && rows.allSatisfy { $0["passed"] as? Bool == true } && hidden
-      write(["passed": passed, "rows": rows, "allWindowsHidden": hidden], to: outputURL)
+      writeJSON(["passed": passed, "rows": rows, "allWindowsHidden": hidden], to: outputURL)
       host.events.quit()
     }
     do {
@@ -92,7 +92,7 @@ struct ShaarTabAdoptionEvidence {
     runtime: ARCShaarRuntime, pageURL: URL
   ) async -> [String: Any] {
     context.store.perform(.open(pageURL))
-    let ready = await wait {
+    let ready = await waitUntil(seconds: 20) {
       context.engine.siteControlTarget?.url == pageURL
         && context.engine.siteControlTarget.flatMap { context.engine.pages[$0.tabID] }?.loading
           == false
@@ -106,7 +106,7 @@ struct ShaarTabAdoptionEvidence {
         continuation.resume(returning: $0)
       }
     }
-    let adopted = await wait {
+    let adopted = await waitUntil(seconds: 20) {
       tabs(in: host).contains { !prior.contains($0.id) && $0.url.path == "/cross-site-b" }
     }
     let destination = tabs(in: host)
@@ -156,20 +156,6 @@ struct ShaarTabAdoptionEvidence {
     }
     guard let data = json?.data(using: .utf8) else { return nil }
     return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-  }
-
-  private static func wait(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<200 {
-      if condition() { return true }
-      try? await Task.sleep(for: .milliseconds(100))
-    }
-    return condition()
-  }
-
-  private static func write(_ value: [String: Any], to url: URL) {
-    guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted])
-    else { return }
-    try? data.write(to: url, options: .atomic)
   }
 
   private struct Failure: LocalizedError {

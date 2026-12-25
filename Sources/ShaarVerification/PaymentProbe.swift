@@ -46,26 +46,23 @@ final class PaymentProbe {
   private var succeeded = false
 
   private init(arguments: [String]) throws {
-    func value(after flag: String) throws -> String {
-      guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1)
-      else { throw PaymentProbeFailure("Missing \(flag).") }
-      return arguments[index + 1]
-    }
-    let framework = URL(filePath: try value(after: "--probe-framework"))
+    let framework = URL(filePath: try arguments.requiredValue(after: "--probe-framework"))
     guard let executable = Bundle.main.executableURL,
       ShaarFirstTabProbe.isBundledFramework(framework, for: executable)
     else {
       throw PaymentProbeFailure(
         "The payment probe requires Shaar Verification.app and its bundled Chromium framework.")
     }
-    let data = try Data(contentsOf: URL(filePath: try value(after: "--probe-cases")))
+    let data = try Data(
+      contentsOf: URL(filePath: try arguments.requiredValue(after: "--probe-cases")))
     cases = try JSONDecoder().decode([PaymentProbeCase].self, from: data)
     let allowRemote = arguments.contains("--probe-allow-remote")
     guard !cases.isEmpty,
       cases.allSatisfy({ Self.acceptsURL($0.url, allowRemote: allowRemote) })
     else { throw PaymentProbeFailure("The payment probe accepts loopback pages only.") }
-    output = URL(filePath: try value(after: "--probe-output"))
-    dataRoot = URL(filePath: try value(after: "--probe-data-dir"), directoryHint: .isDirectory)
+    output = URL(filePath: try arguments.requiredValue(after: "--probe-output"))
+    dataRoot = URL(
+      filePath: try arguments.requiredValue(after: "--probe-data-dir"), directoryHint: .isDirectory)
     runtime = try ARCShaarRuntime(frameworkURL: framework)
     let workspace = try BrowserWorkspaceStore()
     guard let window = workspace.workspace.windows.first,
@@ -276,13 +273,7 @@ final class PaymentProbe {
   }
 
   private func evaluate(_ tab: UUID, _ script: String) async -> Any? {
-    let json: String? = await withCheckedContinuation { continuation in
-      runtime.evaluate(inTabID: tab.uuidString, script: script) {
-        continuation.resume(returning: $0)
-      }
-    }
-    guard let data = json?.data(using: .utf8) else { return nil }
-    return try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+    await runtime.scriptValue(in: tab, script)
   }
 
   private func finish(error: String?) {

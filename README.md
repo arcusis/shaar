@@ -39,7 +39,7 @@ The name Shaar (Hebrew שער) means “gateway”.
 Organize browsing into **Spaces**, each with its own tabs, pinned tabs, folders and theme color. Spaces belong to **profiles**, and every profile keeps its own cookies, sign-ins, history and extensions, so work and personal browsing never mix. Library → Spaces shows every Space at a glance in its own color.
 
 <p align="center">
-  <img src=".github/assets/spaces-overview.png" alt="Library Spaces overview with each Space tinted in its theme color" width="760">
+  <img src="website/screens/spaces.webp" alt="Library Spaces: three Spaces side by side, each with its own color, icon, folder and tabs" width="760">
 </p>
 
 ### Profile onboarding with your accounts
@@ -47,9 +47,7 @@ Organize browsing into **Spaces**, each with its own tabs, pinned tabs, folders 
 Choose a name, icon and color for your profile. You can connect one **Google**, **Microsoft** or **Apple** account per profile, or skip sign-in. Spaces that use the same profile share that sign-in.
 
 <p align="center">
-  <img src=".github/assets/onboarding.png" alt="New profile onboarding, step one: name and color" width="420">
-  &nbsp;
-  <img src=".github/assets/settings-profiles.png" alt="Settings, Profiles: color, search engine, Spaces and connected accounts" width="520">
+  <img src="website/screens/profiles.webp" alt="Settings, Profiles: the Work profile beside the Home and Studio profiles" width="760">
 </p>
 
 ### Nativ (⌘T)
@@ -65,7 +63,7 @@ Search open tabs, favorites, history, bookmarks and browser actions. Four round 
 Install extensions from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand **side drawer** that stays open when you switch apps. Each profile keeps its own extensions and storage. **Settings → Extensions** lists every extension once, with a switch for each profile. **Use in All Profiles** makes a Chrome Web Store extension one that every regular profile shares: it is installed everywhere, keeps one toolbar pin order, and shares its storage, so signing in to an extension such as a password manager or a VPN once applies in every profile. Private windows keep their own storage. Shaar disables Chromium's built-in password prompts. The Bitwarden extension can show its own passkey prompt. Shaar cannot use passkeys from iCloud Keychain yet.
 
 <p align="center">
-  <img src=".github/assets/profile-extensions.png" alt="Extensions section in profile settings" width="420">
+  <img src="website/screens/extensions-settings.webp" alt="Settings, Extensions: every extension in one list, with a switch for each profile" width="620">
 </p>
 
 ### Smart Mini windows
@@ -84,6 +82,8 @@ Programs such as Claude Code and Codex can use Shaar when you turn on **Let AI a
 - **Search engines per profile:** Google, DuckDuckGo, Brave Search, Kagi, Startpage, Ecosia, Bing or Perplexity.
 - **Library & sleeping tabs:** Downloads, media, and Spaces in a Library drawer, Split View, inactive tab sleeping, recently closed tabs, and find in page.
 - **Developer tools:** Press `F12` or `⌥⌘I` for Chromium Developer Tools with Shaar panels, plus Shaar Inspector with **Copy for AI**.
+- **History:** `⌘Y` opens your history as a page, day by day with a calendar. It is kept for one year unless you choose 3 months or forever.
+- **Import and export:** bring Spaces, bookmarks, history and tabs from Arc, Chrome, Firefox or Edge, see what was found before anything is copied, and undo it. Passwords, cookies and extensions do not come along. Export your bookmarks to one file.
 - **Private windows** in the same profile share temporary site data until you close the last private window for that profile. Downloaded files stay on your Mac.
 - **Automatic updates** through [Sparkle](https://sparkle-project.org), signed with EdDSA and served from this repository's releases.
 - **Website permissions** that follow macOS privacy settings for the camera, microphone, location, notifications, and MIDI.
@@ -179,13 +179,13 @@ Every pull request that changes code runs the same checks on GitHub-hosted runne
 
 Planned work is grouped into [milestones](https://github.com/arcusis/shaar/milestones). There are no dates: a version comes out when its tests pass.
 
-- [Shaar 0.3.6](https://github.com/arcusis/shaar/milestone/7) is the next version.
+- [Shaar 0.3.7](https://github.com/arcusis/shaar/milestone/10) is the next version.
 - [Mac App Store 1.0](https://github.com/arcusis/shaar/milestone/8) is the edition for the Mac App Store.
 - [Later](https://github.com/arcusis/shaar/milestone/9) holds work without a version.
 
 ## Contributing
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the build, test and commit conventions, and the [Code of Conduct](CODE_OF_CONDUCT.md). Good places to start are the [open issues](https://github.com/arcusis/shaar/issues), in particular any labeled [`good first issue`](https://github.com/arcusis/shaar/labels/good%20first%20issue) or [`help wanted`](https://github.com/arcusis/shaar/labels/help%20wanted).
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the build, test and commit conventions, and the [Code of Conduct](CODE_OF_CONDUCT.md). A good place to start is the list of [open issues](https://github.com/arcusis/shaar/issues).
 
 ## Security
 

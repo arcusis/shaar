@@ -12,13 +12,13 @@ import Foundation
 
 /// Exercises Chromium's own inspector in a hidden page card, including its native Inspect menu.
 @MainActor
-final class DevToolsProbe {
+final class DevToolsProbe: ReportingProbe {
   let engine: BrowserEngine
   let store: BrowserStore
   let root: URL
   let fixture: URL
   let phase: String
-  private var checks: [String] = []
+  private(set) var checks: [String] = []
   private var dockGeometry: [String: [String: String]] = [:]
 
   init(engine: BrowserEngine, store: BrowserStore, root: URL, fixture: URL, phase: String) {
@@ -29,18 +29,7 @@ final class DevToolsProbe {
     self.phase = phase
   }
 
-  func run() async throws -> [String] {
-    do {
-      try await exercise()
-      try report(error: nil)
-      return checks
-    } catch {
-      try? report(error: error)
-      throw error
-    }
-  }
-
-  private func exercise() async throws {
+  func exercise() async throws {
     let returningTo = store.session.selectedSpaceID
     try expect(
       store.createSpace(
@@ -386,7 +375,7 @@ final class DevToolsProbe {
     checks.append(message)
   }
 
-  private func report(error: Error?) throws {
+  func report(error: Error?) throws {
     let value: [String: Any] = [
       "phase": phase, "passed": error == nil, "checks": checks,
       "dockGeometry": dockGeometry,

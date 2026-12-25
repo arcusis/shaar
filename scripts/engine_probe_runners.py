@@ -32,6 +32,7 @@ SHARED_TRIGGERS = (
     f"{LAYER}/lifecycle/",
     f"{LAYER}/public/",
     f"{LAYER}/windows_tabs/",
+    f"{PROBES}/ProbeHelpers.swift",
     f"{PROBES}/ShaarVerificationMain.swift",
     "ThirdParty/ChromiumEngine/patches/",
     "ThirdParty/ChromiumEngine/pin.json",

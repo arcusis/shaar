@@ -81,7 +81,7 @@ enum PlatformParityPreferenceEvidence {
         return code
       }
     } catch {
-      write(["completed": false, "error": error.localizedDescription], to: outputURL)
+      writeJSON(["completed": false, "error": error.localizedDescription], to: outputURL)
       return 1
     }
   }
@@ -1272,7 +1272,7 @@ enum PlatformParityRenderSurfacePolicy {
     let hidden = NSApp.windows.allSatisfy {
       !$0.isVisible || SurfaceGuard.isInvisibleRenderingSurface($0)
     }
-    write(
+    writeJSON(
       [
         "completed": completed, "allWindowsHidden": hidden, "userAgent": userAgent,
         "preferences": preferences, "guard": SurfaceGuard.installed,
@@ -1298,10 +1298,4 @@ private func flag(_ value: Any?) -> Bool {
   if let value = value as? Bool { return value }
   if let value = value as? NSNumber { return value.boolValue }
   return false
-}
-
-private func write(_ value: [String: Any], to url: URL) {
-  guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted])
-  else { return }
-  try? data.write(to: url, options: .atomic)
 }

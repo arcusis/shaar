@@ -46,21 +46,17 @@ final class ServerLogProbe {
   static let appendedLine = "GET /api/user 500 in 41ms"
 
   private init(arguments: [String]) throws {
-    func value(after flag: String) throws -> String {
-      guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1)
-      else { throw Failure("Missing \(flag).") }
-      return arguments[index + 1]
-    }
-    let framework = URL(filePath: try value(after: "--probe-framework"))
+    let framework = URL(filePath: try arguments.requiredValue(after: "--probe-framework"))
     guard let executable = Bundle.main.executableURL,
       ShaarFirstTabProbe.isBundledFramework(framework, for: executable)
     else { throw Failure("The probe requires Shaar Verification.app and its bundled engine.") }
-    guard let page = URL(string: try value(after: "--probe-url")),
+    guard let page = URL(string: try arguments.requiredValue(after: "--probe-url")),
       PlatformPromptProbeConfiguration.acceptsPageURL(page)
     else { throw Failure("The probe requires an authored loopback page.") }
     pageURL = page
-    output = URL(filePath: try value(after: "--probe-output"))
-    dataRoot = URL(filePath: try value(after: "--probe-data-dir"), directoryHint: .isDirectory)
+    output = URL(filePath: try arguments.requiredValue(after: "--probe-output"))
+    dataRoot = URL(
+      filePath: try arguments.requiredValue(after: "--probe-data-dir"), directoryHint: .isDirectory)
     guard
       let selected = try NativeBrowserHost.makeRuntime(frameworkURL: framework)
         as? ARCShaarRuntime
@@ -118,7 +114,7 @@ final class ServerLogProbe {
     let identity = tab.uuidString
     step = "page"
     guard
-      await wait(
+      await waitUntil(
         seconds: 25,
         {
           ShaarFirstTabProbe.matchesRequestedURL(
@@ -132,7 +128,7 @@ final class ServerLogProbe {
     guard context.engine.openChromiumDeveloperTools(for: tab) else {
       return finish("The engine did not open DevTools.")
     }
-    checks["devToolsOpen"] = await wait(seconds: 15) {
+    checks["devToolsOpen"] = await waitUntil(seconds: 15) {
       self.runtime.devToolsView(forTabID: identity) != nil
     }
     step = "frontend"
@@ -182,7 +178,7 @@ final class ServerLogProbe {
     _ = await frontend(identity, Self.disconnectScript)
     checks["windowsHidden"] = NSApp.windows.allSatisfy { !$0.isVisible }
     _ = runtime.closeDevTools(forTabID: identity)
-    _ = await wait(seconds: 10) { self.runtime.devToolsView(forTabID: identity) == nil }
+    _ = await waitUntil(seconds: 10) { self.runtime.devToolsView(forTabID: identity) == nil }
     finish(nil)
   }
 
@@ -281,14 +277,6 @@ final class ServerLogProbe {
   }
 
   // MARK: - Ending
-
-  private func wait(seconds: Double, _ condition: () -> Bool) async -> Bool {
-    for _ in 0..<Int(seconds * 10) {
-      if condition() { return true }
-      try? await Task.sleep(for: .milliseconds(100))
-    }
-    return condition()
-  }
 
   private func poll(seconds: Double, _ condition: () async -> Bool) async -> Bool {
     let deadline = Date.now.addingTimeInterval(seconds)

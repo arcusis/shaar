@@ -29,8 +29,9 @@ from release_feed import AppcastItem, load_config, parse_appcast
 from releases import SignedArchive, archive_before_the_update, install_release
 from scenarios import update
 from scenarios.session import press
-from scenarios.update import (RELAUNCH, Feed, UpdateSteps, accept_update, accept_with_unsaved_page, check_new_app,
-                              read_info, refuse_changed_archive, replaced_app, run_case, wait_for_new_app)
+from scenarios.update import (RELAUNCH, Feed, UpdateSteps, accept_update, accept_with_unsaved_page,
+                              answer_notice_if_it_comes, check_new_app, read_info, refuse_changed_archive,
+                              replaced_app, run_case, wait_for_new_app)
 from scenarios.upgrade_retention import keychain_prompts
 
 
@@ -63,6 +64,7 @@ def same_program(browser: Browser) -> bool:
 
 def update_with_a_page(item: AppcastItem, steps: UpdateSteps) -> None:
     browser = steps.browser
+    answer_notice_if_it_comes(steps)
     browser.open("/titled.html?name=kept", "kept")
     accept_update(steps)
     old = browser.running()
@@ -73,6 +75,11 @@ def update_with_a_page(item: AppcastItem, steps: UpdateSteps) -> None:
     steps.check("the update brings the same program as the disk image", same_program(browser))
     asked = keychain_prompts(steps)
     steps.check("macOS asks nothing about the Keychain after the update", not asked, asked)
+
+
+def update_with_an_unsaved_page(steps: UpdateSteps) -> None:
+    answer_notice_if_it_comes(steps)
+    accept_with_unsaved_page(steps)
 
 
 def signed_archive(release: Path, directory: Path) -> SignedArchive:
@@ -104,7 +111,7 @@ def update_old_version(browser: Browser, evidence: Evidence, directory: Path, re
     offered, refused = feed_with(places[0], good, appcast), feed_with(places[1], changed, appcast)
     cases: tuple[tuple[str, Callable[[UpdateSteps], None], Feed], ...] = (
         (CASE, partial(update_with_a_page, item), offered),
-        (f"{CASE} with an unsaved page", accept_with_unsaved_page, offered),
+        (f"{CASE} with an unsaved page", update_with_an_unsaved_page, offered),
         (f"{CASE} with one changed byte", refuse_changed_archive, refused))
     for name, action, feed in cases:
         with replaced_app(browser):

@@ -37,12 +37,16 @@ struct ImportGateView: View {
     .ignoresSafeArea()
     .task { await model.begin() }
     .fileImporter(
-      isPresented: $model.isChoosingFile, allowedContentTypes: [.folder, .json, .text]
+      isPresented: $model.isChoosingFile,
+      allowedContentTypes: [.folder, .json, .text, .html, .propertyList]
     ) { result in
       guard case .success(let url) = result else { return }
       Task { await model.readChosen(url) }
     }
-    .fileDialogDefaultDirectory(ArcSidebar.usualFolder)
+    .fileDialogDefaultDirectory(
+      model.source == .arc
+        ? ArcSidebar.usualFolder : BrowserProfileList.usualFolder(of: model.source)
+    )
     .confirmationDialog(
       text.string("Undo the import?"), isPresented: $model.asksBeforeUndo
     ) {
@@ -50,10 +54,7 @@ struct ImportGateView: View {
         Task { await model.undoWithoutAsking() }
       }
     } message: {
-      Text(
-        text.string(
-          "You used what was imported since. Undo removes the imported Spaces and Favorites with everything in them now."
-        ))
+      Text(text.undoQuestion(keepsHistory: model.undoKeepsHistory, wasUsed: model.wasUsed))
     }
   }
 
@@ -103,6 +104,7 @@ struct ImportGateView: View {
     case .choosing: model.endChoosing()
     case .walking: model.arrive()
     case .missing: model.isChoosingFile = true
+    case .refused: model.openSystemSettings()
     case .start, .reading, .arrived: break
     }
   }
@@ -110,7 +112,7 @@ struct ImportGateView: View {
   private var motion: GateMotion {
     switch model.step {
     case .choosing: GateMotion(nearness: 1)
-    case .start, .reading, .missing: GateMotion(light: 0.55)
+    case .start, .reading, .missing, .refused: GateMotion(light: 0.55)
     case .found: GateMotion()
     case .walking, .arrived: GateMotion(walk: 1)
     }

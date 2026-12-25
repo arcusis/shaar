@@ -63,7 +63,8 @@ struct ImportGateColumn: View {
     GateTitle(
       words: text.title(
         model.step, source: model.source, newSpaces: model.isSecondImport ? newSpaces.count : nil,
-        front: model.front?.preview.name ?? "", failure: model.failure),
+        front: model.front?.preview.name ?? "", failure: model.failure,
+        areProfiles: model.source != .arc),
       measures: measures, ink: ink)
   }
 
@@ -80,10 +81,13 @@ struct ImportGateColumn: View {
     case .found where model.isSecondImport:
       text.added(newSpaces.map(\.preview.name), in: model.source)
     case .found: text.found(model.counts, from: model.source)
+    case .choosing where model.front?.hasEntries == false:
+      text.string("Switch off what you do not want in Shaar.")
     case .choosing:
       text.string(
         "Click a tab or folder in the sidebar to leave it out. Click it again to put it back.")
     case .missing: text.missing(model.source)
+    case .refused: text.refused(model.source)
     }
   }
 
@@ -107,10 +111,13 @@ struct ImportGateColumn: View {
         main(
           model.failure == .importing ? text.string("Try Again") : text.importButton(model.counts)
         ) { model.bringOver(withWalk: !reduceMotion) }
-        .disabled(model.counts.spaces == 0)
+        .disabled(model.counts.isEmpty)
         quiet("Choose Items", action: model.startChoosing)
       case .choosing: main(text.string("Done"), action: model.endChoosing)
       case .missing: main(text.string("Choose a File…")) { model.isChoosingFile = true }
+      case .refused:
+        main(text.string("Open Settings")) { model.openSystemSettings() }
+        quiet("Try Again") { Task { await model.tryAgain() } }
       case .start, .reading, .walking, .arrived: EmptyView()
       }
     }
@@ -134,15 +141,26 @@ struct ImportGateColumn: View {
     case .start: GateList(ink: ink) { ForEach(model.sources) { browser($0) } }
     case .reading: ProgressView().controlSize(.small)
     case .found where model.isSecondImport:
-      note(text.string("To import another Space once more, click its round sign on the gate."))
+      note(
+        text.string(
+          model.source == .arc
+            ? "To import another Space once more, click its round sign on the gate."
+            : "To import another profile once more, click its round sign on the gate."))
     case .found:
       VStack(alignment: .leading, spacing: measures.isCompact ? 6 : 12) {
-        note(text.nothingChanges(in: model.source))
+        note(
+          model.front?.isWithoutTabs == true
+            ? text.locksTabs(model.source) : text.nothingChanges(in: model.source))
         note(
           text.string("Passwords are not copied. You will sign in to your websites again."))
       }
     case .choosing: choices
-    case .missing: note(text.string("You can also drop the file into the gate."))
+    case .missing:
+      VStack(alignment: .leading, spacing: measures.isCompact ? 6 : 12) {
+        note(text.string("You can also drop the file into the gate."))
+        if model.source != .arc { note(text.profileFolderWorks(model.source)) }
+      }
+    case .refused(let isLastWay): if !isLastWay { otherWays }
     case .walking, .arrived: EmptyView()
     }
   }
@@ -156,8 +174,11 @@ struct ImportGateColumn: View {
     Button {
       Task { await model.choose(source) }
     } label: {
-      GateRow(title: source.title, height: measures.rowHeight, ink: ink) {
-        Text(text.string("Spaces, folders and tabs"))
+      GateRow(
+        title: source.title, height: measures.rowHeight, ink: ink,
+        isQuiet: model.absentSources.contains(source)
+      ) {
+        Text(text.brings(source, isAbsent: model.absentSources.contains(source)))
         Image(systemName: "chevron.forward").foregroundStyle(ink.action)
       }
     }
@@ -168,9 +189,10 @@ struct ImportGateColumn: View {
     if let front = model.front {
       GateList(ink: ink) {
         toggle(
-          text.string("Import this Space"),
+          text.string(model.source == .arc ? "Import this Space" : "Import this profile"),
           isOn: Binding(
             get: { front.isChosen }, set: { isOn in model.updateFront { $0.isChosen = isOn } }))
+        if let library = front.library { parts(of: library) }
         if !front.space.openTabs.isEmpty {
           toggle(
             text.openTabs(front.space.openTabs.count),
@@ -178,13 +200,52 @@ struct ImportGateColumn: View {
               get: { front.takesOpenTabs },
               set: { isOn in model.updateFront { $0.takesOpenTabs = isOn } }))
         }
-        target
+        if model.source == .arc { target }
         if let leftOut = text.leftOut(model.notes) {
           note(leftOut).padding(.horizontal, 16).padding(.vertical, measures.isCompact ? 6 : 12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
       }
     }
+  }
+
+  @ViewBuilder private func parts(of library: ImportGateModel.Place.Library) -> some View {
+    if library.bookmarks > 0 {
+      toggle(
+        text.bookmarks(library.bookmarks),
+        isOn: Binding(
+          get: { library.takesBookmarks },
+          set: { isOn in model.updateFront { $0.library?.takesBookmarks = isOn } }))
+    }
+    if library.historyPages > 0 {
+      toggle(
+        text.historyPages(library.historyPages),
+        isOn: Binding(
+          get: { library.takesHistory },
+          set: { isOn in model.updateFront { $0.library?.takesHistory = isOn } }))
+    }
+  }
+
+  /// The other ways in, when macOS keeps the folder closed.
+  private var otherWays: some View {
+    GateList(ink: ink) {
+      way("Choose the folder…", brings: "Everything")
+      way(
+        model.source == .arc ? "Export Data list…" : "Bookmarks file…",
+        brings: model.source == .arc ? "Tabs only" : "Bookmarks only")
+    }
+  }
+
+  private func way(_ title: String, brings: String) -> some View {
+    Button {
+      model.isChoosingFile = true
+    } label: {
+      GateRow(title: text.string(title), height: measures.rowHeight, ink: ink) {
+        Text(text.string(brings))
+        Image(systemName: "chevron.forward").foregroundStyle(ink.action)
+      }
+    }
+    .buttonStyle(GateRowStyle(ink: ink))
   }
 
   private func toggle(_ title: String, isOn: Binding<Bool>) -> some View {
@@ -328,7 +389,7 @@ private struct GateSwitchStyle: ToggleStyle {
 }
 
 /// One quiet surface for everything in a list. Its words keep the edge of the column.
-private struct GateList<Rows: View>: View {
+struct GateList<Rows: View>: View {
   let ink: GateInk
   @ViewBuilder let rows: Rows
 
@@ -348,15 +409,18 @@ private struct GateList<Rows: View>: View {
   }
 }
 
-private struct GateRow<Trailing: View>: View {
+struct GateRow<Trailing: View>: View {
   let title: String
   let height: CGFloat
   let ink: GateInk
+  var isQuiet = false
   @ViewBuilder let trailing: Trailing
 
   var body: some View {
     HStack(spacing: 10) {
-      Text(verbatim: title).font(BrandFont.font(size: height > 40 ? 17 : 15, weight: 570))
+      Text(verbatim: title)
+        .font(BrandFont.font(size: height > 40 ? 17 : 15, weight: isQuiet ? 400 : 570))
+        .foregroundStyle(isQuiet ? ink.soft : ink.deep)
       Spacer(minLength: 4)
       Group { trailing }.font(BrandFont.font(size: 13, weight: 400)).foregroundStyle(ink.soft)
     }
@@ -365,7 +429,7 @@ private struct GateRow<Trailing: View>: View {
   }
 }
 
-private struct GateRowStyle: ButtonStyle {
+struct GateRowStyle: ButtonStyle {
   let ink: GateInk
 
   func makeBody(configuration: Configuration) -> some View {

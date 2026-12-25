@@ -122,13 +122,13 @@ def library(case: Case) -> str:
     return history_view.text(case.browser)
 
 
-def open_gate(case: Case, language: str = "en") -> None:
-    """Library, Import, Arc. The sidebar is read as soon as the gate shows."""
+def open_gate(case: Case, language: str = "en", source: str = "Arc") -> None:
+    """Library, Import and the browser. Its data is read as soon as the gate shows."""
     press_key(case.browser, "b", "cmd+alt")
     if not wait_until(lambda: library(case), 8, 0.3):
         raise BrowserError("Option-Command-B did not open the Library")
     press(case.browser, WORDS[language]["import"])
-    press(case.browser, "Arc", "AXMenuItem")
+    press(case.browser, source, "AXMenuItem")
 
 
 def loaded(case: Case) -> list[str]:

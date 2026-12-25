@@ -354,15 +354,27 @@ final class BrowserStore {
   @ObservationIgnored var consentShownAt: ContinuousClock.Instant?
   @ObservationIgnored var now: () -> ContinuousClock.Instant = { .now }
 
+  /// The browsers that come through the gate. Without a way for bookmarks and history, the others
+  /// would arrive with their tabs only.
+  var importGateSources: [BrowserImportSource] {
+    guard let importGateActions else { return [] }
+    return importGateActions.makeLibrary == nil ? [.arc] : ImportGateModel.allSources
+  }
+
   /// `source` is the browser when the person has already chosen it.
   func openImportGate(from source: BrowserImportSource? = nil) {
     guard importGate == nil, let importGateActions else { return }
+    var actions = importGateActions
+    actions.tell = { [weak self] in self?.showToast($0) }
     importGate = ImportGateModel(
-      actions: importGateActions, frontProfileID: session.selectedSpace.profileID,
-      firstChoice: source)
+      actions: actions, frontProfileID: session.selectedSpace.profileID,
+      sources: importGateSources, firstChoice: source)
   }
 
-  func closeImportGate() { importGate = nil }
+  func closeImportGate() {
+    importGate?.isClosed = true
+    importGate = nil
+  }
 
   isolated deinit {
     sidebarDragCleanupTask?.cancel()

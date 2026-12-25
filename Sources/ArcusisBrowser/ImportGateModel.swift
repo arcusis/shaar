@@ -14,6 +14,10 @@ struct ImportGateActions {
   let windowID: UUID
   /// Deletes an empty profile together with its saved data.
   let deleteProfile: (UUID) async throws -> Void
+  /// Makes what adds bookmarks and history, one for each import. Nil where no engine can take them.
+  var makeLibrary: (() -> any ImportGateLibrary)?
+  /// Tells something after the gate is closed.
+  var tell: (String) -> Void = { _ in }
 
   func undo(_ receipt: SidebarImportReceipt) async throws {
     for profileID in try workspace.undoSidebarImport(receipt) { try await deleteProfile(profileID) }
@@ -34,6 +38,9 @@ final class ImportGateModel: Identifiable {
     case walking(SidebarImportReceipt)
     case arrived(SidebarImportReceipt)
     case missing(Problem)
+    /// macOS keeps the folder closed. After the person chose it by hand and it is still closed,
+    /// only System Settings can open it.
+    case refused(isLastWay: Bool)
 
     /// Tells the steps apart, whatever they hold.
     var number: Int {
@@ -45,6 +52,7 @@ final class ImportGateModel: Identifiable {
       case .walking: 4
       case .arrived: 5
       case .missing: 6
+      case .refused: 7
       }
     }
   }
@@ -75,7 +83,33 @@ final class ImportGateModel: Identifiable {
     var isChosen: Bool
     var leftOut: Set<UUID> = []
     var takesOpenTabs = false
+    /// Bookmarks and history of a profile. Arc keeps them apart from its Spaces.
+    var library: Library?
+    /// Whether the sidebar has something to click.
+    var hasEntries: Bool { !preview.tabs.isEmpty || !preview.folders.isEmpty }
+    /// The browser keeps its tabs to itself.
+    var isWithoutTabs = false
     var id: String { space.id }
+
+    struct Library {
+      let batch: BrowserImportBatch
+      let bookmarks: Int
+      let folders: [String]
+      let historyPages: Int
+      var takesBookmarks = true
+      var takesHistory = true
+
+      init(_ batch: BrowserImportBatch) {
+        self.batch = batch
+        bookmarks = batch.bookmarks.count
+        folders = batch.topFolders
+        historyPages = batch.history.count
+      }
+
+      var kept: BrowserImportBatch {
+        batch.keeping(bookmarks: takesBookmarks, history: takesHistory)
+      }
+    }
 
     init(space: ImportedSpace, profileID: String, isKnown: Bool) {
       self.space = space
@@ -95,35 +129,51 @@ final class ImportGateModel: Identifiable {
   }
 
   private(set) var step = Step.start
-  private(set) var source = BrowserImportSource.arc
+  var source = BrowserImportSource.arc
   private(set) var places: [Place] = []
   private(set) var notes = ImportedSidebar.Notes()
   /// The profile in Shaar for each profile of the other browser.
   private(set) var targets: [String: SidebarImportPart.Target] = [:]
   private(set) var frontID: String?
   private(set) var isWorking = false
+  /// Bookmarks and history are still on their way.
+  private(set) var isDelivering = false
+  private(set) var delivery: ImportGateDelivery?
   private(set) var failure: Failure?
   var isChoosingFile = false
+  @ObservationIgnored var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
   var asksBeforeUndo = false
+  /// Whether the person used what was imported, for the question before Undo.
+  private(set) var wasUsed = false
+  /// The gate is gone. Only a delivery can still be under way.
+  var isClosed = false
 
   let actions: ImportGateActions
   let sources: [BrowserImportSource]
+  /// Browsers without an app on this Mac. They come last and stay quiet.
+  let absentSources: Set<BrowserImportSource>
   private let frontProfileID: UUID
   private let usualPlace: (BrowserImportSource) -> URL?
   private var firstChoice: BrowserImportSource?
   private var sidebar: ImportedSidebar?
+  private let library: (any ImportGateLibrary)?
   private var workspace: BrowserWorkspace { actions.workspace.workspace }
 
   init(
-    actions: ImportGateActions, frontProfileID: UUID, sources: [BrowserImportSource] = [.arc],
+    actions: ImportGateActions, frontProfileID: UUID,
+    sources: [BrowserImportSource] = ImportGateModel.allSources,
+    isInstalled: (BrowserImportSource) -> Bool = ImportGateModel.hasApp,
     firstChoice: BrowserImportSource? = nil,
     usualPlace: @escaping (BrowserImportSource) -> URL? = {
       ImportGateModel.usualPlace(of: $0, channel: .current)
     }
   ) {
     self.actions = actions
+    library = actions.makeLibrary?()
     self.frontProfileID = frontProfileID
-    self.sources = sources
+    let absent = sources.filter { !isInstalled($0) }
+    absentSources = Set(absent)
+    self.sources = sources.filter { !absent.contains($0) } + absent
     self.firstChoice = firstChoice
     self.usualPlace = usualPlace
   }
@@ -132,7 +182,24 @@ final class ImportGateModel: Identifiable {
   nonisolated static func usualPlace(of source: BrowserImportSource, channel: DistributionChannel)
     -> URL?
   {
-    channel == .appStore || source != .arc ? nil : ArcSidebar.usualFolder
+    guard channel != .appStore else { return nil }
+    return source == .arc ? ArcSidebar.usualFolder : BrowserProfileList.usualFolder(of: source)
+  }
+
+  nonisolated static let allSources: [BrowserImportSource] = [.arc, .chrome, .firefox, .edge]
+
+  /// Only whether the app is there. Its data is not looked at before the person chose it.
+  nonisolated static func hasApp(_ source: BrowserImportSource) -> Bool {
+    let identifier =
+      switch source {
+      case .arc: "company.thebrowser.Browser"
+      case .chrome: "com.google.Chrome"
+      case .edge: "com.microsoft.edgemac"
+      case .firefox: "org.mozilla.firefox"
+      case .brave: "com.brave.Browser"
+      case .safari: "com.apple.Safari"
+      }
+    return NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) != nil
   }
 
   // MARK: - Reading
@@ -159,15 +226,44 @@ final class ImportGateModel: Identifiable {
     await read(url, problem: .unreadable)
   }
 
+  /// Files & Folders in Privacy & Security, where macOS lists what it refused.
+  func openSystemSettings() {
+    let address = "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
+    if let url = URL(string: address) { openURL(url) }
+  }
+
+  /// The same folder again, after the person opened it in System Settings.
+  func tryAgain() async { await choose(source) }
+
   private func read(_ url: URL, problem: Problem) async {
     guard step != .reading else { return }
+    let isLastWay = if case .refused = step { problem == .unreadable } else { false }
     empty()
     step = .reading
-    guard let sidebar = try? await ArcSidebar.readOffMain(url), !sidebar.isEmpty else {
+    do {
+      let browser = try await found(at: url, isChosen: problem == .unreadable)
+      guard !browser.sidebar.isEmpty || !browser.libraries.isEmpty else {
+        throw BrowserImport.ImportError.unsupported
+      }
+      show(browser.sidebar, libraries: browser.libraries, withoutTabs: browser.profilesWithoutTabs)
+    } catch BrowserImport.ImportError.accessDenied {
+      step = .refused(isLastWay: isLastWay)
+    } catch {
       step = .missing(problem)
-      return
     }
-    show(sidebar)
+  }
+
+  private func found(at url: URL, isChosen: Bool) async throws -> ImportGateFinding {
+    if source == .arc {
+      return ImportGateFinding(sidebar: try await ArcSidebar.readOffMain(url))
+    }
+    let browser =
+      isChosen
+      ? try await ImportedBrowser.readChosenOffMain(url, source: source)
+      : try await ImportedBrowser.readOffMain(url, source: source)
+    return ImportGateFinding(
+      sidebar: browser.sidebar, libraries: browser.libraries,
+      profilesWithoutTabs: browser.profilesWithoutTabs)
   }
 
   /// Before a browser is chosen, and when it has nothing, the gate stands open and empty.
@@ -179,21 +275,37 @@ final class ImportGateModel: Identifiable {
     failure = nil
   }
 
-  func show(_ sidebar: ImportedSidebar) {
+  func show(
+    _ sidebar: ImportedSidebar, libraries: [String: BrowserImportBatch] = [:],
+    withoutTabs: Set<String> = []
+  ) {
+    delivery = nil
     self.sidebar = sidebar
     notes = sidebar.notes
     failure = nil
     places = sidebar.profiles.flatMap { profile in
       profile.choices(from: source).map { space in
-        Place(
+        var place = Place(
           space: space, profileID: profile.id,
           isKnown: workspace.earlierImport(of: space) != nil)
+        place.library = libraries[profile.id].map(Place.Library.init)
+        place.isWithoutTabs = withoutTabs.contains(profile.id)
+        return place
       }
     }
     targets = Dictionary(
       uniqueKeysWithValues: sidebar.profiles.map { ($0.id, firstTarget(for: $0)) })
     frontID = (places.first(where: \.isChosen) ?? places.first)?.id
     step = .found
+  }
+
+  private func showAgain(_ sidebar: ImportedSidebar) {
+    let libraries = Dictionary(
+      places.compactMap { place in place.library.map { (place.profileID, $0.batch) } },
+      uniquingKeysWith: { first, _ in first })
+    show(
+      sidebar, libraries: libraries,
+      withoutTabs: Set(places.filter(\.isWithoutTabs).map(\.profileID)))
   }
 
   /// Two profiles are two accounts. Only the first one goes to the profile in front by itself.
@@ -241,7 +353,7 @@ final class ImportGateModel: Identifiable {
   func goBack() {
     switch step {
     case .choosing: step = .found
-    case .found, .missing:
+    case .found, .missing, .refused:
       empty()
       step = .start
     case .start, .reading, .walking, .arrived: break
@@ -271,9 +383,14 @@ final class ImportGateModel: Identifiable {
   var counts: ImportGateCounts {
     let spaces = chosen.map(\.kept)
     let profileIDs = Set(chosen.map(\.profileID))
+    let libraries = chosen.compactMap(\.library)
     return ImportGateCounts(
       spaces: spaces.count, tabs: spaces.reduce(0) { $0 + $1.pinnedTabs.count },
-      favorites: profileIDs.reduce(0) { $0 + favorites(ofProfile: $1).count })
+      favorites: profileIDs.reduce(0) { $0 + favorites(ofProfile: $1).count },
+      groups: source == .arc ? 0 : spaces.reduce(0) { $0 + $1.folders.count },
+      bookmarks: libraries.reduce(0) { $0 + ($1.takesBookmarks ? $1.bookmarks : 0) },
+      hasHistory: libraries.contains { $0.takesHistory && $0.historyPages > 0 },
+      areProfiles: source != .arc)
   }
 
   private func favorites(ofProfile id: String?) -> [BrowserTab] {
@@ -285,6 +402,7 @@ final class ImportGateModel: Identifiable {
   /// Adds everything at once. Without the walk the person is on the other side right away.
   func bringOver(withWalk isWalking: Bool = false) {
     guard step == .found, let first = chosen.first, let sidebar else { return }
+    let comingIDs = Set(chosen.map(\.profileID))
     let parts = sidebar.profiles.compactMap { profile -> SidebarImportPart? in
       let spaces = chosen.filter { $0.profileID == profile.id }.map(\.kept)
       guard !spaces.isEmpty, let target = targets[profile.id] else { return nil }
@@ -295,10 +413,46 @@ final class ImportGateModel: Identifiable {
       frontID = first.id
       step = isWalking ? .walking(receipt) : .arrived(receipt)
       failure = nil
+      deliver(to: receipt, from: sidebar.profiles.map(\.id).filter(comingIDs.contains))
     } catch {
       failure = .importing
     }
   }
+
+  // MARK: - Bookmarks and history
+
+  /// Each profile's bookmarks and history follow into the profile that its Space went to.
+  private func deliver(to receipt: SidebarImportReceipt, from profileIDs: [String]) {
+    guard let library else { return }
+    let parts = zip(profileIDs, receipt.targetProfileIDs).compactMap { id, target in
+      let kept = places.first { $0.profileID == id }?.library?.kept
+      return target.flatMap { target in
+        kept.flatMap { $0.items.isEmpty ? nil : (profileID: target, batch: $0) }
+      }
+    }
+    guard !parts.isEmpty else { return }
+    run { await library.add(parts) }
+  }
+
+  func deliverWhatIsMissing() {
+    guard let library, delivery?.failed.isEmpty == false else { return }
+    run { await library.addWhatIsMissing() }
+  }
+
+  /// Goes on when the person closes the gate. What fails then is told in the window.
+  private func run(_ work: @escaping () async -> ImportGateDelivery) {
+    guard !isDelivering else { return }
+    isDelivering = true
+    Task {
+      let result = await work()
+      delivery = result
+      isDelivering = false
+      if isClosed, let words = ImportGateText().failed(result) { actions.tell(words) }
+    }
+  }
+
+  /// Bookmarks and history that arrived in a profile stay after Undo, so the person hears it first.
+  var undoKeepsHistory: Bool { (delivery?.historyPages ?? 0) > 0 }
 
   /// At the end of the walk, or when the person skips it.
   func arrive() {
@@ -320,8 +474,9 @@ final class ImportGateModel: Identifiable {
 
   /// Asks first when the person used the imported Spaces since.
   func undo() async {
-    guard case .arrived(let receipt) = step, !isWorking else { return }
-    if workspace.hasChanges(since: receipt) {
+    guard case .arrived(let receipt) = step, !isDelivering, !isWorking else { return }
+    if undoKeepsHistory || workspace.hasChanges(since: receipt) {
+      wasUsed = workspace.hasChanges(since: receipt)
       asksBeforeUndo = true
     } else {
       await undoWithoutAsking()
@@ -333,9 +488,10 @@ final class ImportGateModel: Identifiable {
     isWorking = true
     defer { isWorking = false }
     var problem: Failure?
+    if delivery != nil, await library?.undoBookmarks() == false { problem = .undoing }
     do { try await actions.undo(receipt) } catch { problem = .undoing }
     // What is known and where it goes can be different now.
-    if let sidebar { show(sidebar) }
+    if let sidebar { showAgain(sidebar) }
     failure = problem
   }
 }
@@ -344,6 +500,23 @@ struct ImportGateCounts: Equatable {
   var spaces = 0
   var tabs = 0
   var favorites = 0
+  var groups = 0
+  var bookmarks = 0
+  var hasHistory = false
+  /// Arc has Spaces, the others have profiles.
+  var areProfiles = false
+
+  /// Without the number of profiles, which says nothing when there is only one.
+  var isEmpty: Bool {
+    spaces == 0 || areProfiles && spaces == 1 && !hasHistory && tabs + groups + bookmarks == 0
+  }
+}
+
+/// What a browser gave, in the same form for all of them.
+struct ImportGateFinding {
+  let sidebar: ImportedSidebar
+  var libraries: [String: BrowserImportBatch] = [:]
+  var profilesWithoutTabs: Set<String> = []
 }
 
 extension ImportedSidebarProfile {

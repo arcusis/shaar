@@ -15,7 +15,7 @@ struct ImportGateModelTests {
     let folder = try arcFolder(ImportGateExample.file)
     defer { try? FileManager.default.removeItem(at: folder) }
     let model = try ImportGateExample.model(usualPlace: folder)
-    #expect(model.step == .start && model.sources == [.arc])
+    #expect(model.step == .start && model.sources == [.arc] && model.absentSources.isEmpty)
     await model.choose(.arc)
 
     #expect(model.step == .found && !model.isSecondImport)
@@ -50,7 +50,8 @@ struct ImportGateModelTests {
     #expect(model.isChoosingFile && model.step == .start)
     let place = ImportGateModel.usualPlace(of:channel:)
     #expect(place(.arc, .developerID)?.lastPathComponent == "Arc")
-    #expect(place(.arc, .appStore) == nil && place(.chrome, .developerID) == nil)
+    #expect(place(.arc, .appStore) == nil && place(.chrome, .appStore) == nil)
+    #expect(place(.chrome, .developerID)?.lastPathComponent == "Chrome")
   }
 
   @Test func goingBackEmptiesTheGate() async throws {
@@ -300,7 +301,8 @@ enum ImportGateExample {
       try manager.deleteProfile(id, movingSpacesTo: nil)
     }
     return ImportGateModel(
-      actions: actions, frontProfileID: own.id, usualPlace: { _ in usualPlace })
+      actions: actions, frontProfileID: own.id, sources: [.arc], isInstalled: { _ in true },
+      usualPlace: { _ in usualPlace })
   }
 
   static let sidebar: ImportedSidebar = {

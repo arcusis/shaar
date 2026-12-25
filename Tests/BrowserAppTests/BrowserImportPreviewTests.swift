@@ -35,6 +35,12 @@ import Testing
     BrowserImportWarningCopy.message(.historyTruncated, language: .english)
       == "History is too long to import in full. Only the most recent visits will be imported.")
   #expect(
+    BrowserImportWarningCopy.message(.accountBookmarksUnavailable, language: .english)
+      == "The bookmarks of the account in the other browser could not be read.")
+  #expect(
+    BrowserImportWarningCopy.message(.accountBookmarksUnavailable, language: .hebrew)
+      == "לא ניתן לקרוא את הסימניות של החשבון בדפדפן האחר.")
+  #expect(
     BrowserImportWarningCopy.message(.historyUnavailable, language: .hebrew)
       == "לא ניתן לקרוא את ההיסטוריה, ולכן ייובאו רק סימניות.")
   #expect(

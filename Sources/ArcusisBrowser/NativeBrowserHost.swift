@@ -1956,6 +1956,15 @@ final class NativeBrowserHost:
       }
       try await settings.deleteProfile(profileID, movingSpacesTo: nil)
     }
+    store.importGateActions?.makeLibrary = { [weak self, library = store.library] in
+      EngineImportGateLibrary(
+        LibraryImport(library: library) { profileID in
+          guard let backend = self?.settingsController?.state.profileBackend else {
+            throw CocoaError(.featureUnsupported)
+          }
+          try await backend.loadProfile(profileID)
+        })
+    }
     engine.onClosed = { [weak self] quitting in self?.closed(id, quitting: quitting) }
     engine.onNativeWindowLost = { [weak self] in self?.recoverLostWindow(id) }
     engine.onQuitPromptPresented = { [weak self, weak window] in

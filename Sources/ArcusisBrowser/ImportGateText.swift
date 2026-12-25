@@ -20,38 +20,52 @@ struct ImportGateText {
   /// `newSpaces` is nil for the first import. `front` is the Space that shows in the gate.
   func title(
     _ step: ImportGateModel.Step, source: BrowserImportSource, newSpaces: Int?, front: String,
-    failure: ImportGateModel.Failure? = nil
+    failure: ImportGateModel.Failure? = nil, areProfiles: Bool = false
   ) -> String {
     switch step {
     case .found where failure == .importing: string("The import did not work.")
     case .found where failure == .undoing: string("Not everything was undone.")
     case .start, .reading: string("Which browser are you coming from?")
-    case .found: newSpaces.map(newTitle) ?? string("You have reached the gate.")
+    case .found:
+      newSpaces.map { newTitle($0, areProfiles: areProfiles) }
+        ?? string("You have reached the gate.")
     case .choosing: front
     case .walking, .arrived: string("Welcome to Shaar.")
     case .missing(.notFound): format("No %@ data on this Mac.", source.title)
     case .missing(.unreadable): string("Shaar cannot read this file.")
+    case .refused: string("Shaar needs your permission.")
     }
   }
 
-  private func newTitle(_ count: Int) -> String {
-    count == 0 ? string("Everything is already in Shaar.") : plural("%d Spaces are new.", count)
+  private func newTitle(_ count: Int, areProfiles: Bool) -> String {
+    guard count > 0 else { return string("Everything is already in Shaar.") }
+    return plural(areProfiles ? "%d profiles are new." : "%d Spaces are new.", count)
   }
 
   // MARK: - Sentences
 
   func found(_ counts: ImportGateCounts, from source: BrowserImportSource) -> String {
-    guard counts.spaces > 0 else {
+    guard !counts.isEmpty else {
       return string(
         "Everything is left out right now. Click Choose Items to add something again.")
     }
-    let rest = list([
+    let rest = things(counts)
+    // One profile alone needs no number: its contents say what comes.
+    let owner = counts.areProfiles ? "%d profile" : "%d Space"
+    let isCounted = !counts.areProfiles || counts.spaces > 1
+    let spaces = plural(owner, counts.spaces)
+    let things = !isCounted ? rest : rest.isEmpty ? spaces : format("%@ with %@", spaces, rest)
+    return format("Shaar will copy %@ from %@.", things, source.title)
+  }
+
+  private func things(_ counts: ImportGateCounts) -> String {
+    list([
+      counts.bookmarks > 0 ? plural("%d bookmark", counts.bookmarks) : nil,
+      counts.hasHistory ? string("your history") : nil,
       counts.tabs > 0 ? plural("%d pinned tab", counts.tabs) : nil,
+      counts.groups > 0 ? plural("%d tab group", counts.groups) : nil,
       counts.favorites > 0 ? plural("%d Favorite", counts.favorites) : nil,
     ])
-    let spaces = plural("%d Space", counts.spaces)
-    let things = rest.isEmpty ? spaces : format("%@ with %@", spaces, rest)
-    return format("Shaar will copy %@ from %@.", things, source.title)
   }
 
   func added(_ names: [String], in source: BrowserImportSource) -> String {
@@ -70,22 +84,67 @@ struct ImportGateText {
 
   /// For VoiceOver, while the walk shows it.
   func imported(_ receipt: SidebarImportReceipt) -> String {
-    format("Imported: %@", plural("%d Space", receipt.spaces.count))
+    format("Imported: %@", receipt.spaces.map(\.name).joined(separator: ", "))
   }
 
-  func arrived(_ receipt: SidebarImportReceipt) -> String {
+  func arrived(
+    _ receipt: SidebarImportReceipt, delivery: ImportGateDelivery?, areProfiles: Bool
+  ) -> String {
     let tabs = receipt.spaces.reduce(0) { $0 + $1.tabs.count }
+    let bookmarks = delivery?.bookmarks ?? 0
+    let groups = receipt.spaces.reduce(0) { $0 + $1.folders.count }
+    let spaces = receipt.spaces.count
     let things = list([
-      receipt.spaces.count > 1 ? plural("%d Space", receipt.spaces.count) : nil,
+      spaces > 1 ? plural(areProfiles ? "%d profile" : "%d Space", spaces) : nil,
+      bookmarks > 0 ? plural("%d bookmark", bookmarks) : nil,
+      (delivery?.historyPages ?? 0) > 0 ? string("your history") : nil,
       tabs > 0 ? plural("%d pinned tab", tabs) : nil,
+      areProfiles && groups > 0 ? plural("%d tab group", groups) : nil,
       receipt.favorites.isEmpty ? nil : plural("%d Favorite", receipt.favorites.count),
     ])
     guard !things.isEmpty else { return string("Your websites will ask you to sign in again.") }
     return format("Now in Shaar: %@. Your websites will ask you to sign in again.", things)
   }
 
-  func missing(_ source: BrowserImportSource) -> String {
+  /// What did not arrive, with what did, or nil when all of it is here.
+  func failed(_ delivery: ImportGateDelivery) -> String? {
+    switch (delivery.failed.contains(.bookmarks), delivery.failed.contains(.history)) {
+    case (true, true):
+      string("Your bookmarks and history could not be added. Your tabs are here.")
+    case (true, false):
+      string(
+        delivery.bookmarks > 0
+          ? "Some bookmarks could not be added. Everything else is here."
+          : "Your bookmarks could not be added. Everything else is here.")
+    case (false, true):
+      string(
+        delivery.historyPages > 0
+          ? "Some of your history could not be added. Everything else is here."
+          : "Your history could not be added. Everything else is here.")
+    case (false, false): nil
+    }
+  }
+
+  func withoutRoom(_ delivery: ImportGateDelivery, from source: BrowserImportSource) -> String? {
+    guard delivery.bookmarksWithoutRoom > 0 else { return nil }
+    return plural(
+      "There was no room for %d bookmarks. They are still in %@.", delivery.bookmarksWithoutRoom,
+      source.title)
+  }
+
+  func refused(_ source: BrowserImportSource) -> String {
     format(
+      "macOS protects the data of %@. In System Settings, open Privacy & Security, then Files & Folders, and allow Shaar.",
+      source.title)
+  }
+
+  func missing(_ source: BrowserImportSource) -> String {
+    guard source == .arc else {
+      return format(
+        "Is %@ on another Mac? Export the bookmarks there to a file, bring it to this Mac and choose it here.",
+        source.title)
+    }
+    return format(
       "Is %@ on another Mac? Bring its file StorableSidebar.json or its Export Data list to this Mac, and choose it here.",
       source.title)
   }
@@ -114,7 +173,44 @@ struct ImportGateText {
   // MARK: - Buttons and rows
 
   func importButton(_ counts: ImportGateCounts) -> String {
-    counts.spaces == 0 ? string("Import") : plural("Import %d Spaces", counts.spaces)
+    if counts.spaces == 0 || counts.areProfiles && counts.spaces == 1 { return string("Import") }
+    return plural(counts.areProfiles ? "Import %d Profiles" : "Import %d Spaces", counts.spaces)
+  }
+
+  /// What a browser brings, for its row in the first step.
+  func brings(_ source: BrowserImportSource, isAbsent: Bool) -> String {
+    if isAbsent { return string("Not on this Mac. Use a file…") }
+    return string(source == .arc ? "Spaces, folders and tabs" : "Bookmarks, history and tabs")
+  }
+
+  func locksTabs(_ source: BrowserImportSource) -> String {
+    format(
+      "%@ locks its tabs, so Shaar cannot copy them. Bookmarks and history are copied.",
+      source.title)
+  }
+
+  func profileFolderWorks(_ source: BrowserImportSource) -> String {
+    format(
+      "The folder of a profile in %@ works too. It also has history and tabs.", source.title)
+  }
+
+  func bookmarks(_ count: Int) -> String { plural("%d bookmark", count) }
+  func historyPages(_ count: Int) -> String { plural("%d pages of history", count) }
+
+  func number(_ value: Int) -> String {
+    value.formatted(.number.locale(PanelsL10n.formattingLocale(for: language)))
+  }
+
+  /// Before Undo: what goes, and what stays.
+  func undoQuestion(keepsHistory: Bool, wasUsed: Bool) -> String {
+    [
+      wasUsed
+        ? string(
+          "You used what was imported since. Undo removes the imported Spaces and Favorites with everything in them now."
+        ) : nil,
+      keepsHistory
+        ? string("Bookmarks and tabs are removed. The imported history stays.") : nil,
+    ].compactMap(\.self).joined(separator: " ")
   }
 
   func openTabs(_ count: Int) -> String { plural("Also import %d open tabs", count) }
@@ -151,8 +247,10 @@ struct ImportGateText {
     return format("%@ and %@", first, needsLine ? "־" + last : last)
   }
 
-  private func plural(_ key: String, _ count: Int) -> String {
-    BrowserLocalization.plural(key, count: count, table: "Panels", language: language)
+  private func plural(_ key: String, _ count: Int, _ values: String...) -> String {
+    BrowserLocalization.plural(
+      key, count: count, table: "Panels", language: language,
+      arguments: values.map { .string($0) })
   }
 
   private func format(_ key: String, _ values: String...) -> String {

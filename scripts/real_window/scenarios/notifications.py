@@ -181,6 +181,7 @@ def control(case: PromptCase) -> None:
     if not case.browser.quit():
         raise BrowserError("The app did not quit")
     start_notification_center(case)
+    close_alerts(case)  # macOS can hold back a banner while older messages lie there.
     app = Path("/Applications/Control.app")
     build = Path(tempfile.mkdtemp())
     try:

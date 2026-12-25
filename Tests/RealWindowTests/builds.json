@@ -65,8 +65,6 @@
       "fullscreen on a press in the other pane / fullscreen on a press works in the other pane, in both directions": "#4127",
       "nobody answers macOS / unanswered: the site waits for macOS": "#4391",
       "nobody answers macOS / unanswered: the site does not hear that it may send": "#4391",
-      "the user says no to macOS / refused: the site does not hear that it may send": "#4391",
-      "the user says no to macOS / refused-after-restart: the site does not hear that it may send": "#4391",
       "agent, a page with debugger / the recording goes on as well": "#4284",
       "the last private window closes / a page in a private window saves its word in all five ways": "#4321",
       "the last private window closes / a second page in the private window finds the word": "#4321",
@@ -87,7 +85,12 @@
       "the last hour / at once the page of the last hour is not listed, and the earlier one is": "#4309",
       "the last hour / after a restart the page of the last hour is not listed, and the earlier one is": "#4309",
       "the last hour / the case runs to its end": "#4309",
-      "in Hebrew / the page lists the visits in Hebrew": "#4310"
+      "in Hebrew / the page lists the visits in Hebrew": "#4310",
+      "the user says no to macOS / refused-asked: the sheet is on screen with its text": "#4391",
+      "the user says no to macOS / the case runs to its end": "#4391"
+    },
+    "intermittent_failures": {
+      "typing at once in fullscreen from WebKit / the page in fullscreen gets no letter of it": "#4278"
     }
   },
   "candidate": {

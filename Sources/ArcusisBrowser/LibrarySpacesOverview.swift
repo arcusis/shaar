@@ -573,19 +573,6 @@ enum LibrarySpacesOverviewModel {
       || contains(tab.url.absoluteString, query)
   }
 
-  private static func folderPath(
-    to id: UUID?, in foldersByID: [UUID: BrowserFolder]
-  ) -> [BrowserFolder] {
-    var path: [BrowserFolder] = []
-    var next = id
-    var visited: Set<UUID> = []
-    while let current = next, let folder = foldersByID[current], visited.insert(current).inserted {
-      path.append(folder)
-      next = folder.parentID
-    }
-    return path
-  }
-
   private static func contains(_ value: String, _ query: String) -> Bool {
     value.localizedStandardContains(query)
   }

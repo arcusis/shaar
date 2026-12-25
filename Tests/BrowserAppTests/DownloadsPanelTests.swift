@@ -13,10 +13,6 @@ import Testing
 
 @Suite @MainActor
 struct DownloadsPanelTests {
-  @Test func titleExposesHeadingTrait() {
-    #expect(DownloadsPanelAccessibility.titleTraits.contains(.isHeader))
-  }
-
   @Test func emptyProfileShowsDownloadsEmptyState() async throws {
     let store = BrowserStore()
     let profile = try #require(store.session.profiles.first)

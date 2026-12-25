@@ -229,10 +229,6 @@ enum ShaarDevToolsShortcut {
     keyCode == 111 && modifiers.intersection([.command, .option, .control, .shift]).isEmpty
   }
 
-  static func isDirectChromiumShortcut(_ event: NSEvent) -> Bool {
-    isDirectChromiumShortcut(keyCode: event.keyCode, modifiers: event.modifierFlags)
-  }
-
   /// Option-Shift-Command-I. ANSI I.
   static func isDirectChromiumShortcut(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
     let flags = modifiers.intersection([.command, .option, .control, .shift])

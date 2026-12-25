@@ -465,10 +465,6 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
     if model.isOpen { model.close() } else { model.open() }
   }
 
-  func togglePublicDeveloperTools() {
-    toggleChromiumDeveloperTools()
-  }
-
   @discardableResult
   func openChromiumDeveloperTools(for tabID: UUID) -> Bool {
     guard !isClosed, liveTabs.contains(tabID) else { return false }

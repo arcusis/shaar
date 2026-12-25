@@ -22,8 +22,6 @@ enum InspectorToolsL10n {
       key, count: count, table: "InspectorTools", language: BrowserLanguage.currentLaunchLanguage)
   }
 
-  static func text(_ key: String) -> Text { Text(string(key)) }
-
   /// Translate known Inspector Tools errors while preserving unknown page-provided details.
   static func backendError(
     _ message: String, language: BrowserLanguage = BrowserLanguage.currentLaunchLanguage

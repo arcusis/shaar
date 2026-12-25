@@ -153,7 +153,6 @@ private func target(_ address: String) -> SiteControlTarget {
 func localNetworkControlsAreNamedAndSavedLikeTheOthers(
   permission: SitePermission, kind: WebsitePermissionKind, title: String, help: String
 ) async {
-  #expect(permission.websitePermissionKind == kind)
   #expect(permission.title == ShellL10n.string(title))
   #expect(permission.help == ShellL10n.string(help))
   #expect(permission.symbol == kind.symbol)

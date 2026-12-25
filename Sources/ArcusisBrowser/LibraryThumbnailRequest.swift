@@ -46,8 +46,6 @@ final class LibraryThumbnailRequest: @unchecked Sendable {
       completion.resume(returning: nil)
     }
   }
-
-  func cancel() { cancelRequest(request) }
 }
 
 struct LibraryThumbnailResult: @unchecked Sendable {

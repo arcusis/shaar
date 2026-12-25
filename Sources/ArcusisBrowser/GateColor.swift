@@ -75,8 +75,4 @@ struct GateNumbers {
     seed = seed * 16_807 % 2_147_483_647
     return Double(seed) / 2_147_483_647
   }
-
-  mutating func pick(_ colors: [GateColor]) -> GateColor {
-    colors[Int(next() * Double(colors.count))]
-  }
 }

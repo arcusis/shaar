@@ -13,8 +13,6 @@ enum LibraryMediaKind: String, CaseIterable, Identifiable {
 
   var id: String { rawValue }
 
-  var title: String { PanelsL10n.string(rawValue) }
-
   var symbol: String {
     switch self {
     case .image: "photo"

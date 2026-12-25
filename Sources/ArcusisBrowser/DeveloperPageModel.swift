@@ -340,11 +340,6 @@ private struct DeveloperCallValue: @unchecked Sendable {
 }
 
 extension BrowserEngine {
-  var selectedDeveloperModel: DeveloperPageModel? {
-    guard let target = siteControlTarget, target.origin != nil else { return nil }
-    return developerModel(for: target)
-  }
-
   func developerModel(for target: SiteControlTarget) -> DeveloperPageModel {
     if let model = developerModels[target.tabID] {
       model.update(target: target)

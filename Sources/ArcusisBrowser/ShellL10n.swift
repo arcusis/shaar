@@ -32,8 +32,4 @@ extension View {
       .multilineTextAlignment(strategy: .layoutBased)
       .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)
   }
-
-  func devToolsDataDirection() -> some View {
-    environment(\.layoutDirection, .leftToRight)
-  }
 }

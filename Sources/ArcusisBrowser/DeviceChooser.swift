@@ -26,13 +26,6 @@ enum DeviceChooserTransport: String, Equatable, Sendable {
     case .hid: PanelsL10n.string("This site wants to use an HID device.")
     }
   }
-
-  var usesBluetooth: Bool {
-    switch self {
-    case .serial, .bluetooth: true
-    case .usb, .hid: false
-    }
-  }
 }
 
 struct DeviceChooserOption: Identifiable, Equatable, Sendable {

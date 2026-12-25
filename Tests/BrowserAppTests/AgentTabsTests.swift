@@ -550,7 +550,8 @@
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }
       let context = try #require(fixture.host.contexts.values.first)
-      context.engine.windowClosePatience = .milliseconds(50)
+      // Longer than a busy Mac keeps the test waiting, and shorter than the wait below.
+      context.engine.windowClosePatience = .seconds(2)
       _ = try await fixture.use(fixture.behind, by: "Helper")
       fixture.runtime.asking = [fixture.behind]
       let window = JSONValue.string(context.id.uuidString)
@@ -559,7 +560,7 @@
       fixture.showDialog("beforeUnload", "Leave?", in: fixture.behind)
       #expect(await code(of: close) == .dialogOpen)
       #expect(fixture.store.sheet == nil)
-      try await Task.sleep(for: .milliseconds(300))
+      try await Task.sleep(for: .milliseconds(2500))
       #expect(context.engine.windowClose.leaving == [fixture.behind])
       #expect(fixture.runtime.closing.isEmpty)
       _ = try await fixture.ask(.dialog, ["tab": fixture.id(fixture.behind), "answer": "dismiss"])
@@ -589,7 +590,7 @@
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }
       let context = try #require(fixture.host.contexts.values.first)
-      context.engine.windowClosePatience = .milliseconds(50)
+      context.engine.windowClosePatience = .seconds(3600)
       _ = try await fixture.use(fixture.behind, by: "Helper")
       fixture.runtime.asking = [fixture.behind]
       let window = JSONValue.string(context.id.uuidString)

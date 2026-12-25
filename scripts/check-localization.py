@@ -11,6 +11,7 @@ import importlib.util
 import io
 import json
 import sys
+import unicodedata
 from pathlib import Path
 
 
@@ -25,6 +26,23 @@ def load_validator():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def reads_from_the_left(text, placeholder):
+    """Whether a Hebrew text gets the direction of its first Latin word. A view takes the direction from
+    the first letter. Inserted texts are isolated, so they do not count."""
+    directions = [unicodedata.bidirectional(character) for character in placeholder.sub("", text)]
+    first = next((direction for direction in directions if direction in ("L", "R", "AL")), None)
+    return first == "L" and "R" in directions
+
+
+def require_hebrew_direction(catalog, validator):
+    for key, entry in json.loads(catalog.read_text(encoding="utf-8"))["strings"].items():
+        hebrew = validator.localized_forms(entry["localizations"]["he"], catalog, key, "he")
+        for text in hebrew.values():
+            if reads_from_the_left(text, validator.PLACEHOLDER):
+                raise ValueError(f"{catalog.name}: Hebrew text for {key!r} starts with a Latin word; "
+                                 "write \\u200F in front of it")
 
 
 def forms(value, source):
@@ -148,6 +166,7 @@ def main():
             raise ValueError("no String Catalogs found")
         for catalog in catalogs:
             validator.validate_catalog(catalog)
+            require_hebrew_direction(catalog, validator)
         validator.validate_source_references(ROOT, catalogs, include_app=True)
         if options.write_inventory is not None:
             if options.write_inventory.is_symlink():

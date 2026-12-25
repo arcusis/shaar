@@ -160,8 +160,8 @@
     "Restart Shaar to apply": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Restart Shaar to apply"}},"he":{"stringUnit":{"state":"translated","value":"יש להפעיל מחדש את Shaar כדי להחיל את השינוי"}}}},
     "Your tabs could not be saved. Shaar has not restarted.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your tabs could not be saved. Shaar has not restarted."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לשמור את הלשוניות שלכם. Shaar לא הופעל מחדש."}}}},
     "Your windows and tabs will be restored.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your windows and tabs will be restored."}},"he":{"stringUnit":{"state":"translated","value":"החלונות והלשוניות שלכם ישוחזרו."}}}},
-    "Microsoft — personal": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "Microsoft — אישי"}}}},
-    "Microsoft — work or school": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "Microsoft — עבודה או לימודים"}}}},
+    "Microsoft — personal": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "\u200FMicrosoft — אישי"}}}},
+    "Microsoft — work or school": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "\u200FMicrosoft — עבודה או לימודים"}}}},
 
     "Icon": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "סמל"}}}},
     "Color": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "צבע"}}}},
@@ -549,7 +549,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "© 2026 Arcusis. כל הזכויות שמורות."
+            "value": "\u200F© 2026 Arcusis. כל הזכויות שמורות."
           }
         }
       }

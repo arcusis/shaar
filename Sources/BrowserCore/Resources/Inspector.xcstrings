@@ -2426,7 +2426,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "WCAG 2.2 · %@ · רקע אחיד"
+            "value": "\u200FWCAG 2.2 · %@ · רקע אחיד"
           }
         }
       }
@@ -2650,7 +2650,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flex ו-Grid"
+            "value": "\u200FFlex ו-Grid"
           }
         }
       }
@@ -3434,7 +3434,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chromium לא החזיר נתונים על הגופנים שהוצגו."
+            "value": "\u200FChromium לא החזיר נתונים על הגופנים שהוצגו."
           }
         }
       }
@@ -3562,7 +3562,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chromium לא הצליח לצלם את האלמנט הזה."
+            "value": "\u200FChromium לא הצליח לצלם את האלמנט הזה."
           }
         }
       }
@@ -3802,7 +3802,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chromium אינו תומך בערך CSS הזה."
+            "value": "\u200FChromium אינו תומך בערך CSS הזה."
           }
         }
       }

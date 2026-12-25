@@ -1792,7 +1792,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shaar לא יכול להשתמש ב-Bluetooth עד ש-macOS יאפשר זאת ליישום זה."
+            "value": "\u200FShaar לא יכול להשתמש ב-Bluetooth עד ש-macOS יאפשר זאת ליישום זה."
           }
         }
       }

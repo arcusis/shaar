@@ -52,7 +52,7 @@ final class ImportGateFrames {
       "\(Int($0.length / .milliseconds(1))) ms at \(Int($0.place * 100)) %"
     }.joined(separator: ", ")
     Logger(subsystem: "com.arcusis.browser", category: "import").info(
-      "Walk through the gate: \(result.frames) pictures, \(rate) a second, longest gaps \(gaps)"
+      "Walk through the gate: \(result.frames) pictures, \(rate) a second, longest gaps \(gaps, privacy: .public)"
     )
   }
 }

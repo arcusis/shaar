@@ -11,7 +11,7 @@ struct InspectorToolsL10nTests {
   @Test func cookieRejectionUsesHebrewCatalogText() {
     #expect(
       InspectorToolsL10n.backendError("Chromium rejected this cookie.", language: .hebrew)
-        == "Chromium דחה את קובץ ה‑Cookie.")
+        == "\u{200F}Chromium דחה את קובץ ה‑Cookie.")
   }
 
   @Test func backendErrorTranslatesOnlyKnownStorageMessages() {

@@ -1,0 +1,101 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import BrowserCore
+import ChromiumBridge
+
+extension NativeBrowserHost {
+  enum LaunchResult {
+    case exited(Int32)
+    case restart
+  }
+
+  static func makeRuntime(frameworkURL: URL) throws -> ARCChromiumRuntime {
+    try ARCShaarRuntime(frameworkURL: frameworkURL)
+  }
+
+  /// Before the first profile opens, so that each one hears the time when it does.
+  private static func keepHistoryAsChosen(
+    runtime: ARCChromiumRuntime, preferences: BrowserPreferencesStore,
+    workspace: BrowserWorkspaceStore
+  ) {
+    Task {
+      await HistoryKeepTime.apply(
+        from: preferences, runtime: runtime, workspace: workspace,
+        everyDay: NotificationCenter.default.notifications(named: .NSCalendarDayChanged)
+          .map { _ in })
+    }
+  }
+
+  static func run(frameworkURL: URL) -> LaunchResult {
+    BrowserLanguage.applyToCurrentProcess()
+    let launchLanguage = BrowserLanguage.currentLaunchLanguage
+    ARCConfigureLocalization(BrowserLocalization.resourceBundleURL, launchLanguage.localeIdentifier)
+    do {
+      let directory = URL.applicationSupportDirectory.appending(
+        path: ProductIdentity.dataFolderName, directoryHint: .isDirectory)
+      let firstRunMarker = try FirstRunState.pendingMarker(in: directory)
+      let lock = try WorkspaceProcessLock(directory: directory)
+      let workspace = try BrowserWorkspaceStore(
+        file: WorkspaceFile(
+          url: directory.appending(path: "workspace.json"),
+          legacySessionURL: directory.appending(path: "session.json")),
+        faviconCache: FaviconCache(
+          directory: directory.appending(path: "favicons", directoryHint: .isDirectory)),
+        closedTabArchive: ClosedTabArchive(url: directory.appending(path: "closed-tabs.sqlite")))
+      let preferences = BrowserPreferencesStore(
+        fileURL: directory.appending(path: "preferences.json"))
+      InspectorScreenshotCache().purgeLegacyScreenshotsOnce()
+      let runtime = try makeRuntime(frameworkURL: frameworkURL)
+      runtime.languageIdentifier = launchLanguage.localeIdentifier
+      BrowserSettingsAppearance.apply(
+        UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
+      let sharedExtensions = SharedExtensionSettingsModel.make(
+        runtime: runtime, dataDirectory: directory, workspace: workspace,
+        preferences: preferences)
+      let host = NativeBrowserHost(
+        events: BrowserRuntimeEvents(runtime: runtime), workspace: workspace,
+        preferences: preferences, sharedExtensions: sharedExtensions,
+        firstRunMarker: firstRunMarker)
+      NSAppleEventManager.shared().setEventHandler(
+        host, andSelector: #selector(handleURL(_:reply:)),
+        forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+      host.handle(
+        AEEventID(kAEOpenDocuments), with: #selector(handleOpenDocuments(_:reply:)))
+      runtime.onReady = { [weak host] in
+        BrowserSettingsAppearance.apply(
+          UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
+        if !BackgroundStart.isThisOne { LaunchExperience.shared.present() }
+        #if !SHAAR_APPSTORE
+          host?.installMainBundleUpdater()
+        #endif
+        do {
+          host?.installApplicationDelegate()
+          keepHistoryAsChosen(runtime: runtime, preferences: preferences, workspace: workspace)
+          try host?.restore()
+          host?.installReopenHandler()
+        } catch {
+          host?.startupFailed = true
+          host?.report(error)
+          host?.events.quit()
+        }
+      }
+      return withExtendedLifetime((host, lock)) {
+        let code = runtime.run(
+          withDataDirectory: directory.appending(path: "Chromium"), testing: false)
+        host.detach()
+        // Saves run on a background queue; the process must not exit before the last one lands.
+        try? workspace.flushSaves()
+        // Only a run that ends here is clean. A cancelled quit keeps the marker, so a later crash
+        // in the same session is still detected.
+        workspace.markCleanShutdown()
+        return host.restartRequested ? .restart : .exited(host.startupFailed ? 1 : code)
+      }
+    } catch {
+      FileHandle.standardError.write(Data("\(StartupFailureMessage.text(for: error))\n".utf8))
+      return .exited(1)
+    }
+  }
+}

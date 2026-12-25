@@ -8,12 +8,12 @@ import SwiftUI
 /// The paper grain of the brand pictures, for the parts that are drawn. One dot is one pixel.
 struct GateGrain {
   static let side = 220
-  static let tile = makeTile()
 
+  let tile: CGImage?
   let pixelsPerPoint: Double
 
   func draw(on path: Path, strength: Double, in context: GraphicsContext) {
-    guard let tile = Self.tile else { return }
+    guard let tile else { return }
     var paper = context
     paper.blendMode = .overlay
     paper.opacity = strength
@@ -21,7 +21,7 @@ struct GateGrain {
     paper.fill(path, with: .tiledImage(image), style: FillStyle(eoFill: true))
   }
 
-  private static func makeTile() -> CGImage? {
+  static func makeTile() -> CGImage? {
     var seed = 11
     var bytes: [UInt8] = []
     bytes.reserveCapacity(side * side * 4)

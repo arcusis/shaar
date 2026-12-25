@@ -61,12 +61,36 @@ test("privacy policy says what an AI program can do and how to stop it", () => {
     "off until you turn on “Let AI agents use Shaar”",
     "every program that runs under your macOS user account",
     "a password that is in a password field",
+    "change and delete folders, favorites and Spaces",
+    "can also open Shaar when it is closed",
     "does not ask you before any of these steps",
+    "whether the pointer of agents is shown",
     "Private windows are not available",
     "may send it to its publisher",
     "“Stop AI in this tab”",
   ]) {
     assert.ok(section.includes(claim), claim);
+  }
+});
+
+test("privacy policy says how long history is kept", () => {
+  assert.ok(
+    byPath("/privacy/")?.body.includes(
+      "Shaar keeps your browsing history and closed tabs for one year, unless you choose three months or no limit",
+    ),
+  );
+});
+
+test("privacy policy says what websites can save in a private window", () => {
+  const { document } = parseHTML(`<main>${byPath("/privacy/")?.body}</main>`);
+  const text = document.querySelector("#private-windows")?.nextElementSibling?.textContent ?? "";
+  for (const claim of [
+    "erased when the last private window of that profile closes",
+    "Websites can save cookies and site data in this temporary profile until then",
+    "only the websites that you allow",
+    "blocks third-party cookies in private windows",
+  ]) {
+    assert.ok(text.includes(claim), claim);
   }
 });
 

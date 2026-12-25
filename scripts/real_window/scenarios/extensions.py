@@ -19,6 +19,7 @@ from scenarios.private_windows import close_window, open_private_window, open_pr
 from scenarios.profiles import SECOND_PROFILE, SECOND_SPACE, create_profile, create_space, switch_space
 from scenarios.session import (Steps, close_settings, find, nodes, open_settings, press, press_in_settings,
                                reveal, text_of)
+from tabs import tab_count
 
 
 NAME = "Dark Reader"
@@ -80,13 +81,16 @@ def refuse_advert(browser: Browser, timeout: float) -> bool:
     return refusal is not None
 
 
-def press_add(steps: Steps, add: dict) -> dict | None:
-    """Clicks the store's button. A second click only follows when the advert took the first one."""
+def press_add(steps: Steps) -> dict | None:
+    """Clicks the store's button. A second click only follows when the advert took the first one.
+
+    The button can move while the page loads, so it is looked up right before each click.
+    """
     browser = steps.browser
-    browser.desktop.click(*center(add["frame"]))
+    browser.click_control("Add to Chrome")
     consent = find(browser, CONSENT, "AXButton", timeout=30)
     if not consent and refuse_advert(browser, 0):
-        browser.desktop.click(*center(add["frame"]))
+        browser.click_control("Add to Chrome")
         consent = find(browser, CONSENT, "AXButton", timeout=30)
     return consent
 
@@ -96,9 +100,13 @@ def open_store(steps: Steps, shortcut: str = "t", address: str = STORE) -> dict 
     browser = steps.browser
     browser.enter_address(address, shortcut)
     add = find(browser, "Add to Chrome", "AXButton", timeout=40)
+    tabs = tab_count(browser)
     for _ in range(4):  # The advert can come late, and a click can miss it while it moves.
         if not refuse_advert(browser, 8):
             break
+    if tab_count(browser) > tabs:  # Or hit its link, which opens another tab in front of the store.
+        browser.close_tab()
+        refuse_advert(browser, 3)
     steps.shoot("store")
     return add
 
@@ -109,7 +117,7 @@ def install(steps: Steps) -> bool:
     if not add:
         steps.not_tested("install", "the store showed no Add button")
         return False
-    consent = press_add(steps, add)
+    consent = press_add(steps)
     steps.shoot("consent")
     if not steps.check("a click on the store's button shows the consent sheet", consent, text_of(add)):
         return False

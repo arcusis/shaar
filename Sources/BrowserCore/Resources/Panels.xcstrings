@@ -203,6 +203,22 @@
         }
       }
     },
+    "No bookmarks or history were found there. Choose the folder of a profile or a file with bookmarks.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No bookmarks or history were found there. Choose the folder of a profile or a file with bookmarks."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא נמצאו שם סימניות או היסטוריה. אפשר לבחור תיקייה של פרופיל או קובץ עם סימניות."
+          }
+        }
+      }
+    },
     "%@ image": {
       "localizations": {
         "he": {
@@ -4199,6 +4215,956 @@
         }
       }
     },
+    "%@ and %@": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ו%@"
+          }
+        }
+      }
+    },
+    "%@ with %@": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ עם %@"
+          }
+        }
+      }
+    },
+    "Which browser are you coming from?": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מאיזה דפדפן אתם מגיעים?"
+          }
+        }
+      }
+    },
+    "Choose one, and Shaar shows you what it can copy. Nothing changes in your old browser.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בחרו דפדפן, ושער יראה לכם מה אפשר להעתיק ממנו. בדפדפן הישן לא ישתנה דבר."
+          }
+        }
+      }
+    },
+    "Spaces, folders and tabs": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מרחבים, תיקיות ולשוניות"
+          }
+        }
+      }
+    },
+    "Not on this Mac. Use a file…": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא במק הזה. ייבוא מקובץ…"
+          }
+        }
+      }
+    },
+    "You have reached the gate.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הגעתם לשער."
+          }
+        }
+      }
+    },
+    "Shaar will copy %@ from %@.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שער יעתיק %@ מ־%@."
+          }
+        }
+      }
+    },
+    "Everything is left out right now. Click Choose Items to add something again.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כרגע לא נבחר שום דבר. לחצו על ״בחירת פריטים״ כדי להוסיף."
+          }
+        }
+      }
+    },
+    "Nothing changes in %@, and nothing you have in Shaar is replaced.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ב־%@ לא ישתנה דבר, ומה שכבר יש לכם בשער יישאר."
+          }
+        }
+      }
+    },
+    "Passwords are not copied. You will sign in to your websites again.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סיסמאות לא מועתקות. תצטרכו להתחבר מחדש לאתרים שלכם."
+          }
+        }
+      }
+    },
+    "Choose Items": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בחירת פריטים"
+          }
+        }
+      }
+    },
+    "Import": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ייבוא"
+          }
+        }
+      }
+    },
+    "Click a tab or folder in the sidebar to leave it out. Click it again to put it back.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לחצו על לשונית או על תיקייה בסרגל הצד כדי לוותר עליה. לחיצה נוספת תחזיר אותה."
+          }
+        }
+      }
+    },
+    "Import this Space": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לייבא את המרחב הזה"
+          }
+        }
+      }
+    },
+    "Profile in Shaar": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פרופיל בשער"
+          }
+        }
+      }
+    },
+    "New profile: %@": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פרופיל חדש: %@"
+          }
+        }
+      }
+    },
+    "Cannot be copied: %@.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אי אפשר להעתיק: %@."
+          }
+        }
+      }
+    },
+    "Welcome to Shaar.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ברוכים הבאים לשער."
+          }
+        }
+      }
+    },
+    "Now in Shaar: %@. Your websites will ask you to sign in again.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עכשיו בשער: %@. האתרים שלכם יבקשו מכם להתחבר מחדש."
+          }
+        }
+      }
+    },
+    "Your websites will ask you to sign in again.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "האתרים שלכם יבקשו מכם להתחבר מחדש."
+          }
+        }
+      }
+    },
+    "Start Browsing": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מתחילים לגלוש"
+          }
+        }
+      }
+    },
+    "Undo Import": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ביטול הייבוא"
+          }
+        }
+      }
+    },
+    "A tab loads its page when you click it.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הדף של כל לשונית נטען כשלוחצים עליה."
+          }
+        }
+      }
+    },
+    "No %@ data on this Mac.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אין במק הזה נתונים של %@."
+          }
+        }
+      }
+    },
+    "Shaar cannot read this file.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שער לא מצליח לקרוא את הקובץ הזה."
+          }
+        }
+      }
+    },
+    "Is %@ on another Mac? Bring its file StorableSidebar.json or its Export Data list to this Mac, and choose it here.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ נמצא במק אחר? הביאו משם קובץ: StorableSidebar.json או את הרשימה מ־Export Data. אחר כך בחרו אותו כאן."
+          }
+        }
+      }
+    },
+    "Choose a File…": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בחירת קובץ…"
+          }
+        }
+      }
+    },
+    "Drop the file here": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "גררו לכאן את הקובץ"
+          }
+        }
+      }
+    },
+    "You can also drop the file into the gate.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אפשר גם לגרור את הקובץ אל תוך השער."
+          }
+        }
+      }
+    },
+    "Everything is already in Shaar.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הכול כבר נמצא בשער."
+          }
+        }
+      }
+    },
+    "Nothing was added in %@ after your last import.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא נוסף דבר ב־%@ אחרי הייבוא הקודם."
+          }
+        }
+      }
+    },
+    "%@ was added in %@ after your last import. Everything else is already in Shaar.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "״%@״ נוסף ב־%@ אחרי הייבוא הקודם. כל השאר כבר נמצא בשער."
+          }
+        }
+      }
+    },
+    "They were added in %@ after your last import. Everything else is already in Shaar.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הם נוספו ב־%@ אחרי הייבוא הקודם. כל השאר כבר נמצא בשער."
+          }
+        }
+      }
+    },
+    "To import another Space once more, click its round sign on the gate.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "רוצים לייבא שוב מרחב אחר? לחצו על העיגול שלו בשער."
+          }
+        }
+      }
+    },
+    "In Shaar": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כבר בשער"
+          }
+        }
+      }
+    },
+    "Left out": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ייובא"
+          }
+        }
+      }
+    },
+    "Back": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "חזרה"
+          }
+        }
+      }
+    },
+    "Favorites": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מועדפים"
+          }
+        }
+      }
+    },
+    "Reading the sidebar of %@…": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קוראים את סרגל הצד של %@…"
+          }
+        }
+      }
+    },
+    "Close %@": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סגירת %@"
+          }
+        }
+      }
+    },
+    "Undo the import?": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לבטל את הייבוא?"
+          }
+        }
+      }
+    },
+    "You used what was imported since. Undo removes the imported Spaces and Favorites with everything in them now.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "השתמשתם מאז במה שיובא. הביטול מסיר את המרחבים והמועדפים שיובאו עם כל מה שיש בהם עכשיו."
+          }
+        }
+      }
+    },
+    "%d Space": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 Space"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d Spaces"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "מרחב אחד"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "שני מרחבים"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d מרחבים"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%d pinned tab": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 pinned tab"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d pinned tabs"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "לשונית נעוצה אחת"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "שתי לשוניות נעוצות"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d לשוניות נעוצות"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%d Favorite": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 Favorite"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d Favorites"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "מועדף אחד"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "שני מועדפים"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d מועדפים"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%d Spaces are new.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "One Space is new."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d Spaces are new."
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "יש מרחב חדש אחד."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "יש שני מרחבים חדשים."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "יש %d מרחבים חדשים."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Import %d Spaces": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Import 1 Space"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Import %d Spaces"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ייבוא מרחב אחד"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ייבוא שני מרחבים"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ייבוא %d מרחבים"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Also import %d open tabs": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Also import 1 open tab"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Also import %d open tabs"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "גם לשונית פתוחה אחת"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "גם שתי לשוניות פתוחות"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "גם %d לשוניות פתוחות"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%d addresses that are not websites": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 address that is not a website"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d addresses that are not websites"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "כתובת אחת שאינה של אתר"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "שתי כתובות שאינן של אתרים"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d כתובות שאינן של אתרים"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%d unknown items": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 unknown item"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d unknown items"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "פריט לא מוכר אחד"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "שני פריטים לא מוכרים"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d פריטים לא מוכרים"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%d items over the limit": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 item over the limit"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d items over the limit"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "פריט אחד מעבר למגבלה"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "שני פריטים מעבר למגבלה"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d פריטים מעבר למגבלה"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%d Favorites had no room. They are in the folder Favorites.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 Favorite had no room. It is in the folder Favorites."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d Favorites had no room. They are in the folder Favorites."
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "למועדף אחד לא היה מקום. הוא נמצא בתיקייה ״מועדפים״."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "לשני מועדפים לא היה מקום. הם נמצאים בתיקייה ״מועדפים״."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ל־%d מועדפים לא היה מקום. הם נמצאים בתיקייה ״מועדפים״."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Imported: %@": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הייבוא הושלם: %@"
+          }
+        }
+      }
+    },
+    "Bookmarks and history from Arc…": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סימניות והיסטוריה מ־Arc…"
+          }
+        }
+      }
+    },
+    "The import did not work.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הייבוא לא הצליח."
+          }
+        }
+      }
+    },
+    "Nothing was changed in Shaar. Try again, or go back and choose once more.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דבר לא השתנה בשער. נסו שוב, או חזרו ובחרו פעם נוספת."
+          }
+        }
+      }
+    },
+    "Not everything was undone.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא הכול בוטל."
+          }
+        }
+      }
+    },
+    "Some of the import is still in your sidebar. You can delete it there.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "חלק מהייבוא עדיין נמצא בסרגל הצד. אפשר למחוק אותו שם."
+          }
+        }
+      }
+    },
     "%@ deleted from History": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"%@ deleted from History"}},"he":{"stringUnit":{"state":"translated","value":"%@ נמחק מההיסטוריה"}}}},
     "%d pages": {"localizations":{"en":{"variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"1 page"}},"other":{"stringUnit":{"state":"translated","value":"%d pages"}}}}},"he":{"variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"דף אחד"}},"two":{"stringUnit":{"state":"translated","value":"2 דפים"}},"other":{"stringUnit":{"state":"translated","value":"%d דפים"}}}}}}},
     "All Spaces": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"All Spaces"}},"he":{"stringUnit":{"state":"translated","value":"כל המרחבים"}}}},
@@ -4248,7 +5214,533 @@
     "Winter": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Winter"}},"he":{"stringUnit":{"state":"translated","value":"חורף"}}}},
     "Your days start here": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your days start here"}},"he":{"stringUnit":{"state":"translated","value":"הימים שלך מתחילים כאן"}}}},
     "on %d days": {"localizations":{"en":{"variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"on 1 day"}},"other":{"stringUnit":{"state":"translated","value":"on %d days"}}}}},"he":{"variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"ביום אחד"}},"two":{"stringUnit":{"state":"translated","value":"ביומיים"}},"other":{"stringUnit":{"state":"translated","value":"ב־%d ימים"}}}}}}},
-    "since %@": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"since %@"}},"he":{"stringUnit":{"state":"translated","value":"מאז %@"}}}}
+    "since %@": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"since %@"}},"he":{"stringUnit":{"state":"translated","value":"מאז %@"}}}},
+    "your history": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ההיסטוריה שלכם"
+          }
+        }
+      }
+    },
+    "Bookmarks, history and tabs": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סימניות, היסטוריה ולשוניות"
+          }
+        }
+      }
+    },
+    "Import this profile": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לייבא את הפרופיל הזה"
+          }
+        }
+      }
+    },
+    "Switch off what you do not want in Shaar.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כבו את מה שאתם לא רוצים בשער."
+          }
+        }
+      }
+    },
+    "%@ locks its tabs, so Shaar cannot copy them. Bookmarks and history are copied.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ נועל את הלשוניות, ולכן אי אפשר להעתיק אותן. סימניות והיסטוריה אפשר."
+          }
+        }
+      }
+    },
+    "Is %@ on another Mac? Export the bookmarks there to a file, bring it to this Mac and choose it here.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ נמצא במק אחר? ייצאו שם את הסימניות לקובץ, העבירו אותו למק הזה ובחרו אותו כאן."
+          }
+        }
+      }
+    },
+    "The folder of a profile in %@ works too. It also has history and tabs.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "גם תיקייה של פרופיל ב־%@ מתאימה. יש בה גם היסטוריה ולשוניות."
+          }
+        }
+      }
+    },
+    "To import another profile once more, click its round sign on the gate.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "רוצים לייבא שוב פרופיל אחר? לחצו על העיגול שלו בשער."
+          }
+        }
+      }
+    },
+    "Shaar needs your permission.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שער צריך את האישור שלכם."
+          }
+        }
+      }
+    },
+    "macOS protects the data of %@. In System Settings, open Privacy & Security, then Files & Folders, and allow Shaar.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‏macOS מגן על הנתונים של %@. בהגדרות המערכת, פתחו את ״פרטיות ואבטחה״ ואז את ״קבצים ותיקיות״, ואפשרו גישה לשער."
+          }
+        }
+      }
+    },
+    "Choose the folder…": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בחירת התיקייה…"
+          }
+        }
+      }
+    },
+    "Everything": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הכול"
+          }
+        }
+      }
+    },
+    "Bookmarks file…": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קובץ סימניות…"
+          }
+        }
+      }
+    },
+    "Bookmarks only": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סימניות בלבד"
+          }
+        }
+      }
+    },
+    "Export Data list…": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קובץ Export Data…"
+          }
+        }
+      }
+    },
+    "Tabs only": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לשוניות בלבד"
+          }
+        }
+      }
+    },
+    "Bookmarks and history are in the Library, at the bottom of the sidebar.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הסימניות וההיסטוריה נמצאות בספרייה, בתחתית סרגל הצד."
+          }
+        }
+      }
+    },
+    "Adding your bookmarks and history…": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מוסיפים את הסימניות ואת ההיסטוריה…"
+          }
+        }
+      }
+    },
+    "Bookmarks and tabs are removed. The imported history stays.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הסימניות והלשוניות יוסרו. ההיסטוריה שיובאה תישאר."
+          }
+        }
+      }
+    },
+    "Your bookmarks and history could not be added. Your tabs are here.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא הצלחנו להוסיף את הסימניות ואת ההיסטוריה. הלשוניות כבר כאן."
+          }
+        }
+      }
+    },
+    "Your bookmarks could not be added. Everything else is here.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא הצלחנו להוסיף את הסימניות. כל השאר כבר כאן."
+          }
+        }
+      }
+    },
+    "Some bookmarks could not be added. Everything else is here.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא הצלחנו להוסיף חלק מהסימניות. כל השאר כבר כאן."
+          }
+        }
+      }
+    },
+    "Your history could not be added. Everything else is here.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא הצלחנו להוסיף את ההיסטוריה. כל השאר כבר כאן."
+          }
+        }
+      }
+    },
+    "Some of your history could not be added. Everything else is here.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא הצלחנו להוסיף חלק מההיסטוריה. כל השאר כבר כאן."
+          }
+        }
+      }
+    },
+    "%d profile": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 profile"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d profiles"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "פרופיל אחד"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "שני פרופילים"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d פרופילים"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%d tab group": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 tab group"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d tab groups"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "קבוצת לשוניות אחת"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "שתי קבוצות לשוניות"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d קבוצות לשוניות"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%d profiles are new.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "One profile is new."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d profiles are new."
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "יש פרופיל חדש אחד."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "יש שני פרופילים חדשים."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "יש %d פרופילים חדשים."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Import %d Profiles": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Import 1 Profile"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Import %d Profiles"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ייבוא פרופיל אחד"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ייבוא שני פרופילים"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ייבוא %d פרופילים"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%d pages of history": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 page of history"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d pages of history"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "דף אחד מההיסטוריה"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "שני דפים מההיסטוריה"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d דפים מההיסטוריה"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "There was no room for %d bookmarks. They are still in %@.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "There was no room for 1 bookmark. It is still in %2$@."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "There was no room for %1$d bookmarks. They are still in %2$@."
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "לא היה מקום לסימנייה אחת. היא עדיין ב־%2$@."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "לא היה מקום לשתי סימניות. הן עדיין ב־%2$@."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "לא היה מקום ל־%1$d סימניות. הן עדיין ב־%2$@."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Bookmarks and tabs are removed. The imported history stays in the profiles that you had before.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הסימניות והלשוניות יוסרו. ההיסטוריה שיובאה תישאר בפרופילים שהיו לכם קודם."
+          }
+        }
+      }
+    }
   },
   "version": "1.1"
 }

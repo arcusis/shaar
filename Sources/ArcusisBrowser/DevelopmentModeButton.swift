@@ -34,12 +34,11 @@ struct DevelopmentModeButton: View {
           NSPasteboard.general.setString(target.url.absoluteString, forType: .string)
         }
       } label: {
-        DevelopmentModeLabel(page: page)
+        DevelopmentModeLabel(page: page).spoken(as: ShellL10n.string("Development page actions"))
       }
       .menuStyle(.borderlessButton)
       .fixedSize()
       .help(ShellL10n.string("Development page actions"))
-      .accessibilityLabel(ShellL10n.string("Development page actions"))
       .accessibilityIdentifier("browser.developmentMode")
       .confirmationDialog(
         ShellL10n.string("Clear site data for this page?"),

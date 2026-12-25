@@ -165,10 +165,10 @@ private struct LibrarySpaceCardView: View {
         SpaceMenuContent(store: store, space: card.space)
       } label: {
         Image(systemName: "ellipsis")
+          .spoken(as: PanelsL10n.format("Space options for %@", .string(card.space.name)))
       }
       .menuStyle(.borderlessButton)
       .fixedSize()
-      .accessibilityLabel(PanelsL10n.format("Space options for %@", .string(card.space.name)))
     }
     .font(.system(size: 13, weight: .medium))
     .foregroundStyle(.secondary)
@@ -375,9 +375,13 @@ private struct LibrarySpaceItemsView: View {
     .contextMenu {
       LibraryTabMenu(store: store, space: space, tabID: tab.id, selection: selection)
     }
-    .help("\(tab.title)\n\(tab.url.absoluteString)")
+    .help(
+      [tab.displayName, tab.titleBehindName, tab.url.absoluteString].compactMap { $0 }
+        .joined(separator: "\n")
+    )
     .accessibilityLabel(
-      LibrarySpaceItemsAccessibility.tabLabel(title: tab.title, address: tab.url.absoluteString)
+      LibrarySpaceItemsAccessibility.tabLabel(
+        title: tab.displayName, address: tab.url.absoluteString)
     )
     .accessibilityAddTraits(selected || marked ? .isSelected : [])
   }
@@ -433,8 +437,8 @@ private struct LibrarySpaceItemsView: View {
       }
       VStack(alignment: .leading, spacing: 2) {
         Text(
-          tab.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? tab.url.absoluteString : tab.title
+          tab.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? tab.url.absoluteString : tab.displayName
         )
         .font(.system(size: 14)).lineLimit(1)
       }
@@ -565,7 +569,8 @@ enum LibrarySpacesOverviewModel {
   }
 
   private static func tabMatches(_ tab: BrowserTab, _ query: String) -> Bool {
-    contains(tab.title, query) || contains(tab.url.absoluteString, query)
+    contains(tab.displayName, query) || contains(tab.title, query)
+      || contains(tab.url.absoluteString, query)
   }
 
   private static func folderPath(

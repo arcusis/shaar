@@ -18,14 +18,14 @@ enum NativeSelectionActivationReportValidation {
 
 /// Real MV3 activation of authored pages, using hidden windows and disposable profiles only.
 @MainActor
-final class NativeSelectionProbe {
+final class NativeSelectionProbe: ReportingProbe {
   let primary: BrowserEngine
   let store: BrowserStore
   let root: URL
   let fixture: URL
   let phase: String
   private var runtime: ARCChromiumRuntime { primary.runtime }
-  private var checks: [String] = []
+  private(set) var checks: [String] = []
   private var observations: [[String: Any]] = []
   private var activationTitleByToken: [String: String] = [:]
   private var popupHosts: [NSWindow] = []
@@ -39,18 +39,7 @@ final class NativeSelectionProbe {
     self.phase = phase
   }
 
-  func run() async throws -> [String] {
-    do {
-      try await exercise()
-      try report(error: nil)
-      return checks
-    } catch {
-      try? report(error: error)
-      throw error
-    }
-  }
-
-  private func exercise() async throws {
+  func exercise() async throws {
     let bases = Array(store.session.spaces.prefix(3))
     let alpha = bases[0].profileID
     let beta = bases[1].profileID
@@ -404,7 +393,7 @@ final class NativeSelectionProbe {
     checks.append(message)
   }
 
-  private func report(error: Error?) throws {
+  func report(error: Error?) throws {
     try JSONSerialization.data(
       withJSONObject: [
         "passed": error == nil, "checks": checks, "observations": observations,

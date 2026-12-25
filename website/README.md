@@ -42,7 +42,7 @@ For accessibility checks, start the local preview (`pnpm wrangler dev`), then ru
 ## Search engines
 
 - Every page needs its own title of at most 60 characters and its own description. Tests check this.
-- `src/structured-data.ts` describes Shaar, its maker and the way to each page as JSON-LD. It must not say anything that the page does not show.
+- `src/structured-data.ts` describes Shaar, its maker and the way to each page as JSON-LD. The identifier of Arcusis comes from `src/content.ts` and is meant to be the same on every Arcusis website; do not make another one for this site. It must not say anything that the page does not show.
 - `src/page-dates.json` holds the day on which the text of each page last changed. The sitemap uses it. Run `pnpm page-dates` after you change a text; a test fails until you do.
 - `pnpm indexnow 2026-12-24` lists the pages of the live sitemap that changed on that day or later. With `--send` it also tells the search engines that take part in [IndexNow](https://www.indexnow.org/documentation). Run it after a deploy, with the day of the deploy before it. The key in `scripts/indexnow.ts` is not a secret: the build writes it to a file on the site.
 

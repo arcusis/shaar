@@ -587,18 +587,18 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
     }
     store.showPageFind()
     store.updatePageFindQuery("OrbitFindMarker")
-    let found = await wait(seconds: 8) {
+    let found = await waitUntil(seconds: 8) {
       store.pageFind?.matchCount == 3 && store.pageFind?.canMove == true
     }
     let first = store.pageFind?.activeMatch ?? -1
     if found { store.movePageFind(forward: true) }
-    let advanced = await wait(seconds: 4) {
+    let advanced = await waitUntil(seconds: 4) {
       guard let state = store.pageFind else { return false }
       return state.matchCount == 3 && state.activeMatch != first && state.activeMatch > 0
     }
     let moved = found && advanced
     store.updatePageFindQuery("zzzz-no-such-edge-token")
-    let empty = await wait(seconds: 4) {
+    let empty = await waitUntil(seconds: 4) {
       store.pageFind?.matchCount == 0 && store.pageFind?.searching == false
     }
     store.dismissPageFind()
@@ -806,7 +806,7 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
         "Unreachable host", false, "Could not build the closed-port URL", proven: false)
     }
     context.store.perform(.open(url))
-    _ = await wait(seconds: 12) {
+    _ = await waitUntil(seconds: 12) {
       guard let tab = selectedID(context) else { return false }
       return context.engine.pages[tab]?.loading == false
     }
@@ -833,7 +833,7 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
     let profile = context.store.session.selectedSpace.profileID
     let prior = Set(downloadItems(context, profile).map(\.id))
     context.store.perform(.open(url))
-    let appeared = await wait(seconds: 12) {
+    let appeared = await waitUntil(seconds: 12) {
       context.engine.runtime.refreshDownloads(forProfileID: profile.uuidString)
       return downloadItems(context, profile).contains {
         !prior.contains($0.id) && $0.receivedBytes > 0
@@ -849,7 +849,7 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
     if item.state == .downloading && !item.paused {
       let asked = context.engine.downloads.perform(
         .pause, id: item.id, profileID: profile, selectedProfileID: profile)
-      let held = await wait(seconds: 6) {
+      let held = await waitUntil(seconds: 6) {
         context.engine.runtime.refreshDownloads(forProfileID: profile.uuidString)
         return downloadItems(context, profile).first { $0.id == item.id }?.paused == true
       }
@@ -872,7 +872,7 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
       } ?? false
     context.store.sheet = nil
     context.store.sheetDidDismiss()
-    let finished = await wait(seconds: 30) {
+    let finished = await waitUntil(seconds: 30) {
       context.engine.runtime.refreshDownloads(forProfileID: profile.uuidString)
       return downloadItems(context, profile).first { $0.id == item.id }?.state == .finished
     }
@@ -897,12 +897,12 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
     let profile = context.store.session.selectedSpace.profileID
     let prior = Set(downloadItems(context, profile).map(\.id))
     let clicked = await click(runtime, tab: selectedID(context), element: "popup")
-    let appeared = await wait(seconds: 10) {
+    let appeared = await waitUntil(seconds: 10) {
       context.engine.runtime.refreshDownloads(forProfileID: profile.uuidString)
       return downloadItems(context, profile).contains { !prior.contains($0.id) }
     }
     let item = downloadItems(context, profile).first { !prior.contains($0.id) }
-    let finished = await wait(seconds: 8) {
+    let finished = await waitUntil(seconds: 8) {
       guard let item else { return false }
       context.engine.runtime.refreshDownloads(forProfileID: profile.uuidString)
       return downloadItems(context, profile).first { $0.id == item.id }?.state == .finished
@@ -927,7 +927,7 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
       let before = tabIDs(context)
       let source = selectedID(context)
       let clicked = await click(runtime, tab: source, element: element)
-      let adopted = await wait(seconds: 8) {
+      let adopted = await waitUntil(seconds: 8) {
         tabIDs(context).subtracting(before).isEmpty == false
       }
       let created = tabIDs(context).subtracting(before)
@@ -1006,7 +1006,7 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
     let call = Task {
       await evaluate(runtime, tab: selectedID(context), script: script, seconds: 8)
     }
-    let surfaced = await wait(seconds: 4) {
+    let surfaced = await waitUntil(seconds: 4) {
       if case .javascriptDialog(let request)? = context.store.sheet {
         return request.kind.rawValue == name && request.matches(context.store.session)
       }
@@ -1063,7 +1063,7 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
     // Navigate the armed tab itself. `open` creates another tab and leaves the
     // beforeunload handler alive for the final Quit.
     let navigationSent = context.engine.navigateCurrentPage(to: target)
-    let surfaced = await wait(seconds: 4) {
+    let surfaced = await waitUntil(seconds: 4) {
       if case .javascriptDialog(let request)? = context.store.sheet {
         return request.kind == .beforeUnload && request.matches(context.store.session)
       }
@@ -1073,7 +1073,7 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
       try? await Task.sleep(for: .milliseconds(150))
       context.store.resolveJavaScriptDialog(request.id, accepted: true, input: nil)
     }
-    let left = await wait(seconds: 20) {
+    let left = await waitUntil(seconds: 20) {
       guard let current = context.engine.siteControlTarget else { return false }
       return current.tabID == armedTab && current.url.path == "/find"
         && context.engine.pages[armedTab]?.loading == false
@@ -1103,7 +1103,7 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
     }
     let before = dialogs.snapshot().count
     context.store.perform(.open(stamped(auth) ?? auth))
-    let surfaced = await wait(seconds: 8) {
+    let surfaced = await waitUntil(seconds: 8) {
       if case .httpAuth(let request)? = context.store.sheet {
         return request.realm == "Edge" && request.matches(context.store.session)
       }
@@ -1229,7 +1229,7 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
     for pid in pids.prefix(4) {
       await killProcess(pid)
       killed.append(pid)
-      died = await wait(seconds: 3) { context.store.rendererFailures[tab] != nil }
+      died = await waitUntil(seconds: 3) { context.store.rendererFailures[tab] != nil }
       if died { break }
     }
     guard died, let failure = context.store.rendererFailures[tab] else {
@@ -1239,7 +1239,7 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
     }
     probeNote("Sad tab: reloading")
     let started = context.store.reloadFailedPage(failure.id)
-    let restored = await wait(seconds: 8) {
+    let restored = await waitUntil(seconds: 8) {
       context.store.rendererFailures[tab] == nil && context.engine.pages[tab]?.loading == false
     }
     let recovery = object(
@@ -1307,7 +1307,7 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
     guard let target = url(page, path), let stamped = stamped(target) else { return false }
     let nonce = stamped.query ?? ""
     context.store.perform(.open(stamped))
-    let committed = await wait(seconds: 20) {
+    let committed = await waitUntil(seconds: 20) {
       guard let tab = context.engine.siteControlTarget else { return false }
       let href = tab.url.absoluteString
       let onNonce = href.contains(nonce)
@@ -1364,15 +1364,6 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
     }
   }
 
-  private static func wait(seconds: Double, _ condition: () -> Bool) async -> Bool {
-    let steps = Int(seconds * 10)
-    for _ in 0..<steps {
-      if condition() { return true }
-      try? await Task.sleep(for: .milliseconds(100))
-    }
-    return condition()
-  }
-
   private static func selectedID(_ context: NativeBrowserContext) -> UUID? {
     context.store.session.selectedPage?.tab.id
   }
@@ -1383,7 +1374,7 @@ private final class DialogGuard: NSObject, @unchecked Sendable {
 
   private static func closeTabs(_ context: NativeBrowserContext, _ ids: Set<UUID>) async {
     for id in ids { context.store.closeTab(id) }
-    _ = await wait(seconds: 4) {
+    _ = await waitUntil(seconds: 4) {
       tabIDs(context).isDisjoint(with: ids)
     }
   }

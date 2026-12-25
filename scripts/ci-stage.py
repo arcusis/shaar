@@ -22,7 +22,7 @@ from typing import NamedTuple
 from ci_crash_reports import CrashReportCollector
 from ci_support import (
     ISOLATED_FOCUS_TEST, PARALLEL_SWIFT_TESTS, SERIAL_RUN, SERIAL_TIMING_FILTER, SERIAL_TIMING_TESTS,
-    STALLED_STATUS, TEXT_READING_FILTER, TEXT_READING_TESTS, Commands, ROOT, output_file,
+    STALLED_STATUS, TEXT_READING_FILTER, TEXT_READING_TESTS, Commands, ROOT, output_file, started_processes,
 )
 from ci_engine import (
     BUNDLE_NAME, archive_bundle, engine_shards, restore_bundle, shard_modes, shard_runners,
@@ -49,6 +49,9 @@ SWIFT_TEST_CRASH_SETTLE_SECONDS = 5
 # A healthy hosted run goes at most about a minute without printing. A run silent for five minutes
 # is deadlocked: sample its threads and fail now instead of at the 30-minute job timeout.
 SWIFT_TEST_STALL_SECONDS = 300
+# Into a pipe a program prints in blocks of 64 KiB. Under a sanitizer one block of test results took
+# up to five minutes, which looked like a stall. With this, Foundation prints every line at once.
+PRINT_AT_ONCE = {"NSUnbufferedIO": "YES"}
 # The build system of Xcode 27.3 now and then stands still while it plans the modules, without
 # using the processor. A healthy build of the tests was never silent for more than 90 seconds.
 SWIFT_BUILD_STALL_SECONDS = 300
@@ -86,6 +89,7 @@ def run_swift_tests(checks: Commands, name: str, arguments: list[str], *, cwd: P
     for report in (*checks.directory.glob("swift*.xml"), checks.directory / "xctest.xml"):
         report.unlink(missing_ok=True)
     started = time.time()
+    env = {**(os.environ if env is None else env), **PRINT_AT_ONCE}
     with registered_sidebar_type():
         status = checks.run(name, arguments, cwd=cwd, env=env, stall_seconds=SWIFT_TEST_STALL_SECONDS,
                             on_stall=lambda process: sample_stalled_tests(checks.directory, process))
@@ -121,9 +125,7 @@ def sample_stalled_tests(directory: Path, process: subprocess.Popen) -> None:
 
 
 def sample_stalled(directory: Path, process: subprocess.Popen, names: tuple[str, ...], label: str) -> None:
-    # The command is the leader of its own process group; sample every process of these names in it.
-    group = subprocess.run(["pgrep", "-g", str(process.pid)], capture_output=True, text=True).stdout
-    for pid in group.split():
+    for pid in map(str, (process.pid, *started_processes(process.pid))):
         command = subprocess.run(["ps", "-o", "comm=", "-p", pid], capture_output=True, text=True).stdout
         if Path(command.strip()).name not in names:
             continue
@@ -267,8 +269,6 @@ def build_base_coverage(checks: Commands) -> None:
     with tarfile.open(archive) as source:
         source.extractall(base, filter="data")
     archive.unlink()
-    repair_legacy_coverage_base(base)
-    repair_async_popup_probe_yield(base)
     if test_commands(
         checks,
         cwd=base,
@@ -276,79 +276,6 @@ def build_base_coverage(checks: Commands) -> None:
         split_targets=manifest_test_targets(base),
     ):
         raise RuntimeError("Baseline coverage build/tests failed")
-
-
-def repair_legacy_coverage_base(base: Path) -> None:
-    # The production base predating the CI outage has a missing closure return,
-    # two C enum import errors, and wall-clock microbenchmarks vulnerable to
-    # shared-runner contention. Repair those exact defects in its archived tree.
-    # The open-page benchmark prints thread CPU time and does not gate on it.
-    # Newer bases already contain the repairs and are tested as archived.
-    importer = (base / "Sources/BrowserCore/BrowserProfileImporters.swift").read_text()
-    if "    markers.contains { marker in" in importer:
-        patch = ROOT / "scripts/ci-coverage-base-repair.patch"
-        command = ["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-d", str(base),
-                   "-i", str(patch)]
-        subprocess.run(["patch", "--dry-run", *command[1:]], check=True)
-        subprocess.run(command, check=True)
-
-
-_POPUP_YIELD_WAIT = """\
-  dispatchProbePopupEvaluation(runtime, popupID: "popup", script: "return true")
-
-  for _ in 0..<10 where runtime.evaluations.isEmpty {
-    await Task.yield()
-  }
-"""
-
-_POPUP_CONTINUATION_WAIT = """\
-  // The bridge hops through an unstructured task. Suspending lets that task
-  // run; a fixed yield count returns before it is scheduled under coverage.
-  await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-    runtime.onEvaluate = { continuation.resume() }
-    dispatchProbePopupEvaluation(runtime, popupID: "popup", script: "return true")
-  }
-"""
-
-_POPUP_RUNTIME_FIELDS = """\
-  var evaluations: [(String, String)] = []
-
-  override func evaluateProbePopupID(_ popupID: String, script: String) async -> String? {
-    evaluations.append((popupID, script))
-    return nil
-  }
-"""
-
-_POPUP_RUNTIME_FIELDS_WITH_NOTIFY = """\
-  var evaluations: [(String, String)] = []
-  var onEvaluate: (@MainActor () -> Void)?
-
-  override func evaluateProbePopupID(_ popupID: String, script: String) async -> String? {
-    evaluations.append((popupID, script))
-    let notify = onEvaluate
-    onEvaluate = nil
-    notify?()
-    return nil
-  }
-"""
-
-
-def repair_async_popup_probe_yield(base: Path) -> None:
-    """The archived popup-bridge test only yielded 10 times.
-
-    Coverage instrumentation can leave that unstructured task queued past
-    those yields, so the evaluation count stays 0. Wait by suspending until
-    the override runs. A base that already does so is left alone.
-    """
-    path = base / "Tests/ShaarVerificationTests/ProbePopupEvaluationTests.swift"
-    if not path.is_file():
-        return
-    text = path.read_text(encoding="utf-8")
-    if _POPUP_YIELD_WAIT not in text or _POPUP_RUNTIME_FIELDS not in text:
-        return
-    text = text.replace(_POPUP_RUNTIME_FIELDS, _POPUP_RUNTIME_FIELDS_WITH_NOTIFY, 1)
-    text = text.replace(_POPUP_YIELD_WAIT, _POPUP_CONTINUATION_WAIT, 1)
-    path.write_text(text, encoding="utf-8")
 
 
 def load_coverage_metadata(path: Path, label: str) -> dict:

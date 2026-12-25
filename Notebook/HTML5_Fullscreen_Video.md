@@ -4,7 +4,7 @@ When a page requests element fullscreen, as a video player on YouTube or X does,
 
 ## Engine event
 
-Engine 56 (#3767) bridges Chromium's `WebContentsObserver::DidToggleFullscreenModeForTab` in `shaar_windows_tabs_lifecycle.cc`. It emits a tab event of kind `fullscreen` with an `active` flag. `BrowserEngine` forwards it to `BrowserStore.receiveHTMLFullscreen(_:active:)`. Only the selected tab can enter, or the page in another pane of its Split View while no page fills the screen: its pane is selected then, because the click that opens fullscreen selects it only when the button is up (#4127; the engine allows it from ABI minor 33 on). `syncHTMLFullscreen()` follows selection changes, so switching tabs ends the presented state of the old tab.
+The engine bridges Chromium's `WebContentsObserver::DidToggleFullscreenModeForTab` in `shaar_windows_tabs_lifecycle.cc`. It emits a tab event of kind `fullscreen` with an `active` flag. `BrowserEngine` forwards it to `BrowserStore.receiveHTMLFullscreen(_:active:)`. Only the selected tab can enter, or the page in another pane of its Split View while no page fills the screen: its pane is selected then, because the click that opens fullscreen selects it only when the button is up (#4127; the engine allows it from ABI minor 33 on). `syncHTMLFullscreen()` follows selection changes, so switching tabs ends the presented state of the old tab.
 
 ## Presentation
 
@@ -33,7 +33,7 @@ With the hidden setting `separateFullscreenWindow` (off by default, read when a 
 - Close commands, the close button and the green button end the fullscreen and keep the tab. Page commands work in the fullscreen window. Every other command ends the fullscreen first and runs once the page is back. While it waits, a page that asks for fullscreen again is refused, so it can neither hold the command up nor cover what the command shows. A sheet on the browser window also ends it. A Mini window has no page commands, so only the close commands and Exit Full Screen work there.
 - `isHTMLFullscreen` means that the page is fullscreen. `htmlFullscreenFillsWindow` means that it covers the browser window, and only that hides the sidebar and toolbar. A placeholder with an exit button takes the page's place.
 - `WindowPresence` reads the window that shows the page.
-- Leaving fullscreen is not leaving the page, whichever way it ends. All ways out go through `returnPage`, and `transitioning` stays true until it is done. In between, the page's window has lost the keyboard, the browser window does not have it yet, and the page's window is still in front, which looks like a departure. In the first run in real windows a floating video opened there for 20 to 90 ms after every way out.
+- Leaving fullscreen is not leaving the page, whichever way it ends. All ways out go through `returnPage`, and `transitioning` stays true until it is done. In between, the page's window has lost the keyboard, the browser window does not have it yet, and the page's window is still in front, which looks like a departure.
 - The page also returns while another app is in front, because the engine ends the fullscreen of a video that floats. After a swipe to another app, the floating video then had the keyboard of the app in nine rounds of nine in real windows, and in no other departure. Chromium shows the video's controls while it has the keyboard, so the video was dark all the time. The likely reason: when the window that was used last closes, macOS chooses the next one among those on the Space in front, and there that was only the video. `returnPage` therefore makes the browser window the next one first. It does not order that window in front, which would cover the other app.
 - Turning to the browser window is a return and not a departure. A page whose video would float comes back there and leaves fullscreen, and no floating video opens. A page without such a video stays in its window, and the browser window shows the placeholder. macOS reports a change of Space in parts, so the state waits up to one second while the place is unclear, and `WindowPresence` decides nothing until then. Turning to anything else is a departure, as for any window.
 
@@ -60,8 +60,6 @@ When several displays share one macOS Space (`NSScreen.screensHaveSeparateSpaces
 - a later departure that lasts does open picture-in-picture. Without this the first check could pass because the video was never eligible;
 - that window stays open through the native exit that follows.
 
-Against the code before `WindowPresence`, all six cases lose fullscreen, in three runs of three.
-
 `window` repeats `transition` with the page in its own window (#4094). While that window is fullscreen, the browser window is on another Space. Each case must also show that the page keeps its document, is visible in its window and returns, and that the browser window neither enters fullscreen nor changes its frame. Then each player turns to the browser window, which macOS draws 400 ms after the change of Space: the page comes back, keeps its document and opens no picture-in-picture. It needs an engine with ABI 1.30.
 
 `mini` is the same as `window`, from a Mini window.
@@ -70,7 +68,7 @@ Against the code before `WindowPresence`, all six cases lose fullscreen, in thre
 
 ### Before the separate window can be on by default
 
-Hidden windows prove the decisions, not what macOS does. `separateFullscreenWindow` stays off until these scenarios pass in real windows on a hosted Mac (#3974). The scenario `own_fullscreen_window` of [[Real_Window_Tests]] covers 1 to 5 and 13, one key of 7, Command-L and Command-T of 8, the fullscreen browser window of 9, the split of 11 and quitting in 12. These passed with a test build of engine 71. Still open are 6 (macOS did not take two quick swipes), 10 and the rest of 7, 8, 9, 11 and 12, and also a real trackpad and a real streaming site. Use a site player, a plain `video` element and a player in a cross-origin iframe where that makes a difference.
+Hidden windows prove the decisions, not what macOS does. `separateFullscreenWindow` stays off until these scenarios pass in real windows on a hosted Mac (#3974). The scenario `own_fullscreen_window` of [[Real_Window_Tests]] covers 1 to 5 and 13, one key of 7, Command-L and Command-T of 8, the fullscreen browser window of 9, the split of 11 and quitting in 12. Still open are 6 (macOS did not take two quick swipes), 10 and the rest of 7, 8, 9, 11 and 12, and also a real trackpad and a real streaming site. Use a site player, a plain `video` element and a player in a cross-origin iframe where that makes a difference.
 
 1. Enter and leave with the site's button, Escape, the green button and Command-W. The tab stays, the browser window keeps its frame and Space, and the playback time never stands still.
 2. Enter and leave 50 times. No window is left over, and the page never reports that it is hidden.
@@ -90,13 +88,11 @@ Every other kind of window repeats 1, 3, 5, 8 and 12 once it has the separate wi
 
 ### What is simulated
 
-The page, Chromium, the browser host, its window observers and `HTMLFullscreenPresentation` are real. `SimulatedFullscreenWindow` supplies the AppKit state: visible, key, occlusion, active Space, the fullscreen style mask and the transition itself, with its notifications. The real window is never ordered in and never enters a Space. **A real macOS transition is not covered**: the order comes from one trace on one machine. An earlier version of this simulation made the window visible before the transition ended, so it passed while the shipping app failed (#3955). Check a change here in a real window (#3974) before relying on it. The keyboard, the real animation and real Spaces are not covered for the page's own window either.
+The page, Chromium, the browser host, its window observers and `HTMLFullscreenPresentation` are real. `SimulatedFullscreenWindow` supplies the AppKit state: visible, key, occlusion, active Space, the fullscreen style mask and the transition itself, with its notifications. The real window is never ordered in and never enters a Space. **A real macOS transition is not covered**: the order comes from one trace on one machine. Check a change here in a real window (#3974) before relying on it. The keyboard, the real animation and real Spaces are not covered for the page's own window either.
 
 `orderedInWindows` counts simulated windows that AppKit really ordered in. The window server's list alone is not enough: on a locked Mac it stays empty, and `makeKeyAndOrderFront` gets past the guard on `orderWindow:relativeTo:`.
 
 Chromium refuses fullscreen to a view without focus, and a hidden window is never key. The engine's trusted probe click gives the view focus, but only on `http://127.0.0.1/account/fullscreen`, in a hidden window, with `SHAAR_FULLSCREEN_FRAMEWORK_SHA256` set. A missing variable shows up as a "not granted" error from the page. The iframe case receives the click through capability delegation (`postMessage` with `delegate: 'fullscreen'`), because the trusted click reaches the top page only.
-
-The earlier runner was deleted in #3879 as an unreferenced script. It had never joined the shards, because it needed a release candidate's patch receipt and a hard-coded engine tag. The runner now takes the tag and framework digest from the bundle, and the probe accepts engine 58 or later, the first that keeps a page's fullscreen inside the hidden window.
 
 These checks also do not cover physical multi-display transitions or signed-in streaming services.
 

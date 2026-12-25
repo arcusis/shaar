@@ -91,6 +91,30 @@ private func threadCPUSeconds() -> Double {
   }
 }
 
+@Test func theNewestHistoryComesFirstAndNoVisitIsLost() throws {
+  func page(_ name: String, title: String, visits: [Int]) -> BrowserImportItem {
+    BrowserImportItem(
+      kind: .history, source: .chrome, title: title, address: "https://\(name).example/",
+      visitTimes: visits.map { Date(timeIntervalSince1970: TimeInterval($0)) })
+  }
+  let start = 1_700_000_000
+  // Visited 2,500 times, first of all pages and last of all pages: it needs three rows.
+  let often = page("often", title: "Newest title", visits: (0..<2_500).map { start + $0 * 100 })
+  let others = (0..<6_000).map { page("page\($0)", title: "Page", visits: [start + 1 + $0]) }
+  let parts = BrowserImport.historyParts(for: [often] + others)
+
+  let rows = Array(parts.joined())
+  let addresses = rows.compactMap { $0["u"] as? String }
+  #expect(parts.count == 2 && rows.count == 6_003)
+  #expect(addresses.prefix(3).allSatisfy { $0 == "https://often.example/" })
+  #expect(addresses.dropFirst(3).first == "https://page5999.example/")
+  #expect(addresses.last == "https://page0.example/")
+  let ofOften = rows.filter { $0["u"] as? String == "https://often.example/" }
+  #expect(ofOften.allSatisfy { $0["t"] as? String == "Newest title" })
+  let visits = ofOften.flatMap { $0["v"] as? [Double] ?? [] }
+  #expect(Set(visits).count == 2_500 && visits.count == 2_500)
+}
+
 @Test func historyPartsLeaveNothingThatTheEngineRefuses() {
   func item(_ address: String, title: String) -> BrowserImportItem {
     BrowserImportItem(

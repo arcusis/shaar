@@ -57,8 +57,10 @@ def open_at_once(case: Case, page: str, name: str) -> tuple[bool, list[str]]:
     return address_at_once(case, page, name, case.browser.click_page(page, "heading"))
 
 
-def address_at_once(case: Case, page: str, name: str, clicked: float) -> tuple[bool, list[str]]:
-    case.desktop.press_and_type("t", "cmd", f"{case.site.origin}/titled.html?name={name}\n")
+def address_at_once(case: Case, page: str, name: str, clicked: float,
+                    milliseconds: float = 10) -> tuple[bool, list[str]]:
+    """Types an address that opens nothing if one character is missing. 127.0.1 would still be 127.0.0.1."""
+    case.desktop.press_and_type("t", "cmd", f"{case.site.other_origin}/titled.html?name={name}\n", milliseconds)
     opened = bool(case.site.wait(name, "load", since=clicked, timeout=10))
     if not opened:
         case.look(f"{name}-did-not-open")

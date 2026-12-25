@@ -38,14 +38,14 @@ enum SiteControlsPageReadiness {
 /// Drives the site control center against an authored loopback page in its own site, so clearing
 /// cookies and storage never touches other probes' accounts.
 @MainActor
-final class SiteControlsProbe {
+final class SiteControlsProbe: ReportingProbe {
   private static let spaceName = "Site controls"
   let engine: BrowserEngine
   let store: BrowserStore
   let root: URL
   let fixture: URL
   let phase: String
-  private var checks: [String] = []
+  private(set) var checks: [String] = []
 
   init(engine: BrowserEngine, store: BrowserStore, root: URL, fixture: URL, phase: String) {
     self.engine = engine
@@ -55,18 +55,7 @@ final class SiteControlsProbe {
     self.phase = phase
   }
 
-  func run() async throws -> [String] {
-    do {
-      try await exercise()
-      try report(error: nil)
-      return checks
-    } catch {
-      try? report(error: error)
-      throw error
-    }
-  }
-
-  private func exercise() async throws {
+  func exercise() async throws {
     let returnSpace = store.session.selectedSpaceID
     let tab = try await openFixtureSpace()
     let target = try require(engine.siteControlTarget, "site controls target the selected page")
@@ -322,7 +311,7 @@ final class SiteControlsProbe {
     checks.append(message)
   }
 
-  private func report(error: Error?) throws {
+  func report(error: Error?) throws {
     try JSONSerialization.data(
       withJSONObject: [
         "passed": error == nil, "phase": phase, "checks": checks,

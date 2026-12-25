@@ -41,13 +41,7 @@ final class ExtensionUpdateProbe {
   private var polls = 0
 
   private init(arguments: [String]) throws {
-    func value(after flag: String) throws -> String {
-      guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1)
-      else { throw Failure("Missing \(flag).") }
-      return arguments[index + 1]
-    }
-
-    let framework = URL(filePath: try value(after: "--probe-framework"))
+    let framework = URL(filePath: try arguments.requiredValue(after: "--probe-framework"))
     guard let executable = Bundle.main.executableURL,
       ShaarFirstTabProbe.isBundledFramework(framework, for: executable)
     else {
@@ -55,14 +49,15 @@ final class ExtensionUpdateProbe {
         "The extension update probe requires Shaar Verification.app and its bundled Chromium framework."
       )
     }
-    output = URL(filePath: try value(after: "--probe-output"))
-    dataRoot = URL(filePath: try value(after: "--probe-data-dir"), directoryHint: .isDirectory)
-    extensionID = try value(after: "--probe-extension-id")
-    expectedVersion = try value(after: "--probe-expected-version")
+    output = URL(filePath: try arguments.requiredValue(after: "--probe-output"))
+    dataRoot = URL(
+      filePath: try arguments.requiredValue(after: "--probe-data-dir"), directoryHint: .isDirectory)
+    extensionID = try arguments.requiredValue(after: "--probe-extension-id")
+    expectedVersion = try arguments.requiredValue(after: "--probe-expected-version")
     guard extensionID.count == 32, extensionID.allSatisfy({ ("a"..."p").contains($0) }) else {
       throw Failure("The extension ID must be 32 letters from a to p.")
     }
-    guard let page = URL(string: try value(after: "--probe-page-url")),
+    guard let page = URL(string: try arguments.requiredValue(after: "--probe-page-url")),
       page.scheme == "http", page.host == "127.0.0.1"
     else { throw Failure("The probe page must be a loopback http URL.") }
     let selected = try NativeBrowserHost.makeRuntime(frameworkURL: framework)

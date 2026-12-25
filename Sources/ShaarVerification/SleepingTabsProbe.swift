@@ -39,7 +39,7 @@ import Foundation
         return 1
       }
     } catch {
-      write(["passed": false, "error": error.localizedDescription], to: outputURL)
+      writeJSON(["passed": false, "error": error.localizedDescription], to: outputURL)
       return 1
     }
   }
@@ -55,7 +55,7 @@ import Foundation
         payload["error"] = "A window became visible"
       }
       report.passed = payload["passed"] as? Bool == true
-      write(payload, to: outputURL)
+      writeJSON(payload, to: outputURL)
       host.events.quit()
     }
     do {
@@ -67,7 +67,7 @@ import Foundation
       let first = context.store.session.open(URL(string: "https://example.com")!)
       guard let first else { throw Failure("Could not open the first tab") }
       context.engine.reconcile()
-      let firstLive = await wait { context.engine.liveTabs.contains(first) }
+      let firstLive = await waitUntil(seconds: 30) { context.engine.liveTabs.contains(first) }
       guard firstLive else {
         throw Failure(
           "The first tab did not become live (live=\(context.engine.liveTabs.count))")
@@ -75,7 +75,7 @@ import Foundation
       let opened = context.store.session.open(URL(string: "https://example.org")!)
       guard let opened else { throw Failure("Could not open a second tab") }
       context.engine.reconcile()
-      let ready = await wait {
+      let ready = await waitUntil(seconds: 30) {
         context.engine.liveTabs.contains(opened) && context.engine.liveTabs.contains(first)
       }
       guard ready else {
@@ -100,12 +100,16 @@ import Foundation
       let now = Date()
       context.engine.suspendInactiveTabs(now: now)
       context.engine.suspendInactiveTabs(now: now.addingTimeInterval(idleGap))
-      let sleeping = await wait { context.store.sleepingTabIDs.contains(background) }
+      let sleeping = await waitUntil(seconds: 30) {
+        context.store.sleepingTabIDs.contains(background)
+      }
       let after = context.store.session.spaces.flatMap(\.tabs).map(\.id)
       let stillListed = after.contains(background)
       let stillLive = context.engine.liveTabs.contains(background)
       context.engine.wakeIfSleeping(background)
-      let awake = await wait { !context.store.sleepingTabIDs.contains(background) }
+      let awake = await waitUntil(seconds: 30) {
+        !context.store.sleepingTabIDs.contains(background)
+      }
       let awakeLive = context.engine.liveTabs.contains(background)
       let hidden = NSApp.windows.allSatisfy { !$0.isVisible }
       let rendererFailures = context.store.rendererFailures.count
@@ -171,20 +175,6 @@ import Foundation
     case .probing: return "probing"
     case .capable: return "capable"
     }
-  }
-
-  private static func wait(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<300 {
-      if condition() { return true }
-      try? await Task.sleep(for: .milliseconds(100))
-    }
-    return condition()
-  }
-
-  private static func write(_ value: [String: Any], to url: URL) {
-    guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted])
-    else { return }
-    try? data.write(to: url, options: .atomic)
   }
 
   private final class Report {

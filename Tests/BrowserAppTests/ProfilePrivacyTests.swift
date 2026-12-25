@@ -76,6 +76,17 @@ struct ProfilePrivacyTests {
     #expect(model.message == nil && !model.busy)
   }
 
+  @Test func theButtonClearsWhatTheQuestionNames() async {
+    for (chosen, name, call) in [
+      (WebsiteDataClearing.siteData, "site data", "data"), (.cache, "cache", "cache"),
+    ] {
+      let (backend, profile) = (ProfileSettingsStub(), UUID())
+      #expect(chosen.question.contains(name) && chosen.button.lowercased().hasSuffix(name))
+      await chosen.start(in: ProfilePrivacyModel(profileID: profile, backend: backend))
+      #expect(backend.calls.map(\.0).filter { $0 != "load" } == [call])
+    }
+  }
+
   @Test func sitePermissionsLoadingLabelHasHebrewTranslation() {
     #expect(
       BrowserLocalization.string("Loading site permissions…", table: "Settings", language: .hebrew)

@@ -48,21 +48,17 @@ final class SavePageProbe {
   private var finished = false
 
   private init(arguments: [String]) throws {
-    func value(after flag: String) throws -> String {
-      guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1)
-      else { throw Failure("Missing \(flag).") }
-      return arguments[index + 1]
-    }
-    let framework = URL(filePath: try value(after: "--probe-framework"))
+    let framework = URL(filePath: try arguments.requiredValue(after: "--probe-framework"))
     guard let executable = Bundle.main.executableURL,
       ShaarFirstTabProbe.isBundledFramework(framework, for: executable)
     else { throw Failure("The probe requires Shaar Verification.app and its bundled engine.") }
-    guard let page = URL(string: try value(after: "--probe-url")),
+    guard let page = URL(string: try arguments.requiredValue(after: "--probe-url")),
       PlatformPromptProbeConfiguration.acceptsPageURL(page)
     else { throw Failure("The probe requires an authored loopback page.") }
     pageURL = page
-    output = URL(filePath: try value(after: "--probe-output"))
-    dataRoot = URL(filePath: try value(after: "--probe-data-dir"), directoryHint: .isDirectory)
+    output = URL(filePath: try arguments.requiredValue(after: "--probe-output"))
+    dataRoot = URL(
+      filePath: try arguments.requiredValue(after: "--probe-data-dir"), directoryHint: .isDirectory)
     saveRoot = dataRoot.appending(path: "Saved Pages", directoryHint: .isDirectory)
     guard
       let selected = try NativeBrowserHost.makeRuntime(frameworkURL: framework)
@@ -119,7 +115,7 @@ final class SavePageProbe {
       let tab = store.session.selectedSpace.selectedTabID
     else { return finish("The hidden host has no window or tab.") }
     step = "page"
-    guard await wait(seconds: 25, { self.pageLoaded(tab) }) else {
+    guard await waitUntil(seconds: 25, { self.pageLoaded(tab) }) else {
       return finish("The page did not load.")
     }
     checks["pageReady"] = true
@@ -145,7 +141,7 @@ final class SavePageProbe {
       else { return finish("The engine refused to save the page as \(format).") }
       let key = format == .htmlOnly ? "htmlOnly" : "singleFile"
       checks["\(key)Saved"] = await waitForFile(target, format: format, key: key)
-      checks["\(key)InLibrary"] = await wait(seconds: 15) {
+      checks["\(key)InLibrary"] = await waitUntil(seconds: 15) {
         self.libraryHasFinishedItem(at: target, engine: context.engine, profileID: profileID)
       }
     }
@@ -197,7 +193,7 @@ final class SavePageProbe {
   /// Waits for the saved file and checks it holds the page in the asked format.
   private func waitForFile(_ url: URL, format: SavePageFormat, key: String) async -> Bool {
     var text = ""
-    let complete = await wait(seconds: 20) {
+    let complete = await waitUntil(seconds: 20) {
       guard let data = try? Data(contentsOf: url), !data.isEmpty else { return false }
       text = String(decoding: data, as: UTF8.self)
       return text.contains("save-page-marker")
@@ -302,14 +298,6 @@ final class SavePageProbe {
   }
 
   // MARK: - Ending
-
-  private func wait(seconds: Double, _ condition: () -> Bool) async -> Bool {
-    for _ in 0..<Int(seconds * 10) {
-      if condition() { return true }
-      try? await Task.sleep(for: .milliseconds(100))
-    }
-    return condition()
-  }
 
   private func finish(_ message: String?) {
     guard !finished else { return }

@@ -6,7 +6,7 @@ import AppKit
 
 /// The part of a browser window that typed keys are for.
 enum KeyboardHolder {
-  case sheet, libraryDrawer, commandPanel, findField, page
+  case sheet, libraryDrawer, commandPanel, importGate, findField, page
 }
 
 extension BrowserStore {
@@ -19,6 +19,7 @@ extension BrowserStore {
     }
     if libraryDrawerSection != nil { return .libraryDrawer }
     if commandIsOpen { return .commandPanel }
+    if importGate != nil { return .importGate }
     if pageFind != nil, !isHTMLFullscreen { return .findField }
     return .page
   }

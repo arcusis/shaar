@@ -50,13 +50,7 @@ final class ShaarFirstTabProbe {
   private var privatePolicyChecks: [String: Bool] = [:]
 
   private init(arguments: [String]) throws {
-    func value(after flag: String) throws -> String {
-      guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1)
-      else { throw Failure("Missing \(flag).") }
-      return arguments[index + 1]
-    }
-
-    let framework = URL(filePath: try value(after: "--probe-framework"))
+    let framework = URL(filePath: try arguments.requiredValue(after: "--probe-framework"))
     let executable = Bundle.main.executableURL
     guard let executable,
       Self.isBundledFramework(framework, for: executable)
@@ -65,13 +59,14 @@ final class ShaarFirstTabProbe {
         "The first-tab probe requires Shaar Verification.app and its bundled Chromium framework. Build it with scripts/bundle-app.sh --with-engine --verification."
       )
     }
-    output = URL(filePath: try value(after: "--probe-output"))
-    dataRoot = URL(filePath: try value(after: "--probe-data-dir"), directoryHint: .isDirectory)
+    output = URL(filePath: try arguments.requiredValue(after: "--probe-output"))
+    dataRoot = URL(
+      filePath: try arguments.requiredValue(after: "--probe-data-dir"), directoryHint: .isDirectory)
     checksInspector = arguments.contains("--probe-shaar-inspector")
     checksFavicon = arguments.contains("--probe-favicon-url")
     restoresFavicon = arguments.contains("--probe-favicon-restore")
     if checksFavicon {
-      guard let iconPage = URL(string: try value(after: "--probe-favicon-url")),
+      guard let iconPage = URL(string: try arguments.requiredValue(after: "--probe-favicon-url")),
         iconPage.scheme == "http", iconPage.host == "127.0.0.1"
       else { throw Failure("Favicon probe requires an authored loopback page.") }
       pageURL = iconPage
@@ -80,7 +75,7 @@ final class ShaarFirstTabProbe {
     }
     systemQuit = arguments.contains("--probe-system-quit")
     if checksInspector {
-      guard let url = URL(string: try value(after: "--probe-inspector-url")),
+      guard let url = URL(string: try arguments.requiredValue(after: "--probe-inspector-url")),
         url.scheme == "http", url.host == "127.0.0.1"
       else { throw Failure("Inspector probe requires an authored loopback fixture.") }
       inspectorFixture = url

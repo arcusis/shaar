@@ -74,92 +74,6 @@ class PipelineGateTests(unittest.TestCase):
         self.assertEqual(len(identifiers), 8)
         self.assertEqual(len(set(identifiers)), 8)
 
-    def test_legacy_coverage_base_compile_repair_keeps_abi_assertions(self):
-        paths = (
-            "Sources/BrowserCore/BrowserProfileImporters.swift",
-            "Sources/ShaarEngineC/include/shaar_engine.h",
-            "Sources/ShaarEngineC/shaar_engine.c",
-            "Tests/BrowserCoreTests/CommandOpenPageSetTests.swift",
-            "Tests/BrowserCoreTests/BrowserLibraryTests.swift",
-            "Tests/BrowserCoreTests/BrowserProfileImporterTests.swift",
-            "Tests/ShaarEngineABITests/OperationCodeContractTests.swift",
-            "Tests/ShaarEngineABITests/StorageKeychainCABIShimTests.swift",
-        )
-        preimages = {}
-        name = None
-        in_hunk = False
-        patch_text = (ROOT / "scripts/ci-coverage-base-repair.patch").read_text()
-        for line in patch_text.splitlines(keepends=True):
-            if line.startswith("diff --git "):
-                name = line.split(" b/", 1)[1].strip()
-                preimages[name] = []
-                in_hunk = False
-            elif line.startswith("@@ "):
-                start = int(re.match(r"@@ -([0-9]+)", line).group(1))
-                preimages[name].extend(["\n"] * (start - 1 - len(preimages[name])))
-                in_hunk = True
-            elif in_hunk and line.startswith((" ", "-")):
-                preimages[name].append(line[1:])
-        self.assertEqual(set(preimages), set(paths))
-        temporary_root = ROOT / "build/ci"
-        temporary_root.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=temporary_root) as temporary:
-            base = Path(temporary)
-            for name in paths:
-                target = base / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text("".join(preimages[name]))
-            STAGES.repair_legacy_coverage_base(base)
-            STAGES.repair_legacy_coverage_base(base)
-            self.assertIn("return markers.contains", (base / paths[0]).read_text())
-            for name, threshold in (
-                ("BrowserLibraryTests.swift", "0.8"),
-                ("BrowserProfileImporterTests.swift", "0.9"),
-            ):
-                benchmark = (base / "Tests/BrowserCoreTests" / name).read_text()
-                self.assertIn("CLOCK_THREAD_CPUTIME_ID", benchmark)
-                self.assertIn(
-                    f"#expect(after < before * {threshold})",
-                    (ROOT / "Tests/BrowserCoreTests" / name).read_text(),
-                )
-            open_pages = (base / "Tests/BrowserCoreTests/CommandOpenPageSetTests.swift").read_text()
-            self.assertIn("CLOCK_THREAD_CPUTIME_ID", open_pages)
-            self.assertIn("tabCount: 50_000", open_pages)
-            self.assertIn("for sample in 0..<9", open_pages)
-            self.assertIn("thread CPU before=", open_pages)
-            self.assertIn("#expect(expected.count == 50_012)", open_pages)
-            self.assertNotIn("#expect(after < before", open_pages)
-            current_open_pages = (ROOT / "Tests/BrowserCoreTests/CommandOpenPageSetTests.swift").read_text()
-            self.assertIn("#expect(expected.count == 50_012)", current_open_pages)
-            self.assertNotIn("#expect(after < before", current_open_pages)
-            self.assertNotIn("-  #expect(after < before * 0.8)", patch_text)
-            self.assertNotIn("-  #expect(after < before * 0.9)", patch_text)
-            self.assertIn("-  #expect(after < before * 0.95)", patch_text)
-            contract = (base / "Tests/ShaarEngineABITests/OperationCodeContractTests.swift").read_text()
-            self.assertIn("shaar_operation_contract_values", contract)
-            self.assertIn("#expect(swiftValue == cValues?[index])", contract)
-
-    def test_coverage_base_waits_for_popup_bridge_task(self):
-        temporary_root = ROOT / "build/ci"
-        temporary_root.mkdir(parents=True, exist_ok=True)
-        source = ROOT / "Tests/ShaarVerificationTests/ProbePopupEvaluationTests.swift"
-        archived = source.read_text().replace(
-            STAGES._POPUP_RUNTIME_FIELDS_WITH_NOTIFY, STAGES._POPUP_RUNTIME_FIELDS, 1).replace(
-            STAGES._POPUP_CONTINUATION_WAIT, STAGES._POPUP_YIELD_WAIT, 1)
-        self.assertIn("for _ in 0..<10 where runtime.evaluations.isEmpty", archived)
-        with tempfile.TemporaryDirectory(dir=temporary_root) as temporary:
-            base = Path(temporary)
-            path = base / "Tests/ShaarVerificationTests/ProbePopupEvaluationTests.swift"
-            path.parent.mkdir(parents=True)
-            path.write_text(archived)
-            STAGES.repair_async_popup_probe_yield(base)
-            STAGES.repair_async_popup_probe_yield(base)
-            text = path.read_text()
-            self.assertIn("withCheckedContinuation", text)
-            self.assertIn("runtime.onEvaluate", text)
-            self.assertNotIn("for _ in 0..<10 where runtime.evaluations.isEmpty", text)
-            self.assertEqual(text, source.read_text())
-
     def test_ci_gate_reports_missing_required_environment_inputs(self):
         required = {
             "CI_NEEDS": "{}",
@@ -2132,6 +2046,28 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertTrue(process_exits(child, seconds=20), "the child still runs")
         self.assertIn("No output for 1 seconds; stopping hung.", log)
 
+    def test_a_child_with_a_group_of_its_own_is_found_and_stopped(self):
+        """As `swift test` starts its test processes."""
+        from ci_support import Commands, STALLED_STATUS, started_processes
+        script = (
+            "import subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], process_group=0)\n"
+            "print(child.pid, flush=True)\n"
+            "time.sleep(60)\n"
+        )
+        found = []
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("ci_support.ROOT", Path(directory)),
+        ):
+            checks = Commands("stall")
+            status = checks.run("hung", [sys.executable, "-c", script], stall_seconds=1,
+                                on_stall=lambda process: found.extend(started_processes(process.pid)))
+            child = int((checks.directory / "hung.log").read_text().split()[0])
+        self.assertEqual(status, STALLED_STATUS)
+        self.assertEqual(found, [child])
+        self.assertTrue(process_exits(child, seconds=20), "the child still runs")
+
     def test_failed_stall_diagnostics_keep_the_log_and_the_stall_status(self):
         from ci_support import Commands, STALLED_STATUS
 
@@ -2212,14 +2148,13 @@ class ProbeSoakTests(unittest.TestCase):
             on_stall.assert_not_called()
             self.assertEqual((checks.directory / "steady.log").read_text().split(), ["0", "1", "2", "3"])
 
-    def test_stalled_swift_tests_sample_only_test_processes_in_their_group(self):
+    def test_stalled_swift_tests_sample_only_the_test_processes_they_started(self):
         commands = {"11": "/usr/bin/swift\n", "12": "/Xcode/usr/libexec/swift/pm/swiftpm-testing-helper\n",
                     "13": "/tmp/.build/debug/ArcusisBrowserPackageTests\n"}
 
         def run(arguments, **_):
-            if arguments[0] == "pgrep":
-                self.assertEqual(arguments, ["pgrep", "-g", "11"])
-                return SimpleNamespace(stdout="11\n12\n13\n")
+            if arguments[:2] == ["ps", "-axo"]:
+                return SimpleNamespace(stdout="    1     0\n   11     5\n   12    11\n   13    12\n   14     1\n")
             if arguments[0] == "ps":
                 return SimpleNamespace(stdout=commands[arguments[-1]])
             return SimpleNamespace(stdout="")
@@ -2294,6 +2229,8 @@ class ProbeSoakTests(unittest.TestCase):
         tests = checks.run.call_args_list[0]
         self.assertEqual(tests.kwargs["stall_seconds"], STAGES.SWIFT_TEST_STALL_SECONDS)
         self.assertTrue(callable(tests.kwargs["on_stall"]))
+        # Lines that wait in a full block look like a stall.
+        self.assertEqual(tests.kwargs["env"], {**os.environ, "NSUnbufferedIO": "YES"})
 
     def test_command_failure_survives_later_success_in_junit(self):
         from ci_support import Commands

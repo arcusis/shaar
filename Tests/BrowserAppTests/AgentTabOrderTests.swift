@@ -167,6 +167,7 @@
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }
       fixture.store.sheet = .downloads(profileID: fixture.profile.id)
+      #expect(await fixture.titlesArrived())
       let before = fixture.store.session
       let move = await #expect(throws: AgentError.self) {
         try await fixture.ask(.tabMove, ["tab": fixture.id(fixture.behind), "index": 0])

@@ -146,13 +146,13 @@ struct BrowserStoreWindowActionTests {
     #expect(store.session.selectedSpace.profileID == fixture.primaryProfile)
   }
 
-  @Test func dismissingAToastClearsItAndCancelsItsTimer() throws {
+  @Test func aToastClearsItselfAfterItsTime() async throws {
     let store = try makeFixture().store
+    store.toastDuration = .milliseconds(1)
     store.showToast("Copied")
     #expect(store.toast == "Copied")
-    #expect(store.toastTask != nil)
 
-    store.dismissToast()
+    await store.toastTask?.value
 
     #expect(store.toast == nil)
     #expect(store.toastTask == nil)

@@ -136,6 +136,7 @@ class RunnerSelectionTests(unittest.TestCase):
             "ThirdParty/ChromiumEngine/patches/0001-example.patch",
             "Sources/ChromiumBridge/ChromiumRuntime.mm",
             "scripts/probe_runner.py",
+            "Sources/ShaarVerification/ProbeHelpers.swift",
             "scripts/engine_probe_runners.py",
         ):
             with self.subTest(path=path):

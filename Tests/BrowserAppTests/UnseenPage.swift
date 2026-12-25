@@ -84,6 +84,24 @@ import SwiftUI
     elements.first { $0.identifier == identifier }
   }
 
+  /// What a screen reader has for each button with a menu: the title, then the label. Each name once.
+  var menuNames: [[String]] {
+    elements.filter { $0.role == .menuButton }.map { element in
+      [
+        #selector(NSAccessibilityProtocol.accessibilityTitle),
+        #selector(NSAccessibilityProtocol.accessibilityLabel),
+      ]
+      .map { Self.text(of: element.node, $0) }
+      .reduce(into: []) { if !$1.isEmpty, !$0.contains($1) { $0.append($1) } }
+    }
+  }
+
+  /// macOS 27 answers with an attributed text where the protocol promises a string.
+  private static func text(of node: AnyObject, _ question: Selector) -> String {
+    let answer = node.perform(question)?.takeUnretainedValue()
+    return (answer as? NSAttributedString)?.string ?? answer as? String ?? ""
+  }
+
   /// SwiftUI may run the action later, on a busy Mac also after the pause. A test that closes the
   /// page or reads the result at once says what it waits for.
   func press(_ element: Element, until isDone: () -> Bool = { true }) {

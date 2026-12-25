@@ -14,8 +14,8 @@ import XCTest
 struct SidebarFolderDraftTests {
   @Test func cancelLabelMatchesFolderDraftMode() {
     let spaceID = UUID()
-    let create = SidebarFolderDraft(route: .create(spaceID: spaceID, parentID: nil))
-    let edit = SidebarFolderDraft(route: .edit(spaceID: spaceID, folderID: UUID()))
+    let create = SidebarNameDraft(folder: .create(spaceID: spaceID, parentID: nil))
+    let edit = SidebarNameDraft(folder: .edit(spaceID: spaceID, folderID: UUID()))
     #expect(create.cancelAccessibilityLabel == ShellL10n.string("Cancel new folder"))
     #expect(edit.cancelAccessibilityLabel == ShellL10n.string("Cancel"))
   }
@@ -25,7 +25,7 @@ struct SidebarFolderDraftTests {
     let spaceID = store.session.selectedSpaceID
     let folderID = try #require(store.createFolder(name: "Projects", in: spaceID))
     let route = FolderEditorRoute.create(spaceID: spaceID, parentID: folderID)
-    let draft = SidebarFolderDraft(route: route)
+    let draft = SidebarNameDraft(folder: route)
     let before = store.session
 
     #expect(draft.name == "Untitled")
@@ -34,7 +34,7 @@ struct SidebarFolderDraftTests {
     store.cycleSpace(by: 1)
     #expect(!draft.isValid(in: store.session))
     #expect(
-      store.createFolder(name: draft.name, in: draft.spaceID, parentID: draft.parentID) == nil)
+      store.createFolder(name: draft.name, in: draft.spaceID, parentID: folderID) == nil)
     #expect(store.session.spaces.first { $0.id == spaceID }?.folders.map(\.name) == ["Projects"])
   }
 }
@@ -62,7 +62,7 @@ final class SidebarChromeLayoutTests: XCTestCase {
     let height: CGFloat
     let appearance: NSAppearance.Name
     let colorScheme: ColorScheme
-    let draft: SidebarFolderDraft?
+    let draft: SidebarNameDraft?
     let showsDownloads: Bool
     let scenario: String
   }
@@ -134,7 +134,7 @@ final class SidebarChromeLayoutTests: XCTestCase {
         name: "sidebar-inline-folder.png", store: store,
         width: BrowserChromeLayout.sidebarWidth, height: 760, appearance: .aqua,
         colorScheme: .light,
-        draft: SidebarFolderDraft(route: .create(spaceID: spaceID, parentID: folderID)),
+        draft: SidebarNameDraft(folder: .create(spaceID: spaceID, parentID: folderID)),
         showsDownloads: false, scenario: "inline-folder-draft"),
     ]
     var captureIndex: [[String: Any]] = []
@@ -150,7 +150,7 @@ final class SidebarChromeLayoutTests: XCTestCase {
           store: capture.store,
           previewRecentDownloads: capture.showsDownloads
             ? [download, progressDownload, pausedDownload] : nil,
-          previewFolderDraft: capture.draft
+          previewNameDraft: capture.draft
         )
         .frame(width: capture.width, height: capture.height)
         if capture.showsDownloads {

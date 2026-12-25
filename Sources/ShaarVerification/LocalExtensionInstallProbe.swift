@@ -230,13 +230,7 @@ final class LocalExtensionInstallProbe {
   }
 
   private func evaluate(_ tabID: UUID, _ script: String) async -> [String: Any]? {
-    let json: String? = await withCheckedContinuation { continuation in
-      runtime.evaluate(inTabID: tabID.uuidString, script: script) {
-        continuation.resume(returning: $0)
-      }
-    }
-    guard let data = json?.data(using: .utf8) else { return nil }
-    return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    await runtime.scriptValue(in: tabID, script) as? [String: Any]
   }
 
   private func write(_ value: [String: Any], name: String) throws {

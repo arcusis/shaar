@@ -72,7 +72,7 @@ struct SidebarTabDrop: ViewModifier {
   let tab: BrowserTab
   let spaceID: UUID
   let targets: SidebarDropTargets
-  let drafts: SidebarFolderDrafts
+  let drafts: SidebarNameDrafts
 
   func body(content: Content) -> some View {
     content
@@ -117,8 +117,8 @@ struct SidebarTabDrop: ViewModifier {
           item, onto: tab.id, name: ShellL10n.string("Untitled"))
       else { return false }
       drafts.begin(
-        SidebarFolderDraft(
-          route: .edit(spaceID: space.id, folderID: folder), section: store.newFolderSection))
+        SidebarNameDraft(
+          folder: .edit(spaceID: space.id, folderID: folder), section: store.newFolderSection))
       return true
     }
     if let split = space.splits.first(where: { $0.tabIDs.contains(tab.id) }),

@@ -65,13 +65,22 @@ enum GateShape {
 }
 
 /// What moves in the picture.
-struct GateMotion: Equatable {
+struct GateMotion: Equatable, Animatable {
   /// 0 before the gate, 1 on the other side.
   var walk = 0.0
   /// 1 while the person chooses, a little closer to the gate.
   var nearness = 0.0
   /// How much light falls through the gate.
   var light = 1.0
+
+  var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
+    get { .init(walk, .init(nearness, light)) }
+    set {
+      walk = newValue.first
+      nearness = newValue.second.first
+      light = newValue.second.second
+    }
+  }
 }
 
 /// The places of the picture in a window of any size.
@@ -143,6 +152,15 @@ struct GateCamera: Equatable {
     GateCamera(
       focus: focus, distance: distance, x: self.x,
       center: CGPoint(x: center.x + x, y: center.y + y))
+  }
+
+  /// Whether the window lies inside the opening of this arch, so that nothing around it shows.
+  func opening(_ arch: GateShape.Arch, surrounds window: CGRect) -> Bool {
+    let center = point(0, arch.rise, arch.depth)
+    let radius = arch.radius * scale(at: arch.depth)
+    let width = max(abs(window.minX - center.x), abs(window.maxX - center.x))
+    let height = max(0, center.y - window.minY)
+    return window.maxY <= point(0, 0, arch.depth).y && hypot(width, height) <= radius
   }
 
   /// The open outline of an arch, from its left foot over the crown to its right one.

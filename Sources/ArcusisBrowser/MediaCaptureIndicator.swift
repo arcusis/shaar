@@ -22,13 +22,13 @@ struct MediaCaptureIndicator: View {
       } label: {
         Label(PanelsL10n.string("In use"), systemImage: captureSymbol)
           .font(.caption.weight(.semibold)).foregroundStyle(.red)
+          .spoken(as: PanelsL10n.plural("%d active capture tabs", count: capturingTabs.count))
       }
       .menuIndicator(.hidden)
       .help(
         PanelsL10n.string(
           "Camera, microphone, or screen capture is active. Choose a tab to return to it.")
       )
-      .accessibilityLabel(PanelsL10n.plural("%d active capture tabs", count: capturingTabs.count))
     }
   }
 
@@ -44,7 +44,7 @@ struct MediaCaptureIndicator: View {
         guard let access = engine.mediaAccess[tab.id], access.isCapturing else { return nil }
         return CapturingTab(
           id: tab.id, spaceID: space.id, spaceName: space.name,
-          title: tab.title, resources: resources(for: access), camera: access.camera,
+          title: tab.displayName, resources: resources(for: access), camera: access.camera,
           microphone: access.microphone)
       }
     }
@@ -56,7 +56,7 @@ struct MediaCaptureIndicator: View {
       else { return nil }
       return CapturingTab(
         id: page.tab.id, spaceID: space.id, spaceName: space.name,
-        title: page.tab.title, resources: resources(for: access), camera: access.camera,
+        title: page.tab.displayName, resources: resources(for: access), camera: access.camera,
         microphone: access.microphone)
     }
     return ordinary + favorites

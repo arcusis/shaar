@@ -24,9 +24,17 @@ test("the page names the limits before it asks anyone to import", () => {
     assert.ok(callout.includes(limit), limit);
 });
 
-test("the script of another author is linked at one fixed commit", () => {
+test("the page says how Spaces and tabs come over, and what does not", () => {
   const { document } = parseHTML(DocumentPage(arcPage()));
-  const links = [...document.querySelectorAll('a[href*="arc-export"]')];
-  assert.equal(links.length, 1);
-  assert.match(links[0].getAttribute("href") ?? "", /\/tree\/[0-9a-f]{40}$/);
+  const text = document.querySelector("main")?.textContent ?? "";
+  for (const claim of [
+    "Import… → Arc",
+    "Nothing is copied before that",
+    "Undo Import",
+    "archived tabs, Easels, Notes and Boosts",
+    "We tried this with sample data",
+    "Shaar does not import passwords",
+    "do not quit Shaar until the import is done",
+  ])
+    assert.ok(text.includes(claim), claim);
 });

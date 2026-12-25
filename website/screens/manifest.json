@@ -2,20 +2,7 @@
   "captureMethod": "Hidden production host; live Chromium in-process viewport PNG inserted at its exact native frame, then whole-window AppKit bitmap at 2x. Site controls use the production panel with live HTTPS state in a hidden host. Settings uses the production Profiles view with the same workspace profiles. Page-only images use the unmodified engine viewport PNG at exactly 1440x900 CSS pixels, 2x, before extension installation.",
   "capturedAt": "2026-11-01T20:47:43Z",
   "engineVersion": "155.0.8059.84",
-  "extensions": [
-    {
-      "id": "eimadpbcbfnmbkopoojfekhnkhdbieeh",
-      "name": "Dark Reader",
-      "sourceURL": "https://chromewebstore.google.com/detail/dark-reader/eimadpbcbfnmbkopoojfekhnkhdbieeh",
-      "version": "4.9.134"
-    },
-    {
-      "id": "nngceckbapebfimnlniiiahkandclblb",
-      "name": "Bitwarden Password Manager",
-      "sourceURL": "https://chromewebstore.google.com/detail/bitwarden-password-manager/nngceckbapebfimnlniiiahkandclblb",
-      "version": "2026.10.1"
-    }
-  ],
+  "extensions": [],
   "images": [
     {
       "appVersion": "0.3.5",
@@ -125,7 +112,7 @@
         "images": true,
         "ready": "complete",
         "text": 4722,
-        "title": "Hasbara - Accurate Information About Israel | Trusted\u2026",
+        "title": "Hasbara - Accurate Information About Israel | Trusted…",
         "url": "https://hasbara.co.il/",
         "width": 1440
       },
@@ -157,7 +144,7 @@
         "images": true,
         "ready": "complete",
         "text": 13991,
-        "title": "FreightFTE \u2014 The freight operation that runs itself.",
+        "title": "FreightFTE — The freight operation that runs itself.",
         "url": "https://freightfte.com/",
         "width": 1440
       },
@@ -189,7 +176,7 @@
         "images": true,
         "ready": "complete",
         "text": 8874,
-        "title": "GitHub - arcusis/shaar: Shaar, a native macOS browser built on Chromium. \u00b7 GitHub",
+        "title": "GitHub - arcusis/shaar: Shaar, a native macOS browser built on Chromium. · GitHub",
         "url": "https://github.com/arcusis/shaar",
         "width": 1440
       },
@@ -211,8 +198,8 @@
     },
     {
       "appearance": "light",
-      "bytes": 873083,
-      "description": "Live HTTPS site control center on https://arcusis.com.",
+      "bytes": 130442,
+      "description": "Live HTTPS site control center on https://arcusis.com, without the window and the page behind it.",
       "document": {
         "dark": false,
         "dpr": 2,
@@ -227,14 +214,13 @@
       },
       "engineVersion": "155.0.8059.84",
       "file": "site-controls.png",
-      "maxChannelRMSE": 0,
-      "optimization": "Pillow lossless PNG optimization",
+      "optimization": "Cut from the capture of the window, no resizing; white corners",
       "pixelSize": {
-        "height": 1920,
-        "width": 2880
+        "height": 1408,
+        "width": 636
       },
       "scale": 2,
-      "sha256": "865ae82d83a8b086243a7d008c52bcdeb658600b9a72744ac4beb74489c93414",
+      "sha256": "ac5cf47e5de1bce28e482feda756d71cb48015d6c3a290f4712229fbea89d256",
       "windowSize": {
         "height": 960,
         "unit": "points",
@@ -242,36 +228,100 @@
       }
     },
     {
+      "appVersion": "0.3.6",
       "appearance": "light",
-      "bytes": 593172,
-      "description": "Real Dark Reader and Bitwarden toolbar icons on arcusis.com in the Work profile.",
-      "document": {
-        "dark": false,
-        "dpr": 2,
-        "fonts": "loaded",
-        "height": 877,
-        "images": true,
-        "ready": "complete",
-        "text": 1704,
-        "title": "Arcusis - AI Platforms, Enterprise Software & Game Development",
-        "url": "https://arcusis.com/",
-        "width": 1224
-      },
-      "engineVersion": "155.0.8059.84",
-      "file": "extensions.png",
-      "maxChannelRMSE": 0,
-      "optimization": "Pillow lossless PNG optimization",
+      "bytes": 352499,
+      "captureMethod": "Released app in a visible window on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-25",
+      "description": "A private window on its start page. Taken at 1210x792 points and resized.",
+      "file": "private-window-light.png",
+      "optimization": "Lossless, resized to 2200x1440",
       "pixelSize": {
-        "height": 1920,
+        "height": 1440,
+        "width": 2200
+      },
+      "scale": 2,
+      "sha256": "2a5362974337bb89c56ff2dabd755040a091ac22d035b0bc054555b478ad241e"
+    },
+    {
+      "appVersion": "0.3.6",
+      "appearance": "light",
+      "bytes": 1694567,
+      "captureMethod": "Released app in a visible window on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-25",
+      "description": "The Extensions panel over the Work Space, with four extensions from the Chrome Web Store.",
+      "file": "extensions.png",
+      "optimization": "256-color palette, no resizing",
+      "pixelSize": {
+        "height": 1800,
         "width": 2880
       },
       "scale": 2,
-      "sha256": "97a9de71a713598c8ae8da1fb0863cf939fc6cf5a3fd25f786bde42a0e54980d",
-      "windowSize": {
-        "height": 960,
-        "unit": "points",
-        "width": 1440
-      }
+      "sha256": "214d3a3f998d38f1e6ed9d132b3f3da39be91612ca3c5ea9dd9285db8381fbdc"
+    },
+    {
+      "appVersion": "0.3.6",
+      "appearance": "light",
+      "bytes": 186572,
+      "captureMethod": "Released app in a visible window on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-25",
+      "description": "Settings, Extensions, with the profiles Work, Home and Studio.",
+      "file": "extensions-settings.png",
+      "optimization": "Lossless, no resizing",
+      "pixelSize": {
+        "height": 1464,
+        "width": 1800
+      },
+      "scale": 2,
+      "sha256": "0ecf88cf84a3fd0cd8bf71a96d4aa9c67aa7c5cacb3af66c4e6fef04d054cfb4"
+    },
+    {
+      "appVersion": "0.3.6",
+      "appearance": "light",
+      "bytes": 193504,
+      "captureMethod": "Released app in a visible window on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-25",
+      "description": "Settings, General, with the sleeping tabs.",
+      "file": "sleeping-tabs-settings.png",
+      "optimization": "Lossless, no resizing",
+      "pixelSize": {
+        "height": 1464,
+        "width": 1800
+      },
+      "scale": 2,
+      "sha256": "c111e53809b94d8b9961a5dc296ede9bc43b7256b02c66954539a36ffc4cb8ec"
+    },
+    {
+      "appVersion": "0.3.6",
+      "appearance": "light",
+      "bytes": 527431,
+      "captureMethod": "Released app in a visible window on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-25",
+      "description": "The history page with invented visits of our own pages.",
+      "file": "history.png",
+      "optimization": "Lossless, no resizing",
+      "pixelSize": {
+        "height": 1800,
+        "width": 2880
+      },
+      "scale": 2,
+      "sha256": "631be497005dc5d00ff78cb4f23571b131db146d1ba33bb3871c3b1149e2ec51"
+    },
+    {
+      "appVersion": "0.3.6",
+      "appearance": "light",
+      "bytes": 1659443,
+      "captureMethod": "Released app in a visible window on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-25",
+      "description": "The import gate with an invented sidebar of Arc.",
+      "file": "import-gate.png",
+      "optimization": "256-color palette, no resizing",
+      "pixelSize": {
+        "height": 1800,
+        "width": 2880
+      },
+      "scale": 2,
+      "sha256": "ebc79e43fce4c8d17cfff84cc06c4a0e6256ba0f456275a78485a1a98d14df20"
     }
   ],
   "privacy": "Fresh marked temporary data directory, mock keychain, no sign-ins or existing profiles, prohibited app activation, no windows ordered onscreen, audio muted by the engine harness.",

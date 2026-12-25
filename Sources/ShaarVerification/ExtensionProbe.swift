@@ -243,8 +243,7 @@ final class ExtensionProbe {
     try expect(fixtureHidden, "extension manager hides the component-loaded MV3 fixture")
     let missing = await manage(
       profile, .setEnabled(id: String(repeating: "a", count: 32), enabled: false))
-    // Shaar's native ABI rejects an unknown ID with a nil bridge result; the
-    // former JavaScript manager returned an error object. Neither is success.
+    // The engine rejects an unknown ID with a nil bridge result. A returned value would mean success.
     if case .value? = missing {
       throw ExtensionProbeFailure("Extension manager accepted an unknown extension.")
     }

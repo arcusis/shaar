@@ -356,8 +356,8 @@ import SwiftUI
     }
   }
 
-  /// An element larger than 16 megapixels at 2x used to fail the whole copy; it must now copy
-  /// its text and a downscaled screenshot.
+  /// An element larger than 16 megapixels at 2x must still copy, as its text and a downscaled
+  /// screenshot.
   private func copyOversizedElement(
     _ inspector: InspectorModel, to board: NSPasteboard
   ) async throws {

@@ -924,6 +924,50 @@ struct WebsitePermissionConsentTests {
     answerOfMacOS?.resume(returning: true)
   }
 
+  /// Two websites ask while macOS has not answered. The first page leaves.
+  @Test func eachWebsiteThatWaitsForMacOSGetsItsOwnAnswer() async throws {
+    let store = store()
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    let runtime = SavedMediaSettingsRuntime()
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engine = try BrowserEngine(events: events, store: store)
+    defer { engine.suspensionTask?.cancel() }
+    engine.memoryPressureSource?.cancel()
+    engine.memoryPressureSource = nil
+    var answers: [CheckedContinuation<Bool, Never>] = []
+    var endedEarly = 0
+    engine.askForMacNotifications = {
+      let isAllowed = await withCheckedContinuation { answers.append($0) }
+      if Task.isCancelled { endedEarly += 1 }
+      return isAllowed
+    }
+    engine.reconcile()
+    runtime.ownedWindowID = engine.windowID
+    engine.liveTabs.insert(tab.id)
+    _ = events.router.bindTab(tab.id.uuidString, windowID: engine.windowID)
+    for (count, id) in ["leaves", "stays"].enumerated() {
+      runtime.onWebsiteMediaRequest?([
+        "schemaVersion": 1, "kind": "websitePermissionRequested", "id": id,
+        "windowID": engine.windowID, "tabID": tab.id.uuidString,
+        "profileID": store.session.selectedSpace.profileID.uuidString,
+        "pageURL": tab.url.absoluteString, "origin": "https://\(id).example",
+        "frameID": "0123456789abcdef0123456789abcdef", "permissions": ["notifications"],
+      ])
+      #expect(store.sheet?.id == "permission-\(id)")
+      store.resolveWebsitePermission(id, decision: .allow)
+      #expect(await eventually { answers.count == count + 1 })
+    }
+
+    runtime.onWebsiteMediaDismissed?("leaves")
+    #expect(runtime.resolved.isEmpty)
+    for answer in answers { answer.resume(returning: true) }
+    #expect(await eventually { runtime.resolved.count == 1 })
+    #expect(runtime.resolved.first?.id == "stays")
+    #expect(runtime.resolved.first?.accepted == true)
+    #expect(await eventually { endedEarly == 1 })
+    #expect(runtime.resolved.count == 1)
+  }
+
   @Test func siteDataSettingsChangedEventNotifiesRuntimeCallback() {
     let runtime = ARCShaarRuntime()
     let profileID = UUID().uuidString

@@ -19,7 +19,7 @@ from scenarios.notifications import (alerts, answer_question, close_alerts, ques
 
 
 APP = "Shaar"
-PATIENCE = 30  # So long the app waits for the answer of macOS.
+PATIENCE = 30  # So long the app waits for a yes of macOS.
 
 
 def macos_asks(case: PromptCase, seconds: float) -> bool:
@@ -63,9 +63,9 @@ def user_says_no(case: PromptCase) -> None:
     answer_question(case, APP, "Don\u2019t Allow")
     close_alerts(case)
     case.browser.give_keyboard_back()
-    check_no_yes(case, "refused", allow_site(case, "refused"), 10)
+    check_no_yes(case, "refused", allow_site(case, "refused"), PATIENCE + 5)
     restart(case)
-    check_no_yes(case, "refused-after-restart", allow_site(case, "refused-after-restart"), 10)
+    check_no_yes(case, "refused-after-restart", allow_site(case, "refused-after-restart"), PATIENCE + 5)
     case.check("macOS does not ask again", not macos_asks(case, 2))
     system_log(case, "refused", 3)
 

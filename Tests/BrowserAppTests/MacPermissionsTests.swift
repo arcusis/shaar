@@ -50,3 +50,37 @@ import Testing
     #expect(await MacNotifications.answer(within: .seconds(60)) { isAllowed } == isAllowed)
   }
 }
+
+/// macOS reports a refusal also while its question is open, and the user can answer it late (#4435).
+@Test @MainActor func aYesToMacOSCountsWhileTheWebsiteWaits() async {
+  var states = [false, false, true]
+  #expect(
+    await MacNotifications.waitUntilAllowed(every: .milliseconds(1)) { states.removeFirst() })
+  #expect(states.isEmpty)
+}
+
+@Test @MainActor func aCancelledWaitForMacOSEnds() async {
+  var looks = 0
+  let waiting = Task {
+    await MacNotifications.waitUntilAllowed(every: .milliseconds(1)) {
+      looks += 1
+      if looks == 3 { withUnsafeCurrentTask { $0?.cancel() } }
+      return false
+    }
+  }
+  #expect(await waiting.value == false)
+  #expect(looks == 3)
+}
+
+/// Otherwise Shaar would go on looking until it quits.
+@Test(.timeLimit(.minutes(1))) @MainActor
+func theQuestionToMacOSEndsWithTheWaitOfTheWebsite() async {
+  let (ends, end) = AsyncStream.makeStream(of: Void.self)
+  let answer = await MacNotifications.answer(within: .milliseconds(1)) {
+    while !Task.isCancelled { await Task.yield() }
+    end.yield()
+    return true
+  }
+  #expect(!answer)
+  for await _ in ends { break }  // Runs into the time limit when nobody ends the question.
+}

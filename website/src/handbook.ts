@@ -10,6 +10,7 @@ import {
   repository,
   type SitePage,
 } from "./content";
+import { legalTable } from "./legal/shared";
 
 // Half of the pixels of each file.
 const figureDimensions: Record<string, [width: number, height: number]> = {
@@ -18,13 +19,12 @@ const figureDimensions: Record<string, [width: number, height: number]> = {
   "command-t.webp": [1440, 900],
   "hebrew-window.webp": [1440, 900],
   "web-store-bitwarden-consent.webp": [436, 335],
-  "extensions.webp": [1440, 960],
+  "hero.webp": [1440, 900],
   "picture-in-picture.webp": [356, 200],
   "permission-camera-mic-location.webp": [440, 367],
-  "site-controls.webp": [1440, 960],
-  "https-first-warning.webp": [1440, 960],
+  "site-controls.webp": [318, 704],
+  "https-first-warning.webp": [1222, 910],
   "sleeping-tabs-settings.webp": [900, 732],
-  "private-window-light.webp": [1100, 720],
 };
 
 const tallestFigure = 576;
@@ -44,12 +44,62 @@ function figure(file: string, alt: string, caption: string): string {
   return `<figure class="handbook-figure"><img src="/assets/screens/${file}"${size} alt="${alt}" loading="lazy" decoding="async"><figcaption>${caption}</figcaption></figure>`;
 }
 
+const otherBrowsers = `<h2 id="other-browsers">8. Come from another browser</h2>
+      <p>Shaar can bring your tabs, bookmarks and history from Arc, Chrome, Edge and Firefox. Choose <strong>Bookmarks → Bookmarks…</strong>, then <strong>Import…</strong> and your browser. On a new Mac you can also start in the setup. Shaar reads the data of that browser only after you choose it, and changes nothing there.</p>
+      <p>The gate shows a round sign for each Space or profile, and its sidebar in the middle. Click a sign to look at another one. <strong>Choose Items</strong> lets you leave out a tab, a folder, the bookmarks, the history or a whole Space. Nothing is copied before you press <strong>Import</strong>.</p>
+
+      <h3 id="what-comes-along">What comes along</h3>
+      ${legalTable(
+        ["From", "What you get in Shaar"],
+        [
+          [
+            "Arc",
+            'Spaces with name, icon and color, folders, pinned tabs with the names you gave them, and Favorites. Bookmarks and history come in <a href="/arc-alternative/#bookmarks-and-history">a step of their own</a>.',
+          ],
+          [
+            "Chrome and Edge",
+            "Each profile as a Space, with its bookmarks, history, pinned tabs, and open tab groups as folders.",
+          ],
+          ["Firefox", "The same, and saved tab groups too."],
+        ],
+      )}
+      <p>Open tabs come along if you choose them in <strong>Choose Items</strong>. The first profile goes into the profile you are using. Each other profile of Chrome, Edge or Firefox gets a profile of its own, so accounts stay apart. A tab loads its page when you click it.</p>
+      <p>For Safari and Brave, <strong>Import…</strong> asks for a folder or a file and brings bookmarks and history.</p>
+
+      <h3 id="what-stays-behind">What stays behind</h3>
+      <ul>
+        <li>Passwords, cookies and payment cards. You sign in to your websites once more.</li>
+        <li>Extensions. Install them again in Shaar.</li>
+        <li>Tab groups that Chrome or Edge saved and closed, and the colors of tab groups.</li>
+        <li>The containers of Firefox. Their tabs come along as ordinary tabs.</li>
+        <li>Bookmarks that have no room. A profile holds about 5,000, or fewer when their addresses are long. The bookmarks bar comes first, and Shaar tells you how many are missing.</li>
+        <li>Visits beyond the newest 100,000 of a profile.</li>
+      </ul>
+      <p>If the other browser locks its tabs, Shaar says so. Bookmarks and history still come along.</p>
+
+      <h3 id="long-history">A long history</h3>
+      <p>The newest pages come first. A very long history can take 20 minutes or more, and you can browse meanwhile. Do not quit Shaar until the import is done. What is missing then does not come by itself.</p>
+      <p>Shaar keeps history for one year, imported visits too. To change this, open <strong>Settings → Privacy &amp; Security</strong> and choose three months, one year or no limit under <strong>Keep history for</strong>.</p>
+
+      <h3 id="import-help">If something is in the way</h3>
+      <ul>
+        <li>macOS 27 keeps other apps out of the data of browsers such as Chrome, Edge and Firefox. Shaar then says so and shows what you can do: choose the folder of the browser, or allow Shaar under <strong>System Settings → Privacy &amp; Security → Files &amp; Folders</strong>. You can also choose a file with bookmarks that you exported there.</li>
+        <li>From another Mac, bring the bookmarks file that Chrome, Edge and Firefox export. From Arc, bring the file <code>StorableSidebar.json</code> or the list from <strong>Export Data</strong>.</li>
+      </ul>
+
+      <h3 id="undo-import">Undo, or import again</h3>
+      <p><strong>Undo Import</strong> on the welcome page takes the Spaces, tabs and bookmarks out again. Bookmarks that you changed since stay, and so does history in a profile you already had.</p>
+      <p>If you import again later, Shaar chooses only what is new. To bring a Space once more, click its round sign. You then have a second copy of it.</p>
+
+      <h3 id="export-bookmarks">Take your bookmarks with you</h3>
+      <p><strong>Bookmarks → Export Bookmarks…</strong> saves the bookmarks of the profile in one file, in the format that browsers use for bookmarks. You can include your Favorites and pinned tabs.</p>`;
+
 export function handbookPage(): SitePage {
   return {
     path: "/handbook/",
     title: "Handbook: Spaces, profiles and shortcuts",
     heading: "Shaar Handbook",
-    description: `Learn how to use Spaces, profiles, split view, keyboard shortcuts, extensions, Mini windows, media, privacy controls and AI agents in Shaar ${release.version}.`,
+    description: `Learn how to use Spaces, profiles, split view, keyboard shortcuts, extensions, Mini windows, media, privacy controls, AI agents and imports in Shaar ${release.version}.`,
     body: `<nav class="handbook-toc" aria-label="Handbook sections">
         <p class="handbook-toc-title">On this page</p>
         <ol>
@@ -60,6 +110,7 @@ export function handbookPage(): SitePage {
           <li><a href="#media-meetings-pip">Media, meetings, fullscreen &amp; smart PiP</a></li>
           <li><a href="#privacy-and-devtools">Privacy, site controls &amp; developer tools</a></li>
           <li><a href="#ai-agents">AI agents</a></li>
+          <li><a href="#other-browsers">Come from another browser</a></li>
         </ol>
       </nav>
 
@@ -104,7 +155,7 @@ export function handbookPage(): SitePage {
       <p>The Extensions button in the toolbar shows the extensions of the current profile as icons. Click one to open it. Right-click it, or press Control-Return when it has the keyboard, to pin it, to turn it off in this profile or in all profiles, or to remove it. Pinned extensions that have no room in the toolbar come first.</p>
       <p>Shaar turns off Chromium’s built-in password prompts so they don’t interrupt your <strong>password manager</strong>. ${passkeyNotice}</p>
       ${figure("web-store-bitwarden-consent.webp", "Native Shaar consent sheet when installing Bitwarden from the Chrome Web Store", "Shaar shows requested permissions in a native consent sheet before installing any extension.")}
-      ${figure("extensions.webp", "Shaar window showing arcusis.com and extension icons in the toolbar", "A Shaar browsing window with extension icons beside the address bar.")}
+      ${figure("hero.webp", "Shaar window showing arcusis.com, with the extensions button at the end of the toolbar", "The extensions button is at the end of the toolbar, after site controls.")}
 
       <h2 id="smart-mini-windows">4. Smart Mini windows for CLI &amp; OAuth links</h2>
       <p>When you follow a link from another app or sign in to a CLI tool or MCP server, Shaar can open a <strong>Mini window</strong>. Shaar looks for a matching Space and profile. If it can’t identify a single match, it uses the last active Space.</p>
@@ -137,19 +188,19 @@ export function handbookPage(): SitePage {
       <h2 id="privacy-and-devtools">6. Privacy, site controls &amp; developer tools</h2>
       <p>Click the site controls button in the address bar to inspect HTTPS status, adjust per-site permissions (camera, microphone, location, pop-ups, auto-PiP), or clear cookies and storage for a single site. When a website asks for a permission, <strong>Not now</strong> lets it ask again later, and <strong>Block</strong> stops it from asking. Shaar also asks before a website connects to an app on your Mac or to devices on your local network. Shaar tries HTTPS first and warns before loading an insecure public page.</p>
       <p>Inactive tabs can sleep automatically to save memory. In Settings → General, choose an inactivity timeout and sites that should stay awake. Shaar keeps pinned and visible tabs awake, along with tabs that have unsaved form input or use audio, camera, microphone, or screen capture. Press <code>F12</code> or <code>⌥⌘I</code> for full Chromium Developer Tools, or use Shaar's built-in Inspector with <strong>Copy for AI</strong> to capture clean element context.</p>
+      <p>In a private window, websites can save cookies and data until you close the last private window of the profile. Private windows of the same profile share this data. Files that you download stay on your Mac. To stop websites from saving data there, open <strong>Settings → Privacy &amp; Security</strong> and set <strong>Cookies and site storage</strong> to <strong>Block for every site</strong>. Some websites do not work then.</p>
       ${figure("site-controls.webp", "Shaar site controls popover showing permissions and data controls", "Adjust per-site permissions and clear site storage from the address bar.")}
       ${figure("https-first-warning.webp", "HTTPS-first warning before opening an unencrypted public website", "HTTPS-first warns before loading public pages over plain HTTP.")}
       ${figure("sleeping-tabs-settings.webp", "General settings showing inactive-tab timeout and sites that never sleep", "Settings → General controls inactive-tab timeout and sites that stay awake.")}
-      ${figure("private-window-light.webp", "Shaar private browsing window in light appearance", "Private windows in the same profile share temporary site data until you close the last one. Downloaded files stay on your Mac.")}
 
       <h2 id="ai-agents">7. AI agents</h2>
-      <p>An AI agent is a program that does tasks for you, for example a coding assistant. From version 0.3.5, an agent on your Mac can use Shaar: read pages, click, type, and open and close tabs. This is off until you turn it on. The Mac App Store edition does not include it.</p>
+      <p>An AI agent is a program that does tasks for you, for example a coding assistant. From version 0.3.5, an agent on your Mac can use Shaar: read pages, click, type, open and close tabs, and keep tabs, folders, favorites and Spaces in order. This is off until you turn it on. The Mac App Store edition does not include it.</p>
 
       <h3 id="connect-an-agent">Connect an agent</h3>
       <ol>
         <li>Open <strong>Settings → AI Agents</strong> and turn on <strong>Let AI agents use Shaar</strong>.</li>
         <li>Under <strong>AI programs</strong>, click <strong>Connect</strong> beside your program. Shaar finds Claude Code, Codex, Antigravity and Cursor. The program can then use Shaar without asking you each time. Cursor may still ask you.</li>
-        <li>Start the program again, and keep Shaar open. Then ask for something, for example “Open these three pages in Shaar and compare the prices”.</li>
+        <li>Start the program again. Then ask for something, for example “Open these three pages in Shaar and compare the prices”.</li>
       </ol>
       <p>For another program that supports MCP, copy <strong>Setup for AI apps (MCP)</strong> on the same page and paste it into the settings of that program. For an agent that works in a terminal, <strong>Install Command</strong> adds the <code>shaar</code> command. <code>shaar help</code> lists everything it can do.</p>
 
@@ -160,10 +211,14 @@ export function handbookPage(): SitePage {
         <li>While the switch is on, every program that runs under your macOS user account can use Shaar, also one that you did not connect.</li>
         <li>Shaar itself sends nothing to an AI provider. The agent can send what it reads to its maker. The <a href="/privacy/#ai-control">Privacy Policy</a> has the details.</li>
         <li>An agent works in the background and leaves you in the tab where you are, unless you ask it to show you a page.</li>
+        <li>An agent can open Shaar when it is closed. Shaar then starts behind the program you work in. If you quit Shaar while an agent works there, no agent opens it for ten minutes.</li>
+        <li>In the tab you look at, a pointer with the name of the program shows where it clicks and types. Your own pointer does not move. You can turn this off in <strong>Settings → AI Agents</strong>.</li>
       </ul>
 
       <h3 id="stop-an-agent">Stop an agent</h3>
       <p>A tab that an agent uses has a sign in the sidebar. To stop it there, choose <strong>Stop AI in this tab</strong> in the menu of the tab. No agent can use the tab then, until you choose <strong>Let AI use this tab again</strong>, close the tab or start Shaar again. To stop everything at once, turn off <strong>Let AI agents use Shaar</strong>.</p>
+
+      ${otherBrowsers}
 
       <div class="related-links">
         <a href="/download/">Download Shaar ${release.version} ↗</a>

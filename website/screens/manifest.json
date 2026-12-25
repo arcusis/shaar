@@ -2,20 +2,7 @@
   "captureMethod": "Hidden production host; live Chromium in-process viewport PNG inserted at its exact native frame, then whole-window AppKit bitmap at 2x. Site controls use the production panel with live HTTPS state in a hidden host. Settings uses the production Profiles view with the same workspace profiles. Page-only images use the unmodified engine viewport PNG at exactly 1440x900 CSS pixels, 2x, before extension installation.",
   "capturedAt": "2026-11-01T20:47:43Z",
   "engineVersion": "155.0.8059.84",
-  "extensions": [
-    {
-      "id": "eimadpbcbfnmbkopoojfekhnkhdbieeh",
-      "name": "Dark Reader",
-      "sourceURL": "https://chromewebstore.google.com/detail/dark-reader/eimadpbcbfnmbkopoojfekhnkhdbieeh",
-      "version": "4.9.134"
-    },
-    {
-      "id": "nngceckbapebfimnlniiiahkandclblb",
-      "name": "Bitwarden Password Manager",
-      "sourceURL": "https://chromewebstore.google.com/detail/bitwarden-password-manager/nngceckbapebfimnlniiiahkandclblb",
-      "version": "2026.10.1"
-    }
-  ],
+  "extensions": [],
   "images": [
     {
       "appVersion": "0.3.5",
@@ -211,8 +198,8 @@
     },
     {
       "appearance": "light",
-      "bytes": 873083,
-      "description": "Live HTTPS site control center on https://arcusis.com.",
+      "bytes": 130442,
+      "description": "Live HTTPS site control center on https://arcusis.com, without the window and the page behind it.",
       "document": {
         "dark": false,
         "dpr": 2,
@@ -227,46 +214,13 @@
       },
       "engineVersion": "155.0.8059.84",
       "file": "site-controls.png",
-      "maxChannelRMSE": 0,
-      "optimization": "Pillow lossless PNG optimization",
+      "optimization": "Cut from the capture of the window, no resizing; white corners",
       "pixelSize": {
-        "height": 1920,
-        "width": 2880
+        "height": 1408,
+        "width": 636
       },
       "scale": 2,
-      "sha256": "865ae82d83a8b086243a7d008c52bcdeb658600b9a72744ac4beb74489c93414",
-      "windowSize": {
-        "height": 960,
-        "unit": "points",
-        "width": 1440
-      }
-    },
-    {
-      "appearance": "light",
-      "bytes": 593172,
-      "description": "Real Dark Reader and Bitwarden toolbar icons on arcusis.com in the Work profile.",
-      "document": {
-        "dark": false,
-        "dpr": 2,
-        "fonts": "loaded",
-        "height": 877,
-        "images": true,
-        "ready": "complete",
-        "text": 1704,
-        "title": "Arcusis - AI Platforms, Enterprise Software & Game Development",
-        "url": "https://arcusis.com/",
-        "width": 1224
-      },
-      "engineVersion": "155.0.8059.84",
-      "file": "extensions.png",
-      "maxChannelRMSE": 0,
-      "optimization": "Pillow lossless PNG optimization",
-      "pixelSize": {
-        "height": 1920,
-        "width": 2880
-      },
-      "scale": 2,
-      "sha256": "97a9de71a713598c8ae8da1fb0863cf939fc6cf5a3fd25f786bde42a0e54980d",
+      "sha256": "ac5cf47e5de1bce28e482feda756d71cb48015d6c3a290f4712229fbea89d256",
       "windowSize": {
         "height": 960,
         "unit": "points",

@@ -375,7 +375,7 @@ gh workflow run real-window.yml --ref production -f scenarios=window_endings,win
 
 ## Pictures for the website
 
-`website_pictures` takes them from the last release, in English and Hebrew, on a display with two pixels per point:
+`website_pictures` takes them from the last release, on a display with two pixels per point:
 
 ```
 gh workflow run real-window.yml --ref production -f scenarios=website_pictures -f build=baseline

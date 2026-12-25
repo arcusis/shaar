@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Takes the pictures of Shaar for the website, in English and in Hebrew. It tests nothing and runs only by name.
+"""Takes the pictures of Shaar for the website. It tests nothing and runs only by name.
 
 The window has 1440 x 900 points on a display with two pixels per point, so a picture has 2880 x 1800 pixels. The names
 of Spaces and profiles are made up, and the pages are those of Arcusis.
@@ -49,7 +49,7 @@ PRIVATE = {"x": 355, "y": 154, "width": 1210, "height": 792}  # The label in the
 AT_THE_EDGE = WINDOW | {"x": SCREEN[0] - WINDOW["width"]}  # There the panel of the extensions stays in the window.
 GENERAL = {"x": 510, "y": 184, "width": 900, "height": 732}
 SETTLE = 6  # Seconds for the pictures and the first movement of a page.
-REFUSE = re.compile(r"^(reject all|דחיית הכול)$", re.IGNORECASE)
+REFUSE = re.compile(r"^reject all$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -102,44 +102,18 @@ ARTICLE = Page("How to separate client accounts in a shared browser | Arcusis",
 AGENTS = Page("AI agents in business workflows | Arcusis", "https://arcusis.com/software/ai-agents")
 TOOLS = Page("Shaar and Zerm | Arcusis", "https://arcusis.com/tools")
 
-HOME_HE = Page("ארקוסיס | פותרים בעיות בעזרת טכנולוגיה", "https://arcusis.com/he")
-SOFTWARE_HE = Page("פיתוח תוכנה למערכות ליבה | ארקוסיס", "https://arcusis.com/he/software")
-MAGAZINE_HE = Page("מגזין | ארקוסיס", "https://arcusis.com/he/signals")
-ARTICLE_HE = Page("הפרדה בין חשבונות של לקוחות באותו דפדפן | ארקוסיס",
-                  "https://arcusis.com/he/signals/shaar-spaces")
-AGENTS_HE = Page("שילוב סוכני בינה מלאכותית בתהליכי עבודה | ארקוסיס",
-                 "https://arcusis.com/he/software/ai-agents")
-TOOLS_HE = Page("שער וזרם | ארקוסיס", "https://arcusis.com/he/tools")
-ABOUT_HE = Page("על ארקוסיס", "https://arcusis.com/he/about")
-
-LANGUAGES = {
-    "en": Texts(
-        profiles=(("Work", "briefcase", "forest"), ("Home", "house", "ocean"), ("Studio", "paintpalette", "rose")),
-        favorites=(HOME, SHAAR, ZERM),
-        spaces=(
-            Space("Work", "briefcase", "forest", (HOME,), "Reading", (MAGAZINE, ARTICLE), (SOFTWARE, HANDBOOK)),
-            Space("Research", "book", "ocean", (MAGAZINE,), "Later", (AGENTS, ARTICLE), (TOOLS,)),
-            Space("Launch", "paperplane", "rose", (SHAAR,), "Texts", (HANDBOOK, CHANGELOG), (DOWNLOAD, ZERM)),
-        ),
-        others=(Space("Trips", "airplane", "ocean", (TOOLS,), "Ideas", (), (), 1),
-                Space("Sketches", "paintbrush", "rose", (TOOLS,), "Ideas", (), (), 2)),
-        library="Downloads", overview="Spaces", query="shaar"),
-    "he": Texts(
-        profiles=(("עבודה", "briefcase", "forest"), ("בית", "house", "ocean"),
-              ("סטודיו", "paintpalette", "rose")),
-        favorites=(HOME_HE, SHAAR, ZERM),
-        spaces=(
-            Space("עבודה", "briefcase", "forest", (HOME_HE,), "לקריאה", (MAGAZINE_HE, ARTICLE_HE),
-                  (SOFTWARE_HE, HANDBOOK)),
-            Space("מחקר", "book", "ocean", (MAGAZINE_HE,), "אחר כך", (AGENTS_HE, ARTICLE_HE), (ABOUT_HE,)),
-            Space("השקה", "paperplane", "rose", (TOOLS_HE,), "טקסטים", (HANDBOOK, CHANGELOG),
-                  (DOWNLOAD, ZERM)),
-        ),
-        others=(Space("טיולים", "airplane", "ocean", (TOOLS_HE,), "רעיונות", (), (), 1),
-                Space("סקיצות", "paintbrush", "rose", (TOOLS_HE,), "רעיונות", (), (), 2)),
-        library="הורדות", overview="מרחבים", query="ארקוסיס"),
-}
-SPLITS = {"en": (ARTICLE, HANDBOOK), "he": (ARTICLE_HE, TOOLS_HE)}
+TEXTS = Texts(
+    profiles=(("Work", "briefcase", "forest"), ("Home", "house", "ocean"), ("Studio", "paintpalette", "rose")),
+    favorites=(HOME, SHAAR, ZERM),
+    spaces=(
+        Space("Work", "briefcase", "forest", (HOME,), "Reading", (MAGAZINE, ARTICLE), (SOFTWARE, HANDBOOK)),
+        Space("Research", "book", "ocean", (MAGAZINE,), "Later", (AGENTS, ARTICLE), (TOOLS,)),
+        Space("Launch", "paperplane", "rose", (SHAAR,), "Texts", (HANDBOOK, CHANGELOG), (DOWNLOAD, ZERM)),
+    ),
+    others=(Space("Trips", "airplane", "ocean", (TOOLS,), "Ideas", (), (), 1),
+            Space("Sketches", "paintbrush", "rose", (TOOLS,), "Ideas", (), (), 2)),
+    library="Downloads", overview="Spaces", query="shaar")
+SPLIT = ARTICLE, HANDBOOK
 
 
 # The saved session
@@ -163,19 +137,19 @@ def saved_space(space: Space, profile: str) -> dict:
             "folders": [folder] if space.in_folder else [], "splits": []}
 
 
-def saved_session(texts: Texts, profile: str, spaces: tuple[Space, ...],
+def saved_session(profile: str, spaces: tuple[Space, ...],
                   split: tuple[Page, Page] | None = None) -> dict:
     """These Spaces, with the first tab of the first one in view, or the split."""
-    ids = [profile, *(same_id("profile", name) for name, _, _ in texts.profiles[1:])]
+    ids = [profile, *(same_id("profile", name) for name, _, _ in TEXTS.profiles[1:])]
     profiles = [{"id": number, "name": name, "symbol": symbol, "tint": tint}
-                for number, (name, symbol, tint) in zip(ids, texts.profiles, strict=True)]
+                for number, (name, symbol, tint) in zip(ids, TEXTS.profiles, strict=True)]
     made = [saved_space(space, ids[space.profile]) for space in spaces]
     if split:
         show_side_by_side(made[0], split)
     favorites = [{"id": same_id("favorite", page.url), "profileID": profile, "title": page.title,
-                  "originalURL": page.url} for page in texts.favorites]
+                  "originalURL": page.url} for page in TEXTS.favorites]
     pages = [{"favoriteID": item["id"], "tab": tab("favorite page", page)}
-             for item, page in zip(favorites, texts.favorites, strict=True)]
+             for item, page in zip(favorites, TEXTS.favorites, strict=True)]
     return {"version": 4, "profiles": profiles, "spaces": made, "selectedSpaceID": made[0]["id"], "closedTabs": [],
             "favorites": favorites, "favoritePages": pages}
 
@@ -191,12 +165,7 @@ def show_side_by_side(space: dict, split: tuple[Page, Page]) -> None:
 # The window
 
 class Pictures(Case):
-    language = "en"
     profile = ""
-
-    @property
-    def texts(self) -> Texts:
-        return LANGUAGES[self.language]
 
     def start(self, session: dict, shown: tuple[Page, ...]) -> None:
         """Starts the app with this session and waits for its pages."""
@@ -210,7 +179,7 @@ class Pictures(Case):
 
     def show(self, spaces: tuple[Space, ...]) -> None:
         """Starts the app with these Spaces and the first tab of the first one."""
-        self.start(saved_session(self.texts, self.profile, spaces), spaces[0].pinned[:1])
+        self.start(saved_session(self.profile, spaces), spaces[0].pinned[:1])
 
     def place(self, target: dict) -> None:
         """Gives the front window this frame. A window near the edge gets its whole size only after it has moved."""
@@ -269,15 +238,15 @@ class Pictures(Case):
         """The part of the screen, and the window alone. The second one has the form of the window's corners."""
         self.desktop.move(*CORNER)
         time.sleep(1)
-        screen, window = self.path(f"{name}-{self.language}.png"), self.path(f"{name}-{self.language}-window.png")
+        screen, window = self.path(f"{name}.png"), self.path(f"{name}-window.png")
         screen.parent.mkdir(parents=True, exist_ok=True)
         region = ",".join(str(round(area[key])) for key in ("x", "y", "width", "height"))
         subprocess.run(["screencapture", "-x", f"-R{region}", screen], check=True, timeout=30)
         shown = next((item for item in self.browser.ordinary_windows() if same_frame(item["frame"], area, 1)),
                      self.browser.window())
         subprocess.run(["screencapture", "-x", "-o", f"-l{shown['id']}", window], check=True, timeout=30)
-        self.save(f"{name}-{self.language}.json",
-                  {"what": what, "language": self.language, "area": area, "windows": self.browser.windows(),
+        self.save(f"{name}.json",
+                  {"what": what, "area": area, "windows": self.browser.windows(),
                    "pages": [node.get("title") for node in self.web_areas()],
                    "app": self.browser.info["CFBundleShortVersionString"],
                    "time": time.strftime("%FT%TZ", time.gmtime())})
@@ -293,14 +262,14 @@ class Pictures(Case):
 # The pictures
 
 def prepare(case: Pictures) -> None:
-    """A new profile in this language that has visited every page and refused its cookies."""
+    """A new profile that has visited every page and refused its cookies."""
     browser = case.browser
     browser.start_clean()
     Pictures.profile = profile_of(browser, case)
-    for page in case.texts.pages():
+    for page in TEXTS.pages():
         case.visit(page)
-    case.show(case.texts.spaces)
-    for page in case.texts.favorites:
+    case.show(TEXTS.spaces)
+    for page in TEXTS.favorites:
         case.open_favorite(page)
     case.look("prepared")
 
@@ -308,46 +277,45 @@ def prepare(case: Pictures) -> None:
 def profile_of(browser: Browser, case: Pictures) -> str:
     """The engine has made this profile, so its icons and its history belong to the saved session too."""
     quit_app(case)
-    use_language(browser, case.language)
+    use_language(browser, "en")
     workspace = json.loads((browser.data_directories()[0] / "workspace.json").read_text())
     browser.launch()
     return workspace["windows"][0]["session"]["profiles"][0]["id"]
 
 
 def main_picture(case: Pictures) -> None:
-    case.show(case.texts.spaces[:1])
+    case.show(TEXTS.spaces[:1])
     case.take("main", "Sidebar with one Space, Favorites and an open folder")
 
 
 def three_spaces(case: Pictures) -> None:
-    case.show(case.texts.spaces)
+    case.show(TEXTS.spaces)
     case.take("spaces-sidebar", "Three Spaces at the foot of the sidebar")
-    case.browser.click_control(case.texts.library)
+    case.browser.click_control(TEXTS.library)
     time.sleep(1.5)
-    case.browser.click_control(case.texts.overview)
+    case.browser.click_control(TEXTS.overview)
     time.sleep(2)
     case.take("spaces", "Three Spaces side by side, each with its color and icon")
     case.look("spaces")
 
 
 def split_view(case: Pictures) -> None:
-    pair = SPLITS[case.language]
-    case.start(saved_session(case.texts, case.profile, case.texts.spaces, pair), pair)
+    case.start(saved_session(case.profile, TEXTS.spaces, SPLIT), SPLIT)
     case.take("split-view", "Split View with two pages")
 
 
 def command_t(case: Pictures) -> None:
-    case.show(case.texts.spaces)
+    case.show(TEXTS.spaces)
     case.desktop.move(*CORNER)  # Or a row under the pointer looks chosen too.
     case.desktop.key("t", "cmd")
     case.browser.control("command-search")
-    case.desktop.type(case.texts.query)
+    case.desktop.type(TEXTS.query)
     time.sleep(3)
-    case.take("command-t", f"Command-T with results for {case.texts.query}")
+    case.take("command-t", f"Command-T with results for {TEXTS.query}")
 
 
 def settings(case: Pictures) -> None:
-    case.show(case.texts.spaces + case.texts.others)
+    case.show(TEXTS.spaces + TEXTS.others)
     open_settings(case.browser, "profiles")
     x = WINDOW["x"] + (WINDOW["width"] - SETTINGS["width"]) / 2
     y = WINDOW["y"] + (WINDOW["height"] - SETTINGS["height"]) / 2
@@ -361,7 +329,7 @@ def settings(case: Pictures) -> None:
 
 def page_alone(case: Pictures) -> None:
     """The page without the window, for the sample window on the website."""
-    case.show(case.texts.spaces[:1])
+    case.show(TEXTS.spaces[:1])
     page = max(case.web_areas(), key=lambda node: node["frame"]["width"])["frame"]
     wider = {"x": 40, "y": 60, "width": WINDOW["width"] + PAGE[0] + 2 * MARGIN - page["width"],
              "height": WINDOW["height"] + PAGE[1] + 2 * MARGIN - page["height"]}
@@ -390,7 +358,7 @@ GATE_FAVORITES = ("Mail", "Calendar", "Notes")
 
 def install_extensions(case: Pictures) -> None:
     """The store closes itself to a click at times, so each extension gets three tries."""
-    case.show(case.texts.spaces)
+    case.show(TEXTS.spaces)
     for name, address in EXTENSIONS.items():
         for _ in range(3):
             if open_store(case, address=address) and press_add(case):
@@ -403,7 +371,7 @@ def install_extensions(case: Pictures) -> None:
 
 
 def extensions(case: Pictures) -> None:
-    case.show(case.texts.spaces[:1])
+    case.show(TEXTS.spaces[:1])
     case.place(AT_THE_EDGE)
     extension_list(case)
     time.sleep(3)
@@ -413,7 +381,7 @@ def extensions(case: Pictures) -> None:
 
 def settings_page(section: str, name: str, what: str) -> Callable[[Pictures], None]:
     def taken(case: Pictures) -> None:
-        case.show(case.texts.spaces + case.texts.others)
+        case.show(TEXTS.spaces + TEXTS.others)
         open_settings(case.browser, section)
         case.place(GENERAL)
         time.sleep(2)
@@ -423,7 +391,7 @@ def settings_page(section: str, name: str, what: str) -> Callable[[Pictures], No
 
 
 def private_window(case: Pictures) -> None:
-    case.show(case.texts.spaces[:1])
+    case.show(TEXTS.spaces[:1])
     open_private_window(case)
     case.place(PRIVATE)
     time.sleep(2)
@@ -476,9 +444,9 @@ def fill_history(folder_of_app: Path, pages: list[Page]) -> None:
 
 
 def history(case: Pictures) -> None:
-    case.show(case.texts.spaces[:1])
+    case.show(TEXTS.spaces[:1])
     quit_app(case)
-    fill_history(case.browser.data_directories()[0], case.texts.pages())
+    fill_history(case.browser.data_directories()[0], TEXTS.pages())
     case.browser.launch()
     case.place(WINDOW)
     case.wait_for(HOME)
@@ -508,7 +476,7 @@ def invented_sidebar() -> dict:
 def gate(case: Pictures) -> None:
     if ARC.exists():
         raise BrowserError("This Mac has data of Arc, and a picture never touches it")
-    case.show(case.texts.spaces[:1])
+    case.show(TEXTS.spaces[:1])
     ARC.mkdir(parents=True)
     try:
         SIDEBAR.write_text(json.dumps(invented_sidebar()))
@@ -523,20 +491,13 @@ def gate(case: Pictures) -> None:
 
 
 ACTIONS: dict[str, Callable[[Pictures], None]] = {
-    "prepare": prepare, "private window": private_window, "gate": gate,
+    "prepare": prepare, "main picture": main_picture, "three Spaces": three_spaces, "Split View": split_view,
+    "Command-T": command_t, "settings": settings, "a page alone": page_alone, "private window": private_window,
+    "gate": gate,
     "general settings": settings_page("general", "sleeping-tabs-settings", "Settings, General, with the sleeping tabs"),
     "history": history, "install extensions": install_extensions, "extensions": extensions,
     "extension settings": settings_page("extensions", "extensions-settings", "Settings, Extensions"),
 }
-
-
-def in_language(language: str) -> dict[str, Callable[[Pictures], None]]:
-    def spoken(action: Callable[[Pictures], None]) -> Callable[[Pictures], None]:
-        def run_it(case: Pictures) -> None:
-            case.language = language
-            action(case)
-        return run_it
-    return {f"{language} {name}": spoken(action) for name, action in ACTIONS.items()}
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
@@ -544,5 +505,4 @@ def run(browser: Browser, evidence: Evidence) -> None:
     subprocess.run(["defaults", "write", "-g", "AppleShowScrollBars", "WhenScrolling"], check=True)
     with retina_display(ROOT / "build/real-window-tools", *SCREEN) as display:
         evidence.save("website_pictures", "display.json", {**display, "session": browser.desktop.session()})
-        for language in LANGUAGES:
-            run_cases(browser, evidence, in_language(language), Pictures)
+        run_cases(browser, evidence, ACTIONS, Pictures)

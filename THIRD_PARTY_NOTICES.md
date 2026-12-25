@@ -1,8 +1,9 @@
 # Third-party notices
 
 Shaar's app bundle includes a SHA-256-pinned Shaar Chromium engine distribution
-and Public Suffix List data. License and component credits for the exact bundled
-Chromium framework remain available at `chrome://credits`.
+and Public Suffix List data, and the components below. The notices of Chromium's
+components come with the engine; see
+[Show the licences of all components in the app](https://github.com/arcusis/shaar/issues/4457).
 
 ## Chromium and bundled dependencies
 
@@ -11,6 +12,128 @@ Chromium framework remain available at `chrome://credits`.
 - **License:** Chromium uses BSD-style terms and includes components under
   additional licenses. Preserve the framework's component credits with any
   redistributed build.
+- **License text of Chromium itself**, from the pinned commit:
+
+- **Source:** <https://github.com/chromium/chromium/blob/653674df293788cf4932c40d914e9e15b41a2d31/LICENSE>
+
+~~~text
+// Copyright 2015 The Chromium Authors
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//    * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//    * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//    * Neither the name of Google LLC nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+~~~
+
+## ungoogled-chromium
+
+- **Component:** Patches of this project, compiled into the engine.
+- **License:** BSD-3-Clause.
+- **Source:** <https://github.com/ungoogled-software/ungoogled-chromium/blob/f5d393f22a60fa4f79f42dbb26acd0bcc01995ae/LICENSE>
+
+~~~text
+BSD 3-Clause License
+
+Copyright (c) 2015-2026, The ungoogled-chromium Authors
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+~~~
+
+## ungoogled-chromium for macOS
+
+- **Component:** Patches of this project, compiled into the engine.
+- **License:** BSD-3-Clause.
+- **Source:** <https://github.com/ungoogled-software/ungoogled-chromium-macos/blob/31f01756a43d55b2c4211e73ca329bfab4ebfcb2/LICENSE>
+
+~~~text
+Copyright 2023 The ungoogled-chromium Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+* Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above
+  copyright notice, this list of conditions and the following disclaimer
+  in the documentation and/or other materials provided with the
+  distribution.
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+~~~
+
+## Cocoa display patch
+
+- **Component:** `0008-native-cocoa-display.patch` from Ardia, compiled into the engine.
+  Copyright 2026 Mantra Patel.
+- **License:** Apache-2.0.
+- **License text and notice:** [license](ThirdParty/ChromiumEngine/notices/cocoa-display-LICENSE) and
+  [notice](ThirdParty/ChromiumEngine/notices/cocoa-display-NOTICE), also inside the engine framework.
+
+## Sparkle
+
+- **Component:** Sparkle 2.10.1, the update framework. Not in the Mac App Store edition.
+- **License:** MIT; the code bundled with it is under BSD-2-Clause, MIT and zlib terms.
+- **License text:** in the app at `Contents/Resources/Sparkle/LICENSE`, and
+  [upstream](https://github.com/sparkle-project/Sparkle/blob/2.10.1/LICENSE).
 
 ## Public Suffix List
 

@@ -9,10 +9,33 @@ Chromium engine
   Source: pinned Shaar engine archive described in
   ThirdParty/ChromiumEngine/pin.json; Chromium version 157.0.8103.51.
   License: BSD-style licenses and other licenses. The complete notices for
-  bundled Chromium dependencies are provided by the engine at chrome://credits.
-  Keep those notices with any redistribution of the engine.
+  bundled Chromium dependencies come with the engine. Keep those notices with
+  any redistribution of the engine. See https://github.com/arcusis/shaar/issues/4457
 
 Public Suffix List data
   Source: Chromium source tree, pinned commit and path in
   ThirdParty/PublicSuffix/pin.json.
   License: Mozilla Public License 2.0. See ThirdParty/PublicSuffix/LICENSE.
+
+ungoogled-chromium and ungoogled-chromium for macOS
+  Patches compiled into the engine. License: BSD-3-Clause.
+
+Cocoa display patch from Ardia
+  Compiled into the engine. License: Apache-2.0.
+
+Sparkle
+  Update framework. License: MIT, with code under BSD-2-Clause, MIT and zlib.
+
+axe-core
+  Inspector accessibility audit. License: Mozilla Public License 2.0.
+
+React, Vue.js and Angular DevTools
+  Built-in extensions for local development pages. License: MIT.
+
+EasyPrivacy domain rules
+  Tracker domains for private windows. License: CC BY-SA 3.0.
+
+Arcusis Sans, based on Rubik
+  Font. License: SIL Open Font License 1.1.
+
+Sources and license texts are in THIRD_PARTY_NOTICES.md.

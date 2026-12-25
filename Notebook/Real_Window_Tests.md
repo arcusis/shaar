@@ -61,7 +61,7 @@ Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.p
 
 `ONLY_BY_NAME` in `select_runs.py` names the scenarios that only measure, and those that need public servers of others. No run of all scenarios has them, also no release run.
 
-A full run of both builds has 62 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
+A full run of both builds has 86 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
 
 The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions. A single case called from a Python shell refuses too: files outside a run's own folder, such as those in Downloads, are deleted only through `desktop.remove`, and a unit test finds every other call that deletes.
 
@@ -145,6 +145,7 @@ Each file starts with what 0.3.4 does in the same steps; it was the last release
 | `passkey_window` | #296 | 0.3.4 has not been measured. In the app of `production`, a page that asks for a passkey opens a window that names the site, and Cancel or Escape closes it and tells the page no (run 51221090329). No passkey is made or used. The hosted Mac has no Bluetooth, so the QR code for a phone is not tested, and `not_tested.json` names that check. |
 | `start_inherited` | #3999 | Every way to start works, also when the program that starts the app leaves a pipe, a file or sockets open in it. |
 | `ai_agents` | #4236 | The app has no tool `shaar` and no page "AI Agents", so only the first check runs, and it fails. The scenario needs a build with `SHAAR_BUNDLE_TOOL=true`. Claude Code and Codex are stand-ins from `Tests/RealWindowTests/stand_ins` with a home folder of their own. The scenario starts the command that Connect wrote into the settings of each, and lists tabs, opens one and reads its page over MCP. |
+| `arc_import` | #4339 | The Library asks for a file instead of opening the gate, so every case stops at its first step. The scenario puts an invented Arc sidebar at the usual place and stops at once if the Mac has an Arc folder. `measures.json` keeps the pictures per second of the walk and the memory before, with and after the gate. |
 | `clear_history` | #4121 | Settings says that the history could not be cleared, and the Library still lists every page. The local file of the second case does not open (#4030). |
 | `clear_site_data` | #4122 | Without an open page, Settings says that the cache and the site data could not be cleared. What a new tab finds afterwards has not been measured yet. |
 | `long_history` | none yet | The search in the Library finds only loaded pages, and Load more ends with an error. No file keeps the closed tabs, and Clear History leaves Recently Closed as it was. Read in the code, not run yet. |

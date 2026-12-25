@@ -10,6 +10,9 @@ struct GatePainter {
   let palette: GatePalette
   let light: Double
   let grain: GateGrain
+  /// Close to the gate, its nearest arches are many times larger than the window and out of sight.
+  /// They are left out, because painting them holds up the walk.
+  let window: CGRect
 
   private var isNight: Bool { palette.isNight }
 
@@ -20,7 +23,9 @@ struct GatePainter {
     }
     drawRim(in: &context)
     for index in GateShape.arches.indices.reversed() { drawPlinth(index, in: &context) }
-    guard camera.isInFront(of: -12) else { return }
+    guard camera.isInFront(of: -12), !camera.opening(GateShape.opening, surrounds: window) else {
+      return
+    }
     let front = GateShape.Arch(radius: GateShape.rimRadius + 7, rise: 300, depth: -12)
     grain.draw(
       on: camera.band(front, GateShape.opening), strength: palette.pick(0.4, 0.3), in: context)
@@ -60,6 +65,7 @@ struct GatePainter {
       let back = min(next, GateCurve.mix(arch.depth, next, part + 2 / Double(slices)))
       let near = GateShape.Arch(radius: arch.radius, rise: arch.rise, depth: front)
       let far = GateShape.Arch(radius: arch.radius, rise: arch.rise, depth: back)
+      guard !camera.opening(far, surrounds: window) else { continue }
       let paint = revealPaint(
         GatePalette.reveals[index], at: near, darkness: isLast ? 0.4 * (1 - part) : part,
         light: light * palette.pick(1, 0.5))
@@ -86,7 +92,9 @@ struct GatePainter {
 
   private func drawFace(_ index: Int, in context: inout GraphicsContext) {
     let arch = GateShape.arches[index]
-    guard camera.isInFront(of: arch.depth) else { return }
+    guard camera.isInFront(of: arch.depth), !camera.opening(arch, surrounds: window) else {
+      return
+    }
     let around = index == 0 ? nil : GateShape.arches[index - 1]
     let outer = GateShape.Arch(
       radius: around?.radius ?? GateShape.outerRadius, rise: around?.rise ?? GateShape.outerRise,
@@ -172,14 +180,14 @@ struct GatePainter {
   }
 
   private func drawRim(in context: inout GraphicsContext) {
-    guard camera.isInFront(of: -12) else { return }
     let inner = GateShape.outerRadius - 8
+    let behindRim = GateShape.Arch(radius: inner, rise: 300, depth: 0)
+    guard camera.isInFront(of: -12), !camera.opening(behindRim, surrounds: window) else { return }
     let outside = GateShape.Arch(radius: GateShape.rimRadius, rise: 300, depth: -12)
     let front = GateShape.Arch(radius: inner, rise: 300, depth: -12)
-    let behind = GateShape.Arch(radius: inner, rise: 300, depth: 0)
     let center = GateShape.Arch(radius: GateShape.outerRadius, rise: 300, depth: -12)
     context.fill(
-      camera.band(front, behind),
+      camera.band(front, behindRim),
       with: revealPaint(GatePalette.rim, at: center, darkness: 0.2, light: 0.6))
     context.fill(
       camera.band(outside, front),
@@ -194,9 +202,10 @@ struct GatePainter {
     let isFront = index == 0
     let arch = GateShape.arches[index]
     let front = arch.depth - (isFront ? 18 : 6)
-    guard camera.isInFront(of: front) else { return }
     let height = isFront ? 34.0 : 26.0
     let inner = arch.radius - 3
+    let farSide = GateShape.Arch(radius: inner, rise: arch.rise, depth: arch.depth + 60)
+    guard camera.isInFront(of: front), !camera.opening(farSide, surrounds: window) else { return }
     let outer = isFront ? GateShape.rimRadius + 6 : GateShape.arches[index - 1].radius
     let color =
       isFront ? GatePalette.rim : GatePalette.faces[index].mixed(with: .shade, 0.25)

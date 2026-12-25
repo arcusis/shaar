@@ -59,6 +59,15 @@ struct GateGeometryTests {
     #expect(near.scale(at: 0) > before.scale(at: 0))
   }
 
+  @Test func whatIsOutOfSightIsKnown() {
+    let bounds = CGRect(origin: .zero, size: window.size)
+    let sees = { (walk: Double, arch: GateShape.Arch) in
+      !GateCamera(window, GateMotion(walk: walk)).opening(arch, surrounds: bounds)
+    }
+    for arch in GateShape.arches { #expect(sees(0, arch) && sees(0.3, arch)) }
+    #expect(!sees(0.5, GateShape.arches[0]) && sees(0.5, GateShape.arches[3]))
+  }
+
   @Test(arguments: [0, 1, 2, 6, 11, 20, 40])
   func stonesSitOnTheFirstArchWithoutTouching(_ count: Int) {
     let places = GateShape.stonePlaces(count)
@@ -99,7 +108,7 @@ struct GateSceneTests {
     for name in GatePictures.Name.allCases {
       #expect(pictures.image(name) != nil, "Missing picture: \(name.rawValue)")
     }
-    #expect(GateGrain.tile?.width == GateGrain.side)
+    #expect(pictures.grain?.width == GateGrain.side)
   }
 
   @Test func theGateIsDrawnWithSkyAndLight() throws {

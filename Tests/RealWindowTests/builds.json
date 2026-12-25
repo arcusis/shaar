@@ -87,7 +87,14 @@
       "the last hour / at once the page of the last hour is not listed, and the earlier one is": "#4309",
       "the last hour / after a restart the page of the last hour is not listed, and the earlier one is": "#4309",
       "the last hour / the case runs to its end": "#4309",
-      "in Hebrew / the page lists the visits in Hebrew": "#4310"
+      "in Hebrew / the page lists the visits in Hebrew": "#4310",
+      "import and restart / the case runs to its end": "#4339",
+      "skip the walk and undo / the case runs to its end": "#4339",
+      "every step in Hebrew / the step 'found' shows": "#4339",
+      "every step in Hebrew / the case runs to its end": "#4339",
+      "every step in English / the step 'found' shows": "#4339",
+      "every step in English / the case runs to its end": "#4339",
+      "open and close / the case runs to its end": "#4339"
     }
   },
   "candidate": {

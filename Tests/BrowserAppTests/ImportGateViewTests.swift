@@ -89,12 +89,13 @@ struct ImportGateViewTests {
       return
     }
     #expect(
-      readable(english.arrived(receipt))
+      readable(english.arrived(receipt, delivery: nil, areProfiles: false))
         == "Now in Shaar: 2 Spaces, 8 pinned tabs and 2 Favorites. Your websites will ask you to sign in again."
     )
     #expect(english.roomForFavorites(receipt) == nil)
     #expect(
-      english.arrived(SidebarImportReceipt()) == "Your websites will ask you to sign in again.")
+      english.arrived(SidebarImportReceipt(), delivery: nil, areProfiles: false)
+        == "Your websites will ask you to sign in again.")
     let target = SidebarImportPart.Target.existing(model.profiles[0].id)
     #expect(english.target(target, among: model.profiles) == "Personal")
     #expect(english.target(target, among: []).isEmpty)
@@ -161,11 +162,15 @@ struct ImportGateViewTests {
     store.importGateActions = try ImportGateExample.model().actions
     store.openImportGate()
     let gate = store.importGate
-    #expect(gate != nil)
+    #expect(gate?.sources == [.arc] && store.importGateSources == [.arc])
     store.openImportGate()
     #expect(store.importGate === gate)
     store.closeImportGate()
     #expect(store.importGate == nil)
+    let library = LibraryImport(library: store.library) { _ in }
+    store.importGateActions?.makeLibrary = { EngineImportGateLibrary(library) }
+    store.openImportGate()
+    #expect(Set(store.importGate?.sources ?? []) == [.arc, .chrome, .firefox, .edge])
   }
 
   @Test func theGateLeavesNothingBehind() throws {

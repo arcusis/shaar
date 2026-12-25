@@ -41,12 +41,60 @@ struct ImportGateArrival: View {
     .disabled(model.isWorking)
   }
 
+  private var onTheirWay: some View {
+    HStack(spacing: 6) {
+      ProgressView().controlSize(.mini)
+      Text(text.string("Adding your bookmarks and history…"))
+    }
+  }
+
+  /// What did not go as expected, on a surface of its own, so that nobody misses it.
+  private var hasNews: Bool {
+    failed != nil || !remarks.isEmpty
+  }
+
+  private var failed: String? {
+    model.isDelivering ? nil : model.delivery.flatMap(text.failed)
+  }
+
+  private var remarks: [String] {
+    [
+      model.storageNotice, model.delivery.flatMap { text.withoutRoom($0, from: model.source) },
+      text.roomForFavorites(receipt),
+    ].compactMap(\.self)
+  }
+
+  private func news(ink: GateInk, measures: ImportGateColumn.Measures) -> some View {
+    GateList(ink: ink) {
+      if let failed {
+        remark(failed)
+        Button(action: model.deliverWhatIsMissing) {
+          GateRow(title: text.string("Try Again"), height: measures.rowHeight, ink: ink) {
+            Image(systemName: "arrow.clockwise").foregroundStyle(ink.action)
+          }
+        }
+        .buttonStyle(GateRowStyle(ink: ink))
+      }
+      ForEach(remarks, id: \.self, content: remark)
+    }
+    .padding(.horizontal, 16).padding(.leading, -16)
+  }
+
+  private func remark(_ words: String) -> some View {
+    Text(words).font(BrandFont.font(size: 13, weight: 400)).lineSpacing(3)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, 16).padding(.vertical, 10)
+  }
+
   private func words(ink: GateInk, measures: ImportGateColumn.Measures) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       GateTitle(
         words: text.title(model.step, source: model.source, newSpaces: nil, front: ""),
         measures: measures, ink: ink)
-      Text(text.arrived(receipt)).font(BrandFont.font(size: measures.textSize, weight: 400))
+      Text(
+        text.arrived(receipt, delivery: model.delivery, areProfiles: model.source != .arc)
+      ).font(BrandFont.font(size: measures.textSize, weight: 400))
         .lineSpacing(4).foregroundStyle(ink.soft)
         .frame(minHeight: measures.textHeight, alignment: .topLeading)
         .padding(.top, measures.gap)
@@ -55,15 +103,23 @@ struct ImportGateArrival: View {
           .buttonStyle(GateButtonStyle(kind: .main, ink: ink, measures: measures))
         Button(text.string("Undo Import")) { Task { await model.undo() } }
           .buttonStyle(GateButtonStyle(kind: .quiet, ink: ink, measures: measures))
+          .disabled(model.isDelivering)
       }
       .padding(.top, measures.gap)
-      VStack(alignment: .leading, spacing: 8) {
-        if let notice = model.storageNotice { Text(notice) }
-        if let words = text.roomForFavorites(receipt) { Text(words) }
-        Text(text.string("A tab loads its page when you click it."))
+      if hasNews {
+        news(ink: ink, measures: measures).padding(.top, measures.isCompact ? 14 : 24)
+      } else {
+        VStack(alignment: .leading, spacing: 8) {
+          if model.isDelivering { onTheirWay }
+          Text(
+            text.string(
+              model.source == .arc
+                ? "A tab loads its page when you click it."
+                : "Bookmarks and history are in the Library, at the bottom of the sidebar."))
+        }
+        .font(BrandFont.font(size: 13, weight: 400)).foregroundStyle(ink.deep)
+        .frame(maxWidth: 252, alignment: .leading).padding(.top, 24)
       }
-      .font(BrandFont.font(size: 13, weight: 400)).foregroundStyle(ink.deep)
-      .frame(maxWidth: 252, alignment: .leading).padding(.top, 24)
     }
   }
 }

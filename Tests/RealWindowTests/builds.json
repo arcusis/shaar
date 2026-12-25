@@ -95,7 +95,13 @@
       "every step in English / the case runs to its end": "#4339",
       "open and close / the case runs to its end": "#4339",
       "the user says no to macOS / refused-asked: the sheet is on screen with its text": "#4391",
-      "the user says no to macOS / the case runs to its end": "#4391"
+      "the user says no to macOS / the case runs to its end": "#4391",
+      "two profiles of Chrome / the case runs to its end": "#4368",
+      "undo an import from Chrome / the case runs to its end": "#4368",
+      "every step with Chrome in Hebrew / the step 'refused' shows": "#4368",
+      "every step with Chrome in Hebrew / the case runs to its end": "#4368",
+      "every step with Chrome in English / the step 'refused' shows": "#4368",
+      "every step with Chrome in English / the case runs to its end": "#4368"
     },
     "intermittent_failures": {
       "typing at once in fullscreen from WebKit / the page in fullscreen gets no letter of it": "#4278",

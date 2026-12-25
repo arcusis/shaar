@@ -30,6 +30,23 @@ import Testing
     #expect(engine.owners == [profile])
   }
 
+  @Test func theGateGetsNumbersAndCanTryAgainAndUndo() async {
+    let engine = EngineLibrary()
+    var isLoaded = false
+    let gate = EngineImportGateLibrary(
+      LibraryImport(library: engine.model) { _ in if !isLoaded { throw NotLoaded() } })
+    #expect(await gate.addWhatIsMissing() == ImportGateDelivery())
+    #expect(await gate.undoBookmarks())
+
+    let first = await gate.add([(profileID: profile, batch: Self.batch)])
+    #expect(first == ImportGateDelivery(failed: [.bookmarks, .history]))
+    isLoaded = true
+    let second = await gate.addWhatIsMissing()
+    #expect(second == ImportGateDelivery(bookmarks: 2, historyPages: 1))
+    #expect(await gate.undoBookmarks())
+    #expect(engine.titles == ["Own"])
+  }
+
   @Test func theBookmarksBarStaysTheBookmarksBar() async {
     let engine = EngineLibrary()
     let batch = BrowserImportBatch(

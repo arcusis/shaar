@@ -122,13 +122,13 @@ def library(case: Case) -> str:
     return history_view.text(case.browser)
 
 
-def open_gate(case: Case, language: str = "en") -> None:
-    """Library, Import, Arc. The sidebar is read as soon as the gate shows."""
+def open_gate(case: Case, language: str = "en", source: str = "Arc") -> None:
+    """Library, Import and the browser. Its data is read as soon as the gate shows."""
     press_key(case.browser, "b", "cmd+alt")
     if not wait_until(lambda: library(case), 8, 0.3):
         raise BrowserError("Option-Command-B did not open the Library")
     press(case.browser, WORDS[language]["import"])
-    press(case.browser, "Arc", "AXMenuItem")
+    press(case.browser, source, "AXMenuItem")
 
 
 def loaded(case: Case) -> list[str]:
@@ -143,15 +143,17 @@ def memory(case: Case) -> int:
     return round(float(found[1]) * {"KB": 1 / 1024, "MB": 1, "GB": 1024}[found[2]]) if found else 0
 
 
-def walk_report(since: float) -> dict[str, int] | None:
+def walk_report(since: float) -> dict | None:
     """What the app says in the log about the pictures of its walk."""
     seconds = int(time.monotonic() - since) + 2
     said = subprocess.run(
         ["log", "show", "--info", "--last", f"{seconds}s", "--style", "compact", "--predicate",
          'subsystem == "com.arcusis.browser" AND category == "import"'], capture_output=True, text=True).stdout
-    found = re.search(r"(\d+) pictures, (\d+) a second, longest gap (\d+) ms at (\d+) %", said)
-    names_of_numbers = ("pictures", "a second", "longest gap in ms", "at % of the walk")
-    return found and dict(zip(names_of_numbers, map(int, found.groups())))
+    found = re.search(r"(\d+) pictures, (\d+) a second, longest gaps (.+)", said)
+    if not found:
+        return None
+    stops = [f"{length} ms at {place} %" for length, place in re.findall(r"(\d+) ms at (\d+) %", found[3])]
+    return {"pictures": int(found[1]), "a second": int(found[2]), "longest stops": stops}
 
 
 def reach_the_gate(case: Case) -> None:

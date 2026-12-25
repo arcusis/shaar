@@ -41,12 +41,22 @@ final class GatePictures {
 /// The picture around the import: the gate in its landscape, and the walk through it. It has no
 /// words and no buttons. In Hebrew the whole picture is mirrored.
 struct GateScene: View, Animatable {
+  /// What the picture still covers while the window comes out from behind it.
+  struct Closing: Equatable {
+    let frame: CGRect
+    let radius: Double
+
+    var path: Path { Path(roundedRect: frame, cornerRadius: radius, style: .continuous) }
+  }
+
   var motion: GateMotion
   /// One for each Space, see `GateShape.stonePlaces`.
   let stones: [CGPoint]
   let pictures: GatePictures
   var titleBarHeight = 40.0
   var sidebarWidth = 200.0
+  /// The picture cuts itself. A mask around it would have macOS cut every moving picture once more.
+  var closing: Closing?
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.layoutDirection) private var layoutDirection
   @Environment(\.displayScale) private var displayScale
@@ -61,11 +71,12 @@ struct GateScene: View, Animatable {
     let before = pictures.image(palette.isNight ? .beforeNight : .beforeDay)
     let tile = pictures.grain
     let beyond = pictures.image(palette.isNight ? .beyondNight : .beyondDay)
-    Canvas(opaque: true) { context, size in
+    Canvas(opaque: closing == nil) { context, size in
       if layoutDirection == .rightToLeft {
         context.translateBy(x: size.width, y: 0)
         context.scaleBy(x: -1, y: 1)
       }
+      if let closing, closing.radius > 0 { context.clip(to: closing.path) }
       let layout = GateLayout(
         size: size, titleBarHeight: titleBarHeight, sidebarWidth: sidebarWidth)
       GateScenePainter(

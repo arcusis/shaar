@@ -306,9 +306,9 @@ struct LibraryPanel: View {
     }
   }
 
-  /// Arc has Spaces, folders and pinned tabs, so it has a window of its own.
+  /// The gate shows profiles, tabs, bookmarks and history together. Other browsers have a file.
   private func choose(_ source: BrowserImportSource) {
-    guard source == .arc, store.importGateActions != nil else { return chooseFile(of: source) }
+    guard store.importGateSources.contains(source) else { return chooseFile(of: source) }
     store.openImportGate(from: source)
     dismiss()
   }

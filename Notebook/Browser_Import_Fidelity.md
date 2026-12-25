@@ -33,6 +33,11 @@ Profile and export import lives in `Sources/BrowserCore/BrowserImport*.swift` an
 
 ## The gate
 
+- Arc, Chrome, Edge and Firefox come through the gate. Safari and Brave keep the file chooser. Browsers with an app on this Mac stand first; only the app is looked for, and no data is read before the click.
+- A profile of Chrome, Edge or Firefox is one Space with one stone. Its bookmarks and history go through the engine after the workspace (`ImportGateLibrary`, `LibraryImport`), into the profile that `targetProfileIDs` names. They go on when the person closes the gate; a failure is then told in the window.
+- Nothing hides a failure: what did not arrive is on the welcome page with Try Again. Bookmarks beyond the limit of the engine have a number and no button, because another try does not help.
+- History stays after Undo in a profile that was there before, so the gate asks first and says it.
+- macOS 27 can refuse the folder of another browser without a question. `ImportGateModel.Step.refused` leads to System Settings, and to the folder or a file by hand. If the chosen folder is refused too, only System Settings is left.
 - `GateShape` and `GateCamera` hold the form in one-point perspective. An arch stays an arch in it, so everything is drawn as filled paths in a `Canvas`. Only the two landscapes in `Resources/Gate` are pictures. The picture of the front hides another gate and a sun behind our gate, so it must not be drawn larger than the gate. Other windows continue its sky and mirror its edges.
 - `ImportGateWalk` says where stones, sidebar and window are at each moment. The import is complete before the walk starts, so a click, Return or Escape can end it. With Reduce Motion there is none.
 - `ImportGateModel.isOver(whenShowing:)` closes the gate when a page comes to the front. The import and its Undo change the selection too and must not close it.

@@ -27,6 +27,9 @@ struct ImportGateSidebar: View {
           ImportGateFavorites(tabs: model.frontFavorites, color: place.stoneColor)
           name(of: space)
           ForEach(items) { row($0) }
+          if let library = place.library {
+            ImportGateLibraryRows(library: library, limit: folderLimit)
+          }
         }
         .padding(.horizontal, isCompact ? 6 : 10).padding(.top, isCompact ? 8 : 10)
         .padding(.bottom, 14)
@@ -52,9 +55,13 @@ struct ImportGateSidebar: View {
     guard !isCompact else { return 362 }
     let top = place.preview.tabs.filter { $0.folderID == nil }.count
     let folders = place.preview.folders.filter { $0.parentID == nil }.count
-    let content = 96 + (favorites + 3) / 4 * 43 + (top + folders) * 30
+    let library = place.library.map { 70 + 27 * min($0.folders.count, 2) } ?? 0
+    let content = 96 + (favorites + 3) / 4 * 43 + (top + folders) * 30 + library
     return Double(min(362, max(232, content)))
   }
+
+  /// How many folders of the bookmarks show below the tabs. More of them while choosing.
+  private var folderLimit: Int { isChoosing ? 20 : max(2, 6 - items.count) }
 
   /// Folders are closed until the person opens them.
   private var items: [PinnedSidebarItem] {
@@ -142,6 +149,43 @@ struct ImportGateSidebar: View {
     place.preview.folderPath(to: folder).contains { place.leftOut.contains($0.id) }
   }
 
+}
+
+/// Bookmarks and history do not live in the sidebar. They show here on the way, and end in the
+/// Library at its foot.
+private struct ImportGateLibraryRows: View {
+  let library: ImportGateModel.Place.Library
+  let limit: Int
+  @Environment(\.gateText) private var text
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Divider().padding(.vertical, 5)
+      if library.bookmarks > 0 {
+        Group {
+          row("bookmark", text.string("Bookmarks"), count: library.bookmarks).fontWeight(.medium)
+          ForEach(library.folders.prefix(limit), id: \.self) { folder in
+            row("folder", folder).padding(.leading, 17)
+          }
+        }
+        .strikethrough(!library.takesBookmarks).opacity(library.takesBookmarks ? 1 : 0.7)
+      }
+      if library.historyPages > 0 {
+        row("clock", text.string("History"), count: library.historyPages).fontWeight(.medium)
+          .strikethrough(!library.takesHistory).opacity(library.takesHistory ? 1 : 0.7)
+      }
+    }
+  }
+
+  private func row(_ symbol: String, _ name: String, count: Int? = nil) -> some View {
+    HStack(spacing: 8) {
+      Image(systemName: symbol).frame(width: 16).accessibilityHidden(true)
+      Text(verbatim: name).lineLimit(1)
+      Spacer(minLength: 2)
+      if let count { Text(verbatim: text.number(count)).foregroundStyle(.secondary) }
+    }
+    .padding(.horizontal, 7).frame(height: 27).accessibilityElement(children: .combine)
+  }
 }
 
 /// A row that shows what a click does: a minus to leave it out, a plus to put it back.

@@ -86,7 +86,8 @@ struct ImportGateWalkTests {
       frames.count(walk, at: start + .milliseconds(time))
     }
     let result = try #require(frames.result)
-    #expect(result.frames == 3 && result.longestGap == .milliseconds(40) && result.gapAt == 0.4)
+    #expect(result.frames == 3 && result.gaps.first == .init(length: .milliseconds(40), place: 0.4))
+    #expect(result.gaps.count == 2)
     #expect(abs(result.perSecond - 40) < 0.001)
     frames.report()
     #expect(frames.result == nil)

@@ -31,17 +31,11 @@ struct ImportGateStage: View, Animatable {
     let motion = moment
     let walk = ImportGateWalk(layout: layout, page: page, motion: motion)
     let places = GateShape.stonePlaces(model.places.count)
-    let picture = walk.picture
     ZStack(alignment: .topLeading) {
       GateScene(
         motion: motion, stones: places, pictures: pictures, titleBarHeight: layout.titleBarHeight,
-        sidebarWidth: layout.sidebarWidth
+        sidebarWidth: layout.sidebarWidth, closing: walk.picture
       )
-      .mask(alignment: .topLeading) {
-        RoundedRectangle(cornerRadius: picture.radius, style: .continuous)
-          .frame(width: picture.frame.width, height: picture.frame.height)
-          .offset(x: picture.frame.minX, y: picture.frame.minY)
-      }
       content(walk, places: places)
     }
     .accessibilityElement(children: .contain)

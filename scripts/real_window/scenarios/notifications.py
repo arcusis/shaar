@@ -22,6 +22,7 @@ from scenarios.session import close_settings, open_settings
 
 PAGE = "notifier"
 CONTROL_TITLE = "Real window control note"
+CONTROL_TRIES = 3
 # Another app that asks for and posts a notification through the same macOS interface as Chromium.
 CONTROL_SOURCE = f"""
 import AppKit
@@ -33,7 +34,7 @@ center.requestAuthorization(options: [.alert, .sound, .badge]) {{ granted, error
   let content = UNMutableNotificationContent()
   content.title = "{CONTROL_TITLE}"
   content.body = "Sent by the control app"
-  center.add(UNNotificationRequest(identifier: "control", content: content, trigger: nil)) {{ error in
+  center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) {{ error in
     print("added", error.map(String.init(describing:)) ?? "")
   }}
 }}
@@ -131,12 +132,10 @@ def answer_macos(case: PromptCase, seconds: float = 10) -> list[str]:
     return asked
 
 
-def close_alerts(case: PromptCase, questions: bool = True) -> None:
-    """Closes what is left at the top right, which would cover the page's and the sheets' controls.
-
-    macOS does not ask again after its question was closed."""
+def close_alerts(case: PromptCase) -> None:
+    """Closes what is left at the top right, which would cover the page's and the sheets' controls."""
     for _ in range(6):
-        left = [item for item in alerts(case) if questions or not question_title(item)]
+        left = alerts(case)
         if not left:
             return
         frame = left[0]["frame"]
@@ -183,8 +182,6 @@ def control(case: PromptCase) -> None:
     if not case.browser.quit():
         raise BrowserError("The app did not quit")
     start_notification_center(case)
-    # macOS can hold back a banner while older messages lie there. 0.3.5 was asked about at its start already.
-    close_alerts(case, questions=False)
     app = Path("/Applications/Control.app")
     build = Path(tempfile.mkdtemp())
     try:
@@ -199,15 +196,20 @@ def control(case: PromptCase) -> None:
         wait_until(lambda: any(question_title(item) == "Control" for item in alerts(case)), 10, 0.5)
         case.shoot("macos-questions")
         asked = allow_questions(case, "Control")
-        shown = wait_until(lambda: banner(case, CONTROL_TITLE), 10, 0.3)
+        shown, sent = wait_until(lambda: banner(case, CONTROL_TITLE), 10, 0.3), 1
+        # macOS can move a banner into its list in the moment in which it draws it. Only the control may send again.
+        while not shown and sent < CONTROL_TRIES:
+            subprocess.run(["open", "-g", "-n", "--stdout", log, "--stderr", log, app], check=True)
+            shown, sent = wait_until(lambda: banner(case, CONTROL_TITLE), 10, 0.3), sent + 1
+        print(f"MEASURED the control app sent {sent} notifications, {'one' if shown else 'none'} was shown", flush=True)
         case.shoot("control-banner")
         case.save("control.json", {
-            "asked": asked, "said": log.read_text().splitlines(),
+            "asked": asked, "sent": sent, "shown": bool(shown), "said": log.read_text().splitlines(),
             "alerts": [texts(item) for item in alerts(case)]})
         system_log(case, "control")
         if not shown:
             case.not_tested("another app's banner appears on this runner",
-                            {"macOS asked": asked, "the app said": log.read_text()})
+                            {"macOS asked": asked, "sent": sent, "the app said": log.read_text()})
     finally:
         remove(app)
         shutil.rmtree(build, ignore_errors=True)

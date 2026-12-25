@@ -17,4 +17,4 @@ At every app start, Shaar plays a short vector animation of the Gateway opening 
 
 `LaunchExperienceTests` checks the arch shape, renders `GatewayLaunchStageView` offscreen at several moments, in both languages, for a small and a large display and in Reduce Motion (set `SHAAR_DUMP_LAUNCH_FRAMES` to a folder to save the frames), and checks that present and dismiss respect the sound preference and run deferred reveals. `LaunchLockupTests` checks where the words stand, that they grow with the display, and that none is left when the browser appears. `BrandFontTests` checks the font and its fallback, and `Tests/BundleScriptTests` checks that the font and its license are in the bundle. `LaunchLinkWindowOrderTests` checks offscreen window ordering when external links start Shaar, arrive during the launch reveal, or arrive on first run. They do not measure real display pacing or audio output.
 
-Related: [[Native_Window_Ownership]], [[Managed_Workspace_Persistence]], [[Shaar_0.3_Releases]].
+Related: [[Native_Window_Ownership]], [[Managed_Workspace_Persistence]].

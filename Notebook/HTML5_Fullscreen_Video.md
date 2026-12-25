@@ -100,4 +100,4 @@ The earlier runner was deleted in #3879 as an unreferenced script. It had never 
 
 These checks also do not cover physical multi-display transitions or signed-in streaming services.
 
-Related: [[Media_Playback]], [[Automatic_Picture_In_Picture]], [[Native_Window_Ownership]], [[Shaar_0.3_Releases]].
+Related: [[Media_Playback]], [[Automatic_Picture_In_Picture]], [[Native_Window_Ownership]].

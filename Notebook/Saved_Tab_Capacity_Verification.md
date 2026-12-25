@@ -10,5 +10,4 @@ Reports bind mode, phase, run identity, counts and cleanup. Capacity-only eviden
 
 A saved tab has no engine page until it is used. After launch only the selected page, the other panes of its Split View and tabs with Keep Alive are opened. `BrowserEngine.reconcile` runs after every change and asks the engine only about tabs that are open, about to open, or held by another window (`BrowserRuntimeRouter.tabIDs(outsideWindow:)`). `BrowserEngineManyTabsTests` counts these questions with 3,000 saved tabs. An unopened tab costs its saved record, about 400 bytes in the file, and its share of the walks over all tabs: 0.7 ms for one reconcile and 2.8 ms for the sleep check every 30 seconds, for all 3,000 tabs. The engine still loads every profile that has a Space at launch.
 
-
 Related: [[Profile_Space_Isolation]], [[Managed_Workspace_Persistence]], [[Source_And_Native_Verification]].

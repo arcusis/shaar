@@ -1,22 +1,20 @@
 # Versions
 
-The Shaar version, such as `0.3.4`, is the only number you need to install Shaar or report a problem. The other numbers serve the update system and the build scripts.
+The Shaar version, such as `0.3.6`, is the only number you need to install Shaar or report a problem. The other numbers serve the update system and the build scripts.
 
 | Number | Example | What it is | Who needs it |
 | --- | --- | --- | --- |
-| Shaar version | `0.3.4` | The app you download and install. The release tag is `v0.3.4`. | Everyone |
-| Build number | `11` | Rises with every Shaar release, so the updater can tell which copy is newer. It can skip numbers. | The updater |
-| Engine build | `engine-157.0.8103.51-shaar.67` | Shaar's own build of Chromium 157.0.8103.51, the 67th in its series. | The build scripts |
+| Shaar version | `0.3.6` | The app you download and install. The release tag is `v0.3.6`. | Everyone |
+| Build number | `13` | Rises with every Shaar release, so the updater can tell which copy is newer. It can skip numbers. | The updater |
+| Engine build | `engine-157.0.8103.51-shaar.73` | Shaar's own build of Chromium 157.0.8103.51, the 73rd in its series. | The build scripts |
 | App Store engine build | `engine-157.0.8103.51-mas.6` | The same kind of build, for the Mac App Store edition. | Maintainers who build that edition |
 | Mac App Store version | `1.0` | The version of the Mac App Store edition, separate from the Shaar version. | Users of that edition |
 
-The examples date from Shaar 0.3.4. **Shaar → About Shaar** shows your version, with the build number in parentheses.
+The examples are those of Shaar 0.3.6. **Shaar → About Shaar** shows your version, with the build number in parentheses.
 
 ## Shaar releases
 
-Download Shaar from the [latest release](https://github.com/arcusis/shaar/releases/latest). Each release can contain both new features and fixes. The release after 0.3.5 is 0.3.6.
-
-Planned work is in the [GitHub milestones](https://github.com/arcusis/shaar/milestones): [Shaar 0.3.5](https://github.com/arcusis/shaar/milestone/6), [Shaar 0.3.6](https://github.com/arcusis/shaar/milestone/7) and [Mac App Store 1.0](https://github.com/arcusis/shaar/milestone/8).
+Download Shaar from the [latest release](https://github.com/arcusis/shaar/releases/latest). Each release can contain both new features and fixes. Planned work is in the [GitHub milestones](https://github.com/arcusis/shaar/milestones).
 
 ## Engine builds
 

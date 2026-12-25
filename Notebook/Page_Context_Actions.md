@@ -35,4 +35,4 @@ Copy Image and Download Image take pixels from the page's own resource tree (`Pa
 
 `PageContextProbe` runs in the hidden verification bundle against a loopback fixture, with a private pasteboard and no visible window. It checks that selected text copies as plain text, Markdown and a quote with the fixture URL; that editable controls and unrelated selections add nothing; that an image link drops tracking parameters; that Copy Image writes one pixel; that Download Image writes into the selected profile's folder; and that switching profiles invalidates the previous menu. `PageContextMenuTests` and `NativePageContextMenuTests` cover the menu composition. These checks use controlled pages and do not cover physical right-clicks on real sites.
 
-Related: [[Shaar_Inspector_AI_Copy]], [[Download_Library]], [[Native_Window_Ownership]], [[Shaar_0.3_Releases]].
+Related: [[Shaar_Inspector_AI_Copy]], [[Download_Library]], [[Native_Window_Ownership]].

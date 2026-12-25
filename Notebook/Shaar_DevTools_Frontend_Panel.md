@@ -20,4 +20,8 @@ Directories: `build-info` (#1469), `viewports` (#1481), `network-rules` (#1482),
 
 A standalone `devtools-frontend` checkout (`$DEVTOOLS_FRONTEND`) pinned to `12ada949de6a27116dea47c600da5322f44c64f4` is enough to build and unit-test a panel without a Chromium build. Run the build and tests with `depot_tools` on `PATH`, `DEPOT_TOOLS_UPDATE=0` and `NINJA_CORE_LIMIT=4`: `npm run build`, then `npm test -- front_end/<suite>`. Do not set `DEPOT_TOOLS_BOOTSTRAP_PYTHON3=0`. That selects vpython's Python 3.8, and current `autoninja` needs Python 3.11. `npm test` without a `front_end/` path also runs end-to-end tests. On that checkout `0065-shaar-devtools-frontend-registration.patch` applies with `git apply -p4`. `0064` also edits Chromium browser files, so it stays on the Chromium tree. Upstream `SettingRegistration.test.ts` passed 8 tests. After staging, `front_end/panels/shaar/build-info/BuildInfoPanel.test.ts` passed 1 test.
 
-[[Engine_Module_devtools]] is the older module plan. Retirement order is [[Shaar_DevTools_SwiftUI_Retirement]]. [[Shaar_Inspector]] stays.
+## What the app keeps
+
+The overlay owns the Developer Tools interface. The app keeps only the F12 and Option-Command-I routes to the docked Developer Tools and its own [[Shaar_Inspector]]. Do not restore the retired SwiftUI panels, their settings or their saved layout. Engine behavior stays in the engine patches: the app does not recreate web APIs with injected page scripts or signals a page can see. Keep hidden checks in `ShaarVerification`, outside the shipped target; the F12 route check must show that the dock opens while every window stays hidden.
+
+The engine also has developer commands of its own for the app, apart from Chromium's panels. Among them are idle override and touch emulation, and a heap snapshot is limited to 64 MB (patches `0039` to `0044`).

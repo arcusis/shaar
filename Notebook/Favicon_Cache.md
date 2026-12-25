@@ -16,4 +16,4 @@ A sleeping or newly restored tab may have no icon under its own tab ID. `Favicon
 
 Profiles hold at most 512 icons, and files above 64 KB are ignored at launch. `BrowserWorkspace.faviconItemIDs` lists every saved Favorite and tab, and `FaviconCache.retain` drops icons whose item no longer exists, including those of deleted profiles and closed tabs.
 
-Related: [[Profile_Favorites]], [[Managed_Workspace_Persistence]], [[Sidebar_Tab_Organization]], [[Shaar_0.3_Releases]].
+Related: [[Profile_Favorites]], [[Managed_Workspace_Persistence]], [[Sidebar_Tab_Organization]].

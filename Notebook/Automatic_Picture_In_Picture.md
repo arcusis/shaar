@@ -77,4 +77,4 @@ Engine 59 (#3787) separates picture-in-picture polling from the deadline for a s
 
 `AutoPictureInPictureTests` and `SiteSettingKeyTests` cover state and host-key normalization, and `WindowPresenceTests` covers when a window has left. `MediaSessionProbe` checks tab and Space departure and return, per-site opt-out, rapid tab switches and engine picture-in-picture events against silent loopback media, and compares the fixture video, Chromium's report and the native controls. These checks use controlled pages. Physical multi-display transitions, a visible system picture-in-picture panel and signed-in streaming or meeting services are not covered. The visible per-site toggle lives in [[Site_Control_Center]].
 
-Related: [[Media_Playback]], [[Picture_In_Picture_Controls]], [[Profile_Space_Isolation]], [[Media_Consent]], [[Shaar_0.3_Releases]].
+Related: [[Media_Playback]], [[Picture_In_Picture_Controls]], [[Profile_Space_Isolation]], [[Media_Consent]].

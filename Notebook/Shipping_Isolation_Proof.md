@@ -1,6 +1,6 @@
 # Shipping isolation proof
 
-Two security claims need proof on a bundle shaped like the one users install, not only in the unsigned CI harness ([issue #3793](https://github.com/arcusis/shaar/issues/3793), carried over from #1060):
+Two security claims need proof on a bundle shaped like the one users install, not only in the unsigned CI harness ([issue #3793](https://github.com/arcusis/shaar/issues/3793)):
 
 - A page cannot navigate to `file:`, `chrome:`, `devtools:` or `javascript:` URLs.
 - A closed private window leaves no browsing data on disk.
@@ -25,39 +25,6 @@ Two security claims need proof on a bundle shaped like the one users install, no
 - The signed app carries no passkey entitlements or provisioning profile; they need Apple's profile and do not affect navigation or private storage.
 - The disk audit covers the user's writable locations that the app and engine use. It does not cover system-wide logs, such as the unified log.
 
-## Production receipt
-
-2026-12-18, probe host, fresh clone of production `6f98d262` (PR #3931, includes #3913 and #3928), Shaar 0.3.3 (build 10), engine `engine-157.0.8103.51-shaar.64`. `bash scripts/prove-shipping-isolation.sh` passed in about 8 minutes, and `shipping_isolation.py check` accepted the receipt for that commit, version and build ("signing: ad hoc signature, hardened runtime, library validation off").
-
-| Part | Result |
-| --- | --- |
-| Engine | Pass: embedded `Chromium Framework` UUID `4C4C446C-5555-3144-A1A2-4BA4AB70CCA1` matches the shaar.64 framework `fetch-engine.sh` verified against the pin |
-| Signature | ad hoc, hardened runtime, `codesign --verify --deep --strict` passes; entitlements camera, microphone, location, plus library validation off for ad hoc |
-| Unsafe navigation | Pass: location, `window.open` and link to `file:`, `chrome:`, `devtools:` and `javascript:` were all blocked (basic browsing, 13 checks) |
-| Private window | Pass: 1214 initial and 1206 restart checks, both phases with no data left after close and the in-process disk audit passed, run `38CB1D84-3E52-4C36-A8E0-C1F366D47C52` |
-| Post-exit disk audit | Pass: 3145 files, four markers, no match, none unreadable |
-| New crash reports | None |
-
-The receipt is kept on the probe host as `receipt-6f98d262.json` (SHA-256 `3c984c14f2ac7c27762023175ee6e83f236883068495cc94fb55a4b719cde4ec`), with the two fixture logs beside it. It closes [issue #3793](https://github.com/arcusis/shaar/issues/3793), but `release.sh --upload` only accepts it for a release tagged at `6f98d262` with version 0.3.3 (build 10), which has already shipped. Every release runs the proof again from a clean checkout of its own tag commit (step 4 of [[Releasing]]) and passes that receipt with `--isolation-receipt`.
-
-## Pre-merge trial runs (not release receipts)
-
-These runs came before #3913 and #3928 were on production and do not count as a receipt for any commit.
-
-2026-12-18, probe host, Shaar 0.3.3 (build 10), engine `engine-157.0.8103.51-shaar.63`. Source: production `f334c5d6` with the first version of this change, plus the color-profile fix to `InspectorAICopyProbe.isMaskedPixel` from PR #3913 applied locally. Without that fix the private-window fixture's composed baseline fails on the probe host's 1080p display ("Form control pixels were not masked": the capture stores CSS `#808080` as 117 in the display profile), before the restart phase runs. The fix only touches that probe check.
-
-| Part | Result |
-| --- | --- |
-| Signature | ad hoc, hardened runtime on every bundle and Mach-O file, `codesign --verify --deep --strict` passes; entitlements camera, microphone, location, plus library validation off for ad hoc |
-| Unsafe navigation | Pass: location, `window.open` and link to `file:`, `chrome:`, `devtools:` and `javascript:` were all blocked (basic browsing, 13 checks) |
-| Private window | Pass: 1214 initial and 1206 restart checks, including `productPrivateWindowCloseLeavesNoData` and the in-process disk audit, run `77F178E4-0806-4E6F-9670-462D5EDC3D1A` |
-| Post-exit disk audit | Pass: 4885 files, four markers, no match, none unreadable |
-| New crash reports | None |
-
-The first audit run found a private page path in the verification bundle's `Cache.db-wal` in the user cache directory. It came from the probe itself: `PrivateWindowProbe` asked the fixture server for its request count through `URLSession.shared`, whose disk cache stored the query URL. The probe now uses an ephemeral session, and the rerun above found nothing. The product's private browsing wrote no marker anywhere.
-
-A second trial ran the reviewed script (`a78718bb`) merged with #3913 (`33c4ed30`) in a clean clone on the probe host, as local merge commit `4398b508`, on 2026-12-18. It passed end to end in 8 minutes: the embedded engine UUID matched the shaar.63 framework (`4C4C44E6-5555-3144-A124-F874F0260F43`), unsafe navigation and the private window (run `2EBDC297-B097-44BE-A9E2-D353A0EFCF4F`) passed, the audit searched 3090 files across the probe roots, `HOME`, the user cache and the files changed in the user temporary directory with no match and none unreadable, and there were no new crash reports. `check` accepted the receipt for that commit. It is still not a release receipt.
-
-The private-window fixture cannot pass on the probe host without #3913.
+Every release runs the proof again from a clean checkout of its own tag commit and passes that receipt with `--isolation-receipt`.
 
 Related: [[Releasing]], [[Verification_Harness]], [[Security_Posture]].

@@ -25,6 +25,11 @@ extension AgentCommand {
   private static let tabs = Option(
     name: "tab", kind: .list, summary: "Ids of one or many tabs.", isRequired: true)
   private static let folder = text("folder", "Id or name.", isRequired: true)
+  private static let favorite = text("favorite", "Id or title.", isRequired: true)
+  private static let space = text("space", "Id or name.", isRequired: true)
+  private static let color = text("color", "Such as ocean, rose or #4A90D9.")
+  private static let symbol = text("symbol", "An SF Symbol or an emoji.")
+  private static let index = number("index", "The new place in the list, from 0. Usually the end.")
   private static let window = text("window", "Id of the window.", isRequired: true)
   private static let element = text("ref", "Such as e14, from a snapshot.", isRequired: true)
   private static let anElement = text("ref", "Such as e14, from a snapshot.")
@@ -36,7 +41,9 @@ extension AgentCommand {
 
   public static let all: [AgentCommand] = [
     .init(.status, "status", "Say whether Shaar runs and lets agents in.", onlyReads: true),
-    .init(.profiles, "profiles", "List the profiles, their spaces and folders.", onlyReads: true),
+    .init(
+      .profiles, "profiles", "List the profiles with their favorites, spaces and folders.",
+      onlyReads: true),
     .init(
       .windowList, "window list", "List the open windows.", [profile], onlyReads: true),
     .init(
@@ -67,7 +74,7 @@ extension AgentCommand {
         text("space", "The space to move them to."),
         text("folder", "Id or name. Empty to take them out of their folder."),
         flag("pinned", "Whether they are pinned."),
-        number("index", "The new place in the list, from 0. Usually the end."),
+        index,
       ], bare: "tab"),
     .init(.tabClose, "tab close", "Close tabs.", [tabs], bare: "tab"),
     .init(
@@ -82,6 +89,26 @@ extension AgentCommand {
     .init(
       .folderDelete, "folder delete", "Delete a folder and keep its tabs.", [folder],
       bare: "folder"),
+    .init(
+      .favoriteAdd, "favorite add", "Make a tab a favorite of its profile.", [tab], bare: "tab"),
+    .init(
+      .favoriteRemove, "favorite remove", "Remove a favorite. Its open page stays as a tab.",
+      [favorite], bare: "favorite"),
+    .init(
+      .favoriteMove, "favorite move", "Change the order of favorites.",
+      [favorite, index], bare: "favorite"),
+    .init(
+      .spaceCreate, "space create", "Make a space.",
+      [text("name", "Its name.", isRequired: true), profile, color, symbol], bare: "name"),
+    .init(
+      .spaceChange, "space change", "Change a space, also its profile.",
+      [
+        space, text("name", "The new name."), profile, color, symbol,
+        number("index", "Its new place, from 0."),
+      ], bare: "space"),
+    .init(
+      .spaceDelete, "space delete", "Delete a space and its tabs. Lists what was in it.", [space],
+      bare: "space"),
 
     .init(
       .goto, "goto", "Open an address in a tab and wait until it is loaded.",

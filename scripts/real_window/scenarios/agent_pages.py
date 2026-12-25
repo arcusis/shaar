@@ -21,12 +21,13 @@ from agent_tool import SETTING, AgentTool
 from browser import Browser, BrowserError
 from desktop import center, near_colour, wait_until
 from evidence import Evidence
+from scenarios.command_panel_clicks import PANES, box_in_pane, open_split_view
 from steps import Case, run_cases, with_new_profile
 
 
 PAGE = "curlew"
 FILE = "agent-pages.html"
-POINTER = (41, 184, 115)
+POINTER, SECOND_POINTER = (41, 184, 115), (31, 148, 214)
 
 
 class Page:
@@ -183,6 +184,7 @@ def all_steps(open_page: Callable[[Case], Page]) -> Callable[[Case], None]:
 
 def zoomed(case: Case) -> None:
     page = shown_page(case)
+    corner = case.browser.origin(PAGE, center(case.browser.window()["frame"]))
     before = case.site.state(PAGE)["innerWidth"]
     for _ in range(4):  # 110, 125, 150, 175 percent.
         case.desktop.key("=", "cmd")
@@ -192,6 +194,12 @@ def zoomed(case: Case) -> None:
         return
     case.look("zoomed")
     clicks(case, page)
+    page.ask("click", "--ref", page.ref("Send letter"))
+    time.sleep(1)
+    state = case.site.state(PAGE)
+    larger = before / state["innerWidth"]
+    place = [start + larger * along for start, along in zip(corner, center(state["boxes"]["send"]))]
+    case.check("the pointer is where the agent clicked", has_pointer(case, case.look("pointer"), place))
 
 
 def bars(case: Case) -> None:
@@ -223,10 +231,10 @@ def alert(case: Case) -> None:
     case.check("the page goes on afterwards", page.arrives("send", "--ref", page.ref("Send letter")))
 
 
-def has_pointer(case: Case, image: Path, place: tuple[float, float]) -> bool:
+def has_pointer(case: Case, image: Path, place: tuple[float, float], colour: tuple[int, ...] = POINTER) -> bool:
     x, y = place
     seen = case.desktop.pixels(image, [(x + 8, y + 10), (x + 10, y + 11)])
-    return all(near_colour(pixel, POINTER, 40) for pixel in seen)
+    return all(near_colour(pixel, colour, 40) for pixel in seen)
 
 
 def pointer(case: Case) -> None:
@@ -246,6 +254,20 @@ def pointer(case: Case) -> None:
                case.site.wait(PAGE, "click", since=case.browser.click_page(PAGE, "send"), timeout=5))
 
 
+def two_pointers(case: Case) -> None:
+    """Two agents work side by side. Each has its own pointer, in its pane and in its color."""
+    open_split_view(case, Path(FILE).stem)
+    places = [center(box_in_pane(case, name, "send")) for name in PANES]
+    for name, agent in zip(PANES, ("first agent", "second agent")):
+        tool = AgentTool(case.browser, agent)
+        page = Page(case, tool, tool.tab(name))
+        page.ask("click", "--ref", page.ref("Send letter"))
+    time.sleep(1)
+    image = case.look("two-pointers")
+    for place, colour, which in zip(places, (POINTER, SECOND_POINTER), ("first", "second")):
+        case.check(f"the {which} agent has its pointer in its pane", has_pointer(case, image, place, colour))
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     if not AgentTool(browser).is_in_app(evidence, "agent pages"):
         return
@@ -257,4 +279,5 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "bars and lists over a button": bars,
         "an alert": alert,
         "the pointer": pointer,
+        "two pointers in Split View": two_pointers,
     }.items()})

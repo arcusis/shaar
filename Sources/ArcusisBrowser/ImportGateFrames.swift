@@ -11,24 +11,29 @@ final class ImportGateFrames {
   struct Result: Equatable {
     let frames: Int
     let perSecond: Double
-    /// The longest time without a new picture.
+    /// The longest time without a new picture, and at which part of the walk it was.
     let longestGap: Duration
+    let gapAt: Double
   }
 
-  private var moments: [ContinuousClock.Instant] = []
+  private var moments: [(walk: Double, time: ContinuousClock.Instant)] = []
 
-  /// Called for every picture. Only those between the first and the last step count.
-  func count(_ walk: Double, at moment: ContinuousClock.Instant = .now) {
-    if walk > 0, walk < 1 { moments.append(moment) }
+  /// Called whenever the stage is laid out. SwiftUI can ask twice for one picture, so only a new
+  /// place on the way counts, between the first and the last step.
+  func count(_ walk: Double, at time: ContinuousClock.Instant = .now) {
+    if walk > moments.last?.walk ?? 0, walk < 1 { moments.append((walk, time)) }
   }
 
   var result: Result? {
-    guard let first = moments.first, let last = moments.last, last > first else { return nil }
-    let gaps = zip(moments, moments.dropFirst()).map { $0.duration(to: $1) }
+    guard let first = moments.first, let last = moments.last, last.time > first.time else {
+      return nil
+    }
+    let gaps = zip(moments, moments.dropFirst()).map { ($0.time.duration(to: $1.time), $0.walk) }
+    let longest = gaps.max { $0.0 < $1.0 } ?? (.zero, 0)
     return Result(
       frames: moments.count,
-      perSecond: Double(gaps.count) / (first.duration(to: last) / .seconds(1)),
-      longestGap: gaps.max() ?? .zero)
+      perSecond: Double(gaps.count) / (first.time.duration(to: last.time) / .seconds(1)),
+      longestGap: longest.0, gapAt: longest.1)
   }
 
   /// Writes the result and starts again.
@@ -37,7 +42,9 @@ final class ImportGateFrames {
     guard let result else { return }
     let gap = Int(result.longestGap / .milliseconds(1))
     let rate = Int(result.perSecond.rounded())
+    let place = Int(result.gapAt * 100)
     Logger(subsystem: "com.arcusis.browser", category: "import").info(
-      "Walk through the gate: \(result.frames) pictures, \(rate) a second, longest gap \(gap) ms")
+      "Walk through the gate: \(result.frames) pictures, \(rate) a second, longest gap \(gap) ms at \(place) %"
+    )
   }
 }

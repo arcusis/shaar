@@ -53,6 +53,19 @@ struct ImportGateModelTests {
     #expect(place(.arc, .appStore) == nil && place(.chrome, .developerID) == nil)
   }
 
+  @Test func goingBackEmptiesTheGate() async throws {
+    let model = try ImportGateExample.model()
+    model.show(ImportGateExample.sidebar)
+    model.startChoosing()
+    model.goBack()
+    #expect(model.step == .found && model.places.count == 2)
+    model.goBack()
+    #expect(model.step == .start && model.places.isEmpty && model.front == nil)
+    model.show(ImportGateExample.sidebar)
+    await model.readChosen(URL(filePath: "/nowhere/\(UUID().uuidString)"))
+    #expect(model.step == .missing(.unreadable) && model.places.isEmpty)
+  }
+
   @Test func stonesTurnInACircle() throws {
     let model = try ImportGateExample.model()
     model.turn(by: 1)

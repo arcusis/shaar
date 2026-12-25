@@ -161,12 +161,22 @@ final class ImportGateModel: Identifiable {
 
   private func read(_ url: URL, problem: Problem) async {
     guard step != .reading else { return }
+    empty()
     step = .reading
     guard let sidebar = try? await ArcSidebar.readOffMain(url), !sidebar.isEmpty else {
       step = .missing(problem)
       return
     }
     show(sidebar)
+  }
+
+  /// Before a browser is chosen, and when it has nothing, the gate stands open and empty.
+  private func empty() {
+    sidebar = nil
+    places = []
+    targets = [:]
+    frontID = nil
+    failure = nil
   }
 
   func show(_ sidebar: ImportedSidebar) {
@@ -231,7 +241,9 @@ final class ImportGateModel: Identifiable {
   func goBack() {
     switch step {
     case .choosing: step = .found
-    case .found, .missing: step = .start
+    case .found, .missing:
+      empty()
+      step = .start
     case .start, .reading, .walking, .arrived: break
     }
   }

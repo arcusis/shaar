@@ -82,11 +82,11 @@ struct ImportGateWalkTests {
     let frames = ImportGateFrames()
     #expect(frames.result == nil)
     let start = ContinuousClock.now
-    for (number, walk) in [0, 0.2, 0.4, 0.6, 1].enumerated() {
-      frames.count(walk, at: start + .milliseconds(number == 3 ? 60 : number * 10))
+    for (walk, time) in [(0, 0), (0.2, 10), (0.2, 14), (0.4, 20), (0.6, 60), (1, 70)] {
+      frames.count(walk, at: start + .milliseconds(time))
     }
     let result = try #require(frames.result)
-    #expect(result.frames == 3 && result.longestGap == .milliseconds(40))
+    #expect(result.frames == 3 && result.longestGap == .milliseconds(40) && result.gapAt == 0.4)
     #expect(abs(result.perSecond - 40) < 0.001)
     frames.report()
     #expect(frames.result == nil)

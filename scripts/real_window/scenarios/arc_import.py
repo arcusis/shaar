@@ -144,8 +144,9 @@ def walk_report(since: float) -> dict[str, int] | None:
     said = subprocess.run(
         ["log", "show", "--info", "--last", f"{seconds}s", "--style", "compact", "--predicate",
          'subsystem == "com.arcusis.browser" AND category == "import"'], capture_output=True, text=True).stdout
-    found = re.search(r"(\d+) pictures, (\d+) a second, longest gap (\d+) ms", said)
-    return found and dict(zip(("pictures", "a second", "longest gap"), map(int, found.groups())))
+    found = re.search(r"(\d+) pictures, (\d+) a second, longest gap (\d+) ms at (\d+) %", said)
+    names_of_numbers = ("pictures", "a second", "longest gap in ms", "at % of the walk")
+    return found and dict(zip(names_of_numbers, map(int, found.groups())))
 
 
 def reach_the_gate(case: Case) -> None:
@@ -288,7 +289,9 @@ def skip_and_undo(case: Case) -> None:
     press(case.browser, "Import 2 Spaces", "AXButton")
     case.desktop.key("return")
     arrived = wait_for_text(case, "Welcome to Shaar.", 3)
-    case.check("Return skips the walk", arrived and time.monotonic() - started < 3.4, time.monotonic() - started)
+    time.sleep(3)
+    whole = walk_report(started)
+    case.check("Return skips the walk", arrived and not whole, {"arrived": arrived, "whole walk": whole})
     press(case.browser, "Undo Import", "AXButton")
     case.check("the gate is back after Undo", wait_for_text(case, "You have reached the gate.", 30), window_text(case))
     case.look("undone")

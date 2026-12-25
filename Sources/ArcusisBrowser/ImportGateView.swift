@@ -78,6 +78,33 @@ struct ImportGateView: View {
     .focusable().focusEffectDisabled().focused($hasKeyboard)
     .onAppear { hasKeyboard = true }
     .onMoveCommand(perform: turn)
+    // The gate itself has the keyboard for the arrow keys, so these two would not reach a button.
+    .onKeyPress(.escape) { press(back) }
+    .onKeyPress(.return) { press(goOn) }
+  }
+
+  private func press(_ action: () -> Void) -> KeyPress.Result {
+    action()
+    return .handled
+  }
+
+  private func back() {
+    switch model.step {
+    case .walking: model.arrive()
+    case .start: onClose()
+    default: model.goBack()
+    }
+  }
+
+  /// What the main button of the step does.
+  private func goOn() {
+    switch model.step {
+    case .found: model.bringOver(withWalk: !reduceMotion)
+    case .choosing: model.endChoosing()
+    case .walking: model.arrive()
+    case .missing: model.isChoosingFile = true
+    case .start, .reading, .arrived: break
+    }
   }
 
   private var motion: GateMotion {

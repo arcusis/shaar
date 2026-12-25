@@ -169,19 +169,21 @@ struct GateGround {
   /// The shadow of the gate on the ground, to the left and a little towards the viewer.
   private func drawShadow(in context: inout GraphicsContext) {
     guard camera.isInFront(of: -170) else { return }
-    var shadow = Path()
-    for (radius, height) in [(GateShape.rimRadius, 300.0), (176, 330)] {
-      var points = [fallen(-radius, 0), fallen(-radius, height)]
-      points += (0...28).map { index in
-        let angle = Double.pi * (1 - Double(index) / 28)
-        return fallen(cos(angle) * radius, height + sin(angle) * radius)
-      }
-      points.append(fallen(radius, 0))
-      shadow.addPath(camera.polygon(points))
-    }
+    // One shape around the opening. Two shapes with a common edge would leave a line on the way.
+    let shadow = camera.polygon(
+      fallenArch(GateShape.rimRadius, 300) + fallenArch(176, 330).reversed())
     let color =
       palette.isNight ? GateColor(0x031412).opacity(0.4) : GateColor(0x184742).opacity(0.36)
-    context.fill(shadow, with: .color(color), style: FillStyle(eoFill: true))
+    context.fill(shadow, with: .color(color))
+  }
+
+  /// An arch lying on the ground, from its left foot to its right one.
+  private func fallenArch(_ radius: Double, _ height: Double) -> [CGPoint] {
+    let crown = (0...28).map { index in
+      let angle = Double.pi * (1 - Double(index) / 28)
+      return fallen(cos(angle) * radius, height + sin(angle) * radius)
+    }
+    return [fallen(-radius, 0)] + crown + [fallen(radius, 0)]
   }
 
   private func fallen(_ x: Double, _ height: Double) -> CGPoint {

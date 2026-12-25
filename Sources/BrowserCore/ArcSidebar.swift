@@ -10,6 +10,13 @@ public enum ArcSidebar {
   /// Arc's first profile, in the folder that every engine of this kind gives it.
   public static let firstProfileID = "Default"
 
+  /// Where Arc keeps its data. Asked from the account, because the sandbox has a home of its own.
+  public static var usualFolder: URL {
+    let home = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
+    return URL(filePath: home, directoryHint: .isDirectory)
+      .appending(path: "Library/Application Support/Arc", directoryHint: .isDirectory)
+  }
+
   private static let localStatePath = "User Data/Local State"
   private static let exportExtensions: Set<String> = ["md", "markdown", "txt"]
 

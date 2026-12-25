@@ -63,6 +63,7 @@
         for list in lists { answers.append(try await fixture.ask(list)) }
         return answers
       }
+      #expect(await fixture.titlesArrived())
       let before = try await answers()
 
       fixture.host.perform(.newPrivateWindow)

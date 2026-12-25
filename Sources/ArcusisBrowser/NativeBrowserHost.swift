@@ -1948,6 +1948,14 @@ final class NativeBrowserHost:
     store.onExportBookmarks = { [weak self, weak context] in
       if let context { self?.exportBookmarks(in: context) }
     }
+    store.importGateActions = ImportGateActions(workspace: workspace, windowID: id) {
+      [weak self] profileID in
+      // Without it the profile would stay, and the gate has to say so.
+      guard let settings = self?.settingsController?.state else {
+        throw CocoaError(.featureUnsupported)
+      }
+      try await settings.deleteProfile(profileID, movingSpacesTo: nil)
+    }
     engine.onClosed = { [weak self] quitting in self?.closed(id, quitting: quitting) }
     engine.onNativeWindowLost = { [weak self] in self?.recoverLostWindow(id) }
     engine.onQuitPromptPresented = { [weak self, weak window] in

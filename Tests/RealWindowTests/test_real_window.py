@@ -78,7 +78,8 @@ class ScenarioListTests(unittest.TestCase):
         shards = select_runs.shards_for([], available)
         names = [item["name"] for item in shards]
         self.assertEqual(names, ["core", "prompts", "notifications_refused", "state", "updates",
-                                 "large_upgrade", "history_page", "files", "opening", "windows",
+                                 "large_upgrade", "arc_import", "history_page", "files", "opening",
+                                 "windows",
                                  "close_window_question", "tabs", "spaces_overview", "panels", "keyboard",
                                  "temporary_pages", "setup", "calls", "private_commands", "engine",
                                  "page_requests", "muted_tabs",

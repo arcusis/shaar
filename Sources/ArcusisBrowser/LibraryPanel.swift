@@ -100,6 +100,7 @@ struct LibraryPanel: View {
   @State private var choosingImport = false
   @State private var importPreview: [BrowserImportItem] = []
   @State private var importWarnings: [BrowserImportWarning] = []
+  @State private var bookmarksWithoutRoom = 0
   @State private var importSource: BrowserImportSource = .chrome
   @State private var importError: String?
   @State private var showingImportPreview = false
@@ -215,11 +216,14 @@ struct LibraryPanel: View {
         Menu {
           ForEach(BrowserImportSource.allCases) { source in
             Button {
-              importSource = source
-              choosingImport = true
+              choose(source)
             } label: {
               Text(verbatim: source.title)
             }
+          }
+          if store.importGateActions != nil {
+            Divider()
+            Button(PanelsL10n.string("Bookmarks and history from Arc…")) { chooseFile(of: .arc) }
           }
         } label: {
           Label(PanelsL10n.string("Import…"), systemImage: "square.and.arrow.down")
@@ -250,6 +254,7 @@ struct LibraryPanel: View {
           let batch = try await BrowserImport.readOffMain(url, source: importSource)
           importPreview = batch.items
           importWarnings = batch.warnings
+          countBookmarksWithoutRoom()
           importError = nil
           showingImportPreview = true
         } catch {
@@ -269,6 +274,7 @@ struct LibraryPanel: View {
       onDismiss: {
         importPreview = []
         importWarnings = []
+        bookmarksWithoutRoom = 0
         importError = nil
       }
     ) {
@@ -278,6 +284,8 @@ struct LibraryPanel: View {
       if section == .history { store.library.historySearch.search(query, in: profileID) }
     }
     .onDisappear { store.library.historySearch.stop() }
+    // The bookmarks of the profile can load after the file was chosen.
+    .onChange(of: tree) { countBookmarksWithoutRoom() }
     .onChange(of: section) { _, section in
       query = ""
       if ownsContext { store.library.refresh(profileID, section: section) }
@@ -298,9 +306,22 @@ struct LibraryPanel: View {
     }
   }
 
+  /// The gate shows profiles, tabs, bookmarks and history together. Other browsers have a file.
+  private func choose(_ source: BrowserImportSource) {
+    guard store.importGateSources.contains(source) else { return chooseFile(of: source) }
+    store.openImportGate(from: source)
+    dismiss()
+  }
+
+  private func chooseFile(of source: BrowserImportSource) {
+    importSource = source
+    choosingImport = true
+  }
+
   private var importPreviewSheet: some View {
     BrowserImportPreviewView(
-      items: importPreview, warnings: importWarnings, source: importSource,
+      items: importPreview, warnings: importWarnings, bookmarksWithoutRoom: bookmarksWithoutRoom,
+      source: importSource,
       profileName: store.profileName, error: importError,
       canImport: Self.canImportPreview(
         items: importPreview, hasBookmarkTree: tree != nil, busy: busy, loading: loading),
@@ -317,6 +338,10 @@ struct LibraryPanel: View {
   ) -> Bool {
     !items.isEmpty && !busy && !loading
       && (hasBookmarkTree || !items.contains { $0.kind != .history })
+  }
+
+  private func countBookmarksWithoutRoom() {
+    bookmarksWithoutRoom = store.library.bookmarksWithoutRoom(importPreview, profile: profileID)
   }
 
   private func applyImport() {

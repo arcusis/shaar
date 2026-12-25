@@ -84,6 +84,14 @@ class InventoryTests(unittest.TestCase):
                     self.assertEqual(self.run_check(*arguments), 1)
                     self.assertFalse((self.root / "build").exists())
 
+    def test_gate_rejects_hebrew_that_takes_its_direction_from_a_latin_word(self):
+        for value, status in (("Shaar פתח את %@.", 1), ("© 2026 Arcusis. %@ שמורות.", 1),
+                              ("3G איטי %@", 1), ("\u200fShaar פתח את %@.", 0),
+                              ("%@ · Shaar פתוח.", 1), ("%@ של Shaar פתוח.", 0), ("%@ פתוח ב-Shaar.", 0), ("Shaar %@", 0)):
+            self.write_catalog({"Open %@": entry(value)})
+            with self.subTest(value=value):
+                self.assertEqual(self.run_check(), status)
+
     def test_gate_still_rejects_unknown_source_keys(self):
         (self.root / "Sources/BrowserCore/View.swift").write_text(
             'BrowserLocalization.string("Untranslated")\n', encoding="utf-8")

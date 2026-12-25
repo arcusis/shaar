@@ -49,11 +49,17 @@ final class BrowserStore {
       } else {
         dismissSavePromptIfSelectionLeft(oldValue)
       }
+      updateHistoryPage(after: oldValue)
     }
   }
   private(set) var isPrivate = false
   /// A private window ends with all its pages, so it has no pinned tabs and no Favorites.
   var keepsPages: Bool { !isPrivate }
+  /// The History page of this window. It keeps its row in the sidebar until it is closed.
+  var historyPage: HistoryPageModel?
+  /// Whether the History page is in front of the tabs.
+  var showsHistoryPage = false
+  @ObservationIgnored var historyCommands: HistoryCommands?
   var permissionFrames: [UUID: String] = [:]
   /// Tabs Chromium has discarded. Frozen tabs still hold memory, so they are not listed here.
   /// Not saved with the session.
@@ -296,6 +302,7 @@ final class BrowserStore {
   @ObservationIgnored var onTransferTabFromAnotherWindow:
     ((UUID, UUID, UUID, UUID, UUID?, Bool?, UUID?) -> Bool)?
   @ObservationIgnored var onCloseTab: ((UUID) -> Void)?
+  @ObservationIgnored var onShowExtensionSettings: (() -> Void)?
   @ObservationIgnored var onPageStays: ((UUID) -> Void)?
   @ObservationIgnored var onLeaveQuestionShown: ((UUID) -> Void)?
   /// The host's menu commands for the launcher's Actions; nil hides Actions.
@@ -338,10 +345,36 @@ final class BrowserStore {
   @ObservationIgnored var onNewProfile: ((UUID) -> Void)?
   /// Asks where to save the bookmarks of the current profile; nil when no host can ask.
   @ObservationIgnored var onExportBookmarks: (() -> Void)?
+  /// What the import from another browser needs; nil when no host can do it.
+  @ObservationIgnored var importGateActions: ImportGateActions?
+  /// The import from another browser, while it covers the window.
+  private(set) var importGate: ImportGateModel?
   @ObservationIgnored var onSpaceRemovalImpact: ((UUID) -> SpaceRemovalImpact)?
   @ObservationIgnored var presentedConsentID: String?
   @ObservationIgnored var consentShownAt: ContinuousClock.Instant?
   @ObservationIgnored var now: () -> ContinuousClock.Instant = { .now }
+
+  /// The browsers that come through the gate. Without a way for bookmarks and history, the others
+  /// would arrive with their tabs only.
+  var importGateSources: [BrowserImportSource] {
+    guard let importGateActions else { return [] }
+    return importGateActions.makeLibrary == nil ? [.arc] : ImportGateModel.allSources
+  }
+
+  /// `source` is the browser when the person has already chosen it.
+  func openImportGate(from source: BrowserImportSource? = nil) {
+    guard importGate == nil, let importGateActions else { return }
+    var actions = importGateActions
+    actions.tell = { [weak self] in self?.showToast($0) }
+    importGate = ImportGateModel(
+      actions: actions, frontProfileID: session.selectedSpace.profileID,
+      sources: importGateSources, firstChoice: source)
+  }
+
+  func closeImportGate() {
+    importGate?.isClosed = true
+    importGate = nil
+  }
 
   isolated deinit {
     sidebarDragCleanupTask?.cancel()
@@ -591,7 +624,8 @@ final class BrowserStore {
   }
 
   var canFindCurrentPage: Bool {
-    sheet == nil && session.selectedPage.map { rendererFailures[$0.tab.id] == nil } == true
+    sheet == nil && !showsHistoryPage
+      && session.selectedPage.map { rendererFailures[$0.tab.id] == nil } == true
   }
 
   func showPageFind() {
@@ -789,6 +823,7 @@ final class BrowserStore {
   }
 
   private func showTab(_ tabID: UUID, in spaceID: UUID) {
+    showsHistoryPage = false
     if session.selectedSpaceID != spaceID { tabArrival = TabArrival(spaceID: spaceID) }
     session.selectTab(tabID, in: spaceID)
   }
@@ -835,7 +870,7 @@ final class BrowserStore {
 
   /// Closes a group of tabs with one save. A save after each would also open the next selected
   /// page, only for the group to close it again.
-  private func closeTabs(_ tabs: [BrowserTab]) {
+  func closeTabs(_ tabs: [BrowserTab]) {
     isClosingTabGroup = true
     for tab in tabs { closeTab(tab.id) }
     isClosingTabGroup = false
@@ -1018,6 +1053,7 @@ final class BrowserStore {
         $0.id == id && $0.profileID == session.selectedSpace.profileID
       }), session.selectFavorite(id, in: session.selectedSpaceID)
     else { return false }
+    showsHistoryPage = false
     dismissPageFind()
     engine?.extensionPanel = nil
     save(deferred: true)
@@ -1437,6 +1473,10 @@ final class BrowserStore {
     session.togglePin(id)
     save()
     carryFavicon(icon, toTab: id)
+  }
+
+  func renameTab(_ id: UUID, to name: String) {
+    if session.renameTab(id, to: name) { save() }
   }
 
   func setKeepAlive(_ enabled: Bool, for id: UUID) {

@@ -256,7 +256,7 @@ public struct CommandResult: Identifiable, Equatable, Sendable {
 extension CommandResult {
   static func tab(_ tab: BrowserTab, space: UUID, subtitle: String) -> CommandResult {
     CommandResult(
-      title: tab.title, subtitle: subtitle, symbol: "rectangle.on.rectangle",
+      title: tab.displayName, subtitle: subtitle, symbol: "rectangle.on.rectangle",
       action: .tab(space: space, tab: tab.id))
   }
 

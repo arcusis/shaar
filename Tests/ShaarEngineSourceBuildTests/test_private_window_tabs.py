@@ -86,7 +86,7 @@ class PrivateWindowTabsLayerTests(unittest.TestCase):
         lifecycle = LIFECYCLE_CC.read_text(encoding="utf-8")
         adopt_page = function_body(lifecycle, "bool AdoptPageWebContents(")
         self.assertNotIn("if (!user_gesture", adopt_page)
-        self.assertIn("IsAllowedPrivateAdoptionURL(target_url)", adopt_page)
+        self.assertIn("IsAllowedPrivateAdoptionURL(page_url)", adopt_page)
         self.assertIn("DecidePageAdoptionAction(", adopt_page)
         self.assertIn("DetachAndRetireTabSilently(adopted);", adopt_page)
         self.assertIn("CloseWebContentsNow(raw_contents);", adopt_page)

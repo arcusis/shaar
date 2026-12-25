@@ -8,14 +8,16 @@ The other engine and app checks run a verification bundle with hidden windows, a
 
 - `core`: `fullscreen`, `fullscreen_trace`, `launch`, `windows`, `public_sites`
 - `prompts`: `dialogs`, `payments`, `notifications`, `permissions`, `screen_sharing` (`notifications` runs before `permissions`; `screen_sharing` runs last because it restarts `tccd`)
-- `state`: `session`, `profiles`, `private_windows`, `extensions`, `clear_history`, `clear_site_data`, `long_history`
+- `notifications_refused`: one scenario, because macOS asks about an app only once, and here the answer is no
+- `state`: `session`, `profiles`, `private_windows`, `extensions`, `clear_history`, `clear_site_data`, `long_history`, `history_import`
+- `history_page`: one scenario, because it fills a history of three years
 - `updates`: `update`, `update_window`, `upgrade_retention` (isolated because update cases swap the app bundle)
 - `large_upgrade`: one scenario, because it starts the app about eighteen times with 1,000 tabs and swaps the app bundle
 - `files`: `upload`, `finder_drops`, `downloads`, `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media`, `sidebar_order` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
 - `opening`: `finder_open_with`, `open_from_other_apps` (the second one makes Shaar the default browser, so it runs last)
 - `windows`: `file_tab_relaunch`, `signin_popups`, `multiple_windows`, `links_and_mini_windows`, `move_between_windows`
 - `close_window_question`: `close_window_question`, `close_window_time` (the first starts each of its 22 cases with a new profile, the second opens windows with 100 and with 300 pages)
-- `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`, `long_sidebar`, `sidebar_drops`
+- `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`, `long_sidebar`, `sidebar_drops`, `tab_names`
 - `spaces_overview`: one scenario, which starts the app with saved sessions and drags slowly
 - `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`, `site_controls_low_screen`
 - `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`, `early_keys`
@@ -23,16 +25,16 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `setup`: `setup_clicks`, `install_notice`, `start_inherited`, `ai_agents`
 - `calls`: `call_with_sharing`
 - `private_commands`: `private_settings`, `private_output`, `private_sidebar`, `private_site_data`
-- `engine`: `page_menu`, `bluetooth_question`, `passkey_window`, `new_window_links`, `local_program`
+- `engine`: `page_menu`, `page_source`, `bluetooth_question`, `passkey_window`, `new_window_links`, `local_program`
 - `page_requests`: `tab_comes_forward`, `certificate_choice` (the second one makes a certificate and a keychain for the run and deletes the keychain afterwards)
 - `muted_tabs`: one scenario, because it waits until a tab goes to sleep
-- `agents`: `agent_pages`, `agent_tabs`, `agent_start`, `agent_page_tools` (the last one takes about 15 minutes, because it waits until a recording ends; `agent_tabs` waits up to nine minutes for a tab to sleep)
+- `agents`: `agent_pages`, `agent_tabs`, `agent_start`, `agent_organize`, `agent_page_tools` (the last one takes about 15 minutes, because it waits until a recording ends; `agent_tabs` waits up to nine minutes for a tab to sleep)
 - `floating_video`: `pip_return_cases`, `floating_video_cases`
 - `departures`, `fullscreen_rounds`, `own_fullscreen_window`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit. `space_that_closes` may take 120 minutes instead of 90: on some Macs macOS puts Finder in front after every return, the video of 0.3.4 then never closes, and each round takes 38 seconds instead of eight
 - `loop_restart`: `jumping_clip`, `loop_restart`
 - `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
 - `popup_blank_repeats`: one scenario with 100 popups
-- `panel_click_rounds`, `drag_rounds`: measurements that run only when they are named
+- `panel_click_rounds`, `drag_rounds`, `early_keys_rounds`: measurements that run only when they are named
 - `pane_sizes`: one scenario, because it changes the pane about a hundred times
 - `webkit_change`: `webkit_failed_pages`, `webkit_engine_change`
 - `webkit_pages`: one scenario, because each of its cases starts with a new profile
@@ -59,7 +61,7 @@ Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.p
 
 `ONLY_BY_NAME` in `select_runs.py` names the scenarios that only measure, and those that need public servers of others. No run of all scenarios has them, also no release run.
 
-A full run of both builds has 62 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
+A full run of both builds has 86 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
 
 The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions. A single case called from a Python shell refuses too: files outside a run's own folder, such as those in Downloads, are deleted only through `desktop.remove`, and a unit test finds every other call that deletes.
 
@@ -117,6 +119,7 @@ Each file starts with what 0.3.4 does in the same steps; it was the last release
 | `long_sidebar` | #4143 | A trackpad gesture whose first point goes slightly to the side does not move the list at all. A gesture right after a Space swipe ends at the start of the list. A swipe to the next Space and back brings the selected tab into view again, so the list loses its place. With 200 tabs the selected one stands in the faded lower edge after the launch. With Reduce Motion, closing a tab moves the list to another place. The wheel does reach the last tab; the wrong height of the list was only measured offscreen. |
 | `spaces_overview` | none | Nothing in the overview can be dragged and its rows have no menu, so every check of a move fails. |
 | `sidebar_drops` | #4237 | Tidy moves the list by 94 points, so the first two pinned tabs are no longer in view. Their order stays. The name field of a new folder, a drop on the button of a far Space and a drop after a swipe work. After a drop on a row the list stood 241 points lower in the one run that shows it. In 0.3.5 the list moves down by about a row when a drag begins in a profile without favorites, so a tab that is let go where it was taken makes a split with the row above it. The list should stay in place now ([[Profile_Favorites]]), and a check says so. The test still looks for the row while it holds the tab. A tab held over a pinned one shows "Create folder", but letting it go makes a split: the app forgot the hold before the drop arrived. It guards drops on rows, on the button of a far Space and after a swipe changed the Space while a tab was held, the name field of a new folder, and Tidy and Clear in a list that was built again. The shortcut for the next Space does nothing during a drag, and a tab let go on New tab does not move. Before it looks at rows under the pointer, another app comes to the front once: typing hides the pointer, and the movements of a test do not bring it back. |
+| `tab_names` | #4348 | A pinned tab gets a name from **Rename Tab…** in its menu. Escape leaves the title, Return keeps the name, and the name must still be there when another page has loaded and after a restart. An empty name brings back the title. The menu of 0.3.5 has no such entry, so the case ends there. |
 | `private_sidebar` | #4315 | A private window with three tabs stands beside an ordinary one. It must show no Pinned section and no Favorites, and its tab menu and the shortcut must offer none. A new folder stands among the tabs, and a tab held over another makes a folder of both. The menu of the Space renames, moves and deletes one. Clear says what it closes. In the ordinary window a tab can still be pinned. 0.3.5 shows both parts, and the shortcut moves the third tab to the Favorites. The next step has to drag that tab, so the case ends there. |
 | `save_and_open` | #4346 | Its case "bookmarks file in and out" is not tested, because 0.3.5 cannot export bookmarks. Later builds must export every folder, name, address and date that was imported, from the Bookmarks window and, in a second profile, from the menu. |
 | `launch_shortcuts` | #4083 | Shortcuts pressed during the launch animation do nothing. Opening its tabs can lose a typed address (#4026). |
@@ -136,14 +139,20 @@ Each file starts with what 0.3.4 does in the same steps; it was the last release
 | `private_settings` | #4084 | Settings cannot be opened. |
 | `private_output` | #4098 | Print and Save Page As are off. |
 | `private_site_data` | #4321 | It needs engine 73. Older apps block what websites save in a private window. The scenario saves one word in an ordinary window and another in a private one, in five ways: cookie, local storage, IndexedDB, cache and service worker. It then searches every file of the data folder for both, after the last private window closed and after the app was ended by force. The ordinary word has to be found, or the search would prove nothing. |
-| `page_menu` | #4076 | The menu of a page lists View Page Source, and View Frame Source inside a frame. |
+| `page_menu` | #4077 | The menu of a page lists View Page Source, and View Frame Source inside a frame, but neither opens anything. |
+| `page_source` | #4077 | 0.3.4 lists the commands, but they open nothing, and 0.3.5 has none of them. Needs engine 73: the source of a page and of a frame opens in a tab in front, with Reload, Find, Copy URL and Print. |
 | `bluetooth_question` | #3983 | macOS asks for Bluetooth while a page loads. |
+| `notifications_refused` | #4391 | A website that the user allows hears yes at once, although nobody has answered macOS or macOS got a no. |
 | `passkey_window` | #296 | 0.3.4 has not been measured. In the app of `production`, a page that asks for a passkey opens a window that names the site, and Cancel or Escape closes it and tells the page no (run 51221090329). No passkey is made or used. The hosted Mac has no Bluetooth, so the QR code for a phone is not tested, and `not_tested.json` names that check. |
 | `start_inherited` | #3999 | Every way to start works, also when the program that starts the app leaves a pipe, a file or sockets open in it. |
 | `ai_agents` | #4236 | The app has no tool `shaar` and no page "AI Agents", so only the first check runs, and it fails. The scenario needs a build with `SHAAR_BUNDLE_TOOL=true`. Claude Code and Codex are stand-ins from `Tests/RealWindowTests/stand_ins` with a home folder of their own. The scenario starts the command that Connect wrote into the settings of each, and lists tabs, opens one and reads its page over MCP. |
+| `arc_import` | #4339 | The Library asks for a file instead of opening the gate, so every case stops at its first step. The scenario puts an invented Arc sidebar at the usual place and stops at once if the Mac has an Arc folder. `measures.json` keeps the pictures per second of the walk and the memory before, with and after the gate. |
+| `chrome_import` | #4368 | As `arc_import`, with two invented profiles of Chrome. It stops at once if the Mac has data of Chrome. |
 | `clear_history` | #4121 | Settings says that the history could not be cleared, and the Library still lists every page. The local file of the second case does not open (#4030). |
 | `clear_site_data` | #4122 | Without an open page, Settings says that the cache and the site data could not be cleared. What a new tab finds afterwards has not been measured yet. |
-| `long_history` | none yet | The search in the Library finds only loaded pages, and Load more ends with an error. No file keeps the closed tabs, and Clear History leaves Recently Closed as it was. Read in the code, not run yet. |
+| `long_history` | none yet | The search in the Library finds only loaded pages, and Load more ends with an error. No file keeps the closed tabs, and Clear History leaves Recently Closed as it was. Read in the code, not run yet. The history page of engine 73 has no such button: there the scenario scrolls through 5,200 pages down to the oldest one. |
+| `history_page` | #4309, #4310 | Not run with 0.3.5, which has only the panel. Needs engine 73: Command-Y opens a page with one bar for each day and the pages of every day of three years. It searches, takes a typed day, deletes a page, a website and a day, reopens a closed tab, clears the last hour, keeps one year or three months, and does it in Hebrew. The history file is read after the app has quit. |
+| `history_import` | #4276 | The import of a history with 5,002 pages is refused as a whole, and so is every history from two of the six sources. The scenario imports such a folder twice through the Library and the real open panel, then closes the app and counts the pages and visits in the database of the engine. The second import must add nothing. |
 | `large_upgrade` | #3974 | Nothing fails in the last release, where the scenario updates it to itself. It guards everything that the old version saved: windows, Spaces, tabs, settings, sign-ins, history, a bookmark, a permission and an extension. `way-back.json` lists what the old version loses when it opens the data of the new build. With the large session nothing reads the elements of the app: pages report to the test server, files say what is saved, and pictures show the rest. `speed.json` has the seconds from Return to the loaded page and from the key for a far Space to its list, for both builds. 0.3.4 can lose the first letters of an address. Then the tab that opened instead is closed and the address is typed once more. When the old version still saves a Space that shows another page than one of the session, the comparison is not tested. |
 | `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |
 | `tab_comes_forward` | #4173 | Within five seconds of a click the tab comes forward in its own window, also when another Shaar window or another app is in front. The other Shaar window stays in front. The other app does not: Shaar becomes active and its window covers that app. Long after the click nothing changes at all. |
@@ -168,8 +177,9 @@ Each file starts with what 0.3.4 does in the same steps; it was the last release
 | `webkit_engine_change`, `webkit_failed_pages`, `webkit_pages` | #4238, #4122 | Settings has no "Your sites" section. One check says so, and the cases that need it do not run. Clear Cache and Clear Site Data report a failure while no page is open, and the engine did not answer later either, in 210 seconds. |
 | `agent_pages` | #4245, #4266 | The app has no tool `shaar`, so only the first check runs, and it fails. The case with the pointer looks at the colour on the screen and in the picture that the agent takes. |
 | `agent_tabs` | #4245 | The app has no tool `shaar`, so only the first check runs, and it fails. A page that an agent uses reports that it is visible although it is behind, so the scenario looks at the colour on the screen. |
-| `agent_start` | #4264 | A command fails while Shaar is closed. Three agents ask at once while a window of another app has the keyboard. The scenario records every app that comes to the front, so a short moment counts too. Then a click in the Dock, and in another start a click in the window, must bring Shaar to the front with the keyboard, while the other app still runs. An unfinished setup must stay away. After a quit by the user, a command of an agent that worked there must not open Shaar. Not run yet. |
-| `agent_page_tools` | #4245 | The app has no tool `shaar`, so only the first check runs, and it fails. In a build with AI control a page that runs `debugger` may stop while an agent reads its console, but has to go on by itself within 15 seconds ([[Agent_Page_Record]]). |
+| `agent_organize` | #4265 | The commands are unknown, so the first of them fails. The tabs are saved ones that were never opened, because the point is their number. |
+| `agent_start` | #4264 | A command fails while Shaar is closed. Three agents ask at once while a window of another app has the keyboard. The scenario records every app that comes to the front, so a short moment counts too. Then a click in the Dock, and in another start a click in the window, must bring Shaar to the front with the keyboard, while the other app still runs. An unfinished setup must stay away. After a quit by the user, a command of an agent that worked there must not open Shaar. |
+| `agent_page_tools` | #4245 | The app has no tool `shaar`, so only the first check runs, and it fails. With AI control and engine 73 a page that runs `debugger` goes on while an agent reads its console. In 0.3.5 it stops for up to 15 seconds ([[Agent_Page_Record]]). |
 
 A floating window in the window list is no proof that the user sees the video. On another app's fullscreen Space the list can hold only Shaar's transparent controls, which have the frame of the video but no title. `Departure.check_drawn` therefore looks for the colour of the test clip in the picture of the screen, near the lower edge of that frame, where it is shaded least, and a little higher, because the Dock can cover the edge. `Departure.check_above_dock` then compares the video's lower edge with the visible screen area.
 
@@ -294,7 +304,7 @@ A bug that does not happen every time goes in `intermittent_failures`, where a p
 
 The candidate is allowed to fail two things only:
 
-- A known limit that has its own issue and does not hold up a release goes in its `known_failures`, such as #4127. The run turns red when it starts to pass.
+- A known limit that has its own issue and does not hold up a release goes in its `known_failures`. The run turns red when it starts to pass. There is none now.
 - `before_engine` holds what a newer engine repairs, under the number of that engine. It counts only while the tested app has an older one. The app says which one it has in `Contents/Resources/ChromiumEngine/pin.json`. With the new engine, when the app does not say, or in a release run, the same failures are red. Remove the block once that engine is pinned.
 
 Every other bug keeps the run of the candidate red until it is gone.

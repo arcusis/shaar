@@ -32,7 +32,7 @@ import install_build
 import run as runner
 import select_runs
 import site_server
-from scenarios import (clear_history, clear_site_data, departures, dialogs, location_answers, multiple_windows,
+from scenarios import (clear_site_data, departures, dialogs, location_answers, multiple_windows,
                        permissions, pip_return_cases, private_windows, public_sites, save_and_open,
                        space_that_closes, upgrade_retention)
 
@@ -77,16 +77,18 @@ class ScenarioListTests(unittest.TestCase):
         available = set(runner.available_scenarios())
         shards = select_runs.shards_for([], available)
         names = [item["name"] for item in shards]
-        self.assertEqual(names, ["core", "prompts", "state", "updates", "large_upgrade", "files", "opening",
-                                 "windows", "close_window_question", "tabs",
-                                 "spaces_overview", "panels", "keyboard", "temporary_pages", "setup",
-                                 "calls", "private_commands", "engine", "page_requests", "muted_tabs",
+        self.assertEqual(names, ["core", "prompts", "notifications_refused", "state", "updates",
+                                 "large_upgrade", "arc_import", "history_page", "files", "opening",
+                                 "windows",
+                                 "close_window_question", "tabs", "spaces_overview", "panels", "keyboard",
+                                 "temporary_pages", "setup", "calls", "private_commands", "engine",
+                                 "page_requests", "muted_tabs",
                                  "agents",
                                  "floating_video", "departures", "fullscreen_rounds",
                                  "own_fullscreen_window", "space_that_closes", "video_space_order", "loop_restart",
                                  "intermittent", "popup_blank_repeats", "webkit_change", "webkit_pages",
                                  "webkit_video", "panel_click_rounds", "many_tabs", "profile_start",
-                                 "drag_rounds", "pane_sizes", "signed_update", "public_update"])
+                                 "drag_rounds", "early_keys_rounds", "pane_sizes", "signed_update", "public_update"])
         prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
         self.assertLess(prompts.index("notifications"), prompts.index("permissions"))
         self.assertEqual(prompts[-1], "screen_sharing")
@@ -507,34 +509,6 @@ class LatePromptTests(unittest.TestCase):
 
 
 class ScenarioHelperTests(unittest.TestCase):
-    def library_text(self, *children):
-        """What clear_history reads from a window with a sidebar row, a menu and these other elements."""
-        row = {"role": "AXStaticText", "value": "Page heron"}
-        menu = {"role": "AXMenuBar", "children": [{"role": "AXSheet", "children": [row]}]}
-        window = {"role": "AXWindow", "children": [row, *children]}
-        case = mock.MagicMock()
-        case.desktop.tree.return_value = {"role": "AXApplication", "children": [menu, window]}
-        return clear_history.library(case)
-
-    def test_the_library_is_read_from_its_sheet_and_not_from_the_sidebar(self):
-        self.assertEqual(self.library_text(), "")
-        footer = {"role": "AXStaticText", "value": "0 recent pages"}
-        self.assertEqual(self.library_text({"role": "AXSheet", "children": [footer]}), "0 recent pages")
-
-    def test_the_rows_of_the_library_are_buttons_and_count(self):
-        """As 0.3.4 describes them, run 50996576707."""
-        rows = [{"role": "AXButton", "label": label} for label in (
-            "Page heron, http://127.0.0.1/titled.html?name=heron",
-            "Remove Page heron at http://127.0.0.1/titled.html?name=heron from history")]
-        footer = {"role": "AXStaticText", "value": "1 recent pages"}
-        said = self.library_text({"role": "AXSheet", "children": [{"role": "AXGroup", "children": rows}, footer]})
-        self.assertEqual(clear_history.lists(said, ["Page heron", "Page ibis"]), ["Page heron"])
-
-    def test_a_count_that_ends_in_zero_is_not_an_empty_library(self):
-        self.assertFalse(clear_history.is_empty("Page heron 10 recent pages", []))
-        self.assertFalse(clear_history.is_empty("Page heron 0 recent pages", ["Page heron"]))
-        self.assertTrue(clear_history.is_empty("History No matches 0 recent pages", ["Page heron"]))
-
     def test_clear_site_data_handler_keeps_a_cookie_and_numbers_its_file(self):
         site = site_server.Site()
         self.addCleanup(site.server_close)

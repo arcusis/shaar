@@ -86,11 +86,12 @@ struct BrowserImportSnapshot {
       nanoseconds: info.st_mtimespec.tv_nsec)
   }
 
-  /// macOS clones the file at once, or copies its content where the disk cannot clone. A file that is
-  /// not there needs no copy: if it left only now, the comparison of the stamps notices.
+  /// macOS clones the file at once, or copies its content where the disk cannot clone, and follows no
+  /// link. A lock of the original comes along, so it is taken off. A file that is not there needs no
+  /// copy: if it left only now, the comparison of the stamps notices.
   private static func copy(_ source: String, to copy: String, failure reason: String) throws {
     guard copyfile(source, copy, nil, copyfile_flags_t(COPYFILE_CLONE)) == 0,
-      chmod(copy, 0o600) == 0
+      lchflags(copy, 0) == 0, lchmod(copy, 0o600) == 0
     else {
       if errno == ENOENT { return }
       throw failure(reason)

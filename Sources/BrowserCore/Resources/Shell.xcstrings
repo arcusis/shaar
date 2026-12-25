@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Close History": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Close History"}},"he":{"stringUnit":{"state":"translated","value":"סגירת ההיסטוריה"}}}},
     "An AI agent is using this tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "An AI agent is using this tab"}}, "he": {"stringUnit": {"state": "translated", "value": "סוכן AI משתמש בלשונית הזאת"}}}},
     "%@ is using this tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ is using this tab"}}, "he": {"stringUnit": {"state": "translated", "value": "%@ משתמש בלשונית הזאת"}}}},
     "Stop AI in this tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Stop AI in this tab"}}, "he": {"stringUnit": {"state": "translated", "value": "עצירת AI בלשונית הזאת"}}}},
@@ -258,7 +259,7 @@
     "4xx": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"4xx"}},"he":{"stringUnit":{"state":"translated","value":"4xx"}}}},
     "5xx": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"5xx"}},"he":{"stringUnit":{"state":"translated","value":"5xx"}}}},
     "Preview": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Preview"}},"he":{"stringUnit":{"state":"translated","value":"תצוגה מקדימה"}}}},
-    "Slow 3G": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Slow 3G"}},"he":{"stringUnit":{"state":"translated","value":"3G איטי"}}}},
+    "Slow 3G": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Slow 3G"}},"he":{"stringUnit":{"state":"translated","value":"\u200F3G איטי"}}}},
     "Offline": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Offline"}},"he":{"stringUnit":{"state":"translated","value":"לא מקוון"}}}},
     "Stack trace": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Stack trace"}},"he":{"stringUnit":{"state":"translated","value":"מעקב קריאות"}}}},
     "Open Console to evaluate JavaScript": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open Console to evaluate JavaScript"}},"he":{"stringUnit":{"state":"translated","value":"יש לפתוח את המסוף כדי להריץ JavaScript"}}}},
@@ -751,6 +752,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "סימניות"
+          }
+        }
+      }
+    },
+    "Include Favorites and pinned tabs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include Favorites and pinned tabs"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הוספת המועדפים והלשוניות הנעוצות"
           }
         }
       }
@@ -2955,6 +2972,38 @@
         }
       }
     },
+    "Rename Tab…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename Tab…"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שינוי שם הלשונית…"
+          }
+        }
+      }
+    },
+    "Tab name": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab name"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שם הלשונית"
+          }
+        }
+      }
+    },
     "Rename Space…": {
       "localizations": {
         "en": {
@@ -4299,7 +4348,7 @@
     "This connection would use HTTP": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This connection would use HTTP"}},"he":{"stringUnit":{"state":"translated","value":"החיבור הזה ישתמש ב‑HTTP"}}}},
     "Try HTTPS": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Try HTTPS"}},"he":{"stringUnit":{"state":"translated","value":"ניסיון להתחבר באמצעות HTTPS"}}}},
     "Continue with HTTP": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Continue with HTTP"}},"he":{"stringUnit":{"state":"translated","value":"המשך באמצעות HTTP"}}}},
-    "HTTP does not encrypt your connection to %1$@. This warning covers addresses opened here. The engine cannot enforce HTTPS across page links and redirects.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"HTTP does not encrypt your connection to %1$@. This warning covers addresses opened here. The engine cannot enforce HTTPS across page links and redirects."}},"he":{"stringUnit":{"state":"translated","value":"HTTP לא מצפין את החיבור אל %1$@. האזהרה מתייחסת לכתובות שנפתחו כאן. המנוע לא יכול לאכוף HTTPS בקישורים ובהפניות בדפים."}}}},
+    "HTTP does not encrypt your connection to %1$@. This warning covers addresses opened here. The engine cannot enforce HTTPS across page links and redirects.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"HTTP does not encrypt your connection to %1$@. This warning covers addresses opened here. The engine cannot enforce HTTPS across page links and redirects."}},"he":{"stringUnit":{"state":"translated","value":"\u200FHTTP לא מצפין את החיבור אל %1$@. האזהרה מתייחסת לכתובות שנפתחו כאן. המנוע לא יכול לאכוף HTTPS בקישורים ובהפניות בדפים."}}}},
     "this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"this site"}},"he":{"stringUnit":{"state":"translated","value":"האתר הזה"}}}},
     "Private site controls": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Private site controls"}},"he":{"stringUnit":{"state":"translated","value":"בקרות האתר בגלישה פרטית"}}}},
     "Allow cookies for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow cookies for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור קובצי Cookie לאתר הזה"}}}},

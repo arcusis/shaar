@@ -35,11 +35,37 @@ import Testing
     BrowserImportWarningCopy.message(.historyTruncated, language: .english)
       == "History is too long to import in full. Only the most recent visits will be imported.")
   #expect(
+    BrowserImportWarningCopy.message(.accountBookmarksUnavailable, language: .english)
+      == "The bookmarks of the account in the other browser could not be read.")
+  #expect(
+    BrowserImportWarningCopy.message(.accountBookmarksUnavailable, language: .hebrew)
+      == "לא ניתן לקרוא את הסימניות של החשבון בדפדפן האחר.")
+  #expect(
     BrowserImportWarningCopy.message(.historyUnavailable, language: .hebrew)
       == "לא ניתן לקרוא את ההיסטוריה, ולכן ייובאו רק סימניות.")
   #expect(
     BrowserImportWarningCopy.message(.historyTruncated, language: .hebrew)
       == "ההיסטוריה ארוכה מכדי לייבא את כולה. ייובאו רק הביקורים האחרונים.")
+}
+
+@Test func bookmarksWithoutRoomAreToldAndNotCountedAsReady() {
+  func message(_ count: Int, _ language: BrowserLanguage) -> String {
+    BrowserImportWarningCopy.withoutRoom(count, language: language)
+  }
+  #expect(
+    message(1, .english)
+      == "There is no room for 1 bookmark in this profile. It will not be imported.")
+  #expect(message(300, .english).contains("300 bookmarks"))
+  #expect(message(1, .hebrew) == "אין מקום לסימנייה אחת בפרופיל הזה. היא לא תיובא.")
+  #expect(message(2, .hebrew) == "אין מקום לשתי סימניות בפרופיל הזה. הן לא ייובאו.")
+  #expect(message(300, .hebrew).contains("300"))
+  let items = [
+    BrowserImportItem(title: "One", address: "https://one.example"),
+    BrowserImportItem(title: "Two", address: "https://two.example"),
+    BrowserImportItem(kind: .history, title: "Visited", address: "https://visited.example"),
+  ]
+  let arriving = BrowserImportPreviewCounts.arriving(items, withoutRoom: 2)
+  #expect(arriving.bookmarks == 0 && arriving.history == 1)
 }
 
 @MainActor @Test func browserImportPreviewTitleIsVoiceOverHeading() {
@@ -98,6 +124,13 @@ import Testing
   let partialImage = try VisualCapture.renderOffscreen(
     partial, size: NSSize(width: 520, height: 440), appearance: .aqua, to: destination)
   #expect(partialImage.size == NSSize(width: 520, height: 440))
+
+  let withoutRoom = BrowserImportPreviewView(
+    items: [item], bookmarksWithoutRoom: 1, profileName: "Work", error: nil, canImport: true,
+    onCancel: {}, onImport: {})
+  let withoutRoomImage = try VisualCapture.renderOffscreen(
+    withoutRoom, size: NSSize(width: 520, height: 440), appearance: .aqua, to: destination)
+  #expect(withoutRoomImage.size == NSSize(width: 520, height: 440))
 
   let failed = BrowserImportPreviewView(
     items: [], profileName: "Work", error: "Unsupported file", canImport: false,

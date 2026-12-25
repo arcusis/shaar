@@ -16,6 +16,13 @@ enum BrowserImportPreviewCounts {
     }
   }
 
+  static func arriving(_ items: [BrowserImportItem], withoutRoom: Int) -> (
+    bookmarks: Int, history: Int
+  ) {
+    let counts = count(items)
+    return (counts.bookmarks - withoutRoom, counts.history)
+  }
+
   static func summary(
     bookmarks: Int, history: Int, profileName: String,
     language: BrowserLanguage = .currentLaunchLanguage
@@ -32,6 +39,14 @@ enum BrowserImportPreviewCounts {
 
 /// Explains why an import preview holds less history than the selected profile.
 enum BrowserImportWarningCopy {
+  static func withoutRoom(
+    _ bookmarks: Int, language: BrowserLanguage = .currentLaunchLanguage
+  ) -> String {
+    BrowserLocalization.plural(
+      "There is no room for %d bookmarks in this profile.", count: bookmarks, table: "Panels",
+      language: language)
+  }
+
   static func message(
     _ warning: BrowserImportWarning, language: BrowserLanguage = .currentLaunchLanguage
   ) -> String {
@@ -39,6 +54,9 @@ enum BrowserImportWarningCopy {
     case .historyUnavailable:
       PanelsL10n.string(
         "History could not be read, so only bookmarks will be imported.", language: language)
+    case .accountBookmarksUnavailable:
+      PanelsL10n.string(
+        "The bookmarks of the account in the other browser could not be read.", language: language)
     case .historyTruncated:
       PanelsL10n.string(
         "History is too long to import in full. Only the most recent visits will be imported.",
@@ -51,6 +69,7 @@ struct BrowserImportPreviewView: View {
   static let headingTraits: AccessibilityTraits = .isHeader
   let items: [BrowserImportItem]
   let warnings: [BrowserImportWarning]
+  let bookmarksWithoutRoom: Int
   let source: BrowserImportSource
   let profileName: String
   let error: String?
@@ -60,11 +79,13 @@ struct BrowserImportPreviewView: View {
 
   init(
     items: [BrowserImportItem], warnings: [BrowserImportWarning] = [],
-    source: BrowserImportSource = .chrome, profileName: String, error: String?, canImport: Bool,
+    bookmarksWithoutRoom: Int = 0, source: BrowserImportSource = .chrome, profileName: String,
+    error: String?, canImport: Bool,
     onCancel: @escaping () -> Void, onImport: @escaping () -> Void
   ) {
     self.items = items
     self.warnings = warnings
+    self.bookmarksWithoutRoom = bookmarksWithoutRoom
     self.source = source
     self.profileName = profileName
     self.error = error
@@ -75,7 +96,9 @@ struct BrowserImportPreviewView: View {
 
   var body: some View {
     let counts =
-      error == nil ? BrowserImportPreviewCounts.count(items) : (bookmarks: 0, history: 0)
+      error == nil
+      ? BrowserImportPreviewCounts.arriving(items, withoutRoom: bookmarksWithoutRoom)
+      : (bookmarks: 0, history: 0)
 
     VStack(alignment: .leading, spacing: 14) {
       Text(PanelsL10n.string("Import from another browser")).font(.title2.weight(.semibold))
@@ -89,9 +112,10 @@ struct BrowserImportPreviewView: View {
           BrowserImportPreviewCounts.summary(
             bookmarks: counts.bookmarks, history: counts.history, profileName: profileName))
         ForEach(warnings, id: \.self) { warning in
-          Label(BrowserImportWarningCopy.message(warning), systemImage: "exclamationmark.triangle")
-            .font(.callout).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+          warningLabel(BrowserImportWarningCopy.message(warning))
+        }
+        if bookmarksWithoutRoom > 0 {
+          warningLabel(BrowserImportWarningCopy.withoutRoom(bookmarksWithoutRoom))
         }
         List(Array(items.lazy.filter { $0.kind != .folder }.prefix(40))) { item in
           VStack(alignment: .leading) {
@@ -112,10 +136,16 @@ struct BrowserImportPreviewView: View {
         if error == nil {
           Button(PanelsL10n.string("Import Data"), action: onImport)
             .keyboardShortcut(.defaultAction)
-            .disabled(!canImport)
+            .disabled(!canImport || counts.bookmarks + counts.history == 0)
         }
       }
     }
     .padding(24).frame(width: 520, height: 440)
+  }
+
+  private func warningLabel(_ message: String) -> some View {
+    Label(message, systemImage: "exclamationmark.triangle")
+      .font(.callout).foregroundStyle(.secondary)
+      .fixedSize(horizontal: false, vertical: true)
   }
 }

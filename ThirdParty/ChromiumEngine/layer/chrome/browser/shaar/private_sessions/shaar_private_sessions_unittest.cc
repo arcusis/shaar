@@ -8,24 +8,35 @@
 
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
+#include "chrome/browser/content_settings/cookie_settings_factory.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/renderer_preferences_util.h"
+#include "chrome/browser/ui/browser_window/test/mock_browser_window_interface.h"
 #include "chrome/common/pref_names.h"
 #include "chrome/test/base/testing_profile.h"
+#include "components/content_settings/core/browser/cookie_settings.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/content_settings/core/common/content_settings.h"
+#include "components/content_settings/core/common/pref_names.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/test/browser_task_environment.h"
 #include "content/public/browser/storage_partition_config.h"
 #include "base/functional/callback_helpers.h"
+#include "base/memory/weak_ptr.h"
 #include "base/functional/bind.h"
-#include "base/run_loop.h"
+#include "base/test/bind.h"
+#include "base/test/values_test_util.h"
+#include "base/time/time.h"
 #include "mojo/public/cpp/system/data_pipe_utils.h"
 #include "net/base/isolation_info.h"
+#include "net/cookies/cookie_setting_override.h"
+#include "net/cookies/site_for_cookies.h"
 #include "net/traffic_annotation/network_traffic_annotation_test_helper.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/cpp/weak_wrapper_shared_url_loader_factory.h"
@@ -328,6 +339,233 @@ TEST_F(PrivateSessionRegistryTest, GlobalCookiesAndStorageDefaultIsOTROnly) {
   EXPECT_TRUE(registry.Close(session));
 }
 
+// Whether `site` may save on a page of `page`, as Chromium decides it.
+bool MaySave(Profile* profile, const char* site, const char* page) {
+  return CookieSettingsFactory::GetForProfile(profile)->IsFullCookieAccessAllowed(
+      GURL(site), net::SiteForCookies::FromUrl(GURL(page)),
+      url::Origin::Create(GURL(page)), net::CookieSettingOverrides(),
+      /*cookie_partition_key=*/std::nullopt);
+}
+
+constexpr char kShop[] = "https://shop.example/";
+constexpr char kOther[] = "https://other.example/";
+
+TEST_F(PrivateSessionRegistryTest, WebsitesSaveOnlyAfterTheSessionWasToldToKeep) {
+  TestingProfile profile;
+  PrivateSessionRegistry registry;
+  PrivateSessionRegistry::Session* session = nullptr;
+  ASSERT_EQ(registry.Open(&profile, "profile-a", "private-a", &session),
+            SHAAR_OK);
+  Profile* otr = session->otr.get();
+  EXPECT_FALSE(MaySave(otr, kShop, kShop));
+  base::DictValue status =
+      base::test::ParseJsonDict(PrivateProfilePrivacyStatus(otr));
+  EXPECT_EQ(*status.FindString("globalCookies"), "block");
+  EXPECT_EQ(status.FindBool("thirdPartyCookiesBlocked"), true);
+
+  ASSERT_EQ(SetPrivateSiteData(otr, /*keep=*/true), SHAAR_OK);
+  EXPECT_TRUE(MaySave(otr, kShop, kShop));
+  EXPECT_FALSE(MaySave(otr, kOther, kShop));
+  status = base::test::ParseJsonDict(PrivateProfilePrivacyStatus(otr));
+  EXPECT_EQ(*status.FindString("globalCookies"), "allow");
+  EXPECT_EQ(status.FindBool("thirdPartyCookiesBlocked"), true);
+  EXPECT_EQ(status.FindBool("httpsOnly"), true);
+  EXPECT_EQ(status.FindBool("referrersEnabled"), false);
+
+  ASSERT_EQ(SetPrivateSiteData(otr, /*keep=*/false), SHAAR_OK);
+  EXPECT_FALSE(MaySave(otr, kShop, kShop));
+  EXPECT_TRUE(registry.Close(session));
+}
+
+TEST_F(PrivateSessionRegistryTest, KeepingWebsiteDataChangesNoOrdinaryProfile) {
+  TestingProfile profile;
+  auto* normal = HostContentSettingsMapFactory::GetForProfile(&profile);
+  const int mode = profile.GetPrefs()->GetInteger(prefs::kCookieControlsMode);
+  const size_t rules =
+      normal->GetSettingsForOneType(ContentSettingsType::COOKIES).size();
+  PrivateSessionRegistry registry;
+  PrivateSessionRegistry::Session* session = nullptr;
+  ASSERT_EQ(registry.Open(&profile, "profile-a", "private-a", &session),
+            SHAAR_OK);
+  ASSERT_EQ(SetPrivateSiteData(session->otr.get(), /*keep=*/true), SHAAR_OK);
+  EXPECT_EQ(SetPrivateSiteData(&profile, /*keep=*/true), SHAAR_WRONG_PROFILE);
+  EXPECT_EQ(profile.GetPrefs()->GetInteger(prefs::kCookieControlsMode), mode);
+  EXPECT_EQ(normal->GetSettingsForOneType(ContentSettingsType::COOKIES).size(),
+            rules);
+  EXPECT_EQ(normal->GetDefaultContentSetting(ContentSettingsType::STORAGE_ACCESS),
+            CONTENT_SETTING_ASK);
+  EXPECT_TRUE(registry.Close(session));
+}
+
+// Chromium blocks cookies of other companies in the primary OTR profile whatever
+// the ordinary windows do. So allowing them there does not make a session strict.
+TEST_F(PrivateSessionRegistryTest, WebsitesSaveWhateverOrdinaryWindowsDoWithOtherCompanies) {
+  using Mode = content_settings::CookieControlsMode;
+  for (const Mode mode :
+       {Mode::kOff, Mode::kIncognitoOnly, Mode::kBlockThirdParty}) {
+    SCOPED_TRACE(static_cast<int>(mode));
+    TestingProfile profile;
+    profile.GetPrefs()->SetInteger(prefs::kCookieControlsMode,
+                                   static_cast<int>(mode));
+    EXPECT_EQ(MaySave(&profile, kOther, kShop), mode != Mode::kBlockThirdParty);
+    PrivateSessionRegistry registry;
+    PrivateSessionRegistry::Session* session = nullptr;
+    ASSERT_EQ(registry.Open(&profile, "profile-a", "private-a", &session),
+              SHAAR_OK);
+    Profile* otr = session->otr.get();
+    EXPECT_EQ(SetPrivateSiteData(otr, /*keep=*/true), SHAAR_OK);
+    EXPECT_TRUE(MaySave(otr, kShop, kShop));
+    EXPECT_FALSE(MaySave(otr, kOther, kShop));
+    EXPECT_EQ(profile.GetPrefs()->GetInteger(prefs::kCookieControlsMode),
+              static_cast<int>(mode));
+    EXPECT_TRUE(registry.Close(session));
+  }
+}
+
+TEST_F(PrivateSessionRegistryTest, RulesOfTheOrdinaryProfileOnlyMakeItStricter) {
+  TestingProfile profile;
+  auto* normal = HostContentSettingsMapFactory::GetForProfile(&profile);
+  const GURL shop(kShop);
+  const GURL other(kOther);
+  const GURL blocked("https://blocked.example/");
+  normal->SetContentSettingDefaultScope(
+      other, other, ContentSettingsType::COOKIES, CONTENT_SETTING_ALLOW);
+  normal->SetContentSettingDefaultScope(
+      blocked, blocked, ContentSettingsType::COOKIES, CONTENT_SETTING_BLOCK);
+  normal->SetContentSettingDefaultScope(
+      other, shop, ContentSettingsType::STORAGE_ACCESS, CONTENT_SETTING_ALLOW);
+  ASSERT_TRUE(MaySave(&profile, kOther, kShop));
+
+  PrivateSessionRegistry registry;
+  PrivateSessionRegistry::Session* session = nullptr;
+  ASSERT_EQ(registry.Open(&profile, "profile-a", "private-a", &session),
+            SHAAR_OK);
+  Profile* otr = session->otr.get();
+  ASSERT_EQ(SetPrivateSiteData(otr, /*keep=*/true), SHAAR_OK);
+  EXPECT_TRUE(MaySave(otr, kOther, kOther));
+  EXPECT_FALSE(MaySave(otr, kOther, kShop));
+  EXPECT_FALSE(MaySave(otr, "https://blocked.example/", "https://blocked.example/"));
+  EXPECT_EQ(HostContentSettingsMapFactory::GetForProfile(otr)->GetContentSetting(
+                other, shop, ContentSettingsType::STORAGE_ACCESS),
+            CONTENT_SETTING_BLOCK);
+
+  // A rule that is made while the private window is open does not reach it.
+  normal->SetContentSettingDefaultScope(
+      GURL("https://late.example/"), GURL("https://late.example/"),
+      ContentSettingsType::COOKIES, CONTENT_SETTING_ALLOW);
+  EXPECT_FALSE(MaySave(otr, "https://late.example/", kShop));
+  EXPECT_TRUE(registry.Close(session));
+}
+
+// Whether websites may save or not, and from the start of the session.
+class SavingOnPagesOfOthersTest
+    : public PrivateSessionRegistryTest,
+      public testing::WithParamInterface<
+          std::tuple<ContentSettingsType, /*keep=*/bool>> {};
+
+TEST_P(SavingOnPagesOfOthersTest, HasOneAnswerForEveryWebsite) {
+  const auto [type, keep] = GetParam();
+  TestingProfile profile;
+  auto* normal = HostContentSettingsMapFactory::GetForProfile(&profile);
+  const GURL shop(kShop);
+  const GURL allowed(kOther);
+  const GURL allowed_later("https://late.example/");
+  const GURL blocked("https://blocked.example/");
+  const GURL unknown("https://unknown.example/");
+  const GURL without_tls("http://plain.example/");
+  normal->SetContentSettingDefaultScope(allowed, shop, type,
+                                        CONTENT_SETTING_ALLOW);
+  normal->SetContentSettingDefaultScope(blocked, shop, type,
+                                        CONTENT_SETTING_BLOCK);
+
+  PrivateSessionRegistry registry;
+  PrivateSessionRegistry::Session* session = nullptr;
+  ASSERT_EQ(registry.Open(&profile, "profile-a", "private-a", &session),
+            SHAAR_OK);
+  Profile* otr = session->otr.get();
+  EXPECT_EQ(ConfigurePrivateProfile(otr), SHAAR_OK);
+  // Without this call nobody has told the session anything about website data.
+  if (keep)
+    ASSERT_EQ(SetPrivateSiteData(otr, /*keep=*/true), SHAAR_OK);
+  normal->SetContentSettingDefaultScope(allowed_later, shop, type,
+                                        CONTENT_SETTING_ALLOW);
+  const size_t rules = normal->GetSettingsForOneType(type).size();
+
+  auto* settings = HostContentSettingsMapFactory::GetForProfile(otr);
+  for (const GURL& website :
+       {allowed, allowed_later, blocked, unknown, without_tls}) {
+    SCOPED_TRACE(website.spec());
+    EXPECT_EQ(settings->GetContentSetting(website, shop, type),
+              CONTENT_SETTING_BLOCK);
+    EXPECT_EQ(settings->GetContentSetting(website, without_tls, type),
+              CONTENT_SETTING_BLOCK);
+  }
+
+  // The ordinary windows go on as before.
+  EXPECT_EQ(normal->GetContentSetting(allowed, shop, type),
+            CONTENT_SETTING_ALLOW);
+  EXPECT_EQ(normal->GetContentSetting(allowed_later, shop, type),
+            CONTENT_SETTING_ALLOW);
+  EXPECT_EQ(normal->GetContentSetting(blocked, shop, type),
+            CONTENT_SETTING_BLOCK);
+  EXPECT_EQ(normal->GetContentSetting(unknown, shop, type),
+            CONTENT_SETTING_ASK);
+  EXPECT_TRUE(registry.Close(session));
+  EXPECT_EQ(normal->GetSettingsForOneType(type).size(), rules);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    All,
+    SavingOnPagesOfOthersTest,
+    testing::Combine(
+        testing::Values(ContentSettingsType::STORAGE_ACCESS,
+                        ContentSettingsType::TOP_LEVEL_STORAGE_ACCESS),
+        testing::Bool()));
+
+TEST_F(PrivateSessionRegistryTest, AWebsiteIsBlockedAndAllowedAgainWhileOthersKeep) {
+  TestingProfile profile;
+  PrivateSessionRegistry registry;
+  PrivateSessionRegistry::Session* session = nullptr;
+  ASSERT_EQ(registry.Open(&profile, "profile-a", "private-a", &session),
+            SHAAR_OK);
+  Profile* otr = session->otr.get();
+  ASSERT_EQ(SetPrivateSiteData(otr, /*keep=*/true), SHAAR_OK);
+  bool allowed = true;
+  ASSERT_EQ(PrivateCookieSetting(otr, "https://shop.example", true, false, &allowed),
+            SHAAR_OK);
+  EXPECT_FALSE(allowed);
+  EXPECT_FALSE(MaySave(otr, kShop, kShop));
+  EXPECT_TRUE(MaySave(otr, kOther, kOther));
+  ASSERT_EQ(PrivateCookieSetting(otr, "https://shop.example", true, true, &allowed),
+            SHAAR_OK);
+  EXPECT_TRUE(allowed);
+  EXPECT_TRUE(MaySave(otr, kShop, kShop));
+  EXPECT_FALSE(MaySave(otr, kShop, kOther));
+  EXPECT_TRUE(registry.Close(session));
+}
+
+TEST_F(PrivateSessionRegistryTest, AnotherSessionStartsStrictAndEachProfileIsAlone) {
+  TestingProfile first_profile;
+  TestingProfile second_profile;
+  PrivateSessionRegistry registry;
+  PrivateSessionRegistry::Session* first = nullptr;
+  PrivateSessionRegistry::Session* second = nullptr;
+  ASSERT_EQ(registry.Open(&first_profile, "profile-a", "private-a", &first),
+            SHAAR_OK);
+  ASSERT_EQ(registry.Open(&second_profile, "profile-b", "private-b", &second),
+            SHAAR_OK);
+  ASSERT_EQ(SetPrivateSiteData(first->otr.get(), /*keep=*/true), SHAAR_OK);
+  EXPECT_FALSE(MaySave(second->otr.get(), kShop, kShop));
+  EXPECT_TRUE(registry.Close(first));
+  EXPECT_TRUE(registry.Close(second));
+  EXPECT_FALSE(first_profile.HasAnyOffTheRecordProfile());
+
+  ASSERT_EQ(registry.Open(&first_profile, "profile-a", "private-c", &first),
+            SHAAR_OK);
+  EXPECT_FALSE(MaySave(first->otr.get(), kShop, kShop));
+  EXPECT_TRUE(registry.Close(first));
+}
+
 TEST_F(PrivateSessionRegistryTest, PrivatePermissionsDenyWithoutPromptOrNormalMutation) {
   TestingProfile profile;
   auto* normal = HostContentSettingsMapFactory::GetForProfile(&profile);
@@ -590,6 +828,230 @@ TEST_F(PrivateSessionRegistryTest, EventsRetainParentAndSessionIDsThroughTeardow
   EXPECT_NE(events[0].payload.find("privateSession.opened"), std::string::npos);
   EXPECT_NE(events[1].payload.find("privateSession.closing"), std::string::npos);
   EXPECT_NE(events[2].payload.find("privateSession.closed"), std::string::npos);
+}
+
+// Stands for the browser of a window. As in Chromium, it first tells everybody
+// that it closed, and its deletion is a task of its own.
+class ClosingBrowser final
+    : public testing::NiceMock<MockBrowserWindowInterface> {
+ public:
+  explicit ClosingBrowser(Profile* profile) {
+    ON_CALL(*this, GetProfile()).WillByDefault(testing::Return(profile));
+    ON_CALL(*this, GetWeakPtr()).WillByDefault([this] {
+      return weak_factory_.GetWeakPtr();
+    });
+  }
+
+ private:
+  base::WeakPtrFactory<BrowserWindowInterface> weak_factory_{this};
+};
+
+// One window of a session that the app has already given up.
+class ClosedWindowSessionTest : public testing::Test,
+                                public PrivateSessionServices {
+ protected:
+  void SetUp() override {
+    previous_ = EngineContext().private_sessions;
+    SetPrivateSessionServices(this);
+    static constexpr char kDataRoot[] = ".";
+    shaar_config config = {};
+    config.size = sizeof(config);
+    config.requested_major = SHAAR_ENGINE_ABI_MAJOR;
+    config.requested_minor = SHAAR_ENGINE_ABI_MINOR;
+    config.data_root = {kDataRoot, sizeof(kDataRoot) - 1};
+    config.on_event = [](void*, const shaar_event*) {};
+    shaar_error error = {.size = sizeof(shaar_error)};
+    ASSERT_EQ(shaar_engine_create(&config, &engine_, &error), SHAAR_OK);
+    ASSERT_EQ(Open("session-a", &session_), SHAAR_OK);
+    first_profile_ = session_->otr;
+    window_ = AddWindow("window-a", &browser_, session_);
+  }
+
+  void TearDown() override {
+    windows_tabs::StopObservingLifecycle();
+    SetPrivateSessionServices(previous_);
+    registry_.Shutdown();
+    shaar_engine_release(engine_);
+  }
+
+  shaar_error_code Open(const std::string& id,
+                        PrivateSessionRegistry::Session** session) {
+    return registry_.Open(&profile_, "profile-a", id, session);
+  }
+
+  shaar_window* AddWindow(const std::string& id,
+                          std::unique_ptr<ClosingBrowser>* browser,
+                          PrivateSessionRegistry::Session* session) {
+    *browser = std::make_unique<ClosingBrowser>(session->otr.get());
+    EXPECT_TRUE(registry_.RetainChild(session));
+    return windows_tabs::AddPrivateWindowForTesting(
+        engine_, reinterpret_cast<shaar_private_session*>(session), id,
+        browser->get());
+  }
+
+  // The app closes the window, and Chromium reports that its browser closed.
+  void CloseWindow(shaar_window* window, ClosingBrowser* browser) {
+    EXPECT_TRUE(windows_tabs::Registry().BeginWindowClose(engine_, window));
+    windows_tabs::ReportBrowserClosedForTesting(browser);
+  }
+
+  void Wait() { task_environment_.FastForwardBy(base::Seconds(1)); }
+
+  // PrivateSessionServices:
+  bool Resolve(shaar_engine*, shaar_private_session*, Profile**, Profile**,
+               std::string_view*, std::string_view*) override {
+    return false;
+  }
+  bool RetainChild(shaar_engine*, shaar_private_session*) override {
+    return false;
+  }
+  bool ReleaseChild(shaar_engine*, shaar_private_session* handle) override {
+    return registry_.ReleaseChild(
+        reinterpret_cast<PrivateSessionRegistry::Session*>(handle));
+  }
+
+  content::BrowserTaskEnvironment task_environment_{
+      base::test::TaskEnvironment::TimeSource::MOCK_TIME};
+  TestingProfile profile_;
+  base::OnceClosure on_session_ended_;
+  PrivateSessionRegistry registry_{
+      [this](const std::string&, const std::string&,
+             PrivateSessionRegistry::EventState state) {
+        if (state == PrivateSessionRegistry::EventState::kClosed &&
+            on_session_ended_) {
+          std::move(on_session_ended_).Run();
+        }
+      }};
+  shaar_engine* engine_ = nullptr;
+  PrivateSessionServices* previous_ = nullptr;
+  PrivateSessionRegistry::Session* session_ = nullptr;
+  base::WeakPtr<Profile> first_profile_;
+  std::unique_ptr<ClosingBrowser> browser_;
+  shaar_window* window_ = nullptr;
+};
+
+TEST_F(ClosedWindowSessionTest, EndsAfterTheBrowserHoweverLateThatIsDeleted) {
+  ASSERT_TRUE(registry_.Close(session_));
+  CloseWindow(window_, browser_.get());
+  EXPECT_EQ(windows_tabs::Registry().FindWindowOwner(window_), nullptr);
+  EXPECT_TRUE(first_profile_);
+  Wait();
+  EXPECT_TRUE(first_profile_);
+  browser_.reset();
+  Wait();
+  EXPECT_FALSE(first_profile_);
+}
+
+TEST_F(ClosedWindowSessionTest, WaitsAlsoWhenTheLastPageEndsAfterTheReport) {
+  const uint64_t page = windows_tabs::RegisterTabForTesting(
+      engine_, window_, "profile-a", "tab-a");
+  ASSERT_NE(page, 0u);
+  ASSERT_TRUE(registry_.Close(session_));
+  CloseWindow(window_, browser_.get());
+  windows_tabs::EndPageForTesting(page);
+  windows_tabs::CleanupTabForTesting(page);
+  EXPECT_TRUE(first_profile_);
+  browser_.reset();
+  Wait();
+  EXPECT_FALSE(first_profile_);
+}
+
+TEST_F(ClosedWindowSessionTest, EndsAtOnceWhenTheBrowserIsGoneAlready) {
+  ASSERT_TRUE(registry_.Close(session_));
+  windows_tabs::ReportBrowserClosedForTesting(browser_.get());
+  browser_.reset();
+  windows_tabs::FinalizeWindowForTesting(window_);
+  EXPECT_FALSE(first_profile_);
+}
+
+TEST_F(ClosedWindowSessionTest, GoesOnWhileItHasAnotherWindow) {
+  std::unique_ptr<ClosingBrowser> other_browser;
+  shaar_window* other = AddWindow("window-b", &other_browser, session_);
+  ASSERT_TRUE(registry_.Close(session_));
+  CloseWindow(window_, browser_.get());
+  browser_.reset();
+  Wait();
+  EXPECT_TRUE(first_profile_);
+  CloseWindow(other, other_browser.get());
+  other_browser.reset();
+  Wait();
+  EXPECT_FALSE(first_profile_);
+}
+
+TEST_F(ClosedWindowSessionTest, NoSessionOpensBeforeTheBrowserIsDeleted) {
+  ASSERT_TRUE(registry_.Close(session_));
+  CloseWindow(window_, browser_.get());
+  PrivateSessionRegistry::Session* next = nullptr;
+  EXPECT_EQ(Open("session-b", &next), SHAAR_NOT_READY);
+  EXPECT_EQ(next, nullptr);
+  EXPECT_TRUE(first_profile_);
+  // No other task has run when the app asks again.
+  browser_.reset();
+  EXPECT_EQ(Open("session-b", &next), SHAAR_OK);
+  EXPECT_FALSE(first_profile_);
+  EXPECT_TRUE(next->otr);
+}
+
+TEST_F(ClosedWindowSessionTest, NoSessionOpensDuringTheReport) {
+  static decltype(this) test = nullptr;
+  static shaar_error_code answer = SHAAR_OK;
+  test = this;
+  answer = SHAAR_OK;
+  windows_tabs::SetWindowProfileIDForTesting(window_, "profile-a");
+  engine_->on_event = [](void*, const shaar_event*) {
+    PrivateSessionRegistry::Session* next = nullptr;
+    answer = test->Open("session-b", &next);
+  };
+  ASSERT_TRUE(registry_.Close(session_));
+  CloseWindow(window_, browser_.get());
+  engine_->on_event = [](void*, const shaar_event*) {};
+  EXPECT_EQ(answer, SHAAR_NOT_READY);
+  EXPECT_TRUE(first_profile_);
+}
+
+TEST_F(ClosedWindowSessionTest, WaitsWithoutKeepingTheMainThreadBusy) {
+  ASSERT_TRUE(registry_.Close(session_));
+  CloseWindow(window_, browser_.get());
+  // This never returns when a task posts itself again at once.
+  task_environment_.RunUntilIdle();
+  EXPECT_TRUE(first_profile_);
+}
+
+TEST_F(ClosedWindowSessionTest, WaitsForAWindowThatClosesWhileASessionEnds) {
+  TestingProfile other_profile;
+  PrivateSessionRegistry::Session* other = nullptr;
+  ASSERT_EQ(registry_.Open(&other_profile, "profile-b", "session-b", &other),
+            SHAAR_OK);
+  const base::WeakPtr<Profile> second_profile = other->otr;
+  std::unique_ptr<ClosingBrowser> other_browser;
+  shaar_window* other_window = AddWindow("window-b", &other_browser, other);
+  ASSERT_TRUE(registry_.Close(other));
+  ASSERT_TRUE(registry_.Close(session_));
+  CloseWindow(window_, browser_.get());
+  on_session_ended_ = base::BindLambdaForTesting(
+      [&] { CloseWindow(other_window, other_browser.get()); });
+  browser_.reset();
+  Wait();
+  EXPECT_FALSE(first_profile_);
+  EXPECT_FALSE(on_session_ended_);
+  EXPECT_TRUE(second_profile);
+  other_browser.reset();
+  Wait();
+  EXPECT_FALSE(second_profile);
+}
+
+// The steps of EngineWillShutDown(). The profile stays for Chromium, which
+// deletes it with the profile that it belongs to.
+TEST_F(ClosedWindowSessionTest, AShutdownLeavesTheProfileOfTheBrowser) {
+  ASSERT_TRUE(registry_.Close(session_));
+  CloseWindow(window_, browser_.get());
+  windows_tabs::StopObservingLifecycle();
+  registry_.Shutdown();
+  Wait();
+  EXPECT_TRUE(first_profile_);
+  browser_.reset();
+  Wait();
+  EXPECT_TRUE(first_profile_);
 }
 
 TEST_F(PrivateSessionRegistryTest, PersistenceOperationsAreRejectedOnlyForPrivateScope) {

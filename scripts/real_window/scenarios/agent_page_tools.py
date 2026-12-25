@@ -30,7 +30,6 @@ PAGE, STOPS, BUSY, OTHER = "heron", "stops", "busy", "other"
 SOCKET_SUFFIX = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"  # From the WebSocket standard.
 LONG = 50_000
 IDLE_SECONDS = 5 * 60
-RELEASE_SECONDS = 15  # The app looks every five seconds and then waits twice three for the page.
 
 
 class AgentHandler(Handler):
@@ -111,6 +110,8 @@ def console(case: Case) -> None:
     problems = [row for row in tool.ask("console", "--tab", tab, "--errors")["messages"] if not row.get("isEarlier")]
     case.check("an uncaught error and a refused promise are listed",
                len([row for row in problems if row["text"].startswith("Uncaught")]) == 2, problems)
+    case.check("both say what was thrown",
+               all(any(word in row["text"] for row in problems) for word in ("broken-later", "refused-later")), problems)
 
     seen = tool.ask("console", "--tab", tab)["next"]
     tool.ask("reload", "--tab", tab)
@@ -270,14 +271,10 @@ def debugger_and_agents(case: Case) -> None:
     case.check("a script runs", tool.value(tab, "1 + 1") == 2)
     case.check("a click of the agent arrives", agent_clicks(case, tool, tab))
     case.check("the page goes on when an agent uses it", not stands_still(case))
-    first = tool.reply("console", "--tab", tab)
-    case.save("first-answer.json", first)
-    time.sleep(RELEASE_SECONDS)
-    case.check("the page goes on by itself after an agent read its console", not stands_still(case))
-    note = tool.ask("console", "--tab", tab).get("note", "")
-    case.check("the next answer says that the page stood still", "debugger" in note, note)
-    time.sleep(RELEASE_SECONDS)
-    case.check("the page goes on after the second time too", not stands_still(case))
+    tool.reply("console", "--tab", tab)
+    case.check("the page goes on while an agent reads its console", not stands_still(case))
+    answer = tool.ask("console", "--tab", tab)
+    case.check("the recording goes on as well", "note" not in answer, answer)
 
 
 def debugger_and_developer_tools(is_recorded: bool) -> Callable[[Case], None]:

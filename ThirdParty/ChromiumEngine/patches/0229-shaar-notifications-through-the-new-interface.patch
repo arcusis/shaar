@@ -1,0 +1,25 @@
+diff --git a/chrome/services/mac_notifications/mac_notification_provider_impl.mm b/chrome/services/mac_notifications/mac_notification_provider_impl.mm
+--- a/chrome/services/mac_notifications/mac_notification_provider_impl.mm
++++ b/chrome/services/mac_notifications/mac_notification_provider_impl.mm
+@@ -31,6 +31,21 @@
+     mojo::PendingRemote<mojom::MacNotificationActionHandler> handler) {
+   DCHECK(!service_);
+ 
++  // Shaar asks macOS through UNUserNotificationCenter. From then on macOS drops
++  // what the app sends through NSUserNotificationCenter, also after a restart.
++  // The helper for alerts, which binds its own receiver, is another app for
++  // macOS and only uses the old one.
++  if (!binding_.is_bound()) {
++    auto service_un = std::make_unique<MacNotificationServiceUN>(
++        std::move(handler), /*permission_status_changed_callback=*/
++        base::DoNothing(), UNUserNotificationCenter.currentNotificationCenter);
++    service_un->Bind(std::move(service));
++    // Asks only a person who has not answered macOS yet.
++    service_un->RequestPermission(base::DoNothing());
++    service_ = std::move(service_un);
++    return;
++  }
++
+ // MacNotificationServiceNS implements the Chromium interface to the
+ // NSUserNotificationCenter deprecated API. It is in the process of being
+ // replaced by UNNotification, above, and warnings about its deprecation are not

@@ -22,11 +22,9 @@ final class BrowserWorkspaceStore {
   @ObservationIgnored private var maySave = true
   @ObservationIgnored private let snapshotScheduler = SnapshotSaveScheduler()
   @ObservationIgnored private let faviconCache: FaviconCache?
-  @ObservationIgnored private let closedTabArchive: ClosedTabArchive?
+  @ObservationIgnored let closedTabArchive: ClosedTabArchive?
   /// The window that Reopen Last Closed Window brings back.
   @ObservationIgnored private(set) var lastClosedWindow: WorkspaceWindow?
-  /// The last import from another browser, for its Undo. It is known until Shaar quits.
-  private(set) var lastSidebarImport: SidebarImportReceipt?
   @ObservationIgnored var onRestoreSessionBackup: ((WorkspaceFile.SessionBackup) -> Void)?
 
   init(
@@ -218,21 +216,8 @@ final class BrowserWorkspaceStore {
   func setSpaceProfile(_ spaceID: UUID, to profileID: UUID) throws -> Bool {
     var updated = workspace
     guard try updated.setSpaceProfile(spaceID, to: profileID) else { return false }
-    let pages = updated == workspace ? [] : openPages(ofSpace: spaceID)
-    guard pages.isEmpty else {
-      Task { [weak self] in
-        var (allEnded, open, left) = (true, pages, pages)
-        while allEnded, !open.isEmpty {
-          for (engine, tabs) in open where allEnded {
-            allEnded = await engine.leavePages(tabs) == .ended
-          }
-          // The user can open another page of the Space while one asks.
-          open = self?.openPages(ofSpace: spaceID) ?? []
-          left += open
-        }
-        if allEnded { _ = try? self?.setSpaceProfile(spaceID, to: profileID) }
-        for (engine, tabs) in left { engine.pagesHaveLeft(tabs) }
-      }
+    guard updated == workspace || openPages(ofSpace: spaceID).isEmpty else {
+      afterPagesLeave(ofSpace: spaceID) { _ = try? $0.setSpaceProfile(spaceID, to: profileID) }
       return true
     }
     workspace = updated
@@ -240,11 +225,38 @@ final class BrowserWorkspaceStore {
     return true
   }
 
+  /// Deletes a Space in every window. A page of it that asks whether to leave it can stop that.
+  func removeSpace(_ spaceID: UUID) {
+    guard openPages(ofSpace: spaceID).isEmpty else {
+      return afterPagesLeave(ofSpace: spaceID) { $0.removeSpace(spaceID) }
+    }
+    _ = stores.values.first?.removeSpace(spaceID)
+  }
+
+  /// Makes the change once every open page of the Space has ended, and not at all if one stays.
+  private func afterPagesLeave(
+    ofSpace spaceID: UUID, _ change: @escaping (BrowserWorkspaceStore) -> Void
+  ) {
+    let pages = openPages(ofSpace: spaceID)
+    Task { [weak self] in
+      var (allEnded, open, left) = (true, pages, pages)
+      while allEnded, !open.isEmpty {
+        for (engine, tabs) in open where allEnded {
+          allEnded = await engine.leavePages(tabs) == .ended
+        }
+        // The user can open another page of the Space while one asks.
+        open = self?.openPages(ofSpace: spaceID) ?? []
+        left += open
+      }
+      if allEnded, let self { change(self) }
+      for (engine, tabs) in left { engine.pagesHaveLeft(tabs) }
+    }
+  }
+
   private func openPages(ofSpace spaceID: UUID) -> [(engine: BrowserEngine, tabs: Set<UUID>)] {
     stores.values.compactMap { store in
-      let tabs = store.session.spaces.first { $0.id == spaceID }?.tabs.map(\.id) ?? []
       guard let engine = store.engine else { return nil }
-      let open = engine.liveTabs.intersection(tabs)
+      let open = engine.liveTabs.intersection(store.session.pagesThatGo(withSpace: spaceID))
       return open.isEmpty ? nil : (engine, open)
     }
   }
@@ -255,20 +267,19 @@ final class BrowserWorkspaceStore {
   }
 
   /// Adds Spaces and Favorites of another browser to all windows, as one saved change.
-  func importSidebar(_ parts: [SidebarImportPart]) throws -> SidebarImportReceipt {
-    let receipt = try workspace.importSidebar(parts)
+  func importSidebar(
+    _ parts: [SidebarImportPart], arrivingIn windowID: UUID? = nil
+  ) throws -> SidebarImportReceipt {
+    let receipt = try workspace.importSidebar(parts, arrivingIn: windowID)
     guard !receipt.isEmpty else { return receipt }
-    lastSidebarImport = receipt
     saveAndBroadcast()
     return receipt
   }
 
-  /// Takes the last import out again. Returns the profiles that it made and that are empty now;
-  /// their saved data is deleted with them.
-  func undoLastSidebarImport() throws -> [UUID] {
-    guard let receipt = lastSidebarImport else { return [] }
+  /// Takes this import out again, whatever other windows have imported since. Returns the profiles
+  /// that it made and that are empty now; their saved data is deleted with them.
+  func undoSidebarImport(_ receipt: SidebarImportReceipt) throws -> [UUID] {
     try workspace.undoSidebarImport(receipt)
-    lastSidebarImport = nil
     saveAndBroadcast()
     return workspace.emptyProfiles(of: receipt)
   }
@@ -348,9 +359,18 @@ final class BrowserWorkspaceStore {
   /// The same for the tabs that were closed since a moment. The archive knows when that was.
   func clearClosedTabs(ofProfile profileID: UUID, since date: Date) async throws {
     guard
-      let ids = try await closedTabArchive?.ids(ofProfile: profileID, closedSince: date),
-      !ids.isEmpty
+      let ids = try await closedTabArchive?.ids(ofProfile: profileID, closedSince: date)
     else { return }
+    try await forgetClosedTabs(ids)
+  }
+
+  var openTabIDs: Set<UUID> {
+    Set(workspace.windows.flatMap { $0.session.spaces.flatMap(\.tabs).map(\.id) })
+  }
+
+  /// Takes these tabs out of the archive, every window and the saved copies.
+  func forgetClosedTabs(_ ids: Set<UUID>) async throws {
+    guard !ids.isEmpty else { return }
     workspace.forgetClosedTabs(ids)
     saveAndBroadcast()
     let removed = await updateSavedCopies(

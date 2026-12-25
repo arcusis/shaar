@@ -176,7 +176,7 @@ def copy_lines(lines: queue.Queue, output, stall_seconds: float | None) -> bool:
 def follow(process: subprocess.Popen, output, name: str, stall_seconds: float | None, on_stall) -> int:
     """Echo and record a started command until it exits. With stall_seconds the command leads its
     own process group: a stalled run is handed to on_stall, then stopped with every process it
-    started, and an interrupted parent stops the group before it exits."""
+    started, and an interrupted parent stops them before it exits."""
     with process:
         try:
             lines = queue.Queue()
@@ -189,13 +189,13 @@ def follow(process: subprocess.Popen, output, name: str, stall_seconds: float | 
                     on_stall(process)
                 except Exception as error:
                     report(output, "warning", f"Stall diagnostics for {name} failed: {error!r}")
-            stop_group(process)
-            # A process that left the group could hold the pipe open; stop waiting.
+            stop_command(process)
+            # A process that lost its parent could hold the pipe open; stop waiting.
             copy_lines(lines, output, STALL_DRAIN_SECONDS)
             return STALLED_STATUS
         except BaseException:
             if stall_seconds is not None:
-                stop_group(process)
+                stop_command(process)
             raise
 
 
@@ -204,9 +204,27 @@ def report(output, level: str, message: str) -> None:
     output.write(message + "\n")
 
 
-def stop_group(process: subprocess.Popen) -> None:
+def started_processes(root: int) -> list[int]:
+    """Every process that this one started, directly or through another. `swift test` puts each test
+    process into a group of its own, so the process group of the command does not have them all."""
+    listing = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True)
+    children: dict[int, list[int]] = {}
+    for line in listing.stdout.splitlines():
+        pid, parent = map(int, line.split())
+        children.setdefault(parent, []).append(pid)
+    found = list(children.get(root, ()))
+    for pid in found:
+        found.extend(children.get(pid, ()))
+    return found
+
+
+def stop_command(process: subprocess.Popen) -> None:
+    others = started_processes(process.pid)
     with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGKILL)
+    for pid in others:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
     process.wait()
 
 

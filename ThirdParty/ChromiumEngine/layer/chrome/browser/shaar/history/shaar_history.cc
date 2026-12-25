@@ -13,6 +13,7 @@
 #include <initializer_list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -23,8 +24,10 @@
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/ref_counted.h"
 #include "base/memory/weak_ptr.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/synchronization/atomic_flag.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
@@ -34,6 +37,10 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
+#include "chrome/browser/shaar/history/shaar_history_days.h"
+#include "components/history/core/browser/history_backend.h"
+#include "components/history/core/browser/history_database.h"
+#include "components/history/core/browser/history_db_task.h"
 #include "components/history/core/browser/history_service.h"
 #include "components/history/core/browser/history_service_observer.h"
 #include "components/history/core/browser/history_types.h"
@@ -48,6 +55,8 @@ constexpr int kMaximumDeleteURLs = 500;
 constexpr int kMaximumImportPages = 5000;
 constexpr size_t kMaximumArgumentsBytes = 4 * 1024 * 1024;
 constexpr int64_t kDuplicateToleranceMs = 1000;
+constexpr int kMaximumDaysKept = 36500;
+constexpr double kLatestMilliseconds = 4102444800000.0;
 
 struct HistoryContext {
   using HistoryEvent =
@@ -226,6 +235,76 @@ int64_t EpochMilliseconds(base::Time time) {
   return (time - base::Time::UnixEpoch()).InMilliseconds();
 }
 
+// Whole milliseconds since 1970, as the app writes them.
+std::optional<base::Time> ParseTime(const base::Value &value) {
+  if (!value.is_int() && !value.is_double())
+    return std::nullopt;
+  const double millis = value.GetDouble();
+  if (!std::isfinite(millis) || std::floor(millis) != millis || millis < 0 ||
+      millis > kLatestMilliseconds) {
+    return std::nullopt;
+  }
+  return base::Time::UnixEpoch() +
+         base::Milliseconds(static_cast<int64_t>(millis));
+}
+
+// Leaves `time` null if there is no such key. False if its value is no time.
+bool ReadTime(const base::DictValue &args, std::string_view key,
+              base::Time &time) {
+  const base::Value *value = args.Find(key);
+  if (!value)
+    return true;
+  const std::optional<base::Time> parsed = ParseTime(*value);
+  if (parsed)
+    time = *parsed;
+  return parsed.has_value();
+}
+
+bool IsWebsite(const std::string &website) {
+  return !website.empty() && website.size() <= 253 &&
+         shaar_history::WebsiteOf(GURL("https://" + website + "/")) == website;
+}
+
+// Work that needs the history database itself, and what follows on the UI
+// thread. The database has no other work between the steps of `work`.
+template <typename Result>
+class DatabaseTask final : public history::HistoryDBTask {
+public:
+  using Work = base::OnceCallback<Result(history::HistoryBackend &,
+                                         history::HistoryDatabase &)>;
+  using Done = base::OnceCallback<void(Result)>;
+
+  static void Run(history::HistoryService &service, Work work, Done done) {
+    auto tracker = std::make_shared<base::CancelableTaskTracker>();
+    auto *const tracks = tracker.get();
+    service.ScheduleDBTask(
+        FROM_HERE,
+        std::make_unique<DatabaseTask>(std::move(work), std::move(done),
+                                       std::move(tracker)),
+        tracks);
+  }
+
+  DatabaseTask(Work work, Done done,
+               std::shared_ptr<base::CancelableTaskTracker> tracker)
+      : work_(std::move(work)), done_(std::move(done)),
+        tracker_(std::move(tracker)) {}
+
+  bool RunOnDBThread(history::HistoryBackend *backend,
+                     history::HistoryDatabase *database) override {
+    result_.emplace(std::move(work_).Run(*backend, *database));
+    return true;
+  }
+  void DoneRunOnMainThread() override {
+    std::move(done_).Run(std::move(*result_));
+  }
+
+private:
+  Work work_;
+  Done done_;
+  std::optional<Result> result_;
+  std::shared_ptr<base::CancelableTaskTracker> tracker_;
+};
+
 struct QueryRow {
   std::string url;
   std::string title;
@@ -321,42 +400,97 @@ shaar_error_code Query(HistoryContext *registry, shaar_scope scope,
   return SHAAR_OK;
 }
 
-// Deletes every visit of the profile, also the ones that Query does not list,
-// such as pages that answered with a 404. Downloads have a table of their own
-// and stay.
-shaar_error_code DeleteAll(HistoryContext *registry, shaar_scope scope,
-                           ReplyContext request,
-                           shaar_error *immediate_error) {
-  if (!ResolveProfile(registry, scope, immediate_error))
-    return ErrorCodeOr(immediate_error, SHAAR_NOT_FOUND);
-  history::HistoryService *service =
-      ResolveHistory(registry, scope.profile, immediate_error);
-  if (!service)
-    return ErrorCodeOr(immediate_error, SHAAR_NOT_READY);
+// Deletes every visit from `begin` until just before `end`, also the ones that
+// Query does not list, such as pages that answered with a 404. Downloads have a
+// table of their own and stay.
+void DeleteBetween(history::HistoryService &service, ReplyContext request,
+                   base::Time begin, base::Time end, base::DictValue answer) {
   auto tracker = std::make_shared<base::CancelableTaskTracker>();
-  service->ExpireHistoryBetween(
-      /*restrict_urls=*/{}, /*restrict_app_id=*/std::nullopt, base::Time(),
-      base::Time::Max(), /*user_initiated=*/true, base::DoNothing(),
-      tracker.get());
+  service.ExpireHistoryBetween(
+      /*restrict_urls=*/{}, /*restrict_app_id=*/std::nullopt, begin, end,
+      /*user_initiated=*/true, base::DoNothing(), tracker.get());
   // Queued directly behind the deletion, so no new visit can come between.
-  service->GetHistoryCount(
-      base::Time(), base::Time::Max(),
-      history::VisitQuery404sPolicy::kInclude404s,
+  service.GetHistoryCount(
+      begin, end, history::VisitQuery404sPolicy::kInclude404s,
       base::BindOnce(
           [](ReplyContext request,
              std::shared_ptr<base::CancelableTaskTracker> tracker,
-             history::HistoryCountResult left) {
+             base::DictValue answer, history::HistoryCountResult left) {
         (void)tracker;
         if (!left.success || left.count != 0) {
           ReplyError(request, SHAAR_IO_ERROR,
                      "history deletion could not be confirmed");
           return;
         }
-        Reply(request, SHAAR_OK,
-              base::DictValue().Set("schemaVersion", 1).Set("all", true));
-      }, request, tracker),
+        Reply(request, SHAAR_OK, std::move(answer));
+      }, request, tracker, std::move(answer)),
       tracker.get());
-  return SHAAR_OK;
+}
+
+// Deletes every page of one website, and only of that one: neither the ones of
+// its subdomains nor of the domain above it. Only a leading "www." is ignored.
+void DeleteWebsite(history::HistoryService &service, ReplyContext request,
+                   const std::string &website) {
+  DatabaseTask<bool>::Run(
+      service,
+      base::BindOnce(
+          [](const std::string &website, history::HistoryBackend &backend,
+             history::HistoryDatabase &database) {
+        backend.DeleteURLs(shaar_history::AddressesOfWebsite(database, website));
+        return shaar_history::AddressesOfWebsite(database, website).empty();
+      }, website),
+      base::BindOnce(
+          [](ReplyContext request, const std::string &website, bool is_gone) {
+        if (!is_gone) {
+          ReplyError(request, SHAAR_IO_ERROR,
+                     "history deletion could not be confirmed");
+          return;
+        }
+        Reply(request, SHAAR_OK,
+              base::DictValue().Set("schemaVersion", 1).Set("website", website));
+      }, request, website));
+}
+
+// The service for a request with valid arguments, or null with the reason.
+history::HistoryService *ServiceFor(HistoryContext *registry, shaar_scope scope,
+                                    shaar_error_code &code,
+                                    shaar_error *immediate_error) {
+  code = SHAAR_NOT_FOUND;
+  if (ResolveProfile(registry, scope, immediate_error)) {
+    code = SHAAR_NOT_READY;
+    if (auto *service = ResolveHistory(registry, scope.profile, immediate_error))
+      return service;
+  }
+  code = ErrorCodeOr(immediate_error, code);
+  return nullptr;
+}
+
+// What is to be deleted, if it is not a list of addresses.
+struct Deletion {
+  base::Time begin;
+  base::Time end = base::Time::Max();
+  std::string website;
+  base::DictValue answer = base::DictValue().Set("schemaVersion", 1);
+};
+
+// Takes exactly one of: everything, a website, or a time with a beginning, an
+// end or both.
+std::optional<Deletion> ParseDeletion(const base::DictValue &args) {
+  Deletion deletion;
+  const bool has_time = args.Find("from") || args.Find("to");
+  const std::string *website = args.FindString("website");
+  const int kinds = !!args.Find("all") + !!args.Find("website") + has_time;
+  if (kinds != 1 || (args.Find("all") && args.FindBool("all") != true) ||
+      (args.Find("website") && (!website || !IsWebsite(*website))) ||
+      !ReadTime(args, "from", deletion.begin) ||
+      !ReadTime(args, "to", deletion.end) || deletion.begin >= deletion.end) {
+    return std::nullopt;
+  }
+  if (website)
+    deletion.website = *website;
+  else
+    deletion.answer.Set(has_time ? "between" : "all", true);
+  return deletion;
 }
 
 shaar_error_code Delete(HistoryContext *registry, shaar_scope scope,
@@ -369,16 +503,32 @@ shaar_error_code Delete(HistoryContext *registry, shaar_scope scope,
     return status;
   auto args = ParseArguments(bytes);
   if (!args || !HasVersionOne(*args) ||
-      !HasOnlyKeys(*args, {"schemaVersion", "urls", "all"})) {
+      !HasOnlyKeys(*args, {"schemaVersion", "urls", "all", "website", "from",
+                           "to"})) {
     return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
                 "invalid history delete schema");
   }
-  if (args->Find("all")) {
-    if (args->FindBool("all") != true || args->Find("urls")) {
+  if (!args->Find("urls")) {
+    std::optional<Deletion> deletion = ParseDeletion(*args);
+    if (!deletion) {
       return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
                   "invalid history delete schema");
     }
-    return DeleteAll(registry, scope, request, immediate_error);
+    shaar_error_code code = SHAAR_OK;
+    auto *service = ServiceFor(registry, scope, code, immediate_error);
+    if (!service)
+      return code;
+    if (deletion->website.empty()) {
+      DeleteBetween(*service, request, deletion->begin, deletion->end,
+                    std::move(deletion->answer));
+    } else {
+      DeleteWebsite(*service, request, deletion->website);
+    }
+    return SHAAR_OK;
+  }
+  if (args->size() != 2) {
+    return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
+                "invalid history delete schema");
   }
   const base::ListValue *values = args->FindList("urls");
   if (!values || values->empty() || values->size() > kMaximumDeleteURLs) {
@@ -655,19 +805,12 @@ shaar_error_code Insert(HistoryContext *registry, shaar_scope scope,
     std::vector<base::Time> visits;
     bool invalid_timestamp = false;
     for (const base::Value &raw_time : *raw_visits) {
-      if (!raw_time.is_int() && !raw_time.is_double()) {
+      const std::optional<base::Time> visit = ParseTime(raw_time);
+      if (!visit) {
         invalid_timestamp = true;
         break;
       }
-      const double raw_millis =
-          raw_time.is_int() ? raw_time.GetInt() : raw_time.GetDouble();
-      if (!std::isfinite(raw_millis) || std::floor(raw_millis) != raw_millis ||
-          raw_millis < 0 || raw_millis > 4102444800000.0) {
-        invalid_timestamp = true;
-        break;
-      }
-      const int64_t millis = static_cast<int64_t>(raw_millis);
-      visits.push_back(base::Time::UnixEpoch() + base::Milliseconds(millis));
+      visits.push_back(*visit);
     }
     if (invalid_timestamp) {
       reject_row("invalid_timestamp");
@@ -740,7 +883,13 @@ private:
   base::OneShotTimer timer_;
 };
 
+// Set when a newer request makes the answer of an older one useless.
+using StopFlag = base::RefCountedData<base::AtomicFlag>;
+
 struct WatchState {
+  // The last request of each searcher of a profile.
+  std::map<std::pair<std::string, std::string>, scoped_refptr<StopFlag>>
+      searches;
   struct ObserverEntry {
     uint64_t id;
     std::unique_ptr<HistoryObserver> observer;
@@ -871,6 +1020,159 @@ shaar_error_code Unwatch(HistoryContext *registry,
   return SHAAR_OK;
 }
 
+shaar_error_code Keep(HistoryContext *registry, shaar_scope scope,
+                      shaar_bytes bytes, ReplyContext request,
+                      shaar_error *immediate_error) {
+  if (const auto status = ValidateRegularScope(scope, immediate_error);
+      status != SHAAR_OK)
+    return status;
+  auto args = ParseArguments(bytes);
+  const int days = args ? args->FindInt("days").value_or(0) : 0;
+  if (!args || !HasVersionOne(*args) ||
+      !HasOnlyKeys(*args, {"schemaVersion", "days"}) || days < 1 ||
+      days > kMaximumDaysKept) {
+    return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
+                "invalid time to keep history");
+  }
+  shaar_error_code code = SHAAR_OK;
+  auto *service = ServiceFor(registry, scope, code, immediate_error);
+  if (!service)
+    return code;
+  DatabaseTask<int>::Run(
+      *service,
+      base::BindOnce(
+          [](int days, history::HistoryBackend &backend,
+             history::HistoryDatabase &) {
+        backend.KeepHistoryFor(base::Days(days));
+        return days;
+      }, days),
+      base::BindOnce([](ReplyContext request, int days) {
+        Reply(request, SHAAR_OK,
+              base::DictValue().Set("schemaVersion", 1).Set("days", days));
+      }, request));
+  return SHAAR_OK;
+}
+
+std::optional<shaar_history::DaysQuery>
+ParseDaysQuery(const base::DictValue &args) {
+  if (!HasVersionOne(args))
+    return std::nullopt;
+  shaar_history::DaysQuery query;
+  const std::string *search = args.FindString("search");
+  const std::string *website = args.FindString("website");
+  const std::string *searcher = args.FindString("searcher");
+  const int enough = args.FindInt("enoughVisits").value_or(500);
+  if ((args.Find("search") && (!search || search->size() > 4096)) ||
+      (args.Find("website") && (!website || !IsWebsite(*website))) ||
+      (args.Find("searcher") && (!searcher || searcher->size() > 64)) ||
+      (args.Find("enoughVisits") && !args.Find("enoughVisits")->is_int()) ||
+      enough < 1 || enough > kMaximumURLs ||
+      !ReadTime(args, "after", query.after) ||
+      !ReadTime(args, "before", query.before)) {
+    return std::nullopt;
+  }
+  if (search)
+    query.search = base::UTF8ToUTF16(*search);
+  if (website)
+    query.website = *website;
+  query.enough_visits = static_cast<size_t>(enough);
+  return query;
+}
+
+base::DictValue DaysPayload(const shaar_history::Days &days) {
+  base::ListValue visits;
+  for (const shaar_history::VisitOfDay &visit : days.visits) {
+    visits.Append(
+        base::DictValue()
+            .Set("url", visit.url.spec())
+            .Set("title", base::UTF16ToUTF8(visit.title))
+            .Set("time",
+                 static_cast<double>(EpochMilliseconds(visit.time))));
+  }
+  auto payload = base::DictValue()
+                     .Set("schemaVersion", 1)
+                     .Set("visits", std::move(visits));
+  if (days.next_before) {
+    payload.Set("nextBefore",
+                static_cast<double>(EpochMilliseconds(*days.next_before)));
+  }
+  if (!days.oldest.is_null()) {
+    payload.Set("oldest", static_cast<double>(EpochMilliseconds(days.oldest)));
+  }
+  return payload;
+}
+
+base::DictValue
+DaysPayload(const std::vector<shaar_history::DayWithPages> &counted) {
+  base::ListValue days;
+  for (const shaar_history::DayWithPages &day : counted) {
+    days.Append(
+        base::DictValue()
+            .Set("start",
+                 static_cast<double>(EpochMilliseconds(day.midnight)))
+            .Set("pages", day.pages));
+  }
+  return base::DictValue().Set("schemaVersion", 1).Set("days", std::move(days));
+}
+
+// Answers a question about days with what `read` finds in the database. A new
+// request stops the last one of the same searcher, so that typing does not wait
+// for the search of every letter. The stopped one is answered too.
+template <typename Answer>
+shaar_error_code
+AskForDays(HistoryContext *registry, const std::shared_ptr<WatchState> &state,
+           shaar_scope scope, shaar_bytes bytes,
+           std::initializer_list<std::string_view> keys,
+           std::optional<Answer> (*read)(
+               history::HistoryDatabase &, const shaar_history::DaysQuery &,
+               const base::RepeatingCallback<bool()> &),
+           ReplyContext request, shaar_error *immediate_error) {
+  if (const auto status = ValidateRegularScope(scope, immediate_error);
+      status != SHAAR_OK)
+    return status;
+  auto args = ParseArguments(bytes);
+  auto query =
+      args && HasOnlyKeys(*args, keys) ? ParseDaysQuery(*args) : std::nullopt;
+  if (!query) {
+    return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
+                "invalid question about days");
+  }
+  shaar_error_code code = SHAAR_OK;
+  auto *service = ServiceFor(registry, scope, code, immediate_error);
+  if (!service)
+    return code;
+
+  auto stop = base::MakeRefCounted<StopFlag>();
+  if (const std::string *searcher = args->FindString("searcher")) {
+    scoped_refptr<StopFlag> &last =
+        state->searches[{registry->ProfileID(scope.profile), *searcher}];
+    if (last)
+      last->data.Set();
+    last = stop;
+  }
+  DatabaseTask<std::optional<Answer>>::Run(
+      *service,
+      base::BindOnce(
+          [](decltype(read) read, const shaar_history::DaysQuery &query,
+             scoped_refptr<StopFlag> stop, history::HistoryBackend &,
+             history::HistoryDatabase &database) {
+        return read(
+            database, query,
+            base::BindRepeating(
+                [](const scoped_refptr<StopFlag> &stop) {
+              return stop->data.IsSet();
+            }, stop));
+      }, read, std::move(*query), stop),
+      base::BindOnce(
+          [](ReplyContext request, std::optional<Answer> days) {
+        if (days)
+          Reply(request, SHAAR_OK, DaysPayload(*days));
+        else
+          ReplyError(request, SHAAR_CANCELLED, "a newer search has started");
+      }, request));
+  return SHAAR_OK;
+}
+
 } // namespace
 
 namespace shaar_history {
@@ -919,6 +1221,21 @@ shaar_error_code HandleHistoryOperation(
     case SHAAR_OP_HISTORY_UNWATCH:
       return Unwatch(&context, state, scope, args, request_id, reply,
                      reply_context, error);
+    case SHAAR_OP_HISTORY_KEEP:
+      return Keep(&context, scope, args, {request_id, reply, reply_context},
+                  error);
+    case SHAAR_OP_HISTORY_DAYS:
+      return AskForDays(&context, state, scope, args,
+                        {"schemaVersion", "after", "before", "search",
+                         "website", "enoughVisits", "searcher"},
+                        &shaar_history::ReadDays,
+                        {request_id, reply, reply_context}, error);
+    case SHAAR_OP_HISTORY_COUNT_DAYS:
+      return AskForDays(&context, state, scope, args,
+                        {"schemaVersion", "after", "before", "search",
+                         "website", "searcher"},
+                        &shaar_history::CountDays,
+                        {request_id, reply, reply_context}, error);
   }
   return Fail(error, SHAAR_UNSUPPORTED_CAPABILITY,
               "unsupported history operation");

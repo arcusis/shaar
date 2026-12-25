@@ -1,0 +1,23 @@
+diff --git a/chrome/browser/notifications/mac/notification_dispatcher_mojo.cc b/chrome/browser/notifications/mac/notification_dispatcher_mojo.cc
+--- a/chrome/browser/notifications/mac/notification_dispatcher_mojo.cc
++++ b/chrome/browser/notifications/mac/notification_dispatcher_mojo.cc
+@@ -9,6 +9,7 @@
+ #include <vector>
+ 
+ #include "base/cancelable_callback.h"
++#include "base/command_line.h"
+ #include "base/containers/flat_set.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
+@@ -40,6 +41,11 @@ NotificationDispatcherMojo::NotificationDispatcherMojo(
+     std::unique_ptr<MacNotificationProviderFactory> provider_factory)
+     : provider_factory_(std::move(provider_factory)),
+       next_service_restart_timer_delay_(kInitialServiceRestartTimerDelay) {
++  // Shaar asks when the person allows the first website. No notification waits
++  // for the service at the start, because all of them are closed at the end.
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++    return;
++  }
+   // Force start the notification service once so we show the permission request
+   // to users on the first start of Chrome.
+   // TODO(crbug.com/40149365): Find a better time to ask for permissions.

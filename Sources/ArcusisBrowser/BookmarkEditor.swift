@@ -149,7 +149,9 @@ struct BookmarkEditor: View {
   private func submit() {
     guard canSave else { return }
     error = nil
-    if !store.saveBookmark(route, title: title, address: address, parentID: parentID) {
+    let saved = store.saveBookmark(route, title: title, address: address, parentID: parentID)
+    let notice = store.library.notice(route.profileID, section: .bookmarks)
+    if !saved, notice != BrowserLibraryModel.noRoomForBookmarks() {
       error = PanelsL10n.string(
         "The bookmark could not be saved. Check its name, address, and folder.")
     }

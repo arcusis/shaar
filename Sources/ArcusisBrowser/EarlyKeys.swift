@@ -20,12 +20,15 @@ final class EarlyKeys {
   }
 
   private var wait: Wait?
-  /// The browser window, for keys that the page's own window gets on its way out.
+  /// The browser window, for keys that the page's own window gets on its way out. Some of them arrive
+  /// only after the field was asked for.
   private weak var browserWindow: NSWindow?
+  /// The window that had the keyboard at the shortcut. The page can have left it while keys still name it.
+  private weak var pageWindow: NSWindow?
   private var keys: [NSEvent] = []
   private var limit: Task<Void, Never>?
 
-  var waitsForFullscreenEnd: Bool { wait == .fullscreenEnd }
+  private var waitsForFullscreenEnd: Bool { wait == .fullscreenEnd }
 
   func start(for field: KeyboardHolder) {
     if !waitsForFullscreenEnd { stop() }
@@ -34,11 +37,19 @@ final class EarlyKeys {
   }
 
   /// WebKit alone may take four seconds to end its fullscreen.
-  func startAtFullscreenEnd(in browserWindow: NSWindow) {
+  func startAtFullscreenEnd(in browserWindow: NSWindow, from pageWindow: NSWindow?) {
     stop()
     wait = .fullscreenEnd
     self.browserWindow = browserWindow
+    self.pageWindow = pageWindow
     startLimit(seconds: 5)
+  }
+
+  /// From the shortcut in fullscreen until the field has the keyboard, whichever window is active. A
+  /// key of any other window is not meant for the field.
+  func isOnItsWay(_ key: NSEvent) -> Bool {
+    guard let browserWindow else { return false }
+    return key.window == nil || key.window === browserWindow || key.window === pageWindow
   }
 
   /// Fullscreen has ended or has not, and the command has run. Without a field nothing waits.
@@ -56,6 +67,7 @@ final class EarlyKeys {
     limit = nil
     wait = nil
     browserWindow = nil
+    pageWindow = nil
     keys = []
   }
 
@@ -119,9 +131,8 @@ final class EarlyKeys {
       isARepeat: key.isARepeat, keyCode: key.keyCode) ?? key
   }
 
-  /// While the page is still in fullscreen, Escape and most shortcuts are not for the field.
+  /// While the page is still in fullscreen, most shortcuts are not for the field.
   private func isForField(_ key: NSEvent) -> Bool {
-    if key.keyCode == 53 { return false }
     guard !key.modifierFlags.isDisjoint(with: [.command, .control]) else { return true }
     return menuItems(for: key).contains { item in
       let command = (item.representedObject as? String).flatMap(BrowserMenuCommand.init(rawValue:))

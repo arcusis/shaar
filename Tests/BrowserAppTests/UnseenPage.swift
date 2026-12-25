@@ -84,6 +84,24 @@ import SwiftUI
     elements.first { $0.identifier == identifier }
   }
 
+  /// What a screen reader has for each button with a menu: the title, then the label. Each name once.
+  var menuNames: [[String]] {
+    elements.filter { $0.role == .menuButton }.map { element in
+      [
+        #selector(NSAccessibilityProtocol.accessibilityTitle),
+        #selector(NSAccessibilityProtocol.accessibilityLabel),
+      ]
+      .map { Self.text(of: element.node, $0) }
+      .reduce(into: []) { if !$1.isEmpty, !$0.contains($1) { $0.append($1) } }
+    }
+  }
+
+  /// macOS 27 answers with an attributed text where the protocol promises a string.
+  private static func text(of node: AnyObject, _ question: Selector) -> String {
+    let answer = node.perform(question)?.takeUnretainedValue()
+    return (answer as? NSAttributedString)?.string ?? answer as? String ?? ""
+  }
+
   /// SwiftUI may run the action later, on a busy Mac also after the pause. A test that closes the
   /// page or reads the result at once says what it waits for.
   func press(_ element: Element, until isDone: () -> Bool = { true }) {
@@ -94,15 +112,24 @@ import SwiftUI
     while !isDone(), Date() < limit { settle() }
   }
 
+  /// The menu of a right click, with "-" for a line. The menu is made, but never shown.
+  func menuTitles(of element: Element) -> [String] {
+    guard let menu = contextMenu(of: element) else { return [] }
+    menu.update()
+    return menu.items.map { $0.isSeparatorItem ? "-" : $0.title }
+  }
+
+  private func contextMenu(of element: Element) -> NSMenu? {
+    let place = NSPoint(x: element.frame.midX, y: element.frame.midY)
+    return NSEvent.mouseEvent(
+      with: .rightMouseDown, location: place, modifierFlags: [], timestamp: 0,
+      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+    ).flatMap(host.menu(for:))
+  }
+
   /// Chooses from the menu of a right click, or from a menu in it. The menu is made, but never shown.
   func choose(_ path: String..., fromMenuOf element: Element) -> Bool {
-    let place = NSPoint(x: element.frame.midX, y: element.frame.midY)
-    guard
-      let click = NSEvent.mouseEvent(
-        with: .rightMouseDown, location: place, modifierFlags: [], timestamp: 0,
-        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1),
-      var menu = host.menu(for: click)
-    else { return false }
+    guard var menu = contextMenu(of: element) else { return false }
     for title in path.dropLast() {
       menu.update()
       guard let inner = menu.item(withTitle: title)?.submenu else { return false }
@@ -114,6 +141,31 @@ import SwiftUI
     menu.performActionForItem(at: index)
     settle()
     return true
+  }
+
+  /// Replaces the text of the only text field, as the keyboard does.
+  func type(_ text: String) {
+    guard let editor = fieldEditor else { return }
+    editor.selectAll(nil)
+    editor.insertText(text, replacementRange: editor.selectedRange())
+    settle()
+  }
+
+  /// Presses Return in the only text field.
+  func pressReturn() {
+    fieldEditor?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    settle()
+  }
+
+  private var fieldEditor: NSTextView? {
+    guard let field = Self.textField(in: host) else { return nil }
+    if field.currentEditor() == nil { window.makeFirstResponder(field) }
+    return field.currentEditor() as? NSTextView
+  }
+
+  private static func textField(in view: NSView) -> NSTextField? {
+    if let field = view as? NSTextField, field.isEditable { return field }
+    return view.subviews.lazy.compactMap(textField(in:)).first
   }
 
   private func elements(below parent: Any) -> [Element] {

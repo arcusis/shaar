@@ -11,7 +11,7 @@ The thousands of visits are written into the engine's own database while the app
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextlib import closing
 import json
 from pathlib import Path
@@ -23,9 +23,11 @@ from urllib.parse import parse_qs, urlsplit
 from browser import Browser, BrowserError
 from desktop import center, wait_until
 from evidence import Evidence
-from scenarios.clear_history import library, lists
+import history_view
+from history_view import NO_MATCHES
+from scenarios.clear_history import lists
 from scenarios.install_notice import start_in_hebrew
-from scenarios.session import close_settings, press, press_key
+from scenarios.session import choose_range, close_settings, press, press_key
 from steps import Case, run_cases, wait_for_control, with_new_profile
 from tabs import (check_addresses, close_with_mouse, comes_on_screen, open_page, open_tabs, quit_app, tab_count,
                   titles)
@@ -38,12 +40,16 @@ FIRST_LOAD, EVERY_LOAD = 500, [500, 1000, 2000, 4000, 5000]
 DAY = 86400
 CHROMIUM_EPOCH = 11644473600  # Seconds from 1601, where Chromium counts from, to 1970.
 COUNT = re.compile(r"(\d[\d,.]*) recent pages")
-LOAD_MORE, LOAD_FAILED, NO_MATCHES = "Load more", "Could not load this Library section. Try again.", "No matches"
+LOAD_MORE, LOAD_FAILED = "Load more", "Could not load this Library section. Try again."
+PAGE_FAILED = "Could not load History."
+FIRST_ONES, GOES_ON = "control: only the newest pages are loaded at first", "the list goes on to the end"
+NO_ERROR, STILL_FOUND = "it goes on without an error, and then there is no more", "the search finds the old page after that"
 
 OPEN, CLOSED, IN_WINDOW = "heron", ("ibis", "jackdaw"), "kingfisher"
 SENTENCE = {"en": "This deletes the visited pages and the closed tabs of this profile. Open tabs stay open.",
             "he": "הדפים שביקרתם בהם והלשוניות הסגורות של הפרופיל הזה יימחקו. הלשוניות הפתוחות יישארו פתוחות."}
 CLEAR = {"en": "Clear History", "he": "מחיקת ההיסטוריה"}
+EVERYTHING = {"en": "Everything", "he": "הכול"}
 CLEARED = {"en": "History cleared.", "he": "ההיסטוריה נמחקה."}
 NOTHING_CLOSED = {"en": "No recently closed tabs", "he": "אין לשוניות שנסגרו לאחרונה"}
 
@@ -95,14 +101,14 @@ def page_count(text: str) -> int | None:
     return int(re.sub(r"\D", "", found[1])) if found else None
 
 
-def search(case: Case, word: str, expected: str) -> str:
-    """Types into the search field of the open Library. What the Library shows then."""
-    press(case.browser, "Search History", "AXTextField")
-    case.desktop.key("a", "cmd")
-    case.desktop.type(word)
-    wait_until(lambda: expected in library(case), 8, 0.4)
+def library(case: Case) -> str:
+    return history_view.text(case.browser)
+
+
+def search(case: Case, word: str, expected: Callable[[str], bool]) -> str:
+    text = history_view.search(case.browser, word, expected)
     case.look(f"search-{word}")
-    return library(case)
+    return text
 
 
 def load_everything(case: Case) -> list[int | None]:
@@ -126,29 +132,48 @@ def old_page(case: Case) -> None:
                long_history(case.site.origin, time.time()))
     case.browser.launch()
 
-    press_key(case.browser, "y", "cmd")
-    wait_until(lambda: page_count(library(case)) == FIRST_LOAD, 15, 0.5)
-    case.look("library")
-    count = page_count(library(case))
-    case.check("control: the Library has loaded only the newest pages", count == FIRST_LOAD, count)
-    text = search(case, OLD, OLD_TITLE)
+    history_view.open_history(case.browser)
+    is_page = history_view.is_page(history_view.opened(case.browser))
+    if is_page:
+        wait_until(lambda: history_view.titles(case.browser), 15, 0.5)
+        listed = history_view.titles(case.browser)
+        case.check(FIRST_ONES, listed and OLD_TITLE not in listed, listed[-3:])
+    else:
+        wait_until(lambda: page_count(library(case)) == FIRST_LOAD, 15, 0.5)
+        count = page_count(library(case))
+        case.check(FIRST_ONES, count == FIRST_LOAD, count)
+    case.look("history")
+    text = search(case, OLD, lambda shown: OLD_TITLE in shown)
     case.check("the search finds a page that is older than the loaded ones", lists(text, [OLD_TITLE]), text)
-    text = search(case, NEVER, NO_MATCHES)
-    case.check("control: the search does not find a page that was never visited", NO_MATCHES in text, text)
-
+    text = search(case, NEVER, NO_MATCHES.search)
+    case.check("control: the search does not find a page that was never visited", NO_MATCHES.search(text), text)
     press(case.browser, "Search History", "AXTextField")
     case.desktop.key("a", "cmd")
     case.desktop.key("backspace")
-    wait_until(lambda: NO_MATCHES not in library(case), 5, 0.3)
+    wait_until(lambda: not NO_MATCHES.search(library(case)), 5, 0.3)
+    (scroll_through_the_page if is_page else load_the_whole_panel)(case)
+    text = search(case, OLD, lambda shown: OLD_TITLE in shown)
+    case.check(STILL_FOUND, lists(text, [OLD_TITLE]), text)
+    history_view.close_history(case.browser)
+
+
+def scroll_through_the_page(case: Case) -> None:
+    """The page loads older days while the user scrolls, down to the oldest visit."""
+    time.sleep(1.5)  # The list begins anew after the search.
+    listed = history_view.scroll_to(case.browser, OLD_TITLE)
+    case.look("everything-loaded")
+    text = library(case)
+    case.check(GOES_ON, OLD_TITLE in listed, listed[-3:])
+    case.check(NO_ERROR, PAGE_FAILED not in text and listed[-1:] == [OLD_TITLE], listed[-3:])
+
+
+def load_the_whole_panel(case: Case) -> None:
+    """The panel has a button that loads more. It ends after 5,000 pages, before the oldest one."""
     counts = load_everything(case)
     case.look("everything-loaded")
     text = library(case)
-    case.check("Load more goes on to the end", counts == EVERY_LOAD, counts)
-    case.check("Load more ends without an error, and then it is gone",
-               LOAD_FAILED not in text and not case.browser.element(LOAD_MORE), text[-300:])
-    text = search(case, OLD, OLD_TITLE)
-    case.check("the search still finds the page that no loading reaches", lists(text, [OLD_TITLE]), text)
-    case.desktop.key("escape")
+    case.check(GOES_ON, counts == EVERY_LOAD, counts)
+    case.check(NO_ERROR, LOAD_FAILED not in text and not case.browser.element(LOAD_MORE), text[-300:])
 
 
 # Closed tabs
@@ -240,7 +265,8 @@ def clear(case: Case, language: str = "en") -> None:
     case.check("control: Recently Closed lists the closed tabs", lists(text, closed) == closed, text)
 
     press_key(case.browser, "backspace", "cmd+shift")
-    wait_for_control(case, CLEAR[language])
+    wait_for_control(case, SENTENCE[language])
+    choose_range(case.browser, EVERYTHING[language])
     case.look("question")
     case.check("the question says that the closed tabs go too", case.browser.element(SENTENCE[language]))
     press(case.browser, CLEAR[language], "AXButton")

@@ -17,10 +17,12 @@ from browser import Browser, BrowserError
 from desktop import center, remove, require_hosted_runner, wait_until, walk
 from evidence import Evidence
 from scenarios.dialogs import PromptCase, keyboard_reaches, run_prompt_cases, texts
+from scenarios.session import close_settings, open_settings
 
 
 PAGE = "notifier"
 CONTROL_TITLE = "Real window control note"
+CONTROL_TRIES = 3
 # Another app that asks for and posts a notification through the same macOS interface as Chromium.
 CONTROL_SOURCE = f"""
 import AppKit
@@ -32,7 +34,7 @@ center.requestAuthorization(options: [.alert, .sound, .badge]) {{ granted, error
   let content = UNMutableNotificationContent()
   content.title = "{CONTROL_TITLE}"
   content.body = "Sent by the control app"
-  center.add(UNNotificationRequest(identifier: "control", content: content, trigger: nil)) {{ error in
+  center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) {{ error in
     print("added", error.map(String.init(describing:)) ?? "")
   }}
 }}
@@ -83,8 +85,8 @@ def menu_item(case: PromptCase, title: str) -> dict | None:
                  and title in (node.get("title"), node.get("label")) and node["frame"]["width"] > 0), None)
 
 
-def allow_question(case: PromptCase, name: str) -> None:
-    """Points at the question, opens its Options menu and clicks Allow, as a person does."""
+def answer_question(case: PromptCase, name: str, answer: str = "Allow") -> None:
+    """Points at the question, opens its Options menu and clicks the answer, as a person does."""
     alert = next(item for item in alerts(case) if question_title(item) == name)
     frame = alert["frame"]
     case.desktop.move(*center(frame))
@@ -94,13 +96,13 @@ def allow_question(case: PromptCase, name: str) -> None:
     case.desktop.click(*(center(options["frame"]) if options else corner))
     time.sleep(1)
     case.shoot(f"{name}-options")
-    allow = menu_item(case, "Allow")
-    if not allow:
+    choice = menu_item(case, answer)
+    if not choice:
         window = next(item for item in case.desktop.windows() if item["owner"] == "Notification Center")
         case.save(f"{name}-options.json", case.desktop.tree(window["pid"]))
         case.desktop.key("escape")
-        raise BrowserError(f"The macOS question about {name} shows no Allow")
-    case.desktop.click(*center(allow["frame"]))
+        raise BrowserError(f"The macOS question about {name} shows no {answer!r}")
+    case.desktop.click(*center(choice["frame"]))
     time.sleep(1)
 
 
@@ -116,8 +118,17 @@ def allow_questions(case: PromptCase, owner: str | None = None) -> list[str]:
         if not names:
             break
         asked.append(names[0])
-        allow_question(case, names[0])
+        answer_question(case, names[0])
         wait_until(matching, 2, 0.3)
+    return asked
+
+
+def answer_macos(case: PromptCase, seconds: float = 10) -> list[str]:
+    """Allows the app to show notifications once macOS asks. A page hears its own answer only after that."""
+    wait_until(lambda: any(question_title(item) for item in alerts(case)), seconds, 0.5)
+    asked = allow_questions(case)
+    close_alerts(case)
+    case.browser.give_keyboard_back()
     return asked
 
 
@@ -185,39 +196,70 @@ def control(case: PromptCase) -> None:
         wait_until(lambda: any(question_title(item) == "Control" for item in alerts(case)), 10, 0.5)
         case.shoot("macos-questions")
         asked = allow_questions(case, "Control")
-        shown = wait_until(lambda: banner(case, CONTROL_TITLE), 10, 0.3)
+        shown, sent = wait_until(lambda: banner(case, CONTROL_TITLE), 10, 0.3), 1
+        # macOS can move a banner into its list in the moment in which it draws it. Only the control may send again.
+        while not shown and sent < CONTROL_TRIES:
+            subprocess.run(["open", "-g", "-n", "--stdout", log, "--stderr", log, app], check=True)
+            shown, sent = wait_until(lambda: banner(case, CONTROL_TITLE), 10, 0.3), sent + 1
+        print(f"MEASURED the control app sent {sent} notifications, {'one' if shown else 'none'} was shown", flush=True)
         case.shoot("control-banner")
         case.save("control.json", {
-            "asked": asked, "said": log.read_text().splitlines(),
+            "asked": asked, "sent": sent, "shown": bool(shown), "said": log.read_text().splitlines(),
             "alerts": [texts(item) for item in alerts(case)]})
         system_log(case, "control")
         if not shown:
             case.not_tested("another app's banner appears on this runner",
-                            {"macOS asked": asked, "the app said": log.read_text()})
+                            {"macOS asked": asked, "sent": sent, "the app said": log.read_text()})
     finally:
         remove(app)
         shutil.rmtree(build, ignore_errors=True)
     case.browser.launch()
 
 
-def allow(case: PromptCase) -> None:
-    case.browser.open(f"/notifications.html?name={PAGE}", PAGE)
-    started = case.click_page(PAGE, "ask")
+def allow_site(case: PromptCase, origin: str, page: str, seconds: float = 10) -> list[str]:
+    """Allows this site in the sheet, and the app in macOS if it asks. Returns the names that macOS showed."""
+    case.open(f"{origin}/notifications.html?name={page}", page)
+    started = case.click_page(page, "ask")
     sheet = case.expect_sheet("asked", "Allow notifications?")
-    case.check("the sheet names the site", case.names(sheet, case.site.origin), texts(sheet))
+    case.check("the sheet names the site", case.names(sheet, origin), texts(sheet))
     case.press("Allow")
     case.check("the sheet closes", case.gone())
-    given = case.site.wait(PAGE, "permission", since=started, timeout=10)
+    asked = answer_macos(case, seconds)
+    given = case.site.wait(page, "permission", since=started, timeout=10)
     case.shoot("allowed")
-    wait_until(lambda: any(question_title(item) for item in alerts(case)), 10, 0.5)
-    asked = allow_questions(case)
     case.check("the site may show notifications", given and given["data"]["permission"] == "granted",
                given and given["data"])
+    return asked
+
+
+def allow(case: PromptCase) -> None:
+    asked = allow_site(case, case.site.origin, PAGE)
     case.check("macOS asks about the app by its own name", asked and set(asked) == {"Shaar"}, asked)
-    close_alerts(case)
-    case.browser.give_keyboard_back()
-    case.shoot("macos-answered")
     system_log(case, "allowed")
+
+
+def restart(case: PromptCase) -> None:
+    if not case.browser.quit():
+        raise BrowserError("The app did not quit")
+    case.browser.launch()
+
+
+def after_settings(case: PromptCase) -> None:
+    """The list of permissions in Settings asks macOS before the engine does. macOS can refuse the second one."""
+    restart(case)
+    open_settings(case.browser, "privacy")
+    time.sleep(2)
+    case.shoot("settings")
+    close_settings(case.browser)
+    from_page(case, "after-settings")
+
+
+def after_another_site(case: PromptCase) -> None:
+    """The app asks macOS when the user allows a site, which can be before the first notification."""
+    restart(case)
+    asked = allow_site(case, case.site.other_origin, "other-site", 3)
+    case.check("macOS asks only once", not asked, asked)
+    from_page(case, "after-another-site")
 
 
 def notify(case: PromptCase, page: str, button: str, title: str, shown_event: str, clicks: tuple[str, str]) -> None:
@@ -262,10 +304,11 @@ def keyboard_after_click(case: PromptCase, page: str, title: str) -> dict[str, b
     return found
 
 
-def run(browser: Browser, evidence: Evidence) -> None:
-    def from_page(case: PromptCase) -> None:
-        notify(case, "page-sender", "from-page", "Real window page note", "note-show", ("page-sender", "note-click"))
+def from_page(case: PromptCase, page: str = "page-sender") -> None:
+    notify(case, page, "from-page", "Real window page note", "note-show", (page, "note-click"))
 
+
+def run(browser: Browser, evidence: Evidence) -> None:
     def from_worker(case: PromptCase) -> None:
         notify(case, "worker-sender", "from-worker", "Real window worker note", "worker-note-show",
                ("worker", "worker-note-click"))
@@ -275,4 +318,6 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "notification permission": allow,
         "notification from a page": from_page,
         "notification from a worker": from_worker,
+        "notification after Settings": after_settings,
+        "notification after another site": after_another_site,
     })

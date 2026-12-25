@@ -19,6 +19,7 @@ from urllib.parse import parse_qsl, urlsplit
 from browser import Browser, BrowserError
 from desktop import center, wait_until, walk
 from evidence import Evidence
+import history_view
 from site_server import Handler, listed
 from steps import Case
 from tabs import rows, titles as tabs, typing_again
@@ -26,6 +27,7 @@ from tabs import rows, titles as tabs, typing_again
 
 RESTORE = "Restore Session"
 SLEEP_SETTING = "settings-sleep-inactive-tabs"
+CLEAR_RANGE = "settings.clearHistoryRange"
 USER_COOKIE = "real_window_user"
 # Who signs in, and on which pages. The server refuses everything else.
 USERS = ("alice", "bob", "carol")
@@ -123,6 +125,13 @@ def press(browser: Browser, text: str, *roles: str, timeout: float = 8, prefix: 
     browser.desktop.click(*center(node["frame"]))
     time.sleep(0.6)
     return node
+
+
+def choose_range(browser: Browser, name: str = "Everything") -> None:
+    """Chooses how much the open question clears. With an engine before 73 it clears everything, and has no menu."""
+    if wait_until(lambda: browser.element(CLEAR_RANGE), 3):
+        press(browser, CLEAR_RANGE, "AXPopUpButton")
+        press(browser, name, "AXMenuItem")
 
 
 def press_key(browser: Browser, name: str, modifiers: str = "") -> None:
@@ -239,7 +248,7 @@ def relaunched(steps: Steps, user: str, expected: list[str], how: str) -> None:
 
 
 def history_shows(browser: Browser, title: str) -> bool:
-    return any(title in node.get("value", "") for node in nodes(browser) if node.get("role") == "AXStaticText")
+    return title in history_view.text(browser)
 
 
 def quit_and_relaunch(steps: Steps) -> list[str]:
@@ -274,12 +283,12 @@ def quit_and_relaunch(steps: Steps) -> list[str]:
     kept = switch_state(steps, SLEEP_SETTING, "setting-after-quit")
     steps.check("quit: the changed setting is kept", kept == changed, {"before": changed, "after": kept})
     close_settings(browser)
-    press_key(browser, "y", "cmd")
-    time.sleep(1)
+    history_view.open_history(browser)
+    history_view.wait_for(browser, lambda shown: "Page second" in shown)
     steps.shoot("history-after-quit")
     steps.check("quit: history lists the visited page", history_shows(browser, "Page second"))
     steps.check("control: history does not list a page never visited", not history_shows(browser, "Page third"))
-    browser.desktop.key("escape")
+    history_view.close_history(browser)
     time.sleep(1)
     return open_tabs
 

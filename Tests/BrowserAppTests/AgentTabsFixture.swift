@@ -5,6 +5,7 @@
 #if !SHAAR_APPSTORE
   import AppKit
   import BrowserCore
+  import BrowserTestSupport
   import ChromiumBridge
   import Foundation
   import ShaarAgentProtocol
@@ -66,6 +67,17 @@
 
     func id(_ tab: UUID) -> JSONValue { .string(tab.uuidString) }
 
+    /// Whether the page in front of each window has its title. The engine tells it a moment after the
+    /// page opened. A test that compares a whole session or list waits for it, so that only what the
+    /// test does can change something.
+    func titlesArrived() async -> Bool {
+      await eventually {
+        host.contexts.values.allSatisfy {
+          $0.store.session.selectedPage?.tab.title == AgentTabsRuntime.title
+        }
+      }
+    }
+
     func showDialog(_ kind: String, _ message: String, in tab: UUID) {
       let address = tab == front ? "https://front.example" : "https://behind.example"
       runtime.showDialog([
@@ -120,6 +132,8 @@
 
   /// Loads every page at once and shows no window.
   final class AgentTabsRuntime: ARCShaarRuntime, @unchecked Sendable {
+    static let title = "Page"
+
     struct Answer: Equatable {
       let id: String
       let isAccepted: Bool
@@ -186,8 +200,8 @@
     private func load(_ url: String, in tab: String) {
       let isLoaded = finishesLoading
       DispatchQueue.main.async { [self] in
-        onTabChanged?(tab, url, "Page", true, false, false)
-        if isLoaded { onTabChanged?(tab, url, "Page", false, false, false) }
+        onTabChanged?(tab, url, Self.title, true, false, false)
+        if isLoaded { onTabChanged?(tab, url, Self.title, false, false, false) }
       }
     }
 

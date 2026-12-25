@@ -22,17 +22,22 @@
 #include "base/supports_user_data.h"
 #include "chrome/common/pref_names.h"
 #include "chrome/browser/browser_process.h"
+#include "chrome/browser/content_settings/cookie_settings_factory.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/profiles/profile_destroyer.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+#include "components/content_settings/core/browser/cookie_settings.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/content_settings/core/common/content_settings.h"
 #include "components/prefs/pref_service.h"
 #include "content/browser/web_contents/web_contents_impl.h"
+#include "net/cookies/cookie_setting_override.h"
+#include "net/cookies/site_for_cookies.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 
@@ -75,6 +80,55 @@ bool HasLiveOTRBrowserOrWebContents(Profile* otr) {
       return true;
   }
   return false;
+}
+
+ContentSetting DefaultCookieSetting(HostContentSettingsMap* settings) {
+  const GURL probe("https://shaar-privacy.invalid/");
+  return settings->GetContentSetting(probe, probe, ContentSettingsType::COOKIES);
+}
+
+bool ThirdPartyCookiesBlocked(Profile* otr) {
+  auto cookies = CookieSettingsFactory::GetForProfile(otr);
+  const GURL page("https://shaar-privacy.invalid/");
+  const GURL other("https://shaar-other-company.invalid/");
+  return cookies && !cookies->IsFullCookieAccessAllowed(
+                        other, net::SiteForCookies::FromUrl(page),
+                        url::Origin::Create(page), net::CookieSettingOverrides(),
+                        /*cookie_partition_key=*/std::nullopt);
+}
+
+// No website may ask to save on the pages of others. Chromium ignores a default
+// of an OTR profile for these types. Rules of the OTR profile are found before
+// every rule of the ordinary one, also before a rule that is made later. So the
+// answer is the same for every website, whatever the ordinary windows allow.
+void BlockSavingOnPagesOfOthers(HostContentSettingsMap* settings) {
+  for (const auto type : {ContentSettingsType::STORAGE_ACCESS,
+                          ContentSettingsType::TOP_LEVEL_STORAGE_ACCESS}) {
+    for (const char* websites : {"https://*", "http://*"}) {
+      settings->SetContentSettingCustomScope(
+          ContentSettingsPattern::FromString(websites),
+          ContentSettingsPattern::Wildcard(), type, CONTENT_SETTING_BLOCK);
+    }
+  }
+}
+
+// The websites that the person blocked in the ordinary windows.
+void TakeOverBlockedWebsites(Profile* otr, HostContentSettingsMap* settings) {
+  auto* ordinary =
+      HostContentSettingsMapFactory::GetForProfile(otr->GetOriginalProfile());
+  if (!ordinary)
+    return;
+  const ContentSettingsPattern all = ContentSettingsPattern::Wildcard();
+  for (const ContentSettingPatternSource& rule :
+       ordinary->GetSettingsForOneType(ContentSettingsType::COOKIES)) {
+    const bool is_default =
+        rule.primary_pattern == all && rule.secondary_pattern == all;
+    if (is_default || rule.GetContentSetting() != CONTENT_SETTING_BLOCK)
+      continue;
+    settings->SetContentSettingCustomScope(
+        rule.primary_pattern, rule.secondary_pattern,
+        ContentSettingsType::COOKIES, CONTENT_SETTING_BLOCK);
+  }
 }
 
 const int kPrivateAutofillPreferenceSnapshotKey = 0;
@@ -172,6 +226,9 @@ shaar_error_code PrivateSessionRegistry::Open(
   }
   if (retired_ids_.contains(session_id))
     return SHAAR_CONFLICT;
+  // A new session must not get the profile of one that is about to end.
+  if (!windows_tabs::EndSessionsOfClosedWindows())
+    return SHAAR_NOT_READY;
 
   const bool already_has_otr =
       parent->GetPrimaryOTRProfile(/*create_if_needed=*/false) != nullptr;
@@ -365,9 +422,13 @@ shaar_error_code PrivateCookieSetting(Profile *otr, std::string_view origin,
     if (current != CONTENT_SETTING_DEFAULT &&
         info.source != content_settings::SettingSource::kUser)
       return SHAAR_POLICY_BLOCKED;
+    ContentSetting value = allow ? CONTENT_SETTING_ALLOW : CONTENT_SETTING_BLOCK;
+    // A rule that allows a website also lets it save on the pages of others.
+    // Where every website may save, taking the rule away is enough.
+    if (allow && DefaultCookieSetting(settings) == CONTENT_SETTING_ALLOW)
+      value = CONTENT_SETTING_DEFAULT;
     settings->SetContentSettingDefaultScope(
-        site, site, ContentSettingsType::COOKIES,
-        allow ? CONTENT_SETTING_ALLOW : CONTENT_SETTING_BLOCK);
+        site, site, ContentSettingsType::COOKIES, value);
   }
   content_settings::SettingInfo info;
   *allowed =
@@ -462,6 +523,7 @@ shaar_error_code ConfigurePrivateProfile(Profile* otr) {
                     ContentSettingsType::NOTIFICATIONS}) {
     settings->SetDefaultContentSetting(type, CONTENT_SETTING_BLOCK);
   }
+  BlockSavingOnPagesOfOthers(settings);
   prefs->SetBoolean(prefs::kHttpsOnlyModeEnabled, true);
   prefs->SetBoolean(prefs::kEnableReferrers, false);
   prefs->SetString(prefs::kWebRTCIPHandlingPolicy,
@@ -474,9 +536,7 @@ shaar_error_code ConfigurePrivateProfile(Profile* otr) {
     return SHAAR_NOT_READY;
   if (!RestorePrivateProfileAutofillPreferences(otr))
     return SHAAR_POLICY_BLOCKED;
-  const GURL probe("https://shaar-privacy.invalid/");
-  return settings->GetContentSetting(probe, probe, ContentSettingsType::COOKIES) ==
-                     CONTENT_SETTING_BLOCK &&
+  return DefaultCookieSetting(settings) == CONTENT_SETTING_BLOCK &&
                  prefs->GetBoolean(prefs::kHttpsOnlyModeEnabled) &&
                  !prefs->GetBoolean(prefs::kEnableReferrers) &&
                  prefs->GetString(prefs::kWebRTCIPHandlingPolicy) ==
@@ -491,6 +551,30 @@ shaar_error_code ConfigurePrivateProfile(Profile* otr) {
              : SHAAR_POLICY_BLOCKED;
 }
 
+shaar_error_code SetPrivateSiteData(Profile* otr, bool keep) {
+  if (!otr || !otr->IsOffTheRecord())
+    return SHAAR_WRONG_PROFILE;
+  auto* settings = HostContentSettingsMapFactory::GetForProfile(otr);
+  if (!settings)
+    return SHAAR_NOT_READY;
+  // The preference for cookies of other companies is never written: Chromium
+  // would save it in the ordinary profile.
+  if (keep) {
+    TakeOverBlockedWebsites(otr, settings);
+    settings->SetDefaultContentSetting(ContentSettingsType::COOKIES,
+                                       CONTENT_SETTING_ALLOW);
+    if (DefaultCookieSetting(settings) == CONTENT_SETTING_ALLOW &&
+        ThirdPartyCookiesBlocked(otr)) {
+      return SHAAR_OK;
+    }
+  }
+  settings->SetDefaultContentSetting(ContentSettingsType::COOKIES,
+                                     CONTENT_SETTING_BLOCK);
+  return !keep && DefaultCookieSetting(settings) == CONTENT_SETTING_BLOCK
+             ? SHAAR_OK
+             : SHAAR_POLICY_BLOCKED;
+}
+
 std::string PrivateProfilePrivacyStatus(Profile* otr) {
   if (!otr || !otr->IsOffTheRecord())
     return {};
@@ -500,10 +584,19 @@ std::string PrivateProfilePrivacyStatus(Profile* otr) {
     return {};
   base::DictValue status;
   status.Set("offTheRecord", true);
-  const GURL probe("https://shaar-privacy.invalid/");
-  status.Set("globalCookies",
-             settings->GetContentSetting(probe, probe, ContentSettingsType::COOKIES) ==
-                     CONTENT_SETTING_BLOCK ? "block" : "other");
+  std::string_view cookies = "other";
+  switch (DefaultCookieSetting(settings)) {
+    case CONTENT_SETTING_ALLOW:
+      cookies = "allow";
+      break;
+    case CONTENT_SETTING_BLOCK:
+      cookies = "block";
+      break;
+    default:
+      break;
+  }
+  status.Set("globalCookies", cookies);
+  status.Set("thirdPartyCookiesBlocked", ThirdPartyCookiesBlocked(otr));
   status.Set("httpsOnly", prefs->GetBoolean(prefs::kHttpsOnlyModeEnabled));
   status.Set("referrersEnabled", prefs->GetBoolean(prefs::kEnableReferrers));
   status.Set("webRTCIPHandlingPolicy",
@@ -777,6 +870,21 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_private_session_cookie_setting(
   if (code == SHAAR_OK)
     *allowed = value ? 1 : 0;
   return Result(code, error);
+}
+
+extern "C" SHAAR_EXPORT shaar_error_code shaar_private_session_site_data(
+    shaar_private_session *handle, int keep, shaar_error *error) {
+  if (!pthread_main_np() || !handle || (keep != 0 && keep != 1))
+    return Result(SHAAR_INVALID_ARGUMENT, error);
+  auto &handles = Handles();
+  auto found = handles.find(handle);
+  if (found == handles.end())
+    return Result(SHAAR_NOT_FOUND, error);
+  Profile *otr = nullptr;
+  if (!Services().Resolve(found->second, handle, nullptr, &otr, nullptr,
+                          nullptr))
+    return Result(SHAAR_NOT_FOUND, error);
+  return Result(shaar::SetPrivateSiteData(otr, keep != 0), error);
 }
 
 extern "C" SHAAR_EXPORT shaar_error_code shaar_private_session_privacy_status(

@@ -112,6 +112,15 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
 
 - (void)createPrivateContextID:(NSString *)contextID sourceProfileID:(NSString *)sourceProfileID
                     completion:(void (^)(BOOL, NSError *))completion {
+  [self createPrivateContextID:contextID sourceProfileID:sourceProfileID attemptsLeft:50
+                    completion:completion];
+}
+
+/// From ABI minor 33 the engine is not ready for a new session until Chromium has deleted the
+/// windows of the last one, which it does a moment after they closed.
+- (void)createPrivateContextID:(NSString *)contextID sourceProfileID:(NSString *)sourceProfileID
+                  attemptsLeft:(NSUInteger)attemptsLeft
+                    completion:(void (^)(BOOL, NSError *))completion {
   NSAssert(NSThread.isMainThread, @"Private sessions require the UI thread");
   auto profile = [self privateProfileHandleForID:sourceProfileID];
   auto open = PrivateSymbol<decltype(&shaar_private_session_open)>(
@@ -125,9 +134,20 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   }
   shaar_private_session *session = nullptr;
   shaar_error error = ARCPrivateShaarEmptyError();
-  if (open(profile, ARCPrivateShaarBytes(contextID), &session, &error) != SHAAR_OK ||
-      !session) {
-    completion(NO, ARCBridgeError(@"The private source lease is unavailable."));
+  const shaar_error_code opened =
+      open(profile, ARCPrivateShaarBytes(contextID), &session, &error);
+  if (opened == SHAAR_NOT_READY && attemptsLeft) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(20 * NSEC_PER_MSEC)),
+                   dispatch_get_main_queue(), ^{
+      [self createPrivateContextID:contextID sourceProfileID:sourceProfileID
+                      attemptsLeft:attemptsLeft - 1 completion:completion];
+    });
+    return;
+  }
+  if (opened != SHAAR_OK || !session) {
+    completion(NO, ARCBridgeError(opened == SHAAR_NOT_READY
+        ? @"Could not open a private window. Try again."
+        : @"The private source lease is unavailable."));
     return;
   }
   if (!ARCPrivateShaarInstallTrackerRules(session)) {

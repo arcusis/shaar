@@ -8,15 +8,15 @@
     "sum": "fc92150cd6f6"
   },
   "/handbook/": {
-    "changed": "2026-12-24",
-    "sum": "97949c61c92c"
+    "changed": "2026-12-25",
+    "sum": "91bf7f569747"
   },
   "/arc-alternative/": {
-    "changed": "2026-12-24",
-    "sum": "f4a1988636a6"
+    "changed": "2026-12-25",
+    "sum": "c30972516d4e"
   },
   "/changelog/": {
-    "changed": "2026-12-24",
+    "changed": "2026-12-25",
     "sum": "5a7b8f25ac02"
   },
   "/building/": {
@@ -24,7 +24,7 @@
     "sum": "22c484391563"
   },
   "/privacy/": {
-    "changed": "2026-12-24",
+    "changed": "2026-12-25",
     "sum": "c3cb10879c6b"
   },
   "/legal/": {

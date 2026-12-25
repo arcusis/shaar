@@ -90,6 +90,7 @@ struct BrowserChromeSurface: View {
         Label(ShellL10n.string("Private browsing"), systemImage: "eye.slash.fill")
           .font(.system(size: 11, weight: .semibold))
           .foregroundStyle(.purple)
+          .spoken(as: ShellL10n.string("Private browsing"))
           .accessibilityIdentifier("browser.private.marker")
       }
       if let split = store.selectedSplit {
@@ -98,7 +99,7 @@ struct BrowserChromeSurface: View {
       WindowDragRegion()
         .frame(minWidth: 8, maxWidth: .infinity, maxHeight: .infinity)
       if store.selectedSplit == nil {
-        PageAddressField(store: store)
+        address
           .frame(maxWidth: 520, maxHeight: .infinity)
           // The space around a short address moves the window too.
           .background { WindowDragRegion() }
@@ -109,6 +110,17 @@ struct BrowserChromeSurface: View {
       // The address and the pinned extensions share the room that is left.
       pageActions
         .layoutPriority(1)
+    }
+  }
+
+  @ViewBuilder private var address: some View {
+    if store.showsHistoryPage {
+      Label(ShellL10n.string("History"), systemImage: "clock")
+        .font(.system(size: 13))
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier("browser.chrome.history")
+    } else {
+      PageAddressField(store: store)
     }
   }
 
@@ -128,6 +140,7 @@ struct BrowserChromeSurface: View {
           DevelopmentModeButton(engine: engine)
         }
         SiteControlsButton(engine: engine, store: store)
+          .disabled(store.showsHistoryPage)
         if !isCompact {
           ExtensionToolbar(engine: engine, store: store)
         }

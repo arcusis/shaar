@@ -24,13 +24,20 @@ enum SidebarTabTitle {
     painted.range(of: #"Shaar DevTools\b"#, options: [.regularExpression, .caseInsensitive]) != nil
   }
 
+  /// A tab with a name of its own says the title of its page too. Nil for all other tabs.
+  static func tooltip(title: String, pageTitle: String?) -> String? {
+    pageTitle.map { "\(title)\n\($0)" }
+  }
+
   static func accessibilityLabel(
-    title: String, address: String, isSleeping: Bool, isPinned: Bool = false,
+    title: String, pageTitle: String? = nil, address: String, isSleeping: Bool,
+    isPinned: Bool = false,
     usesWebKit: Bool = false, agent: String? = nil,
     language: BrowserLanguage = .currentLaunchLanguage
   ) -> String {
     var label = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? address : title
     let states = [
+      pageTitle,
       isPinned ? BrowserLocalization.string("Pinned", table: "Shell", language: language) : nil,
       isSleeping ? BrowserLocalization.string("Sleeping", table: "Shell", language: language) : nil,
       usesWebKit
@@ -63,6 +70,8 @@ struct SidebarTabRow: View {
 
   let tabID: UUID
   let title: String
+  /// The title of the page, when the tab has a name of its own.
+  var pageTitle: String? = nil
   let address: String
   let favicon: NSImage?
   let isPinned: Bool
@@ -82,12 +91,12 @@ struct SidebarTabRow: View {
     closeIsVisible || focusedControl != nil
   }
 
-  private var rowBackground: Color {
+  static func background(isSelected: Bool, isHovered: Bool, scheme: ColorScheme) -> Color {
     if isSelected {
-      return colorScheme == .dark ? .white.opacity(0.20) : .primary.opacity(0.13)
+      return scheme == .dark ? .white.opacity(0.20) : .primary.opacity(0.13)
     }
-    if closeIsVisible {
-      return colorScheme == .dark ? .white.opacity(0.08) : .primary.opacity(0.06)
+    if isHovered {
+      return scheme == .dark ? .white.opacity(0.08) : .primary.opacity(0.06)
     }
     return .clear
   }
@@ -100,7 +109,8 @@ struct SidebarTabRow: View {
     .padding(.horizontal, 8)
     .frame(height: SidebarRowGroup.rowHeight)
     .background(
-      rowBackground,
+      Self.background(
+        isSelected: isSelected, isHovered: closeIsVisible, scheme: colorScheme),
       in: RoundedRectangle(cornerRadius: 9, style: .continuous)
     )
     .overlay {
@@ -113,13 +123,14 @@ struct SidebarTabRow: View {
           .allowsHitTesting(false)
       }
     }
+    .help(SidebarTabTitle.tooltip(title: title, pageTitle: pageTitle) ?? "")
     .onHover(perform: onHoverChanged)
   }
 
   private var selectButton: some View {
     Button(action: onSelect) {
       HStack(spacing: 8) {
-        tabIcon
+        SidebarTabIcon(favicon: favicon, isPinned: isPinned)
         Text(title)
           .font(.system(size: SidebarTabTitle.fontSize, weight: isSelected ? .medium : .regular))
           .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(0.84))
@@ -147,8 +158,8 @@ struct SidebarTabRow: View {
     .focused($focusedControl, equals: .select)
     .accessibilityLabel(
       SidebarTabTitle.accessibilityLabel(
-        title: title, address: address, isSleeping: isSleeping, isPinned: isPinned,
-        usesWebKit: usesWebKit, agent: agent)
+        title: title, pageTitle: pageTitle, address: address, isSleeping: isSleeping,
+        isPinned: isPinned, usesWebKit: usesWebKit, agent: agent)
     )
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .accessibilityAction(named: ShellL10n.text("Close tab"), onClose)
@@ -162,19 +173,6 @@ struct SidebarTabRow: View {
       .help(label)
       .accessibilityIdentifier("sidebar-tab-\(id)-\(tabID.uuidString)")
       .accessibilityLabel(label)
-  }
-
-  @ViewBuilder private var tabIcon: some View {
-    if let favicon {
-      Image(nsImage: favicon)
-        .resizable()
-        .scaledToFit()
-        .frame(width: 16, height: 16)
-    } else {
-      Image(systemName: isPinned ? "pin" : "globe")
-        .font(.system(size: 12))
-        .foregroundStyle(.secondary)
-    }
   }
 
   private var closeButton: some View {
@@ -193,5 +191,23 @@ struct SidebarTabRow: View {
     )
     .help(SidebarTabTitle.closeAccessibilityLabel(title: title, address: address))
     .accessibilityIdentifier("sidebar-tab-close-\(tabID.uuidString)")
+  }
+}
+
+struct SidebarTabIcon: View {
+  let favicon: NSImage?
+  let isPinned: Bool
+
+  var body: some View {
+    if let favicon {
+      Image(nsImage: favicon)
+        .resizable()
+        .scaledToFit()
+        .frame(width: 16, height: 16)
+    } else {
+      Image(systemName: isPinned ? "pin" : "globe")
+        .font(.system(size: 12))
+        .foregroundStyle(.secondary)
+    }
   }
 }

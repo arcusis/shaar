@@ -105,7 +105,7 @@ final class BrowserEngine: PageKeyboard {
   /// Tabs whose close call is on the stack.
   @ObservationIgnored private var closesInFlight: Set<UUID> = []
   /// macOS asks when the user allows the first website, and not when Shaar starts.
-  @ObservationIgnored var askForMacNotifications: () async -> Void = MacNotifications.askPermission
+  @ObservationIgnored var askForMacNotifications: () async -> Bool = MacNotifications.askPermission
   @ObservationIgnored var windowClose = WindowClose()
   @ObservationIgnored var pageLeaves = PageLeaves()
   /// How long a closing window waits when no page ends and nobody is asked.
@@ -348,10 +348,18 @@ final class BrowserEngine: PageKeyboard {
       }
       return navigated
     }
-    callbacks.onQuitRequested = { [weak self] in self?.saveWaitingVisits() }
-    callbacks.onHistoryClearing = { [weak self] in self?.forgetWaitingVisits(of: $0) }
+    // The engine takes nothing more once it quits, and the windows close only after that.
+    callbacks.onQuitRequested = { [weak self] in
+      self?.saveWaitingVisits()
+      self?.store?.historyPage?.deleteNow()
+    }
+    callbacks.onHistoryClearing = { [weak self] profileID in
+      self?.forgetWaitingVisits(of: profileID)
+      self?.store?.historyClearing(ofProfile: profileID)
+    }
     callbacks.onWindowClosed = { [weak self] quitting in
       guard let self else { return }
+      self.store?.closeHistoryPage()
       for request in self.store?.externalAppRequests ?? [] {
         self.store?.resolveExternalApp(request.id, accepted: false)
       }
@@ -526,6 +534,7 @@ final class BrowserEngine: PageKeyboard {
         let section = LibrarySection(rawValue: value),
         store.session.profiles.contains(where: { $0.id == profile })
       else { return }
+      if section == .history { store.historyChanged(ofProfile: profile) }
       if section == .history && !store.isHistorySurfaceOpen && store.library.history[profile] == nil
       {
         store.library.markDirty(profile, section: .history)
@@ -593,13 +602,12 @@ final class BrowserEngine: PageKeyboard {
     store.onWebsitePermissionDecision = { [weak self] id, decision in
       guard let self else { return }
       let request = self.pendingPermissionRequests.removeValue(forKey: id)
+      if decision == .allow, let request, request.kinds.contains(.notifications) {
+        return self.allowNotifications(request)
+      }
       let devices =
         decision == .allow ? request.flatMap { self.store?.grantedMediaDevices(for: $0) } : nil
-      if decision == .allow, request?.kinds.contains(.notifications) == true {
-        self.allowNotifications(id)
-      } else {
-        self.resolveMedia(id, decision: decision, devices: devices ?? MediaDeviceChoice())
-      }
+      self.resolveMedia(id, decision: decision, devices: devices ?? MediaDeviceChoice())
       guard let request, let store = self.store else { return }
       switch decision {
       case .allow:
@@ -2342,11 +2350,13 @@ final class BrowserEngine: PageKeyboard {
     }
   }
 
-  /// The page hears the answer after macOS has its own. macOS drops what a page shows before that.
-  private func allowNotifications(_ id: String) {
+  /// macOS has the last word, and drops what a page shows before that. Without its yes the page hears
+  /// that nobody decided, so that it can ask again when macOS allows Shaar later.
+  private func allowNotifications(_ request: WebsitePermissionRequest) {
     Task {
-      await askForMacNotifications()
-      resolveMedia(id, decision: .allow)
+      let isAllowed = await askForMacNotifications()
+      resolveMedia(request.id, decision: isAllowed ? .allow : .dismiss)
+      if isAllowed, let store { recordApprovedWebsitePermission(request, in: store) }
     }
   }
 

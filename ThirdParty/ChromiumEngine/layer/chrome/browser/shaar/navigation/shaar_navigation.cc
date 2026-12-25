@@ -17,6 +17,7 @@
 
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "base/strings/strcat.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/version_info/version_info.h"
@@ -27,6 +28,7 @@
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/common/url_constants.h"
 #include "net/base/net_errors.h"
 #include "ui/base/page_transition_types.h"
 #include "url/gurl.h"
@@ -77,6 +79,13 @@ shaar_error_code Fail(shaar_error_code code, const char* message,
   if (supplied_size >= offsetof(shaar_error, message) + sizeof(error->message))
     error->message = {message, std::strlen(message)};
   return code;
+}
+
+// A page that shows the source of a website loads the address of the website.
+GURL AddressOf(content::NavigationHandle& handle) {
+  const content::NavigationEntry* entry = handle.GetNavigationEntry();
+  return entry && entry->IsViewSourceMode() ? entry->GetVirtualURL()
+                                            : handle.GetURL();
 }
 
 }  // namespace
@@ -275,6 +284,11 @@ shaar_error_code Stop(content::WebContents* contents) {
 
 std::string PageReadableURL(const GURL& url) {
   if (!url.is_valid()) return std::string();
+  if (url.SchemeIs(content::kViewSourceScheme)) {
+    const std::string page = PageReadableURL(GURL(url.GetContentPiece()));
+    return page.empty() ? page
+                        : base::StrCat({content::kViewSourceScheme, ":", page});
+  }
   GURL::Replacements replacements;
   replacements.ClearUsername();
   replacements.ClearPassword();
@@ -592,9 +606,8 @@ void NavigationObserver::Emit(const char* phase,
   payload.Set("phase", phase);
   payload.Set("navigationID", navigation_id);
   payload.Set("generation", static_cast<double>(generation_));
-  const GURL& visible_url =
-      handle ? handle->GetURL() : contents->GetVisibleURL();
-  const std::string readable_url = PageReadableURL(visible_url);
+  const std::string readable_url =
+      PageReadableURL(handle ? AddressOf(*handle) : contents->GetVisibleURL());
   if (readable_url.empty())
     payload.Set("url", base::Value());
   else

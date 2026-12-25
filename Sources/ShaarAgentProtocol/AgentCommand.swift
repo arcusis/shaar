@@ -80,8 +80,7 @@ extension AgentCommand.Option.Kind {
     case .text: value.stringValue == nil ? "text" : nil
     case .number: value.intValue == nil ? "a whole number" : nil
     case .flag: value.boolValue == nil ? "true or false" : nil
-    case .list:
-      value.arrayValue?.allSatisfy { $0.stringValue != nil } == true ? nil : "a list of texts"
+    case .list: value.textsValue == nil ? "a list of texts" : nil
     case .choice(let choices):
       value.stringValue.map(choices.contains) == true
         ? nil : "one of: \(choices.joined(separator: ", "))"

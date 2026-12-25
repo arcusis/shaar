@@ -93,16 +93,17 @@
       })()
       """
 
-    /// Selects what is in the field with the focus, so that typing replaces it. Fields that open a
-    /// picker, such as a date or a color, get their value at once. Says `type`, `done`, or what is
-    /// wrong.
-    static func fill(_ value: String) -> String {
+    /// Selects what is in the field with the focus, so that typing replaces it, or goes to its end.
+    /// Fields that open a picker, such as a date or a color, get their value at once. Says `type`,
+    /// `done`, or what is wrong.
+    static func fill(_ value: String, isAdded: Bool) -> String {
       """
       (() => {
         \(focused)
         const field = focused(), view = field?.ownerDocument.defaultView ?? window;
         if (field?.isContentEditable) {
           view.getSelection().selectAllChildren(field);
+          if (\(isAdded)) view.getSelection().collapseToEnd();
           return 'type';
         }
         const isArea = field instanceof view.HTMLTextAreaElement;
@@ -111,6 +112,12 @@
         if (field.readOnly || field.disabled) return 'This field cannot be changed.';
         if (['checkbox', 'radio', 'button', 'submit', 'file', 'reset', 'image'].includes(field.type)) {
           return 'This is no field for text. Click it.';
+        }
+        if (\(isAdded)) {
+          // Such as one for a date, a number or a mail address.
+          if (field.selectionStart === null) return 'Nothing can be added here. Fill in all of it.';
+          field.setSelectionRange(field.value.length, field.value.length);
+          return 'type';
         }
         if (['date', 'time', 'datetime-local', 'month', 'week', 'color', 'range'].includes(field.type)) {
           const type = view.HTMLInputElement.prototype;

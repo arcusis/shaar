@@ -102,7 +102,7 @@ public actor AgentMCPServer {
       command.method, params["arguments"]?.objectValue ?? [:], agent: agent)
     let before = turn(of: request, id)
     calls[id] = Task {
-      await before?.value
+      for call in before { await call.value }
       let response = Task.isCancelled ? AgentResponse(.null) : await execute(request)
       calls[id] = nil
       // The program expects no answer to a call that it cancelled.
@@ -113,11 +113,12 @@ public actor AgentMCPServer {
   /// A program may send several calls without waiting. Those for one tab are done in their order,
   /// so that a form is filled in before it is sent. A dialog has to be answered while another call
   /// waits for it, and the console can be watched meanwhile.
-  private func turn(of request: AgentRequest, _ id: AgentMCPMessage.ID) -> Task<Void, Never>? {
-    guard let tab = request.text("tab"), ![.dialog, .console, .network].contains(request.method)
-    else { return nil }
-    defer { latest[tab] = id }
-    return latest[tab].flatMap { calls[$0] }
+  private func turn(of request: AgentRequest, _ id: AgentMCPMessage.ID) -> [Task<Void, Never>] {
+    guard ![.dialog, .console, .network].contains(request.method) else { return [] }
+    let tabs = request.texts("tab")
+    let before = tabs.compactMap { latest[$0].flatMap { calls[$0] } }
+    for tab in tabs { latest[tab] = id }
+    return before
   }
 
   /// The model reads the content, so an error of a command is part of it.
@@ -208,12 +209,15 @@ extension AgentCommand {
     ]
     let required = options.filter(\.isRequired).map { JSONValue.string($0.name) }
     if !required.isEmpty { schema["required"] = .array(required) }
-    return [
+    var tool: [String: JSONValue] = [
       "name": .string(toolName),
       "description": .string(
         oneOf.isEmpty ? summary : "\(summary) Give one of: \(oneOf.joined(separator: ", "))."),
-      "inputSchema": .object(schema), "annotations": ["readOnlyHint": .bool(onlyReads)],
+      "inputSchema": .object(schema),
     ]
+    // A tool without the hint is one that changes something.
+    if onlyReads { tool["annotations"] = ["readOnlyHint": true] }
+    return .object(tool)
   }
 }
 

@@ -25,6 +25,8 @@ public enum BrowserImportWarning: Hashable, Sendable {
   case historyTruncated
   /// The history database could not be read; bookmarks were still imported.
   case historyUnavailable
+  /// The bookmarks of the account that is signed in to the other browser could not be read.
+  case accountBookmarksUnavailable
 }
 
 public struct BrowserImportBatch: Equatable, Sendable {
@@ -71,15 +73,47 @@ private struct ChromiumProfileImporter: BrowserProfileImporter {
       || (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
     guard isDirectory else { throw BrowserImport.ImportError.unsupported }
     let bookmarksURL = url.appending(path: "Bookmarks")
+    let accountURL = url.appending(path: "AccountBookmarks")
     let historyURL = url.appending(path: "History")
     let hasBookmarks = isRegularProfileFile(bookmarksURL)
+    let hasAccount = isRegularProfileFile(accountURL)
     let hasHistory = isRegularProfileFile(historyURL)
-    guard hasBookmarks || hasHistory else { throw BrowserImport.ImportError.unsupported }
-    let bookmarkItems =
-      hasBookmarks ? try BrowserImport.read(bookmarksURL).map { $0.with(source: source) } : []
-    return try batch(source: source, bookmarks: bookmarkItems) {
+    guard hasBookmarks || hasAccount || hasHistory else {
+      throw BrowserImport.ImportError.unsupported
+    }
+    var bookmarks = hasBookmarks ? try BrowserImport.read(bookmarksURL) : []
+    var warnings: [BrowserImportWarning] = []
+    if hasAccount {
+      do {
+        bookmarks += try accountBookmarks(accountURL, beside: bookmarks)
+      } catch {
+        guard hasBookmarks || hasHistory, !isRefusal(error) else { throw error }
+        warnings = [.accountBookmarksUnavailable]
+      }
+    }
+    return try batch(
+      source: source, bookmarks: bookmarks.map { $0.with(source: source) }, warnings: warnings
+    ) {
       hasHistory ? try ChromiumHistoryReader.read(historyURL, source: source) : .empty
     }
+  }
+
+  /// A person who signed in to the browser has the bookmarks of the account in a file of its own.
+  /// Its shape is known from the public source only. What the other file has in the same place is
+  /// left out, so that it does not arrive twice.
+  private func accountBookmarks(_ url: URL, beside others: [BrowserImportItem]) throws
+    -> [BrowserImportItem]
+  {
+    func place(_ item: BrowserImportItem) -> [String] {
+      [item.isInBar ? "bar" : "other", item.address, item.title] + (item.folderComponents ?? [])
+    }
+    let known = Set(others.map(place))
+    return try BrowserImport.read(url).filter { !known.contains(place($0)) }
+  }
+
+  private func isRefusal(_ error: any Error) -> Bool {
+    if case BrowserImport.ImportError.accessDenied = error { return true }
+    return false
   }
 }
 
@@ -147,16 +181,18 @@ private struct HistoryRead {
 
 /// Keeps already-read bookmarks when history cannot be read, and reports the partial import.
 private func batch(
-  source: BrowserImportSource, bookmarks: [BrowserImportItem], history: () throws -> HistoryRead
+  source: BrowserImportSource, bookmarks: [BrowserImportItem],
+  warnings: [BrowserImportWarning] = [], history: () throws -> HistoryRead
 ) throws -> BrowserImportBatch {
   do {
     let read = try history()
     return BrowserImportBatch(
       source: source, items: bookmarks + read.items,
-      warnings: read.warnings(historyFailed: false))
+      warnings: warnings + read.warnings(historyFailed: false))
   } catch let error as BrowserImport.ImportError {
     guard !bookmarks.isEmpty else { throw error }
-    return BrowserImportBatch(source: source, items: bookmarks, warnings: [.historyUnavailable])
+    return BrowserImportBatch(
+      source: source, items: bookmarks, warnings: warnings + [.historyUnavailable])
   }
 }
 
@@ -304,8 +340,10 @@ private enum FirefoxHistoryReader {
       var parent = node.parent
       var seen: Set<Int64> = []
       var isTagEntry = false
+      var isInBar = false
       while let folder = byID[parent], folder.type == 2, seen.insert(parent).inserted {
         if folder.guid == firefoxTagsRootGUID { isTagEntry = true }
+        if folder.guid == firefoxToolbarRootGUID { isInBar = true }
         if !isFirefoxRootFolder(folder, in: byID) { folders.append(folder.title) }
         parent = folder.parent
       }
@@ -316,7 +354,7 @@ private enum FirefoxHistoryReader {
         BrowserImportItem(
           kind: .bookmark, source: .firefox, title: node.title, address: address,
           folder: folderComponents.isEmpty ? nil : folderComponents.joined(separator: " / "),
-          folderComponents: folderComponents.isEmpty ? nil : folderComponents))
+          folderComponents: folderComponents.isEmpty ? nil : folderComponents, isInBar: isInBar))
     }
     return result
   }
@@ -426,7 +464,7 @@ extension BrowserImportSQLite.Value {
     }
   }
 
-  fileprivate var string: String? {
+  var string: String? {
     if case .text(let value) = self { return value }
     return nil
   }

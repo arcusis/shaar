@@ -10,6 +10,7 @@ import {
   repository,
   type SitePage,
 } from "./content";
+import { legalTable } from "./legal/shared";
 
 // Half of the pixels of each file.
 const figureDimensions: Record<string, [width: number, height: number]> = {
@@ -44,12 +45,62 @@ function figure(file: string, alt: string, caption: string): string {
   return `<figure class="handbook-figure"><img src="/assets/screens/${file}"${size} alt="${alt}" loading="lazy" decoding="async"><figcaption>${caption}</figcaption></figure>`;
 }
 
+const otherBrowsers = `<h2 id="other-browsers">8. Come from another browser</h2>
+      <p>Shaar can bring your tabs, bookmarks and history from Arc, Chrome, Edge and Firefox. Choose <strong>Bookmarks → Bookmarks…</strong>, then <strong>Import…</strong> and your browser. On a new Mac you can also start in the setup. Shaar reads the data of that browser only after you choose it, and changes nothing there.</p>
+      <p>The gate shows a round sign for each Space or profile, and its sidebar in the middle. Click a sign to look at another one. <strong>Choose Items</strong> lets you leave out a tab, a folder, the bookmarks, the history or a whole Space. Nothing is copied before you press <strong>Import</strong>.</p>
+
+      <h3 id="what-comes-along">What comes along</h3>
+      ${legalTable(
+        ["From", "What you get in Shaar"],
+        [
+          [
+            "Arc",
+            'Spaces with name, icon and color, folders, pinned tabs with the names you gave them, and Favorites. Bookmarks and history come in <a href="/arc-alternative/#bookmarks-and-history">a step of their own</a>.',
+          ],
+          [
+            "Chrome and Edge",
+            "Each profile as a Space, with its bookmarks, history, pinned tabs, and open tab groups as folders.",
+          ],
+          ["Firefox", "The same, and saved tab groups too."],
+        ],
+      )}
+      <p>Open tabs come along if you choose them in <strong>Choose Items</strong>. The first profile goes into the profile you are using. Each other profile of Chrome, Edge or Firefox gets a profile of its own, so accounts stay apart. A tab loads its page when you click it.</p>
+      <p>For Safari and Brave, <strong>Import…</strong> asks for a folder or a file and brings bookmarks and history.</p>
+
+      <h3 id="what-stays-behind">What stays behind</h3>
+      <ul>
+        <li>Passwords, cookies and payment cards. You sign in to your websites once more.</li>
+        <li>Extensions. Install them again in Shaar.</li>
+        <li>Tab groups that Chrome or Edge saved and closed, and the colors of tab groups.</li>
+        <li>The containers of Firefox. Their tabs come along as ordinary tabs.</li>
+        <li>Bookmarks that have no room. A profile holds about 5,000, or fewer when their addresses are long. The bookmarks bar comes first, and Shaar tells you how many are missing.</li>
+        <li>Visits beyond the newest 100,000 of a profile.</li>
+      </ul>
+      <p>If the other browser locks its tabs, Shaar says so. Bookmarks and history still come along.</p>
+
+      <h3 id="long-history">A long history</h3>
+      <p>The newest pages come first. A very long history can take 20 minutes or more, and you can browse meanwhile. Do not quit Shaar until the import is done. What is missing then does not come by itself.</p>
+      <p>Shaar keeps history for one year, imported visits too. To change this, open <strong>Settings → Privacy &amp; Security</strong> and choose three months, one year or no limit under <strong>Keep history for</strong>.</p>
+
+      <h3 id="import-help">If something is in the way</h3>
+      <ul>
+        <li>macOS can protect the data of other browsers. Shaar then says so and opens the right place in System Settings for you. You can also choose the folder of the browser, or a file with bookmarks that you exported there.</li>
+        <li>From another Mac, bring the bookmarks file that Chrome, Edge and Firefox export. From Arc, bring the file <code>StorableSidebar.json</code> or the list from <strong>Export Data</strong>.</li>
+      </ul>
+
+      <h3 id="undo-import">Undo, or import again</h3>
+      <p><strong>Undo Import</strong> on the welcome page takes the Spaces, tabs and bookmarks out again. Bookmarks that you changed since stay, and so does history in a profile you already had.</p>
+      <p>If you import again later, Shaar chooses only what is new. To bring a Space once more, click its round sign. You then have a second copy of it.</p>
+
+      <h3 id="export-bookmarks">Take your bookmarks with you</h3>
+      <p><strong>Bookmarks → Export Bookmarks…</strong> saves the bookmarks of the profile in one file that other browsers can import. You can include your Favorites and pinned tabs.</p>`;
+
 export function handbookPage(): SitePage {
   return {
     path: "/handbook/",
     title: "Handbook: Spaces, profiles and shortcuts",
     heading: "Shaar Handbook",
-    description: `Learn how to use Spaces, profiles, split view, keyboard shortcuts, extensions, Mini windows, media, privacy controls and AI agents in Shaar ${release.version}.`,
+    description: `Learn how to use Spaces, profiles, split view, keyboard shortcuts, extensions, Mini windows, media, privacy controls, AI agents and imports in Shaar ${release.version}.`,
     body: `<nav class="handbook-toc" aria-label="Handbook sections">
         <p class="handbook-toc-title">On this page</p>
         <ol>
@@ -60,6 +111,7 @@ export function handbookPage(): SitePage {
           <li><a href="#media-meetings-pip">Media, meetings, fullscreen &amp; smart PiP</a></li>
           <li><a href="#privacy-and-devtools">Privacy, site controls &amp; developer tools</a></li>
           <li><a href="#ai-agents">AI agents</a></li>
+          <li><a href="#other-browsers">Come from another browser</a></li>
         </ol>
       </nav>
 
@@ -101,6 +153,7 @@ export function handbookPage(): SitePage {
       <p>Install extensions directly from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand <strong>side drawer</strong> that stays open when you switch apps — handy when copying a 2FA code from Apple Passwords or an authenticator app.</p>
       <p><strong>Settings → Extensions</strong> lists every extension once and says where it is on. Choose one to see a switch for each profile, its place in the toolbar, its site access and its permissions.</p>
       <p>Each profile keeps its own extensions and extension data. <strong>Use in All Profiles</strong> installs a Chrome Web Store extension in every profile, with one place in the toolbar and one sign-in, so you sign in to a password manager or VPN extension once. You can still turn it off or remove it in a single profile. <strong>Use in Some Profiles</strong> ends the sharing and keeps the sign-in in each profile that has the extension. Extensions are off in private windows.</p>
+      <p>The Extensions button in the toolbar shows the extensions of the current profile as icons. Click one to open it. Right-click it, or press Control-Return when it has the keyboard, to pin it, to turn it off in this profile or in all profiles, or to remove it. Pinned extensions that have no room in the toolbar come first.</p>
       <p>Shaar turns off Chromium’s built-in password prompts so they don’t interrupt your <strong>password manager</strong>. ${passkeyNotice}</p>
       ${figure("web-store-bitwarden-consent.webp", "Native Shaar consent sheet when installing Bitwarden from the Chrome Web Store", "Shaar shows requested permissions in a native consent sheet before installing any extension.")}
       ${figure("extensions.webp", "Shaar window showing arcusis.com and extension icons in the toolbar", "A Shaar browsing window with extension icons beside the address bar.")}
@@ -166,6 +219,8 @@ export function handbookPage(): SitePage {
 
       <h3 id="stop-an-agent">Stop an agent</h3>
       <p>A tab that an agent uses has a sign in the sidebar. To stop it there, choose <strong>Stop AI in this tab</strong> in the menu of the tab. No agent can use the tab then, until you choose <strong>Let AI use this tab again</strong>, close the tab or start Shaar again. To stop everything at once, turn off <strong>Let AI agents use Shaar</strong>.</p>
+
+      ${otherBrowsers}
 
       <div class="related-links">
         <a href="/download/">Download Shaar ${release.version} ↗</a>

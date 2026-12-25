@@ -160,8 +160,8 @@
     "Restart Shaar to apply": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Restart Shaar to apply"}},"he":{"stringUnit":{"state":"translated","value":"יש להפעיל מחדש את Shaar כדי להחיל את השינוי"}}}},
     "Your tabs could not be saved. Shaar has not restarted.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your tabs could not be saved. Shaar has not restarted."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לשמור את הלשוניות שלכם. Shaar לא הופעל מחדש."}}}},
     "Your windows and tabs will be restored.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your windows and tabs will be restored."}},"he":{"stringUnit":{"state":"translated","value":"החלונות והלשוניות שלכם ישוחזרו."}}}},
-    "Microsoft — personal": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "Microsoft — אישי"}}}},
-    "Microsoft — work or school": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "Microsoft — עבודה או לימודים"}}}},
+    "Microsoft — personal": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "\u200FMicrosoft — אישי"}}}},
+    "Microsoft — work or school": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "\u200FMicrosoft — עבודה או לימודים"}}}},
 
     "Icon": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "סמל"}}}},
     "Color": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "צבע"}}}},
@@ -549,7 +549,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "© 2026 Arcusis. כל הזכויות שמורות."
+            "value": "\u200F© 2026 Arcusis. כל הזכויות שמורות."
           }
         }
       }
@@ -2965,6 +2965,8 @@
     "Use in Some Profiles…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "שימוש בחלק מהפרופילים…"}}}},
     "Use %@ only in some profiles?": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "להשתמש בתוסף %@ רק בחלק מהפרופילים?"}}}},
     "Every profile that has it keeps its own copy and stays signed in. From then on, the profiles no longer share its sign-in and its place in the toolbar, and new profiles do not get it.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "בכל פרופיל שהתוסף מותקן בו יישאר עותק נפרד, והחשבון יישאר מחובר. מכאן והלאה ההתחברות והמקום בסרגל הכלים לא יהיו משותפים לפרופילים, ופרופילים חדשים לא יקבלו את התוסף."}}}},
+    "Its data is deleted.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הנתונים שלו יימחקו."}}}},
+    "Its data in this profile is deleted.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הנתונים שלו בפרופיל הזה יימחקו."}}}},
     "Its data is deleted. You can add it again from the Chrome Web Store.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הנתונים שלו יימחקו. אפשר להוסיף אותו מחדש מחנות האינטרנט של Chrome."}}}},
     "Removing it from one profile keeps it in the others. Removing it from all profiles deletes its data everywhere.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה מפרופיל אחד משאירה את התוסף בשאר הפרופילים. הסרה מכל הפרופילים מוחקת את הנתונים שלו בכל מקום."}}}},
     "Add extensions from the Chrome Web Store.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "אפשר להוסיף תוספים מחנות האינטרנט של Chrome."}}}},
@@ -3018,7 +3020,17 @@
     "This copy of Shaar does not contain the command.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "This copy of Shaar does not contain the command."}}, "he": {"stringUnit": {"state": "translated", "value": "העותק הזה של Shaar אינו כולל את הפקודה."}}}},
     "Move Shaar to your Applications folder and open it from there. Then you can install the command.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Move Shaar to your Applications folder and open it from there. Then you can install the command."}}, "he": {"stringUnit": {"state": "translated", "value": "יש להעביר את Shaar לתיקיית היישומים ולפתוח אותו משם. לאחר מכן אפשר להתקין את הפקודה."}}}},
     "Another program already uses the name shaar. Shaar does not change it. Remove or rename it if you want this command.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Another program already uses the name shaar. Shaar does not change it. Remove or rename it if you want this command."}}, "he": {"stringUnit": {"state": "translated", "value": "תוכנה אחרת כבר משתמשת בשם ⁦shaar⁩. הדפדפן Shaar אינו משנה אותה. כדי להתקין את הפקודה הזאת יש להסיר אותה או לשנות את שמה."}}}},
-    "Only an administrator of this Mac can change or remove the command here: %@": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Only an administrator of this Mac can change or remove the command here: %@"}}, "he": {"stringUnit": {"state": "translated", "value": "רק מנהל של ה-Mac הזה יכול לשנות או להסיר את הפקודה כאן: ⁨%@⁩"}}}}
+    "Only an administrator of this Mac can change or remove the command here: %@": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Only an administrator of this Mac can change or remove the command here: %@"}}, "he": {"stringUnit": {"state": "translated", "value": "רק מנהל של ה-Mac הזה יכול לשנות או להסיר את הפקודה כאן: ⁨%@⁩"}}}},
+    "Your import from Arc opens when this setup is done.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הייבוא מ־Arc ייפתח כשההגדרה הזאת תסתיים."
+          }
+        }
+      }
+    }
   },
   "version": "1.0"
 }

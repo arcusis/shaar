@@ -22,7 +22,7 @@ from typing import NamedTuple
 from ci_crash_reports import CrashReportCollector
 from ci_support import (
     ISOLATED_FOCUS_TEST, PARALLEL_SWIFT_TESTS, SERIAL_RUN, SERIAL_TIMING_FILTER, SERIAL_TIMING_TESTS,
-    STALLED_STATUS, TEXT_READING_FILTER, TEXT_READING_TESTS, Commands, ROOT, output_file,
+    STALLED_STATUS, TEXT_READING_FILTER, TEXT_READING_TESTS, Commands, ROOT, output_file, started_processes,
 )
 from ci_engine import (
     BUNDLE_NAME, archive_bundle, engine_shards, restore_bundle, shard_modes, shard_runners,
@@ -49,6 +49,9 @@ SWIFT_TEST_CRASH_SETTLE_SECONDS = 5
 # A healthy hosted run goes at most about a minute without printing. A run silent for five minutes
 # is deadlocked: sample its threads and fail now instead of at the 30-minute job timeout.
 SWIFT_TEST_STALL_SECONDS = 300
+# Into a pipe a program prints in blocks of 64 KiB. Under a sanitizer one block of test results took
+# up to five minutes, which looked like a stall. With this, Foundation prints every line at once.
+PRINT_AT_ONCE = {"NSUnbufferedIO": "YES"}
 # The build system of Xcode 27.3 now and then stands still while it plans the modules, without
 # using the processor. A healthy build of the tests was never silent for more than 90 seconds.
 SWIFT_BUILD_STALL_SECONDS = 300
@@ -86,6 +89,7 @@ def run_swift_tests(checks: Commands, name: str, arguments: list[str], *, cwd: P
     for report in (*checks.directory.glob("swift*.xml"), checks.directory / "xctest.xml"):
         report.unlink(missing_ok=True)
     started = time.time()
+    env = {**(os.environ if env is None else env), **PRINT_AT_ONCE}
     with registered_sidebar_type():
         status = checks.run(name, arguments, cwd=cwd, env=env, stall_seconds=SWIFT_TEST_STALL_SECONDS,
                             on_stall=lambda process: sample_stalled_tests(checks.directory, process))
@@ -121,9 +125,7 @@ def sample_stalled_tests(directory: Path, process: subprocess.Popen) -> None:
 
 
 def sample_stalled(directory: Path, process: subprocess.Popen, names: tuple[str, ...], label: str) -> None:
-    # The command is the leader of its own process group; sample every process of these names in it.
-    group = subprocess.run(["pgrep", "-g", str(process.pid)], capture_output=True, text=True).stdout
-    for pid in group.split():
+    for pid in map(str, (process.pid, *started_processes(process.pid))):
         command = subprocess.run(["ps", "-o", "comm=", "-p", pid], capture_output=True, text=True).stdout
         if Path(command.strip()).name not in names:
             continue

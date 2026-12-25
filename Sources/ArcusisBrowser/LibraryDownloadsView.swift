@@ -98,9 +98,9 @@ struct LibraryDownloadsView: View {
               .font(.system(size: 14, weight: .medium))
               .padding(.horizontal, 10).frame(height: 36)
               .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+              .spoken(as: PanelsL10n.string("Filter downloads"))
           }
           .menuStyle(.borderlessButton).fixedSize()
-          .accessibilityLabel(PanelsL10n.string("Filter downloads"))
         }
       }
 
@@ -236,6 +236,7 @@ struct LibraryDownloadsView: View {
         }
       } label: {
         Image(systemName: "ellipsis").frame(width: 24, height: 24)
+          .spoken(as: PanelsL10n.format("Actions for %@", .string(item.filename)))
       }
       .menuStyle(.borderlessButton).fixedSize()
       .focused($focusedActionsID, equals: item.id)
@@ -243,7 +244,6 @@ struct LibraryDownloadsView: View {
         Self.actionsAreVisible(itemID: item.id, hoveredID: hoveredID, focusedID: focusedActionsID)
           ? 1 : 0
       )
-      .accessibilityLabel(PanelsL10n.format("Actions for %@", .string(item.filename)))
     }
     .padding(8).contentShape(Rectangle())
     .background(

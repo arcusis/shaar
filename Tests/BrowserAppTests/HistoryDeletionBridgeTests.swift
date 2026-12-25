@@ -7,7 +7,8 @@ import Foundation
 import ShaarEngineC
 import Testing
 
-/// What the engine hears when only a part of the history is deleted, and what counts as done.
+/// What the engine hears when history is deleted, and what counts as done. The answers are those of
+/// Notebook/Engine_Module_history.md.
 @Suite @MainActor
 struct HistoryDeletionBridgeTests {
   private let runtime = AnsweringRuntime(openProfiles: ["home"])
@@ -15,7 +16,7 @@ struct HistoryDeletionBridgeTests {
   private let start = Date(timeIntervalSince1970: 1_700_000_000.0019)
 
   @Test func theNewestHistoryGoesFromTheMomentOn() async throws {
-    runtime.answer = ["between": 3]
+    runtime.answer = ["schemaVersion": 1, "between": true]
     var changed: [String] = []
     runtime.onLibraryChanged = { profile, part in changed.append("\(profile) \(part)") }
 
@@ -25,6 +26,16 @@ struct HistoryDeletionBridgeTests {
     #expect(request.payload["from"] as? Int == 1_700_000_000_001)
     #expect(request.payload["to"] == nil)
     #expect(changed == ["home history"])
+  }
+
+  @Test func allPagesAndOnePageAreConfirmedInTheirOwnWay() async throws {
+    runtime.answer = ["schemaVersion": 1, "all": true]
+    try await runtime.clearHistory(forProfileID: "home")
+    runtime.answer = ["schemaVersion": 1, "deleted": 1]
+    try await runtime.deleteHistoryURL("https://example.com/", profileID: "home")
+
+    #expect(runtime.requests[0].payload["all"] as? Bool == true)
+    #expect(runtime.requests[1].payload["urls"] as? [String] == ["https://example.com/"])
   }
 
   /// An older engine answers without the word that says what it deleted.

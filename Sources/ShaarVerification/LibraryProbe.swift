@@ -188,6 +188,7 @@ final class LibraryProbe {
           && !store.library.bookmarks[b]!.items.contains { $0.address == chromeBookmark }
           && !hasHistory(safariHistory, in: a) && !hasHistory(chromeHistory, in: b),
         "Chrome and Safari imported Library rows stay in their selected profile")
+      checks += try await LibraryImportProbe(library: store.library, runtime: runtime).run(in: b)
     } else {
       try await wait("Chrome and Safari imported Library rows survive restart") {
         self.item(address: chromeBookmark, in: a) != nil

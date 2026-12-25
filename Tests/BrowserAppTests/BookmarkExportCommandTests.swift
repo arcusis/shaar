@@ -30,7 +30,39 @@ struct BookmarkExportCommandTests {
     #expect(panel.allowedContentTypes == [.html])
     #expect(panel.nameFieldStringValue.hasPrefix("Bookmarks - Work 2"))
     #expect(panel.message.contains("Work / 2"))
+    #expect(panel.accessoryView == nil)
     #expect(panel.prompt == "Export" && panel.canCreateDirectories && !panel.isExtensionHidden)
+  }
+
+  @Test(arguments: [true, false]) func theCheckBoxDecidesAboutFavoritesAndPinnedTabs(
+    included: Bool
+  ) async throws {
+    let place = folder.appending(path: "Bookmarks.html")
+    let user = ExportingUser(place: place, includesSidebar: included)
+    try await user.export(bookmarkPayload(["https://a.example/"]), sidebar: try sidebar())
+    let addresses = try BrowserImport.read(place).filter { $0.kind == .bookmark }.map(\.address)
+    #expect(addresses == ["https://a.example/"] + (included ? ["https://favorite.example/"] : []))
+    #expect(user.boxes.map(\.title) == ["Include Favorites and pinned tabs"])
+  }
+
+  @Test func favoritesAloneCanBeExportedButNotNothing() async throws {
+    let place = folder.appending(path: "Bookmarks.html")
+    let without = ExportingUser(place: place, includesSidebar: false)
+    try await without.export(bookmarkPayload([]), sidebar: try sidebar())
+    #expect(without.alerts.map(\.messageText) == ["There are no bookmarks to export"])
+    #expect(!FileManager.default.fileExists(atPath: place.path))
+
+    let with = ExportingUser(place: place)
+    try await with.export(bookmarkPayload([]), sidebar: try sidebar())
+    #expect(with.alerts.isEmpty && FileManager.default.fileExists(atPath: place.path))
+  }
+
+  private func sidebar() throws -> [BookmarkFileEntry] {
+    var session = BrowserSession.fresh()
+    let profile = session.selectedSpace.profileID
+    session.addFavorite(
+      profileID: profile, originalURL: URL(string: "https://favorite.example/")!, title: "Favorite")
+    return try BrowserWorkspace(session: session).catalog.bookmarkFileEntries(for: profile)
   }
 
   @Test func aCancelledPanelWritesNothing() async throws {
@@ -86,7 +118,8 @@ struct BookmarkExportCommandTests {
 
   @Test func everyTextHasHebrew() {
     for key in [
-      "Export Bookmarks…", "Export", "There are no bookmarks to export",
+      "Export Bookmarks…", "Export", "Include Favorites and pinned tabs",
+      "There are no bookmarks to export",
       "This profile has no bookmarks yet.", "The bookmarks could not be read",
       "Nothing was exported. Try again.", "The bookmarks could not be saved",
       "Only web addresses can be exported. Everything else was saved.",
@@ -187,24 +220,34 @@ private func bookmarkPayload(_ addresses: [String]) -> [String: Any] {
 private final class ExportingUser {
   private(set) var panels: [NSSavePanel] = []
   private(set) var alerts: [NSAlert] = []
+  private(set) var boxes: [NSButton] = []
   private let place: URL?
+  private let includesSidebar: Bool
 
-  init(place: URL?) { self.place = place }
+  init(place: URL?, includesSidebar: Bool = true) {
+    self.place = place
+    self.includesSidebar = includesSidebar
+  }
 
   var command: BookmarkExportCommand {
     BookmarkExportCommand(
       choosePlace: { panel, _ in
         self.panels.append(panel)
+        let box = panel.accessoryView?.subviews.compactMap { $0 as? NSButton }.first
+        if !self.includesSidebar { box?.state = .off }
+        if let box { self.boxes.append(box) }
         return self.place
       },
       show: { alert, _ in self.alerts.append(alert) })
   }
 
-  func export(_ payload: [String: Any]?, mayAsk: Bool = true) async throws {
+  func export(
+    _ payload: [String: Any]?, sidebar: [BookmarkFileEntry] = [], mayAsk: Bool = true
+  ) async throws {
     let window = NSWindow(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: true)
     let tree = try payload.map { try BookmarkTree(profileID: UUID(), payload: $0) }
     await command.run(
-      profileName: "Work / 2", in: window, mayAsk: { mayAsk },
+      profileName: "Work / 2", sidebar: sidebar, in: window, mayAsk: { mayAsk },
       read: {
         guard let tree else { throw LibraryDataError.invalidBookmarks }
         return tree

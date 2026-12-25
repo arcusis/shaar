@@ -32,7 +32,11 @@
       switch request.method {
       case .snapshot: return try await snapshot(isShort: request.isSet("interactive"), of: page)
       case .text: return texts.shorten(try await page.run(AgentPageScript.text).stringValue ?? "")
-      case .screenshot: return try await page.picture(isWhole: request.isSet("fullPage"))
+      case .screenshot:
+        guard let element = try await element("ref", of: request, on: page) else {
+          return try await page.picture(isWhole: request.isSet("fullPage"))
+        }
+        return try await page.picture(of: element)
       case .wait:
         try await page.wait(for: AgentPageWait(request))
         return ["done": true]
@@ -51,7 +55,9 @@
       switch (request.method, element) {
       case (.click, _): try await click(request, on: element, of: page)
       case (.hover, let element?): try await page.hover(page.place(of: element))
-      case (.fill, let element?): try await page.fill(element, with: request.text("value") ?? "")
+      case (.fill, let element?):
+        try await page.fill(
+          element, with: request.text("value") ?? "", isAdded: request.isSet("append"))
       case (.type, _): try await page.type(request.text("text") ?? "", into: element)
       case (.press, _): try await page.press(AgentKey(request.text("key") ?? ""), in: element)
       case (.choose, let element?):
@@ -65,8 +71,7 @@
         guard let goal = try await self.element("to", of: request, on: page) else { return }
         try await page.drag(element, to: goal)
       case (.upload, let element?):
-        try await page.upload(
-          request.params["files"]?.arrayValue?.compactMap(\.stringValue) ?? [], to: element)
+        try await page.upload(request.texts("files"), to: element)
       default: throw AgentError(.internalError, "Shaar cannot do this on a page.")
       }
     }

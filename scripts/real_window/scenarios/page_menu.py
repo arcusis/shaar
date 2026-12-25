@@ -2,9 +2,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""The menu of a page offers no command that does nothing (#4076).
+"""The menu of a page has View Page Source, inside a frame also View Frame Source, and nothing else has them (#4077).
 
-0.3.4 lists View Page Source, and View Frame Source inside a frame. Neither opens anything.
+`page_source` tests what the two commands open.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def page_menu(case: Case, place: tuple[float, float]) -> list[str]:
 
 
 def check_menu(case: Case, titles: list[str], command: str, usual: tuple[str, ...]) -> None:
-    case.check(f"the menu has no {command}", not source_commands(titles), titles)
+    case.check(f"the menu has {command} once", source_commands(titles).count(command) == 1, titles)
     missing = [item for item in usual if not any(title.startswith(item) for title in titles)]
     case.check("the other usual commands are there", not missing, {"missing": missing, "menu": titles})
 

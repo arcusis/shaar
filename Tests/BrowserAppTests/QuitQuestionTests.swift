@@ -125,6 +125,88 @@ struct QuitQuestionTests {
       #expect(!alert.messageText.isEmpty && !alert.informativeText.isEmpty)
     }
   }
+
+  /// Laid out, but never shown.
+  @Test(arguments: [false, true], [false, true])
+  func theButtonThatGoesOnStandsWhereTheLanguageEnds(
+    isRightToLeft: Bool, losesSomething: Bool
+  ) throws {
+    let alert = NSAlert.question(
+      "Title", "Text", button: "Quit", losesSomething: losesSomething,
+      isRightToLeft: isRightToLeft)
+    if !isRightToLeft { alert.layout() }
+    alert.window.layoutIfNeeded()
+    try #require(alert.buttons.count == 2)
+    let (goOn, cancel) = (alert.buttons[0], alert.buttons[1])
+    #expect(goOn.title == "Quit")
+    #expect(goOn.keyEquivalent == (losesSomething ? "" : "\r"))
+    #expect(goOn.hasDestructiveAction == losesSomething)
+    #expect(cancel.keyEquivalent == "\u{1b}")
+    let (first, second) = (
+      goOn.convert(goOn.bounds, to: nil), cancel.convert(cancel.bounds, to: nil)
+    )
+    let places = "Quit at \(first), Cancel at \(second)"
+    #expect(first.minY == second.minY, "\(places)")
+    #expect(isRightToLeft ? first.maxX < second.minX : second.maxX < first.minX, "\(places)")
+  }
+
+  /// macOS decides where the symbol stands. In Hebrew it is the same place, seen from the right.
+  @Test func symbolAndTextsAreMirrored() throws {
+    func parts(isRightToLeft: Bool) throws -> (width: CGFloat, symbol: NSRect, texts: [NSTextField])
+    {
+      let alert = NSAlert.question(
+        "Title", "Text", button: "Quit", losesSomething: true, isRightToLeft: isRightToLeft)
+      if !isRightToLeft { alert.layout() }
+      alert.window.layoutIfNeeded()
+      let content = try #require(alert.window.contentView)
+      let symbol = try #require(content.subviews.first { $0 is NSImageView })
+      return (
+        content.bounds.width, symbol.frame, content.subviews.compactMap { $0 as? NSTextField }
+      )
+    }
+    let (english, hebrew) = (try parts(isRightToLeft: false), try parts(isRightToLeft: true))
+    #expect(hebrew.width == english.width)
+    #expect(abs(hebrew.symbol.minX - (english.width - english.symbol.maxX)) < 1)
+    #expect(hebrew.symbol.minY == english.symbol.minY)
+    #expect(hebrew.texts.map(\.stringValue) == ["Title", "Text"])
+    for (text, mirrored) in zip(english.texts, hebrew.texts) {
+      let (place, seen) = (try letters(of: text), try letters(of: mirrored))
+      #expect(abs(seen.lowerBound - (text.bounds.width - place.upperBound)) < 4)
+    }
+  }
+
+  /// macOS 26 gives the texts of an alert this alignment. It wins over the one of their field.
+  @Test func textAtTheLeftMovesToTheRight() throws {
+    for alignment in [NSTextAlignment.left, .natural] {
+      let field = NSTextField(labelWithAttributedString: text("Text", alignment))
+      field.frame = NSRect(x: 0, y: 0, width: 200, height: 18)
+      #expect(try letters(of: field).upperBound < 100)
+      field.attributedStringValue = NSAlert.fromTheRight(field.attributedStringValue)
+      #expect(try letters(of: field).lowerBound > 100)
+      #expect(field.stringValue == "Text")
+    }
+    #expect(NSAlert.fromTheRight(text("Text", .center)) == text("Text", .center))
+  }
+
+  private func text(_ string: String, _ alignment: NSTextAlignment) -> NSAttributedString {
+    let style = NSMutableParagraphStyle()
+    style.alignment = alignment
+    return NSAttributedString(string: string, attributes: [.paragraphStyle: style])
+  }
+
+  /// Where the letters are drawn, from the left edge of the field.
+  private func letters(of field: NSTextField) throws -> ClosedRange<CGFloat> {
+    let picture = try #require(field.bitmapImageRepForCachingDisplay(in: field.bounds))
+    field.cacheDisplay(in: field.bounds, to: picture)
+    let columns = (0..<picture.pixelsWide).filter { x in
+      (0..<picture.pixelsHigh).contains {
+        (picture.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.3
+      }
+    }
+    let scale = field.bounds.width / CGFloat(picture.pixelsWide)
+    let (first, last) = (try #require(columns.first), try #require(columns.last))
+    return CGFloat(first) * scale...CGFloat(last + 1) * scale
+  }
 }
 
 @Suite @MainActor

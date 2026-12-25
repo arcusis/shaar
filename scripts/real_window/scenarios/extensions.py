@@ -19,6 +19,7 @@ from scenarios.private_windows import close_window, open_private_window, open_pr
 from scenarios.profiles import SECOND_PROFILE, SECOND_SPACE, create_profile, create_space, switch_space
 from scenarios.session import (Steps, close_settings, find, nodes, open_settings, press, press_in_settings,
                                reveal, text_of)
+from tabs import tab_count
 
 
 NAME = "Dark Reader"
@@ -96,9 +97,13 @@ def open_store(steps: Steps, shortcut: str = "t", address: str = STORE) -> dict 
     browser = steps.browser
     browser.enter_address(address, shortcut)
     add = find(browser, "Add to Chrome", "AXButton", timeout=40)
+    tabs = tab_count(browser)
     for _ in range(4):  # The advert can come late, and a click can miss it while it moves.
         if not refuse_advert(browser, 8):
             break
+    if tab_count(browser) > tabs:  # Or hit its link, which opens another tab in front of the store.
+        browser.close_tab()
+        refuse_advert(browser, 3)
     steps.shoot("store")
     return add
 
@@ -178,9 +183,12 @@ def use_popup(steps: Steps) -> None:
 
 
 def press_either(browser: Browser, new: str, old: str) -> None:
-    """Up to 0.3.5 Settings had other names for the same actions, and one of them was a link."""
-    name = new if find(browser, new, "AXButton", timeout=5) else old
-    press_in_settings(browser, name, "AXButton", "AXLink")
+    """The page has its buttons below the part that scrolls. Up to 0.3.5 they had other names, scrolled,
+    and one of them was a link."""
+    if find(browser, new, "AXButton", timeout=5):
+        press(browser, new, "AXButton")
+    else:
+        press_in_settings(browser, old, "AXButton", "AXLink")
 
 
 def open_details(steps: Steps) -> None:
@@ -245,13 +253,22 @@ def pinned_icon(browser: Browser, timeout: float = 10) -> dict | None:
     return wait_until(beside_the_extensions_button, timeout, interval=0.3)
 
 
+def pin_in_list(browser: Browser) -> None:
+    """The menu of the icon has the pin. Up to 0.3.5 every line of the list had a button for it."""
+    if find(browser, f"Pin {NAME}", "AXButton", timeout=3):
+        press(browser, f"Pin {NAME}", "AXButton")
+        return
+    browser.desktop.right_click(*center(find(browser, NAME, "AXButton")["frame"]))
+    press(browser, "Pin to toolbar", "AXMenuItem")
+
+
 def pin(steps: Steps) -> None:
     browser = steps.browser
     switch_space(steps, "Personal")
     open_white_page(steps, "pin-page")
     steps.check("control: the toolbar has no icon before the pin", not pinned_icon(browser, timeout=1))
     extension_list(steps)
-    press(browser, f"Pin {NAME}", "AXButton")
+    pin_in_list(browser)
     extension_list(steps)
     icon = pinned_icon(browser)
     steps.shoot("pinned")

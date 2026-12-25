@@ -21,7 +21,9 @@ ADD_POINT, REFUSAL_POINT = (1, 1), (11, 1)
 class StoreAdvertTests(unittest.TestCase):
     def setUp(self):
         self.steps, self.clicks = mock.Mock(), []
-        self.adverts, self.consent = 0, False
+        self.adverts, self.consent, self.strays, self.tabs = 0, False, 0, ["store"]
+        self.steps.browser.close_tab.side_effect = lambda: self.tabs.pop()
+        self.enterContext(mock.patch.object(extensions, "tab_count", lambda _browser: len(self.tabs)))
         self.steps.browser.desktop.click.side_effect = lambda *point: self.click(point)
         self.enterContext(mock.patch.object(extensions, "find", self.find))
         self.enterContext(mock.patch.object(extensions, "wait_until", lambda condition, *_, **__: condition()))
@@ -29,14 +31,17 @@ class StoreAdvertTests(unittest.TestCase):
 
     def find(self, _browser, name, *_roles, **_more):
         if name == extensions.REFUSALS[1]:
-            return REFUSAL if self.adverts else None
+            return REFUSAL if self.adverts and self.tabs[-1] == "store" else None
         if name == extensions.CONSENT:
             return ADD if self.consent else None
         return ADD if name == "Add to Chrome" else None
 
     def click(self, point):
         self.clicks.append(point)
-        if point == REFUSAL_POINT:
+        if point == REFUSAL_POINT and self.strays:
+            self.strays -= 1
+            self.tabs.append("advert")
+        elif point == REFUSAL_POINT:
             self.adverts -= 1
         elif not self.adverts:
             self.consent = True
@@ -47,6 +52,13 @@ class StoreAdvertTests(unittest.TestCase):
                 self.adverts, self.clicks = adverts, []
                 self.assertEqual(extensions.open_store(self.steps), ADD)
                 self.assertEqual(self.clicks, [REFUSAL_POINT] * adverts)
+
+    def test_the_tab_of_a_click_that_hit_the_advert_is_closed_once(self):
+        for strays, tabs in ((1, ["store"]), (2, ["store", "advert"])):
+            with self.subTest(clicks_that_open_a_tab=strays):
+                self.adverts, self.strays, self.tabs = 1, strays, ["store"]
+                extensions.open_store(self.steps)
+                self.assertEqual(self.tabs, tabs)
 
     def test_add_is_clicked_again_only_when_the_advert_took_the_click(self):
         self.adverts = 1

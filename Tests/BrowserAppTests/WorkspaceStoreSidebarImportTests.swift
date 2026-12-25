@@ -16,32 +16,30 @@ struct WorkspaceStoreSidebarImportTests {
 
   @Test func anImportShowsInAllWindowsAndCanBeUndone() throws {
     let manager = try BrowserWorkspaceStore(initialSession: .fresh())
-    try manager.newWindow()
+    let asking = try manager.newWindow()
     let before = manager.workspace
-    let receipt = try manager.importSidebar([
-      SidebarImportPart(target: .new(name: "Studio"), favorites: [], spaces: [garden])
-    ])
+    let receipt = try manager.importSidebar(
+      [
+        SidebarImportPart(target: .new(name: "Studio"), favorites: [], spaces: [garden])
+      ], arrivingIn: asking)
 
-    #expect(manager.lastSidebarImport == receipt)
+    #expect(manager.stores.values.filter { $0.session.selectedSpace.name == "Garden" }.count == 1)
     #expect(manager.stores.count == 2)
     #expect(manager.stores.values.allSatisfy { $0.session.spaces.last?.name == "Garden" })
 
-    let emptyProfiles = try manager.undoLastSidebarImport()
+    let emptyProfiles = try manager.undoSidebarImport(receipt)
     #expect(emptyProfiles == receipt.profileIDs)
-    #expect(manager.lastSidebarImport == nil)
     #expect(manager.workspace.catalog.spaces == before.catalog.spaces)
+    #expect(
+      manager.stores[asking]?.session.selectedSpaceID
+        == before.window(asking)?.session.selectedSpaceID)
     #expect(manager.stores.values.allSatisfy { $0.session.spaces.count == 2 })
-    #expect(try manager.undoLastSidebarImport().isEmpty)
   }
 
-  @Test func anEmptyImportKeepsTheUndoOfTheOneBefore() throws {
+  @Test func anEmptyImportChangesNothing() throws {
     let manager = try BrowserWorkspaceStore(initialSession: .fresh())
-    let profile = manager.workspace.catalog.profiles[0].id
-    let receipt = try manager.importSidebar([
-      SidebarImportPart(target: .existing(profile), favorites: [], spaces: [garden])
-    ])
-
+    let before = manager.workspace
     #expect(try manager.importSidebar([]).isEmpty)
-    #expect(manager.lastSidebarImport == receipt)
+    #expect(manager.workspace == before)
   }
 }

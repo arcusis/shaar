@@ -45,8 +45,8 @@ struct BrowserSidebar: View {
   @State private var pagerState: SpacePagerState
   @State private var targetedSpace: UUID?
   @State private var recentDownloads: RecentDownloadsPresentation
-  @State private var folderDraft: SidebarFolderDraft?
-  @State private var folderDrafts: SidebarFolderDrafts
+  @State private var nameDraft: SidebarNameDraft?
+  @State private var nameDrafts: SidebarNameDrafts
   @State private var scrollPlaces = SidebarScrollPlaces()
   @State private var pointer = SidebarPointer()
   let previewRecentDownloads: [BrowserDownload]?
@@ -72,15 +72,15 @@ struct BrowserSidebar: View {
 
   init(
     store: BrowserStore, previewRecentDownloads: [BrowserDownload]? = nil,
-    previewFolderDraft: SidebarFolderDraft? = nil, pagerState: SpacePagerState? = nil
+    previewNameDraft: SidebarNameDraft? = nil, pagerState: SpacePagerState? = nil
   ) {
     self.store = store
     self.previewRecentDownloads = previewRecentDownloads
     _pagerState = State(initialValue: pagerState ?? SpacePagerState())
     _recentDownloads = State(
       initialValue: RecentDownloadsPresentation(profileID: store.session.selectedSpace.profileID))
-    _folderDraft = State(initialValue: previewFolderDraft)
-    _folderDrafts = State(initialValue: SidebarFolderDrafts(previewFolderDraft))
+    _nameDraft = State(initialValue: previewNameDraft)
+    _nameDrafts = State(initialValue: SidebarNameDrafts(previewNameDraft))
   }
 
   var body: some View {
@@ -108,11 +108,11 @@ struct BrowserSidebar: View {
       SpacePager(store: store, state: pagerState, reduceMotion: sidebarReduceMotion) { space in
         SidebarTabList(
           store: store, space: space, isFront: space.id == store.session.selectedSpaceID,
-          selectedPageID: space.id == store.session.selectedSpaceID
+          selectedPageID: space.id == store.session.selectedSpaceID && !store.showsHistoryPage
             ? store.session.selectedPage?.tab.id : nil,
           arrival: store.tabArrival?.spaceID == space.id ? store.tabArrival : nil,
-          draft: folderDraft?.spaceID == space.id ? folderDraft : nil,
-          drafts: folderDrafts,
+          draft: nameDraft?.spaceID == space.id ? nameDraft : nil,
+          drafts: nameDrafts,
           tracker: scrollPlaces.tracker(for: space.id)
         )
         .equatable()
@@ -132,7 +132,7 @@ struct BrowserSidebar: View {
         spaceSelectors
         Menu {
           Button(ShellL10n.string("New Folder")) {
-            folderDrafts.begin(
+            nameDrafts.begin(
               parentID: nil, section: store.newFolderSection, in: store.session)
           }
           Button(ShellL10n.string("New Space")) { store.spaceEditor = .create }
@@ -141,9 +141,9 @@ struct BrowserSidebar: View {
             .font(.system(size: 16))
             .foregroundStyle(Color.primary.opacity(0.55))
             .frame(width: 30, height: 30)
+            .spoken(as: ShellL10n.string("Add Folder or Space"))
         }
         .help(ShellL10n.string("Create a folder or space"))
-        .accessibilityLabel(ShellL10n.string("Add Folder or Space"))
       }
       .frame(height: 32)
       .background {
@@ -180,10 +180,10 @@ struct BrowserSidebar: View {
     )
     .zIndex(1)
     .onAppear {
-      folderDrafts.shown = $folderDraft
+      nameDrafts.shown = $nameDraft
     }
     .onChange(of: store.session.selectedSpaceID) { _, _ in
-      folderDrafts.end()
+      nameDrafts.end()
     }
   }
 
@@ -206,14 +206,10 @@ struct BrowserSidebar: View {
               Button {
                 store.perform(.space(space.id))
               } label: {
-                if let custom = CustomSymbolIcon(rawValue: space.symbol) {
-                  Label {
-                    Text(space.name)
-                  } icon: {
-                    Image(nsImage: custom.templateNSImage(pointSize: 14))
-                  }
-                } else {
-                  Label(space.name, systemImage: space.symbol)
+                Label {
+                  Text(space.name)
+                } icon: {
+                  SymbolImage.forMenu(space.symbol)
                 }
               }
             }
@@ -221,12 +217,12 @@ struct BrowserSidebar: View {
             Image(systemName: "ellipsis")
               .font(.system(size: 12))
               .frame(width: layout.overflowWidth, height: 30)
+              .spoken(as: ShellL10n.string("More Spaces"))
           }
           .menuStyle(.borderlessButton)
           .menuIndicator(.hidden)
           .fixedSize()
           .help(ShellL10n.string("More Spaces"))
-          .accessibilityLabel(ShellL10n.string("More Spaces"))
         }
       }
       .frame(width: geometry.size.width, height: geometry.size.height)
@@ -311,7 +307,7 @@ struct BrowserSidebar: View {
         Label {
           Text(store.session.selectedSpace.name)
         } icon: {
-          SymbolImage(symbol: store.session.selectedSpace.symbol)
+          SymbolImage.forMenu(store.session.selectedSpace.symbol)
         }
         .font(.system(size: 13, weight: .semibold))
         .foregroundStyle(Color.primary.opacity(0.55))
@@ -354,7 +350,8 @@ struct BrowserSidebar: View {
     }
     return ProfileFavoritesGrid(
       favorites: favorites,
-      selectedID: store.session.selectedSpace.selectedFavoriteID,
+      selectedID: store.showsHistoryPage
+        ? nil : store.session.selectedSpace.selectedFavoriteID,
       profileID: store.session.selectedSpace.profileID,
       dragSessionID: store.dragSessionID,
       onSelect: { _ = store.selectFavorite($0) },
@@ -393,7 +390,7 @@ struct BrowserSidebar: View {
           toggleRecentDownloadsFromMenu()
         }
         Button(ShellL10n.string("Bookmarks…")) { store.showLibrary(.bookmarks) }
-        Button(ShellL10n.string("History…")) { store.showLibrary(.history) }
+        Button(ShellL10n.string("History…")) { store.showHistory() }
       }
     }
     .accessibilityLabel(controlLabel)

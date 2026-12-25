@@ -18,6 +18,7 @@ public struct SidebarImportPart: Equatable, Sendable {
 
   public var target: Target
   public var favorites: [BrowserTab]
+  /// Everything in them comes along, also open tabs. See `ImportedSpace.keeping`.
   public var spaces: [ImportedSpace]
 
   public init(target: Target, favorites: [BrowserTab], spaces: [ImportedSpace]) {
@@ -37,6 +38,10 @@ public struct SidebarImportReceipt: Equatable, Sendable {
   /// As they arrived. A difference means that the person used them since.
   public fileprivate(set) var spaces: [BrowserSpace] = []
   public fileprivate(set) var favorites: [BrowserFavorite] = []
+  /// Open tabs by Space. They belong to one window, like all tabs that are not pinned.
+  public fileprivate(set) var openTabs: [UUID: [BrowserTab]] = [:]
+  /// The Space that the window which asked showed before it went to the first new one.
+  public fileprivate(set) var spaceBefore: UUID?
   /// Favorites that were there before with the same address.
   public fileprivate(set) var knownFavorites = 0
   /// Favorites that found no room and arrived as pinned tabs.
@@ -53,8 +58,13 @@ extension BrowserWorkspace {
   }
 
   /// Adds everything in one step, in every window. What is there already does not change.
+  ///
+  /// `windowID` is the window that asked. It goes to the first new Space and gets the open tabs.
+  /// Other windows keep what they show. Without a window, open tabs have no place to go.
   @discardableResult
-  public mutating func importSidebar(_ parts: [SidebarImportPart]) throws -> SidebarImportReceipt {
+  public mutating func importSidebar(
+    _ parts: [SidebarImportPart], arrivingIn windowID: UUID? = nil
+  ) throws -> SidebarImportReceipt {
     var draft = self
     var receipt = SidebarImportReceipt()
     for part in parts {
@@ -65,17 +75,18 @@ extension BrowserWorkspace {
       let profileID = try draft.profile(for: part.target, receipt: &receipt)
       receipt.targetProfileIDs.append(profileID)
       let overflow = draft.addFavorites(part.favorites, to: profileID, receipt: &receipt)
-      draft.addSpaces(part.spaces, overflow: overflow, to: profileID, receipt: &receipt)
+      draft.addSpaces(part, overflow: overflow, to: profileID, receipt: &receipt)
     }
     guard !receipt.isEmpty else { return receipt }
     try draft.projectAllWindows()
-    let wasEmpty = catalog.isUntouched
     let folderIDs = Set(receipt.spaces.flatMap(\.folders).map(\.id))
     for index in draft.windows.indices {
       draft.windows[index].session.collapseFolders(folderIDs)
-      if wasEmpty, windows[index].tabsOfItsOwn.isEmpty, let first = receipt.spaces.first {
-        draft.windows[index].session.selectedSpaceID = first.id
-      }
+    }
+    if let windowID {
+      try draft.arrive(in: windowID, receipt: &receipt)
+    } else {
+      receipt.openTabs = [:]
     }
     try draft.validate()
     self = draft
@@ -92,11 +103,15 @@ extension BrowserWorkspace {
     let addresses = Dictionary(
       uniqueKeysWithValues: spaces.flatMap(\.tabs).map { ($0.id, $0.url) }
         + favorites.map { ($0.id, $0.originalURL) })
+    let openAddresses = Dictionary(
+      uniqueKeysWithValues: receipt.openTabs.values.joined().map { ($0.id, $0.url) })
     let spaceIDs = Set(spaces.map(\.id))
     return windows.contains { window in
       let pins = Dictionary(uniqueKeysWithValues: window.pins.map { ($0.tabID, $0.pinID) })
       let tabs = window.session.spaces.filter { spaceIDs.contains($0.id) }.flatMap(\.tabs)
-      return tabs.contains { tab in pins[tab.id].flatMap { addresses[$0] } != tab.url }
+      return tabs.contains { tab in
+        (pins[tab.id].flatMap { addresses[$0] } ?? openAddresses[tab.id]) != tab.url
+      }
         || window.session.favoritePages.contains { page in
           addresses[page.favoriteID].map { $0 != page.tab.url } ?? false
         }
@@ -119,6 +134,11 @@ extension BrowserWorkspace {
     }
     for index in draft.windows.indices {
       draft.windows[index].session.favoritePages.removeAll { favoriteIDs.contains($0.favoriteID) }
+      if spaceIDs.contains(draft.windows[index].session.selectedSpaceID),
+        let before = receipt.spaceBefore, draft.catalog.spaces.contains(where: { $0.id == before })
+      {
+        draft.windows[index].session.selectedSpaceID = before
+      }
     }
     try draft.projectAllWindows()
     self = draft
@@ -177,13 +197,19 @@ extension BrowserWorkspace {
 
   /// Favorites show above the Spaces of their profile, so a profile without a Space gets one.
   private mutating func addSpaces(
-    _ spaces: [ImportedSpace], overflow: [BrowserTab], to profileID: UUID,
+    _ part: SidebarImportPart, overflow: [BrowserTab], to profileID: UUID,
     receipt: inout SidebarImportReceipt
   ) {
     let title = BrowserLocalization.string("Favorites")
-    var added = spaces.map { source in
+    var added = part.spaces.map { source in
       let isKnown = catalog.spaces.contains { $0.id == source.stableID }
-      return source.space(id: isKnown ? UUID() : source.stableID, profileID: profileID)
+      let space = source.space(id: isKnown ? UUID() : source.stableID, profileID: profileID)
+      if !source.openTabs.isEmpty {
+        receipt.openTabs[space.id] = source.openTabs.map {
+          BrowserTab(url: $0.url, title: $0.title, givenName: $0.givenName)
+        }
+      }
+      return space
     }
     if added.isEmpty,
       !overflow.isEmpty || !catalog.spaces.contains(where: { $0.profileID == profileID })
@@ -205,12 +231,19 @@ extension BrowserWorkspace {
     catalog.spaces += added
     receipt.spaces += added
   }
-}
 
-extension WorkspaceCatalog {
-  /// Nothing is saved in any Space, as at the first start of Shaar.
-  fileprivate var isUntouched: Bool {
-    favorites.isEmpty && spaces.allSatisfy { $0.tabs.isEmpty && $0.folders.isEmpty }
+  /// No tab is selected in a new Space, so no page loads.
+  private mutating func arrive(in windowID: UUID, receipt: inout SidebarImportReceipt) throws {
+    guard let window = windows.firstIndex(where: { $0.id == windowID }) else {
+      throw WorkspaceError.unknownWindow
+    }
+    for space in windows[window].session.spaces.indices {
+      let id = windows[window].session.spaces[space].id
+      windows[window].session.spaces[space].tabs += receipt.openTabs[id] ?? []
+    }
+    guard let first = receipt.spaces.first else { return }
+    receipt.spaceBefore = windows[window].session.selectedSpaceID
+    windows[window].session.selectedSpaceID = first.id
   }
 }
 
@@ -226,6 +259,33 @@ extension BrowserSession {
 }
 
 extension ImportedSpace {
+  /// The Space as it will look, to show before anything is added. Folders and tabs keep the
+  /// identities they have here, so that the person can leave them out.
+  public var preview: BrowserSpace {
+    var space = look(id: stableID, profileID: stableID)
+    space.folders = folders
+    space.tabs = pinnedTabs
+    return space
+  }
+
+  /// Without the folders and tabs that the person leaves out. A folder takes everything in it along.
+  public func keeping(allBut leftOut: Set<UUID>, openTabs keepsOpenTabs: Bool) -> ImportedSpace {
+    let parents = Dictionary(uniqueKeysWithValues: folders.map { ($0.id, $0.parentID) })
+    func isLeftOut(_ folder: UUID?) -> Bool {
+      var place = folder
+      while let id = place {
+        if leftOut.contains(id) { return true }
+        place = parents[id] ?? nil
+      }
+      return false
+    }
+    return ImportedSpace(
+      source: source, id: id, name: name, symbol: symbol, color: color,
+      folders: folders.filter { !isLeftOut($0.id) },
+      pinnedTabs: pinnedTabs.filter { !leftOut.contains($0.id) && !isLeftOut($0.folderID) },
+      openTabs: keepsOpenTabs ? openTabs : [])
+  }
+
   fileprivate static let defaultTint = SpaceTint.ocean
 
   /// Made from the identity in the other browser, so that a second import knows its Spaces. Two
@@ -238,12 +298,19 @@ extension ImportedSpace {
     return bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
   }
 
+  /// Other browsers have profiles where Arc has Spaces, so a person stands for them.
+  private var defaultSymbol: String { source == .arc ? "square.stack.3d.up" : "person" }
+
+  private func look(id: UUID, profileID: UUID) -> BrowserSpace {
+    BrowserSpace(
+      id: id, profileID: profileID, name: name, symbol: symbol ?? defaultSymbol,
+      tint: source == .arc ? Self.defaultTint : .forest, customRGB: color)
+  }
+
   /// Folders and tabs get new identities, because the same Space can arrive more than once.
   fileprivate func space(id: UUID, profileID: UUID) -> BrowserSpace {
     let folderIDs = Dictionary(uniqueKeysWithValues: folders.map { ($0.id, UUID()) })
-    var space = BrowserSpace(
-      id: id, profileID: profileID, name: name, symbol: symbol ?? "square.stack.3d.up",
-      tint: Self.defaultTint, customRGB: color)
+    var space = look(id: id, profileID: profileID)
     space.folders = folders.compactMap { folder in
       folderIDs[folder.id].map {
         BrowserFolder(

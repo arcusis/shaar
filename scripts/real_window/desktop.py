@@ -19,11 +19,11 @@ import time
 
 HELPER_SOURCE = Path(__file__).with_name("desktop.swift")
 KEYS = {
-    "b": 11, "d": 2,
+    "b": 11, "c": 8, "d": 2,
     "return": 36, "tab": 48, "space": 49, "backspace": 51, "escape": 53, "a": 0, "f": 3, "l": 37, "q": 12, "t": 17,
     "w": 13, "g": 5, "h": 4, "j": 38, "n": 45, "o": 31, "p": 35, "r": 15, "s": 1, "0": 29, "=": 24, "-": 27,
     "end": 119, "down": 125, "2": 19, "i": 34, "`": 50, "comma": 43, "m": 46, "left": 123, "right": 124, "[": 33, "]": 30,
-    "y": 16, "u": 32, "v": 9, "1": 18, "9": 25, "k": 40,
+    "y": 16, "u": 32, "v": 9, "1": 18, "9": 25, "k": 40, "up": 126, "z": 6,
 }
 
 Moves = list[tuple[int, int]]
@@ -341,13 +341,14 @@ class Desktop:
         self.before_key()
         self.call("keys", modifiers, pause, *(KEYS[name] for name in names))
 
-    def press_and_type(self, name: str, modifiers: str, text: str) -> None:
+    def press_and_type(self, name: str, modifiers: str, text: str, milliseconds: float = 10) -> None:
         """Presses the shortcut and types at once, without waiting for what it opens. A line break is Return.
 
-        An é is typed with the dead key: Option-E, then E.
+        An é is typed with the dead key: Option-E, then E. A hosted Mac needs more than these milliseconds from key to
+        key, about 40 for 10 and about 230 for 125.
         """
         self.before_key()
-        self.call("press-and-type", KEYS[name], modifiers, text)
+        self.call("press-and-type", KEYS[name], modifiers, text, milliseconds)
 
     def hold_control(self, *names: str) -> None:
         """Presses the keys in turn while Control stays down, then lets go of Control."""

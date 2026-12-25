@@ -194,10 +194,6 @@ FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeDevToolsDockAudit(
   NSString * _Nullable contextID);
 
 @interface ARCChromiumRuntime (Verification)
-/// Testing-only DevTools frontend route through a selected Shaar-owned tab.
-- (void)probeDevToolsRouteInTabID:(NSString *)tabID operation:(NSInteger)operation
-                         payload:(NSDictionary *)payload
-                      completion:(void (^)(BOOL))completion;
 /// Evaluates `script` in the DevTools frontend open for a selected Shaar-owned tab (ABI 1.24).
 /// The script may return a promise. Completes with its JSON value, or nil.
 - (void)evaluateProbeDevToolsFrontendForTabID:(NSString *)tabID script:(NSString *)script

@@ -135,6 +135,8 @@ More detail, including building the engine from source, is in [Build and Run](No
 │      │                   update feed — pure Swift, no UI     │
 │      └─ ChromiumBridge   Objective-C++ bridge to the engine  │
 │              └─ Chromium Framework (pinned Shaar build)      │
+│ shaar (command line, inside the app) ─ ShaarAgentProtocol    │
+│        AI programs reach the running app through it          │
 └──────────────────────────────────────────────────────────────┘
 ShaarVerification — separate harness that drives the real engine in tests; never shipped
 ```
@@ -145,6 +147,10 @@ ShaarVerification — separate harness that drives the real engine in tests; nev
 | `Sources/BrowserCore` | Platform-independent model: sessions, profiles, workspaces, search, clean links, update feed. |
 | `Sources/ChromiumBridge` | Objective-C++ bridge between Swift and the Chromium framework. |
 | `Sources/Shaar` | The thin executable that starts the app. |
+| `Sources/ShaarCLI`, `Sources/ShaarAgentProtocol` | The `shaar` command shipped inside the app, through which AI programs use the browser, and the protocol it speaks with the app. |
+| `Sources/ShaarEngineABI`, `Sources/ShaarEngineC` | Swift adapter for the engine's extension interface, and the C header of the engine interface for its contract tests. |
+| `Sources/ChromiumBridgeVerification` | Test-only entry points into the engine bridge, used by the harness and tests. |
+| `Sources/CSQLite` | Module map for the system SQLite library. |
 | `Sources/ShaarVerification` | Verification harness for engine probes; built separately and never distributed. |
 
 Design notes live in the [Notebook](Notebook/_INDEX_Main.md), starting with [Browser Architecture](Notebook/Browser_Architecture.md) and the [Engine Interop Boundary](Notebook/Engine_Interop_Boundary.md).

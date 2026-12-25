@@ -81,13 +81,16 @@ def refuse_advert(browser: Browser, timeout: float) -> bool:
     return refusal is not None
 
 
-def press_add(steps: Steps, add: dict) -> dict | None:
-    """Clicks the store's button. A second click only follows when the advert took the first one."""
+def press_add(steps: Steps) -> dict | None:
+    """Clicks the store's button. A second click only follows when the advert took the first one.
+
+    The button can move while the page loads, so it is looked up right before each click.
+    """
     browser = steps.browser
-    browser.desktop.click(*center(add["frame"]))
+    browser.click_control("Add to Chrome")
     consent = find(browser, CONSENT, "AXButton", timeout=30)
     if not consent and refuse_advert(browser, 0):
-        browser.desktop.click(*center(add["frame"]))
+        browser.click_control("Add to Chrome")
         consent = find(browser, CONSENT, "AXButton", timeout=30)
     return consent
 
@@ -114,7 +117,7 @@ def install(steps: Steps) -> bool:
     if not add:
         steps.not_tested("install", "the store showed no Add button")
         return False
-    consent = press_add(steps, add)
+    consent = press_add(steps)
     steps.shoot("consent")
     if not steps.check("a click on the store's button shows the consent sheet", consent, text_of(add)):
         return False

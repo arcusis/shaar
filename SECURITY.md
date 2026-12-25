@@ -20,9 +20,9 @@ These OpenSSF Scorecard results fall short of a perfect score on purpose.
 Each one is a posture signal about project process. Adding a tool whose only
 job is to move the number is out of scope.
 
-Fuzzing. Shaar does not yet have a parser of its own that a fuzzer should
-target. The pinned Chromium engine is already fuzzed by the Chromium project.
-A placeholder fuzz target in this repository would not exercise Shaar.
+Fuzzing. Shaar reads files of other browsers itself when you import from them.
+This repository has no fuzz target for that code. The pinned Chromium engine is
+fuzzed by the Chromium project.
 
 CII Best Practices. The project has no OpenSSF Best Practices badge. Publishing
 a badge before the criteria are met, including required review and project age,

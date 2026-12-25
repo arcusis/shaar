@@ -1941,6 +1941,10 @@ final class NativeBrowserHost:
       showSettings: { [weak self, weak store] in
         self?.settingsController?.showHistorySettings(for: store?.historyPage?.filter.profileID)
       })
+    store.onShowExtensionSettings = { [weak self, weak store] in
+      self?.settingsController?.show(
+        for: store?.session.selectedSpace.profileID, section: .extensions)
+    }
     store.onExportBookmarks = { [weak self, weak context] in
       if let context { self?.exportBookmarks(in: context) }
     }

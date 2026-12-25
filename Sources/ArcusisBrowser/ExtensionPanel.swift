@@ -44,6 +44,7 @@ struct ExtensionToolbar: View {
 
   @Bindable var engine: BrowserEngine
   let store: BrowserStore
+  @State private var shownCount = 0
 
   private var extensionModel: ExtensionManagerModel {
     ExtensionManagerModel.shared(
@@ -53,7 +54,8 @@ struct ExtensionToolbar: View {
 
   var body: some View {
     HStack(spacing: 4) {
-      PinnedExtensionIcons(engine: engine, store: store, model: extensionModel)
+      PinnedExtensionIcons(
+        engine: engine, store: store, model: extensionModel, shownCount: $shownCount)
       Button {
         engine.showExtensionList()
       } label: {
@@ -67,7 +69,10 @@ struct ExtensionToolbar: View {
       .help(Self.accessibilityLabel(profileName: store.profileName))
       .accessibilityLabel(Self.accessibilityLabel(profileName: store.profileName))
       .popover(isPresented: listIsPresented, arrowEdge: .top) {
-        ExtensionManagerPanel(engine: engine, store: store).shellLocalization()
+        ExtensionManagerPanel(
+          engine: engine, store: store,
+          withoutRoom: Set(extensionModel.pinnedExtensions.dropFirst(shownCount).map(\.id))
+        ).shellLocalization()
       }
     }
     .task(id: store.session.selectedSpace.profileID) { extensionModel.refresh() }
@@ -97,6 +102,8 @@ private struct PinnedExtensionIcons: View {
   let engine: BrowserEngine
   let store: BrowserStore
   let model: ExtensionManagerModel
+  /// How many of the pinned extensions have room now.
+  @Binding var shownCount: Int
 
   var body: some View {
     let pinned = model.pinnedExtensions
@@ -106,6 +113,11 @@ private struct PinnedExtensionIcons: View {
           ForEach(pinned.prefix(Self.count(in: room.size.width)), content: icon)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+      }
+      .onGeometryChange(for: Int.self) {
+        Self.count(in: $0.size.width)
+      } action: {
+        shownCount = $0
       }
       .frame(maxWidth: Self.iconWidth * CGFloat(pinned.count))
       .frame(height: BrowserChromeLayout.toolbarControlHeight)
@@ -181,12 +193,15 @@ struct ExtensionSideDrawer: View {
   }
 }
 
-/// Manage installed extensions in place: run, turn on or off, pin, inspect, and remove.
+/// The panel of the Extensions button: open, pin, turn on or off, inspect and remove.
 struct ExtensionManagerPanel: View {
   static let headingTraits: AccessibilityTraits = .isHeader
   let engine: BrowserEngine
   let store: BrowserStore
+  /// Pinned extensions that the toolbar has no room for.
+  var withoutRoom: Set<String> = []
   @State private var detailID: String?
+  @State private var removing: ManagedExtension?
 
   private var model: ExtensionManagerModel {
     ExtensionManagerModel.shared(
@@ -195,44 +210,104 @@ struct ExtensionManagerPanel: View {
   }
 
   var body: some View {
+    let model = model
     Group {
       if let detail = model.extensions.first(where: { $0.id == detailID }) {
         ExtensionDetails(model: model, item: detail) { detailID = nil }
       } else {
-        list
+        list(model)
       }
     }
     .frame(width: 320)
     .task { model.refresh() }
   }
 
-  private var list: some View {
+  private var hasManyProfiles: Bool { (store.sharedExtensions?.profileCount ?? 1) > 1 }
+
+  private func list(_ model: ExtensionManagerModel) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(PanelsL10n.string("Extensions")).font(.headline)
-          .accessibilityAddTraits(Self.headingTraits)
-        Text(PanelsL10n.format("%@ profile", .string(store.profileName)))
-          .font(.caption).foregroundStyle(.secondary)
+      ExtensionGrid(
+        extensions: model.extensions, withoutRoom: withoutRoom, profileName: store.profileName,
+        hasManyProfiles: hasManyProfiles, icons: model.icons, canRun: engine.selectedPageIsChromium,
+        run: { engine.executeExtension($0.id) }, menu: { menu(for: $0, model) })
+      if let problem = model.status ?? store.sharedExtensions?.error {
+        Text(problem)
+          .font(.caption)
+          .foregroundStyle(.red)
+          .padding(.horizontal, 14)
+          .padding(.bottom, 6)
       }
-      .padding([.horizontal, .top], 16)
-      .padding(.bottom, 10)
       Divider()
-      ExtensionManagerList(
-        model: model, canRun: engine.selectedPageIsChromium,
-        run: { engine.executeExtension($0) }, showDetails: { detailID = $0 })
-      Divider()
-      Button {
-        engine.extensionPanel = nil
-        store.perform(.open(BrowserExtension.storeCatalogURL))
-      } label: {
-        Label(PanelsL10n.string("Add Extensions…"), systemImage: "plus")
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .contentShape(Rectangle())
+      HStack {
+        footerButton("Add Extensions…") {
+          store.perform(.open(BrowserExtension.storeCatalogURL))
+        }
+        Spacer()
+        footerButton("Manage…") { store.onShowExtensionSettings?() }
       }
-      .buttonStyle(.plain)
-      .padding(.horizontal, 16)
-      .padding(.vertical, 12)
+      .padding(.horizontal, 14)
+      .frame(height: 38)
     }
+    .confirmationDialog(
+      SettingsL10n.format("Remove %@?", .string(removing?.name ?? "")),
+      isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+      titleVisibility: .visible, presenting: removing
+    ) { item in
+      ExtensionDetails(model: model, item: item, back: {}).removalButtons
+    } message: { item in
+      Text(ExtensionDetails(model: model, item: item, back: {}).removalMessage)
+    }
+  }
+
+  private func footerButton(_ title: String, action: @escaping () -> Void) -> some View {
+    Button(PanelsL10n.string(title)) {
+      engine.extensionPanel = nil
+      action()
+    }
+    .buttonStyle(.plain)
+  }
+
+  private func menu(
+    for item: ManagedExtension, _ model: ExtensionManagerModel
+  ) -> [ExtensionMenuItem] {
+    let isPinned = model.pinnedIDs.contains(item.id)
+    var items: [ExtensionMenuItem] = []
+    if item.enabled {
+      items.append(
+        ExtensionMenuItem(
+          title: PanelsL10n.string(isPinned ? "Unpin from toolbar" : "Pin to toolbar")
+        ) { model.setPinned(item.id, pinned: !isPinned) })
+      items.append(.divider(1))
+    }
+    if item.mayDisable { items += switches(for: item, model) }
+    items.append(ExtensionMenuItem(title: PanelsL10n.string("Details…")) { detailID = item.id })
+    if item.mayDisable {
+      items.append(
+        ExtensionMenuItem(title: PanelsL10n.string("Remove…"), kind: .destructive) {
+          removing = item
+        })
+    }
+    return items
+  }
+
+  private func switches(
+    for item: ManagedExtension, _ model: ExtensionManagerModel
+  ) -> [ExtensionMenuItem] {
+    let title =
+      hasManyProfiles
+      ? PanelsL10n.format(
+        item.enabled ? "Turn Off in %@" : "Turn On in %@", .string(store.profileName))
+      : PanelsL10n.string(item.enabled ? "Turn Off" : "Turn On")
+    var items = [
+      ExtensionMenuItem(title: title) { model.setEnabled(item.id, enabled: !item.enabled) }
+    ]
+    if hasManyProfiles, model.isGlobal(item.id), let shared = store.sharedExtensions {
+      items.append(
+        ExtensionMenuItem(title: PanelsL10n.string("Turn Off in All Profiles")) {
+          Task { await shared.turnOffEverywhere(extensionID: item.id) }
+        })
+    }
+    return items + [.divider(2)]
   }
 }
 

@@ -533,7 +533,9 @@ struct ExtensionDetails: View {
       )
     }
     return SettingsL10n.string(
-      "Its data in this profile is deleted. You can add it again from the Chrome Web Store.")
+      item.fromWebStore
+        ? "Its data in this profile is deleted. You can add it again from the Chrome Web Store."
+        : "Its data in this profile is deleted.")
   }
 
   @ViewBuilder

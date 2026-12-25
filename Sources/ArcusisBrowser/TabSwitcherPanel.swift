@@ -117,7 +117,7 @@ struct TabSwitcherPanel: View {
                 } else {
                   Image(systemName: "globe").frame(width: 16, height: 16)
                 }
-                Text(tab.title).lineLimit(1)
+                Text(tab.displayName).lineLimit(1)
                 Spacer(minLength: 0)
               }
               .padding(8)
@@ -126,7 +126,7 @@ struct TabSwitcherPanel: View {
                 in: RoundedRectangle(cornerRadius: 6)
               )
               .accessibilityElement(children: .combine)
-              .accessibilityLabel(tab.title)
+              .accessibilityLabel(tab.displayName)
               .accessibilityAddTraits(index == controller.index ? .isSelected : [])
             }
           }

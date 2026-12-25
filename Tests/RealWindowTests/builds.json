@@ -46,6 +46,7 @@
       "the sidebar of a private window / the case runs to its end": "#4315",
       "pinned extension / the icon stands between the site controls and the Extensions button": "#4344",
       "pinned extension / the icon is there after a relaunch, before the list was opened": "#4344",
+      "a pinned tab with a name / the case runs to its end": "#4348",
       "drops on rows / the list stays in place when a drag begins": "#4295",
       "drops on the first places / both titles are back after a drag that Escape ends": "#4295",
       "drops on the first places / a tab can be dropped on the place for the first pinned one": "#4295",
@@ -65,8 +66,6 @@
       "fullscreen on a press in the other pane / fullscreen on a press works in the other pane, in both directions": "#4127",
       "nobody answers macOS / unanswered: the site waits for macOS": "#4391",
       "nobody answers macOS / unanswered: the site does not hear that it may send": "#4391",
-      "the user says no to macOS / refused: the site does not hear that it may send": "#4391",
-      "the user says no to macOS / refused-after-restart: the site does not hear that it may send": "#4391",
       "agent, a page with debugger / the recording goes on as well": "#4284",
       "the last private window closes / a page in a private window saves its word in all five ways": "#4321",
       "the last private window closes / a second page in the private window finds the word": "#4321",
@@ -95,12 +94,18 @@
       "every step in English / the step 'found' shows": "#4339",
       "every step in English / the case runs to its end": "#4339",
       "open and close / the case runs to its end": "#4339",
+      "the user says no to macOS / refused-asked: the sheet is on screen with its text": "#4391",
+      "the user says no to macOS / the case runs to its end": "#4391",
       "two profiles of Chrome / the case runs to its end": "#4368",
       "undo an import from Chrome / the case runs to its end": "#4368",
       "every step with Chrome in Hebrew / the step 'refused' shows": "#4368",
       "every step with Chrome in Hebrew / the case runs to its end": "#4368",
       "every step with Chrome in English / the step 'refused' shows": "#4368",
       "every step with Chrome in English / the case runs to its end": "#4368"
+    },
+    "intermittent_failures": {
+      "typing at once in fullscreen from WebKit / the page in fullscreen gets no letter of it": "#4278",
+      "typing at once in a fullscreen window of its own / the page in fullscreen gets no letter of it": "#4278"
     }
   },
   "candidate": {

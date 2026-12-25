@@ -106,14 +106,16 @@ enum CommandFields {
     )
   }
 
-  static func tab(_ tab: BrowserTab, folderPath: String = "") -> (String, String, String) {
-    (tab.title, tab.url.absoluteString, folderPath)
+  static func tab(_ tab: BrowserTab, folderPath: String = "") -> (
+    String, String, String, String
+  ) {
+    (tab.givenName ?? "", tab.title, tab.url.absoluteString, folderPath)
   }
 
   /// Includes the row's verb so typing "reopen" lists closed tabs.
-  static func closedTab(_ entry: ClosedBrowserTab) -> (String, String, String) {
+  static func closedTab(_ entry: ClosedBrowserTab) -> (String, String, String, String) {
     (
-      BrowserLocalization.string("Reopen closed tab"), entry.tab.title,
+      BrowserLocalization.string("Reopen closed tab"), entry.tab.givenName ?? "", entry.tab.title,
       entry.tab.url.absoluteString,
     )
   }

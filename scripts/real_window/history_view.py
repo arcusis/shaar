@@ -101,6 +101,21 @@ def search(browser: Browser, words: str, expected: Callable[[str], bool]) -> str
     return wait_for(browser, expected)
 
 
+def scroll_to(browser: Browser, title: str, steps: int = 60) -> list[str]:
+    """Scrolls the page down until it lists this title or nothing older comes. The titles that it lists then."""
+    listed = titles(browser)
+    frame = opened(browser)["frame"]
+    x, y = frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] * 3 / 4
+    for _ in range(steps):
+        if title in listed:
+            break
+        browser.desktop.scroll(x, y, -20_000)  # Far more than one answer of the engine fills.
+        if not wait_until(lambda: titles(browser) != listed, 15, 0.3):
+            break
+        listed = titles(browser)
+    return listed
+
+
 def remove(browser: Browser, title: str) -> None:
     """Deletes one page with the button of its row, which the page shows under the pointer."""
     history = opened(browser)

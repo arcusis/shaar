@@ -6,7 +6,7 @@ import SwiftUI
 
 struct SidebarNewTabButton: View {
   let store: BrowserStore
-  let drafts: SidebarFolderDrafts
+  let drafts: SidebarNameDrafts
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
   @Environment(\.sidebarPointer) private var pointer
@@ -56,7 +56,7 @@ struct SidebarNewTabButton: View {
 /// It reads the store when it is opened, so the list does not have to.
 private struct SidebarNewTabMenu: View {
   let store: BrowserStore
-  let drafts: SidebarFolderDrafts
+  let drafts: SidebarNameDrafts
 
   var body: some View {
     Button(ShellL10n.string("New Folder")) {

@@ -423,6 +423,7 @@ struct GateRow<Trailing: View>: View {
         .foregroundStyle(isQuiet ? ink.soft : ink.deep)
       Spacer(minLength: 4)
       Group { trailing }.font(BrandFont.font(size: 13, weight: 400)).foregroundStyle(ink.soft)
+        .minimumScaleFactor(0.85)
     }
     .lineLimit(1).padding(.horizontal, 16).frame(height: height).contentShape(Rectangle())
     .accessibilityElement(children: .combine)

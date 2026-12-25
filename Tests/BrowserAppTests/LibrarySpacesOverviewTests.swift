@@ -202,6 +202,25 @@ final class LibrarySpacesOverviewTests: XCTestCase {
       expected)
   }
 
+  func testSearchFindsATabByItsNameAndByTheTitleOfItsPage() throws {
+    let profile = BrowserProfile(name: "Daily")
+    let tab = BrowserTab(
+      url: URL(string: "https://example.com/inbox")!, title: "Messages (3)", isPinned: true,
+      givenName: "Post office")
+    let space = BrowserSpace(
+      profileID: profile.id, name: "Work", symbol: "tray", tint: .ocean,
+      tabs: [tab], selectedTabID: tab.id)
+    let session = try BrowserSession(
+      profiles: [profile], spaces: [space], selectedSpaceID: space.id)
+
+    for query in ["office", "messages", "inbox"] {
+      XCTAssertEqual(
+        LibrarySpacesOverviewModel.cards(in: session, query: query).first?.items.map(\.id),
+        ["tab-\(tab.id)"])
+    }
+    XCTAssertTrue(LibrarySpacesOverviewModel.cards(in: session, query: "calendar").isEmpty)
+  }
+
   func testCapturedCallbacksRejectRemovedOrReassignedSpaceAndTab() throws {
     let (session, ids) = makeSession()
     let liveSpace = session.spaces.first { $0.id == ids.longSpace }!

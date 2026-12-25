@@ -9,7 +9,7 @@ import Testing
 
 @testable import ArcusisBrowser
 
-private final class OffscreenKeyEligibleWindow: NSWindow {
+private final class OffscreenKeyEligibleWindow: FieldKeyboardWindow {
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { true }
 }
@@ -144,16 +144,14 @@ private final class OffscreenKeyEligibleWindow: NSWindow {
     store.openSplitPane(beside: first, edge: .right)
     // Other tests share the main actor, so the focus can take many turns on a busy Mac.
     for _ in 0..<400 {
-      if window.firstResponder is NSTextView { break }
+      if window.fieldThatGotTheKeyboard != nil { break }
       host.layoutSubtreeIfNeeded()
       try await Task.sleep(for: .milliseconds(50))
     }
 
     #expect(store.commandIsOpen)
-    let editor = try #require(window.firstResponder as? NSTextView)
-    let field = try #require(editor.delegate as? NSTextField)
+    let field = try #require(window.fieldThatGotTheKeyboard)
     #expect(field.placeholderString == CommandPanel.searchPrompt)
-    #expect(field.currentEditor() === editor)
     #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
   }
 }

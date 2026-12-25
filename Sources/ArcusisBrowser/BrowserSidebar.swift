@@ -45,8 +45,8 @@ struct BrowserSidebar: View {
   @State private var pagerState: SpacePagerState
   @State private var targetedSpace: UUID?
   @State private var recentDownloads: RecentDownloadsPresentation
-  @State private var folderDraft: SidebarFolderDraft?
-  @State private var folderDrafts: SidebarFolderDrafts
+  @State private var nameDraft: SidebarNameDraft?
+  @State private var nameDrafts: SidebarNameDrafts
   @State private var scrollPlaces = SidebarScrollPlaces()
   @State private var pointer = SidebarPointer()
   let previewRecentDownloads: [BrowserDownload]?
@@ -72,15 +72,15 @@ struct BrowserSidebar: View {
 
   init(
     store: BrowserStore, previewRecentDownloads: [BrowserDownload]? = nil,
-    previewFolderDraft: SidebarFolderDraft? = nil, pagerState: SpacePagerState? = nil
+    previewNameDraft: SidebarNameDraft? = nil, pagerState: SpacePagerState? = nil
   ) {
     self.store = store
     self.previewRecentDownloads = previewRecentDownloads
     _pagerState = State(initialValue: pagerState ?? SpacePagerState())
     _recentDownloads = State(
       initialValue: RecentDownloadsPresentation(profileID: store.session.selectedSpace.profileID))
-    _folderDraft = State(initialValue: previewFolderDraft)
-    _folderDrafts = State(initialValue: SidebarFolderDrafts(previewFolderDraft))
+    _nameDraft = State(initialValue: previewNameDraft)
+    _nameDrafts = State(initialValue: SidebarNameDrafts(previewNameDraft))
   }
 
   var body: some View {
@@ -111,8 +111,8 @@ struct BrowserSidebar: View {
           selectedPageID: space.id == store.session.selectedSpaceID && !store.showsHistoryPage
             ? store.session.selectedPage?.tab.id : nil,
           arrival: store.tabArrival?.spaceID == space.id ? store.tabArrival : nil,
-          draft: folderDraft?.spaceID == space.id ? folderDraft : nil,
-          drafts: folderDrafts,
+          draft: nameDraft?.spaceID == space.id ? nameDraft : nil,
+          drafts: nameDrafts,
           tracker: scrollPlaces.tracker(for: space.id)
         )
         .equatable()
@@ -132,7 +132,7 @@ struct BrowserSidebar: View {
         spaceSelectors
         Menu {
           Button(ShellL10n.string("New Folder")) {
-            folderDrafts.begin(
+            nameDrafts.begin(
               parentID: nil, section: store.newFolderSection, in: store.session)
           }
           Button(ShellL10n.string("New Space")) { store.spaceEditor = .create }
@@ -180,10 +180,10 @@ struct BrowserSidebar: View {
     )
     .zIndex(1)
     .onAppear {
-      folderDrafts.shown = $folderDraft
+      nameDrafts.shown = $nameDraft
     }
     .onChange(of: store.session.selectedSpaceID) { _, _ in
-      folderDrafts.end()
+      nameDrafts.end()
     }
   }
 

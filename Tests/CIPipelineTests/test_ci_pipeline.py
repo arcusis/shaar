@@ -2132,6 +2132,28 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertTrue(process_exits(child, seconds=20), "the child still runs")
         self.assertIn("No output for 1 seconds; stopping hung.", log)
 
+    def test_a_child_with_a_group_of_its_own_is_found_and_stopped(self):
+        """As `swift test` starts its test processes."""
+        from ci_support import Commands, STALLED_STATUS, started_processes
+        script = (
+            "import subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], process_group=0)\n"
+            "print(child.pid, flush=True)\n"
+            "time.sleep(60)\n"
+        )
+        found = []
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("ci_support.ROOT", Path(directory)),
+        ):
+            checks = Commands("stall")
+            status = checks.run("hung", [sys.executable, "-c", script], stall_seconds=1,
+                                on_stall=lambda process: found.extend(started_processes(process.pid)))
+            child = int((checks.directory / "hung.log").read_text().split()[0])
+        self.assertEqual(status, STALLED_STATUS)
+        self.assertEqual(found, [child])
+        self.assertTrue(process_exits(child, seconds=20), "the child still runs")
+
     def test_failed_stall_diagnostics_keep_the_log_and_the_stall_status(self):
         from ci_support import Commands, STALLED_STATUS
 
@@ -2212,14 +2234,13 @@ class ProbeSoakTests(unittest.TestCase):
             on_stall.assert_not_called()
             self.assertEqual((checks.directory / "steady.log").read_text().split(), ["0", "1", "2", "3"])
 
-    def test_stalled_swift_tests_sample_only_test_processes_in_their_group(self):
+    def test_stalled_swift_tests_sample_only_the_test_processes_they_started(self):
         commands = {"11": "/usr/bin/swift\n", "12": "/Xcode/usr/libexec/swift/pm/swiftpm-testing-helper\n",
                     "13": "/tmp/.build/debug/ArcusisBrowserPackageTests\n"}
 
         def run(arguments, **_):
-            if arguments[0] == "pgrep":
-                self.assertEqual(arguments, ["pgrep", "-g", "11"])
-                return SimpleNamespace(stdout="11\n12\n13\n")
+            if arguments[:2] == ["ps", "-axo"]:
+                return SimpleNamespace(stdout="    1     0\n   11     5\n   12    11\n   13    12\n   14     1\n")
             if arguments[0] == "ps":
                 return SimpleNamespace(stdout=commands[arguments[-1]])
             return SimpleNamespace(stdout="")
@@ -2294,6 +2315,8 @@ class ProbeSoakTests(unittest.TestCase):
         tests = checks.run.call_args_list[0]
         self.assertEqual(tests.kwargs["stall_seconds"], STAGES.SWIFT_TEST_STALL_SECONDS)
         self.assertTrue(callable(tests.kwargs["on_stall"]))
+        # Lines that wait in a full block look like a stall.
+        self.assertEqual(tests.kwargs["env"], {**os.environ, "NSUnbufferedIO": "YES"})
 
     def test_command_failure_survives_later_success_in_junit(self):
         from ci_support import Commands

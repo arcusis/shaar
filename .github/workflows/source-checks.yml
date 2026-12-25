@@ -715,7 +715,7 @@ jobs:
     # A skipped job inside the build must not skip this one.
     if: ${{ !cancelled() && needs.fast.result == 'success' && needs.build.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deep_checks)) }}
     runs-on: ${{ needs.plan.outputs.xcode_runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

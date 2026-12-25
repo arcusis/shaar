@@ -96,8 +96,6 @@ NSDictionary *ARCProbeShaarPayloadObjectForTesting(NSData *payload) {
 @end
 
 namespace {
-// The testing-only operation is supplied by patch 0027 in the built engine.
-constexpr NSInteger kProbeNodeLiveOperation = 1094;
 thread_local std::string gProbeShareReplyID;
 thread_local int gProbeShareReplyOutcome = -1;
 
@@ -1535,34 +1533,6 @@ static void ProbePollPointer(ARCShaarRuntime *runtime, NSString *tabID, NSDictio
 }
 
 @implementation ARCChromiumRuntime (Verification)
-- (void)probeDevToolsRouteInTabID:(NSString *)tabID operation:(NSInteger)operation
-                         payload:(NSDictionary *)payload
-                      completion:(void (^)(BOOL))completion {
-  if (!completion) return;
-  if (![self isKindOfClass:ARCShaarRuntime.class] || !ProbeCaptureAllowed() ||
-      (operation != SHAAR_OP_PROBE_DEVTOOLS_OPEN_URL &&
-       operation != SHAAR_OP_PROBE_NODE_FRONTEND &&
-       operation != kProbeNodeLiveOperation &&
-       operation != SHAAR_OP_PROBE_DEVTOOLS_FRONTEND_ATTACHED)) {
-    completion(NO);
-    return;
-  }
-  ARCShaarRuntime *runtime = (ARCShaarRuntime *)self;
-  NSString *profileID = [runtime shaarDevToolsProfileIDForTabID:tabID];
-  NSString *windowID = [runtime windowIDForTabID:tabID];
-  if (![runtime shaarDevToolsOwnsTabID:tabID profileID:profileID
-                            windowID:windowID]) {
-    completion(NO);
-    return;
-  }
-  if (![runtime shaarDevToolsSubmit:(shaar_operation)operation tabID:tabID
-                         profileID:profileID windowID:windowID payload:payload
-                        completion:^(NSDictionary *reply, NSError *error) {
-                          NSString *key = operation == SHAAR_OP_PROBE_DEVTOOLS_FRONTEND_ATTACHED
-                            ? @"attached" : @"submitted";
-                          completion(!error && [reply[key] boolValue]);
-                        }]) completion(NO);
-}
 /// Submits a DevTools frontend probe for a selected tab this process owns.
 - (void)submitProbeDevToolsFrontendOperation:(shaar_operation)operation tabID:(NSString *)tabID
                                      payload:(NSDictionary *)payload

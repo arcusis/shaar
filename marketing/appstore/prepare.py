@@ -2,6 +2,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+# Prepare the fonts and the sky artwork that the App Store pictures use.
+
 import os
 import subprocess
 from pathlib import Path

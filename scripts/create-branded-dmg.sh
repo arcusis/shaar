@@ -3,6 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+# Package Shaar.app into the branded disk image that users download.
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then

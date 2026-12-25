@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Run from marketing/app-preview in a venv. Only archived probe code changes."""
+"""Record the App Preview frames from a disposable copy of the verification app."""
 
 import base64
 import functools

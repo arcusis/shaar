@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// The staged session and actions of the App Preview; capture.py puts them into the probe.
+
   static func seed() throws -> BrowserSession {
     let base = ProcessInfo.processInfo.environment["PREVIEW_ORIGIN"]!
     let translations = try JSONDecoder().decode(

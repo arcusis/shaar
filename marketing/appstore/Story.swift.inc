@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// The staged session that the App Store screenshots show; capture.py puts it into the probe.
+
   static func seed() throws -> BrowserSession {
     let base = "https://orbit.shaar.arcusis.com/"
     func tab(_ slug: String, _ title: String, _ pinned: Bool = true) -> BrowserTab {

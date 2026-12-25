@@ -2,6 +2,7 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# Mux the App Preview picture with each sound mix for review.
 set -euo pipefail
 cd "$(dirname "$0")/${1:-output}"
 : "${SOUND_DIR:?Set SOUND_DIR to the shared sound directory}"

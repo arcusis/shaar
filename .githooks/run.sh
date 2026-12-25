@@ -3,6 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+# Run the Shaar checks for a Git hook, or the earlier hook when this checkout has no checks.
 set -eu
 root=$(git rev-parse --show-toplevel)
 stage=$(basename "$0")

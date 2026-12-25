@@ -41,8 +41,6 @@ def load(name: str):
 
 
 QUIT = load("test-beforeunload-quit")
-MEDIA = load("test-shaar-media")
-DEVTOOLS_ROUTE = load("test-shaar-devtools-route")
 EDGE = load("test-browsing-edge-probe")
 PERMISSION = load("test-shaar-permission-prompt")
 LATE_CRASH = "Chromium Helper-2000-01-01-000000.ips"
@@ -175,7 +173,7 @@ class QuitHelperEvidenceTests(unittest.TestCase):
 
     def test_a_receipt_never_says_passed_when_the_clean_up_failed(self):
         stuck = Mock(side_effect=probe_runner.HelpersStillRunning("stuck"))
-        for script in (MEDIA, DEVTOOLS_ROUTE, EDGE):
+        for script in (EDGE,):
             with self.subTest(script=script.__name__):
                 good, bad = self.root / f"{script.__name__}.json", self.root / f"{script.__name__}-bad.json"
                 self.assertEqual(self.run_script(script, "--receipt", str(good))[0], 0)

@@ -3,10 +3,10 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+# Generate the bundled app icon from its master, Branding/shaar-app-icon.svg.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Branding/shaar-app-icon.svg is the master; the bundled ICNS is generated from it.
 source="Branding/shaar-app-icon.svg"
 output="Resources/Branding/Shaar.icns"
 if [[ ! -f "$source" ]]; then

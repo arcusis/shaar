@@ -3,7 +3,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-set -euo pipefail
 # Builds the Developer ID signed Shaar release: DMG, Sparkle update ZIP and appcast.
 #
 # Without flags this is a signing-only dry run: nothing is sent to Apple or GitHub.
@@ -18,6 +17,7 @@ set -euo pipefail
 #   bash scripts/release.sh --notes notes.html --allow-unsigned-update
 #                                   # dry run without the Sparkle EdDSA key
 # Versions, feed and release repository: scripts/release-config.sh. Process: Notebook/Releasing.md.
+set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage_text='Usage: release.sh --notes <notes.html> [--notarize] [--upload --isolation-receipt <receipt.json> --real-window-run <id>] [--allow-unsigned-update] [--allow-no-passkeys] [--with-widevine-cdm]

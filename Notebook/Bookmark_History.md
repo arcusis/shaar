@@ -1,8 +1,16 @@
 # Profile-owned bookmarks and history
 
-Bookmarks and History use native panels backed by Chromium's profile databases. Command-D adds or edits the current page; Command-Y opens History. Bookmarks support folders, editing, moves, and deletion. Deleting a bookmark folder also deletes its saved descendants; open tabs stay open. Spaces sharing a profile share its bookmarks/history, while separate profiles keep separate libraries. Command-T searches the selected profile's cached bookmarks and loaded history. History initially loads 500 recent unique addresses; Load more expands that scope up to the newest 5,000, the most that the engine lists in one answer. The search in the History panel covers the whole history of the profile: loaded rows match any part of a title or address at once, and after a short pause `HistorySearch` asks the engine for the rest, where a word matches from its start. The engine deletes visits after 90 days. Removing a history entry deletes all visits to that address in the owning profile. Existing unsupported bookmark addresses remain available for editing/deletion, but only HTTP(S) addresses can be opened here. Library data is not duplicated in the session JSON. Clear History in Settings also deletes the closed tabs of the profile, as [[Closed_Tab_Recovery]] describes. It deletes the whole history of the profile with one request to the engine, also what the Library does not list, such as pages that answered with a 404. The list of downloads stays. An engine before 71 (ABI minor 30) has no such request and refuses to delete an address that is not HTTP(S). The app then deletes the listed web addresses page by page. A local file stays in the history, in the Library too, and Settings says that clearing failed. Private windows exist separately; these native library panels describe normal Profile browsing only.
+Bookmarks and history come from Chromium's databases of each profile. Spaces that share a profile share them; other profiles have their own. They are not copied into the session file.
 
-Library checks create, edit, move, and delete real Chromium bookmarks, visit and close authored pages, and verify bookmark/history persistence without revisiting those closed pages after restart. The MV3 fixture reads native entries, writes bookmarks, and triggers native library refresh through engine events. Checks cover profile isolation, explicit profile sharing, unknown-profile rejection, foreign bookmark IDs, permanent-root/cycle protection, bounded history queries, URL-specific deletion, and preservation of live tabs/accounts. Unit checks cover malformed responses, stale reads and actions, coalesced events, history loading, and late acknowledgements. Native bookmark light/dark, history, editor, and compact launcher layouts are captured offscreen. Actual native shortcut/menu/dialog input, large-library performance, and private-session behavior remain separate acceptance checks.
+## Bookmarks
+
+Command-D adds or edits the current page. Bookmarks have folders, and can be edited, moved and deleted; deleting a folder deletes what is in it, and open tabs stay open. Command-T searches the bookmarks and the loaded history of the profile. Only HTTP(S) addresses can be opened from the Library; others can still be edited and deleted.
+
+## History
+
+Command-Y opens the history page, see [[History_Timeline]]. The history also appears in the Library, which loads 500 recent addresses and more on request, up to 5,000. Its search covers the whole history (`HistorySearch`). The kept time is a setting: 3 months, 1 year or forever.
+
+Clear History in Settings deletes the whole history of the profile with one request, also what the Library does not list, and the closed tabs of the profile ([[Closed_Tab_Recovery]]). The list of downloads stays. Private windows save no history.
 
 ## Export and import of the bookmarks file
 
@@ -16,4 +24,4 @@ The engine does not list the bookmarks of a profile above 10,000 entries or 1 Mi
 
 Unit tests cover the round trip with nested, empty and equally named folders, Hebrew, emoji, quotes, HTML signs, long names, dates and 20,000 bookmarks, and each message of the command. They apply the additions to a model of the engine and answer the save panel themselves. The window scenario `save_and_open` does the round trip with the shipping app: it imports a file with dates, an empty folder and two folders of one name, exports it through the real save panel, imports the result into a second profile and exports it there. See [[Real_Window_Tests]].
 
-Related: [[Profile_Space_Isolation]].
+Related: [[Profile_Space_Isolation]], [[Browser_Import_Fidelity]].

@@ -6,8 +6,8 @@ The adapter loads the framework, owns engine/profile/tab/window handles, returns
 
 Objective-C++ is an implementation choice, not a requirement for every browser feature. Keep feature state/UI in Swift and the engine adapter narrow.
 
-The JavaScript files under `Tests/Fixtures/ProfileExtension` are authored MV3 test-extension fixtures. The bridge retains media-session and picture-in-picture declarations, but native Shaar coverage remains incomplete; see [[Media_Playback]]. Swift probe code evaluates page/extension expressions for diagnostics. The application shell remains native SwiftUI/AppKit, and web pages execute their own JavaScript through Chromium.
+The JavaScript files under `Tests/Fixtures/ProfileExtension` are authored MV3 test-extension fixtures. Media state and controls are described in [[Media_Playback]]. Swift probe code evaluates page/extension expressions for diagnostics. The application shell remains native SwiftUI/AppKit, and web pages execute their own JavaScript through Chromium.
 
 Probe code lives in the separate `ShaarVerification` executable, and test-only engine entry points in the `ChromiumBridge.Verification` submodule that the app never imports; see [[Verification_Harness]].
 
-Related: [[Browser_Architecture]], [[Native_Window_Ownership]], [[Engine_Source_Build]], [[Source_And_Native_Verification]].
+Related: [[Engine_Layer]], [[Browser_Architecture]], [[Native_Window_Ownership]], [[Engine_Source_Build]], [[Source_And_Native_Verification]].

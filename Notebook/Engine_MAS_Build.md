@@ -31,29 +31,19 @@ Series `0168` to `0181` and `0185` in `ThirdParty/ChromiumEngine/patches/`, each
   - offers no iCloud Keychain passkeys: `IsAvailable()` returns false and the `_requestContextWithRequests:error:` overrides that set the client data hash are compiled out
   - shows the `(fn) ` text instead of looking up `HIS_XPC_GetGlobeKeyAvailability`
 
-## Build result
-
-`chrome_framework` with `shaar_mas_build = true` (`is_official_build`, `symbol_level = 0`, no thin LTO, arm64) compiled and linked in a separate output directory. The initial framework scan found one import, `proc_get_wakemon_params` in `chrome_crashpad_handler`, which the release script removes. There were no private framework load commands or path literals. The Developer ID build was not rebuilt for comparison.
-
 ## App Store archive
 
 `ThirdParty/ChromiumEngine/appstore-pin.json` pins the App Store archive separately. Stage that archive locally and set `SHAAR_APPSTORE_ENGINE_ARCHIVE_PATH` to its absolute path. `fetch-engine.sh` checks its SHA-256, the full pinned series followed by `mas-build.json`, and the extracted framework payload before bundling, but never downloads it. From `mas.5` the archive is a GitHub prerelease under the pinned tag. The Developer ID and test engine pins still use their original manifests.
 
 Packaging trims locales, rebrands the framework, signs it ad hoc and stores `applied-patches.json` at the archive root. The packaging receipt records the GN args, linked framework, packaged framework and archive digests. The patch replay checks each MAS-touched path against the Developer ID engine's tree plus the MAS series. The build host's old Git object alternate is unavailable, so a fresh independent replay of the full Chromium checkout was outside that check.
 
-`mas.5` is engine 65 plus the MAS series. The build host cloned the warm engine 65 tree with `cp -cpR` into a directory at the same depth (the out directory refers to Xcode by a relative path), applied the series there and rebuilt `chrome_framework` incrementally with `shaar_mas_build = true` (about 13,000 steps). The Developer ID tree and its output directory stayed unchanged. The replay matched all 82 MAS-touched paths, and the receipt lists 112 patches.
+A new App Store engine is the pinned Developer ID engine's tree with the MAS series applied, built incrementally in a copy of the warm tree so that the Developer ID output stays unchanged. The receipt lists both series. It is behind the Developer ID engine until it is built again; `appstore-pin.json` names the one in use.
 
-Run sandbox probes using a verification bundle with `LSBackgroundOnly` and `LSUIElement` set. Apply the App Sandbox entitlements and sign the test executable with `com.apple.security.get-task-allow` for LLDB. Launch it with `lldb --batch -o run -k bt -k quit -- <binary> <args>` so traps stop at the debugger and produce a backtrace. The shipping app keeps its distribution entitlements and activation behavior.
+Run sandbox probes with a verification bundle that has `LSBackgroundOnly` and `LSUIElement` set. Apply the App Sandbox entitlements and sign the test executable with `com.apple.security.get-task-allow` for LLDB, and start it with `lldb --batch -o run -k bt -k quit -- <binary> <args>` so that a trap gives a backtrace.
 
-For a fixture run without LLDB, build `SHAAR_DISTRIBUTION=appstore bundle-app.sh --with-engine --verification --mock-keychain`, delete the binaries the release script removes, and sign ad hoc without the hardened runtime: library validation rejects an ad-hoc framework in a hardened ad-hoc app. Add a `com.apple.security.temporary-exception.files.absolute-path.read-write` entry for the resolved `$TMPDIR` to the app entitlements, and set `RUNNER_TEMP` to that path, because the sandboxed harness's own temporary directory is inside its container.
+For a run without LLDB, build `SHAAR_DISTRIBUTION=appstore bundle-app.sh --with-engine --verification --mock-keychain`, delete the binaries that the release script removes, and sign ad hoc without the hardened runtime, because library validation rejects an ad-hoc framework in a hardened app. Add a `com.apple.security.temporary-exception.files.absolute-path.read-write` entry for the resolved `$TMPDIR` and set `RUNNER_TEMP` to it, because the sandboxed harness has its temporary directory inside its container.
 
-`mas.5` passed `engine_fixture.py --basic-browsing` this way on the build host: 13 checks, hidden windows, live non-black renderer captures and a clean quit, with no crash report.
-
-`mas.6` is engine 67 plus the same MAS series, so the App Store engine also gets the payment sheet (#3938) and DevTools dialog answer (#3941) fixes. The build host updated the `mas.5` tree in place instead of cloning again: a sync script copied each file whose bytes differ from the warm engine 67 tree (the Shaar series paths, the layer and the DevTools overlay), and for the MAS-touched paths the engine 67 file with the MAS series applied. 40 files changed, and `chrome_framework` rebuilt in about 400 steps. The replay matched all 82 MAS-touched paths. `mas.6` passed the sandboxed `--basic-browsing` fixture the same way (13 checks, no crash report).
-
-The arm64 App Store archive passed the offscreen basic browsing and silent media fixtures in an ad-hoc signed sandbox. The fixtures observed live, non-black renderer captures, playback controls, blocked Picture in Picture and clean quits. Renderer, GPU, network, storage, notifications and audio utility processes ran, and Chromium wrote profile preferences inside the verification app's container.
-
-The App Sandbox puts the App Store installation's application support and caches under its container. Its profile store starts separately from an existing Developer ID installation. Automatic migration of Chromium profile data is pending under #3824.
+The App Sandbox puts the application support and caches of the App Store app in its container, so its profiles are separate from those of a Developer ID installation. Moving them over is tracked in #3824.
 
 ## App Sandbox entitlements
 
@@ -63,14 +53,13 @@ The App Sandbox puts the App Store installation's application support and caches
 
 `Resources/Signing/AppStore.entitlements` carries `com.apple.security.files.user-selected.read-write` and `com.apple.security.files.bookmarks.app-scope`. Open File, Open With and a dropped file grant the app access to that file for the current run only. The bookmark entitlement lets `FileTabAccess` store a security-scoped bookmark in the tab record (see [[File_Tabs]]) and resolve it after relaunch, so a restored file tab can read its document inside the App Sandbox. Without it `bookmarkData(options: .withSecurityScope)` fails and the tab would restore into an access error.
 
-Not verified: the engine's renderer reading a file whose scope the browser process holds. The Developer ID build is not sandboxed and needs neither entitlement. A sandboxed probe with a real App Store archive is still open.
+The Developer ID build is not sandboxed and needs neither entitlement.
 
 ## Not covered by the patches
 
 - The release script removes `chrome_crashpad_handler`, `crashpad_handler`, `app_mode_loader` and `web_app_shortcut_copier` before signing. `chrome_crashpad_handler` imports `proc_get_wakemon_params`.
-- Private Objective-C selectors and `dlsym` lookups that the patches leave in place. The scan of Shaar 1.0 (9) with engine mas.4 found 51 selectors and 3 `dlsym` names; `0185` removed 13 selectors and the `HIS_XPC_GetGlobeKeyAvailability` lookup (see the `0185` entry above). The scan of a distribution-signed Shaar 1.0 (10) with engine mas.5 finds 38 selectors and 2 `dlsym` names, all in `Chromium Framework` (mas.6 finds the same set), and every finding matches an entry in `ThirdParty/ChromiumEngine/mas-private-api-allowlist.txt`. Shaar's own Swift code sends none. No remaining call sends a private method without checking it first. 17 check `respondsToSelector:` first. These include the menu bar lock, `_zoomFill:`, the notification KVC keys and the Bluetooth transmit power. Two override a private `NSWindow` method and call `super`. The rest override private methods that AppKit calls, only compare a selector, or are Chromium's own names. The two `dlsym` names are TensorFlow Lite and libstdc++ probes.
-- Method definitions in the same bundle: 14 overrides with a leading underscore on `NSWindow`, `NSView`, `NSApplication`, `NSCursor` and `NSKeyedUnarchiver` subclasses (the overrides above), and 21 methods that Chromium and WebRTC categories add to SDK classes (`cr_` menu helpers, `NSString` string bridges, the `NSWindow` occlusion flag, `shouldBecomeCrZombie`).
-- String lookups the scan cannot see: `NSClassFromString(@"NSPopupMenuWindow")`, `NSNextStepFrame`, `CFPrefsManagedSource` and `_CFXPreferences`, plus the notification KVC keys above.
+- Private Objective-C selectors and `dlsym` lookups that the patches leave in place are listed, each with its reason, in `ThirdParty/ChromiumEngine/mas-private-api-allowlist.txt`. Shaar's own Swift code sends none. Calls check `respondsToSelector:` first, or override a method that AppKit calls.
+- String lookups that the scan cannot see: `NSClassFromString(@"NSPopupMenuWindow")`, `NSNextStepFrame`, `CFPrefsManagedSource` and `_CFXPreferences`, plus some notification KVC keys.
 - Sparkle belongs to #3823, not the engine.
 
 ## Scanning a bundle
@@ -84,7 +73,7 @@ Not verified: the engine's renderer reading a file whose scope the browser proce
 - a method with a leading underscore that no SDK header declares, defined by a bundle class under an SDK class (`private-override`)
 - a method that no SDK header declares, added by a bundle category to a class outside the bundle (`sdk-category-method`); it replaces any private method of the same name
 
-Selector references come from `llvm-objdump --macho --arch=all --objc-meta-data` (`otool -ov` reads a path ending in `Name (Alerts)` as an archive member). Class and category methods and superclasses come from `dyld_info -objc`, which also reads relative method lists. The scan stops with exit code 2 when the parsed references do not fill every `__objc_selrefs` slot that `dyld_info -segments` reports, when an allowlist entry has no kind, or when the selected Xcode's `dyld_info` lacks one of the modes it uses. The tests parse trimmed real output from the build 9 bundle in `Tests/PrivateAPIScanTests/fixtures`.
+Selector references come from `llvm-objdump --macho --arch=all --objc-meta-data` (`otool -ov` reads a path ending in `Name (Alerts)` as an archive member). Class and category methods and superclasses come from `dyld_info -objc`, which also reads relative method lists. The scan stops with exit code 2 when the parsed references do not fill every `__objc_selrefs` slot that `dyld_info -segments` reports, when an allowlist entry has no kind, or when the selected Xcode's `dyld_info` lacks one of the modes it uses. The tests parse trimmed real output of a built bundle in `Tests/PrivateAPIScanTests/fixtures`.
 
 It skips imports of libraries inside the bundle, `dlsym` names that a bundle binary exports, Swift mangled names and compiler ABI symbols. It builds the declared selectors from the method and property declarations in the public SDK headers, skipping `PrivateHeaders` directories and `module.private.modulemap` files. `--json` writes the findings.
 
@@ -92,4 +81,4 @@ It skips imports of libraries inside the bundle, `dlsym` names that a bundle bin
 
 A clean scan does not prove a bundle is free of private API. The scan cannot see a selector built from a string, a KVC key, a class looked up by name, or an override of a private method without an underscore, such as `setRevealAmount:`. A bundle method still counts as a definition for `undeclared-selector`, so such an override also hides its selector reference. Telling it apart needs the system's private method lists, which `dyld_info` cannot read from the shared cache. The tests are in `Tests/PrivateAPIScanTests`.
 
-Related: [[Engine_Source_Build]], [[Engine_Shaar_Layer_Design]].
+Related: [[Engine_Source_Build]], [[Engine_Layer]].

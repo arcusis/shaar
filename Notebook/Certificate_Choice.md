@@ -1,6 +1,6 @@
 # The choice of a certificate when a site asks who you are
 
-Some company, bank and government sites ask for a certificate of the person. Chromium lists the certificates of the keychain in a dialog. Through engine 71 that dialog opens in Chromium's own window, which Shaar keeps hidden, so nobody sees it and the page waits. Without a certificate for the site there is no question and the page loads.
+Some company, bank and government sites ask for a certificate of the person. Chromium lists the certificates of the keychain in a dialog. Chromium would show that dialog in its own window, which Shaar keeps hidden. Without a certificate for the site there is no question and the page loads.
 
 ## Engine change (patch 0213, layer `payments/`)
 
@@ -14,4 +14,4 @@ Some company, bank and government sites ask for a certificate of the person. Chr
 - A private window asks in the same way. Its answer is kept in the network session of that window only and goes with it.
 - A tab without the local network does not ask, and the request ends. See [[Tabs_Without_Local_Network]].
 
-Read in the source and compiled, not seen in a running engine. `certificate_choice` in [[Real_Window_Tests]] shows the fault and has to pass with this patch. Source checks: `Tests/ShaarEngineSourceBuildTests/test_certificate_choice_patch.py`.
+The window scenario `certificate_choice` checks it, see [[Real_Window_Tests]]. Source checks: `Tests/ShaarEngineSourceBuildTests/test_certificate_choice_patch.py`.

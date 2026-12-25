@@ -13,4 +13,4 @@ What the engine source says (the patches on `shaar_devtools_panel.cc`; read, not
 - Only the main page and frames in its process are covered.
 - The recording switches on the debugger of the engine and tells it to skip every pause, so a page that runs `debugger` does not stop (patch `0222`).
 
-Related: [[Engine_Module_devtools]], [[Shaar_DevTools_Frontend_Panel]], [[Agent_Page_Record]].
+Related: [[Engine_Layer]], [[Shaar_DevTools_Frontend_Panel]], [[Agent_Page_Record]].

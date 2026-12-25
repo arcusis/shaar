@@ -37,4 +37,4 @@ Swift Testing starts every test at once by default. Most tests need the main act
 - Everywhere else use `eventually { condition }` from `Tests/TestSupport/Eventually.swift`. It looks every 10 milliseconds and gives up after 30 seconds, but not before 100 looks, so a slow machine only makes the test longer. All app tests wait for the same main actor, so on a busy Mac one look can take seconds. Do not give the run loop a fixed short time, and do not count turns of the main actor: the end of a cancelled call comes from another thread and can arrive later.
 - Keep a fixed wait only before a check that something has *not* happened, or where the time itself is part of the test, like the hold of a dragged tab.
 
-Related: [[CI_Pipeline]], [[CI_Run_Time]], [[Test_Coverage]], [[Coverage_Determinism]].
+Related: [[CI_Pipeline]], [[Test_Coverage]], [[Coverage_Determinism]].

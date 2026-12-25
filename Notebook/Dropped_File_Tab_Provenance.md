@@ -1,14 +1,14 @@
 # Dropped-file tab handling
 
-Design and implementation note for issue [#3993](https://github.com/arcusis/shaar/issues/3993) targeting Engine 70 (ABI minor 29, patch `0192-shaar-unhandled-external-file-drop.patch`, following Engine 69 at ABI minor 28).
+What happens with a local file that is dropped on a window, and with links between local files. ABI minor 29, patch `0192-shaar-unhandled-external-file-drop.patch`.
 
 Related: [[File_Tabs]], [[Page_Tab_Adoption]], [[Engine_ABI_Conventions]], [[Native_Window_Ownership]].
 
 ## Overview
 
-Dropping a local file onto the Swift window chrome goes through `BrowserExternalDrop` and opens via `shaar_tab_open_file` (added in Engine 69 via [#4009](https://github.com/arcusis/shaar/pull/4009)). Unhandled external OS file drops onto web content and new-tab links between local files in regular windows are routed through the validated `unhandled_file_drop` tab event (ABI minor 29), while `BrowserStore.nativeTabOpened` stays closed to `file:` URLs.
+Dropping a local file onto the Swift window chrome goes through `BrowserExternalDrop` and opens via `shaar_tab_open_file` (ABI minor 26). Unhandled external OS file drops onto web content and new-tab links between local files in regular windows are routed through the validated `unhandled_file_drop` tab event (ABI minor 29), while `BrowserStore.nativeTabOpened` stays closed to `file:` URLs.
 
-## Intended behaviour (ABI minor 29)
+## Behavior
 
 1. **Always open new tabs for unhandled drops.** Never replace the current page or discard typed text. OS file drops open new foreground tabs (`foreground: true`).
 2. **Multiple files.** Open each readable regular file in its own new tab, capped at `IncomingFileOpenPolicy.maximumFiles` (`64`).
@@ -29,4 +29,4 @@ Dropping a local file onto the Swift window chrome goes through `BrowserExternal
 
 ## Verification coverage
 
-Covered by C++ engine layer unit tests (`shaar_navigation_unittest.cc`, `shaar_windows_tabs_handlers_unittest.cc`), Python source-build/patch tests (`Tests/ShaarEngineSourceBuildTests/test_unhandled_file_drop_patch.py`), and Swift unit tests (`Tests/BrowserAppTests/UnhandledFileDropTests.swift`). Post-build Engine 70 verification covers live Finder drops and local-file links across regular and private windows.
+Covered by C++ engine layer unit tests (`shaar_navigation_unittest.cc`, `shaar_windows_tabs_handlers_unittest.cc`), Python source-build/patch tests (`Tests/ShaarEngineSourceBuildTests/test_unhandled_file_drop_patch.py`), and Swift unit tests (`Tests/BrowserAppTests/UnhandledFileDropTests.swift`).

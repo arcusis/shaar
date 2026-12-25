@@ -14,7 +14,7 @@ The package targets macOS 26 and Swift 6.2. `scripts/release-config.sh` names th
 - `Sources/ShaarEngineABI`: the extensions adapter and the shared extension home. `Sources/ShaarEngineC`: the C ABI header.
 - `Sources/ShaarCLI` and `Sources/ShaarAgentProtocol`: the command line tool for AI agents and what it says to the app.
 - `Sources/ShaarVerification` and `Sources/ChromiumBridgeVerification`: hidden probes and their bridge. They are not part of the shipped app; see [[Verification_Harness]].
-- `ThirdParty/ChromiumEngine`: the Shaar layer and the ordered patch set for Chromium. Patch files in no manifest are under `patches/legacy/`.
+- `ThirdParty/ChromiumEngine`: the Shaar layer and the ordered patch set for Chromium. Every patch file is named in a manifest; Git history keeps the retired ones.
 - `Tests` holds Swift and Python tests, `scripts` the repository checks and CI, `website` the public site.
 
 ## How a request travels

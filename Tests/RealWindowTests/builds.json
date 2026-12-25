@@ -103,7 +103,10 @@
       "every step with Chrome in Hebrew / the step 'refused' shows": "#4368",
       "every step with Chrome in Hebrew / the case runs to its end": "#4368",
       "every step with Chrome in English / the step 'refused' shows": "#4368",
-      "every step with Chrome in English / the case runs to its end": "#4368"
+      "every step with Chrome in English / the case runs to its end": "#4368",
+      "a profile of Firefox / the case runs to its end": "#4368",
+      "two profiles of Edge / the case runs to its end": "#4368",
+      "a long history from Edge / the case runs to its end": "#4368"
     },
     "intermittent_failures": {
       "typing at once in fullscreen from WebKit / the page in fullscreen gets no letter of it": "#4278",

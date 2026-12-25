@@ -61,8 +61,6 @@ private final class PrivateCookieAsyncRuntime: ARCChromiumRuntime {
   }
 }
 
-private struct PrivateCookieFailure: Error {}
-
 @MainActor
 private func privateCookieModel(_ runtime: ARCChromiumRuntime) throws -> PrivateSiteControlsModel {
   try #require(

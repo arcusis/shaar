@@ -67,15 +67,6 @@ static NSWindow *ARCObservePictureInPictureWindow(NSWindow *window) {
   return window;
 }
 
-static NSString *ARCPictureInPictureCommandName(ARCPictureInPictureCommand command) {
-  switch (command) {
-    case ARCPictureInPictureCommandPlay: return @"play";
-    case ARCPictureInPictureCommandPause: return @"pause";
-    case ARCPictureInPictureCommandSkip: return @"skip";
-  }
-  return nil;
-}
-
 @implementation ARCShaarRuntime (PictureInPicture)
 
 - (void)enterPictureInPictureInTabID:(NSString *)tabID completion:(void (^)(BOOL))completion {

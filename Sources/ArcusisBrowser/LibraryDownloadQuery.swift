@@ -246,4 +246,22 @@ enum LibraryDownloadQuery {
     case .cancelled: PanelsL10n.string("Cancelled")
     }
   }
+
+  /// Received bytes, with the total where the server told it.
+  static func byteStatus(_ item: BrowserDownload) -> String {
+    let received = PanelsL10n.byteCount(item.receivedBytes)
+    guard let total = item.totalBytes else { return received }
+    return PanelsL10n.format(
+      "%@ of %@", .string(received),
+      .string(PanelsL10n.byteCount(total)))
+  }
+
+  static func actionLabel(_ action: DownloadAction) -> String {
+    switch action {
+    case .pause: PanelsL10n.string("Pause")
+    case .resume: PanelsL10n.string("Resume")
+    case .cancel: PanelsL10n.string("Cancel download")
+    case .remove: PanelsL10n.string("Remove from list")
+    }
+  }
 }

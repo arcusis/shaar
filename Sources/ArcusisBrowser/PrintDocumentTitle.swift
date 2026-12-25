@@ -10,7 +10,7 @@ enum PrintDocumentTitle {
   static func make(pageTitle: String?, productName: String = ProductIdentity.name) -> String {
     let scalars = (pageTitle ?? "").unicodeScalars.map { scalar -> Unicode.Scalar in
       if CharacterSet.controlCharacters.contains(scalar) && !isJoiner(scalar) && !isEmojiTag(scalar)
-        || isBidirectionalControl(scalar)
+        || EngineRequestText.isBidirectionalControl(scalar)
         || scalar.properties.generalCategory == .lineSeparator
         || scalar.properties.generalCategory == .paragraphSeparator || scalar == "/"
       {
@@ -54,12 +54,6 @@ enum PrintDocumentTitle {
 
   private static func isEmojiTag(_ scalar: Unicode.Scalar) -> Bool {
     (0xE0000...0xE007F).contains(scalar.value)
-  }
-
-  private static func isBidirectionalControl(_ scalar: Unicode.Scalar) -> Bool {
-    let value = scalar.value
-    return value == 0x061C || value == 0x200E || value == 0x200F
-      || (0x202A...0x202E).contains(value) || (0x2066...0x206F).contains(value)
   }
 }
 

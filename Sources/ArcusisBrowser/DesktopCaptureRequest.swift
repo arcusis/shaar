@@ -28,7 +28,7 @@ struct DesktopCaptureRequest: Identifiable, Equatable {
       let pageURL = (payload["pageURL"] as? String).flatMap(URL.init(string:)),
       let requestingOrigin = (payload["origin"] as? String).flatMap(URL.init(string:)),
       let frameID = payload["frameID"] as? String,
-      Self.isFrameToken(frameID),
+      EngineRequestText.isFrameToken(frameID),
       NavigationInput.isWebURL(pageURL),
       NavigationInput.isWebURL(requestingOrigin),
       requestingOrigin.path.isEmpty || requestingOrigin.path == "/",
@@ -54,14 +54,6 @@ struct DesktopCaptureRequest: Identifiable, Equatable {
 
   func allows(_ kind: DesktopCaptureSource.Kind) -> Bool {
     allowedKinds.contains(kind)
-  }
-
-  private static func isFrameToken(_ value: String) -> Bool {
-    guard value.utf8.count == 32 else { return false }
-    return value.unicodeScalars.allSatisfy {
-      (48...57).contains(Int($0.value)) || (65...70).contains(Int($0.value))
-        || (97...102).contains(Int($0.value))
-    }
   }
 
   /// Missing source types mean the engine asked for a screen, a window, and a tab.

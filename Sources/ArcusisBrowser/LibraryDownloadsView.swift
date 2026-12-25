@@ -208,7 +208,8 @@ struct LibraryDownloadsView: View {
               .accessibilityLabel(DownloadAccessibility.progressLabel(filename: item.filename))
               .accessibilityAddTraits(Self.downloadProgressAccessibilityTraits)
           }
-          Text(byteStatus(item)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+          Text(LibraryDownloadQuery.byteStatus(item)).font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
         }
         if item.dangerous {
           Text(PanelsL10n.string("Blocked by the browser. This file cannot be opened here."))
@@ -228,7 +229,7 @@ struct LibraryDownloadsView: View {
           downloads?.isFolderItem(item, profileID: profileID) == true ? [] : item.actions,
           id: \.rawValue
         ) { action in
-          Button(actionLabel(action)) {
+          Button(LibraryDownloadQuery.actionLabel(action)) {
             guard canUseDownloadActions, let downloads else { return }
             downloads.perform(
               action, id: item.id, profileID: profileID, selectedProfileID: currentProfileID)
@@ -410,23 +411,6 @@ struct LibraryDownloadsView: View {
       let type = UTType(filenameExtension: url.pathExtension.lowercased())
     else { return NSWorkspace.shared.icon(for: UTType.data) }
     return NSWorkspace.shared.icon(for: type)
-  }
-
-  private func byteStatus(_ item: BrowserDownload) -> String {
-    let received = PanelsL10n.byteCount(item.receivedBytes)
-    guard let total = item.totalBytes else { return received }
-    return PanelsL10n.format(
-      "%@ of %@", .string(received),
-      .string(PanelsL10n.byteCount(total)))
-  }
-
-  private func actionLabel(_ action: DownloadAction) -> String {
-    switch action {
-    case .pause: PanelsL10n.string("Pause")
-    case .resume: PanelsL10n.string("Resume")
-    case .cancel: PanelsL10n.string("Cancel download")
-    case .remove: PanelsL10n.string("Remove from list")
-    }
   }
 }
 

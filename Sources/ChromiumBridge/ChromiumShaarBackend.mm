@@ -2961,11 +2961,6 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   return _shaarTabWindows[tabID];
 }
 
-- (NSString *)shaarProfileIDForWindowID:(NSString *)windowID {
-  NSString *selectedTabID = _shaarSelectedTabs[windowID];
-  return _shaarTabProfiles[selectedTabID];
-}
-
 - (NSURL *)shaarProfileDirectoryForID:(NSString *)profileID {
   NSString *canonical = ARCCanonicalProfileID(profileID);
   if (!canonical || !_shaarUserDataDirectory) return nil;

@@ -73,10 +73,13 @@ struct DownloadsPanel: View {
         .font(.title2).foregroundStyle(.secondary).frame(width: 28)
       VStack(alignment: .leading, spacing: 5) {
         Text(item.filename).font(.headline).lineLimit(1).truncationMode(.middle)
-        Text(PanelsL10n.format("%@ · %@", .string(item.source), .string(status(item))))
-          .font(.caption).foregroundStyle(.secondary)
-          .lineLimit(1)
-          .accessibilityAddTraits(.updatesFrequently)
+        Text(
+          PanelsL10n.format(
+            "%@ · %@", .string(item.source), .string(LibraryDownloadQuery.status(item)))
+        )
+        .font(.caption).foregroundStyle(.secondary)
+        .lineLimit(1)
+        .accessibilityAddTraits(.updatesFrequently)
         if item.state == .downloading && !item.dangerous {
           if let progress = item.progress {
             ProgressView(value: progress)
@@ -85,7 +88,8 @@ struct DownloadsPanel: View {
             ProgressView().controlSize(.small)
               .accessibilityLabel(DownloadAccessibility.progressLabel(filename: item.filename))
           }
-          Text(byteStatus(item)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+          Text(LibraryDownloadQuery.byteStatus(item)).font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
         }
         if item.dangerous {
           Text(PanelsL10n.string("Blocked by the browser. This file cannot be opened here."))
@@ -117,31 +121,14 @@ struct DownloadsPanel: View {
         } label: {
           Image(systemName: symbol(action))
         }
-        .help(label(action))
+        .help(LibraryDownloadQuery.actionLabel(action))
         .accessibilityLabel(
-          PanelsL10n.format("%@: %@", .string(label(action)), .string(item.filename)))
+          PanelsL10n.format(
+            "%@: %@", .string(LibraryDownloadQuery.actionLabel(action)), .string(item.filename)))
       }
     }
     .buttonStyle(.borderless)
     .controlSize(.small)
-  }
-
-  private func status(_ item: BrowserDownload) -> String {
-    if item.dangerous { return PanelsL10n.string("Blocked") }
-    switch item.state {
-    case .downloading: return PanelsL10n.string(item.paused ? "Paused" : "Downloading")
-    case .finished: return PanelsL10n.string("Complete")
-    case .failed: return PanelsL10n.string("Interrupted")
-    case .cancelled: return PanelsL10n.string("Cancelled")
-    }
-  }
-
-  private func byteStatus(_ item: BrowserDownload) -> String {
-    let received = PanelsL10n.byteCount(item.receivedBytes)
-    guard let total = item.totalBytes else { return received }
-    return PanelsL10n.format(
-      "%@ of %@", .string(received),
-      .string(PanelsL10n.byteCount(total)))
   }
 
   private func symbol(_ action: DownloadAction) -> String {
@@ -150,15 +137,6 @@ struct DownloadsPanel: View {
     case .resume: "play.fill"
     case .cancel: "xmark"
     case .remove: "minus.circle"
-    }
-  }
-
-  private func label(_ action: DownloadAction) -> String {
-    switch action {
-    case .pause: PanelsL10n.string("Pause")
-    case .resume: PanelsL10n.string("Resume")
-    case .cancel: PanelsL10n.string("Cancel download")
-    case .remove: PanelsL10n.string("Remove from list")
     }
   }
 }

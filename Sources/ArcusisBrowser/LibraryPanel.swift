@@ -251,8 +251,7 @@ struct LibraryPanel: View {
           let batch = try await BrowserImport.readOffMain(url, source: importSource)
           importPreview = batch.items
           importWarnings = batch.warnings
-          bookmarksWithoutRoom = store.library.bookmarksWithoutRoom(
-            batch.items, profile: profileID)
+          countBookmarksWithoutRoom()
           importError = nil
           showingImportPreview = true
         } catch {
@@ -282,6 +281,8 @@ struct LibraryPanel: View {
       if section == .history { store.library.historySearch.search(query, in: profileID) }
     }
     .onDisappear { store.library.historySearch.stop() }
+    // The bookmarks of the profile can load after the file was chosen.
+    .onChange(of: tree) { countBookmarksWithoutRoom() }
     .onChange(of: section) { _, section in
       query = ""
       if ownsContext { store.library.refresh(profileID, section: section) }
@@ -322,6 +323,10 @@ struct LibraryPanel: View {
   ) -> Bool {
     !items.isEmpty && !busy && !loading
       && (hasBookmarkTree || !items.contains { $0.kind != .history })
+  }
+
+  private func countBookmarksWithoutRoom() {
+    bookmarksWithoutRoom = store.library.bookmarksWithoutRoom(importPreview, profile: profileID)
   }
 
   private func applyImport() {

@@ -351,6 +351,22 @@
         }
       }
     },
+    "The bookmarks of the account in the other browser could not be read.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The bookmarks of the account in the other browser could not be read."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ניתן לקרוא את הסימניות של החשבון בדפדפן האחר."
+          }
+        }
+      }
+    },
     "There is no room for %d bookmarks in this profile.": {
       "localizations": {
         "en": {

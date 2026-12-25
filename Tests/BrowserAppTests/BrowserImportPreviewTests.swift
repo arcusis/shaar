@@ -119,6 +119,13 @@ import Testing
     partial, size: NSSize(width: 520, height: 440), appearance: .aqua, to: destination)
   #expect(partialImage.size == NSSize(width: 520, height: 440))
 
+  let withoutRoom = BrowserImportPreviewView(
+    items: [item], bookmarksWithoutRoom: 1, profileName: "Work", error: nil, canImport: true,
+    onCancel: {}, onImport: {})
+  let withoutRoomImage = try VisualCapture.renderOffscreen(
+    withoutRoom, size: NSSize(width: 520, height: 440), appearance: .aqua, to: destination)
+  #expect(withoutRoomImage.size == NSSize(width: 520, height: 440))
+
   let failed = BrowserImportPreviewView(
     items: [], profileName: "Work", error: "Unsupported file", canImport: false,
     onCancel: {}, onImport: {})

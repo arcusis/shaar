@@ -79,6 +79,13 @@ final class BrowserLibraryModel {
     }
   }
 
+  static func noRoomForBookmarks(
+    language: BrowserLanguage = .currentLaunchLanguage
+  ) -> String {
+    PanelsL10n.string(
+      "This profile has no room for more bookmarks, so nothing was saved.", language: language)
+  }
+
   func notice(_ profile: UUID, section: LibrarySection) -> String? {
     let key = LibraryKey(profileID: profile, section: section)
     return notices[key] ?? watchNotices[key]
@@ -265,6 +272,12 @@ final class BrowserLibraryModel {
   {
     let key = LibraryKey(profileID: profile, section: mutation.section)
     guard !mutating.contains(key), let onMutation else { return false }
+    if case .bookmark(let change) = mutation, let tree = bookmarks[profile],
+      !BookmarkRoom.takes(change, in: tree)
+    {
+      notices[key] = Self.noRoomForBookmarks()
+      return false
+    }
     mutating.insert(key)
     pendingRefresh.removeValue(forKey: key)?.cancel()
     dirty.remove(key)

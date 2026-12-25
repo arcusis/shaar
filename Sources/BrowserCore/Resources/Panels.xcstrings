@@ -339,6 +339,16 @@
         }
       }
     },
+    "This profile has no room for more bookmarks, so nothing was saved.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אין בפרופיל הזה מקום לעוד סימניות, ולכן לא נשמר דבר."
+          }
+        }
+      }
+    },
     "There is no room for %d bookmarks in this profile.": {
       "localizations": {
         "en": {

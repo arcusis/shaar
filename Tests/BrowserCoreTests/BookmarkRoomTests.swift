@@ -46,6 +46,31 @@ struct BookmarkRoomTests {
     #expect(room.fitting([bookmark(title: "One more")]).isEmpty)
   }
 
+  @Test func anEditByHandMayFillTheRoomButNotCrossIt() throws {
+    let long = String(repeating: "x", count: BookmarkRoom.EngineLimit.bytes / 2)
+    let tree = try tree(folders: [long, "Short"])
+    func takes(_ title: String, of name: String) throws -> Bool {
+      let item = try #require(tree.items.first { $0.title == name })
+      return BookmarkRoom.takes(
+        ["op": "update", "id": item.id.uuidString.lowercased(), "t": title], in: tree)
+    }
+
+    #expect(try takes(String(repeating: "y", count: 400_000), of: "Short"))
+    #expect(try !takes(long + "x", of: "Short"))
+    #expect(try takes(String(long.dropLast()), of: long))
+    #expect(BookmarkRoom.takes(["op": "remove", "id": UUID().uuidString], in: tree))
+  }
+
+  @Test func whatIsTooLongAlreadyMayStillBecomeShorter() throws {
+    let tooLong = String(repeating: "x", count: BookmarkRoom.EngineLimit.bytes)
+    let tree = try tree(folders: [tooLong])
+    let id = try #require(tree.items.first { $0.title == tooLong }).id.uuidString
+
+    #expect(
+      BookmarkRoom.takes(["op": "update", "id": id, "t": String(tooLong.dropLast())], in: tree))
+    #expect(!BookmarkRoom.takes(["op": "update", "id": id, "t": tooLong + "x"], in: tree))
+  }
+
   /// Written as the engine writes it, every collection that has room is below its limit.
   @Test(arguments: ["a", "א", "<", "\"", "\\", "\n", "\u{2028}", "🧳"])
   func theAnswerOfTheEngineStaysBelowItsLimit(_ sign: String) throws {

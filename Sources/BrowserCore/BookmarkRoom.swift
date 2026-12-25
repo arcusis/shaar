@@ -4,8 +4,8 @@
 
 import Foundation
 
-/// How many bookmarks a profile can still take from an import. Past its limits the engine lists no
-/// bookmark of the profile at all, also not those from before (#4347).
+/// How many bookmarks a profile can still take. Past its limits the engine lists no bookmark of the
+/// profile at all, also not those from before (#4347).
 public struct BookmarkRoom {
   /// What the engine lists in one answer: `kMaxNodes` and `kMaxInputBytes` in shaar_bookmarks.cc.
   enum EngineLimit {
@@ -13,18 +13,39 @@ public struct BookmarkRoom {
     static let bytes = 1_024 * 1_024
   }
 
-  /// Kept free, so that bookmarks which the person adds by hand do not cross the limits.
+  /// An import keeps this free, so that the person can still add bookmarks by hand.
   static let entriesKeptFree = 200
   static let bytesKeptFree = 64 * 1_024
   /// The identity, the date and the names of the fields, for each entry.
-  private static let bytesOfOneEntry = 100
+  private static let bytesOfOneEntry = 90
 
-  private var entries = EngineLimit.entries - entriesKeptFree
-  private var bytes = EngineLimit.bytes - bytesKeptFree
+  private var entries = EngineLimit.entries
+  private var bytes = EngineLimit.bytes
 
-  /// Without a tree nothing is known to be there.
+  /// The room for an import. Without a tree nothing is known to be there.
   public init(in tree: BookmarkTree?) {
-    for item in tree?.items ?? [] { _ = take(title: item.title, address: item.address) }
+    self.init(beside: tree?.items ?? [])
+    entries -= Self.entriesKeptFree
+    bytes -= Self.bytesKeptFree
+  }
+
+  private init(beside items: [BrowserBookmark]) {
+    for item in items { _ = take(title: item.title, address: item.address) }
+  }
+
+  /// Whether a bookmark or folder that the person adds or edits by hand still has room. An edit that
+  /// makes it shorter always has.
+  public static func takes(_ change: [String: Any], in tree: BookmarkTree) -> Bool {
+    guard let title = change["t"] as? String else { return true }
+    let address = change["u"] as? String
+    let id = (change["id"] as? String).flatMap(UUID.init)
+    if let old = tree.items.first(where: { $0.id == id }),
+      size(title, address) <= size(old.title, old.address)
+    {
+      return true
+    }
+    var room = BookmarkRoom(beside: tree.items.filter { $0.id != id })
+    return room.take(title: title, address: address)
   }
 
   /// The additions from the front that have room. A folder comes before its content, so nothing
@@ -45,8 +66,12 @@ public struct BookmarkRoom {
 
   private mutating func take(title: String, address: String?) -> Bool {
     entries -= 1
-    bytes -= Self.bytesOfOneEntry + Self.sizeOfTitle(title) + Self.sizeOfAddress(address ?? "")
+    bytes -= Self.size(title, address)
     return entries >= 0 && bytes >= 0
+  }
+
+  private static func size(_ title: String, _ address: String?) -> Int {
+    bytesOfOneEntry + sizeOfTitle(title) + sizeOfAddress(address ?? "")
   }
 
   /// The most bytes that the engine writes for a name. Some signs become a number with six.

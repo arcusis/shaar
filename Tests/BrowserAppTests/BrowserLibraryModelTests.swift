@@ -29,7 +29,7 @@ struct BrowserLibraryModelTests {
   }
 
   @Test func aFullProfileStillTakesHistory() {
-    let (model, profile, other) = library(withBookmarks: 9_900)
+    let (model, profile, other) = library(withBookmarks: 9_950)
     var sections: [LibrarySection] = []
     model.onMutation = { _, mutation, completion in
       sections.append(mutation.section)
@@ -51,11 +51,45 @@ struct BrowserLibraryModelTests {
     #expect(succeeded == true)
   }
 
-  private func library(withBookmarks count: Int) -> (BrowserLibraryModel, UUID, other: UUID) {
+  @Test func aBookmarkAddedByHandStopsAtTheLimitItself() throws {
+    let (model, profile, other) = library(withBookmarks: 9_997)
+    var changes: [String] = []
+    model.onMutation = { _, mutation, completion in
+      if case .bookmark(let change) = mutation { changes.append(change["op"] as? String ?? "") }
+      completion(nil)
+    }
+    func change(_ operation: String, _ id: UUID, _ title: String) -> Bool {
+      let change: [String: Any] = [
+        "op": operation, "id": id.uuidString.lowercased(), "parent": other.uuidString,
+        "k": "u", "t": title, "u": "https://a.b/",
+      ]
+      return model.mutate(.bookmark(change), profile: profile) { _ in }
+    }
+    #expect(change("add", UUID(), "Last place"))
+
+    let (full, _, _) = library(withBookmarks: 9_998, of: profile)
+    full.onMutation = model.onMutation
+    let item = try #require(full.bookmarks[profile]?.items.first { !$0.isFolder })
+    let add: [String: Any] = ["op": "add", "id": UUID().uuidString, "t": "One more", "k": "f"]
+    #expect(!full.mutate(.bookmark(add), profile: profile) { _ in })
+    #expect(
+      full.notice(profile, section: .bookmarks) == BrowserLibraryModel.noRoomForBookmarks())
+    let remove: [String: Any] = ["op": "remove", "id": item.id.uuidString.lowercased()]
+    #expect(full.mutate(.bookmark(remove), profile: profile) { _ in })
+
+    #expect(changes == ["add", "remove"])
+    #expect(
+      BrowserLibraryModel.noRoomForBookmarks(language: .hebrew)
+        == "אין בפרופיל הזה מקום לעוד סימניות, ולכן לא נשמר דבר.")
+  }
+
+  private func library(withBookmarks count: Int, of profile: UUID = UUID()) -> (
+    BrowserLibraryModel, UUID, other: UUID
+  ) {
     let model = BrowserLibraryModel()
-    let (profile, other) = (UUID(), UUID())
-    let own = (0..<count).map {
-      ["id": UUID().uuidString, "k": "u", "t": "\($0)", "u": "https://a.b/"]
+    let other = UUID()
+    let own = (0..<count).map { _ in
+      ["id": UUID().uuidString, "k": "u", "t": "a", "u": "https://a.b/"]
     }
     func folder(_ id: UUID, _ content: [[String: String]]) -> [String: Any] {
       ["id": id.uuidString, "k": "f", "t": "", "c": content]

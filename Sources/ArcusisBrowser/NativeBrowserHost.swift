@@ -170,7 +170,7 @@ final class NativeBrowserHost:
   private weak var previousApplicationDelegate: (any NSApplicationDelegate)?
   private var handledEvents: [AEEventID] = []
   private var started = false
-  private var startupFailed = false
+  var startupFailed = false
   private(set) var restartRequested = false
   /// Set from Sparkle's Install and Relaunch until its quit is cancelled or the update cycle ends.
   private(set) var updateRelaunchPending = false
@@ -243,36 +243,6 @@ final class NativeBrowserHost:
 
   isolated deinit {
     detach()
-  }
-
-  static func makeDownloadDirectoryApplier(runtime: ARCShaarRuntime)
-    -> ProfileDownloadDirectoryApplier
-  {
-    { profileID, directory in
-      let gate = CancellableContinuation<URL?, any Error>()
-      let acknowledged = try await withTaskCancellationHandler {
-        try await withCheckedThrowingContinuation { continuation in
-          gate.install(continuation)
-          guard !Task.isCancelled else {
-            gate.resume(throwing: CancellationError())
-            return
-          }
-          runtime.configureDownloadDirectory(directory, profileID: profileID.uuidString) {
-            acknowledged, error in
-            if let error {
-              gate.resume(throwing: error)
-            } else if let acknowledged {
-              gate.resume(returning: acknowledged)
-            } else {
-              gate.resume(throwing: CocoaError(.fileWriteUnknown))
-            }
-          }
-        }
-      } onCancel: {
-        gate.resume(throwing: CancellationError())
-      }
-      return acknowledged
-    }
   }
 
   /// The window that browser commands act on: the key window, or the browser window behind a key
@@ -380,26 +350,6 @@ final class NativeBrowserHost:
     return (context.store, context.window.attachedSheet == nil)
   }
 
-  static func copyURLMenuAvailable(in store: BrowserStore?, menusEnabled: Bool) -> Bool {
-    guard menusEnabled, let store, store.sheet == nil, !store.commandIsOpen,
-      let url = store.session.selectedPage?.tab.url
-    else { return false }
-    return BrowserStore.canCopyURL(url)
-  }
-
-  @discardableResult
-  static func copyCurrentURL(
-    in store: BrowserStore?, menusEnabled: Bool, to pasteboard: NSPasteboard = .general
-  ) -> Bool {
-    guard copyURLMenuAvailable(in: store, menusEnabled: menusEnabled),
-      let store,
-      let url = store.session.selectedPage?.tab.url
-    else {
-      return false
-    }
-    return store.copyURL(url, to: pasteboard)
-  }
-
   private func removeWebKitStore(ofDeletedProfile profileID: UUID) {
     preferences.updateWebKit { $0.storesToRemove.insert(profileID) }
     removeWebKitStoresLeftBehind(after: .zero)
@@ -419,47 +369,6 @@ final class NativeBrowserHost:
         try? await Task.sleep(for: .milliseconds(250))
       }
     }
-  }
-
-  static func routeBack(tabID: UUID?, canGoBack: Bool, goBack: (String) -> Void) -> Bool {
-    guard canGoBack, let tabID else { return false }
-    goBack(tabID.uuidString)
-    return true
-  }
-
-  static func routeForward(tabID: UUID?, canGoForward: Bool, goForward: (String) -> Void) -> Bool {
-    guard canGoForward, let tabID else { return false }
-    goForward(tabID.uuidString)
-    return true
-  }
-
-  static func printCommandIsAvailable(
-    hasSelectedPage: Bool, commandIsOpen: Bool, hasNativePrint: Bool
-  ) -> Bool {
-    hasSelectedPage && !commandIsOpen && hasNativePrint
-  }
-
-  static func shouldPresentNativePrint(presentation: Presentation) -> Bool {
-    switch presentation {
-    case .visible: true
-    case .hiddenProbe: false
-    }
-  }
-
-  static func routeNativePrint(presentation: Presentation, print: () -> Void) {
-    guard shouldPresentNativePrint(presentation: presentation) else { return }
-    print()
-  }
-
-  static func settingsSpaceSelectionShouldPresentWindow(in presentation: Presentation) -> Bool {
-    presentation == .visible
-  }
-
-  static func reopenClosedShortcutCommand(
-    canReopenTab: Bool, hasClosedWindow: Bool
-  ) -> BrowserMenuCommand? {
-    if canReopenTab { return .reopenClosed }
-    return hasClosedWindow ? .reopenClosedWindow : nil
   }
 
   private var miniWindowTarget: NativeBrowserContext? {
@@ -1017,52 +926,11 @@ final class NativeBrowserHost:
     return true
   }
 
-  static func cycledWindow(
-    from current: NSWindow?, among windows: [NSWindow], backwards: Bool,
-    activate: ((NSWindow) -> Void)? = nil
-  ) -> NSWindow? {
-    let candidates = windows.filter(\.canBecomeKey)
-    guard candidates.count > 1, let current,
-      let index = candidates.firstIndex(where: { $0 === current })
-    else { return nil }
-    let direction = backwards ? -1 : 1
-    let next = (index + direction + candidates.count) % candidates.count
-    let target = candidates[next]
-    activate?(target)
-    return target
-  }
-
-  static func bringAllWindowsToFront(
-    _ windows: [NSWindow], keyWindow: NSWindow?,
-    orderFront: (NSWindow) -> Void, makeKey: (NSWindow) -> Void
-  ) {
-    windows.forEach(orderFront)
-    if let keyWindow, windows.contains(where: { $0 === keyWindow }) { makeKey(keyWindow) }
-  }
-
   /// Shows the restored windows behind those of the other programs, the first one in front of the
   /// rest. None gets the keyboard.
   private func revealBehind(_ windows: [NSWindow]) {
     for context in contexts.values { context.mayTakeKeyboard = false }
     for window in windows { window.orderBack(nil) }
-  }
-
-  /// Orders restored browser windows behind any Mini windows opened during launch.
-  static func revealLaunchWindows(
-    backgroundBrowserWindows: [NSWindow],
-    focusedBrowserWindow: NSWindow?,
-    miniWindows: [NSWindow],
-    orderFront: (NSWindow) -> Void,
-    makeKeyAndOrderFront: (NSWindow) -> Void
-  ) {
-    for window in backgroundBrowserWindows { orderFront(window) }
-    if let keyMini = miniWindows.last {
-      if let focusedBrowserWindow { orderFront(focusedBrowserWindow) }
-      for window in miniWindows.dropLast() { orderFront(window) }
-      makeKeyAndOrderFront(keyMini)
-    } else if let focusedBrowserWindow {
-      makeKeyAndOrderFront(focusedBrowserWindow)
-    }
   }
 
   private func restoreWindow(_ closedWindow: WorkspaceWindow) throws -> UUID {
@@ -1175,11 +1043,6 @@ final class NativeBrowserHost:
     return windowCanPerform(command, in: context, afterLauncher: true)
   }
 
-  /// Close Tab closes the window when no page is selected, and says so.
-  static func closeTabTitle(for store: BrowserStore) -> String {
-    ShellL10n.string(store.session.selectedPage == nil ? "Close window" : "Close tab")
-  }
-
   /// While Close Tab closes the window, the menu shows that once. The shortcut of the hidden item
   /// still works.
   private static func retitleCloseTab(_ item: NSMenuItem, to title: String) {
@@ -1189,37 +1052,6 @@ final class NativeBrowserHost:
     }
     closeWindow?.allowsKeyEquivalentWhenHidden = true
     closeWindow?.isHidden = closeWindow?.title == title
-  }
-
-  static func shareURL(for store: BrowserStore?) -> URL? {
-    guard let url = store?.session.selectedPage?.tab.url,
-      NavigationInput.isWebURL(url)
-    else { return nil }
-    return CleanLink.clean(url)
-  }
-
-  static func pasteAndGoDestination(for store: BrowserStore) -> URL? {
-    PasteAndGoCommand.destination(
-      in: NSPasteboard.general,
-      searchEngine: store.preferences.searchEngine(for: store.session.selectedSpace.profileID))
-  }
-
-  static func showAllHistory(in store: BrowserStore) {
-    store.showHistory()
-  }
-
-  static func presentSharePicker(for url: URL, in window: NSWindow) {
-    guard let contentView = window.contentView else { return }
-    let picker = NSSharingServicePicker(items: [url])
-    picker.show(relativeTo: .zero, of: contentView, preferredEdge: .minY)
-  }
-
-  static func bookmarkCurrentPage(in store: BrowserStore) {
-    store.bookmarkCurrentPage()
-  }
-
-  static func showBookmarks(in store: BrowserStore) {
-    store.showLibrary(.bookmarks)
   }
 
   private func perform(_ command: BrowserMenuCommand, in context: NativeBrowserContext) {
@@ -1592,7 +1424,7 @@ final class NativeBrowserHost:
     applicationDelegateInstalled = true
   }
 
-  private func handle(_ event: AEEventID, with action: Selector) {
+  func handle(_ event: AEEventID, with action: Selector) {
     NSAppleEventManager.shared().setEventHandler(
       self, andSelector: action, forEventClass: AEEventClass(kCoreEventClass), andEventID: event)
     handledEvents.append(event)
@@ -1650,16 +1482,6 @@ final class NativeBrowserHost:
         receiveExternalURL(webURL)
       }
     }
-  }
-
-  static func presentWindowForReopen(
-    _ window: NSWindow, presentation: Presentation,
-    deminiaturize: (NSWindow) -> Void = { $0.deminiaturize(nil) },
-    makeKeyAndOrderFront: (NSWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
-  ) {
-    guard presentation == .visible else { return }
-    if window.isMiniaturized { deminiaturize(window) }
-    makeKeyAndOrderFront(window)
   }
 
   private func reopenApplication() {
@@ -1720,42 +1542,6 @@ final class NativeBrowserHost:
 
   private func openFileURL(_ url: URL) {
     Self.routeOpenFileSelection([url], open: openReadableFileURL)
-  }
-
-  static func routeOpenFileSelection(_ urls: [URL], open: (URL) -> Void) {
-    for url in urls {
-      guard let fileURL = IncomingFileOpenPolicy.readableFileURL(url) else { continue }
-      open(fileURL)
-    }
-  }
-
-  static func openValidatedDroppedFiles(
-    _ fileURLs: [URL], isPrivate: Bool, foreground: Bool = true, in store: BrowserStore
-  ) {
-    guard !isPrivate, !store.isPrivate else { return }
-    for fileURL in fileURLs.prefix(IncomingFileOpenPolicy.maximumFiles) {
-      _ = store.openValidatedLocalFile(fileURL, foreground: foreground)
-    }
-  }
-
-  static func openFilePanelCopy(
-    language: BrowserLanguage = .currentLaunchLanguage
-  ) -> (title: String, prompt: String) {
-    (
-      BrowserLocalization.string("Open File", table: "Shell", language: language),
-      BrowserLocalization.string("Open", table: "Shell", language: language)
-    )
-  }
-
-  static func configureOpenFilePanel(
-    _ panel: NSOpenPanel, language: BrowserLanguage = .currentLaunchLanguage
-  ) {
-    let copy = openFilePanelCopy(language: language)
-    panel.title = copy.title
-    panel.prompt = copy.prompt
-    panel.canChooseFiles = true
-    panel.canChooseDirectories = false
-    panel.allowsMultipleSelection = true
   }
 
   private func openReadableFileURL(_ fileURL: URL) {
@@ -2146,27 +1932,6 @@ final class NativeBrowserHost:
     do { try workspace.focusWindow(front) } catch { report(error) }
   }
 
-  static func openerSpaceID(
-    in session: BrowserSession, openerID: UUID, profileID: UUID
-  ) -> UUID? {
-    guard session.profileID(forTabID: openerID) == profileID else { return nil }
-    if let ordinarySpace = session.spaces.first(where: {
-      $0.profileID == profileID && $0.tabs.contains { $0.id == openerID }
-    }) {
-      return ordinarySpace.id
-    }
-    guard
-      let favoriteID = session.favoritePages.first(where: {
-        $0.tab.id == openerID
-      })?.favoriteID
-    else { return nil }
-    return session.spaces.first(where: {
-      $0.id == session.selectedSpaceID && $0.profileID == profileID
-    })?.id ?? session.spaces.first(where: {
-      $0.profileID == profileID && $0.selectedFavoriteID == favoriteID
-    })?.id ?? session.spaces.first(where: { $0.profileID == profileID })?.id
-  }
-
   private func observe(_ context: NativeBrowserContext) {
     let center = NotificationCenter.default
     context.observers.append(
@@ -2259,12 +2024,6 @@ final class NativeBrowserHost:
       workspace.persistSnapshot()
     }
     onClosed?(id, quitting)
-  }
-
-  /// Popups and windows without tabs must not replace the window Reopen Last Closed Window offers.
-  static func shouldRecordClosedWindow(_ window: WorkspaceWindow?, isPopup: Bool) -> Bool {
-    guard !isPopup, let window else { return false }
-    return window.session.spaces.contains { !$0.tabs.isEmpty }
   }
 
   private func retargetMiniWindows(closing context: NativeBrowserContext) {
@@ -2371,14 +2130,10 @@ final class NativeBrowserHost:
     }
   }
 
-  private func report(_ error: Error) {
+  func report(_ error: Error) {
     let message = Self.localizedFailureNotice(for: error)
     lastError = message
     activeContext?.engine.reportNotice(message)
-  }
-
-  static func localizedFailureNotice(for _: Error) -> String {
-    return ShellL10n.string("Could not complete the browser window action. Try again.")
   }
 
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -2409,10 +2164,6 @@ final class NativeBrowserHost:
       }
     }
     return canPerform(command)
-  }
-
-  static func fullScreenTitle(isFullScreen: Bool) -> String {
-    isFullScreen ? "Exit Full Screen" : "Enter Full Screen"
   }
 
   static func makeMenu(target: AnyObject, channel: DistributionChannel = .current) -> NSMenu {
@@ -2745,98 +2496,6 @@ final class NativeBrowserHost:
     return ShortcutPageRouting.items(matching: event, in: menu).contains { item in
       item.target === self && !validateMenuItem(item)
         && !closeCommands.contains(item.representedObject as? String ?? "")
-    }
-  }
-
-  enum LaunchResult {
-    case exited(Int32)
-    case restart
-  }
-
-  static func makeRuntime(frameworkURL: URL) throws -> ARCChromiumRuntime {
-    try ARCShaarRuntime(frameworkURL: frameworkURL)
-  }
-
-  /// Before the first profile opens, so that each one hears the time when it does.
-  private static func keepHistoryAsChosen(
-    runtime: ARCChromiumRuntime, preferences: BrowserPreferencesStore,
-    workspace: BrowserWorkspaceStore
-  ) {
-    Task {
-      await HistoryKeepTime.apply(
-        from: preferences, runtime: runtime, workspace: workspace,
-        everyDay: NotificationCenter.default.notifications(named: .NSCalendarDayChanged)
-          .map { _ in })
-    }
-  }
-
-  static func run(frameworkURL: URL) -> LaunchResult {
-    BrowserLanguage.applyToCurrentProcess()
-    let launchLanguage = BrowserLanguage.currentLaunchLanguage
-    ARCConfigureLocalization(BrowserLocalization.resourceBundleURL, launchLanguage.localeIdentifier)
-    do {
-      let directory = URL.applicationSupportDirectory.appending(
-        path: ProductIdentity.dataFolderName, directoryHint: .isDirectory)
-      let firstRunMarker = try FirstRunState.pendingMarker(in: directory)
-      let lock = try WorkspaceProcessLock(directory: directory)
-      let workspace = try BrowserWorkspaceStore(
-        file: WorkspaceFile(
-          url: directory.appending(path: "workspace.json"),
-          legacySessionURL: directory.appending(path: "session.json")),
-        faviconCache: FaviconCache(
-          directory: directory.appending(path: "favicons", directoryHint: .isDirectory)),
-        closedTabArchive: ClosedTabArchive(url: directory.appending(path: "closed-tabs.sqlite")))
-      let preferences = BrowserPreferencesStore(
-        fileURL: directory.appending(path: "preferences.json"))
-      InspectorScreenshotCache().purgeLegacyScreenshotsOnce()
-      let runtime = try makeRuntime(frameworkURL: frameworkURL)
-      runtime.languageIdentifier = launchLanguage.localeIdentifier
-      BrowserSettingsAppearance.apply(
-        UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
-      let sharedExtensions = SharedExtensionSettingsModel.make(
-        runtime: runtime, dataDirectory: directory, workspace: workspace,
-        preferences: preferences)
-      let host = NativeBrowserHost(
-        events: BrowserRuntimeEvents(runtime: runtime), workspace: workspace,
-        preferences: preferences, sharedExtensions: sharedExtensions,
-        firstRunMarker: firstRunMarker)
-      NSAppleEventManager.shared().setEventHandler(
-        host, andSelector: #selector(handleURL(_:reply:)),
-        forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
-      host.handle(
-        AEEventID(kAEOpenDocuments), with: #selector(handleOpenDocuments(_:reply:)))
-      runtime.onReady = { [weak host] in
-        BrowserSettingsAppearance.apply(
-          UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
-        if !BackgroundStart.isThisOne { LaunchExperience.shared.present() }
-        #if !SHAAR_APPSTORE
-          host?.installMainBundleUpdater()
-        #endif
-        do {
-          host?.installApplicationDelegate()
-          keepHistoryAsChosen(runtime: runtime, preferences: preferences, workspace: workspace)
-          try host?.restore()
-          host?.installReopenHandler()
-        } catch {
-          host?.startupFailed = true
-          host?.report(error)
-          host?.events.quit()
-        }
-      }
-      return withExtendedLifetime((host, lock)) {
-        let code = runtime.run(
-          withDataDirectory: directory.appending(path: "Chromium"), testing: false)
-        host.detach()
-        // Saves run on a background queue; the process must not exit before the last one lands.
-        try? workspace.flushSaves()
-        // Only a run that ends here is clean. A cancelled quit keeps the marker, so a later crash
-        // in the same session is still detected.
-        workspace.markCleanShutdown()
-        return host.restartRequested ? .restart : .exited(host.startupFailed ? 1 : code)
-      }
-    } catch {
-      FileHandle.standardError.write(Data("\(StartupFailureMessage.text(for: error))\n".utf8))
-      return .exited(1)
     }
   }
 }

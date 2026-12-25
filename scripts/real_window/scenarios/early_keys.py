@@ -15,12 +15,12 @@ from collections.abc import Callable
 import time
 
 from browser import Browser
-from desktop import wait_until
+from desktop import wait_until, walk
 from evidence import Evidence
 from page_engine import open_player, takes_player_sites, with_player_site
 from scenarios.long_sidebar import name_of, start_with
 from scenarios.own_fullscreen_window import SETTING
-from scenarios.panel_typing import FIND, field_text
+from scenarios.panel_typing import FIND, SEARCH, field_text
 from steps import Case, run_cases, with_new_profile
 
 
@@ -33,6 +33,25 @@ def keys_of(case: Case, page: str, since: float) -> list[str]:
     return [item["data"]["key"] for item in case.site.events(page, "keydown", since=since)]
 
 
+def keyboard_and_panel(case: Case) -> dict:
+    nodes = list(walk(case.desktop.tree(case.browser.running())))
+    return {"panel is open": any(node.get("identifier") == SEARCH for node in nodes),
+            "keyboard": [{key: node.get(key) for key in ("role", "identifier", "label", "value")}
+                         for node in nodes if node.get("focused")]}
+
+
+def press_escape_after_failure(case: Case) -> None:
+    """Closes a panel that stayed open. Records who had the keyboard and whether Escape arrived."""
+    before = keyboard_and_panel(case)
+    case.desktop.key("escape")
+    if not before["panel is open"]:
+        return
+    wait_until(lambda: not keyboard_and_panel(case)["panel is open"], 3, 0.2)
+    after = keyboard_and_panel(case)
+    case.check("Escape closes the panel of an address that did not open", not after["panel is open"],
+               {"before": before, "after": after})
+
+
 def open_at_once(case: Case, page: str, name: str) -> tuple[bool, list[str]]:
     """Types the address of a new page together with Command-T. Whether it opens, and the keys that `page` got."""
     return address_at_once(case, page, name, case.browser.click_page(page, "heading"))
@@ -43,7 +62,7 @@ def address_at_once(case: Case, page: str, name: str, clicked: float) -> tuple[b
     opened = bool(case.site.wait(name, "load", since=clicked, timeout=10))
     if not opened:
         case.look(f"{name}-did-not-open")
-        case.desktop.key("escape")
+        press_escape_after_failure(case)
     return opened, keys_of(case, page, clicked)
 
 

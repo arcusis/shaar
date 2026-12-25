@@ -231,9 +231,15 @@ struct EarlyKeysTests {
       try fixture.type("he")
       try fixture.press("\u{1B}", code: 53)
       try fixture.type("ron")
-      #expect(
-        await fixture.eventually { !fixture.store.commandIsOpen },
-        "round \(round): \(fixture.whatHappened)")
+      let closed = await fixture.eventually { !fixture.store.commandIsOpen }
+      var atFailure = ""
+      if !closed {
+        atFailure = fixture.whatHappened
+        // Tells a lost Escape from a panel that no longer closes.
+        try fixture.press("\u{1B}", code: 53)
+        atFailure += ". A second one: \(fixture.wayOfKeys.last ?? "not sent")"
+      }
+      #expect(closed, "round \(round): \(atFailure)")
       #expect(fixture.store.commandQuery == "he", "round \(round): \(fixture.whatHappened)")
       #expect(fixture.page.keys.isEmpty, "round \(round): \(fixture.whatHappened)")
       fixture.store.dismissCommand()
@@ -431,13 +437,16 @@ private final class EarlyKeysFixture {
     guard event.type == .keyDown else { return }
     let way = !isTaken ? "to \(receiver)" : keptKeys > kept ? "kept" : "taken by the app"
     let closed = wasOpen && !store.commandIsOpen ? ", closed the panel" : ""
-    wayOfKeys.append("\(event.keyCode == 53 ? "Escape" : event.characters ?? "") \(way)\(closed)")
+    let isEscape = event.keyCode == 53
+    let after = isEscape ? ", then the keyboard belongs to \(keyboardOwner)" : ""
+    wayOfKeys.append("\(isEscape ? "Escape" : event.characters ?? "") \(way)\(closed)\(after)")
   }
 
   var whatHappened: String {
     """
     the panel is \(store.commandIsOpen ? "open" : "closed") and holds "\(store.commandQuery)", \
-    the keyboard belongs to \(keyboardOwner), \(keptKeys) keys are kept, \
+    the keyboard belongs to \(keyboardOwner) and is meant for \(store.keyboardHolder), \
+    the window is \(window.isKeyWindow ? "" : "not ")key, \(keptKeys) keys are kept, \
     \(commandFields(in: window.contentView).count) command fields are in the window. \
     Keys: \(wayOfKeys.joined(separator: "; "))
     """

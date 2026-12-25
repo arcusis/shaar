@@ -73,7 +73,7 @@ Limits: the engine must be App Sandbox safe before a package with the engine pas
 | v0.3.4 | 11 | 2026-12-18 | `engine-157.0.8103.51-shaar.67` |
 | v0.3.5 | 12 | 2026-12-24 | `engine-157.0.8103.51-shaar.72` |
 
-The engine tag in `ThirdParty/ChromiumEngine/pin.json` is separate from the app version. See [[Shaar_0.3_Releases]] for the 0.3 scope and limits. `website/src/content.ts` holds one version constant for the public download links and changes only after the release is public. `scripts/sparkle-fixture.json` stays on its pinned v0.1.0 update fixture. The bundle's Info.plist and appcast derive their values from `scripts/release-config.sh` rather than pinning another version.
+The engine tag in `ThirdParty/ChromiumEngine/pin.json` is separate from the app version. `website/src/content.ts` holds one version constant for the public download links and changes only after the release is public. `scripts/sparkle-fixture.json` stays on its pinned v0.1.0 update fixture. The bundle's Info.plist and appcast derive their values from `scripts/release-config.sh` rather than pinning another version.
 
 ## Cutting a release
 
@@ -105,7 +105,7 @@ English `<li>` lines are the input to `release.sh --notes`; the same text goes o
 
 - Leave out probe-only, CI, security and documentation changes, which add no user-facing claim.
 - Leave out any feature that lacks feature-specific proof on the final signed bundle (for example screen sharing or print when only a fixture passed).
-- State known limits at the top of the notes. The 0.3.1 notes open with the missing Widevine playback and note that iCloud Keychain passkeys are unsupported (see [[Shaar_0.3_Releases]]).
+- State known limits at the top of the notes. The 0.3.1 notes open with the missing Widevine playback and note that iCloud Keychain passkeys are unsupported.
 - Keep the Hebrew copy in step with the English lines for the user-facing announcement.
 
 ## Release host prerequisites
@@ -139,4 +139,4 @@ Keep credentials out of pull requests, release notes, shell history and logs. Ru
 
 Next, `codesign --verify --deep --strict` runs. A check that every bundle and Mach-O file carries team `F9Z784RA6D` with the runtime flag follows, because an ad hoc nested signature still passes `--deep --strict`. Then `assert_replaces_release` checks the app against `Resources/Signing/Published.requirement`, the designated requirement of the published release. macOS binds the screen, camera, microphone and keychain decisions of a person to it, so an update that does not meet it loses them; the release stops there, also in a dry run. Every real window run of a published release checks that the file still says what that release has. The script then builds the DMG and the ditto ZIP. The branded DMG helper rejects a symlinked output path before invoking disk-image tools. It confirms the keychain key matches `SHAAR_SPARKLE_PUBLIC_ED_KEY` and signs the ZIP with `sign_update`. Last, it writes the single-item appcast and runs the workflow's appcast, ZIP and signature checks on it.
 
-Related: [[Build_And_Run]], [[Product_Identity]], [[Shaar_0.3_Releases]].
+Related: [[Build_And_Run]], [[Product_Identity]].

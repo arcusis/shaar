@@ -86,6 +86,11 @@ Hidden windows prove the decisions, not what macOS does. `separateFullscreenWind
 
 Every other kind of window repeats 1, 3, 5, 8 and 12 once it has the separate window.
 
+Two points to settle on the way (#4094):
+
+- When a page holds a keyboard lock, the first Escape could go to the page and a second one leave fullscreen, with a notice that says so.
+- A floating video asked for from the page's own window could first end fullscreen and wait until the window has left its Space, so that it does not open there.
+
 ### What is simulated
 
 The page, Chromium, the browser host, its window observers and `HTMLFullscreenPresentation` are real. `SimulatedFullscreenWindow` supplies the AppKit state: visible, key, occlusion, active Space, the fullscreen style mask and the transition itself, with its notifications. The real window is never ordered in and never enters a Space. **A real macOS transition is not covered**: the order comes from one trace on one machine. Check a change here in a real window (#3974) before relying on it. The keyboard, the real animation and real Spaces are not covered for the page's own window either.

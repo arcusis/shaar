@@ -59,7 +59,7 @@ test("site build includes only screenshots referenced by page content", () => {
   assert.ok(!assets.includes("page-arcusis.png"));
   assert.ok(!assets.includes("page-github.png"));
   for (const feature of [...tourFeatures, ...tourCards]) {
-    assert.ok(assets.includes(feature.shot.file), feature.id);
+    assert.ok(!feature.shot || assets.includes(feature.shot.file), feature.id);
   }
 });
 
@@ -71,7 +71,7 @@ test("homepage tour uses WebP screenshots that are smaller than their PNG", () =
 
   for (const feature of [...tourFeatures, ...tourCards]) {
     const shot = feature.shot;
-    if (seen.has(shot.file)) continue;
+    if (!shot || seen.has(shot.file)) continue;
     seen.add(shot.file);
     assert.ok(shot.file.endsWith(".webp"), feature.id);
     assert.ok(home.includes(`/assets/screens/${shot.file}`), feature.id);

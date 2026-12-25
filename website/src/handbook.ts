@@ -25,7 +25,6 @@ const figureDimensions: Record<string, [width: number, height: number]> = {
   "site-controls.webp": [318, 704],
   "https-first-warning.webp": [1222, 910],
   "sleeping-tabs-settings.webp": [900, 732],
-  "private-window-light.webp": [1100, 720],
 };
 
 const tallestFigure = 576;
@@ -189,11 +188,10 @@ export function handbookPage(): SitePage {
       <h2 id="privacy-and-devtools">6. Privacy, site controls &amp; developer tools</h2>
       <p>Click the site controls button in the address bar to inspect HTTPS status, adjust per-site permissions (camera, microphone, location, pop-ups, auto-PiP), or clear cookies and storage for a single site. When a website asks for a permission, <strong>Not now</strong> lets it ask again later, and <strong>Block</strong> stops it from asking. Shaar also asks before a website connects to an app on your Mac or to devices on your local network. Shaar tries HTTPS first and warns before loading an insecure public page.</p>
       <p>Inactive tabs can sleep automatically to save memory. In Settings → General, choose an inactivity timeout and sites that should stay awake. Shaar keeps pinned and visible tabs awake, along with tabs that have unsaved form input or use audio, camera, microphone, or screen capture. Press <code>F12</code> or <code>⌥⌘I</code> for full Chromium Developer Tools, or use Shaar's built-in Inspector with <strong>Copy for AI</strong> to capture clean element context.</p>
-      <p>In a private window, websites can save cookies and data until you close the last private window of the profile. To stop this, open <strong>Settings → Privacy &amp; Security</strong> and set <strong>Cookies and site storage</strong> to <strong>Block for every site</strong>. Some websites do not work then.</p>
+      <p>In a private window, websites can save cookies and data until you close the last private window of the profile. Private windows of the same profile share this data. Files that you download stay on your Mac. To stop websites from saving data there, open <strong>Settings → Privacy &amp; Security</strong> and set <strong>Cookies and site storage</strong> to <strong>Block for every site</strong>. Some websites do not work then.</p>
       ${figure("site-controls.webp", "Shaar site controls popover showing permissions and data controls", "Adjust per-site permissions and clear site storage from the address bar.")}
       ${figure("https-first-warning.webp", "HTTPS-first warning before opening an unencrypted public website", "HTTPS-first warns before loading public pages over plain HTTP.")}
       ${figure("sleeping-tabs-settings.webp", "General settings showing inactive-tab timeout and sites that never sleep", "Settings → General controls inactive-tab timeout and sites that stay awake.")}
-      ${figure("private-window-light.webp", "Shaar private browsing window in light appearance", "Private windows in the same profile share temporary site data until you close the last one. Downloaded files stay on your Mac.")}
 
       <h2 id="ai-agents">7. AI agents</h2>
       <p>An AI agent is a program that does tasks for you, for example a coding assistant. From version 0.3.5, an agent on your Mac can use Shaar: read pages, click, type, open and close tabs, and keep tabs, folders, favorites and Spaces in order. This is off until you turn it on. The Mac App Store edition does not include it.</p>

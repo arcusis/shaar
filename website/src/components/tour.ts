@@ -23,7 +23,8 @@ interface TourFeature {
   title: string;
   description: string;
   shortcuts?: TourShortcut[];
-  shot: TourShot;
+  /** None while the app looks different from every picture there is. */
+  shot?: TourShot;
 }
 
 interface TourCard {
@@ -114,12 +115,6 @@ export const tourFeatures: TourFeature[] = [
     title: "Private windows share a temporary session",
     description:
       "Private windows for the same profile share temporary site data, separate from regular browsing. Closing the last one ends that session. Files you download stay on your Mac.",
-    shot: {
-      file: "private-window-light.webp",
-      width: 2200,
-      height: 1440,
-      alt: "Shaar private window on its start page, with private protections listed",
-    },
   },
   {
     id: "https-first",
@@ -293,6 +288,10 @@ function shotImage(shot: TourShot): string {
   return `<img src="/assets/screens/${shot.file}" width="${width}" height="${height}" loading="lazy" decoding="async" alt="${escapeHtml(shot.alt)}">`;
 }
 
+function workbenchShot(shot: TourShot): string {
+  return `<figure class="workbench-shot"><a href="/assets/screens/${shot.file}" aria-label="View full size. ${escapeHtml(shot.alt)}">${shotImage(shot)}</a></figure>`;
+}
+
 function workbenchTab(item: TourFeature, index: number): string {
   const selected = index === 0;
   const num = String(index + 1).padStart(2, "0");
@@ -309,7 +308,7 @@ function workbenchPanel(item: TourFeature): string {
         .join("")}</dl>`
     : "";
   return `<article class="workbench-panel" role="tabpanel" id="${item.id}" aria-labelledby="${item.id}-title" tabindex="0" data-workbench-panel="${item.id}">
-    <figure class="workbench-shot"><a href="/assets/screens/${item.shot.file}" aria-label="View full size. ${escapeHtml(item.shot.alt)}">${shotImage(item.shot)}</a></figure>
+    ${item.shot ? workbenchShot(item.shot) : ""}
     <div class="workbench-copy">
       <div class="workbench-copy-main">
         <h3 id="${item.id}-title">${escapeHtml(item.title)}</h3>

@@ -51,6 +51,10 @@ test("homepage workbench and craft inspector render distinct screenshots with AR
       const item = items.find((entry) => entry.id === node.id);
       assert.ok(item, node.id);
       const shot = node.querySelector("img");
+      if (!item.shot) {
+        assert.equal(shot, null, node.id);
+        continue;
+      }
       assert.equal(shot?.getAttribute("src"), `/assets/screens/${item.shot.file}`, node.id);
       assert.equal(shot?.getAttribute("width"), String(Math.round(item.shot.width / 2)), node.id);
       assert.equal(shot?.getAttribute("height"), String(Math.round(item.shot.height / 2)), node.id);

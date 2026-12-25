@@ -28,7 +28,7 @@ struct PrintRequest: Identifiable, Equatable {
       originString.utf8.count <= 2048,
       let requestingOrigin = URL(string: originString),
       let frameID = payload["frameID"] as? String,
-      Self.isFrameToken(frameID),
+      EngineRequestText.isFrameToken(frameID),
       Self.isDisplayableWebURL(pageURL),
       Self.isWebOrigin(requestingOrigin),
       let title = Self.boundedTitle(payload["title"])
@@ -90,14 +90,6 @@ struct PrintRequest: Identifiable, Equatable {
       && (origin == nil || requestingOrigin == origin)
   }
 
-  private static func isFrameToken(_ value: String) -> Bool {
-    guard value.utf8.count == 32 else { return false }
-    return value.unicodeScalars.allSatisfy {
-      (48...57).contains(Int($0.value)) || (65...70).contains(Int($0.value))
-        || (97...102).contains(Int($0.value))
-    }
-  }
-
   private static func isWebOrigin(_ origin: URL) -> Bool {
     guard origin.host() != nil,
       origin.path.isEmpty || origin.path == "/",
@@ -118,12 +110,6 @@ struct PrintRequest: Identifiable, Equatable {
     components.password = nil
     guard let credentialFreeURL = components.url else { return false }
     return NavigationInput.isWebURL(credentialFreeURL)
-  }
-
-  private static func isBidirectionalControl(_ scalar: Unicode.Scalar) -> Bool {
-    let value = scalar.value
-    return value == 0x061C || value == 0x200E || value == 0x200F
-      || (0x202A...0x202E).contains(value) || (0x2066...0x206F).contains(value)
   }
 
   private static func isPreservedFormat(_ scalar: Unicode.Scalar) -> Bool {
@@ -164,9 +150,9 @@ struct PrintRequest: Identifiable, Equatable {
       switch scalar.properties.generalCategory {
       case .control, .lineSeparator, .paragraphSeparator: return " "
       case .format:
-        return Self.isBidirectionalControl(scalar) || !Self.isPreservedFormat(scalar)
+        return EngineRequestText.isBidirectionalControl(scalar) || !Self.isPreservedFormat(scalar)
           ? " " : scalar
-      default: return Self.isBidirectionalControl(scalar) ? " " : scalar
+      default: return EngineRequestText.isBidirectionalControl(scalar) ? " " : scalar
       }
     }
     let sanitized = String(String.UnicodeScalarView(scalars))

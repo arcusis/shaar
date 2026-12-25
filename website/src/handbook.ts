@@ -19,11 +19,11 @@ const figureDimensions: Record<string, [width: number, height: number]> = {
   "command-t.webp": [1440, 900],
   "hebrew-window.webp": [1440, 900],
   "web-store-bitwarden-consent.webp": [436, 335],
-  "extensions.webp": [1440, 960],
+  "hero.webp": [1440, 900],
   "picture-in-picture.webp": [356, 200],
   "permission-camera-mic-location.webp": [440, 367],
-  "site-controls.webp": [1440, 960],
-  "https-first-warning.webp": [1440, 960],
+  "site-controls.webp": [318, 704],
+  "https-first-warning.webp": [1222, 910],
   "sleeping-tabs-settings.webp": [900, 732],
   "private-window-light.webp": [1100, 720],
 };
@@ -156,7 +156,7 @@ export function handbookPage(): SitePage {
       <p>The Extensions button in the toolbar shows the extensions of the current profile as icons. Click one to open it. Right-click it, or press Control-Return when it has the keyboard, to pin it, to turn it off in this profile or in all profiles, or to remove it. Pinned extensions that have no room in the toolbar come first.</p>
       <p>Shaar turns off Chromium’s built-in password prompts so they don’t interrupt your <strong>password manager</strong>. ${passkeyNotice}</p>
       ${figure("web-store-bitwarden-consent.webp", "Native Shaar consent sheet when installing Bitwarden from the Chrome Web Store", "Shaar shows requested permissions in a native consent sheet before installing any extension.")}
-      ${figure("extensions.webp", "Shaar window showing arcusis.com and extension icons in the toolbar", "A Shaar browsing window with extension icons beside the address bar.")}
+      ${figure("hero.webp", "Shaar window showing arcusis.com, with the extensions button at the end of the toolbar", "The extensions button is at the end of the toolbar, after site controls.")}
 
       <h2 id="smart-mini-windows">4. Smart Mini windows for CLI &amp; OAuth links</h2>
       <p>When you follow a link from another app or sign in to a CLI tool or MCP server, Shaar can open a <strong>Mini window</strong>. Shaar looks for a matching Space and profile. If it can’t identify a single match, it uses the last active Space.</p>

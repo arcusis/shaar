@@ -4,6 +4,10 @@
 
 export const repository = "https://github.com/arcusis/shaar";
 export const siteOrigin = "https://shaar.arcusis.com";
+// The company that makes Shaar. The identifier is meant to be the same in the structured data of every
+// Arcusis website, so that search engines see one organization and not one for each site.
+export const arcusisUrl = "https://arcusis.com/";
+export const organizationId = `${arcusisUrl}#organization`;
 export const appcast = "https://arcusis.github.io/shaar/appcast.xml";
 export const commandInterfaceName = "Nativ";
 

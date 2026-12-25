@@ -1,7 +1,7 @@
 {
   "/": {
-    "changed": "2026-12-24",
-    "sum": "9130eed12e1f"
+    "changed": "2026-12-25",
+    "sum": "eaa5419d322b"
   },
   "/download/": {
     "changed": "2026-12-24",
@@ -9,11 +9,11 @@
   },
   "/handbook/": {
     "changed": "2026-12-25",
-    "sum": "91bf7f569747"
+    "sum": "95b88f3e88f9"
   },
   "/arc-alternative/": {
     "changed": "2026-12-25",
-    "sum": "c30972516d4e"
+    "sum": "8f1372abc5af"
   },
   "/changelog/": {
     "changed": "2026-12-25",

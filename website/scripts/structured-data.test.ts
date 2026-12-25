@@ -7,7 +7,7 @@ import test from "node:test";
 import { parseHTML } from "linkedom";
 import { homePage } from "../src/components/home";
 import { DocumentPage, Layout } from "../src/components/layout";
-import { release, type SitePage } from "../src/content";
+import { release, type SitePage, siteOrigin } from "../src/content";
 import { notFoundPage, Pages } from "../src/pages";
 import { structuredDataScript } from "../src/structured-data";
 import { unexpectedScripts } from "./served-html";
@@ -34,6 +34,30 @@ test("the home page describes Shaar, its maker and the site", () => {
   assert.deepEqual(application?.offers, { "@type": "Offer", price: "0", priceCurrency: "USD" });
   assert.equal(entry(graph, "Organization")?.legalName, "Arcusis LTD");
   assert.equal(entry(graph, "WebSite")?.name, "Shaar");
+});
+
+test("Arcusis has one identifier, and Shaar keeps its own", () => {
+  const maker = "https://arcusis.com/#organization";
+  const documents = [Layout(home, home.body), ...pages.map(DocumentPage)];
+  for (const graph of documents.map(graphOf)) {
+    const organization = entry(graph, "Organization");
+    const website = entry(graph, "WebSite");
+    const application = entry(graph, "SoftwareApplication");
+    const publishers = [website, application].flatMap((item) => (item ? [item.publisher] : []));
+    for (const publisher of publishers) assert.deepEqual(publisher, { "@id": maker });
+    assert.equal(organization?.["@id"], publishers.length ? maker : undefined);
+    if (organization) assert.equal(organization.url, "https://arcusis.com/");
+    if (website) assert.equal(website["@id"], `${siteOrigin}/#website`);
+    if (application) assert.equal(application["@id"], `${siteOrigin}/#app`);
+  }
+});
+
+test("every page names its own address on this site as canonical", () => {
+  for (const page of [home, ...pages]) {
+    const { document } = parseHTML(Layout(page, page.body));
+    const canonical = document.querySelector('link[rel="canonical"]')?.getAttribute("href");
+    assert.equal(canonical, `${siteOrigin}${page.path}`);
+  }
 });
 
 test("the download page gives the file and size that it shows", () => {

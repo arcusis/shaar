@@ -18,7 +18,7 @@ An original vector landscape opens the home page: layered green hills, a winding
 
 `/arc-alternative/` (`website/src/arc.ts`) says what carries over from Arc, what does not, and who should choose another browser. It names Arc because people search for that name, and says that Shaar has no tie with its maker. The steps for the import are those of 0.3.6 and were tried in window tests with invented data, never with a real Arc sidebar ([[Browser_Import_Fidelity]]). Lines that hold for one version are in `versionLimits`. A test compares `checkedFor` with the release and fails when only one of them changes, so both change in the commit that brings the website to a new release. The last chapter of the handbook has the same facts for Arc, Chrome, Edge and Firefox.
 
-Titles say what a page is in words that people search for. The large line on the home page is not a title and stays. Structured data repeats only what a page shows, so there are no ratings. There is no `llms.txt` and no markup for questions: [Google's guide](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) says that AI answers use the same pages and signals as search.
+Titles say what a page is in words that people search for. The large line on the home page is not a title and stays. Structured data repeats only what a page shows, so there are no ratings. Arcusis has the identifier `https://arcusis.com/#organization` there, so that all its websites describe one company, while the app and this site keep identifiers of their own under `https://shaar.arcusis.com/`. There is no `llms.txt` and no markup for questions: [Google's guide](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) says that AI answers use the same pages and signals as search.
 
 `website/src/page-dates.json` holds the last change of each page, because a build date in the sitemap would claim changes that did not happen.
 
@@ -46,7 +46,8 @@ The site follows the Arcusis 2027 brand. Arcusis Sans, upright and italic, sets 
 
 - The palette is the first block of variables in `website/src/styles.css`. Dark surfaces are Forest `#184742` with Paper text. Links are Olive with an underline, and Paper on Forest. Links over the landscape keep the color of the text, because Olive falls below 4.5:1 there at dusk. Lines are Mist. Arcusis Green appears only in the logo.
 - English headings have weight 570. Text has weight 400 and a line height of 1.6. Text and its background have a contrast of at least 4.5:1.
-- The header shows the symbol of Shaar from `Branding/shaar-logo.svg`, because each product keeps its own symbol and name. The footer shows the Arcusis logo, unchanged and in Arcusis Green.
+- The header shows the symbol of Shaar from `Branding/shaar-logo.svg`, because each product keeps its own symbol and name. The footer of every page shows the Arcusis logo, unchanged and in Arcusis Green, inside a link to https://arcusis.com/ that says "The company behind Shaar". The headers have no such link.
+- Pictures show arcusis.com and its site icon only in the 2027 design. The site controls and the HTTPS warning were cut from older captures, because the window around them showed the former design. No picture shows icons of extensions in the toolbar until there is a new capture. `scripts/screen-assets.test.ts` knows the sums of the former pictures and fails when one comes back.
 - The sky and the landscape have their own colors in `website/src/sky.ts` and `website/src/scene.ts`. The sample window shows the colors of the app. Neither uses the palette.
 
 ## Motion and accessibility

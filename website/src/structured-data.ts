@@ -2,7 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { release, repository, type SitePage, siteOrigin } from "./content";
+import {
+  arcusisUrl,
+  organizationId,
+  release,
+  repository,
+  type SitePage,
+  siteOrigin,
+} from "./content";
 
 export interface Crumb {
   path: string;
@@ -10,7 +17,6 @@ export interface Crumb {
 }
 
 const legalPages = new Set(["/privacy/", "/terms/", "/website-terms/", "/copyright/"]);
-const organizationId = `${siteOrigin}/#organization`;
 
 /** The way from the home page to a page, as the page shows it above its heading. */
 export function breadcrumbs(page: SitePage): Crumb[] {
@@ -24,7 +30,7 @@ const organization = {
   "@id": organizationId,
   name: "Arcusis",
   legalName: "Arcusis LTD",
-  url: "https://arcusis.com/",
+  url: arcusisUrl,
   logo: `${siteOrigin}/assets/arcusis-logo-green.svg`,
 };
 

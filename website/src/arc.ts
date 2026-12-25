@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { release, repository, type SitePage, streamingNotice } from "./content";
+import { arcusisUrl, release, repository, type SitePage, streamingNotice } from "./content";
 import { legalTable, relatedLinks } from "./legal/shared";
 import { commonQuestions, type Question, questionList } from "./questions";
 
@@ -107,8 +107,7 @@ const chooseAnother = `<h2 id="choose-another-browser">Choose another browser if
 
 const madeByArc: Question = {
   question: "Is Shaar made by the people who made Arc?",
-  answer:
-    "No. Shaar is made by Arcusis. It is not affiliated with, sponsored by or endorsed by The Browser Company, the maker of Arc.",
+  answer: `No. Shaar is made by <a href="${arcusisUrl}">Arcusis</a>. It is not affiliated with, sponsored by or endorsed by The Browser Company, the maker of Arc.`,
 };
 
 export function arcPage(): SitePage {

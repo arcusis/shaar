@@ -87,12 +87,12 @@ export const tourFeatures: TourFeature[] = [
     tabLabel: "Extensions & passkeys",
     title: "Keep extensions beside the page",
     description:
-      "Chrome Web Store extensions open in a side drawer that stays put when you switch apps. Make an extension global to use it, and its sign-in, in every profile. Bitwarden can open its own passkey prompt.",
+      "Chrome Web Store extensions open in a side drawer that stays put when you switch apps. Use an extension in all profiles to have it, and its sign-in, in each of them. Bitwarden can open its own passkey prompt.",
     shot: {
-      file: "extensions.webp",
+      file: "hero.webp",
       width: 2880,
-      height: 1920,
-      alt: "Shaar window with Chrome Web Store extensions including Dark Reader and Bitwarden in the Work profile",
+      height: 1800,
+      alt: "Shaar window showing arcusis.com, with the buttons for site controls and extensions at the end of the toolbar",
     },
   },
   {
@@ -129,8 +129,8 @@ export const tourFeatures: TourFeature[] = [
       "Shaar tries HTTPS before loading an unencrypted public page and pauses with a clear warning before continuing over plain HTTP.",
     shot: {
       file: "https-first-warning.webp",
-      width: 2880,
-      height: 1920,
+      width: 2444,
+      height: 1820,
       alt: "Shaar warning that trackertest.org does not support a secure connection, with Continue to site and Go back",
     },
   },
@@ -187,9 +187,9 @@ export const tourCards: TourCard[] = [
       "Check a site’s connection, change its permissions or clear its data without affecting other sites.",
     shot: {
       file: "site-controls.webp",
-      width: 2880,
-      height: 1920,
-      alt: "Shaar site controls popover on https://arcusis.com showing connection security and site permissions",
+      width: 636,
+      height: 1408,
+      alt: "Shaar site controls for arcusis.com, with permissions, connection security and reload commands",
     },
   },
   {

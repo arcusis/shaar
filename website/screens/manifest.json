@@ -112,7 +112,7 @@
         "images": true,
         "ready": "complete",
         "text": 4722,
-        "title": "Hasbara - Accurate Information About Israel | Trusted\u2026",
+        "title": "Hasbara - Accurate Information About Israel | Trusted…",
         "url": "https://hasbara.co.il/",
         "width": 1440
       },
@@ -144,7 +144,7 @@
         "images": true,
         "ready": "complete",
         "text": 13991,
-        "title": "FreightFTE \u2014 The freight operation that runs itself.",
+        "title": "FreightFTE — The freight operation that runs itself.",
         "url": "https://freightfte.com/",
         "width": 1440
       },
@@ -176,7 +176,7 @@
         "images": true,
         "ready": "complete",
         "text": 8874,
-        "title": "GitHub - arcusis/shaar: Shaar, a native macOS browser built on Chromium. \u00b7 GitHub",
+        "title": "GitHub - arcusis/shaar: Shaar, a native macOS browser built on Chromium. · GitHub",
         "url": "https://github.com/arcusis/shaar",
         "width": 1440
       },
@@ -226,6 +226,102 @@
         "unit": "points",
         "width": 1440
       }
+    },
+    {
+      "appVersion": "0.3.6",
+      "appearance": "light",
+      "bytes": 352499,
+      "captureMethod": "Released app in a visible window on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-25",
+      "description": "A private window on its start page. Taken at 1210x792 points and resized.",
+      "file": "private-window-light.png",
+      "optimization": "Lossless, resized to 2200x1440",
+      "pixelSize": {
+        "height": 1440,
+        "width": 2200
+      },
+      "scale": 2,
+      "sha256": "2a5362974337bb89c56ff2dabd755040a091ac22d035b0bc054555b478ad241e"
+    },
+    {
+      "appVersion": "0.3.6",
+      "appearance": "light",
+      "bytes": 1694567,
+      "captureMethod": "Released app in a visible window on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-25",
+      "description": "The Extensions panel over the Work Space, with four extensions from the Chrome Web Store.",
+      "file": "extensions.png",
+      "optimization": "256-color palette, no resizing",
+      "pixelSize": {
+        "height": 1800,
+        "width": 2880
+      },
+      "scale": 2,
+      "sha256": "214d3a3f998d38f1e6ed9d132b3f3da39be91612ca3c5ea9dd9285db8381fbdc"
+    },
+    {
+      "appVersion": "0.3.6",
+      "appearance": "light",
+      "bytes": 186572,
+      "captureMethod": "Released app in a visible window on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-25",
+      "description": "Settings, Extensions, with the profiles Work, Home and Studio.",
+      "file": "extensions-settings.png",
+      "optimization": "Lossless, no resizing",
+      "pixelSize": {
+        "height": 1464,
+        "width": 1800
+      },
+      "scale": 2,
+      "sha256": "0ecf88cf84a3fd0cd8bf71a96d4aa9c67aa7c5cacb3af66c4e6fef04d054cfb4"
+    },
+    {
+      "appVersion": "0.3.6",
+      "appearance": "light",
+      "bytes": 193504,
+      "captureMethod": "Released app in a visible window on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-25",
+      "description": "Settings, General, with the sleeping tabs.",
+      "file": "sleeping-tabs-settings.png",
+      "optimization": "Lossless, no resizing",
+      "pixelSize": {
+        "height": 1464,
+        "width": 1800
+      },
+      "scale": 2,
+      "sha256": "c111e53809b94d8b9961a5dc296ede9bc43b7256b02c66954539a36ffc4cb8ec"
+    },
+    {
+      "appVersion": "0.3.6",
+      "appearance": "light",
+      "bytes": 527431,
+      "captureMethod": "Released app in a visible window on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-25",
+      "description": "The history page with invented visits of our own pages.",
+      "file": "history.png",
+      "optimization": "Lossless, no resizing",
+      "pixelSize": {
+        "height": 1800,
+        "width": 2880
+      },
+      "scale": 2,
+      "sha256": "631be497005dc5d00ff78cb4f23571b131db146d1ba33bb3871c3b1149e2ec51"
+    },
+    {
+      "appVersion": "0.3.6",
+      "appearance": "light",
+      "bytes": 1659443,
+      "captureMethod": "Released app in a visible window on a hosted Mac, on a virtual display with two pixels per point.",
+      "capturedAt": "2026-12-25",
+      "description": "The import gate with an invented sidebar of Arc.",
+      "file": "import-gate.png",
+      "optimization": "256-color palette, no resizing",
+      "pixelSize": {
+        "height": 1800,
+        "width": 2880
+      },
+      "scale": 2,
+      "sha256": "ebc79e43fce4c8d17cfff84cc06c4a0e6256ba0f456275a78485a1a98d14df20"
     }
   ],
   "privacy": "Fresh marked temporary data directory, mock keychain, no sign-ins or existing profiles, prohibited app activation, no windows ordered onscreen, audio muted by the engine harness.",

@@ -19,12 +19,16 @@ const figureDimensions: Record<string, [width: number, height: number]> = {
   "command-t.webp": [1440, 900],
   "hebrew-window.webp": [1440, 900],
   "web-store-bitwarden-consent.webp": [436, 335],
-  "hero.webp": [1440, 900],
+  "extensions.webp": [1440, 900],
+  "extensions-settings.webp": [900, 732],
   "picture-in-picture.webp": [356, 200],
   "permission-camera-mic-location.webp": [440, 367],
   "site-controls.webp": [318, 704],
   "https-first-warning.webp": [1222, 910],
   "sleeping-tabs-settings.webp": [900, 732],
+  "private-window-light.webp": [1100, 720],
+  "history.webp": [1440, 900],
+  "import-gate.webp": [1440, 900],
 };
 
 const tallestFigure = 576;
@@ -47,6 +51,7 @@ function figure(file: string, alt: string, caption: string): string {
 const otherBrowsers = `<h2 id="other-browsers">8. Come from another browser</h2>
       <p>Shaar can bring your tabs, bookmarks and history from Arc, Chrome, Edge and Firefox. Choose <strong>Bookmarks → Bookmarks…</strong>, then <strong>Import…</strong> and your browser. On a new Mac you can also start in the setup. Shaar reads the data of that browser only after you choose it, and changes nothing there.</p>
       <p>The gate shows a round sign for each Space or profile, and its sidebar in the middle. Click a sign to look at another one. <strong>Choose Items</strong> lets you leave out a tab, a folder, the bookmarks, the history or a whole Space. Nothing is copied before you press <strong>Import</strong>.</p>
+      ${figure("import-gate.webp", "The import gate with three Spaces from Arc and the sidebar of the Space Garden", "The gate shows what Shaar found. Here are three sample Spaces from Arc.")}
 
       <h3 id="what-comes-along">What comes along</h3>
       ${legalTable(
@@ -134,6 +139,7 @@ export function handbookPage(): SitePage {
         <tbody>
           <tr><td>Open ${commandInterfaceName} launcher / new tab</td><td><code>⌘T</code></td></tr>
           <tr><td>Focus address bar</td><td><code>⌘L</code></td></tr>
+          <tr><td>Open history</td><td><code>⌘Y</code></td></tr>
           <tr><td>Copy clean page URL</td><td><code>⇧⌘C</code></td></tr>
           <tr><td>Copy for AI</td><td><code>⌥⇧⌘C</code></td></tr>
           <tr><td>Open link in background tab</td><td><code>⌘</code> + Click</td></tr>
@@ -147,6 +153,10 @@ export function handbookPage(): SitePage {
       </table>
       ${figure("hebrew-window.webp", "Shaar in Hebrew, with the sidebar on the right and a Hebrew page beside it", "Full Hebrew and right-to-left support across windows, sidebar, settings, and sheets.")}
 
+      <h3 id="history">History</h3>
+      <p>Press <code>⌘Y</code> to open your history as a page. It shows your visits day by day, with a calendar and one bar for each day. Search finds pages from the whole time that is kept. You can show one profile, Space or website only, and delete a page, a day or a whole website.</p>
+      ${figure("history.webp", "The history of Shaar with the pages of today and the two days before, a calendar and a bar for each day", "The history page starts with today. A click on a day in the calendar goes there.")}
+
       <h2 id="extensions-and-passkeys">3. Extensions &amp; passkeys</h2>
       <p><strong>Mac App Store edition:</strong> ${appStore.note} This section describes the download from this website.</p>
       <p>Install extensions directly from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand <strong>side drawer</strong> that stays open when you switch apps — handy when copying a 2FA code from Apple Passwords or an authenticator app.</p>
@@ -155,7 +165,8 @@ export function handbookPage(): SitePage {
       <p>The Extensions button in the toolbar shows the extensions of the current profile as icons. Click one to open it. Right-click it, or press Control-Return when it has the keyboard, to pin it, to turn it off in this profile or in all profiles, or to remove it. Pinned extensions that have no room in the toolbar come first.</p>
       <p>Shaar turns off Chromium’s built-in password prompts so they don’t interrupt your <strong>password manager</strong>. ${passkeyNotice}</p>
       ${figure("web-store-bitwarden-consent.webp", "Native Shaar consent sheet when installing Bitwarden from the Chrome Web Store", "Shaar shows requested permissions in a native consent sheet before installing any extension.")}
-      ${figure("hero.webp", "Shaar window showing arcusis.com, with the extensions button at the end of the toolbar", "The extensions button is at the end of the toolbar, after site controls.")}
+      ${figure("extensions.webp", "The Extensions panel over a Shaar window, with the icons of four extensions", "The Extensions button at the end of the toolbar shows the extensions of the current profile.")}
+      ${figure("extensions-settings.webp", "Settings showing four extensions and, for Bitwarden, a switch for the profile Work", "Settings → Extensions says for each extension in which profiles it is on.")}
 
       <h2 id="smart-mini-windows">4. Smart Mini windows for CLI &amp; OAuth links</h2>
       <p>When you follow a link from another app or sign in to a CLI tool or MCP server, Shaar can open a <strong>Mini window</strong>. Shaar looks for a matching Space and profile. If it can’t identify a single match, it uses the last active Space.</p>
@@ -189,6 +200,7 @@ export function handbookPage(): SitePage {
       <p>Click the site controls button in the address bar to inspect HTTPS status, adjust per-site permissions (camera, microphone, location, pop-ups, auto-PiP), or clear cookies and storage for a single site. When a website asks for a permission, <strong>Not now</strong> lets it ask again later, and <strong>Block</strong> stops it from asking. Shaar also asks before a website connects to an app on your Mac or to devices on your local network. Shaar tries HTTPS first and warns before loading an insecure public page.</p>
       <p>Inactive tabs can sleep automatically to save memory. In Settings → General, choose an inactivity timeout and sites that should stay awake. Shaar keeps pinned and visible tabs awake, along with tabs that have unsaved form input or use audio, camera, microphone, or screen capture. Press <code>F12</code> or <code>⌥⌘I</code> for full Chromium Developer Tools, or use Shaar's built-in Inspector with <strong>Copy for AI</strong> to capture clean element context.</p>
       <p>In a private window, websites can save cookies and data until you close the last private window of the profile. Private windows of the same profile share this data. Files that you download stay on your Mac. To stop websites from saving data there, open <strong>Settings → Privacy &amp; Security</strong> and set <strong>Cookies and site storage</strong> to <strong>Block for every site</strong>. Some websites do not work then.</p>
+      ${figure("private-window-light.webp", "Shaar private window on its start page, with the list of its protections", "The start page of a private window says when saved data is erased, and lists the protections.")}
       ${figure("site-controls.webp", "Shaar site controls popover showing permissions and data controls", "Adjust per-site permissions and clear site storage from the address bar.")}
       ${figure("https-first-warning.webp", "HTTPS-first warning before opening an unencrypted public website", "HTTPS-first warns before loading public pages over plain HTTP.")}
       ${figure("sleeping-tabs-settings.webp", "General settings showing inactive-tab timeout and sites that never sleep", "Settings → General controls inactive-tab timeout and sites that stay awake.")}

@@ -35,7 +35,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)shaarOwnsSelectedTabID:(NSString *)tabID profileID:(NSString *)profileID;
 - (nullable NSString *)shaarProfileIDForTabID:(NSString *)tabID;
 - (nullable NSString *)shaarWindowIDForTabID:(NSString *)tabID;
-- (nullable NSString *)shaarProfileIDForWindowID:(NSString *)windowID;
 - (nullable NSURL *)shaarProfileDirectoryForID:(NSString *)profileID;
 - (nullable NSView *)shaarExtensionPopupViewForID:(NSString *)popupID
                                          windowID:(NSString *)windowID;

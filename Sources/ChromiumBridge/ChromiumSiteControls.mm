@@ -52,10 +52,6 @@ static BOOL ARCIsSiteOrigin(NSString *origin) {
     (components.path.length == 0 || [components.path isEqualToString:@"/"]);
 }
 
-static NSError *ARCServiceFailure(NSDictionary *result, NSString *message) {
-  return result[@"error"] || ![result[@"ok"] isEqual:@YES] ? ARCBridgeError(message) : nil;
-}
-
 static const void *ShaarCookiePolicyCacheKey = &ShaarCookiePolicyCacheKey;
 
 static NSMutableDictionary<NSString *, NSNumber *> *ShaarCookiePolicyCache(ARCShaarRuntime *runtime) {

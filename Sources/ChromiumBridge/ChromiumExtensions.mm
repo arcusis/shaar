@@ -20,12 +20,6 @@ static BOOL ARCExtensionIDIsValid(NSString *extensionID) {
   return YES;
 }
 
-static NSString *ARCJSONLiteral(id value) {
-  NSError *error = nil;
-  NSData *data = [NSJSONSerialization dataWithJSONObject:value options:NSJSONWritingFragmentsAllowed error:&error];
-  return data && !error ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
-}
-
 @interface ARCShaarExtensionState : NSObject
 @property(strong) NSMutableDictionary<NSString *, NSArray<NSDictionary *> *> *lists;
 @property(strong) NSMutableSet<NSString *> *loading;

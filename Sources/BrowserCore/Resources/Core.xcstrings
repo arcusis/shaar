@@ -267,6 +267,22 @@
         }
       }
     },
+    "Pinned tabs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned tabs"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לשוניות נעוצות"
+          }
+        }
+      }
+    },
     "Favorites": {
       "localizations": {
         "he": {
@@ -659,6 +675,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "macOS did not let Shaar read this folder. Allow it in System Settings, Privacy & Security, Files & Folders, then try again.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS לא איפשר לשער לקרוא את התיקייה הזו. אשרו את הגישה בהגדרות המערכת, תחת פרטיות ואבטחה, קבצים ותיקיות, ונסו שוב."
           }
         }
       }

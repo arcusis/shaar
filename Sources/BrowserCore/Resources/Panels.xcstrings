@@ -1,6 +1,8 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "page": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"page"}},"he":{"stringUnit":{"state":"translated","value":"דף"}}}},
+    "pages": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"pages"}},"he":{"stringUnit":{"state":"translated","value":"דפים"}}}},
     "Found": {
       "localizations": {
         "he": {
@@ -4108,7 +4110,57 @@
           }
         }
       }
-    }
+    },
+    "%@ deleted from History": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"%@ deleted from History"}},"he":{"stringUnit":{"state":"translated","value":"%@ נמחק מההיסטוריה"}}}},
+    "%d pages": {"localizations":{"en":{"variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"1 page"}},"other":{"stringUnit":{"state":"translated","value":"%d pages"}}}}},"he":{"variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"דף אחד"}},"two":{"stringUnit":{"state":"translated","value":"2 דפים"}},"other":{"stringUnit":{"state":"translated","value":"%d דפים"}}}}}}},
+    "All Spaces": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"All Spaces"}},"he":{"stringUnit":{"state":"translated","value":"כל המרחבים"}}}},
+    "All Websites": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"All Websites"}},"he":{"stringUnit":{"state":"translated","value":"כל האתרים"}}}},
+    "Autumn": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Autumn"}},"he":{"stringUnit":{"state":"translated","value":"סתיו"}}}},
+    "Calendar": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Calendar"}},"he":{"stringUnit":{"state":"translated","value":"לוח שנה"}}}},
+    "Change…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Change…"}},"he":{"stringUnit":{"state":"translated","value":"שינוי…"}}}},
+    "Choose How Long History Is Kept…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Choose How Long History Is Kept…"}},"he":{"stringUnit":{"state":"translated","value":"בחירת משך השמירה של ההיסטוריה…"}}}},
+    "Clear History…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Clear History…"}},"he":{"stringUnit":{"state":"translated","value":"מחיקת ההיסטוריה…"}}}},
+    "Clear Search": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Clear Search"}},"he":{"stringUnit":{"state":"translated","value":"ניקוי החיפוש"}}}},
+    "Closed in %@": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Closed in %@"}},"he":{"stringUnit":{"state":"translated","value":"נסגרה במרחב %@"}}}},
+    "Closed tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Closed tab"}},"he":{"stringUnit":{"state":"translated","value":"לשונית סגורה"}}}},
+    "Copy Link": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy Link"}},"he":{"stringUnit":{"state":"translated","value":"העתקת הקישור"}}}},
+    "Could not delete from History.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not delete from History."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן היה למחוק מההיסטוריה."}}}},
+    "Could not load History.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not load History."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן היה לטעון את ההיסטוריה."}}}},
+    "Day deleted from History": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Day deleted from History"}},"he":{"stringUnit":{"state":"translated","value":"היום נמחק מההיסטוריה"}}}},
+    "Days": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Days"}},"he":{"stringUnit":{"state":"translated","value":"ימים"}}}},
+    "Delete All": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Delete All"}},"he":{"stringUnit":{"state":"translated","value":"מחיקת הכול"}}}},
+    "Delete All from %@…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Delete All from %@…"}},"he":{"stringUnit":{"state":"translated","value":"מחיקת הכול מ־%@…"}}}},
+    "Delete Day": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Delete Day"}},"he":{"stringUnit":{"state":"translated","value":"מחיקת היום"}}}},
+    "Delete all history from %@?": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Delete all history from %@?"}},"he":{"stringUnit":{"state":"translated","value":"למחוק את כל ההיסטוריה מ־%@?"}}}},
+    "Delete from History": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Delete from History"}},"he":{"stringUnit":{"state":"translated","value":"מחיקה מההיסטוריה"}}}},
+    "Go to %@": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Go to %@"}},"he":{"stringUnit":{"state":"translated","value":"מעבר אל %@"}}}},
+    "Import from Another Browser…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Import from Another Browser…"}},"he":{"stringUnit":{"state":"translated","value":"ייבוא מדפדפן אחר…"}}}},
+    "Its visited pages and closed tabs are deleted from every day.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Its visited pages and closed tabs are deleted from every day."}},"he":{"stringUnit":{"state":"translated","value":"הדפים שביקרת בהם והלשוניות הסגורות של האתר יימחקו מכל הימים."}}}},
+    "Kept for 1 year.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Kept for 1 year."}},"he":{"stringUnit":{"state":"translated","value":"נשמר לשנה אחת."}}}},
+    "Kept for 3 months.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Kept for 3 months."}},"he":{"stringUnit":{"state":"translated","value":"נשמר ל־3 חודשים."}}}},
+    "Kept forever.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Kept forever."}},"he":{"stringUnit":{"state":"translated","value":"נשמר לתמיד."}}}},
+    "Last week": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Last week"}},"he":{"stringUnit":{"state":"translated","value":"השבוע שעבר"}}}},
+    "More": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"More"}},"he":{"stringUnit":{"state":"translated","value":"עוד"}}}},
+    "Next month": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Next month"}},"he":{"stringUnit":{"state":"translated","value":"החודש הבא"}}}},
+    "No pages found": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"No pages found"}},"he":{"stringUnit":{"state":"translated","value":"לא נמצאו דפים"}}}},
+    "Open in New Tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open in New Tab"}},"he":{"stringUnit":{"state":"translated","value":"פתיחה בלשונית חדשה"}}}},
+    "Page deleted from History": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Page deleted from History"}},"he":{"stringUnit":{"state":"translated","value":"הדף נמחק מההיסטוריה"}}}},
+    "Pages you visit appear here, day by day.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Pages you visit appear here, day by day."}},"he":{"stringUnit":{"state":"translated","value":"דפים שביקרת בהם מופיעים כאן, יום אחר יום."}}}},
+    "Previous month": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Previous month"}},"he":{"stringUnit":{"state":"translated","value":"החודש הקודם"}}}},
+    "Private windows are never included.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Private windows are never included."}},"he":{"stringUnit":{"state":"translated","value":"חלונות פרטיים לא נכללים לעולם."}}}},
+    "Reopen": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Reopen"}},"he":{"stringUnit":{"state":"translated","value":"פתיחה מחדש"}}}},
+    "Show All History": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Show All History"}},"he":{"stringUnit":{"state":"translated","value":"הצגת כל ההיסטוריה"}}}},
+    "Show Only %@": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Show Only %@"}},"he":{"stringUnit":{"state":"translated","value":"הצגת %@ בלבד"}}}},
+    "Spring": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Spring"}},"he":{"stringUnit":{"state":"translated","value":"אביב"}}}},
+    "Summer": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Summer"}},"he":{"stringUnit":{"state":"translated","value":"קיץ"}}}},
+    "There are no pages from this day or before it.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"There are no pages from this day or before it."}},"he":{"stringUnit":{"state":"translated","value":"אין דפים מהיום הזה או מלפניו."}}}},
+    "Try Again": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Try Again"}},"he":{"stringUnit":{"state":"translated","value":"ניסיון נוסף"}}}},
+    "Try other words, or fewer filters.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Try other words, or fewer filters."}},"he":{"stringUnit":{"state":"translated","value":"כדאי לנסות מילים אחרות או פחות מסננים."}}}},
+    "Undo": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Undo"}},"he":{"stringUnit":{"state":"translated","value":"ביטול"}}}},
+    "Winter": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Winter"}},"he":{"stringUnit":{"state":"translated","value":"חורף"}}}},
+    "Your days start here": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your days start here"}},"he":{"stringUnit":{"state":"translated","value":"הימים שלך מתחילים כאן"}}}},
+    "on %d days": {"localizations":{"en":{"variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"on 1 day"}},"other":{"stringUnit":{"state":"translated","value":"on %d days"}}}}},"he":{"variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"ביום אחד"}},"two":{"stringUnit":{"state":"translated","value":"ביומיים"}},"other":{"stringUnit":{"state":"translated","value":"ב־%d ימים"}}}}}}},
+    "since %@": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"since %@"}},"he":{"stringUnit":{"state":"translated","value":"מאז %@"}}}}
   },
   "version": "1.1"
 }

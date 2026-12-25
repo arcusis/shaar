@@ -426,7 +426,7 @@ extension BrowserImportSQLite.Value {
     }
   }
 
-  fileprivate var string: String? {
+  var string: String? {
     if case .text(let value) = self { return value }
     return nil
   }

@@ -26,7 +26,7 @@ from tabs import open_tabs, quit_app
 
 
 FOLDER = Path.home() / "Shaar import files"
-SOURCE = "Edge"  # The engine does not know this name.
+SOURCE = "Brave"  # It keeps the file chooser, and the engine does not know this name.
 VISITED = "heron"
 ONCE, OFTEN = "https://once.example/", "https://often.example/"
 PAGES, VISITS = 5001, 2500

@@ -252,6 +252,9 @@
     "checks": [
       "update with much data, first start / macOS asks for the Keychain no more often than with the old version",
       "update with much data, in use / macOS asks for the Keychain no more often than with the old version",
+      "upgrade retention / candidate: macOS shows its picker",
+      "upgrade retention / candidate: the sheet closes",
+      "upgrade retention / candidate: the window has the keyboard again",
       "upgrade retention / keychain: encrypted cookie survives upgrade to candidate",
       "upgrade retention / keychain: no macOS SecurityAgent prompt appears on candidate launch",
       "upgrade retention / microphone: macOS does not re-prompt under the upgraded bundle",

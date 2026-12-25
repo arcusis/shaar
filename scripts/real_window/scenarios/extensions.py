@@ -19,6 +19,7 @@ from scenarios.private_windows import close_window, open_private_window, open_pr
 from scenarios.profiles import SECOND_PROFILE, SECOND_SPACE, create_profile, create_space, switch_space
 from scenarios.session import (Steps, close_settings, find, nodes, open_settings, press, press_in_settings,
                                reveal, text_of)
+from tabs import tab_count
 
 
 NAME = "Dark Reader"
@@ -96,9 +97,13 @@ def open_store(steps: Steps, shortcut: str = "t", address: str = STORE) -> dict 
     browser = steps.browser
     browser.enter_address(address, shortcut)
     add = find(browser, "Add to Chrome", "AXButton", timeout=40)
+    tabs = tab_count(browser)
     for _ in range(4):  # The advert can come late, and a click can miss it while it moves.
         if not refuse_advert(browser, 8):
             break
+    if tab_count(browser) > tabs:  # Or hit its link, which opens another tab in front of the store.
+        browser.close_tab()
+        refuse_advert(browser, 3)
     steps.shoot("store")
     return add
 

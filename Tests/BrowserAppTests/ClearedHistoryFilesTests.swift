@@ -190,8 +190,9 @@ extension DeletedProfileFilesTests {
     try expectNoFile(with: Self.closedPage)
   }
 
-  /// The app ended without a goodbye and lost the tabs. They stay until the user takes the offer.
-  @Test func clearHistoryKeepsTheTabsThatAreOfferedAfterACrash() async throws {
+  /// The app ended without a goodbye and lost the tab. Deleting an earlier time keeps the offer.
+  @Test(arguments: [nil, HistoryDeletion.day(.distantPast..<Date(timeIntervalSince1970: 0))])
+  func clearHistoryEndsTheOfferAfterACrash(_ earlier: HistoryDeletion?) async throws {
     let store = try store
     let lost = try open(Self.closedPage, in: store)
     manager.capturePreCloseBackup()
@@ -205,10 +206,16 @@ extension DeletedProfileFilesTests {
     let launched = try BrowserWorkspaceStore(file: file, closedTabArchive: archive)
     #expect(launched.recoverableSessionBackup != nil)
 
-    try await launched.clearClosedTabs(ofProfile: deleted)
-
-    let offered = try #require(launched.previousSessionBackup)
-    let saved = try launched.loadSessionBackup(offered)
-    #expect(saved.windows[0].tabsOfItsOwn.map(\.id) == [lost])
+    if let earlier {
+      try await launched.forget(earlier, ofProfile: deleted)
+      let offered = try #require(launched.recoverableSessionBackup)
+      let saved = try launched.loadSessionBackup(offered)
+      #expect(saved.windows[0].tabsOfItsOwn.map(\.id) == [lost])
+    } else {
+      try await launched.clearClosedTabs(ofProfile: deleted)
+      #expect(launched.recoverableSessionBackup == nil)
+      #expect(launched.previousSessionBackup == nil)
+      try expectNoFile(with: Self.closedPage)
+    }
   }
 }

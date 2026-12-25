@@ -348,12 +348,11 @@ final class BrowserWorkspaceStore {
   /// the window that was closed last, and in the older copies of the workspace. An older copy can
   /// show such a tab open, or an open one at an earlier address.
   func clearClosedTabs(ofProfile profileID: UUID) async throws {
-    let offered = offeredTabs
     workspace.clearClosedTabs(ofProfile: profileID)
     saveAndBroadcast()
     let open = workspace.openAddresses
     try await forgetPages(
-      keeping: offered, archive: { try await $0.remove(profileID: profileID) },
+      archive: { try await $0.remove(profileID: profileID) },
       where: { tab, owner in owner == profileID && open[tab.id] != tab.url })
   }
 
@@ -368,7 +367,7 @@ final class BrowserWorkspaceStore {
   func forget(_ deletion: HistoryDeletion, ofProfile profileID: UUID) async throws {
     let archived = try await closedTabArchive?.tabs() ?? []
     let ids = closedTabs(of: deletion, ofProfile: profileID, archived: archived)
-    let offered = deletion.isTime ? offeredTabs.subtracting(archived.map(\.id)) : []
+    let offered = offeredTabs(after: deletion).subtracting(archived.map(\.id))
     workspace.forgetClosedTabs(ids)
     saveAndBroadcast()
     let open = workspace.openAddresses
@@ -398,15 +397,17 @@ final class BrowserWorkspaceStore {
     return Set(dated.map(\.id)).union(others.map(\.id))
   }
 
-  /// The tabs that Restore Session offers after a crash.
-  private var offeredTabs: Set<UUID> {
-    guard let backup = recoverableSessionBackup, let saved = try? loadSessionBackup(backup)
+  /// The tabs that Restore Session goes on offering after a crash when a time is deleted: none if
+  /// the older copy with them was made in that time.
+  private func offeredTabs(after deletion: HistoryDeletion) -> Set<UUID> {
+    guard case .day(let times) = deletion, let backup = recoverableSessionBackup,
+      !times.contains(backup.timestamp), let saved = try? loadSessionBackup(backup)
     else { return [] }
     return Set(saved.windows.flatMap { workspace.unrestoredTabs(in: $0) }.map(\.id))
   }
 
   private func forgetPages(
-    keeping offered: Set<UUID>,
+    keeping offered: Set<UUID> = [],
     archive removeFromArchive: @escaping (ClosedTabArchive) async throws -> Void,
     where isForgotten: @escaping @Sendable (BrowserTab, UUID) -> Bool
   ) async throws {

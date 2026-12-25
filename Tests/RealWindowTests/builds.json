@@ -46,6 +46,7 @@
       "the sidebar of a private window / the case runs to its end": "#4315",
       "pinned extension / the icon stands between the site controls and the Extensions button": "#4344",
       "pinned extension / the icon is there after a relaunch, before the list was opened": "#4344",
+      "a pinned tab with a name / the case runs to its end": "#4348",
       "drops on rows / the list stays in place when a drag begins": "#4295",
       "drops on the first places / both titles are back after a drag that Escape ends": "#4295",
       "drops on the first places / a tab can be dropped on the place for the first pinned one": "#4295",

@@ -52,7 +52,7 @@ struct SidebarTabItem: View {
   let store: BrowserStore
   let model: Model
   let targets: SidebarDropTargets
-  let drafts: SidebarFolderDrafts
+  let drafts: SidebarNameDrafts
 
   var body: some View {
     SidebarTabItemContent(
@@ -73,7 +73,7 @@ private struct SidebarTabItemContent: View, Equatable {
   let isSleeping: Bool
   let usesWebKit: Bool
   let targets: SidebarDropTargets
-  let drafts: SidebarFolderDrafts
+  let drafts: SidebarNameDrafts
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
   @Environment(\.sidebarWork) private var work
@@ -97,7 +97,10 @@ private struct SidebarTabItemContent: View, Equatable {
         SidebarTabDrop(
           store: store, tab: model.tab, spaceID: model.spaceID, targets: targets, drafts: drafts)
       )
-      .contextMenu { SidebarTabMenu(store: store, tabID: model.tab.id, spaceID: model.spaceID) }
+      .contextMenu {
+        SidebarTabMenu(
+          store: store, tabID: model.tab.id, spaceID: model.spaceID, drafts: drafts)
+      }
       .padding(.leading, model.indentation)
       .background {
         if model.selectedID == model.tab.id {
@@ -123,7 +126,8 @@ private struct SidebarTabItemContent: View, Equatable {
   private func splitRow(_ split: SidebarTabItem.Model.Split) -> some View {
     SidebarSplitRow(
       segments: zip(split.tabs, favicons).map {
-        SidebarSplitRow.Segment(id: $0.id, title: $0.title, favicon: $1)
+        SidebarSplitRow.Segment(
+          id: $0.id, title: $0.displayName, pageTitle: $0.titleBehindName, favicon: $1)
       },
       focusedID: split.focusedID,
       isSelected: model.selectedID != nil,
@@ -131,7 +135,9 @@ private struct SidebarTabItemContent: View, Equatable {
       onClose: { store.closeTab($0) },
       onDrag: { store.beginTabDrag($0, spaceID: model.spaceID, fromSplitPane: true) },
       memberMenu: {
-        AnyView(SidebarSplitMemberMenu(store: store, tabID: $0, spaceID: model.spaceID))
+        AnyView(
+          SidebarSplitMemberMenu(
+            store: store, tabID: $0, spaceID: model.spaceID, drafts: drafts))
       },
       onStackDrag: {
         store.beginSidebarDrag(
@@ -153,7 +159,8 @@ private struct SidebarTabItemContent: View, Equatable {
   private func tabRow(_ tab: BrowserTab) -> some View {
     SidebarTabRow(
       tabID: tab.id,
-      title: tab.title,
+      title: tab.displayName,
+      pageTitle: tab.titleBehindName,
       address: tab.url.absoluteString,
       favicon: favicons.first ?? nil,
       isPinned: tab.isPinned,

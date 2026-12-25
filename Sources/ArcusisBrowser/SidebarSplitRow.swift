@@ -12,6 +12,8 @@ struct SidebarSplitRow: View {
   struct Segment: Identifiable {
     let id: UUID
     let title: String
+    /// The title of the page, when the tab has a name of its own.
+    var pageTitle: String? = nil
     let favicon: NSImage?
   }
 
@@ -142,11 +144,15 @@ struct SidebarSplitRow: View {
         pointer?.leave(segment.id)
       }
     }
-    .help(agent ?? segment.title)
+    .help(
+      agent ?? SidebarTabTitle.tooltip(title: segment.title, pageTitle: segment.pageTitle)
+        ?? segment.title
+    )
     .accessibilityElement(children: .combine)
     .accessibilityLabel(
       SidebarTabTitle.accessibilityLabel(
-        title: segment.title, address: "", isSleeping: false, agent: agent)
+        title: segment.title, pageTitle: segment.pageTitle, address: "", isSleeping: false,
+        agent: agent)
     )
     .accessibilityAddTraits(raised ? [.isButton, .isSelected] : .isButton)
     .accessibilityAction { onSelect(segment.id) }

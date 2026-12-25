@@ -2,14 +2,16 @@
 
 The public site has a legal hub (#3871) at `/legal/` with three documents issued by Arcusis LTD: the privacy policy (`/privacy/`), terms and EULA (`/terms/`), and copyright and notices (`/copyright/`). The pages are written in `website/src/legal/` (`privacy.ts`, `terms.ts`, `copyright.ts`, `hub.ts`, shared helpers in `shared.ts`) and linked from the site footer. `/privacy/` keeps its address because the App Store listing points to it (`marketing/appstore/listing.json`), so the listing did not change. `/license/` and `/notice/` remain as the full license and notices pages.
 
-The text is a draft that needs maintainer review before the manual website deploy. It is not legal advice.
+The documents are not legal advice. A change of their text goes to the site with the manual website deploy, after a maintainer read it.
 
 ## Decisions
 
 - **EULA:** the Mac App Store edition uses Apple's Standard Licensed Application EULA, which App Store Connect applies when no custom EULA is entered. The listing sets none. The website download has its own short terms. MPL-2.0 section 3.2(b) lets Arcusis distribute binaries under different terms as long as they do not limit the recipient's rights in the source. A custom EULA would need Apple's minimum terms (Apple's "Instructions for Minimum Terms of Developer's End-User License Agreement") and gives nothing the Standard EULA lacks for a free app.
-- **Privacy:** "Data Not Collected" means data stays on the Mac. Every claim on the privacy page is backed by code or build scripts; see the table below. Update the page and the App Store privacy label together if the app starts to collect anything.
+- **Privacy:** "Data Not Collected" means data stays on the Mac. The table below says where in the source to look for each claim. Update the page and the App Store privacy label together if the app starts to collect anything.
 
 ## Where each claim comes from
+
+These are sources in code and build scripts, not measurements of a released app.
 
 | Claim | Source |
 | --- | --- |
@@ -32,13 +34,11 @@ The text is a draft that needs maintainer review before the manual website deplo
 | USB, serial, HID and Bluetooth chooser for sites | `Sources/ArcusisBrowser/DeviceChooser.swift`, `BrowserRuntimeEvents.swift`, `Resources/Localizations/InfoPlist.xcstrings` |
 | Component and extension updater limits | [[Engine_Module_storage-keychain]], [[Engine_Ardia_Inventory]] |
 
-## Limits
+## Maintainer decisions
 
-- The App Store sandbox (`Resources/Signing/AppStore.entitlements`) has no USB or Bluetooth entitlement. The privacy page says those devices may be unavailable or limited in that edition. Confirm the real behavior with a Mac App Store test build and tighten the wording.
-- The engine is built outside this repository from pinned Chromium plus patches, so its own network traffic (component updater, extension updates, any crash upload from the Developer ID build) is described from the patch notes, not from a capture of the shipping app. Capture the traffic of a release build before deploying the text.
-- Contact for privacy and legal requests is legal@arcusis.com; security reports use private GitHub advisories, bugs use GitHub issues.
-- The documents name the company as Arcusis LTD only, without registration number or address, by maintainer decision.
-- The website terms deliberately have no governing-law or jurisdiction clause, by maintainer decision. The App Store edition follows Apple's Standard EULA, which has its own.
-- The site is English only. A Hebrew version of the legal pages is not part of this change.
+- Contact for privacy and legal requests is legal@arcusis.com. Security reports use private GitHub advisories, bugs use GitHub issues.
+- The documents name the company as Arcusis LTD only, without registration number or address.
+- The website terms have no governing-law or jurisdiction clause. The App Store edition follows Apple's Standard EULA, which has its own.
+- The site is English only.
 
 Related: [[App_Store_Listing]], [[Export_Compliance]], [[Public_Website_Design]], [[Releasing]].

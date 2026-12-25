@@ -7,7 +7,8 @@
       "update 0.3.3, save the page and quit / then Quit in the menu quits": "#4018",
       "update 0.3.3, close the page and quit / then Command-W closes the page": "#4018",
       "update 0.3.3, close the page and quit / then Command-Q quits": "#4018",
-      "update 0.3.3, close the page and quit / then Quit in the menu quits": "#4018"
+      "update 0.3.3, close the page and quit / then Quit in the menu quits": "#4018",
+      "upgrade retention / setup in the old version: notifications is granted": "#4435"
     },
     "intermittent_failures": {}
   },

@@ -376,7 +376,7 @@ Run it after publishing and before `baseline` moves to the new release. It uses 
 
 Set `release` of `baseline` in `builds.json` to the new tag. `upgrade_retention`, `large_upgrade` and `signed_update` take the old version from there (`releases.py`). `update` reads the version, the archive and the signature of the last release from the public feed, so it needs no change.
 
-Every entry under `baseline` has to be shown again by a run on the new release. Start with the candidate's own `known_failures`, and remove the entries of repaired bugs. A case of `update` starts from 0.3.3, the last release that stays open after Install and Relaunch (#3917), and keeps that version. The six entries for these cases (#3989, #4018) belong to 0.3.3, so they stay with every baseline.
+Every entry under `baseline` has to be shown again by a run on the new release. Start with the candidate's own `known_failures`, and remove the entries of repaired bugs. A case of `update` starts from 0.3.3, the last release that stays open after Install and Relaunch (#3917), and keeps that version. The six entries for these cases (#3989, #4018) belong to 0.3.3, so they stay with every baseline. Its question about notifications also stays open on that Mac, so `upgrade_retention` cannot allow a website in 0.3.6 there (#4435).
 
 ## Evidence
 

@@ -157,16 +157,6 @@
         }
       }
     },
-    "Close and Cancel Downloads": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "סגירה וביטול ההורדות"
-          }
-        }
-      }
-    },
     "Close tab": {
       "localizations": {
         "he": {
@@ -339,16 +329,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "היסטוריה · פרופיל %@ · %@"
-          }
-        }
-      }
-    },
-    "Keep Browser Open": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "השארת הדפדפן פתוח"
           }
         }
       }

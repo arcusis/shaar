@@ -16,7 +16,7 @@ For Finder and Launch Services document opens (`kAEOpenDocuments`), `NativeBrows
 
 ## Engine boundary
 
-Default `shaar_tab_open` keeps calling `shaar::navigation::ValidateURL` and `Navigate`, so `file:` URLs remain rejected for ordinary callers. Starting in engine ABI minor 26, a separate optional `shaar_tab_open_file` export uses `ValidateOpenTabURL` and `OpenTabURL` so only explicit host-initiated local file opens (empty or `localhost` host, no credentials, port, query, fragment, traversal segments, or encoded `%00`/`%2e`/`%2f`/`%5c` bytes, non-directory path) can open as tabs ([#3993](https://github.com/arcusis/shaar/issues/3993)). `SHAAR_OP_TAB_NAVIGATE` continues to reject `file:`. This layer change takes effect once a new engine archive is built and pinned.
+Default `shaar_tab_open` keeps calling `shaar::navigation::ValidateURL` and `Navigate`, so `file:` URLs remain rejected for ordinary callers. Starting in engine ABI minor 26, a separate optional `shaar_tab_open_file` export uses `ValidateOpenTabURL` and `OpenTabURL` so only explicit host-initiated local file opens (empty or `localhost` host, no credentials, port, query, fragment, traversal segments, or encoded `%00`/`%2e`/`%2f`/`%5c` bytes, non-directory path) can open as tabs ([#3993](https://github.com/arcusis/shaar/issues/3993)). `SHAAR_OP_TAB_NAVIGATE` continues to reject `file:`.
 
 ## Private windows
 

@@ -87,7 +87,7 @@ struct RecentDownloadsPopover: View {
   }
 
   private func row(_ item: BrowserDownload) -> some View {
-    let stateLabel = status(item)
+    let stateLabel = LibraryDownloadQuery.status(item)
     let isPlainFinished = item.state == .finished && !item.dangerous
     return HStack(alignment: .center, spacing: 12) {
       preview(item)
@@ -115,7 +115,8 @@ struct RecentDownloadsPopover: View {
               ProgressView().controlSize(.small)
                 .accessibilityLabel(DownloadAccessibility.progressLabel(filename: item.filename))
             }
-            Text(byteStatus(item)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            Text(LibraryDownloadQuery.byteStatus(item)).font(.caption2.monospacedDigit())
+              .foregroundStyle(.secondary)
           }
         }
       }
@@ -174,7 +175,7 @@ struct RecentDownloadsPopover: View {
     let progress = Self.progressAccessibilityValue(for: item, language: .currentLaunchLanguage)
     let details =
       item.state == .downloading && !item.dangerous
-      ? [progress, byteStatus(item)].compactMap { $0 } : []
+      ? [progress, LibraryDownloadQuery.byteStatus(item)].compactMap { $0 } : []
     let formatter = ListFormatter()
     formatter.locale = PanelsL10n.formattingLocale()
     return formatter.string(from: [item.filename, stateLabel] + details + [relativeAge(item)])
@@ -199,24 +200,6 @@ struct RecentDownloadsPopover: View {
     guard let type = UTType(filenameExtension: extensionName)
     else { return NSWorkspace.shared.icon(for: .data) }
     return NSWorkspace.shared.icon(for: type)
-  }
-
-  private func status(_ item: BrowserDownload) -> String {
-    if item.dangerous { return PanelsL10n.string("Blocked") }
-    return switch item.state {
-    case .downloading: PanelsL10n.string(item.paused ? "Paused" : "Downloading")
-    case .finished: PanelsL10n.string("Complete")
-    case .failed: PanelsL10n.string("Interrupted")
-    case .cancelled: PanelsL10n.string("Cancelled")
-    }
-  }
-
-  private func byteStatus(_ item: BrowserDownload) -> String {
-    let received = PanelsL10n.byteCount(item.receivedBytes)
-    guard let total = item.totalBytes else { return received }
-    return PanelsL10n.format(
-      "%@ of %@", .string(received),
-      .string(PanelsL10n.byteCount(total)))
   }
 }
 

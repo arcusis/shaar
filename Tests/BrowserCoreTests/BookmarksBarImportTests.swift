@@ -31,6 +31,59 @@ struct BookmarksBarImportTests {
     #expect(try BrowserImport.readProfile(at: profile, source: .edge).bookmarks.count == 2)
   }
 
+  @Test(arguments: ["damaged", "[]", #"{"version":2}"#])
+  func anAccountFileThatCannotBeReadTakesNothingElseWithIt(_ content: String) throws {
+    let profile = try temporaryProfile()
+    defer { try? FileManager.default.removeItem(at: profile) }
+    let account = profile.appending(path: "AccountBookmarks")
+    try Data(content.utf8).write(to: account)
+
+    #expect(throws: (any Error).self) {
+      try BrowserImport.readProfile(at: profile, source: .chrome)
+    }
+    try write(bar: "Mail", other: "News", to: profile.appending(path: "Bookmarks"))
+    let batch = try BrowserImport.readProfile(at: profile, source: .chrome)
+    #expect(batch.bookmarks.map(\.title) == ["Mail", "News"])
+    #expect(batch.warnings == [.accountBookmarksUnavailable])
+
+    try Data("damaged".utf8).write(to: profile.appending(path: "History"))
+    #expect(
+      try BrowserImport.readProfile(at: profile, source: .chrome).warnings
+        == [.accountBookmarksUnavailable, .historyUnavailable])
+
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: account.path)
+    #expect {
+      try BrowserImport.readProfile(at: profile, source: .chrome)
+    } throws: { error in
+      if case BrowserImport.ImportError.accessDenied = error { return true }
+      return false
+    }
+  }
+
+  @Test func theOrdinaryFileKeepsItsError() throws {
+    let profile = try temporaryProfile()
+    defer { try? FileManager.default.removeItem(at: profile) }
+    try Data("damaged".utf8).write(to: profile.appending(path: "Bookmarks"))
+    try write(bar: "Plan", other: "Songs", to: profile.appending(path: "AccountBookmarks"))
+
+    #expect(throws: (any Error).self) {
+      try BrowserImport.readProfile(at: profile, source: .chrome)
+    }
+  }
+
+  @Test func theSameBookmarkInTheSamePlaceArrivesOnce() throws {
+    let profile = try temporaryProfile()
+    defer { try? FileManager.default.removeItem(at: profile) }
+    try write(bar: "Mail", other: "News", to: profile.appending(path: "Bookmarks"))
+    try write(bar: "Mail", other: "Mail", to: profile.appending(path: "AccountBookmarks"))
+
+    let batch = try BrowserImport.readProfile(at: profile, source: .chrome)
+
+    #expect(batch.bookmarks.map(\.title) == ["Mail", "News", "Mail"])
+    #expect(batch.bookmarks.map(\.isInBar) == [true, false, false])
+    #expect(batch.warnings.isEmpty)
+  }
+
   @Test func firefoxSaysWhatIsInItsToolbar() throws {
     let profile = try temporaryProfile()
     defer { try? FileManager.default.removeItem(at: profile) }

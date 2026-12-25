@@ -54,6 +54,9 @@ enum BrowserImportWarningCopy {
     case .historyUnavailable:
       PanelsL10n.string(
         "History could not be read, so only bookmarks will be imported.", language: language)
+    case .accountBookmarksUnavailable:
+      PanelsL10n.string(
+        "The bookmarks of the account in the other browser could not be read.", language: language)
     case .historyTruncated:
       PanelsL10n.string(
         "History is too long to import in full. Only the most recent visits will be imported.",

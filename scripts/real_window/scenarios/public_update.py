@@ -30,6 +30,7 @@ def update_from_public_feed(item: AppcastItem, steps: UpdateSteps) -> None:
     preference = subprocess.run(["defaults", "read", browser.info["CFBundleIdentifier"], "SUFeedURL"],
                                 capture_output=True)
     steps.check("control: no other feed is set", preference.returncode != 0)
+    update.answer_notice_if_it_comes(steps)
     update.open_kept_page(steps)
     update.update_with_kept_page(steps)
     number = read_info(browser)["CFBundleVersion"]

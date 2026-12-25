@@ -84,8 +84,8 @@ def menu_item(case: PromptCase, title: str) -> dict | None:
                  and title in (node.get("title"), node.get("label")) and node["frame"]["width"] > 0), None)
 
 
-def allow_question(case: PromptCase, name: str) -> None:
-    """Points at the question, opens its Options menu and clicks Allow, as a person does."""
+def answer_question(case: PromptCase, name: str, answer: str = "Allow") -> None:
+    """Points at the question, opens its Options menu and clicks the answer, as a person does."""
     alert = next(item for item in alerts(case) if question_title(item) == name)
     frame = alert["frame"]
     case.desktop.move(*center(frame))
@@ -95,13 +95,13 @@ def allow_question(case: PromptCase, name: str) -> None:
     case.desktop.click(*(center(options["frame"]) if options else corner))
     time.sleep(1)
     case.shoot(f"{name}-options")
-    allow = menu_item(case, "Allow")
-    if not allow:
+    choice = menu_item(case, answer)
+    if not choice:
         window = next(item for item in case.desktop.windows() if item["owner"] == "Notification Center")
         case.save(f"{name}-options.json", case.desktop.tree(window["pid"]))
         case.desktop.key("escape")
-        raise BrowserError(f"The macOS question about {name} shows no Allow")
-    case.desktop.click(*center(allow["frame"]))
+        raise BrowserError(f"The macOS question about {name} shows no {answer!r}")
+    case.desktop.click(*center(choice["frame"]))
     time.sleep(1)
 
 
@@ -117,7 +117,7 @@ def allow_questions(case: PromptCase, owner: str | None = None) -> list[str]:
         if not names:
             break
         asked.append(names[0])
-        allow_question(case, names[0])
+        answer_question(case, names[0])
         wait_until(matching, 2, 0.3)
     return asked
 

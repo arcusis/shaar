@@ -38,3 +38,15 @@ import Testing
   #expect(notifications.scheme == "x-apple.systempreferences")
   #expect(notifications.absoluteString.contains("com.apple.Notifications-Settings.extension?id="))
 }
+
+/// Somebody who leaves the question of macOS open has not said yes.
+@Test func anOpenQuestionOfMacOSIsNoYes() async {
+  let never: @MainActor () async -> Bool = {
+    try? await Task.sleep(for: .seconds(60))
+    return true
+  }
+  #expect(await MacNotifications.answer(within: .milliseconds(20), never) == false)
+  for isAllowed in [true, false] {
+    #expect(await MacNotifications.answer(within: .seconds(60)) { isAllowed } == isAllowed)
+  }
+}

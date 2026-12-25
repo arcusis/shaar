@@ -41,6 +41,7 @@ ALLOWED_RUNNERS = ("macos-26", "xcode-27")
 SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("core", ("fullscreen", "fullscreen_trace", "launch", "windows", "public_sites")),
     ("prompts", ("dialogs", "payments", "notifications", "permissions", "screen_sharing")),
+    ("notifications_refused", ("notifications_refused",)),
     ("state", ("session", "profiles", "private_windows", "extensions", "clear_history",
                "clear_site_data", "long_history", "history_import")),
     ("updates", ("update", "update_window", "upgrade_retention")),

@@ -8,6 +8,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 
 - `core`: `fullscreen`, `fullscreen_trace`, `launch`, `windows`, `public_sites`
 - `prompts`: `dialogs`, `payments`, `notifications`, `permissions`, `screen_sharing` (`notifications` runs before `permissions`; `screen_sharing` runs last because it restarts `tccd`)
+- `notifications_refused`: one scenario, because macOS asks about an app only once, and here the answer is no
 - `state`: `session`, `profiles`, `private_windows`, `extensions`, `clear_history`, `clear_site_data`, `long_history`, `history_import`
 - `history_page`: one scenario, because it fills a history of three years
 - `updates`: `update`, `update_window`, `upgrade_retention` (isolated because update cases swap the app bundle)
@@ -140,6 +141,7 @@ Each file starts with what 0.3.4 does in the same steps; it was the last release
 | `page_menu` | #4077 | The menu of a page lists View Page Source, and View Frame Source inside a frame, but neither opens anything. |
 | `page_source` | #4077 | 0.3.4 lists the commands, but they open nothing, and 0.3.5 has none of them. Needs engine 73: the source of a page and of a frame opens in a tab in front, with Reload, Find, Copy URL and Print. |
 | `bluetooth_question` | #3983 | macOS asks for Bluetooth while a page loads. |
+| `notifications_refused` | #4391 | A website that the user allows hears yes at once, although nobody has answered macOS or macOS got a no. |
 | `passkey_window` | #296 | 0.3.4 has not been measured. In the app of `production`, a page that asks for a passkey opens a window that names the site, and Cancel or Escape closes it and tells the page no (run 51221090329). No passkey is made or used. The hosted Mac has no Bluetooth, so the QR code for a phone is not tested, and `not_tested.json` names that check. |
 | `start_inherited` | #3999 | Every way to start works, also when the program that starts the app leaves a pipe, a file or sockets open in it. |
 | `ai_agents` | #4236 | The app has no tool `shaar` and no page "AI Agents", so only the first check runs, and it fails. The scenario needs a build with `SHAAR_BUNDLE_TOOL=true`. Claude Code and Codex are stand-ins from `Tests/RealWindowTests/stand_ins` with a home folder of their own. The scenario starts the command that Connect wrote into the settings of each, and lists tabs, opens one and reads its page over MCP. |

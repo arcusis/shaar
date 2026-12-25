@@ -331,7 +331,7 @@ final class ShaarSavePromptRenderSurface {
     return context
   }
 
-  /// Since 0.3.0 browser windows leave passwords to password managers. The engine still raises
+  /// Browser windows leave passwords to password managers. The engine still raises
   /// the offer, and the window declines it without showing a panel or saving the password.
   private static func declinedPassword(
     context: NativeBrowserContext, runtime: ARCShaarRuntime, base: URL

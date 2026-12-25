@@ -359,7 +359,7 @@ final class MediaPermissionProbe {
   }
 
   /// Says whether the engine never reported capture for the tab or reported the wrong state, and
-  /// what the page's fake tracks were doing. Engine shaar.32 never sent capture changes (#1769).
+  /// what the page's fake tracks were doing.
   static func captureTimeoutMessage(expected: Bool, reported: Bool?, tracks: [String]?) -> String {
     let engineState =
       reported.map { "the engine last reported capturing \($0)" }

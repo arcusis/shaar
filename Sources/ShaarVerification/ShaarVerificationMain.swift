@@ -177,7 +177,7 @@ enum ShaarVerificationMain {
       flag, arguments: arguments, frameworksURL: Bundle.main.privateFrameworksURL)
   }
 
-  /// Runs a harness that used to dispatch from the shipping executable.
+  /// Runs the harness that a launch flag names.
   @MainActor private static func harnessExitCode(_ arguments: [String]) -> Int32? {
     if let launch = harnessLaunch("--tab-adoption-smoke", arguments) {
       return ShaarTabAdoptionSmoke.run(

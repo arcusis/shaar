@@ -154,29 +154,6 @@ def violations_in_source(text: str, path: str) -> list[str]:
     return errors
 
 
-def without_block_comments(code: str) -> str:
-    masked = []
-    depth = 0
-    index = 0
-    while index < len(code):
-        if depth and code.startswith("/*", index):
-            depth += 1
-            masked.extend("  ")
-            index += 2
-        elif depth and code.startswith("*/", index):
-            depth -= 1
-            masked.extend("  ")
-            index += 2
-        elif not depth and code.startswith("/*", index):
-            depth = 1
-            masked.extend("  ")
-            index += 2
-        else:
-            character = code[index]
-            masked.append("\n" if depth and character == "\n" else " " if depth else character)
-            index += 1
-    return "".join(masked)
-
 def fallback_only(line: str, lines: list[str], index: int) -> bool:
     window = "\n".join(lines[max(0, index - 5) : index + 1])
     if "PackagedResourceBundle.resolve(" not in window:

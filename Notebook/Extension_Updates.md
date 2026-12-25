@@ -24,4 +24,4 @@ Unchanged: the XML downloader can retry a CRX download with cookies after a 401 
 
 Chromium holds `BEST_EFFORT` tasks, including the updater's first check, until startup completes. Startup completes when a visible tab loads, so hidden probe windows would wait for the 3 minute failsafe. The runner sets the failsafe to 5 seconds through `ImprovedStartupBestEffortDelay:StartupDelayFailsafeTimeout/5s`.
 
-Related: [[Extension_Consent]], [[Engine_Module_extensions]], [[Engine_Source_Build]].
+Related: [[Extension_Consent]], [[Engine_Source_Build]].

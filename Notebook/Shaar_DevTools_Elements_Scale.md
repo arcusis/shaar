@@ -4,4 +4,4 @@ The hidden Elements proof inserts 20,000 spans on BODY. Before that, it stops th
 
 `releaseRecordingStopsTheScreencast` checks that the stop command is the screencast stop for the open lease. The hidden panel probe is the live check. This note does not record a new probe result.
 
-Related: [[Engine_Module_devtools]], [[Shaar_DevTools_Hebrew_RTL]].
+Related: [[Engine_Layer]], [[Shaar_DevTools_Hebrew_RTL]].

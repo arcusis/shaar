@@ -13,4 +13,4 @@ What the engine source says (patches `0017` to `0059` on `shaar_devtools_panel.c
 - Only the main page and frames in its process are covered.
 - The recording also switches on the debugger of the engine. A page that runs the statement `debugger` stands still until the recording ends. The app cannot prevent that today: the engine accepts neither `Debugger.setSkipAllPauses` nor `Debugger.resume`. The smallest change is one more command in the list that `PanelClient::Attach` in `shaar_devtools_panel.cc` sends, right after `Debugger.enable` (which patch `0058` adds): `Debugger.setSkipAllPauses` with `skip: true`. It should then only count for this recording and leave the pauses of the Developer Tools alone.
 
-Related: [[Engine_Module_devtools]], [[Shaar_DevTools_Hebrew_RTL]], [[Shaar_DevTools_SwiftUI_Retirement]].
+Related: [[Engine_Layer]], [[Shaar_DevTools_Hebrew_RTL]], [[Shaar_DevTools_SwiftUI_Retirement]].

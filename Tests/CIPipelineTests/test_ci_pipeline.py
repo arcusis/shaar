@@ -319,7 +319,7 @@ class PipelineGateTests(unittest.TestCase):
         self.assertTrue(PLAN.needs_shipping_probe_guard(["Sources/ShaarVerification/main.swift"]))
         self.assertTrue(PLAN.needs_shipping_probe_guard(["scripts/codeql-build.py"]))
         self.assertTrue(PLAN.needs_shipping_probe_guard([".github/workflows/source-checks.yml"]))
-        self.assertFalse(PLAN.needs_shipping_probe_guard(["Notebook/Engine_Shaar_Layer_Design.md"]))
+        self.assertFalse(PLAN.needs_shipping_probe_guard(["Notebook/Engine_Layer.md"]))
         workflow = (ROOT / ".github" / "workflows" / "source-checks.yml").read_text()
         self.assertIn("shipping-probe-guard:\n", workflow)
         self.assertIn("bash scripts/bundle-app.sh --with-engine", workflow)

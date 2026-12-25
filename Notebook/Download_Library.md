@@ -7,6 +7,12 @@ The panel names its profile with the same line as Library and Extensions ("Work 
 Download checks use real engine transfers from authenticated loopback fixtures into the marked temporary directory. They verify account-specific file bytes, pause/resume/cancel, background completion across space switches, profile-scoped actions/history, removal without deleting the file, and restart restoration. Links receive trusted in-process renderer input, without a debugging socket or permission bypass. The runner uses only disposable child processes. It does not open downloaded files, launch Finder, or display native dialogs. Native Shaar download parity, real Workspace exports/uploads, interrupted-download recovery, blocked-file approval, and native file/quit interactions remain separate acceptance checks.
 
 
+## Engine side
+
+The layer's downloads module sets the download folder of one profile through Chromium's `DownloadPrefs`. It takes only an absolute, existing folder that can be written to, not in a private session and not against a policy, and it turns off Chromium's question where to save.
+
+A download record also names the tab it came from and whether a click or a key in the page started it (`tabId`, `userGesture`). A private session answers only two requests: how many downloads run, and `cancelAll`, both without a name or an address. The app uses them to ask before the last private window of a profile closes; patch `0219` takes out Chromium's own question, which sits in a window that nobody sees.
+
 ## The question before quitting
 
 `QuitQuestion` asks once for the whole app when a download runs or is paused. The setting "Warn before quitting with Command-Q" uses the same question, so there are never two.

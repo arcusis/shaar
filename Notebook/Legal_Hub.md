@@ -30,7 +30,7 @@ The text is a draft that needs maintainer review before the manual website deplo
 | AI programs: every program of the same macOS user, nothing from the network | `Sources/ShaarAgentProtocol/AgentSocket.swift` (`getpeereid`, folder with mode 700) |
 | AI programs: what they can do, no question at a step, no private windows, how to stop them, nothing written down | [[AI_Control]], `Sources/ShaarAgentProtocol/AgentCommands.swift`, `AgentTabPlace.swift` (`openWindows`), `AgentTabUse.swift` (`stop`, `endAll`), `AgentPageRecord.swift` |
 | USB, serial, HID and Bluetooth chooser for sites | `Sources/ArcusisBrowser/DeviceChooser.swift`, `BrowserRuntimeEvents.swift`, `Resources/Localizations/InfoPlist.xcstrings` |
-| Component and extension updater limits | [[Engine_Module_storage-keychain]], [[Engine_Ardia_Inventory]] |
+| Component and extension updater limits | [[Extension_Updates]] |
 
 ## Limits
 

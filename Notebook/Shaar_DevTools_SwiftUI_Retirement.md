@@ -28,4 +28,4 @@ The second pass of #3850 removed the unused half of the Swift ABI client. `Sourc
 
 Patch files in no manifest are no longer kept at the top of `ThirdParty/ChromiumEngine/patches`. Eighteen unreferenced ones moved to `patches/legacy/`; eleven that only tests or notes named were deleted together with the assertions on their text, since the layer carries the same change. `Tests/EnginePatchTests/test_patch_manifests.py` fails when a patch file is in no manifest. Six scripts that nothing ran were deleted: `capture-marketing-screenshots.py`, `package-shaar-engine-test.sh`, and the `test-shaar-` fullscreen, https-only, page-context and system-quit scripts.
 
-Related: [[Shaar_DevTools_Frontend_Panel]], [[Shaar_Inspector]], [[Engine_Module_devtools]].
+Related: [[Shaar_DevTools_Frontend_Panel]], [[Shaar_Inspector]], [[Engine_Layer]].

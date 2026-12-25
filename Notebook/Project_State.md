@@ -12,7 +12,7 @@ Shaar 0.3.4 has three user-visible limits. It does not include Google Widevine, 
 
 Production work between `v0.2.1` and `v0.3.1` (merged pull requests #3760 to #3788):
 
-- Hardening of the Swift and Objective-C++ engine boundary, importers, signing and the Chromium 157 layer (#3760); see [[Engine_Interop_Boundary]], [[Engine_Module_lifecycle]] and [[Engine_Source_Build]].
+- Hardening of the Swift and Objective-C++ engine boundary, importers, signing and the Chromium 157 layer (#3760); see [[Engine_Interop_Boundary]] and [[Engine_Source_Build]].
 - Sign-in typing, Profile Color layout and launch reveal fixes (#3761); the full-screen launch animation (#3765); see [[Launch_Experience]].
 - Extensions, Bitwarden passkeys and Copy for AI (#3765); see [[Bitwarden_Compatibility]], [[Shared_Extension_Home]] and [[Shaar_Inspector_AI_Copy]].
 - Sidebar polish, Faith and Flags Space icons, Meet and Teams permissions, automatic Picture in Picture triggers, OAuth popups and Mini routing (#3766); see [[Space_Icon_Picker]], [[Media_Consent]], [[Automatic_Picture_In_Picture]] and [[Native_Window_Ownership]].

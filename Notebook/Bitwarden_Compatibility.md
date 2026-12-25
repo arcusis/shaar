@@ -23,4 +23,4 @@ These are two separate features and must not be described as one.
 - **Bitwarden passkeys** are handled inside the extension. Shaar lets the extension's service worker open its own confirmation popup, so the prompt appears directly. This works in Shaar 0.3.0 and 0.3.1.
 - **iCloud Keychain passkeys** come from the system through a Developer ID provisioning profile and the Web Browser Public Key Credential entitlement. Shaar 0.3.1 cannot use them ([issue #296](https://github.com/arcusis/shaar/issues/296)); the public download page says so. Signing requirements are in [[Releasing]]. When a site offers a passkey choice, use "Try another way" or the extension's prompt.
 
-Related: [[Extension_Consent]], [[Extension_Storage_Verification]], [[Project_State]], [[Engine_Module_extensions]].
+Related: [[Extension_Consent]], [[Extension_Storage_Verification]], [[Project_State]].

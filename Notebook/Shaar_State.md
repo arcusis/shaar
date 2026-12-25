@@ -14,7 +14,7 @@ Shaar is a native macOS browser with a SwiftUI/AppKit shell and an embedded, pin
 
 ## Request and event flow
 
-Native views send user actions to app coordinators and `BrowserStore`. BrowserCore models validate scope and policy, then app coordinators call the runtime facade through `ChromiumBridge` and the Shaar ABI where applicable. Engine callbacks enter through the bridge, become runtime events, and pass through `BrowserRuntimeEvents` and `BrowserRuntimeRouter` to update the owning store and window. Profile, window, tab, and private-session identity must remain bound across this path; stale or foreign events and replies must be rejected. See [[Browser_Architecture]], [[Engine_Interop_Boundary]], [[Engine_Module_windows-tabs]] and [[Engine_ABI_Conventions]].
+Native views send user actions to app coordinators and `BrowserStore`. BrowserCore models validate scope and policy, then app coordinators call the runtime facade through `ChromiumBridge` and the Shaar ABI where applicable. Engine callbacks enter through the bridge, become runtime events, and pass through `BrowserRuntimeEvents` and `BrowserRuntimeRouter` to update the owning store and window. Profile, window, tab, and private-session identity must remain bound across this path; stale or foreign events and replies must be rejected. See [[Browser_Architecture]], [[Engine_Interop_Boundary]], [[Engine_Layer]] and [[Engine_ABI_Conventions]].
 
 ## Known risks and boundaries
 

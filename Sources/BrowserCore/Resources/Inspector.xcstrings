@@ -1153,38 +1153,6 @@
         }
       }
     },
-    "Add note for selected element": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add note for selected element"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הוספת הערה לאלמנט שנבחר"
-          }
-        }
-      }
-    },
-    "Back to element": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Back to element"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "חזרה לאלמנט"
-          }
-        }
-      }
-    },
     "Change": {
       "localizations": {
         "en": {
@@ -1249,22 +1217,6 @@
         }
       }
     },
-    "Copy context and element PNG (Command-Shift-C)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy context and element PNG (Command-Shift-C)"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "העתקת ההקשר ותמונת האלמנט בפורמט PNG (Command-Shift-C)"
-          }
-        }
-      }
-    },
     "Copy for AI": {
       "localizations": {
         "en": {
@@ -1309,22 +1261,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "מחיקת הערה"
-          }
-        }
-      }
-    },
-    "Describe a change, question or important detail…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Describe a change, question or important detail…"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "תיאור שינוי, שאלה או פרט חשוב…"
           }
         }
       }
@@ -1389,22 +1325,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "ההקשר של האלמנט אינו זמין."
-          }
-        }
-      }
-    },
-    "Element copied with PNG": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Element copied with PNG"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "האלמנט הועתק עם תמונת PNG"
           }
         }
       }
@@ -1505,22 +1425,6 @@
         }
       }
     },
-    "Notes copied and cleared": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notes copied and cleared"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ההערות הועתקו ונוקו"
-          }
-        }
-      }
-    },
     "Notes restored": {
       "localizations": {
         "en": {
@@ -1533,54 +1437,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "ההערות שוחזרו"
-          }
-        }
-      }
-    },
-    "Notes stay in this tab across page navigation. Form controls are omitted from copied context.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notes stay in this tab across page navigation. Form controls are omitted from copied context."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ההערות נשמרות בלשונית זו גם במעבר בין דפים. שדות טופס אינם נכללים בהקשר המועתק."
-          }
-        }
-      }
-    },
-    "Notes · %1$lld/50": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notes · %1$lld/50"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הערות · %1$lld/50"
-          }
-        }
-      }
-    },
-    "Preparing…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preparing…"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "בהכנה…"
           }
         }
       }
@@ -1713,22 +1569,6 @@
         }
       }
     },
-    "Page tools": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Page tools"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "כלי הדף"
-          }
-        }
-      }
-    },
     "Locked": {
       "localizations": {
         "en": {
@@ -1741,22 +1581,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "נעול"
-          }
-        }
-      }
-    },
-    "Inspecting": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspecting"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "בבדיקה"
           }
         }
       }
@@ -1937,22 +1761,6 @@
         }
       }
     },
-    "Box model": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Box model"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "מודל התיבה"
-          }
-        }
-      }
-    },
     "Typography": {
       "localizations": {
         "en": {
@@ -1969,54 +1777,6 @@
         }
       }
     },
-    "Rendered font": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rendered font"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "גופן בפועל"
-          }
-        }
-      }
-    },
-    "No rendered text": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No rendered text"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "אין טקסט מוצג"
-          }
-        }
-      }
-    },
-    "Reading…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reading…"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "בטעינה…"
-          }
-        }
-      }
-    },
     "Unavailable": {
       "localizations": {
         "en": {
@@ -2029,22 +1789,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "לא זמין"
-          }
-        }
-      }
-    },
-    "CSS family": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CSS family"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "משפחת גופנים ב-CSS"
           }
         }
       }
@@ -2109,70 +1853,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "ריווח בין אותיות"
-          }
-        }
-      }
-    },
-    "Fonts on this page": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fonts on this page"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "גופנים בדף הזה"
-          }
-        }
-      }
-    },
-    "Rendered text sample limit reached": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rendered text sample limit reached"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הושגה מגבלת דגימות הטקסט המוצג"
-          }
-        }
-      }
-    },
-    "From rendered text samples": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "From rendered text samples"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "על סמך דגימות טקסט שהוצג"
-          }
-        }
-      }
-    },
-    "Rendered font data unavailable; CSS family is shown above.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rendered font data unavailable; CSS family is shown above."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "נתוני הגופן בפועל אינם זמינים; משפחת הגופנים שהוגדרה ב-CSS מופיעה למעלה."
           }
         }
       }
@@ -2257,22 +1937,6 @@
         }
       }
     },
-    "← → Siblings   esc Exit": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "← → Siblings   esc Exit"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "← → אחים   esc יציאה"
-          }
-        }
-      }
-    },
     "Save element at 2×": {
       "localizations": {
         "en": {
@@ -2289,68 +1953,6 @@
         }
       }
     },
-    "Inspect an earlier ancestor": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inspect an earlier ancestor"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "בדיקת אלמנט אב קודם"
-          }
-        }
-      }
-    },
-    "Inside %d frame": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Inside iframe"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Inside %d frames"
-                }
-              }
-            }
-          }
-        },
-        "he": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "בתוך מסגרת אחת"
-                }
-              },
-              "two": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "בתוך שתי מסגרות"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "בתוך %d מסגרות"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Copy %@": {
       "localizations": {
         "en": {
@@ -2363,86 +1965,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "העתקת %@"
-          }
-        }
-      }
-    },
-    "Text contrast": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Text contrast"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ניגודיות הטקסט"
-          }
-        }
-      }
-    },
-    "Large text": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Large text"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "טקסט גדול"
-          }
-        }
-      }
-    },
-    "Normal text": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Normal text"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "טקסט רגיל"
-          }
-        }
-      }
-    },
-    "WCAG 2.2 · %@ · Solid background": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "WCAG 2.2 · %@ · Solid background"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "\u200FWCAG 2.2 · %@ · רקע אחיד"
-          }
-        }
-      }
-    },
-    "Contrast unavailable": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Contrast unavailable"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הניגודיות אינה זמינה"
           }
         }
       }
@@ -2895,38 +2417,6 @@
         }
       }
     },
-    "Turn property off": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turn property off"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "כיבוי מאפיין"
-          }
-        }
-      }
-    },
-    "Turn property on": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turn property on"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הפעלת מאפיין"
-          }
-        }
-      }
-    },
     "Inherited": {
       "localizations": {
         "en": {
@@ -3259,22 +2749,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "לחצו על אלמנט כדי לנעול את הסגנונות שלו."
-          }
-        }
-      }
-    },
-    " · line %d": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " · line %d"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " · שורה %d"
           }
         }
       }

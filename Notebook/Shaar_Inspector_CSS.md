@@ -20,14 +20,8 @@ The header camera action captures the selected element as PNG at two pixels per 
 
 The loopback `InspectorProbe` exercises real matched-rule source resolution, computed spacing, live editing and exact undo, trusted Option pointer input, PNG pixel dimensions, grid/flex overlay protocol acceptance and engine-computed grid geometry. Initial and restart phases both run these checks. The headless renderer contract additionally checks invalid CSS rejection and protection against later page edits. Existing inspect-mode checks continue to run.
 
-Opt-in public captures select real MDN and W3C headings and render the **CSS** tab offscreen in both appearances. Sources and values come from the pinned engine. Captures prove native layout and current renderer data; they do not establish a complete CSS debugger or physical interaction audit.
-
-- MDN: [light](Assets/Shaar_Inspector_CSS/mdn-light.png), [dark](Assets/Shaar_Inspector_CSS/mdn-dark.png).
-- W3C: [light](Assets/Shaar_Inspector_CSS/wcag-light.png), [dark](Assets/Shaar_Inspector_CSS/wcag-dark.png).
-- Inactive CSS hints: [before light](Assets/Shaar_Inspector_CSS/mdn-light.png) / [dark](Assets/Shaar_Inspector_CSS/mdn-dark.png); [after light](Assets/Shaar_Inspector_Inactive_CSS/css-light.png) / [dark](Assets/Shaar_Inspector_Inactive_CSS/css-dark.png).
-
 References: [CDP CSS](https://chromedevtools.github.io/devtools-protocol/tot/CSS/), [CDP Overlay](https://chromedevtools.github.io/devtools-protocol/tot/Overlay/), [CDP captureScreenshot](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-captureScreenshot), [Tailwind arbitrary properties](https://tailwindcss.com/docs/adding-custom-styles#arbitrary-properties).
 
-Native unit tests exercise authored fallback declarations, shorthand exclusion, bounded/current-selection snapshot acceptance, grid/flex layout exports, CSS/Tailwind formatting and unordered panel rendering in both appearances. PNG evidence rejects malformed/truncated images before checking 2× dimensions.
+Native unit tests exercise authored fallback declarations, shorthand exclusion, bounded/current-selection snapshot acceptance, grid/flex layout exports, CSS/Tailwind formatting and unordered panel rendering in both appearances. PNG checks reject malformed/truncated images before checking 2× dimensions.
 
-Related: [[Shaar_Inspector]], [[Engine_Interop_Boundary]], [[Verification_Harness]]. Issue: [#366, Phase B](https://github.com/arcusis/shaar/issues/366).
+Related: [[Shaar_Inspector]], [[Engine_Interop_Boundary]], [[Verification_Harness]]. Issue: [#366](https://github.com/arcusis/shaar/issues/366).

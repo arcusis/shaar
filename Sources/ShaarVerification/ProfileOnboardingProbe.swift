@@ -364,52 +364,6 @@ final class ProfileOnboardingProbe {
     }
   }
 
-  func verifySyntheticSignOut() async throws -> String {
-    let profile = BrowserProfile(name: "Synthetic sign-out")
-    let flow = try ProfileAccountSignIn(
-      events: host.events, profile: profile, provider: .microsoft, purpose: .signOut,
-      visible: false)
-    var completed = false
-    flow.onFinished = { account in completed = account == nil }
-    var navigated = false
-    for _ in 0..<50 {
-      if flow.engine.navigateCurrentPage(to: fixture) {
-        navigated = true
-        break
-      }
-      try await Task.sleep(for: .milliseconds(100))
-    }
-    guard navigated else { throw Failure("Synthetic sign-out fixture navigation rejected") }
-    guard let tab = flow.store.session.selectedSpace.selectedTabID else {
-      throw Failure("Synthetic sign-out tab missing")
-    }
-    try await wait("synthetic sign-out fixture") {
-      let page = await self.value(tab, "({ready:document.readyState})")
-      return page?["ready"] as? String == "complete"
-    }
-    _ = await value(
-      tab,
-      "(()=>{document.cookie='syntheticAccount=present;Path=/;Max-Age=600';return document.cookie})()"
-    )
-    navigated = false
-    for _ in 0..<50 {
-      if flow.engine.navigateCurrentPage(to: fixture.appending(path: "signout")) {
-        navigated = true
-        break
-      }
-      try await Task.sleep(for: .milliseconds(100))
-    }
-    guard navigated else { throw Failure("Synthetic sign-out action rejected") }
-    try await wait("synthetic sign-out cookie clear") {
-      await self.value(tab, "({cookie:document.cookie})")?["cookie"] as? String == ""
-    }
-    try await wait("synthetic sign-out completion") { completed }
-    guard NSApp.windows.allSatisfy({ !$0.isVisible }) else {
-      throw Failure("Synthetic sign-out exposed a window")
-    }
-    return "Synthetic loopback sign-out completes and clears its profile cookie"
-  }
-
   private func verifyPopup(flow: ProfileAccountSignIn, tab: UUID, reloadOpener: Bool) async throws {
     var popupTab: UUID?
     let previous = host.events.onNewTabWillAdopt

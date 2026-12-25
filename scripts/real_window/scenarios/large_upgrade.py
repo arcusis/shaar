@@ -390,10 +390,9 @@ def bookmark_page(case: UpdateCase) -> None:
 def add_extension(case: UpdateCase) -> bool:
     before = open_white_page(case, "white-before")
     case.check("control: a white page is white without the extension", before and not is_dark(before), before)
-    add = open_store(case)
-    if not add:
+    if not open_store(case):
         return False
-    press_add(case, add)
+    press_add(case)
     accept_consent(case)
     time.sleep(8)
     state = open_white_page(case, "white-after")

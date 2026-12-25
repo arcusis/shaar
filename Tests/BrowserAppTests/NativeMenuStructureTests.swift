@@ -400,7 +400,7 @@ private func commandRawValues(in menu: NSMenu) -> Set<String> {
 @Test @MainActor func recentlyClosedHistoryCommandOpensTheActiveSpaceList() {
   let store = BrowserStore()
   let activeSpaceID = store.session.selectedSpaceID
-  NativeBrowserHost.showRecentlyClosed(in: store)
+  store.showRecentlyClosed()
   guard case .recentlyClosed(let spaceID) = store.sheet else {
     Issue.record("Recently Closed did not open")
     return

@@ -301,6 +301,15 @@ def update_with_kept_page(steps: UpdateSteps) -> None:
     steps.check("the update put another copy of the app in its place", browser.app.stat().st_ino != installed)
 
 
+def answer_notice_if_it_comes(steps: UpdateSteps) -> None:
+    """A published version may look for updates right after its start, and then its notice has the keyboard.
+
+    0.3.4 never showed one, 0.3.5 does.
+    """
+    if find(steps.browser, INSTALL, "AXButton", timeout=30) is not None:
+        answer_notice(steps)
+
+
 def plain_update(steps: UpdateSteps) -> None:
     open_kept_page(steps)
     automatic_notice(steps)

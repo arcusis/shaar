@@ -238,7 +238,7 @@ private final class ExportingUser {
         if let box { self.boxes.append(box) }
         return self.place
       },
-      show: { alert, _ in self.alerts.append(alert) })
+      show: { alert, _ in self.alerts.append(alert.kept()) })
   }
 
   func export(

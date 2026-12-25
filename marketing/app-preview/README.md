@@ -1,8 +1,11 @@
 # Mac App Store preview
 
+Maintainer tools for the App Store preview video. The sound masters they need
+are not in this repository, so a clone alone cannot make the final video.
+
 Run from this directory in a Python virtual environment with the packages in
 `../sound/requirements.txt`.
-Set `SOUND_DIR` to the directory containing both approved preview masters.
+Set `SOUND_DIR` to the directory containing both preview sound masters.
 The hidden App Store probe uses Apple silicon, Xcode, OpenSSL 3 and FFmpeg
 with libvpx and libx264.
 
@@ -27,5 +30,5 @@ and receipts outside version control.
 Run `python -B hebrew_mix.py "$SOUND_DIR"` after review, then
 `bash deliver.sh --locale he`. Inspect the contact sheet and poster in
 `output-he/`. The main MP4 carries Hebrew narration. The alternate has
-music only. For the approved English workflow omit the locale flags and
-use the shared masters directly.
+music only. For English, omit the locale flags and use the
+sound masters as they are.

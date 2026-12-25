@@ -2,7 +2,6 @@
 
 - [[Chromium_157_Release_Notes]]
 - [[Chromium_157_Release_QA]]
-- [[Private_Fixture_Readiness]]
 - [[CI_Pipeline_Design]]
 - [[CI_Pipeline]]
 - [[CI_Xcode]]
@@ -25,7 +24,6 @@
 - [[Saved_Tab_Capacity_Verification]]
 - [[Extension_Storage_Verification]]
 - [[External_App_Consent]]
-- [[Native_Window_Verification]]
 - [[Managed_Host_Verification]]
 - [[Abrupt_Restart_Durability]]
 - [[Session_Durability]]

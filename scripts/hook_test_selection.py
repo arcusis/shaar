@@ -138,7 +138,7 @@ RULES = (
     Rule(("scripts/test-platform-parity.py",), python=("PlatformParityTests", "CIPipelineTests")),
     Rule(("scripts/test-shaar-favicon.py",), python=("CIPipelineTests", "BundleScriptTests")),
     Rule(("scripts/ci-*.py", "scripts/ci_*.py", "scripts/ci-tools.json", "scripts/install-ci-*.py",
-          "scripts/ci-coverage-base-repair.patch", "scripts/check-coverage.py",
+          "scripts/check-coverage.py",
           "scripts/check-release-ci.py", "scripts/codeql-build.py", "scripts/check-codeql-extraction.py",
           "scripts/sync-code-scanning-issues.py", "scripts/swift_build_plan.py",
           "scripts/sidebar_dnd_fixture.py", "scripts/probe_runner.py", "scripts/v02*",

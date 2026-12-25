@@ -118,9 +118,9 @@ struct QuitQuestionTests {
   }
 
   @Test func onlyADownloadTakesReturnAwayFromQuit() {
-    #expect(QuitQuestion.alert(running: 0).buttons.map(\.keyEquivalent) == ["\r", "\u{1b}"])
+    #expect(QuitQuestion.alert(running: 0).kept().buttons.map(\.keyEquivalent) == ["\r", "\u{1b}"])
     for running in [1, 3] {
-      let alert = QuitQuestion.alert(running: running)
+      let alert = QuitQuestion.alert(running: running).kept()
       #expect(alert.buttons.map(\.keyEquivalent) == ["", "\u{1b}"])
       #expect(!alert.messageText.isEmpty && !alert.informativeText.isEmpty)
     }
@@ -133,7 +133,8 @@ struct QuitQuestionTests {
   ) throws {
     let alert = NSAlert.question(
       "Title", "Text", button: "Quit", losesSomething: losesSomething,
-      isRightToLeft: isRightToLeft)
+      isRightToLeft: isRightToLeft
+    ).kept()
     if !isRightToLeft { alert.layout() }
     alert.window.layoutIfNeeded()
     try #require(alert.buttons.count == 2)
@@ -155,7 +156,8 @@ struct QuitQuestionTests {
     func parts(isRightToLeft: Bool) throws -> (width: CGFloat, symbol: NSRect, texts: [NSTextField])
     {
       let alert = NSAlert.question(
-        "Title", "Text", button: "Quit", losesSomething: true, isRightToLeft: isRightToLeft)
+        "Title", "Text", button: "Quit", losesSomething: true, isRightToLeft: isRightToLeft
+      ).kept()
       if !isRightToLeft { alert.layout() }
       alert.window.layoutIfNeeded()
       let content = try #require(alert.window.contentView)
@@ -244,7 +246,7 @@ private final class Questions {
   private(set) var open: [(NSAlert, QuitQuestion.Answer)] = []
   private(set) var closed = 0
   private(set) lazy var question = QuitQuestion(
-    ask: { [weak self] in self?.open.append(($0, $1)) },
+    ask: { [weak self] in self?.open.append(($0.kept(), $1)) },
     close: { [weak self] _ in self?.closed += 1 })
 
   func answer(_ response: NSApplication.ModalResponse) {

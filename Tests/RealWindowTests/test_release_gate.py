@@ -62,6 +62,8 @@ class GateTests(unittest.TestCase):
         self.runs = {RUN: github_run(RUN, gate.REAL_WINDOW, "workflow_dispatch"),
                      SOURCE: github_run(SOURCE, gate.SOURCE_CHECKS, "push")}
         self.package = PACKAGE
+        self.sometimes = self.enterContext(
+            mock.patch.object(gate, "failures_that_come_sometimes", return_value={}))
 
     def gh(self, *arguments):
         """GitHub as the gate sees it. A missing result file fails like the real command."""
@@ -127,6 +129,15 @@ class GateTests(unittest.TestCase):
                 self.assert_stops("nobody knows which engine the tested app has")
         del self.candidate["toolchain"]["engine"]
         self.assert_stops("nobody knows which engine the tested app has")
+
+    def test_the_summary_names_a_failure_that_comes_sometimes_also_when_the_run_did_not_see_it(self):
+        typed, press = "typing / opens", "pane / press"
+        self.sometimes.return_value = {typed: "#4278"}
+        self.candidate["known_failures"] = {press: "#4127"}
+        self.assertIn(f"stay in this release: 2\n  - {press} (#4127)\n  - {typed} (#4278), not seen in this run\n",
+                      self.run_gate()[1])
+        self.candidate["known_failures"] = {typed: "#4278"}
+        self.assertIn(f"stay in this release: 1\n  - {typed} (#4278)\n", self.run_gate()[1])
 
     def test_the_summary_names_every_known_failure_that_stays(self):
         self.assertIn("Known failures that stay in this release: none", self.run_gate()[1])

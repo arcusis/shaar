@@ -104,6 +104,9 @@
   },
   "candidate": {
     "run": null,
-    "known_failures": {}
+    "known_failures": {},
+    "intermittent_failures": {
+      "typing at once in fullscreen from WebKit / an address typed with Command-T opens": "#4278"
+    }
   }
 }

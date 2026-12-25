@@ -20,7 +20,8 @@ A round of loop_restart that misses the new start of the clip says nothing about
 MISSED_ROUNDS of them, and `summary` names them.
 
 Only a run that was started with `release` counts. It runs every scenario, and nothing that waits for
-a newer engine is excused. `summary` names the known failures that stay in the release.
+a newer engine is excused. `summary` names the known failures that stay in the release, also those that
+come only sometimes and did not come in this run.
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ from toolchain import UNKNOWN, inspect_bundle, tested_engine
 
 ROOT = Path(__file__).resolve().parents[2]
 NOT_TESTED = ROOT / "Tests/RealWindowTests/not_tested.json"
+BUILDS = ROOT / "Tests/RealWindowTests/builds.json"
 REAL_WINDOW = ".github/workflows/real-window.yml"
 SOURCE_CHECKS = ".github/workflows/source-checks.yml"
 FIELDS = ("reason", "issue", "person", "until")
@@ -186,10 +188,22 @@ def check(repository: str, commit: str, number: int, today: datetime.date) -> tu
                     *package_problems(repository, result["builds"]["candidate"]["package"], commit)]
 
 
+def failures_that_come_sometimes() -> dict[str, str]:
+    return json.loads(BUILDS.read_text(encoding="utf-8"))["candidate"].get("intermittent_failures", {})
+
+
+def failures_that_stay(seen: dict[str, str]) -> list[str]:
+    """One that comes only sometimes stays too when this run did not see it."""
+    lines = {check: f"  - {check} ({issue}), not seen in this run"
+             for check, issue in failures_that_come_sometimes().items()}
+    lines |= {check: f"  - {check} ({issue})" for check, issue in seen.items()}
+    return [lines[check] for check in sorted(lines)]
+
+
 def summary(result: dict) -> str:
     candidate = result["builds"]["candidate"]
     counts = ", ".join(f"{count} {status}" for status, count in candidate["counts"].items())
-    stay = [f"  - {check} ({issue})" for check, issue in sorted(candidate["known_failures"].items())]
+    stay = failures_that_stay(candidate["known_failures"])
     missed = [f"  - {check}: {count} of {ROUNDS}" for check, count in sorted(missed_rounds(result).items())]
     return "\n".join([f"Real-window run {result['run']} allows the release of {result['commit']}: {counts}.",
                       f"Tested package: SHA-256 {candidate['package']['sha256']}",

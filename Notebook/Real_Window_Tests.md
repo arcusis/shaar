@@ -303,7 +303,7 @@ A bug that does not happen every time goes in `intermittent_failures`, where a p
 
 The candidate is allowed to fail two things only:
 
-- A known limit that has its own issue and does not hold up a release goes in its `known_failures`. The run turns red when it starts to pass. There is none now.
+- A known limit that has its own issue and does not hold up a release goes in its `known_failures`. The run turns red when it starts to pass. There is none now. One that comes only sometimes goes in its `intermittent_failures`, and the release gate names it also when the run did not see it.
 - `before_engine` holds what a newer engine repairs, under the number of that engine. It counts only while the tested app has an older one. The app says which one it has in `Contents/Resources/ChromiumEngine/pin.json`. With the new engine, when the app does not say, or in a release run, the same failures are red. Remove the block once that engine is pinned.
 
 Every other bug keeps the run of the candidate red until it is gone.

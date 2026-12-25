@@ -87,7 +87,10 @@
                 try await wait
                 ? fixture.tabs.watch(id.uuidString, by: "one") { _ in .null } : fixture.use(id)
               Issue.record("An agent got an answer")
-            } catch { reasons.append("\(error)") }
+            } catch {
+              // The answer repeats the id that the agent sent. Nothing else may differ.
+              reasons.append("\(error)".replacing(id.uuidString, with: "id"))
+            }
           }
         }
         #expect(Set(reasons).count == 1)

@@ -203,6 +203,13 @@ import Testing
     BrowserImport.ImportError.unsupported.description(language: .english)
       == "Choose a Chrome, Edge, Brave, Arc, Safari, or Firefox profile folder or bookmark export.")
   #expect(
+    BrowserImport.ImportError.accessDenied.description(language: .english)
+      == "macOS did not let Shaar read this folder. Allow it in System Settings, Privacy & Security, Files & Folders, then try again."
+  )
+  #expect(
+    BrowserImport.ImportError.accessDenied.description(language: .hebrew)
+      .contains("הגדרות המערכת"))
+  #expect(
     BrowserImport.ImportError.privateProfile.description(language: .english)
       == "Private browser profiles cannot be imported. Choose a regular profile.")
   #expect(

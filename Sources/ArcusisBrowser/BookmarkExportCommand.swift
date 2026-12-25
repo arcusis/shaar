@@ -53,22 +53,31 @@ struct BookmarkExportCommand {
   }
 
   /// `mayAsk` tells whether the window is still there and free once the bookmarks are read.
+  /// `sidebar` holds the Favorites and pinned tabs, which the user can leave out.
   func run(
-    profileName: String, in window: NSWindow, mayAsk: @MainActor () -> Bool,
-    read: @MainActor () async throws -> BookmarkTree
+    profileName: String, sidebar: [BookmarkFileEntry] = [], in window: NSWindow,
+    mayAsk: @MainActor () -> Bool, read: @MainActor () async throws -> BookmarkTree
   ) async {
-    let file = try? await Self.file(for: read())
+    let tree = try? await read()
     guard mayAsk() else { return }
-    guard let file else { return await tell(.unreadable, in: window) }
-    guard !file.isEmpty else { return await tell(.nothingToExport, in: window) }
+    guard let tree else { return await tell(.unreadable, in: window) }
+    guard !sidebar.isEmpty || !tree.items.allSatisfy(\.isPermanent) else {
+      return await tell(.nothingToExport, in: window)
+    }
     let panel = NSSavePanel()
-    Self.configure(panel, profileName: profileName)
+    let sidebarBox = Self.configure(
+      panel, profileName: profileName, offersSidebar: !sidebar.isEmpty)
     guard let place = await choosePlace(panel, window) else { return }
+    let file = await Self.file(for: tree, sidebar: sidebarBox?.state == .on ? sidebar : [])
+    guard !file.isEmpty else { return await tell(.nothingToExport, in: window) }
     do { try await Self.write(file, to: place) } catch { return await tell(.notSaved, in: window) }
     if file.leftOutCount > 0 { await tell(.leftOut(file.leftOutCount), in: window) }
   }
 
-  static func configure(_ panel: NSSavePanel, profileName: String) {
+  /// Returns the check box for Favorites and pinned tabs, if the profile has any.
+  static func configure(
+    _ panel: NSSavePanel, profileName: String, offersSidebar: Bool
+  ) -> NSButton? {
     panel.canCreateDirectories = true
     panel.isExtensionHidden = false
     panel.allowedContentTypes = [.html]
@@ -78,10 +87,23 @@ struct BookmarkExportCommand {
     panel.message = ShellL10n.format(
       "The bookmarks of the profile %@ are saved in one file. Other browsers can import it.",
       arguments: [.string(profileName)])
+    guard offersSidebar else { return nil }
+    let box = NSButton(
+      checkboxWithTitle: ShellL10n.string("Include Favorites and pinned tabs"), target: nil,
+      action: nil)
+    box.state = .on
+    let row = NSStackView(views: [box])
+    row.edgeInsets = NSEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
+    panel.accessoryView = row
+    return box
   }
 
   @concurrent
-  private static func file(for tree: BookmarkTree) async -> BookmarkFile { BookmarkFile(tree) }
+  private static func file(
+    for tree: BookmarkTree, sidebar: [BookmarkFileEntry]
+  ) async -> BookmarkFile {
+    BookmarkFile(tree, sidebar: sidebar)
+  }
 
   /// Writes beside the place and then moves the file there, so a failure leaves no partial file.
   @concurrent

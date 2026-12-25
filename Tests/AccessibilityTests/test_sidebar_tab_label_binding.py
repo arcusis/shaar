@@ -22,8 +22,8 @@ class SidebarTabLabelBindingTests(unittest.TestCase):
                 r"\.buttonStyle\(\.plain\)[\s\S]{0,240}"
                 r"\.accessibilityLabel\(\s*"
                 r"SidebarTabTitle\.accessibilityLabel\("
-                r"\s*title: title, address: address, isSleeping: isSleeping, isPinned: isPinned,"
-                r"\s*usesWebKit: usesWebKit, agent: agent\)"
+                r"\s*title: title, pageTitle: pageTitle, address: address, isSleeping: isSleeping,"
+                r"\s*isPinned: isPinned, usesWebKit: usesWebKit, agent: agent\)"
             ),
         )
 

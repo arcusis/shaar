@@ -30,6 +30,23 @@ import Testing
     #expect(engine.owners == [profile])
   }
 
+  @Test func theGateGetsNumbersAndCanTryAgainAndUndo() async {
+    let engine = EngineLibrary()
+    var isLoaded = false
+    let gate = EngineImportGateLibrary(
+      LibraryImport(library: engine.model) { _ in if !isLoaded { throw NotLoaded() } })
+    #expect(await gate.addWhatIsMissing() == ImportGateDelivery())
+    #expect(await gate.undoBookmarks())
+
+    let first = await gate.add([(profileID: profile, batch: Self.batch)])
+    #expect(first == ImportGateDelivery(failed: [.bookmarks, .history]))
+    isLoaded = true
+    let second = await gate.addWhatIsMissing()
+    #expect(second == ImportGateDelivery(bookmarks: 2, historyPages: 1))
+    #expect(await gate.undoBookmarks())
+    #expect(engine.titles == ["Own"])
+  }
+
   @Test func theBookmarksBarStaysTheBookmarksBar() async {
     let engine = EngineLibrary()
     let batch = BrowserImportBatch(
@@ -125,7 +142,7 @@ import Testing
     let many = (0..<5_001).map {
       BrowserImportItem(
         kind: .history, title: "Page", address: "https://page.example/\($0)",
-        visitTimes: [Date(timeIntervalSince1970: 1_700_000_000)])
+        visitTimes: [Date(timeIntervalSince1970: 1_700_000_000 + TimeInterval($0))])
     }
     let batch = BrowserImportBatch(source: .edge, items: many)
     engine.historyRequestsUntilFailure = 1
@@ -134,12 +151,15 @@ import Testing
     let result = await step.add([LibraryImportPart(profileID: profile, batch: batch)])
     #expect(result.failed == [.history])
     #expect(result.historyPages == 5_000)
+    #expect(engine.visitedPages.first == "https://page.example/5000")
 
     engine.historyRequestsUntilFailure = nil
     let second = await step.addWhatIsMissing(in: result)
     #expect(second.failed.isEmpty)
     #expect(second.historyPages == 5_001)
+    // Only the part that was missing was sent: the oldest page.
     #expect(engine.visitedPages.count == 5_001)
+    #expect(engine.visitedPages.last == "https://page.example/0")
   }
 
   @Test func aProfileThatDoesNotLoadDoesNotStopTheOthers() async {

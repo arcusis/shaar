@@ -17,12 +17,13 @@ extension BrowserImport {
   }
 
   /// The history in parts that the engine takes one after the other. It adds up the visits of a page
-  /// that comes more than once.
+  /// that comes more than once. The pages of the last visits come first, because a long history needs
+  /// minutes and can be cut off.
   public static func historyParts(for items: [BrowserImportItem]) -> [[[String: Any]]] {
     var parts: [[[String: Any]]] = []
     var part: [[String: Any]] = []
     var bytes = 0
-    for row in historyRows(for: items).flatMap(rowsTheEngineTakes) {
+    for row in newestFirst(historyRows(for: items)).flatMap(rowsTheEngineTakes) {
       let size = largestSize(of: row)
       if part.count == HistoryRequest.pages || bytes + size > HistoryRequest.bytes {
         parts.append(part)
@@ -32,6 +33,11 @@ extension BrowserImport {
       bytes += size
     }
     return part.isEmpty ? parts : parts + [part]
+  }
+
+  private static func newestFirst(_ rows: [[String: Any]]) -> [[String: Any]] {
+    rows.map { (lastVisit: $0["l"] as? Double ?? 0, row: $0) }
+      .sorted { $0.lastVisit > $1.lastVisit }.map(\.row)
   }
 
   private static func rowsTheEngineTakes(_ row: [String: Any]) -> [[String: Any]] {

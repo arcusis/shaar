@@ -298,10 +298,13 @@ extension ImportedSpace {
     return bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
   }
 
+  /// Other browsers have profiles where Arc has Spaces, so a person stands for them.
+  private var defaultSymbol: String { source == .arc ? "square.stack.3d.up" : "person" }
+
   private func look(id: UUID, profileID: UUID) -> BrowserSpace {
     BrowserSpace(
-      id: id, profileID: profileID, name: name, symbol: symbol ?? "square.stack.3d.up",
-      tint: Self.defaultTint, customRGB: color)
+      id: id, profileID: profileID, name: name, symbol: symbol ?? defaultSymbol,
+      tint: source == .arc ? Self.defaultTint : .forest, customRGB: color)
   }
 
   /// Folders and tabs get new identities, because the same Space can arrive more than once.

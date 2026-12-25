@@ -16,6 +16,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/real_window"))
 from browser import BrowserError
+import history_view
 from scenarios import long_history
 
 
@@ -101,6 +102,26 @@ class LongHistoryTests(unittest.TestCase):
               mock.patch.object(long_history, "wait_until", lambda condition, *_: any(condition() for _ in range(3)))):
             self.assertEqual(long_history.load_everything(case)[:2], [500, 1000])
         self.assertLessEqual(case.desktop.click.call_count, 2)
+
+    def test_the_page_is_scrolled_until_nothing_older_comes(self):
+        for loads, listed in ((3, [f"Page {long_history.OLD}"]), (9, ["Filler 4"])):
+            with self.subTest(scrolls_that_load_something=4, loads_that_it_takes=loads):
+                shown = [["Filler 0"]]
+                desktop = mock.Mock()
+
+                def scroll(*_):
+                    number = desktop.scroll.call_count
+                    if number <= 4:
+                        shown.append([f"Page {long_history.OLD}" if number == loads else f"Filler {number}"])
+
+                desktop.scroll.side_effect = scroll
+                frame = {"frame": {"x": 0, "y": 0, "width": 800, "height": 600}}
+                with (mock.patch.object(history_view, "titles", lambda _: shown[-1]),
+                      mock.patch.object(history_view, "opened", lambda _: frame),
+                      mock.patch.object(history_view, "wait_until", lambda condition, *_: condition())):
+                    found = history_view.scroll_to(mock.Mock(desktop=desktop), f"Page {long_history.OLD}")
+                self.assertEqual((found, desktop.scroll.call_count), (listed, min(loads, 5)))
+                self.assertEqual(desktop.scroll.call_args.args, (400, 450, -20_000))
 
     def test_the_hebrew_texts_are_those_of_the_app(self):
         def catalog(name):

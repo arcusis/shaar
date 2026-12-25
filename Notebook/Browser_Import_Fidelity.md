@@ -18,4 +18,30 @@ Profile and export import lives in `Sources/BrowserCore/BrowserImport*.swift` an
 - The engine lists at most 10,000 entries or 1 MiB of bookmarks and past that none ([#4347](https://github.com/arcusis/shaar/issues/4347)). `BookmarkRoom` counts both and is the one place for these limits. `LibraryImportProbe` checks it in the real engine with 12,000 bookmarks.
 - The engine refuses a history request with more than 5,000 pages or 4 MiB, and a page with more than 1,000 visits, an address over 16 KiB or a title over 8,192 bytes. `BrowserImport.historyParts` stays within these limits: it sends several requests, spreads the visits of one page over several rows, shortens the title and leaves out the address. Repeated visits are skipped by the engine, so a second import after a failure adds nothing twice. The engine knows four sources; `BrowserImportSource.engineName` gives the one to send. `history_import` imports such a history in a real window ([[Real_Window_Tests]]).
 
+## Spaces, folders and pinned tabs from Arc
+
+`ArcSidebar.swift`, `ArcSidebarReader.swift` and `ArcExportReader.swift` read them, `WorkspaceSidebarImport.swift` adds them, `ImportGate*.swift` is the window and `Gate*.swift` its picture (issue #4339).
+
+- Arc keeps its sidebar in `StorableSidebar.json` in its folder in Application Support. The format has no description by its maker. The reader was built from public descriptions and tested with an invented sidebar, never with a real one, so every part of the file is optional.
+- `childrenIds` gives the order. Items without a listed child are found by `parentID`. Each item is taken once, so a circle ends. Limits: 500 Spaces, 5,000 folders, 20,000 tabs, 32 levels. Favorites are read first and open tabs last, so open tabs never take the room of something the person saved.
+- Entries of an unknown kind are counted and what is in them still arrives. Addresses go through `LibraryAddress.destination` like all imports.
+- The identity of an imported Space is a hash of the browser and the identity there. That is how a second import knows its Spaces, without a new field in the saved file. A second copy gets a random identity.
+- `BrowserWorkspace.importSidebar` changes a copy, checks it and takes it over in one step for all windows. Imported folders arrive closed and no Space gets a selected tab, so no page loads before a click. The window that asked goes to the first new Space and gets the open tabs.
+- A profile has room for 12 Favorites. The others arrive as pinned tabs in a folder named Favorites, in the first imported Space of that profile.
+- Undo is on the welcome page. It asks first if a tab was added, moved or used, and goes back to the Space from before. A new profile that is empty afterwards is deleted the same way as in Settings, with its saved data.
+- The Developer ID version reads the usual folder after the click on Arc. The App Store version asks for it in the file panel, because its sandbox opens nothing else.
+
+## The gate
+
+- Arc, Chrome, Edge and Firefox come through the gate. Safari and Brave keep the file chooser. Browsers with an app on this Mac stand first; only the app is looked for, and no data is read before the click.
+- A profile of Chrome, Edge or Firefox is one Space with one stone. Its bookmarks and history go through the engine after the workspace (`ImportGateLibrary`, `LibraryImport`), into the profile that `targetProfileIDs` names. They go on when the person closes the gate; a failure is then told in the window.
+- Nothing hides a failure: what did not arrive is on the welcome page with Try Again. Bookmarks beyond the limit of the engine have a number and no button, because another try does not help.
+- History stays after Undo in a profile that was there before, so the gate asks first and says it.
+- macOS 27 can refuse the folder of another browser without a question. `ImportGateModel.Step.refused` leads to System Settings, and to the folder or a file by hand. If the chosen folder is refused too, only System Settings is left.
+- `GateShape` and `GateCamera` hold the form in one-point perspective. An arch stays an arch in it, so everything is drawn as filled paths in a `Canvas`. Only the two landscapes in `Resources/Gate` are pictures. The picture of the front hides another gate and a sun behind our gate, so it must not be drawn larger than the gate. Other windows continue its sky and mirror its edges.
+- `ImportGateWalk` says where stones, sidebar and window are at each moment. The import is complete before the walk starts, so a click, Return or Escape can end it. With Reduce Motion there is none.
+- `ImportGateModel.isOver(whenShowing:)` closes the gate when a page comes to the front. The import and its Undo change the selection too and must not close it.
+- The walk writes its pictures per second and longest gap to the log, category `import`. The window scenario `arc_import` keeps them.
+- Tests draw every step without a window. With `SHAAR_GATE_CAPTURE` the pictures stay in that folder.
+
 Related: [[Bookmark_History]].

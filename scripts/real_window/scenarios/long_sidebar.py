@@ -82,19 +82,21 @@ def start_with(case: Case, count: int, selected: int, mixed: bool = False) -> No
     start_saved(case, lambda session: with_tabs(session, count, selected, mixed), name_of(selected))
 
 
-def start_saved(case: Case, change: Callable[[dict], dict], shown: str) -> None:
-    """Starts the app with a changed session, whose page `shown` is on screen. Opening many tabs takes minutes.
+def replace_session(folder: Path, session: dict) -> None:
+    """The app takes over session.json, the file of its first versions, when there is no newer one."""
+    for file in folder.glob("workspace.json*"):
+        file.unlink()
+    (folder / "session.json").write_text(json.dumps(session))
 
-    The app takes over session.json, the file of its first versions, when there is no newer one.
-    """
+
+def start_saved(case: Case, change: Callable[[dict], dict], shown: str) -> None:
+    """Starts the app with a changed session, whose page `shown` is on screen. Opening many tabs takes minutes."""
     case.browser.start_clean()
     open_tabs(case, [name_of(1)])
     quit_app(case)
     folder = case.browser.data_directories()[0]
     session = json.loads((folder / "workspace.json").read_text())["windows"][0]["session"]
-    for file in folder.glob("workspace.json*"):
-        file.unlink()
-    (folder / "session.json").write_text(json.dumps(change(session)))
+    replace_session(folder, change(session))
     case.browser.launch()
     if not comes_on_screen(case, shown, 20):
         raise BrowserError(f"The app did not start with Page {shown}")

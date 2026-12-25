@@ -21,6 +21,7 @@ from scenarios.dialogs import PromptCase, run_prompt_cases
 
 
 PAGE = "checkout"
+SHEET_LOADS = 30  # The sheet is a page of Google. It has no button before it has loaded.
 
 
 def payment_windows(case: PromptCase, existing: set[int]) -> list[dict]:
@@ -100,7 +101,7 @@ def cancel_payment(case: PromptCase, name: str, way: str) -> None:
     if way == "Escape key":
         case.desktop.key("escape")
     else:
-        button = cancel_button(case)
+        button = wait_until(lambda: cancel_button(case), SHEET_LOADS, 1)
         case.check(f"{way}: the sheet has one", button)
         if not button:
             raise BrowserError(f"The sheet has no {way}")

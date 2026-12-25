@@ -27,6 +27,7 @@ from tabs import check_on_screen, close_with_mouse, open_page, quit_app, row
 
 
 MANY, FEW = 300, 12
+REST = 0.2  # Between two moves. Without it the window cannot be read on macOS 27 while the agent works.
 WRONG, REOPENED = 40, 25  # Shaar keeps so many closed tabs of a Space for the shortcut.
 FRONT, NEW = "front", "new"
 PINNED, LOOSE = "pinned", "loose"
@@ -111,6 +112,7 @@ def user_works_meanwhile(case: Case) -> None:
             place = TRAVEL if count // (FEW - 1) % 2 == 0 else ""
             tool.ask("tab", "move", known[names[count % (FEW - 1)]], "--folder", place)
             count += 1
+            time.sleep(REST)
         return count
 
     with ThreadPoolExecutor() as pool:

@@ -2,10 +2,10 @@ name: Source checks
 
 on:
   pull_request:
-    branches: [production, 'feat/native-*']
+    branches: [production]
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
-    branches: [production, 'feat/native-*']
+    branches: [production]
   merge_group:
     types: [checks_requested]
     branches: [production]

@@ -644,7 +644,10 @@ func type(_ text: String) throws -> [String: Any] {
 
 /// Presses a shortcut and types at once, faster than a person. A line break is the Return key,
 /// and é is typed with the dead key of the US keyboard: Option-E, then E.
-func pressAndType(_ code: CGKeyCode, flags: CGEventFlags, text: String) throws {
+func pressAndType(
+  _ code: CGKeyCode, flags: CGEventFlags, text: String, milliseconds: Double = 10
+) throws {
+  let half = useconds_t(milliseconds * 500)
   func press(_ code: CGKeyCode, _ flags: CGEventFlags, _ units: [UniChar] = []) throws {
     for down in [true, false] {
       let event = CGEvent(keyboardEventSource: eventSource, virtualKey: code, keyDown: down)
@@ -653,7 +656,7 @@ func pressAndType(_ code: CGKeyCode, flags: CGEventFlags, text: String) throws {
         event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
       }
       try post(event)
-      usleep(5_000)
+      usleep(half)
     }
   }
   try press(code, flags)
@@ -1331,6 +1334,10 @@ func run(_ arguments: [String]) throws {
   case ("press-and-type", 4):
     try pressAndType(
       CGKeyCode(number(arguments[1])), flags: modifierFlags(arguments[2]), text: arguments[3])
+  case ("press-and-type", 5):
+    try pressAndType(
+      CGKeyCode(number(arguments[1])), flags: modifierFlags(arguments[2]), text: arguments[3],
+      milliseconds: number(arguments[4]))
   case ("hold-control", 2...):
     try hold(
       .maskControl, key: 59, pressing: arguments.dropFirst().map { CGKeyCode(try number($0)) })

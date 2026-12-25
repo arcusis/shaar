@@ -341,13 +341,14 @@ class Desktop:
         self.before_key()
         self.call("keys", modifiers, pause, *(KEYS[name] for name in names))
 
-    def press_and_type(self, name: str, modifiers: str, text: str) -> None:
+    def press_and_type(self, name: str, modifiers: str, text: str, milliseconds: float = 10) -> None:
         """Presses the shortcut and types at once, without waiting for what it opens. A line break is Return.
 
-        An é is typed with the dead key: Option-E, then E.
+        An é is typed with the dead key: Option-E, then E. A hosted Mac needs more than these milliseconds from key to
+        key, about 40 for 10 and about 230 for 125.
         """
         self.before_key()
-        self.call("press-and-type", KEYS[name], modifiers, text)
+        self.call("press-and-type", KEYS[name], modifiers, text, milliseconds)
 
     def hold_control(self, *names: str) -> None:
         """Presses the keys in turn while Control stays down, then lets go of Control."""

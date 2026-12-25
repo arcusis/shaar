@@ -943,7 +943,8 @@ final class NativeBrowserHost:
 
   /// What is typed from now on is for the field that the command opens after fullscreen.
   private func keepKeys(for command: BrowserMenuCommand, in context: NativeBrowserContext) {
-    if command.opensField { context.store.earlyKeys.startAtFullscreenEnd(in: context.window) }
+    guard command.opensField else { return }
+    context.store.earlyKeys.startAtFullscreenEnd(in: context.window, from: keyWindow())
   }
 
   /// The same for a page that WebKit shows in a window of its own. Close Tab closes that page, also
@@ -2665,7 +2666,7 @@ final class NativeBrowserHost:
   /// The tab switcher also needs the release of Control, which could be dropped as well.
   func routeFullscreenShortcut(_ event: NSEvent) -> Bool {
     let isNeeded = contexts.values.contains {
-      $0.engine.webKitTabs.hasFullscreenPage || $0.store.earlyKeys.waitsForFullscreenEnd
+      $0.engine.webKitTabs.hasFullscreenPage || $0.store.earlyKeys.isOnItsWay(event)
     }
     return isNeeded && !ControlTabRouting.matches(event) && takesKey(event)
   }
@@ -2676,7 +2677,7 @@ final class NativeBrowserHost:
 
   /// Whether the key waits for a field of its window that was asked for and has no keyboard yet.
   private func keepsEarlyKey(_ event: NSEvent) -> Bool {
-    if keepsKeyUntilFullscreenEnds(event) { return true }
+    if keepsKeyOfPageInFullscreen(event) { return true }
     let owner = activeMiniWindow.map { ($0.store, $0.window) } ?? activeBrowser
     // The tab switcher closes when Control is let go, so it cannot open later than the key.
     guard let (store, window) = owner, event.window === window, window.attachedSheet == nil,
@@ -2685,11 +2686,12 @@ final class NativeBrowserHost:
     return store.earlyKeys.keep(event, holder: store.keyboardHolder)
   }
 
-  /// The page's own window has the keyboard then, or no window has it.
-  private func keepsKeyUntilFullscreenEnds(_ event: NSEvent) -> Bool {
+  /// The page's own window has the keyboard until fullscreen ends, or no window has it. No browser
+  /// window is active for a moment, because the page leaves its window before that loses the keyboard.
+  private func keepsKeyOfPageInFullscreen(_ event: NSEvent) -> Bool {
     guard
-      let context = contexts.values.first(where: { $0.store.earlyKeys.waitsForFullscreenEnd }),
-      event.window == nil || activeContext === context, context.window.attachedSheet == nil,
+      let context = contexts.values.first(where: { $0.store.earlyKeys.isOnItsWay(event) }),
+      context.window.attachedSheet == nil,
       NSApp.modalWindow == nil, !ControlTabRouting.matches(event)
     else { return false }
     return context.store.earlyKeys.keep(event, holder: context.store.keyboardHolder)

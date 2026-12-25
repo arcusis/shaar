@@ -3,7 +3,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-set -euo pipefail
 # Builds the signed, sandboxed Mac App Store installer package of Shaar.
 #
 # Without flags nothing is sent to Apple: it builds, signs, verifies and packages locally.
@@ -14,6 +13,7 @@ set -euo pipefail
 #                                   # exercise signing and packaging without a profile or engine
 # Credentials come from the environment and the keychain; none is read from or written to the
 # repository. Process, variables and limits: Notebook/Releasing.md "Mac App Store package".
+set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {

@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// Compose the App Store pictures from the captured screens and the listing copy.
+
 import AppKit
 import CoreImage
 import Metal

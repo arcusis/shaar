@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// Check the pages and assets as a running server delivers them.
+
 import assert from "node:assert/strict";
 import { browserHeaders, unexpectedScripts } from "./served-html";
 

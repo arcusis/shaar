@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// Run the accessibility rules on a served page.
+
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { accessibilityStandards } from "../src/a11y";

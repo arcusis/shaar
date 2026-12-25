@@ -150,7 +150,7 @@ def save_swift_test_crash_reports(directory: Path, name: str, started: float) ->
 BENCHMARK_FILTER = "Benchmark"
 # Plain profile counters are a non-atomic load, add and store, so parallel tests lose increments.
 # llvm-cov derives some region counts by subtraction, so one lost increment can mark a line that
-# never ran as covered (merge queue run 50311545123, #3851). Atomic updates keep every count exact.
+# never ran as covered (#3851). Atomic updates keep every count exact.
 ATOMIC_COVERAGE_COUNTERS = ["-Xswiftc", "-Xllvm", "-Xswiftc", "-instrprof-atomic-counter-update-all",
                             "-Xcc", "-fprofile-update=atomic"]
 
@@ -677,9 +677,8 @@ def main() -> int:
                                                "--infile", str(checks.directory / "sbom.spdx.json")])
                 if not any(item["status"] for item in checks.results):
                     checks.run("sparkle-update", [sys.executable, "scripts/ci-sparkle.py"])
-                    # Report-only until every case has several green hosted runs: before-unload
-                    # (#3917) failed merge groups 50354773418, 50358362841 and 50361739150. The
-                    # budget keeps the 40-minute shipping job safe. See
+                    # Report-only until every case has several green hosted runs, before-unload
+                    # included (#3917). The budget keeps the 40-minute shipping job safe. See
                     # Notebook/Sparkle_Relaunch_Probe.md. Its test app is built last, when the
                     # candidate is already archived.
                     if not checks.run("relaunch-test-build",

@@ -3,7 +3,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-set -euo pipefail
 # Proves, on a shipping-shaped bundle, that pages cannot navigate to file:, chrome:, devtools: or
 # javascript: URLs and that a closed private window leaves no browsing data on disk.
 #
@@ -17,6 +16,7 @@ set -euo pipefail
 # SIGN_IDENTITY defaults to "-" (ad hoc) for hosts without the Developer ID certificate. An ad hoc
 # signature has no Team ID, so that bundle also turns off library validation; see release-signing.sh.
 # Process: Notebook/Shipping_Isolation_Proof.md.
+set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {

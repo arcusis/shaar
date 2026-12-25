@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// Drive a local page of the site through the browser's DevTools protocol.
+
 import { existsSync } from "node:fs";
 import { startBrowser, stopBrowser } from "./browser";
 

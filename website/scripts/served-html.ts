@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// Find scripts in a served page that the build did not put there.
+
 import { parseHTML } from "linkedom";
 
 // Cloudflare adds its scripts only to page requests that look like they come from a browser.

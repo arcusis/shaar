@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Retarget only the disposable verification fixture. No production UI changes."""
+"""Capture the App Store screens from a disposable copy of the verification app."""
 
 import base64
 import hashlib

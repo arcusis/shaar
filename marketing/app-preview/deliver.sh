@@ -2,13 +2,13 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# Mux only. Preserve the approved edit and use the sound team's 30-second masters.
+# Join the finished App Preview picture with its two 30-second sound masters. Mux only.
 set -euo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=marketing/locale.sh
 source ../locale.sh
 : "${SOUND_DIR:?Set SOUND_DIR to the shared sound directory}"
-# The review mixes used the same filenames. Check both final masters before writing.
+# Other mixes share these file names, so check both masters by hash before writing.
 (
   cd "$SOUND_DIR"
   shasum -a 256 -c <<'SHA256'

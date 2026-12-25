@@ -29,8 +29,8 @@ PUBLIC_HEADER = "chrome/browser/shaar/public/shaar_engine.h"
 ENGINE_VERSION_TAG = re.compile(r"engine-(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))*-shaar\.[1-9][0-9]*\Z")
 # Engine event payload kinds the app needs and cannot do without. Symbol and header checks pass
 # for an engine built without the code that sends them, so a missing kind turns its feature off
-# with no error. Engine shaar.32 never sent capture_changed, and the capture indicator never
-# appeared (#1769). The check only proves the kind is a C string in the framework binary, which
+# with no error: without capture_changed the capture indicator never appears (#1769).
+# The check only proves the kind is a C string in the framework binary, which
 # catches an engine built without the sender. It does not prove the sender runs; the media
 # probe in the engine fixtures covers that.
 REQUIRED_EVENT_KINDS = {"capture_changed": "camera, microphone and screen capture indicator"}

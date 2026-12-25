@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = {"HebrewLocalizationVisualTests": 7, "InspectorLocalizationVisualTests": 1,
           "InspectorDockWidthTests": 2, "SheetDirectionTests": 3,
-          "EmptyFieldHintTests": 3}
+          "EmptyFieldHintTests": 3, "HistoryPageVisualTests": 7}
 
 
 def child_environment():

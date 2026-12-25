@@ -81,7 +81,9 @@
       switch request.method {
       case .status: Self.status
       case .profiles, .windowList, .windowOpen, .windowFocus, .windowClose, .tabList, .tabOpen,
-        .tabSelect, .tabMove, .tabClose, .goto, .back, .forward, .reload, .dialog, .downloads:
+        .tabSelect, .tabMove, .tabClose, .folderCreate, .folderRename, .folderDelete, .favoriteAdd,
+        .favoriteRemove, .favoriteMove, .spaceCreate, .spaceChange, .spaceDelete, .goto, .back,
+        .forward, .reload, .dialog, .downloads:
         try await tabs.answer(request)
       case .snapshot, .text, .screenshot, .click, .hover, .fill, .type, .press, .choose,
         .scroll, .drag, .upload:

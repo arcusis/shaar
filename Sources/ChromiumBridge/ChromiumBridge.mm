@@ -100,6 +100,7 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
 - (BOOL)clearsWholeHistory { return NO; }
 - (BOOL)answersDataClearing { return NO; }
 - (BOOL)clearsRecentHistory { return NO; }
+- (BOOL)knowsHistoryByDay { return NO; }
 - (BOOL)keepsHistoryForChosenTime { return NO; }
 - (void)keepHistoryForDays:(NSInteger)days completion:(void (^)(NSError *))completion {
   completion([NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:nil]);

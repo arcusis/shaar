@@ -654,6 +654,18 @@ extension SettingsExtensionsTransport {
 
 @Suite("Global extension profile opt-out") @MainActor
 struct GlobalExtensionOptOutTests {
+  @Test func turningItOffInAllProfilesKeepsItInstalledAndShared() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+
+    await fixture.model.turnOffEverywhere(extensionID: extensionID)
+
+    let changes = await fixture.transport.manageActions
+    #expect(Set(changes.map(\.profile)) == [fixture.first, fixture.second])
+    #expect(changes.map(\.action) == ["setEnabled", "setEnabled"])
+    #expect(fixture.model.isGlobal(extensionID))
+  }
+
   @Test func removingFromOneProfileKeepsItGlobalAndSkipsThatProfileOnReconcile() async throws {
     let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
     defer { fixture.cleanUp() }
@@ -1125,6 +1137,24 @@ struct GlobalExtensionRemovalReportingTests {
     #expect(backCalls == 1)
   }
 
+  @Test func onlyAnExtensionFromTheStoreCanBeAddedAgain() throws {
+    let fixture = try GlobalExtensionFixture()
+    defer { fixture.cleanUp() }
+    func message(fromWebStore: Bool) -> String {
+      ExtensionDetails(
+        model: manager(fixture, profile: fixture.first, global: false),
+        item: detailsItem(fromWebStore: fromWebStore), back: {}
+      ).removalMessage
+    }
+
+    #expect(
+      message(fromWebStore: false) == SettingsL10n.string("Its data in this profile is deleted."))
+    #expect(
+      message(fromWebStore: true)
+        == SettingsL10n.string(
+          "Its data in this profile is deleted. You can add it again from the Chrome Web Store."))
+  }
+
   @Test func removingFromAllProfilesInTheDetailsGoesBack() async throws {
     let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
     defer { fixture.cleanUp() }
@@ -1139,9 +1169,9 @@ struct GlobalExtensionRemovalReportingTests {
     #expect(backCalls == 1)
   }
 
-  private func detailsItem() -> ManagedExtension {
+  private func detailsItem(fromWebStore: Bool = false) -> ManagedExtension {
     ManagedExtension(
       id: extensionID, name: "Example", version: "1.2", description: "", enabled: true,
-      mayDisable: true, permissions: [], hostPermissions: [])
+      mayDisable: true, permissions: [], hostPermissions: [], fromWebStore: fromWebStore)
   }
 }

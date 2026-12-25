@@ -100,6 +100,7 @@ struct LibraryPanel: View {
   @State private var choosingImport = false
   @State private var importPreview: [BrowserImportItem] = []
   @State private var importWarnings: [BrowserImportWarning] = []
+  @State private var bookmarksWithoutRoom = 0
   @State private var importSource: BrowserImportSource = .chrome
   @State private var importError: String?
   @State private var showingImportPreview = false
@@ -253,6 +254,8 @@ struct LibraryPanel: View {
           let batch = try await BrowserImport.readOffMain(url, source: importSource)
           importPreview = batch.items
           importWarnings = batch.warnings
+          bookmarksWithoutRoom = store.library.bookmarksWithoutRoom(
+            batch.items, profile: profileID)
           importError = nil
           showingImportPreview = true
         } catch {
@@ -272,6 +275,7 @@ struct LibraryPanel: View {
       onDismiss: {
         importPreview = []
         importWarnings = []
+        bookmarksWithoutRoom = 0
         importError = nil
       }
     ) {
@@ -315,7 +319,8 @@ struct LibraryPanel: View {
 
   private var importPreviewSheet: some View {
     BrowserImportPreviewView(
-      items: importPreview, warnings: importWarnings, source: importSource,
+      items: importPreview, warnings: importWarnings, bookmarksWithoutRoom: bookmarksWithoutRoom,
+      source: importSource,
       profileName: store.profileName, error: importError,
       canImport: Self.canImportPreview(
         items: importPreview, hasBookmarkTree: tree != nil, busy: busy, loading: loading),

@@ -106,7 +106,8 @@ struct GateScenePainter {
     var opening = context
     opening.clip(to: camera.filled(GateShape.opening))
     drawBeyond(in: &opening)
-    let gate = GatePainter(camera: camera, palette: palette, light: motion.light, grain: grain)
+    let gate = GatePainter(
+      camera: camera, palette: palette, light: motion.light, grain: grain, window: window)
     gate.draw(in: &context)
     gate.drawSockets(stones, in: &context)
     ground.drawGrass(in: &context)

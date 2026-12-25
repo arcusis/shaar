@@ -12,6 +12,8 @@ Keep package identity, updates, permissions, and install policy in Chromium's ex
 
 Settings → Extensions is a list with details beside it (`SettingsExtensionsPane`, `InstalledExtensionDetails`). `InstalledExtension.list` joins the copies of all profiles into one row for each extension, so nobody has to choose a profile before a switch. The profile's own `ExtensionManagerModel` answers whether a copy is on; the shared rows only explain why a profile has no copy (removed, installing, failed). The page holds the models of all profiles, because their cache is weak.
 
+The Extensions button opens `ExtensionGrid`: large icons, first the pinned ones without room in the toolbar, last the ones that are off. Everything except opening is in the menu of an icon, which a right click, Control-Return and VoiceOver open. A press on an extension that is off opens the menu too.
+
 The app says "in all profiles" and never "global". The code keeps the word.
 
 ## Removing a global extension (#3856)

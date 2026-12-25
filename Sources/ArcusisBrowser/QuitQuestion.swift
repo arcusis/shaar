@@ -53,12 +53,10 @@ final class QuitQuestion {
 
   static func alert(running: Int) -> NSAlert {
     guard running > 0 else {
-      let alert = NSAlert()
-      alert.messageText = ShellL10n.format("Quit %@?", arguments: [.string(ProductIdentity.name)])
-      alert.informativeText = ShellL10n.string("Your windows and tabs will be saved.")
-      alert.addButton(withTitle: ShellL10n.string("Quit"))
-      alert.addButton(withTitle: ShellL10n.string("Cancel")).keyEquivalent = "\u{1b}"
-      return alert
+      return .question(
+        ShellL10n.format("Quit %@?", arguments: [.string(ProductIdentity.name)]),
+        ShellL10n.string("Your windows and tabs will be saved."), button: ShellL10n.string("Quit"),
+        losesSomething: false)
     }
     return .aboutRunningDownloads(
       running, one: "It stops when you quit.", several: "They stop when you quit.", button: "Quit")

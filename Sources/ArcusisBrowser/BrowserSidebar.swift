@@ -108,7 +108,7 @@ struct BrowserSidebar: View {
       SpacePager(store: store, state: pagerState, reduceMotion: sidebarReduceMotion) { space in
         SidebarTabList(
           store: store, space: space, isFront: space.id == store.session.selectedSpaceID,
-          selectedPageID: space.id == store.session.selectedSpaceID
+          selectedPageID: space.id == store.session.selectedSpaceID && !store.showsHistoryPage
             ? store.session.selectedPage?.tab.id : nil,
           arrival: store.tabArrival?.spaceID == space.id ? store.tabArrival : nil,
           draft: folderDraft?.spaceID == space.id ? folderDraft : nil,
@@ -350,7 +350,8 @@ struct BrowserSidebar: View {
     }
     return ProfileFavoritesGrid(
       favorites: favorites,
-      selectedID: store.session.selectedSpace.selectedFavoriteID,
+      selectedID: store.showsHistoryPage
+        ? nil : store.session.selectedSpace.selectedFavoriteID,
       profileID: store.session.selectedSpace.profileID,
       dragSessionID: store.dragSessionID,
       onSelect: { _ = store.selectFavorite($0) },
@@ -389,7 +390,7 @@ struct BrowserSidebar: View {
           toggleRecentDownloadsFromMenu()
         }
         Button(ShellL10n.string("Bookmarks…")) { store.showLibrary(.bookmarks) }
-        Button(ShellL10n.string("History…")) { store.showLibrary(.history) }
+        Button(ShellL10n.string("History…")) { store.showHistory() }
       }
     }
     .accessibilityLabel(controlLabel)

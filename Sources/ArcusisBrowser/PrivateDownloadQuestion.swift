@@ -80,23 +80,6 @@ final class PrivateDownloadQuestion {
   }
 }
 
-extension NSAlert {
-  /// Escape goes back, and Return does not end the downloads.
-  static func aboutRunningDownloads(
-    _ running: Int, one: String, several: String, button: String
-  ) -> NSAlert {
-    let alert = NSAlert()
-    alert.messageText = ShellL10n.string(
-      running == 1 ? "A download is still running" : "Downloads are still running")
-    alert.informativeText = ShellL10n.string(running == 1 ? one : several)
-    let end = alert.addButton(withTitle: ShellL10n.string(button))
-    end.hasDestructiveAction = true
-    end.keyEquivalent = ""
-    alert.addButton(withTitle: ShellL10n.string("Cancel")).keyEquivalent = "\u{1b}"
-    return alert
-  }
-}
-
 /// Adds up what the private contexts answer, and answers once.
 @MainActor
 private final class DownloadCount {

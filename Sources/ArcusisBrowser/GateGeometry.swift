@@ -154,6 +154,15 @@ struct GateCamera: Equatable {
       center: CGPoint(x: center.x + x, y: center.y + y))
   }
 
+  /// Whether the window lies inside the opening of this arch, so that nothing around it shows.
+  func opening(_ arch: GateShape.Arch, surrounds window: CGRect) -> Bool {
+    let center = point(0, arch.rise, arch.depth)
+    let radius = arch.radius * scale(at: arch.depth)
+    let width = max(abs(window.minX - center.x), abs(window.maxX - center.x))
+    let height = max(0, center.y - window.minY)
+    return window.maxY <= point(0, 0, arch.depth).y && hypot(width, height) <= radius
+  }
+
   /// The open outline of an arch, from its left foot over the crown to its right one.
   func outline(_ arch: GateShape.Arch) -> Path {
     var path = Path()

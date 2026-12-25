@@ -9,6 +9,9 @@ public enum AgentMethod: String, Codable, CaseIterable, Sendable {
   case status, profiles
   case windowList, windowOpen, windowFocus, windowClose
   case tabList, tabOpen, tabSelect, tabMove, tabClose
+  case folderCreate, folderRename, folderDelete
+  case favoriteAdd, favoriteRemove, favoriteMove
+  case spaceCreate, spaceChange, spaceDelete
   case goto, back, forward, reload
   case snapshot, text, screenshot, wait
   case click, hover, fill, type, press, choose, scroll, drag, upload
@@ -66,6 +69,8 @@ public struct AgentRequest: Codable, Equatable, Sendable {
   }
 
   public func text(_ name: String) -> String? { params[name]?.stringValue }
+  /// One text is a list as well.
+  public func texts(_ name: String) -> [String] { params[name]?.textsValue ?? [] }
   public func number(_ name: String) -> Int? { params[name]?.intValue.map(Int.init) }
   public func isSet(_ name: String) -> Bool { params[name]?.boolValue ?? false }
 }

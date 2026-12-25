@@ -59,7 +59,7 @@ import Testing
     let upload = try #require(tools.first { $0["name"] == "shaar_upload" })
     #expect(upload["inputSchema"]?["required"] == ["tab", "ref", "files"])
     #expect(upload["inputSchema"]?["properties"]?["files"]?["items"] == ["type": "string"])
-    #expect(upload["annotations"]?["readOnlyHint"] == false)
+    #expect(upload["annotations"] == nil)
     let list = try #require(tools.first { $0["name"] == "shaar_tab_list" })
     #expect(list["annotations"]?["readOnlyHint"] == true)
   }
@@ -129,6 +129,28 @@ import Testing
     let order = done.withLock { $0 }
     #expect(order.filter { $0 != "back b" && $0 != "dialog a" } == ["fill a", "click a", "text a"])
     #expect(Set(order.prefix(2)) == ["back b", "dialog a"])
+  }
+
+  @Test func aCallForManyTabsWaitsForAllOfThem() async {
+    let done = Mutex<[AgentMethod]>([])
+    let mayEnd = Mutex(false)
+    let server = self.server { request in
+      while request.method == .fill, !mayEnd.withLock({ $0 }) { await Task.yield() }
+      done.withLock { $0.append(request.method) }
+      return AgentResponse("done")
+    }
+    for call in [
+      #"{"name":"shaar_fill","arguments":{"tab":"b"}}"#,
+      #"{"name":"shaar_tab_close","arguments":{"tab":["a","b"]}}"#,
+      #"{"name":"shaar_text","arguments":{"tab":"a"}}"#, #"{"name":"shaar_status"}"#,
+    ].enumerated() {
+      await server.receive(
+        Data(#"{"id":\#(call.offset),"method":"tools/call","params":\#(call.element)}"#.utf8))
+    }
+    while done.withLock({ $0.isEmpty }) { await Task.yield() }
+    mayEnd.withLock { $0 = true }
+    await server.waitForCalls()
+    #expect(done.withLock { $0 } == [.status, .fill, .tabClose, .text])
   }
 
   @Test func aCancelledCallIsNotDoneWhenItsTurnComes() async {

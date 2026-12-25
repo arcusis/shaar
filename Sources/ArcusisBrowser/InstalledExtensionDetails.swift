@@ -221,10 +221,18 @@ struct InstalledExtensionDetails: View {
     }
   }
 
+  /// Only extensions from the store can be in all profiles.
+  private var isFromWebStore: Bool {
+    item.isInAllProfiles
+      || model.copy(of: item, preferring: activeProfileID)?.item.fromWebStore == true
+  }
+
   private var removalMessage: String {
     if isInOneProfile || profiles.count == 1 {
       return SettingsL10n.string(
-        "Its data is deleted. You can add it again from the Chrome Web Store.")
+        isFromWebStore
+          ? "Its data is deleted. You can add it again from the Chrome Web Store."
+          : "Its data is deleted.")
     }
     return SettingsL10n.string(
       "Removing it from one profile keeps it in the others. Removing it from all profiles deletes its data everywhere."

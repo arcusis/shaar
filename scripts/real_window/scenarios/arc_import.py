@@ -119,9 +119,9 @@ def wait_for_text(case: Case, text: str, timeout: float = 15) -> bool:
 
 def open_gate(case: Case, language: str = "en") -> None:
     """Library, Import, Arc. The sidebar is read as soon as the gate shows."""
-    press_key(case.browser, "y", "cmd")
+    press_key(case.browser, "b", "cmd+alt")
     if not wait_until(lambda: library(case), 8, 0.3):
-        raise BrowserError("Command-Y did not open the Library")
+        raise BrowserError("Option-Command-B did not open the Library")
     press(case.browser, WORDS[language]["import"])
     press(case.browser, "Arc", "AXMenuItem")
 
@@ -227,7 +227,8 @@ def with_motion(action: Callable[[Case], None]) -> Callable[[Case], None]:
             case.check("control: macOS does not reduce motion", changed)
             case.browser.start_clean()
             action(case)
-            quit_app(case)
+            if case.browser.running():
+                quit_app(case)
     return start
 
 

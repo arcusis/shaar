@@ -86,6 +86,16 @@
       await #expect(throws: AgentError.self) { try await move.value }
     }
 
+    @Test func listsTheNameThatTheUserGaveATab() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      _ = fixture.store.session.renameTab(fixture.behind, to: "Invoices")
+      let tabs = try await fixture.ask(.tabList).arrayValue ?? []
+      let named = tabs.filter { $0["name"] != nil }
+      #expect(named.map { $0["id"] } == [fixture.id(fixture.behind)])
+      #expect(named.first?["name"] == "Invoices" && named.first?["title"] != "Invoices")
+    }
+
     @Test func saysThatShaarIsClosing() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

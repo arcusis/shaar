@@ -14,6 +14,14 @@ struct WindowDragRegion: NSViewRepresentable {
   func updateNSView(_ view: NSView, context: Context) {}
 }
 
+extension View {
+  /// Moves the window at every part that has no control of its own. A window that is movable by its
+  /// background should do that by itself, but on macOS 27.0 it does not where a material lies.
+  func movesWindowAtEmptyParts() -> some View {
+    contentShape(Rectangle()).gesture(WindowDragGesture())
+  }
+}
+
 /// What double-clicking a window's title bar does, as chosen in System Settings → Desktop & Dock.
 enum TitlebarDoubleClickAction: Equatable {
   case zoom

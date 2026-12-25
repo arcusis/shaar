@@ -199,6 +199,7 @@ struct FirstRunSetupView: View {
     }
     .frame(width: 760, height: 500)
     .background(Color(nsColor: .windowBackgroundColor))
+    .movesWindowAtEmptyParts()
     .tint(activeAccent)
     .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.88), value: step)
     .animation(

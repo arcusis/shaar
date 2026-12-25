@@ -16,7 +16,7 @@ The engine itself cannot be built on a hosted runner: the Chromium checkout and 
 
 ## Layer unit tests and the engine receipt
 
-`build_and_test` in `scripts/build-chromium-157-source.py` builds `chrome_framework` and `shaar_layer_unittests`, then runs the binary with `--gtest_output=json`. The runner records the result:
+`build_and_test` in `scripts/build-chromium-157-source.py` builds `chrome_framework` and `shaar_layer_unittests`, then runs the binary with `--gtest_output=json`. In the ungoogled tree the test target does not link through ninja today, so the script stops before this step and the tests are linked and run by hand (see [[Engine_Source_Build]]). When the build succeeds, the runner records the result:
 
 - `<build-root>/layer-tests.json` holds the target label, the test binary SHA-256, the exit code, the gtest counts (tests, failures, errors, disabled, skipped, passed), the gtest time, and a `status` of `passed` or `failed` with a `reason`.
 - The same record is merged into `<build-root>/applied-patches.json` under `layerTests`, next to the patch replay.

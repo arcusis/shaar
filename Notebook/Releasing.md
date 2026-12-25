@@ -64,6 +64,7 @@ Limits: the engine must be App Sandbox safe before a package with the engine pas
 
 | Release | Build | Published | Engine |
 | --- | --- | --- | --- |
+| v0.1.0 | 1 | 2026-10-31 | Chromium 155 through ArdiaCore, before the Shaar engine |
 | v0.2.0 | 2 | 2026-11-17 | `engine-157.0.8103.51-shaar.48` |
 | v0.2.1 | 3 | 2026-11-22 | `engine-157.0.8103.51-shaar.50` |
 | v0.3.0 | 4 | 2026-12-09 | `engine-157.0.8103.51-shaar.56` |

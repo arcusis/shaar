@@ -91,7 +91,6 @@ final class EngineProbe {
   private let reloadWindowMode: Bool
   private let devModeOnly: Bool
   private let mediaSessionOnlyMode: Bool
-  private let pageContextOnlyMode: Bool
   private let fullscreenOnlyMode: Bool
   private let measurementTabCount: Int?
   private let measurementEager: Bool
@@ -141,7 +140,7 @@ final class EngineProbe {
     localizationMode: Bool, basicBrowsingMode: Bool, localExtensionInstallMode: Bool,
     reloadWindowMode: Bool, devModeOnly: Bool,
     mediaSessionOnlyMode: Bool,
-    pageContextOnlyMode: Bool, fullscreenOnlyMode: Bool,
+    fullscreenOnlyMode: Bool,
     measurementTabCount: Int?, measurementEager: Bool, measurementSleeping: Bool,
     measurementInspector: Bool
   ) throws {
@@ -168,7 +167,6 @@ final class EngineProbe {
     self.reloadWindowMode = reloadWindowMode
     self.devModeOnly = devModeOnly
     self.mediaSessionOnlyMode = mediaSessionOnlyMode
-    self.pageContextOnlyMode = pageContextOnlyMode
     self.fullscreenOnlyMode = fullscreenOnlyMode
     self.measurementTabCount = measurementTabCount
     self.measurementEager = measurementEager
@@ -304,7 +302,6 @@ final class EngineProbe {
       let reloadWindowMode = arguments.contains("--probe-reload-window")
       let devModeOnly = arguments.contains("--probe-dev-mode-only")
       let mediaSessionOnlyMode = arguments.contains("--probe-media-session-only")
-      let pageContextOnlyMode = arguments.contains("--probe-page-context-only")
       let fullscreenOnlyMode = arguments.contains("--probe-fullscreen-only")
       let measurementTabCount = EngineProbeMeasurementArguments.tabCount(in: arguments)
       let measurementEager = arguments.contains("--probe-measure-eager")
@@ -343,7 +340,6 @@ final class EngineProbe {
         "--probe-reload-window",
         "--probe-dev-mode-only",
         "--probe-media-session-only",
-        "--probe-page-context-only",
         "--probe-fullscreen-only",
         "--probe-measure-tabs",
       ]
@@ -393,10 +389,6 @@ final class EngineProbe {
           || (phase == "initial" && !externalAppConsentMode
             && !conflictingFlags.filter({ $0 != "--probe-fullscreen-only" })
               .contains(where: arguments.contains)),
-        !pageContextOnlyMode
-          || (phase == "initial" && !externalAppConsentMode
-            && !conflictingFlags.filter({ $0 != "--probe-page-context-only" })
-              .contains(where: arguments.contains)),
         measurementTabCount == nil
           || !EngineProbeMeasurementArguments.conflictsWithOtherMode(
             arguments: arguments, conflictingFlags: conflictingFlags),
@@ -413,8 +405,6 @@ final class EngineProbe {
       else { throw ProbeFailure("Invalid engine probe mode flags.") }
       let fullscreenGuard = fullscreenOnlyMode ? try FullscreenProbe.prepare() : nil
       defer { fullscreenGuard?.restore() }
-      let restorePageMenu = pageContextOnlyMode ? try PageContextProbe.prepare(fixture) : nil
-      defer { restorePageMenu?() }
       let probe = try EngineProbe(
         root: root, fixture: fixture, phase: phase, output: output,
         includeBitwarden: includeBitwarden, storePageOnlyMode: storePageOnlyMode,
@@ -431,7 +421,7 @@ final class EngineProbe {
         localExtensionInstallMode: localExtensionInstallMode, reloadWindowMode: reloadWindowMode,
         devModeOnly: devModeOnly,
         mediaSessionOnlyMode: mediaSessionOnlyMode,
-        pageContextOnlyMode: pageContextOnlyMode, fullscreenOnlyMode: fullscreenOnlyMode,
+        fullscreenOnlyMode: fullscreenOnlyMode,
         measurementTabCount: measurementTabCount, measurementEager: measurementEager,
         measurementSleeping: measurementSleeping,
         measurementInspector: measurementInspector)
@@ -922,17 +912,6 @@ final class EngineProbe {
         fixtureStage = "Fullscreen"
         checks += try await FullscreenProbe(
           runtime: runtime, engine: browserEngine, store: store, fixture: fixture
-        ).run()
-        localFixturesPassed = true
-        finish(error: nil)
-        return
-      }
-      if pageContextOnlyMode {
-        guard let browserEngine else { throw ProbeFailure("Page menu engine is missing.") }
-        bootstrapStage = .ready
-        fixtureStage = "PageContext"
-        checks += try await PageContextProbe(
-          engine: browserEngine, store: store, root: root, fixture: fixture
         ).run()
         localFixturesPassed = true
         finish(error: nil)
@@ -1674,7 +1653,7 @@ final class EngineProbe {
     if basicBrowsingMode || storePageOnlyMode || localExtensionInstallMode || reloadWindowMode
       || devModeOnly
       || mediaSessionOnlyMode
-      || pageContextOnlyMode || fullscreenOnlyMode
+      || fullscreenOnlyMode
     {
       let engineClosed = browserEngine?.isClosed == true
       let primaryWindowClosed = runtime.window(forID: runtime.primaryWindowID) == nil
@@ -1716,7 +1695,7 @@ final class EngineProbe {
     if basicBrowsingMode || storePageOnlyMode || localExtensionInstallMode || reloadWindowMode
       || devModeOnly
       || mediaSessionOnlyMode
-      || pageContextOnlyMode || fullscreenOnlyMode
+      || fullscreenOnlyMode
     {
       return 180
     }
@@ -1736,7 +1715,6 @@ final class EngineProbe {
     if reloadWindowMode { return "reload-window" }
     if devModeOnly { return DevelopmentModeProbe.mode }
     if mediaSessionOnlyMode { return "media-session-only" }
-    if pageContextOnlyMode { return "page-context-only" }
     if fullscreenOnlyMode { return "fullscreen-only" }
     if localizationMode { return "localization-only" }
     if privateWindowMode { return PrivateWindowProbe.mode }
@@ -1774,10 +1752,6 @@ final class EngineProbe {
     }
     if fullscreenOnlyMode {
       return "Hidden loopback HTML fullscreen. No native Space or system input."
-    }
-    if pageContextOnlyMode {
-      return
-        "Hidden page menu actions on loopback content with a private pasteboard and disposable profiles."
     }
     if localizationMode {
       return

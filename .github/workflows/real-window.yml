@@ -1,4 +1,11 @@
 name: Real window tests
+run-name: >-
+  Real window tests, ${{ inputs.reason
+  || (inputs.draft_tag && format('signed files of {0}', inputs.draft_tag))
+  || (inputs.release && 'release check')
+  || inputs.scenarios
+  || github.event.pull_request.title
+  || 'all scenarios' }}
 
 # Runs the shipping app in a visible window, on the runner's own desktop. "CI required" does not
 # wait for it: start it by hand before a release. See Notebook/Real_Window_Tests.md.
@@ -12,6 +19,10 @@ on:
       - '!Tests/RealWindowTests/test_*.py'
   workflow_dispatch:
     inputs:
+      reason:
+        description: Why the run is started, with the version if it has one; shown as the name of the run
+        type: string
+        default: ''
       candidate_run:
         description: Source checks run whose shipping bundle is the candidate (empty uses builds.json)
         type: string

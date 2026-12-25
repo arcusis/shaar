@@ -11,7 +11,7 @@ The accepted OpenSSF Scorecard findings, and the reason each one is accepted, ar
 | SAST | none | Accept. CodeQL already covers 28 of the last 30 commits. |
 | CI tests | none | Accept. Pull-request tests already cover 28 of the last 30 commits. |
 
-The production merge-queue ruleset is checked in as `.github/production-ruleset.json`. It requires the `CI required` status check and a merge queue. It does not require pull-request review, so it does not change the Code review score.
+`.github/production-ruleset.json` is a copy of the four rulesets that protect `production`, as GitHub reported them on 25 December 2026. Nothing applies or compares it, so export it again after a change on GitHub. The repository ruleset requires the `CI required` status check and a merge queue (up to ten entries, 120 minutes for the checks). Three enterprise rulesets forbid force-push and deletion, require a pull request and require signed commits. The pull request rule asks for no approval, so it does not change the Code review score. The copy leaves out who may bypass a rule, which GitHub shows only to administrators, so do not read it as saying that nobody can.
 
 `scripts/check-release-ci.py` blocks a release while any code-scanning alert is open. Dismissing an accepted alert, with the reason in SECURITY.md, clears that gate. A later Scorecard upload can reopen an alert when GitHub treats the same finding as new.
 

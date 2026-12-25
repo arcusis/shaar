@@ -56,6 +56,8 @@ The workflow runs for a pull request that changes its own files, and by hand. A 
 gh workflow run real-window.yml -f scenarios=fullscreen,windows -f build=candidate -f candidate_run=<run id> -f runner=macos-26
 ```
 
+The name of a run in the Actions list says what it was for: `-f reason="check 0.3.7 before the release"`. Without a reason it names the draft, the release check, the chosen scenarios or the pull request.
+
 The candidate can have another engine than the branch pins, for example in a pull request that changes `pin.json`: production has no build with the new engine yet. Such a run says nothing about the new engine. `verify` compares the two, says so at the top of the run and fails. Start the workflow by hand on that branch, with the Source checks run of the branch as `candidate_run`. When you choose a candidate with another engine on purpose, the run only warns.
 
 `CI required` does not wait for this workflow. A release needs a run with `-f release=true`; see "Release gate".

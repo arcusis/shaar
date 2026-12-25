@@ -15,6 +15,7 @@
       "agent, a page with larger letters / the pointer is where the agent clicked": "#4266",
       "agent, two pointers in Split View / the first agent has its pointer in its pane": "#4266",
       "agent, two pointers in Split View / the second agent has its pointer in its pane": "#4266",
+      "agent, one element and more text / the case runs to its end": "#4283",
       "Agents open Shaar / the first command of every agent opens Shaar and lists the tabs of the user": "#4264",
       "Agents open Shaar / one copy of Shaar runs": "#4264",
       "Agents open Shaar / the case runs to its end": "#4264",

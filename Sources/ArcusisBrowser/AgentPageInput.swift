@@ -111,9 +111,23 @@
         params["captureBeyondViewport"] = true
         params["clip"] = ["x": 0, "y": 0, "width": size.width, "height": size.height, "scale": 1]
       }
+      return try await picture(params, fitting: size)
+    }
+
+    /// What can be seen of an element after scrolling to it. It is cut out of a picture of what the
+    /// page shows, because the page would jump if the engine drew only a part.
+    func picture(of element: Int) async throws -> JSONValue {
+      try await show(element)
+      let part = try await visiblePart(of: element)
+      return try await picture(["format": "png"], fitting: part.page.size, only: part.box)
+    }
+
+    private func picture(
+      _ params: [String: Any], fitting size: CGSize, only box: CGRect? = nil
+    ) async throws -> JSONValue {
       let data = (try await call(.picture, params)["data"] as? String)
         .flatMap { Data(base64Encoded: $0) }
-      guard let data, let picture = await AgentPicture.png(data, fitting: size) else {
+      guard let data, let picture = await AgentPicture.png(data, fitting: size, only: box) else {
         throw AgentError(.pageError, "The page could not be drawn.")
       }
       return ["picture": .string(picture.base64EncodedString())]
@@ -287,12 +301,14 @@
 
     // MARK: - Fields and keys
 
-    func fill(_ element: Int, with value: String) async throws {
+    /// Replaces what is in a field, or adds to it.
+    func fill(_ element: Int, with value: String, isAdded: Bool) async throws {
       try await focus(element)
-      let answer = try await run(AgentPageScript.fill(value)).stringValue ?? ""
+      let script = AgentPageScript.fill(value, isAdded: isAdded)
+      let answer = try await run(script).stringValue ?? ""
       if answer == "done" { return }
       guard answer == "type" else { throw AgentError(.pageError, answer) }
-      if value.isEmpty { return try await press(AgentKey("Delete"), in: nil) }
+      if value.isEmpty, !isAdded { return try await press(AgentKey("Delete"), in: nil) }
       var rest = value[...]
       while !rest.isEmpty {
         let part = rest.prefix(Self.longestText)

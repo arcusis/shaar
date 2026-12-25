@@ -380,6 +380,16 @@
       #expect(await code { try await ask(.fill, ["ref": "e2", "value": "a"]) } == .pageError)
     }
 
+    @Test func addsToAField() async throws {
+      try await ask(.snapshot)
+      try await ask(.fill, ["ref": "e2", "value": "more", "append": true])
+      #expect(engine.params(of: .insertText).first?["text"] as? String == "more")
+      let script = AgentPageScript.fill("more", isAdded: true)
+      #expect(engine.params(of: .script).contains { $0["expression"] as? String == script })
+      try await ask(.fill, ["ref": "e2", "value": "", "append": true])
+      #expect(engine.params(of: .key).isEmpty)
+    }
+
     @Test func saysWhatIsInAFieldAfterwards() async throws {
       try await ask(.snapshot)
       engine.onCall = { [engine] in
@@ -555,6 +565,18 @@
       #expect(await code { try await ask(.screenshot) } == .pageError)
     }
 
+    @Test func takesAPictureOfOneElement() async throws {
+      try await ask(.snapshot)
+      let answer = try await ask(.screenshot, ["ref": "e1", "fullPage": true])["picture"]
+      let picture = try #require(
+        answer?.stringValue.flatMap { Data(base64Encoded: $0) }.flatMap(NSBitmapImageRep.init))
+      #expect(picture.pixelsWide == 40 && picture.pixelsHigh == 20)
+      #expect(engine.params(of: .scrollToElement).last?["backendNodeId"] as? Int == 5)
+      // The engine would move the page for a part of it.
+      #expect(engine.params(of: .picture).last?.keys.sorted() == ["format"])
+      #expect(await code { try await ask(.screenshot, ["ref": "e9"]) } == .elementNotFound)
+    }
+
     @Test func waits() async throws {
       engine.scriptResult = true
       try await ask(.wait, ["text": "Ready"])
@@ -696,7 +718,8 @@
 
     nonisolated static let scripts = [
       AgentPageScript.facts, AgentPageScript.text, AgentPageScript.isVisible("a[title='\"']"),
-      AgentPageScript.fill("a\"\\\n</script>"), AgentPageScript.choose("One 'two'"),
+      AgentPageScript.fill("a\"\\\n</script>", isAdded: false),
+      AgentPageScript.fill("a", isAdded: true), AgentPageScript.choose("One 'two'"),
       AgentPageScript.scroll(x: 0, y: -5), AgentPageScript.seen(at: CGPoint(x: 1.5, y: 2)),
       AgentPageScript.focusedElements,
       AgentPageScript.drag(from: CGPoint(x: 1.5, y: 2), to: CGPoint(x: 3, y: 4)),

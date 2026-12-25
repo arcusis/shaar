@@ -22,11 +22,12 @@ from evidence import Evidence
 from scenarios.arc_import import (
     WORDS, close_gate, expect, library, names, open_gate, saved, wait_for_text, window_text)
 from scenarios.session import press, press_key
-from steps import Case, app_nodes, run_cases, use_language, with_new_profile
+from steps import Case, app_nodes, go_to, run_cases, use_language, wait_for_new_window, with_new_profile
 from tabs import open_tabs, quit_app
 
 
 CHROME = Path.home() / "Library/Application Support/Google/Chrome"
+CHOSEN = Path.home() / "Shaar chosen folder"
 PROFILES = {"Default": "Ada", "Profile 1": "Studio"}
 OWN = "heron"
 FROM_1601 = 11_644_473_600  # Chrome counts its time from that year, in millionths of a second.
@@ -82,6 +83,10 @@ def write_chrome(folder: Path, origin: str, now: float) -> None:
 
 def bring_over(case: Case) -> None:
     open_gate(case, source="Chrome")
+    bring_what_was_found(case)
+
+
+def bring_what_was_found(case: Case) -> None:
     if not wait_for_text(case, "You have reached the gate."):
         raise BrowserError("The gate did not show what it found")
     case.look("found")
@@ -90,6 +95,23 @@ def bring_over(case: Case) -> None:
     press(case.browser, "Import 2 Profiles", "AXButton")
     case.check("bookmarks and history arrive", wait_for_text(case, ARRIVED, 60), window_text(case))
     case.look("arrived")
+
+
+def import_chosen_folder(case: Case) -> None:
+    """The same data at another place, which the person chooses in the file panel of the gate (#4425)."""
+    open_tabs(case, [OWN])
+    CHROME.rename(CHOSEN)
+    try:
+        open_gate(case, source="Chrome")
+        if not wait_for_text(case, CHROME_WORDS["en"]["missing"]):
+            raise BrowserError("The gate does not say that this Mac has no Chrome")
+        wait_for_new_window(case, lambda: press(case.browser, "Choose a File…", "AXButton"))
+        go_to(case, CHOSEN)
+        case.look("panel")
+        case.desktop.key("return")
+        bring_what_was_found(case)
+    finally:
+        CHOSEN.rename(CHROME)
 
 
 def library_lists(case: Case, title: str) -> str:
@@ -194,13 +216,14 @@ def every_step(language: str) -> Callable[[Case], None]:
 
 def run(browser: Browser, evidence: Evidence) -> None:
     require_hosted_runner()
-    if CHROME.exists():
+    if CHROME.exists() or CHOSEN.exists():
         raise BrowserError("This Mac has data of Chrome, and a test never touches it")
     had_parent = CHROME.parent.exists()
     write_chrome(CHROME, browser.site.origin, time.time())
     try:
         run_cases(browser, evidence, {
             "two profiles of Chrome": with_new_profile(import_two_profiles),
+            "a folder chosen at the gate": with_new_profile(import_chosen_folder),
             "undo an import from Chrome": with_new_profile(undo_takes_bookmarks_out),
             "every step with Chrome in Hebrew": with_new_profile(every_step("he")),
             "every step with Chrome in English": with_new_profile(every_step("en"))})

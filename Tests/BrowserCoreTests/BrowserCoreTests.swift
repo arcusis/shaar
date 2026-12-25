@@ -275,6 +275,15 @@ private func openTab(_ address: String, in session: inout BrowserSession) throws
       == "https://localhost#section")
 }
 
+/// The window tests type such an address and count on it that one lost character does not open the page.
+@Test(arguments: [
+  "http:/localhost:3000/page", "http//localhost:3000/page", "htp://localhost:3000/page",
+])
+func anAddressThatLostACharacterIsNoAddress(damaged: String) {
+  #expect(NavigationInput.address(for: "http://localhost:3000/page") != nil)
+  #expect(NavigationInput.address(for: damaged) == nil)
+}
+
 @Test func commandResultsAlwaysKeepNavigationAvailable() {
   var session = BrowserSession.fresh()
   for index in 0..<20 { session.open(URL(string: "https://example.com/\(index)")!) }

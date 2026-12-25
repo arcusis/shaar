@@ -203,6 +203,22 @@
         }
       }
     },
+    "No bookmarks or history were found there. Choose the folder of a profile or a file with bookmarks.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No bookmarks or history were found there. Choose the folder of a profile or a file with bookmarks."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא נמצאו שם סימניות או היסטוריה. אפשר לבחור תיקייה של פרופיל או קובץ עם סימניות."
+          }
+        }
+      }
+    },
     "%@ image": {
       "localizations": {
         "he": {

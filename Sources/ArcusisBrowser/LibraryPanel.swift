@@ -98,12 +98,8 @@ struct LibraryPanel: View {
   @State private var collapsed: Set<UUID> = []
   @State private var removing: UUID?
   @State private var choosingImport = false
-  @State private var importPreview: [BrowserImportItem] = []
-  @State private var importWarnings: [BrowserImportWarning] = []
-  @State private var bookmarksWithoutRoom = 0
   @State private var importSource: BrowserImportSource = .chrome
-  @State private var importError: String?
-  @State private var showingImportPreview = false
+  @State private var importOffer: LibraryImportOffer?
 
   init(store: BrowserStore, profileID: UUID, section: LibrarySection) {
     self.store = store
@@ -251,41 +247,27 @@ struct LibraryPanel: View {
           let url = try result.get()
           let access = url.startAccessingSecurityScopedResource()
           defer { if access { url.stopAccessingSecurityScopedResource() } }
-          let batch = try await BrowserImport.readOffMain(url, source: importSource)
-          importPreview = batch.items
-          importWarnings = batch.warnings
-          countBookmarksWithoutRoom()
-          importError = nil
-          showingImportPreview = true
+          importOffer = LibraryImportOffer(
+            try await BrowserImport.readOffMain(url, source: importSource))
         } catch {
           guard LibraryImportErrorPresentation.message(for: error) != nil else { return }
           let cocoaError = error as NSError
-          if error is BrowserImport.ImportError || cocoaError.domain == NSCocoaErrorDomain {
-            importError = Self.importFailure(error)
-          } else {
-            importError = Self.importErrorMessage(error)
-          }
-          showingImportPreview = true
+          let isAboutTheFile =
+            error is BrowserImport.ImportError || cocoaError.domain == NSCocoaErrorDomain
+          importOffer = LibraryImportOffer(
+            failure: isAboutTheFile ? Self.importFailure(error) : Self.importErrorMessage(error),
+            source: importSource)
         }
       }
     }
-    .sheet(
-      isPresented: $showingImportPreview,
-      onDismiss: {
-        importPreview = []
-        importWarnings = []
-        bookmarksWithoutRoom = 0
-        importError = nil
-      }
-    ) {
-      importPreviewSheet.shellLocalization()
+    .sheet(item: $importOffer) { offer in
+      LibraryImportSheet(store: store, profileID: profileID, offer: offer) { importOffer = nil }
+        .shellLocalization()
     }
     .onChange(of: query) { _, query in
       if section == .history { store.library.historySearch.search(query, in: profileID) }
     }
     .onDisappear { store.library.historySearch.stop() }
-    // The bookmarks of the profile can load after the file was chosen.
-    .onChange(of: tree) { countBookmarksWithoutRoom() }
     .onChange(of: section) { _, section in
       query = ""
       if ownsContext { store.library.refresh(profileID, section: section) }
@@ -318,16 +300,6 @@ struct LibraryPanel: View {
     choosingImport = true
   }
 
-  private var importPreviewSheet: some View {
-    BrowserImportPreviewView(
-      items: importPreview, warnings: importWarnings, bookmarksWithoutRoom: bookmarksWithoutRoom,
-      source: importSource,
-      profileName: store.profileName, error: importError,
-      canImport: Self.canImportPreview(
-        items: importPreview, hasBookmarkTree: tree != nil, busy: busy, loading: loading),
-      onCancel: { showingImportPreview = false }, onImport: applyImport)
-  }
-
   static func importErrorMessage(_ error: Error) -> String {
     if error is BrowserImport.ImportError { return error.localizedDescription }
     return PanelsL10n.string("The selected file could not be read. Try another file.")
@@ -338,22 +310,6 @@ struct LibraryPanel: View {
   ) -> Bool {
     !items.isEmpty && !busy && !loading
       && (hasBookmarkTree || !items.contains { $0.kind != .history })
-  }
-
-  private func countBookmarksWithoutRoom() {
-    bookmarksWithoutRoom = store.library.bookmarksWithoutRoom(importPreview, profile: profileID)
-  }
-
-  private func applyImport() {
-    guard ownsContext,
-      Self.canImportPreview(
-        items: importPreview, hasBookmarkTree: tree != nil, busy: busy, loading: loading)
-    else { return }
-    store.library.importBrowserData(
-      importPreview, profile: profileID, otherFolderID: tree?.otherID ?? UUID(),
-      completion: { success in
-        if success { showingImportPreview = false }
-      })
   }
 
   private func bookmarkRow(_ item: BrowserBookmark) -> some View {

@@ -20,8 +20,8 @@ import time
 from browser import Browser, BrowserError
 from desktop import remove, require_hosted_runner, wait_until, without_isolates
 from evidence import Evidence
+import history_view
 from reduce_motion import reduce_motion
-from scenarios.clear_history import library
 from scenarios.session import find, press, press_key
 from steps import Case, app_nodes, run_cases, use_language, with_new_profile
 from tabs import comes_on_screen, open_tabs, quit_app
@@ -115,6 +115,11 @@ def window_text(case: Case) -> str:
 
 def wait_for_text(case: Case, text: str, timeout: float = 15) -> bool:
     return bool(wait_until(lambda: text in window_text(case), timeout, 0.4))
+
+
+def library(case: Case) -> str:
+    """What the Library says. It is a panel over the window, like the history before engine 73."""
+    return history_view.text(case.browser)
 
 
 def open_gate(case: Case, language: str = "en") -> None:

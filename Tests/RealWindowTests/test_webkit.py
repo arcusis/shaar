@@ -33,7 +33,7 @@ import steps
 
 
 class PageEngineTests(unittest.TestCase):
-    """Which engine a page counts for, and what the history rows say."""
+    """Which engine a page counts for."""
 
     def shown(self, *states):
         site = mock.Mock(**{"events.return_value": [{"state": state} for state in states]})
@@ -139,12 +139,6 @@ class PageEngineTests(unittest.TestCase):
             address = page_engine.page_url("http://localhost:1", "start", to="http://127.0.0.1:1/?a=b")
         self.assertEqual(address, "http://localhost:1/engine.html?name=start&colour=f2c14e"
                                   "&to=http%3A%2F%2F127.0.0.1%3A1%2F%3Fa%3Db")
-
-    def test_history_rows_come_from_the_remove_buttons_only(self):
-        labels = ["Remove Page weir at http://127.0.0.1/ from history", "Remove 127.0.0.1", "Done"]
-        nodes = [{"role": "AXButton", "label": label} for label in labels] + [{"role": "AXButton"}]
-        with mock.patch.object(webkit_pages, "nodes", return_value=nodes):
-            self.assertEqual(webkit_pages.history_rows(mock.Mock()), ["Page weir at http://127.0.0.1/"])
 
     def test_the_data_of_a_profile_is_found_by_its_name(self):
         profile, other, earlier = "8119D0BF-5AAD", "BB537AAA-CBAC", "c474f0f2-e11f"

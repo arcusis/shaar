@@ -877,10 +877,10 @@ struct WebsitePermissionConsentTests {
     engine.memoryPressureSource?.cancel()
     engine.memoryPressureSource = nil
     var questions = 0
-    var answerOfMacOS: CheckedContinuation<Void, Never>?
+    var answerOfMacOS: CheckedContinuation<Bool, Never>?
     engine.askForMacNotifications = {
       questions += 1
-      await withCheckedContinuation { answerOfMacOS = $0 }
+      return await withCheckedContinuation { answerOfMacOS = $0 }
     }
     engine.reconcile()
     runtime.ownedWindowID = engine.windowID
@@ -903,21 +903,25 @@ struct WebsitePermissionConsentTests {
     answer("notifications", .dismiss)
     #expect(questions == 0)
     #expect(runtime.resolved.map(\.accepted) == [true, false])
-    answer("notifications", .allow)
-    #expect(await eventually { questions == 1 })
-    // What the page shows before the answer of macOS would be lost.
-    #expect(runtime.resolved.count == 2)
-    answerOfMacOS?.resume()
-    #expect(await eventually { runtime.resolved.last?.id == "notifications-allow" })
-    #expect(runtime.resolved.last?.accepted == true)
+    // After a no of macOS the site may not send, and its next question is a new one.
+    for (count, isAllowed) in [(1, false), (2, true)] {
+      answer("notifications", .allow)
+      #expect(await eventually { questions == count })
+      // What the page shows before the answer of macOS would be lost.
+      #expect(runtime.resolved.count == count + 1)
+      answerOfMacOS?.resume(returning: isAllowed)
+      #expect(await eventually { runtime.resolved.count == count + 2 })
+      #expect(runtime.resolved.last?.id == "notifications-allow")
+      #expect(runtime.resolved.last?.accepted == isAllowed)
+    }
 
     let target = try #require(engine.siteControlTarget)
     try await engine.setPermission(.notifications, allowed: false, for: target)
     try await engine.setPermission(.camera, allowed: true, for: target)
-    #expect(questions == 1)
+    #expect(questions == 2)
     try await engine.setPermission(.notifications, allowed: true, for: target)
-    #expect(await eventually { questions == 2 })
-    answerOfMacOS?.resume()
+    #expect(await eventually { questions == 3 })
+    answerOfMacOS?.resume(returning: true)
   }
 
   @Test func siteDataSettingsChangedEventNotifiesRuntimeCallback() {

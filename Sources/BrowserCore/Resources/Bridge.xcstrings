@@ -67,6 +67,7 @@
     "Private probe context identity is already pending." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "זהות ההקשר לבדיקה פרטית כבר ממתינה לעיבוד." } } } },
     "Private tab owner changed during creation." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "בעל הלשונית הפרטית השתנה בזמן יצירתה." } } } },
     "Private tab owner changed during navigation start." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "בעל הלשונית הפרטית השתנה בתחילת הניווט." } } } },
+    "Could not open a private window. Try again." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "לא ניתן לפתוח חלון פרטי. נסו שוב." } } } },
     "The private source lease is unavailable." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "ההרשאה הזמנית למקור הפרטי אינה זמינה." } } } },
     "Cookies can only be cleared for a web page." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "אפשר למחוק קובצי Cookie רק עבור דף אינטרנט." } } } },
     "Cookies could not be read for this page." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "לא ניתן לקרוא את קובצי ה-Cookie של הדף הזה." } } } },

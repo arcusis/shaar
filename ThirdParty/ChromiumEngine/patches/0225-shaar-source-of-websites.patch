@@ -1,0 +1,70 @@
+diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -423,10 +423,10 @@ using extensions::MenuManager;
+ 
+ namespace {
+ 
+-// Shaar removes View Page Source and View Frame Source from the context menu
+-// until view-source tab adoption is supported.
+-bool IsShaarEmbedder() {
+-  return base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder");
++// Shaar shows the source of websites only.
++bool MayShowSourceOf(const GURL& url) {
++  return url.SchemeIsHTTPOrHTTPS() ||
++         !base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder");
+ }
+ 
+ constexpr int kMaxContentCustomCommands = 1000;
+@@ -1907,16 +1907,13 @@ void RenderViewContextMenu::AppendDeveloperItems() {
+   // In the DevTools popup menu, "developer items" is normally the only
+   // section, so omit the separator there.
+   menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
+-  if (!IsShaarEmbedder() &&
+-      content_type_->SupportsGroup(ContextMenuContentType::ITEM_GROUP_PAGE)) {
++  if (content_type_->SupportsGroup(ContextMenuContentType::ITEM_GROUP_PAGE)) {
+     menu_model_.AddItemWithStringId(IDC_VIEW_SOURCE,
+                                     IDS_CONTENT_CONTEXT_VIEWPAGESOURCE);
+   }
+   if (content_type_->SupportsGroup(ContextMenuContentType::ITEM_GROUP_FRAME)) {
+-    if (!IsShaarEmbedder()) {
+-      menu_model_.AddItemWithStringId(IDC_CONTENT_CONTEXT_VIEWFRAMESOURCE,
+-                                      IDS_CONTENT_CONTEXT_VIEWFRAMESOURCE);
+-    }
++    menu_model_.AddItemWithStringId(IDC_CONTENT_CONTEXT_VIEWFRAMESOURCE,
++                                    IDS_CONTENT_CONTEXT_VIEWFRAMESOURCE);
+     bool should_add_reload_frame_item = true;
+ #if BUILDFLAG(ENABLE_PDF)
+     // Do not add the "reload frame" item for OOPIF PDF frames.
+@@ -3549,8 +3546,10 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
+       return true;
+ 
+     case IDC_VIEW_SOURCE:
++      return MayShowSourceOf(params_.page_url) && IsViewSourceEnabled();
++
+     case IDC_CONTENT_CONTEXT_VIEWFRAMESOURCE:
+-      return IsViewSourceEnabled();
++      return MayShowSourceOf(params_.frame_url) && IsViewSourceEnabled();
+ 
+     case IDC_CONTENT_CONTEXT_INSPECTELEMENT:
+     case IDC_CONTENT_CONTEXT_INSPECTBACKGROUNDPAGE:
+@@ -4218,9 +4217,6 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+ 
+     case IDC_VIEW_SOURCE:
+     case IDC_CONTENT_CONTEXT_VIEWFRAMESOURCE:
+-      if (IsShaarEmbedder()) {
+-        break;
+-      }
+       // The policy on the source_web_contents_ applies; when performing the
+       // action, do it on the appropriate target (the embedder_web_contents_ or
+       // the RenderFrameHost, respectively).
+@@ -4579,9 +4575,6 @@ bool RenderViewContextMenu::IsReloadEnabled() const {
+ }
+ 
+ bool RenderViewContextMenu::IsViewSourceEnabled() const {
+-  if (IsShaarEmbedder()) {
+-    return false;
+-  }
+   if (extensions::MimeHandlerViewGuest::FromRenderFrameHost(
+           GetRenderFrameHost())) {
+     return false;

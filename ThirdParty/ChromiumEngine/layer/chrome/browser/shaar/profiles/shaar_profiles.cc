@@ -43,6 +43,7 @@
 #include "chrome/browser/shaar/devtools/shaar_agent_bridge.h"
 #include "chrome/browser/shaar/engine/shaar_module_registry.h"
 #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "chrome/common/pref_names.h"
 #include "components/content_settings/core/browser/cookie_settings.h"
 #include "components/prefs/pref_service.h"
@@ -876,6 +877,8 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_profile_delete(
     shaar_profile* profile, shaar_error* error) {
   if (!profile || !pthread_main_np())
     return Fail(SHAAR_INVALID_ARGUMENT, "invalid profile handle", error);
+  const bool sessions_have_ended =
+      shaar::windows_tabs::EndSessionsOfClosedWindows();
   if (!IsRegisteredProfile(profile))
     return Fail(SHAAR_NOT_FOUND, "profile handle is stale", error);
   if (!profile->ready || !profile->native)
@@ -885,8 +888,12 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_profile_delete(
   if (!g_browser_process || !g_browser_process->profile_manager())
     return Fail(SHAAR_SHUTTING_DOWN, "profile manager is shutting down", error);
   ProfileManager* manager = g_browser_process->profile_manager();
-  if (profile->native->HasAnyOffTheRecordProfile())
-    return Fail(SHAAR_CONFLICT, "profile has an active private context", error);
+  if (profile->native->HasAnyOffTheRecordProfile()) {
+    return Fail(SHAAR_CONFLICT,
+                sessions_have_ended ? "profile has an active private context"
+                                    : "profile still owns browser windows",
+                error);
+  }
   ProfileBrowserCollection* browsers =
       ProfileBrowserCollection::GetForProfile(profile->native);
   if (browsers && (!browsers->IsEmpty() ||

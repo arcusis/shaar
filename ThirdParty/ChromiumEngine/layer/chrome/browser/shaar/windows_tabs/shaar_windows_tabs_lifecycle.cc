@@ -34,6 +34,8 @@
 #include "base/scoped_observation.h"
 #include "base/strings/string_util.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "base/values.h"
 #include "components/favicon/content/content_favicon_driver.h"
 #include "components/favicon/core/favicon_driver_observer.h"
@@ -80,6 +82,7 @@
 #include "content/public/browser/save_page_type.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
+#include "content/public/common/url_constants.h"
 #include "net/base/filename_util.h"
 #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
 #include "ui/gfx/image/image.h"
@@ -388,6 +391,40 @@ void PostSoon(base::OnceClosure task) {
                                                           std::move(task));
 }
 
+// Off-the-record browsers that have closed. Chromium deletes a browser in a task
+// of its own, after it has told everybody that it closed.
+auto& ClosedBrowsers() {
+  static base::NoDestructor<
+      std::vector<base::WeakPtr<BrowserWindowInterface>>>
+      browsers;
+  return *browsers;
+}
+
+// Sessions of closed windows. They end when Chromium has deleted the browsers.
+auto& EndingSessions() {
+  static base::NoDestructor<
+      std::vector<std::pair<shaar_engine*, shaar_private_session*>>>
+      sessions;
+  return *sessions;
+}
+
+base::RepeatingTimer& EndSessionsTimer() {
+  static base::NoDestructor<base::RepeatingTimer> timer;
+  return *timer;
+}
+
+// Nobody tells when a browser is deleted, so this looks for it now and then. A
+// timer, because a browser that stays must not keep the main thread busy.
+void EndSessionsSoon() {
+  if (EndSessionsTimer().IsRunning())
+    return;
+  EndSessionsTimer().Start(FROM_HERE, base::Milliseconds(20),
+                           base::BindRepeating([] {
+                             if (shaar::windows_tabs::EndSessionsOfClosedWindows())
+                               EndSessionsTimer().Stop();
+                           }));
+}
+
 class LifecycleObserver final : public BrowserCollectionObserver {
  public:
   void EnsureObserving() {
@@ -419,6 +456,8 @@ class LifecycleObserver final : public BrowserCollectionObserver {
   }
 
   void OnBrowserClosed(BrowserWindowInterface* closed) override {
+    if (closed->GetProfile()->IsOffTheRecord())
+      ClosedBrowsers().push_back(closed->GetWeakPtr());
     auto* browser = static_cast<Browser*>(closed);
     tab_observers_.erase(browser);
     auto& registry = shaar::windows_tabs::Registry();
@@ -489,9 +528,11 @@ void FinalizeWindow(shaar_window* window) {
                      {window_id.data(), window_id.size()}, {},
                      {kClosed, sizeof(kClosed) - 1});
   }
-  if (private_session && shaar::EngineContext().private_sessions)
-    shaar::EngineContext().private_sessions->ReleaseChild(engine,
-                                                          private_session);
+  if (!private_session)
+    return;
+  EndingSessions().emplace_back(engine, private_session);
+  if (!shaar::windows_tabs::EndSessionsOfClosedWindows())
+    EndSessionsSoon();
 }
 
 bool ValidID(shaar_bytes bytes) {
@@ -1531,6 +1572,15 @@ bool AdoptPageWebContents(content::WebContents* source,
     return true;
   }
 
+  // The website decides whether its source may be shown.
+  const GURL source_of = WebsiteOfSourcePage(**contents);
+  const bool shows_source = !source_of.is_empty();
+  if (target_url.SchemeIs(content::kViewSourceScheme) != shows_source) {
+    contents->reset();
+    return true;
+  }
+  const GURL& page_url = shows_source ? source_of : target_url;
+
   shaar_engine* const opener_engine = opener->engine;
   shaar_profile* const opener_profile = opener->profile;
   shaar_private_session* const opener_private_session = opener->private_session;
@@ -1539,9 +1589,10 @@ bool AdoptPageWebContents(content::WebContents* source,
   const std::string opener_tab_id = opener->tab_id;
   const shaar_window_kind opener_window_kind = opener->window->kind;
   const bool is_private = opener_window_kind == SHAAR_WINDOW_PRIVATE;
-  const GURL visible_url = (*contents)->GetVisibleURL();
+  const GURL visible_url =
+      shows_source ? source_of : (*contents)->GetVisibleURL();
   const GURL pending_url = PendingURLForContents(contents->get());
-  if (is_private && (!IsAllowedPrivateAdoptionURL(target_url) ||
+  if (is_private && (!IsAllowedPrivateAdoptionURL(page_url) ||
                      !IsAllowedPrivateAdoptionURL(visible_url) ||
                      !IsAllowedPrivateAdoptionURL(pending_url))) {
     contents->reset();
@@ -1606,7 +1657,7 @@ bool AdoptPageWebContents(content::WebContents* source,
                                  !destination_state->closing && browser &&
                                  browser->GetTabStripModel() != nullptr;
   const TabAdoptionAction action = DecidePageAdoptionAction(
-      opener_window_kind, disposition, user_gesture, target_url, visible_url,
+      opener_window_kind, disposition, user_gesture, page_url, visible_url,
       destination_ready, opener_engine && opener_engine->on_event != nullptr);
   if (action != TabAdoptionAction::kAdoptForeground &&
       action != TabAdoptionAction::kAdoptBackground) {
@@ -1670,7 +1721,9 @@ bool AdoptPageWebContents(content::WebContents* source,
   payload.Set("kind", "opened");
   payload.Set("schemaVersion", 1);
   payload.Set("openerTabID", opener_tab_id);
-  payload.Set("url", target_url.spec());
+  payload.Set("url", shows_source
+                         ? shaar::navigation::PageReadableURL(target_url)
+                         : target_url.spec());
   payload.Set("foreground", foreground);
   std::string json;
   if (!base::JSONWriter::Write(base::Value(std::move(payload)), &json)) {
@@ -1700,7 +1753,29 @@ void DrainPendingRequests(shaar_engine* engine) __attribute__((weak_import));
 }  // namespace shaar::lifecycle
 
 namespace shaar::windows_tabs {
+bool EndSessionsOfClosedWindows() {
+  // The end of a session is an event, and the app can open or close a window
+  // then. So everything is looked at again for each session.
+  while (true) {
+    std::erase_if(ClosedBrowsers(),
+                  [](const auto& browser) { return !browser; });
+    if (!ClosedBrowsers().empty())
+      return false;
+    if (EndingSessions().empty())
+      return true;
+    const auto [engine, session] = EndingSessions().back();
+    EndingSessions().pop_back();
+    if (auto* sessions = shaar::EngineContext().private_sessions)
+      sessions->ReleaseChild(engine, session);
+  }
+}
+
 void StopObservingLifecycle() {
+  // The engine lets go of its private sessions itself when it shuts down, and
+  // Chromium deletes their profiles, after the browsers.
+  EndSessionsTimer().Stop();
+  EndingSessions().clear();
+  ClosedBrowsers().clear();
   if (shaar::lifecycle::DrainPendingRequests)
     shaar::lifecycle::DrainPendingRequests(nullptr);
   Observer().StopObserving();
@@ -2542,8 +2617,37 @@ uint64_t RegisterTabForTesting(shaar_engine* engine,
   return serial;
 }
 
+void EndPageForTesting(uint64_t serial) {
+  for (const auto& [tab, handle] : TabHandles()) {
+    if (handle->serial == serial)
+      Registry().UnbindTab(handle->engine, handle->window, tab);
+  }
+}
+
 void CleanupTabForTesting(uint64_t serial) {
   CleanupTab(serial);
+}
+
+shaar_window* AddPrivateWindowForTesting(shaar_engine* engine,
+                                         shaar_private_session* session,
+                                         std::string window_id,
+                                         BrowserWindowInterface* browser) {
+  auto handle = std::make_unique<shaar_window>();
+  handle->generation = ++next_window_generation;
+  handle->engine = engine;
+  handle->kind = SHAAR_WINDOW_PRIVATE;
+  handle->private_session = session;
+  handle->id = window_id;
+  shaar_window* raw = handle.get();
+  if (!Registry().ReserveWindow(engine, raw, std::move(window_id)))
+    return nullptr;
+  Registry().BindWindow(engine, raw, static_cast<Browser*>(browser));
+  Windows().emplace(raw, std::move(handle));
+  return raw;
+}
+
+void ReportBrowserClosedForTesting(BrowserWindowInterface* browser) {
+  Observer().OnBrowserClosed(browser);
 }
 
 }  // namespace shaar::windows_tabs

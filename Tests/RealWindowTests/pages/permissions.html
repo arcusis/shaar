@@ -52,21 +52,24 @@
     document.getElementById(name).addEventListener('click', () => request(name));
   }
 
-  const whenHidden = hidden => new Promise(resolve => {
-    const look = () => {
-      if (document.hidden !== hidden) return;
-      document.removeEventListener('visibilitychange', look);
-      resolve();
-    };
-    document.addEventListener('visibilitychange', look);
-  });
+  // A change of Space can show a page again for a moment, so only unbroken time in view counts.
+  const closeOnceSeen = milliseconds => {
+    let timer;
+    document.addEventListener('visibilitychange', () => {
+      clearTimeout(timer);
+      if (!document.hidden) timer = setTimeout(() => window.close(), milliseconds);
+    });
+  };
   // Asks for notifications only once the page is hidden, and closes itself after it was seen again.
-  document.getElementById('away').addEventListener('click', async () => {
-    await whenHidden(true);
-    report('asking');
-    request('notifications');
-    await whenHidden(false);
-    setTimeout(() => window.close(), 8000);
+  document.getElementById('away').addEventListener('click', () => {
+    const askWhenHidden = () => {
+      if (!document.hidden) return;
+      document.removeEventListener('visibilitychange', askWhenHidden);
+      report('asking');
+      request('notifications');
+      closeOnceSeen(8000);
+    };
+    document.addEventListener('visibilitychange', askWhenHidden);
   });
   // The stored decision, also while a request waits for macOS.
   setInterval(async () => {

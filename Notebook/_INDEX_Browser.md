@@ -70,7 +70,6 @@
 - [[Shared_Extension_Home]]
 - [[Quit_Exit_Verification]]
 - [[BeforeUnload_Quit]]
-- [[Arc_Settings_Design]]
 - [[Hebrew_Localization]]
 - [[Hebrew_Glossary]]
 - [[Web_Payments]]

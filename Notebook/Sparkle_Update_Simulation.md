@@ -24,7 +24,7 @@ Bounded randomized tests use reproducible seeds for clean links, sessions, prefe
 
 Simulation failure fails shipping and `CI required`; production attestation follows the complete shipping job. Preserve every existing engine probe, private/Quit repetition, hosted visual and release guard. Focused Python tests cover preparation and assertions; hosted macOS proves actual installation. Locally verify build, focused Swift/Python tests and shared fast gates with native CI flags absent. Record final hosted head and each installer result before declaring success.
 
-Sources: [Sparkle CLI](https://sparkle-project.org/documentation/sparkle-cli/), [publishing updates](https://sparkle-project.org/documentation/publishing/), and the exact pinned checkout's CLI/signing sources. Related: [[CI_Pipeline_Design]], [[Releasing]], [[Test_Coverage]].
+Sources: [Sparkle CLI](https://sparkle-project.org/documentation/sparkle-cli/), [publishing updates](https://sparkle-project.org/documentation/publishing/), and the exact pinned checkout's CLI/signing sources. Related: [[CI_Pipeline]], [[Releasing]], [[Test_Coverage]].
 
 ## Implementation and proof boundary
 

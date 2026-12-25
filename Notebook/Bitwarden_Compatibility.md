@@ -8,7 +8,7 @@ bash scripts/test-engine.sh --bitwarden
 
 The probe does not enter vault credentials or access an existing account. Results cover this extension flow only; they do not establish every Bitwarden feature or vendor support commitment.
 
-## Runtime & engine requirements (`shaar.54`+)
+## What the engine does for it
 
 - **Persistent side drawer:** Extension popups dock in a right-hand side drawer (`340–420pt`) that stays open when switching to other apps (such as Apple Passwords) and keeps focus/visibility synced without fighting Chromium auto-resize.
 - **`window.close()` lifecycle:** `shaar_extension_views.mm` binds `ExtensionHost::SetCloseHandler` so popups closing themselves after autofill do not hit `ExtensionHost::Close()`'s null-handler `SIGTRAP`.
@@ -18,9 +18,11 @@ The probe does not enter vault credentials or access an existing account. Result
 
 ## Bitwarden passkeys versus iCloud Keychain passkeys
 
-These are two separate features and must not be described as one.
+These are two separate features.
 
-- **Bitwarden passkeys** are handled inside the extension. Shaar lets the extension's service worker open its own confirmation popup, so the prompt appears directly. This works in Shaar 0.3.0 and 0.3.1.
-- **iCloud Keychain passkeys** come from the system through a Developer ID provisioning profile and the Web Browser Public Key Credential entitlement. Shaar 0.3.1 cannot use them ([issue #296](https://github.com/arcusis/shaar/issues/296)); the public download page says so. Signing requirements are in [[Releasing]]. When a site offers a passkey choice, use "Try another way" or the extension's prompt.
+- **Bitwarden passkeys** are handled inside the extension. Shaar lets the extension's service worker open its own confirmation window.
+- **iCloud Keychain passkeys** come from the system and need Apple's Web Browser Public Key Credential entitlement. Shaar cannot use them yet ([#296](https://github.com/arcusis/shaar/issues/296)). When a site offers a choice, use "Try another way" or the extension's prompt.
 
-Related: [[Extension_Consent]], [[Extension_Storage_Verification]], [[Project_State]].
+The test extension of the repository also shows that a storage change event can arrive before a consumer's cache has the new value, so a consumer has to wait for its refresh.
+
+Related: [[Extension_Consent]], [[Project_State]].

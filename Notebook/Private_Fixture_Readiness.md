@@ -14,4 +14,4 @@ Local validation of explicit content retirement built all test targets on the re
 
 The prerequisite is rebased onto production `6f89d81`, including the merged DevTools, media, launcher, indicator and tooltip changes. Their new engine probes remain intact. Run [41339647488](https://github.com/arcusis/shaar/actions/runs/41339647488) preserved failures in all three initial private repetitions: weak window identity alone did not release the store, although hosting-view deallocation and renderer capture passed. Explicit root/binding retirement adds the lifetime regression above. [PR #363](https://github.com/arcusis/shaar/pull/363) records current-head hosted verification; the preceding green runs do not establish the final fix.
 
-Related: [[Quit_Exit_Verification]], [[Verification_Harness]], [[Source_And_Native_Verification]], [[Extension_Storage_Verification]].
+Related: [[Quit_Exit_Verification]], [[Verification_Harness]], [[Source_And_Native_Verification]].

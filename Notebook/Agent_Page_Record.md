@@ -24,11 +24,11 @@
 
 ## Limits
 
-- A script runs in the main page. The engine stops one that keeps the page busy for 15 seconds, and gives up on a promise after 35 seconds. Read in the engine source, not measured.
+- A script runs in the main page. The engine stops one that keeps the page busy for 15 seconds, and gives up on a promise after 35 seconds.
 - The statement `debugger` in a page stops it for about ten seconds, until the recording ends, see [[Shaar_DevTools_Panel_Stream]].
 
 ## Real windows
 
-The unit tests use a stand-in for the engine. The scenario `agent_page_tools` asks the real one, see [[Real_Window_Tests]]. All of it passed in run 51247540126.
+The unit tests use a stand-in for the engine. The scenario `agent_page_tools` asks the real one, see [[Real_Window_Tests]].
 
 Related: [[Shaar_DevTools_Panel_Stream]], [[Agent_Background_Pages]], [[AI_Control]].

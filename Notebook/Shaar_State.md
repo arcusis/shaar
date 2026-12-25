@@ -19,7 +19,7 @@ Native views send user actions to app coordinators and `BrowserStore`. BrowserCo
 ## Known risks and boundaries
 
 - The C/Objective-C++/Swift boundary has explicit handle lifetimes, asynchronous replies, and callbacks that can race close or restart. Handles are cleared when the engine stops, and once-only reply completion is shared; changes should preserve those guarantees.
-- Chromium behavior depends on the exact pinned framework and native patch series. App source, fixtures, and source builds do not alone prove behavior in a shipping bundle; see [[Source_And_Native_Verification]] and [[Chromium_157_Release_QA]].
+- Chromium behavior depends on the exact pinned framework and native patch series. App source, fixtures, and source builds do not alone prove behavior in a shipping bundle; see [[Source_And_Native_Verification]].
 - Browser state is scoped by profile, space, native window, tab, and private session. Never infer scope from a path or untrusted identifier; see [[Profile_Space_Isolation]] and [[Private_Browsing]].
 - Import and persistence code consumes on-disk data that can be malformed, truncated, or concurrently changed. Import reads and profile ownership need bounded validation; see [[Session_Durability]] and the importer implementation in `Sources/BrowserCore`.
 - Website deployment credentials and public-domain routing are external operational state. Passing checks does not prove a deploy or public reachability; see [[Public_Website_Design]].
@@ -28,6 +28,6 @@ Native views send user actions to app coordinators and `BrowserStore`. BrowserCo
 
 The public site is `https://shaar.arcusis.com`, served by the `shaar-website` Cloudflare Worker. There is no staging environment. Website checks run without Cloudflare credentials. Production deployment is a separate `wrangler deploy` operation; the workflow skips deployment with a warning if `CLOUDFLARE_API_TOKEN` is absent, so deployment remains manual from a logged-in operator environment in that case. Domain and public reachability must be verified separately. See [[Public_Website_Design]] and [Website setup](../website/README.md).
 
-The macOS app is developed and verified on macOS with Xcode; hidden probes are used for engine integration checks without bringing windows to the foreground. Normal app bundling fetches and verifies the pinned prebuilt engine. See [[Build_And_Run]], [[Verification_Harness]] and [[Chromium_157_Release_QA]].
+The macOS app is developed and verified on macOS with Xcode; hidden probes are used for engine integration checks without bringing windows to the foreground. Normal app bundling fetches and verifies the pinned prebuilt engine. See [[Build_And_Run]], [[Verification_Harness]].
 
 Related: [[Project_State]], [[Notebook_Maintenance]].

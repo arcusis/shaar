@@ -21,7 +21,7 @@ This note records Arcusis's App Store Connect declaration and the engineering in
 | DNS over HTTPS | Chromium Secure DNS configuration and resolver (`chrome/browser/net/secure_dns_config.cc`, `net/dns/dns_transaction.cc`) | Uses HTTPS for DNS when Chromium's resolver selects a DoH endpoint. | Engine support is included. Shaar exposes no native DoH setting. |
 | App and installer signatures | Apple `codesign` and `productbuild`, invoked by [release-appstore.sh](../scripts/release-appstore.sh) | Platform code signing and installer signing. | Included. |
 | Update signatures | Sparkle with the Ed25519 feed key described in [[Releasing]] | Ed25519 | [Package.swift](../Package.swift) excludes Sparkle in the App Store variant. |
-| Extensions | Chromium extensions engine and Shaar's [extension install flow](../Sources/ArcusisBrowser/BrowserEngine.swift) | Extensions can use the browser cryptography APIs listed above. | The pinned engine enables extensions. App Store extension distribution policy is tracked in [#3827](https://github.com/arcusis/shaar/issues/3827). |
+| Extensions | Chromium extensions engine and Shaar's [extension install flow](../Sources/ArcusisBrowser/BrowserEngine.swift) | Extensions can use the browser cryptography APIs listed above. | The pinned engine enables extensions. |
 
 Shaar stores browser profile data locally. This inventory covers the shipped browser and engine. Websites and third-party extensions can run their own cryptographic code.
 

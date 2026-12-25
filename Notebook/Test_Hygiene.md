@@ -43,4 +43,4 @@ Swift Testing starts every test at once by default. About 1900 of the 2800 tests
 - Everywhere else use `eventually { condition }` from `Tests/TestSupport/Eventually.swift`. It looks every 10 milliseconds and gives up after 30 seconds, but not before 100 looks, so a slow machine only makes the test longer. All app tests wait for the same main actor: on a busy Mac a test got three looks in 34 seconds. `testObserverPublishesInsetsAfterJoiningAWindow` gave the run loop 0.1 seconds, and on a busy runner nothing ran in that time (merge queue run 50975511805). `closingCancelsThePendingDeveloperDrainCall` waited for 100 turns of the main actor (`for _ in 0..<100 where … { await Task.yield() }`). The end of a cancelled call comes from another thread, so the turns can be over before it arrives (merge queue run 51199463944).
 - Keep a fixed wait only before a check that something has *not* happened, or where the time itself is part of the test, like the hold of a dragged tab.
 
-Related: [[CI_Pipeline]], [[CI_Run_Time]], [[Test_Coverage]], [[Coverage_Determinism]].
+Related: [[CI_Pipeline]], [[Test_Coverage]], [[Coverage_Determinism]].

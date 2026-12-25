@@ -49,4 +49,4 @@ Scope, from the release notes and the merged pull requests (#3773 to #3787):
 - **No iCloud Keychain passkeys.** This build cannot use passkeys from iCloud Keychain ([issue #296](https://github.com/arcusis/shaar/issues/296)). Bitwarden's own passkey prompts are a separate feature that works; see [[Bitwarden_Compatibility]].
 - **Verification boundaries.** The hidden fixtures use controlled pages. Physical multi-display transitions, a visible system Picture in Picture panel and signed-in streaming or meeting services are not covered.
 
-Related: [[Project_State]], [[Shaar_State]], [[Chromium_157_Release_QA]].
+Related: [[Project_State]], [[Shaar_State]].

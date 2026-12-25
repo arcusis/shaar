@@ -26,4 +26,4 @@ Production work between `v0.2.1` and `v0.3.1` (merged pull requests #3760 to #37
 
 The current production source is the authority for implementation state. Source and authored fixtures establish only their stated code and integration boundaries, not shipping-engine behavior or release provenance. See [[Shaar_State]] for the module map and [[Source_And_Native_Verification]] for proof boundaries. The Chromium 157 source-build runner exists, but normal bundles use the pinned prebuilt engine; see [[Engine_Source_Build]].
 
-Related: [[Product_Identity]], [[Arc_Settings_Design]], [[Profile_Space_Isolation]], [[Notebook_Maintenance]].
+Related: [[Product_Identity]], [[Profile_Space_Isolation]], [[Notebook_Maintenance]].

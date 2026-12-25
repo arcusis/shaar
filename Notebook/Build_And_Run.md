@@ -30,6 +30,6 @@ On launch the bridge reads that key and `SHAAR_MOCK_KEYCHAIN`. It enables the mo
 
 The pinned engine adds `--use-mock-keychain` only as part of `SHAAR_ENGINE_TESTING`. Ad-hoc bundles that take the mock path set that variable for the engine run. The same mode also passes `--use-fake-device-for-media-stream`, turns off renderer backgrounding and background timer throttling, and maps `trackertest.org` to `127.0.0.1`. Verification-only engine calls still require their own marked probe root. Splitting the mock keychain from those switches needs a new engine build.
 
-The former dual-export source runner has been removed. [[Engine_Source_Build]] documents its historical build process; a Shaar-only source build still needs native verification.
+How the engine itself is built: [[Engine_Source_Build]].
 
 Related: [[Source_And_Native_Verification]], [[Releasing]].

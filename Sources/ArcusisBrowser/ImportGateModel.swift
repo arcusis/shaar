@@ -156,6 +156,8 @@ final class ImportGateModel: Identifiable {
   private let usualPlace: (BrowserImportSource) -> URL?
   private var firstChoice: BrowserImportSource?
   private var sidebar: ImportedSidebar?
+  /// The profiles that history went to.
+  private var historyTargets: Set<UUID> = []
   private let library: (any ImportGateLibrary)?
   private var workspace: BrowserWorkspace { actions.workspace.workspace }
 
@@ -437,6 +439,7 @@ final class ImportGateModel: Identifiable {
       }
     }
     guard !parts.isEmpty else { return }
+    historyTargets = Set(parts.filter { !$0.batch.history.isEmpty }.map(\.profileID))
     run { await library.add(parts) }
   }
 
@@ -457,8 +460,16 @@ final class ImportGateModel: Identifiable {
     }
   }
 
-  /// Bookmarks and history that arrived in a profile stay after Undo, so the person hears it first.
-  var undoKeepsHistory: Bool { (delivery?.historyPages ?? 0) > 0 }
+  /// Where imported history stays after Undo, so that the person hears it first. The history of a
+  /// profile that the import made goes with that profile.
+  enum KeptHistory { case none, all, inOldProfiles }
+
+  var keptHistory: KeptHistory {
+    guard case .arrived(let receipt) = step, (delivery?.historyPages ?? 0) > 0 else { return .none }
+    let old = historyTargets.subtracting(receipt.profileIDs)
+    if old.isEmpty { return .none }
+    return old.count == historyTargets.count ? .all : .inOldProfiles
+  }
 
   /// At the end of the walk, or when the person skips it.
   func arrive() {
@@ -481,7 +492,7 @@ final class ImportGateModel: Identifiable {
   /// Asks first when the person used the imported Spaces since.
   func undo() async {
     guard case .arrived(let receipt) = step, !isDelivering, !isWorking else { return }
-    if undoKeepsHistory || workspace.hasChanges(since: receipt) {
+    if keptHistory != .none || workspace.hasChanges(since: receipt) {
       wasUsed = workspace.hasChanges(since: receipt)
       asksBeforeUndo = true
     } else {

@@ -54,7 +54,7 @@ struct ImportGateView: View {
         Task { await model.undoWithoutAsking() }
       }
     } message: {
-      Text(text.undoQuestion(keepsHistory: model.undoKeepsHistory, wasUsed: model.wasUsed))
+      Text(text.undoQuestion(kept: model.keptHistory, wasUsed: model.wasUsed))
     }
   }
 

@@ -36,10 +36,10 @@ ARRIVED = "Now in Shaar: 2 profiles, 4 bookmarks, your history and 2 pinned tabs
 
 CHROME_WORDS = {
     "en": {"refused": "Shaar needs your permission.", "again": "Try Again", "missing": "No Chrome data on this Mac.",
-           "bring": "Import 2 Profiles", "undo": "Undo Import", "question": "The imported history stays."},
+           "bring": "Import 2 Profiles", "undo": "Undo Import", "question": "The imported history stays"},
     "he": {"refused": "שער צריך את האישור שלכם.", "again": "ניסיון נוסף",
            "missing": "אין במק הזה נתונים של Chrome.",
-           "bring": "ייבוא שני פרופילים", "undo": "ביטול הייבוא", "question": "ההיסטוריה שיובאה תישאר."}}
+           "bring": "ייבוא שני פרופילים", "undo": "ביטול הייבוא", "question": "ההיסטוריה שיובאה תישאר"}}
 
 
 # The invented profiles
@@ -144,7 +144,7 @@ def undo_takes_bookmarks_out(case: Case) -> None:
     bring_over(case)
     press(case.browser, "Undo Import", "AXButton")
     said = press_in_question(case, "Undo Import")
-    case.check("the question says that history stays", "The imported history stays." in said, said)
+    case.check("the question says that history stays", "The imported history stays in the profiles that you had before." in said, said)
     case.check("the gate is back after Undo", wait_for_text(case, "You have reached the gate.", 30), window_text(case))
     close_gate(case)
     said = library_lists(case, "Kept ada-news")

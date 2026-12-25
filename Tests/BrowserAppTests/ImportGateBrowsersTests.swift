@@ -162,14 +162,34 @@ struct ImportGateBrowsersTests {
     model.bringOver()
     await settle(model)
     await model.undo()
-    #expect(model.asksBeforeUndo && model.undoKeepsHistory && !model.wasUsed)
+    #expect(model.asksBeforeUndo && model.keptHistory == .all && !model.wasUsed)
     #expect(
-      english.undoQuestion(keepsHistory: true, wasUsed: false)
+      english.undoQuestion(kept: .all, wasUsed: false)
         == "Bookmarks and tabs are removed. The imported history stays.")
     await model.undoWithoutAsking()
     #expect(library.undone && model.step == .found && model.delivery == nil)
     #expect(model.failure == (works ? nil : .undoing))
     #expect(model.front?.library?.bookmarks == 3)
+  }
+
+  /// The history of a new profile goes with the profile, so nobody is told that it stays.
+  @Test func historyOfANewProfileGoesWithIt() async throws {
+    for (oldComes, kept) in [(true, ImportGateModel.KeptHistory.inOldProfiles), (false, .none)] {
+      let model = try model(FakeLibrary([ImportGateDelivery(bookmarks: 3, historyPages: 2)]))
+      show([profile("Default"), profile("Profile 1")], in: model)
+      model.updateFront { $0.isChosen = oldComes }
+      model.bringOver()
+      await settle(model)
+      #expect(model.keptHistory == kept)
+      await model.undo()
+      #expect(model.asksBeforeUndo == oldComes)
+      if oldComes { await model.undoWithoutAsking() }
+      #expect(model.step == .found && model.profiles.map(\.name) == ["Personal", "Work"])
+    }
+    #expect(
+      english.undoQuestion(kept: .inOldProfiles, wasUsed: false).hasSuffix(
+        "stays in the profiles that you had before."))
+    #expect(english.undoQuestion(kept: .none, wasUsed: false).isEmpty)
   }
 
   @Test func everyKindOfFailureHasItsWords() {

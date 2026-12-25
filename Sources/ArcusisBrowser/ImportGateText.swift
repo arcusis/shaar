@@ -202,15 +202,25 @@ struct ImportGateText {
     value.formatted(.number.locale(PanelsL10n.formattingLocale(for: language)))
   }
 
+  private func afterUndo(_ history: ImportGateModel.KeptHistory) -> String? {
+    switch history {
+    case .none: nil
+    case .all: string("Bookmarks and tabs are removed. The imported history stays.")
+    case .inOldProfiles:
+      string(
+        "Bookmarks and tabs are removed. The imported history stays in the profiles that you had before."
+      )
+    }
+  }
+
   /// Before Undo: what goes, and what stays.
-  func undoQuestion(keepsHistory: Bool, wasUsed: Bool) -> String {
+  func undoQuestion(kept history: ImportGateModel.KeptHistory, wasUsed: Bool) -> String {
     [
       wasUsed
         ? string(
           "You used what was imported since. Undo removes the imported Spaces and Favorites with everything in them now."
         ) : nil,
-      keepsHistory
-        ? string("Bookmarks and tabs are removed. The imported history stays.") : nil,
+      afterUndo(history),
     ].compactMap(\.self).joined(separator: " ")
   }
 

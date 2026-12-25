@@ -5714,6 +5714,16 @@
           }
         }
       }
+    },
+    "Bookmarks and tabs are removed. The imported history stays in the profiles that you had before.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הסימניות והלשוניות יוסרו. ההיסטוריה שיובאה תישאר בפרופילים שהיו לכם קודם."
+          }
+        }
+      }
     }
   },
   "version": "1.1"

@@ -536,3 +536,16 @@ private func workspaceFixture() throws -> BrowserSession {
   #expect(workspace.window(firstID)!.session.selectedSpace.selectedTabID == ordinary)
   try workspace.validate()
 }
+
+/// It must not happen, but a damaged file can do it, and then the app must not end.
+@Test func anIDInTwoWindowsHasOneOpenAddress() throws {
+  var session = BrowserSession.fresh()
+  let opened = session.open(URL(string: "https://first.example/")!)
+  let tab = try #require(opened)
+  var workspace = try BrowserWorkspace(session: session)
+  workspace.windows.append(workspace.windows[0])
+  workspace.windows[1].session.updateTab(
+    tab, url: URL(string: "https://second.example/")!, title: "")
+
+  #expect(workspace.openAddresses == [tab: URL(string: "https://first.example/")!])
+}

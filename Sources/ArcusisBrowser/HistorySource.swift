@@ -93,11 +93,21 @@ enum HistoryDeletion: Equatable, Sendable {
   }
 
   private func includes(_ address: String, at date: Date) -> Bool {
+    if case .day(let times) = self { return times.contains(date) }
+    return includes(address)
+  }
+
+  /// Whether the address alone is enough. For a time it never is.
+  func includes(_ address: String) -> Bool {
     switch self {
     case .page(let deleted): address == deleted
-    case .day(let times): times.contains(date)
+    case .day: false
     case .website(let website): HistoryDays.website(of: address) == website
     }
+  }
+
+  var isTime: Bool {
+    if case .day = self { true } else { false }
   }
 }
 
@@ -167,9 +177,9 @@ final class EngineHistorySource: HistorySource {
     events.historyClearing(profileID: profileID)
     guard events.router.isQuitting else {
       try await deletePages(deletion, ofProfile: profileID.uuidString)
-      return try await forgetClosedTabs(deletion, ofProfile: profileID)
+      return try await workspace.forget(deletion, ofProfile: profileID)
     }
-    async let closedTabs: Void = forgetClosedTabs(deletion, ofProfile: profileID)
+    async let closedTabs: Void = workspace.forget(deletion, ofProfile: profileID)
     try await deletePages(deletion, ofProfile: profileID.uuidString)
     try await closedTabs
   }
@@ -188,13 +198,5 @@ final class EngineHistorySource: HistorySource {
     case .website(let website):
       try await runtime.deleteHistory(forProfileID: profile, website: website)
     }
-  }
-
-  private func forgetClosedTabs(_ deletion: HistoryDeletion, ofProfile profileID: UUID) async throws
-  {
-    let closed = try await closedTabs().filter {
-      $0.closed.profileID == profileID && deletion.includes($0)
-    }
-    try await workspace.forgetClosedTabs(Set(closed.map(\.id)))
   }
 }

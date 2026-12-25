@@ -11,16 +11,16 @@ import Testing
 /// Every file beside the workspace, searched for a deleted profile.
 @Suite @MainActor
 final class DeletedProfileFilesTests {
-  private static let closedPage = "closed.example"
-  private static let openPage = "open.example"
-  private static let otherPage = "other.example"
+  nonisolated static let closedPage = "closed.example"
+  static let openPage = "open.example"
+  static let otherPage = "other.example"
 
-  private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-  private let file: WorkspaceFile
-  private let archive: ClosedTabArchive
-  private let manager: BrowserWorkspaceStore
-  private let deleted: UUID
-  private let other: UUID
+  let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  let file: WorkspaceFile
+  let archive: ClosedTabArchive
+  let manager: BrowserWorkspaceStore
+  let deleted: UUID
+  let other: UUID
 
   init() throws {
     file = WorkspaceFile(
@@ -40,13 +40,13 @@ final class DeletedProfileFilesTests {
     try? FileManager.default.removeItem(at: folder)
   }
 
-  private func open(_ host: String, in store: BrowserStore) throws -> UUID {
+  func open(_ host: String, in store: BrowserStore) throws -> UUID {
     store.perform(.open(URL(string: "https://\(host)/\(UUID())")!))
     return try #require(store.session.selectedSpace.selectedTabID)
   }
 
   /// Pages of both profiles in the open window, in a closed one and in every older copy.
-  private func browse() async throws {
+  func browse() async throws {
     let first = try #require(manager.stores.values.first)
     let closedWindow = try manager.newWindow()
     for store in [first, try #require(manager.stores[closedWindow])] {
@@ -66,7 +66,7 @@ final class DeletedProfileFilesTests {
     _ = try await archive.tabs()  // The archive writes in the background.
   }
 
-  private func delete(movingSpaces: Bool) async throws {
+  func delete(movingSpaces: Bool) async throws {
     let settings = BrowserSettingsState(
       workspace: manager, preferences: BrowserPreferencesStore(),
       profileBackend: ProfileSettingsStub())
@@ -74,7 +74,7 @@ final class DeletedProfileFilesTests {
   }
 
   /// The names of all files that hold the text, hidden ones too.
-  private func files(with text: String) throws -> Set<String> {
+  func files(with text: String) throws -> Set<String> {
     let names = try #require(FileManager.default.enumerator(atPath: folder.path))
     return Set(
       try names.compactMap { $0 as? String }.filter { name in
@@ -86,9 +86,16 @@ final class DeletedProfileFilesTests {
       })
   }
 
+  func expectNoFile(
+    with text: String, sourceLocation: SourceLocation = #_sourceLocation
+  ) throws {
+    let names = try files(with: text).sorted()
+    #expect(names.isEmpty, "\(text) is still in \(names)", sourceLocation: sourceLocation)
+  }
+
   /// When the older copies with the text were made. A changed copy keeps its time. On a busy Mac a
   /// test takes so long that a save adds a copy, so the tests do not count them.
-  private func olderCopies(with text: String) throws -> Set<Date> {
+  func olderCopies(with text: String) throws -> Set<Date> {
     let names = try files(with: text)
     return Set(
       file.listBackups().filter { names.contains("workspace-backups/\($0.id)") }.map(\.timestamp))
@@ -109,8 +116,8 @@ final class DeletedProfileFilesTests {
 
     try await delete(movingSpaces: movingSpaces)
 
-    #expect(try files(with: Self.closedPage) == [])
-    #expect(try files(with: deleted.uuidString) == [])
+    try expectNoFile(with: Self.closedPage)
+    try expectNoFile(with: deleted.uuidString)
     let moved: Set<String> = movingSpaces ? ["workspace.json", "workspace.json.backup"] : []
     let left = try files(with: Self.openPage).filter { !$0.hasPrefix("workspace-backups/") }
     #expect(left == moved)
@@ -149,8 +156,8 @@ final class DeletedProfileFilesTests {
     }
     try await deletion
     try manager.flushSaves()
-    #expect(try files(with: Self.closedPage) == [])
-    #expect(try files(with: deleted.uuidString) == [])
+    try expectNoFile(with: Self.closedPage)
+    try expectNoFile(with: deleted.uuidString)
   }
 
   @Test func aSaveThatFailedBeforeLeavesNoOldCopy() async throws {
@@ -160,8 +167,8 @@ final class DeletedProfileFilesTests {
     try manager.flushSaves()
     try old.write(to: file.url)
     try await manager.forgetDeletedProfile(deleted)
-    #expect(try files(with: Self.closedPage) == [])
-    #expect(try files(with: deleted.uuidString) == [])
+    try expectNoFile(with: Self.closedPage)
+    try expectNoFile(with: deleted.uuidString)
   }
 
   @Test func oneFileThatStaysDoesNotStopTheDeletion() async throws {
@@ -197,7 +204,7 @@ final class DeletedProfileFilesTests {
     let copies = try olderCopies(with: Self.openPage)
     try await manager.clearClosedTabs(ofProfile: deleted)
 
-    #expect(try files(with: Self.closedPage) == [])
+    try expectNoFile(with: Self.closedPage)
     #expect(!FileManager.default.fileExists(atPath: file.legacySessionURL.path))
     let open = try files(with: Self.openPage)
     #expect(open.isSuperset(of: ["workspace.json", "workspace.json.backup"]))

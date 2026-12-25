@@ -74,14 +74,6 @@ public final class ClosedTabArchive: @unchecked Sendable {
     }
   }
 
-  public func ids(ofProfile profileID: UUID, closedSince date: Date) async throws -> Set<UUID> {
-    try await perform {
-      try $0.ids(
-        where: "profile = ? AND closed_at >= ?",
-        [.text(profileID.uuidString), .real(date.timeIntervalSince1970)])
-    }
-  }
-
   /// Returns only after the rows are gone from the file.
   public func removeNow(_ ids: Set<UUID>) async throws {
     try await perform { try $0.delete(ids) }

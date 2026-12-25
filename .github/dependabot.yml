@@ -14,3 +14,13 @@ updates:
     directory: /scripts
     schedule:
       interval: weekly
+  - package-ecosystem: swift
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directories:
+      - /website
+      - /Tests/InspectorContractTests
+    schedule:
+      interval: weekly

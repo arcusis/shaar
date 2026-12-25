@@ -16,7 +16,7 @@ struct WindowDragRegion: NSViewRepresentable {
 
 extension View {
   /// Moves the window at every part that has no control of its own. A window that is movable by its
-  /// background should do that by itself, but on macOS 27.0 it does not where a material lies.
+  /// background should do that by itself, but on macOS 27.0 it does not once SwiftUI draws a background.
   func movesWindowAtEmptyParts() -> some View {
     contentShape(Rectangle()).gesture(WindowDragGesture())
   }

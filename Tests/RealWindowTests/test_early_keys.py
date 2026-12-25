@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import evidence
 from fake_desktop import fake_desktop
-from scenarios import early_keys
+from scenarios import early_keys, early_keys_rounds
 import steps
 
 
@@ -71,6 +71,23 @@ class EarlyKeysTests(unittest.TestCase):
     def test_a_page_that_never_was_in_fullscreen_proves_nothing(self):
         self.assertEqual(self.failed_in_fullscreen(False, True, []), ["control: the page is in fullscreen"])
         self.case.desktop.press_and_type.assert_not_called()
+
+    def test_every_round_goes_on_after_one_that_lost_letters(self):
+        tabs = [1]
+
+        def address(case, page, name, clicked):
+            lost = name in ("round-3", "round-9")
+            tabs.append(1 if name == "round-9" else 2)  # In round 9 nothing opened, so no tab may be closed.
+            return not lost, ["h"] if lost else []
+
+        self.case.browser.close_tab.side_effect = lambda: tabs.append(1)
+        self.case.save = mock.Mock()
+        with mock.patch.multiple(early_keys_rounds, open_player=mock.DEFAULT, time=mock.DEFAULT,
+                                 wait_until=mock.DEFAULT, address_at_once=address, tab_count=lambda _: tabs[-1]):
+            early_keys_rounds.rounds(self.case)
+        self.assertEqual([(item.status, item.detail) for item in self.case.evidence.checks], [
+            ("fail", '{"lost in rounds": [3, 9]}'), ("fail", '{"3": ["h"], "9": ["h"]}')])
+        self.assertEqual(self.case.browser.close_tab.call_count, early_keys_rounds.ROUNDS - 1)
 
 
 if __name__ == "__main__":

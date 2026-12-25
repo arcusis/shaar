@@ -34,7 +34,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `loop_restart`: `jumping_clip`, `loop_restart`
 - `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
 - `popup_blank_repeats`: one scenario with 100 popups
-- `panel_click_rounds`, `drag_rounds`: measurements that run only when they are named
+- `panel_click_rounds`, `drag_rounds`, `early_keys_rounds`: measurements that run only when they are named
 - `pane_sizes`: one scenario, because it changes the pane about a hundred times
 - `webkit_change`: `webkit_failed_pages`, `webkit_engine_change`
 - `webkit_pages`: one scenario, because each of its cases starts with a new profile

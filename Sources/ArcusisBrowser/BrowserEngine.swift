@@ -106,6 +106,8 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored private var closesInFlight: Set<UUID> = []
   /// macOS asks when the user allows the first website, and not when Shaar starts.
   @ObservationIgnored var askForMacNotifications: () async -> Bool = MacNotifications.askPermission
+  /// Requests of websites that wait for macOS.
+  @ObservationIgnored private var waitsForMacOS: [String: Task<Void, Never>] = [:]
   @ObservationIgnored var windowClose = WindowClose()
   @ObservationIgnored var pageLeaves = PageLeaves()
   /// How long a closing window waits when no page ends and nobody is asked.
@@ -743,6 +745,7 @@ final class BrowserEngine: PageKeyboard {
     callbacks.onWebsiteMediaDismissed = { [weak self] id in
       self?.inFlightPermissionLookups.remove(id)
       self?.hiddenMediaRequests.removeAll { $0.id == id }
+      self?.waitsForMacOS.removeValue(forKey: id)?.cancel()
       self?.store?.resolveWebsitePermission(id, accepted: false)
     }
     callbacks.onSavePromptRequest = { [weak self] payload in
@@ -2353,8 +2356,10 @@ final class BrowserEngine: PageKeyboard {
   /// macOS has the last word, and drops what a page shows before that. Without its yes the page hears
   /// that nobody decided, so that it can ask again when macOS allows Shaar later.
   private func allowNotifications(_ request: WebsitePermissionRequest) {
-    Task {
+    waitsForMacOS[request.id] = Task {
       let isAllowed = await askForMacNotifications()
+      // The page may have gone meanwhile.
+      guard waitsForMacOS.removeValue(forKey: request.id) != nil else { return }
       resolveMedia(request.id, decision: isAllowed ? .allow : .dismiss)
       if isAllowed, let store { recordApprovedWebsitePermission(request, in: store) }
     }

@@ -9,6 +9,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `core`: `fullscreen`, `fullscreen_trace`, `launch`, `windows`, `public_sites`
 - `prompts`: `dialogs`, `payments`, `notifications`, `permissions`, `screen_sharing` (`notifications` runs before `permissions`; `screen_sharing` runs last because it restarts `tccd`)
 - `notifications_refused`: one scenario, because macOS asks about an app only once, and here the answer is no
+- `notifications_late`: one scenario for the same reason, and here the answer comes late
 - `state`: `session`, `profiles`, `private_windows`, `extensions`, `clear_history`, `clear_site_data`, `long_history`, `history_import`
 - `history_page`: one scenario, because it fills a history of three years
 - `updates`: `update`, `update_window`, `upgrade_retention` (isolated because update cases swap the app bundle)

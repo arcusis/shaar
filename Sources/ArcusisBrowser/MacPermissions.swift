@@ -76,8 +76,24 @@ enum MacNotifications {
     guard areAvailable else { return true }
     return await answer(within: .seconds(30)) {
       let center = UNUserNotificationCenter.current()
-      return (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+      let options: UNAuthorizationOptions = [.alert, .sound, .badge]
+      if (try? await center.requestAuthorization(options: options)) == true { return true }
+      return await waitUntilAllowed {
+        await MacPermissionStatusReader.status(of: .notifications) == .allowed
+      }
     }
+  }
+
+  /// macOS asks only once for an app, and reports a refusal from the moment its question appears. So
+  /// its no is not the last word while the website waits: the user can still allow Shaar in macOS.
+  static func waitUntilAllowed(
+    every pause: Duration = .milliseconds(500), _ isAllowed: @MainActor () async -> Bool
+  ) async -> Bool {
+    while !Task.isCancelled {
+      if await isAllowed() { return true }
+      try? await Task.sleep(for: pause)
+    }
+    return false
   }
 
   /// The user can leave the question open. That is no yes, and the website waits no longer than this.
@@ -85,7 +101,8 @@ enum MacNotifications {
     within limit: Duration, _ ask: @escaping @MainActor () async -> Bool
   ) async -> Bool {
     let (answers, answer) = AsyncStream.makeStream(of: Bool.self)
-    Task { answer.yield(await ask()) }
+    let asking = Task { answer.yield(await ask()) }
+    defer { asking.cancel() }
     Task {
       try? await Task.sleep(for: limit)
       answer.yield(false)

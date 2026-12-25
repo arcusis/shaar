@@ -58,11 +58,6 @@
     "Could not open the private tab. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not open the private tab. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לפתוח את הלשונית הפרטית. כדאי לנסות שוב."}}}},
     "Coverage": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Coverage"}},"he":{"stringUnit":{"state":"translated","value":"כיסוי"}}}},
     "Script": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Script"}},"he":{"stringUnit":{"state":"translated","value":"סקריפט"}}}},
-    "Style sheet": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Style sheet"}},"he":{"stringUnit":{"state":"translated","value":"גיליון סגנון"}}}},
-    "Coverage needs a page to record.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Coverage needs a page to record."}},"he":{"stringUnit":{"state":"translated","value":"הכיסוי צריך דף כדי לתעד."}}}},
-    "Coverage is scoped to this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Coverage is scoped to this tab"}},"he":{"stringUnit":{"state":"translated","value":"הכיסוי חל על הלשונית הזו"}}}},
-    "Recorder": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Recorder"}},"he":{"stringUnit":{"state":"translated","value":"מקליט"}}}},
-    "Recorder needs a page.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Recorder needs a page."}},"he":{"stringUnit":{"state":"translated","value":"המקליט צריך דף."}}}},
     "Sensors": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Sensors"}},"he":{"stringUnit":{"state":"translated","value":"חיישנים"}}}},
     "System": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"System"}},"he":{"stringUnit":{"state":"translated","value":"מערכת"}}}},
     "San Francisco": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"San Francisco"}},"he":{"stringUnit":{"state":"translated","value":"סן פרנסיסקו"}}}},
@@ -76,8 +71,6 @@
     "Idle": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Idle"}},"he":{"stringUnit":{"state":"translated","value":"סרק"}}}},
     "Active": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Active"}},"he":{"stringUnit":{"state":"translated","value":"פעיל"}}}},
     "Locked": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Locked"}},"he":{"stringUnit":{"state":"translated","value":"נעול"}}}},
-    "Sensors need a page to override.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Sensors need a page to override."}},"he":{"stringUnit":{"state":"translated","value":"החיישנים צריכים דף כדי לעקוף את הערכים."}}}},
-    "Audits": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Audits"}},"he":{"stringUnit":{"state":"translated","value":"ביקורות"}}}},
     "Audit scope": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Audit scope"}},"he":{"stringUnit":{"state":"translated","value":"היקף הבדיקה"}}}},
     "Entire page": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Entire page"}},"he":{"stringUnit":{"state":"translated","value":"כל הדף"}}}},
     "Selected element": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Selected element"}},"he":{"stringUnit":{"state":"translated","value":"האלמנט שנבחר"}}}},
@@ -91,21 +84,12 @@
     "Unknown": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Unknown"}},"he":{"stringUnit":{"state":"translated","value":"לא ידוע"}}}},
     "%1$@ checks need manual review": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"%1$@ checks need manual review"}},"he":{"stringUnit":{"state":"translated","value":"%1$@ בדיקות דורשות סקירה ידנית"}}}},
     "Audit result list is limited to 300 elements.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Audit result list is limited to 300 elements."}},"he":{"stringUnit":{"state":"translated","value":"רשימת תוצאות הבדיקה מוגבלת ל־300 אלמנטים."}}}},
-    "CSS overview": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"CSS overview"}},"he":{"stringUnit":{"state":"translated","value":"סקירת CSS"}}}},
     "Colors": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Colors"}},"he":{"stringUnit":{"state":"translated","value":"צבעים"}}}},
     "Fonts": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Fonts"}},"he":{"stringUnit":{"state":"translated","value":"גופנים"}}}},
     "Settings": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Settings"}},"he":{"stringUnit":{"state":"translated","value":"הגדרות"}}}},
     "Close": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Close"}},"he":{"stringUnit":{"state":"translated","value":"סגירה"}}}},
-    "Last panel": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Last panel"}},"he":{"stringUnit":{"state":"translated","value":"החלונית האחרונה"}}}},
     "Shortcuts": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Shortcuts"}},"he":{"stringUnit":{"state":"translated","value":"קיצורי מקשים"}}}},
-    "Issues": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Issues"}},"he":{"stringUnit":{"state":"translated","value":"בעיות"}}}},
     "Security": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Security"}},"he":{"stringUnit":{"state":"translated","value":"אבטחה"}}}},
-    "The connection to this site is encrypted.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"The connection to this site is encrypted."}},"he":{"stringUnit":{"state":"translated","value":"החיבור לאתר הזה מוצפן."}}}},
-    "This page was loaded over HTTP.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This page was loaded over HTTP."}},"he":{"stringUnit":{"state":"translated","value":"הדף הזה נטען ב-HTTP."}}}},
-    "This page has a certificate error.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This page has a certificate error."}},"he":{"stringUnit":{"state":"translated","value":"לדף הזה יש שגיאה באישור."}}}},
-    "This page includes content loaded over an insecure connection.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This page includes content loaded over an insecure connection."}},"he":{"stringUnit":{"state":"translated","value":"הדף הזה כולל תוכן שנטען בחיבור לא מאובטח."}}}},
-    "Connection security is unavailable for this page.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Connection security is unavailable for this page."}},"he":{"stringUnit":{"state":"translated","value":"מצב האבטחה של החיבור אינו זמין לדף הזה."}}}},
-    "Comparison": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Comparison"}},"he":{"stringUnit":{"state":"translated","value":"השוואה"}}}},
     "Chromium": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Chromium"}},"he":{"stringUnit":{"state":"translated","value":"Chromium"}}}},
     "Could not load site permissions. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not load site permissions. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לטעון את הרשאות האתר. כדאי לנסות שוב."}}}},
     "Could not update this permission. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not update this permission. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לעדכן את ההרשאה הזו. כדאי לנסות שוב."}}}},
@@ -113,9 +97,6 @@
     "Could not load this site’s certificate. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not load this site’s certificate. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לטעון את האישור של האתר הזה. כדאי לנסות שוב."}}}},
     "Could not load private site cookie settings. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not load private site cookie settings. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לטעון את הגדרות קובצי ה-Cookie של האתר בחלון הפרטי. כדאי לנסות שוב."}}}},
     "Could not update private site cookie settings. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not update private site cookie settings. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לעדכן את הגדרות קובצי ה-Cookie של האתר בחלון הפרטי. כדאי לנסות שוב."}}}},
-    "different regions": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"different regions"}},"he":{"stringUnit":{"state":"translated","value":"אזורים שונים"}}}},
-    "Chromium page is unavailable for comparison": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Chromium page is unavailable for comparison"}},"he":{"stringUnit":{"state":"translated","value":"דף Chromium אינו זמין להשוואה"}}}},
-    "Only HTTP and HTTPS pages can be compared": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Only HTTP and HTTPS pages can be compared"}},"he":{"stringUnit":{"state":"translated","value":"אפשר להשוות רק דפי HTTP ו-HTTPS"}}}},
     "Selected": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Selected"}},"he":{"stringUnit":{"state":"translated","value":"נבחר"}}}},
     "JavaScript": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"JavaScript"}},"he":{"stringUnit":{"state":"translated","value":"JavaScript"}}}},
     "Images": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Images"}},"he":{"stringUnit":{"state":"translated","value":"תמונות"}}}},
@@ -127,19 +108,10 @@
     "Open File": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open File"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת קובץ"}}}},
     "Open File…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open File…"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת קובץ…"}}}},
     "Copy for agent": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy for agent"}},"he":{"stringUnit":{"state":"translated","value":"העתקה לסוכן"}}}},
-    "Open DevTools": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open DevTools"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת הכלים למפתחים"}}}},
-    "Could not run this extension. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not run this extension. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן להפעיל את התוסף. כדאי לנסות שוב."}}}},
-    "Live DOM tree is unavailable for this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Live DOM tree is unavailable for this tab"}},"he":{"stringUnit":{"state":"translated","value":"עץ ה-DOM החי אינו זמין ללשונית זו"}}}},
     "hidden": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"hidden"}},"he":{"stringUnit":{"state":"translated","value":"מוסתר"}}}},
     "%d of %d": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"%d of %d"}},"he":{"stringUnit":{"state":"translated","value":"%d מתוך %d"}}}},
-    "Expand or collapse node": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Expand or collapse node"}},"he":{"stringUnit":{"state":"translated","value":"הרחבה או כיווץ של צומת"}}}},
     "Copy element": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy element"}},"he":{"stringUnit":{"state":"translated","value":"העתקת אלמנט"}}}},
     "Copy selector": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy selector"}},"he":{"stringUnit":{"state":"translated","value":"העתקת בורר"}}}},
-    "DOM tree could not be read": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"DOM tree could not be read"}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לקרוא את עץ ה-DOM"}}}},
-    "DOM search could not be completed": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"DOM search could not be completed"}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן להשלים את החיפוש ב-DOM"}}}},
-    "Connect server log file…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Connect server log file…"}},"he":{"stringUnit":{"state":"translated","value":"חיבור לקובץ יומן השרת…"}}}},
-    "Disconnect server log": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Disconnect server log"}},"he":{"stringUnit":{"state":"translated","value":"ניתוק יומן השרת"}}}},
-    "Individual cookies are unavailable for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Individual cookies are unavailable for this site"}},"he":{"stringUnit":{"state":"translated","value":"ניהול קובצי Cookie בודדים אינו זמין לאתר זה"}}}},
     "Domain": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Domain"}},"he":{"stringUnit":{"state":"translated","value":"דומיין"}}}},
     "Flags": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Flags"}},"he":{"stringUnit":{"state":"translated","value":"מאפיינים"}}}},
     "Secure": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Secure"}},"he":{"stringUnit":{"state":"translated","value":"מאובטח"}}}},
@@ -147,14 +119,10 @@
     "Lax": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Lax"}},"he":{"stringUnit":{"state":"translated","value":"מקל"}}}},
     "Strict": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Strict"}},"he":{"stringUnit":{"state":"translated","value":"מחמיר"}}}},
     "None": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"None"}},"he":{"stringUnit":{"state":"translated","value":"ללא"}}}},
-    "Cookies are scoped to this page": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Cookies are scoped to this page"}},"he":{"stringUnit":{"state":"translated","value":"קובצי ה-Cookie משויכים לדף הזה"}}}},
-    "The selected page has changed.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"The selected page has changed."}},"he":{"stringUnit":{"state":"translated","value":"הדף הנבחר השתנה."}}}},
     "Elements": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Elements"}},"he":{"stringUnit":{"state":"translated","value":"אלמנטים"}}}},
     "Components": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Components"}},"he":{"stringUnit":{"state":"translated","value":"רכיבים"}}}},
     "Props": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Props"}},"he":{"stringUnit":{"state":"translated","value":"מאפיינים"}}}},
     "State": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"State"}},"he":{"stringUnit":{"state":"translated","value":"מצב"}}}},
-    "Live component tree is unavailable for this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Live component tree is unavailable for this tab"}},"he":{"stringUnit":{"state":"translated","value":"עץ הרכיבים החי אינו זמין ללשונית זו"}}}},
-    "The component tree could not be read.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"The component tree could not be read."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לקרוא את עץ הרכיבים."}}}},
     "Console": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Console"}},"he":{"stringUnit":{"state":"translated","value":"מסוף"}}}},
     "Network": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Network"}},"he":{"stringUnit":{"state":"translated","value":"רשת"}}}},
     "Action": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Action"}},"he":{"stringUnit":{"state":"translated","value":"פעולה"}}}},
@@ -162,88 +130,37 @@
     "Project": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Project"}},"he":{"stringUnit":{"state":"translated","value":"פרויקט"}}}},
     "New rule": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"New rule"}},"he":{"stringUnit":{"state":"translated","value":"כלל חדש"}}}},
     "Off": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Off"}},"he":{"stringUnit":{"state":"translated","value":"כבוי"}}}},
-    "Save rule": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Save rule"}},"he":{"stringUnit":{"state":"translated","value":"שמירת כלל"}}}},
-    "Mock response": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Mock response"}},"he":{"stringUnit":{"state":"translated","value":"תגובה מדומה"}}}},
     "Redirect": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Redirect"}},"he":{"stringUnit":{"state":"translated","value":"הפניה"}}}},
     "Delay": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Delay"}},"he":{"stringUnit":{"state":"translated","value":"השהיה"}}}},
-    "Dock to bottom": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Dock to bottom"}},"he":{"stringUnit":{"state":"translated","value":"עיגון למטה"}}}},
-    "Dock to right": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Dock to right"}},"he":{"stringUnit":{"state":"translated","value":"עיגון לימין"}}}},
-    "Dock to left": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Dock to left"}},"he":{"stringUnit":{"state":"translated","value":"עיגון לשמאל"}}}},
-    "Open in separate window": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open in separate window"}},"he":{"stringUnit":{"state":"translated","value":"פתיחה בחלון נפרד"}}}},
-    "Inspector is unavailable for this page": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Inspector is unavailable for this page"}},"he":{"stringUnit":{"state":"translated","value":"כלי הבדיקה אינו זמין בדף הזה"}}}},
-    "Console events will appear here when the engine stream is available": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Console events will appear here when the engine stream is available"}},"he":{"stringUnit":{"state":"translated","value":"אירועי המסוף יופיעו כאן כאשר זרם האירועים יהיה זמין"}}}},
-    "Network requests will appear here when the engine stream is available": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Network requests will appear here when the engine stream is available"}},"he":{"stringUnit":{"state":"translated","value":"בקשות הרשת יופיעו כאן כאשר זרם האירועים יהיה זמין"}}}},
-    "Console command line arrives with the Console panel": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Console command line arrives with the Console panel"}},"he":{"stringUnit":{"state":"translated","value":"שורת הפקודה תגיע עם חלונית המסוף"}}}},
-    "Live console and network are unavailable for this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Live console and network are unavailable for this tab"}},"he":{"stringUnit":{"state":"translated","value":"המסוף והרשת בזמן אמת אינם זמינים ללשונית זו"}}}},
     "Application": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Application"}},"he":{"stringUnit":{"state":"translated","value":"יישום"}}}},
     "Performance": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Performance"}},"he":{"stringUnit":{"state":"translated","value":"ביצועים"}}}},
     "Sources": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Sources"}},"he":{"stringUnit":{"state":"translated","value":"מקורות"}}}},
-    "Repro": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Repro"}},"he":{"stringUnit":{"state":"translated","value":"שחזור"}}}},
     "Video": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Video"}},"he":{"stringUnit":{"state":"translated","value":"וידאו"}}}},
     "Shaar": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Shaar"}},"he":{"stringUnit":{"state":"translated","value":"שער"}}}},
     "Viewport": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Viewport"}},"he":{"stringUnit":{"state":"translated","value":"אזור תצוגה"}}}},
-    "Repro capture needs engine support": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Repro capture needs engine support"}},"he":{"stringUnit":{"state":"translated","value":"צילום שחזור דורש תמיכה במנוע"}}}},
     "Environment": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Environment"}},"he":{"stringUnit":{"state":"translated","value":"סביבה"}}}},
     "Viewports": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Viewports"}},"he":{"stringUnit":{"state":"translated","value":"חלוניות תצוגה"}}}},
-    "Live Viewports need engine support": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Live Viewports need engine support"}},"he":{"stringUnit":{"state":"translated","value":"חלוניות תצוגה בזמן אמת דורשות תמיכת מנוע"}}}},
     "iPhone 15 Pro": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"iPhone 15 Pro"}},"he":{"stringUnit":{"state":"translated","value":"iPhone 15 Pro"}}}},
     "iPad": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"iPad"}},"he":{"stringUnit":{"state":"translated","value":"iPad"}}}},
     "Pixel 8": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Pixel 8"}},"he":{"stringUnit":{"state":"translated","value":"Pixel 8"}}}},
     "Desktop": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Desktop"}},"he":{"stringUnit":{"state":"translated","value":"מחשב שולחני"}}}},
     "Desktop 1280": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Desktop 1280"}},"he":{"stringUnit":{"state":"translated","value":"מחשב 1280"}}}},
     "Desktop 1440": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Desktop 1440"}},"he":{"stringUnit":{"state":"translated","value":"מחשב 1440"}}}},
-    "Remove viewport": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Remove viewport"}},"he":{"stringUnit":{"state":"translated","value":"הסרת חלונית תצוגה"}}}},
     "Apply": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Apply"}},"he":{"stringUnit":{"state":"translated","value":"החלה"}}}},
-    "Invalid viewport action": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Invalid viewport action"}},"he":{"stringUnit":{"state":"translated","value":"פעולה לא תקינה בחלונית התצוגה"}}}},
-    "Viewport target changed": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Viewport target changed"}},"he":{"stringUnit":{"state":"translated","value":"יעד חלונית התצוגה השתנה"}}}},
-    "Sources are unavailable for this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Sources are unavailable for this tab"}},"he":{"stringUnit":{"state":"translated","value":"המקורות אינם זמינים ללשונית זו"}}}},
-    "Source resources are scoped to this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Source resources are scoped to this tab"}},"he":{"stringUnit":{"state":"translated","value":"משאבי המקור שייכים ללשונית זו"}}}},
-    "Local files are available for development pages only": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Local files are available for development pages only"}},"he":{"stringUnit":{"state":"translated","value":"קבצים מקומיים זמינים רק בדפי פיתוח"}}}},
-    "The development server did not provide a project root": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"The development server did not provide a project root"}},"he":{"stringUnit":{"state":"translated","value":"שרת הפיתוח לא סיפק תיקיית פרויקט"}}}},
-    "No matching local files were found": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"No matching local files were found"}},"he":{"stringUnit":{"state":"translated","value":"לא נמצאו קבצים מקומיים תואמים"}}}},
-    "Local source files could not be loaded": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Local source files could not be loaded"}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לטעון את קובצי המקור המקומיים"}}}},
     "Resources": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Resources"}},"he":{"stringUnit":{"state":"translated","value":"משאבים"}}}},
-    "Pretty JSON": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Pretty JSON"}},"he":{"stringUnit":{"state":"translated","value":"עיצוב JSON"}}}},
-    "Pretty print": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Pretty print"}},"he":{"stringUnit":{"state":"translated","value":"עיצוב קוד"}}}},
     "Next match": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Next match"}},"he":{"stringUnit":{"state":"translated","value":"ההתאמה הבאה"}}}},
     "Previous match": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Previous match"}},"he":{"stringUnit":{"state":"translated","value":"ההתאמה הקודמת"}}}},
-    "This stack frame is not in the loaded resources": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This stack frame is not in the loaded resources"}},"he":{"stringUnit":{"state":"translated","value":"פריט המחסנית הזה אינו בין המשאבים שנטענו"}}}},
-    "That line is outside the loaded source": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"That line is outside the loaded source"}},"he":{"stringUnit":{"state":"translated","value":"השורה הזו מחוץ למקור שנטען"}}}},
-    "Performance data is unavailable for this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Performance data is unavailable for this tab"}},"he":{"stringUnit":{"state":"translated","value":"נתוני הביצועים אינם זמינים ללשונית זו"}}}},
-    "Performance data is scoped to this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Performance data is scoped to this tab"}},"he":{"stringUnit":{"state":"translated","value":"נתוני הביצועים שייכים ללשונית זו"}}}},
-    "This page load": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This page load"}},"he":{"stringUnit":{"state":"translated","value":"טעינת הדף הזו"}}}},
     "Timeline": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Timeline"}},"he":{"stringUnit":{"state":"translated","value":"ציר זמן"}}}},
-    "Long tasks": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Long tasks"}},"he":{"stringUnit":{"state":"translated","value":"משימות ארוכות"}}}},
-    "Page resources": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Page resources"}},"he":{"stringUnit":{"state":"translated","value":"משאבי הדף"}}}},
     "JS heap": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"JS heap"}},"he":{"stringUnit":{"state":"translated","value":"זיכרון JavaScript"}}}},
     "Memory": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Memory"}},"he":{"stringUnit":{"state":"translated","value":"זיכרון"}}}},
-    "Live heap snapshots need engine support": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Live heap snapshots need engine support"}},"he":{"stringUnit":{"state":"translated","value":"צילומי ערימה חיים זקוקים לתמיכת המנוע"}}}},
-    "Memory data is scoped to this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Memory data is scoped to this tab"}},"he":{"stringUnit":{"state":"translated","value":"נתוני הזיכרון שייכים ללשונית זו"}}}},
-    "Memory tools are unavailable for this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Memory tools are unavailable for this tab"}},"he":{"stringUnit":{"state":"translated","value":"כלי הזיכרון אינם זמינים ללשונית זו"}}}},
-    "The heap snapshot did not include snapshot data.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"The heap snapshot did not include snapshot data."}},"he":{"stringUnit":{"state":"translated","value":"צילום הערימה לא כלל נתוני צילום."}}}},
-    "Event listeners need engine support": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Event listeners need engine support"}},"he":{"stringUnit":{"state":"translated","value":"מאזיני אירועים דורשים תמיכת מנוע"}}}},
-    "Resource summary": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Resource summary"}},"he":{"stringUnit":{"state":"translated","value":"סיכום משאבים"}}}},
-    "Route history": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Route history"}},"he":{"stringUnit":{"state":"translated","value":"היסטוריית נתיבים"}}}},
-    "Live Application is unavailable for this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Live Application is unavailable for this tab"}},"he":{"stringUnit":{"state":"translated","value":"נתוני היישום בזמן אמת אינם זמינים ללשונית זו"}}}},
-    "Application data is unavailable for this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Application data is unavailable for this tab"}},"he":{"stringUnit":{"state":"translated","value":"נתוני היישום אינם זמינים ללשונית זו"}}}},
-    "Application data is scoped to this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Application data is scoped to this tab"}},"he":{"stringUnit":{"state":"translated","value":"נתוני היישום שייכים ללשונית זו"}}}},
     "Storage": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Storage"}},"he":{"stringUnit":{"state":"translated","value":"אחסון"}}}},
     "Background": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Background"}},"he":{"stringUnit":{"state":"translated","value":"רקע"}}}},
     "Cookies": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Cookies"}},"he":{"stringUnit":{"state":"translated","value":"קובצי Cookie"}}}},
-    "Local Storage": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Local Storage"}},"he":{"stringUnit":{"state":"translated","value":"אחסון מקומי"}}}},
-    "Session Storage": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Session Storage"}},"he":{"stringUnit":{"state":"translated","value":"אחסון הפעלה"}}}},
-    "IndexedDB": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"IndexedDB"}},"he":{"stringUnit":{"state":"translated","value":"IndexedDB"}}}},
-    "Cache Storage": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Cache Storage"}},"he":{"stringUnit":{"state":"translated","value":"אחסון מטמון"}}}},
-    "Service Workers": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Service Workers"}},"he":{"stringUnit":{"state":"translated","value":"תהליכי שירות"}}}},
-    "Clear site data…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Clear site data…"}},"he":{"stringUnit":{"state":"translated","value":"ניקוי נתוני האתר…"}}}},
     "Retry": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Retry"}},"he":{"stringUnit":{"state":"translated","value":"ניסיון חוזר"}}}},
-    "Use Chromium DevTools to inspect or edit individual cookies.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Use Chromium DevTools to inspect or edit individual cookies."}},"he":{"stringUnit":{"state":"translated","value":"אפשר להשתמש בכלים למפתחים של Chromium כדי לבדוק או לערוך קובצי Cookie בודדים."}}}},
     "Load more": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Load more"}},"he":{"stringUnit":{"state":"translated","value":"טעינת פריטים נוספים"}}}},
     "Key": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Key"}},"he":{"stringUnit":{"state":"translated","value":"מפתח"}}}},
     "Save": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Save"}},"he":{"stringUnit":{"state":"translated","value":"שמירה"}}}},
     "Delete": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Delete"}},"he":{"stringUnit":{"state":"translated","value":"מחיקה"}}}},
-    "Console commands are unavailable for this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Console commands are unavailable for this tab"}},"he":{"stringUnit":{"state":"translated","value":"פקודות המסוף אינן זמינות ללשונית זו"}}}},
-    "older entries dropped": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"older entries dropped"}},"he":{"stringUnit":{"state":"translated","value":"רשומות ישנות הושמטו"}}}},
     "All sources": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"All sources"}},"he":{"stringUnit":{"state":"translated","value":"כל המקורות"}}}},
     "Browser": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Browser"}},"he":{"stringUnit":{"state":"translated","value":"דפדפן"}}}},
     "Server": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Server"}},"he":{"stringUnit":{"state":"translated","value":"שרת"}}}},
@@ -253,24 +170,16 @@
     "Warnings": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Warnings"}},"he":{"stringUnit":{"state":"translated","value":"אזהרות"}}}},
     "Info": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Info"}},"he":{"stringUnit":{"state":"translated","value":"מידע"}}}},
     "Logs": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Logs"}},"he":{"stringUnit":{"state":"translated","value":"יומן"}}}},
-    "Any status": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Any status"}},"he":{"stringUnit":{"state":"translated","value":"כל הסטטוסים"}}}},
-    "2xx": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"2xx"}},"he":{"stringUnit":{"state":"translated","value":"2xx"}}}},
-    "3xx": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"3xx"}},"he":{"stringUnit":{"state":"translated","value":"3xx"}}}},
-    "4xx": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"4xx"}},"he":{"stringUnit":{"state":"translated","value":"4xx"}}}},
-    "5xx": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"5xx"}},"he":{"stringUnit":{"state":"translated","value":"5xx"}}}},
     "Preview": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Preview"}},"he":{"stringUnit":{"state":"translated","value":"תצוגה מקדימה"}}}},
     "Slow 3G": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Slow 3G"}},"he":{"stringUnit":{"state":"translated","value":"\u200F3G איטי"}}}},
     "Offline": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Offline"}},"he":{"stringUnit":{"state":"translated","value":"לא מקוון"}}}},
     "Stack trace": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Stack trace"}},"he":{"stringUnit":{"state":"translated","value":"מעקב קריאות"}}}},
-    "Open Console to evaluate JavaScript": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open Console to evaluate JavaScript"}},"he":{"stringUnit":{"state":"translated","value":"יש לפתוח את המסוף כדי להריץ JavaScript"}}}},
-    "Network requests are scoped to this tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Network requests are scoped to this tab"}},"he":{"stringUnit":{"state":"translated","value":"בקשות הרשת שייכות ללשונית זו"}}}},
     "Fetch/XHR": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Fetch/XHR"}},"he":{"stringUnit":{"state":"translated","value":"Fetch/XHR"}}}},
     "JS": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"JS"}},"he":{"stringUnit":{"state":"translated","value":"JS"}}}},
     "CSS": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"CSS"}},"he":{"stringUnit":{"state":"translated","value":"CSS"}}}},
     "Img": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Img"}},"he":{"stringUnit":{"state":"translated","value":"תמונות"}}}},
     "Doc": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Doc"}},"he":{"stringUnit":{"state":"translated","value":"מסמכים"}}}},
     "WS": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"WS"}},"he":{"stringUnit":{"state":"translated","value":"WS"}}}},
-    "Search requests": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Search requests"}},"he":{"stringUnit":{"state":"translated","value":"חיפוש בקשות"}}}},
     "Status": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Status"}},"he":{"stringUnit":{"state":"translated","value":"מצב"}}}},
     "Method": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Method"}},"he":{"stringUnit":{"state":"translated","value":"שיטה"}}}},
     "Name": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Name"}},"he":{"stringUnit":{"state":"translated","value":"שם"}}}},
@@ -284,7 +193,6 @@
     "Request URL": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Request URL"}},"he":{"stringUnit":{"state":"translated","value":"כתובת הבקשה"}}}},
     "Response headers": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Response headers"}},"he":{"stringUnit":{"state":"translated","value":"כותרות התגובה"}}}},
     "Download": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Download"}},"he":{"stringUnit":{"state":"translated","value":"הורדה"}}}},
-    "Request failed": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Request failed"}},"he":{"stringUnit":{"state":"translated","value":"הבקשה נכשלה"}}}},
     "Open Inspector": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open Inspector"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת כלי הבדיקה"}}}},
     "Clear Site Data": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Clear Site Data"}},"he":{"stringUnit":{"state":"translated","value":"ניקוי נתוני האתר"}}}},
     "Dev Mode": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Dev Mode"}},"he":{"stringUnit":{"state":"translated","value":"מצב פיתוח"}}}},
@@ -560,22 +468,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "אודות %@"
-          }
-        }
-      }
-    },
-    "About Shaar": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "About Shaar"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "על Shaar"
           }
         }
       }
@@ -1202,22 +1094,6 @@
         }
       }
     },
-    "Close private tab": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Close private tab"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "סגירת לשונית פרטית"
-          }
-        }
-      }
-    },
     "Sleeping": {
       "localizations": {
         "en": {
@@ -1746,22 +1622,6 @@
         }
       }
     },
-    "Hide Shaar": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hide Shaar"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הסתרת Shaar"
-          }
-        }
-      }
-    },
     "Hide sidebar (Command-S)": {
       "localizations": {
         "en": {
@@ -2222,22 +2082,6 @@
         }
       }
     },
-    "New private tab": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New private tab"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לשונית פרטית חדשה"
-          }
-        }
-      }
-    },
     "New space…": {
       "localizations": {
         "en": {
@@ -2270,22 +2114,6 @@
         }
       }
     },
-    "New window": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New window"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "חלון חדש"
-          }
-        }
-      }
-    },
     "Next space": {
       "localizations": {
         "en": {
@@ -2302,22 +2130,6 @@
         }
       }
     },
-    "No matching results": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No matching results"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לא נמצאו תוצאות מתאימות"
-          }
-        }
-      }
-    },
     "No other spaces share this profile": {
       "localizations": {
         "en": {
@@ -2330,22 +2142,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "אין מרחבים נוספים בפרופיל הזה"
-          }
-        }
-      }
-    },
-    "No suggestions yet": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No suggestions yet"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "אין עדיין הצעות"
           }
         }
       }
@@ -2431,22 +2227,6 @@
         }
       }
     },
-    "Open Library; hover to see recent downloads": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open Library; hover to see recent downloads"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "פתיחת הספרייה; ריחוף להצגת ההורדות האחרונות"
-          }
-        }
-      }
-    },
     "Outside folders": {
       "localizations": {
         "en": {
@@ -2459,22 +2239,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "מחוץ לתיקיות"
-          }
-        }
-      }
-    },
-    "PRIVATE TABS": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PRIVATE TABS"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לשוניות פרטיות"
           }
         }
       }
@@ -2656,38 +2420,6 @@
         }
       }
     },
-    "Private search": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Private search"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "חיפוש פרטי"
-          }
-        }
-      }
-    },
-    "Private tabs stay out of your history": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Private tabs stay out of your history"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לשוניות פרטיות לא נשמרות בהיסטוריה"
-          }
-        }
-      }
-    },
     "Left": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Left" } },
@@ -2850,22 +2582,6 @@
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Your windows and tabs will be saved." } },
         "he": { "stringUnit": { "state": "translated", "value": "החלונות והלשוניות שלכם יישמרו." } }
-      }
-    },
-    "Quit Shaar": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quit Shaar"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "יציאה מ-Shaar"
-          }
-        }
       }
     },
     "Recently closed…": {
@@ -3178,22 +2894,6 @@
         }
       }
     },
-    "Results open in this private window": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Results open in this private window"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "התוצאות ייפתחו בחלון הפרטי הזה"
-          }
-        }
-      }
-    },
     "Run Action": {
       "localizations": {
         "en": {
@@ -3444,22 +3144,6 @@
         }
       }
     },
-    "Shaar Support": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shaar Support"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "התמיכה של Shaar"
-          }
-        }
-      }
-    },
     "Show All": {
       "localizations": {
         "en": {
@@ -3646,22 +3330,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "Split divider": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Split divider"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "מפריד תצוגה מפוצלת"
           }
         }
       }
@@ -4194,12 +3862,6 @@
         "he": { "stringUnit": { "state": "translated", "value": "פתיחה" } }
       }
     },
-    "Address %@": {
-      "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Address %@" } },
-        "he": { "stringUnit": { "state": "translated", "value": "כתובת %@" } }
-      }
-    },
     "New Tab in Split": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "New Tab in Split" } },
@@ -4302,12 +3964,6 @@
         "he": { "stringUnit": { "state": "translated", "value": "לדף הזה אין אישור להצגה." } }
       }
     },
-    "The site presented a different certificate than this page uses.": {
-      "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The site presented a different certificate than this page uses." } },
-        "he": { "stringUnit": { "state": "translated", "value": "האתר הציג אישור שונה מזה שמשמש את הדף הזה." } }
-      }
-    },
     "This page can no longer be reloaded from here.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "This page can no longer be reloaded from here." } },
@@ -4320,36 +3976,12 @@
         "he": { "stringUnit": { "state": "translated", "value": "בקרות האתר זמינות רק לדפי אינטרנט." } }
       }
     },
-    "The site's address is not valid.": {
-      "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The site's address is not valid." } },
-        "he": { "stringUnit": { "state": "translated", "value": "כתובת האתר אינה תקינה." } }
-      }
-    },
-    "The site did not present a certificate.": {
-      "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "The site did not present a certificate." } },
-        "he": { "stringUnit": { "state": "translated", "value": "האתר לא הציג אישור." } }
-      }
-    },
     "A little more private.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"A little more private."}},"he":{"stringUnit":{"state":"translated","value":"קצת יותר פרטיות."}}}},
     "Your browsing history stays out of this Mac’s saved history. Private windows for the same profile share temporary site data until the last one closes.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Your browsing history stays out of this Mac’s saved history. Private windows for the same profile share temporary site data until the last one closes."}},"he":{"stringUnit":{"state":"translated","value":"היסטוריית הגלישה שלכם לא נשמרת בהיסטוריה של ה‑Mac הזה. חלונות פרטיים של אותו פרופיל משתפים נתוני אתר זמניים עד לסגירת החלון הפרטי האחרון."}}}},
-    "Search with %1$@ or enter address": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Search with %1$@ or enter address"}},"he":{"stringUnit":{"state":"translated","value":"חיפוש באמצעות %1$@ או הזנת כתובת"}}}},
-    "selected search engine": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"selected search engine"}},"he":{"stringUnit":{"state":"translated","value":"מנוע החיפוש שנבחר"}}}},
-    "Private search with %1$@": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Private search with %1$@"}},"he":{"stringUnit":{"state":"translated","value":"חיפוש פרטי באמצעות %1$@"}}}},
-    "Search privately": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Search privately"}},"he":{"stringUnit":{"state":"translated","value":"חיפוש פרטי"}}}},
-    "Current protections": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Current protections"}},"he":{"stringUnit":{"state":"translated","value":"הגנות פעילות"}}}},
-    "Cookies and storage blocked for addresses opened here": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Cookies and storage blocked for addresses opened here"}},"he":{"stringUnit":{"state":"translated","value":"קובצי Cookie ואחסון חסומים לכתובות שנפתחו כאן"}}}},
-    "HTTPS first for addresses opened here": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"HTTPS first for addresses opened here"}},"he":{"stringUnit":{"state":"translated","value":"ניסיון HTTPS תחילה לכתובות שנפתחו כאן"}}}},
-    "Permission requests denied; autofill and password saving off": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Permission requests denied; autofill and password saving off"}},"he":{"stringUnit":{"state":"translated","value":"בקשות להרשאות נדחות; מילוי אוטומטי ושמירת סיסמאות מושבתים"}}}},
-    "Know the limits": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Know the limits"}},"he":{"stringUnit":{"state":"translated","value":"חשוב להכיר את המגבלות"}}}},
     "Private browsing does not hide your IP address or activity from websites, your employer, or your internet provider. Downloads remain on disk.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Private browsing does not hide your IP address or activity from websites, your employer, or your internet provider. Downloads remain on disk."}},"he":{"stringUnit":{"state":"translated","value":"הגלישה הפרטית לא מסתירה את כתובת ה‑IP או הפעילות שלכם מאתרים, מהמעסיק או מספק האינטרנט שלכם. הורדות נשמרות בדיסק."}}}},
-    "This engine cannot enforce a global cookie/storage block across redirects, page links, or every frame. Tracker and third-party request blocking, forced HTTPS across page links and redirects, referrer trimming, WebRTC IP limits, and disabling already permitted private extensions are unavailable.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This engine cannot enforce a global cookie/storage block across redirects, page links, or every frame. Tracker and third-party request blocking, forced HTTPS across page links and redirects, referrer trimming, WebRTC IP limits, and disabling already permitted private extensions are unavailable."}},"he":{"stringUnit":{"state":"translated","value":"מנוע זה לא יכול לאכוף חסימה כללית של קובצי Cookie ואחסון בכל ההפניות, הקישורים בדפים או המסגרות. חסימת עוקבים ובקשות של צד שלישי, כפיית HTTPS בקישורים ובהפניות, צמצום פרטי הדף המפנה, הגבלת חשיפת כתובת ה‑IP ב‑WebRTC והשבתת תוספים פרטיים שכבר אושרו אינם זמינים."}}}},
     "This connection would use HTTP": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This connection would use HTTP"}},"he":{"stringUnit":{"state":"translated","value":"החיבור הזה ישתמש ב‑HTTP"}}}},
     "Try HTTPS": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Try HTTPS"}},"he":{"stringUnit":{"state":"translated","value":"ניסיון להתחבר באמצעות HTTPS"}}}},
     "Continue with HTTP": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Continue with HTTP"}},"he":{"stringUnit":{"state":"translated","value":"המשך באמצעות HTTP"}}}},
-    "HTTP does not encrypt your connection to %1$@. This warning covers addresses opened here. The engine cannot enforce HTTPS across page links and redirects.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"HTTP does not encrypt your connection to %1$@. This warning covers addresses opened here. The engine cannot enforce HTTPS across page links and redirects."}},"he":{"stringUnit":{"state":"translated","value":"\u200FHTTP לא מצפין את החיבור אל %1$@. האזהרה מתייחסת לכתובות שנפתחו כאן. המנוע לא יכול לאכוף HTTPS בקישורים ובהפניות בדפים."}}}},
-    "this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"this site"}},"he":{"stringUnit":{"state":"translated","value":"האתר הזה"}}}},
     "Private site controls": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Private site controls"}},"he":{"stringUnit":{"state":"translated","value":"בקרות האתר בגלישה פרטית"}}}},
     "Allow cookies for this site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Allow cookies for this site"}},"he":{"stringUnit":{"state":"translated","value":"אישור קובצי Cookie לאתר הזה"}}}},
     "Also allows site storage. Reload the page after changing this setting.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Also allows site storage. Reload the page after changing this setting."}},"he":{"stringUnit":{"state":"translated","value":"ההגדרה מאפשרת גם אחסון באתר. יש לטעון מחדש את הדף לאחר שינוי ההגדרה."}}}},
@@ -4411,7 +4043,6 @@
     "Retry disconnect": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Retry disconnect"}},"he":{"stringUnit":{"state":"translated","value":"ניסיון חוזר לניתוק"}}}},
     "Disconnect": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Disconnect"}},"he":{"stringUnit":{"state":"translated","value":"ניתוק"}}}},
     "%d connected agents": {"localizations":{"en":{"variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"1 connected agent"}},"other":{"stringUnit":{"state":"translated","value":"%d connected agents"}}}}},"he":{"variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"סוכן מחובר אחד"}},"two":{"stringUnit":{"state":"translated","value":"שני סוכנים מחוברים"}},"other":{"stringUnit":{"state":"translated","value":"%d סוכנים מחוברים"}}}}}}},
-    "The agent bridge returned an invalid reply.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"The agent bridge returned an invalid reply."}},"he":{"stringUnit":{"state":"translated","value":"גישור הסוכנים החזיר תשובה לא תקינה."}}}},
-    "Getter threw an exception": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Getter threw an exception"}},"he":{"stringUnit":{"state":"translated","value":"קריאת ה-getter זרקה חריגה"}}}}},
+    "The agent bridge returned an invalid reply.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"The agent bridge returned an invalid reply."}},"he":{"stringUnit":{"state":"translated","value":"גישור הסוכנים החזיר תשובה לא תקינה."}}}}},
   "version": "1.0"
 }

@@ -83,22 +83,6 @@
         }
       }
     },
-    "Could not load Library data. Try again.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not load Library data. Try again."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לא ניתן לטעון את נתוני הספרייה. כדאי לנסות שוב."
-          }
-        }
-      }
-    },
     "Could not update the Library. Try again.": {
       "localizations": {
         "en": {
@@ -617,54 +601,6 @@
         }
       }
     },
-    "%d bookmarks are ready to import into %@.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d bookmarks are ready to import into %@."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d סימניות מוכנות לייבוא לפרופיל %@."
-          }
-        }
-      }
-    },
-    "History import requires an engine feature that is not available in this build.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "History import requires an engine feature that is not available in this build."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ייבוא היסטוריה דורש יכולת מנוע שאינה זמינה בגרסה זו."
-          }
-        }
-      }
-    },
-    "Import Bookmarks": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import Bookmarks"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ייבוא סימניות"
-          }
-        }
-      }
-    },
     "Volume": {
       "localizations": {
         "en": {
@@ -1169,16 +1105,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "למחוק את תיקיית הסימניות ואת תוכנה?"
-          }
-        }
-      }
-    },
-    "Delete %@ from history": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הסרת %@ מההיסטוריה"
           }
         }
       }
@@ -1903,16 +1829,6 @@
         }
       }
     },
-    "Open %@ in Finder": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הצגת %@ ב‑Finder"
-          }
-        }
-      }
-    },
     "Other tabs and spaces sharing this profile share the permission. macOS may also ask for permission.": {
       "localizations": {
         "he": {
@@ -2533,26 +2449,6 @@
         }
       }
     },
-    "Turn off %@": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "כיבוי %@"
-          }
-        }
-      }
-    },
-    "Turn on %@": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הפעלה של %@"
-          }
-        }
-      }
-    },
     "Unknown access": {
       "localizations": {
         "he": {
@@ -2763,16 +2659,6 @@
         }
       }
     },
-    "Extension may access sites not listed above.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ייתכן שהתוסף יוכל לגשת לאתרים שלא מופיעים למעלה."
-          }
-        }
-      }
-    },
     "Browser engine did not provide a complete site access list. Extension may access sites not listed above.": {
       "localizations": {
         "he": {
@@ -2829,16 +2715,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "ביטול ההצמדה של %@"
-          }
-        }
-      }
-    },
-    "1 match": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "תוצאה אחת"
           }
         }
       }
@@ -3175,16 +3051,6 @@
         }
       }
     },
-    "%@ recent pages": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ דפים אחרונים"
-          }
-        }
-      }
-    },
     "%@ profile": {
       "localizations": {
         "he": {
@@ -3215,46 +3081,6 @@
         }
       }
     },
-    "%@ days ago": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לפני %@ ימים"
-          }
-        }
-      }
-    },
-    "%@ weeks ago": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לפני %@ שבועות"
-          }
-        }
-      }
-    },
-    "%@ months ago": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לפני %@ חודשים"
-          }
-        }
-      }
-    },
-    "%@ active downloads": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ הורדות פעילות"
-          }
-        }
-      }
-    },
     "%@, %@": {
       "localizations": {
         "he": {
@@ -3271,16 +3097,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@: %@"
-          }
-        }
-      }
-    },
-    "Active capture in %d tabs": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לכידת מדיה פעילה ב־%d לשוניות"
           }
         }
       }
@@ -3533,16 +3349,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "הסרת %@ בכתובת %@ מההיסטוריה"
-          }
-        }
-      }
-    },
-    "Remove %@ from history": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הסרת %@ מההיסטוריה"
           }
         }
       }
@@ -3907,42 +3713,12 @@
         }
       }
     },
-    "This site keeps this permission in this profile until you change it.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "האתר ישמור את ההרשאה הזאת בפרופיל עד לשינוי שלה."
-          }
-        }
-      }
-    },
-    "Open bookmark folder?": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "פתיחת תיקיית סימניות?"
-          }
-        }
-      }
-    },
     "All": {
       "localizations": {
         "he": {
           "stringUnit": {
             "state": "translated",
             "value": "הכול"
-          }
-        }
-      }
-    },
-    "Open bookmark": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "פתיחת סימנייה"
           }
         }
       }
@@ -4139,32 +3915,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "חלון: %@"
-          }
-        }
-      }
-    },
-    "%d bookmarks and %d history entries are ready to import into %@.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d bookmarks and %d history entries are ready to import into %@."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d סימניות ו־%d פריטי היסטוריה מוכנים לייבוא לפרופיל %@."
-          }
-        }
-      }
-    },
-    "No screens, windows, or tabs are available": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "אין מסכים, חלונות או לשוניות זמינים"
           }
         }
       }
@@ -4601,16 +4351,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "מועדפים"
-          }
-        }
-      }
-    },
-    "Reading the sidebar of %@…": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "קוראים את סרגל הצד של %@…"
           }
         }
       }

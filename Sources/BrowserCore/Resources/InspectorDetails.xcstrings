@@ -1256,22 +1256,6 @@
         }
       }
     },
-    "axe-core audit": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "axe-core audit"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "בדיקת נגישות באמצעות axe-core"
-          }
-        }
-      }
-    },
     "Audit scope": {
       "localizations": {
         "en": {

@@ -4,6 +4,7 @@
 
 """The case for typing right after a shortcut sees lost letters. The app itself runs only in CI."""
 
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -62,6 +63,13 @@ class EarlyKeysTests(unittest.TestCase):
         [check] = self.case.evidence.checks
         self.assertEqual(check.status, "fail")
         self.assertIn("command-search", str(check.detail))
+
+    def test_a_closed_panel_is_recorded_without_a_check(self):
+        self.case.desktop.tree.return_value = {"children": [{"role": "AXWebArea", "focused": True}]}
+        early_keys.press_escape_after_failure(self.case)
+        self.assertEqual(self.case.evidence.checks, [])
+        found = json.loads(self.case.path("escape-after-failure.json").read_text())
+        self.assertEqual([found[when]["keyboard"][0]["role"] for when in ("before", "after")], ["AXWebArea"] * 2)
 
     def failed_in_fullscreen(self, entered, opened, keys):
         self.case.site.state.return_value = {"fullscreen": "player" if entered else None}

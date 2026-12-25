@@ -44,12 +44,11 @@ def press_escape_after_failure(case: Case) -> None:
     """Closes a panel that stayed open. Records who had the keyboard and whether Escape arrived."""
     before = keyboard_and_panel(case)
     case.desktop.key("escape")
-    if not before["panel is open"]:
-        return
     wait_until(lambda: not keyboard_and_panel(case)["panel is open"], 3, 0.2)
-    after = keyboard_and_panel(case)
-    case.check("Escape closes the panel of an address that did not open", not after["panel is open"],
-               {"before": before, "after": after})
+    found = {"before": before, "after": keyboard_and_panel(case)}
+    case.save("escape-after-failure.json", found)
+    if before["panel is open"]:
+        case.check("Escape closes the panel of an address that did not open", not found["after"]["panel is open"], found)
 
 
 def open_at_once(case: Case, page: str, name: str) -> tuple[bool, list[str]]:

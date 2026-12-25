@@ -20,12 +20,15 @@ final class EarlyKeys {
   }
 
   private var wait: Wait?
-  /// The browser window, for keys that the page's own window gets on its way out.
+  /// The browser window, for keys that the page's own window gets on its way out. Some of them arrive
+  /// only after the field was asked for.
   private weak var browserWindow: NSWindow?
   private var keys: [NSEvent] = []
   private var limit: Task<Void, Never>?
 
-  var waitsForFullscreenEnd: Bool { wait == .fullscreenEnd }
+  private var waitsForFullscreenEnd: Bool { wait == .fullscreenEnd }
+  /// From the shortcut in fullscreen until the field has the keyboard.
+  var takesKeysOfThePage: Bool { browserWindow != nil }
 
   func start(for field: KeyboardHolder) {
     if !waitsForFullscreenEnd { stop() }
@@ -119,9 +122,8 @@ final class EarlyKeys {
       isARepeat: key.isARepeat, keyCode: key.keyCode) ?? key
   }
 
-  /// While the page is still in fullscreen, Escape and most shortcuts are not for the field.
+  /// While the page is still in fullscreen, most shortcuts are not for the field.
   private func isForField(_ key: NSEvent) -> Bool {
-    if key.keyCode == 53 { return false }
     guard !key.modifierFlags.isDisjoint(with: [.command, .control]) else { return true }
     return menuItems(for: key).contains { item in
       let command = (item.representedObject as? String).flatMap(BrowserMenuCommand.init(rawValue:))

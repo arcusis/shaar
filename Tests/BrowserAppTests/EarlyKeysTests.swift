@@ -164,6 +164,57 @@ struct EarlyKeysTests {
     #expect(fixture.page.keys.isEmpty)
   }
 
+  /// For a moment WebKit's window still has the keyboard, but the page has left it. No browser window
+  /// is active then. The window can also be gone before its key arrives.
+  @Test(arguments: [false, true])
+  func aKeyForTheWindowThatThePageHasLeftReachesTheField(windowIsGone: Bool) async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    let view = try fixture.showWebKitWindow()
+    try fixture.press("t", .command)
+    try fixture.type("he")
+    let late = try fixture.keysOnTheirWay("r", nameThePagesWindow: true)
+    fixture.takePageOutOfItsWindow(view)
+    #expect(fixture.host.activeContext == nil)
+    if windowIsGone { fixture.closeWebKitWindow() }
+    late.forEach(fixture.send)
+    view.move(to: .notInFullscreen)
+    #expect(await eventually { fixture.store.commandIsOpen })
+    try fixture.type("on")
+    #expect(
+      await fixture.eventually { fixture.store.commandQuery == "heron" }, "\(fixture.whatHappened)")
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  /// The second Command-T comes while the first one still waits, for the window that the page has left.
+  @Test func aSecondAddressWaitsWithTheFirstWhenThePageHasLeftItsWindow() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    let view = try fixture.showWebKitWindow()
+    try fixture.press("t", .command)
+    try fixture.type("https://heron.example/\r")
+    fixture.takePageOutOfItsWindow(view)
+    try fixture.press("t", .command)
+    try fixture.type("https://ibis.example/\r")
+    #expect(!fixture.store.commandIsOpen)
+    view.move(to: .notInFullscreen)
+    #expect(await fixture.eventually { fixture.selected == "https://ibis.example/" })
+    let urls = fixture.store.session.selectedSpace.tabs.map(\.url.absoluteString)
+    #expect(urls.contains("https://heron.example/"), "\(urls)")
+  }
+
+  /// Another window that gets the keyboard on the way keeps its own keys.
+  @Test func aKeyOfAnotherWindowDoesNotWaitForTheField() throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    let view = try fixture.showWebKitWindow()
+    try fixture.press("t", .command)
+    fixture.takePageOutOfItsWindow(view)
+    let other = try fixture.showOtherWindow()
+    #expect(!fixture.host.takesKey(try fixture.key(.keyDown, "a", window: other.windowNumber)))
+    #expect(fixture.host.takesKey(try fixture.key(.keyDown, "a", window: 0)))
+  }
+
   @Test func aLateKeyOfThePageIsNotTypedOnceThePanelIsClosed() async throws {
     let fixture = try EarlyKeysFixture()
     defer { fixture.cleanUp() }
@@ -562,6 +613,24 @@ private final class EarlyKeysFixture {
     #expect(own.makeFirstResponder(page))
     giveKeyboard(to: own)
     return view
+  }
+
+  /// WebKit puts the page back before the browser window gets the keyboard.
+  func takePageOutOfItsWindow(_ view: FullscreenView) {
+    view.move(to: .exitingFullscreen)
+    page.removeFromSuperview()
+    view.window?.contentView = NSView()
+  }
+
+  func closeWebKitWindow() {
+    runtime.windows.removeValue(forKey: "webkit")?.close()
+  }
+
+  func showOtherWindow() throws -> NSWindow {
+    try runtime.createWindowID("other")
+    let other = try #require(runtime.windows["other"])
+    giveKeyboard(to: other)
+    return other
   }
 
   private var keyboardWindow: NSWindow {

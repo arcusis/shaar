@@ -9,6 +9,7 @@ The first release with this way is 0.3.6. In an older one the Library asks for a
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import closing
 import json
 from pathlib import Path
@@ -18,9 +19,10 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, remove, require_hosted_runner, wait_until, walk
 from evidence import Evidence
-from scenarios.arc_import import close_gate, library, names, open_gate, saved, wait_for_text, window_text
+from scenarios.arc_import import (
+    WORDS, close_gate, expect, library, names, open_gate, saved, wait_for_text, window_text)
 from scenarios.session import press, press_key
-from steps import Case, app_nodes, run_cases, with_new_profile
+from steps import Case, app_nodes, run_cases, use_language, with_new_profile
 from tabs import open_tabs, quit_app
 
 
@@ -30,6 +32,14 @@ OWN = "heron"
 FROM_1601 = 11_644_473_600  # Chrome counts its time from that year, in millionths of a second.
 FOUND = "Shaar will copy 2 profiles with 4 bookmarks, your history and 2 pinned tabs from Chrome."
 ARRIVED = "Now in Shaar: 2 profiles, 4 bookmarks, your history and 2 pinned tabs."
+
+
+CHROME_WORDS = {
+    "en": {"refused": "Shaar needs your permission.", "again": "Try Again", "missing": "No Chrome data on this Mac.",
+           "bring": "Import 2 Profiles", "undo": "Undo Import", "question": "The imported history stays."},
+    "he": {"refused": "שער צריך את האישור שלכם.", "again": "ניסיון נוסף",
+           "missing": "אין במק הזה נתונים של Chrome.",
+           "bring": "ייבוא שני פרופילים", "undo": "ביטול הייבוא", "question": "ההיסטוריה שיובאה תישאר."}}
 
 
 # The invented profiles
@@ -143,6 +153,45 @@ def undo_takes_bookmarks_out(case: Case) -> None:
     case.check("Spaces and profiles are as before", saved(case) == before, saved(case))
 
 
+def every_step(language: str) -> Callable[[Case], None]:
+    """A picture of each step. For a moment the folder is closed, as macOS can keep it, and then it is away."""
+    words = WORDS[language] | CHROME_WORDS[language]
+
+    def walk_through(case: Case) -> None:
+        open_tabs(case, [OWN])
+        quit_app(case)
+        use_language(case.browser, language)
+        case.browser.launch()
+        CHROME.chmod(0)
+        try:
+            open_gate(case, language, "Chrome")
+            expect(case, words, "refused")
+        finally:
+            CHROME.chmod(0o700)
+        press(case.browser, words["again"], "AXButton")
+        expect(case, words, "found")
+        press(case.browser, words["choose"], "AXButton")
+        expect(case, words, "choosing")
+        press(case.browser, words["done"], "AXButton")
+        press(case.browser, words["back"], "AXButton")
+        expect(case, words, "browsers")
+        hidden = CHROME.rename(CHROME.with_suffix(".hidden"))
+        try:
+            press(case.browser, "Chrome", "AXButton", prefix=True)
+            expect(case, words, "missing")
+        finally:
+            hidden.rename(CHROME)
+        press(case.browser, words["back"], "AXButton")
+        press(case.browser, "Chrome", "AXButton", prefix=True)
+        expect(case, words, "found")
+        press(case.browser, words["bring"], "AXButton")
+        expect(case, words, "arrived")
+        press(case.browser, words["undo"], "AXButton")
+        expect(case, words, "question")
+
+    return walk_through
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     require_hosted_runner()
     if CHROME.exists():
@@ -152,6 +201,8 @@ def run(browser: Browser, evidence: Evidence) -> None:
     try:
         run_cases(browser, evidence, {
             "two profiles of Chrome": with_new_profile(import_two_profiles),
-            "undo an import from Chrome": with_new_profile(undo_takes_bookmarks_out)})
+            "undo an import from Chrome": with_new_profile(undo_takes_bookmarks_out),
+            "every step with Chrome in Hebrew": with_new_profile(every_step("he")),
+            "every step with Chrome in English": with_new_profile(every_step("en"))})
     finally:
         remove(CHROME if had_parent else CHROME.parent)

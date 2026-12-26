@@ -50,8 +50,8 @@ import saved_data
 from saved_data import Items
 from scenarios.certificate_choice import PASSWORD, app_signature, named_keychains, own_keychain, security
 from scenarios.dialogs import PromptCase
-from scenarios.extensions import (NAME as EXTENSION, STORE, accept_consent, is_dark, open_store, open_white_page,
-                                  press_add)
+from scenarios.extensions import (NAME as EXTENSION, STORE, StoreUnavailable, accept_consent, is_dark, open_store,
+                                  open_white_page, press_add)
 from scenarios.links_and_mini_windows import open_link
 from scenarios.open_from_other_apps import mini_windows
 from scenarios.profiles import HEADER
@@ -390,9 +390,13 @@ def bookmark_page(case: UpdateCase) -> None:
 def add_extension(case: UpdateCase) -> bool:
     before = open_white_page(case, "white-before")
     case.check("control: a white page is white without the extension", before and not is_dark(before), before)
-    if not open_store(case):
+    try:
+        open_store(case)
+        press_add(case)
+    except StoreUnavailable as error:
+        case.look("store-unavailable")
+        case.not_tested("an extension is there before the update", str(error))
         return False
-    press_add(case)
     accept_consent(case)
     time.sleep(8)
     state = open_white_page(case, "white-after")
@@ -428,8 +432,6 @@ def make_data(case: UpdateCase, update: Update) -> None:
     case.check("the page gets the microphone", grant_in_old_version(case, "asks", "microphone"))
     browser.close_tab()
     update.extension = add_extension(case)
-    if not update.extension:
-        case.not_tested("an extension is there before the update", "the store showed no Add button, or it did nothing")
     case.desktop.key("]", "ctrl+alt")
     if not wait_until(lambda: text_of(browser.element(HEADER) or {}).startswith(names[1]), 8, 0.3):
         raise BrowserError(f"{names[1]} did not come")

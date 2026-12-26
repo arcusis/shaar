@@ -295,8 +295,8 @@ def terminate_at_checkpoint(process, root, timeout, settle_seconds=0):
 SESSION_RECOVERY_MODE = 'session-recovery-only'
 SESSION_RECOVERY_READY = 'session-recovery-ready.json'
 SESSION_RECOVERY_RECEIPT = 'session-recovery-kill.json'
-# The child keeps writing snapshots after its checkpoint; a random delay varies where SIGKILL lands.
-SESSION_RECOVERY_KILL_DELAY_SECONDS = (0.15, 0.6)
+# The probe keeps writing snapshots throughout this interval. Vary where SIGKILL lands in a save.
+SESSION_RECOVERY_KILL_DELAY_SECONDS = (1.0, 1.5)
 
 
 def validate_session_recovery_checkpoint(root, ready, pid):
@@ -323,6 +323,33 @@ def wait_for_process_group_exit(pgid, seconds):
     return True
 
 
+def session_helper_pids(pid):
+    """Only the probe's own children, including helpers that start a new process group."""
+    listing = subprocess.run(['ps', '-axo', 'pid=,ppid='], capture_output=True, text=True, check=True, timeout=5)
+    parents = dict(map(int, line.split()) for line in listing.stdout.splitlines())
+    if pid not in parents:
+        raise RuntimeError(f'Session-recovery probe PID {pid} missing from process inventory')
+    return {child for child, parent in parents.items() if parent == pid}
+
+
+def wait_for_session_helpers(process, deadline):
+    """A renderer can still need its parent to initialize its sandbox after the checkpoint (#4486)."""
+    started = time.monotonic()
+    helpers = session_helper_pids(process.pid)
+    while True:
+        delay = random.uniform(*SESSION_RECOVERY_KILL_DELAY_SECONDS)
+        if time.monotonic() + delay > deadline:
+            raise RuntimeError('Timed out waiting for session-recovery helpers to finish launching')
+        time.sleep(delay)
+        current = session_helper_pids(process.pid)
+        if process.poll() is not None:
+            raise RuntimeError(f'Probe exited before SIGKILL ({process.returncode})')
+        # If a helper appeared during the delay, give it a full interval with its parent alive.
+        if current <= helpers:
+            return time.monotonic() - started
+        helpers = current
+
+
 def kill_during_session_saves(process, root, timeout):
     """SIGKILL the exact probe PID while it is still writing workspace snapshots."""
     checkpoint = root / SESSION_RECOVERY_READY
@@ -331,10 +358,7 @@ def kill_during_session_saves(process, root, timeout):
         if checkpoint.exists():
             ready = validate_session_recovery_checkpoint(
                 root, json.loads(checkpoint.read_text()), process.pid)
-            delay = random.uniform(*SESSION_RECOVERY_KILL_DELAY_SECONDS)
-            time.sleep(delay)
-            if process.poll() is not None:
-                raise RuntimeError(f'Probe exited before SIGKILL ({process.returncode})')
+            delay = wait_for_session_helpers(process, deadline)
             print(f'initial: sending SIGKILL to probe PID {process.pid} after {delay:.3f}s of saves', flush=True)
             os.kill(process.pid, signal.SIGKILL)
             code = process.wait(timeout=10)

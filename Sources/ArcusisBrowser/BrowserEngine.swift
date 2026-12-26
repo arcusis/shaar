@@ -42,6 +42,7 @@ final class BrowserEngine: PageKeyboard {
   private let callbacks: BrowserRuntimeClient
   let autoPictureInPicture: AutoPictureInPicture
   @ObservationIgnored var windowPresence = WindowPresence()
+  @ObservationIgnored var checkInitialPopupFocus = false
   @ObservationIgnored var windowPresenceRecheck: Task<Void, Never>?
   @ObservationIgnored var spaceReturnRecheck: Task<Void, Never>?
   @ObservationIgnored var frontWindowRecheck: Task<Void, Never>?
@@ -442,8 +443,14 @@ final class BrowserEngine: PageKeyboard {
         return
       }
       if !sameDocument, self.store?.session.profileID(forTabID: tab) == profile {
-        self.pages[tab]?.documentID = UUID()
+        let documentID = UUID()
+        self.pages[tab, default: PageState(loading: true, canGoBack: false, canGoForward: false)]
+          .documentID = documentID
         self.documentTookOverPage(tab)
+        if self.checkInitialPopupFocus {
+          self.checkInitialPopupFocus = false
+          self.checkPopupKeyboard(tab, documentID: documentID)
+        }
         self.autoPictureInPicture.documentCommitted(tab)
         self.pictureInPictureEnterGate.cancelPending(for: tab)
       }

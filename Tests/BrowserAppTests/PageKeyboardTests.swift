@@ -71,6 +71,45 @@ struct PageKeyboardTests {
     #expect(await reaches(popup) { popup.window.firstResponder === replacement })
   }
 
+  enum PopupReply: CaseIterable {
+    case focused, blurred, unknown, panelOpened, windowResigned, navigated
+  }
+
+  /// In #4476 AppKit still delivered keys to the very same view after the document
+  /// reported a blur. Hold the answer until any competing change has taken effect.
+  @Test(arguments: PopupReply.allCases)
+  func aPopupRepairsOnlyTheCurrentDocumentsLostFocus(reply: PopupReply) async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let popup = try fixture.popup(userGesture: true)
+    let id = fixture.addTab(to: popup.context, selected: true)
+    let page = try #require(fixture.runtime.pages[id.uuidString] as? PageStandIn)
+    #expect(await reaches(popup) { popup.window.firstResponder === page.inner })
+    let profile = popup.context.store.session.selectedSpace.profileID.uuidString
+    fixture.runtime.onDocumentCommitted?(id.uuidString, profile, false)
+    try await waitUntil("The first popup document was asked about focus") {
+      fixture.runtime.focusReply != nil
+    }
+    let answer = try #require(fixture.runtime.focusReply)
+    fixture.runtime.focusReply = nil
+    switch reply {
+    case .panelOpened: popup.context.store.showCommand()
+    case .windowResigned: popup.window.inUse = false
+    case .navigated: fixture.runtime.onDocumentCommitted?(id.uuidString, profile, false)
+    default: break
+    }
+    let calls = fixture.runtime.focusCalls
+    answer(reply == .unknown ? nil : reply == .focused ? "true" : "false")
+    await settle(popup)
+    #expect(fixture.runtime.focusCalls == calls + (reply == .blurred ? 1 : 0))
+    #expect(fixture.runtime.focusReply == nil)
+    if reply == .panelOpened {
+      #expect(popup.window.typesInto(CommandPanel.searchPrompt))
+    } else if reply == .blurred {
+      #expect(popup.window.firstResponder === page.inner)
+    }
+  }
+
   @Test func aPopupWithoutAGestureComesForwardWithoutTheKeyboard() async throws {
     let fixture = try KeyboardFixture()
     defer { fixture.cleanUp() }
@@ -521,6 +560,18 @@ private final class KeyboardRuntime: ARCShaarRuntime, @unchecked Sendable {
   var pages: [String: NSView] = [:]
   var askedToClose: Set<String> = []
   var showsPages = true
+  var focusCalls = 0
+  var focusReply: ((String?) -> Void)?
+
+  override func evaluate(
+    inTabID tabID: String, script: String, completion: @escaping (String?) -> Void
+  ) {
+    if script == "document.hasFocus()" {
+      focusReply = completion
+    } else {
+      completion(nil)
+    }
+  }
 
   override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
     completion(nil)
@@ -559,6 +610,7 @@ private final class KeyboardRuntime: ARCShaarRuntime, @unchecked Sendable {
   /// Chromium refuses while the window is not in use. Otherwise it goes through the outer view to
   /// the one that takes keys, and stays with the outer view when it does not show the page here.
   override func focusTabID(_ tabID: String) {
+    focusCalls += 1
     MainActor.assumeIsolated {
       guard let page = pages[tabID], let window = page.window, window.isKeyWindow else { return }
       window.makeFirstResponder(page)

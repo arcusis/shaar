@@ -48,6 +48,10 @@ extension PageKeyboard {
       window.makeFirstResponder(nil)
       return
     }
+    giveKeyboard(to: page, in: window, id: id)
+  }
+
+  fileprivate func giveKeyboard(to page: NSView, in window: NSWindow, id: UUID) {
     focusInEngine(id)
     guard !page.hasKeyboard(in: window) else { return }
     window.makeFirstResponder(page.keyView)
@@ -69,12 +73,39 @@ extension PageKeyboard {
     DispatchQueue.main.async { [weak self] in self?.takeFreeKeyboard(for: id) }
   }
 
-  private func pageInFront(_ id: UUID) -> (NSView, NSWindow)? {
+  fileprivate func pageInFront(_ id: UUID) -> (NSView, NSWindow)? {
     guard !isClosed, let store, store.keyboardHolder == .page,
       store.session.selectedPage?.tab.id == id,
       let page = pageView(for: id), let window = page.window
     else { return nil }
     return (page, window)
+  }
+}
+
+extension BrowserEngine {
+  /// A popup can lose document focus during its first layout even though AppKit still
+  /// sends keys to the renderer. Asking Chromium to focus a healthy page would itself
+  /// cause a blur, so check once after the initial resize and repair only a mismatch.
+  func checkPopupKeyboard(_ id: UUID, documentID: UUID) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak self] in
+      guard let self, self.pages[id]?.documentID == documentID,
+        let (page, window) = self.pageInFront(id), window.isKeyWindow,
+        window.attachedSheet == nil, self.webKitTabs.page(id) == nil
+      else { return }
+      self.takeFreeKeyboard(for: id)
+      guard page.hasKeyboard(in: window) else { return }
+      self.runtime.evaluate(inTabID: id.uuidString, script: "document.hasFocus()") {
+        [weak self, weak page, weak window] result in
+        guard result == "false" else { return }
+        DispatchQueue.main.async {
+          guard let self, self.pages[id]?.documentID == documentID,
+            let (current, owner) = self.pageInFront(id), current === page, owner === window,
+            owner.isKeyWindow, owner.attachedSheet == nil, current.hasKeyboard(in: owner)
+          else { return }
+          self.giveKeyboard(to: current, in: owner, id: id)
+        }
+      }
+    }
   }
 }
 

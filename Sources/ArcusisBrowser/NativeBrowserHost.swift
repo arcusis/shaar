@@ -76,7 +76,7 @@ final class NativeBrowserContext {
   let window: NSWindow
   let store: BrowserStore
   let engine: BrowserEngine
-  let hosting: NSHostingView<BrowserWindow>
+  let hosting: NSHostingView<BrowserWindow?>
   let contentView: NSView
   var htmlFullscreen: any HTMLFullscreenPresenting = HTMLFullscreenPresentation()
   let pageWindows: FullscreenPageWindows
@@ -94,7 +94,7 @@ final class NativeBrowserContext {
 
   init(
     id: UUID, nativeID: String, window: NSWindow, store: BrowserStore, engine: BrowserEngine,
-    hosting: NSHostingView<BrowserWindow>, contentView: NSView
+    hosting: NSHostingView<BrowserWindow?>, contentView: NSView
   ) {
     self.id = id
     self.nativeID = nativeID
@@ -1714,8 +1714,8 @@ final class NativeBrowserHost:
     let closing = miniWindows.values.filter { $0.profileID == profileID }
     for mini in closing {
       await mini.engine.prepareForProfileDeletion(profileID)
-      // One that the user is closing ends with its last page.
-      guard mini.engine.windowClose.close == nil else { continue }
+      // The last page may have closed its window while profile teardown was waiting.
+      guard !mini.engine.isClosed, mini.engine.windowClose.close == nil else { continue }
       _ = mini.engine.runtime.closeWindowID(mini.engine.windowID)
     }
     for _ in 0..<80 where closing.contains(where: { !$0.engine.isClosed }) {
@@ -1795,7 +1795,7 @@ final class NativeBrowserHost:
       lazyPinnedTabs: true, savePromptKinds: savePromptKinds,
       downloadDirectoryApplier: downloadDirectoryApplier,
       webKitTabs: WebKitTabs(isEnabled: true, stores: webKitStores()))
-    let hosting = NSHostingView(rootView: BrowserWindow(store: store))
+    let hosting = NSHostingView<BrowserWindow?>(rootView: BrowserWindow(store: store))
     window.title = ProductIdentity.name
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
@@ -2136,6 +2136,7 @@ final class NativeBrowserHost:
       workspace.capturePreCloseBackup()
       workspace.persistSnapshot()
     }
+    context.store.detachWindow()
     onClosed?(id, quitting)
   }
 
@@ -2208,6 +2209,9 @@ final class NativeBrowserHost:
     context.windowPresenceObservers?.stop()
     context.windowPresenceObservers = nil
     context.pageWindows.stop()
+    context.window.endEditing(for: nil)
+    _ = context.window.makeFirstResponder(nil)
+    PrivateBrowserHost.retireHostingContent(context.hosting)
     for observer in context.observers { NotificationCenter.default.removeObserver(observer) }
     context.observers.removeAll()
   }

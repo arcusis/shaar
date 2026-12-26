@@ -1213,12 +1213,59 @@ final class BrowserStore {
     failure.map { _ in ShellL10n.string("Changes could not be saved. Try again.") }
   }
 
+  /// Disconnects a retired window even if AppKit still holds its view hierarchy.
+  func detachWindow() {
+    engine = nil
+    managedSave = nil
+    visitMediaDeviceChoices.removeAll()
+    sharedPinID = nil
+    storeWithMoreTabs = nil
+    historyCommands = nil
+    launcherActions = nil
+    importActions = nil
+    mediaDevices = .unavailable
+    library.onLoad = nil
+    library.onMutation = nil
+    library.historySearch.onSearch = nil
+    onSessionChanged = nil
+    onRestoreSessionBackup = nil
+    onDismissSessionRecovery = nil
+    onHTMLFullscreenChanged = nil
+    onTransferTabFromAnotherWindow = nil
+    onCloseTab = nil
+    onShowExtensionSettings = nil
+    onPageStays = nil
+    mayShowLeaveQuestion = { _ in true }
+    onInstallDecision = nil
+    onWebsitePermissionDecision = nil
+    onDesktopCaptureDecision = nil
+    onWebShareDecision = nil
+    onPrintDecision = nil
+    onExternalAppDecision = nil
+    onDeviceChooserDecision = nil
+    onHTTPAuthDecision = nil
+    onJavaScriptDialogDecision = nil
+    onInstallUpdateAnyway = nil
+    onSavePromptDecision = nil
+    onFindRequest = nil
+    onStopFinding = nil
+    onNavigatePage = nil
+    onReloadPage = nil
+    onStopPage = nil
+    onMediaCommand = nil
+    onAutomaticPictureInPictureChanged = nil
+    onSetSpaceProfile = nil
+    onNewProfile = nil
+    onExportBookmarks = nil
+    onSpaceRemovalImpact = nil
+  }
+
   private func reconcileTransientState() {
     let needsLiveTabIDs =
       !splitTabRecency.isEmpty || !sleepingTabIDs.isEmpty || !permissionFrames.isEmpty
       || !permissionFrameOrigins.isEmpty || !requestedTabCloses.isEmpty
       || fileAccess.heldScopeCount > 0 || tabDrag != nil || sidebarDrag != nil
-      || pendingSplitPlacement != nil
+      || pendingSplitPlacement != nil || !visitMediaDeviceChoices.isEmpty
     if needsLiveTabIDs {
       var liveTabIDs = Set<UUID>()
       let tabCount = session.spaces.reduce(session.favoritePages.count) { $0 + $1.tabs.count }
@@ -1245,6 +1292,11 @@ final class BrowserStore {
       }
       if let pendingSplitPlacement, !liveTabIDs.contains(pendingSplitPlacement.target) {
         dismissCommand()
+      }
+      if visitMediaDeviceChoices.keys.contains(where: { !liveTabIDs.contains($0.tabID) }) {
+        visitMediaDeviceChoices = visitMediaDeviceChoices.filter {
+          liveTabIDs.contains($0.key.tabID)
+        }
       }
       if permissionFrames.keys.contains(where: { !liveTabIDs.contains($0) }) {
         permissionFrames = permissionFrames.filter { liveTabIDs.contains($0.key) }

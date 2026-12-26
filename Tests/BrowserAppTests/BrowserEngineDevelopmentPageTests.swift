@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AppKit
 import BrowserCore
 import BrowserTestSupport
 import ChromiumBridge
@@ -12,6 +13,106 @@ import Testing
 
 @Suite @MainActor
 struct BrowserEngineDevelopmentPageTests {
+  @Test func ordinaryDocumentsDoNotAllocateDeveloperModels() throws {
+    let url = try #require(URL(string: "https://ordinary.example/"))
+    let profile = UUID()
+    let tabs = (0..<10_000).map { _ in BrowserTab(url: url) }
+    let spaces = (0..<100).map { index in
+      BrowserSpace(
+        profileID: profile, name: "Space \(index)", symbol: "globe", tint: .ocean,
+        tabs: Array(tabs[(index * 100)..<((index + 1) * 100)]))
+    }
+    let store = BrowserStore(
+      session: try BrowserSession(
+        profiles: [BrowserProfile(id: profile, name: "Test")], spaces: spaces,
+        selectedSpaceID: spaces[0].id))
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: DevelopmentProbeRuntime()), store: store)
+    for tab in tabs {
+      engine.developerDocumentChanged(tab.id, url: url, profileID: profile)
+    }
+    #expect(engine.developerModels.isEmpty)
+  }
+
+  @Test func aSavedSimulationCreatesOneModelAndLaterCommitsUpdateIt() throws {
+    let store = BrowserStore()
+    let url = try #require(URL(string: "https://simulation.example/"))
+    store.perform(.open(url))
+    let id = try #require(store.session.selectedPage?.tab.id)
+    let profile = store.session.selectedSpace.profileID
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: DevelopmentProbeRuntime()), store: store)
+    store.preferences.setDeveloperSimulation(
+      DeveloperSimulation(darkMode: true), on: "https://simulation.example", for: profile)
+    engine.developerDocumentChanged(id, url: url, committed: true)
+    let model = try #require(engine.developerModels[id])
+    #expect(model.simulation.darkMode && model.documentGeneration == 1)
+    let next = try #require(URL(string: "https://ordinary.example/"))
+    engine.developerDocumentChanged(id, url: next, committed: true)
+    #expect(engine.developerModels[id] === model)
+    #expect(model.target.url == next && !model.simulation.isActive && model.documentGeneration == 2)
+    engine.forgetTabState(id)
+    #expect(model.closed)
+  }
+
+  @Test func dockedToolsAllocateOnlyForTheirOwnTab() throws {
+    let store = BrowserStore()
+    let url = try #require(URL(string: "https://tools.example/"))
+    store.perform(.open(url))
+    let id = try #require(store.session.selectedPage?.tab.id)
+    let runtime = DevelopmentProbeRuntime()
+    let engine = try BrowserEngine(events: BrowserRuntimeEvents(runtime: runtime), store: store)
+    engine.developerDocumentChanged(id, url: url)
+    #expect(engine.developerModels.isEmpty)
+    runtime.dock.tabID = id
+    engine.developerDocumentChanged(id, url: url)
+    #expect(engine.developerModels[id]?.target.url == url)
+    engine.forgetTabState(id)
+  }
+
+  @Test func tabAndWindowClosureReleaseIndependentCachesAndCancelProbes() throws {
+    let store = BrowserStore()
+    let url = try #require(URL(string: "http://localhost:5173/"))
+    store.perform(.open(url))
+    let first = try #require(store.session.selectedPage?.tab.id)
+    store.perform(.open(url.appending(path: "next")))
+    let second = try #require(store.session.selectedPage?.tab.id)
+    let events = BrowserRuntimeEvents(runtime: DevelopmentProbeRuntime())
+    let engine = try BrowserEngine(events: events, windowID: "owner", store: store)
+    let profile = store.session.selectedSpace.profileID
+    for id in [first, second] {
+      #expect(events.router.bindTab(id.uuidString, windowID: engine.windowID))
+      engine.liveTabs.insert(id)
+      engine.tabEngines[id] = TabEngineState()
+      engine.engineNotices[id] = PageEngineNotice(
+        profileID: profile, address: url, kind: .offersSafari)
+      engine.tabsMutedByUser.insert(id)
+      engine.seedFavicon(NSImage(size: NSSize(width: 1, height: 1)), for: id)
+      engine.updateDevelopmentPage(tabID: id, url: url, loading: false)
+      let target = SiteControlTarget(tabID: id, profileID: profile, url: url)
+      engine.developerModels[id] = DeveloperPageModel(target: target, engine: engine)
+    }
+    let firstProbe = try #require(engine.developmentProbeTasks[first])
+    let secondProbe = try #require(engine.developmentProbeTasks[second])
+    weak var model: DeveloperPageModel?
+    model = engine.developerModels[first]
+    events.router.tabClosed(first.uuidString, windowID: engine.windowID)
+    #expect(model == nil && firstProbe.isCancelled && !secondProbe.isCancelled)
+    #expect(engine.liveTabs == [second] && engine.tabsMutedByUser == [second])
+    #expect(Array(engine.tabEngines.keys) == [second])
+    #expect(Array(engine.engineNotices.keys) == [second])
+    #expect(Array(engine.favicons.keys) == [second])
+    #expect(Array(engine.developmentPages.keys) == [second])
+
+    events.windowClosed(engine.windowID, quitting: false)
+    #expect(secondProbe.isCancelled && engine.developmentProbeTasks.isEmpty)
+    #expect(engine.developerModels.isEmpty && engine.developmentPages.isEmpty)
+    #expect(engine.developmentPageURLs.isEmpty && engine.developmentProbedURLs.isEmpty)
+    #expect(engine.developmentProbeRequests.isEmpty && engine.tabsMutedByUser.isEmpty)
+    #expect(engine.favicons.isEmpty && engine.liveTabs.isEmpty)
+    #expect(engine.tabEngines.isEmpty && engine.engineNotices.isEmpty)
+  }
+
   private func waitForReplies(_ count: Int, from runtime: DevelopmentProbeRuntime) async throws {
     try #require(await eventually { runtime.replies.count >= count })
   }
@@ -25,9 +126,8 @@ struct BrowserEngineDevelopmentPageTests {
     runtime.tabWindows[tabID.uuidString] = "development-window"
     let engine = try BrowserEngine(
       events: BrowserRuntimeEvents(runtime: runtime), windowID: "development-window", store: store)
-    let target = SiteControlTarget(
-      tabID: tabID, profileID: store.session.selectedSpace.profileID, url: url)
-    engine.developerModels[tabID] = DeveloperPageModel(target: target, engine: engine)
+    engine.developerDocumentChanged(tabID, url: url)
+    #expect(engine.developerModels.isEmpty)
 
     engine.updateDevelopmentPage(tabID: tabID, url: url, loading: true)
     engine.updateDevelopmentPage(tabID: tabID, url: url, loading: false)
@@ -47,7 +147,7 @@ struct BrowserEngineDevelopmentPageTests {
         "result": ["value": "{\"resourcePaths\":[\"/_next/static/app.js\"],\"documentMarkers\":[]}"]
       ], nil)
     #expect(await eventually { engine.developmentPages[tabID]?.detectedFramework == .nextJS })
-    engine.developerModels.removeValue(forKey: tabID)?.close()
+    #expect(engine.developerModels.isEmpty)
     engine.cancelDevelopmentProbeTasks()
     engine.suspensionTask?.cancel()
   }
@@ -108,6 +208,13 @@ struct BrowserEngineDevelopmentPageTests {
 
 @MainActor
 private final class DevelopmentProbeRuntime: ARCChromiumRuntime {
+  @MainActor final class Dock { var tabID: UUID? }
+  let dock = Dock()
+
+  override func devToolsView(forTabID tabID: String) -> NSView? {
+    MainActor.assumeIsolated { [dock] in dock.tabID?.uuidString == tabID ? NSView() : nil }
+  }
+
   nonisolated(unsafe) var tabWindows: [String: String] = [:]
   nonisolated(unsafe) var replies: [@MainActor @Sendable ([String: Any]?, Error?) -> Void] = []
 

@@ -10,10 +10,11 @@ public enum CleanLink {
   private static let trackingKeys: Set<String> = [
     // Google Ads and Analytics
     "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "gad_source", "gad_campaignid", "_gl", "_ga",
-    "srsltid",
+    "srsltid", "gad_adgroupid", "gad_creativeid",
     // Microsoft, Yandex and other ad networks
     "msclkid", "yclid", "ysclid", "_openstat", "twclid", "ttclid", "li_fat_id", "epik", "rdt_cid",
     "s_cid", "s_kwcid", "ef_id", "irclickid", "cjevent", "rb_clickid", "wickedid",
+    "irgwc", "sscid", "awc", "itsct", "itscg",
     // Meta
     "fbclid", "mibextid", "fb_action_ids", "fb_action_types", "fb_ref", "fb_source", "__tn__",
     "igsh", "igshid",
@@ -21,6 +22,7 @@ public enum CleanLink {
     "mc_cid", "mc_eid", "_hsenc", "_hsmi", "__hstc", "__hssc", "__hsfp", "hsctatracking",
     "mkt_tok", "_kx", "oly_anon_id", "oly_enc_id", "vero_id", "vero_conv", "_bta_tid", "_bta_c",
     "ml_subscriber", "ml_subscriber_hash", "vgo_ee", "__s", "wt_mc", "wt_zmc",
+    "_bhlid", "sfmc_id", "sfmc_activityid",
     // Matomo and Piwik
     "pk_campaign", "pk_kwd", "pk_keyword", "pk_medium", "pk_source", "pk_content", "pk_cid",
     // Referral stamps
@@ -41,19 +43,39 @@ public enum CleanLink {
     static func domains(_ domains: [String], keys: Set<String>) -> SiteRule {
       SiteRule(appliesTo: { host, _ in isDomain(host, in: domains) }, keys: keys)
     }
+
+    static func hosts(_ hosts: Set<String>, keys: Set<String>) -> SiteRule {
+      SiteRule(appliesTo: { host, _ in hosts.contains(host) }, keys: keys)
+    }
   }
 
   private static let siteRules: [SiteRule] = [
-    .domains(["youtube.com", "youtu.be"], keys: ["si", "pp", "feature"]),
+    .domains(
+      ["youtube.com", "youtu.be"],
+      keys: [
+        "si", "pp", "feature", "embeds_referring_euri", "embeds_referring_origin", "embeds_euri",
+        "source_ve_path",
+      ]),
     .domains(["spotify.com"], keys: ["si", "pi", "nd"]),
-    .domains(["x.com", "twitter.com"], keys: ["s", "t"]),
-    .domains(["facebook.com", "fb.com"], keys: ["rdid", "share_url", "mibextid"]),
+    .hosts(
+      [
+        "x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com",
+        "mobile.twitter.com",
+      ],
+      keys: ["s", "t"]),
+    .domains(["facebook.com", "fb.com"], keys: ["rdid", "share_url", "sfnsn"]),
+    .domains(["threads.com", "threads.net"], keys: ["xmt", "slof"]),
+    .domains(["instagram.com"], keys: ["ig_rid", "ig_mid"]),
+    .domains(["ebay.com", "etsy.com", "substack.com"], keys: ["r"]),
     .domains(
       ["linkedin.com"],
-      keys: ["trk", "trkemail", "trackingid", "refid", "lipi", "lici", "midtoken", "midsig", "eid"]
+      keys: [
+        "trk", "trkemail", "trackingid", "refid", "lipi", "lici", "midtoken", "midsig", "eid",
+        "rcm", "trkinfo",
+      ]
     ),
-    .domains(
-      ["tiktok.com"],
+    .hosts(
+      ["tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"],
       keys: [
         "_r", "_t", "sender_device", "sender_web_id", "is_from_webapp", "is_copy_url",
         "share_app_id", "share_link_id", "social_sharing", "source", "u_code", "preview_pb",
@@ -68,11 +90,12 @@ public enum CleanLink {
       keys: ["spm", "scm", "pvid", "algo_pvid", "algo_exp_id"]),
     SiteRule(
       appliesTo: { host, path in isGoogleDomain(host) && isGoogleMapsPage(host, path: path) },
-      keys: ["entry", "g_ep"]),
+      keys: ["entry", "g_ep", "g_st"]),
     SiteRule(
       appliesTo: { host, path in isGoogleDomain(host) && path == "/search" },
       keys: [
         "sca_esv", "sxsrf", "ved", "ei", "oq", "gs_lp", "sclient", "iflsig", "uact", "gs_lcrp",
+        "rlz", "aqs", "bih", "biw", "dpr",
       ]),
     SiteRule(
       appliesTo: { host, _ in isAmazonRetailDomain(host) },
@@ -87,19 +110,25 @@ public enum CleanLink {
   private static let maxRedirectDepth = 3
 
   public static func clean(_ url: URL) -> URL {
-    clean(url, depth: 0)
-  }
-
-  private static func clean(_ url: URL, depth: Int) -> URL {
+    // A copied web address may include credentials. Never accept them from a redirect.
+    guard url.user != nil || url.password != nil else { return clean(url, depth: 0) }
     guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
       return url
     }
-    if depth < maxRedirectDepth, let destination = googleRedirectDestination(components) {
+    components.user = nil
+    components.password = nil
+    guard let sanitized = components.url, NavigationInput.isWebURL(sanitized) else { return url }
+    return clean(sanitized, depth: 0)
+  }
+
+  private static func clean(_ url: URL, depth: Int) -> URL {
+    guard NavigationInput.isWebURL(url), let host = SiteSettingKey.site(for: url),
+      var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    else { return url }
+    if depth < maxRedirectDepth, let destination = redirectDestination(components, host: host) {
       return clean(destination, depth: depth + 1)
     }
-    let hasCredentials = components.user != nil || components.password != nil
     let hasEmptyQuery = components.percentEncodedQuery == ""
-    let host = components.host?.lowercased() ?? ""
     let pagePath = components.path
     // Decode only the key for matching. Re-encoding values can turn %2B into a literal +.
     let items = components.percentEncodedQueryItems
@@ -109,13 +138,9 @@ public enum CleanLink {
     }
     let path = components.percentEncodedPath
     let cleanedPath = isAmazonRetailDomain(host) ? pathWithoutAmazonReferral(path) : path
-    if kept?.count == items?.count && cleanedPath == path
-      && !hasCredentials && !hasEmptyQuery
-    {
+    if kept?.count == items?.count && cleanedPath == path && !hasEmptyQuery {
       return url
     }
-    components.user = nil
-    components.password = nil
     if hasEmptyQuery || kept?.count != items?.count {
       components.percentEncodedQueryItems = kept?.isEmpty == true ? nil : kept
     }
@@ -137,13 +162,25 @@ public enum CleanLink {
     return segments.joined(separator: "/")
   }
 
-  /// Google sends `q` and `url` together, often with one empty, so try each until one is a web URL.
-  private static func googleRedirectDestination(_ components: URLComponents) -> URL? {
-    guard isGoogleDomain(components.host?.lowercased() ?? ""), components.path == "/url" else {
+  private static func redirectDestination(_ components: URLComponents, host: String) -> URL? {
+    let keys: Set<String>
+    switch (host, components.percentEncodedPath) {
+    case (_, "/url") where isGoogleDomain(host):
+      // Google can send both parameters with one empty.
+      keys = ["q", "url"]
+    case ("l.facebook.com", "/l.php"), ("lm.facebook.com", "/l.php"), ("l.instagram.com", "/"):
+      keys = ["u"]
+    case ("youtube.com", "/redirect"), ("www.youtube.com", "/redirect"):
+      keys = ["q"]
+    case (_, "/") where host.hasSuffix(".safelinks.protection.outlook.com"):
+      keys = ["url"]
+    case ("duckduckgo.com", "/l/"):
+      keys = ["uddg"]
+    default:
       return nil
     }
     return components.queryItems?.lazy
-      .filter { ["q", "url"].contains($0.name.lowercased()) }
+      .filter { keys.contains($0.name.lowercased()) }
       .compactMap { $0.value.flatMap(URL.init(string:)) }
       .first(where: NavigationInput.isWebURL)
   }

@@ -77,7 +77,7 @@ public struct HistoryFilter: Equatable, Sendable {
     return tab.closed.profileID == profileID
       && (spaceID == nil || tab.closed.spaceID == spaceID)
       && (website == nil || HistoryDays.website(of: address) == website)
-      && HistoryDays.contains(search, in: tab.closed.recoveryTitle ?? "", address: address)
+      && HistoryDays.contains(search, in: tab.closed.recoveryTitle, address: address)
   }
 }
 

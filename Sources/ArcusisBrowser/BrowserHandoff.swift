@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import Foundation
+import Observation
 
 enum BrowserHandoff {
   static let activityType = NSUserActivityTypeBrowsingWeb
@@ -24,6 +25,8 @@ enum BrowserHandoff {
   ) -> Bool {
     guard let url = webURL(url) else {
       activity.isEligibleForHandoff = false
+      activity.webpageURL = nil
+      activity.title = nil
       return false
     }
     let pageTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -40,8 +43,66 @@ enum BrowserHandoff {
     return webURL(activity.webpageURL)
   }
 
-  static func continueBrowsing(_ activity: NSUserActivity, open: (URL) -> Void) {
-    guard let url = continuationURL(for: activity) else { return }
-    open(url)
+  /// Owned only by a regular browser window. Resigning key withdraws its page
+  /// synchronously, even when the next window is private or has no SwiftUI view.
+  @MainActor
+  final class Publisher {
+    private let publish: (NSUserActivity) -> Void
+    private var observation: Task<Void, Never>?
+    private(set) var activity: NSUserActivity?
+
+    init(publish: @escaping (NSUserActivity) -> Void = { $0.becomeCurrent() }) {
+      self.publish = publish
+    }
+
+    func start(in store: BrowserStore) {
+      guard observation == nil, !store.isPrivate else { return }
+      let pages = Observations { [weak store] in
+        guard let store, !store.showsHistoryPage, let tab = store.session.selectedPage?.tab,
+          let url = publishedURL(tab.url, isPrivate: store.isPrivate)
+        else { return nil as Page? }
+        return Page(url: url, title: tab.title)
+      }
+      observation = Task { [weak self] in
+        var previous: Page?
+        for await page in pages {
+          guard !Task.isCancelled, let self else { return }
+          guard page != previous else { continue }
+          previous = page
+          guard let page else {
+            withdraw()
+            continue
+          }
+          if activity?.webpageURL != page.url { withdraw() }
+          let current = activity ?? NSUserActivity(activityType: activityType)
+          update(current, for: page.url, title: page.title)
+          if activity == nil {
+            activity = current
+            publish(current)
+          }
+        }
+      }
+    }
+
+    func stop() {
+      observation?.cancel()
+      observation = nil
+      withdraw()
+    }
+
+    private func withdraw() {
+      guard let activity else { return }
+      activity.resignCurrent()
+      update(activity, for: nil, title: nil)
+      activity.invalidate()
+      self.activity = nil
+    }
+
+    isolated deinit { stop() }
+
+    private struct Page: Equatable, Sendable {
+      let url: URL
+      let title: String
+    }
   }
 }

@@ -12,6 +12,28 @@ import Testing
 
 @Suite @MainActor
 struct BrowserEngineDevelopmentPageTests {
+  @Test func ordinaryNavigationOnlyCreatesDeveloperModelForSavedOverrides() throws {
+    let store = BrowserStore()
+    let url = try #require(URL(string: "https://simulation.example/"))
+    store.perform(.open(url))
+    let tab = try #require(store.session.selectedPage?.tab)
+    let profile = store.session.selectedSpace.profileID
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: DevelopmentProbeRuntime()), store: store)
+    defer { engine.developerModels[tab.id]?.close() }
+    engine.developerDocumentChanged(tab.id, url: url)
+    #expect(engine.developerModels.isEmpty)
+    let target = SiteControlTarget(tabID: tab.id, profileID: profile, url: url)
+    let origin = try #require(target.origin)
+    store.preferences.setDeveloperSimulation(
+      DeveloperSimulation(darkMode: true), on: origin, for: profile)
+    engine.developerDocumentChanged(tab.id, url: url)
+    let model = try #require(engine.developerModels[tab.id])
+    #expect(model.simulation.darkMode)
+    engine.developerDocumentChanged(tab.id, url: url, committed: true)
+    #expect(model.documentGeneration == 1)
+  }
+
   private func waitForReplies(_ count: Int, from runtime: DevelopmentProbeRuntime) async throws {
     try #require(await eventually { runtime.replies.count >= count })
   }

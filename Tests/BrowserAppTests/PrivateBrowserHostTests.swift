@@ -23,6 +23,8 @@ struct PrivateBrowserHostTests {
 
     try host.openWindow()
     let owner = try #require(host.ownedWindows.first)
+    #expect(!owner.window.isRestorable && owner.window.tabbingMode == .disallowed)
+    #expect(owner.window.collectionBehavior.contains(.primary))
     let unrelatedWindow = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
       styleMask: [.titled], backing: .buffered, defer: false)

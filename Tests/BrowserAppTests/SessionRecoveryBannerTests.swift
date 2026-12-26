@@ -12,7 +12,7 @@ import Testing
 
 @Suite("Session recovery banner")
 struct SessionRecoveryBannerTests {
-  @Test func messageUsesTheLaunchLanguagePluralForm() {
+  @Test @MainActor func messageUsesTheLaunchLanguagePluralForm() {
     let expected = BrowserLocalization.plural(
       "Previous session available (%d tabs)", count: 1, table: "Shell",
       language: BrowserLanguage.currentLaunchLanguage)

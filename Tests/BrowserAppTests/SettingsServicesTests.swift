@@ -45,8 +45,8 @@ struct SettingsServicesTests {
 
   /// Engine 71 deletes the visits that it does not list too, so the app must not go through the list.
   @Test func historyClearAsksANewEngineOnceForEverything() async throws {
-    let runtime = HistoryClearRuntime(rows: [historyRow("file:///tmp/page.html")])
-    runtime.canClearWholeHistory = true
+    let runtime = HistoryClearRuntime(
+      rows: [historyRow("file:///tmp/page.html")], canClearWholeHistory: true)
     let profileID = UUID()
 
     try await SettingsHistory.clear(runtime: runtime, profileID: profileID)
@@ -57,8 +57,7 @@ struct SettingsServicesTests {
   }
 
   @Test func historyClearReportsAFailureOfANewEngine() async {
-    let runtime = HistoryClearRuntime(rows: [])
-    runtime.canClearWholeHistory = true
+    let runtime = HistoryClearRuntime(rows: [], canClearWholeHistory: true)
     runtime.clearError = CocoaError(.fileWriteUnknown)
 
     await #expect(throws: CocoaError.self) {
@@ -125,11 +124,12 @@ private final class HistoryClearRuntime: ARCChromiumRuntime {
   var requestedLimits: [Int] = []
   var deletedURLs: [String] = []
   var deletedProfiles: [String] = []
-  var canClearWholeHistory = false
+  nonisolated let canClearWholeHistory: Bool
   var clearedProfiles: [String] = []
   var clearError: CocoaError?
 
-  init(rows: [[AnyHashable: Any]]) {
+  init(rows: [[AnyHashable: Any]], canClearWholeHistory: Bool = false) {
+    self.canClearWholeHistory = canClearWholeHistory
     self.rows = rows
     super.init()
   }

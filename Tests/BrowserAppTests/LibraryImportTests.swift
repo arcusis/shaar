@@ -32,15 +32,17 @@ import Testing
 
   @Test func theImportGetsNumbersAndCanTryAgainAndUndo() async {
     let engine = EngineLibrary()
-    var isLoaded = false
+    engine.unavailableProfiles = [profile]
     let added = EngineBrowserImportLibrary(
-      LibraryImport(library: engine.model) { _ in if !isLoaded { throw NotLoaded() } })
+      LibraryImport(library: engine.model) {
+        if engine.unavailableProfiles.contains($0) { throw NotLoaded() }
+      })
     #expect(await added.addWhatIsMissing() == BrowserImportDelivery())
     #expect(await added.undoBookmarks())
 
     let first = await added.add([(profileID: profile, batch: Self.batch)])
     #expect(first == BrowserImportDelivery(failed: [.bookmarks, .history]))
-    isLoaded = true
+    engine.unavailableProfiles.removeAll()
     let second = await added.addWhatIsMissing()
     #expect(second == BrowserImportDelivery(bookmarks: 2, historyPages: 1))
     #expect(await added.undoBookmarks())
@@ -185,9 +187,9 @@ import Testing
   @Test func aProfileThatDoesNotLoadDoesNotStopTheOthers() async {
     let engine = EngineLibrary()
     let closed = UUID()
-    var isClosed = true
+    engine.unavailableProfiles = [closed]
     let step = LibraryImport(library: engine.model) {
-      if $0 == closed, isClosed { throw NotLoaded() }
+      if engine.unavailableProfiles.contains($0) { throw NotLoaded() }
     }
 
     let result = await step.add([.init(profileID: closed, batch: Self.batch)] + parts)
@@ -196,7 +198,7 @@ import Testing
     #expect(result.bookmarks == 2)
     #expect(engine.owners == [profile])
 
-    isClosed = false
+    engine.unavailableProfiles.removeAll()
     let second = await step.addWhatIsMissing(in: result)
     #expect(second.failed.isEmpty)
     #expect(second.bookmarks == 4)
@@ -274,6 +276,7 @@ import Testing
   }
 
   let model = BrowserLibraryModel()
+  var unavailableProfiles: Set<UUID> = []
   var operationsUntilFailure: Int?
   var historyRequestsUntilFailure: Int?
   var onHistory: (() -> Void)?

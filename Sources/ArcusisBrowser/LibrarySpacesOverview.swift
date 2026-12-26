@@ -68,7 +68,7 @@ struct LibrarySpacesOverview: View {
         .padding(.vertical, 8)
         // macOS scrolls the strip at its edges only while something under the pointer takes the
         // drag. This covers the gaps between the cards; a drop there changes nothing.
-        .dropDestination(for: SidebarTransfer.self) { _, _ in false }
+        .dropDestination(for: SidebarTransfer.self) { _, _ in }
         .onDropSessionUpdated { edgeScroll.follow($0.phase, over: "strip") }
         .background(LibraryEdgeScrollAnchor(edgeScroll: edgeScroll).accessibilityHidden(true))
       }

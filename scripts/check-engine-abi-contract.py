@@ -20,13 +20,17 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_PIN = Path("ThirdParty/ChromiumEngine/pin.json")
+APPSTORE_PIN = DEFAULT_PIN.with_name("appstore-pin.json")
 DLSYM_LITERAL = re.compile(r'\bdlsym\s*\(\s*[^,]+,\s*"(shaar_[A-Za-z0-9_]+)"\s*\)')
 LOAD_MACRO = re.compile(r"(?m)^(?![ \t]*#)[ \t]*.*?\bSHAAR_LOAD\s*\(\s*\w+\s*,\s*(\w+)\s*\)")
 ENUM = re.compile(r"typedef\s+enum\s*\{(?P<body>.*?)\}\s*(?P<name>\w+)\s*;", re.S)
 ENUM_VALUE = re.compile(r"\b(SHAAR_(?:EVENT|OP)_[A-Z0-9_]+)\s*=")
 PATCH_ENUM_VALUE = re.compile(r"^\s*(SHAAR_(?:EVENT|OP)_[A-Z0-9_]+)\s*=")
 PUBLIC_HEADER = "chrome/browser/shaar/public/shaar_engine.h"
-ENGINE_VERSION_TAG = re.compile(r"engine-(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))*-shaar\.[1-9][0-9]*\Z")
+CHROMIUM_VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))*"
+ENGINE_VERSION_TAG = re.compile(rf"engine-({CHROMIUM_VERSION})-shaar\.([1-9][0-9]*)")
+APPSTORE_VERSION_TAG = re.compile(rf"engine-({CHROMIUM_VERSION})-mas\.([1-9][0-9]*)")
 # Engine event payload kinds the app needs and cannot do without. Symbol and header checks pass
 # for an engine built without the code that sends them, so a missing kind turns its feature off
 # with no error: without capture_changed the capture indicator never appears (#1769).
@@ -150,7 +154,12 @@ def source_build_header(root: Path, pin: dict) -> tuple[set[str], set[str], str]
     """Validate and reconstruct the public header from the pinned source-build inputs."""
     manifest_path = root / "ThirdParty/ChromiumEngine/source-build.json"
     manifest = json.loads(manifest_path.read_text())
-    expected_version = pin["releaseTag"].removeprefix("engine-").split("-shaar.", 1)[0]
+    tag = pin["releaseTag"]
+    appstore = APPSTORE_VERSION_TAG.fullmatch(tag)
+    release = appstore or ENGINE_VERSION_TAG.fullmatch(tag)
+    if not release:
+        raise ContractError(f"invalid pinned engine release tag: {tag!r}")
+    expected_version = release.group(1)
     if manifest.get("chromium", {}).get("version") != expected_version:
         raise ContractError("source-build.json Chromium version does not match the pinned engine archive")
     layer = manifest.get("layer", {})
@@ -165,7 +174,13 @@ def source_build_header(root: Path, pin: dict) -> tuple[set[str], set[str], str]
         raise ContractError("public ABI header does not match its source-build.json digest")
     events, operations = parse_header_enums(header_path.read_text(errors="replace"))
     patch_count = 0
-    for entry in manifest.get("patches", []):
+    patches = manifest.get("patches", [])
+    if appstore:
+        extra = json.loads(manifest_path.with_name("mas-build.json").read_text())
+        if not isinstance(extra, dict) or not isinstance(extra.get("patches"), list) or not extra["patches"]:
+            raise ContractError("mas-build.json must name the App Store patch series")
+        patches = [*patches, *extra["patches"]]
+    for entry in patches:
         if not isinstance(entry, dict) or not isinstance(entry.get("file"), str):
             raise ContractError("source-build patch entry must name a relative file")
         relative_patch = Path(entry["file"])
@@ -215,20 +230,49 @@ def optional_symbols(root: Path) -> dict[str, str]:
     return result
 
 
-def release_version(tag: str) -> tuple[int, ...]:
-    if not ENGINE_VERSION_TAG.fullmatch(tag):
+def release_version(tag: str | None) -> tuple[int, ...]:
+    match = ENGINE_VERSION_TAG.fullmatch(tag) if isinstance(tag, str) else None
+    if not match:
         raise ContractError(f"invalid pinned engine release tag: {tag!r}")
-    version, shaar_release = tag.removeprefix("engine-").split("-shaar.")
+    version, shaar_release = match.groups()
     return tuple(int(part) for part in version.split(".")) + (int(shaar_release),)
 
 
-def check_contract(root: Path, archive: Path, *, nm=exported_symbols,
-                   literals=missing_literals) -> tuple[int, int, int, str]:
-    pin = json.loads((root / "ThirdParty/ChromiumEngine/pin.json").read_text())
+def symbol_baseline(pin: dict, pin_path: Path) -> tuple[int, ...]:
+    """Resolve the Developer ID release used by abi-optional-symbols.json."""
+    tag = pin.get("releaseTag")
+    if pin_path == DEFAULT_PIN:
+        return release_version(tag)
+    appstore = APPSTORE_VERSION_TAG.fullmatch(tag) if isinstance(tag, str) else None
+    if not appstore:
+        if pin_path.name == APPSTORE_PIN.name:
+            raise ContractError(f"invalid App Store engine release tag: {tag!r}")
+        return release_version(tag)
+
+    # App Store build numbers advance independently of the Developer ID series.
+    base = pin.get("baseReleaseTag")
+    if not isinstance(base, str) or not ENGINE_VERSION_TAG.fullmatch(base):
+        raise ContractError(f"invalid App Store baseReleaseTag: {base!r}")
+    version = release_version(base)
+    if version[:-1] != tuple(map(int, appstore.group(1).split("."))):
+        raise ContractError("App Store baseReleaseTag has a different Chromium version")
+    return version
+
+
+def check_contract(root: Path, archive: Path | None, *, pin_path: Path = DEFAULT_PIN,
+                   nm=exported_symbols, literals=missing_literals) -> tuple[int, int, int, str]:
+    pin = json.loads((root / pin_path).read_text())
+    if (not isinstance(pin, dict) or not isinstance(pin.get("asset"), str)
+            or not pin["asset"] or Path(pin["asset"]).name != pin["asset"]):
+        raise ContractError(f"invalid engine asset in {pin_path}")
+    archive = archive or root / "build/EngineCache" / pin["asset"]
+    if not archive.is_file():
+        raise ContractError(f"cached pinned engine archive is missing: {archive}; refusing network fetch")
     with archive.open("rb") as archive_file:
         digest = hashlib.file_digest(archive_file, "sha256").hexdigest()
     if digest != pin.get("sha256") or archive.name != pin.get("asset"):
-        raise ContractError("cached engine archive does not match ThirdParty/ChromiumEngine/pin.json")
+        raise ContractError(f"cached engine archive does not match {pin_path}")
+    pin_version = symbol_baseline(pin, pin_path)
     _, binary_name = archive_members(archive)
     optional = optional_symbols(root)
     # The pinned framework archive is headerless. The app compiles against the
@@ -246,7 +290,6 @@ def check_contract(root: Path, archive: Path, *, nm=exported_symbols,
                 shutil.copyfileobj(binary_file, output, length=1024 * 1024)
             exports = nm(binary)
             absent_kinds = sorted(literals(binary, sorted(REQUIRED_EVENT_KINDS)))
-    pin_version = release_version(pin.get("releaseTag", ""))
     missing = sorted(
         symbol for symbol in collect_bridge_symbols(root)
         if symbol not in exports
@@ -274,17 +317,17 @@ def check_contract(root: Path, archive: Path, *, nm=exported_symbols,
     return len(collect_bridge_symbols(root)), len(events), len(operations), header_origin
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path)
-    options = parser.parse_args()
-    pin = json.loads((ROOT / "ThirdParty/ChromiumEngine/pin.json").read_text())
-    archive = options.archive or ROOT / "build/EngineCache" / pin["asset"]
-    if not archive.is_file():
-        print(f"cached pinned engine archive is missing: {archive}; refusing network fetch", file=sys.stderr)
-        return 1
+    pins = parser.add_mutually_exclusive_group()
+    pins.add_argument("--pin", type=Path, default=DEFAULT_PIN,
+                      help="Engine pin file (absolute or relative to the repository root)")
+    pins.add_argument("--appstore", dest="pin", action="store_const", const=APPSTORE_PIN,
+                      help="Check the Mac App Store engine using appstore-pin.json")
+    options = parser.parse_args(argv)
     try:
-        symbols, events, operations, header_origin = check_contract(ROOT, archive)
+        symbols, events, operations, header_origin = check_contract(ROOT, options.archive, pin_path=options.pin)
     except (ContractError, OSError, json.JSONDecodeError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         return 1

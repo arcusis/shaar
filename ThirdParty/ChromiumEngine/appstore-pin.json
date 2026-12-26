@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "sourceKind": "shaar",
   "releaseTag": "engine-157.0.8103.51-mas.6",
+  "baseReleaseTag": "engine-157.0.8103.51-shaar.67",
   "asset": "ShaarEngine-157.0.8103.51-mas.6.tar.xz",
   "sha256": "1cecf7c89ec2b6e1c3ce8f7056278f409633fd8d729187af0dd117f3015f802d"
 }

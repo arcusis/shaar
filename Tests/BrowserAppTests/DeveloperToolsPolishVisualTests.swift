@@ -24,7 +24,6 @@ import XCTest
       url: target.url, markers: .init(resourcePaths: ["/_next/static/chunk.js"]))
 
     for scheme in [ColorScheme.light, .dark] {
-      let bridge = makeBridge(target: target)
       try capture(
         toolbar(page: page, url: target.url), "dev-mode", scheme: scheme,
         size: CGSize(width: 760, height: 60))
@@ -60,31 +59,34 @@ import XCTest
       try capture(
         InspectorPanel(model: inspector), "inactive-css", scheme: scheme,
         size: CGSize(width: 320, height: 760))
-      try capture(
-        AgentBridgeControls(model: bridge), "agent-off", scheme: scheme,
-        size: CGSize(width: 340, height: 180))
-      let connecting = AgentBridgeModel(target: target) { _, _, _ in }
-      connecting.enable()
-      XCTAssertTrue(connecting.busy)
-      try capture(
-        AgentBridgeControls(model: connecting), "agent-loading", scheme: scheme,
-        size: CGSize(width: 372, height: 300))
-      let failed = AgentBridgeModel(target: target) { operation, _, reply in
-        if operation == .enable { reply(nil, AgentBridgeFailure.invalidReply) }
-      }
-      failed.enable()
-      XCTAssertNotNil(failed.failure)
-      try capture(
-        AgentBridgeControls(model: failed), "agent-error", scheme: scheme,
-        size: CGSize(width: 372, height: 320))
-      bridge.enable()
-      bridge.receive(enabled: true, connectionCount: 1)
-      try capture(
-        AgentBridgeControls(model: bridge), "agent-connected", scheme: scheme,
-        size: CGSize(width: 372, height: 560))
-      try capture(
-        AgentBridgeBanner(model: bridge), "agent-banner", scheme: scheme,
-        size: CGSize(width: 760, height: 34))
+      #if !SHAAR_APPSTORE
+        let bridge = makeBridge(target: target)
+        try capture(
+          AgentBridgeControls(model: bridge), "agent-off", scheme: scheme,
+          size: CGSize(width: 340, height: 180))
+        let connecting = AgentBridgeModel(target: target) { _, _, _ in }
+        connecting.enable()
+        XCTAssertTrue(connecting.busy)
+        try capture(
+          AgentBridgeControls(model: connecting), "agent-loading", scheme: scheme,
+          size: CGSize(width: 372, height: 300))
+        let failed = AgentBridgeModel(target: target) { operation, _, reply in
+          if operation == .enable { reply(nil, AgentBridgeFailure.invalidReply) }
+        }
+        failed.enable()
+        XCTAssertNotNil(failed.failure)
+        try capture(
+          AgentBridgeControls(model: failed), "agent-error", scheme: scheme,
+          size: CGSize(width: 372, height: 320))
+        bridge.enable()
+        bridge.receive(enabled: true, connectionCount: 1)
+        try capture(
+          AgentBridgeControls(model: bridge), "agent-connected", scheme: scheme,
+          size: CGSize(width: 372, height: 560))
+        try capture(
+          AgentBridgeBanner(model: bridge), "agent-banner", scheme: scheme,
+          size: CGSize(width: 760, height: 34))
+      #endif
     }
     XCTAssertTrue(NSApp.keyWindow === previousKeyWindow)
   }
@@ -113,18 +115,20 @@ import XCTest
     return .init(scope: "page", violations: 1, incomplete: 1, findings: [finding], truncated: false)
   }
 
-  private func makeBridge(target: SiteControlTarget) -> AgentBridgeModel {
-    AgentBridgeModel(target: target) { operation, _, reply in
-      if operation == .enable {
-        reply(
-          [
-            "schemaVersion": 1, "enabled": true, "port": 9222,
-            "wsEndpoint": "ws://127.0.0.1:9222/devtools/browser/fixture",
-            "connectionCount": 0, "token": String(repeating: "a", count: 43),
-          ], nil)
+  #if !SHAAR_APPSTORE
+    private func makeBridge(target: SiteControlTarget) -> AgentBridgeModel {
+      AgentBridgeModel(target: target) { operation, _, reply in
+        if operation == .enable {
+          reply(
+            [
+              "schemaVersion": 1, "enabled": true, "port": 9222,
+              "wsEndpoint": "ws://127.0.0.1:9222/devtools/browser/fixture",
+              "connectionCount": 0, "token": String(repeating: "a", count: 43),
+            ], nil)
+        }
       }
     }
-  }
+  #endif
 
   private func capture(
     _ view: some View, _ name: String, scheme: ColorScheme,

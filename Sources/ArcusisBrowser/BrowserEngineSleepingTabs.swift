@@ -126,8 +126,12 @@ extension BrowserEngine {
       hasDeveloperTools: {
         self.runtime.devToolsView(forTabID: $0.uuidString) != nil
       },
-      hasAgentConnection: {
-        self.isUsedByAgent($0) || self.developerModels[$0]?.agentBridge.isConnected == true
+      hasAgentConnection: { tabID in
+        #if !SHAAR_APPSTORE
+          self.isUsedByAgent(tabID) || self.developerModels[tabID]?.agentBridge.isConnected == true
+        #else
+          false
+        #endif
       },
       profileIsDownloading: { id in
         guard let profileID = profileByTabID[id] else { return false }

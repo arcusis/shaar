@@ -14,9 +14,11 @@ struct InspectorPage: View {
       model: engine.store?.htmlFullscreenFillsWindow == true ? nil : engine.inspectors[tabID],
       page: {
         VStack(spacing: 0) {
-          if let bridge = engine.developerModels[tabID]?.agentBridge, bridge.needsBanner {
-            AgentBridgeBanner(model: bridge)
-          }
+          #if !SHAAR_APPSTORE
+            if let bridge = engine.developerModels[tabID]?.agentBridge, bridge.needsBanner {
+              AgentBridgeBanner(model: bridge)
+            }
+          #endif
           ChromiumPage(
             engine: engine, tabID: tabID, autofocus: autofocus,
             isInWebKit: engine.webKitTabs.page(tabID) != nil

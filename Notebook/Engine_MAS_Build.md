@@ -39,6 +39,10 @@ Packaging trims locales, rebrands the framework, signs it ad hoc and stores `app
 
 A new App Store engine is the pinned Developer ID engine's tree with the MAS series applied, built incrementally in a copy of the warm tree so that the Developer ID output stays unchanged. The receipt lists both series. It is behind the Developer ID engine until it is built again; `appstore-pin.json` names the one in use.
 
+When updating `appstore-pin.json`, set `baseReleaseTag` to the Developer ID release used for that build. The ABI checker uses this tag for optional symbol thresholds because the two editions number their releases independently.
+
+Run `.venv/bin/python scripts/check-engine-abi-contract.py --appstore --archive "$SHAAR_APPSTORE_ENGINE_ARCHIVE_PATH"` to check the local archive. The equivalent pin argument is `--pin ThirdParty/ChromiumEngine/appstore-pin.json`. Without either flag the checker uses `pin.json`. It checks the archive name, digest, exports and required event strings, then compares routed values with declarations from the checked-in header and patch series. The App Store check includes `mas-build.json`. The checker reads `build/EngineCache` when `--archive` is omitted and never downloads an archive.
+
 Run sandbox probes with a verification bundle that has `LSBackgroundOnly` and `LSUIElement` set. Apply the App Sandbox entitlements and sign the test executable with `com.apple.security.get-task-allow` for LLDB, and start it with `lldb --batch -o run -k bt -k quit -- <binary> <args>` so that a trap gives a backtrace.
 
 For a run without LLDB, build `SHAAR_DISTRIBUTION=appstore bundle-app.sh --with-engine --verification --mock-keychain`, delete the binaries that the release script removes, and sign ad hoc without the hardened runtime, because library validation rejects an ad-hoc framework in a hardened app. Add a `com.apple.security.temporary-exception.files.absolute-path.read-write` entry for the resolved `$TMPDIR` and set `RUNNER_TEMP` to it, because the sandboxed harness has its temporary directory inside its container.
@@ -46,6 +50,8 @@ For a run without LLDB, build `SHAAR_DISTRIBUTION=appstore bundle-app.sh --with-
 The App Sandbox puts the application support and caches of the App Store app in its container, so its profiles are separate from those of a Developer ID installation. Moving them over is tracked in #3824.
 
 ## App Sandbox entitlements
+
+The App Store build omits the Inspector's per-tab Agent Bridge controls and requests. The bridge needs a loopback listener, and the app has no `com.apple.security.network.server` entitlement.
 
 `Resources/Signing/AppStore.entitlements` grants the sandboxed app network client, user-selected and Downloads read-write, app-scope security-scoped bookmarks for local file tabs (see below), print, location, camera, microphone and Bluetooth (`com.apple.security.device.bluetooth`), plus the application group and `cs.allow-jit`. Without the Bluetooth entitlement the App Sandbox denies Web Bluetooth and the device chooser finds nothing (#3872). The Bluetooth usage string (`NSBluetoothAlwaysUsageDescription`) already ships in English and Hebrew in `Resources/Localizations/InfoPlist.xcstrings` and in the bundle `Info.plist` written by `bundle-app.sh`, which the App Store build shares. `Tests/ReleaseFeedTests/test_appstore_signing.py` pins the exact entitlement set. The Chromium helpers inherit the sandbox only and carry no device entitlements.
 

@@ -232,7 +232,13 @@ struct TabSuspensionTests {
     let target = SiteControlTarget(
       tabID: inactive.id, profileID: store.session.selectedSpace.profileID, url: inactive.url)
     let model = engine.developerModel(for: target)
-    #expect(!model.agentBridge.isConnected)
+    #if !SHAAR_APPSTORE
+      #expect(!model.agentBridge.isConnected)
+    #else
+      model.update(target: target, committed: true)
+      #expect(runtime.onAgentBridgeStatus == nil)
+      defer { model.close() }
+    #endif
     #expect(runtime.devToolsView(forTabID: inactive.id.uuidString) == nil)
 
     let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -243,26 +249,28 @@ struct TabSuspensionTests {
     #expect(store.sleepingTabIDs == [inactive.id])
   }
 
-  @Test func aTabWithAnAgentConnectionStaysAwake() throws {
-    let active = BrowserTab(url: URL(string: "https://active.example")!)
-    let connected = BrowserTab(url: URL(string: "https://connected.example")!)
-    let (store, engine, runtime) = try makeEngine(tabs: [active, connected])
-    defer { engine.suspensionTask?.cancel() }
-    engine.liveTabs = [active.id, connected.id]
-    let target = SiteControlTarget(
-      tabID: connected.id, profileID: store.session.selectedSpace.profileID, url: connected.url)
-    let model = engine.developerModel(for: target)
-    model.agentBridge.enable()
-    #expect(model.agentBridge.isConnected)
-    #expect(runtime.devToolsView(forTabID: connected.id.uuidString) == nil)
+  #if !SHAAR_APPSTORE
+    @Test func aTabWithAnAgentConnectionStaysAwake() throws {
+      let active = BrowserTab(url: URL(string: "https://active.example")!)
+      let connected = BrowserTab(url: URL(string: "https://connected.example")!)
+      let (store, engine, runtime) = try makeEngine(tabs: [active, connected])
+      defer { engine.suspensionTask?.cancel() }
+      engine.liveTabs = [active.id, connected.id]
+      let target = SiteControlTarget(
+        tabID: connected.id, profileID: store.session.selectedSpace.profileID, url: connected.url)
+      let model = engine.developerModel(for: target)
+      model.agentBridge.enable()
+      #expect(model.agentBridge.isConnected)
+      #expect(runtime.devToolsView(forTabID: connected.id.uuidString) == nil)
 
-    let start = Date(timeIntervalSince1970: 1_800_000_000)
-    engine.suspendInactiveTabs(now: start)
-    engine.suspendInactiveTabs(now: start.addingTimeInterval(5 * 60 + 1))
+      let start = Date(timeIntervalSince1970: 1_800_000_000)
+      engine.suspendInactiveTabs(now: start)
+      engine.suspendInactiveTabs(now: start.addingTimeInterval(5 * 60 + 1))
 
-    #expect(runtime.slept.isEmpty)
-    #expect(store.sleepingTabIDs.isEmpty)
-  }
+      #expect(runtime.slept.isEmpty)
+      #expect(store.sleepingTabIDs.isEmpty)
+    }
+  #endif
 
   @Test func editedFormsKeepAliveAndDownloadsStayAwake() throws {
     let active = BrowserTab(url: URL(string: "https://active.example")!)
@@ -634,7 +642,9 @@ private final class SuspensionTestRuntime: ARCChromiumRuntime {
   nonisolated(unsafe) var holdSleepCompletion = false
   nonisolated(unsafe) var privateDownloads = 0
   nonisolated(unsafe) var devToolsOpenTabIDs: Set<String> = []
-  nonisolated(unsafe) var agentBridgeEnabledTabIDs: Set<String> = []
+  #if !SHAAR_APPSTORE
+    nonisolated(unsafe) var agentBridgeEnabledTabIDs: Set<String> = []
+  #endif
   nonisolated(unsafe) var heldLifecycleProbe: (@MainActor @Sendable (Bool) -> Void)?
   nonisolated(unsafe) var heldSleep: (@MainActor @Sendable (Bool) -> Void)?
 
@@ -669,28 +679,38 @@ private final class SuspensionTestRuntime: ARCChromiumRuntime {
     return MainActor.assumeIsolated { isOpen ? NSView() : nil }
   }
 
+  #if SHAAR_APPSTORE
+    override func endDeveloperSession(forTabID tabID: String, profileID: String, windowID: String) {
+    }
+  #endif
+
   override func agentBridgeRequest(
     _ operation: UInt, forTabID tabID: String, profileID: String, windowID: String,
     completion: @escaping @MainActor ([String: Any]?, Error?) -> Void
   ) {
-    if operation == UInt(AgentBridgeOperation.enable.rawValue) {
-      agentBridgeEnabledTabIDs.insert(tabID)
-    } else if operation == UInt(AgentBridgeOperation.disable.rawValue) {
-      agentBridgeEnabledTabIDs.remove(tabID)
-    }
-    guard agentBridgeEnabledTabIDs.contains(tabID) else {
-      completion(["schemaVersion": 1, "enabled": false, "connectionCount": 0], nil)
-      return
-    }
-    var response: [String: Any] = [
-      "schemaVersion": 1, "enabled": true, "port": 9222,
-      "wsEndpoint": "ws://127.0.0.1:9222/devtools/browser/id",
-      "connectionCount": 1,
-    ]
-    if operation == UInt(AgentBridgeOperation.enable.rawValue) {
-      response["token"] = String(repeating: "a", count: 43)
-    }
-    completion(response, nil)
+    #if !SHAAR_APPSTORE
+      if operation == UInt(AgentBridgeOperation.enable.rawValue) {
+        agentBridgeEnabledTabIDs.insert(tabID)
+      } else if operation == UInt(AgentBridgeOperation.disable.rawValue) {
+        agentBridgeEnabledTabIDs.remove(tabID)
+      }
+      guard agentBridgeEnabledTabIDs.contains(tabID) else {
+        completion(["schemaVersion": 1, "enabled": false, "connectionCount": 0], nil)
+        return
+      }
+      var response: [String: Any] = [
+        "schemaVersion": 1, "enabled": true, "port": 9222,
+        "wsEndpoint": "ws://127.0.0.1:9222/devtools/browser/id",
+        "connectionCount": 1,
+      ]
+      if operation == UInt(AgentBridgeOperation.enable.rawValue) {
+        response["token"] = String(repeating: "a", count: 43)
+      }
+      completion(response, nil)
+    #else
+      Issue.record("App Store builds must not issue Agent Bridge requests.")
+      completion(nil, nil)
+    #endif
   }
 
   override func discardTabID(_ tabID: String) {

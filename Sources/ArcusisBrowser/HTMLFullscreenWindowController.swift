@@ -63,6 +63,12 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     let tabID: UUID
   }
 
+  #if !SHAAR_APPSTORE
+    var agentPointers: AgentPointers?
+    private weak var pointerContainer: ChromiumPageContainerView?
+    private var pointerView: FullscreenAgentPointerView?
+  #endif
+
   private let host: Host
   private let displaysShareSpace: () -> Bool
   private let now: () -> ContinuousClock.Instant
@@ -155,6 +161,10 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
       return
     }
     state.request(active)
+    #if !SHAAR_APPSTORE
+      // Returning the page can take the entire exit animation or wait for another Space.
+      if !active { removePointers() }
+    #endif
     scheduleUpdate()
   }
 
@@ -190,7 +200,13 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     if let action { perform(action) }
     if state.phase == .left && !hadLeft { onLeft?() }
     if state.takeDismissal() { onDismiss?() }
-    if state.isRequested && state.isPresented { onPresented?() }
+    if state.isRequested && state.isPresented {
+      #if !SHAAR_APPSTORE
+        // A page can cancel its exit before the next update.
+        showPointers()
+      #endif
+      onPresented?()
+    }
     // A page can ask again while its last window is on its way out.
     if action == .returnPage && state.isRequested { scheduleUpdate() }
     scheduleRecheck()
@@ -243,6 +259,10 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
       native ? Self.screenFrame(of: page.view) ?? browserWindow.frame : Self.display(browserWindow),
       display: false)
     let container = addContainer(to: pageWindow.content)
+    #if !SHAAR_APPSTORE
+      pointerContainer = container
+      showPointers()
+    #endif
     // The window comes first, so that the page is in a visible window at every moment.
     window.makeKeyAndOrderFront(nil)
     pageWindowWasUsedLast = true
@@ -279,6 +299,27 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     return container
   }
 
+  #if !SHAAR_APPSTORE
+    private func showPointers() {
+      guard let presented, let container = pointerContainer, let agentPointers, pointerView == nil
+      else { return }
+      let view = FullscreenAgentPointerView(
+        rootView: AgentPointerLayer(tabID: presented.tabID, pointers: agentPointers))
+      view.sizingOptions = []
+      view.safeAreaRegions = []
+      view.frame = container.frame
+      view.autoresizingMask = [.width, .height]
+      // Keep the exit hint above the pointers.
+      presented.page.content.addSubview(view, positioned: .above, relativeTo: container)
+      pointerView = view
+    }
+
+    private func removePointers() {
+      pointerView?.removeFromSuperview()
+      pointerView = nil
+    }
+  #endif
+
   private static func screenFrame(of view: NSView) -> NSRect? {
     view.window.map { $0.convertToScreen(view.convert(view.bounds, to: nil)) }
   }
@@ -291,6 +332,10 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   private func returnPage(closed: Bool = false) {
     guard let presented else { return }
     isReturning = true
+    #if !SHAAR_APPSTORE
+      removePointers()
+      pointerContainer = nil
+    #endif
     self.presented = nil
     let window = presented.page.window
     let hadKeyboard = window.isKeyWindow

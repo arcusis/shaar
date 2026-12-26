@@ -4,6 +4,8 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
+import SwiftUI
 import Testing
 
 @testable import ArcusisBrowser
@@ -75,6 +77,19 @@ struct HTMLFullscreenWindowControllerTests {
       await turn()
     }
 
+    #if !SHAAR_APPSTORE
+      func enablePointers() -> AgentPointers {
+        let defaults = UserDefaults(suiteName: "FullscreenPointers-\(UUID())")!
+        let pointers = AgentPointers(defaults: defaults)
+        controller.agentPointers = pointers
+        return pointers
+      }
+
+      var pointerViews: [FullscreenAgentPointerView] {
+        own.contentView?.subviews.compactMap { $0 as? FullscreenAgentPointerView } ?? []
+      }
+    #endif
+
     /// The user swipes from the page to another app, or first uses another window of this one.
     func goToAnotherApp(after window: NSWindow? = nil) async throws {
       await enter()
@@ -133,6 +148,101 @@ struct HTMLFullscreenWindowControllerTests {
       browser.close()
     }
   }
+
+  #if !SHAAR_APPSTORE
+    @Test(arguments: [false, true])
+    func agentPointerFollowsThePageAndPassesClicksThrough(sharedSpace: Bool) async throws {
+      let scene = try Scene()
+      defer { scene.end() }
+      scene.sharesSpace = sharedSpace
+      let pointers = scene.enablePointers()
+      await scene.enter()
+      if !sharedSpace { scene.own.finishEntry() }
+      await scene.turn()
+      let content = try #require(scene.own.contentView)
+      let overlay = try #require(scene.pointerViews.first)
+      #expect(scene.pointerViews.count == 1)
+      #expect(overlay.rootView.tabID == scene.tab)
+      #expect(overlay.rootView.pointers === pointers)
+      #expect(overlay.frame == scene.page.superview?.frame)
+      #expect(content.subviews.first === scene.page.superview)
+      #expect(content.subviews.dropFirst().first === overlay)
+      #expect(content.subviews.last !== overlay, "The exit hint stays above the pointers")
+
+      scene.own.setContentSize(NSSize(width: 800, height: 600))
+      content.layoutSubtreeIfNeeded()
+      #expect(overlay.frame == content.bounds)
+      #expect(overlay.frame == scene.page.superview?.frame)
+      let center = CGPoint(x: content.bounds.midX, y: content.bounds.midY)
+      pointers.measure(scene.tab, content.bounds.size)
+      pointers.move("one", in: scene.tab, to: center, isClick: true)
+      await scene.turn()
+      #expect(!overlay.acceptsFirstResponder)
+      #expect(overlay.hitTest(center) == nil)
+      #expect(content.hitTest(center) === scene.page)
+      #expect(!scene.own.ignoresMouseEvents)
+    }
+
+    @Test func agentPointerSettingAppliesWhileFullscreen() async throws {
+      let scene = try Scene()
+      defer { scene.end() }
+      let pointers = scene.enablePointers()
+      await scene.enter()
+      let overlay = try #require(scene.pointerViews.first)
+      let size = CGSize(width: 400, height: 300)
+      func arrowAlpha() throws -> CGFloat {
+        let layer = overlay.rootView.frame(width: size.width, height: size.height)
+        let image = try #require(ImageRenderer(content: layer).cgImage)
+        return try #require(NSBitmapImageRep(cgImage: image).colorAt(x: 108, y: 60)).alphaComponent
+      }
+      let other = UUID()
+      for tab in [other, scene.tab] {
+        pointers.measure(tab, size)
+        pointers.move("one", in: tab, to: CGPoint(x: 100, y: 50), isClick: false)
+        #expect(try arrowAlpha() == (tab == scene.tab ? 1 : 0))
+      }
+      pointers.isOn = false
+      #expect(try arrowAlpha() == 0)
+    }
+
+    @Test(arguments: [false, true])
+    func agentPointerLeavesBeforeThePageReturns(switchTabs: Bool) async throws {
+      let scene = try Scene()
+      defer { scene.end() }
+      _ = scene.enablePointers()
+      await scene.enter()
+      scene.own.finishEntry()
+      await scene.turn()
+      weak var overlay: FullscreenAgentPointerView?
+      overlay = scene.pointerViews.first
+      try #require(overlay != nil)
+      if switchTabs {
+        scene.store.perform(.open(URL(string: "https://second.example")!))
+        scene.store.syncHTMLFullscreen()
+      } else {
+        scene.store.exitHTMLFullscreen()
+      }
+      #expect(scene.page.window === scene.own)
+      #expect(scene.pointerViews.isEmpty)
+      #expect(await eventually { overlay == nil })
+    }
+
+    @Test func agentPointerReturnsOnceIfThePageCancelsItsExit() async throws {
+      let scene = try Scene()
+      defer { scene.end() }
+      _ = scene.enablePointers()
+      await scene.enter()
+      scene.own.finishEntry()
+      await scene.turn()
+      scene.store.exitHTMLFullscreen()
+      #expect(scene.pointerViews.isEmpty)
+      await scene.enter()
+      #expect(scene.opened == 1)
+      #expect(scene.pointerViews.count == 1)
+      scene.controller.detach()
+      #expect(scene.pointerViews.isEmpty)
+    }
+  #endif
 
   @Test func pageMovesToItsWindowAndTheBrowserWindowStays() async throws {
     let scene = try Scene()

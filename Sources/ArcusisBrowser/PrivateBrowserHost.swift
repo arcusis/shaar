@@ -707,11 +707,7 @@ final class PrivateBrowserHost {
   }
 
   private func endWindow(_ owner: Owner) {
-    owner.page.closeWindow { [weak self, runtime, page = owner.page] in
-      // Another window that closes too can still stay, and then it keeps the downloads.
-      if self?.windowsByContext[owner.contextID] == [owner.windowID] {
-        runtime.cancelDownloads(inPrivateContextID: owner.contextID)
-      }
+    owner.page.closeWindow { [runtime, page = owner.page] in
       runtime.closePrivateWindowID(owner.windowID, contextID: owner.contextID) { closed in
         if !closed { page.keepWindow() }
       }
@@ -737,6 +733,9 @@ final class PrivateBrowserHost {
     windowsByContext[context]?.remove(window)
     if windowsByContext[context]?.isEmpty == true {
       windowsByContext.removeValue(forKey: context)
+      // All close paths, including AppKit's timeout and profile deletion, meet here.
+      // Until the last window actually closes, a page can still keep its downloads.
+      runtime.cancelDownloads(inPrivateContextID: context)
       if contextsBySource[owner.sourceProfileID] == context {
         contextsBySource.removeValue(forKey: owner.sourceProfileID)
       }

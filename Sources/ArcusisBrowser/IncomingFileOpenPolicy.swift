@@ -3,6 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
+import Darwin
 import Foundation
 
 enum IncomingFileOpenPolicy {
@@ -33,12 +35,14 @@ enum IncomingFileOpenPolicy {
   }
 
   static func readableFileURL(_ url: URL) -> URL? {
-    guard url.isFileURL else { return nil }
-    let resolved = url.resolvingSymlinksInPath().standardizedFileURL
-    guard let values = try? resolved.resourceValues(forKeys: [.isRegularFileKey, .isReadableKey]),
-      values.isRegularFile == true, values.isReadable == true,
-      FileManager.default.isReadableFile(atPath: resolved.path)
-    else { return nil }
-    return resolved
+    guard NavigationInput.isLocalFileURL(url) else { return nil }
+    // stat follows symlinks without replacing the Powerbox URL needed for bookmarking.
+    let readable = url.withUnsafeFileSystemRepresentation { path in
+      guard let path else { return false }
+      var info = stat()
+      return stat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG
+        && access(path, R_OK) == 0
+    }
+    return readable ? url : nil
   }
 }

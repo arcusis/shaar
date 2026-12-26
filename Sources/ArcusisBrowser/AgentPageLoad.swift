@@ -47,14 +47,6 @@
       crashBefore = engine.store?.rendererFailures[tab]?.id
     }
 
-    /// For a tab that was just opened and may have begun already.
-    init(ofNew tab: UUID, in engine: BrowserEngine) {
-      self.engine = engine
-      self.tab = tab
-      documentBefore = nil
-      crashBefore = nil
-    }
-
     /// Waits until the page is loaded or the tab leaves the window. After the time is up it may
     /// still load.
     func wait(_ patience: Duration) async throws {

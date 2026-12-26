@@ -168,6 +168,7 @@ struct PrivateLeaveQuestionTests {
     fixture.close(.redButton)
     let window = try #require(fixture.owner.window as? UnseenPrivateWindow)
     #expect(await fixture.reaches { window.isGone })
+    #expect(fixture.runtime.cancelled == [fixture.owner.contextID])
   }
 
   @Test func aCancelledQuitOpensThePagesAgain() async throws {
@@ -202,6 +203,29 @@ struct PrivateLeaveQuestionTests {
     #expect(fixture.host.ownedWindows.isEmpty)
   }
 
+  @Test func concurrentClosesCancelDownloadsOnceAfterBothWindowsEnd() async throws {
+    let fixture = try Fixture(pages: 1)
+    defer { fixture.host.detach() }
+    try fixture.host.openWindow()
+    let owners = fixture.host.ownedWindows
+    try #require(owners.count == 2)
+    fixture.runtime.downloads = 1
+    fixture.runtime.holdsWindowClosures = true
+    let context = fixture.owner.contextID
+
+    let closing = Task {
+      try await fixture.host.closeWindows(sourceProfileID: fixture.owner.sourceProfileID)
+    }
+    try #require(await fixture.reaches { fixture.runtime.closedWindows.count == 2 })
+    #expect(fixture.runtime.cancelled.isEmpty)
+    fixture.runtime.onPrivateWindowClosed?(context, owners[1].windowID)
+    #expect(fixture.runtime.cancelled.isEmpty)
+    fixture.runtime.onPrivateWindowClosed?(context, owners[0].windowID)
+    try await closing.value
+    #expect(fixture.runtime.cancelled == [context])
+    #expect(fixture.runtime.downloads == 0)
+  }
+
   @Test func aPageThatHangsDoesNotHoldTheDeletionOfItsProfile() async throws {
     let fixture = try Fixture(pages: 2)
     defer { fixture.host.detach() }
@@ -209,6 +233,7 @@ struct PrivateLeaveQuestionTests {
     fixture.runtime.silent = Set(fixture.tabs)
     try await fixture.host.closeWindows(sourceProfileID: fixture.owner.sourceProfileID)
     #expect(fixture.host.ownedWindows.isEmpty)
+    #expect(fixture.runtime.cancelled == [fixture.owner.contextID])
   }
 
   @Test func theEngineCanEndTheQuestion() async throws {
@@ -339,6 +364,7 @@ final class AskingPrivateRuntime: ARCChromiumRuntime, @unchecked Sendable {
   var closedWindows: [String] = []
   var pagesAtClose: Int?
   var closesWindows = true
+  var holdsWindowClosures = false
   var downloads = 0
   var tellsDownloads = true
   var asked: [String] = []
@@ -417,6 +443,7 @@ final class AskingPrivateRuntime: ARCChromiumRuntime, @unchecked Sendable {
   ) {
     closedWindows.append(windowID)
     pagesAtClose = pages.count
+    if holdsWindowClosures { return }
     let closes = closesWindows
     DispatchQueue.main.async { [self] in
       if closes { onPrivateWindowClosed?(contextID, windowID) }

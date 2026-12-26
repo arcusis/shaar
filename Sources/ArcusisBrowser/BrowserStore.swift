@@ -679,7 +679,7 @@ final class BrowserStore {
     switch action {
     case .open(let url), .providerSearch(let url):
       if windowMayOpen(url),
-        let id = session.open(url, fileBookmark: persistentFileBookmark(for: url))
+        let id = openDocumentOrPage(url, foreground: true)
       {
         placePendingSplitPane(id)
       }
@@ -973,9 +973,14 @@ final class BrowserStore {
     dismissSavePromptIfPageChanged(id)
   }
 
-  /// Local files persist through a bookmark; a private window keeps nothing across relaunch.
-  private func persistentFileBookmark(for url: URL) -> Data? {
-    isPrivate ? nil : fileAccess.bookmark(for: url)
+  /// Bookmark the original selection before deriving the canonical address that Chromium reports.
+  private func openDocumentOrPage(_ url: URL, foreground: Bool) -> UUID? {
+    guard url.isFileURL else { return session.open(url, foreground: foreground) }
+    guard NavigationInput.isLocalFileURL(url) else { return nil }
+    let bookmark = isPrivate ? nil : fileAccess.bookmark(for: url)
+    return session.open(
+      url.resolvingSymlinksInPath().standardizedFileURL, fileBookmark: bookmark,
+      foreground: foreground)
   }
 
   /// Re-creates a bookmark that navigation dropped or the system reported as stale.
@@ -1016,10 +1021,7 @@ final class BrowserStore {
       perform(.open(fileURL))
       return true
     }
-    guard
-      session.open(fileURL, fileBookmark: persistentFileBookmark(for: fileURL), foreground: false)
-        != nil
-    else { return false }
+    guard openDocumentOrPage(fileURL, foreground: false) != nil else { return false }
     save()
     return true
   }

@@ -9,7 +9,7 @@ import Testing
 @testable import ArcusisBrowser
 
 struct IncomingFileOpenPolicyTests {
-  @Test func readableFileSymlinkOpensItsCanonicalTarget() throws {
+  @Test func readableFileSymlinkKeepsPowerboxURLForBookmarkCreation() throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -21,9 +21,7 @@ struct IncomingFileOpenPolicyTests {
     try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: target)
     try FileManager.default.createSymbolicLink(at: brokenAlias, withDestinationURL: missing)
 
-    #expect(
-      IncomingFileOpenPolicy.readableFileURL(alias)
-        == target.resolvingSymlinksInPath().standardizedFileURL)
+    #expect(IncomingFileOpenPolicy.readableFileURL(alias) == alias)
     #expect(IncomingFileOpenPolicy.readableFileURL(brokenAlias) == nil)
   }
 }

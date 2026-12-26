@@ -38,6 +38,7 @@ SHAAR_DECLARE_OPTIONAL_MODULE(shaar_find_register);
 // END find
 SHAAR_DECLARE_OPTIONAL_MODULE(shaar_devtools_register);
 SHAAR_DECLARE_OPTIONAL_MODULE(shaar_media_register);
+SHAAR_DECLARE_OPTIONAL_MODULE(shaar_device_chooser_register);
 // BEGIN storage_keychain
 SHAAR_DECLARE_OPTIONAL_MODULE(shaar_storage_keychain_register);
 // END storage_keychain
@@ -396,6 +397,8 @@ void RegisterLinkedModules(ShaarModuleRegistry* registry) {
     shaar_devtools_register(registry);
   if (shaar_media_register)
     shaar_media_register(registry);
+  if (shaar_device_chooser_register)
+    shaar_device_chooser_register(registry);
   // BEGIN storage_keychain
   if (shaar_storage_keychain_register)
     shaar_storage_keychain_register(registry);

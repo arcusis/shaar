@@ -20,6 +20,7 @@
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_process_host.h"
 #include "content/public/browser/web_contents.h"
 #include "url/gurl.h"
 #include "url/origin.h"
@@ -82,7 +83,7 @@ bool IsCurrent(const PendingShare &pending) {
          frame->GetLastCommittedOrigin() == pending.origin;
 }
 
-void Expire(std::string id) { Finish(id, blink::mojom::ShareError::CANCELLED); }
+void Expire(std::string id) { Finish(id, blink::mojom::ShareError::CANCELED); }
 
 } // namespace
 
@@ -136,7 +137,7 @@ bool Request(content::RenderFrameHost *frame, std::string_view title,
       id, PendingShare{engine, contents, identity->window, identity->tab,
                        identity->profile_id, identity->window_id,
                        identity->tab_id, page_url, origin,
-                       frame->GetProcess()->GetID(), frame->GetRoutingID(),
+                       frame->GetProcess()->GetID().value(), frame->GetRoutingID(),
                        frame->GetNavigationId(), std::move(callback)});
   base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
       FROM_HERE, base::BindOnce(&Expire, id), base::Minutes(2));
@@ -157,11 +158,11 @@ shaar_error_code Resolve(shaar_engine *engine, std::string_view request_id,
   if (found == Pending().end())
     return SHAAR_NOT_FOUND;
   if (found->second.engine != engine || !IsCurrent(found->second)) {
-    Finish(request_id, blink::mojom::ShareError::CANCELLED);
+    Finish(request_id, blink::mojom::ShareError::CANCELED);
     return SHAAR_CANCELLED;
   }
   Finish(request_id, shared ? blink::mojom::ShareError::OK
-                            : blink::mojom::ShareError::CANCELLED);
+                            : blink::mojom::ShareError::CANCELED);
   return SHAAR_OK;
 }
 

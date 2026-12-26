@@ -9,6 +9,7 @@
 #include <string>
 
 #include "testing/gtest/include/gtest/gtest.h"
+#include "ui/base/page_transition_types.h"
 
 namespace shaar::navigation {
 namespace {
@@ -135,11 +136,21 @@ TEST(ShaarNavigationHandlerTest, ReportsHistoryBoundaryAndMapsReloadModes) {
   EXPECT_FALSE(backend.did_bypass_cache);
 }
 
-TEST(ShaarNavigationHandlerTest, ReloadDuringNavigationKeepsPendingDestination) {
+TEST(ShaarNavigationHandlerTest,
+     ReloadDuringNavigationKeepsPendingDestination) {
   const GURL committed("https://example.test/previous");
   const GURL pending("https://example.test/slow");
   EXPECT_EQ(ReloadTargetURL(pending, committed), pending);
   EXPECT_EQ(ReloadTargetURL(GURL(), committed), committed);
+  const auto normal = MakePendingReloadParams(pending, false);
+  EXPECT_EQ(normal.url, pending);
+  EXPECT_TRUE(ui::PageTransitionTypeIncludingQualifiersIs(
+      normal.transition_type, ui::PAGE_TRANSITION_RELOAD));
+  EXPECT_EQ(normal.reload_type, content::ReloadType::NORMAL);
+  EXPECT_FALSE(normal.should_replace_current_entry);
+  const auto bypass = MakePendingReloadParams(pending, true);
+  EXPECT_EQ(bypass.reload_type, content::ReloadType::BYPASSING_CACHE);
+  EXPECT_FALSE(bypass.should_replace_current_entry);
 }
 
 TEST(ShaarNavigationHandlerTest, StopIsDispatchedAndNullBackendIsNotFound) {

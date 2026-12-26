@@ -19,7 +19,7 @@ BRIDGE = ROOT / "Sources/ChromiumBridge/ChromiumShaarBackend.mm"
 class MediaDeviceChoiceLayerTests(unittest.TestCase):
     def test_decision_accepts_optional_devices_from_abi_minor_21(self):
         header = HEADER.read_text()
-        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 27u", header)
+        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 35u", header)
         self.assertIn("ABI 1.21 adds optional audioDeviceID", header)
         handler = (MEDIA / "shaar_media.cc").read_text()
         self.assertIn('"audioDeviceID", "videoDeviceID"}', handler)
@@ -38,10 +38,11 @@ class MediaDeviceChoiceLayerTests(unittest.TestCase):
         # The scope only works while Chromium picks devices inside the decision callback.
         patch = PATCH.read_text()
         decision = patch.split("::OnShaarMediaPermissionDecision(", 1)[1]
-        self.assertIn("RequestPermissionsWithShaarDecision(", decision.split("\n}", 1)[0])
-        shaar_decision = patch.split("::RequestPermissionsWithShaarDecision(", 1)[1]
+        self.assertIn("RequestPermissionsWithShaarDecision(", decision.split("\n+}", 1)[0])
+        shaar_decision = patch.split("void MediaStreamDevicesController::RequestPermissionsWithShaarDecision(", 1)[1]
+        shaar_decision = shaar_decision.split("\n+}", 1)[0]
         self.assertIn("controller->RunCallback(blocked_by_policy);", shaar_decision)
-        self.assertNotIn("PostTask", shaar_decision.split("MediaStreamDevicesController::~", 1)[0])
+        self.assertNotIn("PostTask", shaar_decision)
 
     def test_choice_validates_against_enumerated_devices_and_restores_the_ranking(self):
         source = (MEDIA / "shaar_media_device_choice.cc").read_text()

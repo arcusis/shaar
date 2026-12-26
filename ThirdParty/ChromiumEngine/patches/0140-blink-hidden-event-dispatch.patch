@@ -1,0 +1,609 @@
+diff --git a/third_party/blink/renderer/core/dom/scripted_animation_controller.cc b/third_party/blink/renderer/core/dom/scripted_animation_controller.cc
+--- a/third_party/blink/renderer/core/dom/scripted_animation_controller.cc
++++ b/third_party/blink/renderer/core/dom/scripted_animation_controller.cc
+@@ -25,11 +25,13 @@
+ 
+ #include "third_party/blink/renderer/core/dom/scripted_animation_controller.h"
+ 
++#include "base/task/single_thread_task_runner.h"
+ #include "third_party/blink/public/mojom/frame/lifecycle.mojom-blink.h"
+ #include "third_party/blink/renderer/core/css/media_query_list_listener.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/dom/events/event.h"
+ #include "third_party/blink/renderer/core/event_interface_names.h"
++#include "third_party/blink/renderer/core/event_type_names.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/frame/local_frame_view.h"
+ #include "third_party/blink/renderer/core/inspector/inspector_trace_events.h"
+@@ -37,6 +39,7 @@
+ #include "third_party/blink/renderer/core/page/page.h"
+ #include "third_party/blink/renderer/core/page/page_animator.h"
+ #include "third_party/blink/renderer/core/probe/core_probes.h"
++#include "third_party/blink/public/platform/task_type.h"
+ #include "third_party/blink/renderer/platform/wtf/functional.h"
+ #include "third_party/blink/renderer/platform/wtf/wtf_size_t.h"
+ 
+@@ -225,6 +228,32 @@ void ScriptedAnimationController::EnqueuePerFrameEvent(Event* event) {
+   EnqueueEvent(event);
+ }
+ 
++void ScriptedAnimationController::EnqueueHiddenScrollEvent(Event* event) {
++  if (!GetExecutionContext())
++    return;
++  if (!InsertToPerFrameEventsMap(event))
++    return;
++  EnqueueEvent(event);
++  if (hidden_scroll_dispatch_task_pending_ ||
++      GetExecutionContext()->IsContextPaused())
++    return;
++  hidden_scroll_dispatch_task_pending_ = true;
++  GetExecutionContext()->GetTaskRunner(TaskType::kDOMManipulation)->PostTask(
++      FROM_HERE,
++      BindOnce(&ScriptedAnimationController::DispatchHiddenScrollEvents,
++               WrapWeakPersistent(this)));
++}
++
++void ScriptedAnimationController::DispatchHiddenScrollEvents() {
++  hidden_scroll_dispatch_task_pending_ = false;
++  if (!GetExecutionContext() || GetExecutionContext()->IsContextPaused())
++    return;
++  DispatchEvents(base::BindRepeating([](Event* event) {
++    return event->type() == event_type_names::kScroll ||
++           event->type() == event_type_names::kScrollend;
++  }));
++}
++
+ void ScriptedAnimationController::EnqueueMediaQueryChangeListeners(
+     HeapVector<Member<MediaQueryListListener>>& listeners) {
+   for (const auto& listener : listeners) {
+@@ -237,6 +266,19 @@ void ScriptedAnimationController::EnqueueMediaQueryChangeListeners(
+   ScheduleAnimationIfNeeded();
+ }
+ 
++void ScriptedAnimationController::EnqueueHiddenResizeEvent(Event* event) {
++  if (!InsertToPerFrameEventsMap(event))
++    return;
++  EnqueueEvent(event);
++}
++
++void ScriptedAnimationController::DispatchHiddenResizeEvents() {
++  DispatchEvents(base::BindRepeating([](Event* event) {
++    return event->type() == AtomicString("resize");
++  }));
++}
++
++
+ void ScriptedAnimationController::ScheduleAnimationIfNeeded(
+     cc::BeginMainFrameReason reason) {
+   if (!GetExecutionContext() || GetExecutionContext()->IsContextPaused())
+@@ -256,4 +298,34 @@ LocalDOMWindow* ScriptedAnimationController::GetWindow() const {
+   return To<LocalDOMWindow>(GetExecutionContext());
+ }
+ 
++void ScriptedAnimationController::EnqueueHiddenScrollRelatedEvent(Event* event) {
++  if (!GetExecutionContext())
++    return;
++  if (!InsertToPerFrameEventsMap(event))
++    return;
++  EnqueueEvent(event);
++  if (hidden_scroll_related_dispatch_task_pending_ ||
++      GetExecutionContext()->IsContextPaused())
++    return;
++  hidden_scroll_related_dispatch_task_pending_ = true;
++  GetExecutionContext()->GetTaskRunner(TaskType::kDOMManipulation)->PostTask(
++      FROM_HERE,
++      BindOnce(&ScriptedAnimationController::DispatchHiddenScrollRelatedEvents,
++               WrapWeakPersistent(this)));
++}
++
++void ScriptedAnimationController::DispatchHiddenScrollRelatedEvents() {
++  hidden_scroll_related_dispatch_task_pending_ = false;
++  if (!GetExecutionContext())
++    return;
++  if (GetExecutionContext()->IsContextPaused())
++    return;
++  DispatchEvents(base::BindRepeating([](Event* event) {
++    return event->type() == AtomicString("scrollsnapchange") ||
++           event->type() == AtomicString("scrollsnapchanging") ||
++           event->type() == AtomicString("overscroll");
++  }));
++}
++
++
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/core/dom/scripted_animation_controller.h b/third_party/blink/renderer/core/dom/scripted_animation_controller.h
+--- a/third_party/blink/renderer/core/dom/scripted_animation_controller.h
++++ b/third_party/blink/renderer/core/dom/scripted_animation_controller.h
+@@ -83,6 +83,7 @@ class CORE_EXPORT ScriptedAnimationController
+   // Animation frame events are used for resize events, scroll events, etc.
+   void EnqueueEvent(Event*);
+   void EnqueuePerFrameEvent(Event*);
++  void EnqueueHiddenScrollEvent(Event*);
+ 
+   // Animation frame tasks are used for Fullscreen.
+   void EnqueueTask(base::OnceClosure);
+@@ -95,6 +96,8 @@ class CORE_EXPORT ScriptedAnimationController
+   void ContextDestroyed() final {}
+ 
+   void DispatchMediaQueryListEventsAndCallbacks();
++  void EnqueueHiddenResizeEvent(Event*);
++  void DispatchHiddenResizeEvents();
+ 
+   LocalDOMWindow* GetWindow() const;
+   void ScheduleAnimationIfNeeded(
+@@ -115,11 +118,15 @@ class CORE_EXPORT ScriptedAnimationController
+   // A helper function that is called by more than one callsite.
+   PageAnimator* GetPageAnimator();
+   bool HasScheduledFrameTasks() const;
++  void EnqueueHiddenScrollRelatedEvent(Event*);
+ 
+  private:
+   ALWAYS_INLINE bool InsertToPerFrameEventsMap(const Event* event);
+   ALWAYS_INLINE void EraseFromPerFrameEventsMap(const Event* event);
+ 
++  void DispatchHiddenScrollEvents();
++  bool hidden_scroll_dispatch_task_pending_ = false;
++
+   FrameRequestCallbackCollection callback_collection_;
+   Vector<base::OnceClosure> task_queue_;
+   Vector<ExecuteVfcCallback> vfc_execution_queue_;
+@@ -134,6 +141,8 @@ class CORE_EXPORT ScriptedAnimationController
+   HeapHashSet<Member<MediaQueryListListener>> media_query_list_listeners_set_;
+   double current_frame_time_ms_ = 0.0;
+   double current_frame_legacy_time_ms_ = 0.0;
++  void DispatchHiddenScrollRelatedEvents();
++  bool hidden_scroll_related_dispatch_task_pending_ = false;
+ };
+ 
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/core/dom/document.cc b/third_party/blink/renderer/core/dom/document.cc
+--- a/third_party/blink/renderer/core/dom/document.cc
++++ b/third_party/blink/renderer/core/dom/document.cc
+@@ -28,6 +28,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/core/dom/document.h"
++#include "third_party/blink/renderer/core/frame/dom_visual_viewport.h"
+ 
+ #include <algorithm>
+ #include <memory>
+@@ -6678,7 +6679,10 @@ void Document::EnqueueScrollEventForNode(Node* target) {
+                             ? Event::CreateBubble(event_type_names::kScroll)
+                             : Event::Create(event_type_names::kScroll);
+   scroll_event->SetTarget(target);
+-  scripted_animation_controller_->EnqueuePerFrameEvent(scroll_event);
++  if (hidden())
++    scripted_animation_controller_->EnqueueHiddenScrollEvent(scroll_event);
++  else
++    scripted_animation_controller_->EnqueuePerFrameEvent(scroll_event);
+ }
+ 
+ void Document::EnqueueScrollEndEventForNode(Node* target) {
+@@ -6689,7 +6693,10 @@ void Document::EnqueueScrollEndEventForNode(Node* target) {
+           ? Event::CreateBubble(event_type_names::kScrollend)
+           : Event::Create(event_type_names::kScrollend);
+   scroll_end_event->SetTarget(target);
+-  scripted_animation_controller_->EnqueuePerFrameEvent(scroll_end_event);
++  if (hidden())
++    scripted_animation_controller_->EnqueueHiddenScrollEvent(scroll_end_event);
++  else
++    scripted_animation_controller_->EnqueuePerFrameEvent(scroll_end_event);
+ }
+ 
+ void Document::EnqueueScrollSnapChangeEvent(Node* target,
+@@ -6700,7 +6707,11 @@ void Document::EnqueueScrollSnapChangeEvent(Node* target,
+       (target->IsDocumentNode() ? Event::Bubbles::kYes : Event::Bubbles::kNo),
+       block_target, inline_target);
+   scrollsnapchange_event->SetTarget(target);
+-  scripted_animation_controller_->EnqueuePerFrameEvent(scrollsnapchange_event);
++  if (hidden())
++    scripted_animation_controller_->EnqueueHiddenScrollRelatedEvent(
++        scrollsnapchange_event);
++  else
++    scripted_animation_controller_->EnqueuePerFrameEvent(scrollsnapchange_event);
+ }
+ 
+ void Document::EnqueueScrollSnapChangingEvent(Node* target,
+@@ -6711,8 +6722,12 @@ void Document::EnqueueScrollSnapChangingEvent(Node* target,
+       (target->IsDocumentNode() ? Event::Bubbles::kYes : Event::Bubbles::kNo),
+       block_target, inline_target);
+   scrollsnapchanging_event->SetTarget(target);
+-  scripted_animation_controller_->EnqueuePerFrameEvent(
+-      scrollsnapchanging_event);
++  if (hidden())
++    scripted_animation_controller_->EnqueueHiddenScrollRelatedEvent(
++        scrollsnapchanging_event);
++  else
++    scripted_animation_controller_->EnqueuePerFrameEvent(
++        scrollsnapchanging_event);
+ }
+ 
+ void Document::EnqueueOverscrollEvent(const AtomicString& type,
+@@ -6726,7 +6741,11 @@ void Document::EnqueueOverscrollEvent(const AtomicString& type,
+   init->setBubbles(target->IsDocumentNode());
+   Event* overscroll_event = OverscrollEvent::Create(type, init);
+   overscroll_event->SetTarget(target);
+-  scripted_animation_controller_->EnqueuePerFrameEvent(overscroll_event);
++  if (hidden())
++    scripted_animation_controller_->EnqueueHiddenScrollRelatedEvent(
++        overscroll_event);
++  else
++    scripted_animation_controller_->EnqueuePerFrameEvent(overscroll_event);
+ }
+ 
+ void Document::EnqueueMoveEvent() {
+@@ -6740,35 +6759,115 @@ void Document::EnqueueMoveEvent() {
+ }
+ 
+ void Document::EnqueueResizeEvent() {
++  if (!GetExecutionContext())
++    return;
+   Event* event = Event::Create(event_type_names::kResize);
+   event->SetTarget(domWindow());
+-  scripted_animation_controller_->EnqueuePerFrameEvent(event);
++  if (!hidden()) {
++    scripted_animation_controller_->EnqueuePerFrameEvent(event);
++    return;
++  }
++  scripted_animation_controller_->EnqueueHiddenResizeEvent(event);
++  if (hidden_resize_event_task_pending_ ||
++      GetExecutionContext()->IsContextPaused())
++    return;
++  hidden_resize_event_task_pending_ = true;
++  GetExecutionContext()->GetTaskRunner(TaskType::kDOMManipulation)->PostTask(
++      FROM_HERE,
++      BindOnce(&Document::DispatchHiddenResizeEventTask,
++               WrapWeakPersistent(this)));
++}
++
++void Document::DispatchHiddenResizeEventTask() {
++  hidden_resize_event_task_pending_ = false;
++  if (!GetExecutionContext())
++    return;
++  if (GetExecutionContext()->IsContextPaused())
++    return;
++  scripted_animation_controller_->DispatchHiddenResizeEvents();
+ }
+ 
+ void Document::EnqueueMediaQueryChangeListeners(
+     HeapVector<Member<MediaQueryListListener>>& listeners) {
++  if (!GetExecutionContext())
++    return;
+   scripted_animation_controller_->EnqueueMediaQueryChangeListeners(listeners);
++  if (!hidden() || hidden_media_query_change_task_pending_ ||
++      GetExecutionContext()->IsContextPaused())
++    return;
++  hidden_media_query_change_task_pending_ = true;
++  GetExecutionContext()->GetTaskRunner(TaskType::kDOMManipulation)->PostTask(
++      FROM_HERE,
++      BindOnce(&Document::DispatchHiddenMediaQueryChangeTask,
++               WrapWeakPersistent(this)));
++}
++
++void Document::DispatchHiddenMediaQueryChangeTask() {
++  hidden_media_query_change_task_pending_ = false;
++  if (!GetExecutionContext())
++    return;
++  if (GetExecutionContext()->IsContextPaused())
++    return;
++  scripted_animation_controller_->DispatchMediaQueryListEventsAndCallbacks();
+ }
+ 
+ void Document::EnqueueVisualViewportScrollEvent() {
++  if (!GetExecutionContext() || !domWindow())
++    return;
+   VisualViewportScrollEvent* event =
+       MakeGarbageCollected<VisualViewportScrollEvent>();
+   event->SetTarget(domWindow()->visualViewport());
+-  scripted_animation_controller_->EnqueuePerFrameEvent(event);
++  EnqueueVisualViewportEvent(event);
+ }
+ 
+ void Document::EnqueueVisualViewportScrollEndEvent() {
++  if (!GetExecutionContext() || !domWindow())
++    return;
+   VisualViewportScrollEndEvent* event =
+       MakeGarbageCollected<VisualViewportScrollEndEvent>();
+   event->SetTarget(domWindow()->visualViewport());
+-  scripted_animation_controller_->EnqueuePerFrameEvent(event);
++  EnqueueVisualViewportEvent(event);
+ }
+ 
+ void Document::EnqueueVisualViewportResizeEvent() {
++  if (!GetExecutionContext() || !domWindow())
++    return;
+   VisualViewportResizeEvent* event =
+       MakeGarbageCollected<VisualViewportResizeEvent>();
+   event->SetTarget(domWindow()->visualViewport());
++  EnqueueVisualViewportEvent(event);
++}
++
++void Document::EnqueueVisualViewportEvent(Event* event) {
++  if (!GetExecutionContext())
++    return;
+   scripted_animation_controller_->EnqueuePerFrameEvent(event);
++  if (!hidden() || hidden_visual_viewport_event_task_pending_ ||
++      GetExecutionContext()->IsContextPaused()) {
++    return;
++  }
++  hidden_visual_viewport_event_task_pending_ = true;
++  GetExecutionContext()->GetTaskRunner(TaskType::kDOMManipulation)->PostTask(
++      FROM_HERE,
++      BindOnce(&Document::DispatchHiddenVisualViewportEvents,
++               WrapWeakPersistent(this)));
++}
++
++void Document::DispatchHiddenVisualViewportEvents() {
++  hidden_visual_viewport_event_task_pending_ = false;
++  if (!GetExecutionContext() || !domWindow())
++    return;
++  if (GetExecutionContext()->IsContextPaused())
++    return;
++  EventTarget* visual_viewport = domWindow()->visualViewport();
++  scripted_animation_controller_->DispatchEvents(blink::BindRepeating(
++      [](EventTarget* target, Event* event) {
++        return event->target() == target &&
++               (event->type() == event_type_names::kScroll ||
++                event->type() == event_type_names::kScrollend ||
++                event->type() == event_type_names::kResize);
++      },
++      WrapPersistent(visual_viewport)));
+ }
+ 
+ void Document::DispatchMediaQueryListEvents() {
+diff --git a/third_party/blink/renderer/core/dom/scripted_animation_controller_test.cc b/third_party/blink/renderer/core/dom/scripted_animation_controller_test.cc
+--- a/third_party/blink/renderer/core/dom/scripted_animation_controller_test.cc
++++ b/third_party/blink/renderer/core/dom/scripted_animation_controller_test.cc
+@@ -7,15 +7,21 @@
+ #include <cmath>
+ #include <memory>
+ 
++#include "third_party/blink/renderer/core/css/media_query_list_listener.h"
++#include "third_party/blink/renderer/core/frame/local_dom_window.h"
++
+ #include "base/memory/raw_ptr.h"
+ #include "testing/gmock/include/gmock/gmock.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "third_party/blink/renderer/core/animation/document_timeline.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
++#include "third_party/blink/renderer/core/frame/dom_visual_viewport.h"
++#include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/dom/events/event.h"
+ #include "third_party/blink/renderer/core/dom/events/event_target.h"
+ #include "third_party/blink/renderer/core/dom/events/native_event_listener.h"
+ #include "third_party/blink/renderer/core/dom/frame_request_callback_collection.h"
++#include "third_party/blink/renderer/core/event_type_names.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+ #include "third_party/blink/renderer/core/loader/document_loader.h"
+@@ -160,6 +166,47 @@ class RunTaskEventListener final : public NativeEventListener {
+ 
+ // Tasks should be run after events are dispatched, even if they were enqueued
+ // first.
++TEST_F(ScriptedAnimationControllerTest,
++       HiddenDocumentScrollEventsDispatchWithoutAnimationFrame) {
++  GetPage().SetVisibilityState(mojom::blink::PageVisibilityState::kHidden,
++                               /*is_initial_state=*/false);
++  TaskOrderObserver observer;
++  GetDocument().addEventListener(
++      event_type_names::kScroll,
++      MakeGarbageCollected<RunTaskEventListener>(observer.CreateTask(1)));
++  GetDocument().addEventListener(
++      event_type_names::kScrollend,
++      MakeGarbageCollected<RunTaskEventListener>(observer.CreateTask(2)));
++
++  GetDocument().EnqueueScrollEventForNode(&GetDocument());
++  GetDocument().EnqueueScrollEndEventForNode(&GetDocument());
++  EXPECT_TRUE(observer.Order().empty());
++
++  task_environment_.RunUntilIdle();
++  EXPECT_THAT(observer.Order(), testing::ElementsAre(1, 2));
++}
++
++TEST_F(ScriptedAnimationControllerTest,
++       HiddenDocumentElementScrollEventsDispatchWithoutAnimationFrame) {
++  GetPage().SetVisibilityState(mojom::blink::PageVisibilityState::kHidden,
++                               /*is_initial_state=*/false);
++  TaskOrderObserver observer;
++  auto* body = GetDocument().body();
++  body->addEventListener(
++      event_type_names::kScroll,
++      MakeGarbageCollected<RunTaskEventListener>(observer.CreateTask(3)));
++  body->addEventListener(
++      event_type_names::kScrollend,
++      MakeGarbageCollected<RunTaskEventListener>(observer.CreateTask(4)));
++
++  GetDocument().EnqueueScrollEventForNode(body);
++  GetDocument().EnqueueScrollEndEventForNode(body);
++  EXPECT_TRUE(observer.Order().empty());
++
++  task_environment_.RunUntilIdle();
++  EXPECT_THAT(observer.Order(), testing::ElementsAre(3, 4));
++}
++
+ TEST_F(ScriptedAnimationControllerTest, EnqueueTaskAndEvent) {
+   TaskOrderObserver observer;
+ 
+@@ -179,6 +226,7 @@ TEST_F(ScriptedAnimationControllerTest, EnqueueTaskAndEvent) {
+   EXPECT_EQ(1, observer.Order()[1]);
+ }
+ 
++
+ namespace {
+ 
+ class RunTaskCallback final : public FrameCallback {
+@@ -213,6 +261,28 @@ TEST_F(ScriptedAnimationControllerTest, RegisterCallbackAndEnqueueTask) {
+   EXPECT_EQ(1, observer.Order()[1]);
+ }
+ 
++TEST_F(ScriptedAnimationControllerTest,
++       HiddenDocumentVisualViewportEventsDispatchWithoutAnimationFrame) {
++  GetPage().SetVisibilityState(mojom::blink::PageVisibilityState::kHidden,
++                               /*is_initial_state=*/false);
++  TaskOrderObserver observer;
++  DOMVisualViewport* viewport = GetDocument().domWindow()->visualViewport();
++  viewport->addEventListener(AtomicString("scroll"),
++      MakeGarbageCollected<RunTaskEventListener>(observer.CreateTask(1)));
++  viewport->addEventListener(AtomicString("scrollend"),
++      MakeGarbageCollected<RunTaskEventListener>(observer.CreateTask(2)));
++  viewport->addEventListener(AtomicString("resize"),
++      MakeGarbageCollected<RunTaskEventListener>(observer.CreateTask(3)));
++
++  GetDocument().EnqueueVisualViewportScrollEvent();
++  GetDocument().EnqueueVisualViewportScrollEndEvent();
++  GetDocument().EnqueueVisualViewportResizeEvent();
++  EXPECT_TRUE(observer.Order().empty());
++
++  task_environment_.RunUntilIdle();
++  EXPECT_THAT(observer.Order(), testing::ElementsAre(1, 2, 3));
++}
++
+ TEST_F(ScriptedAnimationControllerTest, TestHasCallback) {
+   TaskOrderObserver observer;
+ 
+@@ -242,6 +312,75 @@ TEST_F(ScriptedAnimationControllerTest, TestHasCallback) {
+   EXPECT_FALSE(Controller().HasFrameCallback());
+ }
+ 
++TEST_F(ScriptedAnimationControllerTest,
++       HiddenDocumentResizeEventDispatchesWithoutAnimationFrame) {
++  GetPage().SetVisibilityState(mojom::blink::PageVisibilityState::kHidden,
++                               /*is_initial_state=*/false);
++  TaskOrderObserver observer;
++  GetDocument().domWindow()->addEventListener(
++      AtomicString("resize"),
++      MakeGarbageCollected<RunTaskEventListener>(observer.CreateTask(1)));
++
++  GetDocument().EnqueueResizeEvent();
++  EXPECT_TRUE(observer.Order().empty());
++
++  task_environment_.RunUntilIdle();
++  EXPECT_THAT(observer.Order(), testing::ElementsAre(1));
++}
++
++TEST_F(ScriptedAnimationControllerTest,
++       HiddenDocumentMediaQueryListListenersDispatchWithoutAnimationFrame) {
++  GetPage().SetVisibilityState(mojom::blink::PageVisibilityState::kHidden,
++                               /*is_initial_state=*/false);
++  TaskOrderObserver observer;
++  class Listener final : public MediaQueryListListener {
++   public:
++    explicit Listener(base::RepeatingClosure task) : task_(std::move(task)) {}
++    void NotifyMediaQueryChanged() override { task_.Run(); }
++
++   private:
++    base::RepeatingClosure task_;
++  };
++  HeapVector<Member<MediaQueryListListener>> listeners;
++  listeners.push_back(
++      MakeGarbageCollected<Listener>(observer.CreateTask(1)));
++
++  GetDocument().EnqueueMediaQueryChangeListeners(listeners);
++  EXPECT_TRUE(observer.Order().empty());
++
++  task_environment_.RunUntilIdle();
++  EXPECT_THAT(observer.Order(), testing::ElementsAre(1));
++}
++
++TEST_F(ScriptedAnimationControllerTest,
++       HiddenDocumentMediaQueryListenerBatchesDispatchTogether) {
++  GetPage().SetVisibilityState(mojom::blink::PageVisibilityState::kHidden,
++                               /*is_initial_state=*/false);
++  TaskOrderObserver observer;
++  class Listener final : public MediaQueryListListener {
++   public:
++    explicit Listener(base::RepeatingClosure task) : task_(std::move(task)) {}
++    void NotifyMediaQueryChanged() override { task_.Run(); }
++
++   private:
++    base::RepeatingClosure task_;
++  };
++  HeapVector<Member<MediaQueryListListener>> first_batch;
++  first_batch.push_back(
++      MakeGarbageCollected<Listener>(observer.CreateTask(1)));
++  HeapVector<Member<MediaQueryListListener>> second_batch;
++  second_batch.push_back(
++      MakeGarbageCollected<Listener>(observer.CreateTask(2)));
++
++  GetDocument().EnqueueMediaQueryChangeListeners(first_batch);
++  GetDocument().EnqueueMediaQueryChangeListeners(second_batch);
++  EXPECT_TRUE(observer.Order().empty());
++
++  task_environment_.RunUntilIdle();
++  EXPECT_THAT(observer.Order(), testing::ElementsAre(1, 2));
++}
++
++
+ TEST_F(ScriptedAnimationControllerTest, TestIsInRequestAnimationFrame) {
+   EXPECT_FALSE(Controller().GetExecutionContext()->IsInRequestAnimationFrame());
+ 
+@@ -382,4 +521,36 @@ TEST_F(ScriptedAnimationControllerTest, CoarsenedFrameTimestamps) {
+   }
+ }
+ 
++TEST_F(ScriptedAnimationControllerTest,
++       HiddenDocumentScrollRelatedEventsDispatchWithoutAnimationFrame) {
++  GetPage().SetVisibilityState(mojom::blink::PageVisibilityState::kHidden,
++                               /*is_initial_state=*/false);
++  TaskOrderObserver observer;
++  GetDocument().addEventListener(
++      AtomicString("scrollsnapchange"),
++      MakeGarbageCollected<RunTaskEventListener>(observer.CreateTask(1)));
++  GetDocument().addEventListener(
++      AtomicString("scrollsnapchanging"),
++      MakeGarbageCollected<RunTaskEventListener>(observer.CreateTask(2)));
++  GetDocument().body()->addEventListener(
++      AtomicString("overscroll"),
++      MakeGarbageCollected<RunTaskEventListener>(observer.CreateTask(3)));
++  Member<Node> block_target = &GetDocument();
++  Member<Node> inline_target = &GetDocument();
++
++  GetDocument().EnqueueScrollSnapChangeEvent(&GetDocument(), block_target,
++                                             inline_target);
++  GetDocument().EnqueueScrollSnapChangingEvent(&GetDocument(), block_target,
++                                               inline_target);
++  GetDocument().EnqueueOverscrollEvent(AtomicString("overscroll"),
++                                       GetDocument().body(),
++                                       GetDocument().body(),
++                                       /*overscrolling=*/false);
++  EXPECT_TRUE(observer.Order().empty());
++
++  task_environment_.RunUntilIdle();
++  EXPECT_THAT(observer.Order(), testing::ElementsAre(1, 2, 3));
++}
++
++
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/core/dom/document.h b/third_party/blink/renderer/core/dom/document.h
+--- a/third_party/blink/renderer/core/dom/document.h
++++ b/third_party/blink/renderer/core/dom/document.h
+@@ -1660,6 +1660,8 @@ class CORE_EXPORT Document : public ContainerNode,
+   void EnqueueVisualViewportScrollEvent();
+   void EnqueueVisualViewportScrollEndEvent();
+   void EnqueueVisualViewportResizeEvent();
++  void EnqueueVisualViewportEvent(Event*);
++  void DispatchHiddenVisualViewportEvents();
+   void EnqueueScrollSnapChangeEvent(Node* target,
+                                     Member<Node>& block_target,
+                                     Member<Node>& inline_target);
+@@ -3117,6 +3119,7 @@ class CORE_EXPORT Document : public ContainerNode,
+   // document with the capture flag set, then this flag is set to true. Once
+   // set to true, it is never set to false again.
+   bool has_capture_listener_ = false;
++  bool hidden_visual_viewport_event_task_pending_ = false;
+ 
+   int load_event_delay_count_ = 0;
+ 
+@@ -3141,8 +3144,12 @@ class CORE_EXPORT Document : public ContainerNode,
+   Member<MediaQueryMatcher> media_query_matcher_;
+   bool write_recursion_is_too_deep_ = false;
+   unsigned write_recursion_depth_ = 0;
++  void DispatchHiddenResizeEventTask();
++  void DispatchHiddenMediaQueryChangeTask();
+ 
+   Member<ScriptedAnimationController> scripted_animation_controller_;
++  bool hidden_resize_event_task_pending_ = false;
++  bool hidden_media_query_change_task_pending_ = false;
+   void ElementDataCacheClearTimerFired(TimerBase*);
+   HeapTaskRunnerTimer<Document> element_data_cache_clear_timer_;
+ 

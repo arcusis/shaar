@@ -24,9 +24,14 @@ def added_body(patch: str, signature: str) -> str:
 
 
 class SiteProtocolHandlerPatchTests(unittest.TestCase):
-    def test_patch_edits_only_the_registry_and_its_chrome_delegate(self):
+    def test_patch_edits_only_the_registry_delegate_and_their_tests(self):
         touched = re.findall(r"^diff --git a/(\S+) b/", PATCH.read_text(), re.MULTILINE)
-        self.assertEqual(touched, [f"{DELEGATE}.cc", f"{DELEGATE}.h", f"{REGISTRY}.cc", f"{REGISTRY}.h"])
+        self.assertCountEqual(touched, [
+            f"{DELEGATE}.cc", f"{DELEGATE}.h", f"{REGISTRY}.cc", f"{REGISTRY}.h",
+            "components/custom_handlers/test_protocol_handler_registry_delegate.cc",
+            "components/custom_handlers/test_protocol_handler_registry_delegate.h",
+            "chrome/browser/custom_handlers/chrome_protocol_handler_registry_unittest.cc",
+        ])
 
     def test_embedder_never_registers_with_the_os_or_drops_handlers_by_os_state(self):
         patch = PATCH.read_text()

@@ -6,7 +6,10 @@
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
 
 #include <algorithm>
+#include <iterator>
 
+#include "base/scoped_environment_variable_override.h"
+#include "base/strings/string_util.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "components/keep_alive_registry/keep_alive_registry.h"
 #include "components/keep_alive_registry/scoped_keep_alive.h"
@@ -72,6 +75,68 @@ TEST(ShaarLifecycleProbeTest, BackgroundSwitchesAreVerificationOnly) {
     EXPECT_NE(std::find(verification.begin(), verification.end(), option),
               verification.end());
   }
+}
+
+TEST(ShaarLifecycleProbeTest, ExtraSwitchesAreOptInForVerificationOnly) {
+  base::ScopedEnvironmentVariableOverride switches(
+      "SHAAR_ENGINE_TEST_SWITCHES",
+      "--vmodule=form_data_importer=2,credit_card_save_manager=2,"
+      "password_form_manager=2,address_form_data_importer=2,"
+      "address_profile_save_manager=2 --enable-logging=stderr");
+  const auto production = shaar::lifecycle::ChromeMainArguments(
+      "/test/Shaar", "/tmp/prod", "en", false);
+  const auto verification = shaar::lifecycle::ChromeMainArguments(
+      "/test/Shaar", "/tmp/probe", "en", true);
+  EXPECT_EQ(std::find(production.begin(), production.end(),
+                      "--enable-logging=stderr"),
+            production.end());
+  EXPECT_NE(std::find(verification.begin(), verification.end(),
+                      "--enable-logging=stderr"),
+            verification.end());
+  EXPECT_NE(std::find_if(verification.begin(), verification.end(),
+                         [](const std::string& argument) {
+                           return base::StartsWith(argument, "--vmodule=");
+                         }),
+            verification.end());
+
+  base::ScopedEnvironmentVariableOverride protected_switch(
+      "SHAAR_ENGINE_TEST_SWITCHES",
+      "--vmodule=foo=2 --user-data-dir=/tmp/other");
+  const auto rejected = shaar::lifecycle::ChromeMainArguments(
+      "/test/Shaar", "/tmp/probe", "en", true);
+  EXPECT_EQ(std::find_if(rejected.begin(), rejected.end(),
+                         [](const std::string& argument) {
+                           return base::StartsWith(argument, "--vmodule=");
+                         }),
+            rejected.end());
+}
+
+TEST(ShaarLifecycleProbeTest, TestFeaturesJoinTheEngineFeatures) {
+  base::ScopedEnvironmentVariableOverride switches(
+      "SHAAR_ENGINE_TEST_SWITCHES",
+      "--enable-features=TestFeature:Delay/5s --enable-logging=stderr");
+  const auto production = shaar::lifecycle::ChromeMainArguments(
+      "/test/Shaar", "/tmp/prod", "en", false);
+  const auto verification = shaar::lifecycle::ChromeMainArguments(
+      "/test/Shaar", "/tmp/probe", "en", true);
+  const auto features = [](const std::vector<std::string>& arguments) {
+    std::vector<std::string> found;
+    std::copy_if(arguments.begin(), arguments.end(), std::back_inserter(found),
+                 [](const std::string& argument) {
+                   return base::StartsWith(argument, "--enable-features=");
+                 });
+    return found;
+  };
+  EXPECT_EQ(features(production),
+            std::vector<std::string>(
+                {"--enable-features=DocumentPipStandaloneWindow"}));
+  EXPECT_EQ(features(verification),
+            std::vector<std::string>(
+                {"--enable-features=DocumentPipStandaloneWindow,"
+                 "TestFeature:Delay/5s"}));
+  EXPECT_NE(std::find(verification.begin(), verification.end(),
+                      "--enable-logging=stderr"),
+            verification.end());
 }
 
 TEST(ShaarLifecycleProbeTest, ClosingDevToolsKeepsHostAliveUntilExplicitRelease) {

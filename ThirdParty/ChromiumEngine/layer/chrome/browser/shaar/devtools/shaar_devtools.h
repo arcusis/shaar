@@ -61,6 +61,12 @@ bool PolicyAllowsOperation(DevToolsRuntimeServices* runtime,
                            content::WebContents* contents,
                            shaar_operation operation,
                            int capability);
+// Automation commands are restricted to committed http and https pages.
+bool AutomationURLAllowed(const GURL& url);
+// Validates that a file input path is a canonical regular file outside /dev
+// and browser profile/user-data directories.
+bool AutomationFileInputPathAllowed(const std::string& path,
+                                    content::WebContents* contents);
 // Strict testing-only click schema and policy. Selectors are fixture element IDs.
 bool ParseProbeClickArguments(shaar_bytes args_json,
                               int* x,
@@ -111,8 +117,22 @@ bool StartProtocolRequest(scoped_refptr<content::DevToolsAgentHost> host,
                           std::string main_frame_id = {},
                           base::ScopedClosureRunner visibility_lease = {});
 
+// The panel lease subscribes to DOM events on this command client's CDP
+// session, so projected node IDs match the Inspector command route.
+void EnableProtocolDOMForPanel(content::DevToolsAgentHost* host);
+
 // Closes a synthetic target that does not emit AgentHostClosed in tests.
 void CloseProtocolSessionForTesting(content::DevToolsAgentHost* host);
+
+// Isolated protocol client for SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION.
+bool StartAutomationProtocolRequest(
+    scoped_refptr<content::DevToolsAgentHost> host,
+    shaar_request_id request_id,
+    shaar_reply_fn reply,
+    void* reply_context,
+    const std::string& request_json,
+    bool allow_file_input = false);
+void CloseAutomationProtocolSessionForTesting(content::DevToolsAgentHost* host);
 
 // Selects the page protocol target for the scoped tab, including OTR tabs.
 scoped_refptr<content::DevToolsAgentHost> ProtocolAgentHostFor(

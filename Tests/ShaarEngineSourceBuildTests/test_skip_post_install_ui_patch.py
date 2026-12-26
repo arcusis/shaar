@@ -9,13 +9,12 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0163-shaar-skip-post-install-ui.patch"
+PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0155-shaar-web-store-install.patch"
 
 
 class SkipPostInstallUIPatchTests(unittest.TestCase):
     def test_patch_returns_before_chromium_opens_a_visible_browser(self):
-        source = PATCH.read_text()
-        self.assertIn("chrome/browser/ui/extensions/extension_install_ui_desktop.cc", source)
+        source = PATCH.read_text().split("+++ b/chrome/browser/ui/extensions/extension_install_ui_desktop.cc", 1)[1]
         self.assertIn('+  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {', source)
         self.assertIn('+#include "base/command_line.h"', source)
         guard = source.index('HasSwitch("shaar-embedder")')

@@ -3,10 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
-#include "chrome/browser/shaar/devtools/shaar_devtools_panel.h"
-#include "chrome/browser/shaar/devtools/shaar_devtools_viewports.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -16,6 +15,8 @@
 #include "base/no_destructor.h"
 #include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/shaar/devtools/shaar_devtools_panel.h"
+#include "chrome/browser/shaar/devtools/shaar_devtools_viewports.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -213,16 +214,26 @@ ScopedHostActivation::~ScopedHostActivation() {
 namespace {
 BrowserTabRegistryImpl g_registry;
 
-std::unordered_map<Browser*, base::CallbackListSubscription>&
-BrowserCloseWatches() {
-  static base::NoDestructor<
-      std::unordered_map<Browser*, base::CallbackListSubscription>>
+struct BrowserCloseWatch {
+  uint64_t id;
+  base::CallbackListSubscription subscription;
+};
+
+std::unordered_map<uintptr_t, BrowserCloseWatch>& BrowserCloseWatches() {
+  static base::NoDestructor<std::unordered_map<uintptr_t, BrowserCloseWatch>>
       watches;
   return *watches;
 }
-}
 
-BrowserTabRegistryImpl& Registry() { return g_registry; }
+uint64_t NextBrowserCloseWatchId() {
+  static uint64_t next_id = 0;
+  return ++next_id;
+}
+}  // namespace
+
+BrowserTabRegistryImpl& Registry() {
+  return g_registry;
+}
 
 void BrowserTabRegistryImpl::BeginEngineQuit(shaar_engine* engine) {
   if (engine) {
@@ -356,23 +367,34 @@ void BrowserTabRegistryImpl::CompleteBrowserClose(shaar_engine* engine,
 }
 
 void BrowserTabRegistryImpl::RetireClosingBrowser(Browser* browser) {
-  if (!browser)
+  if (!browser) {
     return;
+  }
   const bool inserted = retired_browsers_.insert(browser).second;
   if (inserted) {
-    for (const auto& state : windows_)
+    for (const auto& state : windows_) {
       UnbindBrowser(state.engine, state.handle, browser);
+    }
   }
   // Drop the subscription after Notify returns. Erasing it here would reset
   // the callback list node while RegisterBrowserDidClose is still running.
-  if (!BrowserCloseWatches().contains(browser))
+  const uintptr_t address = reinterpret_cast<uintptr_t>(browser);
+  const auto watch = BrowserCloseWatches().find(address);
+  if (watch == BrowserCloseWatches().end()) {
     return;
+  }
+  const uint64_t watch_id = watch->second.id;
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(
-                     [](Browser* closing) {
-                       BrowserCloseWatches().erase(closing);
+                     [](uintptr_t closing_address, uint64_t closing_watch_id) {
+                       auto& watches = BrowserCloseWatches();
+                       auto current = watches.find(closing_address);
+                       if (current != watches.end() &&
+                           current->second.id == closing_watch_id) {
+                         watches.erase(current);
+                       }
                      },
-                     browser));
+                     address, watch_id));
 }
 
 bool BrowserTabRegistryImpl::BrowserHasBoundTabs(Browser* browser) const {
@@ -433,24 +455,35 @@ bool BrowserTabRegistryImpl::ReleaseIfClosing(Browser* browser) {
 }
 
 void BrowserTabRegistryImpl::WatchBrowserClose(Browser* browser) {
-  if (!browser)
+  if (!browser) {
     return;
+  }
   MarkBrowserCreated(browser);
-  if (BrowserCloseWatches().contains(browser))
+  const uintptr_t address = reinterpret_cast<uintptr_t>(browser);
+  if (BrowserCloseWatches().contains(address)) {
     return;
+  }
+  base::WeakPtr<BrowserWindowInterface> weak_browser = browser->GetWeakPtr();
   BrowserCloseWatches().emplace(
-      browser, browser->RegisterBrowserDidClose(base::BindRepeating(
-                   [](Browser* closing, BrowserWindowInterface*) {
-                     Registry().RetireClosingBrowser(closing);
-                   },
-                   browser)));
+      address,
+      BrowserCloseWatch{NextBrowserCloseWatchId(),
+                        browser->RegisterBrowserDidClose(base::BindRepeating(
+                            [](base::WeakPtr<BrowserWindowInterface> closing,
+                               BrowserWindowInterface*) {
+                              if (closing) {
+                                Registry().RetireClosingBrowser(
+                                    static_cast<Browser*>(closing.get()));
+                              }
+                            },
+                            std::move(weak_browser)))});
 }
 
 void BrowserTabRegistryImpl::MarkBrowserCreated(Browser* browser) {
-  if (!browser || !retired_browsers_.erase(browser))
+  if (!browser || !retired_browsers_.erase(browser)) {
     return;
+  }
   // Replace any watch left under this address when the allocator reused it.
-  BrowserCloseWatches().erase(browser);
+  BrowserCloseWatches().erase(reinterpret_cast<uintptr_t>(browser));
 }
 
 bool BrowserTabRegistryImpl::BeginWindowClose(shaar_engine* engine,

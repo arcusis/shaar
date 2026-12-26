@@ -17,6 +17,7 @@
 #include "base/location.h"
 #include "base/memory/raw_ptr.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/values.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/ui/browser.h"
@@ -39,7 +40,7 @@ void ReplyZoom(shaar_reply_fn reply, void *context, shaar_request_id id,
                      [](shaar_reply_fn callback, void *callback_context,
                         shaar_request_id request, shaar_error_code status,
                         double zoom_level) {
-                       base::Value::Dict payload;
+                       base::DictValue payload;
                        payload.Set("kind", "pageZoom");
                        payload.Set("schemaVersion", 1);
                        payload.Set("zoomLevel", zoom_level);
@@ -96,7 +97,7 @@ bool ParseZoomAction(shaar_bytes bytes, std::string *action,
 void EmitZoom(shaar_engine *engine, std::string_view profile,
               std::string_view session, std::string_view window,
               std::string_view tab, double level) {
-  base::Value::Dict payload;
+  base::DictValue payload;
   payload.Set("kind", "changed");
   payload.Set("schemaVersion", 1);
   payload.Set("zoomLevel", level);

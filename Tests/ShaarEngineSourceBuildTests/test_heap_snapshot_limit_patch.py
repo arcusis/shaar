@@ -2,35 +2,22 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Pin the 64MB heap snapshot cap immediately after quit cancellation."""
+"""Pin the 64MB heap snapshot cap."""
 
 from pathlib import Path
-import json
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0044-shaar-devtools-heap-snapshot-limit.patch"
-MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
+SOURCE = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/devtools/shaar_devtools.cc"
 
 
 class HeapSnapshotLimitPatchTests(unittest.TestCase):
     def test_cap_is_64mb(self):
-        source = PATCH.read_text()
+        source = SOURCE.read_text()
         self.assertIn("kMaxHeapSnapshotBytes = 64 * 1024 * 1024", source)
-        self.assertIn("kMaxHeapSnapshotBytes = 8 * 1024 * 1024", source)
-        self.assertIn("64MB still rejects a runaway snapshot", source)
-
-    def test_patch_follows_quit_cancellation(self):
-        patches = json.loads(MANIFEST.read_text())["patches"]
-        files = [entry["file"] for entry in patches]
-        heap = str(PATCH.relative_to(ROOT))
-        quit_callback = (
-            "ThirdParty/ChromiumEngine/patches/0044-shaar-quit-cancellation-callback.patch"
-        )
-        consent = "ThirdParty/ChromiumEngine/patches/0045-shaar-website-media-consent.patch"
-        self.assertEqual(files.index(heap), files.index(quit_callback) + 1)
-        self.assertLess(files.index(heap), files.index(consent))
+        self.assertIn("chunk->size() > kMaxHeapSnapshotBytes", source)
+        self.assertIn("heap_snapshot_chunks_.size() > kMaxHeapSnapshotBytes - chunk->size()", source)
 
 
 if __name__ == "__main__":

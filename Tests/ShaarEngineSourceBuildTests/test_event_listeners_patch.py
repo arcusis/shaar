@@ -9,18 +9,17 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0043-shaar-devtools-event-listeners.patch"
+DEVTOOLS = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/devtools/shaar_devtools.cc"
+HEADER = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h"
 
 
 class EventListenersPatchTests(unittest.TestCase):
     def test_listeners_are_inspector_only_and_arguments_are_bounded(self):
-        source = PATCH.read_text()
-        self.assertIn("DOMDebugger.getEventListeners", source)
-        self.assertIn('"DOMDebugger.getEventListeners", true, false', source)
-        self.assertIn("SHAAR_DEVTOOLS_DOM_DEBUGGER_GET_EVENT_LISTENERS = 80", source)
-        self.assertIn("id <= SHAAR_DEVTOOLS_DOM_DEBUGGER_GET_EVENT_LISTENERS", source)
+        source = DEVTOOLS.read_text()
+        header = HEADER.read_text()
+        self.assertIn('"DOMDebugger.getEventListeners", true, false}', source)
+        self.assertIn("SHAAR_DEVTOOLS_DOM_DEBUGGER_GET_EVENT_LISTENERS = 80", header)
         self.assertIn("CallArgumentsAreValid", source)
-        self.assertIn('"command":81', source)
         self.assertIn("unknown DevTools capability or command", source)
 
 

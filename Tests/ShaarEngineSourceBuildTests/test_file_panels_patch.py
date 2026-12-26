@@ -6,14 +6,13 @@
 
 import hashlib
 import json
-import re
 import unittest
 from pathlib import Path
 
 from test_agent_tab_mark_patch import LAYER, MARK, PATCHES, added, file_change
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = PATCHES / "0209-shaar-tabs-without-file-panels.patch"
+PATCH = PATCHES / "0212-shaar-tabs-without-page-panels.patch"
 FIELD = "content/browser/web_contents/web_contents_impl.cc"
 PICKERS = "content/browser/file_system_access/file_system_access_manager_impl.cc"
 
@@ -33,7 +32,7 @@ class FilePanelTests(unittest.TestCase):
     def test_a_file_field_is_cancelled_before_anything_opens(self):
         """The page's own request, where leaving early runs the cancellation."""
         change = file_change(self.patch, FIELD)
-        self.assertEqual(change.count("\n@@ "), 1)
+        self.assertEqual(change.count("@@ void WebContentsImpl::RunFileChooser("), 1)
         self.assertRegex(change, r"@@ void WebContentsImpl::RunFileChooser\(\n"
                                  r"   absl::Cleanup cancel_chooser = \[&listener\] \{\n"
                                  r"     listener->FileSelectionCanceled\(\);\n   \};\n"
@@ -48,13 +47,12 @@ class FilePanelTests(unittest.TestCase):
         self.assertIn("+      IsLocalNetworkRefused(web_contents) || ", condition)
         self.assertLess(condition.index("IsLocalNetworkRefused"), condition.index("FileSystemAccessStatus::kOperationAborted"))
 
-    def test_only_these_two_places_change(self):
-        """DOM.setFileInputFiles and the listing of a folder that was handed over open no panel."""
-        self.assertEqual(re.findall(r"^diff --git a/(\S+)", self.patch, re.M), [PICKERS, FIELD])
-        self.assertEqual(added(self.patch).count("IsLocalNetworkRefused("), 2)
+    def test_file_picker_changes_leave_automation_untouched(self):
+        self.assertNotIn("DOM.setFileInputFiles", added(self.patch))
+        self.assertEqual(added(file_change(self.patch, PICKERS)).count("IsLocalNetworkRefused("), 1)
 
     def test_the_interface_says_so(self):
-        header = (LAYER / "public/shaar_engine.h").read_text() + added(MARK.read_text())
+        header = (LAYER / "public/shaar_engine.h").read_text()
         self.assertIn("it is told that the user cancelled", header)
         self.assertIn("DOM.setFileInputFiles", header)
 

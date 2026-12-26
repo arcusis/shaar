@@ -21,7 +21,7 @@ class SavePromptWeakOwnerGuardTests(unittest.TestCase):
             "diff --git a/chrome/browser/ui/autofill/payments/", start
         )
         password = source[start:end]
-        guard = password.index("if (!controller)")
+        guard = password.index("if (!controller ||")
         self.assertLess(guard, password.index("return;", guard))
         self.assertLess(password.index("return;", guard), password.index("controller->GetState()"))
 

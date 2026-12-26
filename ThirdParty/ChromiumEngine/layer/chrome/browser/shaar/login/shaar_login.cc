@@ -62,7 +62,7 @@ class ShaarLoginDelegate final : public content::LoginDelegate {
     Pending pending = std::move(found->second);
     Requests().erase(found);
     if (lifecycle::EngineIsReady(pending.engine)) {
-      base::Value::Dict payload;
+      base::DictValue payload;
       payload.Set("schemaVersion", 1);
       payload.Set("kind", "httpAuthDismissed");
       payload.Set("id", id_);
@@ -157,7 +157,7 @@ shaar_error_code ReplyOperation(
   auto callback = std::move(found->second.callback);
   Requests().erase(found);
   std::move(callback).Run(credentials);
-  base::Value::Dict result;
+  base::DictValue result;
   result.Set("schemaVersion", 1);
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(&DeliverReply, request_id, reply, reply_context,
@@ -170,7 +170,7 @@ shaar_error_code ReplyOperation(
 std::unique_ptr<content::LoginDelegate> CreateLoginDelegate(
     const net::AuthChallengeInfo& auth_info,
     content::WebContents* web_contents,
-    content::LoginAuthRequiredCallback callback) {
+    content::LoginDelegate::LoginAuthRequiredCallback callback) {
   shaar_engine* engine = lifecycle::ActiveEngine();
   if (!web_contents || !callback || !lifecycle::EngineIsReady(engine))
     return nullptr;
@@ -182,7 +182,7 @@ std::unique_ptr<content::LoginDelegate> CreateLoginDelegate(
     return nullptr;
 
   const std::string id = std::to_string(++NextID());
-  base::Value::Dict payload;
+  base::DictValue payload;
   payload.Set("schemaVersion", 1);
   payload.Set("kind", "httpAuthRequested");
   payload.Set("id", id);

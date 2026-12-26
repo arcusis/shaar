@@ -2,17 +2,13 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Compare the numeric engine IDs the app sends with the patched engine headers.
+"""Compare numeric engine IDs the app sends with the checked-in engine layer.
 
 The engine IDs live in `shaar_engine.h` and the command name table in
-`shaar_devtools.cc`. Both are changed by the patch series, so the test applies
-the series from `source-build.json` to those two files and reads the result.
+`shaar_devtools.cc`, both pinned as layer files.
 """
 
-import json
 import re
-import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -24,19 +20,6 @@ HEADER = "chrome/browser/shaar/public/shaar_engine.h"
 COMMAND_TABLE = "chrome/browser/shaar/devtools/shaar_devtools.cc"
 BRIDGE_DEVTOOLS = ROOT / "Sources/ChromiumBridge/ChromiumDevTools.mm"
 BRIDGE_BACKEND = ROOT / "Sources/ChromiumBridge/ChromiumShaarBackend.mm"
-
-
-def apply_patch_series(directory):
-    for relative in (HEADER, COMMAND_TABLE):
-        target = directory / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text((LAYER / relative).read_text())
-    manifest = json.loads((ENGINE / "source-build.json").read_text())
-    for entry in manifest["patches"]:
-        subprocess.run(
-            ["git", "apply", f"--include={HEADER}", f"--include={COMMAND_TABLE}",
-             "--directory=.", str(ROOT / entry["file"])],
-            cwd=directory, check=True, capture_output=True, text=True)
 
 
 def enum_values(header, enum_name):
@@ -70,12 +53,8 @@ def constant_value(source, name):
 class EngineIDContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        temporary = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(temporary.cleanup)
-        directory = Path(temporary.name)
-        apply_patch_series(directory)
-        header = (directory / HEADER).read_text()
-        cls.engine_commands = engine_command_ids(header, (directory / COMMAND_TABLE).read_text())
+        header = (LAYER / HEADER).read_text()
+        cls.engine_commands = engine_command_ids(header, (LAYER / COMMAND_TABLE).read_text())
         cls.engine_operations = enum_values(header, "shaar_operation")
 
     def test_patched_enum_numbers_the_dom_commands_after_the_dialog_command(self):

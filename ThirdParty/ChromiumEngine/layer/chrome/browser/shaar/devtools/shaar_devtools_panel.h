@@ -12,6 +12,22 @@ namespace shaar::devtools {
 // Test seam for the same allowlist and payload encoder used by live leases.
 bool ProjectPanelEventForTesting(std::string_view message, int lease_id,
                                  std::string* output);
+bool ProjectCommittedDocumentForTesting(std::string_view request_id,
+                                        const std::string& url,
+                                        const std::string& method,
+                                        int status, int lease_id,
+                                        std::string* request,
+                                        std::string* response);
+bool HasDOMPanelLeaseForHost(content::DevToolsAgentHost* host);
+void RouteDOMPanelEventForProtocolHost(content::DevToolsAgentHost* host,
+                                       std::string_view message);
+bool BuildPhase2CommandForTesting(int command_id, std::string_view params,
+                                  std::string_view origin, std::string* output);
+bool ProjectPhase2EventForTesting(std::string_view message,
+                                  std::string_view origin, int lease_id,
+                                  std::string* output);
+bool BuildNetworkRulesCommandForTesting(std::string_view rules,
+                                        std::string* output);
 void ClosePanelLeaseForTab(content::WebContents* contents);
 void ClosePanelLeasesForEngine(shaar_engine* engine);
 

@@ -4,7 +4,6 @@
 
 """Keep renderer-initiated webnode print requests on the native print panel."""
 
-import json
 from pathlib import Path
 import unittest
 
@@ -12,9 +11,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = (
     ROOT
-    / "ThirdParty/ChromiumEngine/patches/0189-shaar-request-print-preview-native-panel.patch"
+    / "ThirdParty/ChromiumEngine/patches/0120-shaar-native-printing.patch"
 )
-MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 
 
 class RequestPrintPreviewNativePanelPatchTests(unittest.TestCase):
@@ -62,17 +60,6 @@ class RequestPrintPreviewNativePanelPatchTests(unittest.TestCase):
             failure.index("is_switching_to_system_dialog_ = false;"),
             failure.index("OnPrintPreviewRequestRejected(rfh_id);"),
         )
-
-    def test_patch_applies_after_existing_print_patches(self):
-        entries = json.loads(MANIFEST.read_text())["patches"]
-        names = [entry["file"] for entry in entries]
-        name = str(PATCH.relative_to(ROOT))
-        for prior in (
-            "ThirdParty/ChromiumEngine/patches/0120-shaar-print-view-manager.patch",
-            "ThirdParty/ChromiumEngine/patches/0121-shaar-print-menu-native-panel.patch",
-        ):
-            with self.subTest(prior=prior):
-                self.assertLess(names.index(prior), names.index(name))
 
 
 if __name__ == "__main__":

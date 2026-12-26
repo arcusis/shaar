@@ -102,6 +102,11 @@ bool Downloads::IsReady() const {
   return manager_ && (ready_ || manager_->IsManagerInitialized());
 }
 
+bool Downloads::HasReadyDownloadHistory(
+    content::DownloadManager* manager) {
+  return manager && manager->IsManagerInitialized();
+}
+
 base::DictValue Downloads::Record(const download::DownloadItem &item,
                                   bool off_the_record) {
   base::DictValue record;

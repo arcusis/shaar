@@ -8,6 +8,7 @@
    };
    // The state before entering tab fullscreen mode via webkitRequestFullScreen.
    // When not in tab fullscreen, it is STATE_INVALID.
+diff --git a/chrome/browser/ui/exclusive_access/fullscreen_controller.cc b/chrome/browser/ui/exclusive_access/fullscreen_controller.cc
 --- a/chrome/browser/ui/exclusive_access/fullscreen_controller.cc
 +++ b/chrome/browser/ui/exclusive_access/fullscreen_controller.cc
 @@ -33,6 +33,7 @@
@@ -18,11 +19,34 @@
  #include "content/public/browser/render_widget_host_view.h"
  #include "content/public/browser/web_contents.h"
  #include "services/metrics/public/cpp/metrics_utils.h"
-@@ -240,6 +241,25 @@
+@@ -70,6 +71,13 @@ bool IsAnotherScreen(const WebContents& web_contents,
+   return display_id != FullscreenController::GetDisplayId(web_contents);
+ }
+ 
++// Split View of Shaar shows two tabs of one browser. The press that asks for
++// fullscreen can also select its pane, and then the other tab is still active.
++bool IsShownBesideActiveTab(WebContents* web_contents) {
++  return base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder") &&
++         web_contents->GetVisibility() == content::Visibility::VISIBLE;
++}
++
+ // Returns whether fullscreen is allowed by the `kFullscreenAllowed` pref (set
+ // by the FullscreenAllowed enterprise policy). The pref is not registered on
+ // Mac, where fullscreen is always allowed.
+@@ -190,7 +198,8 @@ bool FullscreenController::CanEnterFullscreenModeForTab(
+ 
+   if (web_contents != exclusive_access_manager()
+                           ->context()
+-                          ->GetWebContentsForExclusiveAccess()) {
++                          ->GetWebContentsForExclusiveAccess() &&
++      (exclusive_access_tab() || !IsShownBesideActiveTab(web_contents))) {
+     return false;
    }
+ 
+@@ -241,6 +250,25 @@ void FullscreenController::EnterFullscreenModeForTab(
    SetTabWithExclusiveAccess(web_contents);
    requesting_origin_ = requesting_frame->GetLastCommittedOrigin();
-+
+ 
 +#if BUILDFLAG(IS_MAC)
 +  // Shaar presents WebContents in its own NSWindow. Its backing BrowserView
 +  // stays hidden. Keep exclusive access, kContent, security drops and Escape
@@ -41,14 +65,14 @@
 +    return;
 +  }
 +#endif
- 
++
    if (was_window_fullscreen_for_tab_or_pending) {
      // While an element is in fullscreen, requesting fullscreen for a different
-@@ -301,6 +321,22 @@
- 
+     // element in the tab is handled in the renderer process if both elements
+@@ -302,6 +330,22 @@ void FullscreenController::ExitFullscreenModeForTab(WebContents* web_contents) {
    ExclusiveAccessContext* exclusive_access_context =
        exclusive_access_manager()->context();
-+
+ 
 +#if BUILDFLAG(IS_MAC)
 +  if (state_prior_to_tab_fullscreen_ == STATE_SHAAR_EMBEDDED) {
 +    // The backing browser never entered fullscreen. Notify the renderer via
@@ -64,6 +88,7 @@
 +    return;
 +  }
 +#endif
- 
++
    if (!exclusive_access_context->IsFullscreen()) {
      return;
+   }

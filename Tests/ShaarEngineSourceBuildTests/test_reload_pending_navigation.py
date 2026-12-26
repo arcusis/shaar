@@ -16,12 +16,14 @@ MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 
 
 class PendingNavigationReloadTests(unittest.TestCase):
-    def test_reload_restarts_pending_url_and_replaces_current_entry(self):
+    def test_reload_restarts_pending_url_without_replacing_current_entry(self):
         source = (LAYER / "chrome/browser/shaar/navigation/shaar_navigation.cc").read_text()
         unit = (LAYER / "chrome/browser/shaar/navigation/shaar_navigation_unittest.cc").read_text()
         self.assertIn("controller->GetPendingEntry()", source)
         self.assertIn("params.reload_type = bypass_cache", source)
-        self.assertIn("params.should_replace_current_entry = true", source)
+        self.assertNotIn("params.should_replace_current_entry = true", source)
+        self.assertIn("EXPECT_FALSE(normal.should_replace_current_entry);", unit)
+        self.assertIn("EXPECT_FALSE(bypass.should_replace_current_entry);", unit)
         self.assertIn("ReloadDuringNavigationKeepsPendingDestination", unit)
         self.assertIn("https://example.test/slow", unit)
 

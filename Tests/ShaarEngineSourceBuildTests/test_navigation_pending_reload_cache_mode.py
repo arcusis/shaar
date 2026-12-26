@@ -31,16 +31,15 @@ class PendingReloadCacheModeTests(unittest.TestCase):
         pending = source.split(
             "content::NavigationEntry* pending_entry = controller->GetPendingEntry();", 1
         )[1].split("\n  }", 1)[0]
-        self.assertIn("const GURL target = ReloadTargetURL(", pending)
-        self.assertIn("pending_entry->GetURL()", pending)
-        self.assertIn("content::NavigationController::LoadURLParams params(target)", pending)
-        self.assertIn("params.transition_type = ui::PAGE_TRANSITION_RELOAD", pending)
-        self.assertIn("controller->LoadURLWithParams(params)", pending)
-        self.assertIn(
-            "params.reload_type = bypass_cache ? content::ReloadType::BYPASSING_CACHE",
-            pending)
-        self.assertIn(": content::ReloadType::NORMAL;", pending)
-        self.assertIn("params.should_replace_current_entry = true", pending)
+        self.assertIn("ReloadTargetURL(pending_entry->GetURL()", pending)
+        self.assertIn("controller->LoadURLWithParams(", pending)
+        self.assertIn("MakePendingReloadParams(target, bypass_cache)", pending)
+        helper = source.split("LoadURLParams MakePendingReloadParams(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("content::NavigationController::LoadURLParams params(target)", helper)
+        self.assertIn("params.transition_type = ui::PAGE_TRANSITION_RELOAD", helper)
+        self.assertIn("params.reload_type = bypass_cache ? content::ReloadType::BYPASSING_CACHE", helper)
+        self.assertIn(": content::ReloadType::NORMAL;", helper)
+        self.assertNotIn("should_replace_current_entry = true", helper)
 
     def test_layer_hashes_pin_the_reload_implementation(self):
         layer = json.loads(MANIFEST.read_text())["layer"]

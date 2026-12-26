@@ -10,7 +10,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0121-shaar-print-menu-native-panel.patch"
+PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0120-shaar-native-printing.patch"
 MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 
 
@@ -27,14 +27,10 @@ class PrintMenuNativePanelPatchTests(unittest.TestCase):
         self.assertIn("ShaarEmbedderMenuPrintSelectionUsesNativePath", patch)
         self.assertIn("EXPECT_TRUE(observer.print_requested);", patch)
 
-    def test_patch_applies_after_the_testing_switches(self):
+    def test_print_patch_remains_in_the_source_series(self):
         entries = json.loads(MANIFEST.read_text())["patches"]
         name = str(PATCH.relative_to(ROOT))
-        prior = "ThirdParty/ChromiumEngine/patches/0079-shaar-testing-switches.patch"
-        self.assertLess(
-            next(i for i, entry in enumerate(entries) if entry["file"] == prior),
-            next(i for i, entry in enumerate(entries) if entry["file"] == name),
-        )
+        self.assertIn(name, [entry["file"] for entry in entries])
 
 
 if __name__ == "__main__":

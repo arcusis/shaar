@@ -51,6 +51,7 @@ class Downloads final : private download::AllDownloadItemNotifier::Observer {
 
   // Returns false until Chromium has initialized history for this manager.
   bool IsReady() const;
+  static bool HasReadyDownloadHistory(content::DownloadManager* manager);
   base::DictValue List() const;
   bool Control(const std::string& guid,
                const std::string& action,

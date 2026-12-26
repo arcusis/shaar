@@ -13,7 +13,7 @@ from pathlib import Path
 from test_agent_tab_mark_patch import LAYER, PATCHES, RULE, added, body
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = PATCHES / "0211-shaar-calls-over-the-public-route.patch"
+PATCH = PATCHES / "0158-shaar-profile-defaults.patch"
 DEFAULTS = "chrome/browser/ui/browser_ui_prefs.cc"
 
 
@@ -27,8 +27,10 @@ class CallRouteTests(unittest.TestCase):
         listed = {Path(entry["file"]).name: entry["sha256"] for entry in patches}
         self.assertEqual(listed[PATCH.name], hashlib.sha256(PATCH.read_bytes()).hexdigest())
 
-    def test_only_the_default_changes(self):
-        self.assertEqual(re.findall(r"^diff --git a/(\S+)", self.patch, re.M), [DEFAULTS])
+    def test_profile_defaults_include_public_interface_udp(self):
+        self.assertEqual(re.findall(r"^diff --git a/(\S+)", self.patch, re.M), [
+            "components/autofill/core/common/autofill_prefs.cc",
+            "chrome/browser/download/download_prefs.cc", DEFAULTS])
         self.assertIn("-                               blink::kWebRTCIPHandlingDisableNonProxiedUdp);\n", self.patch)
         self.assertIn("blink::kWebRTCIPHandlingDefaultPublicInterfaceOnly);", added(self.patch))
 

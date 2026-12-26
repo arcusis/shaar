@@ -10,6 +10,7 @@
 
 #include "base/time/time.h"
 #include "components/download/public/common/mock_download_item.h"
+#include "content/public/test/mock_download_manager.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
@@ -93,6 +94,17 @@ TEST(ShaarDownloadsRecordTest, UsesFullPathWhenTargetPathIsEmpty) {
   EXPECT_EQ(record.FindBool("offTheRecord"), true);
   ASSERT_NE(record.FindString("path"), nullptr);
   EXPECT_EQ(*record.FindString("path"), "/temporary/file.bin");
+}
+
+TEST(ShaarDownloadsHandlerTest, WaitsUntilDownloadHistoryIsInitialized) {
+  NiceMock<content::MockDownloadManager> manager;
+  EXPECT_CALL(manager, IsManagerInitialized()).WillOnce(Return(false));
+  EXPECT_FALSE(Downloads::HasReadyDownloadHistory(&manager));
+
+  NiceMock<content::MockDownloadManager> ready_manager;
+  EXPECT_CALL(ready_manager, IsManagerInitialized()).WillOnce(Return(true));
+  EXPECT_TRUE(Downloads::HasReadyDownloadHistory(&ready_manager));
+  EXPECT_FALSE(Downloads::HasReadyDownloadHistory(nullptr));
 }
 
 TEST(ShaarDownloadsHandlerTest, RejectsMalformedArgumentsAndUnknownOperation) {

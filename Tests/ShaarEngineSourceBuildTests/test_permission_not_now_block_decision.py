@@ -38,7 +38,7 @@ def function_body(source, signature):
 class PermissionNotNowBlockDecisionTests(unittest.TestCase):
     def test_abi_minor_27_documents_decision_field(self):
         header = HEADER.read_text()
-        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 27u", header)
+        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 35u", header)
         self.assertIn('ABI 1.27 adds optional decision ("allow", "dismiss", or "block")', header)
 
     def test_permission_prompt_dismisses_on_not_now_and_denies_only_on_block(self):

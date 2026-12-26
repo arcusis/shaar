@@ -145,6 +145,10 @@ source_set("engine") {
     "media/shaar_desktop_capture.cc",
     "media/shaar_desktop_capture.h",
     # END media
+    # BEGIN device chooser
+    "chooser/shaar_device_chooser.cc",
+    "chooser/shaar_device_chooser.h",
+    # END device chooser
     # BEGIN permissions
     "permissions/shaar_permission_prompt.cc",
     "permissions/shaar_permission_prompt.h",
@@ -366,7 +370,7 @@ test("shaar_downloads_unittests") {
   deps = [ ":engine", "//chrome/common:constants",
            "//components/download/public/common:test_support",
            "//components/prefs:test_support",
-           "//testing/gmock", "//testing/gtest" ]
+           "//content/test:test_support", "//testing/gmock", "//testing/gtest" ]
 }
 
 test("shaar_bookmarks_unittests") {
@@ -435,6 +439,12 @@ test("shaar_media_unittests") {
   deps = [ ":engine", "//components/prefs:test_support", "//testing/gtest" ]
 }
 # END media
+# BEGIN device chooser
+test("shaar_device_chooser_unittests") {
+  sources = [ "chooser/shaar_device_chooser_unittest.cc" ]
+  deps = [ ":engine", "//testing/gtest" ]
+}
+# END device chooser
 # BEGIN permissions
 test("shaar_permission_unittests") {
   sources = [ "permissions/shaar_permission_prompt_unittest.cc" ]
@@ -466,6 +476,7 @@ test("shaar_save_prompts_unittests") {
 test("shaar_layer_unittests") {
   data_deps = [ "//chrome:packed_resources" ]
   sources = [
+    "//components/remote_cocoa/browser/scoped_cg_window_id_unittest.cc",
     "bookmarks/shaar_bookmarks_unittest.cc",
     "devtools/shaar_devtools_unittest.cc",
     "downloads/shaar_downloads_unittest.cc",
@@ -544,8 +555,10 @@ test("shaar_layer_unittests") {
     "//components/history/core/browser",
     "//components/prefs:test_support",
     "//components/os_crypt/common:keychain_password_mac",
+    "//components/remote_cocoa/browser:browser",
     "//components/os_crypt/async/browser:keychain_key_provider",
     "//components/permissions:test_support",
+    "//components/viz/common",
     "//net:extras",
     "//services/network:test_support",
     "//components/os_crypt/async/browser:test_support",

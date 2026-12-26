@@ -8,17 +8,16 @@ import re
 import unittest
 from pathlib import Path
 
-from test_agent_tab_mark_patch import PATCHES
-
 PROMPT = Path(__file__).resolve().parents[2] / (
     "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/permissions/shaar_permission_prompt.cc")
+HEADER = Path(__file__).resolve().parents[2] / (
+    "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h")
 
 
 class DocumentQuestionTests(unittest.TestCase):
-    def test_the_patch_only_raises_the_minor_to_33(self):
-        patch = (PATCHES / "0220-shaar-questions-of-a-document-abi.patch").read_text()
-        self.assertEqual(re.findall(r"(?m)^[-+](?![-+]).*", patch),
-                         ["-#define SHAAR_ENGINE_ABI_MINOR 32u", "+#define SHAAR_ENGINE_ABI_MINOR 33u"])
+    def test_header_supports_document_permissions(self):
+        minor = re.search(r"#define SHAAR_ENGINE_ABI_MINOR (\d+)u", HEADER.read_text())
+        self.assertGreaterEqual(int(minor[1]), 33)
 
     def test_no_question_ends_by_a_clock_that_runs_behind_other_tabs(self):
         source = PROMPT.read_text()

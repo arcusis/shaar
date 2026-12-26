@@ -9,6 +9,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
+LAYER = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar"
 PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0069-shaar-device-chooser.patch"
 
 
@@ -20,12 +21,14 @@ class DeviceChooserPatchTests(unittest.TestCase):
         self.assertIn('HasSwitch("shaar-embedder")', source)
         self.assertIn(
             "return shaar::chooser::ShowDeviceChooser(owner, std::move(controller));", source)
-        self.assertIn("ShaarDeviceChooser", source)
+
+    def test_chooser_validates_opaque_options_and_tracks_the_owner(self):
+        source = (LAYER / "chooser/shaar_device_chooser.cc").read_text()
         self.assertIn('"deviceChooserRequested"', source)
         self.assertIn('"deviceChooserUpdated"', source)
         self.assertIn('"deviceChooserDismissed"', source)
         self.assertIn(
-            '!Publish("deviceChooserUpdated"))\n+      RequestFinish(/*cancel=*/true);', source)
+            '!Publish("deviceChooserUpdated"))\n      RequestFinish(/*cancel=*/true);', source)
         self.assertIn("shaar_device_chooser_register", source)
         self.assertIn("base::UnguessableToken::Create().ToString()", source)
         self.assertNotIn("NextID()", source)
@@ -39,6 +42,10 @@ class DeviceChooserPatchTests(unittest.TestCase):
         self.assertIn("frame->GetGlobalId() == frame_id_", source)
         self.assertIn(
             "shown->second >= std::min(controller_->NumOptions(), kMaximumOptions)", source)
+
+    def test_chooser_rejects_indices_and_invalid_ids(self):
+        source = (LAYER / "chooser/shaar_device_chooser_unittest.cc").read_text()
+        self.assertIn("ShaarDeviceChooserTest", source)
         self.assertIn('index_only.Set("index", 0)', source)
         self.assertIn('bad_option.Set("optionId", "not an id")', source)
         self.assertNotIn("optionID", source)

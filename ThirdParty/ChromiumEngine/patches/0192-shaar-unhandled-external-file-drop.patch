@@ -1,16 +1,3 @@
-diff --git a/chrome/browser/shaar/public/shaar_engine.h b/chrome/browser/shaar/public/shaar_engine.h
-index 0b11ca2..38d4ea9 100644
---- a/chrome/browser/shaar/public/shaar_engine.h
-+++ b/chrome/browser/shaar/public/shaar_engine.h
-@@ -13,7 +13,7 @@ extern "C" {
- #endif
- 
- #define SHAAR_ENGINE_ABI_MAJOR 1u
--#define SHAAR_ENGINE_ABI_MINOR 28u
-+#define SHAAR_ENGINE_ABI_MINOR 29u
- #define SHAAR_EXPORT __attribute__((visibility("default")))
- 
- typedef struct shaar_engine shaar_engine;
 diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h
 index 040961e..74d14e5 100644
 --- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h

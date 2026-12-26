@@ -23,8 +23,8 @@ class SavePromptCardDecisionMappingTests(unittest.TestCase):
 
         self.assertIn("if (choice == 1)", card_hook)
         self.assertIn("controller->OnSaveButton({})", card_hook)
-        self.assertIn("SaveCardOfferUserDecision::", card_hook)
-        self.assertIn("kDeclined", card_hook)
+        self.assertIn("PaymentsAutofillClient::SaveCardOfferUserDecision;", card_hook)
+        self.assertIn("Decision::kDeclined", card_hook)
         self.assertIn(
             "controller->current_bubble_type_ = PaymentsBubbleType::kInactive",
             card_hook,

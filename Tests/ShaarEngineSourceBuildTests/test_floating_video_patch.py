@@ -6,14 +6,13 @@
 
 import hashlib
 import json
-import re
 import unittest
 from pathlib import Path
 
 from test_agent_tab_mark_patch import MARK, PATCHES, added, file_change
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = PATCHES / "0210-shaar-tabs-without-floating-video.patch"
+PATCH = PATCHES / "0212-shaar-tabs-without-page-panels.patch"
 SERVICE = "content/browser/picture_in_picture/picture_in_picture_service_impl.cc"
 
 
@@ -29,10 +28,10 @@ class FloatingVideoTests(unittest.TestCase):
         names = list(listed)
         self.assertLess(names.index(MARK.name), names.index(PATCH.name))
 
-    def test_only_the_service_that_starts_a_floating_video_changes(self):
+    def test_service_checks_the_refusal_once(self):
         """The page's own request, Chromium's automatic start and the immersive one all come here."""
-        self.assertEqual(re.findall(r"^diff --git a/(\S+)", self.patch, re.M), [SERVICE])
-        self.assertEqual(added(self.patch).count("IsLocalNetworkRefused("), 1)
+        change = file_change(self.patch, SERVICE)
+        self.assertEqual(added(change).count("IsLocalNetworkRefused("), 1)
 
     def test_the_refusal_comes_first_and_is_answered(self):
         """Without a session the page is told that floating is not available."""

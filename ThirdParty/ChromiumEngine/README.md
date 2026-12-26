@@ -7,7 +7,9 @@ identifiers before signing them. The source archive's native symbols and Chromiu
 behavior still require separate verification before release.
 
 `source-build.json` records the pinned Chromium inputs, Shaar-owned source layer,
-ordered build patches, and their digests. For a patch series that applies
+ordered build patches, and their digests. Edit files under
+`chrome/browser/shaar/` directly in `layer/`. The patch checker rejects diffs
+against that directory. For a patch series that applies
 directly to a clean pinned checkout, run
 `bash scripts/engine-apply-patches.sh /path/to/chromium/src`. It uses strict
 `git apply` and writes `build/ShaarEngineSource/applied-patches.json`.
@@ -26,6 +28,12 @@ The engine package script embeds this receipt in the archive. Archive fetch and
 bundle verification reject a missing or incomplete patch series. The receipt
 records the patch inputs and application run; it does not independently attest
 the compiled binary's source provenance.
+
+The pinned `shaar.73` archive predates the layer fold. For archive verification
+only, `engine_patches.py` also recognizes the complete pre-fold series from
+`92dc8468b` when both the archive and folded manifest match their SHA-256
+digests. Any extra series must still match in full. New builds and standalone
+receipts use the current manifest.
 
 Chromium 157 DevTools keeps its staging metadata in `devtoolsFrontend157`.
 The 157 patch list contains the applied 0064 and 0065 patches once.

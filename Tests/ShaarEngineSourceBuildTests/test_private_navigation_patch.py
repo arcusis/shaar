@@ -12,7 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / "ThirdParty/ChromiumEngine"
-PATCH = "ThirdParty/ChromiumEngine/patches/0201-shaar-private-navigation.patch"
+PATCH = "ThirdParty/ChromiumEngine/patches/0083-shaar-managed-window-requests.patch"
 LIFECYCLE = ENGINE / "layer/chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc"
 
 
@@ -23,7 +23,8 @@ class PrivateNavigationPatchTests(unittest.TestCase):
         self.assertEqual(digests[PATCH], hashlib.sha256((ROOT / PATCH).read_bytes()).hexdigest())
 
     def test_the_layer_decides_before_chromium_picks_a_window(self):
-        patch = (ROOT / PATCH).read_text()
+        patch = (ROOT / PATCH).read_text().split(
+            "+++ b/chrome/browser/ui/navigator/browser_navigator.cc", 1)[1].split("\ndiff --git ", 1)[0]
         added = [line[1:] for line in patch.splitlines() if line.startswith("+")]
         self.assertIn('  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {', added)
         self.assertLess(

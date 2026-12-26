@@ -253,27 +253,14 @@ final class HebrewLocalizationVisualTests: XCTestCase {
     try capture(
       LibraryPanel(store: store, profileID: profileID, section: .history),
       name: "v02-history.png", size: NSSize(width: 560, height: 460), appearance: light)
-    let importItems = [
-      BrowserImportItem(source: .chrome, title: "Research", address: "https://example.test/"),
-      BrowserImportItem(
-        kind: .history, source: .chrome, title: "Recent page",
-        address: "https://example.test/recent"),
-    ]
+    let browserImport = try BrowserImportExample.model()
     try capture(
-      BrowserImportPreviewView(
-        items: importItems, profileName: store.profileName, error: nil, canImport: true,
-        onCancel: {}, onImport: {}),
-      name: "v02-import.png", size: NSSize(width: 560, height: 480), appearance: light)
-    for (warning, name) in [
-      (BrowserImportWarning.historyUnavailable, "v02-import-history-unavailable.png"),
-      (.historyTruncated, "v02-import-history-truncated.png"),
-    ] {
-      try capture(
-        BrowserImportPreviewView(
-          items: importItems, warnings: [warning], profileName: store.profileName, error: nil,
-          canImport: true, onCancel: {}, onImport: {}),
-        name: name, size: NSSize(width: 560, height: 480), appearance: light)
-    }
+      BrowserImportSheet(model: browserImport, close: {}),
+      name: "v02-import.png", size: BrowserImportSheet.size, appearance: light)
+    browserImport.show(BrowserImportExample.arc)
+    try capture(
+      BrowserImportSheet(model: browserImport, close: {}),
+      name: "v02-import-found.png", size: BrowserImportSheet.size, appearance: light)
 
     let fileMenuTitle = ShellL10n.string("Open File…")
     try capture(
@@ -566,16 +553,13 @@ final class HebrewLocalizationVisualTests: XCTestCase {
     model.name = "פרופיל Test"
     model.color = ProfileColorChoice(tint: .ocean)
     model.symbol = "briefcase.fill"
-    while model.step != step {
-      if model.step == .account {
-        model.connect(.google)
-        pendingSignIn?(
-          ConnectedAccount(
-            provider: .google, email: "alex@example.test", name: "Alex Example",
-            photoData: try? AccountPhotoFixture.data()))
-      }
-      model.continueToNext()
-    }
+    guard step == .account else { return model }
+    model.continueToNext()
+    model.connect(.google)
+    pendingSignIn?(
+      ConnectedAccount(
+        provider: .google, email: "alex@example.test", name: "Alex Example",
+        photoData: try? AccountPhotoFixture.data()))
     return model
   }
 

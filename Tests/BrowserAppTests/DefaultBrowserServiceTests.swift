@@ -11,7 +11,7 @@ import Testing
 struct DefaultBrowserServiceTests {
   @Test func firstRunDefaultBrowserFailureUsesHebrewRecoveryCopy() {
     #expect(
-      FirstRunSetupView.defaultBrowserFailure(language: .hebrew)
+      FirstRunSetupModel.defaultBrowserFailure(language: .hebrew)
         == "לא ניתן להגדיר את היישום כדפדפן ברירת המחדל.")
   }
 

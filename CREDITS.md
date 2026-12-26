@@ -20,7 +20,7 @@ Choose **Shaar → About Shaar → Acknowledgements** to read the licenses and n
 - [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium): privacy patches for Chromium, including the macOS patch set.
 - [Bitwarden](https://bitwarden.com/): extension compatibility.
 - [Public Suffix List](https://publicsuffix.org/): data for identifying registrable domains.
-- Arcusis Sans, based on [Rubik](https://github.com/googlefonts/rubik) by The Rubik Project Authors: the launch animation and website font, distributed under the [SIL Open Font License 1.1](Resources/Fonts/OFL.txt).
+- Arcusis Sans, based on [Rubik](https://github.com/googlefonts/rubik) by The Rubik Project Authors: the welcome window and website font, distributed under the [SIL Open Font License 1.1](Resources/Fonts/OFL.txt).
 - [Sparkle](https://sparkle-project.org/): software update framework for the website download.
 - [React Developer Tools](https://github.com/facebook/react/tree/main/packages/react-devtools-extensions), [Vue DevTools](https://github.com/vuejs/devtools), and [Angular DevTools](https://github.com/angular/angular/tree/main/devtools): MIT-licensed built-in extensions for local development pages; versions and licenses are in the [third-party notices](THIRD_PARTY_NOTICES.md). Angular DevTools includes Material Symbols Outlined.
 - [Playwright](https://playwright.dev/): Apache-2.0 test-only browser automation for Inspector renderer contracts; not bundled in the app.

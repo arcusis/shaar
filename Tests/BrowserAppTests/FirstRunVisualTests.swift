@@ -4,77 +4,73 @@
 
 import AppKit
 import BrowserCore
+import SwiftUI
 import XCTest
 
 @testable import ArcusisBrowser
 
 @MainActor
 final class FirstRunVisualTests: XCTestCase {
-  func testProgressIndicatorAnnouncesCurrentStep() {
+  func testProgressIsOneSpokenValue() {
     XCTAssertEqual(
-      FirstRunSetupView.progressAccessibilityLabel(for: .space),
-      SettingsL10n.format("Step %d of %d", .integer(4), .integer(FirstRunStep.allCases.count)))
+      OnboardingProgress.label(number: 2, count: 4, language: .english), "Step 2 of 4")
+    XCTAssertEqual(
+      OnboardingProgress.label(number: 2, count: 4, language: .hebrew), "שלב 2 מתוך 4")
   }
 
-  func testCurrentStepTitleIsVoiceOverHeading() {
-    XCTAssertTrue(FirstRunSetupView.stepHeadingTraits.contains(.isHeader))
+  func testTheTitleOfAStepIsAHeading() {
+    XCTAssertTrue(OnboardingHeading.traits.contains(.isHeader))
   }
 
-  func testEveryStepRendersOffscreenInLightAndDark() throws {
-    let output = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: output) }
-
+  func testEveryStepIsDrawnInLightAndDark() throws {
     for appearance in [NSAppearance.Name.aqua, .darkAqua] {
       for step in FirstRunStep.allCases {
-        let destination = output.appending(path: "\(step.rawValue)-\(appearance.rawValue).png")
-        let image = try VisualCapture.renderOffscreen(
-          FirstRunSetupView(
-            store: BrowserStore.preview(showCommand: false), location: .installed,
-            initialStep: step, onFinish: {}),
-          size: NSSize(width: 760, height: 500), appearance: appearance, to: destination)
-        XCTAssertEqual(image.pixelsWide, 760)
-        XCTAssertEqual(image.pixelsHigh, 500)
-        XCTAssertGreaterThan(try Data(contentsOf: destination).count, 50_000)
+        try draw(step, appearance: appearance)
       }
     }
   }
 
-  func testDiskImageGuidanceRendersOffscreen() throws {
-    let destination = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: destination) }
+  func testEveryStepIsDrawnFromTheRight() throws {
+    for step in FirstRunStep.allCases {
+      try draw(step, direction: .rightToLeft)
+    }
+  }
+
+  func testTheDiskImageShowsHowToInstall() throws {
+    try draw(.welcome, location: .diskImage)
+    try draw(.profile, location: .diskImage)
+  }
+
+  func testTheStepWithAnImportThatWasFoundIsDrawn() throws {
+    let browserImport = try BrowserImportExample.model()
+    browserImport.show(BrowserImportExample.profiles(["Ada", "Studio"]))
+    try draw(.importData, browserImport: browserImport, name: "import-found")
+    browserImport.bringOver()
+    try draw(.importData, browserImport: browserImport, name: "import-arrived")
+  }
+
+  /// With SHAAR_SETUP_CAPTURE the pictures stay in that folder.
+  private func draw(
+    _ step: FirstRunStep, location: FirstRunLocation = .installed,
+    browserImport: BrowserImportModel? = nil, name: String? = nil,
+    appearance: NSAppearance.Name = .aqua, direction: LayoutDirection = .leftToRight
+  ) throws {
+    let model = FirstRunSetupModel(
+      store: BrowserStore(), location: location,
+      browserImport: try browserImport ?? BrowserImportExample.model(), step: step)
+    let capture = ProcessInfo.processInfo.environment["SHAAR_SETUP_CAPTURE"]
+    let folder = capture.map { URL(filePath: $0) } ?? FileManager.default.temporaryDirectory
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let look = [
+      name ?? "\(step.rawValue + 1)-\(step)", location == .installed ? nil : "\(location)",
+      appearance == .aqua ? "light" : "dark", direction == .leftToRight ? nil : "mirrored",
+    ].compactMap(\.self).joined(separator: "-")
+    let file = folder.appending(path: "setup-\(look).png")
+    defer { if capture == nil { try? FileManager.default.removeItem(at: file) } }
     let image = try VisualCapture.renderOffscreen(
-      FirstRunSetupView(
-        store: BrowserStore.preview(showCommand: false), location: .diskImage,
-        onFinish: {}),
-      size: NSSize(width: 760, height: 500), appearance: .aqua, to: destination)
-    XCTAssertEqual(image.pixelsWide, 760)
-    XCTAssertGreaterThan(try Data(contentsOf: destination).count, 50_000)
-  }
-
-  func testBrandPanelFillsTheTitleBar() throws {
-    let output = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: output) }
-    for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-      let window = FirstRunSetupWindow(
-        store: BrowserStore.preview(showCommand: false), marker: output, location: .installed
-      ).window
-      window.appearance = NSAppearance(named: appearance)
-      defer { window.close() }
-      let host = try XCTUnwrap(window.contentView)
-      host.layoutSubtreeIfNeeded()
-      RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-      host.layoutSubtreeIfNeeded()
-      XCTAssertGreaterThan(host.safeAreaInsets.top, 0, "The window has a title bar to fill")
-
-      let image = try VisualCapture.render(host, to: output)
-      let panelColumn = BrowserLanguage.currentLaunchLanguage.isRightToLeft ? 620 : 140
-      for row in [2, Int(host.safeAreaInsets.top) - 2, Int(host.safeAreaInsets.top) + 2] {
-        let color = try XCTUnwrap(
-          image.colorAt(x: panelColumn, y: row)?.usingColorSpace(.deviceRGB))
-        XCTAssertLessThan(color.redComponent, 0.25, "\(appearance.rawValue), row \(row)")
-        XCTAssertGreaterThan(color.greenComponent, color.redComponent + 0.05)
-      }
-    }
+      FirstRunSetupView(model: model).environment(\.layoutDirection, direction),
+      size: FirstRunSetupView.size, appearance: appearance, to: file)
+    XCTAssertEqual(image.size, FirstRunSetupView.size)
+    XCTAssertGreaterThan(try Data(contentsOf: file).count, 10_000, look)
   }
 }

@@ -23,6 +23,7 @@ from evidence import Evidence
 from scenarios.long_sidebar import copies, name_of, new_id, start_saved
 from steps import Case, app_nodes, run_cases
 from tabs import ROW, comes_on_screen, quit_app
+from two_spaces import add_second
 
 
 HARBOUR, MEADOW, OFFICE = "Harbour", "Meadow", "Office"  # Office belongs to another profile.
@@ -50,6 +51,7 @@ def space_of(like: dict, name: str, tabs: list[dict]) -> dict:
 
 def three_spaces(session: dict) -> dict:
     """Two Spaces of one profile and one of another. The first has a folder with two tabs under its five others."""
+    session = add_second(session)
     like = next(item for item in session["spaces"] if item["id"] == session["selectedSpaceID"])
     other = next(item for item in session["spaces"] if item["profileID"] != like["profileID"])
     first = like["tabs"][0]

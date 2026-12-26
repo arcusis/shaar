@@ -225,14 +225,20 @@ public enum BrowserLaunch {
     to url: URL, step: FirstRunStep, location: FirstRunLocation
   ) throws {
     NSApplication.shared.setActivationPolicy(.prohibited)
-    let size = NSSize(width: 760, height: 500)
-    let view = FirstRunSetupView(
+    let model = FirstRunSetupModel(
       store: BrowserStore.preview(showCommand: false), location: location,
-      initialStep: step, onFinish: {}
-    )
-    .frame(width: size.width, height: size.height)
-    .settingsLocalization()
-    try renderOffscreen(view, to: url, size: size)
+      browserImport: try firstRunPreviewImport(), step: step)
+    let view = FirstRunSetupView(model: model).settingsLocalization()
+    try renderOffscreen(view, to: url, size: FirstRunSetupView.size)
+  }
+
+  /// Shows the browsers of this Mac. Without an engine nothing can be added.
+  @MainActor private static func firstRunPreviewImport() throws -> BrowserImportModel {
+    let workspace = try BrowserWorkspaceStore()
+    let window = workspace.workspace.windows[0]
+    return BrowserImportModel(
+      actions: BrowserImportActions(workspace: workspace, windowID: window.id) { _ in },
+      frontProfileID: window.session.selectedSpace.profileID)
   }
 
   @MainActor private static func renderOffscreen<V: View>(

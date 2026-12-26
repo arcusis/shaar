@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""The Reduce Motion setting of macOS. Hosted Macs have it on, which shortens Shaar's launch animation."""
+"""The Reduce Motion setting of macOS. Hosted Macs have it on, which switches off the animations of Shaar."""
 
 from __future__ import annotations
 

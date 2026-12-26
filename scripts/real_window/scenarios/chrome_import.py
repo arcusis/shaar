@@ -4,7 +4,7 @@
 
 """Import from Chrome: two invented profiles at the usual place bring bookmarks, history and pinned tabs (#4368).
 
-The first release with this way is 0.3.6. In an older one the Library asks for a file instead.
+The first release that brings them together is 0.3.6. In an older one the Library asks for a file instead.
 """
 
 from __future__ import annotations
@@ -20,7 +20,8 @@ from browser import Browser, BrowserError
 from desktop import center, remove, require_hosted_runner, wait_until, walk
 from evidence import Evidence
 from scenarios.arc_import import (
-    WORDS, close_gate, expect, library, names, open_gate, saved, wait_for_text, window_text)
+    close_import, expect, library, names, open_import, press_source, saved, wait_for_found, wait_for_text, window_text,
+    words)
 from scenarios.session import press, press_key
 from steps import Case, app_nodes, go_to, run_cases, use_language, wait_for_new_window, with_new_profile
 from tabs import open_tabs, quit_app
@@ -82,29 +83,26 @@ def write_chrome(folder: Path, origin: str, now: float) -> None:
 # The steps
 
 def bring_over(case: Case) -> None:
-    open_gate(case, source="Chrome")
+    open_import(case, source="Chrome")
     bring_what_was_found(case)
 
 
 def bring_what_was_found(case: Case) -> None:
-    if not wait_for_text(case, "You have reached the gate."):
-        raise BrowserError("The gate did not show what it found")
-    case.look("found")
-    found = window_text(case)
-    case.check("the gate says what will be copied", FOUND in found, found)
+    found = wait_for_found(case)
+    case.check("the import says what will be copied", FOUND in found, found)
     press(case.browser, "Import 2 Profiles", "AXButton")
     case.check("bookmarks and history arrive", wait_for_text(case, ARRIVED, 60), window_text(case))
     case.look("arrived")
 
 
 def import_chosen_folder(case: Case) -> None:
-    """The same data at another place, which the person chooses in the file panel of the gate (#4425)."""
+    """The same data at another place, which the person chooses in the file panel of the import (#4425)."""
     open_tabs(case, [OWN])
     CHROME.rename(CHOSEN)
     try:
-        open_gate(case, source="Chrome")
+        open_import(case, source="Chrome")
         if not wait_for_text(case, CHROME_WORDS["en"]["missing"]):
-            raise BrowserError("The gate does not say that this Mac has no Chrome")
+            raise BrowserError("The import does not say that this Mac has no Chrome")
         wait_for_new_window(case, lambda: press(case.browser, "Choose a File…", "AXButton"))
         go_to(case, CHOSEN)
         case.look("panel")
@@ -126,7 +124,7 @@ def library_lists(case: Case, title: str) -> str:
 def import_two_profiles(case: Case) -> None:
     open_tabs(case, [OWN])
     bring_over(case)
-    press(case.browser, "Start Browsing", "AXButton")
+    press(case.browser, words(case)["done"], "AXButton")
     said = library_lists(case, "Kept ada-news")
     case.check("the bookmarks of the first profile are in the profile that was in front",
                "Kept ada-news" in said and "Kept studio-news" not in said, said)
@@ -142,9 +140,10 @@ def import_two_profiles(case: Case) -> None:
 
 
 def press_in_question(case: Case, title: str) -> str:
-    """Presses a button of the question over the window, and gives what the question says."""
+    """Presses a button of the question that lies over everything else, and gives what the question says."""
     def button() -> tuple[dict, str] | None:
-        for sheet in (node for node in app_nodes(case) if node.get("role") in ("AXSheet", "AXDialog")):
+        # The import is a sheet itself, and its question is a sheet inside it.
+        for sheet in reversed([node for node in app_nodes(case) if node.get("role") in ("AXSheet", "AXDialog")]):
             parts = list(walk(sheet))
             said = " ".join(str(node.get("value") or "") for node in parts)
             found = [node for node in parts if node.get("role") == "AXButton" and "frame" in node
@@ -167,8 +166,9 @@ def undo_takes_bookmarks_out(case: Case) -> None:
     press(case.browser, "Undo Import", "AXButton")
     said = press_in_question(case, "Undo Import")
     case.check("the question says that history stays", "The imported history stays in the profiles that you had before." in said, said)
-    case.check("the gate is back after Undo", wait_for_text(case, "You have reached the gate.", 30), window_text(case))
-    close_gate(case)
+    case.check("after Undo the import shows again what it found", wait_for_text(case, words(case)["found"], 30),
+               window_text(case))
+    close_import(case)
     said = library_lists(case, "Kept ada-news")
     case.check("the imported bookmarks are gone", "Kept ada" not in said, said)
     quit_app(case)
@@ -177,39 +177,35 @@ def undo_takes_bookmarks_out(case: Case) -> None:
 
 def every_step(language: str) -> Callable[[Case], None]:
     """A picture of each step. For a moment the folder is closed, as macOS can keep it, and then it is away."""
-    words = WORDS[language] | CHROME_WORDS[language]
-
     def walk_through(case: Case) -> None:
+        said = words(case, language) | CHROME_WORDS[language]
         open_tabs(case, [OWN])
         quit_app(case)
         use_language(case.browser, language)
         case.browser.launch()
         CHROME.chmod(0)
         try:
-            open_gate(case, language, "Chrome")
-            expect(case, words, "refused")
+            open_import(case, language, "Chrome")
+            expect(case, said, "refused")
         finally:
             CHROME.chmod(0o700)
-        press(case.browser, words["again"], "AXButton")
-        expect(case, words, "found")
-        press(case.browser, words["choose"], "AXButton")
-        expect(case, words, "choosing")
-        press(case.browser, words["done"], "AXButton")
-        press(case.browser, words["back"], "AXButton")
-        expect(case, words, "browsers")
+        press(case.browser, said["again"], "AXButton")
+        expect(case, said, "found")
+        press(case.browser, said["back"], "AXButton")
+        expect(case, said, "browsers")
         hidden = CHROME.rename(CHROME.with_suffix(".hidden"))
         try:
-            press(case.browser, "Chrome", "AXButton", prefix=True)
-            expect(case, words, "missing")
+            press_source(case, "Chrome")
+            expect(case, said, "missing")
         finally:
             hidden.rename(CHROME)
-        press(case.browser, words["back"], "AXButton")
-        press(case.browser, "Chrome", "AXButton", prefix=True)
-        expect(case, words, "found")
-        press(case.browser, words["bring"], "AXButton")
-        expect(case, words, "arrived")
-        press(case.browser, words["undo"], "AXButton")
-        expect(case, words, "question")
+        press(case.browser, said["back"], "AXButton")
+        press_source(case, "Chrome")
+        expect(case, said, "found")
+        press(case.browser, said["bring"], "AXButton")
+        expect(case, said, "arrived")
+        press(case.browser, said["undo"], "AXButton")
+        expect(case, said, "question")
 
     return walk_through
 
@@ -223,7 +219,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
     try:
         run_cases(browser, evidence, {
             "two profiles of Chrome": with_new_profile(import_two_profiles),
-            "a folder chosen at the gate": with_new_profile(import_chosen_folder),
+            "a folder chosen by hand": with_new_profile(import_chosen_folder),
             "undo an import from Chrome": with_new_profile(undo_takes_bookmarks_out),
             "every step with Chrome in Hebrew": with_new_profile(every_step("he")),
             "every step with Chrome in English": with_new_profile(every_step("en"))})

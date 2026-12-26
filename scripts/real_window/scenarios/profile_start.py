@@ -81,7 +81,7 @@ def first_time(started: float, condition: Callable[[], object]) -> float:
 
 
 def field_opens(case: Case) -> bool:
-    """Presses Command-L until the address field opens: during the launch animation the app can ignore it."""
+    """Presses Command-L until the address field opens. The animation of 0.3.6 and older can swallow it."""
     if case.desktop.session()["frontmostPID"] != case.browser.pid:
         return False
     case.desktop.key("l", "cmd")

@@ -376,6 +376,16 @@ public struct BrowserSession: Codable, Equatable, Sendable {
       profiles: [profile], spaces: [space], selectedSpaceID: space.id)
   }
 
+  /// What a new user starts with: one Space, which setup lets them name. They add the others.
+  public static func newUser(language: BrowserLanguage = .currentLaunchLanguage) -> BrowserSession {
+    let name = BrowserLocalization.string("Personal", table: "Core", language: language)
+    let profile = BrowserProfile(name: name)
+    let space = BrowserSpace(profileID: profile.id, name: name, symbol: "house", tint: .lavender)
+    // These values are constructed together and satisfy the session invariants.
+    return try! BrowserSession(profiles: [profile], spaces: [space], selectedSpaceID: space.id)
+  }
+
+  /// Two Spaces with a profile each, for previews and tests.
   static func fresh(language: BrowserLanguage) -> BrowserSession {
     let personalName = BrowserLocalization.string("Personal", table: "Core", language: language)
     let workName = BrowserLocalization.string("Work", table: "Core", language: language)

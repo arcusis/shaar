@@ -55,23 +55,11 @@
     "Open Chromium DevTools": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open Chromium DevTools"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת הכלים למפתחים של Chromium"}}}},
     "Automatically turn on Dev Mode for local development pages": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Automatically turn on Dev Mode for local development pages"}},"he":{"stringUnit":{"state":"translated","value":"הפעלה אוטומטית של מצב פיתוח בדפי פיתוח מקומיים"}}}},
     "Welcome to %@": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"ברוכים הבאים אל %@"}}}},
-    "Bring your bookmarks": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"הביאו את הסימניות שלכם"}}}},
-    "Make %@ your default": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"הגדירו את %@ כדפדפן ברירת המחדל"}}}},
-    "Make your first Space yours": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"התאימו את המרחב הראשון שלכם"}}}},
-    "Your passwords stay protected": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"הסיסמאות שלכם נשארות מוגנות"}}}},
-    "Ready to browse": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"אפשר להתחיל לגלוש"}}}},
-    "A gateway to your web.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"שער לאינטרנט שלכם."}}}},
     "A calm place for your tabs, bookmarks, and Spaces.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"מקום נעים ללשוניות, לסימניות ולמרחבים שלכם."}}}},
-    "Open your Library to import bookmarks and history from another browser. You can do this later, too.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"פתחו את הספרייה כדי לייבא סימניות והיסטוריה מדפדפן אחר. אפשר לעשות זאת גם אחר כך."}}}},
-    "Open Library Import…": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"פתיחת הייבוא בספרייה…"}}}},
-    "Choose %@ for links opened from other apps. You can change this in macOS Settings anytime.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"בחרו ב-%@ לפתיחת קישורים מיישומים אחרים. אפשר לשנות זאת בכל עת בהגדרות macOS."}}}},
     "Move %@ to Applications before setting it as your default browser.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"העבירו את %@ לתיקיית היישומים לפני שתגדירו אותו כדפדפן ברירת המחדל."}}}},
     "%@ is your default browser": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"%@ הוא דפדפן ברירת המחדל שלכם"}}}},
     "Could not set the default browser.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"לא ניתן להגדיר את דפדפן ברירת המחדל."}}}},
     "Set as Default Browser": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"הגדרה כדפדפן ברירת המחדל"}}}},
-    "Spaces keep different parts of your web in reach. Start with a name you recognize.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"מרחבים שומרים על חלקים שונים של הגלישה בהישג יד. התחילו עם שם שתזהו."}}}},
-    "%@ uses macOS Keychain to protect saved website passwords. macOS may ask for Keychain access when a saved password is needed. You can manage passwords in Settings later.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"%@ משתמש בצרור המפתחות של macOS כדי להגן על סיסמאות אתרים שמורות. macOS עשוי לבקש גישה לצרור המפתחות כשנדרשת סיסמה שמורה. אפשר לנהל סיסמאות בהגדרות מאוחר יותר."}}}},
-    "Your browser is ready. You can revisit import, default browser, and Spaces anytime.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"הדפדפן שלכם מוכן. אפשר לחזור לייבוא, לדפדפן ברירת המחדל ולמרחבים בכל עת."}}}},
     "Finish installing %@": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"סיימו להתקין את %@"}}}},
     "Drag %@ to Applications, then open it there. Your setup will resume on the next launch.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"גררו את %@ לתיקיית היישומים ואז פתחו אותו משם. ההגדרה תימשך בהפעלה הבאה."}}}},
     "Show Applications Folder": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"הצגת תיקיית היישומים"}}}},
@@ -163,12 +151,10 @@
 
     "Icon": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "סמל"}}}},
     "Color": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "צבע"}}}},
-    "Account": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "חשבון"}}}},
     "Each profile can connect one account per provider. For another account from the same provider, create another profile.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "בכל פרופיל אפשר לחבר חשבון אחד מכל ספק. כדי להשתמש בחשבון נוסף מאותו ספק, יש ליצור פרופיל נוסף."}}}},
     "Add Account": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הוספת חשבון"}}}},
     "Optional. Sign in on the provider’s own page, or connect later in Settings > Profiles.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא חובה. אפשר להתחבר בדף של ספק החשבון, או מאוחר יותר בהגדרות > פרופילים."}}}},
     "Personal or Google Workspace": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "חשבון אישי או Google Workspace"}}}},
-    "Personal, work or school": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "חשבון אישי, עבודה או לימודים"}}}},
     "Apple Account and iCloud": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "חשבון Apple ו-iCloud"}}}},
 
     "Copy for AI": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy for AI"}},"he":{"stringUnit":{"state":"translated","value":"העתקה ל-AI"}}}},
@@ -982,32 +968,12 @@
         }
       }
     },
-    "No account connected. You can connect one later in Settings > Profiles.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לא מחובר חשבון. אפשר להתחבר מאוחר יותר דרך הגדרות > פרופילים."
-          }
-        }
-      }
-    },
     "Back": {
       "localizations": {
         "he": {
           "stringUnit": {
             "state": "translated",
             "value": "הקודם"
-          }
-        }
-      }
-    },
-    "Skip": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "דילוג"
           }
         }
       }
@@ -1242,16 +1208,6 @@
         }
       }
     },
-    "Ready": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "מוכן"
-          }
-        }
-      }
-    },
     "Create Profile": {
       "localizations": {
         "he": {
@@ -1460,16 +1416,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "ההעדפות השתנו בזיכרון אך לא ניתן לשמור אותן. יש לנסות שוב לאחר תיקון הגישה לאחסון."
-          }
-        }
-      }
-    },
-    "Could not create the profile. Try again.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לא ניתן ליצור את הפרופיל. כדאי לנסות שוב."
           }
         }
       }
@@ -2810,12 +2756,142 @@
     "Move Shaar to your Applications folder and open it from there. Then you can install the command.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Move Shaar to your Applications folder and open it from there. Then you can install the command."}}, "he": {"stringUnit": {"state": "translated", "value": "יש להעביר את Shaar לתיקיית היישומים ולפתוח אותו משם. לאחר מכן אפשר להתקין את הפקודה."}}}},
     "Another program already uses the name shaar. Shaar does not change it. Remove or rename it if you want this command.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Another program already uses the name shaar. Shaar does not change it. Remove or rename it if you want this command."}}, "he": {"stringUnit": {"state": "translated", "value": "תוכנה אחרת כבר משתמשת בשם ⁦shaar⁩. הדפדפן Shaar אינו משנה אותה. כדי להתקין את הפקודה הזאת יש להסיר אותה או לשנות את שמה."}}}},
     "Only an administrator of this Mac can change or remove the command here: %@": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Only an administrator of this Mac can change or remove the command here: %@"}}, "he": {"stringUnit": {"state": "translated", "value": "רק מנהל של ה-Mac הזה יכול לשנות או להסיר את הפקודה כאן: ⁨%@⁩"}}}},
-    "Your import from Arc opens when this setup is done.": {
+    "Get Started": {
       "localizations": {
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "הייבוא מ־Arc ייפתח כשההגדרה הזאת תסתיים."
+            "value": "מתחילים"
+          }
+        }
+      }
+    },
+    "Not Now": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא עכשיו"
+          }
+        }
+      }
+    },
+    "Make it yours": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "התאימו את הדפדפן לעצמכם"
+          }
+        }
+      }
+    },
+    "Your first profile": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הפרופיל הראשון שלכם"
+          }
+        }
+      }
+    },
+    "Links from other apps then open in %@.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ יפתח קישורים מיישומים אחרים."
+          }
+        }
+      }
+    },
+    "Tools for builders": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כלים ליוצרים ולמפתחים"
+          }
+        }
+      }
+    },
+    "Optional. You can change this later in Settings.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא חובה. אפשר לשנות את זה אחר כך בהגדרות."
+          }
+        }
+      }
+    },
+    "Local development mode": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מצב פיתוח מקומי"
+          }
+        }
+      }
+    },
+    "Pages that run on this Mac, such as localhost, get developer tools beside their address.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דפים שפועלים ב־Mac הזה, למשל localhost, מקבלים כלי פיתוח לצד הכתובת."
+          }
+        }
+      }
+    },
+    "AI programs on this Mac can then read and use the open tabs of all your profiles, with your logins and without a question before each step. Private windows stay closed to them.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תוכנות AI ב־Mac הזה יוכלו לקרוא את הלשוניות הפתוחות בכל הפרופילים שלכם ולהשתמש בהן, עם החשבונות שלכם ובלי לשאול לפני כל פעולה. חלונות פרטיים נשארים סגורים בפניהן."
+          }
+        }
+      }
+    },
+    "%@ could not be connected. You can try again in Settings > AI Agents.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ניתן לחבר את %@. אפשר לנסות שוב בהגדרות > סוכני AI."
+          }
+        }
+      }
+    },
+    "Connect an account": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "חיבור חשבון"
+          }
+        }
+      }
+    },
+    "Skip and Create Profile": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דילוג ויצירת הפרופיל"
+          }
+        }
+      }
+    },
+    "Import from Another Browser…": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ייבוא מדפדפן אחר…"
           }
         }
       }

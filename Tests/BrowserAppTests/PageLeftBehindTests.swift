@@ -90,7 +90,7 @@ private final class TwoWindows {
         initialSession: session),
       presentation: .visible, usesPrimaryWindow: false, keyWindow: { nil },
       screens: { [NSRect(x: 0, y: 0, width: 1600, height: 1000)] },
-      deferReveal: { _ in })
+      revealWindows: { _ in })
     try host.restore()
   }
 

@@ -69,6 +69,15 @@ import Testing
   #expect(hebrew.spaces.map(\.name) == ["אישי", "עבודה"])
 }
 
+@Test(arguments: [(BrowserLanguage.english, "Personal"), (.hebrew, "אישי")])
+func aNewUserStartsWithOneSpaceInTheirLanguage(language: BrowserLanguage, name: String) throws {
+  let session = BrowserSession.newUser(language: language)
+  try session.validate()
+  #expect(session.profiles.map(\.name) == [name])
+  #expect(session.spaces.map(\.name) == [name])
+  #expect(session.spaces.allSatisfy { $0.tabs.isEmpty && $0.profileID == session.profiles[0].id })
+}
+
 @Test func decodingExistingEnglishNamesPreservesPersistedUserData() throws {
   let existing = BrowserSession.fresh(language: .english)
   let data = try JSONEncoder().encode(existing)
@@ -178,23 +187,15 @@ import Testing
       == "הסגירה תבטל 3 הורדות פעילות.")
 }
 
-@Test func browserImportPreviewLabelsLocalizeKindsAndPreserveBrowserBrandNames() {
-  for language in [BrowserLanguage.english, .hebrew] {
-    let bookmark = BrowserLocalization.string("Bookmark", table: "Panels", language: language)
-    let history = BrowserLocalization.string("History", table: "Panels", language: language)
-    let source = BrowserLocalization.format(
-      "From %@", table: "Panels", language: language, arguments: [.string("Chrome")])
-    let readableSource = source.replacingOccurrences(of: "\u{2068}", with: "")
-      .replacingOccurrences(of: "\u{2069}", with: "")
-    if language == .english {
-      #expect(bookmark == "Bookmark")
-      #expect(history == "History")
-      #expect(readableSource == "From Chrome")
-    } else {
-      #expect(bookmark == "סימנייה")
-      #expect(history == "היסטוריה")
-      #expect(readableSource == "מ־Chrome")
-    }
+@Test func theImportKeepsTheNameOfTheBrowserInEachLanguage() {
+  for (language, expected) in [
+    (BrowserLanguage.english, "Ready to import from Chrome"),
+    (.hebrew, "הכול מוכן לייבוא מ־Chrome"),
+  ] {
+    let title = BrowserLocalization.format(
+      "Ready to import from %@", table: "Panels", language: language,
+      arguments: [.string("Chrome")])
+    #expect(title.replacing("\u{2068}", with: "").replacing("\u{2069}", with: "") == expected)
   }
 }
 

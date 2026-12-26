@@ -42,12 +42,6 @@ extension ImportedBrowser {
 }
 
 extension BrowserImportBatch {
-  /// The folders at the top of the bookmarks, in their order, to show what comes along.
-  public var topFolders: [String] {
-    var known: Set<String> = []
-    return bookmarks.compactMap(\.folderComponents?.first).filter { known.insert($0).inserted }
-  }
-
   /// Without the parts that the person leaves out.
   public func keeping(bookmarks keepsBookmarks: Bool, history keepsHistory: Bool)
     -> BrowserImportBatch

@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import Mock, call, patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,8 +40,39 @@ class EngineFixtureSelectionTests(unittest.TestCase):
         self.assertNotIn("--bitwarden", store)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class SessionHelperTests(unittest.TestCase):
+    def setUp(self):
+        self.process = Mock(pid=100)
+        self.process.poll.return_value = None
+        self.clock = self.enterContext(patch.object(FIXTURE, "time"))
+        self.now = 0
+        self.clock.monotonic.side_effect = lambda: self.now
+        self.clock.sleep.side_effect = self.advance
+        self.enterContext(patch.object(FIXTURE.random, "uniform", return_value=1.25))
+        self.inventory = self.enterContext(patch.object(FIXTURE.subprocess, "run"))
+
+    def advance(self, seconds):
+        self.now += seconds
+
+    def test_a_new_renderer_gets_a_full_interval_even_when_the_child_count_is_unchanged(self):
+        self.inventory.side_effect = [
+            Mock(stdout="100 1\n101 100\n"),
+            Mock(stdout="100 1\n102 100\n"),
+            Mock(stdout="100 1\n102 100\n103 999\n"),
+        ]
+        self.assertEqual(FIXTURE.wait_for_session_helpers(self.process, deadline=5), 2.5)
+        self.assertEqual(self.clock.sleep.call_args_list, [call(1.25), call(1.25)])
+
+    def test_a_stream_of_new_helpers_cannot_extend_the_deadline(self):
+        self.inventory.side_effect = [Mock(stdout="100 1\n"), Mock(stdout="100 1\n101 100\n")]
+        with self.assertRaisesRegex(RuntimeError, "Timed out.*helpers"):
+            FIXTURE.wait_for_session_helpers(self.process, deadline=2)
+        self.clock.sleep.assert_called_once_with(1.25)
+
+    def test_a_missing_probe_is_not_mistaken_for_a_quiet_one(self):
+        self.inventory.return_value.stdout = "101 1\n"
+        with self.assertRaisesRegex(RuntimeError, "missing from process inventory"):
+            FIXTURE.wait_for_session_helpers(self.process, deadline=5)
 
 
 class LibraryImportFixtureTests(unittest.TestCase):
@@ -65,4 +97,8 @@ class LibraryImportFixtureTests(unittest.TestCase):
                 safari_visits = [row[0] for row in database.execute(
                     "SELECT visit_time FROM history_visits ORDER BY id")]
             self.assertEqual(safari_visits, [now - day - FIXTURE.SAFARI_EPOCH_OFFSET_SECONDS, -1.0])
+
+
+if __name__ == "__main__":
+    unittest.main()
 

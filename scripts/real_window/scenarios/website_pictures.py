@@ -29,7 +29,7 @@ import history_view
 from retina import retina_display
 from scenarios.arc_import import ARC, FIRST, SIDEBAR, box, folder as arc_folder, keyed, open_gate
 from scenarios.arc_import import space as arc_space, wait_for_text
-from scenarios.extensions import accept_consent, extension_list, open_store, press_add
+from scenarios.extensions import StoreUnavailable, accept_consent, extension_list, open_store, press_add
 from scenarios.long_history import chromium_time, insert
 from scenarios.long_sidebar import replace_session
 from scenarios.private_windows import open_private_window
@@ -361,13 +361,18 @@ def install_extensions(case: Pictures) -> None:
     case.show(TEXTS.spaces)
     for name, address in EXTENSIONS.items():
         for _ in range(3):
-            if open_store(case, address=address) and press_add(case):
-                accept_consent(case)
-                time.sleep(8)
-                break
+            try:
+                open_store(case, address=address)
+                if press_add(case):
+                    accept_consent(case)
+                    time.sleep(8)
+                    break
+                reason = "the store did not install it"
+            except StoreUnavailable as error:
+                reason = str(error)
             case.look("no-consent")
         else:
-            case.not_tested(name, "the store did not install it")
+            case.not_tested(name, reason)
 
 
 def extensions(case: Pictures) -> None:

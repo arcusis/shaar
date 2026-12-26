@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/real_window"))
-from scenarios import extensions
+from scenarios import extensions, install_notice, large_upgrade, website_pictures
 
 
 ADD = {"frame": {"x": 0, "y": 0, "width": 2, "height": 2}}
@@ -50,28 +50,70 @@ class StoreAdvertTests(unittest.TestCase):
             self.consent = True
 
     def test_the_advert_is_closed_until_it_is_gone(self):
-        for adverts in (0, 1, 2):
+        for adverts in (0, 1, 2, extensions.MAX_REFUSALS):
             with self.subTest(clicks_that_it_takes=adverts):
                 self.adverts, self.clicks = adverts, []
                 self.assertEqual(extensions.open_store(self.steps), ADD)
                 self.assertEqual(self.clicks, [REFUSAL_POINT] * adverts)
 
-    def test_the_tab_of_a_click_that_hit_the_advert_is_closed_once(self):
-        for strays, tabs in ((1, ["store"]), (2, ["store", "advert"])):
-            with self.subTest(clicks_that_open_a_tab=strays):
-                self.adverts, self.strays, self.tabs = 1, strays, ["store"]
-                extensions.open_store(self.steps)
-                self.assertEqual(self.tabs, tabs)
+    def test_after_a_miss_the_store_is_checked_again(self):
+        self.adverts, self.strays = 2, 1
+        self.assertEqual(extensions.open_store(self.steps), ADD)
+        self.assertEqual(self.tabs, ["store"])
+        self.assertEqual(self.clicks, [REFUSAL_POINT] * 3)
+
+    def test_a_second_stray_tab_stops_the_case_without_closing_more_tabs(self):
+        self.adverts, self.strays = 1, 2
+        self.assertFalse(extensions.install(self.steps))
+        self.assertEqual(self.tabs, ["store", "advert"])
+        self.steps.browser.close_tab.assert_called_once()
+        self.assertIn("opened another tab", self.steps.not_tested.call_args.args[1])
+
+    def test_a_persistent_advert_is_reported_instead_of_clicking_through_it(self):
+        self.adverts = extensions.MAX_REFUSALS + 1
+        self.assertFalse(extensions.install(self.steps))
+        self.assertEqual(self.clicks, [REFUSAL_POINT] * extensions.MAX_REFUSALS)
+        self.steps.not_tested.assert_called_once_with(
+            "install", f"the store's advert is still visible after {extensions.MAX_REFUSALS} clicks")
+        self.steps.check.assert_not_called()
+
+    def test_an_advert_that_appears_on_add_must_also_go_away_before_retrying(self):
+        self.adverts = extensions.MAX_REFUSALS + 1
+        with self.assertRaisesRegex(extensions.StoreUnavailable, "advert is still visible"):
+            extensions.press_add(self.steps)
+        self.assertEqual(self.clicks, [ADD_POINT] + [REFUSAL_POINT] * extensions.MAX_REFUSALS)
 
     def test_add_is_clicked_again_only_when_the_advert_took_the_click(self):
-        self.adverts = 1
+        self.adverts = 2
         self.assertTrue(extensions.press_add(self.steps))
-        self.assertEqual(self.clicks, [ADD_POINT, REFUSAL_POINT, ADD_POINT])
+        self.assertEqual(self.clicks, [ADD_POINT, REFUSAL_POINT, REFUSAL_POINT, ADD_POINT])
 
     def test_a_dead_button_without_an_advert_stays_a_failure(self):
         self.steps.browser.desktop.click.side_effect = lambda *point: self.clicks.append(point)
         self.assertIsNone(extensions.press_add(self.steps))
         self.assertEqual(self.clicks, [ADD_POINT])
+
+    def test_an_advert_on_both_add_clicks_is_reported_without_a_third_click(self):
+        def intercept(point):
+            self.adverts = int(point == ADD_POINT)
+            self.clicks.append(point)
+
+        self.click = intercept
+        self.assertFalse(extensions.install(self.steps))
+        self.assertEqual(self.clicks, [ADD_POINT, REFUSAL_POINT] * 2)
+        self.assertIn("advert returned", self.steps.not_tested.call_args.args[1])
+
+    def test_other_store_scenarios_report_the_obstruction(self):
+        self.adverts = 100
+        self.assertFalse(install_notice.store_is_ready(self.steps, "approval"))
+        with mock.patch.object(large_upgrade, "open_white_page", return_value={"background": extensions.WHITE}):
+            self.assertFalse(large_upgrade.add_extension(self.steps))
+        with mock.patch.object(website_pictures, "EXTENSIONS", {"one": extensions.STORE}):
+            website_pictures.install_extensions(self.steps)
+        reasons = [item.args[1] for item in self.steps.not_tested.call_args_list]
+        self.assertEqual(len(reasons), 3)
+        for reason in reasons:
+            self.assertIn("advert is still visible", reason)
 
     def test_add_is_clicked_where_it_is_and_not_where_it_was_found(self):
         self.assertEqual(extensions.open_store(self.steps), ADD)

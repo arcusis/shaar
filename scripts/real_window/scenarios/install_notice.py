@@ -17,7 +17,7 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, wait_until
 from evidence import Evidence
-from scenarios.extensions import CONSENT, NAME, STORE, open_store
+from scenarios.extensions import CONSENT, NAME, STORE, StoreUnavailable, open_store
 from scenarios.session import close_settings, open_settings
 from steps import Case, run_cases, use_language, wait_for_control
 from tabs import comes_on_screen, quit_app
@@ -36,10 +36,13 @@ LOG_FILTER = ('subsystem == "com.arcusis.browser" AND '
 
 
 def store_is_ready(case: Case, check: str) -> bool:
-    if open_store(case, "l", f"{STORE}?hl=en"):  # In English also while the app is in Hebrew.
+    try:
+        open_store(case, "l", f"{STORE}?hl=en")  # In English also while the app is in Hebrew.
         return True
-    case.not_tested(check, "the store showed no Add button")
-    return False
+    except StoreUnavailable as error:
+        case.look("store-unavailable")
+        case.not_tested(check, str(error))
+        return False
 
 
 def add(case: Case) -> None:

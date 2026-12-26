@@ -26,9 +26,14 @@ NAME = "Dark Reader"
 STORE = "https://chromewebstore.google.com/detail/dark-reader/eimadpbcbfnmbkopoojfekhnkhdbieeh"
 CONSENT = "Add extension"
 REFUSALS = ("No thanks", "Don't use Chrome")  # They close the store's advert, which covers its own button.
+MAX_REFUSALS = 4
 PRIVATE_SWITCH = "settings.extensions.privateWindows"
 REMOVE = "settings.extensions.remove"
 WHITE = "rgb(255, 255, 255)"
+
+
+class StoreUnavailable(BrowserError):
+    """The store prevented the test from reaching the app's consent sheet."""
 
 
 def page_colour(steps: Steps, page: str, settle: float = 3) -> dict | None:
@@ -70,15 +75,28 @@ def accept_consent(steps: Steps) -> None:
 
 
 def refuse_advert(browser: Browser, timeout: float) -> bool:
-    """Closes the store's advert. Returns whether there was one."""
+    """Return whether an advert was dismissed. A moving advert can take several clicks."""
     def shown() -> dict | None:
         return next((found for name in REFUSALS if (found := find(browser, name, "AXButton", timeout=0))), None)
 
     refusal = wait_until(shown, timeout, interval=0.5)
-    if refusal:
+    if not refusal:
+        return False
+    tabs = tab_count(browser)
+    closed_tab = False
+    for _ in range(MAX_REFUSALS):
         browser.desktop.click(*center(refusal["frame"]))
         time.sleep(1)
-    return refusal is not None
+        # A miss can hit the advert's link instead. Return to the store at most once.
+        if tab_count(browser) > tabs:
+            if closed_tab:
+                raise StoreUnavailable("the store's advert opened another tab again")
+            browser.close_tab()
+            closed_tab = True
+        refusal = wait_until(shown, 3, interval=0.5)
+        if not refusal:
+            return True
+    raise StoreUnavailable(f"the store's advert is still visible after {MAX_REFUSALS} clicks")
 
 
 def press_add(steps: Steps) -> dict | None:
@@ -87,36 +105,39 @@ def press_add(steps: Steps) -> dict | None:
     The button can move while the page loads, so it is looked up right before each click.
     """
     browser = steps.browser
-    browser.click_control("Add to Chrome")
-    consent = find(browser, CONSENT, "AXButton", timeout=30)
-    if not consent and refuse_advert(browser, 0):
+    for _ in range(2):
         browser.click_control("Add to Chrome")
         consent = find(browser, CONSENT, "AXButton", timeout=30)
-    return consent
+        if consent or not refuse_advert(browser, 0):
+            return consent
+    raise StoreUnavailable("the store's advert returned on the second click on Add to Chrome")
 
 
-def open_store(steps: Steps, shortcut: str = "t", address: str = STORE) -> dict | None:
-    """Opens the extension's page in the store. Returns its Add button, when the page shows one."""
+def open_store(steps: Steps, shortcut: str = "t", address: str = STORE) -> dict:
+    """Open the extension's page and find its Add button once the advert is gone."""
     browser = steps.browser
     browser.enter_address(address, shortcut)
     add = find(browser, "Add to Chrome", "AXButton", timeout=40)
-    tabs = tab_count(browser)
-    for _ in range(4):  # The advert can come late, and a click can miss it while it moves.
-        if not refuse_advert(browser, 8):
-            break
-    if tab_count(browser) > tabs:  # Or hit its link, which opens another tab in front of the store.
-        browser.close_tab()
-        refuse_advert(browser, 3)
+    if refuse_advert(browser, 8):
+        add = find(browser, "Add to Chrome", "AXButton")
     steps.shoot("store")
+    if not add:
+        raise StoreUnavailable("the store showed no Add button")
     return add
 
 
 def install(steps: Steps) -> bool:
+    try:
+        return install_from_store(steps)
+    except StoreUnavailable as error:
+        steps.shoot("store-unavailable")
+        steps.not_tested("install", str(error))
+        return False
+
+
+def install_from_store(steps: Steps) -> bool:
     browser = steps.browser
     add = open_store(steps)
-    if not add:
-        steps.not_tested("install", "the store showed no Add button")
-        return False
     consent = press_add(steps)
     steps.shoot("consent")
     if not steps.check("a click on the store's button shows the consent sheet", consent, text_of(add)):
@@ -138,7 +159,7 @@ def install(steps: Steps) -> bool:
     steps.shoot("after-cancel")
     steps.check("control: Cancel installs nothing", find(browser, "No Extensions", timeout=5))
     extension_list(steps)
-    press(browser, "Add to Chrome", "AXButton", timeout=20)
+    press_add(steps)
     accept_consent(steps)
     time.sleep(8)
     steps.shoot("installed")

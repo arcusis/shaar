@@ -681,6 +681,7 @@ class SessionRecoveryRunnerTests(unittest.TestCase):
         process = self.running_process()
         process.wait.return_value = -signal.SIGKILL
         with patch.object(fixture.os, 'kill') as kill, patch.object(fixture.os, 'killpg') as kill_group, \
+                patch.object(fixture, 'wait_for_session_helpers', return_value=2.4), \
                 patch.object(fixture, 'process_group_exists', side_effect=[True, False]), \
                 patch.object(fixture.time, 'sleep'):
             fixture.kill_during_session_saves(process, self.root, timeout=1)
@@ -688,13 +689,14 @@ class SessionRecoveryRunnerTests(unittest.TestCase):
             kill_group.assert_not_called()
         receipt = json.loads((self.root / fixture.SESSION_RECOVERY_RECEIPT).read_text())
         self.assertEqual(receipt['exitCode'], -signal.SIGKILL)
+        self.assertEqual(receipt['secondsAfterCheckpoint'], 2.4)
         self.assertTrue(receipt['helpersExitedAfterKill'])
 
     def test_unexpected_exit_code_writes_no_receipt(self):
         (self.root / fixture.SESSION_RECOVERY_READY).write_text(json.dumps(self.ready))
         process = self.running_process()
         process.wait.return_value = 0
-        with patch.object(fixture.os, 'kill'), patch.object(fixture.time, 'sleep'):
+        with patch.object(fixture.os, 'kill'), patch.object(fixture, 'wait_for_session_helpers', return_value=1.1):
             with self.assertRaises(RuntimeError):
                 fixture.kill_during_session_saves(process, self.root, timeout=1)
         self.assertFalse((self.root / fixture.SESSION_RECOVERY_RECEIPT).exists())

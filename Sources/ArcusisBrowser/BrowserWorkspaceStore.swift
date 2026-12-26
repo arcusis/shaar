@@ -21,6 +21,7 @@ final class BrowserWorkspaceStore {
   @ObservationIgnored private let file: WorkspaceFile?
   @ObservationIgnored private var maySave = true
   @ObservationIgnored private let snapshotScheduler = SnapshotSaveScheduler()
+  @ObservationIgnored private var spotlight: ShaarSpotlightIndexer?
   @ObservationIgnored private let faviconCache: FaviconCache?
   @ObservationIgnored let closedTabArchive: ClosedTabArchive?
   /// The window that Reopen Last Closed Window brings back.
@@ -58,6 +59,13 @@ final class BrowserWorkspaceStore {
     }
     for window in workspace.windows { attach(window) }
     if isNew && maySave { persistSnapshot() }
+  }
+
+  /// Only the production launch installs a system index. Private windows have no workspace.
+  func startSpotlight(_ indexer: ShaarSpotlightIndexer) {
+    guard maySave else { return }
+    spotlight = indexer
+    indexer.schedule(workspace)
   }
 
   @discardableResult
@@ -683,6 +691,7 @@ final class BrowserWorkspaceStore {
   /// change removes no tab, so it leaves every saved icon in use.
   private func scheduleSnapshot(deferred: Bool, change: WorkspaceChange = .structure) {
     guard maySave else { return }
+    spotlight?.schedule(workspace, change: change)
     if change == .structure { faviconCache?.retain(workspace.faviconItemIDs) }
     guard let file else { return }
     let snapshot = workspace

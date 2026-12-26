@@ -75,6 +75,7 @@ extension NativeBrowserHost {
           host?.installApplicationDelegate()
           keepHistoryAsChosen(runtime: runtime, preferences: preferences, workspace: workspace)
           try host?.restore()
+          workspace.startSpotlight(ShaarSpotlightIndexer(index: SystemSpotlightIndex()))
           host?.installReopenHandler()
         } catch {
           host?.startupFailed = true

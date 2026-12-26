@@ -58,7 +58,8 @@ final class MiniBrowserController {
       events: events, windowID: id, store: store, presentsNativePanels: presentsWindow,
       savePromptKinds: savePromptKinds)
     pageWindows = FullscreenPageWindows(store: store, engine: engine)
-    let hosting = NSHostingView(rootView: MiniBrowserWindow(controller: self).shellLocalization())
+    let hosting = NSHostingView(
+      rootView: Optional(MiniBrowserWindow(controller: self).shellLocalization()))
     hosting.frame = content.bounds
     hosting.autoresizingMask = [.width, .height]
     content.addSubview(hosting)
@@ -72,13 +73,16 @@ final class MiniBrowserController {
     }
     windowPresenceObservers = WindowPresenceObservers(window: window, engine: engine)
     store.storeWithMoreTabs = { [weak self] in self?.target }
-    engine.onClosed = { [weak self] _ in
+    engine.onClosed = { [weak self, weak hosting] _ in
       guard let self else { return }
       self.windowPresenceObservers?.stop()
       self.windowPresenceObservers = nil
       self.htmlFullscreen.detach()
       self.pageWindows.stop()
-      self.store.onHTMLFullscreenChanged = nil
+      self.window.endEditing(for: nil)
+      _ = self.window.makeFirstResponder(nil)
+      if let hosting { PrivateBrowserHost.retireHostingContent(hosting) }
+      self.store.detachWindow()
       if !self.moved,
         let tab = self.store.session.selectedSpace.selectedTab
           ?? self.store.session.closedTabs.last?.tab
@@ -86,7 +90,9 @@ final class MiniBrowserController {
         _ = self.target.receiveMiniTab(
           tab, in: self.destinationID, profileID: self.profileID, archive: true)
       }
+      self.onProfileChange = nil
       self.onClosed?()
+      self.onClosed = nil
     }
     engine.reconcile()
     if presentsWindow {

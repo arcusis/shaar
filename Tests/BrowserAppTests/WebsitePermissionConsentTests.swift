@@ -867,6 +867,57 @@ struct WebsitePermissionConsentTests {
     #expect(runtime.resolved[3].id == "live-4" && runtime.resolved[3].accepted == false)
   }
 
+  @Test func visitDeviceChoicesOnlySurviveForOpenTabs() throws {
+    let store = store()
+    let first = try #require(store.session.selectedPage?.tab.id)
+    store.perform(.open(URL(string: "https://other.example/")!))
+    let second = try #require(store.session.selectedPage?.tab.id)
+    for id in [first, second] {
+      let key = VisitMediaDeviceKey(tabID: id, origin: "https://meet.google.com")
+      store.visitMediaDeviceChoices[key] = MediaDeviceChoice()
+    }
+    store.closeTab(first)
+    #expect(store.visitMediaDeviceChoices.keys.map(\.tabID) == [second])
+  }
+
+  @Test(arguments: [true, false])
+  func aPendingMacOSQuestionDoesNotRetainTheEngine(closeWindow: Bool) async throws {
+    let store = store()
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    let runtime = SavedMediaSettingsRuntime()
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    var answer: CheckedContinuation<Bool, Never>?
+    var cancelled = false
+    weak var released: BrowserEngine?
+    do {
+      let engine = try BrowserEngine(events: events, store: store)
+      released = engine
+      engine.askForMacNotifications = {
+        let allowed = await withCheckedContinuation { answer = $0 }
+        cancelled = Task.isCancelled
+        return allowed
+      }
+      runtime.ownedWindowID = engine.windowID
+      engine.liveTabs.insert(tab.id)
+      #expect(events.router.bindTab(tab.id.uuidString, windowID: engine.windowID))
+      runtime.onWebsiteMediaRequest?([
+        "schemaVersion": 1, "kind": "websitePermissionRequested", "id": "pending",
+        "windowID": engine.windowID, "tabID": tab.id.uuidString,
+        "profileID": store.session.selectedSpace.profileID.uuidString,
+        "pageURL": tab.url.absoluteString, "origin": "https://meet.google.com",
+        "frameID": "0123456789abcdef0123456789abcdef", "permissions": ["notifications"],
+      ])
+      store.resolveWebsitePermission("pending", decision: .allow)
+      try #require(await eventually { answer != nil })
+      if closeWindow { events.windowClosed(engine.windowID, quitting: false) }
+      store.engine = nil
+    }
+    #expect(released == nil)
+    answer?.resume(returning: true)
+    #expect(await eventually { cancelled })
+    #expect(runtime.resolved.isEmpty)
+  }
+
   @Test func macOSAsksForNotificationsWhenTheUserAllowsAWebsite() async throws {
     let store = store()
     let tab = try #require(store.session.selectedSpace.selectedTab)

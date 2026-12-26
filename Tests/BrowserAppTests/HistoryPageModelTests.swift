@@ -33,6 +33,43 @@ import Testing
     try #require(isTrue(), sourceLocation: place)
   }
 
+  @Test func pendingListBarsAndUndoDoNotKeepThePageAlive() async throws {
+    source.visit("https://a.test/", daysAgo: 0)
+    weak var released: HistoryPageModel?
+    var page: HistoryPageModel? = try await opened()
+    released = page
+    source.holdsCounts = true
+    source.isWaiting = true
+    defer {
+      source.holdsCounts = false
+      source.isWaiting = false
+    }
+    page?.countBars(since: HistorySourceFixture.day(ago: 30))
+    page?.search("test")
+    page?.delete(.page("https://a.test/"))
+    try await waitUntil { source.questions.count == 2 && !source.counts.isEmpty }
+    page = nil
+    #expect(released == nil)
+  }
+
+  @Test func closeCommitsUndoOnceAndIgnoresOutstandingResults() async throws {
+    let store = BrowserStore()
+    store.historyCommands = HistoryCommands(makeSource: { source }, clear: {}, showSettings: {})
+    source.isWaiting = true
+    defer { source.isWaiting = false }
+    store.showHistory()
+    let page = try #require(store.historyPage)
+    try await waitUntil { !source.questions.isEmpty }
+    page.delete(.page("https://a.test/"))
+    store.closeHistoryPage()
+    page.close()
+    source.isWaiting = false
+    await Task.yield()
+    #expect(store.historyPage == nil && !page.hasAnswer)
+    #expect(source.deletions == [.page("https://a.test/")])
+    #expect(source.questions.count == 1)
+  }
+
   @Test func olderPagesFollowWhenTheListReachesThem() async throws {
     source.visit("https://new.test/", daysAgo: 0)
     source.visit("https://old.test/", daysAgo: 40)

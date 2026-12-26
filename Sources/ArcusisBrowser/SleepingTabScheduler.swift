@@ -43,6 +43,16 @@ final class SleepingTabScheduler {
   private var deferredProbeCandidates: [Candidate]?
   private var deferredProbeNow: Date?
 
+  func forgetAll() {
+    inactiveSince.removeAll()
+    freezeInactiveSince.removeAll()
+    frozen.removeAll()
+    pending.removeAll()
+    audible.removeAll()
+    capturing.removeAll()
+    clearDeferredProbeRequest()
+  }
+
   func forget(_ id: UUID) {
     inactiveSince[id] = nil
     freezeInactiveSince[id] = nil

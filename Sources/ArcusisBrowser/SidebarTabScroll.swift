@@ -166,6 +166,10 @@ final class SidebarScrollTracker {
 final class SidebarScrollPlaces {
   private var trackers: [UUID: SidebarScrollTracker] = [:]
 
+  func keepSpaces(_ ids: Set<UUID>) {
+    trackers = trackers.filter { ids.contains($0.key) }
+  }
+
   func tracker(for spaceID: UUID) -> SidebarScrollTracker {
     if let tracker = trackers[spaceID] { return tracker }
     let tracker = SidebarScrollTracker()

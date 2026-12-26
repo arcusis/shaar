@@ -34,6 +34,7 @@ final class HistorySourceFixture: HistorySource {
   var deletionFailure: Error?
   /// Holds the answers back until it is false again.
   var isWaiting = false
+  var holdsCounts = false
   private(set) var questions: [HistoryQuestion] = []
   private(set) var counts: [HistoryQuestion] = []
   private(set) var deletions: [HistoryDeletion] = []
@@ -63,6 +64,7 @@ final class HistorySourceFixture: HistorySource {
 
   func pagesOfDays(_ question: HistoryQuestion) async throws -> [Date: Int] {
     counts.append(question)
+    while holdsCounts { try await Task.sleep(for: .milliseconds(2)) }
     if let failure { throw failure }
     let counted = Dictionary(grouping: matching(question)) {
       Self.calendar.startOfDay(for: $0.date)

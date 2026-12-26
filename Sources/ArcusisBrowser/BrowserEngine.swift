@@ -107,7 +107,8 @@ final class BrowserEngine: PageKeyboard {
   /// macOS asks when the user allows the first website, and not when Shaar starts.
   @ObservationIgnored var askForMacNotifications: () async -> Bool = MacNotifications.askPermission
   /// Requests of websites that wait for macOS.
-  @ObservationIgnored private var waitsForMacOS: [String: Task<Void, Never>] = [:]
+  @ObservationIgnored private var waitsForMacOS: [String: (tab: UUID, task: Task<Void, Never>)] =
+    [:]
   @ObservationIgnored var windowClose = WindowClose()
   @ObservationIgnored var pageLeaves = PageLeaves()
   /// How long a closing window waits when no page ends and nobody is asked.
@@ -168,7 +169,7 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored private var blockedSessionPermissions: Set<ApprovedPermissionKey> = []
   @ObservationIgnored private var pendingPermissionRequests: [String: WebsitePermissionRequest] =
     [:]
-  @ObservationIgnored private var inFlightPermissionLookups: Set<String> = []
+  @ObservationIgnored private var inFlightPermissionLookups: [String: UUID] = [:]
   /// Camera and microphone requests of pages that are not in front. The engine takes a yes, also
   /// a saved one, only while the page is shown, so nothing is decided before that.
   @ObservationIgnored private var hiddenMediaRequests: [WebsitePermissionRequest] = []
@@ -182,6 +183,7 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored private var persistedFaviconImages: [UUID: NSImage] = [:]
 
   isolated deinit {
+    cancelNotificationWaits()
     suspensionTask?.cancel()
     memoryPressureSource?.cancel()
     for task in delayedRefreshTasks.values { task.cancel() }
@@ -373,6 +375,13 @@ final class BrowserEngine: PageKeyboard {
       self.savePromptPresenter.close()
       if quitting { self.showPageFromBeforeClosing() }
       self.giveUpLeaves()
+      self.windowClose.silence?.cancel()
+      self.windowClose = WindowClose()
+      self.pageLeaves = PageLeaves()
+      self.cancelNotificationWaits()
+      self.pendingPermissionRequests.removeAll()
+      self.approvedSessionPermissions.removeAll()
+      self.blockedSessionPermissions.removeAll()
       self.inFlightPermissionLookups.removeAll()
       self.hiddenMediaRequests.removeAll()
       self.isClosed = true
@@ -398,6 +407,30 @@ final class BrowserEngine: PageKeyboard {
       self.store?.dismissPageFind()
       self.webKitTabs.closeWindow()
       self.liveTabs.removeAll()
+      self.sleepingTabs.forgetAll()
+      self.pictureInPictureEnterGate.startSwitch()
+      self.tabEngines.removeAll()
+      self.engineNotices.removeAll()
+      self.tabsToOpenBehind.removeAll()
+      self.tabsKeptBehind.removeAll()
+      self.closesInFlight.removeAll()
+      self.tabsClosingChromiumNewTab.removeAll()
+      self.tabsAwaitingProfileReassignment.removeAll()
+      self.tabsAwaitingWindowTransfer.removeAll()
+      self.tabsAwaitingReload.removeAll()
+      self.tabsRestartingRenderer.removeAll()
+      self.tabsMutedByUser.removeAll()
+      self.refusedEngineTabs.removeAll()
+      self.failedTabs.removeAll()
+      self.loadedProfiles.removeAll()
+      self.loadingProfiles.removeAll()
+      self.failedProfiles.removeAll()
+      self.deletingProfiles.removeAll()
+      self.lastTabOrders.removeAll()
+      self.queuedNativeActivation = nil
+      self.tabAwaitingActivation = nil
+      self.lastSpaceID = nil
+      self.lastTabID = nil
       self.lastActivatedProfileID = nil
       self.lastActivatedTabID = nil
       self.lastExtensionsProfileID = nil
@@ -407,6 +440,8 @@ final class BrowserEngine: PageKeyboard {
       self.autoPictureInPicture.forgetAll()
       self.pictureInPictureControls.detach()
       self.favicons.removeAll()
+      self.faviconHosts.removeAll()
+      self.persistedFaviconImages.removeAll()
       self.clearTabNotice()
       self.onClosed?(quitting)
     }
@@ -743,9 +778,9 @@ final class BrowserEngine: PageKeyboard {
       self?.requestWebsitePermission(payload)
     }
     callbacks.onWebsiteMediaDismissed = { [weak self] id in
-      self?.inFlightPermissionLookups.remove(id)
+      self?.inFlightPermissionLookups.removeValue(forKey: id)
       self?.hiddenMediaRequests.removeAll { $0.id == id }
-      self?.waitsForMacOS.removeValue(forKey: id)?.cancel()
+      self?.waitsForMacOS.removeValue(forKey: id)?.task.cancel()
       self?.store?.resolveWebsitePermission(id, accepted: false)
     }
     callbacks.onSavePromptRequest = { [weak self] payload in
@@ -867,6 +902,7 @@ final class BrowserEngine: PageKeyboard {
       if self.liveTabs.contains(id) {
         self.endPage(id)
       } else {
+        self.forgetTabState(id)
         self.store?.nativeTabClosed(id)
       }
     }
@@ -898,7 +934,7 @@ final class BrowserEngine: PageKeyboard {
       self.store?.nativePageLoading(id, loading: loading)
       if let url = document {
         self.inspectors[id]?.documentChanged(url: url)
-        self.developerDocumentChanged(id, url: url)
+        self.developerDocumentChanged(id, url: url, profileID: profile)
         self.updateDevelopmentPage(tabID: id, url: url, loading: loading)
         if let profile = self.store?.session.profileID(forTabID: id),
           self.store?.session.favoritePages.contains(where: { $0.tab.id == id }) == true
@@ -931,9 +967,6 @@ final class BrowserEngine: PageKeyboard {
       else { return }
       self.tabsClosingChromiumNewTab.remove(id)
       self.store?.dismissHTTPAuth(forTabID: id)
-      self.clearTabNotice(for: id)
-      self.store?.receiveHTMLFullscreen(id, active: false)
-      if self.lastActivatedTabID == id { self.lastActivatedTabID = nil }
       if self.tabsAwaitingProfileReassignment.remove(id) != nil {
         self.pages[id] = nil
         self.cancelDevelopmentProbe(tabID: id)
@@ -941,33 +974,28 @@ final class BrowserEngine: PageKeyboard {
         return
       }
       if self.refusedEngineTabs.remove(id) != nil {
+        self.forgetTabState(id)
         self.bringSelectedPageBack()
         return
       }
-      self.sleepingTabs.forget(id)
-      self.store?.noteTabAwake(id)
       guard self.liveTabs.contains(id) || self.pages[id] != nil else { return }
-      self.liveTabs.remove(id)
-      self.pages[id] = nil
-      if let inspector = self.inspectors.removeValue(forKey: id), inspector.isOpen {
-        inspector.close()
+      let endedInLeave = self.endedInLeave(id)
+      let staysInList = self.endedWithWindow(id) || endedInLeave
+      let keepsPin =
+        self.store?.requestedTabCloses.contains(id) == false
+        && self.store?.session.page(forTabID: id)?.tab.isPinned == true
+      let keepsTab =
+        staysInList || keepsPin || self.tabsRestartingRenderer.contains(id)
+        || self.tabsAwaitingReload.contains(id)
+      if keepsTab {
+        self.forgetDocumentState(id)
+      } else {
+        self.forgetTabState(id)
       }
-      self.developerModels.removeValue(forKey: id)?.close()
-      self.developmentPages[id] = nil
-      self.developmentPageURLs[id] = nil
-      self.developmentProbedURLs[id] = nil
-      self.developmentProbeRequests[id] = nil
-      self.cancelDevelopmentProbe(tabID: id)
-      self.mediaAccess[id] = nil
-      self.forgetMedia(id)
-      self.dismissOffer(for: id)
-      self.clearFavicon(id)
       if let prompt = self.store?.savePrompt, prompt.tabID == id {
         self.store?.dismissSavePrompt(prompt.id)
         self.savePromptPresenter.close()
       }
-      let endedInLeave = self.endedInLeave(id)
-      let staysInList = self.endedWithWindow(id) || endedInLeave
       if staysInList {
         self.cancelMove(id)
       } else if self.openAfterChromiumClosed(id) {
@@ -1076,6 +1104,71 @@ final class BrowserEngine: PageKeyboard {
     startSleepingTabWatch()
   }
 
+  /// A renderer can leave while its tab stays for a reload, transfer or engine switch.
+  private func forgetDocumentState(_ id: UUID) {
+    liveTabs.remove(id)
+    failedTabs.remove(id)
+    sleepingTabs.forget(id)
+    store?.noteTabAwake(id)
+    store?.receiveHTMLFullscreen(id, active: false)
+    clearTabNotice(for: id)
+    if lastActivatedTabID == id { lastActivatedTabID = nil }
+    if queuedNativeActivation?.id == id { queuedNativeActivation = nil }
+    if tabAwaitingActivation == id { tabAwaitingActivation = nil }
+    pages[id] = nil
+    if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
+    developerModels.removeValue(forKey: id)?.close()
+    developmentPages[id] = nil
+    developmentPageURLs[id] = nil
+    developmentProbedURLs[id] = nil
+    developmentProbeRequests[id] = nil
+    cancelDevelopmentProbe(tabID: id)
+    engineNotices[id] = nil
+    mediaAccess[id] = nil
+    forgetMedia(id)
+    clearFavicon(id)
+    var dismissed = Set(hiddenMediaRequests.filter { $0.tabID == id }.map(\.id))
+    hiddenMediaRequests.removeAll { $0.tabID == id }
+    for (key, wait) in waitsForMacOS where wait.tab == id {
+      waitsForMacOS[key] = nil
+      wait.task.cancel()
+      dismissed.insert(key)
+    }
+    for (key, tab) in inFlightPermissionLookups where tab == id {
+      inFlightPermissionLookups[key] = nil
+      dismissed.insert(key)
+    }
+    for (key, request) in pendingPermissionRequests where request.tabID == id {
+      pendingPermissionRequests[key] = nil
+      dismissed.insert(key)
+    }
+    for key in dismissed { resolveMedia(key, decision: .dismiss) }
+  }
+
+  func forgetTabState(_ id: UUID) {
+    forgetDocumentState(id)
+    tabEngines[id] = nil
+    tabsToOpenBehind.remove(id)
+    tabsKeptBehind.remove(id)
+    closesInFlight.remove(id)
+    tabsClosingChromiumNewTab.remove(id)
+    tabsAwaitingProfileReassignment.remove(id)
+    tabsAwaitingWindowTransfer.remove(id)
+    tabsAwaitingReload.remove(id)
+    tabsRestartingRenderer.remove(id)
+    tabsMutedByUser.remove(id)
+    refusedEngineTabs.remove(id)
+    if store?.isPrivate == true {
+      approvedSessionPermissions = approvedSessionPermissions.filter { $0.privateTabID != id }
+      blockedSessionPermissions = blockedSessionPermissions.filter { $0.privateTabID != id }
+    }
+    closesInsteadOfLeaving(id)
+    pageLeaves.ended.remove(id)
+    windowClose.leaving.remove(id)
+    windowClose.asked.remove(id)
+    windowClose.ended.remove(id)
+  }
+
   /// Close all live tabs owned by a profile before Chromium deletes the profile.
   func prepareForProfileDeletion(_ profileID: UUID) async {
     deletingProfiles.insert(profileID)
@@ -1102,27 +1195,9 @@ final class BrowserEngine: PageKeyboard {
     }
     var awaitingClose: [UUID] = []
     for id in profileTabs {
-      if lastActivatedTabID == id { lastActivatedTabID = nil }
-      clearTabNotice(for: id)
-      failedTabs.remove(id)
-      tabsAwaitingProfileReassignment.remove(id)
-      sleepingTabs.forget(id)
-      store?.noteTabAwake(id)
-      let wasLive = liveTabs.remove(id) != nil
-      store?.receiveHTMLFullscreen(id, active: false)
-      let hasNativeTab = runtime.windowID(forTabID: id.uuidString) != nil
-      guard wasLive || hasNativeTab else { continue }
-      pages[id] = nil
-      if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
-      developerModels.removeValue(forKey: id)?.close()
-      developmentPages[id] = nil
-      developmentPageURLs[id] = nil
-      developmentProbedURLs[id] = nil
-      developmentProbeRequests[id] = nil
-      cancelDevelopmentProbe(tabID: id)
-      mediaAccess[id] = nil
-      forgetMedia(id)
-      clearFavicon(id)
+      let wasLive = liveTabs.contains(id)
+      forgetTabState(id)
+      guard wasLive || runtime.windowID(forTabID: id.uuidString) != nil else { continue }
       runtime.discardTabID(id.uuidString)
       awaitingClose.append(id)
     }
@@ -1146,6 +1221,8 @@ final class BrowserEngine: PageKeyboard {
       loadingProfiles.remove(profileID)
       failedProfiles.remove(profileID)
       lastTabOrders.removeValue(forKey: profileID)
+      approvedSessionPermissions = approvedSessionPermissions.filter { $0.profileID != profileID }
+      blockedSessionPermissions = blockedSessionPermissions.filter { $0.profileID != profileID }
       if lastActivatedProfileID == profileID { lastActivatedProfileID = nil }
       if lastExtensionsProfileID == profileID { lastExtensionsProfileID = nil }
     }
@@ -1156,24 +1233,13 @@ final class BrowserEngine: PageKeyboard {
   func discardReassignedTabs(_ ids: Set<UUID>) {
     for id in ids {
       let wasInWebKit = webKitTabs.close(id)
-      dismissOffer(for: id)
+      let wasLive = liveTabs.contains(id)
+      forgetOverriddenMute(id)
+      forgetDocumentState(id)
       tabEngines[id] = nil
       if wasInWebKit { reopenSoon(id) }
-      if lastActivatedTabID == id { lastActivatedTabID = nil }
-      clearTabNotice(for: id)
-      failedTabs.remove(id)
-      sleepingTabs.forget(id)
-      store?.noteTabAwake(id)
-      guard liveTabs.remove(id) != nil else { continue }
-      store?.receiveHTMLFullscreen(id, active: false)
+      guard wasLive else { continue }
       tabsAwaitingProfileReassignment.insert(id)
-      forgetOverriddenMute(id)
-      pages[id] = nil
-      if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
-      developerModels.removeValue(forKey: id)?.close()
-      mediaAccess[id] = nil
-      forgetMedia(id)
-      clearFavicon(id)
       runtime.discardTabID(id.uuidString)
       waitForProfileReassignmentClose(id)
     }
@@ -1468,32 +1534,19 @@ final class BrowserEngine: PageKeyboard {
     {
       clearTabNotice()
     }
-    tabsMutedByUser.subtract(webKitTabs.ids.subtracting(wantedTabs))
+    var removedTabs = liveTabs.subtracting(wantedTabs)
+    removedTabs.formUnion(webKitTabs.ids.subtracting(wantedTabs))
+    for id in tabEngines.keys where !wantedTabs.contains(id) { removedTabs.insert(id) }
+    for id in favicons.keys where !wantedTabs.contains(id) { removedTabs.insert(id) }
+    removedTabs.formUnion(failedTabs.subtracting(wantedTabs))
+    removedTabs.formUnion(tabsMutedByUser.subtracting(wantedTabs))
+    removedTabs.formUnion(tabsAwaitingWindowTransfer.subtracting(wantedTabs))
     webKitTabs.closeAll(except: wantedTabs)
-    tabEngines = tabEngines.filter { wantedTabs.contains($0.key) }
-    for removed in liveTabs.subtracting(wantedTabs) {
-      // Ordinary tab close waits for Chromium's beforeunload decision. This path
-      // handles confirmed space removal; profile files are deliberately retained.
-      sleepingTabs.forget(removed)
-      store.noteTabAwake(removed)
-      runtime.discardTabID(removed.uuidString)
-      liveTabs.remove(removed)
-      if lastActivatedTabID == removed { lastActivatedTabID = nil }
-      pages[removed] = nil
-      if let inspector = inspectors.removeValue(forKey: removed), inspector.isOpen {
-        inspector.close()
-      }
-      developerModels.removeValue(forKey: removed)?.close()
-      developmentPages[removed] = nil
-      developmentPageURLs[removed] = nil
-      developmentProbedURLs[removed] = nil
-      developmentProbeRequests[removed] = nil
-      cancelDevelopmentProbe(tabID: removed)
-      mediaAccess[removed] = nil
-      forgetMedia(removed)
-      tabsMutedByUser.remove(removed)
-      store.receiveHTMLFullscreen(removed, active: false)
-      clearFavicon(removed)
+    for removed in removedTabs {
+      // Space removal is already confirmed. Ignore any synchronous native close callback.
+      let wasLive = liveTabs.contains(removed)
+      forgetTabState(removed)
+      if wasLive { runtime.discardTabID(removed.uuidString) }
     }
     for profile in Set(session.spaces.map(\.profileID)) where !deletingProfiles.contains(profile) {
       guard !loadedProfiles.contains(profile), !loadingProfiles.contains(profile),
@@ -1851,6 +1904,7 @@ final class BrowserEngine: PageKeyboard {
             if store?.preferences.downloadDirectory(for: profile) == directory { throw error }
           }
         }
+        guard !isClosed else { return }
         loadedProfiles.insert(profile)
         onProfileLoaded?(profile)
         store?.library.refresh(profile, section: .bookmarks)
@@ -1861,6 +1915,7 @@ final class BrowserEngine: PageKeyboard {
           self.runtime.refreshDownloads(forProfileID: profile.uuidString)
         }
       } catch {
+        guard !isClosed else { return }
         failedProfiles.insert(profile)
         setWindowNotice(ShellL10n.string("Could not load this profile. Try again."))
       }
@@ -2129,7 +2184,7 @@ final class BrowserEngine: PageKeyboard {
     let knownTabs = Set(
       store.session.spaces.flatMap(\.tabs).map(\.id) + store.session.favoritePages.map(\.tab.id))
     let outstanding = Set((store.websitePermissionRequests + hiddenMediaRequests).map(\.id))
-      .union(inFlightPermissionLookups)
+      .union(inFlightPermissionLookups.keys).union(waitsForMacOS.keys)
     let request: WebsitePermissionRequest
     switch WebsitePermissionEvent.intake(
       from: payload, windowID: windowID, outstandingIDs: outstanding, knownTabs: knownTabs)
@@ -2207,10 +2262,10 @@ final class BrowserEngine: PageKeyboard {
   ) {
     let id = request.id
     let revision = siteSettingsRevision
-    inFlightPermissionLookups.insert(id)
+    inFlightPermissionLookups[id] = request.tabID
     runtime.siteSettings(forOrigin: topOrigin, profileID: request.profileID.uuidString) {
       [weak self] settings, _ in
-      guard let self, !self.isClosed, self.inFlightPermissionLookups.remove(id) != nil,
+      guard let self, !self.isClosed, self.inFlightPermissionLookups.removeValue(forKey: id) != nil,
         let store = self.store
       else { return }
       if self.keepsHidden(request, in: store) { return }
@@ -2353,16 +2408,25 @@ final class BrowserEngine: PageKeyboard {
     }
   }
 
+  private func cancelNotificationWaits() {
+    for wait in waitsForMacOS.values { wait.task.cancel() }
+    waitsForMacOS.removeAll()
+  }
+
   /// macOS has the last word, and drops what a page shows before that. Without its yes the page hears
   /// that nobody decided, so that it can ask again when macOS allows Shaar later.
   private func allowNotifications(_ request: WebsitePermissionRequest) {
-    waitsForMacOS[request.id] = Task {
+    let task = Task { [weak self, askForMacNotifications] in
+      guard !Task.isCancelled else { return }
       let isAllowed = await askForMacNotifications()
       // The page may have gone meanwhile.
-      guard waitsForMacOS.removeValue(forKey: request.id) != nil else { return }
+      guard !Task.isCancelled, let self, !isClosed,
+        waitsForMacOS.removeValue(forKey: request.id) != nil
+      else { return }
       resolveMedia(request.id, decision: isAllowed ? .allow : .dismiss)
       if isAllowed, let store { recordApprovedWebsitePermission(request, in: store) }
     }
+    waitsForMacOS[request.id] = (request.tabID, task)
   }
 
   private func recordApprovedWebsitePermission(

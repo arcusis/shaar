@@ -14,6 +14,51 @@ import XCTest
 
 @Suite @MainActor
 struct MiniBrowserTests {
+  @Test func closingNormalAndMiniWindowsDetachesTheirHostedContent() async throws {
+    let runtime = MiniWindowCreationRuntime()
+    runtime.providesWindows = true
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let host = NativeBrowserHost(
+      events: events, workspace: try BrowserWorkspaceStore(), presentation: .hiddenProbe,
+      usesPrimaryWindow: false)
+    defer {
+      host.detach()
+      for window in runtime.windows.values { window.close() }
+    }
+    try host.restore()
+    weak var mainStore: BrowserStore?
+    weak var miniStore: BrowserStore?
+    weak var mainEngine: BrowserEngine?
+    weak var miniEngine: BrowserEngine?
+    try autoreleasepool {
+      let main = try #require(host.contexts.values.first)
+      let mini = try MiniBrowserController(
+        events: events, target: main.store, targetWindow: main.window, url: nil,
+        presentsWindow: false)
+      mainStore = main.store
+      mainEngine = main.engine
+      miniStore = mini.store
+      miniEngine = mini.engine
+      let miniContent = try #require(mini.window.contentView)
+      let hosted = try #require(miniContent.subviews.first)
+      events.windowClosed(mini.engine.windowID, quitting: false)
+      #expect(hosted.superview == nil)
+      #expect(mini.store.engine == nil && mini.store.storeWithMoreTabs == nil)
+      #expect(mini.store.onSessionChanged == nil && mini.store.onCloseTab == nil)
+      #expect(main.store.engine === main.engine)
+
+      events.windowClosed(main.nativeID, quitting: false)
+      #expect(main.hosting.rootView == nil && main.hosting.superview == nil)
+      #expect(main.store.engine == nil && main.store.onSessionChanged == nil)
+      #expect(main.store.onNavigatePage == nil && main.store.onFindRequest == nil)
+      #expect(main.store.historyCommands == nil && main.store.launcherActions == nil)
+      #expect(host.contexts.isEmpty)
+    }
+    // The runtime deliberately keeps both NSWindows alive.
+    #expect(await eventually { mainEngine == nil && miniEngine == nil })
+    #expect(await eventually { mainStore == nil && miniStore == nil })
+  }
+
   @Test func nativeFullscreenMenuExitsOnlyTheActiveMiniWindow() throws {
     let runtime = MiniWindowCreationRuntime()
     runtime.providesWindows = true

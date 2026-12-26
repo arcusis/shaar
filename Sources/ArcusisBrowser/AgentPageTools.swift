@@ -29,12 +29,12 @@
     private let pause: Duration
     private var recorders: [String: AgentPageRecorder] = [:]
     /// Where the recording of each tab ended.
-    private var lastNumbers: [String: AgentPageRecord.Numbers] = [:]
+    private(set) var lastNumbers: [String: AgentPageRecord.Numbers] = [:]
     /// The tabs whose last recording ended because the page did not run any more.
     private var stoodStill: Set<String> = []
-    /// How many scripts of agents run in each tab. The engine takes one script after the other in a
+    /// The agent scripts running in each tab. The engine takes one script after the other in a
     /// tab, except for one that waits for a promise.
-    private var runningScripts: [String: Int] = [:]
+    private(set) var runningScripts: [String: Set<UUID>] = [:]
 
     init(
       engine: any AgentEngine, runtime: ARCChromiumRuntime, texts: AgentLongTexts,
@@ -68,11 +68,22 @@
     /// Ends all recordings.
     func stop() {
       for (tab, recorder) in recorders { end(recorder, in: tab) }
+      lastNumbers.removeAll()
+      stoodStill.removeAll()
+      runningScripts.removeAll()
     }
 
     /// Ends the recording of one tab.
     func stop(in tab: UUID) {
       if let recorder = recorders[tab.uuidString] { end(recorder, in: tab.uuidString) }
+    }
+
+    /// An idle recording can resume at its previous number. A retired tab cannot.
+    func forget(_ tab: String) {
+      recorders.removeValue(forKey: tab)?.stop()
+      lastNumbers[tab] = nil
+      stoodStill.remove(tab)
+      runningScripts[tab] = nil
     }
 
     // MARK: Recording
@@ -95,7 +106,7 @@
 
     /// While a script of an agent runs, nobody can tell, and the recording goes on.
     private func endIfStandingStill(_ recorder: AgentPageRecorder, in tab: String) async {
-      guard runningScripts[tab, default: 0] == 0, await recorder.standsStill(),
+      guard runningScripts[tab] == nil, await recorder.standsStill(),
         isRecording(tab, recorder)
       else { return }
       end(recorder, in: tab)
@@ -109,10 +120,10 @@
     /// Ends the recording when nobody asks any more, or when the page stands still: it is a tab of
     /// the user.
     private func watch(_ recorder: AgentPageRecorder, in tab: String) {
-      Task { [weak self, pause] in
+      Task { [weak self, weak recorder, pause] in
         while true {
           try? await Task.sleep(for: pause)
-          guard let self, isRecording(tab, recorder) else { return }
+          guard let self, let recorder, isRecording(tab, recorder) else { return }
           if recorder.lastUse + idleTime <= .now { return end(recorder, in: tab) }
           await endIfStandingStill(recorder, in: tab)
         }
@@ -134,8 +145,13 @@
     // MARK: Script
 
     private func run(_ script: String, in target: AgentEngineTarget) async throws -> JSONValue {
-      runningScripts[target.tabID, default: 0] += 1
-      defer { runningScripts[target.tabID, default: 0] -= 1 }
+      // A late reply from a retired document must not finish a new document's script.
+      let id = UUID()
+      runningScripts[target.tabID, default: []].insert(id)
+      defer {
+        runningScripts[target.tabID]?.remove(id)
+        if runningScripts[target.tabID]?.isEmpty == true { runningScripts[target.tabID] = nil }
+      }
       let reply = try await engine.call(
         .script,
         [

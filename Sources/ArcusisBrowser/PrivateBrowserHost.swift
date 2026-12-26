@@ -81,8 +81,14 @@ final class PrivateBrowserHost {
   }
 
   isolated deinit {
-    guard !isDetached else { return }
-    detach(allowingSelfRetry: false)
+    if !isDetached { detachWindows() }
+    contextReleaseRetryTask?.cancel()
+    // A context can finish creation after detach. Hand any outstanding releases to the
+    // runtime without extending the host's lifetime.
+    for context in contextsAwaitingRelease {
+      let remaining = max(1, 15 - contextReleaseAttempts[context, default: 0])
+      Self.retryContextRelease(context, runtime: runtime, attemptsRemaining: remaining)
+    }
   }
 
   var activeOwner: Owner? {
@@ -258,14 +264,11 @@ final class PrivateBrowserHost {
   }
 
   func detach() {
-    detach(allowingSelfRetry: true)
+    if !isDetached { detachWindows() }
+    retryPendingContextReleases()
   }
 
-  private func detach(allowingSelfRetry: Bool) {
-    guard !isDetached else {
-      if allowingSelfRetry { retryPendingContextReleases() }
-      return
-    }
+  private func detachWindows() {
     isDetached = true
     contextReleaseRetryTask?.cancel()
     contextReleaseRetryTask = nil
@@ -286,16 +289,6 @@ final class PrivateBrowserHost {
     runtime.onPrivateWindowClosed = nil
     for owner in owners.values { retire(owner) }
     owners.removeAll()
-    if allowingSelfRetry {
-      retryPendingContextReleases()
-    } else {
-      for context in Array(contextsAwaitingRelease) {
-        let remaining = max(1, 15 - contextReleaseAttempts[context, default: 0])
-        Self.retryContextRelease(context, runtime: runtime, attemptsRemaining: remaining)
-      }
-      contextsAwaitingRelease.removeAll()
-      contextReleaseAttempts.removeAll()
-    }
   }
 
   static func retireHostingContent<Content: View>(_ hosting: NSHostingView<Content?>) {
@@ -779,12 +772,13 @@ final class PrivateBrowserHost {
     guard !runtime.isQuitting, !contextsAwaitingRelease.isEmpty,
       contextReleaseRetryTask == nil
     else { return }
-    contextReleaseRetryTask = Task { @MainActor in
+    contextReleaseRetryTask = Task { @MainActor [weak self] in
       do {
         try await Task.sleep(for: .seconds(1))
       } catch {
         return
       }
+      guard let self else { return }
       self.contextReleaseRetryTask = nil
       self.retryPendingContextReleases()
     }

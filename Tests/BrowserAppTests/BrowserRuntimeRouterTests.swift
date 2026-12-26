@@ -76,7 +76,7 @@ struct BrowserRuntimeRouterTests {
     #expect(router.client(forTab: "saved-space-tab", nativeWindowID: "first") == nil)
   }
 
-  @Test func closedWindowTabOwnerRemainsUntilMatchingCloseEvent() throws {
+  @Test func closedWindowReleasesItsTabsBeforeLateCloseEvents() throws {
     let router = BrowserRuntimeRouter()
     let source = BrowserRuntimeClient(windowID: "source") { [] }
     let destination = BrowserRuntimeClient(windowID: "destination") { [] }
@@ -84,11 +84,15 @@ struct BrowserRuntimeRouterTests {
     try router.register(destination)
     #expect(router.bindTab("tab", windowID: "source"))
 
+    #expect(router.bindTab("other", windowID: "destination"))
+    var retired: [String] = []
+    router.onTabRetired = { retired.append($0) }
+    router.setWindowClosing(true, id: "source")
     router.windowClosed("source", quitting: false)
 
-    #expect(router.tabOwnerWindowID(for: "tab") == "source")
-    #expect(!router.bindTab("tab", windowID: "destination"))
-    router.tabClosed("tab", windowID: "source")
+    #expect(retired == ["tab"])
+    #expect(!router.isWindowClosing("source"))
+    #expect(router.tabOwnerWindowID(for: "other") == "destination")
     #expect(router.tabOwnerWindowID(for: "tab") == nil)
     #expect(router.bindTab("tab", windowID: "destination"))
 

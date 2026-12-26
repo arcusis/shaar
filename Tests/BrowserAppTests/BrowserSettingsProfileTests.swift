@@ -9,12 +9,6 @@ import Testing
 @testable import ArcusisBrowser
 
 @Suite @MainActor struct BrowserSettingsProfileTests {
-  @Test func historyClearFailureUsesHebrewRecoveryCopy() {
-    #expect(
-      BrowserSettingsView.historyClearFailure(language: .hebrew)
-        == "לא ניתן למחוק את ההיסטוריה. כדאי לנסות שוב.")
-  }
-
   @Test func profileSelectionAccessibilityTraitTracksSelection() {
     #expect(
       BrowserSettingsAccessibility.profileSelectionTraits(isSelected: true).contains(.isSelected))

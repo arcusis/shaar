@@ -53,21 +53,44 @@ struct ShortcutCatalog {
       return SettingsL10n.string(title)
     }
 
-    var displayKeys: String {
-      if key.isEmpty { return "—" }
-      var result = ""
-      if modifiers.contains(.function) { result += "fn-" }
-      if modifiers.contains(.control) { result += "⌃" }
-      if modifiers.contains(.option) { result += "⌥" }
-      if modifiers.contains(.shift) || key != key.lowercased() { result += "⇧" }
-      if modifiers.contains(.command) { result += "⌘" }
+    /// The keys one by one, as Settings draws them. Empty without a shortcut.
+    var keycaps: [String] {
+      guard !key.isEmpty else { return [] }
+      var keys: [String] = []
+      if modifiers.contains(.function) { keys.append("fn") }
+      if modifiers.contains(.control) { keys.append("⌃") }
+      if modifiers.contains(.option) { keys.append("⌥") }
+      if modifiers.contains(.shift) || key != key.lowercased() { keys.append("⇧") }
+      if modifiers.contains(.command) { keys.append("⌘") }
       switch key.unicodeScalars.first?.value {
-      case UInt32(NSLeftArrowFunctionKey): result += "←"
-      case UInt32(NSRightArrowFunctionKey): result += "→"
-      case 0x08: result += "⌫"
-      default: result += key.uppercased()
+      case UInt32(NSLeftArrowFunctionKey): keys.append("←")
+      case UInt32(NSRightArrowFunctionKey): keys.append("→")
+      case 0x08: keys.append("⌫")
+      default: keys.append(key.uppercased())
       }
-      return result
+      return keys
+    }
+
+    var displayKeys: String {
+      guard !key.isEmpty else { return "—" }
+      return keycaps.map { $0 == "fn" ? "fn-" : $0 }.joined()
+    }
+
+    /// The names of the keys, because VoiceOver does not know every symbol.
+    var spokenKeys: String {
+      keycaps.map { key in
+        switch key {
+        case "fn": "Function"
+        case "⌃": "Control"
+        case "⌥": "Option"
+        case "⇧": "Shift"
+        case "⌘": "Command"
+        case "←": SettingsL10n.string("Left Arrow")
+        case "→": SettingsL10n.string("Right Arrow")
+        case "⌫": SettingsL10n.string("Delete")
+        default: key
+        }
+      }.joined(separator: " ")
     }
   }
 

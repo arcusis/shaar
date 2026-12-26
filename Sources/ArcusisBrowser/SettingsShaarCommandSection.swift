@@ -86,17 +86,18 @@
   }
 
   /// Settings → AI Agents: the command for a terminal and the setup for AI apps.
-  struct SettingsShaarCommandSection: View {
+  struct SettingsShaarCommandRows: View {
     let model: SettingsShaarCommandModel
 
     var body: some View {
-      Section {
+      Group {
         LabeledContent(SettingsL10n.string("The shaar command")) {
           VStack(alignment: .trailing, spacing: 2) {
             Text(model.state.title)
             if let path = model.state.path { pathText(path) }
           }
         }
+        .looksAgain { model.refresh() }
         if let explanation = model.state.explanation { SettingsAIAgentsWarning(text: explanation) }
         if let text = model.administratorText { SettingsAIAgentsWarning(text: text) }
         buttons
@@ -104,12 +105,7 @@
         LabeledContent(SettingsL10n.string("Setup for AI apps (MCP)")) {
           copyButton(.setup, action: model.copySetup).disabled(!model.canCopySetup)
         }
-      } header: {
-        Text(SettingsL10n.string("Connect an agent"))
-      } footer: {
-        Text(Self.footer)
       }
-      .onAppear { model.refresh() }
     }
 
     static var footer: String {

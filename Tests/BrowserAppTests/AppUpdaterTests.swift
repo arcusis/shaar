@@ -20,6 +20,19 @@
       #expect(!updater.canCheckForUpdates)
     }
 
+    @Test func theChoiceToCheckAutomaticallyIsSparkles() {
+      let controller = FakeUpdaterController()
+      let updater = AppUpdater(
+        enabled: false, controller: controller, notificationCenter: NotificationCenter())
+      #expect(updater.isAvailable && !updater.checksAutomatically)
+      updater.checksAutomatically = true
+      #expect(controller.automaticallyChecksForUpdates && updater.checksAutomatically)
+
+      let none = AppUpdater(enabled: false)
+      none.checksAutomatically = true
+      #expect(!none.isAvailable && !none.checksAutomatically)
+    }
+
     @Test func relaunchAndCycleEndCallbacksReachTheHost() {
       var events: [String] = []
       let appUpdater = AppUpdater(
@@ -578,6 +591,7 @@
   @MainActor
   private final class FakeUpdaterController: UpdaterControlling {
     var canCheckForUpdates = true
+    var automaticallyChecksForUpdates = false
     private(set) var checkCount = 0
 
     func checkForUpdates() {

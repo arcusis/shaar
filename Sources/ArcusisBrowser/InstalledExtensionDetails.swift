@@ -2,9 +2,73 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserCore
 import SwiftUI
 
-/// The right side of Settings → Extensions: one extension, with a switch for every profile.
+/// The names of the controls for one extension in one profile. The rows show less.
+enum InstalledExtensionAccessibility {
+  static func switchLabel(
+    extensionName: String, profileName: String,
+    language: BrowserLanguage = .currentLaunchLanguage
+  ) -> String {
+    label("Extension %@ for profile %@", extensionName, profileName, language)
+  }
+
+  static func retryLabel(
+    extensionName: String, profileName: String,
+    language: BrowserLanguage = .currentLaunchLanguage
+  ) -> String {
+    label("Retry installing %@ for %@", extensionName, profileName, language)
+  }
+
+  static func addBackLabel(
+    extensionName: String, profileName: String,
+    language: BrowserLanguage = .currentLaunchLanguage
+  ) -> String {
+    label("Add %@ back to %@", extensionName, profileName, language)
+  }
+
+  private static func label(
+    _ key: String, _ extensionName: String, _ profileName: String, _ language: BrowserLanguage
+  ) -> String {
+    BrowserLocalization.format(
+      key, table: "Settings", language: language,
+      arguments: [.string(extensionName), .string(profileName)])
+  }
+}
+
+/// One extension in the list. A click opens or closes its details below it.
+struct InstalledExtensionRow: View {
+  let model: InstalledExtensionsModel
+  let item: InstalledExtension
+  /// With one profile chosen its switch is in the row.
+  let onlyProfileID: UUID?
+  let isOpen: Bool
+  let toggle: () -> Void
+
+  var body: some View {
+    HStack(spacing: 10) {
+      SettingsDisclosureRow(
+        name: SettingsL10n.format("Details for %@", .string(item.name)), summary: item.summary(),
+        isOpen: Binding(get: { isOpen }, set: { _ in toggle() })
+      ) {
+        ExtensionIcon(image: model.icon(of: item), size: 28)
+          .opacity(item.isOnSomewhere ? 1 : 0.4)
+        VStack(alignment: .leading, spacing: 1) {
+          Text(item.name).lineLimit(1)
+          Text(item.summary()).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+        }
+      }
+      .help(item.summary())
+      if let place = item.places.first(where: { $0.profileID == onlyProfileID }) {
+        ExtensionPlaceControl(model: model, item: item, place: place)
+      }
+    }
+  }
+}
+
+/// What can be done with one extension: a switch for every profile, its settings and its removal.
+/// Each part is a row of the form, as on the other pages.
 struct InstalledExtensionDetails: View {
   let model: InstalledExtensionsModel
   let item: InstalledExtension
@@ -14,52 +78,16 @@ struct InstalledExtensionDetails: View {
   let selectedTabID: (UUID) -> UUID?
   @State private var asksAboutSharing = false
   @State private var asksAboutRemoval = false
+  @State private var showsPermissions = false
 
   var body: some View {
     let copy = model.copy(of: item, preferring: activeProfileID)
-    VStack(spacing: 0) {
-      heading(copy?.item)
-      ScrollView {
-        VStack(alignment: .leading, spacing: 12) {
-          ExtensionCard { switches }
-          if let copy {
-            ExtensionCard { settings(copy.item, copy.manager, in: copy.place) }
-          }
-          Text(ExtensionDetails.privateWindowsStatusSummary())
-            .font(.caption).foregroundStyle(.secondary)
-            .accessibilityIdentifier("settings.extensions.privateWindows")
-          if let problem = model.problem {
-            ExtensionCard {
-              ExtensionProblemRow(text: problem) { Task { await model.reload() } }
-            }
-          }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-      }
-      .toggleStyle(.switch)
-      .controlSize(.small)
-      footer(copy?.item)
+    Group {
+      switches
+      if let copy { settings(copy.item, copy.manager, in: copy.place) }
+      actions(copy?.item)
     }
-  }
-
-  private func heading(_ copy: ManagedExtension?) -> some View {
-    HStack(spacing: 11) {
-      ExtensionIcon(image: model.icon(of: item), size: 42).accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(item.name).font(.title3.weight(.semibold)).lineLimit(2)
-          .accessibilityAddTraits(.isHeader)
-        Text(
-          SettingsL10n.format(
-            copy?.fromWebStore == true ? "Version %@ · Chrome Web Store" : "Version %@",
-            .string(item.version))
-        )
-        .font(.caption).foregroundStyle(.secondary)
-      }
-      Spacer(minLength: 0)
-    }
-    .padding(.horizontal, 16)
-    .padding(.top, 16)
+    .padding(.leading, 38)
   }
 
   // MARK: Profiles
@@ -67,26 +95,28 @@ struct InstalledExtensionDetails: View {
   @ViewBuilder
   private var switches: some View {
     if profiles.count == 1, let place = item.places.first {
-      ExtensionPlaceRow(
-        model: model, item: item, place: place, profile: nil,
-        title: SettingsL10n.string("On"))
+      LabeledContent(SettingsL10n.string("On")) {
+        ExtensionPlaceControl(model: model, item: item, place: place)
+      }
     } else {
       if item.isInAllProfiles, !item.installedPlaces.isEmpty {
-        ExtensionCardRow {
-          Toggle(
-            SettingsL10n.string("All profiles"), sources: item.installedPlaces.map(isOn),
-            isOn: \.self
-          )
-          .labelsHidden()
-          .accessibilityIdentifier("settings.extensions.allProfiles")
-        } label: {
+        Toggle(sources: item.installedPlaces.map(isOn), isOn: \.self) {
           Text(SettingsL10n.string("All profiles")).fontWeight(.semibold)
         }
+        .accessibilityIdentifier("settings.extensions.allProfiles")
       }
       ForEach(item.places) { place in
-        ExtensionPlaceRow(
-          model: model, item: item, place: place,
-          profile: profiles.first { $0.id == place.profileID }, title: place.profileName)
+        LabeledContent {
+          ExtensionPlaceControl(model: model, item: item, place: place)
+        } label: {
+          HStack(spacing: 9) {
+            if let profile = profiles.first(where: { $0.id == place.profileID }) {
+              ProfileBadge(color: profile.color.rgb, symbol: profile.symbol, size: 20)
+                .accessibilityHidden(true)
+            }
+            Text(place.profileName).lineLimit(1)
+          }
+        }
       }
     }
   }
@@ -106,52 +136,58 @@ struct InstalledExtensionDetails: View {
   private func settings(
     _ copy: ManagedExtension, _ manager: ExtensionManagerModel, in place: ExtensionPlace
   ) -> some View {
-    ExtensionCardRow(SettingsL10n.string("Show in toolbar")) {
-      Toggle(
-        SettingsL10n.string("Show in toolbar"),
-        isOn: Binding(get: { model.isPinned(item) }, set: { model.setPinned($0, item) })
-      )
-      .labelsHidden()
-      .accessibilityIdentifier("settings.extensions.showInToolbar")
-    }
-    ExtensionCardRow {
+    Toggle(
+      SettingsL10n.string("Show in toolbar"),
+      isOn: Binding(get: { model.isPinned(item) }, set: { model.setPinned($0, item) })
+    )
+    .accessibilityIdentifier("settings.extensions.showInToolbar")
+    LabeledContent {
       ExtensionSiteAccessMenu(
         model: manager, item: copy, pageOrigin: { pageOrigin(place.profileID) },
         selectedTabID: { selectedTabID(place.profileID) })
     } label: {
-      VStack(alignment: .leading, spacing: 1) {
-        Text(SettingsL10n.string("Site access"))
-        // Site access belongs to one profile, also for an extension of all profiles.
-        if item.installedPlaces.count > 1 {
-          Text(SettingsL10n.format("In %@", .string(place.profileName)))
-            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-        }
+      Text(SettingsL10n.string("Site access"))
+      // Site access belongs to one profile, also for an extension of all profiles.
+      if item.installedPlaces.count > 1 {
+        Text(SettingsL10n.format("In %@", .string(place.profileName)))
       }
     }
     let permissions = copy.permissions + copy.hostPermissions
     if !permissions.isEmpty {
-      DisclosureGroup {
+      SettingsDisclosureRow(
+        name: SettingsL10n.string("Permissions"), summary: permissions.count.formatted(),
+        isOpen: $showsPermissions
+      ) {
+        Text(SettingsL10n.string("Permissions"))
+        Spacer(minLength: 0)
+        Text(permissions.count, format: .number).foregroundStyle(.secondary)
+      }
+      if showsPermissions {
         ForEach(Array(permissions.enumerated()), id: \.offset) { _, permission in
-          Text(permission).font(.caption.monospaced()).foregroundStyle(.secondary)
-            .lineLimit(1).truncationMode(.middle)
-            .environment(\.layoutDirection, .leftToRight)
-        }
-      } label: {
-        ExtensionCardRow(SettingsL10n.string("Permissions")) {
-          Text(permissions.count, format: .number)
+          SettingsTechnicalText(permission)
+            .font(.callout.monospaced())
+            .foregroundStyle(.secondary)
         }
       }
     }
+    LabeledContent(SettingsL10n.string("Version")) {
+      Text(
+        copy.fromWebStore
+          ? SettingsL10n.format("%@ · Chrome Web Store", .string(item.version)) : item.version)
+    }
+    Text(ExtensionDetails.privateWindowsStatusSummary())
+      .font(.callout)
+      .foregroundStyle(.secondary)
+      .accessibilityIdentifier("settings.extensions.privateWindows")
   }
 
   // MARK: Actions
 
-  private func footer(_ copy: ManagedExtension?) -> some View {
+  private func actions(_ copy: ManagedExtension?) -> some View {
     HStack(spacing: 8) {
       if profiles.count > 1, model.canShare { sharingButton(copy) }
       Spacer(minLength: 0)
-      Button(SettingsL10n.string("Remove…")) { asksAboutRemoval = true }
-        .foregroundStyle(.red)
+      Button(SettingsL10n.string("Remove…"), role: .destructive) { asksAboutRemoval = true }
         .disabled(!item.isInAllProfiles && copy?.mayDisable != true)
         .accessibilityLabel(SettingsL10n.format("Remove %@", .string(item.name)))
         .accessibilityIdentifier("settings.extensions.remove")
@@ -164,8 +200,6 @@ struct InstalledExtensionDetails: View {
           Text(removalMessage)
         }
     }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 12)
   }
 
   @ViewBuilder
@@ -240,119 +274,49 @@ struct InstalledExtensionDetails: View {
   }
 }
 
-/// Rows in a rounded box, close enough together that six profiles fit in the usual window.
-private struct ExtensionCard<Content: View>: View {
-  @ViewBuilder let content: Content
-
-  var body: some View {
-    VStack(spacing: 0) {
-      Group(subviews: content) { rows in
-        ForEach(rows) { row in
-          if row.id != rows.first?.id { Divider() }
-          row
-            .padding(.horizontal, 11)
-            .padding(.vertical, 4)
-            .frame(maxWidth: .infinity, minHeight: 31)
-        }
-      }
-    }
-    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-  }
-}
-
-/// A name at the start of the row and its control at the end.
-private struct ExtensionCardRow<Label: View, Control: View>: View {
-  @ViewBuilder let control: Control
-  @ViewBuilder let label: Label
-
-  var body: some View {
-    HStack(spacing: 8) {
-      label
-      Spacer(minLength: 0)
-      control
-    }
-  }
-}
-
-extension ExtensionCardRow where Label == Text {
-  fileprivate init(_ title: String, @ViewBuilder control: () -> Control) {
-    self.init(control: control, label: { Text(title) })
-  }
-}
-
-/// One profile: its switch, or why it has none and what can be done about that.
-private struct ExtensionPlaceRow: View {
+/// The switch of an extension in one profile, or why it has none and what can be done about that.
+private struct ExtensionPlaceControl: View {
   let model: InstalledExtensionsModel
   let item: InstalledExtension
   let place: ExtensionPlace
-  let profile: BrowserSettingsProfile?
-  let title: String
 
   var body: some View {
-    ExtensionCardRow {
-      control
-    } label: {
-      HStack(spacing: 9) {
-        if let profile {
-          ProfileBadge(color: profile.color.rgb, symbol: profile.symbol, size: 18)
-            .accessibilityHidden(true)
+    HStack(spacing: 8) {
+      switch place.state {
+      case .on, .off:
+        SettingsCompactSwitch(
+          name: InstalledExtensionAccessibility.switchLabel(
+            extensionName: item.name, profileName: place.profileName),
+          isOn: Binding(
+            get: { place.state == .on },
+            set: { model.setEnabled($0, item, in: place.profileID) })
+        )
+        .disabled(!place.mayDisable)
+      case .installing: note("Installing…")
+      case .notInstalled: note("Not installed")
+      case .failed:
+        note("Install failed")
+        Button(SettingsL10n.string("Retry")) {
+          Task { await model.installAgain(in: place.profileID) }
         }
-        Text(title).lineLimit(1)
+        .buttonStyle(.link)
+        .accessibilityLabel(
+          InstalledExtensionAccessibility.retryLabel(
+            extensionName: item.name, profileName: place.profileName))
+      case .removed:
+        note("Removed")
+        Button(SettingsL10n.string("Add Back")) {
+          Task { await model.addBack(item, to: place.profileID) }
+        }
+        .buttonStyle(.link)
+        .accessibilityLabel(
+          InstalledExtensionAccessibility.addBackLabel(
+            extensionName: item.name, profileName: place.profileName))
       }
-    }
-  }
-
-  @ViewBuilder
-  private var control: some View {
-    switch place.state {
-    case .on, .off:
-      Toggle(
-        ProfileExtensionsSection.toggleAccessibilityLabel(
-          extensionName: item.name, profileName: place.profileName),
-        isOn: Binding(
-          get: { place.state == .on },
-          set: { model.setEnabled($0, item, in: place.profileID) })
-      )
-      .labelsHidden()
-      .disabled(!place.mayDisable)
-    case .installing: note("Installing…")
-    case .notInstalled: note("Not installed")
-    case .failed:
-      note("Install failed")
-      Button(SettingsL10n.string("Retry")) {
-        Task { await model.installAgain(in: place.profileID) }
-      }
-      .buttonStyle(.link)
-      .accessibilityLabel(
-        ProfileExtensionsSection.installRetryLabel(
-          extensionName: item.name, profileName: place.profileName))
-    case .removed:
-      note("Removed")
-      Button(SettingsL10n.string("Add Back")) {
-        Task { await model.addBack(item, to: place.profileID) }
-      }
-      .buttonStyle(.link)
-      .accessibilityLabel(
-        SharedExtensionSettingsSection.addBackLabel(
-          extensionName: item.name, profileName: place.profileName))
     }
   }
 
   private func note(_ text: String) -> some View {
-    Text(SettingsL10n.string(text)).font(.callout).foregroundStyle(.secondary)
-  }
-}
-
-private struct ExtensionProblemRow: View {
-  let text: String
-  let retry: () -> Void
-
-  var body: some View {
-    HStack {
-      Text(text).foregroundStyle(.red).accessibilityIdentifier("settings.extensions.status")
-      Spacer()
-      Button(SettingsL10n.string("Retry"), action: retry)
-        .accessibilityIdentifier("settings.extensions.reload")
-    }
+    Text(SettingsL10n.string(text)).foregroundStyle(.secondary)
   }
 }

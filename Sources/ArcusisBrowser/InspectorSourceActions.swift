@@ -122,6 +122,8 @@ struct InspectorSourceLocation: Equatable {
 }
 
 enum InspectorSourceEditor: String, CaseIterable, Identifiable {
+  static let defaultsKey = "inspectorSourceEditor"
+
   case vscode, cursor, zed, idea, xcode, showOnly
   var id: String { rawValue }
   var label: String {
@@ -180,7 +182,7 @@ final class InspectorSourceActions {
 
   private var preferredEditor: InspectorSourceEditor {
     InspectorSourceEditor(
-      rawValue: defaults.string(forKey: "inspectorSourceEditor") ?? "vscode")
+      rawValue: defaults.string(forKey: InspectorSourceEditor.defaultsKey) ?? "vscode")
       ?? .vscode
   }
 

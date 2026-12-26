@@ -2,336 +2,33 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import AppKit
 import BrowserCore
 import SwiftUI
 
+/// How many extensions a profile has, on its page. Everything else about them is on their own page.
 struct ProfileExtensionsSection: View {
-  static let extensionRowHeadingTraits: AccessibilityTraits = .isHeader
   let model: ExtensionManagerModel?
-  let sharedModel: SharedExtensionSettingsModel?
-  let pageOrigin: () -> String?
-  let selectedTabID: () -> UUID?
-  let onAddExtensions: () -> Void
-  let onLoadUnpacked: () -> Void
-  @State private var detailID: String?
-
-  init(
-    model: ExtensionManagerModel?, sharedModel: SharedExtensionSettingsModel? = nil,
-    pageOrigin: @escaping () -> String? = { nil }, selectedTabID: @escaping () -> UUID? = { nil },
-    onAddExtensions: @escaping () -> Void, onLoadUnpacked: @escaping () -> Void = {}
-  ) {
-    self.model = model
-    self.sharedModel = sharedModel
-    self.pageOrigin = pageOrigin
-    self.selectedTabID = selectedTabID
-    self.onAddExtensions = onAddExtensions
-    self.onLoadUnpacked = onLoadUnpacked
-  }
-
-  static func sortedProfileIDs(
-    for row: SharedExtensionSettingsRow, language: BrowserLanguage = .currentLaunchLanguage
-  ) -> [UUID] {
-    let locale = Locale(identifier: language.localeIdentifier)
-    return row.profiles.keys.sorted { lhs, rhs in
-      let lhsName = row.profiles[lhs]?.name ?? ""
-      let rhsName = row.profiles[rhs]?.name ?? ""
-      let order = lhsName.compare(
-        rhsName, options: [.caseInsensitive, .diacriticInsensitive, .numeric], locale: locale)
-      return order == .orderedSame ? lhs.uuidString < rhs.uuidString : order == .orderedAscending
-    }
-  }
-
-  static func toggleAccessibilityLabel(
-    extensionName: String, profileName: String,
-    language: BrowserLanguage = .currentLaunchLanguage
-  ) -> String {
-    BrowserLocalization.format(
-      "Extension %@ for profile %@", table: "Settings", language: language,
-      arguments: [.string(extensionName), .string(profileName)])
-  }
-
-  static func installRetryLabel(
-    extensionName: String, profileName: String,
-    language: BrowserLanguage = .currentLaunchLanguage
-  ) -> String {
-    BrowserLocalization.format(
-      "Retry installing %@ for %@", table: "Settings", language: language,
-      arguments: [.string(extensionName), .string(profileName)])
-  }
+  let manage: () -> Void
 
   var body: some View {
-    Group {
-      if let model, let item = model.extensions.first(where: { $0.id == detailID }) {
-        ExtensionDetails(
-          model: model, item: item, pageOrigin: pageOrigin, selectedTabID: selectedTabID
-        ) { detailID = nil }
-      } else {
-        VStack(alignment: .leading, spacing: 0) {
-          if let sharedModel {
-            SharedExtensionSettingsSection(model: sharedModel)
-          } else if let model {
-            ExtensionManagerList(
-              model: model, canRun: false, run: { _ in }, showDetails: { detailID = $0 }
-            )
-            .frame(maxHeight: 220)
-          } else {
-            ContentUnavailableView(
-              SettingsL10n.string("No Extensions"), systemImage: "puzzlepiece.extension",
-              description: Text(
-                SettingsL10n.string("Extensions you add appear here for this profile."))
-            )
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-          }
-          Button(action: onAddExtensions) {
-            Label(SettingsL10n.string("Add Extensions…"), systemImage: "plus")
-          }
-          .buttonStyle(.link)
-          .padding(.top, 8)
-          .disabled(model == nil && sharedModel == nil)
-          if let model {
-            ExtensionDeveloperControls(model: model, onLoadUnpacked: onLoadUnpacked)
-          }
-        }
-        .task {
-          model?.refresh()
-          await sharedModel?.reload()
-        }
+    Section(SettingsL10n.string("Extensions")) {
+      LabeledContent {
+        Button(SettingsL10n.string("Manage Extensions…"), action: manage)
+          .accessibilityIdentifier("settings.profileExtensions")
+      } label: {
+        Text(summary)
       }
-    }
-  }
-}
-
-struct SharedExtensionSettingsSection: View {
-  let model: SharedExtensionSettingsModel
-  @State private var removingEverywhere: SharedExtensionSettingsRow?
-
-  static func removeEverywhereLabel(extensionName: String) -> String {
-    SettingsL10n.format("Remove %@ from all profiles", .string(extensionName))
-  }
-
-  static func addBackLabel(extensionName: String, profileName: String) -> String {
-    SettingsL10n.format("Add %@ back to %@", .string(extensionName), .string(profileName))
-  }
-
-  var body: some View {
-    if model.rows.isEmpty {
-      if let error = model.error {
-        VStack(spacing: 8) {
-          ContentUnavailableView(
-            SettingsL10n.string("Extensions unavailable"), systemImage: "exclamationmark.triangle",
-            description: Text(error)
-          )
-          Button(SettingsL10n.string("Retry")) { Task { await model.reload() } }
-            .accessibilityIdentifier("settings.extensions.reload")
-        }
-        .padding(.vertical, 12)
-      } else {
-        ContentUnavailableView(
-          SettingsL10n.string("No Extensions"), systemImage: "puzzlepiece.extension",
-          description: Text(
-            SettingsL10n.string(
-              "Choose Use in All Profiles in Settings > Extensions to have an extension in every profile."
-            ))
-        )
-        .padding(.vertical, 12)
-      }
-    } else {
-      VStack(alignment: .leading, spacing: 12) {
-        ForEach(model.rows) { row in
-          VStack(alignment: .leading, spacing: 6) {
-            HStack {
-              Text(row.name).font(.headline)
-                .accessibilityAddTraits(ProfileExtensionsSection.extensionRowHeadingTraits)
-              Spacer()
-              Button(SettingsL10n.string("Remove from All Profiles…"), role: .destructive) {
-                removingEverywhere = row
-              }
-              .accessibilityLabel(Self.removeEverywhereLabel(extensionName: row.name))
-              .accessibilityIdentifier("settings.globalExtensions.removeEverywhere")
-            }
-            ForEach(ProfileExtensionsSection.sortedProfileIDs(for: row), id: \.self) { profileID in
-              if let state = row.profiles[profileID] {
-                if let enabled = state.enabled {
-                  Toggle(
-                    state.name,
-                    isOn: Binding(
-                      get: { enabled },
-                      set: { value in
-                        Task {
-                          await model.setEnabled(value, extensionID: row.id, profileID: profileID)
-                        }
-                      })
-                  )
-                  .accessibilityLabel(
-                    ProfileExtensionsSection.toggleAccessibilityLabel(
-                      extensionName: row.name, profileName: state.name))
-                } else if state.failed {
-                  HStack {
-                    Text(state.name)
-                    Spacer()
-                    Text(SettingsL10n.string("Install failed"))
-                      .foregroundStyle(.secondary)
-                    Button(SettingsL10n.string("Retry")) {
-                      Task { await model.reconcile(profileID: profileID) }
-                    }
-                    .accessibilityLabel(
-                      ProfileExtensionsSection.installRetryLabel(
-                        extensionName: row.name, profileName: state.name))
-                  }
-                } else if state.optedOut {
-                  HStack {
-                    Text(state.name)
-                    Spacer()
-                    Text(SettingsL10n.string("Removed from this profile"))
-                      .foregroundStyle(.secondary)
-                    Button(SettingsL10n.string("Add Back")) {
-                      Task { await addBack(row, profileID: profileID) }
-                    }
-                    .accessibilityLabel(
-                      Self.addBackLabel(extensionName: row.name, profileName: state.name))
-                  }
-                } else {
-                  LabeledContent(state.name, value: statusText(state))
-                }
-              }
-            }
-          }
-        }
-        if let error = model.error {
-          HStack {
-            Text(error).foregroundStyle(.red)
-            Button(SettingsL10n.string("Retry")) { Task { await model.reload() } }
-              .accessibilityIdentifier("settings.extensions.reload")
-          }
-        }
-      }
-      .padding(.vertical, 8)
-      .confirmationDialog(
-        SettingsL10n.format(
-          "Remove %@ from all profiles?", .string(removingEverywhere?.name ?? "")),
-        isPresented: Binding(
-          get: { removingEverywhere != nil }, set: { if !$0 { removingEverywhere = nil } }),
-        titleVisibility: .visible, presenting: removingEverywhere
-      ) { row in
-        removeEverywhereButton(for: row)
-      } message: { _ in
-        Text(Self.removeEverywhereMessage)
-      }
+      .settingsRow(.profileExtensions)
+      .task { model?.refresh() }
     }
   }
 
-  static var removeEverywhereMessage: String {
-    SettingsL10n.string(
-      "It is removed from every profile and its data is deleted.")
-  }
-
-  func removeEverywhereButton(for row: SharedExtensionSettingsRow) -> some View {
-    Button(SettingsL10n.string("Remove from All Profiles"), role: .destructive) {
-      Task { await removeEverywhere(row) }
-    }
-  }
-
-  func addBack(_ row: SharedExtensionSettingsRow, profileID: UUID) async {
-    await model.addBack(extensionID: row.id, profileID: profileID)
-  }
-
-  func removeEverywhere(_ row: SharedExtensionSettingsRow) async {
-    await model.removeEverywhereReportingError(
-      extensionID: row.id, from: Self.actingProfileID(for: row))
-  }
-
-  static func actingProfileID(for row: SharedExtensionSettingsRow) -> UUID {
-    let ids = ProfileExtensionsSection.sortedProfileIDs(for: row)
-    return ids.first { row.profiles[$0]?.enabled != nil } ?? ids.first ?? UUID()
-  }
-
-  private func statusText(_ state: SharedExtensionProfileState) -> String {
-    if state.pending { return SettingsL10n.string("Installing…") }
-    if state.failed { return SettingsL10n.string("Install failed") }
-    return SettingsL10n.string("Not installed")
-  }
-}
-
-struct ExtensionManagerList: View {
-  let model: ExtensionManagerModel
-  let canRun: Bool
-  let run: (String) -> Void
-  let showDetails: (String) -> Void
-
-  var body: some View {
-    if model.extensions.isEmpty {
-      ContentUnavailableView(
-        SettingsL10n.string("No Extensions"), systemImage: "puzzlepiece.extension",
-        description: Text(SettingsL10n.string("Extensions you add appear here for this profile."))
-      )
-      .padding(.vertical, 12)
-    } else {
-      ScrollView {
-        VStack(spacing: 2) {
-          ForEach(model.extensions) { item in
-            ExtensionRow(
-              item: item, icon: model.icons[item.id],
-              pinned: model.pinnedIDs.contains(item.id), canRun: canRun,
-              actions: ExtensionRowActions(
-                run: { run(item.id) },
-                setPinned: { model.setPinned(item.id, pinned: $0) },
-                setEnabled: { enabled in
-                  MainActor.assumeIsolated { model.setEnabled(item.id, enabled: enabled) }
-                },
-                showDetails: { showDetails(item.id) }))
-          }
-        }
-        .padding(8)
-      }
-      .frame(maxHeight: 360)
-      .fixedSize(horizontal: false, vertical: true)
-    }
-  }
-}
-
-private struct ExtensionDeveloperControls: View {
-  let model: ExtensionManagerModel
-  let onLoadUnpacked: () -> Void
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Toggle(
-        SettingsL10n.string("Developer mode"),
-        isOn: Binding(
-          get: { model.developerMode },
-          set: { model.setDeveloperMode($0) })
-      )
-      .toggleStyle(.checkbox)
-      .accessibilityIdentifier("settings.extensions.developerMode")
-      if model.developerMode {
-        Button(SettingsL10n.string("Load unpacked…"), action: onLoadUnpacked)
-          .accessibilityIdentifier("settings.extensions.loadUnpacked")
-        Text(
-          SettingsL10n.string(
-            "Load an unpacked Manifest V3 extension from a folder on this Mac.")
-        )
-        .font(.caption)
-        .foregroundStyle(.secondary)
-      }
-      ExtensionInstallStatus(model: model)
-    }
-    .padding(.top, 8)
-    .accessibilityIdentifier("settings.extensions")
-  }
-}
-
-private struct ExtensionInstallStatus: View {
-  let model: ExtensionManagerModel
-
-  var body: some View {
-    if let status = model.status {
-      Text(status)
-        .font(.caption)
-        .foregroundStyle(.red)
-        .accessibilityIdentifier("settings.extensions.status")
-    }
+  var summary: String {
+    let installed = model?.extensions ?? []
+    guard !installed.isEmpty else { return SettingsL10n.string("No Extensions") }
+    return SettingsL10n.format(
+      "%lld installed, %lld on", .integer(installed.count),
+      .integer(installed.count(where: \.enabled)))
   }
 }
 
@@ -479,7 +176,12 @@ struct ExtensionDetails: View {
           )
         }
 
-        ExtensionInstallStatus(model: model)
+        if let status = model.status {
+          Text(status)
+            .font(.caption)
+            .foregroundStyle(.red)
+            .accessibilityIdentifier("settings.extensions.status")
+        }
 
         HStack {
           Button(SettingsL10n.string("Remove Extension…"), role: .destructive) {

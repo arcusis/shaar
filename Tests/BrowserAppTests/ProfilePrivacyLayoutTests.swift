@@ -71,8 +71,8 @@ final class ProfilePrivacyLayoutTests: XCTestCase {
         profile: profiles[0], profiles: profiles, removeSpaces: remove,
         onDeleteProfile: { _, _ in XCTFail("Rendering must not delete a profile") },
         onDismiss: { XCTFail("Rendering must not dismiss confirmation") })
-      let host = assertFits(view, size: NSSize(width: 420, height: 500))
-      XCTAssertEqual(host.fittingSize.width, 420)
+      let host = assertFits(view, size: NSSize(width: 400, height: 500))
+      XCTAssertEqual(host.fittingSize.width, 400)
       XCTAssertLessThanOrEqual(host.fittingSize.height, 500)
     }
   }

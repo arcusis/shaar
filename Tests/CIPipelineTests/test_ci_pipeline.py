@@ -1556,6 +1556,37 @@ class SwiftCoverageTests(unittest.TestCase):
             found = STAGES.coverage_executables(products, split_targets=("BrowserCoreTests",))
             self.assertEqual(found, [executable])
 
+    def test_present_serial_timing_tests_filters_to_cases_defined_in_base_tree(self):
+        self.assertEqual(STAGES.present_serial_timing_tests(ROOT), STAGES.SERIAL_TIMING_TESTS)
+        subset = STAGES.SERIAL_TIMING_TESTS[:2]
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            tests = base / "Tests/BrowserCoreTests"
+            tests.mkdir(parents=True)
+            (tests / "ScaleTests.swift").write_text(
+                "\n".join(f"@Test func {name}() {{}}" for name in subset), encoding="utf-8")
+            self.assertEqual(STAGES.present_serial_timing_tests(base), subset)
+
+    def test_base_coverage_test_commands_only_requires_present_serial_timing_tests(self):
+        subset = STAGES.SERIAL_TIMING_TESTS[:2]
+        checks = unittest.mock.Mock()
+        checks.run.return_value = 0
+        checks.directory = Path("/tmp/base-reports")
+        with (
+            patch.object(STAGES, "prepare_coverage", return_value=Path("/tmp/cov/codecov/ArcusisBrowser.json")),
+            patch.object(STAGES, "run_swift_tests", return_value=0) as run,
+            patch.object(STAGES, "require_exact_test_cases") as require_cases,
+            patch.object(STAGES, "preserve_test_reports"),
+            patch.object(STAGES, "merge_test_coverage"),
+            patch.object(STAGES.shutil, "copyfile"),
+        ):
+            STAGES.test_commands(checks, serial_timing_tests=subset)
+        main, _, timing = [call.args[2] for call in run.call_args_list]
+        expected_filter = "|".join(subset)
+        self.assertIn(expected_filter, main[main.index("--skip") :])
+        self.assertEqual(timing[timing.index("--filter") + 1], expected_filter)
+        self.assertEqual(require_cases.call_args_list[-1].args[1], subset)
+
     def test_coverage_merges_every_profile_and_exports_each_product_once(self):
         for targets in (("ArcusisBrowserPackageTests",), STAGES.SPLIT_TEST_TARGETS):
             with self.subTest(targets=targets), tempfile.TemporaryDirectory() as temporary:

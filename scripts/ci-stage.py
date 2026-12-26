@@ -163,16 +163,25 @@ class SwiftPass(NamedTuple):
     environment: tuple[tuple[str, str], ...] = ()
 
 
-TEST_PASSES = (
-    SwiftPass("tests", "suite-", ["--skip", ISOLATED_FOCUS_TEST, "--skip", SERIAL_TIMING_FILTER,
-                                 "--skip", BENCHMARK_FILTER, "--skip", TEXT_READING_FILTER],
-              environment=tuple(PARALLEL_SWIFT_TESTS.items())),
-    SwiftPass("isolated-focus", "isolated-focus-", [SERIAL_RUN, "--filter", ISOLATED_FOCUS_TEST],
-             (ISOLATED_FOCUS_TEST.split(".")[-1],)),
-    # Wall-clock ratio assertions are opt-in; only the pass that runs them alone asks for them.
-    SwiftPass("serial-timing", "serial-timing-", [SERIAL_RUN, "--filter", SERIAL_TIMING_FILTER],
-             SERIAL_TIMING_TESTS, (("SPEEDUP_BENCHMARK", "1"),)),
-)
+def swift_test_passes(serial_timing_tests: tuple[str, ...] = SERIAL_TIMING_TESTS) -> tuple[SwiftPass, ...]:
+    serial_filter = "|".join(serial_timing_tests)
+    main_skip = ["--skip", ISOLATED_FOCUS_TEST, "--skip", BENCHMARK_FILTER, "--skip", TEXT_READING_FILTER]
+    if serial_filter:
+        main_skip[2:2] = ["--skip", serial_filter]
+    passes = [
+        SwiftPass("tests", "suite-", main_skip, environment=tuple(PARALLEL_SWIFT_TESTS.items())),
+        SwiftPass("isolated-focus", "isolated-focus-", [SERIAL_RUN, "--filter", ISOLATED_FOCUS_TEST],
+                  (ISOLATED_FOCUS_TEST.split(".")[-1],)),
+    ]
+    if serial_timing_tests:
+        # Wall-clock ratio assertions are opt-in; only the pass that runs them alone asks for them.
+        passes.append(
+            SwiftPass("serial-timing", "serial-timing-", [SERIAL_RUN, "--filter", serial_filter],
+                      serial_timing_tests, (("SPEEDUP_BENCHMARK", "1"),)))
+    return tuple(passes)
+
+
+TEST_PASSES = swift_test_passes()
 
 
 def manifest_test_targets(root: Path) -> tuple[str, ...]:
@@ -181,12 +190,19 @@ def manifest_test_targets(root: Path) -> tuple[str, ...]:
     return tuple(re.findall(r'\.testTarget\(\s*name:\s*"([^"]+)"', manifest))
 
 
+def present_serial_timing_tests(root: Path) -> tuple[str, ...]:
+    """Return serial timing tests defined in `root/Tests` (an older base may not have newer ones)."""
+    sources = "\n".join(path.read_text(encoding="utf-8") for path in (root / "Tests").rglob("*.swift"))
+    return tuple(name for name in SERIAL_TIMING_TESTS if re.search(rf"\bfunc {re.escape(name)}\(", sources))
+
+
 def test_commands(
     checks: Commands,
     *,
     cwd: Path = ROOT,
     scratch: str = ".build",
     split_targets: tuple[str, ...] = SPLIT_TEST_TARGETS,
+    serial_timing_tests: tuple[str, ...] = SERIAL_TIMING_TESTS,
 ) -> int:
     flags = ["--scratch-path", scratch, "--jobs", "2", "--force-resolved-versions", "--enable-code-coverage",
              *ATOMIC_COVERAGE_COUNTERS]
@@ -195,7 +211,8 @@ def test_commands(
         return 1
     coverage_path = prepare_coverage(cwd, scratch)
     earlier_profiles = []
-    for test_pass in TEST_PASSES:
+    passes = swift_test_passes(serial_timing_tests)
+    for test_pass in passes:
         command = ["swift", "test", "--skip-build", *flags, *test_pass.selection, *xunit]
         env = {**os.environ, **dict(test_pass.environment)} if test_pass.environment else None
         status = run_swift_tests(checks, test_pass.name, command, cwd=cwd, env=env)
@@ -204,7 +221,7 @@ def test_commands(
         if test_pass.expected_cases:
             require_exact_test_cases(checks.directory, test_pass.expected_cases)
         preserve_test_reports(checks.directory, test_pass.report_prefix)
-        if test_pass is not TEST_PASSES[-1]:
+        if test_pass is not passes[-1]:
             earlier_profiles.append(checks.directory / f"{test_pass.name}.profdata")
             shutil.copyfile(coverage_path.parent / "default.profdata", earlier_profiles[-1])
     merge_test_coverage(coverage_path, *earlier_profiles, split_targets=split_targets)
@@ -274,6 +291,7 @@ def build_base_coverage(checks: Commands) -> None:
         cwd=base,
         scratch=str(ROOT / "build/swiftpm/coverage-base"),
         split_targets=manifest_test_targets(base),
+        serial_timing_tests=present_serial_timing_tests(base),
     ):
         raise RuntimeError("Baseline coverage build/tests failed")
 

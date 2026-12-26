@@ -473,11 +473,7 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
         else { return nil }
         return BrowserSplit(id: split.id, root: root)
       }
-      let existingSplitIDs = Set(space.splits.map(\.id))
-      let existingPanes = Set(space.splits.flatMap(\.tabIDs))
-      space.splits += mappedSplits.filter {
-        !existingSplitIDs.contains($0.id) && existingPanes.isDisjoint(with: $0.tabIDs)
-      }
+      space.splits += Self.projectLocalSplits(mappedSplits, onto: space.splits, tabs: space.tabs)
       space.reconcileSplits()
       return space
     }
@@ -800,19 +796,9 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
       let sharedSplits = definition.splits.compactMap { split in
         split.root.mappingPanes(pinBindings).map { BrowserSplit(id: split.id, root: $0) }
       }
-      let sharedPanes = Set(sharedSplits.flatMap(\.tabIDs))
-      let sharedSplitIDs = Set(sharedSplits.map(\.id))
-      var usedSplitIDs = sharedSplitIDs.union((prior?.splits ?? []).map(\.id))
-      let pinnedIDs = Set(space.tabs.filter(\.isPinned).map(\.id))
-      let localSplits = (prior?.splits ?? []).compactMap { split -> BrowserSplit? in
-        guard !Set(split.tabIDs).isSubset(of: pinnedIDs) else { return nil }
-        var root: SplitNode? = split.root
-        for id in sharedPanes { root = root?.removing(id) }
-        guard let root, root.paneIDs.count >= 2 else { return nil }
-        let id = sharedSplitIDs.contains(split.id) ? Self.allocate(&usedSplitIDs) : split.id
-        return BrowserSplit(id: id, root: root)
-      }
-      space.splits = sharedSplits + localSplits
+      space.splits =
+        sharedSplits
+        + Self.projectLocalSplits(prior?.splits ?? [], onto: sharedSplits, tabs: space.tabs)
       space.reconcileSplits()
       space.selectedTabID = prior?.selectedTabID.flatMap { id in
         space.tabs.contains { $0.id == id } ? id : nil
@@ -878,6 +864,23 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
       favorites: catalog.favorites, favoritePages: favoritePages)
     session.closedTabs = Self.projectClosedTabs(from: old.session, into: spaces)
     return WorkspaceWindow(id: old.id, session: session, pins: references, geometry: old.geometry)
+  }
+
+  private static func projectLocalSplits(
+    _ splits: [BrowserSplit], onto sharedSplits: [BrowserSplit], tabs: [BrowserTab]
+  ) -> [BrowserSplit] {
+    let sharedPanes = Set(sharedSplits.flatMap(\.tabIDs))
+    let sharedSplitIDs = Set(sharedSplits.map(\.id))
+    var usedSplitIDs = sharedSplitIDs.union(splits.map(\.id))
+    let pinnedIDs = Set(tabs.filter(\.isPinned).map(\.id))
+    return splits.compactMap { split -> BrowserSplit? in
+      guard !Set(split.tabIDs).isSubset(of: pinnedIDs) else { return nil }
+      var root: SplitNode? = split.root
+      for id in sharedPanes { root = root?.removing(id) }
+      guard let root, root.paneIDs.count >= 2 else { return nil }
+      let id = sharedSplitIDs.contains(split.id) ? Self.allocate(&usedSplitIDs) : split.id
+      return BrowserSplit(id: id, root: root)
+    }
   }
 
   private static func projectLocalTabs(_ tabs: [BrowserTab], into space: BrowserSpace)

@@ -46,6 +46,58 @@ struct PinnedSplitPersistenceTests {
     try workspace.validate()
   }
 
+  @Test func restoringAWindowDoesNotResurrectAnUnsplitPinnedSplit() throws {
+    let (session, _) = fixture()
+    let space = session.selectedSpaceID
+    var workspace = try BrowserWorkspace(session: session)
+    let closed = workspace.windows[0]
+    let survivor = try workspace.addWindow()
+    try workspace.removeWindow(closed.id)
+
+    var current = try #require(workspace.window(survivor)?.session)
+    let original = try #require(current.selectedSpace.splits.first)
+    for pane in original.tabIDs { current.unsplitTab(pane, in: space) }
+    try workspace.updateWindow(survivor, session: current)
+    #expect(workspace.catalog.spaces[0].splits.isEmpty)
+
+    let restoredID = try workspace.restoreWindow(closed)
+    #expect(workspace.catalog.spaces[0].splits.isEmpty)
+    #expect(workspace.window(survivor)?.session.selectedSpace.splits.isEmpty == true)
+    #expect(workspace.window(restoredID)?.session.selectedSpace.splits.isEmpty == true)
+    try workspace.validate()
+  }
+
+  @Test func restoringAMixedSplitKeepsLocalPanesWhenPinnedPaneJoinsSharedSplit() throws {
+    var (session, ids) = fixture()
+    for index in session.spaces[0].tabs.indices where session.spaces[0].tabs[index].id != ids[0] {
+      session.spaces[0].tabs[index].isPinned = false
+    }
+    let mixed = try #require(session.selectedSpace.splits.first)
+    var workspace = try BrowserWorkspace(session: session)
+    let closed = workspace.windows[0]
+    let survivor = try workspace.addWindow()
+    try workspace.removeWindow(closed.id)
+
+    var peer = try #require(workspace.window(survivor)?.session)
+    let sharedPin = try #require(peer.selectedSpace.tabs.first?.id)
+    let newPin = peer.open(URL(string: "https://shared.example")!)!
+    peer.togglePin(newPin)
+    peer.spaces[0].splits = [BrowserSplit(id: mixed.id, tabIDs: [sharedPin, newPin])]
+    try workspace.updateWindow(survivor, session: peer)
+
+    let restoredID = try workspace.restoreWindow(closed)
+    let restored = try #require(workspace.window(restoredID)?.session.selectedSpace)
+    #expect(restored.splits.count == 2)
+    #expect(restored.splits.first?.id == mixed.id)
+    #expect(restored.splits.first?.tabIDs == restored.tabs.filter(\.isPinned).map(\.id))
+    let local = try #require(restored.splits.last)
+    #expect(local.id != mixed.id)
+    #expect(local.root == mixed.root.removing(ids[0]))
+    #expect(local.tabIDs == [ids[1], ids[2]])
+    #expect(workspace.catalog.spaces[0].splits.map(\.id) == [mixed.id])
+    try workspace.validate()
+  }
+
   @Test func aMixedSplitKeepsItsLocalPanesWhenItsIDBecomesShared() throws {
     var (session, ids) = fixture()
     for index in session.spaces[0].tabs.indices where session.spaces[0].tabs[index].id != ids[0] {

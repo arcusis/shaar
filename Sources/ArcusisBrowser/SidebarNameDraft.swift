@@ -58,6 +58,9 @@ struct SidebarNameDraft: Equatable {
 
   func isValid(in session: BrowserSession) -> Bool {
     switch route {
+    case .folder(.create(let space, let parent?), let section):
+      space == session.selectedSpaceID
+        && session.selectedSpace.folders.contains { $0.id == parent && $0.section == section }
     case .folder(let route, _): route.matches(session)
     case .tab(let spaceID, let tabID):
       session.selectedSpaceID == spaceID
@@ -94,9 +97,11 @@ final class SidebarNameDrafts {
     focus?.wrappedValue = draft?.route
   }
 
-  func begin(parentID: UUID?, section: SidebarSection = .pinned, in session: BrowserSession) {
+  func begin(parentID: UUID?, section: SidebarSection? = nil, in session: BrowserSession) {
     let route = FolderEditorRoute.create(spaceID: session.selectedSpaceID, parentID: parentID)
-    guard route.matches(session) else { return }
-    begin(SidebarNameDraft(folder: route, section: section))
+    let parent = session.selectedSpace.folders.first { $0.id == parentID }
+    let draft = SidebarNameDraft(folder: route, section: section ?? parent?.section ?? .pinned)
+    guard draft.isValid(in: session) else { return }
+    begin(draft)
   }
 }

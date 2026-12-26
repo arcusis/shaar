@@ -12,6 +12,10 @@ public enum SidebarSection: Sendable, Equatable {
   }
 }
 
+extension BrowserFolder {
+  public var section: SidebarSection { isPinned ? .pinned : .today }
+}
+
 extension BrowserSession {
   public mutating func selectFolder(_ id: UUID, in spaceID: UUID) {
     guard let index = spaces.firstIndex(where: { $0.id == spaceID }),
@@ -23,7 +27,9 @@ extension BrowserSession {
 
   @discardableResult
   public mutating func addFolder(name: String, in spaceID: UUID, parentID: UUID? = nil) -> UUID? {
-    addFolder(name: name, in: spaceID, section: .pinned, parentID: parentID)
+    let parent = spaces.first { $0.id == spaceID }?.folders.first { $0.id == parentID }
+    return addFolder(
+      name: name, in: spaceID, section: parent?.section ?? .pinned, parentID: parentID)
   }
 
   @discardableResult
@@ -166,10 +172,17 @@ extension BrowserSession {
     for index in updated[destination].tabs.indices
     where memberIDs.contains(updated[destination].tabs[index].id) {
       updated[destination].tabs[index].isPinned = destinationPinned
+      // A temporary page cannot be restored as a pin. Reject the whole move.
+      guard Self.canHoldTab(updated[destination].tabs[index]) else { return false }
     }
     updated[source].normalizeFolders()
     updated[destination].normalizeFolders()
-    updated[destination].expandFolderPath(parentID)
+    if followsSelection {
+      let selectedFolder = updated[destination].selectedTab?.folderID
+      updated[destination].expandFolderPath(selectedFolder)
+    } else {
+      updated[destination].expandFolderPath(parentID)
+    }
     guard updated != spaces else { return false }
     spaces = updated
     if followsSelection { selectedSpaceID = destinationID }

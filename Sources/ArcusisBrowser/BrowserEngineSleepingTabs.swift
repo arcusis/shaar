@@ -62,20 +62,40 @@ extension BrowserEngine {
 
   func wakeIfSleeping(_ id: UUID) {
     guard store?.sleepingTabIDs.contains(id) == true else { return }
+    wakeNow(id)
+  }
+
+  private func wakeNow(_ id: UUID) {
     runtime.wakeTabID(id.uuidString) { [weak self] accepted in
       self?.store?.resolveWake(id, accepted: accepted)
     }
   }
 
   func acceptSleep(_ id: UUID) {
-    guard let store, store.session.page(forTabID: id) != nil else { return }
+    guard let store, let tab = store.session.page(forTabID: id)?.tab,
+      !wakeIfDebugging(tab)
+    else { return }
     if store.session.selectedPage?.tab.id == id || store.visiblePageIDs.contains(id) {
-      runtime.wakeTabID(id.uuidString) { [weak self] accepted in
-        self?.store?.resolveWake(id, accepted: accepted)
-      }
+      wakeNow(id)
       return
     }
     store.noteTabSleeping(id)
+  }
+
+  func wakeIfDebugging(_ tab: BrowserTab) -> Bool {
+    guard debugging(tab.id).keepsAwake(tab) else { return false }
+    wakeNow(tab.id)
+    return true
+  }
+
+  private func debugging(_ id: UUID) -> SleepingTabScheduler.Debugging {
+    let model = developerModels[id]
+    return .init(
+      inspector: inspectors[id] != nil,
+      tools: runtime.devToolsView(forTabID: id.uuidString) != nil
+        || model?.hasActiveSimulation == true || model?.performanceEnabled == true
+        || model?.creatingBugReport == true,
+      agent: isUsedByAgent(id) || model?.agentBridge.isConnected == true)
   }
 
   private func considerSleepingTabs(now: Date, urgent: Bool) {
@@ -122,13 +142,7 @@ extension BrowserEngine {
       in: store, liveTabs: liveTabs,
       isPlaying: { store.media.sessions[$0]?.isPlaying == true },
       isCapturing: { self.mediaAccess[$0]?.isCapturing == true },
-      hasInspector: { self.inspectors[$0] != nil },
-      hasDeveloperTools: {
-        self.runtime.devToolsView(forTabID: $0.uuidString) != nil
-      },
-      hasAgentConnection: {
-        self.isUsedByAgent($0) || self.developerModels[$0]?.agentBridge.isConnected == true
-      },
+      debugging: debugging,
       profileIsDownloading: { id in
         guard let profileID = profileByTabID[id] else { return false }
         if let cached = downloadingByProfile[profileID] { return cached }

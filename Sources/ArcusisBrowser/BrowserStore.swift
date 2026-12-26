@@ -113,8 +113,9 @@ final class BrowserStore {
     }
   }
   private(set) var commandFocusRequest = UUID() {
-    didSet { earlyKeys.start(for: .commandPanel) }
+    didSet { earlyKeys.start(for: .commandPanel, preservingPendingKeys: commandResumesTyping) }
   }
+  private(set) var commandResumesTyping = false
   @ObservationIgnored let earlyKeys = EarlyKeys()
 
   /// A tab was chosen while another Space was in front. Each time counts, also for a tab that was
@@ -127,6 +128,7 @@ final class BrowserStore {
 
   var commandQuery = "" {
     didSet {
+      guard commandQuery != oldValue else { return }
       if let keyword = commandProviderKeyword,
         !commandQuery.lowercased().hasPrefix(keyword + " ")
       {
@@ -140,6 +142,7 @@ final class BrowserStore {
   private(set) var commandSelectedRow = CommandSelection()
   var commandFilter: CommandFilter? {
     didSet {
+      guard commandFilter != oldValue else { return }
       if commandFilter != .actions { commandProviderKeyword = nil }
       resetCommandSelection()
     }
@@ -479,16 +482,24 @@ final class BrowserStore {
   func showCommand() {
     closeLibraryDrawer()
     dismissPageFind()
+    commandResumesTyping = false
     commandEditsCurrentURL = false
     commandQuery = ""
     commandProviderKeyword = nil
     commandFilter = nil
+    resetCommandSelection()
     pendingSplitPlacement = nil
     if commandIsOpen {
       commandFocusRequest = UUID()
     } else {
       commandIsOpen = true
     }
+  }
+
+  /// Buffer keys until AppKit has restored the insertion point after leaving a filter.
+  func resumeCommandTyping() {
+    commandResumesTyping = true
+    commandFocusRequest = UUID()
   }
 
   func showAddressEditor(tabID: UUID? = nil) {
@@ -624,9 +635,13 @@ final class BrowserStore {
     commandSelectedRow = CommandSelection(index: index, in: results)
   }
 
-  /// Selects the default row: the first row of the current results.
+  /// Follow the top result until the user chooses a row with the keyboard.
   private func resetCommandSelection() {
-    commandSelectedRow = CommandSelection(index: 0, in: results)
+    commandSelectedRow = CommandSelection()
+  }
+
+  var submitsTypedAddress: Bool {
+    commandEditsCurrentURL && commandFilter == nil && commandSelectedRow.id == nil
   }
 
   func cycleCommandFilter(by offset: Int) {
@@ -665,8 +680,7 @@ final class BrowserStore {
 
   var selectedCommandResult: CommandResult? {
     let results = results
-    let index = commandSelectedRow.index(in: results)
-    return results.indices.contains(index) ? results[index] : nil
+    return commandSelectedRow.selectedIndex(in: results).map { results[$0] }
   }
 
   /// A private window never opens local files or DevTools pages.

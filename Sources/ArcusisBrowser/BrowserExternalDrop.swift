@@ -45,17 +45,8 @@ enum BrowserExternalDrop {
 
   static func openableURL(from item: NSSecureCoding?, allowFiles: Bool = true) -> URL? {
     guard let url = url(from: item) else { return nil }
-    if url.isFileURL { return allowFiles ? readableFileURL(url) : nil }
+    if url.isFileURL { return allowFiles ? IncomingFileOpenPolicy.readableFileURL(url) : nil }
     return IncomingURLPolicy.url(from: url.absoluteString)
-  }
-
-  private static func readableFileURL(_ url: URL) -> URL? {
-    let fileURL = url.resolvingSymlinksInPath().standardizedFileURL
-    guard FileManager.default.isReadableFile(atPath: fileURL.path),
-      let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
-      values.isRegularFile == true
-    else { return nil }
-    return fileURL
   }
 
   private static func url(from item: NSSecureCoding?) -> URL? {

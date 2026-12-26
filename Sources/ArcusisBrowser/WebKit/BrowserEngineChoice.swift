@@ -23,6 +23,8 @@ struct TabEngineState {
   /// A WebKit page led to a plain http address. Chromium may turn that into https, which must not
   /// move the tab back, or two engines could send it back and forth.
   var staysInChromium = false
+  /// Keep the policy across a renderer restart, independently of the agent activity badge.
+  var refusesLocalNetwork = false
   var move: Move?
   /// The question "Leave this page?" that Chromium asks before the move.
   var leaveDialogID: String?
@@ -72,7 +74,8 @@ extension BrowserEngine {
     if webKitTabs.page(tab.id) != nil { return true }
     if tab.soundNeedsPress { tabsMutedByUser.insert(tab.id) }
     let isMuted = tabsMutedByUser.contains(tab.id)
-    guard pageEngine(for: tab.url, profileID: profileID) == .webKit,
+    guard tabEngines[tab.id]?.refusesLocalNetwork != true,
+      pageEngine(for: tab.url, profileID: profileID) == .webKit,
       webKitTabs.open(
         tab.id, profileID: profileID, address: tab.url, isMuted: isMuted)
     else {
@@ -291,7 +294,7 @@ extension BrowserEngine {
   /// The facts of this moment. The page can change while it answers.
   private func mayMoveByItself(_ id: UUID, profileID: UUID, documentID: UUID?) -> Bool {
     guard isStillShown(id, profileID: profileID, documentID: documentID),
-      let state = tabEngines[id], !state.staysInChromium
+      let state = tabEngines[id], !state.staysInChromium, !state.refusesLocalNetwork
     else { return false }
     return state.visit.mayMove(by: pageEngineRules(for: profileID))
   }

@@ -2,7 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import Darwin
+import Dispatch
 import Foundation
+import zlib
 
 enum BugReportArchive {
   static let scope = """
@@ -157,51 +160,108 @@ enum BugReportArchive {
     ]
   }
 
-  /// Files and member names are browser-owned constants; no page-controlled paths enter ditto.
+  /// Member names are browser-owned constants; page-controlled paths never enter the archive.
   static func save(
     files: [String: Data], directory: URL, name: String = "Shaar-Bug-Report",
     fileExtension: String = "zip"
   ) async throws -> URL {
-    try await Task.detached(priority: .utility) {
-      let manager = FileManager.default
-      guard ["Shaar-Bug-Report", "Shaar-Repro"].contains(name),
-        ["zip", "shaarrepro"].contains(fileExtension),
-        files.values.reduce(0, { $0 + $1.count }) <= 64 * 1024 * 1024,
-        files.keys.allSatisfy({ !$0.contains("/") && !$0.contains("..") && !$0.isEmpty })
-      else {
-        throw DeveloperModeFailure(
-          InspectorToolsL10n.string("The report exceeds its supported size."))
+    try await withCheckedThrowingContinuation { continuation in
+      DispatchQueue.global(qos: .utility).async {
+        continuation.resume(
+          with: Result {
+            try write(files, directory: directory, name: name, fileExtension: fileExtension)
+          })
       }
-      let id = UUID().uuidString
-      let staging = manager.temporaryDirectory.appending(path: "shaar-bug-report-" + id)
-      let partial = directory.appending(path: "." + name + "-" + id + "." + fileExtension)
-      let output = directory.appending(path: name + "-" + id + "." + fileExtension)
-      try manager.createDirectory(at: directory, withIntermediateDirectories: true)
-      try manager.createDirectory(
-        at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-      defer {
-        try? manager.removeItem(at: staging)
-        try? manager.removeItem(at: partial)
+    }
+  }
+
+  private static func write(
+    _ files: [String: Data], directory: URL, name: String, fileExtension: String
+  ) throws -> URL {
+    // Bound both the payload and the directory so all offsets fit classic ZIP records.
+    guard ["Shaar-Bug-Report", "Shaar-Repro"].contains(name),
+      ["zip", "shaarrepro"].contains(fileExtension),
+      files.count < Int(UInt16.max),
+      files.keys.allSatisfy({
+        (1...255).contains($0.utf8.count) && $0 != "." && !$0.contains("..")
+          && !$0.contains("/") && !$0.contains("\\") && !$0.contains("\0")
+      }),
+      files.values.reduce(0, { $0 + $1.count }) <= 64 * 1024 * 1024
+    else {
+      throw DeveloperModeFailure(
+        InspectorToolsL10n.string("The report exceeds its supported size."))
+    }
+    let manager = FileManager.default
+    let filename = name + "-" + UUID().uuidString + "." + fileExtension
+    let partial = directory.appending(path: "." + filename)
+    let output = directory.appending(path: filename)
+    try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+    // The screenshot and logs must be private from the first byte written.
+    let descriptor = open(partial.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+    guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    defer { try? manager.removeItem(at: partial) }
+    let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    try writeZIP(files, to: handle)
+    try handle.close()
+    try manager.moveItem(at: partial, to: output)
+    return output.standardizedFileURL.resolvingSymlinksInPath()
+  }
+
+  /// Store each member directly. Only the central directory is buffered between writes.
+  private static func writeZIP(_ files: [String: Data], to handle: FileHandle) throws {
+    var directory = Data()
+    var offset: UInt32 = 0
+    for (name, contents) in files.sorted(by: { $0.key < $1.key }) {
+      let checksum = contents.withUnsafeBytes { bytes in
+        zlib.crc32(0, bytes.bindMemory(to: Bytef.self).baseAddress, uInt(bytes.count))
       }
-      for (name, data) in files {
-        let file = staging.appending(path: name)
-        try data.write(to: file, options: .atomic)
-        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
-      }
-      let process = Process()
-      process.executableURL = URL(filePath: "/usr/bin/ditto")
-      process.arguments = ["-c", "-k", staging.path, partial.path]
-      process.standardOutput = FileHandle.nullDevice
-      process.standardError = FileHandle.nullDevice
-      try process.run()
-      process.waitUntilExit()
-      guard process.terminationStatus == 0 else {
-        throw DeveloperModeFailure(
-          InspectorToolsL10n.string("The bug report could not be archived."))
-      }
-      try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: partial.path)
-      try manager.moveItem(at: partial, to: output)
-      return output.standardizedFileURL.resolvingSymlinksInPath()
-    }.value
+      // The local header and the central directory share these fields.
+      var fields = Data()
+      fields.appendLE(UInt16(20))  // ZIP 2.0
+      fields.appendLE(UInt16(0x0800))  // UTF-8
+      fields.appendLE(UInt16(0))  // Stored
+      fields.appendLE(UInt16(0))  // Midnight
+      fields.appendLE(UInt16(0x0021))  // January 1, 1980
+      fields.appendLE(UInt32(checksum))
+      fields.appendLE(UInt32(contents.count))
+      fields.appendLE(UInt32(contents.count))
+      fields.appendLE(UInt16(name.utf8.count))
+      fields.appendLE(UInt16(0))  // No extra fields
+
+      var header = Data()
+      header.appendLE(UInt32(0x0403_4b50))
+      header.append(fields)
+      header.append(contentsOf: name.utf8)
+      try handle.write(contentsOf: header)
+      try handle.write(contentsOf: contents)
+
+      directory.appendLE(UInt32(0x0201_4b50))
+      directory.appendLE(UInt16(0x0314))  // Unix, ZIP 2.0
+      directory.append(fields)
+      directory.appendLE(UInt16(0))  // No comment
+      directory.appendLE(UInt16(0))  // Disk number
+      directory.appendLE(UInt16(0))  // Internal attributes
+      directory.appendLE(UInt32(0o100600 << 16))
+      directory.appendLE(offset)
+      directory.append(contentsOf: name.utf8)
+      offset += UInt32(header.count + contents.count)
+    }
+    let size = UInt32(directory.count)
+    directory.appendLE(UInt32(0x0605_4b50))  // End of central directory
+    directory.appendLE(UInt16(0))
+    directory.appendLE(UInt16(0))
+    directory.appendLE(UInt16(files.count))
+    directory.appendLE(UInt16(files.count))
+    directory.appendLE(size)
+    directory.appendLE(offset)
+    directory.appendLE(UInt16(0))
+    try handle.write(contentsOf: directory)
+  }
+}
+
+extension Data {
+  fileprivate mutating func appendLE<T: FixedWidthInteger>(_ value: T) {
+    var littleEndian = value.littleEndian
+    Swift.withUnsafeBytes(of: &littleEndian) { append(contentsOf: $0) }
   }
 }

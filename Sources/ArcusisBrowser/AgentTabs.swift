@@ -124,7 +124,6 @@
     /// The page of a tab once there is something to work with.
     private func loadedPage(_ id: UUID) async throws -> AgentEngineTarget {
       let place = try await wake(id)
-      try checkIsInChromium(place)
       try await waitForPage(of: id, in: place)
       try checkIsInChromium(place)
       guard place.context.engine.holds(id) else { return try await loadedPage(id) }
@@ -165,17 +164,28 @@
     func wake(_ id: UUID) async throws -> AgentTabPlace {
       let place = try place(of: id)
       let engine = place.context.engine
+      try checkIsInChromium(place)
       if !engine.hasPage(id) {
+        let wasIsolated = engine.tabEngines[id]?.refusesLocalNetwork == true
+        engine.tabEngines[id, default: .init()].refusesLocalNetwork = true
+        defer {
+          // A failed or cancelled first wake must not change how the user opens this tab later.
+          if !wasIsolated, !engine.hasPage(id) {
+            engine.tabEngines[id]?.refusesLocalNetwork = false
+          }
+        }
         engine.openBehind(id)
         let isOver = try await AgentPatience.wait(.seconds(15)) {
-          engine.hasPage(id) || !engine.holds(id)
+          engine.hasPage(id) || engine.failedTabs.contains(id) || !engine.holds(id)
         }
         guard engine.holds(id) else { return try await wake(id) }
-        guard isOver else {
+        guard isOver, engine.hasPage(id) else {
           throw AgentError(.pageError, "The page of this tab could not be opened.")
         }
+      } else if !engine.refuseLocalNetwork(id) {
+        throw AgentError(.pageError, "The tab could not be isolated from the local network.")
       }
-      if !place.usesWebKit { try await engine.wakeBehind(id) }
+      try await engine.wakeBehind(id)
       return place
     }
   }

@@ -19,6 +19,7 @@ private final class PrivateHostLifecycleRuntime: ARCChromiumRuntime {
   nonisolated(unsafe) var sourceProfiles: [String] = []
   nonisolated(unsafe) var navigations: [[String]] = []
   nonisolated(unsafe) var releasedContexts: [String] = []
+  nonisolated(unsafe) var cancelledDownloadContexts: [String] = []
   var holdsContextCreation = false
   var contextCompletion: (@MainActor @Sendable (Bool, Error?) -> Void)?
   nonisolated(unsafe) var failedWindowCreations = 0
@@ -115,6 +116,11 @@ private final class PrivateHostLifecycleRuntime: ARCChromiumRuntime {
       return false
     }
     return true
+  }
+
+  override func cancelDownloads(inPrivateContextID contextID: String) {
+    #expect(!releasedContexts.contains(contextID))
+    cancelledDownloadContexts.append(contextID)
   }
 }
 
@@ -484,10 +490,12 @@ struct PrivateBrowserHostLifecycleTests {
     runtime.onPrivateWindowClosed?(contextID, owners[0].windowID)
     #expect(host.windowCount == 1)
     #expect(runtime.releasedContexts.isEmpty)
+    #expect(runtime.cancelledDownloadContexts.isEmpty)
 
     runtime.onPrivateWindowClosed?(contextID, owners[1].windowID)
     #expect(host.windowCount == 0)
     #expect(runtime.releasedContexts == [contextID])
+    #expect(runtime.cancelledDownloadContexts == [contextID])
     host.detach()
   }
 }

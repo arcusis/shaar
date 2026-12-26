@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import QuickLook
 import QuickLookThumbnailing
 import SwiftUI
 import UniformTypeIdentifiers
@@ -29,6 +30,7 @@ struct RecentDownloadsPopover: View {
   }
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var quickLookURL: URL?
   @State private var revealed = false
   @State private var thumbnails: [String: NSImage] = [:]
 
@@ -71,6 +73,9 @@ struct RecentDownloadsPopover: View {
     .padding(.bottom, 6)
     .frame(width: 212, alignment: .leading)
     .background(backdrop)
+    .quickLookPreview($quickLookURL)
+    .onChange(of: selectedProfileID()) { _, _ in quickLookURL = nil }
+    .onDisappear { quickLookURL = nil }
     .onAppear { revealed = true }
     .onExitCommand(perform: dismiss)
     .accessibilityElement(children: .contain)
@@ -92,6 +97,7 @@ struct RecentDownloadsPopover: View {
     return HStack(alignment: .center, spacing: 12) {
       preview(item)
         .frame(width: 44, height: 44)
+        .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 2) {
         Text(item.filename)
           .font(.system(size: 14, weight: .medium))
@@ -129,12 +135,32 @@ struct RecentDownloadsPopover: View {
         ? "\(item.filename), \(relativeAge(item))"
         : accessibilityLabel(for: item, stateLabel: stateLabel)
     )
+    .contextMenu { fileActions(item) }
+    .accessibilityActions { fileActions(item) }
     .task(id: item.state.rawValue) { await loadThumbnail(item) }
     .onDrag {
-      guard selectedProfileID() == profileID, let url = dragURL(item) else {
+      guard let url = fileURL(for: item) else {
         return NSItemProvider()
       }
       return DownloadDragItemProvider.make(for: url)
+    }
+  }
+
+  private func fileURL(for item: BrowserDownload) -> URL? {
+    guard item.canOpen, item.profileID == profileID, selectedProfileID() == profileID else {
+      return nil
+    }
+    return dragURL(item)
+  }
+
+  @ViewBuilder
+  private func fileActions(_ item: BrowserDownload) -> some View {
+    if fileURL(for: item) != nil {
+      Button(PanelsL10n.string("Quick Look")) { quickLookURL = fileURL(for: item) }
+      Button(PanelsL10n.string("Show in Finder")) {
+        guard let url = fileURL(for: item) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+      }
     }
   }
 

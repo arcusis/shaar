@@ -126,16 +126,17 @@ struct SessionMarkerTests {
     return (dir, file)
   }
 
-  @Test func crashedLaunchOffersTheBackupToEveryWindowUntilDismissed() throws {
+  @Test func crashedLaunchOffersTheBackupToEveryWindowUntilDismissed() async throws {
     let (dir, file) = try makeCrashedFile()
     defer { try? FileManager.default.removeItem(at: dir) }
 
     let store = try BrowserWorkspaceStore(file: file)
+    await store.backupRefresh?.value
 
     #expect(store.previousExitWasUnclean)
     let backup = try #require(store.recoverableSessionBackup)
     #expect(backup.tabCount == 3)
-    #expect(store.latestRecoverableBackup()?.tabCount == 3)
+    #expect(store.latestRecoverableBackup?.tabCount == 3)
     #expect(store.stores.values.allSatisfy { $0.sessionRecoveryBackup == backup })
     #expect(try store.loadSessionBackup(backup).totalTabCount == 3)
 
@@ -150,7 +151,7 @@ struct SessionMarkerTests {
     #expect(store.stores.values.allSatisfy { $0.sessionRecoveryBackup == nil })
   }
 
-  @Test func crashedLaunchDoesNotOfferRecoveryWhenOnlyClosedTabsAreMissing() throws {
+  @Test func crashedLaunchDoesNotOfferRecoveryWhenOnlyClosedTabsAreMissing() async throws {
     let (dir, file) = try makeFile()
     defer { try? FileManager.default.removeItem(at: dir) }
     let full = try makeWorkspace(tabs: 5)
@@ -168,13 +169,14 @@ struct SessionMarkerTests {
     _ = file.markSessionActive()
 
     let store = try BrowserWorkspaceStore(file: file)
+    await store.backupRefresh?.value
     #expect(store.previousExitWasUnclean)
     #expect(store.recoverableSessionBackup == nil)
     #expect(store.previousSessionBackup == nil)
     #expect(store.stores.values.allSatisfy { $0.sessionRecoveryBackup == nil })
   }
 
-  @Test func crashedLaunchOffersOnlyGenuinelyLostTabsWhenSomeAreRecentlyClosed() throws {
+  @Test func crashedLaunchOffersOnlyGenuinelyLostTabsWhenSomeAreRecentlyClosed() async throws {
     let (dir, file) = try makeFile()
     defer { try? FileManager.default.removeItem(at: dir) }
     var full = try makeWorkspace(tabs: 0)
@@ -197,15 +199,17 @@ struct SessionMarkerTests {
     _ = file.markSessionActive()
 
     let store = try BrowserWorkspaceStore(file: file)
+    await store.backupRefresh?.value
     let offer = try #require(store.recoverableSessionBackup)
     #expect(offer.tabCount == 4)
     #expect(offer.restorableTabCount == 1)
   }
 
-  @Test func restoringReopensOnlyWindowsWithTabsAndEndsTheOffer() throws {
+  @Test func restoringReopensOnlyWindowsWithTabsAndEndsTheOffer() async throws {
     let (dir, file) = try makeCrashedFile()
     defer { try? FileManager.default.removeItem(at: dir) }
     let store = try BrowserWorkspaceStore(file: file)
+    await store.backupRefresh?.value
     let backup = try #require(store.previousSessionBackup)
 
     var opened: [WorkspaceWindow] = []
@@ -217,7 +221,7 @@ struct SessionMarkerTests {
     #expect(store.stores.values.allSatisfy { $0.sessionRecoveryBackup == nil })
   }
 
-  @Test func restoringAfterAPartialCrashReopensOnlyWhatWasLost() throws {
+  @Test func restoringAfterAPartialCrashReopensOnlyWhatWasLost() async throws {
     let (dir, file) = try makeFile()
     defer { try? FileManager.default.removeItem(at: dir) }
     var backup = try makeWorkspace(tabs: 2)
@@ -230,6 +234,7 @@ struct SessionMarkerTests {
     _ = file.markSessionActive()
 
     let store = try BrowserWorkspaceStore(file: file)
+    await store.backupRefresh?.value
     let offer = try #require(store.recoverableSessionBackup)
     #expect(offer.tabCount == 3)
     #expect(offer.restorableTabCount == 1)
@@ -241,6 +246,8 @@ struct SessionMarkerTests {
 
     #expect(opened.map(\.id) == [lostID])
     #expect(store.workspace.totalTabCount == 3)
+    await store.backupRefresh?.value
+    #expect(store.previousSessionBackup == nil)
     #expect(store.recoverableSessionBackup == nil)
 
     var reopened = 0
@@ -248,11 +255,12 @@ struct SessionMarkerTests {
     #expect(reopened == 0)
   }
 
-  @Test func failedRestoreKeepsTheRecoveryOffer() throws {
+  @Test func failedRestoreKeepsTheRecoveryOffer() async throws {
     struct OpenFailed: Error {}
     let (dir, file) = try makeCrashedFile()
     defer { try? FileManager.default.removeItem(at: dir) }
     let store = try BrowserWorkspaceStore(file: file)
+    await store.backupRefresh?.value
     let backup = try #require(store.previousSessionBackup)
 
     #expect(throws: OpenFailed.self) {
@@ -261,17 +269,19 @@ struct SessionMarkerTests {
     #expect(store.recoverableSessionBackup == backup)
   }
 
-  @Test func cleanShutdownMeansTheNextLaunchOffersNoRecovery() throws {
+  @Test func cleanShutdownMeansTheNextLaunchOffersNoRecovery() async throws {
     let (dir, file) = try makeFile()
     defer { try? FileManager.default.removeItem(at: dir) }
     try file.save(makeWorkspace(tabs: 2))
 
     let first = try BrowserWorkspaceStore(file: file)
     first.capturePreCloseBackup()
+    try first.flushSaves()
     first.markCleanShutdown()
     #expect(!FileManager.default.fileExists(atPath: file.sessionActiveMarkerURL.path))
 
     let second = try BrowserWorkspaceStore(file: file)
+    await second.backupRefresh?.value
     #expect(!second.previousExitWasUnclean)
     #expect(second.recoverableSessionBackup == nil)
   }
@@ -293,7 +303,7 @@ struct SessionMarkerTests {
   @Test func storeWithoutAFileHasNothingToRecover() throws {
     let store = try BrowserWorkspaceStore()
 
-    #expect(store.latestRecoverableBackup() == nil)
+    #expect(store.latestRecoverableBackup == nil)
     #expect(store.lastClosedWindow == nil)
     #expect(throws: (any Error).self) {
       try store.loadSessionBackup(

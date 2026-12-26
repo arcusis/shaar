@@ -50,6 +50,9 @@ public struct WorkspaceFile: Sendable {
   private let snapshot: SnapshotFile<BrowserWorkspace>
   private let backupIndex = BackupIndex()
 
+  /// Read on the snapshot queue to skip rescanning after page-only saves within the cooldown.
+  package var rollingBackupGeneration: Int { backupIndex.generation }
+
   public var backupsDirectoryURL: URL {
     url.deletingLastPathComponent().appending(
       path: "workspace-backups", directoryHint: .isDirectory)
@@ -211,7 +214,8 @@ public struct WorkspaceFile: Sendable {
   /// is thrown at the end.
   public func changeBackups(_ change: (inout BrowserWorkspace) throws -> Void) throws {
     var failure: Error?
-    backupIndex.update(loading: listBackups) { backups in
+    backupIndex.update(loading: listBackups) { backups, lastForcedID in
+      lastForcedID = nil
       do { try removeUnfinishedBackups() } catch { failure = error }
       backups = listBackups().compactMap { backup in
         do {
@@ -266,18 +270,23 @@ public struct WorkspaceFile: Sendable {
     // Shrink-guard: never record an empty 0-tab workspace into the rolling backup ring.
     guard tabCount > 0 else { return }
 
-    backupIndex.update(loading: listBackups) { backups in
+    backupIndex.update(loading: listBackups) { backups, lastForcedID in
       let latest = backups.first
       let windowCount = workspace.windows.count
       if force {
-        // Quit and window closes force a backup per window; identical ones add nothing.
-        guard !Self.isRepeat(of: latest, windowCount: windowCount, tabCount: tabCount, now: now)
-        else { return }
+        // A queued ordinary save can have the same counts but different tabs or history.
+        // Only deduplicate consecutive forced captures.
+        if latest?.id == lastForcedID,
+          Self.isRepeat(of: latest, windowCount: windowCount, tabCount: tabCount, now: now)
+        {
+          return
+        }
       } else {
         guard Self.isBackupDue(after: latest, tabCount: tabCount, now: now) else { return }
       }
       // Rolling backups are best-effort; never fail a primary workspace.json save.
       guard let written = try? writeBackup(workspace, tabCount: tabCount, now: now) else { return }
+      lastForcedID = force ? written.id : nil
       backups.removeAll { $0.id == written.id }
       backups.append(written)
       backups.sort { $0.timestamp > $1.timestamp }
@@ -370,16 +379,21 @@ extension BrowserWorkspace {
 private final class BackupIndex: @unchecked Sendable {
   private let lock = NSLock()
   private var backups: [WorkspaceFile.SessionBackup]?
+  private var lastForcedID: String?
+  private var revision = 0
+
+  var generation: Int { lock.withLock { revision } }
 
   /// Runs `body` on the newest-first backups under the lock and keeps the list it leaves behind.
   func update(
     loading load: () -> [WorkspaceFile.SessionBackup],
-    _ body: (inout [WorkspaceFile.SessionBackup]) -> Void
+    _ body: (inout [WorkspaceFile.SessionBackup], inout String?) -> Void
   ) {
     lock.lock()
     defer { lock.unlock() }
     var current = backups ?? load()
-    body(&current)
+    body(&current, &lastForcedID)
+    if current != backups { revision &+= 1 }
     backups = current
   }
 }

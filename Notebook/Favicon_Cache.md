@@ -8,6 +8,8 @@ Favorites, pinned tabs and ordinary tabs keep their last known site icon so the 
 
 The saved file records the site host beside the PNG. An empty query for that same site, or a query that names no site, leaves the icon in place. A different site with no icon removes the live icon and the saved file, including on the first query after a restart. A loading query does not write or remove the file. A PNG saved before the host file existed is skipped at launch and returns when the page loads again. Pinning a tab, unpinning it, saving a Favorite, or turning a Favorite back into a tab copies the shown icon onto the new key after the workspace save.
 
+The main actor compares fixed-size sRGB pixels and publishes live changes immediately. A serial queue scans the saved files, encodes PNGs, and writes or removes each pair in order. During the initial scan, newer live icons, host changes and removals take precedence over saved entries. Quit drains pending writes.
+
 ## Host fallback
 
 A sleeping or newly restored tab may have no icon under its own tab ID. `FaviconCache.icon(forHost:profileID:)` then returns the icon of any saved item in the same profile whose recorded site host matches the tab's host, so the sidebar shows the site icon instead of the generic globe. The fallback never crosses profiles.

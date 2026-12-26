@@ -4,6 +4,7 @@
 
 import BrowserCore
 import CoreFoundation
+import Darwin
 import Foundation
 import Observation
 
@@ -11,7 +12,9 @@ import Observation
 final class DownloadsModel {
   private(set) var records: [UUID: [String: BrowserDownload]] = [:]
   private var generatedFiles: [UUID: [String: DownloadsFolderFile]] = [:]
-  private var profileFolders: [UUID: DownloadsFolderSource] = [:]
+  @ObservationIgnored private var validations: [UUID: Task<Void, Never>] = [:]
+  private var finishedFiles: [UUID: [String: FinishedFile]] = [:]
+  private(set) var profileFolders: [UUID: DownloadsFolderSource] = [:]
   let folder: DownloadsFolderSource?
   private let profileDirectory: ((UUID) -> URL?)?
 
@@ -48,11 +51,12 @@ final class DownloadsModel {
   }
 
   func libraryItems(in profileID: UUID) -> [BrowserDownload] {
+    let finished = finishedFiles[profileID] ?? [:]
     let browserItems = (records[profileID] ?? [:]).values.filter { item in
-      item.state != .finished || Self.isRegularFile(item.fileURL)
+      item.state != .finished || finished[item.id] != nil
     }
     let paths = Set(
-      browserItems.compactMap { $0.fileURL?.standardizedFileURL.resolvingSymlinksInPath() })
+      browserItems.compactMap { finished[$0.id]?.url ?? $0.fileURL?.standardizedFileURL })
     let generated = (generatedFiles[profileID] ?? [:]).keys.compactMap {
       generatedItem(id: $0, profileID: profileID)
     }
@@ -63,7 +67,7 @@ final class DownloadsModel {
       uniquingKeysWith: { first, _ in first })
     let folderItems = local.values.filter {
       guard let url = $0.fileURL else { return false }
-      return !paths.contains(url.standardizedFileURL.resolvingSymlinksInPath())
+      return !paths.contains(url)
     }
     return (browserItems + folderItems).sorted {
       $0.startTime == $1.startTime ? $0.id < $1.id : $0.startTime > $1.startTime
@@ -82,49 +86,114 @@ final class DownloadsModel {
   }
 
   private func generatedItem(id: String, profileID: UUID) -> BrowserDownload? {
-    guard let file = generatedFiles[profileID]?[id] else { return nil }
-    var fresh = file.url
-    fresh.removeAllCachedResourceValues()
-    return DownloadsFolderFile(url: fresh)?.download(profileID: profileID)
+    generatedFiles[profileID]?[id]?.download(profileID: profileID)
   }
 
-  func registerGeneratedFile(_ url: URL, profileID: UUID) {
-    guard let file = DownloadsFolderFile(url: url) else { return }
+  func registerGeneratedFile(_ file: DownloadsFolderFile, profileID: UUID) {
     generatedFiles[profileID, default: [:]][file.id] = file
+    if validations[profileID] != nil { refreshFiles(in: profileID) }
     folderSource(for: profileID)?.refresh()
+  }
+
+  func removeProfile(_ profileID: UUID) {
+    profileFolders.removeValue(forKey: profileID)?.stop()
+    validations.removeValue(forKey: profileID)?.cancel()
+    generatedFiles[profileID] = nil
+    finishedFiles[profileID] = nil
+    records[profileID] = nil
+    notices[profileID] = nil
   }
 
   private func folderSource(for profileID: UUID) -> DownloadsFolderSource? {
     if let folder { return folder }
-    guard let directory = profileDirectory?(profileID) else { return nil }
-    let standardizedDirectory = directory.standardizedFileURL
-    if let source = profileFolders[profileID], source.directoryURL == standardizedDirectory {
-      return source
+    let directory = profileDirectory?(profileID)?.standardizedFileURL
+    if let source = profileFolders[profileID] {
+      if source.directoryURL == directory { return source }
+      source.stop()
+      profileFolders[profileID] = nil
     }
-    let source = DownloadsFolderSource(directory: standardizedDirectory)
+    guard let directory else { return nil }
+    let source = DownloadsFolderSource(directory: directory)
+    source.onRefresh = { [weak self] in self?.refreshFiles(in: profileID) }
     profileFolders[profileID] = source
     return source
   }
 
-  private static func isRegularFile(_ url: URL?) -> Bool {
-    guard let url, url.isFileURL,
-      let values = try? url.resourceValues(forKeys: [.isRegularFileKey])
-    else { return false }
-    return values.isRegularFile == true
+  private struct FinishedFile: Sendable {
+    let url: URL
+    let canPreview: Bool
+  }
+
+  /// Directory changes also invalidate the engine history and generated-file metadata.
+  func refreshFiles(in profileID: UUID) {
+    validations[profileID]?.cancel()
+    let directory = folder?.directoryURL ?? profileDirectory?(profileID)
+    let items = records[profileID] ?? [:]
+    let generated = generatedFiles[profileID] ?? [:]
+    validations[profileID] = Task(priority: .utility) { [weak self] in
+      guard !Task.isCancelled else { return }
+      let result = await Self.validate(items, generated: generated, directory: directory)
+      guard let self, !Task.isCancelled else { return }
+      self.finishedFiles[profileID] = result.finished
+      self.generatedFiles[profileID] = result.generated
+      self.validations[profileID] = nil
+    }
+  }
+
+  @concurrent private static func validate(
+    _ items: [String: BrowserDownload], generated: [String: DownloadsFolderFile], directory: URL?
+  ) async -> (finished: [String: FinishedFile], generated: [String: DownloadsFolderFile]) {
+    var finished: [String: FinishedFile] = [:]
+    var files: [String: DownloadsFolderFile] = [:]
+    let root = directory?.resolvingSymlinksInPath().standardizedFileURL
+    for item in items.values where item.state == .finished {
+      guard !Task.isCancelled else { break }
+      guard let url = item.fileURL?.resolvingSymlinksInPath().standardizedFileURL,
+        let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isReadableKey]),
+        values.isRegularFile == true
+      else { continue }
+      let contained = root.map { isContained(url, in: $0) } ?? false
+      finished[item.id] = FinishedFile(url: url, canPreview: contained && values.isReadable == true)
+    }
+    for item in generated.values {
+      guard !Task.isCancelled else { break }
+      var url = item.url
+      url.removeAllCachedResourceValues()
+      if let file = DownloadsFolderFile(url: url), file.id == item.id { files[file.id] = file }
+    }
+    return (finished, files)
+  }
+
+  /// Browsing uses the last scan. Explicit file actions still revalidate the target.
+  func previewURL(id: String, profileID: UUID) -> URL? {
+    if records[profileID]?[id] != nil {
+      guard let file = finishedFiles[profileID]?[id], file.canPreview else { return nil }
+      return file.url
+    }
+    if let file = generatedFiles[profileID]?[id] { return file.isReadable ? file.url : nil }
+    return (folder ?? profileFolders[profileID])?.readableURL(id: id)
   }
 
   func restore(_ rows: [[String: Any]], profileID: UUID) {
     let items = rows.compactMap { decode($0, profileID: profileID) }
     records[profileID] = items.reduce(into: [:]) { $0[$1.id] = $1 }
+    finishedFiles[profileID] = nil
+    refreshFiles(in: profileID)
   }
 
   func changed(_ record: [String: Any], profileID: UUID) {
     guard let download = decode(record, profileID: profileID) else { return }
+    let previous = records[profileID]?[download.id]
     records[profileID, default: [:]][download.id] = download
+    if previous?.state == .finished || download.state == .finished {
+      finishedFiles[profileID]?[download.id] = nil
+      refreshFiles(in: profileID)
+    }
   }
 
   func removed(_ id: String, profileID: UUID) {
     records[profileID]?[id] = nil
+    finishedFiles[profileID]?[id] = nil
   }
 
   @discardableResult
@@ -157,22 +226,43 @@ final class DownloadsModel {
     guard selectedProfileID == profileID, let item = libraryItem(id: id, profileID: profileID),
       item.profileID == profileID, item.canOpen, let url = item.fileURL
     else { return nil }
-    let resolvedURL = url.resolvingSymlinksInPath()
-    if records[profileID]?[id] != nil {
-      guard let directory = folder?.directoryURL ?? profileDirectory?(profileID),
-        Self.isContained(resolvedURL, in: directory)
-      else { return nil }
-    }
-    guard
-      let values = try? resolvedURL.resourceValues(forKeys: [.isRegularFileKey, .isReadableKey]),
-      values.isRegularFile == true, values.isReadable == true,
-      FileManager.default.isReadableFile(atPath: resolvedURL.path)
-    else { return nil }
-    return resolvedURL
+    let directory = folder?.directoryURL ?? profileDirectory?(profileID)
+    return Self.checkedURL(
+      url, directory: directory, isRecord: records[profileID]?[id] != nil)
   }
 
-  private static func isContained(_ file: URL, in directory: URL) -> Bool {
-    let root = directory.resolvingSymlinksInPath().standardizedFileURL.path
+  /// A cached row may have disappeared or been replaced by a symlink before Quick Look starts.
+  func canPreview(_ item: BrowserDownload, at url: URL) async -> Bool {
+    guard let source = item.fileURL else { return false }
+    let directory = folder?.directoryURL ?? profileDirectory?(item.profileID)
+    let isRecord = records[item.profileID]?[item.id] != nil
+    return await Self.checkPreview(source, directory: directory, isRecord: isRecord) == url
+  }
+
+  @concurrent private static func checkPreview(_ url: URL, directory: URL?, isRecord: Bool) async
+    -> URL?
+  {
+    checkedURL(url, directory: directory, isRecord: isRecord)
+  }
+
+  /// Drag providers must answer synchronously. Recheck only that one path at action time.
+  nonisolated private static func checkedURL(_ url: URL, directory: URL?, isRecord: Bool) -> URL? {
+    let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+    if isRecord {
+      guard let directory, isContained(resolved, in: directory.resolvingSymlinksInPath())
+      else { return nil }
+    } else if resolved != url.standardizedFileURL {
+      return nil
+    }
+    var info = stat()
+    guard lstat(resolved.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+      FileManager.default.isReadableFile(atPath: resolved.path)
+    else { return nil }
+    return resolved
+  }
+
+  nonisolated private static func isContained(_ file: URL, in directory: URL) -> Bool {
+    let root = directory.standardizedFileURL.path
     let path = file.standardizedFileURL.path
     let prefix = root.hasSuffix("/") ? root : root + "/"
     return path != root && path.hasPrefix(prefix)

@@ -17,6 +17,10 @@ final class BrowserWorkspaceStore {
   private(set) var storageNotice: String?
   private(set) var previousExitWasUnclean = false
   private(set) var recoverableSessionBackup: WorkspaceFile.SessionBackup?
+  private(set) var latestRecoverableBackup: WorkspaceFile.SessionBackup?
+  @ObservationIgnored private(set) var backupRefresh: Task<Void, Never>?
+  @ObservationIgnored private var offerRecovery = false
+  @ObservationIgnored private var reviewedBackupGeneration: Int?
   @ObservationIgnored private(set) var stores: [UUID: BrowserStore] = [:]
   @ObservationIgnored private let file: WorkspaceFile?
   @ObservationIgnored private var maySave = true
@@ -51,13 +55,13 @@ final class BrowserWorkspaceStore {
     }
     // A store that cannot save leaves the marker alone, so a crash stays visible on the next launch.
     if maySave { previousExitWasUnclean = file?.markSessionActive() ?? false }
-    if maySave, previousExitWasUnclean || workspace.totalTabCount == 0,
-      let candidate = file?.bestRecoverableBackup(comparedTo: workspace)
-    {
-      recoverableSessionBackup = candidate
-    }
+    offerRecovery = maySave && (previousExitWasUnclean || workspace.totalTabCount == 0)
     for window in workspace.windows { attach(window) }
-    if isNew && maySave { persistSnapshot() }
+    if isNew && maySave {
+      persistSnapshot()
+    } else {
+      refreshBackup()
+    }
   }
 
   @discardableResult
@@ -84,19 +88,22 @@ final class BrowserWorkspaceStore {
   }
 
   func removeWindow(_ id: UUID) throws {
-    if maySave { file?.saveRollingBackupNow(workspace) }
+    capturePreCloseBackup()
     try workspace.removeWindow(id)
     stores[id] = nil
     saveAndBroadcast()
   }
 
-  /// Records a rolling backup immediately before a destructive window close or shutdown.
+  /// Capture the pre-close state before the next snapshot can replace it.
   func capturePreCloseBackup() {
-    guard maySave else { return }
-    file?.saveRollingBackupNow(workspace)
+    guard maySave, let file else { return }
+    let snapshot = workspace
+    snapshotScheduler.enqueue { file.saveRollingBackupNow(snapshot) }
+    refreshBackup()
   }
 
   func markCleanShutdown() {
+    faviconCache?.flush()
     guard maySave else { return }
     file?.markCleanShutdown()
   }
@@ -114,13 +121,36 @@ final class BrowserWorkspaceStore {
     file?.saveLastClosedWindow(window)
   }
 
-  func latestRecoverableBackup() -> WorkspaceFile.SessionBackup? {
-    file?.bestRecoverableBackup(comparedTo: workspace)
+  /// Menu validation must never enumerate or decode the rolling backup ring.
+  private func refreshBackup(afterSave: Bool = false) {
+    guard let file else { return }
+    if !afterSave { reviewedBackupGeneration = nil }
+    backupRefresh?.cancel()
+    let previous = reviewedBackupGeneration
+    backupRefresh = Task { [weak self, snapshotScheduler, workspace] in
+      guard !Task.isCancelled else { return }
+      let result = try? await snapshotScheduler.perform {
+        let generation = file.rollingBackupGeneration
+        let backup =
+          generation == previous ? nil : file.bestRecoverableBackup(comparedTo: workspace)
+        return (generation, backup)
+      }
+      guard !Task.isCancelled, let self, let (generation, candidate) = result,
+        generation != previous
+      else { return }
+      self.reviewedBackupGeneration = generation
+      self.latestRecoverableBackup = candidate
+      if self.offerRecovery {
+        self.offerRecovery = false
+        self.recoverableSessionBackup = candidate
+        self.syncRecoveryBannerToStores()
+      }
+    }
   }
 
   /// The backup Restore Previous Session uses: the one offered at launch, else the best saved one.
   var previousSessionBackup: WorkspaceFile.SessionBackup? {
-    recoverableSessionBackup ?? latestRecoverableBackup()
+    recoverableSessionBackup ?? latestRecoverableBackup
   }
 
   func loadSessionBackup(_ backup: WorkspaceFile.SessionBackup) throws -> BrowserWorkspace {
@@ -134,6 +164,7 @@ final class BrowserWorkspaceStore {
   func restoreSession(
     from backup: WorkspaceFile.SessionBackup, opening open: (WorkspaceWindow) throws -> Void
   ) throws {
+    defer { refreshBackup() }
     let windows = try loadSessionBackup(backup).windows.filter { window in
       !workspace.unrestoredTabs(in: window).isEmpty
     }
@@ -155,6 +186,7 @@ final class BrowserWorkspaceStore {
   }
 
   func dismissSessionRecovery() {
+    offerRecovery = false
     recoverableSessionBackup = nil
     syncRecoveryBannerToStores()
   }
@@ -326,10 +358,13 @@ final class BrowserWorkspaceStore {
     let changed = await succeeds {
       try await self.snapshotScheduler.perform { try file.changeBackups(change) }
     }
-    if recoverableSessionBackup != nil {
-      recoverableSessionBackup = latestRecoverableBackup()
-      syncRecoveryBannerToStores()
-    }
+    // A rewritten backup may now have a different name or no recoverable pages.
+    if recoverableSessionBackup != nil { offerRecovery = true }
+    latestRecoverableBackup = nil
+    recoverableSessionBackup = nil
+    syncRecoveryBannerToStores()
+    refreshBackup()
+    await backupRefresh?.value
     return savedTwice && changed
   }
 
@@ -465,6 +500,7 @@ final class BrowserWorkspaceStore {
   func flushSaves() throws {
     do {
       try snapshotScheduler.flush()
+      refreshBackup()
     } catch {
       showSaveResult(failure: error.localizedDescription)
       throw error
@@ -671,6 +707,7 @@ final class BrowserWorkspaceStore {
     let snapshot = workspace
     do {
       try snapshotScheduler.writeNow { try file?.save(snapshot) }
+      refreshBackup()
       storageNotice = nil
       return true
     } catch {
@@ -683,12 +720,20 @@ final class BrowserWorkspaceStore {
   /// change removes no tab, so it leaves every saved icon in use.
   private func scheduleSnapshot(deferred: Bool, change: WorkspaceChange = .structure) {
     guard maySave else { return }
-    if change == .structure { faviconCache?.retain(workspace.faviconItemIDs) }
+    if change == .structure {
+      // A later page-only save can replace this snapshot before it is written.
+      backupRefresh?.cancel()
+      reviewedBackupGeneration = nil
+      faviconCache?.retain(workspace.faviconItemIDs)
+    }
     guard let file else { return }
     let snapshot = workspace
     snapshotScheduler.schedule(
       deferred: deferred, { try file.save(snapshot) },
-      completion: { [weak self] failure in self?.showSaveResult(failure: failure) })
+      completion: { [weak self] failure in
+        self?.showSaveResult(failure: failure)
+        self?.refreshBackup(afterSave: true)
+      })
   }
 
   private func showSaveResult(failure: String?) {

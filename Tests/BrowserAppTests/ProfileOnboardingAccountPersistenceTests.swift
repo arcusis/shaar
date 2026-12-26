@@ -87,6 +87,7 @@ final class ProfileOnboardingAccountPersistenceTests: XCTestCase {
     let preferencesURL = root.appending(path: "preferences.json")
     let preferences = BrowserPreferencesStore(fileURL: preferencesURL)
     preferences.setSidebarInitiallyVisible(false)
+    preferences.flush()
     let originalPreferences = try Data(contentsOf: preferencesURL)
     let profileID = UUID()
     let account = ConnectedAccount(provider: .google, email: "alex@example.test")

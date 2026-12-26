@@ -8,4 +8,6 @@ A normal window has one chrome row: the page toolbar (sidebar toggle, back/forwa
 
 The address field and the pinned extensions share the room that the other controls leave. Pinned icons that do not fit are left out from the end; the Extensions button always stays and its list has every extension. A fixed size around the row of icons only hides the fault: the icons then cover their neighbours. `ExtensionToolbarLayoutTests` measures 3 to 60 pinned extensions in wide, narrow and Split View toolbars, in both directions. The row of icons also has to hold its `ExtensionManagerModel`, because the shared models are kept weakly and an answer of the engine is lost without an owner.
 
+The extension manager reads installed manifests and icon files in the background. Each refresh advances a generation counter so a late icon read cannot replace the results of a newer extension list.
+
 Related: [[Browser_Architecture]], [[Hebrew_Localization]].

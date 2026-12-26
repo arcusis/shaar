@@ -34,7 +34,8 @@ final class ExtensionManagerModel {
   @ObservationIgnored private(set) var globalExtensions: SharedExtensionSettingsModel?
   private(set) var developerMode = false
   private(set) var status: String?
-  private var requestID = UUID()
+  @ObservationIgnored private var generation = 0
+  @ObservationIgnored private var iconTask: Task<Void, Never>?
   private var developerModeRequestID = UUID()
   private var extensionAccessRequestID = UUID()
   private var statusRequestID = UUID()
@@ -145,14 +146,15 @@ final class ExtensionManagerModel {
     guard let runtime, let preferences,
       ExtensionManagementOperation.isValidProfileID(profileID.uuidString)
     else { return }
-    let request = UUID()
-    requestID = request
+    generation &+= 1
+    iconTask?.cancel()
+    let request = generation
     profilePinnedIDs = preferences.pinnedExtensionIDs(for: profileID)
     runtime.manageExtensions(
       forProfileID: profileID.uuidString, operation: .list, extensionID: nil, enabled: false
     ) { [weak self] json in
       Task { @MainActor [weak self] in
-        guard let self, self.requestID == request,
+        guard let self, self.generation == request,
           case .value(let data)? = ExtensionManagementResult(json: json),
           let list = try? JSONDecoder().decode([ManagedExtension].self, from: data)
         else { return }
@@ -333,15 +335,24 @@ final class ExtensionManagerModel {
     }
   }
 
-  func loadUnpacked(at url: URL, tabID: UUID?) {
+  @discardableResult
+  func loadUnpacked(at url: URL, tabID: UUID?) -> Task<Void, Never>? {
     let request = beginStatusRequest()
     developerModeRequestID = request
     guard developerMode else {
       updateStatus(
         SettingsL10n.string("Turn on Developer mode to load an unpacked extension."), for: request)
-      return
+      return nil
     }
-    guard let path = ExtensionUnpackedFolder.directory(url) else {
+    return Task { [weak self] in
+      let path = await ExtensionUnpackedFolder.validatedDirectory(url)
+      guard let self, self.developerModeRequestID == request, self.developerMode else { return }
+      self.loadValidatedFolder(path, tabID: tabID, request: request)
+    }
+  }
+
+  private func loadValidatedFolder(_ path: String?, tabID: UUID?, request: UUID) {
+    guard let path else {
       updateStatus(
         SettingsL10n.string("Choose a folder that contains a Manifest V3 extension."), for: request)
       return
@@ -491,22 +502,28 @@ final class ExtensionManagerModel {
     guard let directory = runtime.extensionsDirectory(forProfileID: profileID.uuidString) else {
       return
     }
-    let updated = Self.updatedIconCache(
-      extensions: extensions, icons: icons, versions: iconVersions, directory: directory)
-    icons = updated.icons
-    iconVersions = updated.versions
+    let request = generation
+    iconTask = Task { [weak self, extensions, icons, iconVersions] in
+      let updated = await Self.updatedIconCache(
+        extensions: extensions, icons: icons, versions: iconVersions, directory: directory)
+      guard let self, self.generation == request, !Task.isCancelled else { return }
+      self.icons = updated.icons
+      self.iconVersions = updated.versions
+    }
   }
 
   static func updatedIconCache(
     extensions: [ManagedExtension], icons: [String: NSImage], versions: [String: String],
     directory: URL
-  ) -> (icons: [String: NSImage], versions: [String: String]) {
+  ) async -> (icons: [String: NSImage], versions: [String: String]) {
     let currentIDs = Set(extensions.map(\.id))
     var icons = icons.filter { currentIDs.contains($0.key) }
     var versions = versions.filter { currentIDs.contains($0.key) }
-    for item in extensions where versions[item.id] != item.version || icons[item.id] == nil {
-      icons[item.id] = ExtensionIconLoader.icon(
-        for: item.id, version: item.version, in: directory)
+    let missing = extensions.filter { versions[$0.id] != $0.version || icons[$0.id] == nil }
+    let data = await ExtensionIconLoader.readIcons(missing, in: directory)
+    guard !Task.isCancelled else { return (icons, versions) }
+    for item in missing {
+      icons[item.id] = data[item.id].flatMap(NSImage.init(data:))
       versions[item.id] = item.version
     }
     return (icons, versions)

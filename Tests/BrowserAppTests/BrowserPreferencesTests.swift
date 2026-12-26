@@ -9,6 +9,30 @@ import Testing
 
 @Suite @MainActor
 struct BrowserPreferencesTests {
+  @Test func mutationsDoNotWaitForStorageAndFlushPersistsTheLatestValues() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appending(path: "preferences.json")
+    let queue = DispatchQueue(label: "test.preferences")
+    let store = BrowserPreferencesStore(
+      fileURL: file, scheduler: SnapshotSaveScheduler(queue: queue))
+    let id = UUID()
+    queue.suspend()
+    store.setSearchEngine(.bing, for: id)
+    store.setSearchEngine(.kagi, for: id)
+    store.setSidebarInitiallyVisible(false)
+    #expect(store.searchEngine(for: id) == .kagi)
+    #expect(!store.sidebarInitiallyVisible)
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+    queue.resume()
+
+    store.flush()
+    let restored = BrowserPreferencesStore(fileURL: file)
+    #expect(restored.searchEngine(for: id) == .kagi)
+    #expect(!restored.sidebarInitiallyVisible)
+    #expect(store.storageNotice == nil)
+  }
+
   @Test func profileEnginesAndSidebarRoundTripByStableProfileID() throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -25,6 +49,7 @@ struct BrowserPreferencesTests {
     store.setSearchEngine(.bing, for: sharedProfile)
     store.setSidebarInitiallyVisible(false)
 
+    store.flush()
     let reloaded = BrowserPreferencesStore(fileURL: fileURL)
     #expect(reloaded.searchEngine(for: firstProfile) == .bing)
     #expect(reloaded.searchEngine(for: secondProfile) == .duckDuckGo)
@@ -47,6 +72,7 @@ struct BrowserPreferencesTests {
     let fileURL = directory.appending(path: "preferences.json")
     let original = BrowserPreferencesStore(fileURL: fileURL)
     original.setSidebarInitiallyVisible(false)
+    original.flush()
     try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: fileURL.path)
 
     let loaded = BrowserPreferencesStore(fileURL: fileURL)
@@ -65,6 +91,7 @@ struct BrowserPreferencesTests {
     let original = BrowserPreferencesStore(fileURL: target)
     original.setSidebarInitiallyVisible(false)
     let alias = directory.appending(path: "preferences.json")
+    original.flush()
     try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: target)
 
     let loaded = BrowserPreferencesStore(fileURL: alias)
@@ -102,6 +129,7 @@ struct BrowserPreferencesTests {
     #expect(store.storageNotice == nil)
     store.setSidebarInitiallyVisible(true)
 
+    store.flush()
     let reloaded = BrowserPreferencesStore(fileURL: fileURL)
     #expect(reloaded.sidebarInitiallyVisible)
     #expect(reloaded.searchEngine(for: profileID) == .bing)
@@ -125,6 +153,7 @@ struct BrowserPreferencesTests {
     #expect(!store.sidebarInitiallyVisible)
     #expect(store.searchEngine(for: profileID) == .bing)
     store.setSidebarInitiallyVisible(true)
+    store.flush()
     let reloaded = BrowserPreferencesStore(fileURL: fileURL)
     #expect(reloaded.searchEngine(for: profileID) == .bing)
   }
@@ -166,11 +195,13 @@ struct BrowserPreferencesTests {
     store.setSearchEngine(.bing, for: profileID)
 
     #expect(store.searchEngine(for: profileID) == .bing)
+    store.flush()
     #expect(store.storageNotice?.contains("could not be saved") == true)
 
     try FileManager.default.removeItem(at: directory)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     store.setSidebarInitiallyVisible(false)
+    store.flush()
     let reloaded = BrowserPreferencesStore(fileURL: fileURL)
     #expect(reloaded.searchEngine(for: profileID) == .bing)
     #expect(!reloaded.sidebarInitiallyVisible)
@@ -183,13 +214,13 @@ struct BrowserPreferencesTests {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let file = directory.appending(path: "preferences.json")
     let profiles = (0..<600).map { _ in UUID() }
-    // Each save flushes to the disk, so 600 of them would hold the main actor for seconds.
     let engines = profiles.dropLast().flatMap { [$0.uuidString, "duckDuckGo"] }
     try JSONSerialization.data(withJSONObject: [
       "version": 2, "sidebarInitiallyVisible": true, "profileSearchEngines": engines,
     ]).write(to: file)
     let store = BrowserPreferencesStore(fileURL: file)
     store.setSearchEngine(.duckDuckGo, for: try #require(profiles.last))
+    store.flush()
     let reloaded = BrowserPreferencesStore(fileURL: file)
     #expect(reloaded.storageNotice == nil)
     #expect(profiles.allSatisfy { reloaded.searchEngine(for: $0) == .duckDuckGo })
@@ -230,11 +261,13 @@ extension BrowserPreferencesTests {
 
     stored.setHttpsOnlyMode(false, for: profileID)
     stored.setHttpsOnlyMode(false, for: profileID)
+    stored.flush()
     let disabled = BrowserPreferencesStore(fileURL: fileURL)
     #expect(!disabled.httpsOnlyModeEnabled(for: profileID))
     #expect(disabled.httpsOnlyModeEnabled(for: UUID()))
 
     disabled.setHttpsOnlyMode(true, for: profileID)
+    disabled.flush()
     let restored = BrowserPreferencesStore(fileURL: fileURL)
     #expect(restored.httpsOnlyModeEnabled(for: profileID))
 

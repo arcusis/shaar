@@ -8,9 +8,11 @@ import Observation
 
 @MainActor @Observable
 final class BrowserPreferencesStore {
-  private static let maximumFileSize = 4 * 1024 * 1024
+  nonisolated private static let maximumFileSize = 4 * 1024 * 1024
 
   private let fileURL: URL?
+  @ObservationIgnored private let scheduler: SnapshotSaveScheduler
+  @ObservationIgnored private var hasPendingSave = false
   private var profileSearchEngines: [UUID: BrowserSearchEngine] = [:]
   private var profileDownloadDirectories: [UUID: String] = [:]
   private var profileDownloadBookmarks: [UUID: Data] = [:]
@@ -30,8 +32,9 @@ final class BrowserPreferencesStore {
   private(set) var historyKeepTime = HistoryKeepTime.oneYear
   private(set) var storageNotice: String?
 
-  init(fileURL: URL? = nil) {
+  init(fileURL: URL? = nil, scheduler: SnapshotSaveScheduler = SnapshotSaveScheduler()) {
     self.fileURL = fileURL
+    self.scheduler = scheduler
     load()
   }
 
@@ -161,6 +164,7 @@ final class BrowserPreferencesStore {
     let previous = connectedAccounts[profileID]
     connectedAccounts[profileID] = upsertedAccounts(account, in: accounts(for: profileID))
     save()
+    flush()
     guard storageNotice == nil else {
       connectedAccounts[profileID] = previous
       throw CocoaError(.fileWriteUnknown)
@@ -266,8 +270,10 @@ final class BrowserPreferencesStore {
     let previous = historyKeepTime
     historyKeepTime = time
     save()
+    flush()
     // Again, so that the backup has it too. See `keepTimeWithoutFile`.
     save()
+    flush()
     guard storageNotice == nil else {
       historyKeepTime = previous
       throw CocoaError(.fileWriteUnknown)
@@ -279,6 +285,7 @@ final class BrowserPreferencesStore {
     guard !preservesExistingFile else { throw CocoaError(.fileWriteNoPermission) }
     // Refuse engine deletion when the existing preferences cannot be persisted.
     save()
+    flush()
     if storageNotice != nil { throw CocoaError(.fileWriteUnknown) }
   }
 
@@ -298,6 +305,7 @@ final class BrowserPreferencesStore {
     developerSimulations[profileID] = nil
     webKit.removeProfile(profileID)
     save()
+    flush()
     if storageNotice != nil { throw CocoaError(.fileWriteUnknown) }
   }
 
@@ -375,39 +383,69 @@ final class BrowserPreferencesStore {
     guard let fileURL else { return }
     guard !preservesExistingFile else { return }
 
+    let document = PreferencesDocument(
+      version: 2, sidebarInitiallyVisible: sidebarInitiallyVisible,
+      profileSearchEngines: profileSearchEngines,
+      profileDownloadDirectories: profileDownloadDirectories,
+      profileDownloadBookmarks: profileDownloadBookmarks,
+      pinnedExtensions: pinnedExtensions, extensionDeveloperMode: extensionDeveloperMode,
+      connectedAccounts: connectedAccounts,
+      autoPictureInPictureOffSites: autoPictureInPictureOffSites,
+      mediaDeviceChoices: mediaDeviceChoices,
+      profileHttpsOnlyMode: profileHttpsOnlyMode,
+      developerSimulations: developerSimulations,
+      miniLinkRoutes: miniLinkRoutes, webKit: webKit, historyKeepTime: historyKeepTime)
+    let backup = backupURL(of: fileURL)
+    hasPendingSave = true
+    scheduler.schedule(
+      deferred: false,
+      {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(document) else { throw SaveError.writeFailed }
+        guard data.count <= Self.maximumFileSize else { throw SaveError.tooLarge }
+        do {
+          try DurableFileWriter.replace(fileURL, with: data, backup: backup)
+        } catch {
+          throw SaveError.writeFailed
+        }
+      },
+      completion: { [weak self] failure in self?.saved(failure) })
+  }
+
+  /// Quit and operations that promise durability must observe the result of the latest write.
+  func flush() {
+    guard hasPendingSave else { return }
     do {
-      let document = PreferencesDocument(
-        version: 2, sidebarInitiallyVisible: sidebarInitiallyVisible,
-        profileSearchEngines: profileSearchEngines,
-        profileDownloadDirectories: profileDownloadDirectories,
-        profileDownloadBookmarks: profileDownloadBookmarks,
-        pinnedExtensions: pinnedExtensions, extensionDeveloperMode: extensionDeveloperMode,
-        connectedAccounts: connectedAccounts,
-        autoPictureInPictureOffSites: autoPictureInPictureOffSites,
-        mediaDeviceChoices: mediaDeviceChoices,
-        profileHttpsOnlyMode: profileHttpsOnlyMode,
-        developerSimulations: developerSimulations,
-        miniLinkRoutes: miniLinkRoutes, webKit: webKit, historyKeepTime: historyKeepTime)
-      let encoder = JSONEncoder()
-      encoder.outputFormatting = [.sortedKeys]
-      let data = try encoder.encode(document)
-      guard data.count <= Self.maximumFileSize else {
-        storageNotice = SettingsL10n.string(
-          "Preferences changed in memory but exceed the supported storage size.")
-        return
-      }
-      try DurableFileWriter.replace(
-        fileURL, with: data, backup: backupURL(of: fileURL))
-      storageNotice = nil
+      try scheduler.flush()
+      saved(nil)
     } catch {
-      storageNotice = SettingsL10n.string(
-        "Preferences changed in memory but could not be saved. Try again after fixing storage access."
-      )
+      saved(error.localizedDescription)
     }
+  }
+
+  private enum SaveError: LocalizedError {
+    case tooLarge, writeFailed
+
+    var errorDescription: String? {
+      switch self {
+      case .tooLarge:
+        SettingsL10n.string("Preferences changed in memory but exceed the supported storage size.")
+      case .writeFailed:
+        SettingsL10n.string(
+          "Preferences changed in memory but could not be saved. Try again after fixing storage access."
+        )
+      }
+    }
+  }
+
+  private func saved(_ failure: String?) {
+    hasPendingSave = false
+    storageNotice = failure
   }
 }
 
-private struct PreferencesDocument: Codable {
+private struct PreferencesDocument: Codable, Sendable {
   let version: Int
   let sidebarInitiallyVisible: Bool
   let profileSearchEngines: [UUID: BrowserSearchEngine]

@@ -91,8 +91,7 @@ enum LibraryDownloadQuery {
     guard profileID == currentProfileID, item.profileID == profileID,
       item.state == .finished, item.canOpen,
       downloads.libraryItem(id: item.id, profileID: profileID) == item,
-      let url = downloads.fileForDrag(
-        id: item.id, profileID: profileID, selectedProfileID: currentProfileID),
+      let url = downloads.previewURL(id: item.id, profileID: profileID),
       let type = UTType(filenameExtension: url.pathExtension.lowercased())
     else { return nil }
 

@@ -49,6 +49,7 @@ struct BrowserChromeSurface: View {
   var titlebar: TitlebarInsets? = nil
   /// Shows only the address, capture state and site controls, like Chromium's popup windows.
   var isCompact = false
+  @State private var narrow = false
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
@@ -67,6 +68,11 @@ struct BrowserChromeSurface: View {
         .frame(width: Self.edgePadding + (titlebar?.trailing(isRightToLeft: isRightToLeft) ?? 0))
     }
     .frame(height: titlebar == nil ? BrowserChromeLayout.toolbarRowHeight : nil)
+    .onGeometryChange(for: Bool.self) {
+      $0.size.width < 600
+    } action: {
+      narrow = $0
+    }
     .background(SpaceChromeTint(space: store.session.selectedSpace).color(for: colorScheme))
     .animation(
       accessibilityOverrides.reduceMotionEnabled(systemSetting: reduceMotion)
@@ -135,10 +141,8 @@ struct BrowserChromeSurface: View {
       HStack(spacing: 4) {
         MediaCaptureIndicator(store: store, engine: engine)
           .fixedSize()
-        if !isCompact {
-          DeveloperSimulationBadge(engine: engine)
-          DevelopmentModeButton(engine: engine)
-        }
+        if !isCompact && !narrow { DeveloperSimulationBadge(engine: engine) }
+        DevelopmentModeButton(engine: engine, compact: isCompact || narrow)
         SiteControlsButton(engine: engine, store: store)
           .disabled(store.showsHistoryPage)
         if !isCompact {

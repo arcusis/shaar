@@ -30,7 +30,7 @@ import Testing
 }
 
 @Test func simulationResetClearsEveryOverride() {
-  let commands = DeveloperSimulation().commands(userAgent: "fixture")
+  let commands = DeveloperSimulation().commands(userAgent: "fixture", clearingLanguage: true)
   #expect(commands.contains { $0.0 == "Emulation.clearDeviceMetricsOverride" })
   #expect(commands.contains { $0.0 == "Emulation.clearGeolocationOverride" })
   #expect(commands.first { $0.0 == "Emulation.setCPUThrottlingRate" }?.1["rate"] as? Int == 1)

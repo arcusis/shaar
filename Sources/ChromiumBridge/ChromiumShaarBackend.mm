@@ -225,8 +225,10 @@ NSError *ShaarStatusError(NSString *message, shaar_error_code status) {
                          userInfo:@{NSLocalizedDescriptionKey: message}];
 }
 
-BOOL ShaarPrintField(id value, NSUInteger maxUTF8Length, BOOL required) {
+BOOL ShaarUTF8Field(id value, NSUInteger maxUTF8Length, BOOL required) {
   if (![value isKindOfClass:NSString.class]) return !required && value == nil;
+  // Reject oversized strings before encoding. NSString.length alone counts UTF-16 code units.
+  if ([(NSString *)value length] > maxUTF8Length) return NO;
   NSData *data = [(NSString *)value dataUsingEncoding:NSUTF8StringEncoding];
   return data && data.length <= maxUTF8Length && (!required || data.length > 0);
 }
@@ -1303,7 +1305,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     NSString *windowID = String(event->window_id);
     NSString *pageURL = payload[@"pageURL"];
     NSString *scheme = payload[@"scheme"];
-    NSString *app = payload[@"app"];
+    id app = payload[@"app"];
     id origin = payload[@"origin"];
     if (![payload[@"schemaVersion"] isEqual:@1] ||
         ![requestID isKindOfClass:NSString.class] ||
@@ -1311,10 +1313,9 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
         _shaarExternalAppRequests[requestID] ||
         ![_shaarTabProfiles[tabID] isEqualToString:profileID] ||
         ![_shaarTabWindows[tabID] isEqualToString:windowID] ||
-        ![pageURL isKindOfClass:NSString.class] || pageURL.length > 4096 ||
-        ![scheme isKindOfClass:NSString.class] || scheme.length > 64 ||
-        ![app isKindOfClass:NSString.class] || app.length > 256 ||
-        !([origin isKindOfClass:NSString.class] || origin == NSNull.null)) {
+        !ShaarUTF8Field(pageURL, 4096, YES) || !ShaarUTF8Field(scheme, 64, YES) ||
+        (app != NSNull.null && (!app || !ShaarUTF8Field(app, 256, NO))) ||
+        (origin != NSNull.null && !ShaarUTF8Field(origin, 4096, YES))) {
       if ([requestID isKindOfClass:NSString.class] && requestID.UTF8String)
         _shaarExternalAppReply(requestID.UTF8String, 0);
       return;
@@ -3417,10 +3418,10 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
       !_shaarTabs[tabID] ||
       ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
       ![windowID isEqualToString:_shaarTabWindows[tabID]] ||
-      !ShaarPrintField(payload[@"pageURL"], 4096, YES) ||
-      !ShaarPrintField(payload[@"origin"], 2048, YES) ||
-      !ShaarPrintField(payload[@"frameID"], 256, YES) ||
-      !ShaarPrintField(payload[@"title"], 2048, NO)) {
+      !ShaarUTF8Field(payload[@"pageURL"], 4096, YES) ||
+      !ShaarUTF8Field(payload[@"origin"], 2048, YES) ||
+      !ShaarUTF8Field(payload[@"frameID"], 256, YES) ||
+      !ShaarUTF8Field(payload[@"title"], 2048, NO)) {
     [self resolvePrintRequestID:requestID accepted:NO];
     return;
   }
@@ -3446,10 +3447,10 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
       ![[NSUUID alloc] initWithUUIDString:requestID] || _shaarPrintRequests[requestID]) return;
   _shaarPrintRequests[requestID] = tabID ?: @"";
   if (![payload[@"schemaVersion"] isEqual:@1] || !profileID.length ||
-      !ShaarPrintField(payload[@"pageURL"], 4096, YES) ||
-      !ShaarPrintField(payload[@"origin"], 2048, YES) ||
-      !ShaarPrintField(payload[@"frameID"], 256, YES) ||
-      !ShaarPrintField(payload[@"title"], 2048, NO)) {
+      !ShaarUTF8Field(payload[@"pageURL"], 4096, YES) ||
+      !ShaarUTF8Field(payload[@"origin"], 2048, YES) ||
+      !ShaarUTF8Field(payload[@"frameID"], 256, YES) ||
+      !ShaarUTF8Field(payload[@"title"], 2048, NO)) {
     [self resolvePrintRequestID:requestID accepted:NO];
     return;
   }

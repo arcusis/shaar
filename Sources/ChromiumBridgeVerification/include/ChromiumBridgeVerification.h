@@ -155,6 +155,8 @@ FOUNDATION_EXPORT NSDictionary *ARCProbeWebShareEventDispatch(
 FOUNDATION_EXPORT NSDictionary *ARCProbeWebShareWindowCloseDispatch(void);
 FOUNDATION_EXPORT NSDictionary *ARCProbePrintEventDispatch(
     NSDictionary *payload, uint32_t abiMinor, BOOL validOwner);
+FOUNDATION_EXPORT NSDictionary *ARCProbeExternalAppEventDispatch(
+    NSDictionary *payload, BOOL validOwner);
 /// Sends a tab activation request event and returns the callback's `tabID` and `reason`, if any.
 FOUNDATION_EXPORT NSDictionary *ARCProbeTabActivationRequestDispatch(
     NSDictionary *payload, BOOL validOwner);

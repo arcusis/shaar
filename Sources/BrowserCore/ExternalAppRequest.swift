@@ -99,12 +99,30 @@ public struct ExternalAppRequest: Identifiable, Equatable, Sendable {
   private static func normalizedApplicationName(_ name: String?) -> String?? {
     guard let name else { return .some(nil) }
     let displayName = String(name.unicodeScalars.filter { !isBidiFormattingControl($0) })
-    guard
-      !displayName.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
-    else { return nil }
+    for scalar in displayName.unicodeScalars {
+      // Joiners are part of some scripts and emoji, but cannot identify an app on their own.
+      if scalar.value == 0x200C || scalar.value == 0x200D { continue }
+      if CharacterSet.controlCharacters.contains(scalar) || CharacterSet.newlines.contains(scalar) {
+        return nil
+      }
+    }
     let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard trimmed.utf8.count <= 256 else { return nil }
-    return .some(trimmed.isEmpty ? nil : trimmed)
+    if name.unicodeScalars.allSatisfy({ $0.properties.isWhitespace }) { return .some(nil) }
+    guard trimmed.utf8.count <= 256, trimmed.unicodeScalars.contains(where: isVisibleBase)
+    else { return nil }
+    return .some(trimmed)
+  }
+
+  private static func isVisibleBase(_ scalar: Unicode.Scalar) -> Bool {
+    guard !scalar.properties.isDefaultIgnorableCodePoint, !scalar.properties.isWhitespace,
+      scalar.value != 0x2800  // Braille pattern blank
+    else { return false }
+    switch scalar.properties.generalCategory {
+    case .format, .nonspacingMark, .spacingMark, .enclosingMark:
+      return false
+    default:
+      return true
+    }
   }
 
   private static func isBidiFormattingControl(_ scalar: Unicode.Scalar) -> Bool {

@@ -112,4 +112,32 @@ import Testing
     #expect(workspace.windows.isEmpty)
     try workspace.validate()
   }
+
+  @Test func deletingProfileReassigningSpacesClearsClosedTabsAndEmptiedFavoritePages() throws {
+    var workspace = try BrowserWorkspace(session: .fresh())
+    let source = workspace.catalog.profiles[0].id
+    let destination = workspace.catalog.profiles[1].id
+    let windowID = workspace.windows[0].id
+    let sourceSpaceID = try #require(
+      workspace.windows[0].session.spaces.first { $0.profileID == source }?.id)
+    let favoriteID = try #require(
+      try workspace.addFavorite(
+        windowID: windowID, profileID: source,
+        originalURL: URL(string: "https://fav.example.test/")!, title: "Fav"))
+    _ = try workspace.openFavorite(windowID: windowID, favoriteID: favoriteID)
+    var session = try #require(workspace.window(windowID)?.session)
+    let openedTab = session.open(URL(string: "https://closed-reassign.example.test/")!)
+    let closedTabID = try #require(openedTab)
+    session.closeTab(closedTabID)
+    try workspace.updateWindow(windowID, session: session)
+
+    #expect(workspace.windows[0].session.closedTabs.contains { $0.spaceID == sourceSpaceID })
+    #expect(workspace.windows[0].session.favoritePages.contains { $0.favoriteID == favoriteID })
+
+    try workspace.deleteProfile(source, movingSpacesTo: destination)
+
+    #expect(!workspace.windows[0].session.closedTabs.contains { $0.spaceID == sourceSpaceID })
+    #expect(!workspace.windows[0].session.favoritePages.contains { $0.favoriteID == favoriteID })
+    try workspace.validate()
+  }
 }

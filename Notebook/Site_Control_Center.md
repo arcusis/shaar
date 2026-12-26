@@ -9,6 +9,12 @@ The page toolbar's site controls button opens a native popover for the selected 
 
 Reloads go through the store's reload path, so renderer-failure state and stale-target checks are shared with the toolbar and menu.
 
+## Site permission questions
+
+Bind a sheet or confirmation that shows a value to that value. Use SwiftUI’s `sheet(item:)` or `confirmationDialog(..., presenting:)` so the message and action receive the same selection. In Privacy & Security the reset question takes the full site origin, including the port. Dismissing it clears the selection. The real-window permissions scenario reads the origin from the question, confirms the reset and checks that the site must ask again.
+
+The site’s notification switch records the profile choice. When that switch is on and macOS denies Shaar access, a note below the switch opens Shaar’s notification settings. The page also shows a dismissible note after Allow. Both check for a change while visible and hide the note once macOS grants access. See [[Media_Consent]] for the separate decisions.
+
 ## Private windows
 
 Private windows have a separate native site panel with **Allow cookies for this site**, including site storage. It reads and writes the exact origin in the owning OTR profile; the granting window owns its lifetime. Shared OTR state and engine limitations are documented in [[Private_Browsing]]. Normal permission and extension controls keep their existing profile scope.

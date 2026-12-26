@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserCore
 import Testing
 
 @testable import ArcusisBrowser
@@ -83,4 +84,28 @@ func theQuestionToMacOSEndsWithTheWaitOfTheWebsite() async {
   }
   #expect(!answer)
   for await _ in ends { break }  // Runs into the time limit when nobody ends the question.
+}
+
+@Test func aProvisionalDenialWhileMacOSAsksIsNotShown() {
+  #expect(MacNotifications.noticeStatus(.denied, awaitingAnswer: true) == .notDetermined)
+  #expect(MacNotifications.noticeStatus(.denied, awaitingAnswer: false) == .denied)
+  #expect(MacNotifications.noticeStatus(.allowed, awaitingAnswer: true) == .allowed)
+}
+
+@Test @MainActor func onlyAnAllowedSiteWithDeniedMacAccessShowsTheNotice() {
+  for site: SitePermissionValue? in [nil, .ask, .block, .allow] {
+    #expect(!NotificationAccessNote.shouldShow(site: site, macOS: .notDetermined))
+    #expect(NotificationAccessNote.shouldShow(site: site, macOS: .denied) == (site == .allow))
+    #expect(!NotificationAccessNote.shouldShow(site: site, macOS: .allowed))
+  }
+}
+
+@Test func notificationSettingsActionAndExplanationAreLocalized() {
+  for (key, hebrew) in [
+    ("macOS is blocking notifications from Shaar.", "מערכת macOS חוסמת התראות מ־Shaar."),
+    ("Open Notification Settings", "פתיחת הגדרות ההתראות"),
+  ] {
+    #expect(PanelsL10n.string(key, language: .english) == key)
+    #expect(PanelsL10n.string(key, language: .hebrew) == hebrew)
+  }
 }

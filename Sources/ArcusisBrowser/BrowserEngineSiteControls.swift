@@ -61,7 +61,17 @@ extension BrowserEngine: SiteControlBackend {
     try await runtime.setSiteSetting(
       name, value: allowed ? "allow" : "block", origin: origin,
       profileID: target.profileID.uuidString)
-    if permission == .notifications, allowed { Task { _ = await askForMacNotifications() } }
+    if permission == .notifications {
+      if allowed {
+        if siteControlTarget == target { notificationNoticeTab = target.tabID }
+        Task { [weak self] in
+          guard let self else { return }
+          if await self.askForMacNotifications() { self.notificationNoticeTab = nil }
+        }
+      } else if notificationNoticeTab == target.tabID {
+        notificationNoticeTab = nil
+      }
+    }
     if let kind = WebsitePermissionKind(rawValue: name) {
       events.notifySiteSettingsChanged(
         profileID: target.profileID.uuidString, origin: origin, kind: kind)

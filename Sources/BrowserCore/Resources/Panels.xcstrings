@@ -1,6 +1,8 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Open Notification Settings": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Open Notification Settings"}}, "he": {"stringUnit": {"state": "translated", "value": "פתיחת הגדרות ההתראות"}}}},
+    "macOS is blocking notifications from Shaar.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "macOS is blocking notifications from Shaar."}}, "he": {"stringUnit": {"state": "translated", "value": "מערכת macOS חוסמת התראות מ־Shaar."}}}},
     "page": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"page"}},"he":{"stringUnit":{"state":"translated","value":"דף"}}}},
     "pages": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"pages"}},"he":{"stringUnit":{"state":"translated","value":"דפים"}}}},
     "Found": {

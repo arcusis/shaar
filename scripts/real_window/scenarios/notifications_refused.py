@@ -11,14 +11,17 @@ arrive. macOS asks about an app only once, so this needs a Mac on which no other
 from __future__ import annotations
 
 from browser import Browser, BrowserError
-from desktop import wait_until
+from desktop import wait_until, walk
 from evidence import Evidence
-from scenarios.dialogs import PromptCase, run_prompt_cases
+from scenarios.dialogs import PromptCase, run_prompt_cases, texts
 from scenarios.notifications import (alerts, answer_question, close_alerts, question_title, restart,
                                      start_notification_center, system_log)
+from site_controls import click_entry, open_panel, shown_panel
 
 
 APP = "Shaar"
+BLOCKED = "macOS is blocking notifications from Shaar."
+SETTINGS = "Open Notification Settings"
 PATIENCE = 30  # So long the app waits for a yes of macOS.
 
 
@@ -51,6 +54,7 @@ def nobody_answers(case: PromptCase) -> None:
     case.check("control: macOS asks about the app", macos_asks(case, 10))
     early = case.site.wait("unanswered", "permission", since=started, timeout=PATIENCE / 2)
     case.check("unanswered: the site waits for macOS", not early, early and early["data"])
+    case.check("an open question is not a refusal", not case.browser.element(BLOCKED))
     check_no_yes(case, "unanswered", started, PATIENCE)
     if not macos_asks(case, 1):
         system_log(case, "unanswered")
@@ -63,10 +67,22 @@ def user_says_no(case: PromptCase) -> None:
     answer_question(case, APP, "Don\u2019t Allow")
     close_alerts(case)
     case.browser.give_keyboard_back()
-    check_no_yes(case, "refused", allow_site(case, "refused"), PATIENCE + 5)
+    started = allow_site(case, "refused")
+    case.check("Shaar explains the refusal and offers notification settings",
+               wait_until(lambda: case.browser.element(BLOCKED) and case.browser.element(SETTINGS), 5))
+    check_no_yes(case, "refused", started, PATIENCE + 5)
     restart(case)
     check_no_yes(case, "refused-after-restart", allow_site(case, "refused-after-restart"), PATIENCE + 5)
     case.check("macOS does not ask again", not macos_asks(case, 2))
+    open_panel(case)
+    target = ("site-permission-notifications"
+              if any(node.get("identifier") == "site-permission-notifications" for node in walk(shown_panel(case)))
+              else "Notifications")
+    click_entry(case, target, "AXCheckBox", "AXSwitch")
+    case.check("Site Controls explains why notifications from the allowed site cannot arrive",
+               wait_until(lambda: {BLOCKED, SETTINGS}.issubset(texts(shown_panel(case))), 5))
+    case.shoot("blocked-in-site-controls")
+    case.desktop.key("escape")
     system_log(case, "refused", 3)
 
 

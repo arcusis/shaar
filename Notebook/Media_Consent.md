@@ -8,8 +8,16 @@ Media checks use Chromium fake camera/microphone devices and its simulated syste
 
 On macOS, `AudioManagerMac::GetInputStreamParameters` previously opened an input `ScopedAudioUnit` in `GetInputDeviceChannels` during Blink's `GetAudioInputCapabilities` pre-check, which triggered the macOS microphone permission prompt before Shaar's site-consent sheet could appear (#4020). Patch `0191-shaar-mic-channels-without-audio-unit.patch` reads input channel counts from CoreAudio's `kAudioDevicePropertyStreamConfiguration` (`GetDeviceTotalChannelCount`) instead, so Shaar's sheet appears first and macOS asks only after the site is allowed.
 
+## Questions from another Space
+
+From ABI minor 33 the engine owns the lifetime of website questions, including location, notifications, access to apps on this Mac and local network access. Shaar keeps the question with the asking tab and profile, even when a different profile is in front. When a hidden tab closes, the app drops its route and lets Chromium end its own question with the document. Sending a dismissal during teardown could count toward automatic blocking. Camera and microphone requests retain their separate cancellation path. The real-window scenario is `space_questions`.
+
+## Notifications
+
 macOS asks whether Shaar may show notifications when the user allows the first website, in the sheet or in Site Controls (`MacNotifications.askPermission`). It asks only once, and has the last word: the page hears yes only after a yes of macOS, because macOS drops what a page shows before (`MacNotificationServiceUN::DoDisplayNotification` does not wait). macOS reports a refusal from the moment its question appears, also while nobody has answered (#4435). So the app looks for a yes for half a minute, whatever macOS says first. Then the page hears that nothing was decided, and can ask again. Site Controls saves its yes at once, also without macOS. Engines before ABI minor 33 start the notification service with the app, so macOS asked at the first start; from then on the service starts with the first notification.
 
 The app and the engine have to use the same interface of macOS. Once an app has used `UNUserNotificationCenter`, macOS drops what it sends through the older `NSUserNotificationCenter`, also after a restart, and the page still hears that its notification was shown. Chromium 157 has no switch for this and uses the older one, so patch `0229` gives the notifications of the app to `MacNotificationServiceUN`. Notifications that stay until they are answered come from a helper program, which is another app for macOS. It has a permission of its own and keeps the older interface.
+
+The app suppresses the blocked notice while its own authorization request is pending, even if the website has stopped waiting. macOS can report an unanswered question from an earlier launch as denied. The app cannot distinguish that state from a refusal by reading the setting alone.
 
 Related: [[Project_State]], [[Automatic_Picture_In_Picture]], [[Site_Control_Center]].

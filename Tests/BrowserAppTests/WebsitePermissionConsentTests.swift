@@ -901,6 +901,7 @@ struct WebsitePermissionConsentTests {
 
     answer("location", .allow)
     answer("notifications", .dismiss)
+    #expect(engine.notificationNoticeTab == nil)
     #expect(questions == 0)
     #expect(runtime.resolved.map(\.accepted) == [true, false])
     // After a no of macOS the site may not send, and its next question is a new one.
@@ -913,6 +914,7 @@ struct WebsitePermissionConsentTests {
       #expect(await eventually { runtime.resolved.count == count + 2 })
       #expect(runtime.resolved.last?.id == "notifications-allow")
       #expect(runtime.resolved.last?.accepted == isAllowed)
+      #expect(engine.notificationNoticeTab == (isAllowed ? nil : tab.id))
     }
 
     let target = try #require(engine.siteControlTarget)
@@ -921,7 +923,9 @@ struct WebsitePermissionConsentTests {
     #expect(questions == 2)
     try await engine.setPermission(.notifications, allowed: true, for: target)
     #expect(await eventually { questions == 3 })
+    #expect(engine.notificationNoticeTab == tab.id)
     answerOfMacOS?.resume(returning: true)
+    #expect(await eventually { engine.notificationNoticeTab == nil })
   }
 
   /// Two websites ask while macOS has not answered. The first page leaves.

@@ -455,13 +455,12 @@ final class BrowserEngine: PageKeyboard {
         return
       }
       if !sameDocument, self.store?.session.profileID(forTabID: tab) == profile {
-        let documentID = UUID()
-        self.pages[tab, default: PageState(loading: true, canGoBack: false, canGoForward: false)]
-          .documentID = documentID
+        self.pages[tab]?.documentID = UUID()
         self.localhostErrorPills[tab]?.reset()
-        self.documentTookOverPage(tab)
-        if self.checkInitialPopupFocus {
-          self.checkInitialPopupFocus = false
+        let openingPopup = self.checkInitialPopupFocus
+        self.checkInitialPopupFocus = false
+        self.documentTookOverPage(tab, openingPopup: openingPopup)
+        if openingPopup, let documentID = self.pages[tab]?.documentID {
           self.checkPopupKeyboard(tab, documentID: documentID)
         }
         self.autoPictureInPicture.documentCommitted(tab)

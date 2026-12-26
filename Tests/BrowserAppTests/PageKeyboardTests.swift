@@ -71,6 +71,33 @@ struct PageKeyboardTests {
     #expect(await reaches(popup) { popup.window.firstResponder === replacement })
   }
 
+  @Test(arguments: [false, true])
+  func aPopupTakesTheKeyboardFromItsHostingViewButNotAControl(control: Bool) async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let popup = try fixture.popup(userGesture: true)
+    let id = fixture.addTab(to: popup.context, selected: true)
+    let page = try #require(fixture.runtime.pages[id.uuidString] as? PageStandIn)
+    #expect(await reaches(popup) { popup.window.firstResponder === page.inner })
+    await settle(popup)
+
+    // AppKit can leave the keyboard with an ancestor that accepts it when the old
+    // renderer disappears. A control beside the page also accepts it and must keep it.
+    let holder = PageStandIn.Inner(frame: page.bounds)
+    popup.window.contentView?.addSubview(holder)
+    if !control {
+      popup.context.hosting.removeFromSuperview()
+      holder.addSubview(popup.context.hosting)
+      #expect(page.isDescendant(of: holder))
+    }
+    try #require(popup.window.makeFirstResponder(holder))
+    try #require(popup.window.firstResponder === holder)
+    let profile = popup.context.store.session.selectedSpace.profileID.uuidString
+    fixture.runtime.onDocumentCommitted?(id.uuidString, profile, false)
+    await settle(popup)
+    #expect(popup.window.firstResponder === (control ? holder : page.inner))
+  }
+
   enum PopupReply: CaseIterable {
     case focused, blurred, unknown, panelOpened, windowResigned, navigated
   }

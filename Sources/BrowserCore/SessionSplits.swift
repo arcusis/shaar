@@ -28,6 +28,14 @@ extension BrowserSession {
       folderID.flatMap { folder in
         destination.folders.first { $0.id == folder }?.isPinned
       } ?? pinned ?? firstTab.isPinned
+    guard
+      split.tabIDs.allSatisfy({ tabID in
+        guard var tab = source.tabs.first(where: { $0.id == tabID }) else { return false }
+        tab.isPinned = destinationPinned
+        tab.folderID = folderID
+        return Self.canHoldTab(tab)
+      })
+    else { return false }
     if let targetID {
       guard
         destination.tabs.contains(where: {
@@ -77,6 +85,17 @@ extension BrowserSession {
       let targetTab = spaces[index].tabs.first(where: { $0.id == target })
     else { return false }
     var splits = spaces[index].splits
+    let joinedIDs = Set(
+      (splits.first(where: { $0.tabIDs.contains(target) })?.tabIDs ?? [target]) + [tabID])
+    guard
+      spaces[index].tabs.allSatisfy({ tab in
+        guard joinedIDs.contains(tab.id) else { return true }
+        var adopted = tab
+        adopted.isPinned = targetTab.isPinned
+        adopted.folderID = targetTab.folderID
+        return Self.canHoldTab(adopted)
+      })
+    else { return false }
     if let existing = splits.firstIndex(where: { $0.tabIDs.contains(tabID) }),
       !splits[existing].tabIDs.contains(target)
     {

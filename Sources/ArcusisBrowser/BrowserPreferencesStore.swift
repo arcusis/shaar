@@ -83,17 +83,28 @@ final class BrowserPreferencesStore {
   }
 
   func setDownloadDirectory(_ url: URL?, for profileID: UUID) {
-    scopedDownloadURLs.removeValue(forKey: profileID)?.stopAccessingSecurityScopedResource()
     guard let url, url.isFileURL else {
+      scopedDownloadURLs.removeValue(forKey: profileID)?.stopAccessingSecurityScopedResource()
       profileDownloadDirectories[profileID] = nil
       profileDownloadBookmarks[profileID] = nil
       save()
       return
     }
     let resolved = url.standardizedFileURL
-    profileDownloadDirectories[profileID] = resolved.path
-    profileDownloadBookmarks[profileID] = try? resolved.bookmarkData(
+    let newBookmark = try? resolved.bookmarkData(
       options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
+    let samePath = profileDownloadDirectories[profileID] == resolved.path
+    if !samePath {
+      scopedDownloadURLs.removeValue(forKey: profileID)?.stopAccessingSecurityScopedResource()
+    } else if newBookmark != nil {
+      scopedDownloadURLs.removeValue(forKey: profileID)?.stopAccessingSecurityScopedResource()
+    }
+    profileDownloadDirectories[profileID] = resolved.path
+    if let newBookmark {
+      profileDownloadBookmarks[profileID] = newBookmark
+    } else if !samePath {
+      profileDownloadBookmarks[profileID] = nil
+    }
     save()
   }
 

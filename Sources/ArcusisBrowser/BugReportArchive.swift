@@ -63,7 +63,10 @@ enum BugReportArchive {
   static func filteredHeaders(_ value: Any?, includeSensitive: Bool) -> [[String: String]] {
     let sensitive: Set<String> = [
       "cookie", "cookie2", "set-cookie", "set-cookie2", "authorization", "proxy-authorization",
+      "x-apikey", "apikey", "jwt", "x-jwt",
     ]
+    let singleURIHeaders: Set<String> = ["location", "referer", "referrer"]
+    let multiURIHeaders: Set<String> = ["link"]
     return (value as? [[String: Any]] ?? []).prefix(24).compactMap { row in
       guard let name = row["name"] as? String, let value = row["value"] as? String else {
         return nil
@@ -75,7 +78,7 @@ enum BugReportArchive {
         !components.isDisjoint(
           with: [
             "token", "secret", "password", "passwd", "credential", "csrf", "xsrf",
-            "signature", "session", "auth", "authorization", "cookie",
+            "signature", "session", "auth", "authorization", "cookie", "apikey", "jwt",
           ])
         || (components.contains("api") && components.contains("key"))
         || (components.contains("client") && components.contains("key"))
@@ -84,24 +87,42 @@ enum BugReportArchive {
       let hidden =
         !includeSensitive
         && (sensitive.contains(normalizedName) || containsSecretMarker)
+      let headerValue: String
+      if hidden {
+        headerValue = "[redacted]"
+      } else if !includeSensitive && singleURIHeaders.contains(normalizedName) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        headerValue =
+          trimmed.isEmpty
+          ? "" : String(redactedURL(trimmed, fallback: "[redacted]").url.prefix(512))
+      } else if !includeSensitive && multiURIHeaders.contains(normalizedName) {
+        headerValue = String(redactURLs(in: value).prefix(512))
+      } else {
+        headerValue = String(value.prefix(512))
+      }
       return [
         "name": String(name.prefix(128)),
-        "value": hidden ? "[redacted]" : String(value.prefix(512)),
+        "value": headerValue,
       ]
     }
   }
 
-  private static func redactedURL(_ raw: String) -> (url: String, query: [[String: String]]) {
-    guard var components = URLComponents(string: raw) else { return ("Unavailable", []) }
+  private static func redactedURL(
+    _ raw: String, fallback: String = "Unavailable"
+  ) -> (url: String, query: [[String: String]]) {
+    guard var components = URLComponents(string: raw) else { return (fallback, []) }
     let items = components.queryItems ?? []
     let query = items.map { ["name": $0.name, "value": $0.value == nil ? "" : "[redacted]"] }
     components.user = nil
     components.password = nil
     components.fragment = nil
-    components.queryItems = items.map {
-      URLQueryItem(name: $0.name, value: $0.value == nil ? nil : "[redacted]")
-    }
-    return (components.string ?? "Unavailable", query)
+    components.queryItems =
+      items.isEmpty
+      ? nil
+      : items.map {
+        URLQueryItem(name: $0.name, value: $0.value == nil ? nil : "[redacted]")
+      }
+    return (components.string ?? fallback, query)
   }
 
   private static func redactURLs(in value: String) -> String {
@@ -131,6 +152,8 @@ enum BugReportArchive {
     let started = (origin + number("start")) / 1000
     let timestamp = started.isFinite && started >= 0 && started <= 253_402_300_799 ? started : 0
     let duration = number("duration")
+    let rawError = call?["error"] as? String ?? ""
+    let error = rawError.isEmpty ? "" : DeveloperPageModel.redactedConsoleMessage(rawError)
     return [
       "startedDateTime": ISO8601DateFormatter().string(
         from: Date(timeIntervalSince1970: timestamp)),
@@ -152,7 +175,7 @@ enum BugReportArchive {
       "cache": [:], "timings": ["send": -1, "wait": -1, "receive": -1],
       "_transferSize": number("transfer"),
       "_initiator": resource["initiator"] as? String ?? "script",
-      "_error": redactURLs(in: call?["error"] as? String ?? ""),
+      "_error": error,
       "_timingSource": resource["initiator"] == nil ? "instrumented-call" : "page-resource-timing",
     ]
   }

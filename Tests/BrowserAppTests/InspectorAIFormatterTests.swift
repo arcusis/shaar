@@ -139,6 +139,46 @@ import Testing
       F.element(context, detailed: true)
         == "Form controls and unavailable selections cannot be copied.")
   }
+
+  @Test func redactsHomePathsBalancedURLParensAndTruncatesBoundedExports() {
+    #expect(
+      F.url("file:///Users/example/project/App.tsx?token=secret#L4")
+        == "file:///Users/[redacted]/project/App.tsx")
+    #expect(
+      F.text(
+        "At /Users/example/src/App.tsx (https://example.com/wiki/Foo_(bar)?token=secret#frag)"
+      ) == "At /Users/[redacted]/src/App.tsx (https://example.com/wiki/Foo_(bar))")
+
+    #expect(F.boundedExport("short", limit: 20) == "short")
+    #expect(F.boundedExport("abcdef", limit: 4) == "abcd")
+
+    let fenced =
+      "```css\n.ok { color: red; }\n```\n```html\n<div>\n" + String(repeating: "a", count: 80)
+      + "\n</div>\n```"
+    let closed = F.boundedExport(fenced, limit: 120)
+    #expect(closed.count <= 120)
+    #expect(closed.contains("\n```\n\n[Truncated to 120 characters"))
+
+    let tightFence = "```\n1234567890123456\noverflowing-line-here\n```"
+    let tightened = F.boundedExport(tightFence, limit: 80)
+    #expect(tightened.count <= 80)
+    #expect(tightened.contains("```\n```"))
+
+    let minimal = F.boundedExport(tightFence, limit: 61)
+    #expect(minimal.count <= 61)
+    #expect(minimal.contains("[Truncated to 61 characters"))
+
+    let noteContext = Self.context()
+    let manyNotes = (0..<40).map { index in
+      F.Note(
+        id: UUID(), context: noteContext, intent: .change,
+        feedback: "Note \(index): " + String(repeating: "x", count: 1900))
+    }
+    let exportedNotes = F.notes(manyNotes, detailed: false)
+    #expect(exportedNotes.count <= F.maxExportCharacters)
+    #expect(exportedNotes.contains("[Truncated to \(F.maxExportCharacters) characters"))
+  }
+
   static func context() -> F.Context {
     var context = F.Context(
       id: 8, url: "https://example.com/account?session=secret#form", title: "Account",

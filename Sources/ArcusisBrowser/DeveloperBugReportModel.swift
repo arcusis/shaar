@@ -5,7 +5,8 @@
 import Foundation
 
 extension DeveloperPageModel {
-  static func redactedConsoleMessage(_ raw: String) -> String {
+  nonisolated static func redactedConsoleMessage(_ raw: String) -> String {
+    guard !raw.isEmpty else { return "" }
     let patterns: [(String, String)] = [
       (
         #"(?i)\b(?:authorization|proxy-authorization)\s*:\s*(?:bearer|basic)\s+\S+"#,
@@ -23,6 +24,10 @@ extension DeveloperPageModel {
       (
         #"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"#,
         "[redacted token]"
+      ),
+      (
+        #"/Users/[^/\s\"'<>]+"#,
+        "/Users/[redacted]"
       ),
     ]
     let redacted = patterns.reduce(raw) { value, pattern in
@@ -44,7 +49,7 @@ extension DeveloperPageModel {
     return result
   }
 
-  static func redactedReportPageURL(_ raw: String) -> String {
+  nonisolated static func redactedReportPageURL(_ raw: String) -> String {
     guard var components = URLComponents(string: raw) else { return "Unavailable" }
     components.user = nil
     components.password = nil
@@ -109,7 +114,9 @@ extension DeveloperPageModel {
       let metadata: [String: Any] = [
         "url": Self.redactedReportPageURL(
           String((snapshot["url"] as? String ?? destination.url.absoluteString).prefix(8192))),
-        "title": String((snapshot["title"] as? String ?? "").prefix(4096)), "shaarVersion": version,
+        "title": String(
+          Self.redactedConsoleMessage(snapshot["title"] as? String ?? "").prefix(4096)),
+        "shaarVersion": version,
         "engineVersion": engine.runtime.chromiumVersion,
         "macOSVersion": ProcessInfo.processInfo.operatingSystemVersionString,
         "viewport": viewport,

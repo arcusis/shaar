@@ -19,7 +19,9 @@ struct FileBookmarking: Sendable {
   let stopAccess: @Sendable (URL) -> Void
 
   static let system = FileBookmarking(
-    make: { try? $0.bookmarkData(options: .withSecurityScope) },
+    make: {
+      try? $0.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess])
+    },
     resolve: { data in
       var isStale = false
       guard

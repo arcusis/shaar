@@ -7,8 +7,9 @@ import ShaarAgentProtocol
 enum ToolHelp {
   static var all: String {
     let own = [
-      ("mcp", "Serve all of this over MCP."), ("skills get", "Print the guide for agents."),
+      ("mcp", "Run the MCP server."), ("skills get", "Print the guide for agents."),
       ("setup", "Connect an AI program with Shaar."),
+      ("version", "Print the Shaar app version."),
     ]
     let commands = AgentCommand.all.map { ($0.words, $0.summary) } + own
     let width = commands.map(\.0.count).max() ?? 0
@@ -20,11 +21,26 @@ enum ToolHelp {
 
       \(lines.joined(separator: "\n"))
 
-      Every command takes --json. 'shaar help <command>' shows its options.
+      Browser commands take --json. 'shaar help <command>' shows its options.
+      Use -h or --help for help and -v or --version for the Shaar app version.
       """
   }
 
   static func text(for words: [String]) -> String {
+    switch words.first {
+    case "mcp":
+      return """
+        shaar mcp
+
+        Run the MCP server. It reads one request per line from standard input and writes
+        replies to standard output until the client closes standard input.
+        """
+    case "setup": return AgentSetup.help
+    case "skills": return "shaar skills get\n\nPrint the guide for agents."
+    case "version", "--version", "-v":
+      return "shaar version | shaar --version | shaar -v\n\nPrint the Shaar app version."
+    default: break
+    }
     guard let command = AgentCommand.all.first(where: { $0.words == words.joined(separator: " ") })
     else { return all }
     var lines = command.options.map(line)

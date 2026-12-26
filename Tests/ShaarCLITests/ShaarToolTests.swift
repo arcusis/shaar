@@ -25,7 +25,8 @@ import Testing
       answer: { [app] in
         app.take($0)
         return response
-      }, environment: ["SHAAR_AGENT": "Example"], folder: "/work")
+      }, version: "1.2.3", serve: { Issue.record("Unexpected MCP server start") },
+      environment: ["SHAAR_AGENT": "Example"], folder: "/work")
   }
 
   @Test func printsTheAnswer() async {
@@ -83,21 +84,74 @@ import Testing
 
   @Test(arguments: AgentCommand.all) func explainsEveryCommand(command: AgentCommand) async {
     let words = command.words.split(separator: " ").map(String.init)
-    let output = await tool(AgentResponse(.null)).run(["help"] + words)
+    let tool = tool(AgentResponse(.null))
+    let output = await tool.run(["help"] + words)
+    #expect(output.exitCode == 0 && output.problem.isEmpty)
     #expect(output.text.hasPrefix("shaar \(command.words)"))
     #expect(output.text.contains(command.summary))
     for option in command.options { #expect(output.text.contains(option.flag)) }
-    #expect(await tool(AgentResponse(.null)).run(words + ["--help"]) == output)
+    for flag in ["--help", "-h"] {
+      #expect(await tool.run(words + [flag]) == output)
+      #expect(await tool.run([flag] + words) == output)
+    }
+    #expect(app.last == nil)
   }
 
   @Test func listsEveryCommand() async {
-    let output = await tool(AgentResponse(.null)).run([])
+    let tool = tool(AgentResponse(.null))
+    let output = await tool.run([])
+    #expect(output.exitCode == 0 && output.problem.isEmpty)
     for command in AgentCommand.all { #expect(output.text.contains("  \(command.words) ")) }
+    for word in ["mcp", "setup", "skills get", "version", "-v", "--version", "-h", "--help"] {
+      #expect(output.text.contains(word))
+    }
+    for word in ["help", "--help", "-h"] { #expect(await tool.run([word]) == output) }
     #expect(app.last == nil)
+  }
+
+  @Test(arguments: [
+    (["mcp"], "standard input"), (["setup"], "--remove"), (["skills"], "shaar skills get"),
+    (["skills", "get"], "guide for agents"), (["version"], "--version"),
+  ])
+  func explainsLocalCommands(words: [String], detail: String) async {
+    let tool = tool(AgentResponse(.null))
+    let output = await tool.run(["help"] + words)
+    #expect(output.exitCode == 0 && output.problem.isEmpty)
+    #expect(output.text.hasPrefix("shaar " + words.joined(separator: " ")))
+    #expect(output.text.contains(detail))
+    if words == ["setup"] { #expect(output.text == AgentSetup.help) }
+    for flag in ["--help", "-h"] {
+      #expect(await tool.run(words + [flag]) == output)
+      #expect(await tool.run([flag] + words) == output)
+    }
+    #expect(app.last == nil)
+  }
+
+  @Test func startsTheServerForMCP() async {
+    let started = Mutex(false)
+    let tool = ShaarTool(
+      answer: { _ in AgentResponse(.null) }, version: "1.2.3",
+      serve: { started.withLock { $0 = true } })
+    #expect(await tool.run(["mcp"]) == ShaarTool.Output())
+    #expect(started.withLock { $0 })
+  }
+
+  @Test(arguments: ["--version", "-v", "version"])
+  func printsTheAppVersion(word: String) async {
+    let output = await tool(AgentResponse(.null)).run([word])
+    #expect(output == ShaarTool.Output(text: "1.2.3"))
+    #expect(app.last == nil)
+  }
+
+  @Test(arguments: ["--help", "-h"])
+  func keepsLiteralTextAfterTheOptionTerminator(flag: String) async {
+    _ = await tool(AgentResponse(.null)).run(["fill", "--tab", "t", "--ref", "e1", "--", flag])
+    #expect(app.last?.params["value"] == .string(flag))
   }
 
   @Test func printsTheGuide() async {
     let output = await tool(AgentResponse(.null)).run(["skills", "get"])
     #expect(output.text == AgentGuide.text)
+    #expect(output.text.contains("Settings → AI Agents"))
   }
 }

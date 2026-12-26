@@ -5,7 +5,7 @@
 import Foundation
 import ShaarAgentProtocol
 
-/// The command line tool `shaar`. It holds nothing itself: every command is one request to the app.
+/// The command line tool `shaar`. Each browser command is one request to the app.
 struct ShaarTool: Sendable {
   struct Output: Equatable {
     var text = ""
@@ -14,18 +14,26 @@ struct ShaarTool: Sendable {
   }
 
   let answer: @Sendable (AgentRequest) async -> AgentResponse
+  let version: String
+  let serve: @Sendable () async -> Void
   var environment = ProcessInfo.processInfo.environment
   var folder = FileManager.default.currentDirectoryPath
 
   func run(_ arguments: [String]) async -> Output {
+    if arguments.last == "--help" || arguments.last == "-h", !arguments.contains("--") {
+      return Output(text: ToolHelp.text(for: Array(arguments.dropLast())))
+    }
     let rest = Array(arguments.dropFirst())
     switch arguments.first {
     case nil, "help", "--help", "-h": return Output(text: ToolHelp.text(for: rest))
+    case "version", "--version", "-v": return Output(text: version)
+    case "mcp":
+      await serve()
+      return Output()
     case "skills": return Output(text: AgentGuide.text)
     case "setup": return AgentSetup.run(rest)
     default: break
     }
-    if arguments.last == "--help" { return Output(text: ToolHelp.text(for: arguments.dropLast())) }
     let isJSON = arguments.contains("--json")
     do {
       let result = try await self.result(of: ToolArguments(arguments))

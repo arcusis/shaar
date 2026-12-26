@@ -1511,7 +1511,7 @@ final class BrowserEngine: PageKeyboard {
     if let noticeTabID,
       !wantedTabs.contains(noticeTabID) || !store.visiblePageIDs.contains(noticeTabID)
     {
-      clearTabNotice()
+      clearTabNotice(for: noticeTabID)
     }
     inaccessibleFiles.formIntersection(wantedTabs)
     tabsMutedByUser.subtract(webKitTabs.ids.subtracting(wantedTabs))
@@ -2033,6 +2033,7 @@ final class BrowserEngine: PageKeyboard {
   }
 
   private func clearTabNotice() {
+    notificationNoticeTab = nil
     guard noticeTabID != nil else { return }
     noticeTabID = nil
     notice = nil

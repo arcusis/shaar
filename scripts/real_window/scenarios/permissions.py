@@ -267,14 +267,20 @@ def reset_permissions(case: PromptCase, page: str) -> None:
     """Read the origin inside the confirmation, independently of the row behind it (#4427)."""
     origin = case.site.origin
     open_settings(case.browser, "privacy")
-    press_in_settings(case.browser, f"settings.permissionSite.{origin}")
-    press_in_settings(case.browser, f"settings.resetPermissions.{origin}", "AXButton")
-    sheet = case.expect_sheet("reset-site", "Reset Permissions")
-    case.check("the reset question names the selected site", case.names(sheet, origin), texts(sheet))
-    press(case.browser, "Reset Permissions", "AXButton")
-    case.check("Settings reports the reset for that site",
-               find(case.browser, f"Site permissions for {origin} reset to defaults.", timeout=20))
-    close_settings(case.browser)
+    try:
+        press_in_settings(case.browser, f"settings.permissionSite.{origin}")
+        press_in_settings(case.browser, f"settings.resetPermissions.{origin}", "AXButton")
+        sheet = case.expect_sheet("reset-site", "Reset Permissions")
+        case.check("the reset question names the selected site", case.names(sheet, origin), texts(sheet))
+        press(case.browser, "Reset Permissions", "AXButton")
+        case.check("Settings reports the reset for that site",
+                   find(case.browser, f"Site permissions for {origin} reset to defaults.", timeout=20))
+    finally:
+        if case.sheet():
+            case.desktop.key("escape")
+            case.gone()
+        if case.browser.element("settings.section.general"):
+            close_settings(case.browser)
     state = decision(case, page, "notifications")
     case.check("the site must ask again after the reset", state == "prompt", state)
 

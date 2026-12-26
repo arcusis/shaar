@@ -11,8 +11,11 @@
   extension AgentTabs {
     func navigate(_ request: AgentRequest) async throws -> JSONValue {
       let url = try request.text("url").map(address)
-      return try await turn(in: place(of: request.text("tab")).tab.id, by: request.agent) {
-        [self] tab in
+      return try await navigate(request, in: place(of: request.text("tab")).tab.id, to: url)
+    }
+
+    func navigate(_ request: AgentRequest, in tab: UUID, to url: URL?) async throws -> JSONValue {
+      try await turn(in: tab, by: request.agent) { [self] tab in
         let place = try await wake(tab)
         let load = AgentPageLoad(of: tab, in: place.context.engine)
         try start(request, to: url, in: place)
@@ -26,7 +29,9 @@
       let page = engine.pages[tab]
       switch request.method {
       case .back:
-        guard page?.canGoBack == true else { throw Self.nothing("before this one") }
+        guard engine.tabEngines[tab]?.pageCanGoBack == true else {
+          throw Self.nothing("before this one")
+        }
         engine.goBack(tab)
       case .forward:
         guard page?.canGoForward == true else { throw Self.nothing("after this one") }
@@ -35,7 +40,7 @@
         let mode: PageReloadMode = request.isSet("hard") ? .bypassingCache : .normal
         guard place.context.store.reloadPage(tab, mode: mode) else { throw Self.notLoading }
       default:
-        guard let url, engine.navigatePage(tab, to: url) else { throw Self.notLoading }
+        guard let url, engine.navigateIsolatedPage(tab, to: url) else { throw Self.notLoading }
       }
     }
 

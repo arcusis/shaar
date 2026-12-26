@@ -61,6 +61,23 @@ struct FileTabStoreTests {
     store.session.selectedSpace.tabs.first { $0.url == url }
   }
 
+  @Test func openAndDropBookmarkTheGrantedURLBeforeCanonicalizingTheTab() throws {
+    let (root, file) = try makeFile()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let link = root.appending(path: "chosen.html")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+    try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: file.path)
+    let recorder = BookmarkRecorder()
+    let store = try store(recorder)
+    NativeBrowserHost.routeOpenFileSelection([link]) { store.perform(.open($0)) }
+    let dropped = try #require(BrowserExternalDrop.openableURL(from: link as NSURL))
+    #expect(store.openValidatedLocalFile(dropped, foreground: false))
+    #expect(recorder.madeURLs == [link, link])
+    let tabs = store.session.selectedSpace.tabs.filter { $0.url == file }
+    #expect(tabs.count == 2)
+    #expect(tabs.allSatisfy { $0.fileBookmark == Data(link.path().utf8) })
+  }
+
   @Test func openFileMenuReachesAnOpenTab() throws {
     let (root, file) = try makeFile()
     defer { try? FileManager.default.removeItem(at: root) }

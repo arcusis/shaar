@@ -146,6 +146,7 @@ struct PrivateOpenedTabsTests {
     runtime.quits = false
     let opened = runtime.onPrivateTabOpened
     runtime.onPrivateWindowClosed?(owner.contextID, owner.windowID)
+    #expect(runtime.cancelledDownloadContexts == [owner.contextID])
     #expect(host.ownedWindows.isEmpty)
     #expect(
       opened?(
@@ -320,6 +321,12 @@ private final class OpenedTabsRuntime: ARCChromiumRuntime {
     completion: @escaping @MainActor @Sendable (Bool) -> Void
   ) {
     completion(true)
+  }
+
+  @MainActor private(set) var cancelledDownloadContexts: [String] = []
+
+  override func cancelDownloads(inPrivateContextID contextID: String) {
+    cancelledDownloadContexts.append(contextID)
   }
 
   override func releasePrivateContextID(_ contextID: String) -> Bool { true }

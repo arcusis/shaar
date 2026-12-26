@@ -8,6 +8,47 @@ import Testing
 @testable import ArcusisBrowser
 
 struct BugReportArchiveTests {
+  @Test func saveWritesReadableZipWithPrivatePermissionsAndOriginalContents() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(
+      path: "bug-report-zip-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let contents = [
+      "metadata.json": Data(#"{"source":"fixture"}"#.utf8),
+      "empty.txt": Data(),
+      "screenshot.png": Data((0...255).map(UInt8.init)),
+    ]
+    let archive = try await BugReportArchive.save(files: contents, directory: directory)
+    #expect(try Data(contentsOf: archive).starts(with: [0x50, 0x4b]))
+    let attributes = try FileManager.default.attributesOfItem(atPath: archive.path)
+    #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+
+    let extracted = directory.appending(path: "extracted")
+    let process = Process()
+    process.executableURL = URL(filePath: "/usr/bin/unzip")
+    process.arguments = ["-q", archive.path, "-d", extracted.path]
+    try process.run()
+    process.waitUntilExit()
+    try #require(process.terminationStatus == 0)
+    #expect(
+      try Set(FileManager.default.contentsOfDirectory(atPath: extracted.path)) == Set(contents.keys)
+    )
+    for (name, expected) in contents {
+      #expect(try Data(contentsOf: extracted.appending(path: name)) == expected)
+    }
+  }
+
+  @Test(arguments: [
+    "../bad", "sub/file", "sub\\file", "file\0name", ".", "", String(repeating: "x", count: 256),
+  ])
+  func invalidMemberDoesNotLeaveAnArchive(name: String) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    await #expect(throws: DeveloperModeFailure.self) {
+      try await BugReportArchive.save(files: [name: Data()], directory: directory)
+    }
+    #expect(!FileManager.default.fileExists(atPath: directory.path))
+  }
+
   @Test func harRedactsURLCredentialsQueryValuesAndFragments() throws {
     let secretURL =
       "https://report-user:fixture-password@report.localhost/data?token=fixture-token&mode=private#fixture-fragment"

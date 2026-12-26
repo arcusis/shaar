@@ -622,6 +622,10 @@ final class BrowserWorkspaceStore {
 
     workspace = updated
     destinationStore.engine?.takeOverUserMute(of: tabID, from: sourceStore.engine)
+    // Both session changes can reconcile immediately. Copy the rule before either one runs.
+    if sourceStore.engine?.tabEngines[tabID]?.refusesLocalNetwork == true {
+      destinationStore.engine?.tabEngines[tabID, default: .init()].refusesLocalNetwork = true
+    }
     sourceStore.applyManagedSession(sourceSession, notice: storageNotice)
     destinationStore.applyManagedSession(destinationSession, notice: storageNotice)
     destinationStore.setSidebarNotice(nil)

@@ -22,9 +22,7 @@ struct BrowserExternalDropTests {
     defer { try? FileManager.default.removeItem(at: root) }
     let file = root.appending(path: "dropped.html")
     try Data("<h1>Page</h1>".utf8).write(to: file)
-    #expect(
-      BrowserExternalDrop.openableURL(from: file as NSURL)
-        == file.resolvingSymlinksInPath().standardizedFileURL)
+    #expect(BrowserExternalDrop.openableURL(from: file as NSURL) == file)
     #expect(
       BrowserExternalDrop.openableURL(from: root as NSURL) == nil)
     #expect(

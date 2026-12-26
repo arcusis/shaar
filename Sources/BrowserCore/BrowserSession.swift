@@ -690,10 +690,19 @@ public struct BrowserSession: Codable, Equatable, Sendable {
   public mutating func open(
     _ url: URL, in spaceID: UUID? = nil, fileBookmark: Data? = nil, foreground: Bool = true
   ) -> UUID? {
-    guard NavigationInput.isWebURL(url) || NavigationInput.isLocalFileURL(url),
-      let index = spaces.firstIndex(where: { $0.id == spaceID ?? selectedSpaceID })
-    else { return nil }
-    let tab = BrowserTab(url: url, fileBookmark: fileBookmark)
+    guard NavigationInput.isWebURL(url) || NavigationInput.isLocalFileURL(url) else { return nil }
+    return appendTab(
+      BrowserTab(url: url, fileBookmark: fileBookmark), in: spaceID ?? selectedSpaceID,
+      foreground: foreground)
+  }
+
+  /// A new tab that must have its network policy set before it loads any address.
+  package mutating func openBlankTab(in spaceID: UUID, foreground: Bool) -> UUID? {
+    appendTab(BrowserTab(url: URL(string: "about:blank")!), in: spaceID, foreground: foreground)
+  }
+
+  private mutating func appendTab(_ tab: BrowserTab, in spaceID: UUID, foreground: Bool) -> UUID? {
+    guard let index = spaces.firstIndex(where: { $0.id == spaceID }) else { return nil }
     spaces[index].tabs.append(tab)
     if foreground || (spaces[index].selectedTabID == nil && spaces[index].selectedFavoriteID == nil)
     {

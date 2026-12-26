@@ -144,6 +144,15 @@
     var keyWindow: NSWindow?
     var views: [String: NSView] = [:]
     var opened: [String] = []
+    enum Navigation: Equatable {
+      case open(String)
+      case refuse(Bool)
+      case allow(String)
+      case navigate(String)
+    }
+    var navigation: [String: [Navigation]] = [:]
+    var supportsRefusal = true
+    var supportsAllowance = true
     var activated: [String] = []
     var woken: [String] = []
     var answers: [Answer] = []
@@ -173,14 +182,35 @@
       _ tabID: String, profileID: String, windowID: String, url: String
     ) throws {
       opened.append(tabID)
+      navigation[tabID, default: []].append(.open(url))
       owners[tabID] = (windowID, profileID)
       MainActor.assumeIsolated { views[tabID] = NSView() }
       load(url, in: tabID)
     }
 
+    override func setLocalNetworkRefused(
+      _ refused: Bool, tabID: String, windowID: String, profileID: String
+    ) -> Bool {
+      navigation[tabID, default: []].append(.refuse(refused))
+      return supportsRefusal && owners[tabID]?.window == windowID
+        && owners[tabID]?.profile == profileID
+    }
+
+    override func loadAllowedLocalURL(
+      _ url: URL, tabID: String, windowID: String, profileID: String
+    ) -> Bool {
+      navigation[tabID, default: []].append(.allow(url.absoluteString))
+      guard supportsAllowance, owners[tabID]?.window == windowID,
+        owners[tabID]?.profile == profileID
+      else { return false }
+      load(url.absoluteString, in: tabID)
+      return true
+    }
+
     override func navigateTabID(
       _ tabID: String, profileID: String, windowID: String, url: String
     ) -> Bool {
+      navigation[tabID, default: []].append(.navigate(url))
       load(url, in: tabID)
       return true
     }

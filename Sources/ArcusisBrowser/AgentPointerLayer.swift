@@ -5,6 +5,13 @@
 #if !SHAAR_APPSTORE
   import SwiftUI
 
+  /// A page in its own fullscreen window has no SwiftUI page view to carry the overlay.
+  final class FullscreenAgentPointerView: NSHostingView<AgentPointerLayer> {
+    // AppKit must pass clicks through the host as well as the SwiftUI layer.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override var acceptsFirstResponder: Bool { false }
+  }
+
   /// The pointers of all agents over one page.
   struct AgentPointerLayer: View {
     let tabID: UUID

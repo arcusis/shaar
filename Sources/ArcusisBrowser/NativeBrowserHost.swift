@@ -1768,7 +1768,11 @@ final class NativeBrowserHost:
     }
     if presentation == .visible {
       if FullscreenPageWindows.areEnabled(for: events.runtime) {
-        context.htmlFullscreen = HTMLFullscreenWindowController(host: context.pageWindows.host)
+        let controller = HTMLFullscreenWindowController(host: context.pageWindows.host)
+        #if !SHAAR_APPSTORE
+          controller.agentPointers = .shared
+        #endif
+        context.htmlFullscreen = controller
       }
       context.htmlFullscreen.attach(to: window)
       context.htmlFullscreen.onCloseRequest = { [weak self, weak context] in

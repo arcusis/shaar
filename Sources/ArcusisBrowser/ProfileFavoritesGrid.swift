@@ -180,14 +180,7 @@ struct ProfileFavoritesGrid: View {
       .contentShape(Rectangle())
       .accessibilityElement(children: .contain)
       .accessibilityLabel(SettingsL10n.string("Favorite pages"))
-      .coordinateSpace(name: "sidebarFavoriteViewport")
-      .background {
-        GeometryReader { geometry in
-          Color.clear.preference(
-            key: SidebarFavoriteRevealFramesPreferenceKey.self,
-            value: SidebarRevealFrames(viewport: CGRect(origin: .zero, size: geometry.size)))
-        }
-      }
+      .reportSidebarFavoriteRevealViewport()
       .onGeometryChange(for: CGFloat.self) {
         $0.size.width
       } action: {
@@ -259,11 +252,9 @@ struct ProfileFavoritesGrid: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .frame(height: coversSpaceTitle ? Self.emptyHeight : nil, alignment: .top)
     .environment(\.sidebarMotionNamespace, sharedNamespace ?? tileNamespace)
-    .preference(
-      key: FavoritesGridPresentationKey.self,
-      value: FavoritesGridPresentation(
-        ids: entries.map { if case .tile(let id) = $0 { id } else { nil } },
-        refusal: isTargeted ? refusal : nil)
+    .reportFavoritesGridPresentation(
+      ids: entries.map { if case .tile(let id) = $0 { id } else { nil } },
+      refusal: isTargeted ? refusal : nil
     )
     .animation(motion, value: entries)
     .animation(motion, value: isTargeted)
@@ -332,17 +323,7 @@ struct ProfileFavoritesGrid: View {
       }
     }
     .frame(height: FavoritesGridLayout.height)
-    .background {
-      GeometryReader { geometry in
-        if isSelected {
-          Color.clear.preference(
-            key: SidebarFavoriteRevealFramesPreferenceKey.self,
-            value: SidebarRevealFrames(
-              selected: geometry.frame(in: .named("sidebarFavoriteViewport")),
-              selectedID: favorite.id))
-        }
-      }
-    }
+    .reportSidebarFavoriteRevealSelection(isSelected: isSelected, id: favorite.id)
   }
 
   private func favoriteIcon(_ favorite: FavoriteTile, reduceTransparency: Bool) -> some View {

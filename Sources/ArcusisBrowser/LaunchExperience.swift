@@ -211,25 +211,6 @@ final class LaunchExperience {
   }
 }
 
-/// Architectural portal arch echoing the doorway silhouette inside Shaar's icon.
-struct GatewayArchShape: Shape {
-  func path(in rect: CGRect) -> Path {
-    let radius = rect.width * 0.5
-    let archCenterY = rect.minY + radius
-    var path = Path()
-    path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-    path.addLine(to: CGPoint(x: rect.minX, y: archCenterY))
-    path.addArc(
-      center: CGPoint(x: rect.midX, y: archCenterY),
-      radius: radius,
-      startAngle: .degrees(180),
-      endAngle: .degrees(0),
-      clockwise: false)
-    path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-    return path
-  }
-}
-
 /// Smooth, organically undulating polar blob used for the living launch orb.
 struct OrganicOrbShape: Shape {
   var phase: Double
@@ -288,11 +269,9 @@ struct GatewayLaunchStageView: View {
   let reduceMotion: Bool
   var language = BrowserLanguage.currentLaunchLanguage
   var previewElapsed: Double?
-  var onWindowRevealed: (() -> Void)?
   let onSkip: () -> Void
 
   @State private var startedAt = Date()
-  @State private var didNotifyWindowRevealed = false
 
   private static let cornerRadius: CGFloat = 20
   private static let emerald = Color(red: 0.14, green: 0.78, blue: 0.52)
@@ -312,21 +291,7 @@ struct GatewayLaunchStageView: View {
     }
     .onAppear {
       startedAt = Date()
-      if reduceMotion {
-        notifyWindowRevealedOnce()
-      } else if previewElapsed == nil {
-        Task { @MainActor in
-          try? await Task.sleep(for: .milliseconds(3450))
-          notifyWindowRevealedOnce()
-        }
-      }
     }
-  }
-
-  private func notifyWindowRevealedOnce() {
-    guard !didNotifyWindowRevealed else { return }
-    didNotifyWindowRevealed = true
-    onWindowRevealed?()
   }
 
   @ViewBuilder

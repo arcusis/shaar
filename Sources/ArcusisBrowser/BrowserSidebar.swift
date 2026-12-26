@@ -146,13 +146,7 @@ struct BrowserSidebar: View {
         .help(ShellL10n.string("Create a folder or space"))
       }
       .frame(height: 32)
-      .background {
-        GeometryReader { geometry in
-          Color.clear.preference(
-            key: SidebarFooterBoundsPreferenceKey.self,
-            value: geometry.frame(in: .named("sidebarBounds")))
-        }
-      }
+      .reportSidebarFooterBounds()
       .accessibilityIdentifier("sidebar-space-footer")
     }
     .accessibilityElement(children: .contain)
@@ -167,7 +161,7 @@ struct BrowserSidebar: View {
     .padding(.top, isFullScreen ? BrowserChromeLayout.fullScreenToggleRowHeight : 4)
     .padding(.bottom, 10)
     .background { SpaceSwipeNavigation(store: store, pager: pagerState) }
-    .coordinateSpace(name: "sidebarBounds")
+    .sidebarBoundsCoordinateSpace()
     .background {
       SpaceChromeTint(space: store.session.selectedSpace).color(for: colorScheme)
         .animation(
@@ -228,15 +222,7 @@ struct BrowserSidebar: View {
       .frame(width: geometry.size.width, height: geometry.size.height)
     }
     .frame(maxWidth: .infinity)
-    .coordinateSpace(name: "sidebarSpaceViewport")
-    .background {
-      GeometryReader { geometry in
-        Color.clear.preference(
-          key: SidebarSpaceRevealFramesPreferenceKey.self,
-          value: SidebarRevealFrames(
-            viewport: CGRect(origin: .zero, size: geometry.size)))
-      }
-    }
+    .reportSidebarSpaceRevealViewport()
   }
 
   private func spaceSelector(_ space: BrowserSpace, width: CGFloat) -> some View {
@@ -263,17 +249,9 @@ struct BrowserSidebar: View {
       space.id == store.session.selectedSpaceID ? .isSelected : []
     )
     .id(space.id)
-    .background {
-      if space.id == store.session.selectedSpaceID {
-        GeometryReader { geometry in
-          Color.clear.preference(
-            key: SidebarSpaceRevealFramesPreferenceKey.self,
-            value: SidebarRevealFrames(
-              selected: geometry.frame(in: .named("sidebarSpaceViewport")),
-              selectedID: space.id))
-        }
-      }
-    }
+    .reportSidebarSpaceRevealSelection(
+      isSelected: space.id == store.session.selectedSpaceID, id: space.id
+    )
     .draggable(SidebarTransfer.space(sessionID: store.dragSessionID, spaceID: space.id))
     .dropDestination(for: SidebarTransfer.self) { items, point in
       guard items.count == 1, let item = items.first else { return false }

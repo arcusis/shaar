@@ -7,20 +7,6 @@
 #include <cmath>
 #include <atomic>
 
-// Runs with a user gesture so Chromium accepts the request. It picks the largest playing
-// video the page allows in picture-in-picture and opens Chromium's own video window.
-static NSString *const ARCEnterPictureInPictureScript =
-  @"(()=>{const videos=[...document.querySelectorAll('video')].filter(v=>!v.paused&&!v.ended&&"
-   "v.readyState>1&&v.videoWidth>0&&!v.disablePictureInPicture);"
-   "videos.sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight);"
-   "if(!videos.length)return {requested:false};"
-   "if(document.pictureInPictureElement!==videos[0])videos[0].requestPictureInPicture().catch(()=>{});"
-   "return {requested:true};})()";
-
-static NSString *const ARCExitPictureInPictureScript =
-  @"(()=>{if(document.pictureInPictureElement)document.exitPictureInPicture().catch(()=>{});"
-   "return {};})()";
-
 // Chromium's picture-in-picture windows are frameless views widgets that float on every Space.
 // Shaar's own windows and Chromium's bubbles do not combine these traits.
 BOOL ARCIsPictureInPictureWindow(NSWindow *window) {

@@ -43,12 +43,9 @@ struct SidebarFolderItem: View, Equatable {
     .sidebarPageMotion(id: folder.id, reduceMotion: sidebarReduceMotion)
     .accessibilityLabel(
       ShellL10n.format(
-        "%@, %@",
-        arguments: [
-          .string(folder.name),
-          .string(ShellL10n.string(folder.isCollapsed ? "collapsed" : "expanded")),
-        ])
+        folder.isPinned ? "%@, pinned folder" : "%@, folder", arguments: [.string(folder.name)])
     )
+    .accessibilityValue(ShellL10n.string(folder.isCollapsed ? "collapsed" : "expanded"))
     .help(path)
     .draggable(
       store.beginSidebarDrag(

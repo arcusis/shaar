@@ -67,6 +67,7 @@ struct SidebarTabList: View, Equatable {
           if !space.tabs.isEmpty || !space.folders.isEmpty {
             HStack(spacing: 8) {
               Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 1)
+                .accessibilityHidden(true)
               Button(ShellL10n.string("Tidy")) { tidyTabs() }
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
@@ -278,7 +279,7 @@ struct SidebarTabList: View, Equatable {
     @ViewBuilder icon: () -> some View
   ) -> some View {
     HStack(spacing: 8) {
-      icon()
+      icon().accessibilityHidden(true)
       TextField(
         prompt,
         // When the field ends it writes what it can read here, so that has to be the name of now.

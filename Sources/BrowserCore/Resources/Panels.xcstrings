@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Mini window toolbar": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Mini window toolbar"}},"he":{"stringUnit":{"state":"translated","value":"סרגל הכלים של חלון המיני"}}}},
     "page": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"page"}},"he":{"stringUnit":{"state":"translated","value":"דף"}}}},
     "pages": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"pages"}},"he":{"stringUnit":{"state":"translated","value":"דפים"}}}},
     "Found": {

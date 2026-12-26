@@ -6,6 +6,33 @@ import AppKit
 import BrowserCore
 import SwiftUI
 
+/// Only changes to these signals need to redraw the tab, even as media metadata changes.
+struct SidebarTabStatus: Equatable {
+  enum Audio {
+    case quiet, playing, muted
+
+    init(_ session: MediaSessionState?) {
+      if session?.muted == true {
+        self = .muted
+      } else {
+        self = session?.prefersPlaybackControls == true ? .playing : .quiet
+      }
+    }
+
+    var value: String {
+      switch self {
+      case .quiet: ""
+      case .playing: ShellL10n.string("Playing audio")
+      case .muted: ShellL10n.string("Muted")
+      }
+    }
+  }
+
+  var isSleeping = false
+  var usesWebKit = false
+  var audio = Audio.quiet
+}
+
 /// How a sidebar tab title is measured. The close control stays in the row for focus,
 /// but it must not reserve width while it is hidden: that reservation was clipping
 /// “Shaar DevTools QA” to “Shaar DevToo…”.
@@ -37,8 +64,8 @@ enum SidebarTabTitle {
   ) -> String {
     var label = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? address : title
     let states = [
-      pageTitle,
-      isPinned ? BrowserLocalization.string("Pinned", table: "Shell", language: language) : nil,
+      pageTitle == label ? nil : pageTitle,
+      isPinned ? BrowserLocalization.string("Pinned tab", table: "Shell", language: language) : nil,
       isSleeping ? BrowserLocalization.string("Sleeping", table: "Shell", language: language) : nil,
       usesWebKit
         ? BrowserLocalization.string("macOS web engine", table: "Shell", language: language) : nil,
@@ -77,8 +104,7 @@ struct SidebarTabRow: View {
   let isPinned: Bool
   let isSelected: Bool
   let closeIsVisible: Bool
-  var isSleeping: Bool = false
-  var usesWebKit: Bool = false
+  var status = SidebarTabStatus()
   let onSelect: () -> Void
   let onClose: () -> Void
   let onHoverChanged: (Bool) -> Void
@@ -138,8 +164,10 @@ struct SidebarTabRow: View {
           .minimumScaleFactor(SidebarTabTitle.minimumScale)
           .truncationMode(.tail)
           .padding(.trailing, showsClose ? SidebarTabTitle.closeReserve : 0)
-        if isSleeping { mark("moon.zzz", label: ShellL10n.string("Sleeping"), id: "sleeping") }
-        if usesWebKit {
+        if status.isSleeping {
+          mark("moon.zzz", label: ShellL10n.string("Sleeping"), id: "sleeping")
+        }
+        if status.usesWebKit {
           mark("play.rectangle", label: ShellL10n.string("macOS web engine"), id: "webkit")
         }
         if let agent {
@@ -158,9 +186,10 @@ struct SidebarTabRow: View {
     .focused($focusedControl, equals: .select)
     .accessibilityLabel(
       SidebarTabTitle.accessibilityLabel(
-        title: title, pageTitle: pageTitle, address: address, isSleeping: isSleeping,
-        isPinned: isPinned, usesWebKit: usesWebKit, agent: agent)
+        title: title, pageTitle: pageTitle, address: address, isSleeping: status.isSleeping,
+        isPinned: isPinned, usesWebKit: status.usesWebKit, agent: agent)
     )
+    .accessibilityValue(status.audio.value)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .accessibilityAction(named: ShellL10n.text("Close tab"), onClose)
     .accessibilityIdentifier("sidebar-tab-select-\(tabID.uuidString)")

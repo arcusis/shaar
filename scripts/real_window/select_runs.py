@@ -20,19 +20,27 @@ from pathlib import Path
 import re
 import subprocess
 
-from install_build import candidate_run
+from install_build import candidate_metadata, candidate_run
 from toolchain import engine_number, engine_tag
 
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILDS = ROOT / "Tests/RealWindowTests/builds.json"
 ENGINE_PIN = ROOT / "ThirdParty/ChromiumEngine/pin.json"
+APP_SOURCES = "Sources/"
 HARNESS = (".github/workflows/real-window.yml", "scripts/real_window/", "Tests/RealWindowTests/")
 SCENARIO = re.compile(r"scripts/real_window/scenarios/(\w+)\.py")
 PAGE = "Tests/RealWindowTests/pages/"
 UNIT_TEST = re.compile(r"Tests/RealWindowTests/test_\w+\.py")  # No window test uses these.
 DEFAULT_RUNNER = "macos-26"
 ALLOWED_RUNNERS = ("macos-26", "xcode-27")
+
+# A long scenario is cut into files. The others take their cases from the first, so a change there runs them all.
+SPLIT = {
+    "fullscreen_rounds": ("fullscreen_rounds_more",),
+    "own_fullscreen_window": ("own_window_departures", "own_window_rounds"),
+    "webkit_pages": ("webkit_page_media",),
+}
 
 # Fixed shards keep each macOS job well inside its time limit and isolate side effects:
 # notifications runs before permissions (so Notification Center starts before permission tests),
@@ -43,22 +51,25 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("prompts", ("dialogs", "payments", "notifications", "permissions", "screen_sharing")),
     ("notifications_refused", ("notifications_refused",)),
     ("notifications_late", ("notifications_late",)),
-    ("state", ("session", "profiles", "private_windows", "extensions", "clear_history",
-               "clear_site_data", "long_history", "history_import")),
-    ("updates", ("update", "update_window", "upgrade_retention")),
+    ("state", ("session", "profiles", "private_windows")),
+    ("stored_data", ("extensions", "clear_history", "clear_site_data", "long_history", "history_import")),
+    ("updates", ("update", "upgrade_retention")),
+    ("update_window", ("update_window",)),
     ("large_upgrade", ("large_upgrade",)),
     ("arc_import", ("arc_import", "chrome_import", "firefox_and_edge_import")),
     ("history_page", ("history_page",)),
-    ("files", ("upload", "finder_drops", "downloads", "pdf_viewer", "printing",
-               "save_and_open", "certificate_and_media", "sidebar_order")),
+    ("files", ("upload", "finder_drops", "downloads", "sidebar_order")),
+    ("documents", ("pdf_viewer", "printing", "save_and_open", "certificate_and_media")),
     ("opening", ("finder_open_with", "open_from_other_apps")),
     ("windows", ("file_tab_relaunch", "signin_popups", "multiple_windows", "links_and_mini_windows",
                  "move_between_windows")),
-    ("close_window_question", ("close_window_question", "close_window_time")),
-    ("tabs", ("launch_shortcuts", "tab_order", "hidden_pages", "long_sidebar", "sidebar_drops",
-              "tab_names")),
+    ("close_window_question", ("close_window_question",)),
+    ("close_window_time", ("close_window_time",)),
+    ("tabs", ("launch_shortcuts", "tab_order", "hidden_pages", "sidebar_drops", "tab_names")),
+    ("long_sidebar", ("long_sidebar",)),
     ("spaces_overview", ("spaces_overview",)),
-    ("panels", ("command_panel_clicks", "panel_typing", "panel_return", "site_controls_low_screen")),
+    ("panels", ("command_panel_clicks",)),
+    ("panel_input", ("panel_typing", "panel_return", "site_controls_low_screen")),
     ("keyboard", ("popup_keyboard", "location_answers", "page_keyboard", "early_keys")),
     ("temporary_pages", ("temporary_pages",)),
     ("setup", ("setup_clicks", "install_notice", "start_inherited", "ai_agents")),
@@ -68,11 +79,15 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
                 "local_program")),
     ("page_requests", ("tab_comes_forward", "certificate_choice", "space_questions")),
     ("muted_tabs", ("muted_tabs",)),
-    ("agents", ("agent_pages", "agent_tabs", "agent_start", "agent_organize", "agent_page_tools")),
+    ("agents", ("agent_pages", "agent_tabs")),
+    ("agent_tools", ("agent_start", "agent_organize", "agent_page_tools")),
     ("floating_video", ("pip_return_cases", "floating_video_cases")),
     ("departures", ("departures",)),
     ("fullscreen_rounds", ("fullscreen_rounds",)),
+    ("fullscreen_rounds_more", ("fullscreen_rounds_more",)),
     ("own_fullscreen_window", ("own_fullscreen_window",)),
+    ("own_window_departures", ("own_window_departures",)),
+    ("own_window_rounds", ("own_window_rounds",)),
     ("space_that_closes", ("space_that_closes",)),
     ("video_space_order", ("video_space_order",)),
     ("loop_restart", ("jumping_clip", "loop_restart")),
@@ -80,6 +95,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("popup_blank_repeats", ("popup_blank_repeats",)),
     ("webkit_change", ("webkit_failed_pages", "webkit_engine_change")),
     ("webkit_pages", ("webkit_pages",)),
+    ("webkit_page_media", ("webkit_page_media",)),
     ("webkit_video", ("webkit_protected_video", "webkit_public_sites", "webkit_public_music")),
     ("panel_click_rounds", ("panel_click_rounds",)),
     ("many_tabs", ("many_tabs",)),
@@ -93,6 +109,23 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("public_update", ("public_update",)),
     ("website_pictures", ("website_pictures",)),
 )
+
+# About how many minutes the slower build of a shard takes, from full runs in December 2026. GitHub runs 50 macOS
+# jobs of an account at once and mostly starts the jobs of a matrix in their order, so the longest come first.
+# A shard that is missing here comes last. The values need not be exact.
+MINUTES = {
+    "webkit_change": 27, "stored_data": 27, "prompts": 27, "fullscreen_rounds": 26, "space_that_closes": 24,
+    "tabs": 23, "close_window_time": 23, "engine": 22, "agents": 22, "panels": 22, "core": 21, "agent_tools": 21,
+    "webkit_pages": 21, "many_tabs": 21, "fullscreen_rounds_more": 20, "departures": 20,
+    "close_window_question": 20, "popup_blank_repeats": 20, "state": 19, "private_commands": 19,
+    "own_window_rounds": 19, "own_fullscreen_window": 18, "webkit_page_media": 18, "long_sidebar": 18,
+    "updates": 18, "files": 18, "calls": 17, "video_space_order": 17, "own_window_departures": 17,
+    "loop_restart": 16, "large_upgrade": 16, "windows": 16, "documents": 14, "update_window": 14,
+    "temporary_pages": 13, "muted_tabs": 13, "intermittent": 13, "setup": 13, "floating_video": 12,
+    "panel_input": 12, "keyboard": 12, "arc_import": 12, "pane_sizes": 11, "spaces_overview": 11,
+    "history_page": 9, "page_requests": 9, "opening": 7, "notifications_refused": 4,
+    "notifications_late": 3,
+}
 
 # These test what a newer engine brings. A run of all scenarios leaves them out until pin.json names that
 # engine. A release run never does.
@@ -109,8 +142,9 @@ def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:
     harness = [path for path in changed if path.startswith(HARNESS) and not UNIT_TEST.fullmatch(path)]
     # A page is only reachable through a scenario, so it needs no run of its own.
     others = [path for path in harness if not SCENARIO.fullmatch(path) and not path.startswith(PAGE)]
-    names = sorted({match[1] for path in harness if (match := SCENARIO.fullmatch(path))} & existing)
-    return [] if others else names
+    named = {match[1] for path in harness if (match := SCENARIO.fullmatch(path))}
+    named.update(part for name in list(named) for part in SPLIT.get(name, ()))
+    return [] if others else sorted(named & existing)
 
 
 def default_scenarios(existing: set[str], engine: int | None) -> list[str]:
@@ -134,7 +168,7 @@ def shards_for(selected: list[str], available: set[str]) -> list[dict[str, str]]
     extra = sorted(wanted - assigned)
     if extra:
         result.append({"name": "extra", "scenarios": ",".join(extra)})
-    return result
+    return sorted(result, key=lambda shard: -MINUTES.get(shard["name"], 0))
 
 
 def clicks_desktop_first(build: str, scenario: str, run_number: int) -> bool:
@@ -169,6 +203,17 @@ def changed_paths() -> list[str]:
     return [path for path in output.split("\0") if path]
 
 
+def announce_other_app(repository: str, run: int) -> None:
+    """Says at the top of the run that it does not test what the pull request changes in the app."""
+    app = candidate_metadata(repository, run)
+    text = (f"App: {app['headBranch']} {app['headSha'][:9]}, not this pull request. To test its change of the app, "
+            "start Source checks by hand on its branch, and then this workflow with that run as candidate_run.")
+    print(f"::warning title=The change of the app is not tested::{text}")
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as output:
+            output.write(f"> [!WARNING]\n> {text}\n")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pull-request", default="")
@@ -182,12 +227,11 @@ def main() -> None:
     if release and (options.scenarios or options.build not in ("", "both")):
         parser.error("a release run needs all scenarios and both builds")
     existing = {path.stem for path in (ROOT / "scripts/real_window/scenarios").glob("*.py")}
+    changed = changed_paths() if options.pull_request == "true" else []
     if options.scenarios:
         selected = [name.strip() for name in options.scenarios.split(",") if name.strip()]
-    elif options.pull_request == "true":
-        selected = scenarios_for(changed_paths(), existing)
     else:
-        selected = []
+        selected = scenarios_for(changed, existing)
     complete = existing - ONLY_BY_NAME
     everything = sorted(complete) if release else default_scenarios(existing, engine_number(engine_tag(ENGINE_PIN)))
     scenarios = selected or everything
@@ -201,6 +245,8 @@ def main() -> None:
     builds = [options.build] if options.build not in ("", "both") else list(records)
     candidate = (candidate_run(os.environ["GITHUB_REPOSITORY"], records["candidate"], options.candidate_run)
                  if "candidate" in builds else "")
+    if candidate and any(path.startswith(APP_SOURCES) for path in changed):
+        announce_other_app(os.environ["GITHUB_REPOSITORY"], candidate)
     lines = [
         f"scenarios={chosen}",
         f"builds={json.dumps(builds)}",

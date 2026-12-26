@@ -19,6 +19,7 @@ import browser
 import evidence
 import playback
 from scenarios import own_fullscreen_window as own
+from scenarios import own_window_departures, own_window_rounds
 from scenarios.fullscreen import CLIP_COLOUR
 
 
@@ -99,6 +100,7 @@ class FakeMac:
         self.home_frame, self.front, self.field = dict(FRAME), PID, None
         self.log, self.page, self.reports = [], "", []
         self.pointer, self.closes = browser.center(VIDEO_FRAME), None
+        self.moves_at_the_edge = 0
         self.active_until, self.controls_have_focus = 0.0, False
         self.has_own_controls = False
 
@@ -177,7 +179,8 @@ class FakeMac:
                 + [self.window(VIDEO_WINDOW, VIDEO_FRAME, own.VIDEO_TITLE, 3)] * self.floats)
 
     def title_bar_is_shown(self):
-        return self.fullscreen and self.pointer[1] < 62 and "no title bar" not in self.faults
+        """On macOS 27 only once the pointer has moved along the edge."""
+        return self.fullscreen and self.moves_at_the_edge > 1 and "no title bar" not in self.faults
 
     def spaces(self):
         front = DESKTOP_SPACE
@@ -337,6 +340,7 @@ class FakeMac:
         self.come_back() if self.front != PID else self.go_to_other_app()
 
     def move(self, x, y):
+        self.moves_at_the_edge = self.moves_at_the_edge + 1 if y == 0 and (x, y) != self.pointer else 0
         self.pointer = x, y
 
     def click(self, x, y):
@@ -529,16 +533,19 @@ class ScenarioTests(unittest.TestCase):
         self.evidence = evidence.Evidence(Path(directory.name))
 
     def run_scenario(self, knows_setting):
-        """The names of the cases, with the hidden settings that each of them had."""
-        app, seen = mock.MagicMock(hidden_settings=()), {}
-        app.knows_setting.return_value = knows_setting
+        """The names of the cases of all three files, with the hidden settings that each of them had."""
+        seen = []
 
         def run_cases(app, evidence, cases):
-            seen.update(dict.fromkeys(cases, app.hidden_settings))
+            seen.extend((name, app.hidden_settings) for name in cases)
 
         with mock.patch.object(own, "run_cases", run_cases), contextlib.redirect_stdout(io.StringIO()):
-            own.run(app, self.evidence)
-        return seen
+            for scenario in (own, own_window_departures, own_window_rounds):
+                app = mock.MagicMock(hidden_settings=())  # Each job starts its own app.
+                app.knows_setting.return_value = knows_setting
+                scenario.run(app, self.evidence)
+        self.assertEqual(len(seen), len(dict(seen)), "a case runs in two files")
+        return dict(seen)
 
     def test_only_the_second_group_has_the_setting(self):
         seen = self.run_scenario(True)
@@ -550,8 +557,9 @@ class ScenarioTests(unittest.TestCase):
     def test_a_build_without_the_setting_is_not_tested(self):
         seen = self.run_scenario(False)
         self.assertEqual(set(seen), {f"setting off, {name}" for name in own.OFF})
-        self.assertEqual([(item.name, item.status) for item in self.evidence.checks],
-                         [(own.OWN_WINDOW, evidence.NOT_TESTED)])
+        self.assertEqual([(item.case, item.name, item.status) for item in self.evidence.checks],
+                         [(label, own.OWN_WINDOW, evidence.NOT_TESTED)
+                          for label in ("own window", "own window departures", "own window rounds")])
 
     def test_after_a_failure_the_next_way_starts_again(self):
         case, views = mock.MagicMock(evidence=self.evidence), []

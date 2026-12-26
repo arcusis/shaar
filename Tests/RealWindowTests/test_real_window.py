@@ -77,28 +77,16 @@ class ScenarioListTests(unittest.TestCase):
         available = set(runner.available_scenarios())
         shards = select_runs.shards_for([], available)
         names = [item["name"] for item in shards]
-        self.assertEqual(names, ["core", "prompts", "notifications_refused", "notifications_late", "state", "updates",
-                                 "large_upgrade", "arc_import", "history_page", "files", "opening",
-                                 "windows",
-                                 "close_window_question", "tabs", "spaces_overview", "panels", "keyboard",
-                                 "temporary_pages", "setup", "calls", "private_commands", "engine",
-                                 "page_requests", "muted_tabs",
-                                 "agents",
-                                 "floating_video", "departures", "fullscreen_rounds",
-                                 "own_fullscreen_window", "space_that_closes", "video_space_order", "loop_restart",
-                                 "intermittent", "popup_blank_repeats", "webkit_change", "webkit_pages",
-                                 "webkit_video", "panel_click_rounds", "many_tabs", "profile_start",
-                                 "drag_rounds", "early_keys_rounds", "window_endings", "window_reopening", "pane_sizes",
-                                 "signed_update", "public_update", "website_pictures"])
+        self.assertLessEqual(set(select_runs.MINUTES), {name for name, _ in select_runs.SHARDS})
+        minutes = [select_runs.MINUTES.get(name, 0) for name in names]
+        self.assertEqual(minutes, sorted(minutes, reverse=True))  # The longest start first.
         prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
         self.assertLess(prompts.index("notifications"), prompts.index("permissions"))
         self.assertEqual(prompts[-1], "screen_sharing")
-        files = next(item["scenarios"].split(",") for item in shards if item["name"] == "files")
-        self.assertLess(files.index("pdf_viewer"), files.index("printing"))
-        updates = next(item["scenarios"].split(",") for item in shards if item["name"] == "updates")
-        self.assertIn("upgrade_retention", updates)
-        covered = {name for item in shards for name in item["scenarios"].split(",")}
-        self.assertEqual(covered, available)
+        documents = next(item["scenarios"].split(",") for item in shards if item["name"] == "documents")
+        self.assertLess(documents.index("pdf_viewer"), documents.index("printing"))
+        covered = [name for item in shards for name in item["scenarios"].split(",")]
+        self.assertEqual(sorted(covered), sorted(available))  # Every scenario in one job only.
 
     def test_nothing_waits_for_an_engine_that_is_older_than_the_pinned_one(self):
         pinned = select_runs.engine_number(select_runs.engine_tag(select_runs.ENGINE_PIN))
@@ -156,6 +144,22 @@ class ScenarioListTests(unittest.TestCase):
         self.assertIn("PULL_REQUEST: ${{ github.event_name == 'pull_request' }}", select)
         self.assertIn('--pull-request "$PULL_REQUEST"', select)
 
+    def test_a_pull_request_that_changes_the_app_is_told_that_another_app_is_tested(self):
+        harness, app = "scripts/real_window/steps.py", "Sources/ArcusisBrowser/MacPermissions.swift"
+        for changed, arguments, told in (([harness, app], (), True), ([harness], (), False),
+                                         ([harness, app], ("--build", "baseline"), False)):
+            with (self.subTest(changed=changed, arguments=arguments), tempfile.TemporaryDirectory() as directory,
+                  mock.patch.object(select_runs, "changed_paths", return_value=changed),
+                  mock.patch.object(select_runs, "candidate_metadata",
+                                    return_value={"headBranch": "production", "headSha": "c5a75407ec747a0c"})):
+                summary = Path(directory) / "summary"
+                summary.touch()
+                with mock.patch.dict("os.environ", GITHUB_STEP_SUMMARY=str(summary)):
+                    self.outputs("engine-1.2.3-shaar.72", "--pull-request", "true", *arguments)
+                text = summary.read_text(encoding="utf-8")
+                self.assertEqual("App: production c5a75407e, not this pull request." in text, told)
+                self.assertEqual("candidate_run" in text, told)
+
     def test_a_measurement_runs_only_when_it_is_named(self):
         self.assertLessEqual(select_runs.ONLY_BY_NAME, set(runner.available_scenarios()))
         for name in select_runs.ONLY_BY_NAME:
@@ -196,6 +200,13 @@ class ScenarioListTests(unittest.TestCase):
             command = workflow[workflow.index(f"python3 scripts/real_window/{script}"):].split("\n      - ", 1)[0]
             self.assertIn("RELEASE: ${{ inputs.release }}", step, script)
             self.assertIn('--release "$RELEASE"', command, script)
+
+    def test_a_change_of_a_split_scenario_runs_all_its_files(self):
+        available = set(runner.available_scenarios())
+        changed = ["scripts/real_window/scenarios/own_fullscreen_window.py"]
+        self.assertEqual(select_runs.scenarios_for(changed, available),
+                         ["own_fullscreen_window", "own_window_departures", "own_window_rounds"])
+        self.assertLessEqual({part for parts in select_runs.SPLIT.values() for part in parts}, available)
 
     def test_subset_selects_only_needed_shards(self):
         available = set(runner.available_scenarios())

@@ -8,7 +8,7 @@ run-name: >-
   || 'all scenarios' }}
 
 # Runs the shipping app in a visible window, on the runner's own desktop. "CI required" does not
-# wait for it: start it by hand before a release. See Notebook/Real_Window_Tests.md.
+# wait for it: start it by hand before a release. nightly.yml runs it too. See Notebook/Real_Window_Tests.md.
 on:
   pull_request:
     paths:
@@ -65,6 +65,21 @@ on:
         description: Expected SHA-256 of the appcast in the draft
         type: string
         default: ''
+  # The nightly run. It gives what it needs; every other input is empty then.
+  workflow_call:
+    inputs:
+      candidate_run:
+        type: string
+        required: true
+      build:
+        type: string
+        required: true
+      runner:
+        type: string
+        required: true
+      max_parallel:
+        type: number
+        default: 256
 
 permissions:
   contents: read
@@ -123,9 +138,11 @@ jobs:
       actions: read
     strategy:
       fail-fast: false
+      max-parallel: ${{ inputs.max_parallel || 256 }}
       matrix:
-        build: ${{ fromJSON(needs.select.outputs.builds) }}
+        # The shard comes first, so that both builds of the longest shards start first.
         shard: ${{ fromJSON(needs.select.outputs.shards) }}
+        build: ${{ fromJSON(needs.select.outputs.builds) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

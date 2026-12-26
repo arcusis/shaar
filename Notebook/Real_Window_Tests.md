@@ -10,17 +10,23 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `prompts`: `dialogs`, `payments`, `notifications`, `permissions`, `screen_sharing` (`notifications` runs before `permissions`; `screen_sharing` runs last because it restarts `tccd`)
 - `notifications_refused`: one scenario, because macOS asks about an app only once, and here the answer is no
 - `notifications_late`: one scenario for the same reason, and here the answer comes late
-- `state`: `session`, `profiles`, `private_windows`, `extensions`, `clear_history`, `clear_site_data`, `long_history`, `history_import`
+- `state`: `session`, `profiles`, `private_windows`
+- `stored_data`: `extensions`, `clear_history`, `clear_site_data`, `long_history`, `history_import`
 - `history_page`: one scenario, because it fills a history of three years
-- `updates`: `update`, `update_window`, `upgrade_retention` (isolated because update cases swap the app bundle)
+- `updates`: `update`, `upgrade_retention` (isolated because update cases swap the app bundle)
+- `update_window`: one scenario, because it starts the app once for each moment of a launch
 - `large_upgrade`: one scenario, because it starts the app about eighteen times with 1,000 tabs and swaps the app bundle
-- `files`: `upload`, `finder_drops`, `downloads`, `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media`, `sidebar_order` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
+- `files`: `upload`, `finder_drops`, `downloads`, `sidebar_order`
+- `documents`: `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
 - `opening`: `finder_open_with`, `open_from_other_apps` (the second one makes Shaar the default browser, so it runs last)
 - `windows`: `file_tab_relaunch`, `signin_popups`, `multiple_windows`, `links_and_mini_windows`, `move_between_windows`
-- `close_window_question`: `close_window_question`, `close_window_time` (the first starts each of its 22 cases with a new profile, the second opens windows with 100 and with 300 pages)
-- `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`, `long_sidebar`, `sidebar_drops`, `tab_names`
+- `close_window_question`: one scenario, which starts each of its 22 cases with a new profile
+- `close_window_time`: one scenario, which opens windows with 100 and with 300 pages
+- `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`, `sidebar_drops`, `tab_names`
+- `long_sidebar`: one scenario, which drags in sidebars with many tabs
 - `spaces_overview`: one scenario, which starts the app with saved sessions and drags slowly
-- `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`, `site_controls_low_screen`
+- `panels`: `command_panel_clicks`
+- `panel_input`: `panel_typing`, `panel_return`, `site_controls_low_screen`
 - `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`, `early_keys`
 - `temporary_pages`: one scenario, because it waits until other tabs go to sleep
 - `setup`: `setup_clicks`, `install_notice`, `start_inherited`, `ai_agents`
@@ -29,9 +35,12 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `engine`: `page_menu`, `page_source`, `bluetooth_question`, `passkey_window`, `new_window_links`, `local_program`
 - `page_requests`: `tab_comes_forward`, `certificate_choice`, `space_questions` (`certificate_choice` makes a certificate and a keychain for the run and deletes the keychain afterwards)
 - `muted_tabs`: one scenario, because it waits until a tab goes to sleep
-- `agents`: `agent_pages`, `agent_tabs`, `agent_start`, `agent_organize`, `agent_page_tools` (the last one takes about 15 minutes, because it waits until a recording ends; `agent_tabs` waits up to nine minutes for a tab to sleep)
+- `agents`: `agent_pages`, `agent_tabs` (`agent_tabs` waits up to nine minutes for a tab to sleep)
+- `agent_tools`: `agent_start`, `agent_organize`, `agent_page_tools` (the last one takes about 11 minutes, because it waits until a recording ends)
 - `floating_video`: `pip_return_cases`, `floating_video_cases`
-- `departures`, `fullscreen_rounds`, `own_fullscreen_window`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit. `space_that_closes` may take 120 minutes instead of 90
+- `departures`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit. `space_that_closes` may take 120 minutes instead of 90
+- `fullscreen_rounds`, `fullscreen_rounds_more`: the places of the fullscreen rounds, five and four
+- `own_fullscreen_window`, `own_window_departures`, `own_window_rounds`: the cases of a window of its own, cut in three
 - `loop_restart`: `jumping_clip`, `loop_restart`
 - `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
 - `popup_blank_repeats`: one scenario with 100 popups
@@ -40,10 +49,16 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `website_pictures`: takes the pictures for the website, only when it is named
 - `pane_sizes`: one scenario, because it changes the pane about a hundred times
 - `webkit_change`: `webkit_failed_pages`, `webkit_engine_change`
-- `webkit_pages`: one scenario, because each of its cases starts with a new profile
+- `webkit_pages`, `webkit_page_media`: the cases of pages in the macOS web engine, cut in two
 - `webkit_video`: `webkit_protected_video`, `webkit_public_sites`, `webkit_public_music`. They run only when they are named, because they need public servers that others run
 - `many_tabs`: one scenario, because it waits until a tab goes to sleep
 - `profile_start`: a measurement that runs only when it is named
+
+### Job length
+
+GitHub runs 50 macOS jobs of an account at once, and a full run of both builds has 98. The longest take almost half an hour. `shards_for` starts the longest first, by `MINUTES` in `select_runs.py`.
+
+Before you cut a long scenario, check that each case that moves starts with a new profile and needs nothing that an earlier case left on the Mac. The first file keeps the cases and runs all that no other file names, so a new case cannot get lost. Name the new files in `SPLIT` and in `SHARDS`.
 
 Each shard installs the app into `/Applications`, then `scripts/real_window/run.py` runs its scenarios. Each scenario starts with a reset loopback server, a deleted profile and the first-run window. After the macOS jobs finish, an Ubuntu `verify` job (`scripts/real_window/verify_shards.py`) downloads all shard artifacts and checks merged completeness across every build.
 
@@ -54,6 +69,13 @@ The workflow runs for a pull request that changes its own files, and by hand. A 
 
 ```sh
 gh workflow run real-window.yml -f scenarios=fullscreen,windows -f build=candidate -f candidate_run=<run id> -f runner=macos-26
+```
+
+The run of a pull request never has the app of that pull request: the candidate is the newest build of production. When the pull request changes `Sources`, the top of the run says so, and names the commit of the app. A scenario that belongs to the change can fail in this run, and a green run says nothing about the change. Test the app of the branch by hand:
+
+```sh
+gh workflow run source-checks.yml --ref <branch>
+gh workflow run real-window.yml --ref <branch> -f scenarios=<names> -f build=candidate -f candidate_run=<run id of Source checks>
 ```
 
 The name of a run in the Actions list says what it was for: `-f reason="check 0.3.7 before the release"`. Without a reason it names the draft, the release check, the chosen scenarios or the pull request.

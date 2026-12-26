@@ -33,6 +33,14 @@ struct HistoryDateText {
     return relativeName(day) == nil ? pages : "\(weekday(day)), \(pages)"
   }
 
+  /// A day can be reached directly, without first hearing the month or a section heading.
+  func spokenDay(_ day: Date, pages: Int? = nil, isMatch: Bool = false) -> String {
+    var parts = [title(day), date(day)]
+    if let pages { parts.append(PanelsL10n.plural("%d pages", count: pages)) }
+    if isMatch { parts.append(PanelsL10n.string("Search result")) }
+    return parts.joined(separator: ", ")
+  }
+
   func dayAndMonth(_ day: Date) -> String {
     calendar.isDate(day, equalTo: today, toGranularity: .year)
       ? format(day, .dateTime.day().month(.wide))

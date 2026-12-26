@@ -39,6 +39,8 @@ struct HistoryRow: View {
       Button(action: openPage) { label }
         .buttonStyle(.plain)
         .accessibilityLabel(spokenName)
+        // The pointer-only buttons are absent at rest. Keep the full menu on the row.
+        .accessibilityActions { menu }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
       // These come and go with the pointer, so what is always there stands after them and stays in place.
       if showsActions { rowButtons }
@@ -48,6 +50,7 @@ struct HistoryRow: View {
         .monospacedDigit()
         .foregroundStyle(colors.secondary)
         .frame(minWidth: 36, alignment: .trailing)
+        .accessibilityHidden(true)
     }
     .lineLimit(1)
     .padding(.horizontal, 12)
@@ -95,8 +98,11 @@ struct HistoryRow: View {
   }
 
   private var spokenName: String {
-    [page.title, page.website, page.closedTab == nil ? nil : closedIn, text.time(page.date)]
-      .compactMap { $0 }.joined(separator: ", ")
+    [
+      page.title, page.website, page.closedTab == nil ? nil : closedIn,
+      text.dayAndMonth(page.id.day), text.time(page.date),
+    ]
+    .compactMap { $0 }.joined(separator: ", ")
   }
 
   private func openPage() {

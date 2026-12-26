@@ -66,8 +66,10 @@ private struct LibraryImportProgress {
   func addWhatIsMissing(in result: LibraryImportResult) async -> LibraryImportResult {
     var result = result
     for index in result.profiles.indices where !result.profiles[index].missing.isEmpty {
+      guard !Task.isCancelled else { break }
       let profileID = result.profiles[index].part.profileID
       guard (try? await loadProfile(profileID)) != nil else { continue }
+      guard !Task.isCancelled else { break }
       if !result.profiles[index].bookmarksAreComplete {
         await addBookmarks(&result.profiles[index])
       }
@@ -94,7 +96,7 @@ private struct LibraryImportProgress {
   /// The engine stops at the first failure. The bookmarks themselves then say what arrived.
   private func addBookmarks(_ progress: inout LibraryImportProgress) async {
     let part = progress.part
-    guard let before = await bookmarkTree(of: part.profileID) else { return }
+    guard let before = await bookmarkTree(of: part.profileID), !Task.isCancelled else { return }
     let additions =
       progress.additions
       ?? BrowserImport.operations(
@@ -106,6 +108,7 @@ private struct LibraryImportProgress {
     progress.bookmarksWithoutRoom =
       BookmarkRoom.bookmarks(in: missing) - BookmarkRoom.bookmarks(in: fitting)
     if !fitting.isEmpty { _ = await change(.bookmarks(fitting), in: part.profileID) }
+    // Even a cancelled task must record the bookmarks that the engine accepted.
     guard let after = await bookmarkTree(of: part.profileID) else { return }
     progress.receipt = BookmarkImportReceipt(
       added: Set(additions.compactMap(Self.identity)), tree: after)
@@ -113,7 +116,7 @@ private struct LibraryImportProgress {
   }
 
   private func addHistory(_ progress: inout LibraryImportProgress) async {
-    while let rows = progress.historyLeft.first {
+    while !Task.isCancelled, let rows = progress.historyLeft.first {
       let mutation = LibraryMutation.importHistory(source: progress.part.batch.source, rows: rows)
       guard await change(mutation, in: progress.part.profileID) else { return }
       progress.historyLeft.removeFirst()

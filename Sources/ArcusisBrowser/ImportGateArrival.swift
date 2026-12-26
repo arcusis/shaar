@@ -44,7 +44,9 @@ struct ImportGateArrival: View {
   private var onTheirWay: some View {
     HStack(spacing: 6) {
       ProgressView().controlSize(.mini)
-      Text(text.string("Adding your bookmarks and history…"))
+      Text(
+        text.string(model.isWorking ? "Stopping the import…" : "Adding your bookmarks and history…")
+      )
     }
   }
 
@@ -101,9 +103,10 @@ struct ImportGateArrival: View {
       HStack(spacing: measures.isCompact ? 4 : 8) {
         Button(text.string("Start Browsing"), action: onClose).keyboardShortcut(.defaultAction)
           .buttonStyle(GateButtonStyle(kind: .main, ink: ink, measures: measures))
-        Button(text.string("Undo Import")) { Task { await model.undo() } }
-          .buttonStyle(GateButtonStyle(kind: .quiet, ink: ink, measures: measures))
-          .disabled(model.isDelivering)
+        if !receipt.isEmpty || model.isDelivering || (model.delivery?.bookmarks ?? 0) > 0 {
+          Button(text.string("Undo Import")) { Task { await model.undo() } }
+            .buttonStyle(GateButtonStyle(kind: .quiet, ink: ink, measures: measures))
+        }
       }
       .padding(.top, measures.gap)
       if hasNews {

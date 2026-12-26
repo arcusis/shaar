@@ -6,6 +6,25 @@ import BrowserCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension BrowserStore {
+  /// Reading the other browser again needs an explicit choice, including after a restart.
+  func offerHistoryImportRecovery(in window: NSWindow) {
+    guard let importGateActions else { return }
+    let text = ImportGateText()
+    let alert = NSAlert()
+    alert.messageText = text.string("History import was interrupted.")
+    alert.informativeText = text.string(
+      "Choose the same browser and profile, then select history in Choose Items. Shaar skips visits you already have."
+    )
+    alert.addButton(withTitle: text.string("Import from Another Browser…"))
+    alert.addButton(withTitle: text.string("Cancel")).keyEquivalent = "\u{1b}"
+    alert.beginSheetModal(for: window) { [weak self] response in
+      importGateActions.workspace.acknowledgeInterruptedImport()
+      if response == .alertFirstButtonReturn { self?.openImportGate() }
+    }
+  }
+}
+
 /// The window of the import: the gate with the Spaces in it, and the words beside it. At the end it
 /// only covers the page, so that the person already sees their own sidebar.
 struct ImportGateView: View {
@@ -53,8 +72,14 @@ struct ImportGateView: View {
       Button(text.string("Undo Import"), role: .destructive) {
         Task { await model.undoWithoutAsking() }
       }
+      Button(text.string("Keep"), role: .cancel) {}
+        .keyboardShortcut(.cancelAction)
     } message: {
-      Text(text.undoQuestion(kept: model.keptHistory, wasUsed: model.wasUsed))
+      if case .arrived(let receipt) = model.step {
+        Text(
+          text.undoQuestion(
+            kept: model.keptHistory, wasUsed: model.wasUsed, libraryOnly: receipt.isEmpty))
+      }
     }
   }
 
@@ -155,17 +180,17 @@ struct ImportGateStone: View {
     let space = place.preview
     Button(action: action) {
       SymbolImage(symbol: space.symbol).font(.system(size: 17)).foregroundStyle(Self.glaze)
-        .saturation(place.isChosen ? 1 : 0.2).opacity(place.isChosen ? 1 : 0.6)
+        .saturation(place.includesItems ? 1 : 0.2).opacity(place.includesItems ? 1 : 0.6)
         .frame(width: 38, height: 38)
         .background(fill, in: Circle())
-        .overlay(Circle().strokeBorder(Self.glaze.opacity(place.isChosen ? 0.34 : 0.22)))
+        .overlay(Circle().strokeBorder(Self.glaze.opacity(place.includesItems ? 0.34 : 0.22)))
         .overlay {
           Circle().inset(by: -1.5).stroke(Self.ring, lineWidth: isFront || hasFocus ? 2.5 : 0)
         }
         .contentShape(Circle())
     }
     .buttonStyle(.plain).focused($hasFocus).focusEffectDisabled()
-    .scaleEffect(isFront && place.isChosen ? 1.17 : 1)
+    .scaleEffect(isFront && place.includesItems ? 1.17 : 1)
     .animation(.smooth(duration: 0.3), value: isFront)
     .help(space.name)
     .accessibilityLabel(space.name)
@@ -177,7 +202,7 @@ struct ImportGateStone: View {
   private static let ring = GateColor(0xF2F1E3).color
 
   private var fill: AnyShapeStyle {
-    guard place.isChosen else { return AnyShapeStyle(GateColor(0xD6DCBE).opacity(0.16)) }
+    guard place.includesItems else { return AnyShapeStyle(GateColor(0xD6DCBE).opacity(0.16)) }
     let color = place.stoneColor
     return AnyShapeStyle(
       LinearGradient(

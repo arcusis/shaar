@@ -16,6 +16,8 @@ final class BrowserWorkspaceStore {
   private(set) var workspace: BrowserWorkspace
   private(set) var storageNotice: String?
   private(set) var previousExitWasUnclean = false
+  private(set) var historyImportWasInterrupted = false
+  @ObservationIgnored private var activeHistoryImports = 0
   private(set) var recoverableSessionBackup: WorkspaceFile.SessionBackup?
   @ObservationIgnored private(set) var stores: [UUID: BrowserStore] = [:]
   @ObservationIgnored private let file: WorkspaceFile?
@@ -50,7 +52,10 @@ final class BrowserWorkspaceStore {
         )
     }
     // A store that cannot save leaves the marker alone, so a crash stays visible on the next launch.
-    if maySave { previousExitWasUnclean = file?.markSessionActive() ?? false }
+    if maySave {
+      previousExitWasUnclean = file?.markSessionActive() ?? false
+      historyImportWasInterrupted = file?.hasPendingHistoryImport ?? false
+    }
     if maySave, previousExitWasUnclean || workspace.totalTabCount == 0,
       let candidate = file?.bestRecoverableBackup(comparedTo: workspace)
     {
@@ -264,6 +269,27 @@ final class BrowserWorkspaceStore {
   func deleteProfile(_ id: UUID, movingSpacesTo destinationID: UUID?) throws {
     try workspace.deleteProfile(id, movingSpacesTo: destinationID)
     saveAndBroadcast()
+  }
+
+  /// Deliveries outlive the gate and can overlap in different windows. A clean quit can
+  /// interrupt them just as a crash can, so only the last delivery clears the marker.
+  func beginHistoryImport() {
+    activeHistoryImports += 1
+    if maySave, activeHistoryImports == 1 { file?.markHistoryImportPending(true) }
+  }
+
+  func endHistoryImport() {
+    activeHistoryImports -= 1
+    if !historyImportWasInterrupted { clearHistoryImportMarkerIfIdle() }
+  }
+
+  func acknowledgeInterruptedImport() {
+    historyImportWasInterrupted = false
+    clearHistoryImportMarkerIfIdle()
+  }
+
+  private func clearHistoryImportMarkerIfIdle() {
+    if maySave, activeHistoryImports == 0 { file?.markHistoryImportPending(false) }
   }
 
   /// Adds Spaces and Favorites of another browser to all windows, as one saved change.

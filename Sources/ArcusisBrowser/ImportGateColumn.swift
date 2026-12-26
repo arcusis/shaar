@@ -78,9 +78,14 @@ struct ImportGateColumn: View {
       text.string("Nothing was changed in Shaar. Try again, or go back and choose once more.")
     case .found where model.failure == .undoing:
       text.string("Some of the import is still in your sidebar. You can delete it there.")
+    case .found where model.places.contains(where: \.libraryOnly):
+      text.found(model.counts, from: model.source)
     case .found where model.isSecondImport:
       text.added(newSpaces.map(\.preview.name), in: model.source)
     case .found: text.found(model.counts, from: model.source)
+    case .choosing where model.front?.libraryOnly == true:
+      text.string(
+        "Choose bookmarks or history to add to this profile. Its Space and tabs stay as they are.")
     case .choosing where model.front?.hasEntries == false:
       text.string("Switch off what you do not want in Shaar.")
     case .choosing:
@@ -140,6 +145,11 @@ struct ImportGateColumn: View {
     switch model.step {
     case .start: GateList(ink: ink) { ForEach(model.sources) { browser($0) } }
     case .reading: ProgressView().controlSize(.small)
+    case .found where model.places.contains(where: \.libraryOnly):
+      note(
+        text.string(
+          "Use Choose Items to add bookmarks or history to an existing profile without copying its Space."
+        ))
     case .found where model.isSecondImport:
       note(
         text.string(
@@ -188,12 +198,14 @@ struct ImportGateColumn: View {
   @ViewBuilder private var choices: some View {
     if let front = model.front {
       GateList(ink: ink) {
-        toggle(
-          text.string(model.source == .arc ? "Import this Space" : "Import this profile"),
-          isOn: Binding(
-            get: { front.isChosen }, set: { isOn in model.updateFront { $0.isChosen = isOn } }))
+        if !front.libraryOnly {
+          toggle(
+            text.string(model.source == .arc ? "Import this Space" : "Import this profile"),
+            isOn: Binding(
+              get: { front.isChosen }, set: { isOn in model.updateFront { $0.isChosen = isOn } }))
+        }
         if let library = front.library { parts(of: library) }
-        if !front.space.openTabs.isEmpty {
+        if !front.libraryOnly, !front.space.openTabs.isEmpty {
           toggle(
             text.openTabs(front.space.openTabs.count),
             isOn: Binding(

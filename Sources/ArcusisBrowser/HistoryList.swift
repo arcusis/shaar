@@ -28,6 +28,7 @@ struct HistoryList: View {
           }
           if model.hasOlderPages {
             ProgressView().controlSize(.small)
+              .accessibilityLabel(PanelsL10n.string("Loading older pages…"))
               .frame(height: 60)
               .task(id: model.pages.count) { model.loadOlder() }
           }
@@ -49,6 +50,7 @@ struct HistoryList: View {
         if let first = model.pages.first { scroll.scrollTo(first.id, anchor: .top) }
       }
     }
+    .accessibilityLabel(PanelsL10n.string("History pages"))
     .accessibilityIdentifier("history.list")
   }
 
@@ -71,6 +73,7 @@ struct HistoryList: View {
     .padding(.top, day.id == model.days.first?.id ? 7 : 27)
     .padding(.bottom, 8)
     .accessibilityElement(children: .combine)
+    .accessibilityLabel(text.spokenDay(day.id, pages: day.pages.count))
     .accessibilityAddTraits(.isHeader)
   }
 
@@ -96,6 +99,7 @@ struct HistoryList: View {
     }
     .buttonStyle(.plain)
     .padding(.bottom, 8)
+    .accessibilityLabel(PanelsL10n.format("Go to %@", .string(text.name(time))))
     .accessibilityIdentifier("history.typed-time")
   }
 }

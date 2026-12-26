@@ -65,6 +65,7 @@ struct ImportGateSidebar: View {
 
   /// Folders are closed until the person opens them.
   private var items: [PinnedSidebarItem] {
+    guard !place.libraryOnly else { return [] }
     var space = place.preview
     space.folders = space.folders.map {
       var folder = $0
@@ -308,7 +309,7 @@ private struct ImportGateSidebarFoot: View {
   }
 
   private var dots: [ImportGateModel.Place] {
-    let chosen = places.filter { $0.isChosen || $0.id == front.id }
+    let chosen = places.filter { $0.includesItems || $0.id == front.id }
     let first = chosen.prefix(9)
     return first.contains { $0.id == front.id } ? Array(first) : [front] + chosen.prefix(8)
   }

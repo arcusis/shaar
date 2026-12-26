@@ -85,6 +85,14 @@ final class ImportGateModel: Identifiable {
     var takesOpenTabs = false
     /// Bookmarks and history of a profile. Arc keeps them apart from its Spaces.
     var library: Library?
+    /// Browsers other than Arc have one Space per profile. On a return visit the
+    /// person can choose library parts independently, leaving the existing Space alone.
+    var libraryOnly: Bool { isKnown && library != nil }
+    var includesItems: Bool {
+      guard libraryOnly, let library else { return isChosen }
+      return library.takesBookmarks && library.bookmarks > 0
+        || library.takesHistory && library.historyPages > 0
+    }
     /// Whether the sidebar has something to click.
     var hasEntries: Bool { !preview.tabs.isEmpty || !preview.folders.isEmpty }
     /// The browser keeps its tabs to itself.
@@ -137,6 +145,7 @@ final class ImportGateModel: Identifiable {
   private(set) var frontID: String?
   private(set) var isWorking = false
   /// Bookmarks and history are still on their way.
+  @ObservationIgnored private var deliveryTask: Task<Void, Never>?
   private(set) var isDelivering = false
   private(set) var delivery: ImportGateDelivery?
   private(set) var failure: Failure?
@@ -282,6 +291,7 @@ final class ImportGateModel: Identifiable {
     withoutTabs: Set<String> = []
   ) {
     delivery = nil
+    historyTargets = []
     self.sidebar = sidebar
     notes = sidebar.notes
     failure = nil
@@ -291,6 +301,10 @@ final class ImportGateModel: Identifiable {
           space: space, profileID: profile.id,
           isKnown: workspace.earlierImport(of: space) != nil)
         place.library = libraries[profile.id].map(Place.Library.init)
+        if place.libraryOnly {
+          place.library?.takesBookmarks = false
+          place.library?.takesHistory = false
+        }
         place.isWithoutTabs = withoutTabs.contains(profile.id)
         return place
       }
@@ -325,7 +339,7 @@ final class ImportGateModel: Identifiable {
 
   var profiles: [BrowserProfile] { workspace.catalog.profiles }
   var front: Place? { places.first { $0.id == frontID } }
-  var chosen: [Place] { places.filter(\.isChosen) }
+  var chosen: [Place] { places.filter(\.includesItems) }
   /// Said when the import could not be written to the disk. It can clear by itself.
   var storageNotice: String? { actions.workspace.storageNotice }
   var isSecondImport: Bool { places.contains(where: \.isKnown) }
@@ -383,8 +397,9 @@ final class ImportGateModel: Identifiable {
 
   /// What really comes along.
   var counts: ImportGateCounts {
-    let spaces = chosen.map(\.kept)
-    let profileIDs = Set(chosen.map(\.profileID))
+    let incoming = chosen.filter { !$0.libraryOnly }
+    let spaces = incoming.map(\.kept)
+    let profileIDs = Set(incoming.map(\.profileID))
     let libraries = chosen.compactMap(\.library)
     return ImportGateCounts(
       spaces: spaces.count, tabs: spaces.reduce(0) { $0 + countedTabs(in: $1.pinnedTabs).count },
@@ -409,19 +424,29 @@ final class ImportGateModel: Identifiable {
 
   /// Adds everything at once. Without the walk the person is on the other side right away.
   func bringOver(withWalk isWalking: Bool = false) {
-    guard step == .found, let first = chosen.first, let sidebar else { return }
-    let comingIDs = Set(chosen.map(\.profileID))
-    let parts = sidebar.profiles.compactMap { profile -> SidebarImportPart? in
-      let spaces = chosen.filter { $0.profileID == profile.id }.map(\.kept)
-      guard !spaces.isEmpty, let target = targets[profile.id] else { return nil }
-      return SidebarImportPart(target: target, favorites: profile.favorites, spaces: spaces)
-    }
+    guard step == .found, !counts.isEmpty, let first = chosen.first, let sidebar else { return }
+    let selections = Dictionary(grouping: chosen, by: \.profileID)
+    let profiles = sidebar.profiles.filter { selections[$0.id] != nil }
     do {
+      let parts = try profiles.map { profile -> SidebarImportPart in
+        guard let selected = selections[profile.id], let target = targets[profile.id] else {
+          throw WorkspaceError.invalidState
+        }
+        if let known = selected.first(where: \.libraryOnly) {
+          // A different window may have removed or moved the Space since the preview.
+          guard let space = workspace.earlierImport(of: known.space),
+            target == .existing(space.profileID)
+          else { throw WorkspaceError.invalidState }
+          return SidebarImportPart(target: target, favorites: [], spaces: [])
+        }
+        return SidebarImportPart(
+          target: target, favorites: profile.favorites, spaces: selected.map(\.kept))
+      }
       let receipt = try actions.workspace.importSidebar(parts, arrivingIn: actions.windowID)
       frontID = first.id
-      step = isWalking ? .walking(receipt) : .arrived(receipt)
+      step = isWalking && !receipt.isEmpty ? .walking(receipt) : .arrived(receipt)
       failure = nil
-      deliver(to: receipt, from: sidebar.profiles.map(\.id).filter(comingIDs.contains))
+      deliver(to: receipt, from: profiles.map(\.id))
     } catch {
       failure = .importing
     }
@@ -450,13 +475,19 @@ final class ImportGateModel: Identifiable {
 
   /// Goes on when the person closes the gate. What fails then is told in the window.
   private func run(_ work: @escaping () async -> ImportGateDelivery) {
-    guard !isDelivering else { return }
+    guard !isDelivering, !isWorking else { return }
     isDelivering = true
-    Task {
+    let tracksHistory = delivery?.failed.contains(.history) ?? !historyTargets.isEmpty
+    if tracksHistory { actions.workspace.beginHistoryImport() }
+    deliveryTask = Task {
       let result = await work()
+      if tracksHistory { actions.workspace.endHistoryImport() }
+      deliveryTask = nil
       delivery = result
       isDelivering = false
-      if isClosed, let words = ImportGateText().failed(result) { actions.tell(words) }
+      if !Task.isCancelled, isClosed, let words = ImportGateText().failed(result) {
+        actions.tell(words)
+      }
     }
   }
 
@@ -465,7 +496,8 @@ final class ImportGateModel: Identifiable {
   enum KeptHistory { case none, all, inOldProfiles }
 
   var keptHistory: KeptHistory {
-    guard case .arrived(let receipt) = step, (delivery?.historyPages ?? 0) > 0 else { return .none }
+    guard case .arrived(let receipt) = step, isDelivering || (delivery?.historyPages ?? 0) > 0
+    else { return .none }
     let old = historyTargets.subtracting(receipt.profileIDs)
     if old.isEmpty { return .none }
     return old.count == historyTargets.count ? .all : .inOldProfiles
@@ -491,7 +523,7 @@ final class ImportGateModel: Identifiable {
 
   /// Asks first when the person used the imported Spaces since.
   func undo() async {
-    guard case .arrived(let receipt) = step, !isDelivering, !isWorking else { return }
+    guard case .arrived(let receipt) = step, !isWorking else { return }
     if keptHistory != .none || workspace.hasChanges(since: receipt) {
       wasUsed = workspace.hasChanges(since: receipt)
       asksBeforeUndo = true
@@ -504,9 +536,14 @@ final class ImportGateModel: Identifiable {
     guard case .arrived(let receipt) = step, !isWorking else { return }
     isWorking = true
     defer { isWorking = false }
+    // Wait for the in-flight mutation and its receipt before removing anything it wrote.
+    deliveryTask?.cancel()
+    await deliveryTask?.value
     var problem: Failure?
     if delivery != nil, await library?.undoBookmarks() == false { problem = .undoing }
-    do { try await actions.undo(receipt) } catch { problem = .undoing }
+    if !receipt.isEmpty {
+      do { try await actions.undo(receipt) } catch { problem = .undoing }
+    }
     // What is known and where it goes can be different now.
     if let sidebar { showAgain(sidebar) }
     failure = problem
@@ -525,7 +562,7 @@ struct ImportGateCounts: Equatable {
 
   /// Without the number of profiles, which says nothing when there is only one.
   var isEmpty: Bool {
-    spaces == 0 || areProfiles && spaces == 1 && !hasHistory && tabs + groups + bookmarks == 0
+    (spaces == 0 || areProfiles && spaces == 1) && !hasHistory && tabs + groups + bookmarks == 0
   }
 }
 

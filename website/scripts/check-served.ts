@@ -26,12 +26,20 @@ const paths = [
 ];
 
 function assertSecurityHeaders(response: Response, path: string): void {
-  assert.match(response.headers.get("content-security-policy") ?? "", /script-src 'self'/, path);
+  const csp = response.headers.get("content-security-policy") ?? "";
+  assert.match(csp, /script-src 'self'/, path);
+  assert.match(csp, /frame-ancestors 'none'/, path);
   assert.equal(response.headers.get("x-content-type-options"), "nosniff", path);
   assert.equal(response.headers.get("referrer-policy"), "strict-origin-when-cross-origin", path);
   assert.equal(
     response.headers.get("permissions-policy"),
     "camera=(), microphone=(), geolocation=()",
+    path,
+  );
+  assert.equal(response.headers.get("x-frame-options"), "DENY", path);
+  assert.equal(
+    response.headers.get("strict-transport-security"),
+    "max-age=31536000; includeSubDomains",
     path,
   );
 }
@@ -92,9 +100,12 @@ for (const path of [
 ]) {
   const response = await fetch(`${origin}${path}`);
   assert.equal(response.status, 200, path);
+  assertSecurityHeaders(response, path);
   if (path.startsWith("/assets/")) {
     // Without this, assets would lose compression along with the pages.
     assert.doesNotMatch(response.headers.get("cache-control") ?? "", /no-transform/, path);
+    // Unhashed asset URLs must revalidate rather than advertise immutable long-term caching.
+    assert.doesNotMatch(response.headers.get("cache-control") ?? "", /\bimmutable\b/i, path);
   }
   const data = Buffer.from(await response.arrayBuffer());
   assert.ok(data.length > 0, `Empty asset at ${path}`);

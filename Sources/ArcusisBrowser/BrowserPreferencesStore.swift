@@ -53,6 +53,11 @@ final class BrowserPreferencesStore {
     save()
   }
 
+  func removeMiniLinkSpace(forHost host: String) {
+    guard miniLinkRoutes.removeValue(forKey: host) != nil else { return }
+    save()
+  }
+
   func setSearchEngine(_ value: BrowserSearchEngine, for profileID: UUID) {
     profileSearchEngines[profileID] = value
     save()
@@ -251,6 +256,11 @@ final class BrowserPreferencesStore {
 
   func developerSimulation(on origin: String, for profileID: UUID) -> DeveloperSimulation {
     developerSimulations[profileID]?[origin] ?? DeveloperSimulation()
+  }
+
+  /// What the Inspector simulates in one profile, by the origin of the website.
+  func developerSimulations(for profileID: UUID) -> [String: DeveloperSimulation] {
+    developerSimulations[profileID] ?? [:]
   }
 
   func setDeveloperSimulation(_ value: DeveloperSimulation, on origin: String, for profileID: UUID)

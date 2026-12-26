@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
 import ChromiumBridge
 import Foundation
 import Testing
@@ -116,6 +117,18 @@ private func historyRow(_ address: String) -> [String: Any] {
   #expect(app.appearance?.name == .darkAqua)
   BrowserSettingsAppearance.apply("system")
   #expect(app.appearance == nil)
+}
+
+/// Made, but never shown. The app is left to right in every language, and only views can differ.
+@Test @MainActor func aFolderPanelFollowsTheDirectionOfTheLanguage() {
+  for (language, direction) in [
+    (BrowserLanguage.english, NSUserInterfaceLayoutDirection.leftToRight), (.hebrew, .rightToLeft),
+  ] {
+    let panel = SettingsFolderPanel.make(message: "Choose", language: language)
+    #expect(panel.contentView?.userInterfaceLayoutDirection == direction)
+    #expect(panel.canChooseDirectories && !panel.canChooseFiles && !panel.allowsMultipleSelection)
+    #expect(panel.message == "Choose")
+  }
 }
 
 @MainActor

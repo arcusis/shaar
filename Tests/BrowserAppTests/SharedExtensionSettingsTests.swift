@@ -550,32 +550,6 @@ struct SharedExtensionSettingsTests {
     #expect(model.rows[0].profiles[second]?.failed == true)
   }
 
-  @Test @MainActor func sharedSectionLaysOutInstalledAndFailedProfiles() async throws {
-    let installedProfile = UUID()
-    let failedProfile = UUID()
-    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
-    defer { try? FileManager.default.removeItem(at: file) }
-    let transport = SettingsExtensionsTransport(
-      profiles: [installedProfile: true], missing: [failedProfile])
-    let adapter = ShaarExtensionsAdapter(shaar: transport)
-    let home = try ShaarExtensionHome(fileURL: file, adapter: adapter)
-    let model = SharedExtensionSettingsModel(
-      home: home, adapter: adapter,
-      profiles: { [installedProfile: "Work", failedProfile: "Personal"] })
-    _ = try await model.recordApprovedInstall(
-      id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "1.2")
-
-    let host = NSHostingView(
-      rootView: ProfileExtensionsSection(model: nil, sharedModel: model, onAddExtensions: {}))
-    host.frame = NSRect(x: 0, y: 0, width: 440, height: 250)
-    host.layoutSubtreeIfNeeded()
-
-    #expect(model.rows.first?.profiles[installedProfile]?.enabled == true)
-    #expect(model.rows.first?.profiles[failedProfile]?.failed == true)
-    #expect(host.fittingSize.width > 0)
-    #expect(host.fittingSize.height > 0)
-  }
-
   @Test @MainActor func webStoreInstallsAreNotAdoptedAsGlobal() async throws {
     let first = UUID()
     let second = UUID()
@@ -596,41 +570,5 @@ struct SharedExtensionSettingsTests {
     #expect(await transport.calls.allSatisfy { $0.1 == .list || $0.1 == .setGlobal })
     #expect(await transport.globalSetRequests.allSatisfy { $0.ids.isEmpty })
     #expect(!FileManager.default.fileExists(atPath: file.path))
-  }
-
-  @Test @MainActor func extensionsPaneLaysOutGlobalAndProfileSections() async throws {
-    let work = UUID()
-    let personal = UUID()
-    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
-    defer { try? FileManager.default.removeItem(at: file) }
-    let transport = SettingsExtensionsTransport(profiles: [work: true, personal: false])
-    let adapter = ShaarExtensionsAdapter(shaar: transport)
-    let home = try ShaarExtensionHome(fileURL: file, adapter: adapter)
-    let model = SharedExtensionSettingsModel(
-      home: home, adapter: adapter, profiles: { [work: "Work", personal: "Personal"] })
-    _ = try await model.recordApprovedInstall(
-      id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version: "1.2")
-    let profiles = [work, personal].map { id in
-      BrowserSettingsProfile(
-        id: id, name: id == work ? "Work" : "Personal",
-        spaces: [BrowserSettingsSpace(id: UUID(), name: "Main", symbol: "square.stack.3d.up")],
-        canChooseDownloadDirectory: true)
-    }
-    var selected: UUID? = personal
-    let selection = Binding<UUID?>(get: { selected }, set: { selected = $0 })
-
-    let pane = SettingsExtensionsPane(
-      profiles: profiles, selectedProfileID: selection, sharedExtensions: model,
-      extensionManager: { _ in nil }, pageOrigin: { _ in nil }, selectedTabID: { _ in nil },
-      onAddExtensions: { _ in }, onLoadUnpacked: { _ in })
-    let host = NSHostingView(rootView: pane)
-    host.frame = NSRect(x: 0, y: 0, width: 720, height: 640)
-    host.layoutSubtreeIfNeeded()
-    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-    host.cacheDisplay(in: host.bounds, to: bitmap)
-
-    #expect(host.fittingSize.height > 0)
-    #expect(model.rows.first?.profiles[work]?.enabled == true)
-    #expect(selected == personal)
   }
 }

@@ -12,6 +12,8 @@ import os
 typealias ProfileDownloadDirectoryApplier = @MainActor (UUID, URL?) async throws -> URL?
 typealias ProfileDirectoryRemovalOperation = @Sendable (URL?) async throws -> Void
 
+/// Everything that the pages of Settings show and change. The window, its pages and the search read
+/// it directly.
 @MainActor @Observable
 final class BrowserSettingsState {
   let workspace: BrowserWorkspaceStore
@@ -19,19 +21,23 @@ final class BrowserSettingsState {
   let runtime: ARCChromiumRuntime?
   let sharedExtensions: SharedExtensionSettingsModel?
   let profileBackend: (any ProfileSettingsBackend)?
+  let navigation = SettingsNavigationModel()
   #if !SHAAR_APPSTORE
     let agentControl = AgentControl.shared
+    /// Nil in a copy without an update feed, such as a development build.
+    @ObservationIgnored var updater: () -> AppUpdater? = { nil }
     // Made when the page opens for the first time, because they look at files of other programs.
     @ObservationIgnored private(set) lazy var shaarCommand = SettingsShaarCommandModel()
     @ObservationIgnored private(set) lazy var aiPrograms = SettingsAIProgramsModel(
       tool: shaarCommand.installer.tool.path)
   #endif
   private(set) var deletingProfileID: UUID?
-  private(set) var selectedProfileID: UUID?
+  /// Said on the page of the profiles when a deletion left files on the Mac.
+  private(set) var deletionNotice: String?
+  private var chosenProfileID: UUID?
   private(set) var downloadDirectoryRevision = 0
   private(set) var downloadDirectoryErrors: [UUID: String] = [:]
   private var downloadDirectoryRequests: [UUID: UUID] = [:]
-  private var didPresent = false
   let downloadDirectorySettingsEnabled: Bool
   private let applyDownloadDirectoryToEngine: ProfileDownloadDirectoryApplier?
   private let removeProfileDirectory: ProfileDirectoryRemovalOperation
@@ -108,32 +114,52 @@ final class BrowserSettingsState {
     }
   }
 
+  /// The profile that the pages show. The first one stands in while none is chosen, as when Settings
+  /// opens from a private window, and when the chosen one is gone.
+  var selectedProfileID: UUID? {
+    if let chosenProfileID, hasProfile(chosenProfileID) { return chosenProfileID }
+    return workspace.workspace.catalog.profiles.first?.id
+  }
+
+  var selectedProfile: BrowserSettingsProfile? {
+    let id = selectedProfileID
+    return profiles.first { $0.id == id }
+  }
+
+  private func hasProfile(_ id: UUID) -> Bool {
+    workspace.workspace.catalog.profiles.contains { $0.id == id }
+  }
+
   func extensionManager(for profileID: UUID) -> ExtensionManagerModel? {
-    guard let runtime,
-      workspace.workspace.catalog.profiles.contains(where: { $0.id == profileID })
-    else { return nil }
+    guard let runtime, hasProfile(profileID) else { return nil }
     return ExtensionManagerModel.shared(
       runtime: runtime, preferences: preferences, profileID: profileID,
       globalExtensions: sharedExtensions)
   }
 
   func openExtensions(for profileID: UUID) {
+    browserStore(showing: profileID)?.perform(.open(BrowserExtension.storeCatalogURL))
+  }
+
+  /// The Library imports into the profile of the Space in front.
+  func openImport(for profileID: UUID) {
+    guard let store = browserStore(showing: profileID) else { return }
+    onOpenSpace(store.session.selectedSpaceID)
+    store.showLibrary(.bookmarks)
+  }
+
+  /// A browser window with a Space of this profile in front, the focused window if it has one.
+  private func browserStore(showing profileID: UUID) -> BrowserStore? {
     let focused = workspace.workspace.focusedWindowID.flatMap { workspace.stores[$0] }
-    let store =
-      (focused?.session.spaces.contains { $0.profileID == profileID } == true ? focused : nil)
-      ?? workspace.stores.values.first(where: {
-        $0.session.spaces.contains { $0.profileID == profileID }
-      })
-    guard let store,
-      let firstSpaceID = store.session.spaces.first(where: { $0.profileID == profileID })?.id
-    else {
-      return
-    }
-    let spaceID =
-      store.session.selectedSpace.profileID == profileID
-      ? store.session.selectedSpaceID : firstSpaceID
-    if store.session.selectedSpaceID != spaceID { store.perform(.space(spaceID)) }
-    store.perform(.open(BrowserExtension.storeCatalogURL))
+    let stores = [focused].compactMap(\.self) + workspace.stores.values
+    guard
+      let store = stores.first(where: { store in
+        store.session.spaces.contains { $0.profileID == profileID }
+      }),
+      let space = store.session.spaces.first(where: { $0.profileID == profileID })
+    else { return nil }
+    if store.session.selectedSpace.profileID != profileID { store.perform(.space(space.id)) }
+    return store
   }
 
   func selectedTabID(for profileID: UUID) -> UUID? {
@@ -175,61 +201,63 @@ final class BrowserSettingsState {
   }
 
   func chooseUnpackedExtension(for profileID: UUID) {
-    guard extensionManager(for: profileID) != nil else { return }
-    let panel = NSOpenPanel()
-    panel.canChooseFiles = false
-    panel.canChooseDirectories = true
-    panel.allowsMultipleSelection = false
-    panel.canCreateDirectories = false
-    panel.prompt = SettingsL10n.string("Choose")
-    panel.message = SettingsL10n.string("Choose an unpacked extension folder.")
-    if panel.runModal() == .OK, let url = panel.url {
-      extensionManager(for: profileID)?.loadUnpacked(
-        at: url, tabID: selectedTabID(for: profileID))
+    guard extensionManager(for: profileID) != nil,
+      let url = SettingsFolderPanel.choose(
+        message: SettingsL10n.string("Choose an unpacked extension folder."))
+    else { return }
+    extensionManager(for: profileID)?.loadUnpacked(at: url, tabID: selectedTabID(for: profileID))
+  }
+
+  /// The websites whose links always open in the Space that the user moved them to.
+  var miniWindowSites: [MiniWindowSite] {
+    let catalog = workspace.workspace.catalog
+    return preferences.rememberedMiniLinkRoutes().sorted { $0.key < $1.key }.map { host, spaceID in
+      MiniWindowSite(host: host, spaceName: catalog.spaces.first { $0.id == spaceID }?.name)
     }
   }
 
-  var searchEngines: [BrowserSettingsChoice] {
-    BrowserSearchEngine.allCases.map {
-      BrowserSettingsChoice(id: $0.rawValue, title: $0.displayName)
-    }
+  func httpsOnlyModeEnabled(for profileID: UUID) -> Bool {
+    preferences.httpsOnlyModeEnabled(for: profileID)
   }
 
-  var selectedSearchEngine: String {
-    guard let selectedProfileID,
-      workspace.workspace.catalog.profiles.contains(where: { $0.id == selectedProfileID })
-    else { return BrowserSearchEngine.google.rawValue }
-    return preferences.searchEngine(for: selectedProfileID).rawValue
+  /// False if the profile takes the choice only when it opens the next time.
+  func setHttpsOnlyMode(_ enabled: Bool, for profileID: UUID) -> Bool {
+    preferences.setHttpsOnlyMode(enabled, for: profileID)
+    guard let runtime = runtime as? ARCShaarRuntime else { return false }
+    return runtime.setHttpsOnlyModeEnabled(enabled, forProfileID: profileID.uuidString)
+  }
+
+  /// Rows that this copy of Shaar, its engine or its data does not have. The pages leave them out,
+  /// and so the search does not lead there.
+  var missingRows: Set<SettingsRow> {
+    var rows: Set<SettingsRow> = []
+    if !downloadDirectorySettingsEnabled { rows.insert(.downloadFolder) }
+    if runtime?.keepsHistoryForChosenTime != true { rows.insert(.historyKeepTime) }
+    if profileBackend == nil {
+      rows.formUnion([.websiteData, .thirdPartyCookies, .sitePermissions])
+    }
+    if runtime == nil { rows.insert(.unpackedExtensions) }
+    if preferences.rememberedMiniLinkRoutes().isEmpty { rows.insert(.miniWindowSites) }
+    if workspace.stores.isEmpty { rows.insert(.importData) }
+    #if !SHAAR_APPSTORE
+      if updater()?.isAvailable != true { rows.insert(.softwareUpdates) }
+    #endif
+    return rows
   }
 
   var sidebarInitiallyVisible: Bool { preferences.sidebarInitiallyVisible }
   var storageNotice: String? { workspace.storageNotice ?? preferences.storageNotice }
 
-  func prepareFirstPresentation(for profileID: UUID?) {
-    if let profileID,
-      workspace.workspace.catalog.profiles.contains(where: { $0.id == profileID })
-    {
-      didPresent = true
-      selectedProfileID = profileID
-    } else if !didPresent {
-      didPresent = true
-      selectedProfileID = nil
-    }
-  }
-
   @discardableResult
   func selectProfile(_ id: UUID?) -> Bool {
-    guard let id, workspace.workspace.catalog.profiles.contains(where: { $0.id == id }) else {
-      return false
-    }
-    selectedProfileID = id
+    guard let id, hasProfile(id) else { return false }
+    chosenProfileID = id
     return true
   }
 
   @discardableResult
   func selectSearchEngine(_ rawValue: String, for profileID: UUID? = nil) -> Bool {
-    guard let profileID = profileID ?? selectedProfileID,
-      workspace.workspace.catalog.profiles.contains(where: { $0.id == profileID }),
+    guard let profileID = profileID ?? selectedProfileID, hasProfile(profileID),
       let engine = BrowserSearchEngine(rawValue: rawValue)
     else { return false }
     preferences.setSearchEngine(engine, for: profileID)
@@ -241,36 +269,21 @@ final class BrowserSettingsState {
   }
 
   func chooseDownloadDirectory(for profileID: UUID) {
-    guard downloadDirectorySettingsEnabled,
-      workspace.workspace.catalog.profiles.contains(where: { $0.id == profileID })
-    else {
-      return
-    }
-    let panel = NSOpenPanel()
-    panel.canChooseFiles = false
-    panel.canChooseDirectories = true
-    panel.allowsMultipleSelection = false
-    panel.canCreateDirectories = false
-    panel.prompt = SettingsL10n.string("Choose")
-    panel.message = SettingsL10n.string("Choose a download folder for this profile.")
-    if panel.runModal() == .OK, let url = panel.url {
-      Task { _ = await applyDownloadDirectory(url, for: profileID) }
-    }
+    guard downloadDirectorySettingsEnabled, hasProfile(profileID),
+      let url = SettingsFolderPanel.choose(
+        message: SettingsL10n.string("Choose a download folder for this profile."))
+    else { return }
+    Task { _ = await applyDownloadDirectory(url, for: profileID) }
   }
 
   func resetDownloadDirectory(for profileID: UUID) {
-    guard downloadDirectorySettingsEnabled,
-      workspace.workspace.catalog.profiles.contains(where: { $0.id == profileID })
-    else {
-      return
-    }
+    guard downloadDirectorySettingsEnabled, hasProfile(profileID) else { return }
     Task { _ = await applyDownloadDirectory(nil, for: profileID) }
   }
 
   @discardableResult
   func applyDownloadDirectory(_ directory: URL?, for profileID: UUID) async -> Bool {
-    guard !Task.isCancelled, downloadDirectorySettingsEnabled,
-      workspace.workspace.catalog.profiles.contains(where: { $0.id == profileID }),
+    guard !Task.isCancelled, downloadDirectorySettingsEnabled, hasProfile(profileID),
       let applyDownloadDirectoryToEngine
     else { return false }
     let request = UUID()
@@ -291,7 +304,7 @@ final class BrowserSettingsState {
         return false
       }
       guard downloadDirectoryRequests[profileID] == request else { return false }
-      guard workspace.workspace.catalog.profiles.contains(where: { $0.id == profileID }) else {
+      guard hasProfile(profileID) else {
         downloadDirectoryRequests[profileID] = nil
         return false
       }
@@ -324,7 +337,7 @@ final class BrowserSettingsState {
   func createProfile(name: String) -> UUID? {
     do {
       let id = try workspace.createProfile(name: name)
-      selectedProfileID = id
+      chosenProfileID = id
       return id
     } catch { return nil }
   }
@@ -358,6 +371,7 @@ final class BrowserSettingsState {
       throw CocoaError(.featureUnsupported)
     }
     deletingProfileID = id
+    deletionNotice = nil
     defer { deletingProfileID = nil }
     // Validate before touching engine data; revalidate after loading an unused profile.
     var draft = workspace.workspace
@@ -383,12 +397,10 @@ final class BrowserSettingsState {
     // Engine data is gone, so the profile folder must go too even when saving fails.
     var persistenceError: Error?
     do {
-      try workspace.deleteProfile(id, movingSpacesTo: destinationID)
+      let destinationID = try removeFromWorkspace(id, movingSpacesTo: destinationID)
       finished = true
       onFinishProfileDeletion(id, true)
-      if selectedProfileID == id {
-        _ = selectProfile(destinationID ?? workspace.workspace.catalog.profiles.first?.id)
-      }
+      if chosenProfileID == id { chosenProfileID = destinationID }
       try preferences.removeProfile(id)
       try workspace.flushSaves()
     } catch {
@@ -404,17 +416,32 @@ final class BrowserSettingsState {
     if let persistenceError { throw persistenceError }
   }
 
+  /// The engine has deleted the data, so the profile must not stay in the list without it. If the
+  /// profile that was to get the Spaces is gone meanwhile, the first other one gets them.
+  private func removeFromWorkspace(_ id: UUID, movingSpacesTo destinationID: UUID?) throws -> UUID?
+  {
+    let others = workspace.workspace.catalog.profiles.map(\.id).filter { $0 != id }
+    guard !others.isEmpty else { throw LastProfileError() }
+    let destination = destinationID.flatMap { others.contains($0) ? $0 : others.first }
+    try workspace.deleteProfile(id, movingSpacesTo: destination)
+    return destination
+  }
+
   private func removeDeletedProfileDirectory(_ directory: URL?) async {
     do {
       try await removeProfileDirectory(directory)
     } catch {
+      deletionNotice = SettingsL10n.string(
+        "The profile was deleted, but some of its files could not be removed from this Mac.")
       let message = error.localizedDescription
       Logger(subsystem: "com.arcusis.browser", category: "profiles").error(
         "Deleted profile data could not be removed: \(message, privacy: .private)")
     }
   }
-
 }
+
+/// The data of the profile is deleted, but every other profile is gone too, and Shaar needs one.
+struct LastProfileError: Error {}
 
 enum ProfileDataDirectoryRemoval {
   /// Chromium's profile services can finish starting after the profile is deleted and
@@ -482,82 +509,6 @@ enum DownloadDirectoryPolicy {
   }
 }
 
-struct BrowserSettingsRoot: View {
-  let state: BrowserSettingsState
-  var initialSection: BrowserSettingsSection = .general
-  var confirmsClearHistoryOnAppear = false
-
-  var body: some View {
-    #if SHAAR_APPSTORE
-      settings
-    #else
-      settings.withAIAgents(aiAgents)
-    #endif
-  }
-
-  #if !SHAAR_APPSTORE
-    private func aiAgents() -> SettingsAIAgentsPane {
-      SettingsAIAgentsPane(
-        isOn: Binding(
-          get: { state.agentControl.isOn }, set: { state.agentControl.isOn = $0 }),
-        showsPointer: Binding(
-          get: { AgentPointers.shared.isOn }, set: { AgentPointers.shared.isOn = $0 }),
-        isListening: state.agentControl.isListening, programs: state.aiPrograms,
-        command: state.shaarCommand)
-    }
-  #endif
-
-  private var settings: BrowserSettingsView {
-    BrowserSettingsView(
-      profiles: state.profiles, searchEngines: state.searchEngines,
-      selectedProfileID: Binding(
-        get: { state.selectedProfileID }, set: { _ = state.selectProfile($0) }),
-      sidebarInitiallyVisible: Binding(
-        get: { state.sidebarInitiallyVisible }, set: { state.setSidebarInitiallyVisible($0) }),
-      selectedSearchEngine: Binding(
-        get: { state.selectedSearchEngine }, set: { _ = state.selectSearchEngine($0) }),
-      storageNotice: state.storageNotice,
-      downloadDirectoryErrors: state.downloadDirectoryErrors,
-      onRestart: state.onRestart,
-      onAddProfile: state.onAddProfile,
-      onRenameProfile: { state.renameProfile($0, name: $1) },
-      onSetProfileColor: { state.setProfileColor($0, to: $1) },
-      onSetProfileSymbol: { state.setProfileSymbol($0, to: $1) },
-      onChooseDownloadDirectory: { state.chooseDownloadDirectory(for: $0) },
-      onResetDownloadDirectory: { state.resetDownloadDirectory(for: $0) },
-      onDeleteProfile: { try await state.deleteProfile($0, movingSpacesTo: $1) },
-      onOpenSpace: state.onOpenSpace,
-      onConnectAccount: state.onConnectAccount,
-      onDisconnectAccount: state.onDisconnectAccount,
-      extensionManager: state.extensionManager(for:),
-      sharedExtensions: state.sharedExtensions,
-      onAddExtensions: { state.openExtensions(for: $0) },
-      onLoadUnpacked: { state.chooseUnpackedExtension(for: $0) },
-      pageOrigin: { state.pageOrigin(for: $0) },
-      selectedTabID: { state.selectedTabID(for: $0) },
-      profileBackend: state.profileBackend,
-      clearHistory: state.runtime.map { runtime in
-        { profileID, range in
-          try await state.clearHistory(runtime: runtime, profileID: profileID, range: range)
-        }
-      },
-      historyRanges: state.runtime?.clearsRecentHistory == true
-        ? HistoryRange.allCases : [.everything],
-      setHistoryKeepTime: state.runtime.flatMap { runtime in
-        guard runtime.keepsHistoryForChosenTime else { return nil }
-        return { time in try await state.setHistoryKeepTime(runtime: runtime, time) }
-      },
-      preferences: state.preferences,
-      httpsOnlyModeEnabled: { state.preferences.httpsOnlyModeEnabled(for: $0) },
-      onSetHttpsOnlyMode: { profileID, enabled in
-        state.preferences.setHttpsOnlyMode(enabled, for: profileID)
-        guard let runtime = state.runtime as? ARCShaarRuntime else { return false }
-        return runtime.setHttpsOnlyModeEnabled(enabled, forProfileID: profileID.uuidString)
-      }, initialSection: initialSection,
-      confirmsClearHistoryOnAppear: confirmsClearHistoryOnAppear)
-  }
-}
-
 @MainActor
 private final class BrowserSettingsWindowDelegate: NSObject, NSWindowDelegate {
   weak var controller: BrowserSettingsController?
@@ -580,8 +531,6 @@ final class BrowserSettingsController: NSObject {
   let presentation: Presentation
   private var windowDelegate: BrowserSettingsWindowDelegate?
   private(set) var window: NSWindow?
-  private(set) var initialSection: BrowserSettingsSection = .general
-  private(set) var confirmsClearHistoryOnAppear = false
 
   init(
     workspace: BrowserWorkspaceStore, preferences: BrowserPreferencesStore,
@@ -665,19 +614,22 @@ final class BrowserSettingsController: NSObject {
     state.setProfileSymbol(id, to: symbol)
   }
 
+  #if !SHAAR_APPSTORE
+    func setUpdater(_ updater: @escaping () -> AppUpdater?) {
+      state.updater = updater
+    }
+  #endif
+
+  /// Without a section Settings opens where it was left. Pressing Command-Comma while it has the
+  /// keyboard changes nothing.
   func show(
-    for profileID: UUID? = nil, section: BrowserSettingsSection = .general,
-    confirmsClearHistory: Bool = false
+    for profileID: UUID? = nil, section: BrowserSettingsSection? = nil,
+    asksToClearHistory: Bool = false
   ) {
-    state.prepareFirstPresentation(for: profileID)
-    initialSection = section
-    confirmsClearHistoryOnAppear = confirmsClearHistory
     let settingsWindow = makeWindowIfNeeded()
-    settingsWindow.contentView = NSHostingView(
-      rootView: BrowserSettingsRoot(
-        state: state, initialSection: section,
-        confirmsClearHistoryOnAppear: confirmsClearHistory
-      ).settingsLocalization())
+    if section != nil || !settingsWindow.isKeyWindow { state.selectProfile(profileID) }
+    state.navigation.windowOpens(at: section)
+    if asksToClearHistory { state.navigation.asksToClearHistory = true }
     if presentation == .visible {
       settingsWindow.makeKeyAndOrderFront(nil)
     } else {
@@ -690,27 +642,32 @@ final class BrowserSettingsController: NSObject {
   }
 
   func showClearHistory(for profileID: UUID?) {
-    show(for: profileID, section: .privacy, confirmsClearHistory: true)
+    show(for: profileID, section: .privacy, asksToClearHistory: true)
   }
 
   func close() {
     window?.orderOut(nil)
+    state.navigation.windowClosed()
   }
 
+  /// The views are made once. Later calls of `show` only move them to another page.
   private func makeWindowIfNeeded() -> NSWindow {
     if let window { return window }
     let settingsWindow = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 720, height: 560),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
-      defer: false)
+      contentRect: NSRect(origin: .zero, size: SettingsWindowShell.size),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+      backing: .buffered, defer: false)
     settingsWindow.title = SettingsL10n.string("Settings")
-    settingsWindow.minSize = NSSize(width: 620, height: 500)
+    settingsWindow.titleVisibility = .hidden
+    settingsWindow.titlebarAppearsTransparent = true
     settingsWindow.isReleasedWhenClosed = false
-    settingsWindow.contentView = NSHostingView(
-      rootView: BrowserSettingsRoot(
-        state: state, initialSection: initialSection,
-        confirmsClearHistoryOnAppear: confirmsClearHistoryOnAppear
-      ).settingsLocalization())
+    let host = NSHostingView(rootView: BrowserSettingsView(state: state).settingsLocalization())
+    // The window has a size and a title of its own, whatever the page in it.
+    host.sizingOptions = []
+    host.sceneBridgingOptions = []
+    settingsWindow.contentView = host
+    settingsWindow.minSize = SettingsWindowShell.minimumSize
+    settingsWindow.setContentSize(SettingsWindowShell.size)
     settingsWindow.center()
     let delegate = BrowserSettingsWindowDelegate(controller: self)
     windowDelegate = delegate

@@ -72,6 +72,28 @@ struct ProfileBadge: View {
   }
 }
 
+/// No color and the presets in one line. Any other color comes from the whole picker.
+struct ProfileColorSwatches: View {
+  @Binding var color: ProfileColorChoice
+
+  var body: some View {
+    HStack(spacing: 1) {
+      ThemeColorSwatch(
+        label: SettingsL10n.string("No color"), selected: color == .none,
+        action: { color = .none }
+      ) { NoColorMark() }
+      ForEach(SpaceTint.allCases, id: \.self) { tint in
+        ThemeColorSwatch(
+          label: SettingsL10n.format(
+            "%@ color", .string(SettingsL10n.string(tint.rawValue.capitalized))),
+          selected: color == ProfileColorChoice(tint: tint),
+          action: { color = ProfileColorChoice(tint: tint) }
+        ) { Circle().fill(Color(spaceRGB: SpaceTintRGB.color(for: tint))) }
+      }
+    }
+  }
+}
+
 /// The Space theme picker with a leading No color swatch, since a profile's color is optional.
 struct ProfileColorPicker: View {
   @Binding var color: ProfileColorChoice

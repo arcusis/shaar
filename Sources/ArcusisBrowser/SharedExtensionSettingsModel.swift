@@ -527,16 +527,6 @@ final class SharedExtensionSettingsModel {
     if incomplete { throw GlobalExtensionError.removalIncomplete }
   }
 
-  /// `removeEverywhere` for the Settings list, which has no per-profile status line.
-  func removeEverywhereReportingError(extensionID: String, from profileID: UUID) async {
-    do {
-      try await removeEverywhere(extensionID: extensionID, from: profileID)
-      error = nil
-    } catch {
-      self.error = Self.removeEverywhereFailure(error)
-    }
-  }
-
   static func removeEverywhereFailure(_ error: Error) -> String {
     if error as? GlobalExtensionError == .removalIncomplete {
       return SettingsL10n.string(

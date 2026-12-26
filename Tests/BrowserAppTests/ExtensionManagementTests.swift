@@ -13,15 +13,6 @@ import Testing
 struct ExtensionManagementTests {
   private let validID = String(repeating: "b", count: 32)
 
-  @Test @MainActor func enableSwitchNameIdentifiesTheExtension() {
-    for enabled in [true, false] {
-      let item = ManagedExtension(
-        id: validID, name: "Password Manager", version: "1", description: "",
-        enabled: enabled, mayDisable: true, permissions: [], hostPermissions: [])
-      #expect(ExtensionRow.toggleAccessibilityLabel(for: item) == "Password Manager")
-    }
-  }
-
   @Test @MainActor func manageOperationRepliesReturnToTheMainActor() async {
     let reply: Bool = await withCheckedContinuation { continuation in
       DispatchQueue.global().async {
@@ -32,17 +23,6 @@ struct ExtensionManagementTests {
     }
     #expect(reply)
   }
-
-  @Test @MainActor func rowCallbacksAreSendableForSwiftUIBindings() {
-    var enabled = false
-    let actions = ExtensionRowActions(
-      run: {}, setPinned: { _ in }, setEnabled: { enabled = $0 }, showDetails: {})
-    requireSendable(actions.setEnabled)
-    actions.setEnabled(true)
-    #expect(enabled)
-  }
-
-  private func requireSendable<T: Sendable>(_ value: T) { _ = value }
 
   @Test func shaarListHidesComponentLocationsWithoutMatchingNames() throws {
     func row(_ id: String, name: String, source: Int) -> [String: Any] {

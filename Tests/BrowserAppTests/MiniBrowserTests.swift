@@ -14,6 +14,71 @@ import XCTest
 
 @Suite @MainActor
 struct MiniBrowserTests {
+  @Test func pickerTracksSpacesProfilesAndRetargetingWithoutChangingTheEngineProfile() throws {
+    let target = BrowserStore()
+    let first = target.session.selectedSpace
+    let selection = MiniDestinationSelection(target: target, space: first)
+    let original = target.session
+    let newSpace = target.session.addSpace(name: "Travel")
+    #expect(selection.choices.last?.id == newSpace)
+    #expect(selection.choices.last?.label == "Travel")
+    target.session = original
+    #expect(!selection.choices.contains { $0.id == newSpace })
+    let added = target.session.addSpace(name: "Notes", sharingProfile: first.profileID)
+    let notes = try #require(added)
+    #expect(selection.choices.map(\.id) == target.session.spaces.map(\.id))
+    #expect(selection.id == first.id)
+    #expect(selection.select(notes) { _ in false })
+    target.session.updateSpace(notes, name: "Reading", tint: .forest)
+    var profiles = target.session.profiles
+    profiles[0].name = "Home"
+    target.session = try BrowserSession(
+      profiles: profiles, spaces: target.session.spaces, selectedSpaceID: notes)
+    #expect(selection.choices.first { $0.id == notes }?.label == "Reading · Home")
+    #expect(selection.id == notes)
+
+    target.session.removeSpace(notes)
+    #expect(selection.id == first.id)
+    #expect(!selection.select(notes) { _ in true })
+    let other = target.session.spaces[1]
+    target.session.setSpaceProfile(first.id, to: other.profileID)
+    #expect(selection.id == nil)
+    let replacement = target.session.addSpace(name: "Research", sharingProfile: first.profileID)
+    #expect(selection.id == replacement)
+
+    let newWindow = BrowserStore()
+    selection.target = newWindow
+    #expect(selection.id == nil)
+    #expect(selection.choices.map(\.id) == newWindow.session.spaces.map(\.id))
+    #expect(!selection.choices.contains { $0.profileID == first.profileID })
+  }
+
+  @Test func closingMiniArchivesOnlyInASurvivingSpaceOfItsProfile() throws {
+    let runtime = MiniWindowCreationRuntime()
+    runtime.providesWindows = true
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let target = BrowserStore()
+    let first = target.session.selectedSpace
+    let window = NSWindow(
+      contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    defer {
+      window.close()
+      for window in runtime.windows.values { window.close() }
+    }
+    let url = URL(string: "https://archive.example")!
+    let mini = try MiniBrowserController(
+      events: events, target: target, targetWindow: window, url: url, presentsWindow: false)
+    let added = target.session.addSpace(name: "Backup", sharingProfile: first.profileID)
+    let backup = try #require(added)
+    target.session.removeSpace(first.id)
+    #expect(mini.destinationID == backup)
+    #expect(!mini.chooseDestination(first.id))
+    #expect(!mini.window.isVisible)
+    events.windowClosed(mini.engine.windowID, quitting: false)
+    #expect(target.session.recentlyClosedTabs(in: backup).first?.tab.url == url)
+  }
+
   @Test func nativeFullscreenMenuExitsOnlyTheActiveMiniWindow() throws {
     let runtime = MiniWindowCreationRuntime()
     runtime.providesWindows = true
@@ -141,7 +206,7 @@ struct MiniBrowserTests {
     let space = store.session.selectedSpace
     let tab = try #require(space.selectedTab)
     let mini = MiniBrowserWindow(
-      store: store, engine: nil, destinations: [space], destination: space.id,
+      store: store, engine: nil, destination: .init(target: store, space: space),
       onNavigate: { _ in }, onDestination: { _ in true }, onOpen: {})
     let request = try #require(
       JavaScriptDialogRequest(payload: [
@@ -175,7 +240,7 @@ struct MiniBrowserTests {
     let space = store.session.selectedSpace
     @MainActor func height() -> CGFloat {
       let view = MiniBrowserWindow(
-        store: store, engine: nil, destinations: [space], destination: space.id,
+        store: store, engine: nil, destination: .init(target: store, space: space),
         onNavigate: { _ in }, onDestination: { _ in true }, onOpen: {})
       return NSHostingView(rootView: view.frame(width: 680)).fittingSize.height
     }
@@ -188,18 +253,20 @@ struct MiniBrowserTests {
   }
 
   @Test func rejectedProfileSwitchKeepsMiniDestination() {
-    let current = UUID()
-    let requested = UUID()
-    var selection = MiniDestinationSelection(id: current)
+    let store = BrowserStore()
+    let current = store.session.selectedSpace
+    let requested = store.session.spaces[1].id
+    let selection = MiniDestinationSelection(target: store, space: current)
     var routed: UUID?
-    selection.select(requested) { id in
+    let changed = selection.select(requested) { id in
       routed = id
       return false
     }
     #expect(routed == requested)
-    #expect(selection.id == current)
-    selection.select(requested) { _ in true }
-    #expect(selection.id == requested)
+    #expect(!changed)
+    #expect(selection.id == current.id)
+    #expect(selection.select(requested) { _ in true })
+    #expect(selection.id == current.id, "The replacement window owns the other profile")
   }
 
   @Test func externalURLRoutingHonorsPreferenceAndRejectsOtherSchemes() {
@@ -314,8 +381,8 @@ private final class MiniWindowCreationRuntime: ARCChromiumRuntime {
     let space = store.session.selectedSpace
     store.perform(.open(URL(string: "https://example.com")!))
     let view = MiniBrowserWindow(
-      store: store, engine: nil, destinations: [space],
-      destination: space.id, onNavigate: { _ in }, onDestination: { _ in true }, onOpen: {})
+      store: store, engine: nil, destination: .init(target: store, space: space),
+      onNavigate: { _ in }, onDestination: { _ in true }, onOpen: {})
     let host = NSHostingView(rootView: view.frame(width: 680, height: 520))
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 680, height: 520),

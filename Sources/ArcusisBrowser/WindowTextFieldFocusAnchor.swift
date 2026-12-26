@@ -15,7 +15,8 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
   /// What the field shows once it is settled. SwiftUI leaves the old text in a field that is asked for
   /// again if the text was typed and cleared between two of its updates.
   var expectedText: (@MainActor () -> String)? = nil
-  var selectAllIfMatching: (@MainActor () -> String?)? = nil
+  enum Selection { case all, end }
+  var selection: (@MainActor () -> Selection?)? = nil
   var onFocused: (@MainActor () -> Void)? = nil
   /// The field has had the keyboard for a moment, so SwiftUI knows it too. An Escape that comes
   /// before that is lost.
@@ -41,7 +42,7 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
       label: label,
       canFocus: canFocus,
       expectedText: expectedText,
-      selectAllIfMatching: selectAllIfMatching,
+      selection: selection,
       onFocused: onFocused,
       onSettled: onSettled,
       view: view
@@ -76,7 +77,7 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
     private var label = ""
     private var canFocus: (@MainActor () -> Bool)?
     private var expectedText: (@MainActor () -> String)?
-    private var selectAllIfMatching: (@MainActor () -> String?)?
+    private var selection: (@MainActor () -> Selection?)?
     private var onFocused: (@MainActor () -> Void)?
     private var onSettled: (@MainActor () -> Void)?
     private var settleTask: Task<Void, Never>?
@@ -114,7 +115,7 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
       label: String,
       canFocus: @escaping @MainActor () -> Bool,
       expectedText: (@MainActor () -> String)?,
-      selectAllIfMatching: (@MainActor () -> String?)?,
+      selection: (@MainActor () -> Selection?)?,
       onFocused: (@MainActor () -> Void)?,
       onSettled: (@MainActor () -> Void)?,
       view: AnchorView
@@ -124,7 +125,7 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
       self.label = label
       self.canFocus = canFocus
       self.expectedText = expectedText
-      self.selectAllIfMatching = selectAllIfMatching
+      self.selection = selection
       self.onFocused = onFocused
       self.onSettled = onSettled
       attachWindowObserversIfNeeded(to: view.window)
@@ -158,7 +159,7 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
       pendingFocusRequest = nil
       canFocus = nil
       expectedText = nil
-      selectAllIfMatching = nil
+      selection = nil
       onFocused = nil
       onSettled = nil
       settleTask?.cancel()
@@ -330,13 +331,16 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
     }
 
     private func applySelectionIfNeeded(to field: NSTextField) {
-      guard let expectedText = selectAllIfMatching?(), !expectedText.isEmpty,
+      guard let selection = selection?(), let expectedText = expectedText?(), !expectedText.isEmpty,
         let editor = field.currentEditor() as? NSTextView,
         editor.string == expectedText
       else { return }
       let fullLength = (expectedText as NSString).length
-      if editor.selectedRange().length != fullLength {
-        editor.selectAll(nil)
+      switch selection {
+      case .all:
+        if editor.selectedRange().length != fullLength { editor.selectAll(nil) }
+      case .end:
+        editor.setSelectedRange(NSRange(location: fullLength, length: 0))
       }
     }
 

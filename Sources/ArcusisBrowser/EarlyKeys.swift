@@ -30,7 +30,8 @@ final class EarlyKeys {
 
   private var waitsForFullscreenEnd: Bool { wait == .fullscreenEnd }
 
-  func start(for field: KeyboardHolder) {
+  func start(for field: KeyboardHolder, preservingPendingKeys: Bool = false) {
+    if preservingPendingKeys, wait == .field(field) { return }
     if !waitsForFullscreenEnd { stop() }
     wait = .field(field)
     startLimit(seconds: 2)

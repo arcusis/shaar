@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import Foundation
+import AppKit
+import BrowserTestSupport
 import Testing
 
 @testable import ArcusisBrowser
@@ -17,8 +18,81 @@ private final class LauncherCommandState {
   }
 }
 
+@Suite(.keyboardTurn) @MainActor
+struct CommandLauncherTypingTests {
+  @Test func returningFromAFilterContinuesTheExistingQuery() async throws {
+    let store = BrowserStore()
+    store.showCommand()
+    let page = UnseenPage(
+      CommandPanel(store: store, resultsHeight: 280), size: NSSize(width: 640, height: 400))
+    defer { page.close() }
+    let window = try #require(page.host.window)
+    #expect(!window.isVisible)
+    try #require(await eventually { window.firstResponder is NSTextView })
+    page.type("café")
+    #expect(store.commandQuery == "café")
+    #expect(window.makeFirstResponder(nil))
+    page.settle()
+    page.press(try #require(page.element("command-filter-tabs"))) {
+      store.commandFilter == .tabs
+    }
+    try #require(await eventually { window.firstResponder is NSTextView })
+    let editor = try #require(window.firstResponder as? NSTextView)
+    #expect(store.commandFilter == .tabs)
+    editor.insertText(" noir", replacementRange: editor.selectedRange())
+    page.settle()
+    #expect(store.commandQuery == "café noir")
+    #expect(!window.isVisible)
+  }
+}
+
 @Suite @MainActor
 struct CommandLauncherStoreTests {
+  @Test func typingAfterFilteringAnAddressUsesOnlyTheCurrentScope() throws {
+    let store = BrowserStore()
+    store.perform(.open(URL(string: "https://notes.example")!))
+    store.showAddressEditor()
+    #expect(store.submitsTypedAddress)
+    store.commandQuery = "not"
+    store.commandFilter = .tabs
+    store.commandQuery += "es"
+    #expect(!store.submitsTypedAddress)
+    #expect(store.selectedCommandResult?.title == "notes.example")
+    store.commandFilter = .bookmarks
+    #expect(store.commandQuery == "notes")
+    #expect(!store.submitsTypedAddress)
+    store.acceptCommand()
+    #expect(store.commandIsOpen)
+    #expect(store.session.selectedSpace.tabs.count == 1)
+    store.commandFilter = nil
+    #expect(store.submitsTypedAddress)
+    #expect(store.selectedCommandResult?.isOpen == true)
+  }
+
+  @Test func repeatedFieldWritesAndChangingActionsCannotRedirectReturn() {
+    let commands = ["Open A", "Open B", "Open C"].map {
+      LauncherCommand(id: $0, title: $0, detail: "", symbol: "square")
+    }
+    let state = LauncherCommandState(commands)
+    let store = BrowserStore()
+    var ran: [String] = []
+    store.launcherActions = LauncherActions(available: { state.available }, run: { ran.append($0) })
+    store.showCommand()
+    store.commandFilter = .actions
+    store.commandQuery = "Op"
+    store.moveCommandSelection(by: 1)
+    store.commandQuery = "Op"
+    store.commandFilter = .actions
+    #expect(store.selectedCommandResult?.action == .command("Open B"))
+    state.available.remove(at: 1)
+    store.acceptCommand()
+    #expect(ran.isEmpty)
+    #expect(store.commandIsOpen)
+    store.commandQuery += "en C"
+    store.acceptCommand()
+    #expect(ran == ["Open C"])
+  }
+
   @Test func addressEditorSelectsCurrentURLForEditing() throws {
     let store = BrowserStore()
     let url = URL(string: "https://current.example/path")!

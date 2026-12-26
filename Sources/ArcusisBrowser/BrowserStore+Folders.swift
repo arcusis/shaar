@@ -10,7 +10,9 @@ extension BrowserStore {
   var newFolderSection: SidebarSection { keepsPages ? .pinned : .today }
 
   /// Whether another tab that is held over this one makes a folder of both.
-  func makesFolder(from tab: BrowserTab) -> Bool { tab.isPinned || !keepsPages }
+  func makesFolder(from tab: BrowserTab) -> Bool {
+    tab.isPinned || tab.folderID != nil || !keepsPages
+  }
 
   @discardableResult
   func createFolderFromDrop(_ item: SidebarTransfer, onto target: UUID, name: String) -> UUID? {
@@ -25,7 +27,8 @@ extension BrowserStore {
     var draft = session
     guard
       let folder = draft.addFolder(
-        name: name, in: source, section: newFolderSection, parentID: first.folderID),
+        name: name, in: source, section: first.isPinned ? .pinned : .today, parentID: first.folderID
+      ),
       draft.moveTab(target, from: source, to: source, folderID: folder),
       draft.moveTab(tab, from: source, to: source, folderID: folder)
     else { return nil }
@@ -53,7 +56,8 @@ extension BrowserStore {
   func createFolder(
     name: String, in space: UUID, section: SidebarSection? = nil, parentID: UUID? = nil
   ) -> UUID? {
-    let section = section ?? newFolderSection
+    let parent = session.selectedSpace.folders.first { $0.id == parentID }
+    let section = section ?? parent?.section ?? newFolderSection
     guard keepsPages || !section.isPinned, mayEditFolders(in: space),
       let id = session.addFolder(name: name, in: space, section: section, parentID: parentID)
     else { return nil }

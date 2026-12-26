@@ -29,6 +29,6 @@ import Testing
   _ = try VisualCapture.renderOffscreen(
     view, size: NSSize(width: 200, height: 36), appearance: .aqua, to: imageURL)
   let visibleText = try await VisualTextRecognition.lines(in: imageURL).joined(separator: " ")
-  #expect(visibleText.contains("Vite"), "\(visibleText)")
-  #expect(visibleText.contains("5173"), "\(visibleText)")
+  let normalized = visibleText.replacingOccurrences(of: " ", with: "")
+  #expect(normalized.contains("Vite:5173"), "\(visibleText)")
 }

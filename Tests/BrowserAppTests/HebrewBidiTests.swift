@@ -54,6 +54,18 @@ final class HebrewBidiTests: XCTestCase {
     }
     let url = "https://example.test:8080/main.css:34"
     XCTAssertEqual(InspectorRule.displaySource(url), url)
+    XCTAssertEqual(
+      InspectorStylesView.sourceLayoutDirection(for: url, inherited: .rightToLeft), .leftToRight)
+    XCTAssertEqual(
+      InspectorStylesView.sourceLayoutDirection(for: "main.css:34", inherited: .rightToLeft),
+      .leftToRight)
+    if BrowserLanguage.currentLaunchLanguage.isRightToLeft {
+      for localized in [source, "Inline overrides", "Browser default", "Source unavailable"] {
+        XCTAssertEqual(
+          InspectorStylesView.sourceLayoutDirection(for: localized, inherited: .rightToLeft),
+          .rightToLeft, localized)
+      }
+    }
   }
 
   func testPrivateWindowFailureHasAHebrewTranslation() {

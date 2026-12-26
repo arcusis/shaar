@@ -65,6 +65,13 @@ def check_lists(case: Case, check: str, tool: AgentTool, expected: dict[str, lis
     case.check(check, not wrong, wrong)
 
 
+def expanded_folder(browser: Browser, name: str) -> dict | None:
+    """The sidebar row of an expanded folder, under the current or pre-0.3.7 VoiceOver label."""
+    if folder := browser.element(f"{name}, folder"):
+        return folder if folder.get("value") == "expanded" else None
+    return browser.element(f"{name}, expanded")
+
+
 def sorts_many(case: Case) -> None:
     names = [name_of(number) for number in range(1, MANY + 1)]
     start_saved(case, with_pages(FRONT, *names), FRONT)
@@ -80,8 +87,7 @@ def sorts_many(case: Case) -> None:
     case.save("time.json", {"tabs": MANY, "seconds": round(time.monotonic() - begun, 1)})
     check_lists(case, "every tab is where the agent put it", tool, expected)
     case.look("sorted")
-    folder = case.browser.element(f"{TRAVEL}, folder")
-    case.check("the sidebar shows the expanded folder", folder and folder.get("value") == "expanded")
+    case.check("the sidebar shows the expanded folder", expanded_folder(case.browser, TRAVEL))
     check_on_screen(case, "the user still sees the same page", FRONT, [FRONT])
     opened = loaded_pages(case, begun) - {FRONT}
     case.check("no page was opened for it", not opened, sorted(opened))

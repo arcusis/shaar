@@ -514,8 +514,14 @@ final class ExtensionPopupContainerView: NSView {
     frameObserver = NotificationCenter.default.addObserver(
       forName: NSView.frameDidChangeNotification, object: page, queue: nil
     ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.syncPageFrame()
+      if Thread.isMainThread {
+        MainActor.assumeIsolated {
+          self?.syncPageFrame()
+        }
+      } else {
+        DispatchQueue.main.async { [weak self] in
+          self?.syncPageFrame()
+        }
       }
     }
   }

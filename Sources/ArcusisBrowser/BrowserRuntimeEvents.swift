@@ -91,7 +91,10 @@ final class BrowserRuntimeEvents {
       guard let self, let window = self.runtime.windowID(forTabID: id),
         self.router.bindTab(id, windowID: window), let client = self.tabClient(id)
       else {
-        self?.runtime.discardTabID(id)
+        // CloseWebContentsAt checks Chromium's TabStripModel re-entrancy guard during onNewTab.
+        DispatchQueue.main.async { [weak self] in
+          self?.runtime.discardTabID(id)
+        }
         return
       }
       self.onNewTabWillAdopt?(id, profile, opener)

@@ -180,6 +180,7 @@ final class BrowserRuntimeRouter {
   func windowClosed(_ id: String, quitting: Bool) -> Bool {
     guard !retiredWindows.contains(id) else { return false }
     let client = subscriptions.removeValue(forKey: id)?.client
+    closingWindows.remove(id)
     retiredWindows.insert(id)
     for context in Context.allCases {
       contexts[context] = contexts[context]?.filter { $0.value != id }

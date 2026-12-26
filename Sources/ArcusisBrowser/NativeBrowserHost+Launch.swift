@@ -87,10 +87,18 @@ extension NativeBrowserHost {
           withDataDirectory: directory.appending(path: "Chromium"), testing: false)
         host.detach()
         // Saves run on a background queue; the process must not exit before the last one lands.
-        try? workspace.flushSaves()
-        // Only a run that ends here is clean. A cancelled quit keeps the marker, so a later crash
-        // in the same session is still detected.
-        workspace.markCleanShutdown()
+        let flushed: Bool
+        do {
+          try workspace.flushSaves()
+          flushed = true
+        } catch {
+          flushed = false
+        }
+        // Only a healthy run whose saves landed is clean. A failed startup, non-zero exit,
+        // or failed flush keeps the marker so the next launch can offer session recovery.
+        if !host.startupFailed && code == 0 && flushed {
+          workspace.markCleanShutdown()
+        }
         return host.restartRequested ? .restart : .exited(host.startupFailed ? 1 : code)
       }
     } catch {

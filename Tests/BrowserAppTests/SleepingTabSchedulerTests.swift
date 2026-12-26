@@ -142,4 +142,142 @@ struct SleepingTabSchedulerTests {
 
     #expect(slept == [id])
   }
+
+  @Test func warningMemoryPressureEvictsQuarterOfLiveTabsOldestFirst() {
+    let visible = SleepingTabScheduler.Candidate(
+      id: UUID(), host: "active.example", isPinned: false, keepAlive: false,
+      isVisible: true, isPrivateActive: false, isPlaying: false, isCapturing: false,
+      hasInspector: false, hasDeveloperTools: false, hasAgentConnection: false,
+      profileIsDownloading: false, isLive: true)
+    let background = (0..<39).map { index in
+      SleepingTabScheduler.Candidate(
+        id: UUID(), host: "tab-\(index).example", isPinned: false, keepAlive: false,
+        isVisible: false, isPrivateActive: false, isPlaying: false, isCapturing: false,
+        hasInspector: false, hasDeveloperTools: false, hasAgentConnection: false,
+        profileIsDownloading: false, isLive: true)
+    }
+    let candidates = [visible] + background
+    let scheduler = SleepingTabScheduler()
+    scheduler.capability = .capable
+    scheduler.policy = { SleepingTabsPolicy(timeout: 300) }
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    var slept: [UUID] = []
+    let probe: @MainActor (UUID, @MainActor (Bool) -> Void) -> Void = { _, done in done(true) }
+    let evaluate: @MainActor (UUID, @MainActor (String?) -> Void) -> Void = {
+      _, done in done("{\"edited\":false}")
+    }
+    let sleep: @MainActor (UUID, String, @MainActor (Bool) -> Void) -> Void = { id, _, done in
+      slept.append(id)
+      done(true)
+    }
+
+    scheduler.consider(
+      candidates, now: now, sleeping: [], urgent: false, probe: probe, evaluate: evaluate,
+      sleep: sleep, fresh: { candidates }, onSlept: { _ in })
+    scheduler.consider(
+      candidates, now: now.addingTimeInterval(1), sleeping: [], urgent: true, pressure: .warning,
+      probe: probe, evaluate: evaluate, sleep: sleep, fresh: { candidates }, onSlept: { _ in })
+
+    #expect(slept == background.prefix(10).map(\.id))
+  }
+
+  @Test func criticalMemoryPressureEvictsAllEligibleLiveTabsAndSurvivesProbeWarning() {
+    let visible = SleepingTabScheduler.Candidate(
+      id: UUID(), host: "active.example", isPinned: false, keepAlive: false,
+      isVisible: true, isPrivateActive: false, isPlaying: false, isCapturing: false,
+      hasInspector: false, hasDeveloperTools: false, hasAgentConnection: false,
+      profileIsDownloading: false, isLive: true)
+    let background = (0..<24).map { index in
+      SleepingTabScheduler.Candidate(
+        id: UUID(), host: "tab-\(index).example", isPinned: false, keepAlive: false,
+        isVisible: false, isPrivateActive: false, isPlaying: false, isCapturing: false,
+        hasInspector: false, hasDeveloperTools: false, hasAgentConnection: false,
+        profileIsDownloading: false, isLive: true)
+    }
+    let candidates = [visible] + background
+    let scheduler = SleepingTabScheduler()
+    scheduler.policy = { SleepingTabsPolicy(timeout: 300) }
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    var heldProbe: (@MainActor (Bool) -> Void)?
+    var slept: [UUID] = []
+    let probe: @MainActor (UUID, @MainActor (Bool) -> Void) -> Void = { _, done in
+      heldProbe = done
+    }
+    let evaluate: @MainActor (UUID, @MainActor (String?) -> Void) -> Void = {
+      _, done in done("{\"edited\":false}")
+    }
+    let sleep: @MainActor (UUID, String, @MainActor (Bool) -> Void) -> Void = { id, _, done in
+      slept.append(id)
+      done(true)
+    }
+
+    scheduler.consider(
+      candidates, now: now, sleeping: [], urgent: true, pressure: .critical, probe: probe,
+      evaluate: evaluate, sleep: sleep, fresh: { candidates }, onSlept: { _ in })
+    scheduler.consider(
+      candidates, now: now.addingTimeInterval(1), sleeping: [], urgent: true, pressure: .warning,
+      probe: probe, evaluate: evaluate, sleep: sleep, fresh: { candidates }, onSlept: { _ in })
+    #expect(slept.isEmpty)
+
+    heldProbe?(true)
+    #expect(slept == background.map(\.id))
+  }
+
+  @Test func prunedPendingSleepAndFreezeCompletionsStillRecordResults() {
+    let sleepID = UUID()
+    let freezeID = UUID()
+    let sleepCandidate = SleepingTabScheduler.Candidate(
+      id: sleepID, host: "sleep.example", isPinned: false, keepAlive: false,
+      isVisible: false, isPrivateActive: false, isPlaying: false, isCapturing: false,
+      hasInspector: false, hasDeveloperTools: false, hasAgentConnection: false,
+      profileIsDownloading: false, isLive: true)
+    let freezeCandidate = SleepingTabScheduler.Candidate(
+      id: freezeID, host: "freeze.example", isPinned: false, keepAlive: false,
+      isVisible: false, isPrivateActive: false, isPlaying: false, isCapturing: false,
+      hasInspector: false, hasDeveloperTools: false, hasAgentConnection: false,
+      profileIsDownloading: false, isLive: true)
+    let scheduler = SleepingTabScheduler()
+    scheduler.capability = .capable
+    scheduler.policy = { SleepingTabsPolicy(timeout: 10) }
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    var heldSleep: (@MainActor (Bool) -> Void)?
+    var heldFreeze: (@MainActor (Bool) -> Void)?
+    var sleptCallbacks: [UUID] = []
+    let probe: @MainActor (UUID, @MainActor (Bool) -> Void) -> Void = { _, done in done(true) }
+    let evaluate: @MainActor (UUID, @MainActor (String?) -> Void) -> Void = {
+      _, done in done("{\"edited\":false}")
+    }
+
+    scheduler.consider(
+      [sleepCandidate], now: now, sleeping: [], urgent: true, pressure: .warning, probe: probe,
+      evaluate: evaluate,
+      sleep: { _, _, done in heldSleep = done },
+      fresh: { [sleepCandidate] },
+      onSlept: { sleptCallbacks.append($0) })
+    #expect(heldSleep != nil)
+
+    // Advance beyond pendingTimeout so the in-flight token is pruned before completion arrives.
+    scheduler.consider(
+      [sleepCandidate], now: now.addingTimeInterval(SleepingTabScheduler.pendingTimeout + 1),
+      sleeping: [sleepID], urgent: false, probe: probe, evaluate: evaluate,
+      sleep: { _, _, _ in }, fresh: { [sleepCandidate] }, onSlept: { _ in })
+    heldSleep?(true)
+    #expect(sleptCallbacks == [sleepID])
+
+    _ = scheduler.freezableCandidates([freezeCandidate], now: now, sleeping: [])
+    let freezeAt = now.addingTimeInterval(SleepingTabsPolicy.defaultFreezeTimeout + 1)
+    scheduler.freeze(
+      [freezeCandidate], now: freezeAt, sleeping: [], evaluate: evaluate,
+      freeze: { _, done in heldFreeze = done },
+      fresh: { [freezeCandidate] })
+    #expect(heldFreeze != nil)
+
+    let afterPrune = freezeAt.addingTimeInterval(SleepingTabScheduler.pendingTimeout + 1)
+    _ = scheduler.freezableCandidates([freezeCandidate], now: afterPrune, sleeping: [freezeID])
+    heldFreeze?(true)
+    #expect(
+      scheduler.freezableCandidates(
+        [freezeCandidate], now: afterPrune.addingTimeInterval(1), sleeping: []
+      ).isEmpty)
+  }
 }

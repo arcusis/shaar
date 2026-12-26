@@ -91,6 +91,7 @@ public struct SleepingTabsPolicy: Equatable, Sendable {
 
   /// The site itself and any subdomain. `example.com` covers `mail.example.com`.
   public func neverSleeps(_ host: String) -> Bool {
+    guard !neverSleepHosts.isEmpty else { return false }
     let key = Self.hostKey(host)
     guard !key.isEmpty else { return false }
     return neverSleepHosts.contains { rule in
@@ -134,7 +135,8 @@ public struct SleepingTabsPolicy: Equatable, Sendable {
   }
 
   /// Oldest eligible tabs first. Equal ages keep the order the window listed them.
-  /// The caller drops tabs that are already sleeping, then keeps `memoryPressureLimit`.
+  /// The caller drops tabs that are already sleeping, then applies its pressure eviction budget
+  /// (at least `memoryPressureLimit` on warning pressure, or all eligible tabs on critical).
   public func memoryPressureTabs(_ tabs: [SleepingTabFacts]) -> [UUID] {
     let eligible = tabs.enumerated().filter { !isExempt($0.element) }
     let oldest = eligible.sorted { left, right in

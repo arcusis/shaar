@@ -434,6 +434,39 @@ struct TabSuspensionTests {
     #expect(store.sleepingTabIDs == Set(background.map(\.id)))
   }
 
+  @Test func warningMemoryPressureEvictsQuarterOfLiveTabs() throws {
+    let active = BrowserTab(url: URL(string: "https://active.example")!)
+    let background = (0..<39).map { index in
+      BrowserTab(url: URL(string: "https://tab-\(index).example")!)
+    }
+    let (store, engine, runtime) = try makeEngine(tabs: [active] + background)
+    defer { engine.suspensionTask?.cancel() }
+    engine.liveTabs = Set(([active] + background).map(\.id))
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    engine.suspendInactiveTabs(now: start)
+    engine.sleepForMemoryPressure(now: start.addingTimeInterval(1), pressure: .warning)
+    #expect(runtime.slept.map(\.0) == background.prefix(10).map(\.id.uuidString))
+    #expect(runtime.slept.allSatisfy { $0.1 == "urgent" })
+    #expect(store.sleepingTabIDs == Set(background.prefix(10).map(\.id)))
+  }
+
+  @Test func criticalMemoryPressureEvictsAllEligibleLiveTabs() throws {
+    let active = BrowserTab(url: URL(string: "https://active.example")!)
+    let background = (0..<19).map { index in
+      BrowserTab(url: URL(string: "https://tab-\(index).example")!)
+    }
+    let (store, engine, runtime) = try makeEngine(tabs: [active] + background)
+    defer { engine.suspensionTask?.cancel() }
+    engine.liveTabs = Set(([active] + background).map(\.id))
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    engine.suspendInactiveTabs(now: start)
+    engine.sleepForMemoryPressure(now: start.addingTimeInterval(1), pressure: .critical)
+    #expect(runtime.slept.map(\.0) == background.map(\.id.uuidString))
+    #expect(runtime.slept.allSatisfy { $0.1 == "urgent" })
+    #expect(store.sleepingTabIDs == Set(background.map(\.id)))
+    #expect(!store.sleepingTabIDs.contains(active.id))
+  }
+
   @Test func selectingASleepingTabWakesIt() throws {
     let active = BrowserTab(url: URL(string: "https://active.example")!)
     let inactive = BrowserTab(url: URL(string: "https://inactive.example")!)

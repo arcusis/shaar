@@ -4,6 +4,7 @@
 
 import BrowserCore
 import Foundation
+import Observation
 import Testing
 
 @testable import ArcusisBrowser
@@ -158,5 +159,35 @@ struct FavoriteStoreLifecycleTests {
         store.nativeTabOpened(
           popup, profileID: profileID, openerID: nil, foreground: false))
     }
+  }
+
+  @Test func unchangedFavoritePageUpdateDoesNotFireObservationOrSave() throws {
+    let store = BrowserStore()
+    let url = URL(string: "https://favorite.example/page")!
+    store.perform(.open(url))
+    let profileID = store.session.selectedSpace.profileID
+    #expect(store.addCurrentPageAsFavorite())
+    let page = try #require(store.session.favoritePages.first)
+    store.nativeFavoritePageChanged(page.tab.id, profileID: profileID, url: url, title: "Current")
+
+    var saves = 0
+    store.onSessionChanged = { saves += 1 }
+    nonisolated(unsafe) var observedChanges = 0
+    withObservationTracking {
+      _ = store.session
+    } onChange: {
+      observedChanges += 1
+    }
+
+    store.nativeFavoritePageChanged(page.tab.id, profileID: profileID, url: url, title: "Current")
+    store.nativeFavoritePageChanged(
+      page.tab.id, profileID: profileID, url: url, title: "  Current  ")
+    #expect(saves == 0)
+    #expect(observedChanges == 0)
+
+    store.nativeFavoritePageChanged(page.tab.id, profileID: profileID, url: url, title: "Updated")
+    #expect(saves == 1)
+    #expect(observedChanges == 1)
+    #expect(store.session.favoritePages.first?.tab.title == "Updated")
   }
 }

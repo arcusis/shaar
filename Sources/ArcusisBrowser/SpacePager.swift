@@ -8,22 +8,34 @@ import SwiftUI
 @MainActor
 @Observable
 final class SpacePagerState {
+  private static let settleFallbackDuration: Duration = .milliseconds(900)
+  private static let reducedMotionSettleFallbackDuration: Duration = .milliseconds(50)
+
   var offset: CGFloat = 0
+  private var settleRevision: UInt = 0
   @ObservationIgnored var width: CGFloat = 0
   @ObservationIgnored var reduceMotion = false
   @ObservationIgnored private var row = SpacePagerRow()
   @ObservationIgnored private var rawOffset: CGFloat = 0
   @ObservationIgnored private var velocity: CGFloat = 0
   @ObservationIgnored private var lastTimestamp: TimeInterval = 0
+  @ObservationIgnored private var settleGeneration: UInt = 0
+  @ObservationIgnored private var settleTask: Task<Void, Never>?
+
+  isolated deinit {
+    settleTask?.cancel()
+  }
 
   /// The Spaces that need a list now, and their places.
   func pages(among ids: [UUID], front: UUID) -> SpacePagerRow {
+    _ = settleRevision
     let passed = width > 0 ? Int((-offset / width).rounded()) : 0
     row.update(ids: ids, front: front, passed: passed)
     return row
   }
 
   func begin() {
+    cancelPendingSettle()
     row.beginSwipe()
     resetGesture()
   }
@@ -40,9 +52,15 @@ final class SpacePagerState {
   }
 
   func finish(store: BrowserStore, cancelled: Bool) {
+    cancelPendingSettle()
     let spaces = store.session.spaces
     guard let index = spaces.firstIndex(where: { $0.id == store.session.selectedSpaceID }) else {
       offset = 0
+      if row.hasPassedPages {
+        row.clearPassed()
+        settleRevision &+= 1
+      }
+      resetGesture()
       return
     }
     let target =
@@ -50,13 +68,46 @@ final class SpacePagerState {
       ? index
       : SpacePagerDecision.targetIndex(
         index: index, count: spaces.count, offset: rawOffset, velocity: velocity, width: width)
+    let switches = target != index
     let animation: Animation? = reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)
-    row.endSwipe(switches: target != index)
-    withAnimation(animation) {
+    row.endSwipe(switches: switches)
+    settleGeneration &+= 1
+    let generation = settleGeneration
+    withAnimation(animation, completionCriteria: .removed) {
       offset = 0
-      if target != index { store.cycleSpace(by: target - index) }
+      if switches { store.cycleSpace(by: target - index) }
+    } completion: { [weak self] in
+      Task { @MainActor in
+        self?.settleSwipe(generation: generation)
+      }
     }
+    scheduleSettleFallback(generation: generation)
     resetGesture()
+  }
+
+  private func scheduleSettleFallback(generation: UInt) {
+    let delay =
+      reduceMotion ? Self.reducedMotionSettleFallbackDuration : Self.settleFallbackDuration
+    settleTask = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: delay)
+      guard !Task.isCancelled else { return }
+      self?.settleSwipe(generation: generation)
+    }
+  }
+
+  private func cancelPendingSettle() {
+    settleGeneration &+= 1
+    settleTask?.cancel()
+    settleTask = nil
+  }
+
+  private func settleSwipe(generation: UInt) {
+    guard settleGeneration == generation else { return }
+    settleTask?.cancel()
+    settleTask = nil
+    guard row.hasPassedPages else { return }
+    row.clearPassed()
+    settleRevision &+= 1
   }
 
   private func resetGesture() {
@@ -77,6 +128,9 @@ struct SpacePagerRow {
     let place: Int
   }
 
+  /// Maximum intermediate Spaces to retain on either side while a swipe settles.
+  static let maxPassedSpan = 4
+
   private(set) var pages: [Page] = []
   private(set) var frontPlace = 0
   private var front: UUID?
@@ -87,6 +141,8 @@ struct SpacePagerRow {
   private var passedIDs: Set<UUID> = []
   private var isEndOfSwipe = false
 
+  var hasPassedPages: Bool { !passedIDs.isEmpty }
+
   mutating func beginSwipe() {
     left = nil
     passedIDs = []
@@ -96,6 +152,11 @@ struct SpacePagerRow {
   mutating func endSwipe(switches: Bool) {
     passedIDs = Set(pages.map(\.id))
     isEndOfSwipe = switches
+  }
+
+  mutating func clearPassed() {
+    passedIDs = []
+    isEndOfSwipe = false
   }
 
   mutating func update(ids: [UUID], front: UUID, passed: Int) {
@@ -113,7 +174,14 @@ struct SpacePagerRow {
         frontPlace += steps.signum()
       } else {
         frontPlace += steps
-        passedIDs.formUnion(ids[min(index, index - steps)...max(index, index - steps)])
+        if isEndOfSwipe {
+          let clampedSteps = min(max(steps, -Self.maxPassedSpan), Self.maxPassedSpan)
+          let lo = max(0, min(index, index - clampedSteps))
+          let hi = min(ids.count - 1, max(index, index - clampedSteps))
+          if lo <= hi {
+            passedIDs.formUnion(ids[lo...hi])
+          }
+        }
       }
       isEndOfSwipe = false
     }
@@ -152,7 +220,11 @@ enum SpacePagerDecision {
   ) -> Int {
     guard count > 0, width > 0 else { return index }
     let current = min(max(index, 0), count - 1)
-    let projected = offset + velocity * 0.12
+    guard offset.isFinite, velocity.isFinite else { return current }
+    // Cap momentum throw to one page width so fast trackpad flicks cannot project across dozens
+    // of Spaces in a single gesture.
+    let momentum = min(max(velocity * 0.12, -width), width)
+    let projected = offset + momentum
     guard projected.isFinite else { return current }
     let target = Double(current) + Double((-projected / width).rounded())
     guard target.isFinite else { return current }

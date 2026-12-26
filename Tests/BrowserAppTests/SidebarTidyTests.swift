@@ -4,6 +4,7 @@
 
 import BrowserCore
 import Foundation
+import Observation
 import Testing
 
 @testable import ArcusisBrowser
@@ -109,4 +110,129 @@ import Testing
   store.applyTidyGroups(groups, in: space.id)
   print("tidyExistingGroupsFocusedBenchmark: \(start.duration(to: .now))")
   #expect(store.session.spaces[0].folders.count == folders.count)
+}
+
+@Test func tidyTopicPromptRejectsEmptyAndOversizedTabLists() {
+  #expect(SidebarTopicGrouping.prompt(for: []) == nil)
+
+  let atLimit = (0..<SidebarTopicGrouping.maxPromptTabCount).map { index in
+    BrowserTab(url: URL(string: "https://site.example/\(index)")!, title: "T\(index)")
+  }
+  let prompt = SidebarTopicGrouping.prompt(for: atLimit)
+  #expect(prompt != nil)
+  #expect(prompt?.contains("\n0: T0 (site.example)") == true)
+  #expect(prompt?.contains("\n59: T59 (site.example)") == true)
+
+  let overTabLimit = (0..<(SidebarTopicGrouping.maxPromptTabCount + 1)).map { index in
+    BrowserTab(url: URL(string: "https://site.example/\(index)")!, title: "T\(index)")
+  }
+  #expect(SidebarTopicGrouping.prompt(for: overTabLimit) == nil)
+
+  let longTitle = String(repeating: "a", count: SidebarTopicGrouping.maxTitleCharacters)
+  let longHost = String(repeating: "b", count: 55) + ".example"
+  let overCharacterLimit = (0..<SidebarTopicGrouping.maxPromptTabCount).map { index in
+    BrowserTab(url: URL(string: "https://\(longHost)/\(index)")!, title: longTitle)
+  }
+  #expect(SidebarTopicGrouping.prompt(for: overCharacterLimit) == nil)
+}
+
+@Test func tidyTopicPromptSanitizesControlCharactersWhitespaceAndBoundsFieldLength() throws {
+  let longHost = String(repeating: "h", count: 62) + ".example"
+  let expectedHost = String(longHost.prefix(SidebarTopicGrouping.maxHostCharacters))
+  let boundaryTitle = String(repeating: "x", count: SidebarTopicGrouping.maxTitleCharacters - 1)
+  let tabs = [
+    BrowserTab(
+      url: URL(string: "https://sub.example.com/path")!,
+      title: "  First\n\tTitle\u{0000}\u{0007}  with   spaces  "),
+    BrowserTab(
+      url: URL(string: "https://\(longHost)/page")!,
+      title: boundaryTitle + " tail"),
+    BrowserTab(
+      url: URL(string: "https://plain.example/page")!,
+      title: String(repeating: "y", count: SidebarTopicGrouping.maxTitleCharacters + 10)),
+  ]
+
+  let prompt = try #require(SidebarTopicGrouping.prompt(for: tabs))
+  #expect(prompt.contains("\n0: First Title with spaces (sub.example.com)"))
+  #expect(!prompt.contains("\t"))
+  #expect(!prompt.contains("\u{0000}"))
+  #expect(!prompt.contains("\u{0007}"))
+  #expect(prompt.contains("\n1: \(boundaryTitle) (\(expectedHost))"))
+  let truncatedTitle = String(repeating: "y", count: SidebarTopicGrouping.maxTitleCharacters)
+  #expect(prompt.contains("\n2: \(truncatedTitle) (plain.example)"))
+}
+
+@Test @MainActor func applyTidyGroupsMutatesSessionAtomicallyAndPreservesSplits() throws {
+  let store = BrowserStore()
+  let space = store.session.selectedSpaceID
+  store.perform(.open(URL(string: "https://alpha.example/one")!))
+  let a1 = try #require(store.session.selectedSpace.selectedTab?.id)
+  store.perform(.open(URL(string: "https://alpha.example/two")!))
+  let a2 = try #require(store.session.selectedSpace.selectedTab?.id)
+  store.perform(.open(URL(string: "https://beta.example/one")!))
+  let b1 = try #require(store.session.selectedSpace.selectedTab?.id)
+  store.perform(.open(URL(string: "https://beta.example/two")!))
+  let b2 = try #require(store.session.selectedSpace.selectedTab?.id)
+  #expect(store.session.splitTabs(a1, a2, in: space))
+
+  var saveCount = 0
+  store.onSessionChanged = { saveCount += 1 }
+  let groups = [
+    SidebarTidyGroup(topic: "Alpha", tabIDs: [a1, a2]),
+    SidebarTidyGroup(topic: "Beta", tabIDs: [b1, b2]),
+  ]
+
+  store.applyTidyGroups(groups, in: space)
+  #expect(saveCount == 1)
+  #expect(store.session.selectedSpace.folders.map(\.name) == ["Alpha", "Beta"])
+  let alphaFolder = try #require(
+    store.session.selectedSpace.folders.first { $0.name == "Alpha" }?.id)
+  let betaFolder = try #require(
+    store.session.selectedSpace.folders.first { $0.name == "Beta" }?.id)
+  #expect(store.session.selectedSpace.tabs.first { $0.id == a1 }?.folderID == alphaFolder)
+  #expect(store.session.selectedSpace.tabs.first { $0.id == a2 }?.folderID == alphaFolder)
+  #expect(store.session.selectedSpace.tabs.first { $0.id == b1 }?.folderID == betaFolder)
+  #expect(store.session.selectedSpace.tabs.first { $0.id == b2 }?.folderID == betaFolder)
+  #expect(store.session.selectedSpace.splits.first?.tabIDs == [a1, a2])
+
+  nonisolated(unsafe) var observedSessionChanges = 0
+  withObservationTracking {
+    _ = store.session
+  } onChange: {
+    observedSessionChanges += 1
+  }
+  store.applyTidyGroups(groups, in: space)
+  #expect(saveCount == 1)
+  #expect(observedSessionChanges == 0)
+}
+
+@Test func sessionApplyTidyGroupsFiltersInvalidDuplicatePinnedAndOverlappingGroups() throws {
+  var session = BrowserSession.fresh()
+  let space = session.selectedSpaceID
+  let first = try #require(session.open(URL(string: "https://one.example")!))
+  let second = try #require(session.open(URL(string: "https://two.example")!))
+  let pinned = try #require(session.open(URL(string: "https://pinned.example")!))
+  session.togglePin(pinned)
+
+  #expect(
+    !session.applyTidyGroups([SidebarTidyGroup(topic: "X", tabIDs: [first, second])], in: UUID()))
+  #expect(
+    !session.applyTidyGroups([SidebarTidyGroup(topic: "   ", tabIDs: [first, second])], in: space))
+  #expect(
+    !session.applyTidyGroups([SidebarTidyGroup(topic: "Dup", tabIDs: [first, first])], in: space))
+  #expect(
+    !session.applyTidyGroups(
+      [SidebarTidyGroup(topic: "Pinned", tabIDs: [first, pinned])], in: space))
+
+  let applied = session.applyTidyGroups(
+    [
+      SidebarTidyGroup(topic: "First", tabIDs: [first, first, second]),
+      SidebarTidyGroup(topic: "Second", tabIDs: [second, first]),
+    ], in: space)
+  #expect(applied)
+  #expect(session.selectedSpace.folders.map(\.name) == ["First"])
+  let folderID = try #require(session.selectedSpace.folders.first?.id)
+  #expect(session.selectedSpace.tabs.first { $0.id == first }?.folderID == folderID)
+  #expect(session.selectedSpace.tabs.first { $0.id == second }?.folderID == folderID)
+  #expect(session.selectedSpace.tabs.first { $0.id == pinned }?.folderID == nil)
 }

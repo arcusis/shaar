@@ -15,12 +15,18 @@ extension BrowserEngine {
   func freezeInactiveTabs(now: Date = Date()) {
     guard !isClosed, let store else { return }
     sleepingTabs.freeze(
-      sleepingCandidates(in: store), now: now, sleeping: store.sleepingTabIDs,
+      sleepingCandidates(in: store, liveOnly: true), now: now, sleeping: store.sleepingTabIDs,
       evaluate: { [weak self] id, done in self?.evaluateFormSignal(id, done: done) ?? done(nil) },
-      freeze: { [weak self] id in self?.runtime.freezeTabID(id.uuidString) { _ in } },
+      freeze: { [weak self] id, done in
+        guard let self else {
+          done(false)
+          return
+        }
+        self.runtime.freezeTabID(id.uuidString, completion: done)
+      },
       fresh: { [weak self] in
         guard let self, let store = self.store else { return [] }
-        return self.sleepingCandidates(in: store)
+        return self.sleepingCandidates(in: store, liveOnly: true)
       })
   }
 
@@ -32,15 +38,22 @@ extension BrowserEngine {
     }
   }
 
-  func sleepForMemoryPressure(now: Date = Date()) {
-    considerSleepingTabs(now: now, urgent: true)
+  func sleepForMemoryPressure(
+    now: Date = Date(),
+    pressure: SleepingTabScheduler.MemoryPressureLevel = .warning
+  ) {
+    considerSleepingTabs(now: now, urgent: true, pressure: pressure)
   }
 
   func startSleepingTabWatch() {
     let source = DispatchSource.makeMemoryPressureSource(
       eventMask: [.warning, .critical], queue: .main)
     source.setEventHandler { [weak self] in
-      self?.sleepForMemoryPressure()
+      guard let self else { return }
+      let event = self.memoryPressureSource?.data ?? []
+      let pressure: SleepingTabScheduler.MemoryPressureLevel =
+        event.contains(.critical) ? .critical : .warning
+      self.sleepForMemoryPressure(pressure: pressure)
     }
     source.resume()
     memoryPressureSource = source
@@ -78,10 +91,14 @@ extension BrowserEngine {
     store.noteTabSleeping(id)
   }
 
-  private func considerSleepingTabs(now: Date, urgent: Bool) {
+  private func considerSleepingTabs(
+    now: Date, urgent: Bool,
+    pressure: SleepingTabScheduler.MemoryPressureLevel = .warning
+  ) {
     guard !isClosed, let store else { return }
     sleepingTabs.consider(
-      sleepingCandidates(in: store), now: now, sleeping: store.sleepingTabIDs, urgent: urgent,
+      sleepingCandidates(in: store, liveOnly: true), now: now, sleeping: store.sleepingTabIDs,
+      urgent: urgent, pressure: pressure,
       probe: { [weak self] id, done in
         guard let self else {
           done(false)
@@ -99,22 +116,34 @@ extension BrowserEngine {
       },
       fresh: { [weak self] in
         guard let self, let store = self.store else { return [] }
-        return self.sleepingCandidates(in: store)
+        return self.sleepingCandidates(in: store, liveOnly: true)
       },
       onSlept: { [weak self] id in self?.acceptSleep(id) })
   }
 
-  func sleepingCandidates(in store: BrowserStore) -> [SleepingTabScheduler.Candidate] {
+  func sleepingCandidates(
+    in store: BrowserStore, liveOnly: Bool = false
+  ) -> [SleepingTabScheduler.Candidate] {
+    if liveOnly && liveTabs.isEmpty { return [] }
     let session = store.session
     var profileByTabID: [UUID: UUID] = [:]
-    for space in session.spaces {
-      for tab in space.tabs { profileByTabID[tab.id] = space.profileID }
+    if liveOnly {
+      profileByTabID.reserveCapacity(liveTabs.count)
     }
-    let favoriteProfiles = Dictionary(
-      uniqueKeysWithValues: session.favorites.map { ($0.id, $0.profileID) })
-    for page in session.favoritePages {
-      if let profileID = favoriteProfiles[page.favoriteID] {
-        profileByTabID[page.tab.id] = profileID
+    for space in session.spaces {
+      for tab in space.tabs {
+        if liveOnly && !liveTabs.contains(tab.id) { continue }
+        profileByTabID[tab.id] = space.profileID
+      }
+    }
+    if !session.favoritePages.isEmpty {
+      let favoriteProfiles = Dictionary(
+        uniqueKeysWithValues: session.favorites.map { ($0.id, $0.profileID) })
+      for page in session.favoritePages {
+        if liveOnly && !liveTabs.contains(page.tab.id) { continue }
+        if let profileID = favoriteProfiles[page.favoriteID] {
+          profileByTabID[page.tab.id] = profileID
+        }
       }
     }
     var downloadingByProfile: [UUID: Bool] = [:]
@@ -135,6 +164,7 @@ extension BrowserEngine {
         let isDownloading = self.downloads.hasActiveDownload(in: profileID)
         downloadingByProfile[profileID] = isDownloading
         return isDownloading
-      })
+      },
+      liveOnly: liveOnly)
   }
 }

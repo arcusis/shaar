@@ -73,6 +73,7 @@ extension BrowserEngine {
   func forgetMedia(_ tabID: UUID) {
     store?.media.remove(tabID)
     autoPictureInPicture.forget(tabID)
+    store?.separateFullscreen?.cancelPictureInPicture(for: tabID)
     pictureInPictureEnterGate.cancelPending(for: tabID)
     pictureInPictureControls.detach(from: tabID)
   }
@@ -227,12 +228,18 @@ extension BrowserEngine {
     autoPictureInPicture.pictureInPictureChanged(id, active: active)
     if active {
       pictureInPictureEnterGate.pictureInPictureOpened(for: id)
-      let identity = id.uuidString
-      pictureInPictureControls.attach(
-        tabID: id,
-        finding: { [weak self] in self?.runtime.pictureInPictureVideoWindow(forTabID: identity) },
-        video: { [weak self] in self?.store?.media.sessions[id]?.pictureInPicture })
+      let video =
+        store?.pageWindowTabID == id
+        ? (runtime as? ARCShaarRuntime)?.visiblePictureInPictureVideoWindow() : nil
+      store?.presentFloatingVideo(video, for: id) { [weak self] in
+        guard let self, autoPictureInPicture.openPages.contains(id) else { return }
+        pictureInPictureControls.attach(
+          tabID: id,
+          finding: { [weak self] in self?.runtime.pictureInPictureVideoWindow(forTabID: identity) },
+          video: { [weak self] in self?.store?.media.sessions[id]?.pictureInPicture })
+      }
     } else {
+      store?.separateFullscreen?.cancelPictureInPicture(for: id)
       pictureInPictureControls.detach(from: id)
     }
   }
@@ -306,17 +313,30 @@ extension MediaSessionAction {
 }
 
 extension AutoPictureInPicture.Engine {
-  static func chromium(_ runtime: ARCChromiumRuntime, gate: PictureInPictureEnterGate) -> Self {
+  @MainActor
+  static func chromium(
+    _ runtime: ARCChromiumRuntime, gate: PictureInPictureEnterGate, store: BrowserStore
+  ) -> Self {
     Self(
-      enter: { page, completed in
+      enter: { [weak store] page, completed in
         let started = gate.begin(for: page)
-        runtime.enterPictureInPicture(inTabID: page.uuidString) { requested in
+        let reply: @Sendable (Bool) -> Void = { requested in
           if Thread.isMainThread {
             MainActor.assumeIsolated { completed(requested) }
           } else {
             DispatchQueue.main.async { completed(requested) }
           }
           if !requested { gate.end(generation: started, page: page) }
+        }
+        guard let controller = store?.separateFullscreen, controller.pageWindowTabID == page
+        else { return runtime.enterPictureInPicture(inTabID: page.uuidString, completion: reply) }
+        controller.preparePictureInPicture(for: page) { [weak store] ready in
+          // The user may already be back, or the tab may have moved or stopped playing.
+          guard ready, let engine = store?.engine, !engine.isClosed,
+            engine.liveTabs.contains(page), !engine.events.router.isWindowClosing(engine.windowID),
+            !engine.autoPictureInPicture.visiblePages.contains(page), engine.wouldFloat(page)
+          else { return reply(false) }
+          runtime.enterPictureInPicture(inTabID: page.uuidString, completion: reply)
         }
       },
       exit: { runtime.exitPictureInPicture(inTabID: $0.uuidString) },

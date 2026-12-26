@@ -966,10 +966,15 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   if (event->kind == SHAAR_EVENT_MEDIA && [payload[@"kind"] isEqual:@"pip_changed"]) {
     // Private windows have no controls of Shaar, which do this for other windows. Chromium sends
     // this only for a video, and shows the window first.
-    if ([self privateTabOwned:tabID windowID:windowID contextID:contextID] &&
-        [payload[@"schemaVersion"] isEqual:@1] &&
-        [payload[@"state"] isEqual:@"inPictureInPicture"])
-      ARCShowVideoWindowOverFullscreenApps([self visiblePictureInPictureVideoWindow]);
+    if (![self privateTabOwned:tabID windowID:windowID contextID:contextID] ||
+        ![payload[@"schemaVersion"] isEqual:@1]) return;
+    BOOL active = [payload[@"state"] isEqual:@"inPictureInPicture"];
+    if (!active && ![payload[@"state"] isEqual:@"none"]) return;
+    NSWindow *video = active ? [self visiblePictureInPictureVideoWindow] : nil;
+    if (self.onPrivateVideoChanged)
+      self.onPrivateVideoChanged(contextID, windowID, tabID, video);
+    else if (video)
+      ARCShowVideoWindowOverFullscreenApps(video);
     return;
   }
   if (event->kind == SHAAR_EVENT_MEDIA) {

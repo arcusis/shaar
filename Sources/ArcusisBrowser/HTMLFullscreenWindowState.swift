@@ -76,6 +76,7 @@ struct HTMLFullscreenWindowState {
   private(set) var phase = Phase.idle
   /// The page wants fullscreen.
   private(set) var isRequested = false
+  private(set) var escapeArmed = false
   /// The page still says fullscreen, but the app has ended it.
   private var mustDismissPage = false
 
@@ -125,8 +126,39 @@ struct HTMLFullscreenWindowState {
   }
 
   mutating func request(_ requested: Bool) {
+    if !requested { resetEscape() }
     isRequested = requested
     mustDismissPage = false
+  }
+
+  enum Escape: Equatable {
+    case passThrough, passAndShowHint, exit
+  }
+
+  mutating func escape(keyboardLocked: Bool, isRepeat: Bool) -> Escape {
+    guard isRequested, isShown, !isRepeat else { return .passThrough }
+    if escapeArmed {
+      resetEscape()
+      return .exit
+    }
+    guard keyboardLocked else { return .passThrough }
+    escapeArmed = true
+    return .passAndShowHint
+  }
+
+  mutating func resetEscape() {
+    escapeArmed = false
+  }
+
+  /// Evaluate before taking the return action. A timeout can rescue the page without proving
+  /// that macOS has left its fullscreen Space. In that case decline the floating window.
+  func canFloatAfterReturn(_ surroundings: Surroundings) -> Bool {
+    switch phase {
+    case .shown(native: false): true
+    case .shown, .deciding, .left: !surroundings.pageWindowIsOnActiveSpace
+    case .returning: surroundings.browserIsOnActiveSpace && surroundings.browserIsDrawn
+    default: false
+    }
   }
 
   /// Returns true once after the app has ended a fullscreen that the page still asks for.
@@ -289,6 +321,7 @@ struct HTMLFullscreenWindowState {
   }
 
   private mutating func dismiss() {
+    resetEscape()
     mustDismissPage = mustDismissPage || isRequested
     isRequested = false
   }

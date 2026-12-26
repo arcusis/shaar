@@ -651,28 +651,41 @@ struct WaitingInstallNotice: View {
 struct HTMLFullscreenHint: View {
   let presented: Bool
   let exit: () -> Void
+  var pressAgain = false
   @Environment(\.appearsActive) private var active
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var visible = true
+
+  private var message: String {
+    pressAgain
+      ? ShellL10n.string("Press Esc again to exit full screen")
+      : ShellL10n.string("Press Esc to exit full screen")
+  }
 
   var body: some View {
     ZStack {
       if visible {
         Button(action: exit) {
-          Label(ShellL10n.string("Press Esc to exit full screen"), systemImage: "escape")
+          Label(message, systemImage: "escape")
             .font(.callout.weight(.medium))
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .background(.regularMaterial, in: Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(message)
         .padding(.top, 14)
       }
     }
-    .task(id: presented && active) {
+    .task(id: presented && active ? message : nil) {
       visible = true
       guard presented && active else { return }
       do { try await Task.sleep(for: .seconds(4)) } catch { return }
       visible = false
+    }
+    .transaction { if reduceMotion { $0.disablesAnimations = true } }
+    .onChange(of: pressAgain, initial: true) { _, again in
+      if again { AccessibilityNotification.Announcement(message).post() }
     }
   }
 }
@@ -683,9 +696,12 @@ struct PageWindowFullscreenHint: View {
 
   var body: some View {
     if let tab = store.htmlFullscreenTabID {
-      HTMLFullscreenHint(presented: store.htmlFullscreenPresented, exit: store.exitHTMLFullscreen)
-        .id(tab)
-        .shellLocalization()
+      HTMLFullscreenHint(
+        presented: store.htmlFullscreenPresented, exit: store.exitHTMLFullscreen,
+        pressAgain: store.showsSecondEscapeHint
+      )
+      .id(tab)
+      .shellLocalization()
     }
   }
 }

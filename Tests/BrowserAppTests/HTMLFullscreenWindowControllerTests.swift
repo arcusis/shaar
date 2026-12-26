@@ -11,6 +11,27 @@ import Testing
 /// The page's own fullscreen window (#4094), with windows that are never ordered in.
 @Suite @MainActor
 struct HTMLFullscreenWindowControllerTests {
+  /// A deferred window that never orders in has no WindowServer number for a key event.
+  private final class KeyDown: NSEvent, @unchecked Sendable {
+    let target: NSWindow
+    let flags: NSEvent.ModifierFlags
+    let repeats: Bool
+    let code: UInt16
+
+    init(_ target: NSWindow, _ flags: NSEvent.ModifierFlags, _ repeats: Bool, _ code: UInt16) {
+      (self.target, self.flags, self.repeats, self.code) = (target, flags, repeats, code)
+      super.init()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var window: NSWindow? { target }
+    override var type: NSEvent.EventType { .keyDown }
+    override var keyCode: UInt16 { code }
+    override var modifierFlags: NSEvent.ModifierFlags { flags }
+    override var isARepeat: Bool { repeats }
+  }
+
   @MainActor
   private final class Scene {
     let store = BrowserStore()
@@ -26,6 +47,7 @@ struct HTMLFullscreenWindowControllerTests {
     /// Its own center, because windows of other tests become key too.
     let notifications = NotificationCenter()
     var focused: [UUID] = []
+    var keyboardLocked = false
     var sharesSpace = false
     /// Stands still, so a slow machine cannot run into a limit of the controller.
     var time = ContinuousClock.now
@@ -49,7 +71,9 @@ struct HTMLFullscreenWindowControllerTests {
               self.wasNextAtClose = self.browser.isNextKey && self.browser.isNextMain
             }
           },
-          hint: { NSView() }, focusPage: { [unowned self] in self.focused.append($0) }),
+          hint: { NSView() }, focusPage: { [unowned self] in self.focused.append($0) },
+          keyboardLocked: { [unowned self] _ in self.keyboardLocked },
+          showEscapeHint: { [weak store] in store?.showsSecondEscapeHint = $0 }),
         displaysShareSpace: { [unowned self] in self.sharesSpace },
         now: { [unowned self] in self.time }, notifications: notifications)
       controller.attach(to: browser)
@@ -73,6 +97,20 @@ struct HTMLFullscreenWindowControllerTests {
     func leave() async {
       store.receiveHTMLFullscreen(tab, active: false)
       await turn()
+    }
+
+    func show() async {
+      await enter()
+      browser.key = false
+      own.finishEntry()
+      await turn()
+    }
+
+    func escape(
+      in window: NSWindow? = nil, modifiers: NSEvent.ModifierFlags = [], repeats: Bool = false,
+      code: UInt16 = 53
+    ) -> Bool {
+      controller.takesEscape(KeyDown(window ?? own, modifiers, repeats, code))
     }
 
     /// The user swipes from the page to another app, or first uses another window of this one.
@@ -122,7 +160,7 @@ struct HTMLFullscreenWindowControllerTests {
       await turn()
     }
 
-    private func pass(_ time: Duration) async {
+    func pass(_ time: Duration) async {
       self.time += time
       browser.report(NSWindow.didChangeOcclusionStateNotification)
       await turn()
@@ -132,6 +170,174 @@ struct HTMLFullscreenWindowControllerTests {
       controller.detach()
       browser.close()
     }
+  }
+
+  @Test func lockedEscapePassesOnceThenExitsWithoutTakingFocus() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.show()
+    scene.keyboardLocked = true
+    let focus = scene.focused
+    let order = scene.own.keyOrder
+    #expect(!scene.escape())
+    #expect(scene.store.showsSecondEscapeHint)
+    #expect(!scene.escape(repeats: true))
+    #expect(scene.store.isHTMLFullscreen)
+    #expect(scene.focused == focus)
+    #expect(scene.own.keyOrder == order)
+    #expect(scene.escape())
+    #expect(!scene.store.showsSecondEscapeHint)
+    #expect(!scene.store.isHTMLFullscreen)
+    await scene.turn()
+    #expect(scene.own.toggles == 2)
+    scene.own.finishExit()
+    await scene.turn()
+    #expect(scene.page.superview === scene.home)
+    #expect(scene.closed == 1)
+  }
+
+  @Test func onlyPlainEscapeInTheLockedKeyWindowArmsTheHint() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.show()
+    #expect(!scene.escape())
+    scene.keyboardLocked = true
+    #expect(!scene.escape(in: scene.browser))
+    #expect(!scene.escape(modifiers: .command))
+    #expect(!scene.escape(code: 49))
+    #expect(!scene.store.showsSecondEscapeHint)
+    #expect(!scene.escape())
+    #expect(scene.store.showsSecondEscapeHint)
+    scene.own.loseKeyboard()
+    #expect(!scene.store.showsSecondEscapeHint)
+    #expect(!scene.escape())
+    scene.own.key = true
+    #expect(!scene.escape())
+    #expect(scene.store.showsSecondEscapeHint)
+    scene.controller.detach()
+    #expect(!scene.store.showsSecondEscapeHint)
+    #expect(!scene.escape())
+  }
+
+  @Test func videoWaitsForEntryExitAndTheDrawnBrowserOnItsSpace() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.enter()
+    var replies: [Bool] = []
+    scene.controller.preparePictureInPicture(for: scene.tab) { ready in
+      #expect(scene.closed == 1)
+      #expect(scene.page.superview === scene.home)
+      replies.append(ready)
+    }
+    #expect(!scene.store.isHTMLFullscreen)
+    await scene.turn()
+    #expect(scene.own.toggles == 1)
+    scene.own.finishEntry()
+    await scene.turn()
+    #expect(scene.own.toggles == 2)
+    scene.browser.elsewhere = true
+    scene.own.finishExit()
+    await scene.turn()
+    #expect(replies.isEmpty)
+    scene.browser.elsewhere = false
+    scene.browser.drawn = false
+    await scene.pass(.milliseconds(300))
+    #expect(replies.isEmpty)
+    scene.browser.drawn = true
+    await scene.pass(.milliseconds(100))
+    #expect(replies == [true])
+    #expect(scene.closed == 1)
+  }
+
+  @Test(arguments: [
+    WayOut.closedBrowserWindow, .closedPageWindow, .closedTab, .detach, .limitOfTheExit,
+    .limitOfTheReturn,
+  ])
+  func interruptedVideoRequestAnswersOnce(_ way: WayOut) async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.show()
+    var replies: [Bool] = []
+    scene.controller.preparePictureInPicture(for: scene.tab) { replies.append($0) }
+    await scene.take(way)
+    scene.controller.cancelPictureInPicture(for: scene.tab)
+    #expect(replies == [false])
+  }
+
+  @Test func videoDoesNotWaitForOtherTabsOrBlockAfterCancellation() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.show()
+    var replies: [Bool] = []
+    scene.controller.preparePictureInPicture(for: UUID()) { replies.append($0) }
+    #expect(replies == [true])
+    #expect(scene.store.isHTMLFullscreen)
+    scene.controller.preparePictureInPicture(for: scene.tab) { replies.append($0) }
+    scene.controller.preparePictureInPicture(for: scene.tab) { replies.append($0) }
+    scene.controller.cancelPictureInPicture(for: UUID())
+    #expect(replies == [true, false])
+    scene.controller.cancelPictureInPicture(for: scene.tab)
+    #expect(replies == [true, false, false])
+    await scene.turn()
+    scene.own.finishExit()
+    await scene.turn()
+    #expect(replies == [true, false, false])
+    await scene.enter()
+    #expect(scene.opened == 2)
+  }
+
+  @Test(arguments: [WayOut.exit, .limitOfTheExit, .limitOfTheReturn, .detach])
+  func pageInitiatedVideoWaitsAndRecoversItsWindow(_ way: WayOut) async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.show()
+    let video = OnScreenWindowDouble()
+    video.isReleasedWhenClosed = false
+    defer { video.close() }
+    video.key = false
+    video.alphaValue = 0.75
+    var presentations = 0
+    scene.store.presentFloatingVideo(video, for: scene.tab) { presentations += 1 }
+    await scene.turn()
+    #expect(video.alphaValue == 0)
+    #expect(video.ignoresMouseEvents)
+    #expect(presentations == 0)
+    await scene.take(way)
+    #expect(video.alphaValue == 0.75)
+    #expect(!video.ignoresMouseEvents)
+    #expect(video.keyOrder == 0)
+    #expect(presentations == (way == .detach ? 0 : 1))
+  }
+
+  @Test(arguments: [true, false])
+  func automaticVideoRechecksDepartureAfterReturn(userCameBack: Bool) async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    let runtime = PageWindowRuntime()
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "video", store: scene.store)
+    engine.liveTabs.insert(scene.tab)
+    engine.windowReport = { [weak scene] window in
+      let source = window ?? scene?.browser
+      return WindowReport(isKey: source?.isKeyWindow == true, hasNormalWindowInFront: true)
+    }
+    scene.store.media.update(
+      scene.tab,
+      state: MediaSessionState(playbackState: .playing, actions: [.pause], hasVideo: true))
+    engine.handOffPictureInPicture()
+    await scene.show()
+    scene.own.key = false
+    let order = scene.browser.keyOrder
+    engine.handOffPictureInPicture()
+    #expect(!scene.store.isHTMLFullscreen)
+    await scene.turn()
+    #expect(runtime.floated.isEmpty)
+    scene.browser.key = userCameBack
+    scene.own.finishExit()
+    await scene.turn()
+    #expect(scene.closed == 1)
+    #expect(runtime.floated == (userCameBack ? [] : [scene.tab.uuidString]))
+    if !userCameBack { #expect(scene.browser.keyOrder == order) }
   }
 
   @Test func pageMovesToItsWindowAndTheBrowserWindowStays() async throws {

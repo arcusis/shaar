@@ -15,6 +15,7 @@ struct ExtensionSiteAccessMenu: View {
     Menu {
       if let origin = pageOrigin() {
         Text(origin)
+          .environment(\.layoutDirection, .leftToRight)
       }
       ForEach(ExtensionSiteAccess.allCases) { access in
         Button(access.title) {
@@ -23,27 +24,44 @@ struct ExtensionSiteAccessMenu: View {
         }
       }
     } label: {
-      Text(title).lineLimit(1)
+      title.lineLimit(1)
     }
     .frame(maxWidth: 150, alignment: .trailing)
     .accessibilityIdentifier("settings.extensions.siteAccess")
   }
 
-  private var title: String {
-    ExtensionSiteAccess.recognized(item.siteAccess)?.title
-      ?? Self.hostSummary(item.hostPermissions) ?? SettingsL10n.string("Site access")
+  @ViewBuilder private var title: some View {
+    if let access = ExtensionSiteAccess.recognized(item.siteAccess) {
+      Text(access.title)
+    } else if let summary = Self.hostSummary(item.hostPermissions) {
+      summary
+    } else {
+      Text(SettingsL10n.string("Site access"))
+    }
+  }
+
+  enum HostSummary: View, Equatable {
+    case allWebsites
+    case patterns(String)
+
+    var body: some View {
+      switch self {
+      case .allWebsites: Text(SettingsL10n.string("All websites"))
+      case .patterns(let hosts): Text(hosts).environment(\.layoutDirection, .leftToRight)
+      }
+    }
   }
 
   /// The websites that the extension asks for, in a few words.
-  static func hostSummary(_ hosts: [String]) -> String? {
+  static func hostSummary(_ hosts: [String]) -> HostSummary? {
     guard !hosts.isEmpty else { return nil }
     let lower = Set(hosts.map { $0.lowercased() })
     if lower.contains("<all_urls>") || lower.contains("*://*/*")
       || (lower.contains("http://*/*") && lower.contains("https://*/*"))
     {
-      return SettingsL10n.string("All websites")
+      return .allWebsites
     }
-    return hosts.prefix(2).joined(separator: ", ")
-      + (hosts.count > 2 ? " +\(hosts.count - 2)" : "")
+    let patterns = hosts.prefix(2).joined(separator: ", ")
+    return .patterns(patterns + (hosts.count > 2 ? " +\(hosts.count - 2)" : ""))
   }
 }

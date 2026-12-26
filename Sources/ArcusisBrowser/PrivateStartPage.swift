@@ -81,6 +81,7 @@ struct PrivateStartPage: View {
             Text(CommandPanel.searchPrompt)
             Spacer(minLength: 40)
             ShellL10n.text("⌘T").foregroundStyle(.tertiary)
+              .environment(\.layoutDirection, .leftToRight)
           }
           .font(.system(size: 14))
           .padding(16)

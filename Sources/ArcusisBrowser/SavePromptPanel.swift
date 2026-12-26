@@ -39,6 +39,14 @@ enum SavePromptPlacement {
       y: min(max(origin.y, visibleFrame.minY), maxY))
   }
 
+  static func origin(
+    in screenFrame: NSRect, panelSize: NSSize, isRightToLeft: Bool
+  ) -> NSPoint {
+    NSPoint(
+      x: isRightToLeft ? screenFrame.minX + 16 : screenFrame.maxX - panelSize.width - 16,
+      y: screenFrame.maxY - panelSize.height - 72)
+  }
+
   static func place(_ panel: NSPanel, relativeTo window: NSWindow?, forceOffscreen: Bool = false) {
     if forceOffscreen {
       panel.setFrameOrigin(offscreen)
@@ -58,9 +66,11 @@ enum SavePromptPlacement {
     let page = content.convert(content.bounds, to: nil)
     let screenFrame = window.convertToScreen(page)
     let size = panel.frame.size
-    let origin = NSPoint(
-      x: screenFrame.maxX - size.width - 16, y: screenFrame.maxY - size.height - 72)
-    panel.setFrameOrigin(clampedOrigin(origin, panelSize: size, visibleFrame: screen.visibleFrame))
+    let preferred = origin(
+      in: screenFrame, panelSize: size,
+      isRightToLeft: BrowserLanguage.currentLaunchLanguage.isRightToLeft)
+    panel.setFrameOrigin(
+      clampedOrigin(preferred, panelSize: size, visibleFrame: screen.visibleFrame))
   }
 }
 
@@ -157,10 +167,9 @@ enum SavePromptContent {
       stack.addArrangedSubview(
         label(request.detail, size: 13, weight: .regular, color: .secondaryLabelColor))
     }
-    stack.addArrangedSubview(
-      label(
-        request.origin.absoluteString,
-        size: 13, weight: .medium))
+    let origin = label(request.origin.absoluteString, size: 13, weight: .medium)
+    origin.baseWritingDirection = .leftToRight
+    stack.addArrangedSubview(origin)
     stack.addArrangedSubview(buttonRow(request, target: target))
     root.addSubview(stack)
     NSLayoutConstraint.activate([
@@ -178,7 +187,6 @@ enum SavePromptContent {
     field.font = .systemFont(ofSize: size, weight: weight)
     field.textColor = color
     field.maximumNumberOfLines = 3
-    field.baseWritingDirection = .leftToRight
     field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     return field
   }

@@ -158,7 +158,7 @@ struct InspectorStylesView: View {
                           .secondary
                         )
                         .lineLimit(1).truncationMode(.middle).help(
-                          InspectorL10n.display(rule.source)
+                          InspectorRule.displaySource(rule.source)
                         )
                         .environment(\.layoutDirection, .leftToRight)
                       }
@@ -531,14 +531,7 @@ struct InspectorStylesView: View {
   }
 
   private func sourceLabel(_ source: String) -> String {
-    if source.hasPrefix("Stylesheet ") {
-      return InspectorL10n.format(
-        "Stylesheet %@", arguments: [.string(String(source.dropFirst(11)))])
-    }
-    if ["Inline overrides", "Browser default", "Source unavailable"].contains(source) {
-      return InspectorL10n.display(source)
-    }
-    guard source.contains("://") else { return source }
+    guard source.contains("://") else { return InspectorRule.displaySource(source) }
     return source.components(separatedBy: "/").last ?? source
   }
 

@@ -71,7 +71,9 @@ struct DevelopmentModeLabel: View {
     HStack(spacing: 3) {
       Image(systemName: "chevron.left.forwardslash.chevron.right")
       Text(page.detectedFramework?.rawValue ?? ShellL10n.string("Dev Mode"))
-      if let port = page.port { Text(verbatim: ":\(port)") }
+      if let port = page.port {
+        Text(verbatim: ":\(port)").environment(\.layoutDirection, .leftToRight)
+      }
     }
     .font(.system(size: 11, weight: .semibold))
     .foregroundStyle(.primary)

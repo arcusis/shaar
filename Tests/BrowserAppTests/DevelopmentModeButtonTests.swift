@@ -10,7 +10,10 @@ import Testing
 
 @testable import ArcusisBrowser
 
-@Test @MainActor func developmentLabelShowsDetectedFrameworkAndPort() async throws {
+@Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
+@MainActor func developmentModeLabelShowsDetectedFrameworkAndPort(_ direction: LayoutDirection)
+  async throws
+{
   let page = DevelopmentPage.detect(
     url: URL(string: "http://localhost:5173/dashboard")!,
     markers: .init(resourcePaths: ["/@vite/client"]))
@@ -18,6 +21,7 @@ import Testing
     .frame(width: 200, height: 36)
     .background(Color.white)
     .environment(\.colorScheme, .light)
+    .environment(\.layoutDirection, direction)
   let imageURL = FileManager.default.temporaryDirectory.appending(
     path: "development-mode-label-\(UUID().uuidString).png")
   defer { try? FileManager.default.removeItem(at: imageURL) }

@@ -185,6 +185,20 @@ struct SavePromptTests {
     #expect(decisions == [.dismiss])
   }
 
+  @Test func onlyTheOriginForcesLeftToRightWriting() throws {
+    let offer = try request(store(), detail: "חשבון לדוגמה")
+    let panel = ShaarSavePromptPanel()
+    panel.show(offer) { _ in }
+    let fields = SavePromptButtons.textFields(panel.contentView)
+    let origin = try #require(fields.first { $0.stringValue == offer.origin.absoluteString })
+    let title = try #require(fields.first { $0.stringValue == SavePromptCopy.title(for: offer) })
+    let detail = try #require(fields.first { $0.stringValue == offer.detail })
+
+    #expect(origin.baseWritingDirection == .leftToRight)
+    #expect(title.baseWritingDirection == .natural)
+    #expect(detail.baseWritingDirection == .natural)
+  }
+
   @Test func promptShowsTheFullOriginIncludingNonDefaultPort() throws {
     let store = store()
     let request = try request(store)

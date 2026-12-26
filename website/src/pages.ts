@@ -115,7 +115,7 @@ spctl --assess --type execute --verbose=4 /Applications/Shaar.app</code></pre><p
       title: "Third-party notices",
       heading: "Third-party notices",
       description: "Repository notices and third-party license references, preserved in public.",
-      body: `<h2>NOTICE</h2><pre class="license-text" tabindex="0">${escapeHtml(notice)}</pre><h2>Additional third-party notices</h2><pre class="license-text" tabindex="0">${escapeHtml(thirdPartyNotices)}</pre><p>Chromium dependency notices are also available in the app at <code>chrome://credits</code>. <a href="/license/">Shaar license & credits</a>.</p>`,
+      body: `<h2>NOTICE</h2><pre class="license-text" tabindex="0">${escapeHtml(notice)}</pre><h2>Additional third-party notices</h2><pre class="license-text" tabindex="0">${escapeHtml(thirdPartyNotices)}</pre><p>Read all bundled licenses offline in <strong>Shaar → About Shaar → Acknowledgements</strong>. <a href="/license/">Shaar license & credits</a>.</p>`,
     },
   ];
 }

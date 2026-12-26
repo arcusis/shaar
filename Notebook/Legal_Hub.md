@@ -4,6 +4,24 @@ The public site has a legal hub (#3871) at `/legal/` with three documents issued
 
 The documents are not legal advice. A change of their text goes to the site with the manual website deploy, after a maintainer read it.
 
+## Offline acknowledgements
+
+**Shaar → About Shaar → Acknowledgements** opens a native list and a selectable text view.
+Tab moves from search to the list and text. Arrow keys change the component.
+English and Hebrew controls surround the original upstream texts.
+
+After copying frameworks and before signing the app, `scripts/bundle-app.sh` runs
+`scripts/acknowledgements.py`. It writes `Contents/Resources/Acknowledgements.json`
+from the staged files and source notices. Sparkle belongs to the website download
+and Electron patches to the Mac App Store engine. The engine supplies Chromium's
+generated credits in `resources.pak`. The pack in each current engine contains
+483 entries, including repeated names. When changing engines, review the decoded
+page and its entries before updating `ThirdParty/ChromiumEngine/notices/credits.sha256`.
+When adding a dependency, add its notice and a missing-notice test. To compare
+a built app with its inputs, run
+`.venv/bin/python scripts/acknowledgements.py build/Shaar.app/Contents developerid --check`
+or use the App Store bundle path and `appstore`.
+
 ## Decisions
 
 - **EULA:** the Mac App Store edition uses Apple's Standard Licensed Application EULA, which App Store Connect applies when no custom EULA is entered. The listing sets none. The website download has its own short terms. MPL-2.0 section 3.2(b) lets Arcusis distribute binaries under different terms as long as they do not limit the recipient's rights in the source. A custom EULA would need Apple's minimum terms (Apple's "Instructions for Minimum Terms of Developer's End-User License Agreement") and gives nothing the Standard EULA lacks for a free app.

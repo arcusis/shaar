@@ -32,16 +32,16 @@
     "sum": "5f14408472d7"
   },
   "/terms/": {
-    "changed": "2026-12-17",
-    "sum": "e6ccd33a0df0"
+    "changed": "2026-12-26",
+    "sum": "fc4876c2a58e"
   },
   "/website-terms/": {
     "changed": "2026-12-17",
     "sum": "d17e09841dab"
   },
   "/copyright/": {
-    "changed": "2026-12-24",
-    "sum": "3b9b05f8fd1a"
+    "changed": "2026-12-26",
+    "sum": "ce14cd52dead"
   },
   "/verification/": {
     "changed": "2026-12-24",
@@ -52,7 +52,7 @@
     "sum": "40e05b013066"
   },
   "/notice/": {
-    "changed": "2026-11-13",
-    "sum": "3ecacc78b789"
+    "changed": "2026-12-26",
+    "sum": "e2c93b8c4ee8"
   }
 }

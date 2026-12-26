@@ -22,7 +22,7 @@ const components = legalTable(
     [
       `<a href="https://www.chromium.org/">Chromium</a> 157.0.8103.51`,
       "BSD-style license and component licenses",
-      `The browser engine in both editions. Full component credits are in the app at <code>chrome://credits</code> (<a href="${sourceBlob}/THIRD_PARTY_NOTICES.md">pin and notes</a>)`,
+      `The browser engine in both editions. Full component credits are offline under <strong>Shaar → About Shaar → Acknowledgements</strong> (<a href="${sourceBlob}/THIRD_PARTY_NOTICES.md">sources and notices</a>)`,
     ],
     [
       `<a href="https://github.com/ungoogled-software/ungoogled-chromium">ungoogled-chromium</a>`,
@@ -47,8 +47,9 @@ const components = legalTable(
     [
       "React, Vue.js and Angular DevTools",
       "MIT",
-      `Built-in extensions for local development pages (<a href="${sourceBlob}/ThirdParty/FrameworkDevTools/licenses/react-LICENSE">license texts</a>)`,
+      `Built-in extensions for local development pages (<a href="${sourceBlob}/THIRD_PARTY_NOTICES.md#built-in-framework-devtools">license texts</a>)`,
     ],
+    ["Material Symbols Outlined", "Apache-2.0", "Icon font in Angular DevTools"],
     [
       `<a href="https://easylist.to/">EasyList / EasyPrivacy</a> tracker domain rules`,
       `<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>`,
@@ -111,11 +112,11 @@ function copyrightAndLicenses(): string {
     <p>2.3 The distributed app is licensed to you under the <a href="/terms/">Software License Agreement</a> or, for the Mac App Store Edition, under Apple's Standard EULA. Neither limits the rights that MPL-2.0 or any other license on this page grants you.</p>
 
     <h2 id="chromium">3. Chromium</h2>
-    <p>Shaar's browser engine is built from <a href="https://www.chromium.org/">Chromium</a> with changes from the ungoogled-chromium project and from ${company}. Chromium is distributed under the following license. Chromium includes many third-party components under their own licenses. Their complete notices are available in the app at <code>chrome://credits</code>.</p>
+    <p>Shaar's browser engine is built from <a href="https://www.chromium.org/">Chromium</a> with changes from the ungoogled-chromium project and from ${company}. Chromium is distributed under the following license. Chromium includes many third-party components under their own licenses. Their complete notices are available offline under <strong>Shaar → About Shaar → Acknowledgements</strong>.</p>
     <pre class="license-text" tabindex="0">${escapeHtml(chromiumLicense)}</pre>
 
     <h2 id="third-party">4. Other third-party components</h2>
-    <p>The principal third-party components of Shaar are listed below. Each remains subject to its own license. The complete texts are on the <a href="/notice/">third-party notices</a> page and in the repository's <a href="${sourceBlob}/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>, <a href="${sourceBlob}/NOTICE">NOTICE</a> and <a href="${sourceBlob}/CREDITS.md">CREDITS.md</a>. Where a license requires that the source code of a component be made available, it is available in the Shaar repository or from the component's upstream project.</p>
+    <p>The principal third-party components of Shaar are listed below. Each remains subject to its own license. For sources and license references, see the <a href="/notice/">third-party notices</a> page and in the repository's <a href="${sourceBlob}/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>, <a href="${sourceBlob}/NOTICE">NOTICE</a> and <a href="${sourceBlob}/CREDITS.md">CREDITS.md</a>. Where a license requires that the source code of a component be made available, it is available in the Shaar repository or from the component's upstream project.</p>
     ${components}
     <p>${fontCredits} See <a href="/license/">license and credits</a>.</p>`;
 }

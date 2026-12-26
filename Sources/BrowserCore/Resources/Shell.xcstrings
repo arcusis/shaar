@@ -456,6 +456,10 @@
         }
       }
     },
+    "Acknowledgements":{"localizations":{"en":{"stringUnit":{"state":"translated","value":"Acknowledgements"}},"he":{"stringUnit":{"state":"translated","value":"תודות ורישיונות"}}}},
+    "Search components":{"localizations":{"en":{"stringUnit":{"state":"translated","value":"Search components"}},"he":{"stringUnit":{"state":"translated","value":"חיפוש רכיבים"}}}},
+    "The bundled notices could not be opened.":{"localizations":{"en":{"stringUnit":{"state":"translated","value":"The bundled notices could not be opened."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לפתוח את הודעות הרישוי המצורפות."}}}},
+    "No matching components":{"localizations":{"en":{"stringUnit":{"state":"translated","value":"No matching components"}},"he":{"stringUnit":{"state":"translated","value":"לא נמצאו רכיבים מתאימים"}}}},
     "About %@": {
       "localizations": {
         "en": {

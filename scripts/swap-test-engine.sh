@@ -22,6 +22,7 @@ framework=$(bash scripts/fetch-shaar-test-engine.sh)
 rm -rf "$destination"
 stage_engine_framework "$python" "$framework" "$destination" Shaar
 sign_engine_framework "$destination" adhoc_sign
+"$python" scripts/acknowledgements.py "$app/Contents" developerid
 adhoc_sign "$app"
 codesign --verify --deep --strict "$app"
 printf 'Put the Shaar test engine into %s.\n' "$app"

@@ -121,7 +121,13 @@ test("privacy policy says which pages open in the web engine of macOS and where 
 
 test("copyright page credits Arcusis LTD, MPL-2.0, Chromium and the tracker list", () => {
   const body = byPath("/copyright/")?.body ?? "";
-  for (const text of ["Arcusis LTD", "MPL-2.0", "Chromium", "CC BY-SA 3.0", "chrome://credits"]) {
+  for (const text of [
+    "Arcusis LTD",
+    "MPL-2.0",
+    "Chromium",
+    "CC BY-SA 3.0",
+    "Shaar → About Shaar → Acknowledgements",
+  ]) {
     assert.ok(body.includes(text), text);
   }
 });

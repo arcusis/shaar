@@ -5,15 +5,15 @@ Licensed under the Mozilla Public License 2.0; see LICENSE.
 The logo, the icon, the start sounds and the pictures of the import gate were
 created by Arcusis.
 
-Shaar includes or can bundle the third-party components below. Each component
-remains under its own license.
+Choose Shaar → About Shaar → Acknowledgements to read the licenses and notices
+for your edition offline. Each component retains its own license.
 
 Chromium engine
   Source: pinned Shaar engine archive described in
   ThirdParty/ChromiumEngine/pin.json; Chromium version 157.0.8103.51.
   License: BSD-style licenses and other licenses. The complete notices for
   bundled Chromium dependencies come with the engine. Keep those notices with
-  any redistribution of the engine. See https://github.com/arcusis/shaar/issues/4457
+  any redistribution of the engine.
 
 Public Suffix List data
   Source: Chromium source tree, pinned commit and path in
@@ -26,8 +26,11 @@ ungoogled-chromium and ungoogled-chromium for macOS
 Cocoa display patch from Ardia
   Compiled into the engine. License: Apache-2.0.
 
+Electron patches
+  Mac App Store engine only. License: MIT.
+
 Sparkle
-  Update framework. License: MIT, with code under BSD-2-Clause, MIT and zlib.
+  Website download only. Update framework. License: MIT, with code under BSD-2-Clause, MIT and zlib.
 
 axe-core
   Inspector accessibility audit. License: Mozilla Public License 2.0.
@@ -35,8 +38,11 @@ axe-core
 React, Vue.js and Angular DevTools
   Built-in extensions for local development pages. License: MIT.
 
+Material Symbols Outlined
+  Icon font in Angular DevTools. License: Apache-2.0.
+
 EasyPrivacy domain rules
-  Tracker domains for private windows. License: CC BY-SA 3.0.
+  Adapted from the EasyList authors for private windows. License: CC BY-SA 3.0.
 
 Arcusis Sans, based on Rubik
   Font. License: SIL Open Font License 1.1.

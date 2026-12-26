@@ -108,13 +108,21 @@ enum InspectorPageScript {
         if(shadowed){const value='xpath='+xpath(node);return {code:prefix+'.locator('+quoted(value)+')',strategy:'xpath',value};}
         return {code:prefix+'.locator('+quoted(selector)+')',strategy:'css',value:selector};
       };
+      const reactSourceFile=fiber=>{if(fiber?._debugSource?.fileName)return String(fiber._debugSource.fileName).slice(0,512);
+        const stack=fiber?._debugStack,raw=typeof stack==='string'?stack:typeof stack?.stack==='string'?stack.stack:'';if(!raw)return null;
+        const lines=raw.split(/\r?\n/),top=lines.findIndex(line=>line.includes('react-stack-top-frame')),start=top>=0?top+2:1;if(lines[start-1]?.includes('UnknownOwner'))return null;
+        for(let i=start;i<Math.min(lines.length,64);i++){const text=lines[i].trim();if(!text)continue;if(text.includes('react_stack_bottom_frame')||text.includes('UnknownOwner'))break;
+          let loc=text;if(text.startsWith('at ')){const rest=text.slice(3).trim();if(rest.endsWith(')')){const open=rest.indexOf(' (');loc=open>=0?rest.slice(open+2,-1):rest.startsWith('(')?rest.slice(1,-1):rest;}else loc=rest;}else{const at=text.indexOf('@');if(at>=0&&!text.slice(0,at).includes('/')&&!text.slice(0,at).includes(':'))loc=text.slice(at+1);}
+          const match=/^(.*):(\d+):(\d+)$/.exec(loc);if(!match)continue;const rawFile=match[1];if(!rawFile||rawFile.startsWith('node:')||rawFile.startsWith('data:')||rawFile.includes('<anonymous>'))continue;
+          const file=rawFile.replace(/[?#].*$/,'');if(file)return file.slice(0,512);
+        }return null;};
       const component=node=>{
         for(let el=node,depth=0;el&&depth++<64;el=el.parentElement){
           const svelte=globalThis.__shaarInspectorDetails?.componentName?.(el);if(readableComponent(svelte))return {framework:'Svelte',name:svelte,source:el.__svelte_meta?.loc?.file||null};
           const key=Object.keys(el).find(k=>k.startsWith('__reactFiber$')||k.startsWith('__reactInternalInstance$'));
-          if(key){for(let fiber=el[key],steps=0;fiber&&steps++<64;fiber=fiber.return){
+          if(key){const host=el[key];for(let fiber=host,steps=0;fiber&&steps++<64;fiber=fiber.return){
             const type=fiber.type,componentName=typeof type==='function'?type.displayName||type.name:type?.displayName||type?.render?.displayName||type?.render?.name;
-            if(readableComponent(componentName))return {framework:'React',name:componentName,source:fiber._debugSource?.fileName||null};
+            if(readableComponent(componentName))return {framework:'React',name:componentName,source:reactSourceFile(fiber)||reactSourceFile(host)};
           }}
           for(let vue=el.__vueParentComponent,steps=0;vue&&steps++<64;vue=vue.parent){const type=vue.type,name=type?.name||type?.__name;if(readableComponent(name))return {framework:'Vue',name,source:type?.__file||null};}
           for(let vue=el.__vue__,steps=0;vue&&steps++<64;vue=vue.$parent){const options=vue.$options;if(readableComponent(options?.name))return {framework:'Vue',name:options.name,source:options.__file||null};}

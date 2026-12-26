@@ -8,6 +8,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
 require('./playwright-browsers.cjs');
+const esbuild = require('esbuild');
 const { chromium } = require('playwright');
 const source = fs.readFileSync(path.join(root, 'Sources/ArcusisBrowser/InspectorPageScript.swift'), 'utf8');
 const script = source.match(/static let install = #"""([\s\S]*?)"""#/)[1];
@@ -428,7 +429,160 @@ async function serve() {
   }, ai.context.id);
   assert.equal(quality.authored, 'Account details');
   assert.equal(quality.empty, '');
+  const react19Synthetic = await page.evaluate(async () => {
+    const picker = globalThis.__shaarInspectorV2;
+    const details = globalThis.__shaarInspectorDetails;
+    const sourceApi = globalThis.__shaarInspectorSource;
+    const copyApi = globalThis.__shaarInspectorCopy;
+    const el = document.createElement('div');
+    el.id = 'react19-synthetic';
+    el.textContent = 'React 19 synthetic';
+    el.style.cssText = 'position:fixed;left:16px;top:16px;width:120px;height:32px;';
+    document.body.append(el);
+    const validStack = [
+      'Error: react-stack-top-frame',
+      '    at jsxDEV (http://inspector.localhost/react-jsx-dev.js:12:3)',
+      '    at eval (<anonymous>:1:1)',
+      '    at data:text/javascript,ignored:1:1',
+      '    at node:internal/modules:1:1',
+      '    at React19Card (http://inspector.localhost/src/React19Card.jsx?t=99:42:7)',
+      '    at react_stack_bottom_frame (http://inspector.localhost/react-dom.js:900:10)',
+    ].join('\n');
+    const unknownOwnerStack = [
+      'Error: react-stack-top-frame',
+      '    at UnknownOwner (http://inspector.localhost/react.development.js:15:9)',
+      '    at react_stack_bottom_frame (http://inspector.localhost/react-dom.development.js:900:10)',
+    ].join('\n');
+    const hostStack = [
+      'Error: react-stack-top-frame',
+      '    at createElement (http://inspector.localhost/react.development.js:20:5)',
+      '    at HostFallbackCard (http://inspector.localhost/src/HostFallbackCard.jsx?t=99#frag:18:4)',
+      '    at react_stack_bottom_frame (http://inspector.localhost/react-dom.development.js:900:10)',
+    ].join('\n');
+    const inspectFiber = async fiber => {
+      el.__reactFiber$react19 = fiber;
+      if (!picker.select(el)) throw Error('Failed to select synthetic React 19 element');
+      const tree = details.components();
+      const data = details.componentData(tree.selected);
+      const resolved = await sourceApi.resolve();
+      const meta = picker.copyMetadata();
+      const context = copyApi.context(picker.read().selection.id);
+      return { tree, data, resolved, meta, context };
+    };
+    try {
+      const valid = await inspectFiber({
+        type: 'div',
+        return: { type: function React19Card() {}, _debugStack: { stack: validStack }, return: null },
+      });
+      const unknown = await inspectFiber({
+        type: 'div',
+        return: { type: function UnknownCard() {}, _debugStack: { stack: unknownOwnerStack }, return: null },
+      });
+      const hostFallback = await inspectFiber({
+        type: 'div',
+        _debugStack: { stack: hostStack },
+        return: { type: function HostFallbackCard() {}, _debugStack: { stack: unknownOwnerStack }, return: null },
+      });
+      const precedence = await inspectFiber({
+        type: 'div',
+        return: {
+          type: function LegacyPrecedenceCard() {},
+          _debugSource: { fileName: '/src/LegacyPrecedenceCard.jsx', lineNumber: 7, columnNumber: 2 },
+          _debugStack: { stack: validStack },
+          return: null,
+        },
+      });
+      return { valid, unknown, hostFallback, precedence };
+    } finally {
+      delete el.__reactFiber$react19;
+      el.remove();
+    }
+  });
+  assert.equal(react19Synthetic.valid.data.source, 'http://inspector.localhost/src/React19Card.jsx:42:7');
+  assert.equal(react19Synthetic.valid.resolved.source, 'http://inspector.localhost/src/React19Card.jsx:42:7');
+  assert.equal(react19Synthetic.valid.meta.component.source, 'http://inspector.localhost/src/React19Card.jsx');
+  assert.equal(react19Synthetic.valid.context.source, 'http://inspector.localhost/src/React19Card.jsx');
+  assert.equal(react19Synthetic.unknown.data.source, null);
+  assert.equal(react19Synthetic.unknown.meta.component.source, null);
+  assert.equal(react19Synthetic.unknown.context.source, '');
+  assert.equal(react19Synthetic.hostFallback.data.source, 'http://inspector.localhost/src/HostFallbackCard.jsx:18:4');
+  assert.equal(react19Synthetic.hostFallback.resolved.source, 'http://inspector.localhost/src/HostFallbackCard.jsx:18:4');
+  assert.equal(react19Synthetic.hostFallback.meta.component.source, 'http://inspector.localhost/src/HostFallbackCard.jsx');
+  assert.equal(react19Synthetic.hostFallback.context.source, 'http://inspector.localhost/src/HostFallbackCard.jsx');
+  assert.equal(react19Synthetic.precedence.data.source, '/src/LegacyPrecedenceCard.jsx:7:2');
+  assert.equal(react19Synthetic.precedence.resolved.source, '/src/LegacyPrecedenceCard.jsx:7:2');
+  assert.equal(react19Synthetic.precedence.meta.component.source, '/src/LegacyPrecedenceCard.jsx');
+  assert.equal(react19Synthetic.precedence.context.source, '/src/LegacyPrecedenceCard.jsx');
+
   await page.evaluate(() => { const p = globalThis.__shaarInspectorV2; p.stop(); if(globalThis.__shaarInspectorCopy) throw Error('Copy collector survived Inspector close'); });
+
+  const reactMajor = Number(JSON.parse(fs.readFileSync(require.resolve('react/package.json'), 'utf8')).version.split('.')[0]);
+  const liveReactBundle = (await esbuild.build({
+    stdin: {
+      contents: [
+        "import React from 'react';",
+        "import { createRoot } from 'react-dom/client';",
+        "import { ReactCounter } from './fixtures/ReactCounter.jsx';",
+        "createRoot(document.querySelector('#react-live-root')).render(React.createElement(ReactCounter, { label: 'Live React counter' }));",
+      ].join('\n'),
+      resolveDir: __dirname,
+      sourcefile: 'inspector-react-live-entry.js',
+      loader: 'js',
+    },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    target: 'chrome155',
+    keepNames: true,
+    define: { 'process.env.NODE_ENV': '"development"' },
+  })).outputFiles[0].text;
+  await page.route('**/inspector-react-live*', route => {
+    const requestURL = new URL(route.request().url());
+    if (requestURL.pathname.endsWith('.js')) {
+      return route.fulfill({ contentType: 'application/javascript', body: liveReactBundle });
+    }
+    return route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: '<!doctype html><html><body><div id="react-live-root"></div><script src="/inspector-react-live.js?t=19"></script></body></html>',
+    });
+  });
+  await page.goto(new URL('/inspector-react-live', url).href);
+  await page.locator('#react-counter').waitFor();
+  await page.evaluate(script);
+  await page.evaluate(detailsScript);
+  await page.evaluate(sourceScript);
+  await page.evaluate(aiScript);
+  const liveReact = await page.evaluate(async () => {
+    const el = document.querySelector('#react-counter');
+    if (!globalThis.__shaarInspectorV2.select(el)) throw Error('Failed to select live React counter');
+    const tree = globalThis.__shaarInspectorDetails.components();
+    const data = globalThis.__shaarInspectorDetails.componentData(tree.selected);
+    const resolved = await globalThis.__shaarInspectorSource.resolve();
+    const meta = globalThis.__shaarInspectorV2.copyMetadata();
+    const context = globalThis.__shaarInspectorCopy.context(globalThis.__shaarInspectorV2.read().selection.id);
+    return { tree, data, resolved, meta, context };
+  });
+  assert.equal(liveReact.tree.framework, 'React');
+  assert.equal(liveReact.data.name, 'ReactCounter');
+  assert.equal(JSON.parse(liveReact.data.props).label, 'Live React counter');
+  assert.equal(JSON.parse(liveReact.data.hooks)[0].value, 2);
+  assert.equal(liveReact.resolved.component, 'ReactCounter');
+  assert.equal(liveReact.meta.component.name, 'ReactCounter');
+  assert(liveReact.context.components.some(name => name.includes('ReactCounter')));
+  if (reactMajor >= 19) {
+    assert.match(liveReact.data.source, /\/inspector-react-live\.js:\d+:\d+$/);
+    assert(!liveReact.data.source.includes('?'), 'Query string must be stripped from _debugStack source');
+    assert.match(liveReact.resolved.source, /\/inspector-react-live\.js:\d+:\d+$/);
+    assert.match(liveReact.meta.component.source, /\/inspector-react-live\.js$/);
+    assert.match(liveReact.context.source, /\/inspector-react-live\.js$/);
+  } else {
+    assert.match(liveReact.data.source, /ReactCounter\.jsx:8:3$/);
+    assert.match(liveReact.resolved.source, /ReactCounter\.jsx:8:3$/);
+    assert.equal(liveReact.meta.component.source, '/inspector-source/ReactCounter.jsx');
+    assert.equal(liveReact.context.source, '/inspector-source/ReactCounter.jsx');
+  }
+  await page.evaluate(() => globalThis.__shaarInspectorV2.stop());
+  await page.unroute('**/inspector-react-live*');
   fs.mkdirSync(path.dirname(output), { recursive: true });
   fs.writeFileSync(output, JSON.stringify({
     passed: true, headless: true, browserVersion: browser.version(),
@@ -439,7 +593,7 @@ async function serve() {
     sourceScriptSHA256: require('node:crypto').createHash('sha256').update(sourceScript).digest('hex'),
     diagnosticsSourceSHA256: require('node:crypto').createHash('sha256').update(diagnosticsSource).digest('hex'),
     frameworks: JSON.parse(fs.readFileSync(path.join(root, 'ThirdParty/InspectorFixtures/pin.json'), 'utf8')),
-    checks: ['hover regions', 'lock interception', 'arrow navigation', 'breadcrumb', 'unique CSS/XPath/JS/Playwright', 'CSS edit and exact undo', 'CSS validation', 'Option measurement and release', 'conflicting page edit preserves page changes', 'alpha precision', 'gradient limit', 'same-origin iframe', 'iframe reload listeners', 'Escape cleanup', 'Page mode passes input', 'Actual runtime technology markers', 'Bounded console without getters', 'fetch and XHR recording', 'Local/session storage CRUD', 'Collector restoration', 'AI context and form privacy', 'Private screenshot mask restoration', 'React Vue Svelte AI context', 'React Vue source actions', 'source attribute and unique source map'],
+    checks: ['hover regions', 'lock interception', 'arrow navigation', 'breadcrumb', 'unique CSS/XPath/JS/Playwright', 'CSS edit and exact undo', 'CSS validation', 'Option measurement and release', 'conflicting page edit preserves page changes', 'alpha precision', 'gradient limit', 'same-origin iframe', 'iframe reload listeners', 'Escape cleanup', 'Page mode passes input', 'Actual runtime technology markers', 'Bounded console without getters', 'fetch and XHR recording', 'Local/session storage CRUD', 'Collector restoration', 'AI context and form privacy', 'Private screenshot mask restoration', 'React Vue Svelte AI context', 'React Vue source actions', 'source attribute and unique source map', 'React 19 _debugStack and live React bundle'],
   }, null, 2));
   console.log('Passed Inspector renderer contracts.');
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {

@@ -32,6 +32,8 @@ Search asks about each tab, history entry and bookmark once per typed character 
 
 Opening and closing use a ~180 ms spring scale-and-fade anchored on the panel, the results height animates as rows change, and one selection highlight slides between rows. With Reduce Motion none of these animate. `--render-preview <png> --command [--command-query <text>] [--command-filter tabs|history|bookmarks|actions]` renders the launcher with sample tabs, history, bookmarks and Actions.
 
+Keys kept by `EarlyKeys` reach the command panel in order. The field editor can accept letters before SwiftUI can route an exit command. The window host handles plain Escape on replay and during ordinary typing when the panel owns the keyboard. A marked composition gets Escape first. A page loading behind the panel keeps loading.
+
 A click outside the open launcher closes it and also reaches what is under it: a page, link or button works on the first click (#4097). The dimming takes no clicks. `CommandPanelClickMonitor` sits behind the panel, closes it on any mouse button pressed elsewhere in the same window and passes the original event on, never a copy. It selects the clicked split pane itself, because the pane ignores clicks while the launcher is open and AppKit does not promise the order of event monitors.
 
 Scrolling reaches the page and leaves the launcher open. Clicks inside the panel stay there, and nothing closes while a sheet or modal panel is in front. A click that brings the window forward leaves the launcher and its text alone: the window must have had the keyboard when the button went down. After a switch of apps macOS can give the window the keyboard before it delivers that click, so the monitor compares the time of the click with the time the window became key.

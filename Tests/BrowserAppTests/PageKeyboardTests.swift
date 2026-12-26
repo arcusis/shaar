@@ -46,6 +46,31 @@ struct PageKeyboardTests {
     #expect(await reaches(popup) { popup.window.firstResponder === fixture.keyView(of: page) })
   }
 
+  /// A cross-origin navigation replaces the initial blank document's renderer inside the
+  /// same outer page view. Neither the window nor the page enters the foreground again.
+  @Test(arguments: [false, true])
+  func aPopupHandsTheKeyboardToTheNewDocument(keepOldView: Bool) async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let popup = try fixture.popup(userGesture: true)
+    let id = fixture.addTab(to: popup.context, selected: true)
+    let page = try #require(fixture.runtime.pages[id.uuidString] as? PageStandIn)
+    #expect(await reaches(popup) { popup.window.firstResponder === page.inner })
+    await settle(popup)
+
+    let replacement = PageStandIn.Inner(frame: page.bounds)
+    page.addSubview(replacement)
+    if keepOldView {
+      page.inner.isHidden = true
+      popup.window.makeFirstResponder(page.inner)
+    } else {
+      page.inner.removeFromSuperview()
+    }
+    let profile = popup.context.store.session.selectedSpace.profileID.uuidString
+    fixture.runtime.onDocumentCommitted?(id.uuidString, profile, false)
+    #expect(await reaches(popup) { popup.window.firstResponder === replacement })
+  }
+
   @Test func aPopupWithoutAGestureComesForwardWithoutTheKeyboard() async throws {
     let fixture = try KeyboardFixture()
     defer { fixture.cleanUp() }

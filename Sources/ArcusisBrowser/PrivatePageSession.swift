@@ -345,6 +345,7 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
   func documentCommitted(_ id: UUID, sameDocument: Bool) {
     guard !isClosed, !sameDocument, liveTabs.contains(id) else { return }
     pages[id]?.documentID = UUID()
+    documentTookOverPage(id)
   }
 
   func tabSelected(_ id: UUID) {

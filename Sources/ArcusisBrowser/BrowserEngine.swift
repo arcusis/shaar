@@ -456,6 +456,7 @@ final class BrowserEngine: PageKeyboard {
       if !sameDocument, self.store?.session.profileID(forTabID: tab) == profile {
         self.pages[tab]?.documentID = UUID()
         self.localhostErrorPills[tab]?.reset()
+        self.documentTookOverPage(tab)
         self.autoPictureInPicture.documentCommitted(tab)
         self.store?.separateFullscreen?.cancelPictureInPicture(for: tab)
         self.pictureInPictureEnterGate.cancelPending(for: tab)

@@ -3,6 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #import "ChromiumHttpsOnly.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static NSString *const ARCHttpsOnlyPreferenceKey = @"https_only_mode_enabled";
 
@@ -23,13 +27,44 @@ NSString *ARCCanonicalProfileID(NSString *profileID) {
 }
 
 static NSMutableDictionary *ARCReadJSONObject(NSURL *url, BOOL *readable) {
-  NSData *data = [NSData dataWithContentsOfURL:url];
-  *readable = YES;
-  if (!data) return [NSMutableDictionary dictionary];
+  *readable = NO;
+  int fd = open(url.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+  if (fd < 0) {
+    if (errno == ENOENT) {
+      *readable = YES;
+      return [NSMutableDictionary dictionary];
+    }
+    return nil;
+  }
+  struct stat st = {};
+  if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+    close(fd);
+    return nil;
+  }
+  NSMutableData *data = [NSMutableData data];
+  uint8_t buffer[16384];
+  for (;;) {
+    ssize_t count = read(fd, buffer, sizeof(buffer));
+    if (count > 0) {
+      [data appendBytes:buffer length:(NSUInteger)count];
+    } else if (count == 0) {
+      break;
+    } else if (errno != EINTR) {
+      close(fd);
+      return nil;
+    }
+  }
+  close(fd);
+  if (data.length == 0) {
+    *readable = YES;
+    return [NSMutableDictionary dictionary];
+  }
   id object = [NSJSONSerialization JSONObjectWithData:data
                                              options:NSJSONReadingMutableContainers error:nil];
-  if ([object isKindOfClass:NSMutableDictionary.class]) return object;
-  *readable = NO;
+  if ([object isKindOfClass:NSMutableDictionary.class]) {
+    *readable = YES;
+    return object;
+  }
   return nil;
 }
 
@@ -38,9 +73,32 @@ static BOOL ARCWriteJSONObject(NSDictionary *object, NSURL *directory, NSURL *fi
   NSFileManager *files = NSFileManager.defaultManager;
   NSDictionary *owner = @{NSFilePosixPermissions: @0700};
   if (!json || ![files createDirectoryAtURL:directory withIntermediateDirectories:YES
-                                 attributes:owner error:nil] ||
-      ![json writeToURL:file options:NSDataWritingAtomic error:nil]) return NO;
-  return [files setAttributes:@{NSFilePosixPermissions: @0600} ofItemAtPath:file.path error:nil];
+                                 attributes:owner error:nil]) return NO;
+  NSString *tempName = [@".Preferences.shaar." stringByAppendingString:NSUUID.UUID.UUIDString];
+  NSURL *tempURL = [directory URLByAppendingPathComponent:tempName];
+  int fd = open(tempURL.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+  if (fd < 0) return NO;
+  const uint8_t *bytes = (const uint8_t *)json.bytes;
+  NSUInteger remaining = json.length;
+  NSUInteger offset = 0;
+  BOOL wroteAll = YES;
+  while (remaining > 0) {
+    ssize_t written = write(fd, bytes + offset, remaining);
+    if (written > 0) {
+      offset += (NSUInteger)written;
+      remaining -= (NSUInteger)written;
+    } else if (errno != EINTR) {
+      wroteAll = NO;
+      break;
+    }
+  }
+  BOOL closedOK = close(fd) == 0;
+  if (!wroteAll || !closedOK ||
+      rename(tempURL.fileSystemRepresentation, file.fileSystemRepresentation) != 0) {
+    unlink(tempURL.fileSystemRepresentation);
+    return NO;
+  }
+  return YES;
 }
 
 BOOL ARCWriteHttpsOnlyPreference(NSURL *userDataDirectory, NSString *profileID, BOOL enabled) {

@@ -105,4 +105,44 @@ struct HTMLFullscreenPresentationTests {
     #expect(state.next(native: false, frame: external, sharedSpaceFrame: nil) == .resize(frame))
     #expect(!state.needsFrameRestore)
   }
+
+  @Test @MainActor func droppedFullscreenTransitionWatchdogFailsAndDismisses() async {
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 320, height: 240), styleMask: .titled,
+      backing: .buffered, defer: true)
+    let presentation = HTMLFullscreenPresentation(transitionTimeout: .milliseconds(30))
+    presentation.attach(to: window)
+    defer { presentation.detach() }
+
+    var ended = 0
+    var dismissed = 0
+    let (events, continuation) = AsyncStream<String>.makeStream()
+    presentation.onTransitionEnded = {
+      ended += 1
+      continuation.yield("ended")
+    }
+    presentation.onDismiss = {
+      dismissed += 1
+      continuation.yield("dismissed")
+    }
+
+    // Dropped entry: window stays non-fullscreen, so watchdog calls transitionFailed and onDismiss.
+    presentation.request(true)
+    presentation.windowWillEnterFullScreen(
+      Notification(name: NSWindow.willEnterFullScreenNotification))
+    #expect(presentation.transitioning)
+    var iterator = events.makeAsyncIterator()
+    #expect(await iterator.next() == "ended")
+    #expect(await iterator.next() == "dismissed")
+    #expect(!presentation.transitioning)
+    #expect(ended == 1 && dismissed == 1)
+
+    // Dropped exit when already non-fullscreen: settles without another dismissal.
+    presentation.windowWillExitFullScreen(
+      Notification(name: NSWindow.willExitFullScreenNotification))
+    #expect(presentation.transitioning)
+    #expect(await iterator.next() == "ended")
+    #expect(!presentation.transitioning)
+    #expect(ended == 2 && dismissed == 1)
+  }
 }

@@ -610,6 +610,7 @@ final class PrivateBrowserHost {
       return
     }
     nativeWindow.title = ProductIdentity.name
+    nativeWindow.isRestorable = false
     nativeWindow.titleVisibility = .hidden
     nativeWindow.titlebarAppearsTransparent = true
     nativeWindow.styleMask.insert(.fullSizeContentView)

@@ -30,26 +30,30 @@ extension BrowserStore {
   }
 
   var canSplitSelectedTab: Bool {
-    guard session.selectedSpace.selectedFavoriteID == nil,
-      let selected = session.selectedSpace.selectedTabID, !selectedSplitIsFull
+    let space = session.selectedSpace
+    guard space.selectedFavoriteID == nil, let selected = space.selectedTab, !selectedSplitIsFull
     else { return false }
-    let inSplit = Set(selectedSplit?.tabIDs ?? [selected])
-    return session.selectedSpace.tabs.contains { !inSplit.contains($0.id) }
+    let inSplit = Set(selectedSplit?.tabIDs ?? [selected.id])
+    return space.tabs.contains { !inSplit.contains($0.id) && $0.isPinned == selected.isPinned }
   }
 
-  /// Adds the most recently used other tab beside the selected one.
+  /// Adds the most recently used other tab in the same section beside the selected one.
   func splitSelectedTab() {
-    guard canSplitSelectedTab, let selected = session.selectedSpace.selectedTabID
+    let space = session.selectedSpace
+    guard space.selectedFavoriteID == nil, let selected = space.selectedTab, !selectedSplitIsFull
     else { return }
-    let inSplit = Set(selectedSplit?.tabIDs ?? [selected])
-    let ids = Set(session.selectedSpace.tabs.map(\.id)).subtracting(inSplit)
+    let inSplit = Set(selectedSplit?.tabIDs ?? [selected.id])
+    let candidates = space.tabs.compactMap { tab in
+      !inSplit.contains(tab.id) && tab.isPinned == selected.isPinned ? tab.id : nil
+    }
+    guard !candidates.isEmpty else { return }
+    let ids = Set(candidates)
     let recent = splitTabRecency.reversed().first { ids.contains($0) }
-    guard let other = recent ?? session.selectedSpace.tabs.last(where: { ids.contains($0.id) })?.id
-    else { return }
+    guard let other = recent ?? candidates.last else { return }
     if inSplit.count > 1 {
-      addToSplit(other, beside: selected, edge: .right)
+      addToSplit(other, beside: selected.id, edge: .right)
     } else {
-      splitTabs(selected, other)
+      splitTabs(selected.id, other)
     }
   }
 
@@ -167,8 +171,9 @@ extension BrowserStore {
   /// Whether dropping the dragged tab beside `target` would change anything.
   func canDropTab(beside target: UUID) -> Bool {
     guard let drag = tabDrag, drag.tabID != target,
-      session.selectedSpace.tabs.contains(where: { $0.id == drag.tabID }),
-      session.selectedSpace.tabs.contains(where: { $0.id == target })
+      let draggedTab = session.selectedSpace.tabs.first(where: { $0.id == drag.tabID }),
+      let targetTab = session.selectedSpace.tabs.first(where: { $0.id == target }),
+      !(targetTab.isPinned && NavigationInput.isTemporaryPageURL(draggedTab.url))
     else { return false }
     let split = session.selectedSpace.splits.first { $0.tabIDs.contains(target) }
     let joining = split?.tabIDs.contains(drag.tabID) != true

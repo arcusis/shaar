@@ -243,7 +243,7 @@ private enum SafariHistoryReader {
     let newest = try BrowserImportSQLite.newestRows(
       at: database,
       query: """
-        SELECT history_items.url AS url, history_items.title AS title,
+        SELECT history_items.url AS url, history_visits.title AS title,
                history_visits.visit_time AS visit_time
         FROM history_visits JOIN history_items ON history_items.id = history_visits.history_item
         ORDER BY history_visits.visit_time DESC

@@ -70,6 +70,8 @@ struct HTMLFullscreenState {
 final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscreenPresenting {
   private weak var window: NSWindow?
   private var state = HTMLFullscreenState()
+  private var transitionWatchdog: Task<Void, Never>?
+  private let transitionTimeout: Duration
   var onDismiss: (() -> Void)?
   var onPresented: (() -> Void)?
   var onTransitionEnded: (() -> Void)?
@@ -83,6 +85,11 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscre
   var transitioning: Bool { state.transition != nil }
   var restoreFrame: NSRect? { state.restoreFrame }
 
+  init(transitionTimeout: Duration = .seconds(3)) {
+    self.transitionTimeout = transitionTimeout
+    super.init()
+  }
+
   func attach(to window: NSWindow) {
     guard window.delegate == nil else { return }
     self.window = window
@@ -90,6 +97,7 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscre
   }
 
   func detach() {
+    cancelTransitionWatchdog()
     if window?.delegate === self { window?.delegate = nil }
     window = nil
     onDismiss = nil
@@ -121,7 +129,9 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscre
       native: window.styleMask.contains(.fullScreen), frame: window.frame,
       sharedSpaceFrame: shared ? screen.visibleFrame : nil)
     {
-    case .enter, .exit: window.toggleFullScreen(nil)
+    case .enter, .exit:
+      armTransitionWatchdog()
+      window.toggleFullScreen(nil)
     case .resize(let frame):
       // The original external display might have been disconnected during playback.
       let reachable = NSScreen.screens.contains { $0.visibleFrame.intersects(frame) }
@@ -146,8 +156,12 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscre
   func windowDidChangeOcclusionState(_ notification: Notification) {
     if state.needsFrameRestore { scheduleUpdate() }
   }
-  func windowWillEnterFullScreen(_ notification: Notification) { state.willTransition(.entering) }
+  func windowWillEnterFullScreen(_ notification: Notification) {
+    state.willTransition(.entering)
+    armTransitionWatchdog()
+  }
   func windowWillExitFullScreen(_ notification: Notification) {
+    armTransitionWatchdog()
     let requested = state.requested
     state.willTransition(.exiting)
     if requested && !state.requested { onDismiss?() }
@@ -164,8 +178,30 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscre
   }
 
   private func transitionEnded(failed: Bool = false) {
+    cancelTransitionWatchdog()
     state.didTransition(failed: failed)
     scheduleUpdate()
     onTransitionEnded?()
+  }
+
+  private func armTransitionWatchdog() {
+    cancelTransitionWatchdog()
+    let timeout = transitionTimeout
+    transitionWatchdog = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: timeout)
+      guard !Task.isCancelled, let self, self.transitioning else { return }
+      let isNative = self.window?.styleMask.contains(.fullScreen) == true
+      let expectedNative = self.state.transition == .entering
+      if isNative != expectedNative {
+        self.transitionFailed()
+      } else {
+        self.transitionEnded(failed: false)
+      }
+    }
+  }
+
+  private func cancelTransitionWatchdog() {
+    transitionWatchdog?.cancel()
+    transitionWatchdog = nil
   }
 }

@@ -135,6 +135,13 @@ extension BrowserSession {
     {
       return false
     }
+    guard
+      members.allSatisfy({ tab in
+        var candidate = tab
+        candidate.isPinned = destinationPinned
+        return Self.canHoldTab(candidate)
+      })
+    else { return false }
     for index in movedFolders.indices { movedFolders[index].isPinned = destinationPinned }
     let movedSplits = spaces[source].splits.filter { Set($0.tabIDs).isSubset(of: memberIDs) }
     var updated = spaces

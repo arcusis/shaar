@@ -75,6 +75,13 @@
       AgentPageNode(try await call(.describeElement, ["backendNodeId": element])["node"]).hasState
     }
 
+    /// Read the current accessible name, value and states without walking the page or its frames.
+    func accessibilityNode(_ element: Int) async throws -> AgentScreenReaderTree {
+      let reply = try await call(
+        .accessibilityNode, ["backendNodeId": element, "fetchRelatives": false])
+      return AgentScreenReaderTree(reply: reply)
+    }
+
     /// The page under 0, and every frame that the engine can read under the number of its element.
     func trees() async throws -> [Int: AgentScreenReaderTree] {
       try await call(.enableAccessibilityTree)
@@ -354,14 +361,21 @@
       try check(answer)
       let isLikeIt = answer["focused"]?.arrayValue?.contains(.string(node.signature)) == true
       // Two fields can look the same to a script, such as those for the digits of a code.
-      guard isLikeIt,
-        try await trees().values.contains(where: { $0.focused.contains(where: node.holds) })
-      else {
+      guard isLikeIt, try await hasFocus(element, in: node) else {
         throw AgentError(
           .pageError,
           "The page moved the focus to another element, so nothing was written. "
             + "Take a new snapshot.")
       }
+    }
+
+    private func hasFocus(_ element: Int, in node: AgentPageNode) async throws -> Bool {
+      if let tree = try? await accessibilityNode(element), tree.focused.contains(element) {
+        return true
+      }
+      // A composite control may delegate focus to a descendant, even in a shadow tree.
+      try Task.checkCancellation()
+      return try await trees().values.contains { $0.focused.contains(where: node.holds) }
     }
 
     // MARK: - Files

@@ -70,7 +70,9 @@ struct PrivateLeaveQuestionTests {
     fixture.close(.command)
     #expect(await fixture.reaches { fixture.question == behind })
     #expect(fixture.front == behind)
-    #expect(await fixture.reaches { fixture.runtime.ended.count == 2 })
+    // The pages behind are told one after the other, in any order, until one of them asks.
+    #expect(await fixture.reaches { fixture.runtime.ended.contains(tabs[2]) })
+    #expect(!fixture.runtime.ended.contains(behind))
     // The engine makes another page active whenever one ends.
     fixture.owner.page.tabSelected(tabs[1])
     #expect(fixture.front == behind)
@@ -286,7 +288,7 @@ final class PrivateLeaveFixture {
   func close(_ way: PrivateLeaveQuestionTests.Way) {
     switch way {
     case .command: host.perform(.closeWindow)
-    case .redButton: owner.window.performClose(nil)
+    case .redButton: owner.window.pressRedButton()
     }
   }
 

@@ -109,6 +109,11 @@ final class BrowserEngine: PageKeyboard {
   /// Requests of websites that wait for macOS.
   @ObservationIgnored private var waitsForMacOS: [String: Task<Void, Never>] = [:]
   @ObservationIgnored var windowClose = WindowClose()
+  @ObservationIgnored var offScreen = ClosingOffScreen()
+  /// Whether no other window has the keyboard, or gets it back when the user returns to the app.
+  @ObservationIgnored var mayTakeKeyboard: () -> Bool = {
+    NSApp?.isActive == true && NSApp.keyWindow == nil
+  }
   @ObservationIgnored var pageLeaves = PageLeaves()
   /// How long a closing window waits when no page ends and nobody is asked.
   @ObservationIgnored var windowClosePatience: Duration = .seconds(3)
@@ -354,6 +359,7 @@ final class BrowserEngine: PageKeyboard {
     callbacks.onQuitRequested = { [weak self] in
       self?.saveWaitingVisits()
       self?.store?.historyPage?.deleteNow()
+      self?.showWaitingQuestion()
     }
     callbacks.onHistoryClearing = { [weak self] profileID in
       self?.forgetWaitingVisits(of: profileID)
@@ -650,7 +656,7 @@ final class BrowserEngine: PageKeyboard {
         id, windowID: self.windowID, accepted: accepted, input: input)
     }
     store.onPageStays = { [weak self] id in self?.pageStays(id) }
-    store.onLeaveQuestionShown = { [weak self] id in self?.leaveQuestionShown(id) }
+    store.mayShowLeaveQuestion = { [weak self] id in self?.mayShowLeaveQuestion(id) ?? true }
     store.onInstallUpdateAnyway = { [weak self] in
       // A quit cancelled while the sheet was open must not start a new one; the sheet then
       // sends its plain answer.
@@ -946,28 +952,20 @@ final class BrowserEngine: PageKeyboard {
       }
       self.sleepingTabs.forget(id)
       self.store?.noteTabAwake(id)
-      guard self.liveTabs.contains(id) || self.pages[id] != nil else { return }
+      // A page of a deleted profile is forgotten already, but its closing window waits for it.
+      guard
+        self.liveTabs.contains(id) || self.pages[id] != nil
+          || self.windowClose.leaving.contains(id)
+      else { return }
       self.liveTabs.remove(id)
-      self.pages[id] = nil
-      if let inspector = self.inspectors.removeValue(forKey: id), inspector.isOpen {
-        inspector.close()
-      }
-      self.developerModels.removeValue(forKey: id)?.close()
-      self.developmentPages[id] = nil
-      self.developmentPageURLs[id] = nil
-      self.developmentProbedURLs[id] = nil
-      self.developmentProbeRequests[id] = nil
-      self.cancelDevelopmentProbe(tabID: id)
-      self.mediaAccess[id] = nil
-      self.forgetMedia(id)
-      self.dismissOffer(for: id)
-      self.clearFavicon(id)
-      if let prompt = self.store?.savePrompt, prompt.tabID == id {
-        self.store?.dismissSavePrompt(prompt.id)
-        self.savePromptPresenter.close()
-      }
       let endedInLeave = self.endedInLeave(id)
       let staysInList = self.endedWithWindow(id) || endedInLeave
+      if self.windowClose.toForget.contains(id) {
+        self.cancelMove(id)
+        self.scheduleReloadRecreation(id)
+        return
+      }
+      self.forgetPage(id)
       if staysInList {
         self.cancelMove(id)
       } else if self.openAfterChromiumClosed(id) {
@@ -1393,6 +1391,28 @@ final class BrowserEngine: PageKeyboard {
     failedProfiles.remove(profile)
     reconcile()
     return liveTabs.contains(tab) || loadingProfiles.contains(profile)
+  }
+
+  /// Forgets what the engine said about a page that is gone.
+  func forgetPage(_ id: UUID) {
+    pages[id] = nil
+    if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen {
+      inspector.close()
+    }
+    developerModels.removeValue(forKey: id)?.close()
+    developmentPages[id] = nil
+    developmentPageURLs[id] = nil
+    developmentProbedURLs[id] = nil
+    developmentProbeRequests[id] = nil
+    cancelDevelopmentProbe(tabID: id)
+    mediaAccess[id] = nil
+    forgetMedia(id)
+    dismissOffer(for: id)
+    clearFavicon(id)
+    if let prompt = store?.savePrompt, prompt.tabID == id {
+      store?.dismissSavePrompt(prompt.id)
+      savePromptPresenter.close()
+    }
   }
 
   func endPage(_ id: UUID) {
@@ -1948,7 +1968,7 @@ final class BrowserEngine: PageKeyboard {
     notice = message
   }
 
-  private func setTabNotice(_ message: String, for tabID: UUID) {
+  func setTabNotice(_ message: String, for tabID: UUID) {
     noticeTabID = tabID
     notice = message
   }

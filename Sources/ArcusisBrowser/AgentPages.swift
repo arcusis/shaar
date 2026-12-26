@@ -145,6 +145,15 @@
     private func line(
       of element: Int?, on page: AgentPageInput, _ document: String
     ) async throws -> JSONValue? {
+      if let element, let tree = try? await page.accessibilityNode(element) {
+        try Task.checkCancellation()
+        var outline = AgentOutline(
+          trees: [0: tree], isShort: true, names: names(document, of: page))
+        if let line = outline.line(of: element) {
+          self.names[page.target.tabID] = outline.names
+          return texts.shorten(line)
+        }
+      }
       let trees = try? await page.trees()
       try Task.checkCancellation()
       guard let trees else { return nil }

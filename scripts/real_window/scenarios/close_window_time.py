@@ -4,8 +4,8 @@
 
 """How long a window takes to close, and a quit to ask, with one open page, with 100 and with 300.
 
-Closing a window has no limit here. Compare the times of two builds from the same kind of runner. Every page says when
-it ends, so the times also tell the end of the pages from what the app does afterwards.
+The user must not wait for the pages, so the window has to be off the screen in time also with many of them. The budget
+is half a second (#4277). Every page says when it ends, because the pages end behind the screen.
 
 A quit asks every page first. The app ends itself after 3.5 seconds in which nothing happens, so the question of the
 last page has to come before that, or its text would be gone.
@@ -30,6 +30,9 @@ from tabs import comes_on_screen, open_page
 SHORT_ROUNDS, MANY = 5, (100, 300)
 LINKS = "links"
 COLUMNS, CELL = 25, 30  # As in many.html.
+LIMIT_MS = 500
+# Chromium lets a page that is long behind report only once a minute.
+LONGEST_SILENCE = 65
 ASKS = "asks"
 TITLED = "/titled.html?"
 # The pages of each quit, and how many milliseconds each of the others thinks when it is asked. With 300 pages the page
@@ -67,10 +70,29 @@ def closing_time(case: Case) -> dict:
     case.desktop.key("w", "cmd+shift")
     gone = wait_until(lambda: all(item["id"] != window for item in case.browser.windows()), 60, 0.01)
     closed = round((time.monotonic() - started) * 1000) if gone else None
-    time.sleep(2)  # A page can tell of its end after its window is gone.
+    wait_until(lambda: not open_pages(case.site), 15, 0.2)  # They can end after their window is gone.
     ends = [round((when - started) * 1000) for when in case.site.latest("pagehide", since=started).values()]
     return {"window": closed, "pages": len(ends), "first page": min(ends, default=None),
             "last page": max(ends, default=None)}
+
+
+def is_in_time(taken: dict) -> bool:
+    return taken["window"] is not None and taken["window"] < LIMIT_MS
+
+
+def pages_that_run_on(site: Site) -> list[str]:
+    """The report of an end can get lost when hundreds of pages end at once. A page that runs on reports again."""
+    silent, since = open_pages(site), time.monotonic()
+
+    def reporting() -> list[str]:
+        return sorted(silent & site.latest("state", since).keys())
+
+    return wait_until(reporting, LONGEST_SILENCE, 0.5) if silent else []
+
+
+def check_pages_end(case: Case) -> None:
+    left = pages_that_run_on(case.site)
+    case.check("no page runs on without its window", not left, left)
 
 
 def one_page(case: Case) -> None:
@@ -82,7 +104,8 @@ def one_page(case: Case) -> None:
         open_page(case, f"/titled.html?name=open-{number}", f"open-{number}", "l")
         times.append(closing_time(case))
     case.save("times.json", times)
-    case.check("every window with one page closes", all(taken["window"] is not None for taken in times), times)
+    case.check(f"every window is gone in {LIMIT_MS} ms", all(map(is_in_time, times)), times)
+    check_pages_end(case)
 
 
 def many_pages(count: int) -> Callable[[Case], None]:
@@ -92,7 +115,8 @@ def many_pages(count: int) -> Callable[[Case], None]:
         taken = closing_time(case)
         case.save("times.json", taken)
         case.look("after")
-        case.check(f"the window with {count} pages closes", taken["window"] is not None, taken)
+        case.check(f"the window is gone in {LIMIT_MS} ms", is_in_time(taken), taken)
+        check_pages_end(case)
     return action
 
 

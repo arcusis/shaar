@@ -298,7 +298,8 @@ final class BrowserStore {
   @ObservationIgnored var onCloseTab: ((UUID) -> Void)?
   @ObservationIgnored var onShowExtensionSettings: (() -> Void)?
   @ObservationIgnored var onPageStays: ((UUID) -> Void)?
-  @ObservationIgnored var onLeaveQuestionShown: ((UUID) -> Void)?
+  /// Brings the page to the front. False when its question has to wait.
+  @ObservationIgnored var mayShowLeaveQuestion: (UUID) -> Bool = { _ in true }
   /// The host's menu commands for the launcher's Actions; nil hides Actions.
   @ObservationIgnored var launcherActions: LauncherActions?
   @ObservationIgnored private var commandSectionsCache: CommandSectionsCache?
@@ -790,6 +791,8 @@ final class BrowserStore {
   }
 
   func noteTabAwake(_ id: UUID) {
+    // Also a change that removes nothing would build the sidebar again.
+    guard sleepingTabIDs.contains(id) else { return }
     sleepingTabIDs.remove(id)
   }
 

@@ -12,14 +12,25 @@ struct WindowClose {
   var close: (() -> Bool)?
   /// The page that was in front, which the closed window shows when it is opened again.
   var front: UUID?
+  /// The pages in front have ended, or hang, so it is the turn of the others.
+  var isPastFront = false
   /// Pages that were told to end. One can answer late, after another page kept the window.
   var leaving: Set<UUID> = []
+  /// Pages that need not be told again. A page that Chromium kept without a word does need it.
+  var told: Set<UUID> = []
+  /// Pop each background page once, skipping tabs that closed in the meantime.
+  var pending: [UUID] = []
   /// Pages that asked. Chromium keeps a page without a word when eight others ask already.
   var asked: Set<UUID> = []
   /// Pages that ended. Their tabs stay in the session, and open again when the window stays.
   var ended: Set<UUID> = []
+  /// Those of them whose state the app still keeps. It is forgotten for all at once, because each
+  /// time the sidebar is built again.
+  var toForget: Set<UUID> = []
   /// A page asked since the last look, so its answer can still be on the way.
   var hasJustAsked = false
+  /// The next page is told in the next turn of the main thread.
+  var goesOn = false
   var silence: Task<Void, Never>?
 }
 
@@ -34,10 +45,18 @@ protocol PagesOfAWindow: AnyObject {
   var isClosed: Bool { get }
   var hostWindow: NSWindow? { get }
   func endPage(_ id: UUID)
+  /// Forgets what the engine said about a page that is gone.
+  func forgetPage(_ id: UUID)
+  /// Takes the closing window off the screen. False when it stays there, or is off it already.
+  func leaveScreen() -> Bool
+  func returnToScreen()
+  /// The same, for a question. False when the question has to wait.
+  func returnToAsk(_ id: UUID) -> Bool
+  func showWaitingQuestion()
   /// A quit stops everything else that would show the selected page.
   func showPageDuringQuit(_ id: UUID)
   func scheduleReconcileAfterEngineCallback()
-  func showQuestionsOfClosingPages()
+  func showHiddenQuestion(in tab: UUID)
   var agentIsAskedToLeave: Bool { get }
   /// Pages that leave while their window stays, see `PageLeaves`.
   func isLeaving(_ id: UUID) -> Bool
@@ -59,12 +78,20 @@ extension PagesOfAWindow {
   /// Closes the window when no page wants to stay. The pages in front are asked before any other ends.
   func closeWindow(_ close: @escaping () -> Bool) {
     guard windowClose.close == nil else {
+      // The red button of a window behind does not give it the keyboard, but the user is there now.
+      showWaitingQuestion()
       if store?.leaveQuestions.isEmpty != false { endNextPages() }
       return
     }
     windowClose.close = close
+    // Even the first close can synchronously tear down a renderer. Order the
+    // window out before entering Chromium, then return to the event loop.
     windowClose.front = store?.session.selectedPage?.tab.id
-    endNextPages()
+    if !runtime.isQuitting, !isClosed, leaveScreen() {
+      goOnInNextTurn()
+    } else {
+      endNextPages()
+    }
   }
 
   /// Whether the page may ask. After one Stay the others do not ask any more.
@@ -81,15 +108,16 @@ extension PagesOfAWindow {
     return false
   }
 
-  /// The question names only the site, so its page comes to the front.
-  func leaveQuestionShown(_ id: UUID) {
+  /// The question names only the site, so its page comes to the front. False when it has to wait.
+  func mayShowLeaveQuestion(_ id: UUID) -> Bool {
     guard windowClose.close != nil || runtime.isQuitting else {
       if isLeaving(id) { showLeavingPage(id) }
-      return
+      return true
     }
     windowClose.front = windowClose.front ?? store?.session.selectedPage?.tab.id
     store?.selectPage(id)
     if runtime.isQuitting { showPageDuringQuit(id) }
+    return returnToAsk(id)
   }
 
   /// The window opens again, or the app starts again, with the page that was in front.
@@ -102,14 +130,25 @@ extension PagesOfAWindow {
   func endedWithWindow(_ id: UUID) -> Bool {
     let endedWithWindow = windowClose.leaving.remove(id) != nil
     guard windowClose.close != nil else {
-      if endedWithWindow { scheduleReconcileAfterEngineCallback() }
+      if endedWithWindow {
+        scheduleReconcileAfterEngineCallback()
+        // With many pages, one can end long after the user chose Stay.
+        if !windowClose.leaving.isEmpty { waitForPages() }
+      }
       return endedWithWindow
     }
-    if endedWithWindow { windowClose.ended.insert(id) }
-    let hadAsked = windowClose.asked.remove(id) != nil
-    if windowClose.leaving.isEmpty || (hadAsked && windowClose.asked.isEmpty) {
-      DispatchQueue.main.async { [weak self] in self?.endNextPages() }
+    if endedWithWindow {
+      windowClose.ended.insert(id)
+      windowClose.toForget.insert(id)
     }
+    let hadAsked = windowClose.asked.remove(id) != nil
+    let allHaveAnswered = hadAsked && windowClose.asked.isEmpty
+    if allHaveAnswered {
+      // Retry only outstanding requests. Chromium may silently defer a ninth dialog.
+      windowClose.told.subtract(windowClose.leaving)
+      windowClose.pending.append(contentsOf: windowClose.leaving)
+    }
+    if windowClose.leaving.isEmpty || allHaveAnswered { goOnInNextTurn() }
     waitForPages()
     return endedWithWindow
   }
@@ -133,10 +172,23 @@ extension PagesOfAWindow {
   /// A window that was closing when the quit started is as before.
   func quitCancelled() {
     forgetWindowClose()
+    returnToScreen()
     giveUpLeaves()
     scheduleReconcileAfterEngineCallback()
   }
 
+  private func goOnInNextTurn() {
+    guard !windowClose.goesOn else { return }
+    windowClose.goesOn = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self, windowClose.goesOn else { return }
+      windowClose.goesOn = false
+      endNextPages()
+    }
+  }
+
+  /// Wait for the visible pages first. Yield between background pages and stop
+  /// issuing requests whenever a question is waiting for its answer.
   private func endNextPages() {
     guard let close = windowClose.close, !isClosed else { return }
     // A quit asks every page itself. When it is cancelled, the window is as before.
@@ -144,17 +196,39 @@ extension PagesOfAWindow {
     guard !liveTabs.isEmpty else {
       windowClose.silence?.cancel()
       showPageFromBeforeClosing()
+      _ = leaveScreen()
       if !close() { keepWindow() }
       return
     }
-    let front = windowClose.ended.isEmpty ? store?.visiblePageIDs.intersection(liveTabs) ?? [] : []
-    endPages(front.isEmpty ? liveTabs : front)
+    let front = windowClose.isPastFront ? [] : store?.visiblePageIDs.intersection(liveTabs) ?? []
+    // A page can ask already, because its tab was about to leave it. It is told all the same.
+    let isFirst = !front.isEmpty && windowClose.told.isDisjoint(with: front)
+    guard isFirst || !isAsking else { return waitForPages() }
+    guard front.isEmpty else { return endPages(front) }
+    windowClose.isPastFront = true
+    if leaveScreen() { return goOnInNextTurn() }
+    if windowClose.pending.isEmpty {
+      // Also pick up tabs that appeared while a question was on screen.
+      windowClose.pending = Array(untoldPages)
+    }
+    while let next = windowClose.pending.popLast() {
+      guard liveTabs.contains(next), !windowClose.told.contains(next) else { continue }
+      endPages([next])
+      goOnInNextTurn()
+      return
+    }
   }
 
+  private var untoldPages: Set<UUID> { liveTabs.subtracting(windowClose.told) }
+
+  private var isAsking: Bool { store?.leaveQuestions.isEmpty == false || agentIsAskedToLeave }
+
   private func endPages(_ pages: Set<UUID>) {
-    windowClose.leaving.formUnion(pages)
+    // A tab that the user closed by itself does not come back with the window.
+    windowClose.leaving.formUnion(pages.subtracting(store?.requestedTabCloses ?? []))
+    windowClose.told.formUnion(pages)
     for id in pages { endPage(id) }
-    showQuestionsOfClosingPages()
+    for id in pages where windowClose.leaving.contains(id) { showHiddenQuestion(in: id) }
     waitForPages()
   }
 
@@ -174,19 +248,21 @@ extension PagesOfAWindow {
       return
     }
     guard !isClosed, !runtime.isQuitting else { return }
-    let isAsking = store?.leaveQuestions.isEmpty == false || agentIsAskedToLeave
+    forgetEndedPages()
+    let isAsking = isAsking
     guard !isAsking, !windowClose.hasJustAsked else {
       windowClose.hasJustAsked = isAsking
       return waitForPages()
     }
-    let untold = liveTabs.subtracting(windowClose.leaving)
-    guard untold.isEmpty else { return endPages(untold) }
-    if let front = windowClose.front { store?.selectPage(front) }
+    windowClose.isPastFront = true
+    guard untoldPages.isEmpty else { return endNextPages() }
+    showPageFromBeforeClosing()
     hostWindow?.close()
   }
 
   func keepWindow() {
     forgetWindowClose()
+    returnToScreen()
     for question in store?.leaveQuestions ?? []
     where windowClose.leaving.remove(question.tabID) != nil {
       store?.resolveJavaScriptDialog(question.id, accepted: false, input: nil)
@@ -197,6 +273,13 @@ extension PagesOfAWindow {
 
   private func forgetWindowClose() {
     windowClose.silence?.cancel()
+    forgetEndedPages()
     windowClose = WindowClose(leaving: windowClose.leaving)
+  }
+
+  private func forgetEndedPages() {
+    let pages = windowClose.toForget
+    windowClose.toForget = []
+    pages.forEach(forgetPage)
   }
 }

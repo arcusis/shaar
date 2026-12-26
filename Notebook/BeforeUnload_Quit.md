@@ -20,14 +20,21 @@ Cmd-Q, Quit in the Dock and a quit Apple event ask every page that wants to, als
 
 ## Closing one window
 
-The engine asks the pages of a quit, not those of a window, and answers Stay for a window that is closing. The app therefore ends the pages before the engine hears about the window. `BrowserEngine.closeWindow` serves Shift-Command-W, the menu, Command-W in an empty window and the close button:
+The app asks pages before calling the engine to close the window. Shift-Command-W, the menu, Command-W in an empty window and the close button all reach the same code.
 
-- The page in front, or all pages of a Split View, end first and alone, each as if its tab were closed. When nobody there wants to stay, all others follow together.
+- A regular window leaves the screen before the first call into Chromium. The app logs its WindowServer number and system uptime just after ordering it out (category "window-close"). Compare that time with the external window list in the real window test.
+- The visible pages go first, including both panes of Split View. The others follow from a queue, one per main queue turn.
+- While a page asks, no other page is told. After Stay those pages are as before.
 - The session keeps the tabs, so the closed window can be opened again with all of them and with the same page in front.
-- A page that asks comes to the front with its question. One Stay keeps the window, refuses the other open questions and keeps their pages.
+- A page that asks comes to the front with its question. A window that has left the screen comes back with it.
+- A sheet makes its window the one with the keyboard, also when that window was only ordered to the front (seen in a real window: a typed Return answered Leave). When another window has the keyboard, the window therefore comes back with a notice, and the question begins when the user goes to it. Besides, Leave takes no yes in its first half second.
+- One Stay keeps the window, refuses the other open questions and keeps their pages.
 - The engine shows at most eight questions at a time and answers Stay to the ninth without a word. The pages that are left are told again once the open questions are answered.
 - A page that hangs or crashes does not hold the window. Chromium 157 ends a hanging page itself after half a second, except a page with a `beforeunload` handler while developer tools are attached to it. When nothing ends for three seconds and nobody is asked, the app therefore asks the pages that it has not told yet, and after that closes the window.
-- A quit does not go this way. The engine asks every page itself, see above.
+- For the user a window that has left the screen is closed (`hasLeftScreen`). The Dock, a link from another app and an agent do not get it, Reopen Last Closed Window brings it back, and it stays closed when the app quits before its last page has ended. A fullscreen window, a private window and one that an agent closes stay on the screen until all pages have ended.
+- A quit does not go this way. The engine asks every page itself, see above. A question that waits for the keyboard begins when the app is told to quit, because a quit waits for every answer.
+
+After Stay, tabs whose pages already ended reload. Chromium does not preserve their in-memory state across a reload.
 
 ## Which pages can ask
 

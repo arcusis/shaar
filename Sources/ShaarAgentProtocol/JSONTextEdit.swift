@@ -99,7 +99,7 @@ struct JSONTextEdit {
 
   private func indexes(of item: String, inListAt place: Int) throws -> [Int] {
     try children(at: place, open: "[").enumerated().compactMap { index, child in
-      guard bytes[child.value.lowerBound] == Self.quote else { return nil }
+      guard Self.quotes.contains(bytes[child.value.lowerBound]) else { return nil }
       return try string(child.value) == item ? index : nil
     }
   }
@@ -150,13 +150,15 @@ struct JSONTextEdit {
     guard bytes[place] == open, open == Self.openObject || open == Self.openList else {
       throw Failure.notReadable
     }
+    let close = open == Self.openObject ? UInt8(ascii: "}") : UInt8(ascii: "]")
     var found: [Child] = []
     var position = try skipFiller(place + 1)
-    while !Self.closers.contains(bytes[position]) {
+    while bytes[position] != close {
       let start = position
       var key: String?
       if open == Self.openObject {
-        let end = try endOfValue(start)
+        guard Self.quotes.contains(bytes[start]) else { throw Failure.notReadable }
+        let end = try endOfString(start)
         key = try string(start..<end)
         position = try skipFiller(end)
         guard bytes[position] == Self.colon else { throw Failure.notReadable }
@@ -165,14 +167,16 @@ struct JSONTextEdit {
       let end = try endOfValue(position)
       found.append(Child(key: key, start: start, value: position..<end))
       position = try skipFiller(end)
-      if bytes[position] == Self.comma { position = try skipFiller(position + 1) }
+      if bytes[position] == close { break }
+      guard bytes[position] == Self.comma else { throw Failure.notReadable }
+      position = try skipFiller(position + 1)
     }
     return found
   }
 
   private func endOfValue(_ start: Int) throws -> Int {
     switch bytes[start] {
-    case Self.quote: return try endOfString(start)
+    case let quote where Self.quotes.contains(quote): return try endOfString(start)
     case Self.openObject, Self.openList:
       let last = try children(at: start, open: bytes[start]).last?.value.upperBound ?? start + 1
       var end = try skipFiller(last)
@@ -191,7 +195,7 @@ struct JSONTextEdit {
     var position = start + 1
     while position < bytes.count {
       switch bytes[position] {
-      case Self.quote: return position + 1
+      case bytes[start]: return position + 1
       case Self.backslash: position += 2
       default: position += 1
       }
@@ -202,11 +206,13 @@ struct JSONTextEdit {
   /// The next place that is neither space nor comment.
   private func skipFiller(_ start: Int) throws -> Int {
     var position = start
+    if start == 0, bytes.starts(with: "\u{FEFF}".utf8) { position += 3 }
     while position < bytes.count {
       if Self.isSpace(bytes[position]) {
         position += 1
       } else if bytes[position...].starts(with: "//".utf8) {
-        position = bytes[position...].firstIndex(of: Self.newline) ?? bytes.count
+        // Match Foundation's JSON5 reader, including files with CR-only line endings.
+        position = bytes[position...].firstIndex { $0 == 10 || $0 == 13 } ?? bytes.count
       } else if bytes[position...].starts(with: "/*".utf8) {
         position += 2
         while position < bytes.count, !bytes[position...].starts(with: "*/".utf8) { position += 1 }
@@ -219,7 +225,10 @@ struct JSONTextEdit {
   }
 
   private func string(_ range: Range<Int>) throws -> String {
-    guard let text = try? JSONDecoder().decode(String.self, from: Data(bytes[range])) else {
+    guard
+      let text = try? JSONSerialization.jsonObject(
+        with: Data(bytes[range]), options: [.json5Allowed, .fragmentsAllowed]) as? String
+    else {
       throw Failure.notReadable
     }
     return text
@@ -236,15 +245,16 @@ struct JSONTextEdit {
     (try? JSONSerialization.jsonObject(with: data, options: .json5Allowed)) is [String: Any]
   }
 
-  private static let quote = UInt8(ascii: "\"")
+  private static let quotes = [UInt8(ascii: "\""), UInt8(ascii: "'")]
   private static let backslash = UInt8(ascii: "\\")
   private static let comma = UInt8(ascii: ",")
   private static let colon = UInt8(ascii: ":")
   private static let slash = UInt8(ascii: "/")
-  private static let newline = UInt8(ascii: "\n")
   private static let openObject = UInt8(ascii: "{")
   private static let openList = UInt8(ascii: "[")
   private static let closers = [UInt8(ascii: "}"), UInt8(ascii: "]")]
 
-  private static func isSpace(_ byte: UInt8) -> Bool { [0x20, 0x09, 0x0A, 0x0D].contains(byte) }
+  private static func isSpace(_ byte: UInt8) -> Bool {
+    byte == 0x20 || (0x09...0x0D).contains(byte)
+  }
 }

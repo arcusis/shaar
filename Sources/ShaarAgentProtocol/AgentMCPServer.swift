@@ -100,25 +100,28 @@ public actor AgentMCPServer {
     }
     let request = AgentRequest(
       command.method, params["arguments"]?.objectValue ?? [:], agent: agent)
-    let before = turn(of: request, id)
+    let tabs = orderedTabs(for: request)
+    let before = tabs.compactMap { latest[$0].flatMap { calls[$0] } }
+    for tab in tabs { latest[tab] = id }
     calls[id] = Task {
       for call in before { await call.value }
       let response = Task.isCancelled ? AgentResponse(.null) : await execute(request)
       calls[id] = nil
+      // A client can reuse this ID for a later call on a different tab.
+      for tab in tabs where latest[tab] == id { latest[tab] = nil }
       // The program expects no answer to a call that it cancelled.
       if !Task.isCancelled { answer(id, Self.result(of: response)) }
     }
   }
 
   /// A program may send several calls without waiting. Those for one tab are done in their order,
-  /// so that a form is filled in before it is sent. A dialog has to be answered while another call
-  /// waits for it, and the console can be watched meanwhile.
-  private func turn(of request: AgentRequest, _ id: AgentMCPMessage.ID) -> [Task<Void, Never>] {
-    guard ![.dialog, .console, .network].contains(request.method) else { return [] }
-    let tabs = request.texts("tab")
-    let before = tabs.compactMap { latest[$0].flatMap { calls[$0] } }
-    for tab in tabs { latest[tab] = id }
-    return before
+  /// so that a form is filled in before it is sent. Observers and dialog replies must run alongside
+  /// actions. In particular, the next click may be what satisfies a wait.
+  private func orderedTabs(for request: AgentRequest) -> [String] {
+    switch request.method {
+    case .dialog, .wait, .console, .network: []
+    default: request.texts("tab")
+    }
   }
 
   /// The model reads the content, so an error of a command is part of it.

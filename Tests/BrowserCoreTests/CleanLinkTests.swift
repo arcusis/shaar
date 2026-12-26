@@ -393,3 +393,125 @@ import Testing
   let other = URL(string: "https://example.com/p?ref=share&ref_source=x&rdid=1&pi=2")!
   #expect(CleanLink.clean(other) == other)
 }
+
+@Test(arguments: [
+  "data:text/plain,example?utm_source=x#part", "javascript:example()?gclid=1",
+  "custom://user:secret@example.com/status?utm_source=x", "file:///page?fbclid=1",
+  "https:/missing-host?utm_source=x", "https://example.com:0/?utm_source=x",
+])
+func cleanLinkLeavesNonWebAndInvalidAddressesUnchanged(_ address: String) throws {
+  let url = try #require(URL(string: address))
+  #expect(CleanLink.clean(url).absoluteString == url.absoluteString)
+}
+
+@Test func cleanLinkRemovesCredentialsAndCampaignKeysFromWebLinks() throws {
+  var parts = try #require(
+    URLComponents(string: "https://youtube.com./watch?si=1&v=a%2Bb&utm_source=x#t=2"))
+  parts.user = "user"
+  parts.password = "secret"
+  let url = try #require(parts.url)
+  #expect(CleanLink.clean(url).absoluteString == "https://youtube.com./watch?v=a%2Bb#t=2")
+}
+
+@Test(arguments: [
+  "x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com",
+])
+func cleanLinkRemovesConsumerPostTracking(_ host: String) throws {
+  let url = try #require(URL(string: "https://\(host)./post?s=1&T=2&id=3"))
+  #expect(CleanLink.clean(url).absoluteString == "https://\(host)./post?id=3")
+}
+
+@Test(arguments: ["tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"])
+func cleanLinkRemovesConsumerVideoTracking(_ host: String) throws {
+  let url = try #require(URL(string: "https://\(host)/v?_t=1&user_id=2&source=3&lang=en"))
+  #expect(CleanLink.clean(url).absoluteString == "https://\(host)/v?lang=en")
+}
+
+@Test(arguments: [
+  "developer.x.com", "ads.twitter.com", "developer.twitter.com", "ads.x.com",
+  "ads.tiktok.com", "seller.tiktok.com", "developers.tiktok.com", "business.tiktok.com",
+])
+func cleanLinkPreservesPortalParameters(_ host: String) throws {
+  let page = "https://\(host)/?s=1&t=2&source=3&user_id=4&timestamp=5&_t=6"
+  let url = try #require(URL(string: page + "&utm_source=x"))
+  #expect(CleanLink.clean(url).absoluteString == page)
+}
+
+@Test func cleanLinkRemovesAffiliateAndMarketingIdentifiers() throws {
+  let url = try #require(
+    URL(
+      string: "https://example.com/?_bhlid=1&SFMC_ID=2&sfmc_activityid=3&gad_adgroupid=4"
+        + "&gad_creativeid=5&irgwc=6&sscid=7&awc=8&itsct=9&itscg=10&id=11"))
+  #expect(CleanLink.clean(url).absoluteString == "https://example.com/?id=11")
+}
+
+@Test(arguments: [
+  ("www.linkedin.com/posts/1", "rcm=a&trkInfo=b"),
+  ("threads.com/post/1", "xmt=a&slof=b"), ("www.threads.net/post/1", "xmt=a&slof=b"),
+  ("www.instagram.com/p/1", "ig_rid=a&ig_mid=b"), ("m.facebook.com/story.php", "sfnsn=1"),
+  (
+    "youtube.com./watch",
+    "embeds_referring_euri=a&embeds_referring_origin=b&embeds_euri=c&source_ve_path=d"
+  ),
+  ("www.google.co.uk/maps/place/1", "g_st=a"),
+  ("maps.google.com/", "g_st=a"), ("google.com/search", "rlz=1&aqs=2&bih=3&biw=4&dpr=5"),
+  ("www.ebay.com/itm/1", "r=1"), ("etsy.com/listing/1", "r=2"), ("blog.substack.com/p/1", "r=3"),
+])
+func cleanLinkRemovesTrackingOnlyOnTheMatchingSite(_ page: String, _ tracking: String) throws {
+  let link = "https://\(page)?v=1&t=42&q=abc%2Bdef"
+  let url = try #require(URL(string: link + "&" + tracking))
+  #expect(CleanLink.clean(url).absoluteString == link)
+  let unrelated = try #require(URL(string: "https://example.com/search?\(tracking)"))
+  #expect(CleanLink.clean(unrelated) == unrelated)
+}
+
+@Test func cleanLinkKeepsRetailAndSearchPageData() throws {
+  for link in [
+    "https://www.amazon.com/dp/1?qid=1&th=2&smid=3", "https://google.com/search?g_st=1",
+    "https://google.com/maps?rlz=1&aqs=2&bih=3&biw=4&dpr=5",
+  ] {
+    let url = try #require(URL(string: link + "&utm_source=share"))
+    #expect(CleanLink.clean(url).absoluteString == link)
+  }
+}
+
+@Test(arguments: [
+  "l.facebook.com/l.php?u", "lm.facebook.com/l.php?u", "l.instagram.com/?u",
+  "youtube.com/redirect?q", "www.youtube.com./redirect?q",
+  "nam01.safelinks.protection.outlook.com/?url", "duckduckgo.com/l/?uddg",
+])
+func cleanLinkUnwrapsOnlyWebDestinations(_ wrapper: String) throws {
+  let prefix = "https://\(wrapper)="
+  let destination = "https%3A%2F%2Fexample.com%2Fa%3Fid%3Da%252Bb%26gclid%3Dx%23part"
+  let link = try #require(URL(string: prefix + destination + "&other=1"))
+  #expect(CleanLink.clean(link).absoluteString == "https://example.com/a?id=a%2Bb#part")
+  for invalid in [
+    "javascript:alert(1)", "data:text/plain,x", "https:/nohost", "https://user@example.com/",
+  ] {
+    let url = try #require(URL(string: prefix + invalid))
+    #expect(CleanLink.clean(url) == url)
+  }
+}
+
+@Test(arguments: [
+  "facebook.com/l.php?u", "l.facebook.com/login?u", "l.instagram.com/p/?u",
+  "youtube.com/watch?q", "m.youtube.com/redirect?q", "www.youtube.com/redirect?url",
+  "region.safelinks.protection.outlook.com.example/?url",
+  "fakesafelinks.protection.outlook.com/?url",
+  "duckduckgo.com/?uddg", "duckduckgo.com/l/?q",
+])
+func cleanLinkPreservesLinksOutsideRedirectEndpoints(_ address: String) throws {
+  let url = try #require(URL(string: "https://\(address)=https%3A%2F%2Fexample.com"))
+  #expect(CleanLink.clean(url) == url)
+}
+
+@Test func cleanLinkSharesOneRedirectLimitAcrossProviders() throws {
+  let fourth = "https://l.instagram.com/?u=https%3A%2F%2Fexample.com"
+  var nested = fourth
+  for wrapper in ["youtube.com/redirect?q", "duckduckgo.com/l/?uddg", "google.com/url?url"] {
+    let encoded = try #require(nested.addingPercentEncoding(withAllowedCharacters: .alphanumerics))
+    nested = "https://\(wrapper)=\(encoded)"
+  }
+  let url = try #require(URL(string: nested))
+  #expect(CleanLink.clean(url).absoluteString == fourth)
+}

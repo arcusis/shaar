@@ -73,7 +73,7 @@ RULES = (
     Rule(("Tests/ShaarAgentProtocolTests/*",), swift=(PROTOCOL,)),
     Rule(("Tests/ShaarCLITests/*",), swift=(CLI,)),
     Rule(("Tests/ShaarEngineABITests/*",), swift=(ABI,)),
-    Rule(("Tests/TestSupport/*",), swift=(CORE, APP)),
+    Rule(("Tests/TestSupport/*",), swift=(CORE, APP, VERIFICATION)),
     Rule(("Tests/Fixtures/*",), python=FULL, swift=(APP,)),
     # Renderer contracts run under pnpm in CI. The CI test reads their installer; the engine fixture serves
     # their fixtures.

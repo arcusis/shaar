@@ -15,6 +15,7 @@ from desktop import PROMPT_OWNERS, center, static_text, wait_until, walk
 from evidence import Evidence
 from scenarios.dialogs import PromptCase, keyboard_reaches, run_prompt_cases, texts
 from scenarios.notifications import answer_macos, start_notification_center
+from scenarios.session import close_settings, find, open_settings, press, press_in_settings
 
 
 # The macOS processes that ask on behalf of an app.
@@ -257,7 +258,25 @@ def permission_case(name: str):
         else:
             case.check("Allow: the page can use it", False, results)
         relaunch(case, name)
+        if name == "notifications":
+            reset_permissions(case, f"{name}-relaunched")
     return action
+
+
+def reset_permissions(case: PromptCase, page: str) -> None:
+    """Read the origin inside the confirmation, independently of the row behind it (#4427)."""
+    origin = case.site.origin
+    open_settings(case.browser, "privacy")
+    press_in_settings(case.browser, f"settings.permissionSite.{origin}")
+    press_in_settings(case.browser, f"settings.resetPermissions.{origin}", "AXButton")
+    sheet = case.expect_sheet("reset-site", "Reset Permissions")
+    case.check("the reset question names the selected site", case.names(sheet, origin), texts(sheet))
+    press(case.browser, "Reset Permissions", "AXButton")
+    case.check("Settings reports the reset for that site",
+               find(case.browser, f"Site permissions for {origin} reset to defaults.", timeout=20))
+    close_settings(case.browser)
+    state = decision(case, page, "notifications")
+    case.check("the site must ask again after the reset", state == "prompt", state)
 
 
 def relaunch(case: PromptCase, name: str) -> None:

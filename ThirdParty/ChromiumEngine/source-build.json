@@ -930,6 +930,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0229-shaar-notifications-through-the-new-interface.patch",
       "sha256": "e64a9deef71b1bbf35d8e83a7cc4b3f7131852c7173e03076866db14efc69218"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0230-shaar-first-notification-alert.patch",
+      "sha256": "d0dcb568221bd098afd17f4528a41904933608ef1ea4e3703e8c8d3a2f6240f9"
     }
   ],
   "devtoolsFrontend157": {

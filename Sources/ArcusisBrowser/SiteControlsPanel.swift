@@ -280,6 +280,9 @@ struct SitePermissionsSection: View {
           setAllowed: { allowed in Task { await model.setPermission(permission, allowed: allowed) }
           }
         )
+        if permission == .notifications {
+          NotificationAccessNote(site: model.permissionValues[permission])
+        }
         if let kind = permission.mediaCaptureKind, model.offersDeviceChoice(kind) {
           SiteMediaDeviceRow(model: model, kind: kind)
         }

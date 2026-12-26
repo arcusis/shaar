@@ -299,6 +299,12 @@ struct BrowserWindow: View {
         Divider().opacity(0.4)
       }
       if !store.htmlFullscreenFillsWindow, !store.showsHistoryPage, let engine = store.engine,
+        let tab = engine.notificationNoticeTab, store.session.selectedPage?.tab.id == tab
+      {
+        NotificationAccessNote { engine.notificationNoticeTab = nil }
+          .id(tab)
+      }
+      if !store.htmlFullscreenFillsWindow, !store.showsHistoryPage, let engine = store.engine,
         let id = store.session.selectedPage?.tab.id, let notice = engine.engineNotices[id]
       {
         PageEngineNoticeBar(

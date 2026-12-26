@@ -106,6 +106,7 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored private var closesInFlight: Set<UUID> = []
   /// macOS asks when the user allows the first website, and not when Shaar starts.
   @ObservationIgnored var askForMacNotifications: () async -> Bool = MacNotifications.askPermission
+  var notificationNoticeTab: UUID?
   /// Requests of websites that wait for macOS.
   @ObservationIgnored private var waitsForMacOS: [String: Task<Void, Never>] = [:]
   @ObservationIgnored var windowClose = WindowClose()
@@ -375,6 +376,8 @@ final class BrowserEngine: PageKeyboard {
       self.giveUpLeaves()
       self.inFlightPermissionLookups.removeAll()
       self.hiddenMediaRequests.removeAll()
+      for task in self.waitsForMacOS.values { task.cancel() }
+      self.waitsForMacOS.removeAll()
       self.isClosed = true
       self.suspensionTask?.cancel()
       self.windowPresenceRecheck?.cancel()
@@ -442,6 +445,7 @@ final class BrowserEngine: PageKeyboard {
         return
       }
       if !sameDocument, self.store?.session.profileID(forTabID: tab) == profile {
+        if self.notificationNoticeTab == tab { self.notificationNoticeTab = nil }
         self.pages[tab]?.documentID = UUID()
         self.autoPictureInPicture.documentCommitted(tab)
         self.pictureInPictureEnterGate.cancelPending(for: tab)
@@ -1463,6 +1467,9 @@ final class BrowserEngine: PageKeyboard {
     }
     let wantedTabs = Set(
       session.spaces.flatMap { $0.tabs.map(\.id) } + session.favoritePages.map { $0.tab.id })
+    if let notificationNoticeTab, !store.visiblePageIDs.contains(notificationNoticeTab) {
+      self.notificationNoticeTab = nil
+    }
     if let noticeTabID,
       !wantedTabs.contains(noticeTabID) || !store.visiblePageIDs.contains(noticeTabID)
     {
@@ -1954,6 +1961,7 @@ final class BrowserEngine: PageKeyboard {
   }
 
   func clearTabNotice(for tabID: UUID) {
+    if notificationNoticeTab == tabID { notificationNoticeTab = nil }
     guard noticeTabID == tabID else { return }
     noticeTabID = nil
     notice = nil
@@ -2130,6 +2138,7 @@ final class BrowserEngine: PageKeyboard {
       store.session.spaces.flatMap(\.tabs).map(\.id) + store.session.favoritePages.map(\.tab.id))
     let outstanding = Set((store.websitePermissionRequests + hiddenMediaRequests).map(\.id))
       .union(inFlightPermissionLookups)
+      .union(waitsForMacOS.keys)
     let request: WebsitePermissionRequest
     switch WebsitePermissionEvent.intake(
       from: payload, windowID: windowID, outstandingIDs: outstanding, knownTabs: knownTabs)
@@ -2167,7 +2176,17 @@ final class BrowserEngine: PageKeyboard {
     let left = hiddenMediaRequests.filter { !$0.stays(in: store.session) }
     let settled = Set((shown + left).map(\.id))
     hiddenMediaRequests.removeAll { settled.contains($0.id) }
-    for request in left { events.resolveMedia(request.id, windowID: windowID, decision: .dismiss) }
+    for request in left {
+      if !Self.usesSavedMediaSiteSettings(request),
+        store.session.page(forTabID: request.tabID) == nil
+      {
+        // Chromium ends the prompt with its document. Sending Dismiss before teardown would
+        // count an unseen question toward the site's automatic block.
+        _ = events.router.consume(.media, id: request.id, windowID: windowID)
+      } else {
+        resolveMedia(request.id, decision: .dismiss)
+      }
+    }
     for request in shown { decideWebsitePermission(request, in: store) }
   }
 
@@ -2356,10 +2375,12 @@ final class BrowserEngine: PageKeyboard {
   /// macOS has the last word, and drops what a page shows before that. Without its yes the page hears
   /// that nobody decided, so that it can ask again when macOS allows Shaar later.
   private func allowNotifications(_ request: WebsitePermissionRequest) {
+    notificationNoticeTab = request.tabID
     waitsForMacOS[request.id] = Task {
       let isAllowed = await askForMacNotifications()
       // The page may have gone meanwhile.
       guard waitsForMacOS.removeValue(forKey: request.id) != nil else { return }
+      if isAllowed { notificationNoticeTab = nil }
       resolveMedia(request.id, decision: isAllowed ? .allow : .dismiss)
       if isAllowed, let store { recordApprovedWebsitePermission(request, in: store) }
     }

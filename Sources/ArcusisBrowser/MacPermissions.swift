@@ -4,8 +4,10 @@
 
 import AVFoundation
 import AppKit
+import BrowserCore
 import CoreGraphics
 import CoreLocation
+import SwiftUI
 import UserNotifications
 
 /// macOS privacy permissions that gate what websites can use in Shaar.
@@ -70,14 +72,38 @@ enum MacNotifications {
   /// The notification center traps outside an .app bundle, such as in test runners.
   static var areAvailable: Bool { Bundle.main.bundleURL.pathExtension == "app" }
 
+  // The system can report denied while the first authorization sheet is still open.
+  // Its completion can outlive the website's timeout and is shared across windows.
+  @MainActor private static var authorization: Task<Bool, Never>?
+
+  @MainActor private static func requestAuthorization() async -> Bool {
+    if let authorization { return await authorization.value }
+    let question = Task {
+      defer { authorization = nil }
+      let center = UNUserNotificationCenter.current()
+      return (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) == true
+    }
+    authorization = question
+    return await question.value
+  }
+
+  @MainActor static func noticeStatus() async -> MacPermissionStatus {
+    let status = await MacPermissionStatusReader.status(of: .notifications)
+    return noticeStatus(status, awaitingAnswer: authorization != nil)
+  }
+
+  static func noticeStatus(
+    _ status: MacPermissionStatus, awaitingAnswer: Bool
+  ) -> MacPermissionStatus {
+    awaitingAnswer && status == .denied ? .notDetermined : status
+  }
+
   /// Whether macOS lets Shaar show notifications. macOS shows its question only once, and answers by
   /// itself after that.
   static func askPermission() async -> Bool {
     guard areAvailable else { return true }
     return await answer(within: .seconds(30)) {
-      let center = UNUserNotificationCenter.current()
-      let options: UNAuthorizationOptions = [.alert, .sound, .badge]
-      if (try? await center.requestAuthorization(options: options)) == true { return true }
+      if await requestAuthorization() { return true }
       return await waitUntilAllowed {
         await MacPermissionStatusReader.status(of: .notifications) == .allowed
       }
@@ -103,10 +129,11 @@ enum MacNotifications {
     let (answers, answer) = AsyncStream.makeStream(of: Bool.self)
     let asking = Task { answer.yield(await ask()) }
     defer { asking.cancel() }
-    Task {
+    let timeout = Task {
       try? await Task.sleep(for: limit)
-      answer.yield(false)
+      if !Task.isCancelled { answer.yield(false) }
     }
+    defer { timeout.cancel() }
     return await answers.first { _ in true } ?? false
   }
 }
@@ -145,6 +172,57 @@ enum MacPermissionStatusReader {
     case .authorized, .provisional, .ephemeral: return .allowed
     case .notDetermined: return .notDetermined
     default: return .denied
+    }
+  }
+}
+
+/// Appears only after a site grant. The panel and page use the same macOS setting.
+struct NotificationAccessNote: View {
+  var site: SitePermissionValue? = .allow
+  var dismiss: (() -> Void)?
+  @State private var blocked = false
+
+  static func shouldShow(site: SitePermissionValue?, macOS: MacPermissionStatus) -> Bool {
+    site == .allow && macOS == .denied
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      if blocked {
+        HStack(alignment: .top) {
+          Text(PanelsL10n.string("macOS is blocking notifications from Shaar."))
+            .fixedSize(horizontal: false, vertical: true)
+          if let dismiss {
+            Spacer()
+            Button(action: dismiss) { Image(systemName: "xmark") }
+              .buttonStyle(.plain)
+              .accessibilityLabel(PanelsL10n.string("Close"))
+          }
+        }
+        Button(PanelsL10n.string("Open Notification Settings")) {
+          if let url = MacPermission.notifications.settingsURL { NSWorkspace.shared.open(url) }
+        }
+        .controlSize(.small)
+      }
+    }
+    .font(.callout)
+    .padding(blocked ? 8 : 0)
+    .task(id: site) {
+      guard site == .allow, MacNotifications.areAvailable else {
+        blocked = false
+        return
+      }
+      // System Settings can change while Shaar is in the background.
+      while !Task.isCancelled {
+        let status = await MacNotifications.noticeStatus()
+        guard !Task.isCancelled else { return }
+        blocked = Self.shouldShow(site: site, macOS: status)
+        if status == .allowed {
+          dismiss?()
+          return
+        }
+        try? await Task.sleep(for: .seconds(1))
+      }
     }
   }
 }

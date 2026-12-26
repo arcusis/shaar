@@ -21,12 +21,22 @@
       "Settings from a private window / Settings starts with the first profile": "#4084",
       "permission notifications / the case runs to its end": "#4427",
       "the user says no to macOS / Shaar explains the refusal and offers notification settings": "#4405",
-      "the user says no to macOS / Site Controls explains why notifications from the allowed site cannot arrive": "#4405"
+      "the user says no to macOS / Site Controls explains why notifications from the allowed site cannot arrive": "#4405",
+      "first persistent alert / the banner is on screen": "#4440",
+      "first persistent alert / the case runs to its end": "#4440"
     },
     "intermittent_failures": {}
   },
   "candidate": {
     "run": null,
-    "known_failures": {}
+    "known_failures": {},
+    "before_engine": {
+      "75": {
+        "known_failures": {
+          "first persistent alert / the banner is on screen": "#4440",
+          "first persistent alert / the case runs to its end": "#4440"
+        }
+      }
+    }
   }
 }

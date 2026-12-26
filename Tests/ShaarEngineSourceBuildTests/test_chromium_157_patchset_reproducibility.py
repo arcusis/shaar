@@ -123,6 +123,7 @@ class Chromium157PatchsetReproducibilityTests(unittest.TestCase):
             "chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc":
                 ["0047", "0192", "0205"],
             "chrome/browser/ui/navigator/browser_navigator.cc": ["0083", "0205"],
+            "chrome/services/mac_notifications/mac_notification_provider_impl.mm": ["0229", "0231"],
             "content/app_shim_remote_cocoa/web_contents_view_cocoa.mm": ["0192", "0198"],
             "content/browser/renderer_host/render_frame_host_impl.cc": ["0205", "0212"],
             "content/browser/web_contents/web_contents_impl.cc": ["0085", "0205", "0212"],

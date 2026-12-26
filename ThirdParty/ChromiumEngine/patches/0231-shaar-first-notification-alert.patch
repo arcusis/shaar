@@ -1,0 +1,243 @@
+diff --git a/chrome/services/mac_notifications/mac_notification_provider_impl.mm b/chrome/services/mac_notifications/mac_notification_provider_impl.mm
+index df78bba..c716756 100644
+--- a/chrome/services/mac_notifications/mac_notification_provider_impl.mm
++++ b/chrome/services/mac_notifications/mac_notification_provider_impl.mm
+@@ -4,7 +4,6 @@
+ 
+ #import "chrome/services/mac_notifications/mac_notification_provider_impl.h"
+ 
+-#import <Foundation/NSUserNotification.h>
+ #import <UserNotifications/UserNotifications.h>
+ 
+ #include <utility>
+@@ -13,7 +12,6 @@
+ #include "base/feature_list.h"
+ #include "base/functional/callback_helpers.h"
+ #include "chrome/common/chrome_features.h"
+-#import "chrome/services/mac_notifications/mac_notification_service_ns.h"
+ #import "chrome/services/mac_notifications/mac_notification_service_un.h"
+ 
+ namespace mac_notifications {
+@@ -31,33 +29,18 @@
+     mojo::PendingRemote<mojom::MacNotificationActionHandler> handler) {
+   DCHECK(!service_);
+ 
+-  // Shaar asks macOS through UNUserNotificationCenter. From then on macOS drops
+-  // what the app sends through NSUserNotificationCenter, also after a restart.
+-  // The helper for alerts, which binds its own receiver, is another app for
+-  // macOS and only uses the old one.
+-  if (!binding_.is_bound()) {
+-    auto service_un = std::make_unique<MacNotificationServiceUN>(
+-        std::move(handler), /*permission_status_changed_callback=*/
+-        base::DoNothing(), UNUserNotificationCenter.currentNotificationCenter);
+-    service_un->Bind(std::move(service));
+-    // Asks only a person who has not answered macOS yet.
++  auto service_un = std::make_unique<MacNotificationServiceUN>(
++      std::move(handler), base::DoNothing(),
++      UNUserNotificationCenter.currentNotificationCenter);
++  service_un->Bind(std::move(service));
++  if (binding_.is_bound()) {
++    // The persistent alert helper has its own macOS authorization. Only
++    // displaying an alert may trigger its question, never a startup query.
++    service_un->RequireAlertPermission();
++  } else {
+     service_un->RequestPermission(base::DoNothing());
+-    service_ = std::move(service_un);
+-    return;
+   }
+-
+-// MacNotificationServiceNS implements the Chromium interface to the
+-// NSUserNotificationCenter deprecated API. It is in the process of being
+-// replaced by UNNotification, above, and warnings about its deprecation are not
+-// helpful. https://crbug.com/40148499
+-#pragma clang diagnostic push
+-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+-
+-  service_ = std::make_unique<MacNotificationServiceNS>(
+-      std::move(service), std::move(handler),
+-      [NSUserNotificationCenter defaultUserNotificationCenter]);
+-
+-#pragma clang diagnostic pop
++  service_ = std::move(service_un);
+ }
+ 
+ }  // namespace mac_notifications
+diff --git a/chrome/services/mac_notifications/mac_notification_service_un.h b/chrome/services/mac_notifications/mac_notification_service_un.h
+index a85ccab..e23288a 100644
+--- a/chrome/services/mac_notifications/mac_notification_service_un.h
++++ b/chrome/services/mac_notifications/mac_notification_service_un.h
+@@ -53,6 +53,9 @@ class MacNotificationServiceUN : public mojom::MacNotificationService {
+       base::OnceCallback<void(mojom::RequestPermissionResult)>;
+   void RequestPermission(RequestPermissionCallback callback);
+ 
++  // Hold alerts in the helper until macOS answers its own question.
++  void RequireAlertPermission() { needs_alert_permission_ = true; }
++
+   // mojom::MacNotificationService:
+   void DisplayNotification(mojom::NotificationPtr notification) override;
+   void GetDisplayedNotifications(
+@@ -71,6 +74,10 @@ class MacNotificationServiceUN : public mojom::MacNotificationService {
+   bool DidRecentlyHandleClickAction() const;
+ 
+  private:
++  void OnAlertPermission(mojom::RequestPermissionResult result);
++  bool needs_alert_permission_ = false;
++  std::vector<mojom::NotificationPtr> pending_alerts_;
++
+   void DoDisplayNotification(mojom::NotificationPtr notification);
+ 
+   void ReportRequestPermissionResult(mojom::RequestPermissionResult result);
+diff --git a/chrome/services/mac_notifications/mac_notification_service_un.mm b/chrome/services/mac_notifications/mac_notification_service_un.mm
+index 950822d..aa25167 100644
+--- a/chrome/services/mac_notifications/mac_notification_service_un.mm
++++ b/chrome/services/mac_notifications/mac_notification_service_un.mm
+@@ -190,11 +190,43 @@ bool IsAttachmentError(NSError* _Nullable error) {
+   binding_.Bind(std::move(service));
+ }
+ 
++void MacNotificationServiceUN::OnAlertPermission(
++    mojom::RequestPermissionResult result) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  auto alerts = std::exchange(pending_alerts_, {});
++  if (result != mojom::RequestPermissionResult::kPermissionGranted &&
++      result != mojom::RequestPermissionResult::kPermissionPreviouslyGranted) {
++    return;
++  }
++  needs_alert_permission_ = false;
++  for (auto& alert : alerts) {
++    DisplayNotification(std::move(alert));
++  }
++}
++
+ void MacNotificationServiceUN::DisplayNotification(
+     mojom::NotificationPtr notification) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+   std::string notification_id = DeriveMacNotificationId(notification->meta->id);
+ 
++  if (needs_alert_permission_) {
++    // A replacement supersedes the earlier alert even while macOS asks.
++    std::erase_if(pending_alerts_, [&](const auto& alert) {
++      return DeriveMacNotificationId(alert->meta->id) == notification_id;
++    });
++    // An unanswered system question must not allow unbounded buffering.
++    if (pending_alerts_.size() >= 32) {
++      return;
++    }
++    pending_alerts_.push_back(std::move(notification));
++    if (pending_permission_requests_.empty()) {
++      RequestPermission(base::BindOnce(
++          &MacNotificationServiceUN::OnAlertPermission,
++          weak_factory_.GetWeakPtr()));
++    }
++    return;
++  }
++
+   // If this notification is not set to renotify, and we think it is currently
+   // displayed already, we need to synchronize displayed notifications to make
+   // sure if it is still visible or not. Otherwise attempting to just replace
+@@ -421,6 +453,9 @@ bool IsAttachmentError(NSError* _Nullable error) {
+     mojom::NotificationIdentifierPtr identifier) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+   std::string notification_id = DeriveMacNotificationId(identifier);
++  std::erase_if(pending_alerts_, [&](const auto& alert) {
++    return DeriveMacNotificationId(alert->meta->id) == notification_id;
++  });
+   NSString* notification_id_ns = base::SysUTF8ToNSString(notification_id);
+   [notification_center_
+       removeDeliveredNotificationsWithIdentifiers:@[ notification_id_ns ]];
+@@ -430,6 +465,10 @@ bool IsAttachmentError(NSError* _Nullable error) {
+ void MacNotificationServiceUN::CloseNotificationsForProfile(
+     mojom::ProfileIdentifierPtr profile) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  std::erase_if(pending_alerts_, [&](const auto& alert) {
++    const auto& owner = alert->meta->id->profile;
++    return owner->id == profile->id && owner->incognito == profile->incognito;
++  });
+   NSString* profile_id = base::SysUTF8ToNSString(profile->id);
+   bool incognito = profile->incognito;
+ 
+@@ -468,6 +507,7 @@ bool IsAttachmentError(NSError* _Nullable error) {
+ 
+ void MacNotificationServiceUN::CloseAllNotifications() {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  pending_alerts_.clear();
+   [notification_center_ removeAllDeliveredNotifications];
+   category_manager_.ReleaseAllCategories();
+   delivered_notifications_.clear();
+diff --git a/chrome/services/mac_notifications/mac_notification_service_un_unittest.mm b/chrome/services/mac_notifications/mac_notification_service_un_unittest.mm
+index 2840f7f..36491aa 100644
+--- a/chrome/services/mac_notifications/mac_notification_service_un_unittest.mm
++++ b/chrome/services/mac_notifications/mac_notification_service_un_unittest.mm
+@@ -376,6 +376,72 @@ void CreateAndDestroyService(
+   unsigned int category_count_ = 0u;
+ };
+ 
++TEST_F(MacNotificationServiceUNTest, FirstAlertWaitsForAuthorization) {
++  service_->RequireAlertPermission();
++  __block void (^answer)(BOOL, NSError*) = nil;
++  OCMExpect([mock_notification_center_ requestAuthorizationWithOptions:0
++                                                    completionHandler:[OCMArg any]])
++      .ignoringNonObjectArgs()
++      .andDo(^(NSInvocation* invocation) {
++        __unsafe_unretained id callback;
++        [invocation getArgument:&callback atIndex:3];
++        answer = [callback copy];
++      });
++  service_->DisplayNotification(CreateMojoNotification("first", "work", false));
++  task_environment_.RunUntilIdle();
++  ASSERT_TRUE(answer != nil);
++  EXPECT_EQ(0u, category_count_);
++
++  OCMExpect([mock_notification_center_
++      addNotificationRequest:[OCMArg any]
++       withCompletionHandler:([OCMArg invokeBlockWithArgs:NSNull.null, nil])]);
++  answer(YES, nil);
++  task_environment_.RunUntilIdle();
++  EXPECT_OCMOCK_VERIFY(mock_notification_center_);
++  EXPECT_EQ(1u, category_count_);
++}
++
++TEST_F(MacNotificationServiceUNTest, RefusedAlertsAreNotDeliveredLater) {
++  service_->RequireAlertPermission();
++  OCMExpect([mock_notification_center_
++      requestAuthorizationWithOptions:0
++                    completionHandler:([OCMArg invokeBlockWithArgs:@NO,
++                                                                   NSNull.null,
++                                                                   nil])])
++      .ignoringNonObjectArgs();
++  service_->DisplayNotification(CreateMojoNotification("old", "work", false));
++  task_environment_.RunUntilIdle();
++  EXPECT_OCMOCK_VERIFY(mock_notification_center_);
++  EXPECT_EQ(0u, category_count_);
++
++  OCMExpect([mock_notification_center_
++      requestAuthorizationWithOptions:0
++                    completionHandler:([OCMArg invokeBlockWithArgs:@YES,
++                                                                   NSNull.null,
++                                                                   nil])])
++      .ignoringNonObjectArgs();
++  DisplayNotificationSync("new", "work", false);
++}
++
++TEST_F(MacNotificationServiceUNTest, ClosedAlertDoesNotReturnAfterGrant) {
++  service_->RequireAlertPermission();
++  OCMExpect([mock_notification_center_
++      requestAuthorizationWithOptions:0
++                    completionHandler:([OCMArg invokeBlockWithArgs:@YES,
++                                                                   NSNull.null,
++                                                                   nil])])
++      .ignoringNonObjectArgs();
++  OCMExpect([mock_notification_center_
++      removeDeliveredNotificationsWithIdentifiers:[OCMArg any]]);
++  auto alert = CreateMojoNotification("closed", "work", false);
++  auto identifier = alert->meta->id.Clone();
++  service_->DisplayNotification(std::move(alert));
++  service_->CloseNotification(std::move(identifier));
++  task_environment_.RunUntilIdle();
++  EXPECT_OCMOCK_VERIFY(mock_notification_center_);
++  EXPECT_EQ(0u, category_count_);
++}
++
+ TEST_F(MacNotificationServiceUNTest, DisplayNotification) {
+   base::RunLoop run_loop;
+ 

@@ -154,8 +154,25 @@ class XcodeUseTests(unittest.TestCase):
         self.assertIn(command, guard)
         self.assertIn(command, codeql)
         self.assertIn("runs-on: macos-26\n", guard)
+        self.assertIn("run: bash scripts/bundle-app.sh\n", guard)
+        self.assertNotIn("--with-engine", guard)
         for block in (guard, codeql):
             self.assertIn("xcode: image\n", block)
+
+    def test_app_store_and_scale_jobs_use_isolated_products_on_the_pinned_runner(self):
+        jobs = job_blocks(WORKFLOWS / "source-checks.yml")
+        required = re.search(r"needs: \[(.*)\]", jobs["required"])[1].split(", ")
+        for name in ("appstore", "scale-benchmark"):
+            with self.subTest(stage=name):
+                self.assertIn(name, required)
+                self.assertEqual(runner_of(jobs[name]), "${{ needs.plan.outputs.xcode_runner }}")
+                self.assertIn(f"mode: {name}\n", jobs[name])
+                self.assertIn(f"products: build/swiftpm/{name}\n", jobs[name])
+                self.assertIn(f"run: .venv/bin/python scripts/ci-stage.py {name}\n", jobs[name])
+                self.assertIn(f"if: always()\n        with:\n          stage: {name}\n", jobs[name])
+        self.assertIn("if: needs.plan.outputs.full == 'true'", jobs["appstore"])
+        self.assertIn("github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' "
+                      "&& inputs.deep_checks)", jobs["scale-benchmark"])
 
 
 class BundleFromAnotherMacTests(unittest.TestCase):

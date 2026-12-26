@@ -501,6 +501,19 @@ class BundleAppTests(unittest.TestCase):
                 finally:
                     planted.unlink()
 
+    def test_shipping_guard_checks_both_shell_executables(self):
+        self._bundle_the_tool()
+        for program in ("ArcusisBrowser", "shaar"):
+            with self.subTest(program=program):
+                binary = self.binary_dir / program
+                original = binary.read_bytes()
+                binary.write_text("stub binary --engine-probe")
+                result = self._run()
+                binary.write_bytes(original)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("Verification code found", result.stderr)
+                self.assertNotIn("codesign", self._log())
+
     def test_shipping_bundle_rejects_cli_with_verification_code(self):
         self._bundle_the_tool()
         (self.binary_dir / "shaar").write_text("stub cli --engine-probe")

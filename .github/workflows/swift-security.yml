@@ -16,7 +16,7 @@ permissions:
 concurrency:
   # A push must not push the waiting night run out of the queue, which cancels it.
   group: swift-security-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   plan:

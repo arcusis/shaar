@@ -184,7 +184,7 @@ class BuildWorkflowTests(unittest.TestCase):
         self.assertIn("CI_BASE_SHA: ${{ inputs.base_sha }}", compare)
 
     def test_skipped_base_job_does_not_skip_the_jobs_after_the_build(self):
-        for job in ("coverage", "sanitizers", "dead-code"):
+        for job in ("coverage", "sanitizers", "scale-benchmark", "dead-code"):
             with self.subTest(job=job):
                 section = self.section("source-checks.yml", job)
                 self.assertIn("if: ${{ !cancelled() && ", section)

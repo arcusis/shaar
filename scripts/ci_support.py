@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Exit status of a command stopped for printing nothing for its stall limit, as timeout(1) uses.
 STALLED_STATUS = 124
 STALL_DRAIN_SECONDS = 10
-# Local Python test runs (fast gates and hooks) run test directories in parallel; the CI job stays serial.
+# Local fast gates and hooks use four workers. The hosted Python job uses three.
 LOCAL_PYTHON_TEST_JOBS = ("--jobs", "4")
 # This test runs in its own process. All windows of a process share one text field editor, so another
 # focus test takes the keyboard from its window, and a window that is never key cannot take it back.

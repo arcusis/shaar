@@ -12,6 +12,7 @@ struct PageAddressField: View {
   var tabID: UUID? = nil
   @AppStorage(DevelopmentModePreference.key) private var developmentModeEnabled = true
   @State private var pasteboardChangeCount = NSPasteboard.general.changeCount
+  @State private var shareAnchor = WebShareAnchor()
 
   static func displayAddress(for url: URL?) -> String? {
     if let website = url.flatMap(NavigationInput.websiteOfSourcePage) {
@@ -63,6 +64,7 @@ struct PageAddressField: View {
     }
     .accessibilityLabel(Self.accessibilityLabel(for: url))
     .browserChromeControl("browser.chrome.address")
+    .background { WebShareAnchorView(anchor: shareAnchor).allowsHitTesting(false) }
     .help(url?.absoluteString ?? CommandPanel.searchPrompt)
     .onHover { hovering in
       if hovering { pasteboardChangeCount = NSPasteboard.general.changeCount }
@@ -78,6 +80,10 @@ struct PageAddressField: View {
         if let url { _ = store.copyURL(url) }
       }
       .disabled(!BrowserStore.canCopyURL(url))
+      Button(ShellL10n.string("Share Page…")) {
+        store.sharePage(tabID: tabID, from: shareAnchor)
+      }
+      .disabled(store.pageShare(tabID: tabID) == nil)
       Button(ShellL10n.string("Paste and Go")) {
         _ = Self.pasteAndGo(in: store, tabID: tabID)
       }

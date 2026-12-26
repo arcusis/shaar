@@ -145,10 +145,7 @@ extension NativeBrowserHost {
   }
 
   static func shareURL(for store: BrowserStore?) -> URL? {
-    guard let url = store?.session.selectedPage?.tab.url,
-      NavigationInput.isWebURL(url)
-    else { return nil }
-    return CleanLink.clean(url)
+    store?.pageShare()?.url
   }
 
   static func pasteAndGoDestination(for store: BrowserStore) -> URL? {
@@ -159,12 +156,6 @@ extension NativeBrowserHost {
 
   static func showAllHistory(in store: BrowserStore) {
     store.showHistory()
-  }
-
-  static func presentSharePicker(for url: URL, in window: NSWindow) {
-    guard let contentView = window.contentView else { return }
-    let picker = NSSharingServicePicker(items: [url])
-    picker.show(relativeTo: .zero, of: contentView, preferredEdge: .minY)
   }
 
   static func bookmarkCurrentPage(in store: BrowserStore) {

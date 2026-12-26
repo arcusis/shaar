@@ -164,6 +164,11 @@ final class NativeBrowserHost:
   private let startsBehind: Bool
   private(set) var pendingURLs: [URL] = []
   private(set) var pendingFileURLs: [URL] = []
+  private var pendingServices: [BrowserServiceRequest] = []
+  private var previousServicesProvider: Any?
+  private lazy var servicesProvider = BrowserServicesProvider { [weak self] request in
+    self?.receiveService(request) ?? false
+  }
   private var claimedPrimary = false
   private var applicationDelegateInstalled = false
   private weak var installedApplication: NSApplication?
@@ -536,6 +541,8 @@ final class NativeBrowserHost:
     pendingURLs.removeAll()
     for url in pendingFileURLs { openFileURL(url) }
     pendingFileURLs.removeAll()
+    for request in pendingServices { _ = receiveService(request) }
+    pendingServices.removeAll()
   }
 
   @discardableResult
@@ -1096,9 +1103,7 @@ final class NativeBrowserHost:
     case .clearHistory: break  // Routed through the settings controller above.
     case .downloads: store.showDownloads()
     case .sharePage:
-      if let url = Self.shareURL(for: store) {
-        Self.presentSharePicker(for: url, in: context.window)
-      }
+      store.sharePage(in: context.window)
     case .pasteAndGo:
       _ = PasteAndGoCommand.route(
         in: NSPasteboard.general, store: store,
@@ -1252,6 +1257,10 @@ final class NativeBrowserHost:
       }
     #endif
     if applicationDelegateInstalled {
+      if installedApplication?.servicesProvider as AnyObject? === servicesProvider {
+        installedApplication?.servicesProvider = previousServicesProvider
+      }
+      previousServicesProvider = nil
       if installedApplication?.delegate === self {
         installedApplication?.delegate = previousApplicationDelegate
       }
@@ -1418,7 +1427,9 @@ final class NativeBrowserHost:
     guard let application else { return }
     if !applicationDelegateInstalled {
       previousApplicationDelegate = application.delegate
+      previousServicesProvider = application.servicesProvider
     }
+    application.servicesProvider = servicesProvider
     application.delegate = self
     installedApplication = application
     applicationDelegateInstalled = true
@@ -1545,22 +1556,42 @@ final class NativeBrowserHost:
   }
 
   private func openReadableFileURL(_ fileURL: URL) {
-    let context: NativeBrowserContext
-    if let existing = activeContext ?? workspace.workspace.focusedWindowID.flatMap({ contexts[$0] })
-      ?? contexts.values.first
-    {
-      context = existing
-    } else {
-      do {
-        let id = try newWindow()
-        guard let created = contexts[id] else { throw WorkspaceError.invalidState }
-        context = created
-      } catch {
-        report(error)
-        return
-      }
+    guard let context = regularWindowForOpen() else { return }
+    open(fileURL, in: context)
+  }
+
+  private func receiveService(_ request: BrowserServiceRequest) -> Bool {
+    guard !startupFailed, !events.runtime.isQuitting else { return false }
+    guard started else {
+      pendingServices.append(request)
+      return true
     }
-    context.store.perform(.open(fileURL))
+    guard let context = regularWindowForOpen(), !context.store.isPrivate,
+      let url = request.destination(using: context.store.searchEngine)
+    else { return false }
+    open(url, in: context)
+    return true
+  }
+
+  /// Private and Mini windows live outside contexts. Never use the key window as a fallback.
+  private func regularWindowForOpen() -> NativeBrowserContext? {
+    if let existing = activeContext ?? workspace.workspace.focusedWindowID.flatMap({ contexts[$0] })
+      ?? contexts.values.first, !existing.engine.isClosed
+    {
+      return existing
+    }
+    do {
+      let id = try newWindow()
+      guard let created = contexts[id] else { throw WorkspaceError.invalidState }
+      return created
+    } catch {
+      report(error)
+      return nil
+    }
+  }
+
+  private func open(_ url: URL, in context: NativeBrowserContext) {
+    context.store.perform(.open(url))
     if presentation == .visible && !awaitingWorkspaceReveal {
       if context.window.isMiniaturized { context.window.deminiaturize(nil) }
       context.window.makeKeyAndOrderFront(nil)
@@ -1572,21 +1603,7 @@ final class NativeBrowserHost:
       let route = MiniLinkRoute.route(
         url, inMainWindow: UserDefaults.standard.bool(forKey: "externalLinksInMainWindow"))
     else { return }
-    let context: NativeBrowserContext
-    if let existing = activeContext ?? workspace.workspace.focusedWindowID.flatMap({ contexts[$0] })
-      ?? contexts.values.first
-    {
-      context = existing
-    } else {
-      do {
-        let id = try newWindow()
-        guard let created = contexts[id] else { throw WorkspaceError.invalidState }
-        context = created
-      } catch {
-        report(error)
-        return
-      }
-    }
+    guard let context = regularWindowForOpen() else { return }
     let accountsByProfile = Dictionary(
       uniqueKeysWithValues: context.store.session.profiles.map {
         ($0.id, preferences.accounts(for: $0.id))

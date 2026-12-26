@@ -53,6 +53,7 @@ final class BrowserStore {
     }
   }
   private(set) var isPrivate = false
+  let pageShareAnchor = WebShareAnchor()
   /// A private window ends with all its pages, so it has no pinned tabs and no Favorites.
   var keepsPages: Bool { !isPrivate }
   /// The History page of this window. It keeps its row in the sidebar until it is closed.

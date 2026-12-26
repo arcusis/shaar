@@ -452,8 +452,7 @@ final class PrivateBrowserHost {
     case .zoomIn, .zoomOut, .actualSize: store.session.selectedPage != nil
     case .find: store.canFindCurrentPage
     case .findNext, .findPrevious: store.pageFind?.canMove == true
-    case .sharePage:
-      !store.commandIsOpen && NativeBrowserHost.shareURL(for: store) != nil
+    case .sharePage: false
     case .pasteAndGo:
       PasteAndGoCommand.destination(in: pasteboard, searchEngine: searchEngine) != nil
     case .print:
@@ -525,10 +524,7 @@ final class PrivateBrowserHost {
         runtime.performPrivatePageZoomAction(
           action, tabID: tab.uuidString, windowID: owner.windowID, contextID: owner.contextID)
       }
-    case .sharePage:
-      if let url = NativeBrowserHost.shareURL(for: store) {
-        NativeBrowserHost.presentSharePicker(for: url, in: owner.window)
-      }
+    case .sharePage: break
     case .pasteAndGo:
       _ = PasteAndGoCommand.route(
         in: NSPasteboard.general, store: store,

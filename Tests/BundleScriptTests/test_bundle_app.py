@@ -315,6 +315,38 @@ class BundleAppTests(unittest.TestCase):
             ["NSUserActivityTypeBrowsingWeb"],
         )
 
+    def test_browser_services_are_input_only_and_localized(self):
+        for args, env, app_path in (
+            ((), self.env, "build/Shaar Shell.app"),
+            (("--with-engine",), self._app_store_environment(), "build/Shaar App Store.app"),
+        ):
+            with self.subTest(app_path=app_path):
+                result = self._run(*args, env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                plist = self._info_plist(app_path)
+                services = plist["NSServices"]
+                self.assertEqual(len(services), 2)
+                expected = {
+                    "openURLInShaar": ("Open URL in Shaar", ["public.url", "public.utf8-plain-text"]),
+                    "searchWithShaar": ("Search with Shaar", ["public.utf8-plain-text"]),
+                }
+                self.assertEqual({s["NSMessage"] for s in services}, set(expected))
+                for service in services:
+                    title, types = expected[service["NSMessage"]]
+                    self.assertEqual(service["NSMenuItem"], {"default": title})
+                    self.assertEqual(service["NSPortName"], plist["CFBundleName"])
+                    self.assertEqual(service["NSSendTypes"], types)
+                    self.assertEqual(service["NSRequiredContext"], {})
+                    self.assertNotIn("NSReturnTypes", service)
+                    self.assertNotIn("NSSendFileTypes", service)
+                resources = self.root / app_path / "Contents/Resources"
+                for language in ("en", "he"):
+                    menu = resources / f"{language}.lproj/ServicesMenu.strings"
+                    self.assertEqual(plistlib.loads(menu.read_bytes()), {
+                        "Open URL in Shaar": "Open URL in Shaar" if language == "en" else "פתיחת כתובת ב-Shaar",
+                        "Search with Shaar": "Search with Shaar" if language == "en" else "חיפוש באמצעות Shaar",
+                    })
+
     def test_bundle_registers_web_documents_as_an_alternate_handler(self):
         result = self._run()
 

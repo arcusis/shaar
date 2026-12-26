@@ -4,6 +4,8 @@ The sidebar Library button separates hover from click. Hover shows recent downlo
 
 Downloads and Media capture the active Profile. The Library scans that Profile's configured folder, or its engine-provided Downloads folder when no override is saved, and merges files with Chromium download records. Finished records whose files were deleted are omitted. Media contains downloaded images, videos and PDFs rather than a scan of the laptop or webpage caches. File actions revalidate ownership and readiness. Thumbnail generation uses readable completed files, at most three concurrent requests and a bounded 64-image cache; stale Profile/file results are discarded. Missing previews use native file-type fallbacks.
 
+The folder watcher waits for 225 ms without a new event before rescanning. Directory enumeration, file metadata checks and path hashing run in the background. The drawer reads the latest completed scan. Changing the folder or deleting its Profile cancels pending work and releases the watcher.
+
 Command-T, native sheets and consent dismiss the drawer. Profile changes invalidate captured file context. Escape/outside click closes the drawer; normal sidebar visibility is retained. Space tint is confined to the sidebar, and the Space editor previews its draft color without saving before confirmation.
 
 ## Moving in the overview

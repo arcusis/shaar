@@ -533,6 +533,7 @@ struct ProfilePrivacyTests {
     let workspace = try BrowserWorkspaceStore()
     let source = workspace.workspace.catalog.profiles[0].id
     preferences.setSearchEngine(.bing, for: source)
+    preferences.flush()
     try FileManager.default.removeItem(at: url)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
     let backend = ProfileSettingsStub()

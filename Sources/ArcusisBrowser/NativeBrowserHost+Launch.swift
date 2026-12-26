@@ -88,6 +88,7 @@ extension NativeBrowserHost {
         host.detach()
         // Saves run on a background queue; the process must not exit before the last one lands.
         try? workspace.flushSaves()
+        preferences.flush()
         // Only a run that ends here is clean. A cancelled quit keeps the marker, so a later crash
         // in the same session is still detected.
         workspace.markCleanShutdown()

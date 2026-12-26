@@ -12,7 +12,7 @@ import Testing
 
 @Suite @MainActor
 struct ExtensionManagerModelIconCacheTests {
-  @Test func versionChangesReloadIconsAndRemovedExtensionsArePruned() throws {
+  @Test func versionChangesReloadIconsAndRemovedExtensionsArePruned() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let extensionID = String(repeating: "a", count: 32)
@@ -31,7 +31,7 @@ struct ExtensionManagerModelIconCacheTests {
         #"{"id":"\#(extensionID)","name":"Example","version":"2.0","description":"","enabled":true,"mayDisable":true,"permissions":[],"hostPermissions":[]}"#
           .utf8))
     let removedID = String(repeating: "b", count: 32)
-    let result = ExtensionManagerModel.updatedIconCache(
+    let result = await ExtensionManagerModel.updatedIconCache(
       extensions: [item],
       icons: [extensionID: FaviconFixture.icon(.red), removedID: FaviconFixture.icon(.red)],
       versions: [extensionID: "1.0", removedID: "1.0"], directory: root)

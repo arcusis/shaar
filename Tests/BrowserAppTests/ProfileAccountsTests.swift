@@ -111,6 +111,7 @@ struct ProfileAccountsTests {
     store.setAccount(
       ConnectedAccount(provider: .google, email: "work@example.com"), for: profile)
 
+    store.flush()
     let reloaded = BrowserPreferencesStore(fileURL: file)
     #expect(reloaded.accounts(for: profile).map(\.provider) == [.google, .microsoft])
     #expect(
@@ -177,6 +178,7 @@ extension ProfileAccountsTests {
     let store = BrowserPreferencesStore(fileURL: file)
     store.setAccount(account, for: profile)
 
+    store.flush()
     let reloaded = BrowserPreferencesStore(fileURL: file)
     #expect(reloaded.accounts(for: profile) == [account])
   }

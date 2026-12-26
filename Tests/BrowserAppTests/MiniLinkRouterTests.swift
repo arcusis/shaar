@@ -111,6 +111,7 @@ struct MiniLinkRouterTests {
     let prefs = BrowserPreferencesStore(fileURL: prefsURL)
     prefs.setMiniLinkSpaceID(fixture.workSpace.id, forHost: host)
 
+    prefs.flush()
     let reloaded = BrowserPreferencesStore(fileURL: prefsURL)
     let destination = MiniLinkRouter.resolveDestination(
       for: url, session: fixture.session, accountsByProfile: [:],

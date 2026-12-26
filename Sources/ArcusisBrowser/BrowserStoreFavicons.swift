@@ -56,11 +56,12 @@ extension BrowserStore {
   }
 
   /// The site host stored beside a tab or Favorite icon.
-  func faviconHost(forTab tabID: UUID) -> String? {
+  func faviconHost(forTab tabID: UUID, expecting host: String? = nil) -> String? {
     guard !isPrivate else { return nil }
     guard let itemID = faviconItemID(forTab: tabID),
       let profileID = session.profileID(forTabID: tabID)
     else { return nil }
+    if let host { faviconCache?.expectHost(host, for: itemID, profileID: profileID) }
     return faviconCache?.host(for: itemID, profileID: profileID)
   }
 

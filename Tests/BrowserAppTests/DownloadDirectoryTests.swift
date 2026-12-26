@@ -65,6 +65,7 @@ struct DownloadDirectoryTests {
     #expect(applied.count == 1 && applied[0].0 == profile && applied[0].1 == selected)
     #expect(preferences.downloadDirectory(for: profile) == acknowledged)
     #expect(preferences.downloadDirectory(for: other) == nil)
+    preferences.flush()
     #expect(
       BrowserPreferencesStore(fileURL: root.appending(path: "preferences.json"))
         .downloadDirectory(for: profile) == acknowledged)

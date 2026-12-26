@@ -24,6 +24,7 @@ import Testing
     #expect(store.searchEngine(for: UpgradeFixtures.profileID) == .bing)
     #expect(try Data(contentsOf: file) == original)
     store.setSidebarInitiallyVisible(true)
+    store.flush()
     let reloaded = BrowserPreferencesStore(fileURL: file)
     #expect(reloaded.sidebarInitiallyVisible)
     #expect(reloaded.searchEngine(for: UpgradeFixtures.profileID) == .bing)
@@ -64,6 +65,7 @@ import Testing
       #expect(store.sidebarInitiallyVisible == visible, "\(context)")
       #expect(store.searchEngine(for: profile) == (unknown ? .google : engine), "\(context)")
       store.setSidebarInitiallyVisible(!visible)
+      store.flush()
       #expect(
         BrowserPreferencesStore(fileURL: file).searchEngine(for: profile)
           == (unknown ? .google : engine), "\(context)")

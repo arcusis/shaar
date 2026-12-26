@@ -135,12 +135,15 @@ extension DeveloperPageModel {
         return nil
       }
       let file = try await writeBugReportArchive(files, to: directory)
+      let download = await DownloadsFolderFile.read(file)
       guard canCompleteBugReport(for: destination, generation: generation, engine: engine) else {
         try? FileManager.default.removeItem(at: file)
         return nil
       }
       reportURL = file
-      engine.downloads.registerGeneratedFile(file, profileID: destination.profileID)
+      if let download {
+        engine.downloads.registerGeneratedFile(download, profileID: destination.profileID)
+      }
       if engine.store?.session.selectedSpace.profileID == destination.profileID {
         engine.store?.showLibraryDrawer(.downloads)
       }

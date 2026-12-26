@@ -12,6 +12,27 @@ import Testing
 
 @Suite @MainActor
 struct BrowserWorkspaceStoreTests {
+  @Test func menuLookupKeepsTheCachedCandidateUntilTheNextBackupRefresh() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = file(directory)
+    try file.save(BrowserWorkspace(session: fixture()))
+    try file.save(BrowserWorkspace(session: .fresh()))
+    let manager = try BrowserWorkspaceStore(file: file)
+    await manager.backupRefresh?.value
+    manager.dismissSessionRecovery()
+    let candidate = try #require(manager.previousSessionBackup)
+    try FileManager.default.removeItem(at: candidate.url)
+
+    // Even with the file gone, menu validation sees exactly the last published snapshot.
+    for _ in 0..<1_000 {
+      #expect(manager.previousSessionBackup == candidate)
+    }
+    manager.capturePreCloseBackup()
+    await manager.backupRefresh?.value
+    #expect(manager.previousSessionBackup == nil)
+  }
+
   @Test func foreignWindowTabDropMovesTheSessionRecordAcrossStores() throws {
     let manager = try BrowserWorkspaceStore(initialSession: fixture())
     let sourceID = manager.workspace.windows[0].id

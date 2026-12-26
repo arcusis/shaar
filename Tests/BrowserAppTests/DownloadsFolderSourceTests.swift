@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import Foundation
 import Testing
 
@@ -10,7 +11,22 @@ import Testing
 
 @Suite @MainActor
 struct DownloadsFolderSourceTests {
-  @Test func refreshKeepsStableFileIdentityAndResolvesSymlinks() throws {
+  @Test func aBurstOfChangesPublishesOneCompleteScan() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = DownloadsFolderSource(directory: root)
+    var scans = 0
+    source.onRefresh = { scans += 1 }
+    #expect(await eventually { scans == 1 })
+    for index in 0..<30 {
+      try Data().write(to: root.appending(path: "file-\(index).pdf"))
+    }
+    #expect(await eventually { source.files.count == 30 })
+    #expect(scans == 2)
+  }
+
+  @Test func refreshKeepsStableFileIdentityAndResolvesSymlinks() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let externalRoot =
       FileManager.default.temporaryDirectory.appending(path: "OutsideDownloads-\(UUID())")
@@ -35,13 +51,16 @@ struct DownloadsFolderSourceTests {
     #expect(throughLink.id == direct.id)
 
     let source = DownloadsFolderSource(directory: root)
+    #expect(await eventually { !source.files.isEmpty })
     #expect(source.files.map(\.url).contains(file.resolvingSymlinksInPath().standardizedFileURL))
     #expect(source.files.map(\.url).contains(throughLink.url))
     #expect(
       !source.files.map(\.url).contains(externalFile.resolvingSymlinksInPath().standardizedFileURL))
     let profileID = UUID()
     let first = try #require(source.item(id: direct.id, profileID: profileID))
+    try Data("updated".utf8).write(to: file)
     source.refresh()
+    #expect(await eventually { source.files.first?.size == 7 })
     let refreshed = try #require(source.item(id: direct.id, profileID: profileID))
     #expect(refreshed.id == first.id)
     #expect(refreshed.fileURL == file)

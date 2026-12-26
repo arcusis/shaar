@@ -459,15 +459,15 @@ final class LibraryThumbnailLoader {
       guard !Task.isCancelled else { return }
       do { try await Task.sleep(for: .milliseconds(35)) } catch { return }
     }
-    guard !Task.isCancelled,
+    guard active.insert(cacheKey).inserted else { return }
+    defer { active.remove(cacheKey) }
+    guard !Task.isCancelled, await downloads.canPreview(item, at: media.url), !Task.isCancelled,
       let safeFile = LibraryDownloadQuery.mediaFile(
         for: item, profileID: profileID,
         currentProfileID: store.session.selectedSpace.profileID, downloads: downloads),
       safeFile == media
     else { return }
 
-    active.insert(cacheKey)
-    defer { active.remove(cacheKey) }
     let request = QLThumbnailGenerator.Request(
       fileAt: safeFile.url,
       size: CGSize(width: 260, height: 180),
@@ -475,7 +475,7 @@ final class LibraryThumbnailLoader {
       representationTypes: .all)
     guard
       let result = await makeRequest(request).generate()?.representation,
-      !Task.isCancelled,
+      !Task.isCancelled, await downloads.canPreview(item, at: media.url), !Task.isCancelled,
       store.session.selectedSpace.profileID == profileID,
       downloads.libraryItem(id: item.id, profileID: profileID) == item,
       LibraryDownloadQuery.mediaFile(

@@ -188,6 +188,7 @@ final class DeletedProfileFilesTests {
     let empty = try BrowserWorkspace(session: .fresh())
     try file.save(empty)
     let launched = try BrowserWorkspaceStore(file: file)
+    await launched.backupRefresh?.value
     let offered = try #require(launched.recoverableSessionBackup)
     let profile = try #require(try launched.loadSessionBackup(offered).catalog.profiles.first?.id)
     try launched.deleteProfile(empty.catalog.profiles[0].id, movingSpacesTo: nil)

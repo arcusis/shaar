@@ -99,7 +99,7 @@ struct RecoverableBackupCacheTests {
     let windowID = try #require(live.windows.first?.id)
     var session = try #require(live.window(windowID)?.session)
     for tab in session.selectedSpace.tabs { session.closeTab(tab.id) }
-    session.closedTabs = []
+    session.clearClosedTabs(in: session.selectedSpace.id)
     try live.updateWindow(windowID, session: session)
     try file.save(live)
     _ = file.markSessionActive()

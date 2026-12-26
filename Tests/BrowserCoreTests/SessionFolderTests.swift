@@ -204,6 +204,54 @@ private let legacySession = Data(
   try session.validate()
 }
 
+@Test func todayFolderChildrenInheritTheirSectionAndMoveTogether() throws {
+  var session = BrowserSession.fresh()
+  let space = session.selectedSpaceID
+  let root = session.addFolder(name: "Today", in: space, section: .today)!
+  let child = session.addFolder(name: "Child", in: space, parentID: root)
+  let nested = try #require(child)
+  let pinned = session.addFolder(name: "Pinned", in: space)!
+  let tab = session.open(URL(string: "https://notes.example")!)!
+  let placed = session.moveTab(tab, from: space, to: space, folderID: nested)
+  #expect(placed)
+  #expect(session.selectedSpace.selectedTab?.isPinned == false)
+  let before = session
+  let conflict = session.addFolder(name: "Wrong", in: space, section: .pinned, parentID: root)
+  #expect(conflict == nil)
+  let rejected = session.moveFolder(root, from: space, to: space, parentID: pinned, pinned: false)
+  #expect(!rejected)
+  #expect(session == before)
+  session.toggleFolder(nested, in: space)
+  let moved = session.moveFolder(root, from: space, to: space, parentID: pinned)
+  #expect(moved)
+  let path = session.selectedSpace.folderPath(to: nested)
+  #expect(path.map(\.id) == [nested, root, pinned])
+  #expect(path.allSatisfy { $0.isPinned && !$0.isCollapsed })
+  #expect(session.selectedSpace.selectedTab?.isPinned == true)
+  let unpinned = session.moveFolder(root, from: space, to: space, pinned: false)
+  #expect(unpinned)
+  #expect(session.selectedSpace.selectedTabID == tab)
+  #expect(session.selectedSpace.orderedTabs.map(\.id) == [tab])
+  #expect(session.selectedSpace.selectedTab?.isPinned == false)
+  try session.validate()
+}
+
+@Test func pinningAFolderWithATemporaryDescendantIsAtomic() throws {
+  var session = BrowserSession.fresh()
+  let space = session.selectedSpaceID
+  let root = session.addFolder(name: "Today", in: space, section: .today)!
+  let child = session.addFolder(name: "Child", in: space, section: .today, parentID: root)!
+  let tab = BrowserTab(url: URL(string: "view-source:https://notes.example/")!, folderID: child)
+  let inserted = session.insertNativeTab(
+    tab, profileID: session.selectedSpace.profileID, openerID: nil, foreground: true)
+  #expect(inserted == space)
+  let before = session
+  let moved = session.moveFolder(root, from: space, to: space, pinned: true)
+  #expect(!moved)
+  #expect(session == before)
+  try session.validate()
+}
+
 @Test func folderSubtreesMoveOnlyWithinTheirProfileAndNeverCreateCycles() throws {
   var session = BrowserSession.fresh()
   let source = session.selectedSpace

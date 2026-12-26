@@ -11,13 +11,14 @@ final class MiniBrowserController {
   let store: BrowserStore
   let engine: BrowserEngine
   let window: NSWindow
-  private(set) var target: BrowserStore
+  let destination: MiniDestinationSelection
+  var target: BrowserStore { destination.target }
   private(set) var targetWindow: NSWindow
   let pageWindows: FullscreenPageWindows
   private(set) var htmlFullscreen: any HTMLFullscreenPresenting = HTMLFullscreenPresentation()
   private var windowPresenceObservers: WindowPresenceObservers?
-  let profileID: UUID
-  var destinationID: UUID
+  var profileID: UUID { destination.profileID }
+  var destinationID: UUID? { destination.id }
   private var moved = false
   var onClosed: (() -> Void)?
   var onProfileChange: ((UUID, URL?) -> Bool)?
@@ -30,12 +31,10 @@ final class MiniBrowserController {
       SavePromptPreferences.browserWindowKinds()
     }
   ) throws {
-    self.target = target
     self.targetWindow = targetWindow
     let selected =
       target.session.spaces.first { $0.id == destination } ?? target.session.selectedSpace
-    profileID = selected.profileID
-    destinationID = selected.id
+    self.destination = MiniDestinationSelection(target: target, space: selected)
     let tabs = url.map { [BrowserTab(url: $0)] } ?? []
     let space = BrowserSpace(
       profileID: selected.profileID, name: selected.name,
@@ -79,12 +78,12 @@ final class MiniBrowserController {
       self.htmlFullscreen.detach()
       self.pageWindows.stop()
       self.store.onHTMLFullscreenChanged = nil
-      if !self.moved,
+      if !self.moved, let destinationID = self.destinationID,
         let tab = self.store.session.selectedSpace.selectedTab
           ?? self.store.session.closedTabs.last?.tab
       {
         _ = self.target.receiveMiniTab(
-          tab, in: self.destinationID, profileID: self.profileID, archive: true)
+          tab, in: destinationID, profileID: self.profileID, archive: true)
       }
       self.onClosed?()
     }
@@ -126,38 +125,24 @@ final class MiniBrowserController {
       in: store, hasAttachedSheet: window.attachedSheet != nil)
   }
 
-  var destinations: [BrowserSpace] {
-    target.session.spaces
-  }
-
   /// Moves the destination to another window once the original one has closed.
   func retarget(to store: BrowserStore, window: NSWindow) {
-    target = store
+    destination.target = store
     targetWindow = window
-    let spaces = store.session.spaces
-    if !spaces.contains(where: { $0.id == destinationID }),
-      let replacement = spaces.first(where: { $0.profileID == profileID })
-    {
-      destinationID = replacement.id
-    }
   }
 
   func chooseDestination(_ id: UUID) -> Bool {
-    guard let space = target.session.spaces.first(where: { $0.id == id }) else { return false }
-    if space.profileID == profileID {
-      destinationID = id
-      return true
-    }
-    if onProfileChange?(id, store.session.selectedSpace.selectedTab?.url) == true {
+    destination.select(id) { id in
+      guard onProfileChange?(id, store.session.selectedSpace.selectedTab?.url) == true
+      else { return false }
       moved = true
       engine.runtime.closeWindowID(engine.windowID)
       return true
     }
-    return false
   }
 
   func openInSpace() {
-    guard let tab = store.session.selectedSpace.selectedTab,
+    guard let destinationID, let tab = store.session.selectedSpace.selectedTab,
       target.receiveMiniTab(tab, in: destinationID, profileID: profileID, archive: false)
     else { return }
     if let image = engine.favicons[tab.id], let newID = target.session.selectedSpace.selectedTabID {
@@ -183,46 +168,84 @@ final class MiniBrowserController {
   }
 }
 
-struct MiniDestinationSelection {
-  private(set) var id: UUID
+/// The picker, Open in Space and close-time archive all resolve against the same live window.
+@MainActor @Observable
+final class MiniDestinationSelection {
+  var target: BrowserStore
+  let profileID: UUID
+  private var preferredID: UUID
 
-  mutating func select(_ requested: UUID, route: (UUID) -> Bool) {
-    if route(requested) { id = requested }
+  init(target: BrowserStore, space: BrowserSpace) {
+    self.target = target
+    profileID = space.profileID
+    preferredID = space.id
+  }
+
+  var id: UUID? {
+    let spaces = target.session.spaces
+    if spaces.contains(where: { $0.id == preferredID && $0.profileID == profileID }) {
+      return preferredID
+    }
+    return spaces.first { $0.profileID == profileID }?.id
+  }
+
+  struct Choice: Identifiable {
+    let id: UUID
+    let profileID: UUID
+    let label: String
+  }
+
+  var choices: [Choice] {
+    let session = target.session
+    let names = Dictionary(uniqueKeysWithValues: session.profiles.map { ($0.id, $0.name) })
+    return session.spaces.compactMap { space in
+      guard let profile = names[space.profileID] else { return nil }
+      let label = space.name == profile ? space.name : "\(space.name) · \(profile)"
+      return Choice(id: space.id, profileID: space.profileID, label: label)
+    }
+  }
+
+  func select(_ requested: UUID, changeProfile: (UUID) -> Bool) -> Bool {
+    guard let space = target.session.spaces.first(where: { $0.id == requested }) else {
+      return false
+    }
+    // Switching profiles opens a new Mini. This one stays bound to its engine profile.
+    guard space.profileID == profileID else { return changeProfile(requested) }
+    preferredID = requested
+    return true
   }
 }
 
 struct MiniBrowserWindow: View {
   let store: BrowserStore
   let engine: BrowserEngine?
-  let destinations: [BrowserSpace]
+  let destination: MiniDestinationSelection
   let onNavigate: (String) -> Void
   let onDestination: (UUID) -> Bool
   let onOpen: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var address: String
-  @State private var destination: MiniDestinationSelection
 
   init(controller: MiniBrowserController) {
     self.init(
       store: controller.store, engine: controller.engine,
-      destinations: controller.destinations, destination: controller.destinationID,
+      destination: controller.destination,
       onNavigate: { [weak controller] in controller?.navigate($0) },
       onDestination: { [weak controller] in controller?.chooseDestination($0) ?? false },
       onOpen: { [weak controller] in controller?.openInSpace() })
   }
 
   init(
-    store: BrowserStore, engine: BrowserEngine?, destinations: [BrowserSpace], destination: UUID,
+    store: BrowserStore, engine: BrowserEngine?, destination: MiniDestinationSelection,
     onNavigate: @escaping (String) -> Void, onDestination: @escaping (UUID) -> Bool,
     onOpen: @escaping () -> Void
   ) {
     self.store = store
     self.engine = engine
-    self.destinations = destinations
+    self.destination = destination
     self.onNavigate = onNavigate
     self.onDestination = onDestination
     self.onOpen = onOpen
-    _destination = State(initialValue: MiniDestinationSelection(id: destination))
     _address = State(
       initialValue: store.session.selectedSpace.selectedTab?.url.absoluteString ?? "")
   }
@@ -250,20 +273,31 @@ struct MiniBrowserWindow: View {
             .environment(\.layoutDirection, .leftToRight)
             .accessibilityLabel(PanelsL10n.string("Enter address"))
             .onSubmit { onNavigate(address) }
+          let choices = destination.choices
           Picker(
             PanelsL10n.string("Space"),
-            selection: Binding(
+            selection: Binding<UUID?>(
               get: { destination.id },
-              set: { destination.select($0, route: onDestination) })
+              set: { id in
+                guard let id, let choice = choices.first(where: { $0.id == id }),
+                  destination.target.session.spaces.contains(where: {
+                    $0.id == id && $0.profileID == choice.profileID
+                  })
+                else { return }
+                _ = onDestination(id)
+              })
           ) {
-            ForEach(destinations) { space in
-              Text("\(space.name)").tag(space.id)
+            if destination.id == nil {
+              Text(PanelsL10n.string("Space")).tag(nil as UUID?)
+            }
+            ForEach(choices) { choice in
+              Text(choice.label).tag(Optional(choice.id))
             }
           }
           .labelsHidden()
           .frame(width: 130)
           Button(PanelsL10n.string("Open in Space"), action: onOpen)
-            .disabled(store.session.selectedSpace.selectedTab == nil)
+            .disabled(destination.id == nil || store.session.selectedSpace.selectedTab == nil)
         }
         .padding(10)
         .background(Color(nsColor: .windowBackgroundColor))

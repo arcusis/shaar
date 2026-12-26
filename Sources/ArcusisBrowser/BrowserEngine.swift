@@ -921,7 +921,8 @@ final class BrowserEngine: PageKeyboard {
     callbacks.onTabLifecycle = { [weak self] identity, state, audible, capturing in
       guard let self, let id = UUID(uuidString: identity), let store = self.store else { return }
       self.sleepingTabs.apply(
-        state: state, audible: audible, capturing: capturing, id: id, store: store)
+        state: state, audible: audible, capturing: capturing, id: id, store: store,
+        wakeIfDebugging: self.wakeIfDebugging)
     }
     callbacks.onTabClosed = { [weak self] identity, closedWindowID in
       guard let self, closedWindowID == self.windowID,

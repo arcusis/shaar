@@ -14,6 +14,17 @@ final class SleepingTabScheduler {
     case capable
   }
 
+  struct Debugging {
+    let inspector: Bool
+    let tools: Bool
+    let agent: Bool
+
+    func keepsAwake(_ tab: BrowserTab) -> Bool {
+      inspector || tools || agent || NavigationInput.isDevToolsFrontendURL(tab.url)
+        || DevelopmentPage.detect(url: tab.url).isDevelopmentPage
+    }
+  }
+
   struct Candidate: Equatable, Sendable {
     var id: UUID
     var host: String
@@ -59,15 +70,17 @@ final class SleepingTabScheduler {
 
   func apply(
     state: String, audible isAudible: Bool, capturing isCapturing: Bool, id: UUID,
-    store: BrowserStore
+    store: BrowserStore, wakeIfDebugging: (BrowserTab) -> Bool = { _ in false }
   ) {
-    guard store.session.page(forTabID: id) != nil else {
+    guard let tab = store.session.page(forTabID: id)?.tab else {
       forget(id)
       store.noteTabAwake(id)
       return
     }
     noteSignal(id, audible: isAudible, capturing: isCapturing)
-    if state == "active" || isAudible || isCapturing {
+    // Tools may attach while Chromium is processing an earlier request.
+    let waking = (state == "discarded" || state == "frozen") && wakeIfDebugging(tab)
+    if state == "active" || isAudible || isCapturing || waking {
       inactiveSince[id] = nil
       freezeInactiveSince[id] = nil
       frozen.remove(id)
@@ -229,8 +242,7 @@ final class SleepingTabScheduler {
   static func candidates(
     in store: BrowserStore, liveTabs: Set<UUID>,
     isPlaying: (UUID) -> Bool, isCapturing: (UUID) -> Bool,
-    hasInspector: (UUID) -> Bool, hasDeveloperTools: (UUID) -> Bool,
-    hasAgentConnection: (UUID) -> Bool,
+    debugging: (UUID) -> Debugging,
     profileIsDownloading: (UUID) -> Bool
   ) -> [Candidate] {
     let visible = store.visiblePageIDs
@@ -239,16 +251,17 @@ final class SleepingTabScheduler {
     var seen: Set<UUID> = []
     var candidates: [Candidate] = []
     for tab in tabs where seen.insert(tab.id).inserted {
+      let debug = debugging(tab.id)
       candidates.append(
         Candidate(
           id: tab.id, host: tab.url.host() ?? "", isPinned: tab.isPinned,
           // Waking opens the address again, which a temporary page does not allow.
-          keepAlive: tab.keepAlive || NavigationInput.isTemporaryPageURL(tab.url),
+          keepAlive: tab.keepAlive || NavigationInput.isTemporaryPageURL(tab.url)
+            || debug.keepsAwake(tab),
           isVisible: visible.contains(tab.id),
           isPrivateActive: store.isPrivate && tab.id == selected, isPlaying: isPlaying(tab.id),
-          isCapturing: isCapturing(tab.id), hasInspector: hasInspector(tab.id),
-          hasDeveloperTools: hasDeveloperTools(tab.id),
-          hasAgentConnection: hasAgentConnection(tab.id),
+          isCapturing: isCapturing(tab.id), hasInspector: debug.inspector,
+          hasDeveloperTools: debug.tools, hasAgentConnection: debug.agent,
           profileIsDownloading: profileIsDownloading(tab.id),
           isLive: liveTabs.contains(tab.id)))
     }

@@ -19,11 +19,12 @@
       let engine = ChromiumAgentEngine(runtime: runtime)
       #expect(try await engine.call(.key, ["key": "a"], in: Self.target)["ok"] as? Bool == true)
       #expect(try await engine.call(.script, [:], in: Self.target)["ok"] as? Bool == true)
-      // The engine keeps scripts for the developer tools.
+      _ = try await engine.call(.accessibilityNode, ["backendNodeId": 6], in: Self.target)
       #expect(
         runtime.calls == [
           ["automation", "Input.dispatchKeyEvent", "a", "T", "P", "W"],
           ["developer", "Runtime.evaluate", "", "T", "P", "W"],
+          ["inspector", "Accessibility.getPartialAXTree", "", "T", "P", "W"],
         ])
     }
 
@@ -123,6 +124,14 @@
       calls.append([
         "automation", method, params["key"] as? String ?? "", tabID, profileID, windowID,
       ])
+      answer(completion)
+    }
+
+    override func inspectorCall(
+      _ method: String, params: [AnyHashable: Any], tabID: String, profileID: String,
+      windowID: String, completion: @escaping Completion
+    ) {
+      calls.append(["inspector", method, "", tabID, profileID, windowID])
       answer(completion)
     }
 

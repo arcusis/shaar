@@ -59,6 +59,11 @@
       switch command {
       case .script:
         return ["result": ["value": result(of: params["expression"] as? String ?? "")]]
+      case .accessibilityNode where params["backendNodeId"] as? Int == 6:
+        return FakeScreenReaderNode.reply(
+          FakeScreenReaderNode(
+            role: "textbox", name: "Mail", value: value, element: 6,
+            properties: ["focused": focus == 6]))
       case .accessibilityTree:
         return FakeScreenReaderNode.reply(
           FakeScreenReaderNode(
@@ -360,6 +365,35 @@
       engine.document = "2"
       #expect(await code { try await ask(.click, ["ref": "e1"]) } == .elementNotFound)
       #expect(mouse().isEmpty)
+    }
+
+    @Test func fillingReadsOnlyTheFieldBeforeAndAfterTyping() async throws {
+      try await ask(.snapshot)
+      engine.failures = [.accessibilityTree]
+      engine.value = "Value set by the page"
+      let reply = try await ask(.fill, ["ref": "e2", "value": "typed"])
+      #expect(
+        reply == [
+          "done": true, "element": #"textbox "Mail" [e2] focused value="Value set by the page""#,
+        ])
+      #expect(engine.params(of: .accessibilityTree).count == 1)
+      let reads = engine.params(of: .accessibilityNode)
+      #expect(reads.count == 2)
+      #expect(
+        reads.allSatisfy {
+          $0["backendNodeId"] as? Int == 6 && $0["fetchRelatives"] as? Bool == false
+        })
+    }
+
+    @Test func aMissingPartialTreeStillChecksFocusAndReportsTheValue() async throws {
+      try await ask(.snapshot)
+      engine.failures = [.accessibilityNode]
+      engine.value = "changed"
+      let reply = try await ask(.fill, ["ref": "e2", "value": "typed"])
+      #expect(reply["element"] == #"textbox "Mail" [e2] focused value="changed""#)
+      engine.focusGoesTo = 5
+      #expect(await code { try await ask(.fill, ["ref": "e2", "value": "wrong"]) } == .pageError)
+      #expect(engine.params(of: .insertText).count == 1)
     }
 
     @Test func fillsAField() async throws {

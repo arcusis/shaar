@@ -72,7 +72,7 @@ enum AgentGuide {
     point in it: `shaar click --tab T --point 120,300`.
     - A passkey, a fingerprint or a code on the phone is for the user. Ask them, then go on.
     - If Shaar is closed, your command opens it behind the other programs. Only the user can turn \
-    AI control on: in Shaar, in Settings > AI Agents.
+    AI control on: in Shaar, in Settings → AI Agents.
 
     ## More
 

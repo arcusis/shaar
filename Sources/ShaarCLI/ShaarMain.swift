@@ -10,9 +10,11 @@ enum ShaarMain {
   static func main() async {
     signal(SIGPIPE, SIG_IGN)
     let connection = Self.connection
-    let arguments = Array(CommandLine.arguments.dropFirst())
-    if arguments.first == "mcp" { return await serve(connection) }
-    let output = await ShaarTool(answer: connection.answer).run(arguments)
+    let version = app?.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+    let tool = ShaarTool(
+      answer: connection.answer, version: version,
+      serve: { await serve(connection, version: version) })
+    let output = await tool.run(Array(CommandLine.arguments.dropFirst()))
     if !output.text.isEmpty { write(Data((output.text + "\n").utf8), to: .standardOutput) }
     if !output.problem.isEmpty { write(Data((output.problem + "\n").utf8), to: .standardError) }
     exit(output.exitCode)
@@ -20,10 +22,9 @@ enum ShaarMain {
 
   /// One message per line on standard input, one answer per line on standard output, until the AI
   /// program closes the input. Then nobody waits for an answer any more.
-  private static func serve(_ connection: ShaarConnection) async {
+  private static func serve(_ connection: ShaarConnection, version: String) async {
     let server = AgentMCPServer(
-      version: app?.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
-      instructions: AgentGuide.short, guide: AgentGuide.text,
+      version: version, instructions: AgentGuide.short, guide: AgentGuide.text,
       send: { write($0, to: .standardOutput) }, execute: connection.answer)
     let lines = AsyncStream<Data> { continuation in
       Thread.detachNewThread {

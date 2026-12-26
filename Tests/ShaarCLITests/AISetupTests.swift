@@ -405,6 +405,7 @@ import Testing
     #expect(run().text.contains("antigravity: not found\n"))
     let output = run("antigravity")
     #expect(output.exitCode == 0 && output.text.hasPrefix("Antigravity is connected."))
+    #expect(output.text.contains("Settings → AI Agents"))
     #expect(run().text.contains("antigravity: connected\n"))
     #expect(run("antigravity", "--remove").text == "Antigravity is no longer connected.")
     #expect(run().text.contains("antigravity: not connected\n"))

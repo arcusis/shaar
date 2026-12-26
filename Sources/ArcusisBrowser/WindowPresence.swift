@@ -179,6 +179,11 @@ final class WindowPresenceObservers {
         })
     }
     windowObservers.append(
+      center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) {
+        [weak engine] _ in
+        MainActor.assumeIsolated { engine?.showWaitingQuestion() }
+      })
+    windowObservers.append(
       center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) {
         [weak engine] _ in
         MainActor.assumeIsolated { engine?.windowResignedKey() }

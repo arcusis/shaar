@@ -142,8 +142,9 @@ final class MiniBrowserController {
   }
 
   func openInSpace() {
-    guard let destinationID, let tab = store.session.selectedSpace.selectedTab,
-      target.receiveMiniTab(tab, in: destinationID, profileID: profileID, archive: false)
+    guard let destinationID, let tab = store.session.selectedSpace.selectedTab else { return }
+    target.engine?.bringWindowBack()
+    guard target.receiveMiniTab(tab, in: destinationID, profileID: profileID, archive: false)
     else { return }
     if let image = engine.favicons[tab.id], let newID = target.session.selectedSpace.selectedTabID {
       target.engine?.seedFavicon(image, for: newID)

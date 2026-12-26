@@ -21,9 +21,11 @@ The bridge suspends the Cmd-Q `_exit(0)` watchdog while a prompt awaits a respon
 
 Chromium’s application quit path checks every page. For individual windows the app must close pages before requesting engine window closure to avoid an implicit Stay. `BrowserEngine.closeWindow` handles Shift-Command-W, the menu, Command-W in an empty window and the close button.
 
-1. Close the selected page or Split View panes individually. Once all accept, process remaining pages concurrently. Preserve the session’s tabs and selection for reopening.
-2. Present each pending prompt with its page. Stay retains the window, rejects other outstanding prompts and preserves those pages. Chromium allows eight simultaneous prompts and silently answers Stay to the ninth. Retry outstanding pages after active prompts resolve.
+1. Order a regular window out before calling Chromium and log the WindowServer number and system uptime under `window-close`. Fullscreen, private and agent-closed windows stay visible. Close the selected page or Split View panes first, then request one background page per main queue turn. Pause for questions. Preserve the session’s tabs and selection for reopening. Pages that already ended reload after Stay and lose their in-memory state.
+2. Bring the window back for a prompt. If another window has the keyboard, show a notice and defer the sheet until the user returns. Quit needs every answer and shows waiting questions immediately. Stay retains the window, rejects other outstanding prompts and preserves those pages. Chromium allows eight simultaneous prompts and silently answers Stay to the ninth. Retry outstanding pages after active prompts resolve.
 3. Chromium 157 can end a hanging page itself after half a second. In run 51950528667 a page with a `beforeunload` handler stayed silent both with and without the developer tools window open. After three seconds without an answer Shaar asks any remaining pages. Once every page has been asked, two consecutive quiet intervals bring up a warning. Closing requires an explicit click. Escape cancels and Return cannot discard changes. A late question from a page replaces the warning, and an answer to the old warning has no effect. The hidden popup probe and the visible `close_window_question` case exercise a four-second handler with developer tools attached.
+
+While a window is offscreen, the Dock, external links and agents skip it. Reopen Last Closed Window can restore it while pages are ending. Quitting during teardown still records it as closed.
 
 ## Eligible documents
 

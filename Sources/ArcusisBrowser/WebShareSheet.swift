@@ -149,17 +149,19 @@ final class WebShareSystemPicker: NSObject, @MainActor NSSharingServicePickerDel
   @MainActor NSCloudSharingServiceDelegate
 {
   let picker: NSSharingServicePicker
+  private let subject: String?
   let outcome = WebShareOutcomeGate()
   private(set) var isClosed = false
 
-  init(items: [Any]) {
+  init(items: [Any], subject: String? = nil) {
     picker = NSSharingServicePicker(items: items)
+    self.subject = subject
     super.init()
   }
 
-  func show(from view: NSView) {
+  func show(from view: NSView, rect: NSRect? = nil) {
     picker.delegate = self
-    picker.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+    picker.show(relativeTo: rect ?? view.bounds, of: view, preferredEdge: .minY)
   }
 
   func close() {
@@ -178,7 +180,8 @@ final class WebShareSystemPicker: NSObject, @MainActor NSSharingServicePickerDel
   func sharingServicePicker(
     _ sharingServicePicker: NSSharingServicePicker, delegateFor service: NSSharingService
   ) -> NSSharingServiceDelegate? {
-    self
+    if let subject { service.subject = subject }
+    return self
   }
 
   func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {

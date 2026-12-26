@@ -99,17 +99,33 @@ struct BrowserChromeSurface: View {
       WindowDragRegion()
         .frame(minWidth: 8, maxWidth: .infinity, maxHeight: .infinity)
       if store.selectedSplit == nil {
-        address
-          .frame(maxWidth: 520, maxHeight: .infinity)
-          // The space around a short address moves the window too.
-          .background { WindowDragRegion() }
-          .layoutPriority(1)
+        HStack(spacing: 4) {
+          address.frame(maxWidth: .infinity)
+          shareButton
+        }
+        .frame(maxWidth: 520, maxHeight: .infinity)
+        // The space around a short address moves the window too.
+        .background { WindowDragRegion() }
+        .layoutPriority(1)
         WindowDragRegion()
           .frame(minWidth: 8, maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        shareButton
       }
       // The address and the pinned extensions share the room that is left.
       pageActions
         .layoutPriority(1)
+    }
+  }
+
+  @ViewBuilder private var shareButton: some View {
+    if !isCompact && !store.isPrivate {
+      chromeButton("square.and.arrow.up", label: ShellL10n.string("Share Page…")) {
+        store.sharePage()
+      }
+      .disabled(store.pageShare() == nil)
+      .browserChromeControl("browser.chrome.share")
+      .background { WebShareAnchorView(anchor: store.pageShareAnchor).allowsHitTesting(false) }
     }
   }
 

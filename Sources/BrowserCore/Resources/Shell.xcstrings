@@ -1,6 +1,9 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Select a single HTTP or HTTPS URL.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Select a single HTTP or HTTPS URL."}},"he":{"stringUnit":{"state":"translated","value":"יש לבחור כתובת אחת מסוג HTTP או HTTPS."}}}},
+    "Select a short passage of text to search for.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Select a short passage of text to search for."}},"he":{"stringUnit":{"state":"translated","value":"יש לבחור קטע טקסט קצר לחיפוש."}}}},
+    "Shaar could not open a browser window.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Shaar could not open a browser window."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לפתוח חלון דפדפן ב-Shaar."}}}},
     "Close History": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Close History"}},"he":{"stringUnit":{"state":"translated","value":"סגירת ההיסטוריה"}}}},
     "An AI agent is using this tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "An AI agent is using this tab"}}, "he": {"stringUnit": {"state": "translated", "value": "סוכן AI משתמש בלשונית הזאת"}}}},
     "%@ is using this tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ is using this tab"}}, "he": {"stringUnit": {"state": "translated", "value": "%@ משתמש בלשונית הזאת"}}}},

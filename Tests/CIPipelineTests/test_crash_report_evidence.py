@@ -248,7 +248,7 @@ class CrashReportEvidenceTests(unittest.TestCase):
         self.assertNotIn(".ips", workflows)
         self.assertIn("scripts/ci_crash_reports.py --directory", workflows)
 
-    def test_every_shard_collects_after_each_probe_and_settles_once(self):
+    def test_shard_settles_after_the_modes_and_again_after_the_runners(self):
         checks = SimpleNamespace(results=[], directory=self.evidence)
 
         def run(name, _command, **_options):
@@ -257,15 +257,17 @@ class CrashReportEvidenceTests(unittest.TestCase):
 
         checks.run = run
         with (patch.object(STAGES, "require_hosted_mac"), patch.object(STAGES, "restore_bundle"),
-              patch.object(STAGES, "shard_modes", return_value=[("quit-exit", range(1, 2))]),
+              patch.object(STAGES, "shard_modes", return_value=[("session-recovery", range(1, 2))]),
               patch.object(STAGES, "shard_runners", return_value=["save-page"]),
               patch.object(STAGES, "CrashReportCollector") as collector):
+            settled = []
+            collector.return_value.settle.side_effect = lambda results: settled.append(results[-1]["name"])
             STAGES.run_engine_shard(checks, "engine-1", 1, ["save-page"])
         self.assertEqual([item["name"] for item in checks.results],
-                         ["verification-signature", "quit-exit-1", "runner-save-page"])
+                         ["verification-signature", "session-recovery-1", "runner-save-page"])
         collector.assert_called_once_with(self.evidence)
         self.assertEqual(collector.return_value.collect.call_count, 2)
-        collector.return_value.settle.assert_called_once_with(checks.results)
+        self.assertEqual(settled, ["session-recovery-1", "runner-save-page"])
 
     def test_the_shard_job_uploads_the_directory_that_holds_the_reports(self):
         workflow = (ROOT / ".github/workflows/ci-engine.yml").read_text()

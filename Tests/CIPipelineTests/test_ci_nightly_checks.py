@@ -119,6 +119,7 @@ class NightlyWorkflowTests(unittest.TestCase):
     def test_a_push_cannot_cancel_the_waiting_swift_night(self):
         security = (WORKFLOWS / "swift-security.yml").read_text()
         self.assertIn("group: swift-security-${{ github.ref }}-${{ github.event_name }}", security)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'push' }}", security)
 
 
 if __name__ == "__main__":

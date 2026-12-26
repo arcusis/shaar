@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import plistlib
 import re
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -235,8 +236,10 @@ class PipelineGateTests(unittest.TestCase):
         self.assertTrue(PLAN.needs_shipping_probe_guard([".github/workflows/source-checks.yml"]))
         self.assertFalse(PLAN.needs_shipping_probe_guard(["Notebook/Engine_Layer.md"]))
         workflow = (ROOT / ".github" / "workflows" / "source-checks.yml").read_text()
-        self.assertIn("shipping-probe-guard:\n", workflow)
-        self.assertIn("bash scripts/bundle-app.sh --with-engine", workflow)
+        guard = workflow.split("\n  shipping-probe-guard:\n", 1)[1].split("\n\n  ", 1)[0]
+        self.assertIn("mode: shipping-probe-guard\n", guard)
+        self.assertIn("run: bash scripts/bundle-app.sh\n", guard)
+        self.assertIn("SHAAR_BUNDLE_TOOL=true\n", (ROOT / "scripts/release-config.sh").read_text())
         self.assertIn("CI_SHIPPING_GUARD:", workflow)
         needs = self.results(native="skipped")
         needs["basic-browsing"]["result"] = "skipped"
@@ -248,6 +251,7 @@ class PipelineGateTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "source-checks.yml").read_text()
         job = workflow.split("  python-tests:\n", 1)[1].split("\n  dependency-review:\n", 1)[0]
         self.assertIn("fetch-depth: 0", job)
+        self.assertIn("scripts/test-python.py --jobs 3 --junit build/ci/python/python.xml", job)
 
     def test_abi_contract_is_selected_for_engine_and_bridge_changes_including_drafts(self):
         self.assertTrue(PLAN.needs_abi_contract(["ThirdParty/ChromiumEngine/pin.json"]))
@@ -652,15 +656,15 @@ class PipelineGateTests(unittest.TestCase):
         results = {name: {"result": "success"} for name in ("plan", "fast", "dependency-review")}
         results.update({name: {"result": native} for name in (
             "python-tests", "build", "text", "coverage", "visuals", "localization", "localization-captures", "engine",
-            "private-window", "shipping", "codeql", "inspector-contracts", "basic-browsing",
+            "private-window", "shipping", "appstore", "codeql", "inspector-contracts", "basic-browsing",
             "shaar-engine-simulation",
         )})
-        results.update({name: {"result": nightly} for name in ("sanitizers", "dead-code")})
+        results.update({name: {"result": nightly} for name in ("sanitizers", "scale-benchmark", "dead-code")})
         results["codeql"] = {"result": "success"}
         return results
 
     def test_full_pipeline_rejects_failed_cancelled_skipped_or_missing_stage(self):
-        for stage in ("engine", "private-window", "shaar-engine-simulation", "localization",
+        for stage in ("engine", "private-window", "shaar-engine-simulation", "localization", "appstore",
                       "localization-captures", "inspector-contracts", "basic-browsing"):
             for result in ("failure", "cancelled", "skipped", None):
                 with self.subTest(stage=stage, result=result):
@@ -792,6 +796,14 @@ class PipelineGateTests(unittest.TestCase):
     def test_nightly_requires_deep_checks(self):
         self.assertTrue(GATE.gate_errors(self.results(), True, True))
         self.assertEqual(GATE.gate_errors(self.results(nightly="success"), True, True), [])
+        for result in ("failure", "skipped", "cancelled", None):
+            needs = self.results(nightly="success")
+            if result is None:
+                del needs["scale-benchmark"]
+            else:
+                needs["scale-benchmark"]["result"] = result
+            self.assertEqual(GATE.gate_errors(needs, True, True, advisory={"scale-benchmark"}),
+                             [f"scale-benchmark: {result or 'missing'}"])
 
     def test_known_documentation_paths_skip_native_stages(self):
         self.assertTrue(PLAN.documentation_only(["README.md", "Notebook/_INDEX_Main.md",
@@ -1874,23 +1886,115 @@ class SwiftReportTests(unittest.TestCase):
                 SWIFT_REPORTS.write_reports(log, directory)
 
 
+class AppStoreStageTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.bundle = self.root / "build/Shaar Shell App Store.app"
+        self.macos = self.bundle / "Contents/MacOS"
+        self.macos.mkdir(parents=True)
+        (self.macos / "ArcusisBrowser").touch()
+        self.plist = self.bundle / "Contents/Info.plist"
+        self.plist.write_bytes(plistlib.dumps({"CFBundleName": "Shaar"}))
+
+    def test_appstore_checks_the_shell_and_runs_every_channel_test_without_resolving_packages(self):
+        checks = Mock(directory=self.root)
+        checks.run.return_value = 0
+        exports = self.root / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/shaar_engine.exports"
+        exports.parent.mkdir(parents=True)
+        exports.write_text("_shaar_tab_open\n_shaar_test_private_runtime_audit\n_privateAPI\n")
+        source = (ROOT / "Tests/BrowserCoreTests/DistributionChannelTests.swift").read_text()
+        functions = re.findall(r"@Test func (\w+)\(", source)
+        cases = "".join(f'<testcase name="{name}()"/>' for name in functions)
+        (self.root / "swift-swift-testing.xml").write_text(f"<testsuite>{cases}</testsuite>")
+        with (patch.object(STAGES, "ROOT", self.root),
+              patch.object(STAGES, "run_swift_tests", return_value=0) as run):
+            STAGES.run_appstore(checks)
+        bundle, scan, pins = checks.run.call_args_list
+        self.assertEqual(bundle.args[1], ["bash", "scripts/bundle-app.sh"])
+        allowlist = self.root / "shell-engine-api.txt"
+        self.assertEqual(scan.args[1], [sys.executable, "scripts/check-private-api.py",
+                                        "build/Shaar Shell App Store.app", "--allowlist", str(allowlist)])
+        self.assertCountEqual(allowlist.read_text().splitlines(), [
+            "dlsym:shaar_tab_open", "selector:commandDispatcher", "selector:isEventBeingRedispatched:",
+            "selector:preSendEvent:", "selector:setActivationIndependence:",
+        ])
+        self.assertEqual(pins.args[1], ["git", "diff", "--exit-code", "HEAD", "--", "Package.resolved"])
+        for call in (bundle, run.call_args):
+            self.assertEqual(call.kwargs["env"]["SHAAR_DISTRIBUTION"], "appstore")
+        command = run.call_args.args[2]
+        self.assertCountEqual(command[command.index("--filter") + 1].split("|"), functions)
+        self.assertEqual(command[command.index("--test-product") + 1], "BrowserCoreTests")
+        self.assertIn("--disable-automatic-resolution", command)
+        self.assertEqual(command[command.index("--manifest-cache") + 1], "none")
+        self.assertEqual(command[command.index("--scratch-path") + 1], "build/swiftpm/appstore")
+
+    def test_appstore_rejects_updater_and_mock_keychain_keys_even_if_disabled(self):
+        for key in ("SUFeedURL", "SUEnableAutomaticChecks", "ShaarUseMockKeychain"):
+            self.plist.write_bytes(plistlib.dumps({key: False}))
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                STAGES.verify_appstore_bundle(self.bundle)
+
+    def test_appstore_rejects_the_cli_including_a_dangling_link(self):
+        cli = self.macos / "shaar"
+        cli.touch()
+        with self.assertRaisesRegex(ValueError, "shaar CLI"):
+            STAGES.verify_appstore_bundle(self.bundle)
+        cli.unlink()
+        cli.symlink_to("missing")
+        with self.assertRaisesRegex(ValueError, "shaar CLI"):
+            STAGES.verify_appstore_bundle(self.bundle)
+
+    def test_failed_build_never_scans_an_old_bundle_and_still_checks_the_lockfile(self):
+        checks = Mock(directory=self.root)
+        checks.run.return_value = 1
+        STAGES.run_appstore(checks)
+        self.assertEqual([call.args[0] for call in checks.run.call_args_list], ["appstore-build", "resolved-pins"])
+
+
+class ScaleStageTests(unittest.TestCase):
+    def test_optimized_build_is_reused_for_only_the_two_scale_benchmarks(self):
+        checks = Mock(directory=Path("/tmp/scale-reports"))
+        with (patch.object(STAGES, "build_swift_tests", return_value=0) as build,
+              patch.object(STAGES, "run_swift_tests", return_value=0) as run,
+              patch.object(STAGES, "report_benchmarks") as report):
+            STAGES.run_scale_benchmark(checks)
+        options = build.call_args.args[2]
+        self.assertEqual(options[options.index("-Xswiftc") + 1], "-O")
+        self.assertEqual(options[options.index("--scratch-path") + 1], "build/swiftpm/scale-benchmark")
+        command = run.call_args.args[2]
+        self.assertEqual(command[:4 + len(options)], ["swift", "test", "--skip-build", *options, "--no-parallel"])
+        self.assertEqual(command[command.index("--filter") + 1],
+                         "SidebarWorkBenchmark|commandSearchReleaseBenchmarkWhenRequested")
+        self.assertEqual(run.call_args.kwargs["env"]["SIDEBAR_BENCHMARK_TABS"], "10000")
+        self.assertEqual(run.call_args.kwargs["env"]["COMMAND_SEARCH_BENCHMARK"], "1")
+        report.assert_called_once_with(checks.directory)
+
+
 class ProbeSoakTests(unittest.TestCase):
-    def test_sanitizer_tests_run_without_parallel_workers(self):
+    def test_sanitizer_builds_once_and_runs_only_the_serial_sanitizer_selection(self):
         checks = Mock()
         checks.directory = Path("/tmp/sanitizer-reports")
-        with (
-            patch.object(STAGES, "require_hosted_mac"),
-            patch.object(STAGES, "run_swift_tests") as run,
-        ):
+        with (patch.object(STAGES, "build_swift_tests", return_value=0) as build,
+              patch.object(STAGES, "run_swift_tests") as run):
             STAGES.run_sanitizer(checks, "thread")
+        options = [*STAGES.DEBUG_TESTS_OPTIONS, "--scratch-path", "build/swiftpm/thread", "--sanitize", "thread"]
+        build.assert_called_once_with(checks, "thread-build", options)
         command = run.call_args.args[2]
-        self.assertIn("--no-parallel", command)
-        self.assertLess(command.index("--jobs"), command.index("--no-parallel"))
-        self.assertEqual(command[command.index("--sanitize") + 1], "thread")
-        self.assertEqual(command[command.index("--skip") + 1], STAGES.TEXT_READING_FILTER)
+        self.assertEqual(command[:4 + len(options)], ["swift", "test", "--skip-build", *options, "--no-parallel"])
+        self.assertCountEqual([command[i + 1] for i, arg in enumerate(command) if arg == "--skip"],
+                              [STAGES.TEXT_READING_FILTER, STAGES.BENCHMARK_FILTER, STAGES.SERIAL_TIMING_FILTER])
+
+    def test_sanitizer_does_not_run_stale_tests_after_a_failed_build(self):
+        with (patch.object(STAGES, "build_swift_tests", return_value=1),
+              patch.object(STAGES, "run_swift_tests") as run):
+            STAGES.run_sanitizer(Mock(), "address")
+        run.assert_not_called()
 
     def test_sanitizers_stay_loaded_in_the_child_process_of_a_test(self):
-        with patch.object(STAGES, "run_swift_tests") as run:
+        with (patch.object(STAGES, "build_swift_tests", return_value=0),
+              patch.object(STAGES, "run_swift_tests") as run):
             STAGES.run_sanitizer(Mock(directory=Path("/tmp/sanitizer-reports")), "address")
         environment = run.call_args.kwargs["env"]
         for name in ("ASAN_OPTIONS", "TSAN_OPTIONS"):

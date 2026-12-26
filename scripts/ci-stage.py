@@ -8,6 +8,7 @@
 import argparse
 import json
 import os
+import plistlib
 import re
 import shutil
 import signal
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from ci_crash_reports import CrashReportCollector
+from ci_scale import SIDEBAR_TABS, report_benchmarks
 from ci_support import (
     ISOLATED_FOCUS_TEST, PARALLEL_SWIFT_TESTS, SERIAL_RUN, SERIAL_TIMING_FILTER, SERIAL_TIMING_TESTS,
     STALLED_STATUS, TEXT_READING_FILTER, TEXT_READING_TESTS, Commands, ROOT, output_file, started_processes,
@@ -146,7 +148,7 @@ def save_swift_test_crash_reports(directory: Path, name: str, started: float) ->
     print(f"Swift Testing crash reports captured: {len(collector.entries)}", flush=True)
 
 
-# Benchmarks only print timings. Opt in locally with `swift test --filter Benchmark`.
+# The scale benchmarks run separately with optimization enabled.
 BENCHMARK_FILTER = "Benchmark"
 # Plain profile counters are a non-atomic load, add and store, so parallel tests lose increments.
 # llvm-cov derives some region counts by subtraction, so one lost increment can mark a line that
@@ -422,6 +424,10 @@ def run_engine_shard(checks: Commands, shard: str, iterations: int, runners: lis
     for mode, repetitions in modes:
         run_probe_iterations(checks, mode, repetitions)
         crashes.collect(checks.results)
+    # Give ReportCrash time to finish writing reports from the modes before standalone
+    # runners take their own snapshots of the crash directory.
+    if modes and assigned_runners:
+        crashes.settle(checks.results)
     for name in assigned_runners:
         run_probe_runner(checks, name)
         crashes.collect(checks.results)
@@ -499,17 +505,95 @@ def run_localization_engine(checks: Commands) -> None:
 
 
 def run_sanitizer(checks: Commands, sanitizer: str) -> None:
+    options = [*DEBUG_TESTS_OPTIONS, "--scratch-path", f"build/swiftpm/{sanitizer}", "--sanitize", sanitizer]
+    if build_swift_tests(checks, f"{sanitizer}-build", options):
+        return
     # A sanitizer takes its library out of the environment (strip_env). A test that starts a child
     # process needs it there: a child without it aborts before the test begins.
     sanitizer_options = "halt_on_error=1:strip_env=0"
     environment = dict(os.environ, ASAN_OPTIONS=sanitizer_options, TSAN_OPTIONS=sanitizer_options)
     run_swift_tests(
         checks, sanitizer,
-        ["swift", "test", "--jobs", "2", "--no-parallel", "--force-resolved-versions",
-         "--scratch-path", f"build/swiftpm/{sanitizer}", "--sanitize", sanitizer, "--skip", TEXT_READING_FILTER,
+        ["swift", "test", "--skip-build", *options, SERIAL_RUN,
+         "--skip", TEXT_READING_FILTER, "--skip", BENCHMARK_FILTER, "--skip", SERIAL_TIMING_FILTER,
          "--xunit-output", str(checks.directory / "swift.xml")],
         env=environment,
     )
+
+
+def run_scale_benchmark(checks: Commands) -> None:
+    options = [*DEBUG_TESTS_OPTIONS, "--scratch-path", "build/swiftpm/scale-benchmark", "-Xswiftc", "-O"]
+    if build_swift_tests(checks, "scale-build", options):
+        return
+    environment = dict(os.environ, SIDEBAR_BENCHMARK_TABS=str(SIDEBAR_TABS), COMMAND_SEARCH_BENCHMARK="1")
+    if not run_swift_tests(checks, "benchmarks", [
+            "swift", "test", "--skip-build", *options, SERIAL_RUN,
+            "--filter", "SidebarWorkBenchmark|commandSearchReleaseBenchmarkWhenRequested",
+            "--xunit-output", str(checks.directory / "swift.xml")], env=environment):
+        report_benchmarks(checks.directory)
+
+
+# DistributionChannelTests.swift declares free functions, so a filter on the filename selects none.
+DISTRIBUTION_TESTS = (
+    "onlyDeveloperIDBuildsIncludeAnUpdater", "onlyDeveloperIDBuildsIncludeAIControl",
+    "channelNamesMatchTheBuildEnvironmentValues", "compiledChannelFollowsTheAppStoreCompilationCondition",
+)
+
+
+def verify_appstore_bundle(bundle: Path) -> None:
+    contents = bundle / "Contents"
+    with (contents / "Info.plist").open("rb") as source:
+        info = plistlib.load(source)
+    forbidden = sorted(key for key in info if key.startswith("SU") or key == "ShaarUseMockKeychain")
+    if forbidden:
+        raise ValueError(f"Unexpected App Store Info.plist keys: {', '.join(forbidden)}")
+    if not (contents / "MacOS/ArcusisBrowser").is_file():
+        raise ValueError("Missing App Store shell executable")
+    if any(path.name.casefold() == "shaar" for path in (contents / "MacOS").iterdir()):
+        raise ValueError("App Store shell contains the shaar CLI")
+
+
+def appstore_shell_allowlist(directory: Path) -> Path:
+    """Account for the framework omitted from the shell, only for this scan.
+
+    The full release scan resolves these names from the bundled engine's exports and methods.
+    """
+    exports = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/shaar_engine.exports"
+    entries = [f"dlsym:{name[1:]}" for name in exports.read_text().splitlines()
+               if re.fullmatch(r"_shaar_(?!test_)[a-z0-9_]+", name)]
+    entries += [
+        # ChromiumShaarBackend forwards keyboard events to Chromium's CommandDispatcher.
+        "selector:commandDispatcher",
+        "selector:isEventBeingRedispatched:",
+        "selector:preSendEvent:",
+        # ChromiumPictureInPicture configures a Chromium NativeWidgetMac window.
+        "selector:setActivationIndependence:",
+    ]
+    path = output_file(directory / "shell-engine-api.txt")
+    path.write_text("\n".join(entries) + "\n")
+    return path
+
+
+def run_appstore(checks: Commands) -> None:
+    environment = dict(os.environ, SHAAR_DISTRIBUTION="appstore")
+    bundle = "build/Shaar Shell App Store.app"
+    try:
+        if checks.run("appstore-build", ["bash", "scripts/bundle-app.sh"], env=environment):
+            return
+        verify_appstore_bundle(ROOT / bundle)
+        allowlist = appstore_shell_allowlist(checks.directory)
+        if checks.run("private-api", [sys.executable, "scripts/check-private-api.py", bundle,
+                                      "--allowlist", str(allowlist)]):
+            return
+        # Restrict the build as well as the filter to avoid recompiling the app and engine tests.
+        if not run_swift_tests(checks, "distribution-channel", [
+                "swift", "test", "--test-product", "BrowserCoreTests", "--jobs", "2",
+                "--manifest-cache", "none", "--disable-automatic-resolution",
+                "--scratch-path", "build/swiftpm/appstore", "--filter", "|".join(DISTRIBUTION_TESTS),
+                "--xunit-output", str(checks.directory / "swift.xml")], env=environment):
+            require_exact_test_cases(checks.directory, DISTRIBUTION_TESTS)
+    finally:
+        checks.run("resolved-pins", ["git", "diff", "--exit-code", "HEAD", "--", "Package.resolved"])
 
 
 def run_dead_code(checks: Commands) -> None:
@@ -543,7 +627,11 @@ def exit_on_terminate(signum: int, _frame) -> None:
 def main() -> int:
     signal.signal(signal.SIGTERM, exit_on_terminate)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("unit", "coverage-base", "coverage-compare", "abi-contract", "engine", "engine-build", "engine-shard", "basic-browsing", "debug-tests", "visual", "text", "localization", "localization-captures", "shaar-engine-simulation", "shipping", "sanitize", "dead-code"))
+    parser.add_argument("stage", choices=(
+        "unit", "coverage-base", "coverage-compare", "abi-contract", "engine", "engine-build",
+        "engine-shard", "basic-browsing", "debug-tests", "visual", "text", "localization",
+        "localization-captures", "shaar-engine-simulation", "shipping", "appstore", "sanitize",
+        "scale-benchmark", "dead-code"))
     parser.add_argument("--shard", choices=engine_shards(10), default="baseline-1")
     parser.add_argument("--visual-shard", choices=("all", *VISUAL_SHARDS), default="all")
     parser.add_argument("--mode", choices=("all", *ENGINE_MODES), default="all")
@@ -592,6 +680,10 @@ def main() -> int:
             run_localization_captures(checks)
         elif options.stage == "sanitize":
             run_sanitizer(checks, options.sanitizer)
+        elif options.stage == "scale-benchmark":
+            run_scale_benchmark(checks)
+        elif options.stage == "appstore":
+            run_appstore(checks)
         elif options.stage == "dead-code":
             run_dead_code(checks)
         elif options.stage == "shipping":

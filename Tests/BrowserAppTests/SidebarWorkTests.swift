@@ -45,9 +45,12 @@ final class CountedSidebar {
   /// Half of the tabs stand in the first Space, and the others are spread over the rest.
   static func session(tabCount: Int, spaceCount: Int) throws -> BrowserSession {
     let profileID = UUID()
-    let others = max(1, tabCount / 2 / max(1, spaceCount - 1))
-    let spaces = (0..<spaceCount).map {
-      space($0, profileID: profileID, tabCount: $0 == 0 ? tabCount / 2 : others)
+    let first = spaceCount == 1 ? tabCount : tabCount / 2
+    let (each, remainder) = (tabCount - first).quotientAndRemainder(
+      dividingBy: max(1, spaceCount - 1))
+    let spaces = (0..<spaceCount).map { index in
+      let count = index == 0 ? first : each + (index <= remainder ? 1 : 0)
+      return space(index, profileID: profileID, tabCount: count)
     }
     return try BrowserSession(
       profiles: [BrowserProfile(id: profileID, name: "Work")], spaces: spaces,
@@ -202,6 +205,7 @@ struct SidebarWorkBenchmark {
     let sidebar = try CountedSidebar(tabCount: tabCount, pagerState: pager)
     defer { sidebar.close() }
     await sidebar.settle()
+    try #require(sidebar.store.session.spaces.reduce(0) { $0 + $1.tabs.count } == tabCount)
     print(
       "SIDEBAR tabs=\(tabCount) start: lists=\(sidebar.work.lists) rows=\(sidebar.work.rows)"
         + " ms=\(CountedSidebar.threadMilliseconds - start)")

@@ -87,6 +87,9 @@ import Testing
       let text = try String(contentsOf: file, encoding: .utf8)
       for match in text.matches(of: /\.settingsRow\(\.(\w+)\)/) { marked.insert(String(match.1)) }
     }
+    #if SHAAR_APPSTORE
+      marked.subtract(["softwareUpdates", "agentAccess", "agentPrograms", "agentCommand"])
+    #endif
     #expect(marked == Set(SettingsRow.allCases.map(\.rawValue)))
   }
 

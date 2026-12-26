@@ -18,6 +18,7 @@
     case enablePageTree = "DOM.enable"
     case pageTree = "DOM.getDocument"
     case enableAccessibilityTree = "Accessibility.enable"
+    case accessibilityNode = "Accessibility.getPartialAXTree"
     case accessibilityTree = "Accessibility.getFullAXTree"
     case picture = "Page.captureScreenshot"
     case mouse = "Input.dispatchMouseEvent"
@@ -27,9 +28,6 @@
     /// minute after the last command.
     case actAsInFront = "Emulation.setFocusEmulationEnabled"
     case script = "Runtime.evaluate"
-
-    /// The engine keeps this one for the developer tools.
-    fileprivate var isForDevelopers: Bool { self == .script }
   }
 
   /// The tab a command is for. The engine refuses it if the tab is not in this window and profile.
@@ -64,7 +62,13 @@
         try await withCheckedThrowingContinuation { continuation in
           answer.install(continuation)
           guard !Task.isCancelled else { return }
-          let send = command.isForDevelopers ? runtime.developerCall : runtime.automationCall
+          // The engine exposes single-node reads only to the inspector.
+          let send =
+            switch command {
+            case .script: runtime.developerCall
+            case .accessibilityNode: runtime.inspectorCall
+            default: runtime.automationCall
+            }
           send(command.rawValue, params, target.tabID, target.profileID, target.windowID) {
             values, error in
             if let values, error == nil {

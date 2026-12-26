@@ -10,12 +10,22 @@
       "update 0.3.3, close the page and quit / then Quit in the menu quits": "#4018",
       "upgrade retention / setup in the old version: notifications is granted": "#4435",
       "an older question of macOS is answered late / late: the site waits for the older question": "#4435",
-      "an older question of macOS is answered late / late: the site hears yes on the first try": "#4435"
+      "an older question of macOS is answered late / late: the site hears yes on the first try": "#4435",
+      "first persistent alert / the banner is on screen": "#4440",
+      "first persistent alert / the case runs to its end": "#4440"
     },
     "intermittent_failures": {}
   },
   "candidate": {
     "run": null,
-    "known_failures": {}
+    "known_failures": {},
+    "before_engine": {
+      "74": {
+        "known_failures": {
+          "first persistent alert / the banner is on screen": "#4440",
+          "first persistent alert / the case runs to its end": "#4440"
+        }
+      }
+    }
   }
 }

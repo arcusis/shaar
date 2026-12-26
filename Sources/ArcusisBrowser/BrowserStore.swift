@@ -149,12 +149,16 @@ final class BrowserStore {
   @ObservationIgnored var onHTMLFullscreenChanged: ((Bool) -> Void)?
   private(set) var htmlFullscreenTabID: UUID?
   private(set) var htmlFullscreenPresented = false
+  var showsSecondEscapeHint = false
   var isHTMLFullscreen: Bool { htmlFullscreenTabID != nil }
   /// The page in fullscreen covers this window, so its sidebar and toolbar are hidden.
   private(set) var htmlFullscreenFillsWindow = false
   /// The tab whose page is in a fullscreen window of its own.
   private(set) var pageWindowTabID: UUID?
   @ObservationIgnored private weak var fullscreenPresentation: (any HTMLFullscreenPresenting)?
+  var separateFullscreen: HTMLFullscreenWindowController? {
+    fullscreenPresentation as? HTMLFullscreenWindowController
+  }
   /// The window that shows the page while it is not in this one.
   var fullscreenPageWindow: NSWindow? { fullscreenPresentation?.pageWindow }
   /// macOS is animating this window into or out of native fullscreen.
@@ -803,6 +807,7 @@ final class BrowserStore {
   }
 
   func nativeTabClosed(_ id: UUID) {
+    separateFullscreen?.cancelPictureInPicture(for: id)
     sleepingTabIDs.remove(id)
     let requested = requestedTabCloses.remove(id) != nil
     permissionFrames[id] = nil

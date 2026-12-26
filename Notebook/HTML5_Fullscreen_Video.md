@@ -36,6 +36,9 @@ With the hidden setting `separateFullscreenWindow` (off by default, read when a 
 - Leaving fullscreen is not leaving the page, whichever way it ends. All ways out go through `returnPage`, and `transitioning` stays true until it is done. In between, the page's window has lost the keyboard, the browser window does not have it yet, and the page's window is still in front, which looks like a departure.
 - The page also returns while another app is in front, because the engine ends the fullscreen of a video that floats. After a swipe to another app, the floating video then had the keyboard of the app in nine rounds of nine in real windows, and in no other departure. Chromium shows the video's controls while it has the keyboard, so the video was dark all the time. The likely reason: when the window that was used last closes, macOS chooses the next one among those on the Space in front, and there that was only the video. `returnPage` therefore makes the browser window the next one first. It does not order that window in front, which would cover the other app.
 - Turning to the browser window is a return and not a departure. A page whose video would float comes back there and leaves fullscreen, and no floating video opens. A page without such a video stays in its window, and the browser window shows the placeholder. macOS reports a change of Space in parts, so the state waits up to one second while the place is unclear, and `WindowPresence` decides nothing until then. Turning to anything else is a departure, as for any window.
+- When Shaar asks for picture-in-picture, it ends the page's fullscreen first. The request waits for the native exit, the browser window to be drawn on its Space and the page to move back. If the user has already left the fullscreen Space or the displays share a Space, the page can move back without an animation. Losing the tab or window, cancelling the request or reaching a transition limit without a safe Space drops the request. A return to the page cancels automatic picture-in-picture.
+- A site's own video button goes straight to Chromium. Engine 73 reports the video window after creating it. Shaar hides it from that report until the page returns, then lets it float over the new Space without taking the keyboard. This cannot rule out a frame before the report.
+- With keyboard lock, the first plain Escape goes to the page. The native hint at the top switches to “Press Esc again to exit full screen” and VoiceOver announces it. A second press leaves fullscreen. Holding the key does not count as a second press. Leaving the window resets the hint. Shaar checks the focused Chromium view's live lock because a site permission alone cannot tell whether the page holds it. If the engine lacks the flag, Chromium handles Escape as usual.
 
 ## Shared Space displays
 
@@ -82,14 +85,12 @@ Hidden windows prove the decisions, not what macOS does. `separateFullscreenWind
 10. Use two displays, with separate Spaces and with a shared Space, and remove a display during playback.
 11. Use a page in a split and one with docked developer tools.
 12. Close the browser window and quit the app while the page is fullscreen. The next start restores the browser window only.
-13. Let the page or the engine open picture-in-picture by itself while the page is fullscreen.
+13. Let the page or the engine open picture-in-picture by itself while the page is fullscreen. Repeat with Shaar's automatic request. Record the transition and check that the video floats on the destination Space without taking focus. Close the tab and each window during the wait.
+14. On a page that locks Escape, check that the page receives the first press, the hint appears and VoiceOver announces it in English and Hebrew, and a second press leaves fullscreen. Repeat with Reduce Motion, a held key and a change of focus. Check ordinary Escape on a page without keyboard lock.
 
 Every other kind of window repeats 1, 3, 5, 8 and 12 once it has the separate window.
 
-Two points to settle on the way (#4094):
-
-- When a page holds a keyboard lock, the first Escape could go to the page and a second one leave fullscreen, with a notice that says so.
-- A floating video asked for from the page's own window could first end fullscreen and wait until the window has left its Space, so that it does not open there.
+Keep `separateFullscreenWindow` off by default until these checks pass on physical hardware. The updated checks in 13 and 14 still need that run (#4094).
 
 ### What is simulated
 

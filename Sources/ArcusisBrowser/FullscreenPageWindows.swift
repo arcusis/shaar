@@ -63,7 +63,23 @@ final class FullscreenPageWindows {
         store.map { NSHostingView(rootView: PageWindowFullscreenHint(store: $0)) }
       },
       focusPage: focusPage,
-      wouldFloat: { [weak engine] in engine?.wouldFloat($0) ?? false })
+      wouldFloat: { [weak engine] in engine?.wouldFloat($0) ?? false },
+      keyboardLocked: Self.keyboardLocked,
+      showEscapeHint: { [weak store] in store?.showsSecondEscapeHint = $0 })
+  }
+
+  /// Chromium keeps the live lock on the focused renderer view. Its isKeyLocked: deliberately
+  /// excludes Escape, and a site's permission says nothing about whether it holds the lock now.
+  /// Leave Escape to Chromium if this engine does not expose the flag.
+  private static func keyboardLocked(in window: NSWindow) -> Bool {
+    guard let view = window.firstResponder as? NSView,
+      let renderer = NSClassFromString("RenderWidgetHostViewCocoa") as? NSView.Type,
+      view.isKind(of: renderer),
+      renderer.accessInstanceVariablesDirectly,
+      let flag = class_getInstanceVariable(renderer, "_keyboardLockActive"),
+      let encoding = ivar_getTypeEncoding(flag), String(cString: encoding) == "B"
+    else { return false }
+    return view.value(forKey: "keyboardLockActive") as? Bool == true
   }
 
   func stop() {
@@ -106,6 +122,37 @@ final class FullscreenPageWindows {
         MainActor.assumeIsolated { self?.stop() }
       },
     ]
+  }
+}
+
+extension BrowserStore {
+  /// A page can also invoke the DOM API itself. Engine 73 reports this after creating the video
+  /// window. Keep that window out of sight until its opener has left the fullscreen Space. Ordering
+  /// it out would tell Chromium to close the video, and ordering it back in could steal focus.
+  func presentFloatingVideo(
+    _ video: NSWindow?, for tab: UUID, attachControls: @escaping () -> Void = {}
+  ) {
+    let present = { [weak video] in
+      if let video, video.isVisible { ARCShowVideoWindowOverFullscreenApps(video) }
+      attachControls()
+    }
+    guard let controller = separateFullscreen, controller.pageWindowTabID == tab else {
+      return present()
+    }
+    controller.cancelPictureInPicture(for: tab)
+    let alpha = video?.alphaValue
+    let ignored = video?.ignoresMouseEvents
+    video?.ignoresMouseEvents = true
+    video?.alphaValue = 0
+    controller.preparePictureInPicture(for: tab, alreadyOpen: true) { [weak video] ready in
+      defer {
+        if let alpha, let ignored {
+          video?.ignoresMouseEvents = ignored
+          video?.alphaValue = alpha
+        }
+      }
+      if ready { present() }
+    }
   }
 }
 

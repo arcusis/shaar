@@ -26,6 +26,68 @@ struct HTMLFullscreenWindowStateTests {
 
   private func dismisses(_ state: inout State) -> Bool { state.takeDismissal() }
 
+  @Test(arguments: [true, false])
+  func keyboardLockNeedsTwoDistinctPresses(native: Bool) {
+    var state = shownState(native: native)
+    #expect(state.escape(keyboardLocked: false, isRepeat: false) == .passThrough)
+    #expect(state.escape(keyboardLocked: true, isRepeat: true) == .passThrough)
+    #expect(!state.escapeArmed)
+    #expect(state.escape(keyboardLocked: true, isRepeat: false) == .passAndShowHint)
+    #expect(state.escape(keyboardLocked: true, isRepeat: true) == .passThrough)
+    #expect(state.escapeArmed)
+    // Even a page that released its lock on the first press cannot invalidate the hint.
+    #expect(state.escape(keyboardLocked: false, isRepeat: false) == .exit)
+    #expect(!state.escapeArmed)
+  }
+
+  @Test func escapeBelongsOnlyToThisPresentation() {
+    var state = State()
+    state.request(true)
+    _ = state.next(Surroundings(browserIsFullscreen: true), now: start)
+    #expect(state.escape(keyboardLocked: true, isRepeat: false) == .passThrough)
+    _ = state.endNow()
+    state.request(true)
+    _ = state.next(Surroundings(), now: start)
+    #expect(state.escape(keyboardLocked: true, isRepeat: false) == .passThrough)
+    state.pageWindowEntered()
+    #expect(state.escape(keyboardLocked: true, isRepeat: false) == .passAndShowHint)
+    state.resetEscape()
+    #expect(state.escape(keyboardLocked: true, isRepeat: false) == .passAndShowHint)
+    state.pageWindowWillExit(now: start)
+    #expect(!state.escapeArmed)
+    #expect(state.escape(keyboardLocked: true, isRepeat: false) == .passThrough)
+    state.pageWindowExited(now: start)
+    #expect(state.escape(keyboardLocked: true, isRepeat: false) == .passThrough)
+  }
+
+  @Test func floatingVideoNeedsTheExitAndTheBrowserSpace() {
+    var state = shownState()
+    state.request(false)
+    #expect(!state.canFloatAfterReturn(Surroundings()))
+    #expect(state.next(Surroundings(), now: start) == .leaveNativeFullscreen)
+    #expect(!state.canFloatAfterReturn(Surroundings()))
+    state.pageWindowExited(now: start)
+    for waiting in [
+      Surroundings(browserIsOnActiveSpace: false), Surroundings(browserIsDrawn: false),
+    ] {
+      #expect(!state.canFloatAfterReturn(waiting))
+      #expect(state.next(waiting, now: start) == nil)
+    }
+    #expect(state.canFloatAfterReturn(Surroundings()))
+    #expect(state.next(Surroundings(), now: start) == .returnPage)
+  }
+
+  @Test func videoMayFloatAfterReturningWithoutAnAnimation() {
+    var state = shownState()
+    state.request(false)
+    #expect(state.canFloatAfterReturn(Self.atOtherApp))
+    #expect(state.next(Self.atOtherApp, now: start) == .returnPage)
+    state = shownState(native: false)
+    state.request(false)
+    #expect(state.canFloatAfterReturn(Surroundings()))
+    #expect(state.next(Surroundings(), now: start) == .returnPage)
+  }
+
   @Test func pageGetsItsOwnWindowAndReturnsAfterTheAnimation() {
     var state = shownState()
     #expect(state.isPresented)

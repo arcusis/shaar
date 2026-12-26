@@ -47,6 +47,7 @@
     "This closes all tabs in this Space.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This closes all tabs in this Space."}},"he":{"stringUnit":{"state":"translated","value":"הפעולה סוגרת את כל הלשוניות במרחב הזה."}}}},
     "This page is in full screen": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This page is in full screen"}},"he":{"stringUnit":{"state":"translated","value":"הדף הזה מוצג במסך מלא"}}}},
     "Exit Full Screen": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Exit Full Screen"}},"he":{"stringUnit":{"state":"translated","value":"יציאה ממסך מלא"}}}},
+    "Press Esc again to exit full screen": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Press Esc again to exit full screen"}},"he":{"stringUnit":{"state":"translated","value":"ליציאה ממסך מלא יש ללחוץ שוב על Esc"}}}},
     "Press Esc to exit full screen": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Press Esc to exit full screen"}},"he":{"stringUnit":{"state":"translated","value":"ליציאה ממסך מלא יש ללחוץ על Esc"}}}},
     "Emoji & Symbols": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Emoji & Symbols"}},"he":{"stringUnit":{"state":"translated","value":"אימוג׳י וסמלים"}}}},
     "Paste and Match Style": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Paste and Match Style"}},"he":{"stringUnit":{"state":"translated","value":"הדבקה והתאמת סגנון"}}}},

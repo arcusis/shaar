@@ -343,6 +343,8 @@ FOUNDATION_EXPORT BOOL ARCPrivateProtectionsAreActive(NSDictionary *status, BOOL
     NSString *tabID);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateTabFullscreenChanged)(NSString *contextID,
     NSString *windowID, NSString *tabID, BOOL active);
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateVideoChanged)(NSString *contextID,
+    NSString *windowID, NSString *tabID, NSWindow *_Nullable video);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateTabLifecycle)(NSString *contextID,
     NSString *windowID, NSString *tabID, NSString *state, BOOL audible, BOOL capturing);
 /// Camera, microphone, or screen capture on an off-the-record tab.
@@ -585,6 +587,11 @@ FOUNDATION_EXPORT BOOL ARCIsPictureInPictureWindow(NSWindow *window);
 /// Lets Chromium's video window appear above another app's fullscreen window.
 /// Not for picture-in-picture documents: a click on one must still activate Shaar.
 FOUNDATION_EXPORT void ARCShowVideoWindowOverFullscreenApps(NSWindow *window);
+
+@interface ARCShaarRuntime (PictureInPictureWindow)
+/// Chromium has one picture-in-picture window at a time. Only use on an engine video report.
+- (nullable NSWindow *)visiblePictureInPictureVideoWindow;
+@end
 
 /// Chromium's built-in video picture-in-picture, driven for automatic picture-in-picture and
 /// Shaar's own window controls.

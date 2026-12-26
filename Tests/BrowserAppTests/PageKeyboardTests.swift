@@ -483,7 +483,14 @@ private final class KeyboardFixture {
 
   func cleanUp() {
     host.detach()
-    for window in runtime.windows.values { window.close() }
+    for window in runtime.windows.values {
+      // An offscreen window never resigns key on its own. Release the shared editor
+      // before the next test asks for it, even if a panel is still open.
+      window.inUse = false
+      window.makeFirstResponder(nil)
+      window.contentView = nil
+      window.close()
+    }
     try? FileManager.default.removeItem(at: root)
   }
 

@@ -83,7 +83,7 @@ struct SidebarTabList: View, Equatable {
             .padding(.vertical, 6)
           }
           SidebarNewTabButton(store: store, drafts: drafts)
-          if store.historyPage != nil, store.session.selectedSpaceID == space.id {
+          if isFront, store.historyPage != nil {
             SidebarHistoryRow(store: store)
           }
           SidebarSectionDropTarget(

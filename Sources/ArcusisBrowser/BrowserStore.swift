@@ -42,8 +42,10 @@ struct SpaceRemovalImpact {
 
 @MainActor @Observable
 final class BrowserStore {
+  @ObservationIgnored private var sessionRevision: UInt64 = 0
   var session: BrowserSession {
     didSet {
+      sessionRevision &+= 1
       if managedSave != nil {
         pendingManagedSelectionChange = pendingManagedSelectionChange ?? oldValue
       } else {
@@ -443,7 +445,7 @@ final class BrowserStore {
     let key = commandSectionsKey()
     if let cache = commandSectionsCache, cache.key == key { return cache.sections }
     let sections = CommandLauncher.sections(
-      for: key.query, filter: key.filter, in: key.session, sources: key.sources)
+      for: key.query, filter: key.filter, in: session, sources: key.sources)
     commandSectionsCache = CommandSectionsCache(key: key, sections: sections)
     return sections
   }
@@ -460,7 +462,8 @@ final class BrowserStore {
         }
       })
     return CommandSectionsKey(
-      query: commandQuery, filter: commandFilter, session: session, sources: sources)
+      query: commandQuery, filter: commandFilter, sessionRevision: sessionRevision, sources: sources
+    )
   }
 
   var results: [CommandResult] { commandSections.results }
@@ -556,8 +559,8 @@ final class BrowserStore {
   }
 
   func closeLibraryDrawer() {
-    libraryDrawerSection = nil
-    libraryDrawerProfileID = nil
+    if libraryDrawerSection != nil { libraryDrawerSection = nil }
+    if libraryDrawerProfileID != nil { libraryDrawerProfileID = nil }
   }
 
   @discardableResult
@@ -957,17 +960,29 @@ final class BrowserStore {
   }
 
   func nativeTabChanged(_ id: UUID, url: URL, title: String) {
-    if session.page(forTabID: id)?.tab.url != url {
-      permissionFrames[id] = nil
-      permissionFrameOrigins[id] = nil
+    let existingPage = session.page(forTabID: id)
+    if existingPage?.tab.url != url {
+      if permissionFrames[id] != nil { permissionFrames[id] = nil }
+      if permissionFrameOrigins[id] != nil { permissionFrameOrigins[id] = nil }
     }
-    if session.favoritePages.contains(where: { $0.tab.id == id }),
+    if case .favorite = existingPage,
       let profileID = session.profileID(forTabID: id)
     {
       nativeFavoritePageChanged(id, profileID: profileID, url: url, title: title)
-    } else {
-      let updated = session.updateTab(id, url: url, title: title)
-      let rebookmarked = refreshFileBookmark(id)
+    } else if case .tab(let existingTab) = existingPage {
+      let effectiveTitle =
+        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        ? BrowserTab.fallbackTitle(for: url) : title
+      let updated: Bool
+      if existingTab.url == url && existingTab.title == effectiveTitle {
+        updated = false
+      } else {
+        updated = session.updateTab(id, url: url, title: title)
+      }
+      let rebookmarked =
+        updated
+        ? (NavigationInput.isLocalFileURL(url) ? refreshFileBookmark(id) : false)
+        : refreshFileBookmark(id, tab: existingTab)
       if updated || rebookmarked { save(deferred: true) }
     }
     dismissSavePromptIfPageChanged(id)
@@ -979,8 +994,9 @@ final class BrowserStore {
   }
 
   /// Re-creates a bookmark that navigation dropped or the system reported as stale.
-  private func refreshFileBookmark(_ id: UUID) -> Bool {
-    guard !isPrivate, let tab = session.page(forTabID: id)?.tab,
+  private func refreshFileBookmark(_ id: UUID, tab existingTab: BrowserTab? = nil) -> Bool {
+    guard !isPrivate, let tab = existingTab ?? session.page(forTabID: id)?.tab,
+      NavigationInput.isLocalFileURL(tab.url),
       tab.fileBookmark == nil || fileAccess.takeStale(id),
       let bookmark = fileAccess.bookmark(for: tab.url)
     else { return false }
@@ -1177,26 +1193,52 @@ final class BrowserStore {
   }
 
   private func reconcileTransientState() {
-    let liveTabIDs = Set(
-      session.spaces.flatMap(\.tabs).map(\.id) + session.favoritePages.map { $0.tab.id })
-    splitTabRecency.removeAll { !liveTabIDs.contains($0) }
-    sleepingTabIDs.formIntersection(liveTabIDs)
-    fileAccess.release(keeping: liveTabIDs)
-    requestedTabCloses.formIntersection(liveTabIDs)
-    if let tabDrag, !liveTabIDs.contains(tabDrag.tabID) { self.tabDrag = nil }
-    if case .tab(_, _, let tabID) = sidebarDrag, !liveTabIDs.contains(tabID) {
-      sidebarDrag = nil
+    let needsLiveTabIDs =
+      !splitTabRecency.isEmpty || !sleepingTabIDs.isEmpty || !permissionFrames.isEmpty
+      || !permissionFrameOrigins.isEmpty || !requestedTabCloses.isEmpty
+      || fileAccess.heldScopeCount > 0 || tabDrag != nil || sidebarDrag != nil
+      || pendingSplitPlacement != nil
+    if needsLiveTabIDs {
+      var liveTabIDs = Set<UUID>()
+      let tabCount = session.spaces.reduce(session.favoritePages.count) { $0 + $1.tabs.count }
+      liveTabIDs.reserveCapacity(tabCount)
+      for space in session.spaces {
+        for tab in space.tabs { liveTabIDs.insert(tab.id) }
+      }
+      for page in session.favoritePages {
+        liveTabIDs.insert(page.tab.id)
+      }
+      if splitTabRecency.contains(where: { !liveTabIDs.contains($0) }) {
+        splitTabRecency.removeAll { !liveTabIDs.contains($0) }
+      }
+      if !sleepingTabIDs.isSubset(of: liveTabIDs) {
+        sleepingTabIDs.formIntersection(liveTabIDs)
+      }
+      fileAccess.release(keeping: liveTabIDs)
+      if !requestedTabCloses.isEmpty {
+        requestedTabCloses.formIntersection(liveTabIDs)
+      }
+      if let tabDrag, !liveTabIDs.contains(tabDrag.tabID) { self.tabDrag = nil }
+      if case .tab(_, _, let tabID) = sidebarDrag, !liveTabIDs.contains(tabID) {
+        sidebarDrag = nil
+      }
+      if let pendingSplitPlacement, !liveTabIDs.contains(pendingSplitPlacement.target) {
+        dismissCommand()
+      }
+      if permissionFrames.keys.contains(where: { !liveTabIDs.contains($0) }) {
+        permissionFrames = permissionFrames.filter { liveTabIDs.contains($0.key) }
+      }
+      if permissionFrameOrigins.keys.contains(where: { !liveTabIDs.contains($0) }) {
+        permissionFrameOrigins = permissionFrameOrigins.filter { liveTabIDs.contains($0.key) }
+      }
     }
-    if let pendingSplitPlacement, !liveTabIDs.contains(pendingSplitPlacement.target) {
-      dismissCommand()
+    if rendererFailures.values.contains(where: { !$0.belongs(to: session) }) {
+      rendererFailures = rendererFailures.filter { $0.value.belongs(to: session) }
     }
-    permissionFrames = permissionFrames.filter { liveTabIDs.contains($0.key) }
-    permissionFrameOrigins = permissionFrameOrigins.filter { liveTabIDs.contains($0.key) }
-    rendererFailures = rendererFailures.filter { $0.value.belongs(to: session) }
     if !canUseLibraryDrawer {
       closeLibraryDrawer()
     } else if libraryDrawerSection == .spaces {
-      libraryDrawerProfileID = nil
+      if libraryDrawerProfileID != nil { libraryDrawerProfileID = nil }
     } else if libraryDrawerSection != nil,
       libraryDrawerProfileID != session.selectedSpace.profileID
     {

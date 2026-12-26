@@ -63,23 +63,50 @@ enum DesktopCaptureCatalog {
     var requesting: [DesktopCaptureSource] = []
     var others: [DesktopCaptureSource] = []
     var seen: Set<UUID> = []
-    let tabs = session.spaces.flatMap(\.tabs) + session.favoritePages.map(\.tab)
-    for tab in tabs
-    where session.profileID(forTabID: tab.id) == profileID && NavigationInput.isWebURL(tab.url)
-      && isRunning(tab.id) && seen.insert(tab.id).inserted
-    {
-      let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
-      let name = title.isEmpty ? tab.url.host() ?? tab.url.absoluteString : title
-      let source = DesktopCaptureSource(
-        id: "tab:\(tab.id.uuidString):0", name: name, kind: .tab,
-        isRequestingTab: tab.id == requestingTabID)
-      if tab.id == requestingTabID {
-        requesting.append(source)
-      } else {
-        others.append(source)
+
+    for space in session.spaces where space.profileID == profileID {
+      for tab in space.tabs
+      where NavigationInput.isWebURL(tab.url) && isRunning(tab.id) && seen.insert(tab.id).inserted {
+        let source = tabSource(for: tab, requestingTabID: requestingTabID)
+        if tab.id == requestingTabID {
+          requesting.append(source)
+        } else {
+          others.append(source)
+        }
       }
     }
+
+    if !session.favoritePages.isEmpty {
+      var profileByFavoriteID: [UUID: UUID] = [:]
+      profileByFavoriteID.reserveCapacity(session.favorites.count)
+      for favorite in session.favorites where profileByFavoriteID[favorite.id] == nil {
+        profileByFavoriteID[favorite.id] = favorite.profileID
+      }
+      for page in session.favoritePages
+      where profileByFavoriteID[page.favoriteID] == profileID
+        && NavigationInput.isWebURL(page.tab.url) && isRunning(page.tab.id)
+        && seen.insert(page.tab.id).inserted
+      {
+        let source = tabSource(for: page.tab, requestingTabID: requestingTabID)
+        if page.tab.id == requestingTabID {
+          requesting.append(source)
+        } else {
+          others.append(source)
+        }
+      }
+    }
+
     return requesting + others
+  }
+
+  private static func tabSource(
+    for tab: BrowserTab, requestingTabID: UUID
+  ) -> DesktopCaptureSource {
+    let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    let name = title.isEmpty ? tab.url.host() ?? tab.url.absoluteString : title
+    return DesktopCaptureSource(
+      id: "tab:\(tab.id.uuidString):0", name: name, kind: .tab,
+      isRequestingTab: tab.id == requestingTabID)
   }
 
   /// The entries that open the picker of macOS stand after the asking tab and before all others.
@@ -93,7 +120,17 @@ enum DesktopCaptureCatalog {
         id: DesktopCaptureSource.anyScreen, name: PanelsL10n.string("Entire Screen…"),
         kind: .display),
     ]
-    return tabs.filter(\.isRequestingTab) + choices + tabs.filter { !$0.isRequestingTab }
+    var requesting: [DesktopCaptureSource] = []
+    var others: [DesktopCaptureSource] = []
+    others.reserveCapacity(tabs.count)
+    for tab in tabs {
+      if tab.isRequestingTab {
+        requesting.append(tab)
+      } else {
+        others.append(tab)
+      }
+    }
+    return requesting + choices + others
   }
 
   static func listing(

@@ -14,6 +14,18 @@ final class SleepingTabScheduler {
     case capable
   }
 
+  enum MemoryPressureLevel: Equatable, Sendable {
+    case warning
+    case critical
+  }
+
+  private struct PendingOperation {
+    var token: UInt64
+    var startedAt: Date
+  }
+
+  static let pendingTimeout: TimeInterval = 60
+
   struct Candidate: Equatable, Sendable {
     var id: UUID
     var host: String
@@ -36,10 +48,11 @@ final class SleepingTabScheduler {
   private var inactiveSince: [UUID: Date] = [:]
   private var freezeInactiveSince: [UUID: Date] = [:]
   private var frozen: Set<UUID> = []
-  private var pending: Set<UUID> = []
+  private var pending: [UUID: PendingOperation] = [:]
+  private var nextPendingToken: UInt64 = 0
   private var audible: [UUID: Bool] = [:]
   private var capturing: [UUID: Bool] = [:]
-  private var urgentPending = false
+  private var urgentPendingLevel: MemoryPressureLevel?
   private var deferredProbeCandidates: [Candidate]?
   private var deferredProbeNow: Date?
 
@@ -47,7 +60,7 @@ final class SleepingTabScheduler {
     inactiveSince[id] = nil
     freezeInactiveSince[id] = nil
     frozen.remove(id)
-    pending.remove(id)
+    pending.removeValue(forKey: id)
     audible[id] = nil
     capturing[id] = nil
   }
@@ -101,19 +114,26 @@ final class SleepingTabScheduler {
 
   func consider(
     _ candidates: [Candidate], now: Date, sleeping: Set<UUID>, urgent: Bool,
+    pressure: MemoryPressureLevel = .warning,
     probe: @escaping @MainActor (UUID, @escaping @MainActor (Bool) -> Void) -> Void,
     evaluate: @escaping @MainActor (UUID, @escaping @MainActor (String?) -> Void) -> Void,
     sleep: @escaping @MainActor (UUID, String, @escaping @MainActor (Bool) -> Void) -> Void,
     fresh: @escaping @MainActor () -> [Candidate],
     onSlept: @escaping @MainActor (UUID) -> Void
   ) {
-    if urgent { urgentPending = true }
+    pruneStalePending(now: now)
+    if urgent, urgentPendingLevel != .critical {
+      urgentPendingLevel = pressure
+    }
     let rules = policy()
     if !rules.enabled {
       inactiveSince.removeAll()
       return
     }
-    guard let sample = candidates.first(where: \.isLive)?.id else { return }
+    guard let sample = candidates.first(where: \.isLive)?.id else {
+      inactiveSince.removeAll()
+      return
+    }
     switch capability {
     case .unknown:
       _ = stamped(candidates, now: now, rules: rules)
@@ -129,12 +149,13 @@ final class SleepingTabScheduler {
         self.capability = .capable
         let deferred = self.takeDeferredProbeRequest(
           fallbackCandidates: candidates, fallbackNow: now)
-        let runUrgent = self.urgentPending
-        self.urgentPending = false
-        if runUrgent {
+        let pendingPressure = self.urgentPendingLevel
+        self.urgentPendingLevel = nil
+        if let pendingPressure {
           self.consider(
-            deferred.candidates, now: deferred.now, sleeping: sleeping, urgent: true, probe: probe,
-            evaluate: evaluate, sleep: sleep, fresh: fresh, onSlept: onSlept)
+            deferred.candidates, now: deferred.now, sleeping: sleeping, urgent: true,
+            pressure: pendingPressure, probe: probe, evaluate: evaluate, sleep: sleep,
+            fresh: fresh, onSlept: onSlept)
         }
         self.consider(
           deferred.candidates, now: deferred.now, sleeping: sleeping, urgent: false, probe: probe,
@@ -144,9 +165,9 @@ final class SleepingTabScheduler {
       rememberProbeRequest(candidates, now: now)
       return
     case .capable:
-      if urgent { urgentPending = false }
+      if urgent { urgentPendingLevel = nil }
       requestSleep(
-        candidates, now: now, sleeping: sleeping, urgent: urgent, rules: rules,
+        candidates, now: now, sleeping: sleeping, urgent: urgent, pressure: pressure, rules: rules,
         evaluate: evaluate, sleep: sleep, fresh: fresh, onSlept: onSlept)
     }
   }
@@ -175,24 +196,25 @@ final class SleepingTabScheduler {
 
   private func requestSleep(
     _ candidates: [Candidate], now: Date, sleeping: Set<UUID>, urgent: Bool,
-    rules: SleepingTabsPolicy,
+    pressure: MemoryPressureLevel, rules: SleepingTabsPolicy,
     evaluate: @escaping @MainActor (UUID, @escaping @MainActor (String?) -> Void) -> Void,
     sleep: @escaping @MainActor (UUID, String, @escaping @MainActor (Bool) -> Void) -> Void,
     fresh: @escaping @MainActor () -> [Candidate],
     onSlept: @escaping @MainActor (UUID) -> Void
   ) {
     let reason = urgent ? "urgent" : "proactive"
-    for id in choices(candidates, now: now, sleeping: sleeping, urgent: urgent, rules: rules) {
-      pending.insert(id)
+    let selected = choices(
+      candidates, now: now, sleeping: sleeping, urgent: urgent, pressure: pressure, rules: rules)
+    for id in selected {
+      let evalToken = beginPending(id, now: now)
       evaluate(id) { [weak self] result in
-        guard let self else { return }
-        self.pending.remove(id)
+        guard let self, self.finishPending(id, token: evalToken) else { return }
         guard SleepingFormSignal.edited(result) == false else { return }
         guard self.stillWants(id, now: now, urgent: urgent, fresh: fresh) else { return }
-        self.pending.insert(id)
+        let sleepToken = self.beginPending(id, now: now)
         sleep(id, reason) { [weak self] accepted in
           guard let self else { return }
-          self.pending.remove(id)
+          self.finishPending(id, token: sleepToken)
           // The tab can close while the discard is in flight. Marking it then
           // would put a dead id back into the sleeping set.
           guard accepted, fresh().contains(where: { $0.id == id }) else { return }
@@ -217,13 +239,19 @@ final class SleepingTabScheduler {
 
   private func choices(
     _ candidates: [Candidate], now: Date, sleeping: Set<UUID>, urgent: Bool,
-    rules: SleepingTabsPolicy
+    pressure: MemoryPressureLevel, rules: SleepingTabsPolicy
   ) -> [UUID] {
     let facts = stamped(candidates, now: now, rules: rules)
     let pool = urgent ? rules.memoryPressureTabs(facts) : rules.idleTabs(facts, now: now)
-    let available = pool.filter { !sleeping.contains($0) && !pending.contains($0) }
-    if urgent { return Array(available.prefix(SleepingTabsPolicy.memoryPressureLimit)) }
-    return available
+    let available = pool.filter { !sleeping.contains($0) && pending[$0] == nil }
+    guard urgent else { return available }
+    switch pressure {
+    case .critical:
+      return available
+    case .warning:
+      let limit = max(SleepingTabsPolicy.memoryPressureLimit, facts.count / 4)
+      return Array(available.prefix(limit))
+    }
   }
 
   static func candidates(
@@ -231,14 +259,23 @@ final class SleepingTabScheduler {
     isPlaying: (UUID) -> Bool, isCapturing: (UUID) -> Bool,
     hasInspector: (UUID) -> Bool, hasDeveloperTools: (UUID) -> Bool,
     hasAgentConnection: (UUID) -> Bool,
-    profileIsDownloading: (UUID) -> Bool
+    profileIsDownloading: (UUID) -> Bool,
+    liveOnly: Bool = false
   ) -> [Candidate] {
+    if liveOnly && liveTabs.isEmpty { return [] }
     let visible = store.visiblePageIDs
     let selected = store.session.selectedPage?.tab.id
-    let tabs = store.session.spaces.flatMap(\.tabs) + store.session.favoritePages.map(\.tab)
     var seen: Set<UUID> = []
     var candidates: [Candidate] = []
-    for tab in tabs where seen.insert(tab.id).inserted {
+    if liveOnly {
+      seen.reserveCapacity(liveTabs.count)
+      candidates.reserveCapacity(liveTabs.count)
+    }
+
+    func appendIfNeeded(_ tab: BrowserTab) {
+      let isLive = liveTabs.contains(tab.id)
+      if liveOnly && !isLive { return }
+      guard seen.insert(tab.id).inserted else { return }
       candidates.append(
         Candidate(
           id: tab.id, host: tab.url.host() ?? "", isPinned: tab.isPinned,
@@ -250,7 +287,18 @@ final class SleepingTabScheduler {
           hasDeveloperTools: hasDeveloperTools(tab.id),
           hasAgentConnection: hasAgentConnection(tab.id),
           profileIsDownloading: profileIsDownloading(tab.id),
-          isLive: liveTabs.contains(tab.id)))
+          isLive: isLive))
+    }
+
+    for space in store.session.spaces {
+      for tab in space.tabs {
+        appendIfNeeded(tab)
+        if liveOnly && seen.count == liveTabs.count { return candidates }
+      }
+    }
+    for page in store.session.favoritePages {
+      appendIfNeeded(page.tab)
+      if liveOnly && seen.count == liveTabs.count { return candidates }
     }
     return candidates
   }
@@ -260,19 +308,24 @@ final class SleepingTabScheduler {
   func freeze(
     _ candidates: [Candidate], now: Date, sleeping: Set<UUID>,
     evaluate: @escaping @MainActor (UUID, @escaping @MainActor (String?) -> Void) -> Void,
-    freeze: @escaping @MainActor (UUID) -> Void,
+    freeze: @escaping @MainActor (UUID, @escaping @MainActor (Bool) -> Void) -> Void,
     fresh: @escaping @MainActor () -> [Candidate]
   ) {
     guard capability == .capable else { return }
+    pruneStalePending(now: now)
     for id in freezableCandidates(candidates, now: now, sleeping: sleeping) {
-      pending.insert(id)
+      let evalToken = beginPending(id, now: now)
       evaluate(id) { [weak self] result in
-        guard let self else { return }
-        self.pending.remove(id)
+        guard let self, self.finishPending(id, token: evalToken) else { return }
         guard SleepingFormSignal.edited(result) == false, self.stillFreezable(id, fresh: fresh)
         else { return }
-        self.frozen.insert(id)
-        freeze(id)
+        let freezeToken = self.beginPending(id, now: now)
+        freeze(id) { [weak self] accepted in
+          guard let self else { return }
+          self.finishPending(id, token: freezeToken)
+          guard accepted, fresh().contains(where: { $0.id == id && $0.isLive }) else { return }
+          self.frozen.insert(id)
+        }
       }
     }
   }
@@ -280,18 +333,19 @@ final class SleepingTabScheduler {
   func freezableCandidates(
     _ candidates: [Candidate], now: Date, sleeping: Set<UUID>
   ) -> [UUID] {
+    pruneStalePending(now: now)
     let rules = policy()
     if !rules.enabled {
       freezeInactiveSince.removeAll()
       frozen.removeAll()
       return []
     }
+    var liveIDs: Set<UUID> = []
+    liveIDs.reserveCapacity(candidates.count)
     var facts: [SleepingTabFacts] = []
-    for candidate in candidates where !candidate.isLive {
-      freezeInactiveSince[candidate.id] = nil
-      frozen.remove(candidate.id)
-    }
+    facts.reserveCapacity(candidates.count)
     for candidate in candidates where candidate.isLive {
+      liveIDs.insert(candidate.id)
       let stamp = freezeInactiveSince[candidate.id] ?? now
       let item = makeFacts(candidate, lastActive: stamp)
       if rules.isExempt(item) {
@@ -302,8 +356,14 @@ final class SleepingTabScheduler {
         facts.append(item)
       }
     }
+    if !freezeInactiveSince.isEmpty {
+      freezeInactiveSince = freezeInactiveSince.filter { liveIDs.contains($0.key) }
+    }
+    if !frozen.isEmpty {
+      frozen.formIntersection(liveIDs)
+    }
     return rules.freezableTabs(facts, now: now).filter {
-      !sleeping.contains($0) && !pending.contains($0) && !frozen.contains($0)
+      !sleeping.contains($0) && pending[$0] == nil && !frozen.contains($0)
     }
   }
 
@@ -317,11 +377,12 @@ final class SleepingTabScheduler {
   private func stamped(
     _ candidates: [Candidate], now: Date, rules: SleepingTabsPolicy
   ) -> [SleepingTabFacts] {
+    var liveIDs: Set<UUID> = []
+    liveIDs.reserveCapacity(candidates.count)
     var facts: [SleepingTabFacts] = []
-    for candidate in candidates where !candidate.isLive {
-      inactiveSince[candidate.id] = nil
-    }
+    facts.reserveCapacity(candidates.count)
     for candidate in candidates where candidate.isLive {
+      liveIDs.insert(candidate.id)
       let stamp = inactiveSince[candidate.id] ?? now
       let item = makeFacts(candidate, lastActive: stamp)
       if rules.isExempt(item) {
@@ -331,7 +392,31 @@ final class SleepingTabScheduler {
       }
       facts.append(item)
     }
+    if !inactiveSince.isEmpty {
+      inactiveSince = inactiveSince.filter { liveIDs.contains($0.key) }
+    }
     return facts
+  }
+
+  private func beginPending(_ id: UUID, now: Date) -> UInt64 {
+    nextPendingToken &+= 1
+    let token = nextPendingToken
+    pending[id] = PendingOperation(token: token, startedAt: now)
+    return token
+  }
+
+  @discardableResult
+  private func finishPending(_ id: UUID, token: UInt64) -> Bool {
+    guard pending[id]?.token == token else { return false }
+    pending.removeValue(forKey: id)
+    return true
+  }
+
+  private func pruneStalePending(now: Date) {
+    guard !pending.isEmpty else { return }
+    pending = pending.filter { _, operation in
+      abs(now.timeIntervalSince(operation.startedAt)) < Self.pendingTimeout
+    }
   }
 
   private func makeFacts(_ candidate: Candidate, lastActive: Date) -> SleepingTabFacts {

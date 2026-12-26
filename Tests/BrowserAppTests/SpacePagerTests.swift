@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import CoreGraphics
+import Foundation
 import Testing
 
 @testable import ArcusisBrowser
@@ -40,5 +41,46 @@ struct SpacePagerTests {
     let last = SpacePagerDecision.rubberBand(-100, index: 2, count: 3, width: 100)
     #expect(first > 0 && first < 100)
     #expect(last == -first)
+  }
+
+  @Test func momentumThrowClampsToOnePageWidthAndRejectsNonFiniteInputs() {
+    #expect(
+      SpacePagerDecision.targetIndex(index: 5, count: 20, offset: 0, velocity: -50_000, width: 100)
+        == 6)
+    #expect(
+      SpacePagerDecision.targetIndex(index: 5, count: 20, offset: 0, velocity: 50_000, width: 100)
+        == 4)
+    #expect(
+      SpacePagerDecision.targetIndex(index: 5, count: 20, offset: .nan, velocity: 0, width: 100)
+        == 5)
+    #expect(
+      SpacePagerDecision.targetIndex(
+        index: 5, count: 20, offset: 0, velocity: .infinity, width: 100) == 5)
+  }
+
+  @Test func endOfSwipeClampsRetainedPassedPagesToMaxPassedSpan() {
+    let ids = (0..<30).map { _ in UUID() }
+    #expect(SpacePagerRow.maxPassedSpan == 4)
+
+    var forward = SpacePagerRow()
+    forward.update(ids: ids, front: ids[2], passed: 0)
+    forward.beginSwipe()
+    forward.endSwipe(switches: true)
+    forward.update(ids: ids, front: ids[15], passed: 0)
+    let forwardBuilt = Set(forward.pages.compactMap { ids.firstIndex(of: $0.id) })
+    #expect(forwardBuilt == Set([1, 2, 3, 11, 12, 13, 14, 15, 16]))
+    #expect(forward.hasPassedPages)
+    forward.clearPassed()
+    #expect(!forward.hasPassedPages)
+    forward.update(ids: ids, front: ids[15], passed: 0)
+    #expect(Set(forward.pages.compactMap { ids.firstIndex(of: $0.id) }) == Set([14, 15, 16]))
+
+    var backward = SpacePagerRow()
+    backward.update(ids: ids, front: ids[20], passed: 0)
+    backward.beginSwipe()
+    backward.endSwipe(switches: true)
+    backward.update(ids: ids, front: ids[5], passed: 0)
+    let backwardBuilt = Set(backward.pages.compactMap { ids.firstIndex(of: $0.id) })
+    #expect(backwardBuilt == Set([4, 5, 6, 7, 8, 9, 19, 20, 21]))
   }
 }

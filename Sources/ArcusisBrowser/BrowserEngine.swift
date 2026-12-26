@@ -61,10 +61,10 @@ final class BrowserEngine: PageKeyboard {
   var inspectors: [UUID: InspectorModel] = [:]
   var developerModels: [UUID: DeveloperPageModel] = [:]
   var developmentPages: [UUID: DevelopmentPage] = [:]
-  var developmentPageURLs: [UUID: URL] = [:]
-  var developmentProbedURLs: [UUID: URL] = [:]
-  var developmentProbeRequests: [UUID: UUID] = [:]
-  var developmentProbeTasks: [UUID: Task<Void, Never>] = [:]
+  @ObservationIgnored var developmentPageURLs: [UUID: URL] = [:]
+  @ObservationIgnored var developmentProbedURLs: [UUID: URL] = [:]
+  @ObservationIgnored var developmentProbeRequests: [UUID: UUID] = [:]
+  @ObservationIgnored var developmentProbeTasks: [UUID: Task<Void, Never>] = [:]
   let downloads: DownloadsModel
   @ObservationIgnored let webKitTabs: WebKitTabs
   @ObservationIgnored var tabEngines: [UUID: TabEngineState] = [:]
@@ -899,6 +899,14 @@ final class BrowserEngine: PageKeyboard {
       if let url = document {
         self.inspectors[id]?.documentChanged(url: url)
         self.developerDocumentChanged(id, url: url)
+        if !loading, self.developerModels[id] == nil,
+          self.developmentProbedURLs[id] != url,
+          DevelopmentModePreference.isEnabled,
+          DevelopmentPage.detect(url: url).isDevelopmentPage
+        {
+          _ = self.developerModel(
+            for: SiteControlTarget(tabID: id, profileID: profile, url: url))
+        }
         self.updateDevelopmentPage(tabID: id, url: url, loading: loading)
         if let profile = self.store?.session.profileID(forTabID: id),
           self.store?.session.favoritePages.contains(where: { $0.tab.id == id }) == true
@@ -1012,6 +1020,7 @@ final class BrowserEngine: PageKeyboard {
     callbacks.onNewTab = { [weak self] identity, owner, address, opener, foreground in
       guard let self, self.runtime.windowID(forTabID: identity) == self.windowID else { return }
       guard let id = UUID(uuidString: identity), let profile = UUID(uuidString: owner),
+        !self.deletingProfiles.contains(profile),
         let url = URL(string: address.isEmpty ? "about:blank" : address)
       else {
         // CloseWebContentsAt checks the same guard. Drop the tab next turn.
@@ -1214,7 +1223,8 @@ final class BrowserEngine: PageKeyboard {
     guard tabsAwaitingWindowTransfer.insert(id).inserted else { return }
     Task { @MainActor [weak self] in
       var looks = 0
-      while let self, self.stillWaitsForTransferredTab(id) {
+      let maxLooks = 240
+      while let self, looks < maxLooks, self.stillWaitsForTransferredTab(id) {
         if self.runtime.windowID(forTabID: id.uuidString) == nil,
           self.events.router.tabOwnerWindowID(for: id.uuidString) == nil
         {

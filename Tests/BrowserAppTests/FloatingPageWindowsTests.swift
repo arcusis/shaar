@@ -123,6 +123,24 @@ struct FloatingPageWindowsTests {
     #expect(pages.commandWindow(for: floating) === second)
   }
 
+  @Test func closedPrivateKeyWindowNeverFallsBackToEarlierRegularWindow() {
+    let privateWindow = TestWindow()
+    var currentOwners = [
+      FloatingPageWindows.Owner(window: first, pageTitles: ["First"]),
+      FloatingPageWindows.Owner(window: privateWindow, pageTitles: ["Private"]),
+    ]
+    let pages = FloatingPageWindows(
+      owners: { currentOwners }, notifications: notifications, isAppActive: { false })
+    pages.start()
+    defer { pages.stop() }
+    floating.title = "Picture in picture"
+    becomeKey(first)
+    becomeKey(privateWindow)
+    currentOwners.removeLast()
+    becomeKey(floating)
+    #expect(pages.commandWindow(for: floating) == nil)
+  }
+
   @Test(arguments: [
     KeyboardReturn(expected: true),
     KeyboardReturn(closes: false, expected: false),

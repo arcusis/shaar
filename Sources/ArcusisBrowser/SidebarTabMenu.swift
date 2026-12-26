@@ -7,6 +7,8 @@ import SwiftUI
 
 /// The menu of a tab row. It reads the store when it is opened, so the row does not have to.
 struct SidebarTabMenu: View {
+  private static let maxSplitMenuCandidates = 15
+
   let store: BrowserStore
   let tabID: UUID
   let spaceID: UUID
@@ -23,7 +25,7 @@ struct SidebarTabMenu: View {
 
   @ViewBuilder
   private func content(_ tab: BrowserTab, in space: BrowserSpace) -> some View {
-    let boundary = SidebarTabIndex(tabs: space.tabs).boundary(for: tab.id)
+    let boundary = Self.moveBoundary(for: tab, in: space.tabs)
     Button(ShellL10n.string("Reload")) {
       store.dismissCommand()
       _ = store.reloadTab(tab.id)
@@ -59,8 +61,9 @@ struct SidebarTabMenu: View {
     Button(ShellL10n.string("Move down")) { shiftTab(tab, in: space, by: 1) }.disabled(
       boundary.isLast)
     Menu(ShellL10n.string("Move to Folder")) {
+      let folderLabels = space.folderLabelsByID()
       ForEach(space.folders) { folder in
-        Button(space.folderLabel(folder.id)) {
+        Button(folderLabels[folder.id] ?? folder.name) {
           store.moveTab(tab.id, from: space.id, to: space.id, folderID: folder.id)
         }.disabled(tab.folderID == folder.id)
       }
@@ -104,15 +107,11 @@ struct SidebarTabMenu: View {
       }
       .disabled(store.selectedSplitIsFull)
     }
-    let candidateRanges = SidebarSplitMenuCandidateRanges(tabs: space.tabs, excluding: tab.id)
-    if !candidateRanges.before.isEmpty || !candidateRanges.after.isEmpty {
+    let candidates = Self.splitCandidates(
+      in: space.tabs, excluding: tab.id, recency: store.splitTabRecency)
+    if !candidates.isEmpty {
       Menu(ShellL10n.string("Split View with…")) {
-        ForEach(candidateRanges.before, id: \.self) { index in
-          let candidate = space.tabs[index]
-          Button(candidate.displayName) { store.splitTabs(tab.id, candidate.id) }
-        }
-        ForEach(candidateRanges.after, id: \.self) { index in
-          let candidate = space.tabs[index]
+        ForEach(candidates) { candidate in
           Button(candidate.displayName) { store.splitTabs(tab.id, candidate.id) }
         }
       }
@@ -120,6 +119,73 @@ struct SidebarTabMenu: View {
     if space.splits.contains(where: { $0.tabIDs.contains(tab.id) }) {
       Button(ShellL10n.string("Separate from Split")) { store.unsplitTab(tab.id) }
     }
+  }
+
+  private static func moveBoundary(
+    for tab: BrowserTab, in tabs: [BrowserTab]
+  ) -> SidebarTabMoveBoundary {
+    let firstID = tabs.first { $0.isPinned == tab.isPinned && $0.folderID == tab.folderID }?.id
+    let lastID = tabs.last { $0.isPinned == tab.isPinned && $0.folderID == tab.folderID }?.id
+    return SidebarTabMoveBoundary(
+      isFirst: firstID == nil || firstID == tab.id,
+      isLast: lastID == nil || lastID == tab.id
+    )
+  }
+
+  private static func splitCandidates(
+    in tabs: [BrowserTab], excluding tabID: UUID, recency: [UUID],
+    limit: Int = maxSplitMenuCandidates
+  ) -> [BrowserTab] {
+    guard !tabs.isEmpty, limit > 0 else { return [] }
+    var candidates: [BrowserTab] = []
+    candidates.reserveCapacity(min(limit, tabs.count))
+    var included: Set<UUID> = [tabID]
+
+    var omittedIndex: Int?
+    if recency.isEmpty {
+      omittedIndex = tabs.firstIndex { $0.id == tabID }
+    } else {
+      var tabsByID: [UUID: BrowserTab] = [:]
+      tabsByID.reserveCapacity(tabs.count)
+      for (index, tab) in tabs.enumerated() {
+        if tab.id == tabID, omittedIndex == nil { omittedIndex = index }
+        if tabsByID[tab.id] == nil { tabsByID[tab.id] = tab }
+      }
+      for id in recency.reversed() where candidates.count < limit {
+        guard let candidate = tabsByID[id], included.insert(id).inserted else { continue }
+        candidates.append(candidate)
+      }
+    }
+
+    if let center = omittedIndex {
+      var distance = 1
+      while candidates.count < limit {
+        let left = center - distance
+        let right = center + distance
+        guard left >= 0 || right < tabs.count else { break }
+        if left >= 0 {
+          let candidate = tabs[left]
+          if included.insert(candidate.id).inserted {
+            candidates.append(candidate)
+          }
+        }
+        if candidates.count < limit, right < tabs.count {
+          let candidate = tabs[right]
+          if included.insert(candidate.id).inserted {
+            candidates.append(candidate)
+          }
+        }
+        distance += 1
+      }
+    } else {
+      for candidate in tabs where candidates.count < limit {
+        if included.insert(candidate.id).inserted {
+          candidates.append(candidate)
+        }
+      }
+    }
+
+    return candidates
   }
 
   private func shiftTab(_ tab: BrowserTab, in space: BrowserSpace, by offset: Int) {
@@ -185,8 +251,9 @@ struct SidebarSplitMemberMenu: View {
       .disabled(!store.canAddTabToFavorites(tab.id, in: space.id))
     }
     Menu(ShellL10n.string("Move to Folder")) {
+      let folderLabels = space.folderLabelsByID()
       ForEach(space.folders) { folder in
-        Button(space.folderLabel(folder.id)) {
+        Button(folderLabels[folder.id] ?? folder.name) {
           _ = store.moveSplitMemberToFolder(tab.id, in: space.id, folderID: folder.id)
         }
         .disabled(tab.folderID == folder.id)
@@ -224,7 +291,52 @@ private struct SidebarRenameButton: View {
 }
 
 extension BrowserSpace {
-  fileprivate func folderLabel(_ id: UUID) -> String {
-    folderPath(to: id).reversed().map(\.name).joined(separator: " / ")
+  fileprivate func folderLabelsByID() -> [UUID: String] {
+    guard !folders.isEmpty else { return [:] }
+    let foldersByID = Dictionary(
+      folders.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    var resolvedLabels: [UUID: String] = [:]
+    var labelsByID: [UUID: String] = [:]
+    resolvedLabels.reserveCapacity(foldersByID.count)
+    labelsByID.reserveCapacity(foldersByID.count)
+
+    for folder in folders {
+      let id = folder.id
+      if labelsByID[id] != nil { continue }
+
+      var chain: [BrowserFolder] = []
+      var visited: Set<UUID> = []
+      var next: UUID? = id
+      var prefix: String?
+      var hitCycle = false
+
+      while let current = next {
+        if let cached = resolvedLabels[current] {
+          prefix = cached
+          break
+        }
+        guard visited.insert(current).inserted else {
+          hitCycle = true
+          break
+        }
+        guard let currentFolder = foldersByID[current] else { break }
+        chain.append(currentFolder)
+        next = currentFolder.parentID
+      }
+
+      if hitCycle {
+        labelsByID[id] = chain.reversed().map(\.name).joined(separator: " / ")
+      } else {
+        var currentLabel = prefix
+        for node in chain.reversed() {
+          let nextLabel = currentLabel.map { "\($0) / \(node.name)" } ?? node.name
+          resolvedLabels[node.id] = nextLabel
+          labelsByID[node.id] = nextLabel
+          currentLabel = nextLabel
+        }
+      }
+    }
+
+    return labelsByID
   }
 }

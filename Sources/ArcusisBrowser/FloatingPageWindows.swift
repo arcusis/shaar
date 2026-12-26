@@ -104,20 +104,30 @@ final class FloatingPageWindows {
     observers.append(
       notifications.addObserver(forName: name, object: nil, queue: nil) {
         [weak self] note in
-        nonisolated(unsafe) let window = note.object as? NSWindow
-        MainActor.assumeIsolated {
-          if let self, let window { action(self, window) }
+        let window = note.object as? NSWindow
+        if Thread.isMainThread {
+          MainActor.assumeIsolated {
+            if let self, let window { action(self, window) }
+          }
+        } else {
+          DispatchQueue.main.async { [weak self] in
+            if let self, let window { action(self, window) }
+          }
         }
       })
   }
 
   private func windowBecameKey(_ window: NSWindow) {
-    noteOpener(of: window)
-    if owners().contains(where: { $0.window === window }) { lastKeyOwner = window }
+    if ARCIsPictureInPictureWindow(window) {
+      noteOpener(of: window)
+      return
+    }
+    lastKeyOwner = window
   }
 
   private func noteOpener(of window: NSWindow) {
     guard ARCIsPictureInPictureWindow(window), openers.object(forKey: window) == nil else { return }
+    guard let lastKeyOwner, owners().contains(where: { $0.window === lastKeyOwner }) else { return }
     openers.setObject(lastKeyOwner, forKey: window)
   }
 

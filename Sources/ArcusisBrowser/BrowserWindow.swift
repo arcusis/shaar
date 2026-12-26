@@ -119,7 +119,8 @@ struct BrowserWindow: View {
           page
             .padding(store.htmlFullscreenFillsWindow ? 0 : BrowserChromeLayout.pageCardInset)
             .frame(width: pageWidth)
-            .offset(x: spaceReduceMotion ? 0 : spacePagerState.offset)
+            .modifier(
+              SpacePagerOffsetModifier(state: spacePagerState, reduceMotion: spaceReduceMotion))
           if let extensionPopup, let engine = store.engine, extensionDrawerWidth > 0 {
             ExtensionSideDrawer(engine: engine, context: extensionPopup)
               .padding(.top, BrowserChromeLayout.pageCardInset)
@@ -195,8 +196,10 @@ struct BrowserWindow: View {
         titlebarRowIsCompact = isCompact
       }
       .background {
-        PrintDocumentTitleWindowBridge(pageTitle: store.session.selectedPage?.tab.title)
-          .frame(width: 0, height: 0)
+        PrintDocumentTitleWindowBridge(
+          pageTitle: store.isPrivate ? nil : store.session.selectedPage?.tab.title
+        )
+        .frame(width: 0, height: 0)
       }
       .background { SavePromptAnchor(store: store) }
       .environment(\.browserWindowIsFullScreen, isFullScreen)
@@ -453,38 +456,35 @@ struct BrowserWindow: View {
 
   /// An overlay, so it never affects window layout, that takes no clicks while the launcher is
   /// closed. The panel is inserted inside the reader so its scale transition anchors on the panel.
-  private var sidebarLayer: AnyView {
-    AnyView(
-      Group {
-        if store.libraryDrawerSection == nil {
-          if !store.sidebarIsVisible {
-            HStack(spacing: 0) {
-              Color.clear
-                .contentShape(Rectangle())
-                .frame(width: 6)
-                .onHover { inside in
-                  if inside { sidebarVisibility.pointerEnteredEdge() }
-                }
-              Spacer(minLength: 0)
+  @ViewBuilder
+  private var sidebarLayer: some View {
+    if store.libraryDrawerSection == nil {
+      if !store.sidebarIsVisible {
+        HStack(spacing: 0) {
+          Color.clear
+            .contentShape(Rectangle())
+            .frame(width: 6)
+            .onHover { inside in
+              if inside { sidebarVisibility.pointerEnteredEdge() }
             }
-          }
-          HStack(spacing: 0) {
-            BrowserSidebar(store: store, pagerState: spacePagerState)
-              .frame(width: BrowserChromeLayout.sidebarWidth)
-              .modifier(SidebarHiddenOffset(isHidden: sidebarVisibility == .hidden))
-              .allowsHitTesting(sidebarVisibility != .hidden)
-              .accessibilityHidden(sidebarVisibility == .hidden)
-              .onHover { inside in
-                if !inside { sidebarVisibility.pointerLeftSidebar() }
-              }
-            Spacer(minLength: 0)
-          }
-          if store.sidebarIsVisible && chromePlacement == .pageCard {
-            TitlebarSidebarToggle(store: store)
-          }
+          Spacer(minLength: 0)
         }
       }
-    )
+      HStack(spacing: 0) {
+        BrowserSidebar(store: store, pagerState: spacePagerState)
+          .frame(width: BrowserChromeLayout.sidebarWidth)
+          .modifier(SidebarHiddenOffset(isHidden: sidebarVisibility == .hidden))
+          .allowsHitTesting(sidebarVisibility != .hidden)
+          .accessibilityHidden(sidebarVisibility == .hidden)
+          .onHover { inside in
+            if !inside { sidebarVisibility.pointerLeftSidebar() }
+          }
+        Spacer(minLength: 0)
+      }
+      if store.sidebarIsVisible && chromePlacement == .pageCard {
+        TitlebarSidebarToggle(store: store)
+      }
+    }
   }
 
   @ViewBuilder
@@ -569,6 +569,15 @@ private struct SidebarHiddenOffset: ViewModifier {
     content.offset(
       x: isHidden
         ? BrowserChromeLayout.hiddenSidebarOffset : 0)
+  }
+}
+
+private struct SpacePagerOffsetModifier: ViewModifier {
+  let state: SpacePagerState
+  let reduceMotion: Bool
+
+  func body(content: Content) -> some View {
+    content.offset(x: reduceMotion ? 0 : state.offset)
   }
 }
 

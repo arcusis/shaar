@@ -326,6 +326,49 @@ struct EarlyKeysTests {
     #expect(fixture.page.keys.isEmpty)
   }
 
+  /// The field editor can take keys before SwiftUI installs its exit command. Stop at the
+  /// application boundary for Escape so a working responder chain cannot hide that ordering.
+  @Test func aKeptEscapeClosesThePanelBeforeItNeedsSwiftUI() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    var reachedHost = false
+    fixture.store.earlyKeys.send = { [weak fixture] event in
+      guard let fixture else { return }
+      if event.keyCode == 53 {
+        reachedHost = true
+        fixture.send(event, passToWindow: false)
+      } else {
+        fixture.send(event)
+      }
+    }
+    try fixture.press("t", .command)
+    try fixture.type("he")
+    try fixture.press("\u{1B}", code: 53)
+    try fixture.type("ron")
+    #expect(await fixture.eventually { reachedHost }, "\(fixture.whatHappened)")
+    #expect(!fixture.store.commandIsOpen, "\(fixture.whatHappened)")
+    #expect(fixture.store.commandQuery == "he")
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  @Test func escapeDismissesThePanelWithoutStoppingThePageBehindIt() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    try fixture.press("t", .command)
+    try fixture.type("he")
+    #expect(await fixture.eventually { fixture.store.commandQuery == "he" })
+    let tab = try #require(fixture.store.session.selectedPage?.tab.id)
+    fixture.store.engine?.setPage(
+      PageState(loading: true, canGoBack: false, canGoForward: false), for: tab)
+    #expect(fixture.store.canStopCurrentPage)
+    fixture.store.onStopPage = { _, _ in
+      Issue.record("Escape reached the loading page behind the command panel")
+      return true
+    }
+    try fixture.press("\u{1B}", code: 53)
+    #expect(!fixture.store.commandIsOpen, "\(fixture.whatHappened)")
+  }
+
   @Test func nothingIsTypedAnywhereAfterEscape() async throws {
     let fixture = try EarlyKeysFixture()
     defer { fixture.cleanUp() }
@@ -541,12 +584,16 @@ private final class EarlyKeysFixture {
 
   /// The hosts of other tests put their own menu in place of this one.
   func send(_ event: NSEvent) {
+    send(event, passToWindow: true)
+  }
+
+  func send(_ event: NSEvent, passToWindow: Bool) {
     let other = NSApp.mainMenu
     NSApp.mainMenu = menu
     defer { NSApp.mainMenu = other }
     let (kept, receiver, wasOpen) = (keptKeys, keyboardOwner, store.commandIsOpen)
     let isTaken = host.takesKey(event)
-    if !isTaken { event.window?.sendEvent(event) }
+    if !isTaken && passToWindow { event.window?.sendEvent(event) }
     guard event.type == .keyDown else { return }
     let way = !isTaken ? "to \(receiver)" : keptKeys > kept ? "kept" : "taken by the app"
     let closed = wasOpen && !store.commandIsOpen ? ", closed the panel" : ""

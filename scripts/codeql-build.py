@@ -3,10 +3,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Replay fresh native Swift compilations without tracing SwiftPM's manifest interpreter."""
+"""Trace fresh Swift object builds in bounded batches, with imports prepared before tracing."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -15,11 +14,14 @@ import subprocess
 import time
 
 from ci_support import Commands, ROOT, SWIFT_SOURCE_ROOTS, swift_source_files, file_sha256
-from swift_build_plan import manifest_commands, native_command_log, parallel_module_batches, prepare_inputs
+from swift_build_plan import manifest_commands, module_emission, native_command_log, ordered_modules, prepare_inputs
 
 
 PLAN = ROOT / "build/ci/codeql-swift/compile-plan.json"
-SWIFT_COMPILER_CORES = 4
+SCRATCH = "build/swiftpm/codeql"
+FULL_SCRATCH = "build/swiftpm/codeql-full"
+IMPORTS = ROOT / SCRATCH / "arm64-apple-macosx/debug/Modules"
+BATCH_SIZE = 32
 
 
 def source_hashes(root: Path, scope: str = "full", *, tracked: bool = True) -> dict[str, str]:
@@ -48,24 +50,22 @@ def command_sources(arguments: list[str], root: Path) -> set[str]:
 
 
 def validate_compilation(arguments: list[str]) -> None:
-    if "-whole-module-optimization" not in arguments or "-target" not in arguments:
-        raise ValueError("Swift analysis must freshly compile complete arm64 modules")
-    target = arguments[arguments.index("-target") + 1]
-    if not target.startswith("arm64-apple-macosx"):
+    def option(flag: str) -> str:
+        if arguments.count(flag) != 1 or arguments[-1] == flag:
+            raise ValueError(f"Expected one Swift compiler value for {flag}")
+        return arguments[arguments.index(flag) + 1]
+
+    if not option("-target").startswith("arm64-apple-macosx"):
         raise ValueError("Swift analysis must target the shipping arm64 architecture")
-
-
-def compiler_threads(arguments: list[str], concurrent_modules: int) -> list[str]:
-    if not 1 <= concurrent_modules <= SWIFT_COMPILER_CORES:
-        raise ValueError("Swift module concurrency exceeds the CodeQL runner CPU budget")
-    result = list(arguments)
-    try:
-        threads_index = result.index("-num-threads") + 1
-        int(result[threads_index])
-    except (ValueError, IndexError) as error:
-        raise ValueError("Swift compiler command is missing its thread budget") from error
-    result[threads_index] = str(SWIFT_COMPILER_CORES // concurrent_modules)
-    return result
+    required = {"-c", "-enable-batch-mode", "-no-emit-module-separately", "-Onone", "-gnone"}
+    forbidden = {"-whole-module-optimization", "-wmo", "-disable-batch-mode",
+                 "-driver-batch-count", "-num-threads", "-experimental-emit-module-separately",
+                 "-experimental-skip-non-inlinable-function-bodies",
+                 "-experimental-skip-non-inlinable-function-bodies-without-types"}
+    jobs = [arg for arg in arguments if arg.startswith("-j")]
+    if (not required.issubset(arguments) or forbidden.intersection(arguments) or jobs != ["-j1"]
+            or option("-driver-batch-size-limit") != str(BATCH_SIZE)):
+        raise ValueError("Swift analysis requires serial, bounded primary-file batches")
 
 
 def compiler_commands(log: str, root: Path, compiler: Path, expected: set[str]) -> list[list[str]]:
@@ -75,7 +75,7 @@ def compiler_commands(log: str, root: Path, compiler: Path, expected: set[str]) 
         if not line.startswith(str(compiler) + " "):
             continue
         arguments = shlex.split(line)
-        if "-module-name" not in arguments or "-whole-module-optimization" not in arguments:
+        if "-module-name" not in arguments or "-c" not in arguments:
             continue
         validate_compilation(arguments)
         sources = command_sources(arguments, root)
@@ -93,35 +93,53 @@ def compiler_commands(log: str, root: Path, compiler: Path, expected: set[str]) 
 
 
 def identity() -> dict:
+    if "GITHUB_ACTIONS" not in os.environ and "GITHUB_SHA" not in os.environ:
+        return {"revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+                "toolchain": subprocess.check_output(["swiftc", "--version"], text=True).strip()}
     return {"revision": os.environ["GITHUB_SHA"], "toolchain": os.environ["CI_TOOLCHAIN_ID"]}
 
 
 def swift_build_arguments(scratch: str) -> list[str]:
-    return ["swift", "build", "--build-system", "native", "--jobs", "2", "--force-resolved-versions",
-                 "--scratch-path", scratch, "--arch", "arm64", "--disable-index-store", "--verbose",
-                 "-Xswiftc", "-whole-module-optimization", "-Xswiftc", "-Onone",
-                 "-Xswiftc", "-num-threads", "-Xswiftc", "2",
-                 "-Xswiftc", "-no-emit-module-separately-wmo"]
+    # CodeQL extracts every primary file in a frontend invocation. WMO and a
+    # separate emit-module job both hand it the entire browser in one process.
+    # In batch mode -j1 serializes the frontends. -num-threads is for WMO.
+    arguments = ["swift", "build", "--build-system", "native", "--jobs", "1",
+                 "--force-resolved-versions", "--scratch-path", scratch, "--arch", "arm64",
+                 "--disable-index-store", "--verbose", "-Xswiftc", "-Onone", "-Xswiftc", "-gnone",
+                 "-Xswiftc", "-enable-batch-mode", "-Xswiftc", "-driver-batch-size-limit",
+                 "-Xswiftc", str(BATCH_SIZE), "-Xswiftc", "-no-emit-module-separately"]
+    if scratch == FULL_SCRATCH:
+        arguments.extend(["-Xswiftc", "-I", "-Xswiftc", str(IMPORTS)])
+    return arguments
 
 
-def prepare(scope: str) -> int:
+def prepare(scope: str, *, emit_imports: bool = False) -> int:
     checks = Commands("codeql-prepare")
     compiler = Path(subprocess.check_output(["xcrun", "--find", "swiftc"], text=True).strip())
-    if checks.run("clean", ["swift", "package", "--scratch-path", "build/swiftpm/codeql", "clean"]):
+    if checks.run("clean", ["swift", "package", "--scratch-path", SCRATCH, "clean"]):
         return checks.finish()
-    arguments = [*swift_build_arguments("build/swiftpm/codeql"), "--print-manifest-job-graph"]
+    arguments = [*swift_build_arguments(SCRATCH), "--print-manifest-job-graph"]
     if checks.run("native-build-plan", arguments):
         return checks.finish()
-    sources = source_hashes(ROOT, scope)
     all_sources = source_hashes(ROOT)
-    scratch = ROOT / "build/swiftpm/codeql"
+    sources = all_sources if scope == "full" else source_hashes(ROOT, scope)
+    scratch = ROOT / SCRATCH
     manifest = manifest_commands(scratch / "debug.yaml")
     prepare_inputs(manifest, ROOT, scratch)
     commands = compiler_commands(native_command_log(manifest, compiler), ROOT, compiler, set(all_sources))
     commands = [command for command in commands if command_sources(command, ROOT) <= set(sources)]
-    batches = parallel_module_batches(manifest, commands, max_parallel=2)
+    modules = ordered_modules(manifest, commands)
+    if emit_imports:
+        # With separate module emission disabled the traced compiler may
+        # produce only partial modules. Build the imports first, without objects.
+        for arguments in modules:
+            name = arguments[arguments.index("-module-name") + 1]
+            if checks.run(f"import-{name}", module_emission(arguments)):
+                return checks.finish()
     PLAN.parent.mkdir(parents=True, exist_ok=True)
-    PLAN.write_text(json.dumps(dict(identity(), scope=scope, compiler=str(compiler), compiler_sha256=file_sha256(compiler), sources=sources, batches=batches), indent=2) + "\n")
+    plan = dict(identity(), scope=scope, compiler=str(compiler), compiler_sha256=file_sha256(compiler),
+                sources=sources, modules=modules)
+    PLAN.write_text(json.dumps(plan, indent=2) + "\n")
     return checks.finish()
 
 
@@ -142,49 +160,30 @@ def replay(scope: str = "full") -> int:
     }, indent=2) + "\n")
     checks = Commands("codeql-swift")
     covered = set()
-    for batch in plan["batches"]:
-        execution_batch = [compiler_threads(arguments, len(batch)) for arguments in batch]
-        for arguments in batch:
-            if arguments[0] != str(compiler):
-                raise ValueError("Compiler plan executable changed")
-            validate_compilation(arguments)
-            covered |= command_sources(arguments, ROOT)
-        with ThreadPoolExecutor(max_workers=len(batch)) as pool:
-            results = list(pool.map(lambda arguments: run_compiler(checks, arguments), execution_batch))
-        for module, arguments, status, seconds, output in results:
-            (checks.directory / f"{module}.log").write_text(output)
-            print(f"::group::{module}", flush=True)
-            print(output, end="" if output.endswith("\n") else "\n", flush=True)
-            print("::endgroup::", flush=True)
-            checks.results.append(dict(name=module, command=arguments, status=status, seconds=seconds))
-        checks.write_reports()
-        if any(status for _, _, status, _, _ in results):
-            return checks.finish()
+    for arguments in plan["modules"]:
+        if arguments[0] != str(compiler):
+            raise ValueError("Compiler plan executable changed")
+        validate_compilation(arguments)
+        covered |= command_sources(arguments, ROOT)
     if covered != set(plan["sources"]):
         raise ValueError("Compiler response files changed after planning")
+    for arguments in plan["modules"]:
+        module = arguments[arguments.index("-module-name") + 1]
+        if checks.run(module, arguments):
+            break
     return checks.finish()
 
 
-def run_compiler(checks: Commands, arguments: list[str]) -> tuple[str, list[str], int, float, str]:
-    module = arguments[arguments.index("-module-name") + 1]
-    started = time.monotonic()
-    try:
-        process = subprocess.run(arguments, cwd=ROOT, text=True, stdout=subprocess.PIPE,
-                                 stderr=subprocess.STDOUT, check=False)
-        output = process.stdout
-        status = process.returncode
-    except OSError as error:
-        output = str(error)
-        status = 127
-    return module, arguments, status, round(time.monotonic() - started, 3), output
-
-
-def full_build() -> int:
-    scratch = "build/swiftpm/codeql-full"
-    if (ROOT / scratch).exists():
+def full_build(*, prepared: bool = False) -> int:
+    if (ROOT / FULL_SCRATCH).exists():
         raise ValueError("Full Swift analysis requires a fresh scratch directory")
+    # The shipping guard runs this command standalone, outside CodeQL.
+    if not prepared and prepare("full", emit_imports=True):
+        return 1
+    if not (IMPORTS / "ArcusisBrowser.swiftmodule").is_file():
+        raise ValueError("Missing Swift imports from before CodeQL initialization")
     checks = Commands("codeql-swift")
-    checks.run("full-build", [*swift_build_arguments(scratch), "--manifest-cache", "none"])
+    checks.run("full-build", [*swift_build_arguments(FULL_SCRATCH), "--manifest-cache", "none"])
     return checks.finish()
 
 
@@ -192,10 +191,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("prepare", "replay", "full"))
     parser.add_argument("--scope", choices=("full", "shipping"), default="full")
+    parser.add_argument("--emit-imports", action="store_true", help="Emit Swift modules before tracing")
+    parser.add_argument("--prepared", action="store_true", help="Use imports built before tracing")
     options = parser.parse_args()
+    if options.mode == "prepare":
+        return prepare(options.scope, emit_imports=options.emit_imports)
     if options.mode == "full":
-        return full_build()
-    return prepare(options.scope) if options.mode == "prepare" else replay(options.scope)
+        return full_build(prepared=options.prepared)
+    return replay(options.scope)
 
 
 if __name__ == "__main__":

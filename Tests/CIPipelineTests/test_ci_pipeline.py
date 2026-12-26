@@ -2787,22 +2787,6 @@ class SwiftExtractionTests(unittest.TestCase):
 
 
 class SwiftCompilerPlanTests(unittest.TestCase):
-    def test_traced_modules_share_the_four_cpu_codeql_runner_budget(self):
-        command = ["swiftc", "-num-threads", "2", "-module-name", "ArcusisBrowser"]
-        self.assertEqual(CODEQL_BUILD.compiler_threads(command, 1)[2], "4")
-        self.assertEqual(CODEQL_BUILD.compiler_threads(command, 2)[2], "2")
-        with self.assertRaisesRegex(ValueError, "CPU budget"):
-            CODEQL_BUILD.compiler_threads(command, 5)
-
-    def test_analysis_target_matches_shipping_arm64_on_every_runner(self):
-        CODEQL_BUILD.validate_compilation([
-            "swiftc", "-whole-module-optimization", "-target", "arm64-apple-macosx26.0"])
-        for arguments in (["swiftc", "-whole-module-optimization", "-target", "x86_64-apple-macosx26.0"],
-                          ["swiftc", "-target", "arm64-apple-macosx26.0"],
-                          ["swiftc", "-whole-module-optimization"]):
-            with self.assertRaisesRegex(ValueError, "arm64"):
-                CODEQL_BUILD.validate_compilation(arguments)
-
     def test_native_graph_materializes_response_files_and_framework_links_without_compiling(self):
         from swift_build_plan import manifest_commands, prepare_inputs
         with tempfile.TemporaryDirectory() as temporary:
@@ -2828,7 +2812,7 @@ class SwiftCompilerPlanTests(unittest.TestCase):
             self.assertEqual(list(scratch.rglob("*.o")), [])
 
     def test_native_graph_refuses_outputs_outside_scratch_and_dependency_cycles(self):
-        from swift_build_plan import ordered_modules, parallel_module_batches, prepare_inputs
+        from swift_build_plan import ordered_modules, prepare_inputs
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             with self.assertRaisesRegex(ValueError, "escaped"):
@@ -2842,23 +2826,8 @@ class SwiftCompilerPlanTests(unittest.TestCase):
         nodes[1]["inputs"] = []
         self.assertEqual(ordered_modules(nodes, [first, second]), [second, first])
 
-    def test_parallel_native_batches_only_start_modules_after_dependencies(self):
-        from swift_build_plan import parallel_module_batches
-        def module(name, output, inputs=()):
-            return ["swiftc", "-module-name", name, "-emit-module-path", output]
-        core = module("Core", "Core.swiftmodule")
-        app = module("App", "App.swiftmodule")
-        support = module("Support", "Support.swiftmodule")
-        nodes = [{"args": core, "inputs": []},
-                 {"args": app, "inputs": ["Core.swiftmodule"]},
-                 {"args": support, "inputs": []}]
-        batches = parallel_module_batches(nodes, [app, support, core], max_parallel=2)
-        self.assertEqual([[item[item.index("-module-name") + 1] for item in batch]
-                          for batch in batches], [["Core", "Support"], ["App"]])
-        self.assertEqual({item[item.index("-module-name") + 1]
-                          for batch in batches for item in batch}, {"Core", "App", "Support"})
-        with self.assertRaisesRegex(ValueError, "positive"):
-            parallel_module_batches(nodes, [core, app, support], max_parallel=0)
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            ordered_modules(nodes, [first, second, first])
 
     def test_full_extraction_inventory_includes_manifest_and_compilation_plugins(self):
         from ci_support import swift_source_files
@@ -2934,7 +2903,8 @@ class SwiftCompilerPlanTests(unittest.TestCase):
             response.parent.mkdir()
             response.write_text(json.dumps(str(source)))
             compiler = Path("/toolchain/swiftc")
-            line = f"{compiler} -module-name Core -whole-module-optimization -target arm64-apple-macosx26.0 @{response}"
+            line = (f"{compiler} -module-name Core -c -j1 -Onone -gnone -enable-batch-mode "
+                    f"-no-emit-module-separately -driver-batch-size-limit 32 -target arm64-apple-macosx26.0 @{response}")
             expected = {"Sources/Core/With Space.swift"}
             commands = CODEQL_BUILD.compiler_commands(line, root, compiler, expected)
             self.assertEqual(commands[0][-1], "@" + str(response))

@@ -54,7 +54,11 @@ struct WindowFullScreenObserver: NSViewRepresentable {
             MainActor.assumeIsolated { self?.report() }
           })
       }
-      report()
+      // SwiftUI can still be updating the representable while AppKit attaches it.
+      DispatchQueue.main.async { [weak self, weak window] in
+        guard let self, let window, self.window === window else { return }
+        self.report()
+      }
     }
 
     private func report() {

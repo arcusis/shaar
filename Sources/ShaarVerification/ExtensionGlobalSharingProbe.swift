@@ -20,7 +20,7 @@ extension ExtensionProbe {
   func checkGlobalSharing(spaces: [BrowserSpace], extensionID: String) async throws
     -> String?
   {
-    let (profileA, profileB) = (spaces[0].profileID, spaces[1].profileID)
+    let profileA = spaces[0].profileID
     let adapter = ShaarExtensionsAdapter(shaar: ShaarRuntimeExtensionsTransport(runtime: runtime))
     let token = UUID().uuidString.lowercased()
     let localKey = "arcusis-shared-local-\(token)"

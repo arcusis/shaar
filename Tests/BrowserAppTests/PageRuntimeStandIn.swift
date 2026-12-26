@@ -7,7 +7,6 @@ import ChromiumBridge
 
 /// An engine that knows which tab belongs to which window and profile, and answers the rest with
 /// nothing. A test overrides what it watches.
-@MainActor
 class PageRuntimeStandIn: ARCChromiumRuntime {
   var tabOwners: [String: (windowID: String, profileID: String)] = [:]
 

@@ -190,6 +190,10 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored private var persistedFaviconImages: [UUID: NSImage] = [:]
 
   isolated deinit {
+    windowPresenceRecheck?.cancel()
+    spaceReturnRecheck?.cancel()
+    frontWindowRecheck?.cancel()
+    for task in waitsForMacOS.values { task.cancel() }
     suspensionTask?.cancel()
     memoryPressureSource?.cancel()
     for task in delayedRefreshTasks.values { task.cancel() }
@@ -389,6 +393,8 @@ final class BrowserEngine: PageKeyboard {
       self.hiddenMediaRequests.removeAll()
       self.isClosed = true
       self.store?.separateFullscreen?.cancelPictureInPicture()
+      for task in self.waitsForMacOS.values { task.cancel() }
+      self.waitsForMacOS.removeAll()
       self.suspensionTask?.cancel()
       self.windowPresenceRecheck?.cancel()
       self.spaceReturnRecheck?.cancel()
@@ -1100,9 +1106,9 @@ final class BrowserEngine: PageKeyboard {
     }
     suspensionTask = Task { [weak self] in
       while !Task.isCancelled {
-        do { try await Task.sleep(for: .seconds(30)) } catch { return }
+        do { try await Task.sleep(for: .seconds(30), tolerance: .seconds(3)) } catch { return }
         guard let self, !self.isClosed else { return }
-        self.suspendInactiveTabs()
+        if !self.liveTabs.isEmpty { self.suspendInactiveTabs() }
       }
     }
     startSleepingTabWatch()
@@ -2421,10 +2427,13 @@ final class BrowserEngine: PageKeyboard {
   /// macOS has the last word, and drops what a page shows before that. Without its yes the page hears
   /// that nobody decided, so that it can ask again when macOS allows Shaar later.
   private func allowNotifications(_ request: WebsitePermissionRequest) {
-    waitsForMacOS[request.id] = Task {
+    waitsForMacOS[request.id]?.cancel()
+    waitsForMacOS[request.id] = Task { [weak self, askForMacNotifications] in
       let isAllowed = await askForMacNotifications()
-      // The page may have gone meanwhile.
-      guard waitsForMacOS.removeValue(forKey: request.id) != nil else { return }
+      // The page or its entire window may have gone meanwhile.
+      guard !Task.isCancelled, let self, !isClosed,
+        waitsForMacOS.removeValue(forKey: request.id) != nil
+      else { return }
       resolveMedia(request.id, decision: isAllowed ? .allow : .dismiss)
       if isAllowed, let store { recordApprovedWebsitePermission(request, in: store) }
     }

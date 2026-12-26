@@ -132,6 +132,7 @@ final class LocationQuestion: NSObject {
     guard let window, window.isVisible else { return }
     let events = leavingEvents()
     returnTo(window)
+    stopRepeating()
     repeats = Task { [weak self, weak window, pause] in
       for duration in Self.pauses {
         do { try await pause(duration) } catch { return }
@@ -166,16 +167,10 @@ final class LocationQuestion: NSObject {
     _ center: NotificationCenter, _ name: Notification.Name,
     _ action: @escaping @MainActor (LocationQuestion, Notification) -> Void
   ) {
-    let token = center.addObserver(forName: name, object: nil, queue: nil) { [weak self] note in
+    let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
       nonisolated(unsafe) let note = note
-      if Thread.isMainThread {
-        MainActor.assumeIsolated {
-          if let self { action(self, note) }
-        }
-      } else {
-        DispatchQueue.main.async { [weak self] in
-          if let self { action(self, note) }
-        }
+      MainActor.assumeIsolated {
+        if let self { action(self, note) }
       }
     }
     observers.append((center, token))
@@ -185,12 +180,6 @@ final class LocationQuestion: NSObject {
 extension LocationQuestion: CLLocationManagerDelegate {
   nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
     let status = manager.authorizationStatus
-    if Thread.isMainThread {
-      MainActor.assumeIsolated { statusChanged(status) }
-    } else {
-      DispatchQueue.main.async { [weak self] in
-        self?.statusChanged(status)
-      }
-    }
+    Task { @MainActor [weak self] in self?.statusChanged(status) }
   }
 }

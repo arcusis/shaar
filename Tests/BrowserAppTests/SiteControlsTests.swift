@@ -12,7 +12,7 @@ import Testing
 
 @testable import ArcusisBrowser
 
-@Test func siteControlSectionTitlesAreVoiceOverHeadings() {
+@Test @MainActor func siteControlSectionTitlesAreVoiceOverHeadings() {
   #expect(SiteSectionTitle.accessibilityTraits == .isHeader)
 }
 
@@ -29,7 +29,7 @@ import Testing
   #expect(SitePermissionRow.accessibilityValue(for: nil) == nil)
 }
 
-@Test func sitePermissionAskValueIsLocalizedAndOnlyUsedForAsk() {
+@Test @MainActor func sitePermissionAskValueIsLocalizedAndOnlyUsedForAsk() {
   #expect(SitePermissionRow.askStateValue(for: .ask, language: .english) == "Asks first")
   #expect(SitePermissionRow.askStateValue(for: .ask, language: .hebrew) == "ישאל תחילה")
   #expect(SitePermissionRow.askStateValue(for: .allow, language: .english) == nil)

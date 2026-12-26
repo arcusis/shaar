@@ -91,7 +91,15 @@ private final class ShortcutFocusableView: NSView {
 
 @MainActor private final class ShortcutEditablePageView: NSView {
   var invokedActions: [String] = []
-  var supportsPasteAsPlainText = false
+  nonisolated let supportsPasteAsPlainText: Bool
+
+  init(supportsPasteAsPlainText: Bool = false) {
+    self.supportsPasteAsPlainText = supportsPasteAsPlainText
+    super.init(frame: .zero)
+  }
+
+  required init?(coder: NSCoder) { nil }
+
   override var acceptsFirstResponder: Bool { true }
 
   override func responds(to aSelector: Selector!) -> Bool {
@@ -794,8 +802,7 @@ private func shortcutEvent(for item: NSMenuItem) -> NSEvent {
   _ = NSApplication.shared
   let menu = NativeBrowserHost.makeMenu(target: NSApplication.shared)
   let item = pasteAndMatchStyleMenuItem(in: menu)!
-  let field = ShortcutEditablePageView()
-  field.supportsPasteAsPlainText = true
+  let field = ShortcutEditablePageView(supportsPasteAsPlainText: true)
   let window = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
     styleMask: [.titled], backing: .buffered, defer: false)

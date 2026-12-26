@@ -25,13 +25,11 @@ struct TitlebarInsetsObserver: NSViewRepresentable {
     }
   }
 
-  /// The union of the close, minimize and zoom buttons in window coordinates, or nil when the
-  /// window does not show all three.
+  /// Reserve the union of visible buttons, including popups with only a close button.
   static func trafficLightsFrame(in window: NSWindow) -> NSRect? {
     let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
       .compactMap { window.standardWindowButton($0) }
       .filter { !$0.isHidden }
-    guard buttons.count == 3 else { return nil }
     let frames = buttons.compactMap { button in
       button.superview.map { $0.convert(button.frame, to: nil) }
     }

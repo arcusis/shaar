@@ -294,6 +294,16 @@ import Testing
   #expect(item(.nextWindow)?.keyEquivalentModifierMask == .command)
   #expect(item(.previousWindow)?.keyEquivalentModifierMask == [.command, .shift])
   #expect(item(.help)?.menu?.title == "Help")
+  #expect(item(.help)?.keyEquivalent == "")
+  for (command, action) in [
+    (BrowserMenuCommand.minimizeWindow, #selector(NSWindow.performMiniaturize(_:))),
+    (.zoomWindow, #selector(NSWindow.performZoom(_:))),
+    (.fullScreen, #selector(NSWindow.toggleFullScreen(_:))),
+    (.bringAllToFront, #selector(NSApplication.arrangeInFront(_:))),
+  ] {
+    #expect(item(command)?.target == nil)
+    #expect(item(command)?.action == action)
+  }
   if DistributionChannel.current.includesUpdater {
     #expect(item(.checkForUpdates)?.menu?.title == "Shaar")
     #expect(item(.checkForUpdates)?.title == "Check for Updates…")

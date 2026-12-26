@@ -102,6 +102,116 @@ struct BrowserImportBrowsersTests {
     #expect(library.parts.map(\.profileID) == [model.profiles[0].id, model.profiles[2].id])
   }
 
+  @Test func undoWaitsForTheLastReceiptAndStopsDelivery() async throws {
+    let library = FakeImportLibrary([BrowserImportDelivery(bookmarks: 2, failed: [.history])])
+    let model = try model(library, ["Default"])
+    library.onAdd = {
+      while !Task.isCancelled { await Task.yield() }
+      #expect(!library.undone)
+      #expect(model.isWorking)
+    }
+    defer { library.onAdd = nil }
+    model.bringOver()
+    while library.parts.isEmpty { await Task.yield() }
+    await model.undo()
+    #expect(model.asksBeforeUndo && model.isDelivering)
+    await model.undoWithoutAsking()
+    #expect(library.wasCancelled && library.undone)
+    #expect(model.step == .found && !model.isDelivering && model.delivery == nil)
+    #expect(model.actions.workspace.workspace.catalog.spaces.count == 1)
+  }
+
+  @Test(arguments: [true, false])
+  func aKnownProfileCanReceiveJustItsLibrary(history: Bool) async throws {
+    let library = FakeImportLibrary([BrowserImportDelivery(), BrowserImportDelivery()])
+    let model = try model(library, ["Default"])
+    model.bringOver()
+    await settle(model)
+    let workspace = model.actions.workspace.workspace
+    let destination = try #require(library.parts.first?.profileID)
+    model.show(BrowserImportExample.profiles(["Default"]))
+    #expect(model.places.first?.libraryOnly != nil && model.counts.isEmpty)
+    model.bringOver()
+    #expect(model.step == .found)
+    model.updatePlace("Default") {
+      $0.libraryOnly?.selection = [history ? .history : .bookmarks]
+    }
+    #expect(model.counts.hasHistory == history && model.counts.bookmarks == (history ? 0 : 3))
+    #expect(!model.counts.isEmpty && model.counts.spaces == 0 && model.counts.tabs == 0)
+    model.bringOver()
+    await settle(model)
+    guard case .arrived(let receipt) = model.step else {
+      Issue.record("A library-only import should reach the result")
+      return
+    }
+    #expect(receipt.isEmpty && receipt.targetProfileIDs == [destination])
+    #expect(library.parts.map(\.profileID) == [destination])
+    let expected = BrowserImportExample.batch.keeping(bookmarks: !history, history: history)
+    #expect(library.parts.first?.batch == expected)
+    #expect(model.actions.workspace.workspace == workspace)
+  }
+
+  @Test func returningProfilesKeepTheirOwnChoicesAlongsideNewProfiles() async throws {
+    let library = FakeImportLibrary([BrowserImportDelivery(), BrowserImportDelivery()])
+    let model = try model(library, ["Default"])
+    model.bringOver()
+    await settle(model)
+    let destination = try #require(library.parts.first?.profileID)
+    model.show(BrowserImportExample.profiles(["Default", "Profile 1"]))
+    model.take(.history, false)
+    model.updatePlace("Default") { $0.libraryOnly?.selection = [.history] }
+    #expect(model.counts == counts(tabs: 1, groups: 1, bookmarks: 3))
+    model.bringOver()
+    await settle(model)
+    #expect(
+      model.actions.workspace.workspace.catalog.spaces.map(\.name) == [
+        "Mine", "Default", "Profile 1",
+      ])
+    #expect(library.parts.map(\.profileID) == [destination, model.profiles[2].id])
+    #expect(
+      library.parts.map(\.batch.items) == [
+        BrowserImportExample.batch.history, BrowserImportExample.batch.bookmarks,
+      ])
+  }
+
+  @Test func aRemovedDestinationStopsTheImportBeforeAnyDelivery() async throws {
+    let library = FakeImportLibrary([BrowserImportDelivery()])
+    let model = try model(library, ["Default"])
+    model.bringOver()
+    await settle(model)
+    guard case .arrived(let receipt) = model.step else {
+      Issue.record("The first import did not arrive")
+      return
+    }
+    model.show(BrowserImportExample.profiles(["Default", "Profile 1"]))
+    model.updatePlace("Default") { $0.libraryOnly?.selection = [.history] }
+    _ = try model.actions.workspace.undoSidebarImport(receipt)
+    model.bringOver()
+    #expect(model.step == .found && model.failure == .importing && !model.isDelivering)
+    #expect(model.actions.workspace.workspace.catalog.spaces.map(\.name) == ["Mine"])
+  }
+
+  @Test func aCleanQuitDuringDeliveryStillOffersRecovery() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = WorkspaceFile(
+      url: directory.appending(path: "workspace.json"),
+      legacySessionURL: directory.appending(path: "session.json"))
+    let first = try BrowserWorkspaceStore(file: file)
+    first.beginHistoryImport()
+    first.beginHistoryImport()
+    first.endHistoryImport()
+    first.markCleanShutdown()
+    let restarted = try BrowserWorkspaceStore(file: file)
+    #expect(!restarted.previousExitWasUnclean && restarted.historyImportWasInterrupted)
+    restarted.beginHistoryImport()
+    restarted.acknowledgeInterruptedImport()
+    #expect(file.hasPendingHistoryImport)
+    restarted.endHistoryImport()
+    #expect(!file.hasPendingHistoryImport)
+    #expect(try !BrowserWorkspaceStore(file: file).historyImportWasInterrupted)
+  }
+
   @Test func whatFailedIsSaidAndTriedAgain() async throws {
     let library = FakeImportLibrary([
       BrowserImportDelivery(historyPages: 2, failed: [.bookmarks]),
@@ -112,7 +222,8 @@ struct BrowserImportBrowsersTests {
     model.bringOver()
     #expect(model.isDelivering)
     await model.undo()
-    #expect(!model.asksBeforeUndo)
+    #expect(model.asksBeforeUndo && model.keptHistory == .all)
+    model.asksBeforeUndo = false
     await settle(model)
     #expect(
       model.delivery.flatMap(english.failed)

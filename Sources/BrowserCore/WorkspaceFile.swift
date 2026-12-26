@@ -100,6 +100,23 @@ public struct WorkspaceFile: Sendable {
     return wasUnclean
   }
 
+  /// Only the presence of this file matters. No visits, paths or profile names are saved.
+  private var historyImportMarker: URL {
+    url.deletingLastPathComponent().appending(path: ".history-import")
+  }
+
+  public var hasPendingHistoryImport: Bool {
+    FileManager.default.fileExists(atPath: historyImportMarker.path)
+  }
+
+  public func markHistoryImportPending(_ pending: Bool) {
+    if pending {
+      try? DurableFileWriter.writeAtomically(Data(), to: historyImportMarker)
+    } else {
+      _ = unlink(historyImportMarker.path)
+    }
+  }
+
   /// Removes the active-session marker during a clean quit.
   public func markCleanShutdown() {
     try? FileManager.default.removeItem(at: sessionActiveMarkerURL)

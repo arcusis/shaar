@@ -33,6 +33,27 @@ import Testing
     try #require(isTrue(), sourceLocation: place)
   }
 
+  @Test func oneAddressIsListedOnceOnEachVisitedDayAcrossLoads() async throws {
+    let address = "https://again.example/"
+    source.visit(address, daysAgo: 0, minute: 600)
+    source.visit(address, daysAgo: 0, minute: 620)
+    source.visit(address, daysAgo: 1)
+    source.visitsOfAnAnswer = 1
+    let model = try await opened()
+    #expect(model.pages.count == 1 && model.hasOlderPages)
+    model.loadOlder()
+    try await waitUntil { !model.hasOlderPages }
+    #expect(
+      model.pages.map(\.id.day) == [
+        HistorySourceFixture.day(ago: 0), HistorySourceFixture.day(ago: 1),
+      ])
+    #expect(model.pages.map(\.id.address) == [address, address])
+    model.deleteDay(HistorySourceFixture.day(ago: 1))
+    #expect(model.pages.map(\.id.day) == [HistorySourceFixture.day(ago: 0)])
+    model.undoDeletion()
+    #expect(model.pages.count == 2)
+  }
+
   @Test func olderPagesFollowWhenTheListReachesThem() async throws {
     source.visit("https://new.test/", daysAgo: 0)
     source.visit("https://old.test/", daysAgo: 40)

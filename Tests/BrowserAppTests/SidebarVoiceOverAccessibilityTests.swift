@@ -104,7 +104,9 @@ struct SidebarVoiceOverAccessibilityTests {
         deleteWebsite: { _ in }, showWebsite: { _ in }, copyLink: { _ in }))
     let page = UnseenPage(row, size: NSSize(width: 700, height: HistoryRow.height))
     defer { page.close() }
-    let button = try #require(page.button("news.example"))
+    let label = ShellL10n.format(
+      "%@, %@", arguments: [.string("news.example"), .string(text.dayAndMonth(date))])
+    let button = try #require(page.button(label))
     #expect(button.value as? String == text.time(date))
     #expect(!page.has(text.time(date)))
     #expect(page.button("Delete from History") != nil)

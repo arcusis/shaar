@@ -73,7 +73,49 @@ import Testing
   #expect(NavigationInput.address(for: "LOCALHOST:3000")?.port == 3000)
   #expect(
     NavigationInput.address(for: "LOCALHOST:3000/path")?.absoluteString
-      == "https://LOCALHOST:3000/path")
+      == "http://LOCALHOST:3000/path")
+  #expect(NavigationInput.address(for: ":3000")?.absoluteString == "http://localhost:3000")
+  #expect(
+    NavigationInput.address(for: ":5173/dashboard?tab=1")?.absoluteString
+      == "http://localhost:5173/dashboard?tab=1")
+  #expect(NavigationInput.address(for: ":invalid") == nil)
+  #expect(NavigationInput.address(for: ":99999") == nil)
+  #expect(
+    NavigationInput.address(for: "127.0.0.1:8080")?.absoluteString == "http://127.0.0.1:8080")
+  #expect(
+    NavigationInput.address(for: "0.0.0.0:8080")?.absoluteString == "http://0.0.0.0:8080")
+  #expect(NavigationInput.address(for: "[::1]:8000")?.absoluteString == "http://[::1]:8000")
+  #expect(
+    NavigationInput.address(for: "app.localhost:4321")?.absoluteString
+      == "http://app.localhost:4321")
+}
+
+@Test func historyCompletionDoesNotHijackSiblingDomains() throws {
+  let session = BrowserSession.fresh()
+  let profileID = session.selectedSpace.profileID
+  let phishing = try BrowserHistoryEntry(
+    profileID: profileID,
+    payload: [
+      "u": "https://bank.com.attacker.tld/login",
+      "t": "Login",
+      "n": 1,
+      "v": [2_000_000.0],
+    ])
+  for query in ["bank.com", "https://bank.com"] {
+    let results = CommandSearch.results(for: query, in: session, history: [phishing])
+    #expect(results.first?.action == .open(URL(string: "https://bank.com")!))
+  }
+  let legitimate = try BrowserHistoryEntry(
+    profileID: profileID,
+    payload: [
+      "u": "https://bank.com/dashboard",
+      "t": "Bank Dashboard",
+      "n": 1,
+      "v": [1_999_000.0],
+    ])
+  let completed = CommandSearch.results(
+    for: "https://bank.com", in: session, history: [phishing, legitimate])
+  #expect(completed.contains { $0.action == .open(URL(string: "https://bank.com/dashboard")!) })
 }
 
 @Test func navigationRejectsInvalidWebPorts() {

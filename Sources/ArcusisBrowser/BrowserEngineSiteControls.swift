@@ -144,20 +144,65 @@ extension BrowserEngine: SiteControlBackend {
   private func clearPageStorage(_ target: SiteControlTarget, origin: String) async throws {
     _ = try storageOrigin(of: target)
     let script = Self.pageStorageScript(origin: origin)
-    let result = await runtime.evaluate(inTabID: target.tabID.uuidString, script: script)
+    let result = await evaluatePageStorage(script, for: target)
     guard Self.pageStorageWasCleared(result) else {
       throw SiteControlFailure("Site data was not fully cleared.")
     }
   }
 
+  /// Awaits the storage-clearing promise on the full engine so Service Workers, CacheStorage,
+  /// and IndexedDB finish clearing before reporting success.
+  private func evaluatePageStorage(_ script: String, for target: SiteControlTarget) async -> String?
+  {
+    if let shaarRuntime = runtime as? ARCShaarRuntime {
+      guard
+        let reply = try? await shaarRuntime.developerCall(
+          "Runtime.evaluate",
+          params: ["expression": script, "returnByValue": true, "awaitPromise": true],
+          tabID: target.tabID.uuidString, profileID: target.profileID.uuidString,
+          windowID: windowID),
+        reply["exceptionDetails"] == nil,
+        let remote = reply["result"] as? [String: Any],
+        remote["type"] as? String == "boolean",
+        let cleared = remote["value"] as? Bool
+      else { return nil }
+      return cleared ? "true" : "false"
+    }
+    return await runtime.evaluate(inTabID: target.tabID.uuidString, script: script)
+  }
+
   /// Evaluates to `false` without touching storage when the document's origin is not `origin`,
-  /// and to `true` after clearing it.
+  /// and resolves to `true` only when Web Storage, Service Workers, CacheStorage, and IndexedDB
+  /// all finish clearing without error or timeout.
   nonisolated static func pageStorageScript(origin: String) -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .withoutEscapingSlashes
     let literal = (try? encoder.encode(origin)).flatMap { String(data: $0, encoding: .utf8) }
     return
-      "location.origin===\(literal ?? "null")&&(localStorage.clear(),sessionStorage.clear(),indexedDB.databases&&indexedDB.databases().then(ds=>ds.forEach(d=>indexedDB.deleteDatabase(d.name))),true)"
+      "location.origin===\(literal ?? "null")&&(async()=>{"
+      + "let ok=true;"
+      + "try{localStorage.clear();}catch(_){ok=false;}"
+      + "try{sessionStorage.clear();}catch(_){ok=false;}"
+      + "try{if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations){"
+      + "const rs=await navigator.serviceWorker.getRegistrations();"
+      + "const sw=await Promise.allSettled(rs.map(r=>r.unregister()));"
+      + "if(sw.some(r=>r.status!==\"fulfilled\"||r.value===false))ok=false;"
+      + "}}catch(_){ok=false;}"
+      + "const tasks=[];"
+      + "try{if(typeof caches!==\"undefined\"&&caches.keys){"
+      + "tasks.push(caches.keys().then(ks=>Promise.allSettled(ks.map(k=>caches.delete(k))).then(rs=>{"
+      + "if(rs.some(r=>r.status!==\"fulfilled\"||r.value===false))ok=false;"
+      + "})).catch(()=>{ok=false;}));"
+      + "}}catch(_){ok=false;}"
+      + "try{if(typeof indexedDB!==\"undefined\"&&indexedDB.databases){"
+      + "tasks.push(indexedDB.databases().then(ds=>Promise.allSettled(ds.map(d=>!d||!d.name?Promise.resolve(true):new Promise(res=>{"
+      + "let done=false,bt;"
+      + "const fin=s=>{if(!done){done=true;clearTimeout(t);clearTimeout(bt);if(!s)ok=false;res(s);}};"
+      + "const t=setTimeout(()=>fin(false),2000);"
+      + "try{const req=indexedDB.deleteDatabase(d.name);req.onsuccess=()=>fin(true);req.onerror=()=>fin(false);req.onblocked=()=>{clearTimeout(bt);bt=setTimeout(()=>fin(false),250);};}catch(_){fin(false);}"
+      + "}))).then(rs=>{if(rs.some(r=>r.status!==\"fulfilled\"||r.value!==true))ok=false;})).catch(()=>{ok=false;}));"
+      + "}}catch(_){ok=false;}"
+      + "await Promise.allSettled(tasks);return ok;})()"
   }
 
   /// Only the script's own `true` counts. No result means it did not run, `false` means the origin

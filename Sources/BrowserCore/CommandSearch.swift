@@ -72,15 +72,33 @@ public enum NavigationInput {
     guard !input.isEmpty else { return nil }
     if let url = URL(string: input), isWebURL(url) { return url }
     if hasUnsupportedScheme(input) { return nil }
+    if input.hasPrefix(":") {
+      let portAndRest = input.dropFirst()
+      let portDigits = portAndRest.prefix(while: \.isWholeNumber)
+      if !portDigits.isEmpty, portDigits.count <= 5,
+        let port = Int(portDigits), (1...65_535).contains(port)
+      {
+        let rest = portAndRest.dropFirst(portDigits.count)
+        if rest.isEmpty || "/?#".contains(rest.first!),
+          let url = URL(string: "http://localhost" + input), isWebURL(url)
+        {
+          return url
+        }
+      }
+      return nil
+    }
     // An email's @ is URL user-info syntax when a scheme is inferred; keep bare email
     // addresses in the search path while still allowing @ in a URL path.
     let host = String(input.prefix { !"/?#".contains($0) })
     let normalizedHost = host.lowercased()
     guard !input.contains(where: \.isWhitespace), !host.contains("@"),
       host.contains(".") || normalizedHost == "localhost" || normalizedHost.hasPrefix("localhost:")
-        || host.hasPrefix("["),
-      let url = URL(string: "https://" + input), isWebURL(url)
+        || host.hasPrefix("[")
     else { return nil }
+    let defaultScheme =
+      LocalHost.isLocalHost(LocalHost.bareHost(fromAuthority: normalizedHost))
+      ? "http://" : "https://"
+    guard let url = URL(string: defaultScheme + input), isWebURL(url) else { return nil }
     return url
   }
 
@@ -502,12 +520,27 @@ public enum CommandSearch {
   ) -> URL? {
     let prefix = query.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
     guard !prefix.isEmpty else { return nil }
+    let prefixScheme = ["https://", "http://"].first(where: prefix.hasPrefix) ?? ""
+    let prefixHasPathDelimiter = prefix.dropFirst(prefixScheme.count).contains {
+      "/?#".contains($0)
+    }
     var match: (url: URL, lastVisit: Date)?
     for entry in history where entry.profileID == profileID {
       guard let url = entry.destination else { continue }
       let address = url.absoluteString.lowercased()
       let scheme = ["https://", "http://"].first(where: address.hasPrefix) ?? ""
-      guard address.hasPrefix(prefix) || address.dropFirst(scheme.count).hasPrefix(prefix) else {
+      let withoutScheme = address.dropFirst(scheme.count)
+      let matchedTail: Substring
+      if address.hasPrefix(prefix) {
+        matchedTail = address.dropFirst(prefix.count)
+      } else if withoutScheme.hasPrefix(prefix) {
+        matchedTail = withoutScheme.dropFirst(prefix.count)
+      } else {
+        continue
+      }
+      // Guard authority boundaries so typing `bank.com` or `https://bank.com` never autocompletes
+      // to `https://bank.com.attacker.tld/`.
+      if !prefixHasPathDelimiter, let next = matchedTail.first, !"/:#?".contains(next) {
         continue
       }
       if match.map({ entry.lastVisit > $0.lastVisit }) ?? true {

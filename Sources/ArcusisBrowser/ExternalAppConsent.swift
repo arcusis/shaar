@@ -12,50 +12,67 @@ struct ExternalAppConsent: View {
   let request: ExternalAppRequest
 
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 20) {
-        Label(PanelsL10n.string("Open in another app?"), systemImage: "app")
+    VStack(spacing: 0) {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 20) {
+          Label(
+            PanelsL10n.string(request.canOpen ? "Open in another app?" : "No app available"),
+            systemImage: "app"
+          )
           .font(.title2.weight(.semibold))
           .accessibilityAddTraits(Self.headingTraits)
-        Text(request.applicationName ?? PanelsL10n.string("No app available"))
-          .font(.headline).fixedSize(horizontal: false, vertical: true)
-        LabeledContent(PanelsL10n.string("Website")) {
-          Text(request.requestingOrigin?.absoluteString ?? PanelsL10n.string("Unknown website"))
-            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            .environment(\.layoutDirection, .leftToRight)
-        }
-        LabeledContent(PanelsL10n.string("Profile")) {
-          Text(profileName).fixedSize(horizontal: false, vertical: true)
-        }
-        LabeledContent(PanelsL10n.string("Link type")) {
-          Text(request.scheme).fixedSize(horizontal: false, vertical: true)
-            .environment(\.layoutDirection, .leftToRight)
-        }
-        Divider()
-        Text(
-          PanelsL10n.string(
-            request.canOpen
-              ? "This will open one link in the selected app. This choice applies once."
-              : "No compatible app is installed for this link type.")
-        )
-        .font(.callout).foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-        HStack {
-          if request.canOpen {
-            Button(PanelsL10n.string("Cancel"), role: .cancel) { resolve(accepted: false) }
-              .keyboardShortcut(.cancelAction)
-            Spacer()
-            Button(PanelsL10n.string("Open Once")) { resolve(accepted: true) }
-              .keyboardShortcut(.defaultAction)
-              .disabled(!isCurrent)
-          } else {
-            Spacer()
-            Button(PanelsL10n.string("Close")) { resolve(accepted: false) }
-              .keyboardShortcut(.defaultAction)
+          if let name = request.applicationName {
+            Text(name).font(.headline).fixedSize(horizontal: false, vertical: true)
+              .accessibilityLabel(PanelsL10n.format("Opens in %@", .string(name)))
           }
+          LabeledContent(PanelsL10n.string("Website")) {
+            if let origin = request.requestingOrigin {
+              address(origin.absoluteString)
+            } else {
+              Text(PanelsL10n.string("Unknown website"))
+                .fixedSize(horizontal: false, vertical: true)
+            }
+          }
+          if let pageOrigin {
+            LabeledContent(PanelsL10n.string("Page")) { address(pageOrigin) }
+          }
+          LabeledContent(PanelsL10n.string("Profile")) {
+            Text(profileName).fixedSize(horizontal: false, vertical: true)
+          }
+          LabeledContent(PanelsL10n.string("Link type")) {
+            Text(request.scheme).fixedSize(horizontal: false, vertical: true)
+              .environment(\.layoutDirection, .leftToRight)
+          }
+          if store.isPrivate && request.canOpen {
+            Text(PanelsL10n.string("This link will open outside your private window."))
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          Text(
+            PanelsL10n.string(
+              request.canOpen
+                ? "This will open one link in the selected app. This choice applies once."
+                : "No compatible app is installed for this link type.")
+          )
+          .font(.callout).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(28)
+      }
+      Divider()
+      HStack {
+        if !request.canOpen { Spacer() }
+        Button(PanelsL10n.string(request.canOpen ? "Cancel" : "Close"), role: .cancel) {
+          resolve(accepted: false)
+        }
+        .keyboardShortcut(.cancelAction)
+        if request.canOpen {
+          Spacer()
+          Button(PanelsL10n.string("Open Once")) { resolve(accepted: true) }
+            .disabled(!store.externalAppRequestIsCurrent(request))
         }
       }
-      .padding(28)
+      .padding(.horizontal, 28).padding(.vertical, 16)
+      .fixedSize(horizontal: false, vertical: true)
     }
     .frame(width: 440)
     .frame(maxHeight: 620)
@@ -63,10 +80,15 @@ struct ExternalAppConsent: View {
     .interactiveDismissDisabled()
   }
 
-  private var isCurrent: Bool {
-    request.matches(store.session)
-      && store.rendererFailures[request.tabID] == nil
-      && store.externalAppRequests.contains(request)
+  private func address(_ value: String) -> some View {
+    Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+      .environment(\.layoutDirection, .leftToRight)
+  }
+
+  /// Identify the top-level page without displaying its path, query or fragment.
+  var pageOrigin: String? {
+    let page = SiteOrigin.string(for: request.pageURL)
+    return page == request.requestingOrigin.flatMap(SiteOrigin.string(for:)) ? nil : page
   }
 
   private var profileName: String {
@@ -74,7 +96,9 @@ struct ExternalAppConsent: View {
       ?? PanelsL10n.string("Unavailable profile")
   }
 
-  private func resolve(accepted: Bool) {
+  func resolve(accepted: Bool) {
+    guard !accepted || store.consentTakesYes else { return }
+    guard case .externalApp(let presented) = store.sheet, presented == request else { return }
     store.resolveExternalApp(request.id, accepted: accepted)
   }
 }

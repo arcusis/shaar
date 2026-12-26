@@ -1809,6 +1809,18 @@
         }
       }
     },
+    "Opens in %@": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Opens in %@" } },
+        "he": { "stringUnit": { "state": "translated", "value": "הקישור ייפתח ביישום %@" } }
+      }
+    },
+    "This link will open outside your private window.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "This link will open outside your private window." } },
+        "he": { "stringUnit": { "state": "translated", "value": "הקישור ייפתח מחוץ לחלון הפרטי שלך." } }
+      }
+    },
     "Open in another app?": {
       "localizations": {
         "he": {

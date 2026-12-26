@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import ChromiumBridgeVerification
 import Foundation
 import SwiftUI
 import Testing
@@ -22,14 +23,77 @@ struct ExternalAppConsentTests {
   }
 
   private func request(
-    _ store: BrowserStore, id: String = "x1", app: String? = "Example App"
+    _ store: BrowserStore, id: String = "x1", app: String? = "Example App",
+    origin: URL? = URL(string: "https://example.com")
   ) throws -> ExternalAppRequest {
     let tab = try #require(store.session.selectedSpace.selectedTab)
     return try #require(
       ExternalAppRequest(
         id: id, profileID: store.session.selectedSpace.profileID, tabID: tab.id,
-        pageURL: tab.url, scheme: "sample", requestingOrigin: URL(string: "https://example.com"),
+        pageURL: tab.url, scheme: "sample", requestingOrigin: origin,
         applicationName: app, windowID: "window"))
+  }
+
+  @Test func earlyApprovalIsIgnoredAndEachPresentationRestartsTheDelay() throws {
+    let store = store()
+    var time = ContinuousClock.now
+    store.now = { time }
+    let request = try request(store)
+    let sheet = ExternalAppConsent(store: store, request: request)
+    var decisions: [Bool] = []
+    store.onExternalAppDecision = { _, accepted in decisions.append(accepted) }
+    #expect(store.requestExternalApp(request))
+    sheet.resolve(accepted: true)
+    time += .milliseconds(499)
+    sheet.resolve(accepted: true)
+    store.consentDidAppear()
+    time += .milliseconds(499)
+    sheet.resolve(accepted: true)
+    #expect(decisions.isEmpty)
+    #expect(store.externalAppRequestIsCurrent(request))
+    time += .milliseconds(1)
+    sheet.resolve(accepted: true)
+    sheet.resolve(accepted: true)
+    #expect(decisions == [true])
+    #expect(!store.externalAppRequestIsCurrent(request))
+  }
+
+  @Test func cancellationIsImmediateAndAnOldSheetCannotAnswerAReusedID() throws {
+    let store = store()
+    var time = ContinuousClock.now
+    store.now = { time }
+    let first = try request(store)
+    let replacement = try request(store, app: "Other App")
+    let oldSheet = ExternalAppConsent(store: store, request: first)
+    var decisions: [Bool] = []
+    store.onExternalAppDecision = { _, accepted in decisions.append(accepted) }
+    #expect(store.requestExternalApp(first))
+    oldSheet.resolve(accepted: false)
+    #expect(decisions == [false])
+    #expect(store.requestExternalApp(replacement))
+    time += .seconds(1)
+    oldSheet.resolve(accepted: true)
+    #expect(!store.externalAppRequestIsCurrent(first))
+    #expect(store.externalAppRequestIsCurrent(replacement))
+    store.sheet = .externalApp(first)
+    #expect(!store.externalAppRequestIsCurrent(replacement))
+    store.resolveExternalApp(replacement.id, accepted: true)
+    #expect(decisions == [false, false])
+  }
+
+  @Test func pageContextDistinguishesSchemeHostAndPortWithoutExposingPrivateData() throws {
+    let store = store()
+    for origin in ["https://example.com", "HTTPS://EXAMPLE.COM:443/"] {
+      let request = try request(store, origin: URL(string: origin))
+      #expect(ExternalAppConsent(store: store, request: request).pageOrigin == nil)
+    }
+    for origin: String? in [
+      nil, "http://example.com", "https://other.example", "https://example.com:8443",
+    ] {
+      let request = try request(store, origin: origin.flatMap(URL.init(string:)))
+      #expect(
+        ExternalAppConsent(store: store, request: request).pageOrigin == "https://example.com")
+    }
   }
 
   @Test func acceptsSelectedRequestOnceAfterPresentation() throws {
@@ -70,6 +134,46 @@ struct ExternalAppConsentTests {
       BrowserEngine.externalAppRequest(from: noHandler, windowID: "window"))
     #expect(unavailable.applicationName == nil)
     #expect(!unavailable.canOpen)
+  }
+
+  @Test func externalAppBridgePreservesExplicitNullsAndBoundsUTF8BeforeDispatch() throws {
+    let payload: [String: Any] = [
+      "schemaVersion": 1, "id": "x1", "pageURL": "https://example.com/page",
+      "scheme": "sample", "origin": NSNull(), "app": NSNull(),
+    ]
+    func decode(_ payload: [String: Any]) throws -> ExternalAppRequest? {
+      let result = ARCProbeExternalAppEventDispatch(payload, true)
+      let wire = try #require(result["received"] as? [String: Any])
+      let window = try #require(wire["windowID"] as? String)
+      return BrowserEngine.externalAppRequest(from: wire, windowID: window)
+    }
+    let unavailable = try #require(try decode(payload))
+    #expect(!unavailable.canOpen && unavailable.requestingOrigin == nil)
+    var named = payload
+    named["app"] = String(repeating: "א", count: 128)
+    #expect(try decode(named)?.canOpen == true)
+    named["app"] = "\u{FE0F}"
+    #expect(try decode(named) == nil)
+
+    func expectDenied(_ input: [String: Any], owned: Bool = true) {
+      let result = ARCProbeExternalAppEventDispatch(input, owned)
+      #expect((result["received"] as? [String: Any])?.isEmpty == true)
+      #expect(result["replyID"] as? String == "x1")
+      #expect(result["replyOutcome"] as? Int == 0)
+    }
+    expectDenied(payload, owned: false)
+    for key in ["app", "origin"] {
+      var malformed = payload
+      malformed[key] = nil
+      expectDenied(malformed)
+      malformed[key] = 1
+      expectDenied(malformed)
+    }
+    for (key, limit) in [("app", 256), ("scheme", 64), ("pageURL", 4096), ("origin", 4096)] {
+      var oversized = payload
+      oversized[key] = String(repeating: "א", count: limit / 2 + 1)
+      expectDenied(oversized)
+    }
   }
 
   @Test func rejectsMalformedOrAliasedNativeWirePayload() throws {
@@ -122,6 +226,8 @@ struct ExternalAppConsentTests {
     #expect(store.requestExternalApp(unavailable))
     #expect(!unavailable.canOpen)
     #expect(store.requestExternalApp(queued))
+    #expect(!store.externalAppRequestIsCurrent(unavailable))
+    #expect(!store.externalAppRequestIsCurrent(queued))
     store.resolveExternalApp(queued.id, accepted: true)
     #expect(decisions == ["x2:false"])
     store.resolveExternalApp(unavailable.id, accepted: true)

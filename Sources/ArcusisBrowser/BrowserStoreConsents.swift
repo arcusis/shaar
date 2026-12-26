@@ -368,6 +368,12 @@ extension BrowserStore {
     enqueueConsent(.externalApp(request))
   }
 
+  func externalAppRequestIsCurrent(_ request: ExternalAppRequest) -> Bool {
+    guard case .externalApp(let presented) = sheet, presented == request else { return false }
+    return presentedConsentID == sheet?.id && request.canOpen && request.matches(session)
+      && rendererFailures[request.tabID] == nil && externalAppRequests.contains(request)
+  }
+
   func resolveExternalApp(_ id: String, accepted: Bool) {
     resolveConsent("external-\(id)", accepted: accepted)
   }
@@ -563,16 +569,20 @@ extension BrowserStore {
   func resolveConsent(_ id: String, accepted: Bool) {
     guard let request = consentRequests.first(where: { $0.id == id }) else { return }
     let presented = sheet?.id == id && presentedConsentID == id
+    let allow: Bool
+    switch request {
+    case .externalApp(let external):
+      allow = accepted && externalAppRequestIsCurrent(external)
+    case .websitePermission(let permission):
+      allow = accepted && presented && websitePermissionIsCurrent(permission)
+    default:
+      allow =
+        accepted && presented && request.matches(session)
+        && request.tabID.map { rendererFailures[$0] == nil } == true
+    }
     consentRequests.removeAll { $0.id == id }
     if presentedConsentID == id { presentedConsentID = nil }
     if presented { sheet = nil }
-    var allow =
-      accepted && presented && request.matches(session)
-      && request.tabID.map { rendererFailures[$0] == nil } == true
-    if case .websitePermission(let permission) = request {
-      allow = accepted && presented && websitePermissionIsCurrent(permission)
-    }
-    if case .externalApp(let external) = request { allow = allow && external.canOpen }
     switch request {
     case .extensionInstall(let request): onInstallDecision?(request.id, allow)
     case .websitePermission(let request):

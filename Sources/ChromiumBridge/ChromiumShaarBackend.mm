@@ -2490,6 +2490,23 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   ARCShaarRepliesInternal::ShaarReplyHandler reply = nil;
   if (completion) reply = ^(const shaar_result *result) {
     NSError *failure = ShaarResultError(result, @"Shaar profile operation failed.");
+    if (operation == SHAAR_OP_BOOKMARK_TREE && ARCShaarRepliesInternal::ShaarResultReadable(result) &&
+        result->payload_json.data && result->payload_json.size) {
+      // The ABI owns the bytes only until this callback returns.
+      NSData *bytes = [NSData dataWithBytes:result->payload_json.data length:result->payload_json.size];
+      dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        id object = [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil];
+        NSDictionary *tree = [object isKindOfClass:NSDictionary.class] ? object : nil;
+        NSError *error = failure;
+        if (failure && [tree[@"tooLarge"] isEqual:@YES]) {
+          error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadTooLargeError userInfo:nil];
+        } else if (!error && !tree) {
+          error = ShaarError(@"Shaar returned an invalid profile response.");
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(error ? nil : tree, error); });
+      });
+      return;
+    }
     if (failure) { completion(nil, failure); return; }
     NSDictionary *value = ARCShaarRepliesInternal::ShaarPayloadObject(result);
     completion(value, value ? nil : ShaarError(@"Shaar returned an invalid profile response."));

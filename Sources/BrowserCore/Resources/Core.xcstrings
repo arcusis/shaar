@@ -463,6 +463,16 @@
         }
       }
     },
+    "This bookmark collection is too large to display.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אוסף הסימניות הזה גדול מכדי להציג אותו."
+          }
+        }
+      }
+    },
     "The engine returned invalid bookmark data.": {
       "localizations": {
         "he": {

@@ -198,6 +198,59 @@ TEST_F(ShaarBookmarksLoadedTest,
   EXPECT_EQ(*children->back().GetDict().FindString("t"), "second");
 }
 
+TEST_F(ShaarBookmarksLoadedTest, ListsFiftyThousandNestedBookmarksInOrder) {
+  const auto *outer = model_->AddFolder(model_->bookmark_bar_node(), 0, u"Top");
+  for (size_t folder = 0; folder < 100; ++folder) {
+    const auto *parent = model_->AddFolder(outer, folder, u"Group");
+    for (size_t i = 0; i < 500; ++i) {
+      model_->AddURL(parent, i, u"Page",
+                     GURL("https://example.test/" +
+                          std::to_string(folder * 500 + i)));
+    }
+  }
+  const auto start = base::TimeTicks::Now();
+  ReplyState reply = Submit(SHAAR_OP_BOOKMARK_TREE, R"({"schemaVersion":1})");
+  RecordProperty("tree_ms", (base::TimeTicks::Now() - start).InMilliseconds());
+  ASSERT_TRUE(reply.called);
+  ASSERT_EQ(reply.code, SHAAR_OK);
+  EXPECT_GT(reply.payload.size(), 1u << 20);
+  auto result = base::JSONReader::ReadDict(reply.payload, base::JSON_PARSE_RFC);
+  ASSERT_TRUE(result);
+  const auto *bar = result->FindListByDottedPath("bar.c");
+  ASSERT_TRUE(bar);
+  ASSERT_EQ(bar->size(), 1u);
+  const auto *folders = bar->front().GetDict().FindList("c");
+  ASSERT_TRUE(folders);
+  ASSERT_EQ(folders->size(), 100u);
+  size_t index = 0;
+  for (const auto &folder : *folders) {
+    const auto *children = folder.GetDict().FindList("c");
+    ASSERT_TRUE(children);
+    ASSERT_EQ(children->size(), 500u);
+    for (const auto &entry : *children) {
+      const auto *url = entry.GetDict().FindString("u");
+      ASSERT_TRUE(url);
+      EXPECT_EQ(*url, "https://example.test/" + std::to_string(index++));
+    }
+  }
+  EXPECT_EQ(index, 50000u);
+}
+
+TEST_F(ShaarBookmarksLoadedTest, OversizeTreeAndMutationHaveSeparateLimits) {
+  // Escaping '<' as a Unicode escape pushes the wire size past 32 MiB.
+  const std::u16string title(4096, u'<');
+  for (size_t i = 0; i < 1400; ++i)
+    model_->AddFolder(model_->other_node(), i, title);
+  ReplyState reply = Submit(SHAAR_OP_BOOKMARK_TREE, R"({"schemaVersion":1})");
+  ASSERT_TRUE(reply.called);
+  EXPECT_EQ(reply.code, SHAAR_CHROMIUM_ERROR);
+  EXPECT_EQ(reply.payload, R"({"schemaVersion":1,"tooLarge":true})");
+  std::string input(1 << 20, ' ');
+  input += R"({"schemaVersion":1,"ops":[]})";
+  EXPECT_EQ(module_->Submit(SHAAR_OP_BOOKMARK_APPLY, input, nullptr, nullptr),
+            SHAAR_INVALID_ARGUMENT);
+}
+
 TEST_F(ShaarBookmarksLoadedTest,
        ApplySupportsMutationSequenceIdempotencyAndPartialResults) {
   constexpr char kAddedID[] = "20000000-0000-4000-8000-000000000001";

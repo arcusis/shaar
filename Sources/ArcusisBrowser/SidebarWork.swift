@@ -13,10 +13,24 @@ final class SidebarWork {
   /// Tab, split and folder rows whose content was built again.
   var rows = 0
 
-  func countList() { lists += 1 }
-  func countRow() { rows += 1 }
+  #if DEBUG
+    func countList() { lists += 1 }
+    func countRow() { rows += 1 }
+  #else
+    func countList() {}
+    func countRow() {}
+  #endif
 }
 
-extension EnvironmentValues {
-  @Entry var sidebarWork: SidebarWork?
-}
+#if DEBUG
+  extension EnvironmentValues {
+    @Entry var sidebarWork: SidebarWork?
+  }
+#else
+  extension EnvironmentValues {
+    var sidebarWork: SidebarWork? {
+      get { nil }
+      set {}
+    }
+  }
+#endif

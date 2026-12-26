@@ -124,14 +124,7 @@ struct SidebarTabList: View, Equatable {
     .sidebarScrollFade(
       showsFade: !sidebarReduceTransparency, reduceMotion: sidebarReduceMotion
     )
-    .background {
-      GeometryReader { geometry in
-        Color.clear.preference(
-          key: SidebarOrdinaryRevealFramesPreferenceKey.self,
-          value: SidebarRevealFrames(
-            viewport: CGRect(origin: .zero, size: geometry.size)))
-      }
-    }
+    .reportSidebarOrdinaryRevealViewport()
     .onChange(of: isFront, initial: true) { _, isFront in
       targets.cancelHover()
       if isFront { drafts.focus = $focusedDraft }

@@ -4,42 +4,68 @@
 
 import SwiftUI
 
-struct BrowserChromeControlCountPreferenceKey: PreferenceKey {
-  static let defaultValue: [String: Int] = [:]
+#if DEBUG
+  struct BrowserChromeControlCountPreferenceKey: PreferenceKey {
+    static let defaultValue: [String: Int] = [:]
 
-  static func reduce(value: inout [String: Int], nextValue: () -> [String: Int]) {
-    for (identifier, count) in nextValue() {
-      value[identifier, default: 0] += count
+    static func reduce(value: inout [String: Int], nextValue: () -> [String: Int]) {
+      for (identifier, count) in nextValue() {
+        value[identifier, default: 0] += count
+      }
     }
   }
-}
+#endif
 
 extension View {
   func browserChromeControl(_ identifier: String) -> some View {
-    accessibilityIdentifier(identifier)
-      .preference(key: BrowserChromeControlCountPreferenceKey.self, value: [identifier: 1])
+    #if DEBUG
+      accessibilityIdentifier(identifier)
+        .preference(key: BrowserChromeControlCountPreferenceKey.self, value: [identifier: 1])
+    #else
+      accessibilityIdentifier(identifier)
+    #endif
   }
 }
 
 struct BrowserChromeAccessibilityOverrides {
-  var reduceTransparency: Bool?
-  var reduceMotion: Bool?
+  #if DEBUG
+    var reduceTransparency: Bool?
+    var reduceMotion: Bool?
 
-  func reduceMotionEnabled(systemSetting: Bool) -> Bool {
-    systemSetting || reduceMotion == true
+    func reduceMotionEnabled(systemSetting: Bool) -> Bool {
+      systemSetting || reduceMotion == true
+    }
+  #else
+    init(reduceTransparency: Bool? = nil, reduceMotion: Bool? = nil) {}
+
+    var reduceTransparency: Bool? { nil }
+    var reduceMotion: Bool? { nil }
+
+    func reduceMotionEnabled(systemSetting: Bool) -> Bool {
+      systemSetting
+    }
+  #endif
+}
+
+#if DEBUG
+  private struct BrowserChromeAccessibilityOverridesKey: EnvironmentKey {
+    static let defaultValue = BrowserChromeAccessibilityOverrides()
   }
-}
 
-private struct BrowserChromeAccessibilityOverridesKey: EnvironmentKey {
-  static let defaultValue = BrowserChromeAccessibilityOverrides()
-}
-
-extension EnvironmentValues {
-  var browserChromeAccessibilityOverrides: BrowserChromeAccessibilityOverrides {
-    get { self[BrowserChromeAccessibilityOverridesKey.self] }
-    set { self[BrowserChromeAccessibilityOverridesKey.self] = newValue }
+  extension EnvironmentValues {
+    var browserChromeAccessibilityOverrides: BrowserChromeAccessibilityOverrides {
+      get { self[BrowserChromeAccessibilityOverridesKey.self] }
+      set { self[BrowserChromeAccessibilityOverridesKey.self] = newValue }
+    }
   }
-}
+#else
+  extension EnvironmentValues {
+    var browserChromeAccessibilityOverrides: BrowserChromeAccessibilityOverrides {
+      get { BrowserChromeAccessibilityOverrides() }
+      set {}
+    }
+  }
+#endif
 
 struct BrowserChromeSurface: View {
   @Bindable var store: BrowserStore
@@ -53,9 +79,19 @@ struct BrowserChromeSurface: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.layoutDirection) private var layoutDirection
-  @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
+  #if DEBUG
+    @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
+  #endif
 
   private static let edgePadding: CGFloat = 6
+
+  private var reduceMotionEnabled: Bool {
+    #if DEBUG
+      accessibilityOverrides.reduceMotionEnabled(systemSetting: reduceMotion)
+    #else
+      reduceMotion
+    #endif
+  }
 
   var body: some View {
     let isRightToLeft = layoutDirection == .rightToLeft
@@ -69,8 +105,7 @@ struct BrowserChromeSurface: View {
     .frame(height: titlebar == nil ? BrowserChromeLayout.toolbarRowHeight : nil)
     .background(SpaceChromeTint(space: store.session.selectedSpace).color(for: colorScheme))
     .animation(
-      accessibilityOverrides.reduceMotionEnabled(systemSetting: reduceMotion)
-        ? nil : .easeOut(duration: 0.18),
+      reduceMotionEnabled ? nil : .easeOut(duration: 0.18),
       value: SpaceChromeTint(space: store.session.selectedSpace)
     )
     .buttonStyle(.plain)

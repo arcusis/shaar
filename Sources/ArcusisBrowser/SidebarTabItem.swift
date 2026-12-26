@@ -102,17 +102,8 @@ private struct SidebarTabItemContent: View, Equatable {
           store: store, tabID: model.tab.id, spaceID: model.spaceID, drafts: drafts)
       }
       .padding(.leading, model.indentation)
-      .background {
-        if model.selectedID == model.tab.id {
-          GeometryReader { geometry in
-            Color.clear.preference(
-              key: SidebarOrdinaryRevealFramesPreferenceKey.self,
-              value: SidebarRevealFrames(
-                selected: geometry.frame(in: .named(SidebarRowGroupPlace.contentSpace)),
-                selectedID: model.tab.id))
-          }
-        }
-      }
+      .reportSidebarOrdinaryRevealSelection(
+        isSelected: model.selectedID == model.tab.id, id: model.tab.id)
   }
 
   @ViewBuilder private var row: some View {

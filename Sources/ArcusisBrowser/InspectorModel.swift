@@ -529,7 +529,7 @@ final class InspectorModel {
   func call(_ method: String, params: [String: Any] = [:]) async throws -> [String: Any] {
     guard let connection
     else {
-      throw InspectorFailure(InspectorL10n.string("This Inspector target is no longer available."))
+      throw InspectorFailure.targetUnavailable
     }
     let destination = target
     let revision = generation
@@ -596,9 +596,22 @@ enum InspectorPollRead: Equatable {
   case busy
 }
 
-struct InspectorFailure: LocalizedError {
-  let errorDescription: String?
-  init(_ message: String) { errorDescription = message }
+enum InspectorFailure: LocalizedError {
+  case targetUnavailable
+  case message(String)
+
+  init(_ message: String) { self = .message(message) }
+
+  var errorDescription: String? { description(language: .currentLaunchLanguage) }
+
+  func description(language: BrowserLanguage) -> String {
+    switch self {
+    case .targetUnavailable:
+      BrowserLocalization.string(
+        "This Inspector target is no longer available.", table: "Inspector", language: language)
+    case .message(let text): text
+    }
+  }
 }
 
 extension BrowserEngine {

@@ -4,11 +4,12 @@
 
 import Darwin
 import Foundation
+import Synchronization
 
 /// The place where Shaar and its tool meet, and one connection between them. A message is one line
 /// of JSON. Only programs of the same user get in: the folder is theirs alone, and both ends ask the
 /// system who the other one is.
-public struct AgentSocket: Sendable {
+public final class AgentSocket: Sendable {
   public static let longestLine = 64 * 1024 * 1024
 
   /// `nil` if the system names no folder for this user.
@@ -89,44 +90,120 @@ public struct AgentSocket: Sendable {
 
   // MARK: - Lines
 
-  /// `false` if the other end has gone.
+  /// The limit includes the terminating newline on both ends.
   public func send(_ message: some Encodable) -> Bool {
-    guard var rest = try? JSONEncoder().encode(message) + Data("\n".utf8) else { return false }
-    while !rest.isEmpty {
-      let count = rest.withUnsafeBytes { Darwin.write(descriptor, $0.baseAddress, $0.count) }
-      if count > 0 { rest = Data(rest.dropFirst(count)) } else if errno != EINTR { return false }
-    }
-    return true
+    send(message, limit: Self.longestLine)
   }
 
-  /// Waits for the next line. `nil` if the other end has gone or sends no end of a line. Neither
-  /// side writes before it has the answer, so nothing after the line gets lost.
-  public func readLine() -> Data? {
-    var line = Data()
-    var buffer = [UInt8](repeating: 0, count: 256 * 1024)
-    while line.count < Self.longestLine {
-      let count = Darwin.read(descriptor, &buffer, buffer.count)
-      if count < 0, errno == EINTR { continue }
-      guard count > 0 else { return nil }
-      line.append(contentsOf: buffer[..<count])
-      if buffer[count - 1] == UInt8(ascii: "\n") { return line }
+  func send(_ message: some Encodable, limit: Int) -> Bool {
+    guard var line = try? JSONEncoder().encode(message), line.count < min(limit, Self.longestLine)
+    else {
+      return false
     }
-    return nil
+    line.append(UInt8(ascii: "\n"))
+    return withOpenSocket(or: false) {
+      line.withUnsafeBytes { bytes in
+        var offset = 0
+        while offset < bytes.count {
+          let count = Darwin.write(
+            descriptor, bytes.baseAddress?.advanced(by: offset), bytes.count - offset)
+          if count < 0, errno == EINTR { continue }
+          guard count > 0 else { return false }
+          offset += count
+        }
+        return true
+      }
+    }
+  }
+
+  /// Only the reader takes this lock. A hangup must be able to interrupt a blocked read.
+  private let pending = Mutex<Data?>(Data())
+
+  public func readLine() -> Data? { readLine(limit: Self.longestLine) }
+
+  /// Keep bytes after the first newline for the next call. EOF, a partial line and a missing
+  /// terminator at the limit all end the stream. Never parse the tail of a rejected frame.
+  func readLine(limit: Int) -> Data? {
+    pending.withLock { pending in
+      guard var line = pending, limit > 0, limit <= Self.longestLine else { return nil }
+      pending = nil
+      return withOpenSocket(or: nil) {
+        let newline = UInt8(ascii: "\n")
+        if let end = line.firstIndex(of: newline) {
+          guard line[...end].count <= limit else { return nil }
+          pending = line[(end + 1)...]
+          return Data(line[...end])
+        }
+        var buffer = [UInt8](repeating: 0, count: min(256 * 1024, limit))
+        while line.count < limit {
+          let size = min(buffer.count, limit - line.count)
+          let count = Darwin.read(descriptor, &buffer, size)
+          if count < 0, errno == EINTR { continue }
+          guard count > 0 else { return nil }
+          if let end = buffer[..<count].firstIndex(of: newline) {
+            line.append(contentsOf: buffer[...end])
+            pending = Data(buffer[(end + 1)..<count])
+            return line
+          }
+          line.append(contentsOf: buffer[..<count])
+        }
+        return nil
+      }
+    }
   }
 
   /// Whether the other end is still there. Waits up to this long to find out that it is not.
   public func isOpen(after milliseconds: Int32) -> Bool {
-    var state = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
-    guard poll(&state, 1, milliseconds) > 0 else { return true }
-    var byte: UInt8 = 0
-    return recv(descriptor, &byte, 1, MSG_PEEK) > 0
+    withOpenSocket(or: false) {
+      var state = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+      let count = poll(&state, 1, milliseconds)
+      if count <= 0 { return count == 0 || errno == EINTR }
+      var byte: UInt8 = 0
+      return recv(descriptor, &byte, 1, MSG_PEEK | MSG_DONTWAIT) > 0
+    }
+  }
+
+  // MARK: - Lifetime
+
+  private struct State {
+    var closing = false
+    var users = 0
+  }
+
+  private let state = Mutex(State())
+
+  /// Keep the descriptor reserved across blocking system calls without holding the lock.
+  private func withOpenSocket<Result>(or fallback: Result, _ work: () -> Result) -> Result {
+    let open = state.withLock { state in
+      guard !state.closing else { return false }
+      state.users += 1
+      return true
+    }
+    guard open else { return fallback }
+    defer {
+      state.withLock { state in
+        state.users -= 1
+        if state.closing && state.users == 0 { Darwin.close(descriptor) }
+      }
+    }
+    return work()
   }
 
   /// Wakes whoever waits for a line.
-  public func hangUp() { shutdown(descriptor, SHUT_RDWR) }
+  public func hangUp() { withOpenSocket(or: ()) { _ = shutdown(descriptor, SHUT_RDWR) } }
 
   /// Does the same, but the other end can still be told something.
-  public func stopReading() { shutdown(descriptor, SHUT_RD) }
+  public func stopReading() { withOpenSocket(or: ()) { _ = shutdown(descriptor, SHUT_RD) } }
 
-  public func close() { Darwin.close(descriptor) }
+  public func close() {
+    state.withLock { state in
+      guard !state.closing else { return }
+      state.closing = true
+      if state.users == 0 {
+        Darwin.close(descriptor)
+      } else {
+        shutdown(descriptor, SHUT_RDWR)
+      }
+    }
+  }
 }

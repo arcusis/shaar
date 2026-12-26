@@ -110,6 +110,54 @@ import Testing
     #expect(program.answers.map { $0["id"] } == [2])
   }
 
+  @Test func aWaitDoesNotBlockItsOwnTabOrCancellation() async throws {
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let server = self.server { request in
+      if request.method == .wait {
+        signal.yield()
+        try? await Task.sleep(for: .seconds(3))
+      }
+      return AgentResponse("done")
+    }
+    let wait = #"{"name":"shaar_wait","arguments":{"tab":"a","text":"done"}}"#
+    let click = #"{"name":"shaar_click","arguments":{"tab":"a","ref":"e1"}}"#
+    await server.receive(Data(#"{"id":1,"method":"tools/call","params":\#(wait)}"#.utf8))
+    var events = started.makeAsyncIterator()
+    _ = await events.next()
+    await server.receive(Data(#"{"id":2,"method":"tools/call","params":\#(click)}"#.utf8))
+    await server.receive(Data(#"{"id":3,"method":"ping"}"#.utf8))
+    let deadline = ContinuousClock.now + .seconds(2)
+    while program.answers.count < 2, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(program.answers.contains { $0["id"] == 2 })
+    #expect(program.answers.contains { $0["id"] == 3 })
+    await say(#"{"method":"notifications/cancelled","params":{"requestId":1}}"#, to: server)
+    #expect(program.answers.count == 2)
+  }
+
+  @Test func reusingAnIDDoesNotBlockThePreviousTab() async {
+    let (finished, signal) = AsyncStream<Void>.makeStream()
+    let server = self.server { request in
+      if request.text("tab") == "b" {
+        try? await Task.sleep(for: .seconds(2))
+      } else if request.method == .forward {
+        signal.yield()
+      }
+      return AgentResponse("done")
+    }
+    let first = #"{"name":"shaar_back","arguments":{"tab":"a"}}"#
+    let second = #"{"name":"shaar_back","arguments":{"tab":"b"}}"#
+    let third = #"{"name":"shaar_forward","arguments":{"tab":"a"}}"#
+    await say(#"{"id":1,"method":"tools/call","params":\#(first)}"#, to: server)
+    await server.receive(Data(#"{"id":1,"method":"tools/call","params":\#(second)}"#.utf8))
+    await server.receive(Data(#"{"id":2,"method":"tools/call","params":\#(third)}"#.utf8))
+    var events = finished.makeAsyncIterator()
+    _ = await events.next()
+    await say(#"{"method":"notifications/cancelled","params":{"requestId":1}}"#, to: server)
+    #expect(program.answers.map { $0["id"] } == [1, 2])
+  }
+
   @Test func callsForOneTabKeepTheirOrder() async {
     let done = Mutex<[String]>([])
     let server = self.server { request in

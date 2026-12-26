@@ -52,7 +52,7 @@ final class InspectorConnection {
     -> [String: Any]
   {
     guard owns(target) else {
-      throw InspectorFailure(InspectorL10n.string("This Inspector target is no longer available."))
+      throw InspectorFailure.targetUnavailable
     }
     let reply: [String: Any]
     if let contextID {

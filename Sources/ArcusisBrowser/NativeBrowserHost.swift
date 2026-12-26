@@ -1887,7 +1887,7 @@ final class NativeBrowserHost:
       try attach(id, source: source?.window.frame, reconcile: false, popupBounds: bounds)
       let context = contexts[id]!
       context.mayTakeKeyboard = userGesture
-      context.engine.checkInitialPopupFocus = userGesture && type == "popup"
+      if userGesture && type == "popup" { context.engine.popupKeyboard = .requested }
       context.openedOver = previousFocus
       engineRequestedWindows.insert(context.nativeID)
       authoredPopupWindows.insert(context.nativeID)

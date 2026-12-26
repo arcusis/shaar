@@ -98,6 +98,28 @@ struct PageKeyboardTests {
     #expect(popup.window.firstResponder === (control ? holder : page.inner))
   }
 
+  /// Chromium can temporarily take the view back for native tab activation. Its
+  /// acknowledgement puts it back after both the commit and the first layout.
+  @Test func aPopupChecksTheDocumentWhenActivationReturnsItsPageLate() async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let popup = try fixture.popup(userGesture: true)
+    let id = fixture.addTab(to: popup.context, selected: true)
+    let page = try #require(fixture.runtime.pages[id.uuidString] as? PageStandIn)
+    #expect(await reaches(popup) { popup.window.firstResponder === page.inner })
+    await settle(popup)
+    let profile = popup.context.store.session.selectedSpace.profileID.uuidString
+    popup.window.inUse = false
+    fixture.runtime.onDocumentCommitted?(id.uuidString, profile, false)
+    await settle(popup)
+    #expect(fixture.runtime.focusReply == nil)
+    page.removeFromSuperview()
+    popup.window.comeIntoUse()
+    fixture.runtime.onTabActivated?(id.uuidString, profile)
+    #expect(await reaches(popup) { fixture.runtime.focusReply != nil })
+    #expect(popup.window.firstResponder === page.inner)
+  }
+
   enum PopupReply: CaseIterable {
     case focused, blurred, unknown, panelOpened, windowResigned, navigated
   }

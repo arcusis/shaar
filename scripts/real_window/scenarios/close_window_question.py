@@ -286,7 +286,8 @@ def close_with_a_page_that_hangs(developer_tools: bool) -> Callable[[PromptCase]
             raise BrowserError("The page does not hang")
         case.look("before")
         close(case, RED_BUTTON, window["id"])
-        if developer_tools and case.wait_sheet("This page may have unsaved changes.", 12):
+        # Chromium may leave the page waiting even without an open developer tools window.
+        if case.wait_sheet("This page may have unsaved changes.", 12):
             case.look("unresponsive")
             case.press("Close window")
         gone = wait_until(lambda: not is_open(case, window["id"]), 20)

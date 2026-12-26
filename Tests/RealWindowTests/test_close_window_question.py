@@ -40,6 +40,8 @@ class App:
             self.pages = []
         elif "closes at once" in self.faults:
             self.open = False
+        elif "warns" in self.faults:
+            self.asks = [scenario.HANGS]
         elif "waits" in self.faults:
             pass
         elif "stops working" in self.faults:
@@ -49,6 +51,9 @@ class App:
             self.end_when_answered()
 
     def press(self, button):
+        if "warns" in self.faults:
+            self.open = button != "Close window"
+            return
         self.asks = self.asks[1:] if button == scenario.LEAVE else []
         if button == scenario.LEAVE:
             self.end_when_answered()
@@ -124,6 +129,7 @@ class CloseWindowTests(unittest.TestCase):
     def test_a_window_that_waits_for_a_page_that_hangs_fails(self):
         for name in ("red button, a page that hangs", "red button, a page that hangs with developer tools"):
             self.assertEqual(self.failed(name, "waits"), ["the window closes"])
+            self.assertEqual(self.failed(name, "warns"), [])
 
     def test_a_mini_window_asks_and_ends_its_page(self):
         stay, control = "red button of a Mini window, Stay and then Leave", "red button of a Mini window, no text"

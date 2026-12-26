@@ -11,7 +11,7 @@ arrive. macOS asks about an app only once, so this needs a Mac on which no other
 from __future__ import annotations
 
 from browser import Browser, BrowserError
-from desktop import wait_until
+from desktop import wait_until, walk
 from evidence import Evidence
 from scenarios.dialogs import PromptCase, run_prompt_cases, texts
 from scenarios.notifications import (alerts, answer_question, close_alerts, question_title, restart,
@@ -75,7 +75,10 @@ def user_says_no(case: PromptCase) -> None:
     check_no_yes(case, "refused-after-restart", allow_site(case, "refused-after-restart"), PATIENCE + 5)
     case.check("macOS does not ask again", not macos_asks(case, 2))
     open_panel(case)
-    click_entry(case, "Notifications")
+    target = ("site-permission-notifications"
+              if any(node.get("identifier") == "site-permission-notifications" for node in walk(shown_panel(case)))
+              else "Notifications")
+    click_entry(case, target, "AXCheckBox", "AXSwitch")
     case.check("Site Controls explains why notifications from the allowed site cannot arrive",
                wait_until(lambda: {BLOCKED, SETTINGS}.issubset(texts(shown_panel(case))), 5))
     case.shoot("blocked-in-site-controls")

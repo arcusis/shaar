@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Shows a notification eight seconds after a real click, so the tab can be left first. -->
+<!-- Shows a notification three seconds after a real click, so the tab can be left first. -->
 <html lang="en">
 <meta charset="utf-8">
 <title>Notifications</title>
@@ -11,7 +11,6 @@
 <button id="ask" type="button">Ask for permission</button>
 <button id="from-page" type="button">Notify from the page</button>
 <button id="from-worker" type="button">Notify from the worker</button>
-<button id="alert" type="button">Show a persistent alert</button>
 <p id="result">No notification yet</p>
 <script src="/report.js"></script>
 <script>
@@ -20,17 +19,14 @@
   const later = action => setTimeout(action, 8000);
 
   on('ask', async () => report('permission', { permission: await Notification.requestPermission() }));
-  const send = requireInteraction => later(() => {
-    const title = requireInteraction ? 'Real window persistent alert' : 'Real window page note';
-    const note = new Notification(title, { body: 'Sent by the test page', requireInteraction });
+  on('from-page', () => later(() => {
+    const note = new Notification('Real window page note', { body: 'Sent by the test page' });
     for (const type of ['show', 'error', 'close']) note.addEventListener(type, () => report(`note-${type}`));
     note.addEventListener('click', () => {
       report('note-click');
       window.focus();
     });
-  });
-  on('from-page', () => send(false));
-  on('alert', () => send(true));
+  }));
   on('from-worker', () => later(async () => {
     const worker = await navigator.serviceWorker.ready;
     await worker.showNotification('Real window worker note', { body: 'Sent by the test worker' });

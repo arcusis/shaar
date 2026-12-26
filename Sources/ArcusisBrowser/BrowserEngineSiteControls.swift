@@ -64,8 +64,9 @@ extension BrowserEngine: SiteControlBackend {
     if permission == .notifications {
       if allowed {
         if siteControlTarget == target { notificationNoticeTab = target.tabID }
-        Task {
-          if await askForMacNotifications() { notificationNoticeTab = nil }
+        Task { [weak self] in
+          guard let self else { return }
+          if await self.askForMacNotifications() { self.notificationNoticeTab = nil }
         }
       } else if notificationNoticeTab == target.tabID {
         notificationNoticeTab = nil

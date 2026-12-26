@@ -229,6 +229,22 @@ class SiteControlsLowScreenTests(unittest.TestCase):
             self.click(app, scenario.LAST_ENTRY)
         self.assertEqual(app.clicks, [])
 
+    def test_role_filter_selects_permission_switch_instead_of_static_label(self):
+        label_frame = {"x": 700, "y": 200, "width": 100, "height": 18}
+        switch_frame = {"x": 860, "y": 200, "width": 32, "height": 18}
+        popover = {
+            "role": "AXPopover",
+            "frame": {"x": 680, "y": 100, "width": 240, "height": 300},
+            "children": [
+                {"role": "AXStaticText", "value": "Notifications", "frame": label_frame},
+                {"role": "AXCheckBox", "identifier": "site-permission-notifications",
+                 "label": "Notifications", "frame": switch_frame},
+            ],
+        }
+        self.assertEqual(site_controls.entry(popover, "Notifications", "AXCheckBox", "AXSwitch")[0], switch_frame)
+        self.assertEqual(
+            site_controls.entry(popover, "site-permission-notifications", "AXCheckBox", "AXSwitch")[0], switch_frame)
+
     def test_the_texts_are_those_of_the_app(self):
         def text(table, key, language):
             strings = json.loads((ROOT / f"Sources/BrowserCore/Resources/{table}.xcstrings").read_text())["strings"]

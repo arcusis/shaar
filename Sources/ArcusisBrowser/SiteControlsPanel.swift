@@ -346,6 +346,7 @@ struct SitePermissionRow: View {
         .help(permission.help)
         .accessibilityLabel(permission.title)
         .accessibilityHint(permission.help)
+        .accessibilityIdentifier("site-permission-\(permission.rawValue)")
         .modifier(SitePermissionAskStateValue(value: value))
     }
     .hoverRowBackground()

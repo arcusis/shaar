@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AppIntents
 import AppKit
 import BrowserCore
 import ChromiumBridge
@@ -75,6 +76,10 @@ extension NativeBrowserHost {
           host?.installApplicationDelegate()
           keepHistoryAsChosen(runtime: runtime, preferences: preferences, workspace: workspace)
           try host?.restore()
+          if let host {
+            ShaarIntentRouter.start(in: host)
+            ShaarAppShortcuts.updateAppShortcutParameters()
+          }
           host?.installReopenHandler()
         } catch {
           host?.startupFailed = true
@@ -85,6 +90,7 @@ extension NativeBrowserHost {
       return withExtendedLifetime((host, lock)) {
         let code = runtime.run(
           withDataDirectory: directory.appending(path: "Chromium"), testing: false)
+        ShaarIntentRouter.stop()
         host.detach()
         // Saves run on a background queue; the process must not exit before the last one lands.
         try? workspace.flushSaves()

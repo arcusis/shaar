@@ -1,0 +1,21 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Choose a Space" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Choose a Space" } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "בחירת מרחב" } } } },
+    "Enter an HTTP or HTTPS URL without credentials." : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Enter an HTTP or HTTPS URL without credentials." } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "יש להזין כתובת HTTP או HTTPS ללא פרטי התחברות." } } } },
+    "Keep Current Space" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Keep Current Space" } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "הישארות במרחב הנוכחי" } } } },
+    "List Spaces" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "List Spaces" } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "הצגת רשימת המרחבים" } } } },
+    "Name" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Name" } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "שם" } } } },
+    "Open ${url} in ${space}" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Open ${url} in ${space}" } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "פתיחת ${url} במרחב ${space}" } } } },
+    "Open URL in Space" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Open URL in Space" } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "פתיחת כתובת במרחב" } } } },
+    "Profile Name" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Profile Name" } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "שם הפרופיל" } } } },
+    "Shaar is unavailable. Try opening it again." : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Shaar is unavailable. Try opening it again." } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "‏Shaar אינו זמין. יש לנסות לפתוח אותו שוב." } } } },
+    "Space" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Space" } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "מרחב" } } } },
+    "Switch to ${space}" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Switch to ${space}" } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "מעבר למרחב ${space}" } } } },
+    "Switch to Space" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Switch to Space" } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "מעבר למרחב" } } } },
+    "Switch to a Space and its profile when this Focus turns on. Leave the Space empty to keep the current one." : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Switch to a Space and its profile when this Focus turns on. Leave the Space empty to keep the current one." } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "בעת הפעלת מצב הריכוז הזה יתבצע מעבר למרחב ולפרופיל המשויך אליו. כדי להישאר במרחב הנוכחי, יש להשאיר את השדה ריק." } } } },
+    "This Space is no longer available. Choose another Space." : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "This Space is no longer available. Choose another Space." } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "המרחב הזה אינו זמין עוד. יש לבחור מרחב אחר." } } } },
+    "URL" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "URL" } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "כתובת אינטרנט" } } } }
+  },
+  "version" : "1.1"
+}

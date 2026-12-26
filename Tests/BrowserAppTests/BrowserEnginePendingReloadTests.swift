@@ -78,7 +78,10 @@ import Testing
   }
 
   @Test func midLoadReloadOfFileTabUsesReloadNotNavigate() async throws {
-    let fileURL = URL(fileURLWithPath: "/tmp/example-3993.html")
+    let fileURL = FileManager.default.temporaryDirectory.appending(
+      path: UUID().uuidString + ".html")
+    try Data("fixture".utf8).write(to: fileURL)
+    defer { try? FileManager.default.removeItem(at: fileURL) }
     var session = BrowserSession.fresh()
     let spaceID = session.selectedSpaceID
     let maybeTabID = session.open(fileURL)

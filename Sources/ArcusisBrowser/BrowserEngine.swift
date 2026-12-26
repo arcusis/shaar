@@ -120,6 +120,7 @@ final class BrowserEngine: PageKeyboard {
   /// Tabs moved from another window stay in the workspace while Chromium closes the old owner.
   @ObservationIgnored private(set) var tabsAwaitingWindowTransfer: Set<UUID> = []
   @ObservationIgnored private(set) var failedTabs: Set<UUID> = []
+  @ObservationIgnored private var inaccessibleFiles: Set<UUID> = []
   /// Crashed documents whose native reload failed before the close event arrived.
   @ObservationIgnored private var tabsAwaitingReload: Set<UUID> = []
   /// Restart Page closes the native document and opens the same tab again.
@@ -400,6 +401,7 @@ final class BrowserEngine: PageKeyboard {
       self.extensionPanel = nil
       self.store?.dismissPageFind()
       self.webKitTabs.closeWindow()
+      self.store?.fileAccess.release(keeping: [])
       self.liveTabs.removeAll()
       self.lastActivatedProfileID = nil
       self.lastActivatedTabID = nil
@@ -1258,22 +1260,9 @@ final class BrowserEngine: PageKeyboard {
       let profile = store.session.profileID(forTabID: id),
       loadedProfiles.contains(profile), !shownTabs.contains(id)
     else { return }
-    if openInWebKitIfNeeded(tab, profileID: profile) { return }
-    guard events.router.bindTab(id.uuidString, windowID: windowID) else {
-      failedTabs.insert(id)
-      setTabNotice(ShellL10n.string("A saved tab already belongs to another window."), for: id)
-      return
-    }
-    liveTabs.insert(id)
-    do {
-      try openNativeTab(id: id, profile: profile, url: store.launchURL(for: tab))
-      clearTabNotice(for: id)
-    } catch {
-      events.router.forgetTab(id.uuidString, windowID: windowID)
-      liveTabs.remove(id)
-      failedTabs.insert(id)
-      setTabNotice(ShellL10n.string("This tab could not be opened. Try reloading it."), for: id)
-    }
+    _ = openAndBindTab(
+      tab, profileID: profile,
+      duplicateWindowNotice: ShellL10n.string("A saved tab already belongs to another window."))
   }
 
   func canReloadTab(_ id: UUID) -> Bool {
@@ -1474,6 +1463,7 @@ final class BrowserEngine: PageKeyboard {
     {
       clearTabNotice()
     }
+    inaccessibleFiles.formIntersection(wantedTabs)
     tabsMutedByUser.subtract(webKitTabs.ids.subtracting(wantedTabs))
     webKitTabs.closeAll(except: wantedTabs)
     tabEngines = tabEngines.filter { wantedTabs.contains($0.key) }
@@ -1572,6 +1562,11 @@ final class BrowserEngine: PageKeyboard {
       {
         return
       }
+    }
+    // A background restore can fail before the user ever selects that tab.
+    if notice == nil, let id = session.selectedPage?.tab.id, inaccessibleFiles.contains(id) {
+      setTabNotice(
+        ShellL10n.string("This file is unavailable. Choose Open File to select it again."), for: id)
     }
     let spacesWithPages = Dictionary(
       grouping: session.spaces.filter { $0.tabs.contains { liveTabs.contains($0.id) } },
@@ -1675,10 +1670,19 @@ final class BrowserEngine: PageKeyboard {
       return true
     }
     liveTabs.insert(tab.id)
+    inaccessibleFiles.remove(tab.id)
+    guard let url = store?.launchURL(for: tab) else {
+      events.router.forgetTab(tab.id.uuidString, windowID: windowID)
+      liveTabs.remove(tab.id)
+      failedTabs.insert(tab.id)
+      inaccessibleFiles.insert(tab.id)
+      return true
+    }
     do {
-      try openNativeTab(id: tab.id, profile: profileID, url: store?.launchURL(for: tab) ?? tab.url)
+      try openNativeTab(id: tab.id, profile: profileID, url: url)
       clearTabNotice(for: tab.id)
     } catch {
+      store?.fileAccess.release(tab.id)
       if recoverMissingWindow() { return false }
       events.router.forgetTab(tab.id.uuidString, windowID: windowID)
       liveTabs.remove(tab.id)

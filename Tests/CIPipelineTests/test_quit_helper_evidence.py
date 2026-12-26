@@ -75,6 +75,7 @@ OWN_REMOVALS = {
     "probe-sparkle-relaunch.py": 2,  # Ends the processes of its own copy first; the other is a self-test.
     "shipping_isolation.py": 1,  # Waits before it searches the folders.
     "test-browsing-qa.py": 1,  # The media clip.
+    "test-local-file-tabs.py": 1,  # The external HTML fixture outside the sandbox.
 }
 
 

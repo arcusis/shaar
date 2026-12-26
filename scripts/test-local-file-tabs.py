@@ -7,20 +7,25 @@
 
 Launches the hidden verification host against temporary local HTML, PDF, and Unicode-named
 HTML fixtures. Confirms HTML and PDF loads and reloads, duplicate, close/reopen, sleeping-tab
-wake, private-window file rejection, and that no window becomes visible.
+wake, private-window file rejection, and a cold restore of changed HTML in a second process.
+Both processes must keep their windows hidden. For --sandbox, set TMPDIR to a writable
+directory in the verification app's container. Only the first process gets an implicit
+bookmark to the external fixture, equivalent to a file selected by the user.
 """
 
 import argparse
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import crash_names, probe_directory, receipt_output_path
+from probe_runner import crash_names, probe_directory, read_report, receipt_output_path, wait_for_helpers
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,9 +78,31 @@ def build_minimal_pdf(title: str) -> bytes:
     return b"".join(parts + xref + [trailer])
 
 
-def run_probe(executable: Path, framework: Path) -> dict:
-    with probe_directory(prefix="arcusis-local-file-probe-", app=executable.parents[2]) as folder:
-        root = folder.resolve()
+def run_phase(command: list[str], environment: dict, report: Path, phase: str) -> dict:
+    started = time.monotonic()
+    try:
+        process = subprocess.run(
+            [*command, "--probe-output", str(report)], env=environment,
+            capture_output=True, text=True, timeout=150, check=False,
+        )
+        exit_code, stderr = process.returncode, process.stderr
+    except subprocess.TimeoutExpired as error:
+        exit_code = None
+        stderr = (error.stderr or b"").decode(errors="replace")
+    evidence = read_report(report)
+    return {
+        "exitCode": exit_code,
+        "seconds": round(time.monotonic() - started, 1),
+        "report": evidence,
+        "stderrTail": stderr[-2000:],
+        "passed": exit_code == 0 and evidence.get("phase") == phase and evidence.get("passed") is True,
+    }
+
+
+def run_probe(executable: Path, framework: Path, sandbox: bool = False) -> dict:
+    app = executable.parents[2]
+    with ExitStack() as stack:
+        root = stack.enter_context(probe_directory(prefix="arcusis-local-file-probe-", app=app)).resolve()
         marker = root / ".arcusis-probe"
         marker.write_text("arcusis-engine-probe-v1\n")
         marker.chmod(0o600)
@@ -83,13 +110,15 @@ def run_probe(executable: Path, framework: Path) -> dict:
         home.mkdir()
         fixtures = root / "fixtures"
         fixtures.mkdir()
-        html_path = fixtures / "local-proof.html"
+        html_root = fixtures
+        if sandbox:
+            html_root = Path(stack.enter_context(tempfile.TemporaryDirectory(dir="/private/tmp")))
+        html_path = html_root / "local-proof.html"
         pdf_path = fixtures / "local-proof.pdf"
         unicode_path = fixtures / "שלום page.html"
         html_path.write_text(HTML_PAGE, encoding="utf-8")
         pdf_path.write_bytes(build_minimal_pdf("Local PDF Proof"))
         unicode_path.write_text(UNICODE_HTML_PAGE, encoding="utf-8")
-        report = root / "report.json"
         environment = dict(
             os.environ,
             HOME=str(home),
@@ -101,37 +130,44 @@ def run_probe(executable: Path, framework: Path) -> dict:
             str(executable),
             "--probe-local-file-tabs",
             "--probe-framework", str(framework),
-            "--probe-output", str(report),
             "--probe-data-dir", str(root),
             "--probe-html", str(html_path),
             "--probe-pdf", str(pdf_path),
             "--probe-unicode-html", str(unicode_path),
         ]
-        started = time.monotonic()
-        try:
-            process = subprocess.run(
-                command, env=environment, capture_output=True, text=True, timeout=150, check=False
-            )
-            exit_code, stderr = process.returncode, process.stderr
-        except subprocess.TimeoutExpired as error:
-            exit_code = None
-            stderr = (
-                error.stderr.decode(errors="replace")
-                if isinstance(error.stderr, bytes)
-                else (error.stderr or "")
-            )
-        evidence = json.loads(report.read_text(encoding="utf-8")) if report.is_file() else None
-    return {
-        "exitCode": exit_code,
-        "seconds": round(time.monotonic() - started, 1),
-        "report": evidence,
-        "stderrTail": stderr[-2000:],
-        "passed": exit_code == 0 and bool(evidence and evidence.get("passed")),
-    }
+        initial_flags = []
+        if sandbox:
+            # An implicit bookmark conveys access only to the process that resolves it.
+            grant = root / "initial-grant"
+            subprocess.run([
+                "swift", "-e", "import Foundation; "
+                "try URL(filePath: CommandLine.arguments[1]).bookmarkData()"
+                ".write(to: URL(filePath: CommandLine.arguments[2]))",
+                str(html_path), str(grant),
+            ], check=True, timeout=30)
+            initial_flags = ["--probe-html-grant", str(grant)]
+        initial = run_phase(command + initial_flags, environment, root / "initial.json", "initial")
+        tab_id = initial["report"].get("details", {}).get("savedTabID")
+        if not initial["passed"] or not tab_id:
+            return {**initial, "passed": False}
+        wait_for_helpers(app)
+        if sandbox:
+            grant.unlink()
+        html_path.write_text(HTML_PAGE.replace("Local HTML Proof", "Local HTML Restored"), encoding="utf-8")
+        restore_flags = ["--probe-restore-tab", tab_id]
+        if sandbox:
+            restore_flags.append("--probe-require-scope")
+        restored = run_phase(command + restore_flags, environment, root / "restore.json", "restore")
+        return {
+            **restored,
+            "initial": initial,
+            "seconds": round(initial["seconds"] + restored["seconds"], 1),
+        }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sandbox", action="store_true", help="Require a file outside the sandbox.")
     parser.add_argument("--app", type=Path, default=ROOT / "build/Shaar Verification.app")
     parser.add_argument(
         "--receipt",
@@ -144,7 +180,7 @@ def main():
     if not executable.is_file():
         parser.error(f"Missing verification app: {executable}")
     before = crash_names()
-    result = run_probe(executable, framework)
+    result = run_probe(executable, framework, options.sandbox)
     report = result["report"] or {}
     checks = report.get("checks", {})
     failed = report.get("failedChecks")
@@ -166,6 +202,7 @@ def main():
     crashes = sorted(crash_names() - before)
     receipt = {
         "verificationExecutable": str(executable),
+        "requiresExternalScope": options.sandbox,
         "result": result,
         "crashReports": crashes,
         "passed": result["passed"] and not crashes,

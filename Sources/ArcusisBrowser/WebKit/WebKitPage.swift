@@ -237,7 +237,7 @@ final class WebKitPage: NSObject {
     fullscreenLimit?.cancel()
     fullscreenLimit = nil
     Self.closingPages.remove(self)
-    action?()
+    withExtendedLifetime(self) { action?() }
   }
 
   /// WebKit ends a page only when its view is freed, and AppKit may hold the view longer than the

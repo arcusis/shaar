@@ -74,7 +74,7 @@ struct BrowserImportEdgeCaseTests {
     let html = """
       <!DOCTYPE NETSCAPE-Bookmark-file-1>
       <DL>
-        <DT><A DISABLED -=1 HREF = "https://entities.example/"><b>&quot;A&apos;&lt;&gt;&nbsp;&#65;&#x42;&unknown;&#zzz;</b></A>
+        <DT><A ! DISABLED NAME="ignored" -=1 HREF = "https://entities.example/"><b>&quot;A&apos;&lt;&gt;&nbsp;&#65;&#x42;&unknown;&#zzz;</b></A>
         <DT><A HREF=>Empty</A>
       </DL>
       """
@@ -85,6 +85,24 @@ struct BrowserImportEdgeCaseTests {
     #expect(items.count == 1)
     #expect(items[0].address == "https://entities.example/")
     #expect(items[0].title == "\"A'<>\u{00a0}AB&unknown;&#zzz;")
+  }
+
+  @Test func readOffMainReturnsItemsWithSource() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let html = """
+      <!DOCTYPE NETSCAPE-Bookmark-file-1>
+      <DL><DT><A HREF="https://offmain.example/">Off Main</A></DL>
+      """
+    let file = root.appending(path: "bookmarks.html")
+    try Data(html.utf8).write(to: file)
+
+    let batch = try await BrowserImport.readOffMain(file, source: .chrome)
+    #expect(batch.source == .chrome)
+    #expect(batch.items.map(\.address) == ["https://offmain.example/"])
+    #expect(batch.items.first?.source == .chrome)
   }
 
   @Test func sqliteReaderRejectsMissingSourceSymlinkedSidecarAndMissingSnapshotDir() throws {

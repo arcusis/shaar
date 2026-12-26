@@ -26,6 +26,11 @@ final class BrowserWorkspaceStore {
   /// The window that Reopen Last Closed Window brings back.
   @ObservationIgnored private(set) var lastClosedWindow: WorkspaceWindow?
   @ObservationIgnored var onRestoreSessionBackup: ((WorkspaceFile.SessionBackup) -> Void)?
+  @ObservationIgnored private var cachedRecoverableBackup: WorkspaceFile.SessionBackup?
+  @ObservationIgnored private var recoverableBackupNeedsRefresh = false
+  @ObservationIgnored private var recoverableBackupNeedsBannerUpdate = false
+  @ObservationIgnored private var recoverableBackupRefreshGeneration = 0
+  @ObservationIgnored private var recoverableBackupRefreshTask: Task<Void, Never>?
 
   init(
     file: WorkspaceFile? = nil, initialSession: BrowserSession = .fresh(),
@@ -51,34 +56,42 @@ final class BrowserWorkspaceStore {
     }
     // A store that cannot save leaves the marker alone, so a crash stays visible on the next launch.
     if maySave { previousExitWasUnclean = file?.markSessionActive() ?? false }
-    if maySave, previousExitWasUnclean || workspace.totalTabCount == 0,
+    if maySave, previousExitWasUnclean || workspace.totalTabCount == 0 {
       let candidate = file?.bestRecoverableBackup(comparedTo: workspace)
-    {
       recoverableSessionBackup = candidate
+      cachedRecoverableBackup = candidate
+    } else if file != nil {
+      scheduleRecoverableBackupRefresh()
     }
     for window in workspace.windows { attach(window) }
     if isNew && maySave { persistSnapshot() }
   }
 
+  isolated deinit { recoverableBackupRefreshTask?.cancel() }
+
   @discardableResult
   func newWindow(from sourceID: UUID? = nil) throws -> UUID {
+    let previousTabCount = workspace.totalTabCount
     var updated = workspace
     let id = try updated.addWindow(from: sourceID)
     guard let window = updated.window(id) else { throw WorkspaceError.unknownWindow }
     workspace = updated
     attach(window)
+    refreshRecoverableBackupIfTabCountChanged(from: previousTabCount)
     saveAndBroadcast()
     return id
   }
 
   @discardableResult
   func restoreWindow(_ closedWindow: WorkspaceWindow, from sourceID: UUID? = nil) throws -> UUID {
+    let previousTabCount = workspace.totalTabCount
     var updated = workspace
     let id = try updated.restoreWindow(closedWindow, from: sourceID)
     guard let window = updated.window(id) else { throw WorkspaceError.unknownWindow }
     workspace = updated
     attach(window)
     if maySave { closedTabArchive?.remove(window.tabsOfItsOwn.map(\.id)) }
+    refreshRecoverableBackupIfTabCountChanged(from: previousTabCount)
     saveAndBroadcast()
     return id
   }
@@ -88,15 +101,22 @@ final class BrowserWorkspaceStore {
     try workspace.removeWindow(id)
     stores[id] = nil
     saveAndBroadcast()
+    scheduleRecoverableBackupRefresh()
   }
 
   /// Records a rolling backup immediately before a destructive window close or shutdown.
   func capturePreCloseBackup() {
     guard maySave else { return }
     file?.saveRollingBackupNow(workspace)
+    scheduleRecoverableBackupRefresh()
   }
 
   func markCleanShutdown() {
+    recoverableBackupRefreshTask?.cancel()
+    recoverableBackupRefreshTask = nil
+    recoverableBackupNeedsRefresh = false
+    recoverableBackupNeedsBannerUpdate = false
+    recoverableBackupRefreshGeneration += 1
     guard maySave else { return }
     file?.markCleanShutdown()
   }
@@ -115,12 +135,36 @@ final class BrowserWorkspaceStore {
   }
 
   func latestRecoverableBackup() -> WorkspaceFile.SessionBackup? {
-    file?.bestRecoverableBackup(comparedTo: workspace)
+    recoverableBackupRefreshTask?.cancel()
+    recoverableBackupRefreshTask = nil
+    recoverableBackupNeedsRefresh = false
+    recoverableBackupRefreshGeneration += 1
+    let candidate = file?.bestRecoverableBackup(comparedTo: workspace)
+    cachedRecoverableBackup = candidate
+    if recoverableBackupNeedsBannerUpdate {
+      recoverableBackupNeedsBannerUpdate = false
+      if recoverableSessionBackup != nil {
+        recoverableSessionBackup = candidate
+        syncRecoveryBannerToStores()
+      }
+    }
+    return candidate
   }
 
-  /// The backup Restore Previous Session uses: the one offered at launch, else the best saved one.
+  /// The backup Restore Previous Session uses: the one offered at launch, else the cached best
+  /// saved one. Refreshes off the main actor when stale so menu validation never blocks the UI.
   var previousSessionBackup: WorkspaceFile.SessionBackup? {
-    recoverableSessionBackup ?? latestRecoverableBackup()
+    if let recoverableSessionBackup { return recoverableSessionBackup }
+    if recoverableBackupNeedsRefresh { scheduleRecoverableBackupRefresh() }
+    guard let cached = cachedRecoverableBackup else { return nil }
+    if cached.tabCount <= workspace.totalTabCount
+      || Date().timeIntervalSince(cached.timestamp) > WorkspaceFile.recoveryWindow
+    {
+      cachedRecoverableBackup = nil
+      scheduleRecoverableBackupRefresh()
+      return nil
+    }
+    return cached
   }
 
   func loadSessionBackup(_ backup: WorkspaceFile.SessionBackup) throws -> BrowserWorkspace {
@@ -138,14 +182,18 @@ final class BrowserWorkspaceStore {
       !workspace.unrestoredTabs(in: window).isEmpty
     }
     guard !windows.isEmpty else {
+      if cachedRecoverableBackup?.id == backup.id { cachedRecoverableBackup = nil }
       dismissSessionRecovery()
+      scheduleRecoverableBackupRefresh()
       return
     }
     var opened = 0
     defer {
       if opened > 0 {
+        if cachedRecoverableBackup?.id == backup.id { cachedRecoverableBackup = nil }
         dismissSessionRecovery()
         persistSnapshot()
+        scheduleRecoverableBackupRefresh()
       }
     }
     for window in windows {
@@ -155,6 +203,7 @@ final class BrowserWorkspaceStore {
   }
 
   func dismissSessionRecovery() {
+    recoverableBackupNeedsBannerUpdate = false
     recoverableSessionBackup = nil
     syncRecoveryBannerToStores()
   }
@@ -262,7 +311,9 @@ final class BrowserWorkspaceStore {
   }
 
   func deleteProfile(_ id: UUID, movingSpacesTo destinationID: UUID?) throws {
+    let previousTabCount = workspace.totalTabCount
     try workspace.deleteProfile(id, movingSpacesTo: destinationID)
+    refreshRecoverableBackupIfTabCountChanged(from: previousTabCount)
     saveAndBroadcast()
   }
 
@@ -270,8 +321,10 @@ final class BrowserWorkspaceStore {
   func importSidebar(
     _ parts: [SidebarImportPart], arrivingIn windowID: UUID? = nil
   ) throws -> SidebarImportReceipt {
+    let previousTabCount = workspace.totalTabCount
     let receipt = try workspace.importSidebar(parts, arrivingIn: windowID)
     guard !receipt.isEmpty else { return receipt }
+    refreshRecoverableBackupIfTabCountChanged(from: previousTabCount)
     saveAndBroadcast()
     return receipt
   }
@@ -279,7 +332,9 @@ final class BrowserWorkspaceStore {
   /// Takes this import out again, whatever other windows have imported since. Returns the profiles
   /// that it made and that are empty now; their saved data is deleted with them.
   func undoSidebarImport(_ receipt: SidebarImportReceipt) throws -> [UUID] {
+    let previousTabCount = workspace.totalTabCount
     try workspace.undoSidebarImport(receipt)
+    refreshRecoverableBackupIfTabCountChanged(from: previousTabCount)
     saveAndBroadcast()
     return workspace.emptyProfiles(of: receipt)
   }
@@ -326,10 +381,7 @@ final class BrowserWorkspaceStore {
     let changed = await succeeds {
       try await self.snapshotScheduler.perform { try file.changeBackups(change) }
     }
-    if recoverableSessionBackup != nil {
-      recoverableSessionBackup = latestRecoverableBackup()
-      syncRecoveryBannerToStores()
-    }
+    await refreshRecoverableBackupNow(file: file, updateBanner: recoverableSessionBackup != nil)
     return savedTwice && changed
   }
 
@@ -463,6 +515,7 @@ final class BrowserWorkspaceStore {
 
   /// Waits until the latest change is on disk. Ordinary changes return before the disk flush.
   func flushSaves() throws {
+    defer { closedTabArchive?.flush() }
     do {
       try snapshotScheduler.flush()
     } catch {
@@ -643,6 +696,7 @@ final class BrowserWorkspaceStore {
         session: session,
         notice: ShellL10n.string("This window is closed; its changes will not be saved."))
     }
+    let previousTabCount = workspace.totalTabCount
     let change: WorkspaceChange
     do {
       change = try workspace.updateWindow(id, session: session)
@@ -653,10 +707,84 @@ final class BrowserWorkspaceStore {
         notice: ShellL10n.format(
           "The window change was rejected. %@", arguments: [.string(error.localizedDescription)]))
     }
+    if change == .structure {
+      refreshRecoverableBackupIfTabCountChanged(
+        from: previousTabCount,
+        forceRefresh: session.closedTabs.count != previous.session.closedTabs.count)
+    }
     scheduleSnapshot(deferred: deferred, change: change)
     if !deferred { broadcast(excluding: id) }
     return ManagedSessionSaveResult(
       session: workspace.window(id)?.session ?? session, notice: storageNotice)
+  }
+
+  private func refreshRecoverableBackupIfTabCountChanged(
+    from previousTabCount: Int, forceRefresh: Bool = false
+  ) {
+    let currentTabCount = workspace.totalTabCount
+    let hadCached = cachedRecoverableBackup != nil
+    if currentTabCount > previousTabCount, let cached = cachedRecoverableBackup,
+      cached.tabCount <= currentTabCount
+    {
+      cachedRecoverableBackup = nil
+    }
+    if forceRefresh || currentTabCount < previousTabCount
+      || (currentTabCount > previousTabCount && hadCached)
+    {
+      scheduleRecoverableBackupRefresh()
+    }
+  }
+
+  private func scheduleRecoverableBackupRefresh() {
+    guard let file else {
+      cachedRecoverableBackup = nil
+      recoverableBackupNeedsRefresh = false
+      recoverableBackupNeedsBannerUpdate = false
+      return
+    }
+    recoverableBackupNeedsRefresh = true
+    guard recoverableBackupRefreshTask == nil else { return }
+    recoverableBackupRefreshTask = makeRecoverableBackupRefreshTask(file: file)
+  }
+
+  private func refreshRecoverableBackupNow(file: WorkspaceFile, updateBanner: Bool) async {
+    if updateBanner { recoverableBackupNeedsBannerUpdate = true }
+    recoverableBackupRefreshTask?.cancel()
+    recoverableBackupRefreshTask = nil
+    recoverableBackupRefreshTask = makeRecoverableBackupRefreshTask(file: file)
+    while let task = recoverableBackupRefreshTask {
+      await task.value
+    }
+  }
+
+  private func makeRecoverableBackupRefreshTask(file: WorkspaceFile) -> Task<Void, Never> {
+    recoverableBackupNeedsRefresh = false
+    recoverableBackupRefreshGeneration += 1
+    let generation = recoverableBackupRefreshGeneration
+    let snapshot = workspace
+    return Task { @MainActor [weak self] in
+      let candidate = await Task.detached(priority: .utility) {
+        file.bestRecoverableBackup(comparedTo: snapshot)
+      }.value
+      guard let self, !Task.isCancelled, self.recoverableBackupRefreshGeneration == generation
+      else {
+        return
+      }
+      self.recoverableBackupRefreshTask = nil
+      self.cachedRecoverableBackup = candidate
+      if self.recoverableBackupNeedsBannerUpdate {
+        if !self.recoverableBackupNeedsRefresh {
+          self.recoverableBackupNeedsBannerUpdate = false
+        }
+        if self.recoverableSessionBackup != nil {
+          self.recoverableSessionBackup = candidate
+          self.syncRecoveryBannerToStores()
+        }
+      }
+      if self.recoverableBackupNeedsRefresh {
+        self.recoverableBackupRefreshTask = self.makeRecoverableBackupRefreshTask(file: file)
+      }
+    }
   }
 
   private func saveAndBroadcast() {
@@ -672,6 +800,7 @@ final class BrowserWorkspaceStore {
     do {
       try snapshotScheduler.writeNow { try file?.save(snapshot) }
       storageNotice = nil
+      if file != nil, snapshot.totalTabCount > 0 { recoverableBackupNeedsRefresh = true }
       return true
     } catch {
       storageNotice = Self.saveNotice(failure: error.localizedDescription)
@@ -686,9 +815,18 @@ final class BrowserWorkspaceStore {
     if change == .structure { faviconCache?.retain(workspace.faviconItemIDs) }
     guard let file else { return }
     let snapshot = workspace
+    let savedTabCount = snapshot.totalTabCount
     snapshotScheduler.schedule(
       deferred: deferred, { try file.save(snapshot) },
-      completion: { [weak self] failure in self?.showSaveResult(failure: failure) })
+      completion: { [weak self] failure in
+        guard let self else { return }
+        self.showSaveResult(failure: failure)
+        if failure == nil,
+          self.workspace.totalTabCount < savedTabCount || self.recoverableBackupNeedsRefresh
+        {
+          self.scheduleRecoverableBackupRefresh()
+        }
+      })
   }
 
   private func showSaveResult(failure: String?) {

@@ -354,9 +354,9 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     var draft = self
     var allocated = allocatedIDs
     let source = sourceID.flatMap(window)
+    let spaceProfileIDs = Set(catalog.spaces.map(\.profileID))
     var emptyFavoritePages: [BrowserFavoritePage] = []
-    for favorite in catalog.favorites
-    where catalog.spaces.contains(where: { $0.profileID == favorite.profileID }) {
+    for favorite in catalog.favorites where spaceProfileIDs.contains(favorite.profileID) {
       emptyFavoritePages.append(
         BrowserFavoritePage(
           favoriteID: favorite.id,
@@ -606,9 +606,50 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     else { throw WorkspaceError.invalidState }
     var draft = self
     if let destinationID {
-      for space in draft.catalog.spaces.filter({ $0.profileID == id }) {
-        guard try draft.setSpaceProfile(space.id, to: destinationID) else {
-          throw WorkspaceError.invalidState
+      var movedSpaceIDs: Set<UUID> = []
+      for spaceIndex in draft.catalog.spaces.indices
+      where draft.catalog.spaces[spaceIndex].profileID == id {
+        draft.catalog.spaces[spaceIndex].profileID = destinationID
+        movedSpaceIDs.insert(draft.catalog.spaces[spaceIndex].id)
+      }
+      if !movedSpaceIDs.isEmpty {
+        for windowIndex in draft.windows.indices {
+          guard
+            draft.windows[windowIndex].session.profiles.contains(where: { $0.id == destinationID })
+          else { throw WorkspaceError.invalidState }
+          var matchedSpaceIDs: Set<UUID> = []
+          var reassignedSpaceIDs: Set<UUID> = []
+          var reassignedProfiles: Set<UUID> = []
+          for spaceIndex in draft.windows[windowIndex].session.spaces.indices {
+            let spaceID = draft.windows[windowIndex].session.spaces[spaceIndex].id
+            guard movedSpaceIDs.contains(spaceID) else { continue }
+            matchedSpaceIDs.insert(spaceID)
+            let oldProfile = draft.windows[windowIndex].session.spaces[spaceIndex].profileID
+            if oldProfile != destinationID {
+              draft.windows[windowIndex].session.spaces[spaceIndex].profileID = destinationID
+              draft.windows[windowIndex].session.spaces[spaceIndex].selectedFavoriteID = nil
+              reassignedSpaceIDs.insert(spaceID)
+              reassignedProfiles.insert(oldProfile)
+            }
+          }
+          guard matchedSpaceIDs == movedSpaceIDs else { throw WorkspaceError.invalidState }
+          if !reassignedSpaceIDs.isEmpty {
+            draft.windows[windowIndex].session.closedTabs.removeAll {
+              reassignedSpaceIDs.contains($0.spaceID)
+            }
+            let remainingProfiles = Set(
+              draft.windows[windowIndex].session.spaces.map(\.profileID))
+            let emptiedProfiles = reassignedProfiles.subtracting(remainingProfiles)
+            if !emptiedProfiles.isEmpty {
+              let oldFavorites = Set(
+                draft.windows[windowIndex].session.favorites
+                  .filter { emptiedProfiles.contains($0.profileID) }
+                  .map(\.id))
+              draft.windows[windowIndex].session.favoritePages.removeAll {
+                oldFavorites.contains($0.favoriteID)
+              }
+            }
+          }
         }
       }
     } else {
@@ -762,13 +803,20 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     let retainedPins = Set(old.pins.filter { definitions.contains($0.pinID) }.map(\.tabID))
     let collapsed = Dictionary(
       uniqueKeysWithValues: old.session.spaces.flatMap(\.folders).map { ($0.id, $0.isCollapsed) })
+    let oldSpacesByID = Dictionary(
+      uniqueKeysWithValues: old.session.spaces.map { ($0.id, $0) })
+    let catalogFavoritesByProfile = catalog.favorites.reduce(into: [UUID: Set<UUID>]()) {
+      $0[$1.profileID, default: []].insert($1.id)
+    }
     var references: [WorkspacePinReference] = []
+    references.reserveCapacity(definitions.count)
+    var pinBindings: [UUID: UUID] = [:]
+    pinBindings.reserveCapacity(definitions.count)
     var spaces = catalog.spaces.map { definition in
-      let prior = old.session.spaces.first { $0.id == definition.id }
+      let prior = oldSpacesByID[definition.id]
       var space = definition
       space.selectedFavoriteID = prior?.selectedFavoriteID.flatMap { id in
-        catalog.favorites.contains(where: { $0.id == id && $0.profileID == definition.profileID })
-          ? id : nil
+        catalogFavoritesByProfile[definition.profileID]?.contains(id) == true ? id : nil
       }
       space.folders = definition.folders.map {
         var folder = $0
@@ -785,11 +833,11 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
         tab.folderID = pin.folderID
         tab.givenName = pin.givenName
         references.append(WorkspacePinReference(tabID: tab.id, pinID: pin.id))
+        pinBindings[pin.id] = tab.id
         return tab
       }
       let localTabs = (prior?.tabs ?? []).filter { !retainedPins.contains($0.id) }
       space.tabs += Self.projectLocalTabs(localTabs, into: definition)
-      let pinBindings = Dictionary(uniqueKeysWithValues: references.map { ($0.pinID, $0.tabID) })
       let sharedSplits = definition.splits.compactMap { split in
         split.root.mappingPanes(pinBindings).map { BrowserSplit(id: split.id, root: $0) }
       }
@@ -810,31 +858,59 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
       return space
     }
     let newFavoriteIDs = Set(catalog.favorites.map(\.id))
+    let removedFavoritePages = old.session.favoritePages.filter {
+      !newFavoriteIDs.contains($0.favoriteID)
+    }
     var favoritePages: [BrowserFavoritePage] = []
     var removedSelectedPage: (favoriteID: UUID, tab: BrowserTab, profileID: UUID)?
-    for page in old.session.favoritePages where !newFavoriteIDs.contains(page.favoriteID) {
-      guard let favorite = oldFavorites[page.favoriteID],
-        let preferredSpace = old.session.spaces.first(where: {
-          $0.id == old.session.selectedSpaceID && $0.profileID == favorite.profileID
-        }) ?? old.session.spaces.first(where: { $0.selectedFavoriteID == page.favoriteID })
-          ?? old.session.spaces.first(where: { $0.profileID == favorite.profileID }),
-        let destination = spaces.firstIndex(where: {
-          $0.id == preferredSpace.id && $0.profileID == favorite.profileID
-        }) ?? spaces.firstIndex(where: { $0.profileID == favorite.profileID })
-      else { continue }
-      var tab = page.tab
-      tab.isPinned = false
-      tab.folderID = nil
-      spaces[destination].tabs.append(tab)
-      if old.session.spaces.contains(where: { $0.selectedFavoriteID == page.favoriteID }) {
-        spaces[destination].selectedTabID = tab.id
-        if old.session.selectedSpace.selectedFavoriteID == page.favoriteID {
-          removedSelectedPage = (page.favoriteID, tab, favorite.profileID)
+    if !removedFavoritePages.isEmpty {
+      let oldSelectedSpace = oldSpacesByID[old.session.selectedSpaceID]
+      var oldSpaceBySelectedFavoriteID: [UUID: BrowserSpace] = [:]
+      var firstOldSpaceByProfileID: [UUID: BrowserSpace] = [:]
+      for space in old.session.spaces {
+        if let favoriteID = space.selectedFavoriteID,
+          oldSpaceBySelectedFavoriteID[favoriteID] == nil
+        {
+          oldSpaceBySelectedFavoriteID[favoriteID] = space
+        }
+        if firstOldSpaceByProfileID[space.profileID] == nil {
+          firstOldSpaceByProfileID[space.profileID] = space
+        }
+      }
+      let spaceIndexByID = Dictionary(
+        uniqueKeysWithValues: spaces.enumerated().map { ($1.id, $0) })
+      var firstSpaceIndexByProfileID: [UUID: Int] = [:]
+      for (index, space) in spaces.enumerated()
+      where firstSpaceIndexByProfileID[space.profileID] == nil {
+        firstSpaceIndexByProfileID[space.profileID] = index
+      }
+      for page in removedFavoritePages {
+        guard let favorite = oldFavorites[page.favoriteID] else { continue }
+        let selectedOldSpace =
+          oldSelectedSpace?.profileID == favorite.profileID ? oldSelectedSpace : nil
+        let spaceSelectingFavorite = oldSpaceBySelectedFavoriteID[page.favoriteID]
+        guard
+          let preferredSpace = selectedOldSpace ?? spaceSelectingFavorite
+            ?? firstOldSpaceByProfileID[favorite.profileID],
+          let destination =
+            spaceIndexByID[preferredSpace.id].flatMap({
+              spaces[$0].profileID == favorite.profileID ? $0 : nil
+            }) ?? firstSpaceIndexByProfileID[favorite.profileID]
+        else { continue }
+        var tab = page.tab
+        tab.isPinned = false
+        tab.folderID = nil
+        spaces[destination].tabs.append(tab)
+        if spaceSelectingFavorite != nil {
+          spaces[destination].selectedTabID = tab.id
+          if oldSelectedSpace?.selectedFavoriteID == page.favoriteID {
+            removedSelectedPage = (page.favoriteID, tab, favorite.profileID)
+          }
         }
       }
     }
-    for favorite in catalog.favorites
-    where spaces.contains(where: { $0.profileID == favorite.profileID }) {
+    let spaceProfileIDs = Set(spaces.map(\.profileID))
+    for favorite in catalog.favorites where spaceProfileIDs.contains(favorite.profileID) {
       if let page = oldFavoritePages[favorite.id] {
         favoritePages.append(page)
       } else if oldFavorites[favorite.id] == nil {
@@ -889,18 +965,25 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
   private static func projectClosedTabs(from old: BrowserSession, into spaces: [BrowserSpace])
     -> [ClosedBrowserTab]
   {
-    old.closedTabs.compactMap { entry in
-      guard
-        let projectedSpace = spaces.first(where: {
-          $0.id == entry.spaceID && $0.profileID == entry.profileID
-        })
+    guard !old.closedTabs.isEmpty else { return [] }
+    let projectedSpaces = Dictionary(
+      uniqueKeysWithValues: spaces.map {
+        ($0.id, (profileID: $0.profileID, folderIDs: Set($0.folders.map(\.id))))
+      })
+    var oldSpacesByID: [UUID: BrowserSpace]?
+    return old.closedTabs.compactMap { entry in
+      guard let projectedSpace = projectedSpaces[entry.spaceID],
+        projectedSpace.profileID == entry.profileID
       else { return nil }
       guard let folderID = entry.tab.folderID,
-        !projectedSpace.folders.contains(where: { $0.id == folderID })
+        !projectedSpace.folderIDs.contains(folderID)
       else { return entry }
-      let priorSpace = old.spaces.first { $0.id == entry.spaceID }
+      if oldSpacesByID == nil {
+        oldSpacesByID = Dictionary(uniqueKeysWithValues: old.spaces.map { ($0.id, $0) })
+      }
+      let priorSpace = oldSpacesByID?[entry.spaceID]
       let parent = priorSpace?.folderPath(to: folderID).first { candidate in
-        projectedSpace.folders.contains { $0.id == candidate.id }
+        projectedSpace.folderIDs.contains(candidate.id)
       }
       var tab = entry.tab
       tab.folderID = parent?.id

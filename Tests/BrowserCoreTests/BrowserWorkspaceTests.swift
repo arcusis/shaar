@@ -565,3 +565,105 @@ private func workspaceFixture() throws -> BrowserSession {
   #expect(after.spaces.flatMap(\.tabs).map(\.url) == [URL(string: "https://example.com/ordinary")!])
   #expect(after.closedTabs == before.closedTabs)
 }
+
+@Test func restoreWindowRestoresSplitsAndFavoritePages() throws {
+  var workspace = try BrowserWorkspace(session: .fresh())
+  let firstWindowID = workspace.windows[0].id
+  let profileID = workspace.catalog.profiles[0].id
+  let favoriteID = try #require(
+    try workspace.addFavorite(
+      windowID: firstWindowID, profileID: profileID,
+      originalURL: URL(string: "https://fav-origin.example/")!, title: "Origin"))
+  let secondWindowID = try workspace.addWindow(from: firstWindowID)
+  let navigatedFavorite = URL(string: "https://fav-origin.example/subpage")!
+  _ = try workspace.openFavorite(windowID: secondWindowID, favoriteID: favoriteID)
+  _ = try workspace.updateFavoritePage(
+    windowID: secondWindowID, favoriteID: favoriteID, url: navigatedFavorite, title: "Subpage")
+
+  var secondSession = try #require(workspace.window(secondWindowID)?.session)
+  let spaceID = secondSession.selectedSpaceID
+  let openedA = secondSession.open(URL(string: "https://split-a.example/")!)
+  let openedB = secondSession.open(URL(string: "https://split-b.example/")!)
+  let tabA = try #require(openedA)
+  let tabB = try #require(openedB)
+  let didSplit = secondSession.splitTabs(tabA, tabB, in: spaceID)
+  #expect(didSplit)
+  try workspace.updateWindow(secondWindowID, session: secondSession)
+
+  let closedWindow = try #require(workspace.window(secondWindowID))
+  try workspace.removeWindow(secondWindowID)
+
+  let reopenedID = try workspace.restoreWindow(closedWindow, from: firstWindowID)
+  let reopened = try #require(workspace.window(reopenedID))
+  let reopenedSpace = try #require(reopened.session.spaces.first { $0.id == spaceID })
+  #expect(reopenedSpace.splits.count == 1)
+  #expect(Set(reopenedSpace.splits[0].root.paneIDs) == [tabA, tabB])
+  #expect(
+    reopened.session.favoritePages.first { $0.favoriteID == favoriteID }?.tab.url
+      == navigatedFavorite)
+  try workspace.validate()
+}
+
+@Test func clearAndForgetClosedTabsAcrossWindows() throws {
+  var workspace = try BrowserWorkspace(session: .fresh())
+  let profileA = workspace.catalog.profiles[0].id
+  let profileB = workspace.catalog.profiles[1].id
+  let spaceA = try #require(workspace.catalog.spaces.first { $0.profileID == profileA }?.id)
+  let spaceB = try #require(workspace.catalog.spaces.first { $0.profileID == profileB }?.id)
+  let firstID = workspace.windows[0].id
+  let secondID = try workspace.addWindow(from: firstID)
+
+  let closedA1 = ClosedBrowserTab(
+    tab: BrowserTab(url: URL(string: "https://a1.example/")!, title: "A1"),
+    spaceID: spaceA, profileID: profileA, index: 0)
+  let closedA2 = ClosedBrowserTab(
+    tab: BrowserTab(url: URL(string: "https://a2.example/")!, title: "A2"),
+    spaceID: spaceA, profileID: profileA, index: 0)
+  let closedB1 = ClosedBrowserTab(
+    tab: BrowserTab(url: URL(string: "https://b1.example/")!, title: "B1"),
+    spaceID: spaceB, profileID: profileB, index: 0)
+
+  workspace.windows[0].session.closedTabs = [closedA1, closedA2, closedB1]
+  workspace.windows[1].session.closedTabs = [closedA1, closedB1]
+  #expect(workspace.window(secondID) != nil)
+
+  workspace.forgetClosedTabs([closedA1.id])
+  #expect(workspace.windows[0].session.closedTabs.map(\.id) == [closedA2.id, closedB1.id])
+  #expect(workspace.windows[1].session.closedTabs.map(\.id) == [closedB1.id])
+
+  workspace.clearClosedTabs(ofProfile: profileA)
+  #expect(workspace.windows[0].session.closedTabs.map(\.id) == [closedB1.id])
+  #expect(workspace.windows[1].session.closedTabs.map(\.id) == [closedB1.id])
+}
+
+@Test func forgettingPagesResetsPinsAndFavoritesAndDropsEmptyWindow() throws {
+  var workspace = try BrowserWorkspace(session: workspaceFixture())
+  let windowID = workspace.windows[0].id
+  let profileID = workspace.catalog.profiles[0].id
+  let favoriteOrigin = URL(string: "https://fav.example/home")!
+  let favoriteVisited = URL(string: "https://fav.example/secret")!
+  let favoriteID = try #require(
+    try workspace.addFavorite(
+      windowID: windowID, profileID: profileID, originalURL: favoriteOrigin, title: "Home"))
+  _ = try workspace.openFavorite(windowID: windowID, favoriteID: favoriteID)
+  _ = try workspace.updateFavoritePage(
+    windowID: windowID, favoriteID: favoriteID, url: favoriteVisited, title: "Secret")
+
+  let pinOrigin = URL(string: "https://example.com/pinned")!
+  let pinVisited = URL(string: "https://example.com/pinned-secret")!
+  let pinnedTabID = try #require(
+    workspace.windows[0].session.spaces.flatMap(\.tabs).first { $0.isPinned }?.id)
+  workspace.windows[0].session.updateTab(pinnedTabID, url: pinVisited, title: "Pinned Secret")
+
+  let kept = try #require(
+    workspace.windows[0].forgettingPages(in: workspace.catalog) { tab, _ in
+      tab.url == pinVisited || tab.url == favoriteVisited
+    })
+  #expect(
+    kept.session.spaces.flatMap(\.tabs).first { $0.id == pinnedTabID }?.url == pinOrigin)
+  #expect(
+    kept.session.favoritePages.first { $0.favoriteID == favoriteID }?.tab.url == favoriteOrigin)
+
+  let dropped = workspace.windows[0].forgettingPages(in: workspace.catalog) { _, _ in true }
+  #expect(dropped == nil)
+}

@@ -48,32 +48,36 @@ extension WorkspaceWindow {
   private mutating func returnPins(
     to definitions: [UUID: BrowserTab], where isForgotten: ForgottenPage
   ) {
+    let pinIDByTabID = Dictionary(
+      pins.map { ($0.tabID, $0.pinID) }, uniquingKeysWith: { first, _ in first })
+    var forgottenPinIDs: [UUID] = []
     for space in session.spaces.indices {
       let profileID = session.spaces[space].profileID
-      for tab in session.spaces[space].tabs where tab.isPinned && isForgotten(tab, profileID) {
-        let pinID = pins.first { $0.tabID == tab.id }?.pinID
-        guard let pin = pinID.flatMap({ definitions[$0] }),
-          let index = session.spaces[space].tabs.firstIndex(where: { $0.id == tab.id })
-        else {
-          forgetPin(tab.id)
-          continue
+      for index in session.spaces[space].tabs.indices {
+        let tab = session.spaces[space].tabs[index]
+        guard tab.isPinned, isForgotten(tab, profileID) else { continue }
+        if let pin = pinIDByTabID[tab.id].flatMap({ definitions[$0] }) {
+          session.spaces[space].tabs[index].show(pin)
+        } else {
+          forgottenPinIDs.append(tab.id)
         }
-        session.spaces[space].tabs[index].show(pin)
       }
+    }
+    if !forgottenPinIDs.isEmpty {
+      let closed = session.closedTabs
+      for tabID in forgottenPinIDs { session.closeTab(tabID) }
+      session.closedTabs = closed
+      let forgottenPinIDSet = Set(forgottenPinIDs)
+      pins.removeAll { forgottenPinIDSet.contains($0.tabID) }
     }
   }
 
-  private mutating func forgetPin(_ tabID: UUID) {
-    let closed = session.closedTabs
-    session.closeTab(tabID)
-    session.closedTabs = closed
-    pins.removeAll { $0.tabID == tabID }
-  }
-
   private mutating func returnFavorites(where isForgotten: ForgottenPage) {
+    let favoritesByID = Dictionary(
+      session.favorites.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     for index in session.favoritePages.indices {
       let page = session.favoritePages[index]
-      guard let favorite = session.favorites.first(where: { $0.id == page.favoriteID }),
+      guard let favorite = favoritesByID[page.favoriteID],
         isForgotten(page.tab, favorite.profileID)
       else { continue }
       session.favoritePages[index].tab.show(

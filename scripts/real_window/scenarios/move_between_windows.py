@@ -30,13 +30,13 @@ from scenarios.session import press, text_of
 from scenarios.temporary_pages import LEFT, SETTLE_SECONDS, drag_to_window, is_beside, side_by_side
 from steps import Case, run_cases, with_new_profile
 from tabs import check_on_screen, row
+from two_spaces import FIRST as PROFILE, SECOND as OTHER_PROFILE, with_two_spaces
 
 
 MOVED, FRONT, OTHER, TARGET = "moved", "front", "other", "target"
 PAGE_COLOUR = (224, 96, 16)
 LATER_SECONDS = 8
 LOOKS = (1, 3, 6)  # Seconds after the drop. The answer comes after the last look.
-PROFILE, OTHER_PROFILE = "Personal", "Work"  # Of a new profile folder.
 LETTER = "1"  # Not in the text of the page.
 NOTICE = "This tab could not be moved to this window."
 
@@ -245,6 +245,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {name: with_new_profile(action) for name, action in {
         "a page that asks moves": late_answer(behind=False),
         "a page that asks moves from behind": late_answer(behind=True),
-        "a page that asks stays": page_stays,
-        "the Space of a page that asks is deleted": deleted_space,
-        "the Space of a page that asks gets another profile": other_profile}.items()}, PromptCase)
+        "a page that asks stays": page_stays}.items()}, PromptCase)
+    run_cases(browser, evidence, {
+        "the Space of a page that asks is deleted": with_two_spaces(deleted_space),
+        "the Space of a page that asks gets another profile": with_two_spaces(other_profile)}, PromptCase)

@@ -5,7 +5,6 @@
 import BrowserCore
 import Foundation
 import SwiftUI
-import UniformTypeIdentifiers
 
 enum LibraryBookmarkAccessibility {
   static func folderState(
@@ -77,17 +76,6 @@ enum LibraryPanelFooterAccessibility {
   }
 }
 
-enum LibraryImportErrorPresentation {
-  static func message(for error: Error) -> String? {
-    if error is CancellationError { return nil }
-    let cocoaError = error as NSError
-    guard cocoaError.domain == NSCocoaErrorDomain, cocoaError.code == NSUserCancelledError else {
-      return error.localizedDescription
-    }
-    return nil
-  }
-}
-
 struct LibraryPanel: View {
   let store: BrowserStore
   let profileID: UUID
@@ -97,25 +85,11 @@ struct LibraryPanel: View {
   @State private var query = ""
   @State private var collapsed: Set<UUID> = []
   @State private var removing: UUID?
-  @State private var choosingImport = false
-  @State private var importSource: BrowserImportSource = .chrome
-  @State private var importOffer: LibraryImportOffer?
 
   init(store: BrowserStore, profileID: UUID, section: LibrarySection) {
     self.store = store
     self.profileID = profileID
     _section = State(initialValue: section)
-  }
-
-  static func importFailure(
-    _ error: Error, language: BrowserLanguage = .currentLaunchLanguage
-  ) -> String {
-    if let error = error as? BrowserImport.ImportError {
-      return error.description(language: language)
-    }
-    return BrowserLocalization.string(
-      "Could not open this browser export. Check that it is supported and try again.",
-      table: "Panels", language: language)
   }
 
   private var key: LibraryKey { LibraryKey(profileID: profileID, section: section) }
@@ -209,21 +183,12 @@ struct LibraryPanel: View {
           }
         }
         Spacer()
-        Menu {
-          ForEach(BrowserImportSource.allCases) { source in
-            Button {
-              choose(source)
-            } label: {
-              Text(verbatim: source.title)
-            }
-          }
-          if store.importGateActions != nil {
-            Divider()
-            Button(PanelsL10n.string("Bookmarks and history from Arc…")) { chooseFile(of: .arc) }
-          }
+        Button {
+          store.showBrowserImport()
         } label: {
           Label(PanelsL10n.string("Import…"), systemImage: "square.and.arrow.down")
         }
+        .disabled(store.importActions == nil)
         if section == .bookmarks {
           Button(PanelsL10n.string("Export…")) { store.onExportBookmarks?() }
             .help(ShellL10n.string("Export Bookmarks…"))
@@ -239,31 +204,6 @@ struct LibraryPanel: View {
     }
     .padding(24).frame(width: 600, height: 480)
     .background(Color(nsColor: .windowBackgroundColor))
-    .fileImporter(
-      isPresented: $choosingImport, allowedContentTypes: [.item, .folder]
-    ) { result in
-      Task {
-        do {
-          let url = try result.get()
-          let access = url.startAccessingSecurityScopedResource()
-          defer { if access { url.stopAccessingSecurityScopedResource() } }
-          importOffer = LibraryImportOffer(
-            try await BrowserImport.readOffMain(url, source: importSource))
-        } catch {
-          guard LibraryImportErrorPresentation.message(for: error) != nil else { return }
-          let cocoaError = error as NSError
-          let isAboutTheFile =
-            error is BrowserImport.ImportError || cocoaError.domain == NSCocoaErrorDomain
-          importOffer = LibraryImportOffer(
-            failure: isAboutTheFile ? Self.importFailure(error) : Self.importErrorMessage(error),
-            source: importSource)
-        }
-      }
-    }
-    .sheet(item: $importOffer) { offer in
-      LibraryImportSheet(store: store, profileID: profileID, offer: offer) { importOffer = nil }
-        .shellLocalization()
-    }
     .onChange(of: query) { _, query in
       if section == .history { store.library.historySearch.search(query, in: profileID) }
     }
@@ -286,30 +226,6 @@ struct LibraryPanel: View {
       Text(
         PanelsL10n.string("Saved bookmarks are removed from this profile. Open pages stay open."))
     }
-  }
-
-  /// The gate shows profiles, tabs, bookmarks and history together. Other browsers have a file.
-  private func choose(_ source: BrowserImportSource) {
-    guard store.importGateSources.contains(source) else { return chooseFile(of: source) }
-    store.openImportGate(from: source)
-    dismiss()
-  }
-
-  private func chooseFile(of source: BrowserImportSource) {
-    importSource = source
-    choosingImport = true
-  }
-
-  static func importErrorMessage(_ error: Error) -> String {
-    if error is BrowserImport.ImportError { return error.localizedDescription }
-    return PanelsL10n.string("The selected file could not be read. Try another file.")
-  }
-
-  static func canImportPreview(
-    items: [BrowserImportItem], hasBookmarkTree: Bool, busy: Bool, loading: Bool
-  ) -> Bool {
-    !items.isEmpty && !busy && !loading
-      && (hasBookmarkTree || !items.contains { $0.kind != .history })
   }
 
   private func bookmarkRow(_ item: BrowserBookmark) -> some View {

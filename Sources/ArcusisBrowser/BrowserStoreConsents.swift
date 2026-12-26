@@ -588,7 +588,8 @@ extension BrowserStore {
     case .externalApp(let request): onExternalAppDecision?(request.id, allow)
     case .deviceChooser(let request): onDeviceChooserDecision?(request, nil)
     case .httpAuth(let request): onHTTPAuthDecision?(request, nil, nil)
-    case .space, .downloads, .folder, .recentlyClosed, .library, .bookmarkEditor: break
+    case .space, .downloads, .folder, .recentlyClosed, .library, .bookmarkEditor, .browserImport:
+      break
     }
     presentNextConsent()
   }

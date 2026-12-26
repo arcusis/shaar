@@ -7,30 +7,31 @@ import Foundation
 import SwiftUI
 
 extension EnvironmentValues {
-  /// The words of the gate, in the language of the app.
-  @Entry var gateText = ImportGateText()
+  /// The words of the import, in the language of the app.
+  @Entry var importText = BrowserImportText()
 }
 
-/// The words beside the gate, for each step.
-struct ImportGateText {
+/// Every word that the import says, on the screen and to VoiceOver.
+struct BrowserImportText {
   var language = BrowserLanguage.currentLaunchLanguage
 
   // MARK: - Titles
 
-  /// `newSpaces` is nil for the first import. `front` is the Space that shows in the gate.
+  /// `newPlaces` is nil for the first import.
   func title(
-    _ step: ImportGateModel.Step, source: BrowserImportSource, newSpaces: Int?, front: String,
-    failure: ImportGateModel.Failure? = nil, areProfiles: Bool = false
+    _ step: BrowserImportModel.Step, source: BrowserImportSource, newPlaces: Int? = nil,
+    failure: BrowserImportModel.Failure? = nil, areProfiles: Bool = false
   ) -> String {
     switch step {
     case .found where failure == .importing: string("The import did not work.")
     case .found where failure == .undoing: string("Not everything was undone.")
-    case .start, .reading: string("Which browser are you coming from?")
+    case .start: string("Import from another browser")
+    case .permission: format("Choose the folder of %@", source.title)
+    case .reading: format("Reading %@…", source.title)
     case .found:
-      newSpaces.map { newTitle($0, areProfiles: areProfiles) }
-        ?? string("You have reached the gate.")
-    case .choosing: front
-    case .walking, .arrived: string("Welcome to Shaar.")
+      newPlaces.map { newTitle($0, areProfiles: areProfiles) }
+        ?? format("Ready to import from %@", source.title)
+    case .arrived: string("Import complete")
     case .missing(.notFound): format("No %@ data on this Mac.", source.title)
     case .missing(.unreadable): string("Shaar cannot read this file.")
     case .refused: string("Shaar needs your permission.")
@@ -44,10 +45,34 @@ struct ImportGateText {
 
   // MARK: - Sentences
 
-  func found(_ counts: ImportGateCounts, from source: BrowserImportSource) -> String {
+  @MainActor func sentence(for model: BrowserImportModel) -> String {
+    switch model.step {
+    case .start:
+      string(
+        "Choose one, and Shaar shows you what it can copy. Nothing changes in your old browser.")
+    case .permission:
+      string(
+        "macOS lets Shaar read it only after you choose it. The next window opens in the right place. Click Import there."
+      )
+    case .reading: ""
+    case .found where model.failure == .importing:
+      string("Nothing was changed in Shaar. Try again, or go back and choose once more.")
+    case .found where model.failure == .undoing:
+      string("Some of the import is still in your sidebar. You can delete it there.")
+    case .found where model.isSecondImport:
+      added(model.places.filter { !$0.isKnown }.map(\.preview.name), in: model.source)
+    case .found: found(model.counts, from: model.source)
+    case .arrived(let receipt):
+      arrived(receipt, delivery: model.delivery, areProfiles: model.areProfiles)
+    case .missing(.notFound): missing(model.source)
+    case .missing(.unreadable): unreadable(model.source)
+    case .refused: refused(model.source)
+    }
+  }
+
+  func found(_ counts: BrowserImportCounts, from source: BrowserImportSource) -> String {
     guard !counts.isEmpty else {
-      return string(
-        "Everything is left out right now. Click Choose Items to add something again.")
+      return string("Nothing is selected. Choose below what to import.")
     }
     let rest = things(counts)
     // One profile alone needs no number: its contents say what comes.
@@ -58,12 +83,13 @@ struct ImportGateText {
     return format("Shaar will copy %@ from %@.", things, source.title)
   }
 
-  private func things(_ counts: ImportGateCounts) -> String {
+  private func things(_ counts: BrowserImportCounts) -> String {
     list([
       counts.bookmarks > 0 ? plural("%d bookmark", counts.bookmarks) : nil,
       counts.hasHistory ? string("your history") : nil,
       counts.tabs > 0 ? plural("%d pinned tab", counts.tabs) : nil,
       counts.groups > 0 ? plural("%d tab group", counts.groups) : nil,
+      counts.openTabs > 0 ? plural("%lld open tab", counts.openTabs) : nil,
       counts.favorites > 0 ? plural("%d Favorite", counts.favorites) : nil,
     ])
   }
@@ -82,13 +108,8 @@ struct ImportGateText {
     }
   }
 
-  /// For VoiceOver, while the walk shows it.
-  func imported(_ receipt: SidebarImportReceipt) -> String {
-    format("Imported: %@", receipt.spaces.map(\.name).joined(separator: ", "))
-  }
-
   func arrived(
-    _ receipt: SidebarImportReceipt, delivery: ImportGateDelivery?, areProfiles: Bool
+    _ receipt: SidebarImportReceipt, delivery: BrowserImportDelivery?, areProfiles: Bool
   ) -> String {
     // The tabs of a group come with the group.
     let tabs = receipt.spaces.flatMap(\.tabs).filter { !areProfiles || $0.folderID == nil }.count
@@ -108,7 +129,7 @@ struct ImportGateText {
   }
 
   /// What did not arrive, with what did, or nil when all of it is here.
-  func failed(_ delivery: ImportGateDelivery) -> String? {
+  func failed(_ delivery: BrowserImportDelivery) -> String? {
     switch (delivery.failed.contains(.bookmarks), delivery.failed.contains(.history)) {
     case (true, true):
       string("Your bookmarks and history could not be added. Your tabs are here.")
@@ -126,28 +147,50 @@ struct ImportGateText {
     }
   }
 
-  func withoutRoom(_ delivery: ImportGateDelivery, from source: BrowserImportSource) -> String? {
+  func withoutRoom(_ delivery: BrowserImportDelivery, from source: BrowserImportSource) -> String? {
     guard delivery.bookmarksWithoutRoom > 0 else { return nil }
     return plural(
       "There was no room for %d bookmarks. They are still in %@.", delivery.bookmarksWithoutRoom,
       source.title)
   }
 
+  /// Safari has an export of its own, which needs less than access to the whole disk.
   func refused(_ source: BrowserImportSource) -> String {
-    format(
+    guard source != .safari else { return missing(.safari) }
+    return format(
       "macOS protects the data of %@. In System Settings, open Privacy & Security, then Files & Folders, and allow Shaar.",
       source.title)
   }
 
   func missing(_ source: BrowserImportSource) -> String {
-    guard source == .arc else {
-      return format(
+    switch source {
+    case .arc:
+      format(
+        "Is %@ on another Mac? Bring its file StorableSidebar.json or its Export Data list to this Mac, and choose it here.",
+        source.title)
+    case .safari:
+      string(
+        "In Safari, open the File menu and choose Export Browsing Data to File. Then choose the exported bookmarks here."
+      )
+    case .chrome, .edge, .brave, .firefox:
+      format(
         "Is %@ on another Mac? Export the bookmarks there to a file, bring it to this Mac and choose it here.",
         source.title)
     }
+  }
+
+  private func unreadable(_ source: BrowserImportSource) -> String {
+    guard source != .arc else { return missing(.arc) }
+    return string(
+      "No bookmarks or history were found there. Choose the folder of a profile or a file with bookmarks."
+    )
+  }
+
+  /// Chrome and its relatives have a folder for each profile, which holds more than a file.
+  func profileFolderWorks(_ source: BrowserImportSource) -> String? {
+    guard source != .arc, source != .safari else { return nil }
     return format(
-      "Is %@ on another Mac? Bring its file StorableSidebar.json or its Export Data list to this Mac, and choose it here.",
-      source.title)
+      "The folder of a profile in %@ works too. It also has history and tabs.", source.title)
   }
 
   func nothingChanges(in source: BrowserImportSource) -> String {
@@ -171,9 +214,20 @@ struct ImportGateText {
     return things.isEmpty ? nil : format("Cannot be copied: %@.", things)
   }
 
+  func warning(_ warning: BrowserImportWarning) -> String {
+    switch warning {
+    case .historyUnavailable:
+      string("History could not be read, so only bookmarks will be imported.")
+    case .accountBookmarksUnavailable:
+      string("The bookmarks of the account in the other browser could not be read.")
+    case .historyTruncated:
+      string("History is too long to import in full. Only the most recent visits will be imported.")
+    }
+  }
+
   // MARK: - Buttons and rows
 
-  func importButton(_ counts: ImportGateCounts) -> String {
+  func importButton(_ counts: BrowserImportCounts) -> String {
     if counts.spaces == 0 || counts.areProfiles && counts.spaces == 1 { return string("Import") }
     return plural(counts.areProfiles ? "Import %d Profiles" : "Import %d Spaces", counts.spaces)
   }
@@ -181,7 +235,11 @@ struct ImportGateText {
   /// What a browser brings, for its row in the first step.
   func brings(_ source: BrowserImportSource, isAbsent: Bool) -> String {
     if isAbsent { return string("Not on this Mac. Use a file…") }
-    return string(source == .arc ? "Spaces, folders and tabs" : "Bookmarks, history and tabs")
+    return switch source {
+    case .arc: string("Spaces, folders and tabs")
+    case .safari: string("Bookmarks and history")
+    case .chrome, .edge, .brave, .firefox: string("Bookmarks, history and tabs")
+    }
   }
 
   func locksTabs(_ source: BrowserImportSource) -> String {
@@ -190,19 +248,18 @@ struct ImportGateText {
       source.title)
   }
 
-  func profileFolderWorks(_ source: BrowserImportSource) -> String {
-    format(
-      "The folder of a profile in %@ works too. It also has history and tabs.", source.title)
+  func amount(_ count: Int, of content: BrowserImportModel.Content) -> String {
+    switch content {
+    case .bookmarks: plural("%d bookmark", count)
+    case .history: plural("%d pages of history", count)
+    case .pinnedTabs: plural("%d pinned tab", count)
+    case .openTabs: plural("%lld open tab", count)
+    }
   }
 
-  func bookmarks(_ count: Int) -> String { plural("%d bookmark", count) }
-  func historyPages(_ count: Int) -> String { plural("%d pages of history", count) }
+  func pinnedTabs(_ count: Int) -> String { plural("%d pinned tab", count) }
 
-  func number(_ value: Int) -> String {
-    value.formatted(.number.locale(PanelsL10n.formattingLocale(for: language)))
-  }
-
-  private func afterUndo(_ history: ImportGateModel.KeptHistory) -> String? {
+  private func afterUndo(_ history: BrowserImportModel.KeptHistory) -> String? {
     switch history {
     case .none: nil
     case .all: string("Bookmarks and tabs are removed. The imported history stays.")
@@ -214,7 +271,7 @@ struct ImportGateText {
   }
 
   /// Before Undo: what goes, and what stays.
-  func undoQuestion(kept history: ImportGateModel.KeptHistory, wasUsed: Bool) -> String {
+  func undoQuestion(kept history: BrowserImportModel.KeptHistory, wasUsed: Bool) -> String {
     [
       wasUsed
         ? string(
@@ -224,23 +281,11 @@ struct ImportGateText {
     ].compactMap(\.self).joined(separator: " ")
   }
 
-  func openTabs(_ count: Int) -> String { plural("Also import %d open tabs", count) }
-
   func target(_ target: SidebarImportPart.Target, among profiles: [BrowserProfile]) -> String {
     switch target {
     case .existing(let id): profiles.first { $0.id == id }?.name ?? ""
     case .new(let name): format("New profile: %@", name)
     }
-  }
-
-  /// Why a Space does not come along, or nil when it does.
-  func status(_ place: ImportGateModel.Place) -> String? {
-    guard !place.isChosen else { return nil }
-    return string(place.isKnown ? "In Shaar" : "Left out")
-  }
-
-  func fold(_ name: String, isOpen: Bool) -> String {
-    format(isOpen ? "Close %@" : "Open %@", name)
   }
 
   func string(_ key: String) -> String { PanelsL10n.string(key, language: language) }

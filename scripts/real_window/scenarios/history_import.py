@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""The import of a long history from another browser, through the Library and the real open panel.
+"""The import of a long history from a folder that the person chooses in the real open panel.
 
 0.3.5 refuses it as a whole. The engine takes 5,000 pages in one request, 1,000 visits of one page, and only four of
 the six sources in the menu by their name.
@@ -19,6 +19,7 @@ from browser import Browser, BrowserError
 from desktop import remove, wait_until
 from evidence import Evidence
 import history_view
+from scenarios.arc_import import open_import, wait_for_found, wait_for_text, words
 from scenarios.long_history import chromium_time, history_database
 from scenarios.session import press, press_key
 from steps import Case, go_to, run_cases, wait_for_new_window, with_new_profile
@@ -26,11 +27,11 @@ from tabs import open_tabs, quit_app
 
 
 FOLDER = Path.home() / "Shaar import files"
-SOURCE = "Brave"  # It keeps the file chooser, and the engine does not know this name.
+SOURCE = "Brave"  # The engine does not know this name. 0.3.6 and older ask for its folder right away.
 VISITED = "heron"
 ONCE, OFTEN = "https://once.example/", "https://often.example/"
 PAGES, VISITS = 5001, 2500
-IMPORT = "Import Data"
+OLD_IMPORT = "Import Data"
 HOUR = 3600
 
 
@@ -59,7 +60,26 @@ def stored(path: Path, address: str) -> dict[str, int]:
 
 
 def import_folder(case: Case, folder: Path, name: str) -> bool:
-    """Imports the folder in the Library. Whether the question about it closes, which it does only without an error."""
+    """Whether the import ends without an error."""
+    if case.browser.has_old_setup:
+        return import_in_the_library(case, folder, name)
+    open_import(case, source=SOURCE)
+    if not wait_for_text(case, f"No {SOURCE} data on this Mac."):
+        raise BrowserError(f"The import does not say that this Mac has no {SOURCE}")
+    wait_for_new_window(case, lambda: press(case.browser, "Choose a File…", "AXButton"))
+    go_to(case, folder)
+    case.look(f"panel-{name}")
+    case.desktop.key("return")
+    wait_for_found(case, 30)
+    press(case.browser, "Import", "AXButton")
+    ended = wait_for_text(case, "Now in Shaar: your history.", 180)
+    case.look(f"imported-{name}")
+    press(case.browser, words(case)["done"], "AXButton")
+    return ended
+
+
+def import_in_the_library(case: Case, folder: Path, name: str) -> bool:
+    """The question about the folder closes only without an error."""
     press_key(case.browser, "b", "cmd+alt")  # The history page of engine 73 also imports through the bookmarks.
     if not wait_until(lambda: history_view.text(case.browser), 8, 0.3):
         raise BrowserError("Option-Command-B did not open the Library")
@@ -68,11 +88,11 @@ def import_folder(case: Case, folder: Path, name: str) -> bool:
     go_to(case, folder)
     case.look(f"panel-{name}")
     case.desktop.key("return")
-    if not wait_until(lambda: case.browser.element(IMPORT), 30, 0.5):
+    if not wait_until(lambda: case.browser.element(OLD_IMPORT), 30, 0.5):
         raise BrowserError("The app does not offer to import the folder")
     case.look(f"offer-{name}")
-    press(case.browser, IMPORT)
-    closed = wait_until(lambda: not case.browser.element(IMPORT), 180, 1)
+    press(case.browser, OLD_IMPORT)
+    closed = wait_until(lambda: not case.browser.element(OLD_IMPORT), 180, 1)
     case.look(f"imported-{name}")
     for _ in range(1 if closed else 2):  # The Library, and the question above it.
         press_key(case.browser, "escape")

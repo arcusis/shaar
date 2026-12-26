@@ -20,12 +20,9 @@ struct BrowserLibraryModelTests {
     }
     let items = (0..<2_000).map { BrowserImportItem(title: "\($0)", address: "https://a.b/") }
 
-    let withoutRoom = model.bookmarksWithoutRoom(items, profile: profile)
     #expect(model.importBookmarks(items, profile: profile, otherFolderID: other) { _ in })
 
-    #expect(added > 0 && withoutRoom > 0)
-    #expect(added + withoutRoom == items.count)
-    #expect(model.bookmarksWithoutRoom(items, profile: UUID()) == 0)
+    #expect(added > 0 && added < items.count)
   }
 
   @Test func aFullProfileStillTakesHistory() {

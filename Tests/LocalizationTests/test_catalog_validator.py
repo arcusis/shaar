@@ -369,7 +369,7 @@ class CatalogValidatorTests(unittest.TestCase):
         )
         self.assertIn('SettingsL10n.string("Could not set the default browser.")', source)
     def test_first_run_default_browser_failure_uses_hebrew_copy(self):
-        source = (ROOT / "Sources/ArcusisBrowser/FirstRunSetup.swift").read_text(
+        source = (ROOT / "Sources/ArcusisBrowser/FirstRunSetupModel.swift").read_text(
             encoding="utf-8"
         )
         self.assertIn(
@@ -740,9 +740,9 @@ class CatalogValidatorTests(unittest.TestCase):
                 'SettingsL10n.string("Could not set the default browser.")',
             ),
             (
-                "Sources/ArcusisBrowser/FirstRunSetup.swift",
+                "Sources/ArcusisBrowser/FirstRunSetupModel.swift",
                 "Could not set this app as the default browser.",
-                "defaultError = Self.defaultBrowserFailure()",
+                "defaultBrowserFailure = Self.defaultBrowserFailure()",
             ),
         )
         for relative, key, usage in checks:
@@ -763,10 +763,10 @@ class CatalogValidatorTests(unittest.TestCase):
 
     def test_library_import_summary_uses_hebrew_plural_categories(self):
         catalog = json.loads((ROOT / "Sources/BrowserCore/Resources/Panels.xcstrings").read_text(encoding="utf-8"))["strings"]
-        source = (ROOT / "Sources/ArcusisBrowser/BrowserImportPreviewView.swift").read_text(encoding="utf-8")
-        self.assertIn("BrowserImportPreviewCounts.summary(", source)
+        source = (ROOT / "Sources/ArcusisBrowser/BrowserImportText.swift").read_text(encoding="utf-8")
         for key, dual in (("%d bookmark", "שתי סימניות"),
-                          ("%d history entry", "שני פריטי היסטוריה")):
+                          ("%lld open tab", "שתי לשוניות פתוחות")):
+            self.assertIn(f'plural("{key}"', source)
             with self.subTest(key=key):
                 self.assertEqual(set(catalog[key]["localizations"]["he"]["variations"]["plural"]), {"one", "two", "other"})
                 self.assertEqual(catalog[key]["localizations"]["he"]["variations"]["plural"]["two"]["stringUnit"]["value"], dual)

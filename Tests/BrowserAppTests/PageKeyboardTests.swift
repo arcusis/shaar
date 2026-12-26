@@ -141,28 +141,6 @@ struct PageKeyboardTests {
     #expect(await reaches(browser) { browser.window.firstResponder === fixture.keyView(of: page) })
   }
 
-  /// The Library closes as a sheet, so the window comes into use again after the gate is there.
-  @Test func theImportGateKeepsTheKeyboardWhenTheWindowComesIntoUse() async throws {
-    let fixture = try KeyboardFixture()
-    defer { fixture.cleanUp() }
-    let browser = try await fixture.browserWindow()
-    let store = browser.context.store
-    let page = try #require(store.session.selectedPage?.tab.id)
-    #expect(await reaches(browser) { fixture.shows(page) })
-    store.importGateActions = try ImportGateExample.model().actions
-    store.openImportGate(from: .arc)
-    await settle(browser)
-
-    browser.window.makeFirstResponder(nil)
-    browser.window.comeIntoUse()
-    browser.context.engine.focusPage(page)
-    await settle(browser)
-    #expect(browser.window.firstResponder !== fixture.keyView(of: page))
-
-    store.closeImportGate()
-    #expect(await reaches(browser) { browser.window.firstResponder === fixture.keyView(of: page) })
-  }
-
   /// A page would see a `blur` and a `focus` that nobody caused.
   @Test func aPageThatHasTheKeyboardDoesNotLoseItForAMoment() async throws {
     let fixture = try KeyboardFixture()
@@ -370,7 +348,7 @@ private final class KeyboardFixture {
         initialSession: session),
       presentation: .visible, usesPrimaryWindow: false, keyWindow: { nil },
       screens: { [NSRect(x: 0, y: 0, width: 1600, height: 1000)] },
-      deferReveal: { _ in })
+      revealWindows: { _ in })
     host.webKitStores = { WebKitStores { _ in .nonPersistent() } }
     try host.restore()
   }

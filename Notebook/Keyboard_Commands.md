@@ -32,7 +32,6 @@ Control-Tab goes to the last used tab. `NativeBrowserHost`'s shortcut monitor is
 - A closed tab leaves the order. The order covers the tabs and open Favorites of the current Space.
 - Every window has its own order, and only the window with the keyboard reacts. For a floating window it is the window that owns it.
 - The order is not saved. After a restart it is the restored tab, then the other tabs in sidebar order.
-- Pressed during the launch animation, it shows the window first and then follows the same rules (#4083).
 - Nothing switches while the launcher, the library drawer, a sheet or a modal panel is open.
 
 ## While a floating window has the keyboard (#3986)

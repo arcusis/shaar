@@ -33,6 +33,13 @@ from tabs import open_tabs, quit_app, titles
 
 
 FIRST_SPACE, SECOND_SPACE, SHARED_SPACE = "Reading", "Office", "Errands"
+# The button that leads to each step of setup, and the title of that step.
+SETUP = (("Get Started", "Import from another browser"), ("Not Now", "Make it yours"),
+         ("Continue", "Tools for builders"))
+OLD_SETUP = tuple(("Continue", title) for title in (
+    "Bring your bookmarks", "Make Shaar your default", "Make your first Space yours", "Your passwords stay protected",
+    "Ready to browse"))
+NAME_FIELDS = {"Make it yours": "firstRun.profileName", "Make your first Space yours": "firstRun.spaceName"}
 SECOND_PROFILE = "Second person"
 HEADER = "sidebar-space-header-menu"
 REMOVE_SPACES = "Remove Spaces and close their tabs"  # Moved ones would open their pages again, in the other profile.
@@ -54,25 +61,32 @@ def header(browser: Browser) -> str:
     return text_of(node) if node else ""
 
 
+def walk_through_setup(steps: Steps) -> None:
+    """Up to the last step, with a name for the first Space on the way, and once back and forth."""
+    browser = steps.browser
+    path, seen = OLD_SETUP if browser.has_old_setup else SETUP, []
+    for button, title in path:
+        press(browser, button, "AXButton")
+        if find(browser, title):
+            seen.append(title)
+        steps.shoot("step")
+        if field := NAME_FIELDS.get(title):
+            press(browser, field)
+            replace_text(browser, FIRST_SPACE)
+            steps.shoot("named")
+    steps.check("setup shows every step", seen == [title for _, title in path], seen)
+    press(browser, "Back", "AXButton")
+    steps.check("Back returns to the step before", find(browser, path[-2][1]))
+    press(browser, path[-1][0], "AXButton")
+
+
 def first_run(steps: Steps) -> None:
     browser = steps.browser
     browser.quit()
     browser.reset_profile()
     browser.launch()
     steps.shoot("welcome")
-    for title in ("Bring your bookmarks", "Make Shaar your default", "Make your first Space yours"):
-        press(browser, "Continue", "AXButton")
-        steps.check(f"Continue shows \u201c{title}\u201d", find(browser, title))
-        steps.shoot("step")
-    press(browser, "Back", "AXButton")
-    steps.check("Back returns to the step before", find(browser, "Make Shaar your default"))
-    press(browser, "Continue", "AXButton")
-    press(browser, "firstRun.spaceName")
-    replace_text(browser, FIRST_SPACE)
-    steps.shoot("space-named")
-    for title in ("Your passwords stay protected", "Ready to browse"):
-        press(browser, "Continue", "AXButton")
-        steps.check(f"Continue shows \u201c{title}\u201d", find(browser, title))
+    walk_through_setup(steps)
     steps.shoot("ready")
     press(browser, "Start Browsing", "AXButton")
     steps.check("setup closes and the browser opens",
@@ -94,12 +108,10 @@ def create_profile(steps: Steps) -> None:
     press(browser, "onboarding.name")
     replace_text(browser, SECOND_PROFILE)
     steps.shoot("profile-name")
-    for _ in ("name", "icon", "color"):
-        press(browser, "Continue", "AXButton")
-    steps.shoot("profile-account")
-    press(browser, "Skip", "AXButton")
-    steps.shoot("profile-summary")
-    press(browser, "Create Profile", "AXButton")
+    buttons = ["Continue"] * 3 + ["Skip", "Create Profile"]
+    for button in buttons if browser.has_old_setup else ("Continue", "Skip and Create Profile"):
+        press(browser, button, "AXButton")
+        steps.shoot("profile-step")
     time.sleep(2)
     steps.shoot("profile-created")
     steps.check("Settings lists the new profile", find(browser, SECOND_PROFILE))

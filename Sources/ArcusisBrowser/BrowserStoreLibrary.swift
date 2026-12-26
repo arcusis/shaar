@@ -17,6 +17,29 @@ extension BrowserStore {
     library.refresh(profile, section: section)
   }
 
+  /// Setup shows the same import in a window of its own.
+  func makeBrowserImport() -> BrowserImportModel? {
+    guard !isPrivate, var actions = importActions else { return nil }
+    actions.tell = { [weak self] in self?.showToast($0) }
+    // Without a way for bookmarks and history, the others would arrive with their tabs only.
+    return BrowserImportModel(
+      actions: actions, frontProfileID: session.selectedSpace.profileID,
+      sources: actions.makeLibrary == nil ? [.arc] : BrowserImportSource.offered)
+  }
+
+  /// The Library makes room for the import, because it is where many people start it.
+  func showBrowserImport() {
+    switch sheet {
+    case nil, .library: break
+    default: return
+    }
+    guard let model = makeBrowserImport() else { return }
+    dismissCommand()
+    dismissPageFind()
+    engine?.extensionPanel = nil
+    sheet = .browserImport(model)
+  }
+
   var canBookmarkCurrentPage: Bool {
     !isPrivate && sheet == nil
       && session.selectedPage.map { NavigationInput.isWebURL($0.tab.url) } == true

@@ -10,7 +10,6 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
@@ -27,9 +26,6 @@ from scenarios import (bluetooth_question, clear_site_data, command_panel_clicks
                        open_from_other_apps, page_menu, panel_return, private_output, private_settings, setup_clicks)
 import steps
 import tabs
-
-
-PAGE = [234, 234, 234]
 
 
 class Pages:
@@ -411,37 +407,6 @@ class AimTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.directory = directory.name
 
-    def screen(self, **drawn):
-        """A case on a light page. drawn maps "left_right" columns to the color between them."""
-        def pixel(x, _):
-            return next((color for edges, color in drawn.items()
-                         if int(edges.split("_")[1]) <= x < int(edges.split("_")[2])), PAGE)
-
-        return make_case(self.directory, **{
-            "windows.return_value": [], "tree.return_value": {},
-            "pixels.side_effect": lambda _, points: [pixel(*point) for point in points]})
-
-    def test_the_click_beside_skip_setup_does_not_move_with_a_larger_button(self):
-        places = []
-        for x, width in ((445, 62), (437, 78)):
-            case = self.screen(text_446_506=[90, 90, 90])
-            case.browser.element.return_value = {"frame": {"x": x, "y": 561, "width": width, "height": 31}}
-            with mock.patch.multiple(setup_clicks, open_setup=mock.DEFAULT, closes=mock.Mock(return_value=True)):
-                setup_clicks.beside_skip(case)
-            places.append([item.args for item in case.desktop.click.call_args_list])
-        self.assertEqual(places, [[(443, 576.5), (441, 576.5), (439, 576.5)]] * 2)
-
-    def test_a_light_page_is_not_taken_for_the_ring_of_a_color(self):
-        color = {"x": 529, "y": 378, "width": 36, "height": 36}
-        plain, ringed = self.screen(circle_535_559=[207, 135, 156]), self.screen(circle_535_559=[250, 249, 253])
-        self.assertFalse(setup_clicks.is_ringed(plain, "picture", color))
-        self.assertFalse(setup_clicks.is_ringed(self.screen(), "picture", color))
-        self.assertTrue(setup_clicks.is_ringed(ringed, "picture", color))
-
-    def test_the_drawn_circle_is_found_inside_a_larger_button(self):
-        case = self.screen(circle_535_559=[207, 135, 156])
-        self.assertEqual(setup_clicks.drawn_edges(case, "picture", (547, 396), 19, 0), (535, 559))
-
     def test_settings_in_the_launcher_is_the_action_and_not_the_web_search(self):
         frame = {"x": 0, "y": 0, "width": 9, "height": 9}
         rows = [{"role": "AXButton", "label": label, "frame": frame}
@@ -462,22 +427,48 @@ class AimTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in shown], [3])
 
 
-class LaunchKeyTests(unittest.TestCase):
-    def press(self, early):
+class LaunchTests(unittest.TestCase):
+    """What was on the screen and to hear until the browser window came."""
+
+    def start(self, floating, heard, old=False):
         with tempfile.TemporaryDirectory() as directory, \
-                mock.patch.multiple(launch_shortcuts, click_tabs=mock.DEFAULT, quit_app=mock.DEFAULT,
-                                    wait_for_browser=mock.DEFAULT,
-                                    start_to_animation=mock.Mock(return_value=time.monotonic()),
-                                    key_is_early=mock.Mock(return_value=early)):
-            case = make_case(directory, **{"windows.return_value": [], "tree.return_value": {}})
-            ran = launch_shortcuts.restart_and_press(case, "tab", "ctrl")
-            return ran, [item.status for item in case.evidence.checks]
+                mock.patch.object(launch_shortcuts.subprocess, "run"), \
+                mock.patch.object(launch_shortcuts, "wait_until", lambda probe, *_: next(filter(None, map(
+                    lambda _: probe(), range(9))), None)):
+            case = make_case(directory)
+            case.browser.has_old_setup = old
+            case.browser.floating_windows.side_effect = [*floating, *[[]] * 9]
+            case.browser.is_heard.side_effect = [*heard, *[False] * 9]
+            launch_shortcuts.check_start(case, launch_shortcuts.start(case))
+            return [item.status for item in case.evidence.checks]
 
-    def test_a_key_that_came_too_late_is_not_tested(self):
-        self.assertEqual(self.press(early=False), (False, [evidence.NOT_TESTED]))
+    def test_a_start_that_shows_the_window_at_once_passes(self):
+        self.assertEqual(self.start([], []), [evidence.PASS, evidence.PASS])
 
-    def test_a_key_during_the_animation_is_judged(self):
-        self.assertEqual(self.press(early=True), (True, [evidence.PASS]))
+    def test_an_animation_or_a_sound_before_the_window_fails(self):
+        self.assertEqual(self.start([["splash"], []], [False, True]), [evidence.FAIL, evidence.FAIL])
+
+    def test_the_animation_of_the_last_release_is_not_held_against_it(self):
+        self.assertEqual(self.start([["splash"]], [True], old=True), [evidence.NOT_TESTED, evidence.NOT_TESTED])
+
+
+class SetupTests(unittest.TestCase):
+    def test_what_the_last_release_cannot_do_is_not_tested(self):
+        for action, count in ((setup_clicks.profile_step_while_inactive, 2), (setup_clicks.close_with_the_keyboard, 3)):
+            with self.subTest(action=action.__name__), tempfile.TemporaryDirectory() as directory:
+                case = make_case(directory)
+                case.browser.has_old_setup = True
+                action(case)
+                self.assertEqual([item.status for item in case.evidence.checks], [evidence.NOT_TESTED] * count)
+
+    def test_the_first_profile_is_read_from_the_saved_windows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            case = make_case(directory)
+            case.browser.data_directories.return_value = [Path(directory)]
+            self.assertEqual(setup_clicks.saved_profile(case), {})
+            (Path(directory) / "workspace.json").write_text(json.dumps(
+                {"catalog": {"profiles": [{"name": "Harbour", "tint": "rose"}, {"name": "Work"}]}}))
+            self.assertEqual(setup_clicks.saved_profile(case), {"name": "Harbour", "tint": "rose"})
 
 
 class ScenarioTests(unittest.TestCase):

@@ -27,8 +27,8 @@ from desktop import center, remove, require_hosted_runner, same_frame, wait_unti
 from evidence import Evidence
 import history_view
 from retina import retina_display
-from scenarios.arc_import import ARC, FIRST, SIDEBAR, box, folder as arc_folder, keyed, open_gate
-from scenarios.arc_import import space as arc_space, wait_for_text
+from scenarios.arc_import import ARC, FIRST, SIDEBAR, box, folder as arc_folder, keyed, reach_what_was_found
+from scenarios.arc_import import space as arc_space
 from scenarios.extensions import accept_consent, extension_list, open_store, press_add
 from scenarios.long_history import chromium_time, insert
 from scenarios.long_sidebar import replace_session
@@ -480,11 +480,9 @@ def gate(case: Pictures) -> None:
     ARC.mkdir(parents=True)
     try:
         SIDEBAR.write_text(json.dumps(invented_sidebar()))
-        open_gate(case)
-        if not wait_for_text(case, "You have reached the gate."):
-            raise BrowserError("The gate did not show what it found")
+        reach_what_was_found(case)
         time.sleep(4)
-        case.take("import-gate", "The import gate with three invented Spaces from Arc")
+        case.take("import-gate", "The import with three invented Spaces from Arc")
         case.look("import-gate")
     finally:
         remove(ARC)

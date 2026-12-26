@@ -49,13 +49,13 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "f8741bd2570df4e53a0b88d193de2b45af2ef6fdcf67377d40e2ded2bcb2395c",
+    "sha256": "413bb3c5a3fa81d2bf6c69384228f58db116350973517093a37feacb2263b080",
     "files": {
       "chrome/browser/shaar/BUILD.gn": "04b9c8ab4c11016beb0e84164ee8457fedda28c0ecd385b2623b45d858e0ff5f",
-      "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
+      "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "c6f45ce1c07bfa8b82dc1708b54fa6f4c33d7eda683906240605df87770276a8",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.h": "15cd5f6fc6ee7c998f5c04e8e0bb9e6c9d5c276cd7ab810a22b83c6ef849cdb5",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks_lifecycle_adapter.cc": "02f28526c3d8d14b9efc59973dd8269650d079613085f4d910c2901aba020de7",
-      "chrome/browser/shaar/bookmarks/shaar_bookmarks_unittest.cc": "01301adddd0c3f0a5226efcfaf5a080df3a0423e94a9392e401a8327487bd377",
+      "chrome/browser/shaar/bookmarks/shaar_bookmarks_unittest.cc": "d4fad86542918c76f9af12d7b7afb18ae64c836b66fe84a3cb394d9fa5bc9b40",
       "chrome/browser/shaar/chooser/shaar_device_chooser.cc": "3c34d7dedbc759ec1158574f4d483284e5f791fd793c5782eee86a217b2785b0",
       "chrome/browser/shaar/chooser/shaar_device_chooser.h": "8f7ebcac7a65c77f8cfdb6b50ca71c9988ac30e7277617a03c28a6e34a98e9c0",
       "chrome/browser/shaar/chooser/shaar_device_chooser_unittest.cc": "cd2a66eb19389190c159aa09a968c6312486c45ec36e8cd1b054190c6b97a123",

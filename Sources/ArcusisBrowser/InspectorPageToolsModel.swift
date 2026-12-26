@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import ChromiumBridge
 import Foundation
 import Observation
 
@@ -34,10 +35,17 @@ final class InspectorPageToolsModel {
     let source: String
     var id: String { name }
   }
-  struct ConsoleRow: Decodable {
+  struct ConsoleRow: Identifiable {
+    let id = UUID()
     let level: String
     let message: String
-    let time: Double
+    var time: Double
+    var stack: [TabPanelEvent.Details.Frame] = []
+    var occurrences = 1
+    var isEvaluation = false
+
+    var isError: Bool { ["error", "unhandledrejection"].contains(level) }
+    var isWarning: Bool { ["warn", "warning"].contains(level) }
   }
   struct RequestRow: Identifiable {
     let id: Int
@@ -52,6 +60,8 @@ final class InspectorPageToolsModel {
     var headers: [[String: String]] = []
     var responseHeaders: [[String: String]] = []
     var error: String?
+    var recordingID: Int?
+    var isError: Bool { status >= 400 || error != nil }
   }
   struct StorageRow: Decodable, Identifiable {
     let key: String
@@ -95,6 +105,9 @@ final class InspectorPageToolsModel {
       of: "__SHAAR_DIAGNOSTICS_OWNER__", with: owner)
   }
   @ObservationIgnored private var lease: TabPanelLeaseCenter.Lease?
+  @ObservationIgnored private var consoleCleared = false
+  @ObservationIgnored private var requestsCleared = false
+  @ObservationIgnored private var consoleRevision = 0
   @ObservationIgnored private var nextRequestID = 0
   @ObservationIgnored private var busy = false
   @ObservationIgnored private var previousCPU: (Double, Double)?
@@ -132,6 +145,9 @@ final class InspectorPageToolsModel {
 
   func documentChanged() {
     signals = []
+    consoleRevision += 1
+    consoleCleared = false
+    requestsCleared = false
     console = []
     requests = []
     cookies = []
@@ -305,7 +321,9 @@ final class InspectorPageToolsModel {
       let response = entry["response"] as? [String: Any] ?? [:]
       let bytes = entry["_transferSize"] as? Double
       return .init(
-        id: index, url: String((request["url"] as? String ?? "").prefix(8192)),
+        id: index,
+        url: DeveloperPageModel.redactedReportPageURL(
+          String((request["url"] as? String ?? "").prefix(8192))),
         method: String((request["method"] as? String ?? "UNKNOWN").prefix(32)),
         status: response["status"] as? Int ?? 0,
         duration: (entry["time"] as? Double).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil },
@@ -313,9 +331,13 @@ final class InspectorPageToolsModel {
         kind: String((entry["_initiator"] as? String ?? "").prefix(32)))
     }
     // The panel can deliver events while the initial resource timing snapshot is in flight.
-    if console.isEmpty { console = nextConsole }
-    let liveURLs = Set(requests.map(\.url))
-    requests = Array((nextRequests.filter { !liveURLs.contains($0.url) } + requests).suffix(500))
+    if !consoleCleared && console.isEmpty {
+      for row in nextConsole { appendConsole(row) }
+    }
+    if !requestsCleared {
+      let liveURLs = Set(requests.map(\.url))
+      requests = Array((nextRequests.filter { !liveURLs.contains($0.url) } + requests).suffix(500))
+    }
     failure = nil
     signalUpdate()
   }
@@ -329,10 +351,17 @@ final class InspectorPageToolsModel {
     case .consoleCall, .logEntry, .exception:
       guard let text = data.text else { return }
       let level = event.kind == .exception ? "error" : data.level ?? "log"
-      console.append(.init(level: level, message: text, time: time))
-      if console.count > 300 { console.removeFirst() }
+      appendConsole(.init(level: level, message: text, time: time, stack: data.stack ?? []))
     case .request:
-      guard let id = data.requestID, let url = data.url else { return }
+      guard let id = data.requestID else { return }
+      if let headers = data.requestHeaders,
+        let index = requests.lastIndex(where: { $0.requestID == id }),
+        data.url == nil
+      {
+        requests[index].headers = headers
+        break
+      }
+      guard let url = data.url else { return }
       let address = DeveloperPageModel.redactedReportPageURL(url)
       if let last = requests.last(where: { $0.requestID == id }), last.url == address { return }
       nextRequestID += 1
@@ -340,25 +369,138 @@ final class InspectorPageToolsModel {
         .init(
           id: -nextRequestID, url: address, method: data.method ?? "UNKNOWN", status: 0,
           duration: nil, bytes: nil, kind: "", requestID: id, start: time,
-          headers: data.requestHeaders ?? []))
+          headers: data.requestHeaders ?? [], recordingID: event.leaseID))
       if requests.count > 500 { requests.removeFirst() }
     case .response, .finished, .failed:
       guard let id = data.requestID, let index = requests.lastIndex(where: { $0.requestID == id }),
         let start = requests[index].start
       else { return }
       if event.kind == .response {
-        guard let status = data.status, (0...999).contains(status) else { return }
-        requests[index].status = Int(status)
-        requests[index].kind = data.mimeType ?? ""
-        requests[index].responseHeaders = data.responseHeaders ?? []
+        if let status = data.status, (0...999).contains(status) {
+          requests[index].status = Int(status)
+        }
+        if let type = data.mimeType { requests[index].kind = type }
+        if let headers = data.responseHeaders { requests[index].responseHeaders = headers }
       } else {
         requests[index].duration = max(0, time - start)
         requests[index].bytes = data.encodedBytes
-        requests[index].error = data.text
+        if event.kind == .failed { requests[index].error = data.text ?? "—" }
       }
     default: return
     }
     signalUpdate()
+  }
+
+  private func appendConsole(_ row: ConsoleRow) {
+    if let last = console.last, last.message == row.message, last.level == row.level,
+      last.stack == row.stack, last.isEvaluation == row.isEvaluation
+    {
+      let index = console.count - 1
+      console[index].occurrences += 1
+      console[index].time = row.time
+    } else {
+      console.append(row)
+      if console.count > 300 { console.removeFirst() }
+    }
+  }
+
+  func clearConsole() {
+    consoleCleared = true
+    consoleRevision += 1
+    console.removeAll()
+    signalUpdate()
+  }
+
+  func clearRequests() {
+    requestsCleared = true
+    requests.removeAll()
+    signalUpdate()
+  }
+
+  func evaluateConsole(_ expression: String) async {
+    guard active, let inspector, inspector.isOpen, inspector.target.origin != nil,
+      inspector.target == developer.target, !Task.isCancelled,
+      !expression.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return }
+    let revision = consoleRevision
+    let generation = inspector.documentGeneration
+    appendEvaluation(expression, level: ">")
+    var level = "←"
+    let message: String
+    do {
+      let result = try await developer.evaluate(expression)
+      if let result,
+        let data = try? JSONSerialization.data(
+          withJSONObject: result,
+          options: [.fragmentsAllowed, .sortedKeys, .withoutEscapingSlashes])
+      {
+        message = String(decoding: data, as: UTF8.self)
+      } else {
+        message = "undefined"
+      }
+    } catch {
+      level = "error"
+      message =
+        (error as? DeveloperModeFailure)?.errorDescription
+        ?? InspectorToolsL10n.string("Could not evaluate the expression.")
+    }
+    guard active, inspector.isOpen, generation == inspector.documentGeneration,
+      revision == consoleRevision, !Task.isCancelled
+    else { return }
+    appendEvaluation(message, level: level)
+  }
+
+  private func appendEvaluation(_ message: String, level: String) {
+    appendConsole(
+      .init(
+        level: level, message: String(message.prefix(4096)),
+        time: Date().timeIntervalSince1970 * 1000, isEvaluation: true))
+    signalUpdate()
+  }
+
+  func responseBody(for row: RequestRow) async throws -> String {
+    guard active, let inspector, inspector.isOpen, let engine = inspector.engine,
+      let lease, let id = row.requestID
+    else { throw CancellationError() }
+    let generation = inspector.documentGeneration
+    let recording = try await lease.ready()
+    func current() -> Bool {
+      active && inspector.isOpen && generation == inspector.documentGeneration && lease.isValid
+        && recording == row.recordingID && !Task.isCancelled
+        && requests.last(where: { $0.requestID == id })?.id == row.id
+    }
+    guard current() else { throw CancellationError() }
+    let target = lease.target
+    let reply = try await engine.runtime.pageRecordRequest(
+      .responseBody,
+      payload: ["leaseID": recording, "requestID": id], tabID: target.tabID,
+      profileID: target.profileID, windowID: target.windowID)
+    guard current() else { throw CancellationError() }
+    guard let body = reply["body"] as? String else { throw CocoaError(.fileReadUnknown) }
+    let limit = InspectorNetworkFormatter.bodyLimit
+    if reply["base64Encoded"] as? Bool == true {
+      guard body.utf8.count <= ((limit + 2) / 3) * 4, let data = Data(base64Encoded: body),
+        data.count <= limit, let text = String(data: data, encoding: .utf8)
+      else { throw CocoaError(.fileReadCorruptFile) }
+      return text
+    }
+    guard body.utf8.count <= limit else { throw CocoaError(.fileReadTooLarge) }
+    return body
+  }
+
+  func replay(_ row: RequestRow) async throws {
+    guard active, let inspector, inspector.isOpen, inspector.target == developer.target,
+      let origin = inspector.target.origin, !Task.isCancelled,
+      requests.contains(where: { $0.id == row.id && $0.url == row.url && $0.method == row.method }),
+      InspectorNetworkFormatter.canReplay(row, origin: origin)
+    else { throw CancellationError() }
+    let script = """
+      (() => {
+        if (location.origin !== \(InspectorNetworkFormatter.literal(origin))) throw Error();
+        return \(InspectorNetworkFormatter.fetch(row)).then(response => response.status);
+      })()
+      """
+    _ = try await developer.evaluate(script)
   }
 
   // Chromium can see browser and cross-origin headers that page scripts cannot read.
@@ -377,7 +519,7 @@ final class InspectorPageToolsModel {
   /// Merge in Swift. Browser diagnostics must never be sent back into page JavaScript.
   func addRecording(to snapshot: inout [String: Any], includeSensitiveHeaders: Bool) {
     guard active else { return }
-    snapshot["console"] = console.map {
+    snapshot["console"] = console.filter { !$0.isEvaluation }.map {
       ["level": $0.level, "message": $0.message, "time": $0.time]
     }
     let origin = snapshot["timeOrigin"] as? Double ?? 0
@@ -584,8 +726,10 @@ final class InspectorPageToolsModel {
   }
 
   static func failureMessage(for error: Error) -> String {
-    if error is InspectorFailure || error is DeveloperModeFailure {
-      return error.localizedDescription
+    if let message = (error as? InspectorFailure)?.errorDescription
+      ?? (error as? DeveloperModeFailure)?.errorDescription
+    {
+      return message
     }
     return InspectorToolsL10n.string("The page-tools request could not be completed. Try again.")
   }

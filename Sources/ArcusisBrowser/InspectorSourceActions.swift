@@ -5,6 +5,7 @@
 import AppKit
 import Foundation
 import Observation
+import UniformTypeIdentifiers
 
 struct InspectorSourceLocation: Equatable {
   let path: String
@@ -25,8 +26,84 @@ struct InspectorSourceLocation: Equatable {
       column: parts.count > 2 ? Int(parts[2]) : nil)
   }
 
+  /// Stack URLs can have a line appended after the query (e.g. Vite's cache key).
+  /// Keep absolute filesystem references distinct from paths relative to the project.
+  static func stackLocation(_ raw: String) -> Self? {
+    guard raw.utf8.count <= 4096, !raw.contains("\\"),
+      raw.rangeOfCharacter(from: .controlCharacters) == nil
+    else { return nil }
+    var value = raw
+    var suffix = ""
+    for _ in 0..<2 {
+      guard let index = value.lastIndex(of: ":") else { break }
+      let digits = value[value.index(after: index)...]
+      guard !digits.isEmpty, digits.allSatisfy(\.isNumber) else { break }
+      suffix = String(value[index...]) + suffix
+      value.removeSubrange(index...)
+    }
+    value = String(value.prefix { $0 != "?" && $0 != "#" })
+    var relative = false
+    if value.hasPrefix("http://") || value.hasPrefix("https://") {
+      guard let url = URL(string: value), InspectorNetworkFormatter.isLocalhost(url),
+        url.user == nil, url.password == nil
+      else { return nil }
+      value = url.path(percentEncoded: true)
+      relative = true
+    } else if value.hasPrefix("file:///") {
+      value.removeFirst("file://".count)
+    } else if let scheme = ["webpack-internal://", "webpack://", "turbopack://"]
+      .first(where: value.hasPrefix)
+    {
+      value.removeFirst(scheme.count)
+      relative = true
+    } else if !value.hasPrefix("/") {
+      return nil
+    }
+    guard var path = value.removingPercentEncoding, !path.contains("\\"),
+      path.rangeOfCharacter(from: .controlCharacters) == nil
+    else { return nil }
+    if path.hasPrefix("/@fs/") {
+      path.removeFirst("/@fs".count)
+      relative = false
+    }
+    var parts = path.split(separator: "/")
+    guard !parts.contains("..") else { return nil }
+    if relative {
+      while let part = parts.first,
+        part == "." || part == "[project]" || (part.hasPrefix("(") && part.hasSuffix(")"))
+      {
+        parts.removeFirst()
+      }
+    }
+    guard !parts.isEmpty,
+      let parsed = parse("/" + parts.joined(separator: "/") + suffix)
+    else { return nil }
+    return Self(
+      path: relative ? String(parsed.path.dropFirst()) : parsed.path,
+      line: parsed.line, column: parsed.column)
+  }
+
+  static func resolveStackSource(_ raw: String, roots: InspectorWorkspaceRoots) -> Self? {
+    guard let source = stackLocation(raw) else { return nil }
+    let absolute = source.path.hasPrefix("/")
+    for root in roots.roots {
+      let candidate = absolute ? source : source.under(root)
+      guard let path = roots.confirmedPath(for: candidate), path.hasPrefix(root + "/"),
+        (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.isRegularFileKey])
+          .isRegularFile) == true
+      else { continue }
+      return Self(path: path, line: source.line, column: source.column)
+    }
+    return nil
+  }
+
+  func under(_ root: String) -> Self {
+    Self(path: root + "/" + path, line: line, column: column)
+  }
+
   func editorURL(_ editor: InspectorSourceEditor) -> URL? {
     guard editor != .showOnly else { return nil }
+    if editor == .xcode { return URL(fileURLWithPath: path) }
     if editor == .idea {
       var value = URLComponents()
       value.scheme = "idea"
@@ -45,7 +122,7 @@ struct InspectorSourceLocation: Equatable {
 }
 
 enum InspectorSourceEditor: String, CaseIterable, Identifiable {
-  case vscode, cursor, zed, idea, showOnly
+  case vscode, cursor, zed, idea, xcode, showOnly
   var id: String { rawValue }
   var label: String {
     switch self {
@@ -53,6 +130,7 @@ enum InspectorSourceEditor: String, CaseIterable, Identifiable {
     case .cursor: "Cursor"
     case .zed: "Zed"
     case .idea: "JetBrains"
+    case .xcode: "Xcode"
     case .showOnly: InspectorL10n.string("Show location")
     }
   }
@@ -81,8 +159,43 @@ final class InspectorSourceActions {
     -> Bool
   {
     guard let url = location.editorURL(editor) else { return false }
+    if editor == .xcode {
+      let workspace = NSWorkspace.shared
+      if let app = workspace.urlForApplication(withBundleIdentifier: "com.apple.dt.Xcode") {
+        workspace.open(
+          [url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        return true
+      }
+      // Only fall back to a default handler for text. Never launch a page-named executable.
+      guard
+        (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType?.conforms(to: .text))
+          == true
+      else { return false }
+    }
     return NSWorkspace.shared.open(url)
   }
+
+  private var preferredEditor: InspectorSourceEditor {
+    InspectorSourceEditor(
+      rawValue: UserDefaults.standard.string(forKey: "inspectorSourceEditor") ?? "vscode")
+      ?? .vscode
+  }
+
+  func openStackSource(_ raw: String) -> Bool {
+    guard let source = InspectorSourceLocation.stackLocation(raw), preferredEditor != .showOnly
+    else { return false }
+    if InspectorSourceLocation.resolveStackSource(raw, roots: workspaceRoots) == nil {
+      guard let folder = chooseWorkspaceFolder(source) else { return false }
+      let candidate = source.path.hasPrefix("/") ? source : source.under(folder.path)
+      guard FileManager.default.fileExists(atPath: candidate.path),
+        workspaceRoots.confirm(folder, containing: candidate)
+      else { return false }
+    }
+    guard let confirmed = InspectorSourceLocation.resolveStackSource(raw, roots: workspaceRoots)
+    else { return false }
+    return openEditor(confirmed, preferredEditor)
+  }
+
   func cancel() {
     revision += 1
     failure = nil
@@ -129,11 +242,9 @@ final class InspectorSourceActions {
         return
       }
       location = InspectorL10n.display(InspectorAIFormatter.url(source))
-      let editor =
-        InspectorSourceEditor(
-          rawValue: UserDefaults.standard.string(forKey: "inspectorSourceEditor") ?? "vscode")
-        ?? .vscode
-      if let local = InspectorSourceLocation.parse(source), openInWorkspace(local, editor: editor) {
+      if let local = InspectorSourceLocation.parse(source),
+        openInWorkspace(local, editor: preferredEditor)
+      {
         location = nil
       }
     } catch {
@@ -195,8 +306,10 @@ final class InspectorSourceActions {
   }
 
   static func failureMessage(for error: Error) -> String {
-    if error is InspectorFailure || error is DeveloperModeFailure {
-      return InspectorL10n.display(error.localizedDescription)
+    if let message = (error as? InspectorFailure)?.errorDescription
+      ?? (error as? DeveloperModeFailure)?.errorDescription
+    {
+      return InspectorL10n.display(message)
     }
     return InspectorL10n.string("Could not get the source details. Try again.")
   }

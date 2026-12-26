@@ -40,17 +40,19 @@ struct InspectorPageToolsView: View {
       Divider()
       if model.tool == .storage {
         InspectorStorageView(model: model)
+      } else if model.tool == .console {
+        InspectorConsoleView(model: model)
+      } else if model.tool == .network {
+        InspectorNetworkView(model: model)
       } else {
         ScrollView {
           VStack(spacing: 0) {
             switch model.tool {
             case .overview: stack
             case .vitals: vitals
-            case .network: network
-            case .console: console
             case .simulations: InspectorSimulationsView(model: model.developer)
             case .report: report
-            case .storage: EmptyView()
+            case .console, .network, .storage: EmptyView()
             }
           }
         }.scrollBounceBehavior(.basedOnSize)
@@ -199,82 +201,6 @@ struct InspectorPageToolsView: View {
     }
   }
 
-  private var network: some View {
-    Group {
-      InspectorSection(
-        InspectorToolsL10n.plural("%d recent requests", count: model.requests.count)
-      ) {
-        hint(
-          InspectorToolsL10n.string(
-            "Resource timing plus fetch/XHR observed while page tools are open. Headers and timings can be restricted; — means unavailable."
-          )
-        )
-        if model.requests.isEmpty { hint(InspectorToolsL10n.string("No requests observed yet.")) }
-      }
-      LazyVStack(spacing: 0) {
-        ForEach(model.requests.reversed()) { row in
-          VStack(alignment: .leading, spacing: 5) {
-            HStack {
-              Text(row.method == "UNKNOWN" ? "—" : row.method).foregroundStyle(.secondary)
-              Text(URL(string: row.url)?.lastPathComponent.nonEmpty ?? row.url).lineLimit(1)
-                .truncationMode(.middle)
-                .environment(\.layoutDirection, .leftToRight)
-              Spacer(minLength: 0)
-              Text(row.status > 0 ? String(row.status) : "—").foregroundStyle(
-                row.status >= 400 ? Color.red : .secondary)
-            }.font(.system(size: 11, design: .monospaced))
-            HStack {
-              Text(row.kind).lineLimit(1)
-              Spacer()
-              Text(row.duration.map { String(format: "%.0f ms", $0) } ?? "—")
-              Text(row.bytes.map(Self.bytes) ?? "—").frame(minWidth: 48, alignment: .trailing)
-            }.font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
-          }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .help(row.url).contextMenu {
-              Button(InspectorToolsL10n.string("Copy URL")) { inspector.copy(row.url) }
-            }
-            .overlay(alignment: .bottom) { Divider() }
-        }
-      }
-    }
-  }
-
-  private var console: some View {
-    Group {
-      InspectorSection(
-        InspectorToolsL10n.plural("%d recent messages", count: model.console.count),
-        copy: copyConsole
-      ) {
-        hint(
-          InspectorToolsL10n.string(
-            "Up to 300 messages, including recent console history when available. Worker logs may be missing."
-          )
-        )
-      }
-      LazyVStack(spacing: 0) {
-        ForEach(Array(model.console.enumerated().reversed()), id: \.offset) { _, row in
-          VStack(alignment: .leading, spacing: 5) {
-            HStack {
-              Text(row.level.uppercased()).font(.system(size: 10, weight: .semibold))
-              Spacer()
-              Text(Date(timeIntervalSince1970: row.time / 1000), style: .time).font(
-                .system(size: 10, design: .monospaced)
-              ).foregroundStyle(.secondary)
-            }
-            Text(row.message).environment(\.layoutDirection, .leftToRight).font(
-              .system(size: 11, design: .monospaced)
-            ).textSelection(.enabled)
-              .frame(maxWidth: .infinity, alignment: .leading)
-          }.foregroundStyle(
-            ["error", "unhandledrejection"].contains(row.level)
-              ? Color.red : ["warn", "warning"].contains(row.level) ? .orange : .primary
-          )
-          .padding(12).overlay(alignment: .bottom) { Divider() }
-        }
-      }
-    }
-  }
-
   private var report: some View {
     InspectorSection(InspectorToolsL10n.string("Local bug report")) {
       VStack(alignment: .leading, spacing: 12) {
@@ -331,9 +257,6 @@ struct InspectorPageToolsView: View {
     inspector.copy(
       model.signals.map { "\($0.name) \($0.version ?? "") — \($0.source)" }.joined(separator: "\n"))
   }
-  private func copyConsole() {
-    inspector.copy(model.console.map { "[\($0.level)] \($0.message)" }.joined(separator: "\n"))
-  }
 
   private func hint(_ text: String) -> some View {
     Text(text).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -343,8 +266,4 @@ struct InspectorPageToolsView: View {
   static func bytes(_ value: Double) -> String {
     PanelsL10n.byteCount(Int64(min(max(0, value), Double(Int64.max / 2))))
   }
-}
-
-extension String {
-  fileprivate var nonEmpty: String? { isEmpty ? nil : self }
 }

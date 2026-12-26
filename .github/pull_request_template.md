@@ -1,22 +1,18 @@
 ## Problem
 
-What goes wrong or is missing today, and for whom.
+<!-- Describe who is affected and what they experience. Link the issue with “Fixes #123”. -->
 
 ## Change
 
-What is different for the user after this pull request, and how it works.
+<!-- Explain the user-visible result and any important implementation decisions. -->
 
-## Tests
+## Verification
 
-- [ ] New or changed tests cover this
-- [ ] `swift test`, or the tests this change can affect
-- [ ] `swift format lint --strict --recursive Package.swift Sources Tests`
-- [ ] Tried in the app (for changes of the interface: pictures in English and Hebrew)
+<!-- List the checks you ran, their results and anything you could not verify. Remove inapplicable items. -->
 
-Not tested:
-
-## Issue
-
-Closes #
-
-<!-- If this changes how something works, update its note in Notebook/. See CONTRIBUTING.md. -->
+- [ ] Added or updated tests for the changed behavior
+- [ ] Ran `swift test` or the relevant tests
+- [ ] Ran `swift format lint --strict --recursive Package.swift Sources Tests`
+- [ ] Updated the relevant Notebook entry for changes to behavior or design
+- [ ] Tested interface changes with the keyboard and VoiceOver
+- [ ] Attached English and Hebrew screenshots with private information removed

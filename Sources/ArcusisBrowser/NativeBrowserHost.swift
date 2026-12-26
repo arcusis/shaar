@@ -119,6 +119,19 @@ final class NativeBrowserHost:
   private(set) var contexts: [UUID: NativeBrowserContext] = [:]
   private var appClosingWindows: Set<UUID> = []
   private(set) var menu: NSMenu?
+  private lazy var aboutWindow = AboutWindow()
+
+  @objc private func showAbout(_ sender: NSMenuItem) {
+    aboutWindow.makeKeyAndOrderFront(sender)
+  }
+
+  private var activeAboutWindow: NSWindow? {
+    guard let window = keyWindow(), window is AboutWindow || window is AcknowledgementsWindow else {
+      return nil
+    }
+    return window
+  }
+
   private(set) var lastError: String?
   var lastClosedWindowSnapshot: WorkspaceWindow? { workspace.lastClosedWindow }
   private let presentation: Presentation
@@ -657,6 +670,7 @@ final class NativeBrowserHost:
     {
       return true
     }
+    if activeAboutWindow != nil && (command == .closeTab || command == .closeWindow) { return true }
     if command == .reopenClosedWindow { return lastClosedWindowSnapshot != nil }
     if command == .restorePreviousSession { return workspace.previousSessionBackup != nil }
     if command == .bringAllToFront { return true }
@@ -794,6 +808,10 @@ final class NativeBrowserHost:
 
   func perform(_ command: BrowserMenuCommand) {
     guard canPerform(command) else { return }
+    if let window = activeAboutWindow, command == .closeTab || command == .closeWindow {
+      window.close()
+      return
+    }
     if let floating = floatingWindow(closedBy: command) {
       closeFloatingWindow(floating)
       return
@@ -2137,6 +2155,7 @@ final class NativeBrowserHost:
   }
 
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    if item.action == #selector(showAbout(_:)) { return true }
     if let id = item.representedObject as? UUID {
       guard canPerform(.editSpace), let store = activeBrowserStore else { return false }
       item.state = store.session.selectedSpaceID == id ? .on : .off
@@ -2212,9 +2231,12 @@ final class NativeBrowserHost:
       menu.addItem(item)
     }
     let app = section(ProductIdentity.name)
-    addStandard(
-      "About \(ProductIdentity.name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
-      to: app)
+    let about = "About \(ProductIdentity.name)"
+    let item = NSMenuItem(
+      title: localizedTitle(about), action: #selector(showAbout(_:)), keyEquivalent: "")
+    item.identifier = NSUserInterfaceItemIdentifier(about)
+    item.target = target
+    app.addItem(item)
     if channel.includesUpdater {
       add(.checkForUpdates, "Check for Updates…", to: app)
     }

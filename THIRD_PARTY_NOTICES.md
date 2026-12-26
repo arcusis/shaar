@@ -1,14 +1,13 @@
 # Third-party notices
 
-Shaar's app bundle includes a SHA-256-pinned Shaar Chromium engine distribution
-and Public Suffix List data, and the components below. The notices of Chromium's
-components come with the engine; see
-[Show the licences of all components in the app](https://github.com/arcusis/shaar/issues/4457).
+Choose **Shaar → About Shaar → Acknowledgements** to read the complete licenses
+and notices for your edition offline. Search by component name to find individual
+Chromium dependencies. The build extracts their notices from the bundled engine.
 
 ## Chromium and bundled dependencies
 
 - **Component:** Chromium 157.0.8103.51 in Chromium Framework.
-- **Source:** [Shaar engine pin](ThirdParty/ChromiumEngine/pin.json).
+- **Source:** [Website download](ThirdParty/ChromiumEngine/pin.json) and [Mac App Store](ThirdParty/ChromiumEngine/appstore-pin.json) engine versions.
 - **License:** Chromium uses BSD-style terms and includes components under
   additional licenses. Preserve the framework's component credits with any
   redistributed build.
@@ -128,12 +127,18 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - **License text and notice:** [license](ThirdParty/ChromiumEngine/notices/cocoa-display-LICENSE) and
   [notice](ThirdParty/ChromiumEngine/notices/cocoa-display-NOTICE), also inside the engine framework.
 
+## Electron patches
+
+The Mac App Store engine adapts parts of Electron's macOS patches. See the
+[MIT license](ThirdParty/ChromiumEngine/notices/electron-LICENSE) and
+[patch notes](ThirdParty/ChromiumEngine/notices/README.md).
+
 ## Sparkle
 
-- **Component:** Sparkle 2.10.1, the update framework. Not in the Mac App Store edition.
+- **Component:** Sparkle 2.11.0, the update framework. Not in the Mac App Store edition.
 - **License:** MIT; the code bundled with it is under BSD-2-Clause, MIT and zlib terms.
 - **License text:** in the app at `Contents/Resources/Sparkle/LICENSE`, and
-  [upstream](https://github.com/sparkle-project/Sparkle/blob/2.10.1/LICENSE).
+  [upstream](https://github.com/sparkle-project/Sparkle/blob/2.11.0/LICENSE).
 
 ## Public Suffix List
 
@@ -149,7 +154,7 @@ Shaar bundles the official Chrome Web Store CRX packages for local development p
 
 - **React Developer Tools 8.0.0:** [React source](https://github.com/facebook/react/tree/1d34f91dfde6bba84d08b683aaba164c7194dacb/packages/react-devtools-extensions), MIT; [license text](ThirdParty/FrameworkDevTools/licenses/react-LICENSE).
 - **Vue.js DevTools 7.7.7:** [Vue DevTools source](https://github.com/vuejs/devtools/tree/v7.7.7), MIT; [license text](ThirdParty/FrameworkDevTools/licenses/vue-LICENSE). Vue DevTools v7 supports Vue 3.
-- **Angular DevTools 1.22.1:** [Angular DevTools source](https://github.com/angular/angular/tree/5ac4cf7b546df2d26c7fe33ac70934c2f26ede84/devtools), MIT; [license text](ThirdParty/FrameworkDevTools/licenses/angular-LICENSE). The bundled Material Symbols font retains its own license at `FrameworkDevTools/angular/third_party/fonts.google.com/material-symbols-outlined/LICENSE`.
+- **Angular DevTools 1.22.1:** [Angular DevTools source](https://github.com/angular/angular/tree/5ac4cf7b546df2d26c7fe33ac70934c2f26ede84/devtools), MIT; [license text](ThirdParty/FrameworkDevTools/licenses/angular-LICENSE). The bundled Material Symbols Outlined font has an Apache-2.0 license at `FrameworkDevTools/angular/third_party/fonts.google.com/material-symbols-outlined/LICENSE`.
 
 ## axe-core
 
@@ -160,11 +165,12 @@ Shaar bundles the official Chrome Web Store CRX packages for local development p
 - **Third-party notices:** [ThirdParty/axe-core/LICENSE-3RD-PARTY.txt](ThirdParty/axe-core/LICENSE-3RD-PARTY.txt).
 - **Use:** injected into the inspected page only for the duration of a user-started audit; its `window.axe` global is restored or removed afterward.
 
-## EasyList tracker domain rules
+## EasyPrivacy tracker domain rules
 
 - **Component:** domain rules from EasyPrivacy tracking-server lists, with a short supplemental list, bundled as `Resources/Privacy/tracker-domains.json` for private-window tracker protection.
 - **Source:** [easylist/easylist](https://github.com/easylist/easylist); the upstream revision and source file hashes are recorded in the data file.
 - **License:** [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+- **License text:** [Creative Commons legal code](ThirdParty/TrackerRules/CC-BY-SA-3.0.txt).
 - **Attribution:** The EasyList authors (https://easylist.to/).
 
 ## Arcusis Sans

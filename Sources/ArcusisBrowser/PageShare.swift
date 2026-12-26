@@ -1,0 +1,71 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import BrowserCore
+
+struct PageShare {
+  let url: URL
+  let title: String?
+
+  init?(_ tab: BrowserTab) {
+    guard NavigationInput.isWebURL(tab.url) else { return nil }
+    url = CleanLink.clean(tab.url)
+    let text = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    // Keep the URL as the only item so URL-only services remain available. Never reintroduce
+    // tracking parameters via a fallback title, or pass header separators to mail services.
+    title =
+      text.isEmpty || text == tab.url.absoluteString || text.utf8.count > 2048
+        || text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) != nil ? nil : text
+  }
+
+  /// AppKit expects a rect in the anchor's own coordinates, including in flipped content views.
+  @MainActor
+  static func placement(
+    at control: NSView?, menuWindow: NSWindow?
+  ) -> (view: NSView, rect: NSRect)? {
+    if let control, let window = control.window, menuWindow == nil || window === menuWindow,
+      !control.isHiddenOrHasHiddenAncestor
+    {
+      // A non-clipping view's visibleRect can span the entire window.
+      let rect = control.bounds.intersection(control.visibleRect)
+      if !rect.isEmpty { return (control, rect) }
+    }
+    // A compact window can receive a File menu command without a toolbar button.
+    guard let content = menuWindow?.contentView else { return nil }
+    let bounds = content.bounds.intersection(content.visibleRect)
+    guard !bounds.isEmpty else { return nil }
+    let y = content.isFlipped ? bounds.minY : bounds.maxY - 1
+    return (content, NSRect(x: bounds.midX, y: y, width: 1, height: 1))
+  }
+}
+
+extension BrowserStore {
+  func pageShare(tabID: UUID? = nil) -> PageShare? {
+    guard !isPrivate, !showsHistoryPage, !commandIsOpen, sheet == nil else { return nil }
+    if let tabID {
+      guard selectedSplit?.tabIDs.contains(tabID) == true,
+        let page = session.page(forTabID: tabID)
+      else { return nil }
+      return PageShare(page.tab)
+    }
+    return session.selectedPage.flatMap { PageShare($0.tab) }
+  }
+
+  func sharePage(tabID: UUID? = nil, from source: WebShareAnchor? = nil, in owner: NSWindow? = nil)
+  {
+    let anchor = source ?? pageShareAnchor
+    guard let page = pageShare(tabID: tabID),
+      let placement = PageShare.placement(at: anchor.view, menuWindow: owner),
+      let window = placement.view.window,
+      window.isVisible, !window.isMiniaturized, window.attachedSheet == nil
+    else { return }
+
+    anchor.cancel()
+    let picker = WebShareSystemPicker(items: [page.url as NSURL], subject: page.title)
+    anchor.picker = picker
+    picker.outcome.onFinish = { [weak anchor] _ in anchor?.picker = nil }
+    picker.show(from: placement.view, rect: placement.rect)
+  }
+}

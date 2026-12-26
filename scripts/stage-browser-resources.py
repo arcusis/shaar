@@ -6,6 +6,7 @@
 """Stage shipping SwiftPM resource bundles and the Public Suffix notices."""
 import hashlib
 import json
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -165,6 +166,15 @@ def stage(
         localizations = root / "Resources/Localizations"
         for catalog in sorted(localizations.glob("*.xcstrings")):
             compile_catalog(catalog, tmp)
+        # AppKit looks up NSServices menu titles in a dedicated table by their default title.
+        # The compiler can omit identity translations in the development language.
+        for language in ("en", "he"):
+            localized = tmp / f"{language}.lproj"
+            info = plistlib.loads((localized / "InfoPlist.strings").read_bytes())
+            titles = ("Open URL in Shaar", "Search with Shaar")
+            menu = {title: info.get(title, title) if language == "en" else info[title]
+                    for title in titles}
+            (localized / "ServicesMenu.strings").write_bytes(plistlib.dumps(menu, fmt=plistlib.FMT_BINARY))
         for name in (BUNDLE, AUDIT_BUNDLE, "PublicSuffix"):
             target = resources / name
             if target.is_symlink() or (target.exists() and not target.is_dir()):

@@ -100,6 +100,8 @@ await build({
 
 // Cloudflare injects its own scripts into HTML unless Cache-Control says no-transform. The same
 // directive turns off compression at the edge, so assets go back to the Cloudflare default.
+// dist/_headers is the single source of truth for security and cache headers: Cloudflare Static
+// Assets applies it to directly served responses as well as ASSETS.fetch responses.
 await writeAsset(
   "_headers",
   `/*
@@ -107,6 +109,8 @@ await writeAsset(
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
+  X-Frame-Options: DENY
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 
 /assets/*

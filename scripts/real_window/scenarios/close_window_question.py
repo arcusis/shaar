@@ -6,7 +6,7 @@
 
 The window is closed with Shift-Command-W, with its red button, and with Command-W on its last tab. After Stay the
 window must still work and the page must have its text. After Leave the window and its pages must be gone. A Mini
-window has only the red button. The window leaves the screen as soon as the page in front has ended, and comes back when
+window has only the red button. The window leaves the screen before the page in front has ended, and comes back when
 one behind asks later. The question may not take the keyboard from another window: Return would answer it with Leave.
 A page that hangs must not keep its window open. When no question comes, the case goes
 on and says what is left of the window and its pages.

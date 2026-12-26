@@ -21,7 +21,7 @@ if !["developerid", "appstore"].contains(distributionName) {
 let appStoreDistribution = distributionName == "appstore"
 var distributionSwiftSettings: [SwiftSetting] = []
 var sparklePackages: [Package.Dependency] = [
-  .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")
+  .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0")
 ]
 var sparkleProducts: [Target.Dependency] = [.product(name: "Sparkle", package: "Sparkle")]
 // The part of the app that answers the tool. The App Store variant is built without it.

@@ -90,6 +90,26 @@ import Testing
   #expect(request(name: String(repeating: "a", count: 257)) == nil)
 }
 
+@Test func externalAppRequestRequiresAVisibleBaseInHandlerNames() {
+  func request(_ name: String) -> ExternalAppRequest? {
+    ExternalAppRequest(
+      id: "x1", profileID: UUID(), tabID: UUID(), pageURL: URL(string: "https://example.com")!,
+      scheme: "mailto", requestingOrigin: nil, applicationName: name, windowID: "window-1")
+  }
+
+  for name in [
+    "\u{200B}", "\u{00AD}", "\u{200C}\u{200D}", "\u{2068}\u{2069}", "\u{FE0F}",
+    " \u{0301}\u{093E}\u{20DD} ", "\u{2800}", "\u{3164}", "Mail\u{2028}App",
+  ] {
+    #expect(request(name) == nil)
+  }
+  #expect(request("")?.canOpen == false)
+  for name in ["דואר", "Cafe\u{0301}", "👩‍💻", String(repeating: "📬", count: 64)] {
+    #expect(request(name)?.applicationName == name)
+  }
+  #expect(request(String(repeating: "📬", count: 65)) == nil)
+}
+
 @Test func externalAppRequestStripsPlatformBidiIsolatesFromLocalizedHandlerNames() {
   let request = ExternalAppRequest(
     id: "x1", profileID: UUID(), tabID: UUID(),

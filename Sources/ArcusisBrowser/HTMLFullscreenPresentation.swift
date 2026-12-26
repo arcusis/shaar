@@ -42,7 +42,12 @@ struct HTMLFullscreenState {
   ) -> Action? {
     guard transition == nil else { return nil }
     if requested {
-      guard !native, restoreFrame == nil else { return nil }
+      guard !native else { return nil }
+      if restoreFrame != nil {
+        // Keep the same presentation even if only one display remains.
+        guard let sharedSpaceFrame, frame != sharedSpaceFrame else { return nil }
+        return .resize(sharedSpaceFrame)
+      }
       if let sharedSpaceFrame {
         restoreFrame = frame
         return .resize(sharedSpaceFrame)
@@ -68,8 +73,40 @@ struct HTMLFullscreenState {
 
 @MainActor
 final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscreenPresenting {
+  struct Displays {
+    let current: NSRect
+    let frames: [NSRect]
+    let shareSpace: Bool
+
+    @MainActor
+    static func read(for window: NSWindow) -> Self? {
+      let screens = NSScreen.screens.filter { !$0.visibleFrame.isEmpty }
+      let current = window.screen.flatMap { screens.contains($0) ? $0 : nil }
+      guard let screen = current ?? screens.first else { return nil }
+      return Self(
+        current: screen.visibleFrame, frames: screens.map(\.visibleFrame),
+        shareSpace: !NSScreen.screensHaveSeparateSpaces && screens.count > 1)
+    }
+
+    /// A sliver of the old frame can still intersect the desktop after a disconnect.
+    func restoredFrame(_ frame: NSRect, originalDisplays: [NSRect]) -> NSRect {
+      if frames == originalDisplays || frames.contains(where: { $0.contains(frame) }) {
+        return frame
+      }
+      let width = min(frame.width, current.width)
+      let height = min(frame.height, current.height)
+      return NSRect(
+        x: min(max(frame.minX, current.minX), current.maxX - width),
+        y: min(max(frame.minY, current.minY), current.maxY - height),
+        width: width, height: height)
+    }
+  }
+
+  private let displays: @MainActor (NSWindow) -> Displays?
+  private var originalDisplays: [NSRect] = []
   private weak var window: NSWindow?
   private var state = HTMLFullscreenState()
+  private var screenObserver: NSObjectProtocol?
   var onDismiss: (() -> Void)?
   var onPresented: (() -> Void)?
   var onTransitionEnded: (() -> Void)?
@@ -83,15 +120,38 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscre
   var transitioning: Bool { state.transition != nil }
   var restoreFrame: NSRect? { state.restoreFrame }
 
+  init(displays: @escaping @MainActor (NSWindow) -> Displays? = Displays.read) {
+    self.displays = displays
+    super.init()
+  }
+
   func attach(to window: NSWindow) {
     guard window.delegate == nil else { return }
+    if screenObserver != nil { stopObservingWindow() }
     self.window = window
     window.delegate = self
+    screenObserver = NotificationCenter.default.addObserver(
+      forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.screenChanged() }
+    }
+  }
+
+  isolated deinit {
+    stopObservingWindow()
+  }
+
+  private func stopObservingWindow() {
+    if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+    screenObserver = nil
+    if window?.delegate === self { window?.delegate = nil }
+    window = nil
+    state = HTMLFullscreenState()
+    originalDisplays = []
   }
 
   func detach() {
-    if window?.delegate === self { window?.delegate = nil }
-    window = nil
+    stopObservingWindow()
     onDismiss = nil
     onPresented = nil
     onTransitionEnded = nil
@@ -112,25 +172,38 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscre
 
   private func update() {
     guard let window, window.isVisible, !window.isMiniaturized,
-      !state.requested || window.isKeyWindow, let screen = window.screen
+      !state.requested || window.isKeyWindow || state.restoreFrame != nil
     else { return }
+    guard let displays = displays(window) else { return }
+    let restoring = state.needsFrameRestore
     // With a shared Space, macOS blanks the other displays on native entry.
     // Expand the existing window only on its own display in that configuration.
-    let shared = !NSScreen.screensHaveSeparateSpaces && NSScreen.screens.count > 1
+    let shared = state.restoreFrame != nil || displays.shareSpace
     switch state.next(
       native: window.styleMask.contains(.fullScreen), frame: window.frame,
-      sharedSpaceFrame: shared ? screen.visibleFrame : nil)
+      sharedSpaceFrame: shared ? displays.current : nil)
     {
     case .enter, .exit: window.toggleFullScreen(nil)
     case .resize(let frame):
-      // The original external display might have been disconnected during playback.
-      let reachable = NSScreen.screens.contains { $0.visibleFrame.intersects(frame) }
-      let target = reachable ? frame : window.constrainFrameRect(frame, to: screen)
+      let target: NSRect
+      if restoring {
+        target = displays.restoredFrame(frame, originalDisplays: originalDisplays)
+        originalDisplays = []
+      } else {
+        if originalDisplays.isEmpty { originalDisplays = displays.frames }
+        target = frame
+      }
       window.setFrame(target, display: true, animate: false)
     case nil: break
     }
     if state.requested && !transitioning { onPresented?() }
   }
+
+  private func screenChanged() {
+    if state.restoreFrame != nil || state.requested { scheduleUpdate() }
+  }
+
+  func windowDidChangeScreen(_ notification: Notification) { screenChanged() }
 
   /// The close button. Without a host that asks the pages first, the window closes at once.
   func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -141,7 +214,7 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscre
   func windowDidBecomeKey(_ notification: Notification) { scheduleUpdate() }
   // A shared-Space window can reappear without becoming key after a hidden site exits.
   func windowDidDeminiaturize(_ notification: Notification) {
-    if state.needsFrameRestore { scheduleUpdate() }
+    screenChanged()
   }
   func windowDidChangeOcclusionState(_ notification: Notification) {
     if state.needsFrameRestore { scheduleUpdate() }

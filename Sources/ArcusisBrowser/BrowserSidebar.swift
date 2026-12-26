@@ -166,7 +166,11 @@ struct BrowserSidebar: View {
     .padding(.horizontal, 10)
     .padding(.top, isFullScreen ? BrowserChromeLayout.fullScreenToggleRowHeight : 4)
     .padding(.bottom, 10)
-    .background { SpaceSwipeNavigation(store: store, pager: pagerState) }
+    .background {
+      if store.session.spaces.count > 1 {
+        SpaceSwipeNavigation(store: store, pager: pagerState)
+      }
+    }
     .coordinateSpace(name: "sidebarBounds")
     .background {
       SpaceChromeTint(space: store.session.selectedSpace).color(for: colorScheme)

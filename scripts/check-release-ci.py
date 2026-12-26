@@ -134,13 +134,17 @@ def require_queue_run(repository: str, revision: str) -> int:
     return run_id
 
 
+def require_swift_security(repository: str, revision: str) -> int:
+    return require_workflow(repository, revision, "swift-security.yml", {"Swift security required"},
+                            SWIFT_SECURITY_EVENTS)
+
+
 def require_release_ci(repository: str, revision: str) -> dict[str, int]:
     validate_target(repository, revision)
     runs = {
         "Source checks": require_source_checks(repository, revision),
         # Swift CodeQL runs nightly and on demand; dispatch it on the release commit before releasing.
-        "Swift security": require_workflow(repository, revision, "swift-security.yml", {"Swift security required"},
-                                           SWIFT_SECURITY_EVENTS),
+        "Swift security": require_swift_security(repository, revision),
     }
     require_no_open_alerts(repository)
     return runs
@@ -153,6 +157,8 @@ def main() -> int:
     parser.add_argument("--alerts-only", action="store_true")
     parser.add_argument("--queue-only", action="store_true",
                         help="Only require the successful merge-queue Source checks run of --revision")
+    parser.add_argument("--swift-only", action="store_true",
+                        help="Only require the successful Swift security run of --revision")
     options = parser.parse_args()
     try:
         if options.alerts_only:
@@ -164,6 +170,11 @@ def main() -> int:
         if options.queue_only:
             run_id = require_queue_run(options.repository, options.revision)
             print(f"Merge-queue Source checks verified: https://github.com/{options.repository}/actions/runs/{run_id}")
+            return 0
+        if options.swift_only:
+            validate_target(options.repository, options.revision)
+            run_id = require_swift_security(options.repository, options.revision)
+            print(f"Swift security verified: https://github.com/{options.repository}/actions/runs/{run_id}")
             return 0
         runs = require_release_ci(options.repository, options.revision)
     except (ValueError, KeyError, subprocess.CalledProcessError) as error:

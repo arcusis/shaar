@@ -1,0 +1,72 @@
+name: Nightly
+
+# The full window tests of the newest production app on macOS 27, so that a fault is found days before
+# a release. See Notebook/CI_Pipeline.md. 22:17 UTC is after midnight where the team works.
+on:
+  schedule:
+    - cron: '17 22 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Choose the app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      needed: ${{ steps.plan.outputs.needed }}
+      candidate_run: ${{ steps.plan.outputs.candidate_run }}
+      commit: ${{ steps.plan.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/nightly_plan.py
+
+  window:
+    name: macOS 27
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
+    # A ceiling only, for the job that reads a draft release. It does not run here, and every job that
+    # does names its own rights, all of them read.
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/real-window.yml
+    with:
+      build: candidate
+      runner: xcode-27
+      candidate_run: ${{ needs.plan.outputs.candidate_run }}
+      # Leaves Macs for the merge queue, which also runs at night.
+      max_parallel: 12
+
+  passed:
+    name: Remember the tested app
+    needs: [plan, window]
+    # A skipped job inside the window tests must not skip this one.
+    if: ${{ !cancelled() && needs.window.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          jq -n --arg commit "$COMMIT" '{commit: $commit}' > passed.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nightly-window-passed-${{ needs.plan.outputs.commit }}
+          path: passed.json
+          if-no-files-found: error
+          retention-days: 90

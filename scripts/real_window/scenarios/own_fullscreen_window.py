@@ -8,6 +8,10 @@ The app does this only with a hidden setting, which is off. Every case therefore
 "setting off" must do what the app does today, and "own window" has the setting on. Both use the checks of the
 "fullscreen" scenario and measure whether sound and picture go on. `fullscreen_rounds` and `departures` cover
 more of today's way.
+
+This file runs "setting off" and the cases of "own window" that no other file runs: `own_window_departures`
+runs DEPARTURES and `own_window_rounds` runs ROUND_CASES. They are apart to keep each job short.
+Every case starts with a new profile.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 import contextlib
 from functools import partial
+import itertools
 import time
 
 from browser import Browser, BrowserError
@@ -246,13 +251,18 @@ def title_bar(view: OwnWindowCase) -> dict | None:
 
 
 def press_green_button(view: OwnWindowCase) -> None:
-    """The title bar comes down when the pointer is at the top edge.
+    """The title bar comes down when the pointer moves at the top edge. On macOS 27 one jump there is not enough.
 
     Afterwards the pointer goes away, as a hand does. The green button of the browser window is at the same place,
     and macOS opens its window menu there, which takes the keys.
     """
-    view.desktop.move(view.screen["width"] / 2, 0)
-    if not wait_until(lambda: title_bar(view), 4):
+    places = itertools.count(view.screen["width"] / 2 - 100, 10)
+
+    def shown() -> dict | None:
+        view.desktop.move(next(places), 0)
+        return title_bar(view)
+
+    if not wait_until(shown, 4):
         raise BrowserError("The fullscreen window shows no title bar")
     time.sleep(1)  # The title bar still moves.
     frame = title_bar(view)
@@ -691,10 +701,24 @@ def named(group: str, cases: dict[str, Callable[[Case], None]]) -> dict[str, Cal
     return {f"{group}, {name}": with_new_profile(action) for name, action in cases.items()}
 
 
-def run(browser: Browser, evidence: Evidence) -> None:
-    run_cases(browser, evidence, named("setting off", OFF))
+DEPARTURES = (
+    "Command-Tab to another app", "another Space", "swipe to an open app", "Mini window to another Space",
+    "page without a floating video", "two quick swipes", "Command-L", "Command-T", "Command-L while the page asks again",
+    "page that asks again", "page that floats its video", "Split View", "two windows",
+    "browser window already fullscreen", "quit",
+)
+ROUND_CASES = ("fifty times", "Mini window, ten times")
+
+
+def run_own_window(browser: Browser, evidence: Evidence, names: tuple[str, ...], label: str = "own window") -> None:
+    """These cases with the setting on. A build without it says so under the label of the file."""
     if not browser.knows_setting(SETTING):
-        evidence.not_tested("own window", OWN_WINDOW, "this build does not have the setting")
+        evidence.not_tested(label, OWN_WINDOW, "this build does not have the setting")
         return
     browser.hidden_settings = (SETTING,)
-    run_cases(browser, evidence, named("own window", ON))
+    run_cases(browser, evidence, named("own window", {name: ON[name] for name in names}))
+
+
+def run(browser: Browser, evidence: Evidence) -> None:
+    run_cases(browser, evidence, named("setting off", OFF))
+    run_own_window(browser, evidence, tuple(name for name in ON if name not in (*DEPARTURES, *ROUND_CASES)))

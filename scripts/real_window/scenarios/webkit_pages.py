@@ -692,36 +692,50 @@ def quit_while_playing(case: Case) -> None:
     case.check("the page stops", not case.site.state("playing", timeout=3))
 
 
+SITE_CASES: dict[str, Callable[[Case], None]] = {
+    "site data of both engines": clear_site_data,
+    "history of both engines": history,
+    "text in both engines": text_of_pages,
+    "zoom in both engines": zoom,
+    "find in both engines": find_in_page,
+    "downloads from WebKit": downloads,
+    "popup from WebKit": popup,
+    "links in new tabs": links_in_new_tabs,
+    "fullscreen from WebKit": fullscreen,
+    **{f"closing a tab {seconds} seconds after its click on fullscreen": close_in_fullscreen(seconds)
+       for seconds in CLOSED_AFTER},
+    "Command-W in fullscreen with a new tab in front": close_behind_new_tab,
+    "Command-T in fullscreen from WebKit": key_in_fullscreen("t", "cmd"),
+    "Command-L in fullscreen from WebKit": key_in_fullscreen("l", "cmd"),
+    "Escape in fullscreen from WebKit": key_in_fullscreen("escape"),
+    "leaving a tab that plays video": leave_playing_tab,
+    "player in the sidebar": sidebar_player,
+    "no player before playback": no_player_before_playback,
+    "player after a gap between clips": player_after_gap,
+    "floating video that the page asks for": floating_video_on_request,
+    "closing with a question open": close_with_question,
+    "quitting with a question open": quit_with_question,
+    "quitting while WebKit plays": quit_while_playing,
+    "deleting a profile with an open page": delete_profile,
+}
+# `webkit_page_media` runs these, to keep each job short. This file runs all the others.
+MEDIA = (
+    "popup from WebKit", "links in new tabs", "leaving a tab that plays video", "player in the sidebar",
+    "no player before playback", "player after a gap between clips", "floating video that the page asks for",
+    "closing with a question open", "quitting with a question open", "quitting while WebKit plays",
+    "deleting a profile with an open page",
+)
+
+
+def run_site_cases(browser: Browser, evidence: Evidence, names: tuple[str, ...]) -> None:
+    """These cases, each with a site that opens in the macOS web engine. A build without them says so once."""
+    if takes_player_sites(browser, evidence):
+        run_cases(browser, evidence, {name: with_player_site(SITE_CASES[name]) for name in names})
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {
         "clearing before a page used WebKit": with_new_profile(clear_after_start),
         "how long clearing takes without a page": with_new_profile(measure_answers),
     })
-    if not takes_player_sites(browser, evidence):
-        return
-    run_cases(browser, evidence, {name: with_player_site(action) for name, action in {
-        "site data of both engines": clear_site_data,
-        "history of both engines": history,
-        "text in both engines": text_of_pages,
-        "zoom in both engines": zoom,
-        "find in both engines": find_in_page,
-        "downloads from WebKit": downloads,
-        "popup from WebKit": popup,
-        "links in new tabs": links_in_new_tabs,
-        "fullscreen from WebKit": fullscreen,
-        **{f"closing a tab {seconds} seconds after its click on fullscreen": close_in_fullscreen(seconds)
-           for seconds in CLOSED_AFTER},
-        "Command-W in fullscreen with a new tab in front": close_behind_new_tab,
-        "Command-T in fullscreen from WebKit": key_in_fullscreen("t", "cmd"),
-        "Command-L in fullscreen from WebKit": key_in_fullscreen("l", "cmd"),
-        "Escape in fullscreen from WebKit": key_in_fullscreen("escape"),
-        "leaving a tab that plays video": leave_playing_tab,
-        "player in the sidebar": sidebar_player,
-        "no player before playback": no_player_before_playback,
-        "player after a gap between clips": player_after_gap,
-        "floating video that the page asks for": floating_video_on_request,
-        "closing with a question open": close_with_question,
-        "quitting with a question open": quit_with_question,
-        "quitting while WebKit plays": quit_while_playing,
-        "deleting a profile with an open page": delete_profile,
-    }.items()})
+    run_site_cases(browser, evidence, tuple(name for name in SITE_CASES if name not in MEDIA))

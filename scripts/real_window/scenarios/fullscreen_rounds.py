@@ -7,6 +7,8 @@
 The failure was a race, so one pass proves little. Each round enters fullscreen twice, holds it for
 five seconds and leaves once with Escape and once with the site's button. Nothing is retried.
 0.3.4 leaves fullscreen by itself within those five seconds.
+
+This file runs the first places and `fullscreen_rounds_more` the others, to keep each job short.
 """
 
 from __future__ import annotations
@@ -60,6 +62,7 @@ PLACES = (
     # The pauses between the reports of macOS change when the machine is slow.
     Place("busy machine, player div", DIV, busy=True),
 )
+HERE = 5  # So many of the places run in this file.
 
 
 @contextlib.contextmanager
@@ -157,7 +160,11 @@ class Rounds(Case):
                        f"{self.entries - self.failures} of {self.entries} entries passed")
 
 
-def run(browser: Browser, evidence: Evidence) -> None:
-    for place in PLACES:
+def run_places(browser: Browser, evidence: Evidence, places: tuple[Place, ...]) -> None:
+    for place in places:
         Rounds(browser, evidence, place).run()
         browser.start_clean()
+
+
+def run(browser: Browser, evidence: Evidence) -> None:
+    run_places(browser, evidence, PLACES[:HERE])

@@ -23,7 +23,7 @@ struct InspectorWorkspaceRoots {
     persistsConfirmations: Bool = true
   ) {
     self.defaults = defaults
-    self.homeDirectory = Self.canonical(homeDirectory.path)
+    self.homeDirectory = Self.canonical(homeDirectory.path) ?? homeDirectory.path
     self.persistsConfirmations = persistsConfirmations
   }
 
@@ -31,8 +31,16 @@ struct InspectorWorkspaceRoots {
 
   /// The canonical path when it is a file inside a confirmed root, otherwise nil.
   func confirmedPath(for location: InspectorSourceLocation) -> String? {
-    let path = Self.canonical(location.path)
-    return roots.contains { Self.contains(root: $0, path: path) } ? path : nil
+    guard let path = Self.sourcePath(location.path) else { return nil }
+    for root in roots {
+      if Self.contains(root: root, path: path) { return path }
+      if let prefix = path.range(of: root + "/", options: [.anchored, .caseInsensitive]),
+        Self.matches(root, actual: String(path[prefix].dropLast()))
+      {
+        return path
+      }
+    }
+    return nil
   }
 
   /// Remembers a folder the user picked. It must be a real folder that contains the file and that
@@ -40,14 +48,14 @@ struct InspectorWorkspaceRoots {
   /// memory only, so it leaves no trace in the app's preferences.
   @discardableResult
   mutating func confirm(_ folder: URL, containing location: InspectorSourceLocation) -> Bool {
-    let root = Self.canonical(folder.path)
     var isDirectory: ObjCBool = false
-    guard Self.isProjectFolder(root, homeDirectory: homeDirectory),
+    guard let root = Self.canonical(folder.path),
+      Self.isProjectFolder(root, homeDirectory: homeDirectory),
       FileManager.default.fileExists(atPath: root, isDirectory: &isDirectory),
       isDirectory.boolValue,
-      Self.contains(root: root, path: Self.canonical(location.path))
+      let path = Self.sourcePath(location.path), Self.contains(root: root, path: path)
     else { return false }
-    guard !roots.contains(root) else { return true }
+    guard !roots.contains(where: { Self.matches($0, actual: root) }) else { return true }
     if persistsConfirmations {
       let saved = defaults.stringArray(forKey: Self.defaultsKey) ?? []
       defaults.set(Array((saved + [root]).suffix(Self.maximumRoots)), forKey: Self.defaultsKey)
@@ -61,12 +69,15 @@ struct InspectorWorkspaceRoots {
   /// top-level folders, the home folder and its ancestors, shared temporary and system folders,
   /// the user's Library, and hidden folders directly in home such as `~/.ssh`.
   static func isProjectFolder(_ root: String, homeDirectory home: String) -> Bool {
+    // Be conservative when denying broad folders, even for differently cased spellings.
+    let root = root.lowercased()
+    let home = home.lowercased()
     guard root.split(separator: "/").count >= 2, root != home, !contains(root: root, path: home)
     else { return false }
-    let broad = ["/private/tmp", "/private/var", "/Users/Shared"]
+    let broad = ["/private/tmp", "/private/var", "/users/shared"]
     let protected = [
-      "/System", "/Library", "/Applications", "/usr", "/bin", "/sbin", "/private/etc",
-      home + "/Library",
+      "/system", "/library", "/applications", "/usr", "/bin", "/sbin", "/etc", "/private/etc",
+      home + "/library",
     ]
     guard !broad.contains(root),
       !protected.contains(where: { root == $0 || contains(root: $0, path: root) })
@@ -79,9 +90,37 @@ struct InspectorWorkspaceRoots {
     return true
   }
 
-  /// Resolves symlinks and dot segments so a link inside a root cannot lead outside it.
-  static func canonical(_ path: String) -> String {
-    URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+  /// Ask the filesystem for the actual spelling, including on case-insensitive APFS. Comparing
+  /// folded paths for access would also trust a distinct sibling on a case-sensitive volume.
+  private static func canonical(_ path: String) -> String? {
+    guard path.hasPrefix("/"), !path.contains("\0"), let resolved = realpath(path, nil) else {
+      return nil
+    }
+    defer { free(resolved) }
+    guard let actual = String(validatingCString: resolved) else { return nil }
+    return URL(fileURLWithPath: actual).standardizedFileURL.path
+  }
+
+  /// A saved root can predate a case-only rename. Never follow a replacement symlink to
+  /// another location, or merge two projects on a case-sensitive volume.
+  private static func matches(_ root: String, actual: String) -> Bool {
+    if root == actual { return true }
+    guard root.caseInsensitiveCompare(actual) == .orderedSame, canonical(root) == actual else {
+      return false
+    }
+    let url = URL(fileURLWithPath: root)
+    let facts = try? url.resourceValues(forKeys: [
+      .volumeSupportsCaseSensitiveNamesKey, .isSymbolicLinkKey,
+    ])
+    return facts?.volumeSupportsCaseSensitiveNames == false && facts?.isSymbolicLink == false
+  }
+
+  private static func sourcePath(_ path: String) -> String? {
+    guard let resolved = canonical(path),
+      (try? URL(fileURLWithPath: resolved).resourceValues(forKeys: [.isRegularFileKey]))?
+        .isRegularFile == true
+    else { return nil }
+    return resolved
   }
 
   private static func contains(root: String, path: String) -> Bool {

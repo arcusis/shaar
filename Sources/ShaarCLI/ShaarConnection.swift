@@ -28,13 +28,15 @@ struct ShaarConnection: Sendable {
     let line = await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         DispatchQueue(label: "com.arcusis.browser.tool").async {
-          continuation.resume(returning: socket.send(request) ? socket.readLine() : nil)
+          // The I/O queue owns close. Cancellation only wakes it, even if the reply just arrived.
+          let line = socket.send(request) ? socket.readLine() : nil
+          socket.close()
+          continuation.resume(returning: line)
         }
       }
     } onCancel: {
       socket.hangUp()
     }
-    socket.close()
     guard let line, let response = try? JSONDecoder().decode(AgentResponse.self, from: line) else {
       throw AgentError(.notRunning, "Shaar closed the connection.")
     }

@@ -63,6 +63,10 @@ struct BrowserChromeSurface: View {
       WindowDragRegion()
         .frame(width: Self.edgePadding + (titlebar?.leading(isRightToLeft: isRightToLeft) ?? 0))
       controls
+        .focusSection()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(ShellL10n.string("Browser toolbar"))
+        .accessibilityAddTraits(.isHeader)
       WindowDragRegion()
         .frame(width: Self.edgePadding + (titlebar?.trailing(isRightToLeft: isRightToLeft) ?? 0))
     }
@@ -118,6 +122,8 @@ struct BrowserChromeSurface: View {
       Label(ShellL10n.string("History"), systemImage: "clock")
         .font(.system(size: 13))
         .foregroundStyle(.secondary)
+        .spoken(as: ShellL10n.string("History"))
+        .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("browser.chrome.history")
     } else {
       PageAddressField(store: store)
@@ -126,7 +132,7 @@ struct BrowserChromeSurface: View {
 
   private var sidebarToggleLabel: String {
     store.sidebarIsVisible
-      ? ShellL10n.string("Hide sidebar (Command-S)") : ShellL10n.string("Toggle sidebar")
+      ? ShellL10n.string("Hide sidebar (Command-S)") : ShellL10n.string("Show sidebar (Command-S)")
   }
 
   @ViewBuilder

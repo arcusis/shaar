@@ -125,6 +125,7 @@ struct SplitLayoutControls: View {
         Image(systemName: (current ?? .columns).symbol)
         Text(ShellL10n.plural("%d tabs", count: split.tabIDs.count))
       }
+      .spoken(as: ShellL10n.string("Split layout"))
       .font(.system(size: 13))
       .foregroundStyle(.secondary)
       .padding(.horizontal, 10)
@@ -136,7 +137,6 @@ struct SplitLayoutControls: View {
     .menuIndicator(.hidden)
     .fixedSize()
     .help(ShellL10n.string("Split layout"))
-    .accessibilityLabel(ShellL10n.string("Split layout"))
     .accessibilityValue(Self.accessibilityValue(preset: current, paneCount: split.tabIDs.count))
   }
 }

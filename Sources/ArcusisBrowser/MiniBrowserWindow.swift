@@ -249,6 +249,7 @@ struct MiniBrowserWindow: View {
             .textFieldStyle(.roundedBorder)
             .environment(\.layoutDirection, .leftToRight)
             .accessibilityLabel(PanelsL10n.string("Enter address"))
+            .accessibilitySortPriority(2)
             .onSubmit { onNavigate(address) }
           Picker(
             PanelsL10n.string("Space"),
@@ -257,14 +258,20 @@ struct MiniBrowserWindow: View {
               set: { destination.select($0, route: onDestination) })
           ) {
             ForEach(destinations) { space in
-              Text("\(space.name)").tag(space.id)
+              Text(space.name).tag(space.id)
             }
           }
+          // The picker keeps its spoken label when hidden. Repeating it speaks “Space” twice.
           .labelsHidden()
+          .accessibilitySortPriority(1)
           .frame(width: 130)
           Button(PanelsL10n.string("Open in Space"), action: onOpen)
             .disabled(store.session.selectedSpace.selectedTab == nil)
         }
+        .focusSection()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(PanelsL10n.string("Mini window toolbar"))
+        .accessibilityAddTraits(.isHeader)
         .padding(10)
         .background(Color(nsColor: .windowBackgroundColor))
         Divider()
@@ -279,7 +286,9 @@ struct MiniBrowserWindow: View {
               }
             }
         } else {
-          Text(PanelsL10n.string("Enter an address to get started")).foregroundStyle(.secondary)
+          Text(PanelsL10n.string("Enter an address to get started"))
+            .foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
         }
       }
       .overlay { BrowserToastOverlay(message: store.toast, reduceMotion: reduceMotion) }

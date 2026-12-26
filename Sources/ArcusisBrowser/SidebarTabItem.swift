@@ -57,10 +57,17 @@ struct SidebarTabItem: View {
   var body: some View {
     SidebarTabItemContent(
       store: store, model: model,
-      favicons: model.tabs.map { store.favicon(for: $0, profileID: model.profileID) },
-      isSleeping: store.sleepingTabIDs.contains(model.tab.id),
-      usesWebKit: store.engine?.webKitTabs.page(model.tab.id) != nil, targets: targets,
-      drafts: drafts
+      segments: model.tabs.map { tab in
+        SidebarSplitRow.Segment(
+          id: tab.id, title: tab.displayName, pageTitle: tab.titleBehindName,
+          favicon: store.favicon(for: tab, profileID: model.profileID),
+          address: tab.url.absoluteString, isPinned: tab.isPinned,
+          status: SidebarTabStatus(
+            isSleeping: store.sleepingTabIDs.contains(tab.id),
+            usesWebKit: store.engine?.webKitTabs.page(tab.id) != nil,
+            audio: .init(store.media.sessions[tab.id])))
+      },
+      targets: targets, drafts: drafts
     )
     .equatable()
   }
@@ -69,9 +76,7 @@ struct SidebarTabItem: View {
 private struct SidebarTabItemContent: View, Equatable {
   let store: BrowserStore
   let model: SidebarTabItem.Model
-  let favicons: [NSImage?]
-  let isSleeping: Bool
-  let usesWebKit: Bool
+  let segments: [SidebarSplitRow.Segment]
   let targets: SidebarDropTargets
   let drafts: SidebarNameDrafts
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -81,8 +86,7 @@ private struct SidebarTabItemContent: View, Equatable {
   @State private var isHovered = false
 
   nonisolated static func == (old: Self, new: Self) -> Bool {
-    old.store === new.store && old.model == new.model && old.favicons == new.favicons
-      && old.isSleeping == new.isSleeping && old.usesWebKit == new.usesWebKit
+    old.store === new.store && old.model == new.model && old.segments == new.segments
       && old.targets === new.targets && old.drafts === new.drafts
   }
 
@@ -119,20 +123,18 @@ private struct SidebarTabItemContent: View, Equatable {
     if let split = model.split {
       splitRow(split)
     } else {
-      tabRow(model.tab)
+      tabRow(segments[0])
     }
   }
 
   private func splitRow(_ split: SidebarTabItem.Model.Split) -> some View {
     SidebarSplitRow(
-      segments: zip(split.tabs, favicons).map {
-        SidebarSplitRow.Segment(
-          id: $0.id, title: $0.displayName, pageTitle: $0.titleBehindName, favicon: $1)
-      },
+      segments: segments,
       focusedID: split.focusedID,
       isSelected: model.selectedID != nil,
       onSelect: { store.perform(.tab(space: model.spaceID, tab: $0)) },
       onClose: { store.closeTab($0) },
+      onUnsplit: store.unsplitTab,
       onDrag: { store.beginTabDrag($0, spaceID: model.spaceID, fromSplitPane: true) },
       memberMenu: {
         AnyView(
@@ -156,18 +158,17 @@ private struct SidebarTabItemContent: View, Equatable {
     }
   }
 
-  private func tabRow(_ tab: BrowserTab) -> some View {
+  private func tabRow(_ tab: SidebarSplitRow.Segment) -> some View {
     SidebarTabRow(
       tabID: tab.id,
-      title: tab.displayName,
-      pageTitle: tab.titleBehindName,
-      address: tab.url.absoluteString,
-      favicon: favicons.first ?? nil,
+      title: tab.title,
+      pageTitle: tab.pageTitle,
+      address: tab.address,
+      favicon: tab.favicon,
       isPinned: tab.isPinned,
       isSelected: model.selectedID == tab.id,
       closeIsVisible: isHovered,
-      isSleeping: isSleeping,
-      usesWebKit: usesWebKit,
+      status: tab.status,
       onSelect: { store.perform(.tab(space: model.spaceID, tab: tab.id)) },
       onClose: { store.closeTab(tab.id) },
       onHoverChanged: pointerMoved

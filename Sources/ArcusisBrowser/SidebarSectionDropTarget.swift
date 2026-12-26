@@ -12,16 +12,7 @@ struct SidebarSectionDropTarget: View {
   var height: CGFloat = 12
   var hint: String?
   let targets: SidebarDropTargets
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
-
-  private var sidebarReduceMotion: Bool {
-    accessibilityOverrides.reduceMotionEnabled(systemSetting: reduceMotion)
-  }
-
-  private var sidebarMotion: Animation? {
-    sidebarReduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82)
-  }
+  @Environment(\.sidebarReduceMotion) private var reduceMotion
 
   private var zone: String {
     if isFooter { return "end" }
@@ -42,7 +33,7 @@ struct SidebarSectionDropTarget: View {
       .contentShape(Rectangle())
       .overlay(alignment: .center) {
         if isTargeted {
-          Capsule().fill(Color.accentColor).frame(height: 2)
+          SidebarInsertionLine()
         }
       }
       .dropDestination(for: SidebarTransfer.self) { items, _ in
@@ -51,8 +42,8 @@ struct SidebarSectionDropTarget: View {
       } isTargeted: { targeted in
         targets.section = targets.section.updatingTarget(zone, isActive: targeted)
       }
-      .animation(sidebarReduceMotion ? nil : .easeOut(duration: 0.12), value: isTargeted)
-      .animation(sidebarMotion, value: showsHint)
+      .animation(SidebarMotion.highlight(reduceMotion: reduceMotion), value: isTargeted)
+      .animation(SidebarMotion.rows(reduceMotion: reduceMotion), value: showsHint)
       .accessibilityHidden(true)
   }
 

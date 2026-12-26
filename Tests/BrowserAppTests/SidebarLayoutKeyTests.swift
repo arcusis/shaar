@@ -29,6 +29,20 @@ struct SidebarLayoutKeyTests {
     #expect(initial != key(changed))
   }
 
+  /// The tabs of a split share a row, so the rows below them move.
+  @Test func tracksWhichTabsShareARow() {
+    let fixture = makeFixture(count: 3)
+    let ids = fixture.tabs.map(\.id)
+    func key(_ splits: [BrowserSplit]) -> SidebarLayoutKey {
+      SidebarLayoutKey(
+        favorites: fixture.favorites, folders: fixture.folders, tabs: fixture.tabs, splits: splits)
+    }
+    let two = BrowserSplit(tabIDs: [ids[0], ids[1]])
+    #expect(key([]) == self.key(fixture))
+    #expect(key([two]) != key([]))
+    #expect(key([two]) != key([BrowserSplit(id: two.id, tabIDs: ids)]))
+  }
+
   @Test func sidebarLayoutKeyFocusedBenchmark() {
     let fixture = makeFixture(count: 1_000)
     let iterations = 25

@@ -35,11 +35,17 @@ struct SidebarLayoutKey: Hashable {
   let favoriteIDs: [UUID]
   let folders: [Folder]
   let tabs: [Tab]
+  /// The tabs of each split, which share a row.
+  let splits: [[UUID]]
 
-  init(favorites: [BrowserFavorite], folders: [BrowserFolder], tabs: [BrowserTab]) {
+  init(
+    favorites: [BrowserFavorite], folders: [BrowserFolder], tabs: [BrowserTab],
+    splits: [BrowserSplit] = []
+  ) {
     favoriteIDs = favorites.map(\.id)
     self.folders = folders.map(Folder.init)
     self.tabs = tabs.map(Tab.init)
+    self.splits = splits.map(\.tabIDs)
   }
 }
 

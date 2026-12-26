@@ -16,6 +16,32 @@ The sidebar builds only what changed. `SidebarTabList` (one per Space) and the r
 
 Only the list in front, its two neighbours and the Spaces that a long swipe passes are built (`SpacePagerRow`). A click on a far Space puts that list right beside the one in front, so the slide is one step long. The list it came from stays until the next swipe or switch. `SidebarScrollPlaces` keeps where each list stands, so that a list that is built again comes back to the same place, and shows its selected tab only when the selection is new.
 
+## How the rows move
+
+Everything that opens, closes or takes another place moves by one spring, `SidebarMotion.rows`, so rows that push each other stay together. Plates and marks that answer the pointer or the selection fade by `SidebarMotion.highlight`. Both are nil with Reduce Motion (`sidebarReduceMotion`), and every change is instant then.
+
+SwiftUI moves the rows that stay. A row that comes or goes asks `SidebarRowChanges`, which compares the rows before and after the last change of its list:
+
+- Groups that come or go side by side are one block, for example the contents of a folder with several rows. `SidebarGroupTransition` uncovers a block from the top, as far as the rows below have moved, so the block is never drawn over them.
+- A tab that is pinned, moved, or set free by a deleted folder goes on in another place. `matchedGeometryEffect` brings the new picture from the old place, and the old one fades into it at once. Without that, the tab was seen twice on its way.
+- A single row that opens or closes, such as a tab, a folder without its contents or the field for a name, fades while there is room for it.
+
+A row that goes is hidden from VoiceOver right away, although it is still seen for a moment.
+
+A run of tabs is named after the folder it stands in, or the split above it there, and not after the row above it. With a name from the row above, the tabs of a folder were built again each time a folder over them opened, closed or came in. Each group also has a `geometryGroup()`: without it, a row that the lazy stack builds during the movement stands in its last place at once, while the others are still on their way. A transition counts only on the element of the lazy stack itself. Further inside the row it does nothing, and the row fades by default.
+
+The field for the name of a new folder has a row of its own. It gets the keyboard at once, and the list scrolls to it only when it is not in full view (`SidebarScrollTracker.revealNewFolder`). A field that stands in for the row that it names appears without an animation. While a field goes it still shows the name that was typed (`SidebarNameDrafts`).
+
+A row takes the pointer in all of its height (`SidebarRowAreaTests`). Before, only the line of the title did: the plate went out between two rows, and a right click there opened the menu of the list.
+
+The arrow of a folder is drawn as in English and mirrored as a whole. SwiftUI mirrors `rotationEffect` in Hebrew by itself, so an angle of its own for Hebrew makes the arrow point up. `SidebarDisclosureChevronTests` reads the direction from the picture and not from the angle.
+
+During a drag, the row beside the insertion line makes room for it, and a row with an offer in words over it fades behind them. Only the picture of the row moves. The place that takes the drop stays where it is, or a pointer at its edge would go in and out.
+
+When the fingers let go after a swipe between Spaces, the lists go on with the speed they have (`SpacePagerDecision.settling`). A spring that starts from rest held them back for a moment.
+
+## Speed
+
 `SIDEBAR_BENCHMARK_TABS=3000 swift test --no-parallel --filter SidebarWorkBenchmark` prints the processor time of each change. Add `-Xswiftc -O` for numbers that say something about frames. Keep these times independent of the number of tabs and Spaces.
 
 ## Verification

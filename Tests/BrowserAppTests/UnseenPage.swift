@@ -114,14 +114,22 @@ import SwiftUI
 
   /// The menu of a right click, with "-" for a line. The menu is made, but never shown.
   func menuTitles(of element: Element) -> [String] {
-    guard let menu = contextMenu(of: element) else { return [] }
+    menuTitles(at: NSPoint(x: element.frame.midX, y: element.frame.midY))
+  }
+
+  /// The same for a place in the page, from its lower left corner.
+  func menuTitles(at place: NSPoint) -> [String] {
+    guard let menu = contextMenu(at: place) else { return [] }
     menu.update()
     return menu.items.map { $0.isSeparatorItem ? "-" : $0.title }
   }
 
   private func contextMenu(of element: Element) -> NSMenu? {
-    let place = NSPoint(x: element.frame.midX, y: element.frame.midY)
-    return NSEvent.mouseEvent(
+    contextMenu(at: NSPoint(x: element.frame.midX, y: element.frame.midY))
+  }
+
+  private func contextMenu(at place: NSPoint) -> NSMenu? {
+    NSEvent.mouseEvent(
       with: .rightMouseDown, location: place, modifierFlags: [], timestamp: 0,
       windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
     ).flatMap(host.menu(for:))

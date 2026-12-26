@@ -1,7 +1,10 @@
-name: Idea
-description: Suggest something that Shaar should do
+name: Feature request
+description: Suggest a new feature or an improvement to Shaar
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Remove personal information and private URLs from examples and screenshots.
   - type: textarea
     id: problem
     attributes:
@@ -13,10 +16,10 @@ body:
     id: behavior
     attributes:
       label: Proposed behavior
-      description: How should it work?
+      description: How should it work? Include an example if you can.
     validations:
       required: true
   - type: textarea
     id: today
     attributes:
-      label: What you do instead today
+      label: Current workaround

@@ -36,13 +36,13 @@ The name Shaar (Hebrew שער) means “gateway”.
 
 ### Spaces and profiles
 
-Organize browsing into **Spaces**, each with its own tabs, pinned tabs, folders and theme color. Spaces belong to **profiles**, and every profile keeps its own cookies, sign-ins, history and extensions, so work and personal browsing never mix. Library → Spaces shows every Space at a glance in its own color.
+Organize tabs, pins and folders into **Spaces**. Give each Space a color and assign it to a **profile**. Each profile has its own cookies, sign-ins, history and extensions. Open **Library → Spaces** to see all your Spaces.
 
 <p align="center">
   <img src="website/screens/spaces.webp" alt="Library Spaces: three Spaces side by side, each with its own color, icon, folder and tabs" width="760">
 </p>
 
-### Profile onboarding with your accounts
+### Connect an account
 
 Choose a name, icon and color for your profile. You can connect one **Google**, **Microsoft** or **Apple** account per profile, or skip sign-in. Spaces that use the same profile share that sign-in.
 
@@ -56,11 +56,15 @@ Search open tabs, favorites, history, bookmarks and browser actions. Four round 
 
 ### Clean links
 
-**Command-Shift-C** copies the current page's link without tracking parameters: `utm_*`, `fbclid`, `gclid`, Instagram `igsh`, X share codes, Amazon referral segments and more. Parameters a page needs, such as a YouTube timestamp, stay.
+Press **⇧⌘C** to copy a link without common tracking parameters such as `utm_*`, `fbclid` and `gclid`. Shaar keeps parameters the page needs, such as a YouTube timestamp.
 
 ### Extensions
 
-Install extensions from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand **side drawer** that stays open when you switch apps. Each profile keeps its own extensions and storage. **Settings → Extensions** lists every extension once, with a switch for each profile. **Use in All Profiles** makes a Chrome Web Store extension one that every regular profile shares: it is installed everywhere, keeps one toolbar pin order, and shares its storage, so signing in to an extension such as a password manager or a VPN once applies in every profile. Private windows keep their own storage. Shaar disables Chromium's built-in password prompts. The Bitwarden extension can show its own passkey prompt. Shaar cannot use passkeys from iCloud Keychain yet.
+Review permissions before installing an extension from the Chrome Web Store. Extension popups open in a side drawer that stays open when you switch apps.
+
+Manage extensions in **Settings → Extensions**. By default, each profile has its own extensions and storage. **Use in All Profiles** shares an extension, its sign-in, storage and toolbar position across regular profiles. Private windows keep separate storage.
+
+Shaar disables Chromium's built-in password prompts. Bitwarden can show its own passkey prompt. Shaar does not yet support passkeys from iCloud Keychain.
 
 <p align="center">
   <img src="website/screens/extensions-settings.webp" alt="Settings, Extensions: every extension in one list, with a switch for each profile" width="620">
@@ -68,24 +72,26 @@ Install extensions from the Chrome Web Store through Shaar's native consent shee
 
 ### Smart Mini windows
 
-Links opened from CLI tools, MCP servers, or other Mac apps open in a lightweight **Mini window** routed automatically to the matching Space and profile using OAuth hints (`login_hint`, `hd`, `domain_hint`), unique site ownership, and remembered profile switches.
+Links from other Mac apps and command-line tools open in a **Mini window**. Shaar uses sign-in hints, sites associated with a single profile and your past choices to select a Space and profile.
 
 ### AI agents
 
-Programs such as Claude Code and Codex can use Shaar when you turn on **Let AI agents use Shaar** in **Settings → AI Agents**. An agent reads pages, clicks, types, and opens and closes tabs, with everything you are signed in to. Shaar does not ask at each step; you set the rules in the agent. A tab in use has a sign in the sidebar, and **Stop AI in this tab** in its menu ends the work there. Agents never see private windows. Other programs connect through MCP or the `shaar` command.
+In the website download, open **Settings → AI Agents** and enable **Let AI agents use Shaar** to connect tools such as Claude Code and Codex. Other programs can connect through MCP or the `shaar` command.
 
-### And more
+Agents can read pages, click, type and manage tabs using your signed-in accounts. Shaar does not ask for confirmation at each step. Set limits in the agent itself. To end access to a tab, choose **Stop AI in this tab** from its sidebar menu. Agents cannot access private windows.
 
-- **Media, meetings & smart PiP:** Native edge-to-edge HTML5 fullscreen video, smart multi-screen automatic Picture-in-Picture (for playing videos and active Google Meet / Microsoft Teams calls), and sticky one-click mic/camera permissions.
+### More features
+
+- **Media and meetings** support full-screen video and automatic Picture in Picture for videos, Google Meet and Microsoft Teams calls across multiple displays.
 - **Protected video:** Some streaming websites open in the web engine of macOS, in the same tab. Extensions do not work there. Shaar does not include Google Widevine, so some protected audio and video may not play.
-- **Hebrew & right-to-left:** Full Hebrew UI and RTL layout support, with ASCII-aware letter shortcuts so `⌘C`/`⌘V`/`⌘T`/`⌘L`/`⌘W` work on any keyboard layout.
+- **Hebrew** uses a right-to-left layout. Shortcuts such as `⌘C`/`⌘V`/`⌘T`/`⌘L`/`⌘W` work on any keyboard layout.
 - **Search engines per profile:** Google, DuckDuckGo, Brave Search, Kagi, Startpage, Ecosia, Bing or Perplexity.
 - **Library & sleeping tabs:** Downloads, media, and Spaces in a Library drawer, Split View, inactive tab sleeping, recently closed tabs, and find in page.
 - **Developer tools:** Press `F12` or `⌥⌘I` for Chromium Developer Tools with Shaar panels, plus Shaar Inspector with **Copy for AI**.
 - **History:** `⌘Y` opens your history as a page, day by day with a calendar. It is kept for one year unless you choose 3 months or forever.
 - **Import and export:** bring Spaces, bookmarks, history and tabs from Arc, Chrome, Firefox or Edge, see what was found before anything is copied, and undo it. Passwords, cookies and extensions do not come along. Export your bookmarks to one file.
 - **Private windows** in the same profile share temporary site data until you close the last private window for that profile. Downloaded files stay on your Mac.
-- **Automatic updates** through [Sparkle](https://sparkle-project.org), signed with EdDSA and served from this repository's releases.
+- **Automatic updates** for the website download use [Sparkle](https://sparkle-project.org). The Mac App Store manages updates for its edition.
 - **Website permissions** that follow macOS privacy settings for the camera, microphone, location, notifications, and MIDI.
 
 Read the full [**Shaar Handbook**](https://shaar.arcusis.com/handbook/) for walkthroughs, shortcuts, and screenshots.
@@ -97,7 +103,7 @@ Read the full [**Shaar Handbook**](https://shaar.arcusis.com/handbook/) for walk
 
 ## Install
 
-Download the latest `Shaar_<version>_aarch64.dmg` from the [latest release](https://github.com/arcusis/shaar/releases/latest), open it and drag Shaar to Applications. Releases are signed with Developer ID and notarized by Apple. Shaar checks for updates automatically; you can also choose **Shaar → Check for Updates…**.
+Download the latest `Shaar_<version>_aarch64.dmg` from the [latest release](https://github.com/arcusis/shaar/releases/latest), open it and drag Shaar to Applications. Releases are signed with Developer ID and notarized by Apple. Shaar checks for updates automatically. To check manually, choose **Shaar → Check for Updates…**.
 
 The full release list also contains engine builds, which only the build scripts use. [Versions](Notebook/Versions.md) explains the version numbers.
 
@@ -147,7 +153,7 @@ ShaarVerification — separate harness that drives the real engine in tests; nev
 | `Sources/BrowserCore` | Platform-independent model: sessions, profiles, workspaces, search, clean links, update feed. |
 | `Sources/ChromiumBridge` | Objective-C++ bridge between Swift and the Chromium framework. |
 | `Sources/Shaar` | The thin executable that starts the app. |
-| `Sources/ShaarCLI`, `Sources/ShaarAgentProtocol` | The `shaar` command shipped inside the app, through which AI programs use the browser, and the protocol it speaks with the app. |
+| `Sources/ShaarCLI`, `Sources/ShaarAgentProtocol` | The `shaar` command in the website download and its protocol for controlling the browser. |
 | `Sources/ShaarEngineABI`, `Sources/ShaarEngineC` | Swift adapter for the engine's extension interface, and the C header of the engine interface for its contract tests. |
 | `Sources/ChromiumBridgeVerification` | Test-only entry points into the engine bridge, used by the harness and tests. |
 | `Sources/CSQLite` | Module map for the system SQLite library. |
@@ -183,7 +189,7 @@ Every pull request that changes code runs the same checks on GitHub-hosted runne
 
 ## Roadmap
 
-Planned work is grouped into [milestones](https://github.com/arcusis/shaar/milestones). There are no dates: a version comes out when its tests pass.
+Planned work is grouped into [milestones](https://github.com/arcusis/shaar/milestones). Release dates depend on testing.
 
 - [Shaar 0.3.7](https://github.com/arcusis/shaar/milestone/10) is the next version.
 - [Mac App Store 1.0](https://github.com/arcusis/shaar/milestone/8) is the edition for the Mac App Store.
@@ -199,7 +205,9 @@ Please report vulnerabilities privately through [GitHub Security Advisories](htt
 
 ## Credits
 
-Shaar's design is inspired by [Arc](https://arc.net) by The Browser Company; Shaar is independent and not affiliated with them. It is built on [Chromium](https://www.chromium.org) through the Shaar engine and uses [Sparkle](https://sparkle-project.org) for updates. See [CREDITS.md](CREDITS.md) for full acknowledgements, and [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses.
+Shaar is built on [Chromium](https://www.chromium.org). Its design draws inspiration from [Arc](https://arc.net). Shaar is independent of The Browser Company.
+
+Choose **Shaar → About Shaar → Acknowledgements** to read bundled licenses offline. See [project credits](CREDITS.md), [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md) for sources and license details.
 
 ## License
 

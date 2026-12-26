@@ -20,6 +20,7 @@ The data is adapted from [the EasyList authors](https://easylist.to/), under
 [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), one of the
 [licenses offered upstream](https://easylist.to/pages/licence.html). Attribution
 and license metadata must remain with redistributed or updated domain data.
+The bundled [license text](CC-BY-SA-3.0.txt) comes from the [Creative Commons legal code](https://creativecommons.org/licenses/by-sa/3.0/legalcode.txt).
 The extraction and engine code use the repository's MPL-2.0 license.
 
 Update from an explicit upstream commit:

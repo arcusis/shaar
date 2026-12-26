@@ -1,42 +1,35 @@
 # Security policy
 
-Shaar is under active development. No fixed support window or security update
-service is currently promised. The bundled Chromium engine is pinned; a pin does
-not provide ongoing security updates.
-
 ## Report a vulnerability
 
-Report suspected vulnerabilities privately through
-[GitHub Security Advisories](https://github.com/arcusis/shaar/security/advisories/new).
-Include the affected Shaar version (**Shaar → About Shaar**) or commit, impact, and reproducible steps when safe.
-Do not open a public issue for an unpatched vulnerability.
+Use [GitHub Security Advisories](https://github.com/arcusis/shaar/security/advisories/new)
+to report a suspected vulnerability privately. Keep details out of public issues,
+pull requests and discussions until a fix is available.
 
-The maintainers will review reports and coordinate a response through the
-advisory. Do not include secrets or unrelated personal information in reports.
+Please include the following information when safe to share.
 
-## Accepted Scorecard findings
+- Shaar version and build number from **Shaar → About Shaar**, or the commit you built
+- macOS version and whether you use the website download or the Mac App Store edition
+- Potential impact, steps to reproduce and any necessary settings
+- A minimal example with synthetic data, if available
 
-These OpenSSF Scorecard results fall short of a perfect score on purpose.
-Each one is a posture signal about project process. Adding a tool whose only
-job is to move the number is out of scope.
+Remove credentials, cookies, access tokens, private URLs and personal information
+from reports and attachments. Maintainers will follow up through the advisory.
 
-Fuzzing. Shaar reads files of other browsers itself when you import from them.
-This repository has no fuzz target for that code. The pinned Chromium engine is
-fuzzed by the Chromium project.
+## Updates and support
 
-CII Best Practices. The project has no OpenSSF Best Practices badge. Publishing
-a badge before the criteria are met, including required review and project age,
-would not make the release safer.
+Shaar is under active development. The project has no fixed support window or
+guaranteed security update schedule. Each release includes a specific Chromium
+build. Updating Shaar also installs any engine updates included in that release.
 
-Maintained. Scorecard scores this at 0 until a repository is 90 days old. This
-repository was created on 2026-10-24, so the score cannot rise before
-2027-01-22 no matter how often the code changes. Development is active.
+For the website download, choose **Shaar → Check for Updates…**. For the
+Mac App Store edition, check for updates in the App Store.
 
-Code review. Some recent production commits do not have a second person's
-approval. The repository ruleset requires the CI status check and the merge
-queue. Pull-request review is a separate setting that the ruleset leaves unset.
+## Security checks and limitations
 
-SAST and CI tests. CodeQL for Swift, Python, and Actions, and the pull-request
-test workflows, are already running. Scorecard gives both checks 9 because 28
-of the last 30 commits were covered. The missing two are historical. A second
-scanner would not close that gap.
+The repository runs CodeQL for Swift, Python and GitHub Actions, along with
+pull request tests and secret scans. The merge queue requires CI to pass.
+Independent review is not required for every change.
+
+Chromium runs its own fuzz tests. Shaar has no dedicated fuzz target for
+its browser import code and has no OpenSSF Best Practices badge.

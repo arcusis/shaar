@@ -333,6 +333,7 @@ if $with_engine; then
       }
   fi
 fi
+"$python" scripts/acknowledgements.py "$app/Contents" "$SHAAR_DISTRIBUTION"
 # Only Developer ID release bundles carry the update feed; without it the app never starts Sparkle.
 update_keys=''
 if $with_updates; then

@@ -196,6 +196,8 @@ enum InspectorAIFormatter {
       prefix = String(prefix.prefix(trimmedLength))
       if let lastNewline = prefix.lastIndex(of: "\n") {
         prefix = String(prefix[..<lastNewline])
+      } else {
+        prefix = ""
       }
     }
     return prefix + notice

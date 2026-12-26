@@ -159,7 +159,8 @@ import Testing
     #expect(closed.count <= 120)
     #expect(closed.contains("\n```\n\n[Truncated to 120 characters"))
 
-    let tightFence = "```\n1234567890123456\noverflowing-line-here\n```"
+    let tightFence =
+      "```\n1234567890123456\noverflowing-line-here-" + String(repeating: "x", count: 60) + "\n```"
     let tightened = F.boundedExport(tightFence, limit: 80)
     #expect(tightened.count <= 80)
     #expect(tightened.contains("```\n```"))

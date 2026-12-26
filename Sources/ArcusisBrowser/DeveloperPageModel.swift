@@ -29,6 +29,7 @@ final class DeveloperPageModel {
   @ObservationIgnored private(set) var closed = false
   private(set) var overridesMayBeActive = false
   var hasActiveSimulation: Bool { simulation.isActive || overridesMayBeActive }
+  @ObservationIgnored private var sessionRetained = false
   @ObservationIgnored private var userAgent: String?
   @ObservationIgnored private var builtInToolsOpen = false
   @ObservationIgnored private var postCloseChecks = 0
@@ -127,6 +128,11 @@ final class DeveloperPageModel {
     revision += 1
     monitorInspectorMedia()
     guard !applying else { return }
+    guard simulation.isActive || overridesMayBeActive || performanceEnabled else {
+      if sessionRetained { endSession() }
+      if failure != nil { failure = nil }
+      return
+    }
     applying = true
     drainTask = Task { [weak self] in
       guard let self else { return }
@@ -211,6 +217,7 @@ final class DeveloperPageModel {
             throw DeveloperModeFailure(
               InspectorToolsL10n.string("The developer session could not start."))
           }
+          sessionRetained = true
           if userAgent == nil {
             userAgent = try await evaluate("navigator.userAgent") as? String
           }
@@ -260,6 +267,7 @@ final class DeveloperPageModel {
   }
 
   func endSession() {
+    sessionRetained = false
     guard let engine else { return }
     engine.runtime.endDeveloperSession(
       forTabID: target.tabID.uuidString,
@@ -290,6 +298,7 @@ final class DeveloperPageModel {
       throw DeveloperModeFailure(
         InspectorToolsL10n.string("The developer session could not start."))
     }
+    sessionRetained = true
   }
 
   func call(_ method: String, params: [String: Any] = [:]) async throws -> [String: Any] {
@@ -381,6 +390,13 @@ extension BrowserEngine {
   func developerDocumentChanged(_ tab: UUID, url: URL, committed: Bool = false) {
     guard let profile = store?.session.profileID(forTabID: tab) else { return }
     let target = SiteControlTarget(tabID: tab, profileID: profile, url: url)
+    if let existing = developerModels[tab] {
+      existing.update(target: target, committed: committed)
+      return
+    }
+    guard let origin = target.origin,
+      store?.preferences.developerSimulation(on: origin, for: profile).isActive == true
+    else { return }
     developerModel(for: target).update(target: target, committed: committed)
   }
 }

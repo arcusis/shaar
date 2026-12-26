@@ -87,7 +87,7 @@ struct SidebarTabList: View, Equatable {
             .padding(.vertical, 6)
           }
           SidebarNewTabButton(store: store, drafts: drafts)
-          if store.historyPage != nil, isFront {
+          if isFront, store.historyPage != nil {
             SidebarHistoryRow(store: store)
           }
           SidebarSectionDropTarget(

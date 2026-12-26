@@ -49,7 +49,7 @@ struct LibrarySpacesOverview: View {
         LazyHStack(spacing: 24) {
           ForEach(visibleSpaces) { space in
             spaceCard(space)
-              .id("\(space.id)-\(query)")
+              .id(space.id)
               .frame(width: Self.cardWidth, height: max(0, geometry.size.height - 24))
           }
           Button(action: onCreateSpace) {
@@ -82,9 +82,14 @@ struct LibrarySpacesOverview: View {
     LibrarySpacesOverviewModel.cards(in: store.session, query: query)
   }
 
+  private var isSearching: Bool {
+    !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
+
   private func spaceCard(_ card: LibrarySpaceCard) -> some View {
     LibrarySpaceCardView(
       store: store, card: card, selection: selection, edgeScroll: edgeScroll,
+      isSearching: isSearching,
       onSelectSpace: onSelectSpace,
       onSelectTab: onSelectTab, onEditSpace: onEditSpace,
       reduceMotion: reduceMotion, colorScheme: colorScheme)
@@ -96,6 +101,7 @@ private struct LibrarySpaceCardView: View {
   let card: LibrarySpaceCard
   let selection: LibraryTabSelection
   let edgeScroll: LibraryEdgeScroll
+  let isSearching: Bool
   let onSelectSpace: (UUID) -> Void
   let onSelectTab: (UUID, UUID) -> Void
   let onEditSpace: (UUID) -> Void
@@ -148,7 +154,8 @@ private struct LibrarySpaceCardView: View {
       .accessibilityElement(children: .combine)
     } else {
       LibrarySpaceItemsView(
-        store: store, card: card, tint: tint, selection: selection, onSelectTab: onSelectTab)
+        store: store, card: card, tint: tint, selection: selection, isSearching: isSearching,
+        onSelectTab: onSelectTab)
     }
   }
 
@@ -263,13 +270,16 @@ private struct LibrarySpaceItemsView: View {
   let card: LibrarySpaceCard
   let tint: Color
   let selection: LibraryTabSelection
+  let isSearching: Bool
   let onSelectTab: (UUID, UUID) -> Void
   @State private var collapsedFolders: Set<UUID> = []
 
   var body: some View {
+    let items = visibleItems
+    let firstTodayID = card.firstTodayID
     ScrollView(.vertical) {
       LazyVStack(alignment: .leading, spacing: 3) {
-        ForEach(visibleItems) { item in
+        ForEach(items) { item in
           if item.id == firstTodayID {
             Divider().padding(.vertical, 5)
           }
@@ -281,18 +291,13 @@ private struct LibrarySpaceItemsView: View {
     }
     .scrollIndicators(.automatic)
     .accessibilityLabel(PanelsL10n.format("Tabs and folders in %@", .string(card.space.name)))
-  }
-
-  private var firstTodayID: String? {
-    card.items.first { item in
-      switch item {
-      case .folder(let folder, _): return !folder.isPinned
-      case .tab(let tab, _): return !tab.isPinned
-      }
-    }?.id
+    .onChange(of: isSearching) { _, searching in
+      if searching { collapsedFolders.removeAll() }
+    }
   }
 
   private var visibleItems: [LibrarySpaceCardItem] {
+    guard !collapsedFolders.isEmpty else { return card.items }
     var hiddenDepth: Int?
     return card.items.filter { item in
       let depth: Int
@@ -480,6 +485,20 @@ struct LibrarySpaceCard: Identifiable {
   let space: BrowserSpace
   let profile: BrowserProfile?
   let items: [LibrarySpaceCardItem]
+  let firstTodayID: String?
+
+  init(space: BrowserSpace, profile: BrowserProfile?, items: [LibrarySpaceCardItem]) {
+    self.space = space
+    self.profile = profile
+    self.items = items
+    self.firstTodayID =
+      items.first { item in
+        switch item {
+        case .folder(let folder, _): return !folder.isPinned
+        case .tab(let tab, _): return !tab.isPinned
+        }
+      }?.id
+  }
 
   var id: UUID { space.id }
   var profileName: String { profile?.name ?? PanelsL10n.string("Profile") }

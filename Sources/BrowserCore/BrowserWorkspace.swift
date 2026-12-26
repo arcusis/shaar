@@ -124,6 +124,7 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
   public private(set) var focusedWindowID: UUID?
 
   public init(session: BrowserSession) throws {
+    guard !session.isPrivateWindow else { throw WorkspaceError.invalidState }
     try session.validate()
     version = Self.currentVersion
     catalog = WorkspaceCatalog(
@@ -648,6 +649,7 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
   /// other change is projected into the catalog and all windows, and the whole result is checked.
   @discardableResult
   public mutating func updateWindow(_ id: UUID, session: BrowserSession) throws -> WorkspaceChange {
+    guard !session.isPrivateWindow else { throw WorkspaceError.invalidState }
     guard let index = windows.firstIndex(where: { $0.id == id }) else {
       throw WorkspaceError.unknownWindow
     }

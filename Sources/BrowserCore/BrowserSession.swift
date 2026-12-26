@@ -293,6 +293,8 @@ public enum SessionError: Error, LocalizedError, Equatable {
 }
 
 public struct BrowserSession: Codable, Equatable, Sendable {
+  /// Private sessions exist only in memory and cannot join the saved workspace.
+  private(set) var isPrivateWindow = false
   public static let currentVersion = 4
   public let version: Int
   public private(set) var profiles: [BrowserProfile]
@@ -372,8 +374,10 @@ public struct BrowserSession: Codable, Equatable, Sendable {
     let space = BrowserSpace(
       profileID: sourceProfileID, name: name, symbol: "eye.slash",
       tint: .lavender, tabs: [first], selectedTabID: firstTabID)
-    return try BrowserSession(
+    var session = try BrowserSession(
       profiles: [profile], spaces: [space], selectedSpaceID: space.id)
+    session.isPrivateWindow = true
+    return session
   }
 
   static func fresh(language: BrowserLanguage) -> BrowserSession {

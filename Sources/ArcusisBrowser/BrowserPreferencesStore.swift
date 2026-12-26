@@ -22,6 +22,7 @@ final class BrowserPreferencesStore {
   private var mediaDeviceChoices: [UUID: [String: MediaDeviceChoice]] = [:]
   private var profileHttpsOnlyMode: [UUID: Bool] = [:]
   private var developerSimulations: [UUID: [String: DeveloperSimulation]] = [:]
+  private var environmentGroups: [UUID: [LocalhostEnvironmentGroup]] = [:]
   private var miniLinkRoutes: [String: UUID] = [:]
   private(set) var webKit = WebKitPreferences()
   private(set) var preservesExistingFile = false
@@ -234,6 +235,22 @@ final class BrowserPreferencesStore {
     save()
   }
 
+  func environmentGroup(for target: SiteControlTarget) -> LocalhostEnvironmentGroup? {
+    guard let origin = target.origin else { return nil }
+    let groups = environmentGroups[target.profileID] ?? []
+    return groups.first { $0.local == origin } ?? groups.first { $0.contains(origin) }
+  }
+
+  func saveEnvironmentGroup(_ group: LocalhostEnvironmentGroup, for profileID: UUID) -> Bool {
+    var groups = (environmentGroups[profileID] ?? []).filter { $0.local != group.local }
+    let origins = LocalhostEnvironmentGroup.Label.allCases.compactMap { group[$0] }
+    guard !groups.contains(where: { origins.contains(where: $0.contains) }) else { return false }
+    if origins.count > 1 { groups.append(group) }
+    environmentGroups[profileID] = groups.isEmpty ? nil : groups
+    save()
+    return storageNotice == nil
+  }
+
   func developerSimulation(on origin: String, for profileID: UUID) -> DeveloperSimulation {
     developerSimulations[profileID]?[origin] ?? DeveloperSimulation()
   }
@@ -296,6 +313,7 @@ final class BrowserPreferencesStore {
     mediaDeviceChoices[profileID] = nil
     profileHttpsOnlyMode[profileID] = nil
     developerSimulations[profileID] = nil
+    environmentGroups[profileID] = nil
     webKit.removeProfile(profileID)
     save()
     if storageNotice != nil { throw CocoaError(.fileWriteUnknown) }
@@ -355,6 +373,7 @@ final class BrowserPreferencesStore {
       mediaDeviceChoices = document.mediaDeviceChoices
       profileHttpsOnlyMode = document.profileHttpsOnlyMode
       developerSimulations = document.developerSimulations
+      environmentGroups = document.environmentGroups
       miniLinkRoutes = document.miniLinkRoutes
       webKit = document.webKit
     } catch {
@@ -387,6 +406,7 @@ final class BrowserPreferencesStore {
         mediaDeviceChoices: mediaDeviceChoices,
         profileHttpsOnlyMode: profileHttpsOnlyMode,
         developerSimulations: developerSimulations,
+        environmentGroups: environmentGroups,
         miniLinkRoutes: miniLinkRoutes, webKit: webKit, historyKeepTime: historyKeepTime)
       let encoder = JSONEncoder()
       encoder.outputFormatting = [.sortedKeys]
@@ -420,6 +440,7 @@ private struct PreferencesDocument: Codable {
   let mediaDeviceChoices: [UUID: [String: MediaDeviceChoice]]
   let profileHttpsOnlyMode: [UUID: Bool]
   let developerSimulations: [UUID: [String: DeveloperSimulation]]
+  let environmentGroups: [UUID: [LocalhostEnvironmentGroup]]
   let miniLinkRoutes: [String: UUID]
   let webKit: WebKitPreferences
   let historyKeepTime: HistoryKeepTime
@@ -437,6 +458,7 @@ private struct PreferencesDocument: Codable {
     case mediaDeviceChoices
     case profileHttpsOnlyMode
     case developerSimulations
+    case environmentGroups
     case miniLinkRoutes
     case webKit
     case historyKeepTime
@@ -454,6 +476,7 @@ private struct PreferencesDocument: Codable {
     mediaDeviceChoices: [UUID: [String: MediaDeviceChoice]] = [:],
     profileHttpsOnlyMode: [UUID: Bool] = [:],
     developerSimulations: [UUID: [String: DeveloperSimulation]] = [:],
+    environmentGroups: [UUID: [LocalhostEnvironmentGroup]] = [:],
     miniLinkRoutes: [String: UUID] = [:],
     webKit: WebKitPreferences = WebKitPreferences(),
     historyKeepTime: HistoryKeepTime = .oneYear
@@ -470,6 +493,7 @@ private struct PreferencesDocument: Codable {
     self.mediaDeviceChoices = mediaDeviceChoices
     self.profileHttpsOnlyMode = profileHttpsOnlyMode
     self.developerSimulations = developerSimulations
+    self.environmentGroups = environmentGroups
     self.miniLinkRoutes = miniLinkRoutes
     self.webKit = webKit
     self.historyKeepTime = historyKeepTime
@@ -490,6 +514,9 @@ private struct PreferencesDocument: Codable {
     developerSimulations =
       try values.decodeIfPresent(
         [UUID: [String: DeveloperSimulation]].self, forKey: .developerSimulations) ?? [:]
+    environmentGroups =
+      try values.decodeIfPresent(
+        [UUID: [LocalhostEnvironmentGroup]].self, forKey: .environmentGroups) ?? [:]
     miniLinkRoutes =
       try values.decodeIfPresent([String: UUID].self, forKey: .miniLinkRoutes) ?? [:]
     webKit =

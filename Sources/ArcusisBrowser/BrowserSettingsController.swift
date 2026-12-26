@@ -396,6 +396,9 @@ final class BrowserSettingsState {
     }
     // A profile that is still in the workspace keeps its older copies too.
     if finished {
+      do { try await LocalhostPersonaStore.shared.removeProfile(id) } catch {
+        persistenceError = persistenceError ?? error
+      }
       do { try await workspace.forgetDeletedProfile(id) } catch {
         persistenceError = persistenceError ?? error
       }

@@ -6,7 +6,8 @@ import Foundation
 
 struct DeveloperSimulation: Codable, Equatable, Sendable {
   enum Device: String, Codable, CaseIterable { case desktop, phone, tablet }
-  enum Network: String, Codable, CaseIterable { case normal, slow3G, offline }
+  enum Network: String, Codable, CaseIterable { case normal, fast4G, slow3G, offline }
+  enum ColorScheme: String, Codable, CaseIterable { case system, light, dark }
   enum CPU: Int, Codable, CaseIterable {
     case normal = 1
     case four = 4
@@ -22,7 +23,12 @@ struct DeveloperSimulation: Codable, Equatable, Sendable {
   var location = Location.actual
   var timezone = Timezone.system
   var language = Language.system
-  var darkMode = false
+  var colorScheme = ColorScheme.system
+  var disableCache = false
+  var darkMode: Bool {
+    get { colorScheme == .dark }
+    set { colorScheme = newValue ? .dark : .system }
+  }
   var reducedMotion = false
   var isActive: Bool { self != Self() }
 
@@ -36,7 +42,9 @@ struct DeveloperSimulation: Codable, Equatable, Sendable {
   }
 
   /// Every apply includes clear operations, so a tab never carries another site's overrides.
-  func commands(userAgent: String) -> [(String, [String: Any])] {
+  func commands(userAgent: String? = nil, clearingLanguage: Bool = false) -> [(
+    String, [String: Any]
+  )] {
     var calls: [(String, [String: Any])] = []
     if device == .desktop {
       calls.append(("Emulation.clearDeviceMetricsOverride", [:]))
@@ -51,14 +59,23 @@ struct DeveloperSimulation: Codable, Equatable, Sendable {
           ]
         ))
     }
+    // Latency in milliseconds, throughput in bytes per second.
+    let limits: (latency: Int, download: Int, upload: Int) =
+      switch network {
+      case .normal, .offline: (0, -1, -1)
+      case .fast4G: (20, 1_250_000, 625_000)
+      case .slow3G: (400, 50_000, 50_000)
+      }
     calls += [
+      ("Emulation.setTouchEmulationEnabled", ["enabled": device != .desktop]),
+      ("Network.setCacheDisabled", ["cacheDisabled": disableCache]),
       // Emulation does not require subscribing the command client to network events.
       (
         "Network.emulateNetworkConditions",
         [
-          "offline": network == .offline, "latency": network == .slow3G ? 400 : 0,
-          "downloadThroughput": network == .slow3G ? 50_000 : -1,
-          "uploadThroughput": network == .slow3G ? 50_000 : -1,
+          "offline": network == .offline, "latency": limits.latency,
+          "downloadThroughput": limits.download,
+          "uploadThroughput": limits.upload,
         ]
       ),
       ("Emulation.setCPUThrottlingRate", ["rate": cpu.rawValue]),
@@ -88,22 +105,49 @@ struct DeveloperSimulation: Codable, Equatable, Sendable {
       ("Emulation.setTimezoneOverride", ["timezoneId": zone]),
       ("Emulation.setLocaleOverride", ["locale": locale]),
       (
-        "Emulation.setUserAgentOverride",
-        // shaar.48 rejects an empty userAgent before Chromium can clear the override.
-        // Omitting acceptLanguage stores "" and drops a previous language.
-        locale.isEmpty
-          ? ["userAgent": userAgent] : ["userAgent": userAgent, "acceptLanguage": locale]
-      ),
-      (
         "Emulation.setEmulatedMedia",
         [
           "features": [
-            ["name": "prefers-color-scheme", "value": darkMode ? "dark" : ""],
+            [
+              "name": "prefers-color-scheme",
+              "value": colorScheme == .system ? "" : colorScheme.rawValue,
+            ],
             ["name": "prefers-reduced-motion", "value": reducedMotion ? "reduce" : ""],
           ]
         ]
       ),
     ]
+    // An empty UA is rejected. Omitting acceptLanguage clears an existing override.
+    if let userAgent, language != .system || clearingLanguage {
+      var params = ["userAgent": userAgent]
+      if language != .system { params["acceptLanguage"] = locale }
+      calls.append(("Emulation.setUserAgentOverride", params))
+    }
     return calls
+  }
+}
+
+extension DeveloperSimulation {
+  init(darkMode: Bool) {
+    self.init(colorScheme: darkMode ? .dark : .system)
+  }
+
+  init(from decoder: Decoder) throws {
+    enum LegacyKey: CodingKey { case darkMode }
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    device = try values.decodeIfPresent(Device.self, forKey: .device) ?? .desktop
+    network = try values.decodeIfPresent(Network.self, forKey: .network) ?? .normal
+    cpu = try values.decodeIfPresent(CPU.self, forKey: .cpu) ?? .normal
+    location = try values.decodeIfPresent(Location.self, forKey: .location) ?? .actual
+    timezone = try values.decodeIfPresent(Timezone.self, forKey: .timezone) ?? .system
+    language = try values.decodeIfPresent(Language.self, forKey: .language) ?? .system
+    disableCache = try values.decodeIfPresent(Bool.self, forKey: .disableCache) ?? false
+    reducedMotion = try values.decodeIfPresent(Bool.self, forKey: .reducedMotion) ?? false
+    if let scheme = try values.decodeIfPresent(ColorScheme.self, forKey: .colorScheme) {
+      colorScheme = scheme
+    } else {
+      let legacy = try decoder.container(keyedBy: LegacyKey.self)
+      darkMode = try legacy.decodeIfPresent(Bool.self, forKey: .darkMode) ?? false
+    }
   }
 }

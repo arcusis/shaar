@@ -54,7 +54,9 @@ extension BrowserEngine {
     guard !isClosed, liveTabs.contains(tabID),
       runtime.windowID(forTabID: tabID.uuidString) == windowID
     else { return false }
-    return runtime.showDevTools(forTabID: tabID.uuidString)
+    guard runtime.showDevTools(forTabID: tabID.uuidString) else { return false }
+    developerModels[tabID]?.developerToolsOpening()
+    return true
   }
 
   func toggleChromiumDeveloperTools() {

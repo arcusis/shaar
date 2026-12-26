@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Site data was not fully cleared.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Site data was not fully cleared."}},"he":{"stringUnit":{"state":"translated","value":"ניקוי נתוני האתר לא הושלם."}}}},
     "Close History": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Close History"}},"he":{"stringUnit":{"state":"translated","value":"סגירת ההיסטוריה"}}}},
     "An AI agent is using this tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "An AI agent is using this tab"}}, "he": {"stringUnit": {"state": "translated", "value": "סוכן AI משתמש בלשונית הזאת"}}}},
     "%@ is using this tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ is using this tab"}}, "he": {"stringUnit": {"state": "translated", "value": "%@ משתמש בלשונית הזאת"}}}},

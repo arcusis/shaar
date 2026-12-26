@@ -144,7 +144,7 @@ extension BrowserEngine: SiteControlBackend {
   private func clearPageStorage(_ target: SiteControlTarget, origin: String) async throws {
     _ = try storageOrigin(of: target)
     let script = Self.pageStorageScript(origin: origin)
-    let result = await runtime.evaluate(inTabID: target.tabID.uuidString, script: script)
+    let result = try? await developerModel(for: target).evaluate(script)
     guard Self.pageStorageWasCleared(result) else {
       throw SiteControlFailure("Site data was not fully cleared.")
     }
@@ -152,18 +152,55 @@ extension BrowserEngine: SiteControlBackend {
 
   /// Evaluates to `false` without touching storage when the document's origin is not `origin`,
   /// and to `true` after clearing it.
-  nonisolated static func pageStorageScript(origin: String) -> String {
+  nonisolated static func pageStorageScript(origin: String, cachesOnly: Bool = false) -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .withoutEscapingSlashes
     let literal = (try? encoder.encode(origin)).flatMap { String(data: $0, encoding: .utf8) }
-    return
-      "location.origin===\(literal ?? "null")&&(localStorage.clear(),sessionStorage.clear(),indexedDB.databases&&indexedDB.databases().then(ds=>ds.forEach(d=>indexedDB.deleteDatabase(d.name))),true)"
+    let storage =
+      cachesOnly
+      ? ""
+      : """
+      async () => localStorage.clear(),
+      async () => sessionStorage.clear(),
+      async () => {
+        const databases = await indexedDB.databases();
+        return settle(databases.map(db => () => new Promise((resolve, reject) => {
+          const request = indexedDB.deleteDatabase(db.name);
+          request.onsuccess = () => resolve(true);
+          request.onerror = request.onblocked = () => reject();
+        })));
+      },
+      """
+    return """
+      location.origin===\(literal ?? "null")&&(async () => {
+        async function settle(jobs) {
+          const results = await Promise.allSettled(jobs.map(async job => await job()));
+          return results.every(r => r.status === 'fulfilled' && r.value !== false);
+        }
+        return await settle([
+          \(storage)
+          async () => {
+            if (!('caches' in window)) return;
+            const names = await caches.keys();
+            return settle(names.map(name => () => caches.delete(name)));
+          },
+          async () => {
+            if (!navigator.serviceWorker) return;
+            const registrations = await navigator.serviceWorker.getRegistrations();
+            return settle(registrations.map(registration => () => registration.unregister()));
+          }
+        ]);
+      })()
+      """
   }
 
   /// Only the script's own `true` counts. No result means it did not run, `false` means the origin
   /// guard refused it, and anything else is an unexpected reply that must not pass as success.
-  nonisolated static func pageStorageWasCleared(_ result: String?) -> Bool {
-    result == "true"
+  nonisolated static func pageStorageWasCleared(_ result: Any?) -> Bool {
+    guard let value = result as? NSNumber, CFGetTypeID(value) == CFBooleanGetTypeID() else {
+      return false
+    }
+    return value.boolValue
   }
 
   /// The origin whose storage may be cleared. Checked before any data is removed, so a page that

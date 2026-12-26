@@ -549,3 +549,19 @@ private func workspaceFixture() throws -> BrowserSession {
 
   #expect(workspace.openAddresses == [tab: URL(string: "https://first.example/")!])
 }
+
+/// A damaged file can hold a pinned tab whose pin is gone. Without an address of its own to go back
+/// to, the tab goes, and it does not come up among the closed tabs.
+@Test func aPinnedTabWithoutItsPinGoesWithItsPage() throws {
+  var workspace = try BrowserWorkspace(session: workspaceFixture())
+  let page = URL(string: "https://example.com/pinned")!
+  let before = workspace.windows[0].session
+  #expect(before.spaces.flatMap(\.tabs).contains { $0.isPinned && $0.url == page })
+  workspace.windows[0].pins = []
+
+  workspace.forgetPages { tab, _ in tab.url == page }
+
+  let after = workspace.windows[0].session
+  #expect(after.spaces.flatMap(\.tabs).map(\.url) == [URL(string: "https://example.com/ordinary")!])
+  #expect(after.closedTabs == before.closedTabs)
+}

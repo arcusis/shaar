@@ -199,6 +199,13 @@ final class InspectorModel {
     }
   }
 
+  func openPageTool(_ tool: InspectorPageToolsModel.Tool) {
+    guard supportsPageTools else { return }
+    open()
+    setPanelMode(.page)
+    pageTools?.tool = tool
+  }
+
   func setPanelMode(_ value: PanelMode) {
     guard isOpen else { return }
     guard value == .element || supportsPageTools else { return }

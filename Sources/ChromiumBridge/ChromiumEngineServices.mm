@@ -55,9 +55,8 @@ static BOOL IsDownloadNotReady(NSError *error) {
 
 static void RefreshDownloads(ARCShaarRuntime *runtime, NSString *profileID);
 
-static void PublishDownloadListFailure(ARCShaarRuntime *runtime, NSError *error) {
+static void PublishDownloadListFailure(ARCShaarRuntime *runtime) {
   NSString *message = ARCBridgeLocalizedString(@"Downloads could not be restored.");
-  if (error && !IsDownloadNotReady(error)) message = error.localizedDescription;
   if (runtime.onNotice) runtime.onNotice(message);
 }
 
@@ -161,7 +160,7 @@ static void RefreshDownloads(ARCShaarRuntime *runtime, NSString *profileID) {
       if (runtime.onDownloadsRestored) runtime.onDownloadsRestored(profileID, downloads);
       return;
     }
-    PublishDownloadListFailure(runtime, error);
+    PublishDownloadListFailure(runtime);
   }];
 }
 

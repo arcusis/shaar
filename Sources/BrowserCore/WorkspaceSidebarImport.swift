@@ -269,19 +269,23 @@ extension ImportedSpace {
   }
 
   /// Without the folders and tabs that the person leaves out. A folder takes everything in it along.
+  /// For malformed imports, keep the first folder with each ID and omit branches with cyclic ancestry.
   public func keeping(allBut leftOut: Set<UUID>, openTabs keepsOpenTabs: Bool) -> ImportedSpace {
-    let parents = Dictionary(uniqueKeysWithValues: folders.map { ($0.id, $0.parentID) })
+    var seen: Set<UUID> = []
+    let distinctFolders = folders.filter { seen.insert($0.id).inserted }
+    let parents = Dictionary(uniqueKeysWithValues: distinctFolders.map { ($0.id, $0.parentID) })
     func isLeftOut(_ folder: UUID?) -> Bool {
       var place = folder
+      var visited: Set<UUID> = []
       while let id = place {
-        if leftOut.contains(id) { return true }
+        if leftOut.contains(id) || !visited.insert(id).inserted { return true }
         place = parents[id] ?? nil
       }
       return false
     }
     return ImportedSpace(
       source: source, id: id, name: name, symbol: symbol, color: color,
-      folders: folders.filter { !isLeftOut($0.id) },
+      folders: distinctFolders.filter { !isLeftOut($0.id) },
       pinnedTabs: pinnedTabs.filter { !leftOut.contains($0.id) && !isLeftOut($0.folderID) },
       openTabs: keepsOpenTabs ? openTabs : [])
   }

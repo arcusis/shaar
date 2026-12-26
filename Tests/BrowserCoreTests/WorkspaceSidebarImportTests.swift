@@ -221,6 +221,41 @@ struct WorkspaceSidebarImportTests {
     #expect(workspace.earlierImport(of: source) != nil)
   }
 
+  @Test func duplicateFolderIDsKeepTheFirstFolderAndItsAncestry() throws {
+    let original = garden
+    let duplicate = BrowserFolder(id: original.folders[1].id, name: "Duplicate")
+    let source = ImportedSpace(
+      source: .arc, id: original.id, name: original.name, symbol: nil, color: nil,
+      folders: original.folders + [duplicate], pinnedTabs: original.pinnedTabs, openTabs: [])
+
+    let kept = source.keeping(allBut: [], openTabs: true)
+    #expect(kept.folders == original.folders)
+    #expect(kept.pinnedTabs == original.pinnedTabs)
+    let excluded = source.keeping(allBut: [original.folders[0].id], openTabs: true)
+    #expect(excluded.folders.isEmpty)
+    #expect(excluded.pinnedTabs.map(\.title) == ["Plan"])
+    var workspace = try usedWorkspace()
+    try workspace.importSidebar([part(.existing(own.id), spaces: [kept])])
+    try workspace.validate()
+  }
+
+  @Test func aFolderCycleExcludesOnlyItsBranchAndTheTabsInsideIt() throws {
+    let original = garden
+    var folders = original.folders
+    folders[0].parentID = folders[1].id
+    let healthy = BrowserFolder(name: "Orchard")
+    let source = ImportedSpace(
+      source: .arc, id: original.id, name: original.name, symbol: nil, color: nil,
+      folders: folders + [healthy], pinnedTabs: original.pinnedTabs, openTabs: [])
+
+    let kept = source.keeping(allBut: [], openTabs: true)
+    #expect(kept.folders == [healthy])
+    #expect(kept.pinnedTabs.map(\.title) == ["Plan"])
+    var workspace = try usedWorkspace()
+    try workspace.importSidebar([part(.existing(own.id), spaces: [kept])])
+    try workspace.validate()
+  }
+
   @Test func thePreviewLooksLikeTheSpaceAndKeepsItsParts() {
     let source = garden
     let preview = source.preview

@@ -56,10 +56,17 @@ extension PageKeyboard {
   /// When the window comes into use or the page enters it. A text field, the developer tools or a
   /// control that has the keyboard keeps it.
   func takeFreeKeyboard(for id: UUID) {
-    guard let (page, window) = pageInFront(id), window.isKeyWindow, window.keyboardIsFree,
+    guard let (page, window) = pageInFront(id), window.isKeyWindow,
+      window.keyboardIsFree || page.hasHiddenResponder(in: window),
       page.keyView != nil
     else { return }
     focusPage(id)
+  }
+
+  /// A cross-origin commit can replace the renderer inside a page that is already in the
+  /// key window. Let Chromium finish swapping its views before checking the new one.
+  func documentTookOverPage(_ id: UUID) {
+    DispatchQueue.main.async { [weak self] in self?.takeFreeKeyboard(for: id) }
   }
 
   private func pageInFront(_ id: UUID) -> (NSView, NSWindow)? {
@@ -85,7 +92,7 @@ extension NSView {
   /// have it hidden at this moment, so that does not matter unless there is another one.
   var keyView: NSView? {
     let views = keyViews
-    return views.first { !$0.isHidden } ?? views.first
+    return views.first { !$0.isHiddenOrHasHiddenAncestor } ?? views.first
   }
 
   private var keyViews: [NSView] {
@@ -95,6 +102,16 @@ extension NSView {
   fileprivate func hasKeyboard(in window: NSWindow) -> Bool {
     guard let view = window.firstResponder as? NSView else { return false }
     return view.acceptsFirstResponder && view.isDescendant(of: self)
+      && !hasHiddenResponder(in: window)
+  }
+
+  /// Chromium sometimes hides its only key view while preparing it. Replace a hidden
+  /// responder only when the page has a visible successor.
+  fileprivate func hasHiddenResponder(in window: NSWindow) -> Bool {
+    guard let view = window.firstResponder as? NSView, view.isDescendant(of: self),
+      view.isHiddenOrHasHiddenAncestor
+    else { return false }
+    return keyView?.isHiddenOrHasHiddenAncestor == false
   }
 }
 

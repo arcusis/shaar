@@ -44,6 +44,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `loop_restart`: `jumping_clip`, `loop_restart`
 - `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
 - `popup_blank_repeats`: one scenario with 100 popups
+- `signin_popup_rounds` runs only when named. It opens 500 cross-origin sign-in windows in succession. Each must report document and field focus, take the entire first input without a click and close with Command-W.
 - `panel_click_rounds`, `drag_rounds`, `early_keys_rounds`: measurements that run only when they are named
 - `window_endings`, `window_reopening`: closing windows and quitting many times, before a release and only when they are named
 - `website_pictures`: takes the pictures for the website, only when it is named

@@ -14,6 +14,8 @@ final class SpacePagerState {
   @ObservationIgnored private var row = SpacePagerRow()
   @ObservationIgnored private var rawOffset: CGFloat = 0
   @ObservationIgnored private var velocity: CGFloat = 0
+  /// How fast the row itself moves, which is slower than the fingers past the first and last Space.
+  @ObservationIgnored private var rowVelocity: CGFloat = 0
   @ObservationIgnored private var lastTimestamp: TimeInterval = 0
 
   /// The Spaces that need a list now, and their places.
@@ -30,13 +32,13 @@ final class SpacePagerState {
 
   func move(delta: CGFloat, timestamp: TimeInterval, index: Int, count: Int) {
     rawOffset += delta
+    let target = SpacePagerDecision.rubberBand(rawOffset, index: index, count: count, width: width)
     if lastTimestamp > 0, timestamp > lastTimestamp {
       velocity = delta / CGFloat(timestamp - lastTimestamp)
+      rowVelocity = (target - offset) / CGFloat(timestamp - lastTimestamp)
     }
     lastTimestamp = timestamp
-    if !reduceMotion {
-      offset = SpacePagerDecision.rubberBand(rawOffset, index: index, count: count, width: width)
-    }
+    if !reduceMotion { offset = target }
   }
 
   func finish(store: BrowserStore, cancelled: Bool) {
@@ -50,9 +52,15 @@ final class SpacePagerState {
       ? index
       : SpacePagerDecision.targetIndex(
         index: index, count: spaces.count, offset: rawOffset, velocity: velocity, width: width)
-    let animation: Animation? = reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)
+    let settling: Animation? =
+      reduceMotion
+      ? nil
+      : SpacePagerDecision.settling(
+        velocity: rowVelocity, distance: -CGFloat(target - index) * width - offset)
     row.endSwipe(switches: target != index)
-    withAnimation(animation) {
+    var transaction = Transaction(animation: settling)
+    transaction.spaceSettling = settling
+    withTransaction(transaction) {
       offset = 0
       if target != index { store.cycleSpace(by: target - index) }
     }
@@ -62,6 +70,7 @@ final class SpacePagerState {
   private func resetGesture() {
     rawOffset = 0
     velocity = 0
+    rowVelocity = 0
     lastTimestamp = 0
   }
 }
@@ -129,7 +138,29 @@ struct SpacePagerRow {
   }
 }
 
+extension Transaction {
+  /// How the row comes to rest after a swipe. Nil for a Space that was chosen in another way.
+  @Entry fileprivate var spaceSettling: Animation?
+}
+
 enum SpacePagerDecision {
+  /// Faster than this the row would shoot past its place.
+  private static let highestStart = 18.0
+
+  /// The row goes on with the speed it has. A spring that starts from rest would stop it for a
+  /// moment when the fingers let go. `distance` is the way that is left.
+  static func settling(velocity: CGFloat, distance: CGFloat) -> Animation {
+    .interpolatingSpring(
+      Spring(response: 0.35, dampingRatio: 0.85),
+      initialVelocity: settlingStart(velocity: velocity, distance: distance))
+  }
+
+  /// The speed as a part of the way that is left, which is what a spring asks for.
+  static func settlingStart(velocity: CGFloat, distance: CGFloat) -> Double {
+    guard velocity.isFinite, abs(distance) > 1 else { return 0 }
+    return min(max(Double(velocity / distance), -highestStart), highestStart)
+  }
+
   static func logicalDelta(_ physicalDelta: CGFloat, isRightToLeft: Bool) -> CGFloat {
     isRightToLeft ? -physicalDelta : physicalDelta
   }
@@ -191,6 +222,7 @@ struct SpacePager<Content: View>: View {
         x: -CGFloat(row.frontPlace) * geometry.size.width + state.offset
       )
       .frame(width: geometry.size.width, alignment: .leading)
+      .transaction { if let settling = $0.spaceSettling { $0.animation = settling } }
       .animation(
         reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85),
         value: store.session.selectedSpaceID

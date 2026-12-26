@@ -28,7 +28,7 @@ struct SidebarSplitRow: View {
   }
 
   static func hoverAnimation(reduceMotion: Bool) -> Animation? {
-    reduceMotion ? nil : .easeOut(duration: 0.12)
+    SidebarMotion.highlight(reduceMotion: reduceMotion)
   }
 
   static func hoverAnimation(systemSetting: Bool, override: Bool?) -> Animation? {
@@ -86,7 +86,7 @@ struct SidebarSplitRow: View {
       }
       .padding(3)
     }
-    .frame(height: 36)
+    .frame(height: SidebarRowGroup.splitHeight)
     .background(
       Color.primary.opacity(isSelected ? 0.10 : 0.05), in: RoundedRectangle(cornerRadius: 10)
     )

@@ -25,6 +25,7 @@ struct SidebarTabList: View, Equatable {
   @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
   @Environment(\.sidebarWork) private var work
   @State private var targets = SidebarDropTargets()
+  @State private var changes = SidebarRowChanges()
   @State private var confirmsClearing = false
   @State private var tidyInProgress = false
   @FocusState private var focusedDraft: SidebarNameDraft.Route?
@@ -51,13 +52,15 @@ struct SidebarTabList: View, Equatable {
       activeFolderID: selectedPageID.flatMap { id in space.tabs.first { $0.id == id }?.folderID })
     let itemSections = space.sidebarItemSections()
     let pinnedItems = SidebarPinnedItems { itemSections.pinned }
-    let pinnedGroups = SidebarRowGroup.groups(pinnedItems.items, in: .pinned, tabIndex: tabIndex)
+    let pinnedGroups = SidebarRowGroup.groups(
+      pinnedItems.items, in: .pinned, tabIndex: tabIndex, folderRowIndex: folderRowIndex)
     let unpinnedGroups = SidebarRowGroup.groups(
-      itemSections.unpinned, in: .today, tabIndex: tabIndex)
+      itemSections.unpinned, in: .today, tabIndex: tabIndex, folderRowIndex: folderRowIndex)
+    let groups = pinnedGroups + unpinnedGroups
+    let _ = changes.update(to: groups)
     SidebarTabScroll(
-      selectedTabID: revealedTabID,
-      arrival: arrival,
-      groups: pinnedGroups + unpinnedGroups, reduceMotion: sidebarReduceMotion, tracker: tracker
+      selectedTabID: revealedTabID, arrival: arrival, newFolder: draft?.newFolder,
+      groups: groups, reduceMotion: sidebarReduceMotion, tracker: tracker
     ) {
       VStack(alignment: .leading, spacing: 4) {
         if store.keepsPages {
@@ -83,7 +86,7 @@ struct SidebarTabList: View, Equatable {
             .padding(.vertical, 6)
           }
           SidebarNewTabButton(store: store, drafts: drafts)
-          if store.historyPage != nil, store.session.selectedSpaceID == space.id {
+          if store.historyPage != nil, isFront {
             SidebarHistoryRow(store: store)
           }
           SidebarSectionDropTarget(
@@ -103,6 +106,7 @@ struct SidebarTabList: View, Equatable {
         .accessibilityAddTraits(BrowserSidebar.currentTabsSectionHeadingTraits)
       }
     }
+    .animation(SidebarMotion.rows(reduceMotion: sidebarReduceMotion), value: draft?.newFolder)
     .contextMenu {
       Button(ShellL10n.string("New Folder")) {
         drafts.begin(parentID: nil, section: .today, in: store.session)
@@ -174,6 +178,7 @@ struct SidebarTabList: View, Equatable {
           LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(group.items) { item in
               row(item).frame(height: SidebarRowGroup.rowPitch, alignment: .top)
+                .transition(SidebarRowTransition(rowID: item.rowID, changes: changes))
             }
           }
           .frame(height: group.runHeight, alignment: .top)
@@ -181,7 +186,10 @@ struct SidebarTabList: View, Equatable {
           ForEach(group.items) { row($0) }
         }
       }
+      // Rows that are built while the group is on its way move along with it.
+      .geometryGroup()
       .sidebarRowGroupPlace(group.id)
+      .transition(SidebarGroupTransition(id: group.id, changes: changes))
     }
   }
 
@@ -269,8 +277,13 @@ struct SidebarTabList: View, Equatable {
     nameField(
       draft, prompt: ShellL10n.string("Untitled"), indentation: SidebarRowGroup.indentation(depth)
     ) {
+      SidebarDisclosureChevron(isOpen: true).foregroundStyle(.tertiary)
       Image(systemName: "folder").font(.system(size: 12)).foregroundStyle(.secondary)
+        .frame(height: 18)  // Makes the field as high as the row of a folder.
     }
+    .id(draft.route)
+    .sidebarRowGroupPlace(SidebarScrollTracker.newFolderPlace)
+    .transition(SidebarRowTransition(changes: changes))
   }
 
   private func nameField(
@@ -283,8 +296,8 @@ struct SidebarTabList: View, Equatable {
         prompt,
         // When the field ends it writes what it can read here, so that has to be the name of now.
         text: Binding(
-          get: { drafts.current?.name ?? "" },
-          set: { drafts.rename($0) }
+          get: { drafts.name(of: draft) },
+          set: { drafts.rename(draft, to: $0) }
         )
       )
       .font(.system(size: 13))
@@ -308,7 +321,7 @@ struct SidebarTabList: View, Equatable {
     .background(
       sidebarReduceTransparency
         ? AnyShapeStyle(Color(nsColor: .controlBackgroundColor)) : AnyShapeStyle(.thinMaterial),
-      in: RoundedRectangle(cornerRadius: 7)
+      in: SidebarRowHighlight.shape
     )
   }
 

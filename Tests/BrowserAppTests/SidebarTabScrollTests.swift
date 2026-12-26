@@ -408,6 +408,23 @@ struct SidebarScrollTrackerTests {
     #expect(target == UnitPoint(x: 0, y: 346.0 / 362.0))
   }
 
+  /// The field for a new folder has the keyboard, so nothing holds the list back.
+  @Test func theFieldForANewFolderIsShownOnceItHasAPlace() {
+    let tracker = tracker(offset: 600)
+    tracker.scrollPhaseChanged(to: .interacting)
+    var target: UnitPoint?
+    tracker.revealNewFolder { target = $0 }
+    #expect(target == nil)
+    tracker.groupMoved(SidebarScrollTracker.newFolderPlace, to: 46)
+    // 20 pt below the top of the view, clear of the fade.
+    #expect(target == UnitPoint(x: 0, y: 20.0 / 368.0))
+    #expect(tracker.offset == 26)
+
+    target = nil
+    tracker.revealNewFolder { target = $0 }
+    #expect(target == nil, "It already is in full view")
+  }
+
   /// The list reports its new place late on a busy Mac, and passes others while it is animated.
   @Test(arguments: [nil, 300.0])
   func aRevealCountsFromWhereTheLastOneTakesTheList(reported: CGFloat?) async {
@@ -476,6 +493,42 @@ struct SidebarScrollTrackerTests {
     #expect(groups[0].runHeight == 72)
     #expect(groups[0].rowOffset(of: tabs[1].id) == 38)
     #expect(groups[0].rowOffset(of: tabs[4].id) == nil)
+  }
+
+  /// A run with another name is another view: its rows would go and come instead of moving.
+  @Test func aRunKeepsItsNameWhenAFolderAboveItChanges() {
+    let tabs = (0..<4).map(tab)
+    let (work, specs, plans) = (
+      BrowserFolder(name: "Work"), BrowserFolder(name: "Specs"), BrowserFolder(name: "Plans")
+    )
+    func names(_ inner: [PinnedSidebarItem]) -> [String] {
+      let items =
+        [.tab(tabs[0], depth: 0), .folder(work, depth: 0)] + inner + [.tab(tabs[1], depth: 1)]
+      return SidebarRowGroup.groups(items, in: .pinned, tabIndex: SidebarTabIndex(tabs: tabs))
+        .map(\.id)
+    }
+    let closed = names([.folder(specs, depth: 1)])
+    let open = names([.folder(specs, depth: 1), .tab(tabs[2], depth: 2), .tab(tabs[3], depth: 2)])
+    let more = names([.folder(specs, depth: 1), .folder(plans, depth: 1)])
+    #expect(closed.count == 4 && open.count == 5 && Set(open).count == 5)
+    #expect([closed.last, open.last, more.last] == Array(repeating: names([]).last, count: 3))
+  }
+
+  @Test func theHeightOfEachGroupIsKnown() {
+    let tabs = (0..<5).map(tab)
+    let (full, empty) = (BrowserFolder(name: "Full"), BrowserFolder(name: "Empty"))
+    var inside = tabs[4]
+    inside.folderID = full.id
+    let space = BrowserSpace(
+      profileID: UUID(), name: "Home", symbol: "house", tint: .ocean,
+      tabs: tabs.dropLast() + [inside], folders: [full, empty],
+      splits: [BrowserSplit(tabIDs: [tabs[2].id, tabs[3].id])])
+    let items: [PinnedSidebarItem] =
+      tabs[0..<4].map { .tab($0, depth: 0) } + [.folder(full, depth: 0), .folder(empty, depth: 0)]
+    let groups = SidebarRowGroup.groups(
+      items, in: .today, tabIndex: SidebarTabIndex(tabs: tabs, splits: space.splits),
+      folderRowIndex: SidebarFolderRowIndex(space: space, activeFolderID: nil))
+    #expect(groups.map(\.height) == [72, 36, 32, 47])
   }
 
   @Test func aRunKeepsItsNameWhenItsFirstTabCloses() {

@@ -83,22 +83,12 @@ struct SidebarTabRow: View {
   let onClose: () -> Void
   let onHoverChanged: (Bool) -> Void
   @FocusState private var focusedControl: Control?
-  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.sidebarReduceMotion) private var reduceMotion
 
   private var agent: String? { AgentTabSign.text(for: tabID) }
 
   private var showsClose: Bool {
     closeIsVisible || focusedControl != nil
-  }
-
-  static func background(isSelected: Bool, isHovered: Bool, scheme: ColorScheme) -> Color {
-    if isSelected {
-      return scheme == .dark ? .white.opacity(0.20) : .primary.opacity(0.13)
-    }
-    if isHovered {
-      return scheme == .dark ? .white.opacity(0.08) : .primary.opacity(0.06)
-    }
-    return .clear
   }
 
   var body: some View {
@@ -108,21 +98,8 @@ struct SidebarTabRow: View {
     }
     .padding(.horizontal, 8)
     .frame(height: SidebarRowGroup.rowHeight)
-    .background(
-      Self.background(
-        isSelected: isSelected, isHovered: closeIsVisible, scheme: colorScheme),
-      in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-    )
-    .overlay {
-      if isSelected {
-        RoundedRectangle(cornerRadius: 9, style: .continuous)
-          .strokeBorder(
-            colorScheme == .dark ? .white.opacity(0.14) : .primary.opacity(0.10),
-            lineWidth: 0.5
-          )
-          .allowsHitTesting(false)
-      }
-    }
+    .background { SidebarRowHighlight(isSelected: isSelected, isHovered: closeIsVisible) }
+    .contentShape(Rectangle())
     .help(SidebarTabTitle.tooltip(title: title, pageTitle: pageTitle) ?? "")
     .onHover(perform: onHoverChanged)
   }
@@ -137,6 +114,7 @@ struct SidebarTabRow: View {
           .lineLimit(1)
           .minimumScaleFactor(SidebarTabTitle.minimumScale)
           .truncationMode(.tail)
+          .contentTransition(.identity)
           .padding(.trailing, showsClose ? SidebarTabTitle.closeReserve : 0)
         if isSleeping { mark("moon.zzz", label: ShellL10n.string("Sleeping"), id: "sleeping") }
         if usesWebKit {
@@ -151,6 +129,7 @@ struct SidebarTabRow: View {
         }
         Spacer(minLength: 0)
       }
+      .frame(maxHeight: .infinity)
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -183,7 +162,9 @@ struct SidebarTabRow: View {
     }
     .buttonStyle(.plain)
     .focused($focusedControl, equals: .close)
-    .opacity(showsClose ? 1 : 0)
+    .animation(SidebarMotion.highlight(reduceMotion: reduceMotion)) {
+      $0.opacity(showsClose ? 1 : 0)
+    }
     .allowsHitTesting(showsClose)
     .accessibilityHidden(!showsClose)
     .accessibilityLabel(

@@ -60,14 +60,15 @@ struct BrowserSidebar: View {
   }
 
   private var sidebarMotion: Animation? {
-    sidebarReduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82)
+    SidebarMotion.rows(reduceMotion: sidebarReduceMotion)
   }
 
   private var sidebarLayoutKey: SidebarLayoutKey {
     SidebarLayoutKey(
       favorites: store.profileFavorites,
       folders: store.session.selectedSpace.folders,
-      tabs: store.session.selectedSpace.tabs)
+      tabs: store.session.selectedSpace.tabs,
+      splits: store.session.selectedSpace.splits)
   }
 
   init(

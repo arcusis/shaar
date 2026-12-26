@@ -7,7 +7,6 @@ import SwiftUI
 /// The History page in the sidebar, under "New tab", as long as it is open.
 struct SidebarHistoryRow: View {
   let store: BrowserStore
-  @Environment(\.colorScheme) private var colorScheme
   @State private var isHovered = false
 
   private var isSelected: Bool { store.showsHistoryPage }
@@ -21,6 +20,7 @@ struct SidebarHistoryRow: View {
             .font(.system(size: SidebarTabTitle.fontSize, weight: isSelected ? .medium : .regular))
           Spacer(minLength: 0)
         }
+        .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
       }
       .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -38,10 +38,8 @@ struct SidebarHistoryRow: View {
     .buttonStyle(.plain)
     .padding(.horizontal, 8)
     .frame(height: SidebarRowGroup.rowHeight)
-    .background(
-      SidebarTabRow.background(isSelected: isSelected, isHovered: isHovered, scheme: colorScheme),
-      in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-    )
+    .background { SidebarRowHighlight(isSelected: isSelected, isHovered: isHovered) }
+    .contentShape(Rectangle())
     .onHover { isHovered = $0 }
   }
 }

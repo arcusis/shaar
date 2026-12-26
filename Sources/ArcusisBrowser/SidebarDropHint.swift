@@ -15,7 +15,7 @@ struct SidebarDropHint: View {
   let isTargeted: Bool
 
   static func targetAnimation(reduceMotion: Bool) -> Animation? {
-    reduceMotion ? nil : .easeOut(duration: 0.12)
+    SidebarMotion.highlight(reduceMotion: reduceMotion)
   }
 
   private var reduceSidebarMotion: Bool {

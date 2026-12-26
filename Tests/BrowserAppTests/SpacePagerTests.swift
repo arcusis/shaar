@@ -34,6 +34,23 @@ struct SpacePagerTests {
         index: 1, count: 3, offset: 0, velocity: -.greatestFiniteMagnitude, width: 100) == 2)
   }
 
+  /// A row that is 40 pt on its way to the next Space has 60 pt left, against the reading direction.
+  @Test func theRowGoesOnWithTheSpeedOfTheFingers() {
+    #expect(SpacePagerDecision.settlingStart(velocity: -600, distance: -60) == 10)
+    #expect(SpacePagerDecision.settlingStart(velocity: 0, distance: -60) == 0)
+    #expect(
+      SpacePagerDecision.settlingStart(velocity: 300, distance: -60) == -5,
+      "The fingers went back at the end")
+  }
+
+  @Test func aHardSwipeDoesNotShootPastTheSpace() {
+    for velocity in [-50_000, -CGFloat.greatestFiniteMagnitude] {
+      #expect(SpacePagerDecision.settlingStart(velocity: velocity, distance: -60) == 18)
+    }
+    #expect(SpacePagerDecision.settlingStart(velocity: -.infinity, distance: -60) == 0)
+    #expect(SpacePagerDecision.settlingStart(velocity: -600, distance: 0) == 0)
+  }
+
   @Test func rubberBandResistsBeyondEdges() {
     #expect(SpacePagerDecision.rubberBand(50, index: 1, count: 3, width: 100) == 50)
     let first = SpacePagerDecision.rubberBand(100, index: 0, count: 3, width: 100)

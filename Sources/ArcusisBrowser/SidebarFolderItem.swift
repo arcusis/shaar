@@ -17,19 +17,15 @@ struct SidebarFolderItem: View, Equatable {
   let path: String
   let targets: SidebarDropTargets
   let drafts: SidebarNameDrafts
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
+  @Environment(\.sidebarReduceMotion) private var reduceMotion
   @Environment(\.sidebarWork) private var work
+  @State private var isHovered = false
 
   nonisolated static func == (old: Self, new: Self) -> Bool {
     old.store === new.store && old.folder == new.folder && old.spaceID == new.spaceID
       && old.indentation == new.indentation && old.isActive == new.isActive
       && old.hasContents == new.hasContents && old.path == new.path
       && old.targets === new.targets && old.drafts === new.drafts
-  }
-
-  private var sidebarReduceMotion: Bool {
-    accessibilityOverrides.reduceMotionEnabled(systemSetting: reduceMotion)
   }
 
   var body: some View {
@@ -39,8 +35,10 @@ struct SidebarFolderItem: View, Equatable {
     } label: {
       label
     }
+    .background { SidebarFolderPlate(folderID: folder.id, isHovered: isHovered, targets: targets) }
+    .sidebarHover(folder.id, isHovered: $isHovered)
     .padding(.leading, indentation)
-    .sidebarPageMotion(id: folder.id, reduceMotion: sidebarReduceMotion)
+    .sidebarPageMotion(id: folder.id, reduceMotion: reduceMotion)
     .accessibilityLabel(
       ShellL10n.format(
         "%@, %@",
@@ -61,7 +59,6 @@ struct SidebarFolderItem: View, Equatable {
     } isTargeted: { targeted in
       targets.folder = targets.folder.updatingTarget(folder.id, isActive: targeted)
     }
-    .background { SidebarFolderDropOffer(folderID: folder.id, targets: targets) }
     .contextMenu {
       SidebarFolderMenu(store: store, folder: folder, spaceID: spaceID, drafts: drafts)
     }
@@ -69,14 +66,12 @@ struct SidebarFolderItem: View, Equatable {
 
   private var label: some View {
     HStack(spacing: 8) {
-      Image(systemName: folder.isCollapsed ? "chevron.forward" : "chevron.down").font(
-        .system(size: 9, weight: .semibold)
-      )
-      .frame(width: 10)
+      SidebarDisclosureChevron(isOpen: !folder.isCollapsed)
       Image(systemName: folder.isCollapsed ? "folder" : "folder.fill").font(.system(size: 12))
       VStack(alignment: .leading, spacing: 2) {
         Text(folder.name).font(.system(size: 13, weight: isActive ? .semibold : .regular))
           .lineLimit(1)
+          .contentTransition(.identity)  // An animated weight goes to and fro before it settles.
         if !hasContents {
           ShellL10n.text("Drop tabs here").font(.system(size: 10)).foregroundStyle(.secondary)
         }
@@ -86,17 +81,34 @@ struct SidebarFolderItem: View, Equatable {
         Circle().fill(Color.accentColor).frame(width: 5, height: 5)
       }
     }
-    .padding(.vertical, 8).padding(.horizontal, 10).contentShape(Rectangle())
+    .padding(.horizontal, 10)
+    .frame(
+      height: hasContents ? SidebarRowGroup.folderHeight : SidebarRowGroup.emptyFolderHeight
+    )
+    .contentShape(Rectangle())
   }
 }
 
-private struct SidebarFolderDropOffer: View {
+/// The plate behind a folder row. A view of its own, so that a drag over the list draws the plates
+/// and not the rows.
+private struct SidebarFolderPlate: View {
   let folderID: UUID
+  let isHovered: Bool
   let targets: SidebarDropTargets
+  @Environment(\.sidebarReduceMotion) private var reduceMotion
 
   var body: some View {
-    RoundedRectangle(cornerRadius: 6)
-      .fill(targets.folder == folderID ? Color.accentColor.opacity(0.16) : .clear)
+    let takesDrop = targets.folder == folderID
+    SidebarRowHighlight(isSelected: false, isHovered: isHovered && !takesDrop)
+      .overlay {
+        SidebarRowHighlight.shape.fill(Color.accentColor.opacity(0.16))
+          .animation(SidebarMotion.highlight(reduceMotion: reduceMotion)) {
+            $0.opacity(takesDrop ? 1 : 0)
+          }
+          .animation(SidebarMotion.rows(reduceMotion: reduceMotion)) {
+            $0.scaleEffect(takesDrop ? 1 : 0.96)
+          }
+      }
   }
 }
 

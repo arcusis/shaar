@@ -24,3 +24,27 @@ final class SidebarPointer {
 extension EnvironmentValues {
   @Entry var sidebarPointer: SidebarPointer?
 }
+
+/// Says whether the pointer is on a row.
+private struct SidebarHover: ViewModifier {
+  let row: UUID
+  @Binding var isHovered: Bool
+  @Environment(\.sidebarPointer) private var pointer
+
+  func body(content: Content) -> some View {
+    content.onHover { inside in
+      isHovered = inside
+      if inside {
+        pointer?.enter(row) { [isHovered = $isHovered] in isHovered.wrappedValue = false }
+      } else {
+        pointer?.leave(row)
+      }
+    }
+  }
+}
+
+extension View {
+  func sidebarHover(_ row: UUID, isHovered: Binding<Bool>) -> some View {
+    modifier(SidebarHover(row: row, isHovered: isHovered))
+  }
+}

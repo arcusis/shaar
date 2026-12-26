@@ -76,10 +76,13 @@ struct SidebarTabDrop: ViewModifier {
 
   func body(content: Content) -> some View {
     content
+      .modifier(SidebarRowMakesRoom(tabID: tab.id, targets: targets))
       .dropDestination(for: SidebarTransfer.self) { items, point in
         accept(items, at: point)
       } isTargeted: { targeted in
-        targets.tab = targets.tab.updatingTarget(tab.id, isActive: targeted)
+        // A tab that is let go over itself stays where it is, so its row offers nothing.
+        let isItself = store.tabDrag?.tabID == tab.id
+        targets.tab = targets.tab.updatingTarget(tab.id, isActive: targeted && !isItself)
         if !targeted { targets.tabIntent = nil }
       }
       .onDropSessionUpdated(update)
@@ -168,17 +171,45 @@ struct SidebarTabDrop: ViewModifier {
   }
 }
 
+/// Makes room for the offer of a drop: the row moves aside for a line, and fades behind words.
+/// Only its picture moves. The place that takes the drop stays, or a pointer at its edge would go in
+/// and out.
+struct SidebarRowMakesRoom: ViewModifier {
+  /// So little that the upper edge of a row which has moved still lies in the place that puts a tab
+  /// above it. A program that follows the row on the screen relies on that.
+  private static let room: CGFloat = 3
+
+  let tabID: UUID
+  let targets: SidebarDropTargets
+  @Environment(\.sidebarReduceMotion) private var reduceMotion
+
+  func body(content: Content) -> some View {
+    let intent = targets.tab == tabID ? targets.tabIntent : nil
+    let shift = reduceMotion ? 0 : Self.shift(for: intent)
+    content
+      .offset(y: shift)
+      .opacity(intent?.combinesTabs == true ? 0.3 : 1)
+      .animation(SidebarMotion.rows(reduceMotion: reduceMotion), value: intent)
+  }
+
+  static func shift(for intent: SidebarTabDropIntent?) -> CGFloat {
+    switch intent {
+    case .reorderBefore: room
+    case .reorderAfter: -room
+    case .split, .addToSplit, nil: 0
+    }
+  }
+}
+
 /// What a drop on the row would do. A view of its own, so that a drag over the list draws the
 /// offers and not the rows.
 private struct SidebarTabDropOffer: View {
   let tabID: UUID
   let targets: SidebarDropTargets
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
+  @Environment(\.sidebarReduceMotion) private var reduceMotion
 
   private var motion: Animation? {
-    accessibilityOverrides.reduceMotionEnabled(systemSetting: reduceMotion)
-      ? nil : .spring(response: 0.32, dampingFraction: 0.82)
+    SidebarMotion.rows(reduceMotion: reduceMotion)
   }
 
   var body: some View {
@@ -198,10 +229,9 @@ private struct SidebarTabDropOffer: View {
   private func indicator(_ intent: SidebarTabDropIntent) -> some View {
     switch intent {
     case .reorderBefore:
-      Capsule().fill(Color.accentColor).frame(height: 2)
+      SidebarInsertionLine().offset(y: -2)
     case .reorderAfter:
-      Capsule().fill(Color.accentColor).frame(height: 2)
-        .frame(maxHeight: .infinity, alignment: .bottom)
+      SidebarInsertionLine().offset(y: 2).frame(maxHeight: .infinity, alignment: .bottom)
     case .split, .addToSplit:
       Text(ShellL10n.string(intent == .addToSplit ? "Add to Split" : "Split with"))
         .font(.system(size: 10, weight: .medium))

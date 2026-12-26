@@ -32,6 +32,12 @@ struct SidebarNameDraft: Equatable {
     }
   }
 
+  /// The route of a new folder. Its field has a row of its own, instead of standing in for one.
+  var newFolder: Route? {
+    guard case .folder(.create, _) = route else { return nil }
+    return route
+  }
+
   var editingFolderID: UUID? {
     guard case .folder(.edit(_, let folder), _) = route else { return nil }
     return folder
@@ -43,8 +49,7 @@ struct SidebarNameDraft: Equatable {
   }
 
   var cancelAccessibilityLabel: String {
-    if case .folder(.create, _) = route { return ShellL10n.string("Cancel new folder") }
-    return ShellL10n.string("Cancel")
+    ShellL10n.string(newFolder == nil ? "Cancel" : "Cancel new folder")
   }
 
   var fieldAccessibilityLabel: String {
@@ -73,6 +78,8 @@ struct SidebarNameDraft: Equatable {
 final class SidebarNameDrafts {
   /// The draft as it is now. A row or a binding can still have the one that was drawn last.
   private(set) var current: SidebarNameDraft?
+  /// The one before. Its field still shows the name while it goes.
+  private var previous: SidebarNameDraft?
   var shown: Binding<SidebarNameDraft?>?
   var focus: FocusState<SidebarNameDraft.Route?>.Binding?
 
@@ -80,8 +87,15 @@ final class SidebarNameDrafts {
 
   func begin(_ draft: SidebarNameDraft) { show(draft) }
 
-  /// The field can write once more after it has ended. That must not open it again.
-  func rename(_ name: String) {
+  /// What the field of a draft shows. One that goes keeps the last name.
+  func name(of draft: SidebarNameDraft) -> String {
+    [current, previous].compactMap(\.self).first { $0.route == draft.route }?.name ?? draft.name
+  }
+
+  /// The field can write once more after it has ended. That must not open it again, and not name
+  /// the next one.
+  func rename(_ draft: SidebarNameDraft, to name: String) {
+    guard current?.route == draft.route else { return }
     current?.name = name
     shown?.wrappedValue = current
   }
@@ -89,6 +103,7 @@ final class SidebarNameDrafts {
   func end() { show(nil) }
 
   private func show(_ draft: SidebarNameDraft?) {
+    if current != nil { previous = current }
     current = draft
     shown?.wrappedValue = draft
     focus?.wrappedValue = draft?.route

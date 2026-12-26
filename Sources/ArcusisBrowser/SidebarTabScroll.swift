@@ -16,8 +16,16 @@ final class SidebarScrollTracker {
   /// Room kept between a revealed row and the edge of the list, as high as the fade.
   static let edgeClearance: CGFloat = SidebarScrollFade.fadeHeight
 
+  /// The name of the place where the field for a new folder stands. It is no group of the list.
+  static let newFolderPlace = "new-folder"
+
+  private enum Target {
+    case tab(UUID)
+    case newFolder
+  }
+
   private struct Reveal {
-    let tabID: UUID
+    let target: Target
     let move: @MainActor (UnitPoint) -> Void
     var isDue = false
   }
@@ -104,7 +112,7 @@ final class SidebarScrollTracker {
   /// the call.
   func scheduleReveal(of tabID: UUID, move: @escaping @MainActor (UnitPoint) -> Void) {
     dropReveal()
-    reveal = Reveal(tabID: tabID, move: move)
+    reveal = Reveal(target: .tab(tabID), move: move)
     revealTimer = Task { @MainActor [weak self] in
       try? await Task.sleep(for: Self.layoutTime)
       while let wait = self?.remainingHold, !Task.isCancelled {
@@ -114,6 +122,13 @@ final class SidebarScrollTracker {
       self?.reveal?.isDue = true
       self?.revealIfPossible()
     }
+  }
+
+  /// The field for a new folder has the keyboard, so the list shows it as soon as it has a place.
+  func revealNewFolder(move: @escaping @MainActor (UnitPoint) -> Void) {
+    dropReveal()
+    reveal = Reveal(target: .newFolder, move: move, isDue: true)
+    revealIfPossible()
   }
 
   func dropReveal() {
@@ -128,20 +143,29 @@ final class SidebarScrollTracker {
 
   private func revealIfPossible() {
     guard let reveal, reveal.isDue else { return }
-    guard let group = groups.first(where: { $0.rowOffset(of: reveal.tabID) != nil }),
-      let rowOffset = group.rowOffset(of: reveal.tabID)
-    else {
+    guard let place = place(of: reveal.target) else {
       // The tab has no row, for example in a closed folder.
       self.reveal = nil
       return
     }
-    guard viewportHeight > 0, let top = groupTops[group.id] else { return }
+    guard viewportHeight > 0, let top = groupTops[place.id] else { return }
     self.reveal = nil
-    let rowTop = top + rowOffset
+    let rowTop = top + place.rowOffset
     if let target = offsetRevealing(rowTop: rowTop) {
       offset = target
       isOnItsWay = true
-      reveal.move(anchor(rowTop: rowTop, height: group.itemHeight, offset: target))
+      reveal.move(anchor(rowTop: rowTop, height: place.height, offset: target))
+    }
+  }
+
+  private func place(of target: Target) -> (id: String, rowOffset: CGFloat, height: CGFloat)? {
+    switch target {
+    case .newFolder:
+      return (Self.newFolderPlace, 0, SidebarRowGroup.folderHeight)
+    case .tab(let id):
+      return groups.lazy.compactMap { group in
+        group.rowOffset(of: id).map { (group.id, $0, group.itemHeight) }
+      }.first
     }
   }
 
@@ -179,6 +203,8 @@ final class SidebarScrollPlaces {
 struct SidebarTabScroll<Content: View>: View {
   let selectedTabID: UUID?
   let arrival: BrowserStore.TabArrival?
+  /// A new folder that gets its name now.
+  let newFolder: SidebarNameDraft.Route?
   let groups: [SidebarRowGroup]
   let reduceMotion: Bool
   let tracker: SidebarScrollTracker
@@ -186,11 +212,13 @@ struct SidebarTabScroll<Content: View>: View {
   @State private var position: ScrollPosition
 
   init(
-    selectedTabID: UUID?, arrival: BrowserStore.TabArrival?, groups: [SidebarRowGroup],
-    reduceMotion: Bool, tracker: SidebarScrollTracker, @ViewBuilder content: () -> Content
+    selectedTabID: UUID?, arrival: BrowserStore.TabArrival?, newFolder: SidebarNameDraft.Route?,
+    groups: [SidebarRowGroup], reduceMotion: Bool, tracker: SidebarScrollTracker,
+    @ViewBuilder content: () -> Content
   ) {
     self.selectedTabID = selectedTabID
     self.arrival = arrival
+    self.newFolder = newFolder
     self.groups = groups
     self.reduceMotion = reduceMotion
     self.tracker = tracker
@@ -220,6 +248,14 @@ struct SidebarTabScroll<Content: View>: View {
       .onChange(of: selectedTabID) { _, _ in scheduleReveal(proxy) }
       .onChange(of: arrival) { _, arrival in
         if arrival != nil { scheduleReveal(proxy) }
+      }
+      .onChange(of: newFolder) { _, newFolder in
+        guard let newFolder else { return }
+        tracker.revealNewFolder { [reduceMotion] anchor in
+          withAnimation(SidebarMotion.rows(reduceMotion: reduceMotion)) {
+            proxy.scrollTo(newFolder, anchor: anchor)
+          }
+        }
       }
     }
   }

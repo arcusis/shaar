@@ -128,11 +128,13 @@ struct ProfilePrivacySections: View {
             Button(SettingsL10n.string("Reset Permissions…"), role: .destructive) {
               resettingOrigin = site.id
             }
+            .accessibilityIdentifier("settings.resetPermissions.\(site.id)")
             .accessibilityLabel(BrowserSettingsAccessibility.resetPermissionsLabel(origin: site.id))
           } label: {
             Text(site.id).textSelection(.enabled)
               .environment(\.layoutDirection, .leftToRight)
           }
+          .accessibilityIdentifier("settings.permissionSite.\(site.id)")
         }
       } header: {
         Text(SettingsL10n.string("Site Permissions"))
@@ -145,15 +147,14 @@ struct ProfilePrivacySections: View {
       .confirmationDialog(
         SettingsL10n.string("Reset this site's permissions?"),
         isPresented: Binding(
-          get: { resettingOrigin != nil }, set: { if !$0 { resettingOrigin = nil } })
-      ) {
-        if let origin = resettingOrigin {
-          Button(SettingsL10n.string("Reset Permissions"), role: .destructive) {
-            Task { await model.resetPermissions(origin: origin) }
-          }
+          get: { resettingOrigin != nil }, set: { if !$0 { resettingOrigin = nil } }),
+        presenting: resettingOrigin
+      ) { origin in
+        Button(SettingsL10n.string("Reset Permissions"), role: .destructive) {
+          Task { await model.resetPermissions(origin: origin) }
         }
-      } message: {
-        Text(resettingOrigin ?? "")
+      } message: { origin in
+        Text(verbatim: origin).environment(\.layoutDirection, .leftToRight)
       }
       if let failure = model.failure {
         Section { Text(failure).foregroundStyle(.red) }

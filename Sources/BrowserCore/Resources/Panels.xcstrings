@@ -2,6 +2,8 @@
   "sourceLanguage": "en",
   "strings": {
     "Mini window toolbar": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Mini window toolbar"}},"he":{"stringUnit":{"state":"translated","value":"סרגל הכלים של חלון המיני"}}}},
+    "Open Notification Settings": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Open Notification Settings"}}, "he": {"stringUnit": {"state": "translated", "value": "פתיחת הגדרות ההתראות"}}}},
+    "macOS is blocking notifications from Shaar.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "macOS is blocking notifications from Shaar."}}, "he": {"stringUnit": {"state": "translated", "value": "מערכת macOS חוסמת התראות מ־Shaar."}}}},
     "page": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"page"}},"he":{"stringUnit":{"state":"translated","value":"דף"}}}},
     "pages": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"pages"}},"he":{"stringUnit":{"state":"translated","value":"דפים"}}}},
     "Local errors: %d": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Local errors: %d"}},"he":{"stringUnit":{"state":"translated","value":"שגיאות מקומיות: %d"}}}},

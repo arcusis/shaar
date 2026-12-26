@@ -317,6 +317,25 @@ struct ProfilePrivacyTests {
     #expect(backend.cookiePolicies[other] == false)
   }
 
+  @Test func resettingOneSiteKeepsAnotherPortOnTheSameHost() async throws {
+    let backend = ProfileSettingsStub()
+    let profile = UUID()
+    let first = "https://example.test"
+    let second = "https://example.test:8443"
+    for origin in [first, second] {
+      backend.exceptions[profile, default: [:]][origin] = [
+        "notifications": ["value": "block", "isDefault": false]
+      ]
+    }
+    let model = ProfilePrivacyModel(profileID: profile, backend: backend)
+    await model.load()
+    let selected = try #require(model.sites.first { $0.id == second })
+    await model.resetPermissions(origin: selected.id)
+    #expect(model.sites.map(\.id) == [first])
+    #expect(model.message == "Site permissions for \(second) reset to defaults.")
+    #expect(backend.exceptions[profile]?[second] == nil)
+  }
+
   @Test func selectedProfileOwnsEveryPrivacyActionAndUnsupportedCookiePolicyStaysUnknown() async {
     let backend = ProfileSettingsStub()
     let selected = UUID()

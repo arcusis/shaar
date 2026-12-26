@@ -13,24 +13,37 @@
   final class AgentServer: Sendable {
     typealias Answer = @Sendable (AgentRequest) async -> AgentResponse
 
+    /// Maximum number of concurrent client connections accepted before overflow connections are
+    /// closed immediately.
+    static let maxConnections = 64
+
+    /// Socket read/write timeout in seconds for accepted client descriptors.
+    static let socketTimeoutSeconds = 60
+
     private let callers: any DispatchSourceRead
-    private let calls = AgentCalls()
+    private let calls: AgentCalls
     private let path: String
 
     /// `nil` if another copy of Shaar listens there or the place cannot be made.
-    init?(path: String, answer: @escaping Answer) {
+    init?(path: String, maxConnections: Int = AgentServer.maxConnections, answer: @escaping Answer)
+    {
       guard let listener = AgentSocket.listen(at: path) else { return nil }
       self.path = path
+      let calls = AgentCalls(maxConnections: maxConnections)
+      self.calls = calls
       callers = DispatchSource.makeReadSource(
         fileDescriptor: listener, queue: DispatchQueue(label: "com.arcusis.browser.agents"))
       callers.setEventHandler { [calls] in
         let caller = accept(listener, nil, nil)
         guard caller >= 0 else { return }
-        guard let connection = AgentSocket(connected: caller) else {
+        guard let connection = AgentSocket(connected: caller),
+          Self.configureTimeouts(on: connection.descriptor),
+          let number = calls.add(connection)
+        else {
           close(caller)
           return
         }
-        AgentCall(connection, in: calls).start(answer)
+        AgentCall(connection, number: number, in: calls).start(answer)
       }
       callers.setCancelHandler { close(listener) }
       callers.activate()
@@ -48,6 +61,15 @@
       // The system may close it later. The next one would take it for another copy of Shaar.
       unlink(path)
     }
+
+    /// Sets receive and send timeouts on an accepted client descriptor so idle or stalled clients
+    /// cannot pin worker threads indefinitely.
+    private static func configureTimeouts(on descriptor: Int32) -> Bool {
+      var timeout = timeval(tv_sec: time_t(socketTimeoutSeconds), tv_usec: 0)
+      let size = socklen_t(MemoryLayout<timeval>.size)
+      return setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, size) == 0
+        && setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &timeout, size) == 0
+    }
   }
 
   /// The connections that are open.
@@ -59,15 +81,20 @@
       var connections: [Int: AgentSocket] = [:]
     }
 
+    private let maxConnections: Int
     private let state = Mutex(State())
+
+    init(maxConnections: Int) { self.maxConnections = maxConnections }
 
     var isOver: Bool { state.withLock(\.isOver) }
     var reason: AgentError? { state.withLock(\.reason) }
 
-    /// `nil` if AI control has just been switched off.
+    /// `nil` if AI control has just been switched off or the concurrent connection cap is reached.
     func add(_ connection: AgentSocket) -> Int? {
       state.withLock { state in
-        guard !state.isOver else { return nil }
+        guard !state.isOver, state.connections.count < maxConnections else {
+          return nil
+        }
         state.last += 1
         state.connections[state.last] = connection
         return state.last
@@ -92,27 +119,28 @@
   /// One request and its answer.
   private struct AgentCall {
     private let connection: AgentSocket
+    private let number: Int
     private let calls: AgentCalls
     private let queue = DispatchQueue(label: "com.arcusis.browser.agent")
 
-    init(_ connection: AgentSocket, in calls: AgentCalls) {
+    init(_ connection: AgentSocket, number: Int, in calls: AgentCalls) {
       self.connection = connection
+      self.number = number
       self.calls = calls
     }
 
     func start(_ answer: @escaping AgentServer.Answer) {
-      guard let number = calls.add(connection) else { return connection.close() }
       queue.async {
         // A line can still be there after the end.
         guard let line = connection.readLine(), !calls.isOver else {
           sayWhyItIsOver()
           return calls.close(number)
         }
-        work(on: line, number, answer)
+        work(on: line, answer)
       }
     }
 
-    private func work(on line: Data, _ number: Int, _ answer: @escaping AgentServer.Answer) {
+    private func work(on line: Data, _ answer: @escaping AgentServer.Answer) {
       let work = Task { await Self.reply(to: line, answer) }
       // Nothing more is said until the answer, so this only fires when somebody hangs up: the caller,
       // or Shaar at the end. Then nobody wants the answer any more.

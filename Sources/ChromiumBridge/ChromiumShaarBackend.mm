@@ -1875,8 +1875,10 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if ([_shaarTabWindows[tabID] isEqualToString:windowID])
       [self resolveExternalAppRequestID:requestID accepted:NO];
   }
+  NSMutableArray<NSString *> *closedTabIDs = [NSMutableArray array];
   for (NSString *tabID in [_shaarTabWindows.allKeys copy]) {
     if (![_shaarTabWindows[tabID] isEqualToString:windowID]) continue;
+    [closedTabIDs addObject:tabID];
     for (NSString *requestID in [_shaarMediaRequests allKeysForObject:tabID]) [self resolveWebsiteMediaRequestID:requestID accepted:NO];
     for (NSString *requestID in [_shaarCaptureRequests allKeysForObject:tabID]) [self resolveDesktopCaptureRequestID:requestID sourceID:nil];
     for (NSString *requestID in [_shaarDeviceChooserRequests allKeysForObject:tabID]) [self resolveDeviceChooserRequestID:requestID optionID:nil];
@@ -1895,6 +1897,9 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   [_shaarWindows removeObjectForKey:windowID];
   [self closeExtensionPopupForWindowID:windowID];
   if (self.onWindowClosed) self.onWindowClosed(windowID, _shaarQuitting);
+  if (self.onTabClosed) {
+    for (NSString *tabID in closedTabIDs) self.onTabClosed(tabID, windowID);
+  }
   if (self.onWindowClosing) self.onWindowClosing(windowID, NO);
 }
 

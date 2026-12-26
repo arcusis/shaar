@@ -41,8 +41,9 @@ public struct AgentSocket: Sendable {
   public static func open(_ path: String) throws(POSIXError) -> AgentSocket {
     errno = 0
     let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+    let cloexecOK = descriptor >= 0 && fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0
     let isThere =
-      descriptor >= 0 && withAddress(path) { Darwin.connect(descriptor, $0, $1) } == 0
+      cloexecOK && withAddress(path) { Darwin.connect(descriptor, $0, $1) } == 0
     let problem = POSIXErrorCode(rawValue: errno) ?? .ENOENT
     if isThere, let connection = AgentSocket(connected: descriptor) { return connection }
     if descriptor >= 0 { Darwin.close(descriptor) }
@@ -52,7 +53,10 @@ public struct AgentSocket: Sendable {
   /// The descriptor that takes callers. `nil` if another Shaar listens there or it cannot be made.
   public static func listen(at path: String) -> Int32? {
     let folder = URL(filePath: path).deletingLastPathComponent().path
-    guard mkdir(folder, 0o700) == 0 || errno == EEXIST, chmod(folder, 0o700) == 0 else {
+    guard mkdir(folder, 0o700) == 0 || errno == EEXIST else { return nil }
+    var st = stat()
+    guard lstat(folder, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR, chmod(folder, 0o700) == 0
+    else {
       return nil
     }
     if let other = connect(to: path) {
@@ -63,7 +67,9 @@ public struct AgentSocket: Sendable {
     let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
     guard descriptor >= 0 else { return nil }
     guard fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0,
-      withAddress(path, { bind(descriptor, $0, $1) }) == 0, Darwin.listen(descriptor, 64) == 0
+      withAddress(path, { bind(descriptor, $0, $1) }) == 0,
+      chmod(path, 0o600) == 0,
+      Darwin.listen(descriptor, 64) == 0
     else {
       Darwin.close(descriptor)
       return nil
@@ -91,12 +97,21 @@ public struct AgentSocket: Sendable {
 
   /// `false` if the other end has gone.
   public func send(_ message: some Encodable) -> Bool {
-    guard var rest = try? JSONEncoder().encode(message) + Data("\n".utf8) else { return false }
-    while !rest.isEmpty {
-      let count = rest.withUnsafeBytes { Darwin.write(descriptor, $0.baseAddress, $0.count) }
-      if count > 0 { rest = Data(rest.dropFirst(count)) } else if errno != EINTR { return false }
+    guard var payload = try? JSONEncoder().encode(message) else { return false }
+    payload.append(UInt8(ascii: "\n"))
+    return payload.withUnsafeBytes { raw in
+      guard let base = raw.baseAddress else { return true }
+      var offset = 0
+      while offset < raw.count {
+        let count = Darwin.write(descriptor, base.advanced(by: offset), raw.count - offset)
+        if count > 0 {
+          offset += count
+        } else if errno != EINTR {
+          return false
+        }
+      }
+      return true
     }
-    return true
   }
 
   /// Waits for the next line. `nil` if the other end has gone or sends no end of a line. Neither

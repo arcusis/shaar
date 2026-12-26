@@ -132,6 +132,51 @@
       socket.close()
       server.stop()
     }
+
+    @Test func closesOverflowConnectionsAtTheConnectionCap() async throws {
+      #expect(AgentServer.maxConnections == 64)
+      #expect(AgentServer.socketTimeoutSeconds == 60)
+      let (events, news) = AsyncStream<String>.makeStream()
+      let server = try #require(
+        AgentServer(path: path, maxConnections: 2) { request in
+          if request.method == .wait {
+            news.yield("started")
+            try? await Task.sleep(for: .seconds(600))
+            news.yield("ended")
+          }
+          return AgentResponse(.string(request.method.rawValue))
+        })
+      defer { server.stop() }
+      let first = try #require(AgentSocket.connect(to: path))
+      let second = try #require(AgentSocket.connect(to: path))
+      var firstClosed = false
+      defer {
+        if !firstClosed { first.close() }
+        second.close()
+      }
+      #expect(first.send(AgentRequest(.wait)))
+      #expect(second.send(AgentRequest(.wait)))
+      var iterator = events.makeAsyncIterator()
+      #expect(await iterator.next() == "started")
+      #expect(await iterator.next() == "started")
+
+      // A third connection exceeds the cap and is closed immediately by the server.
+      let overflow = await ShaarConnection(path: path).answer(AgentRequest(.status))
+      #expect(overflow.error?.code == .notRunning)
+
+      // Releasing a slot allows subsequent requests to succeed.
+      firstClosed = true
+      first.close()
+      #expect(await iterator.next() == "ended")
+      var recovered: String?
+      for _ in 0..<20 {
+        recovered =
+          await ShaarConnection(path: path).answer(AgentRequest(.status)).result?.stringValue
+        if recovered != nil { break }
+        try? await Task.sleep(for: .milliseconds(10))
+      }
+      #expect(recovered == "status")
+    }
   }
 
   @MainActor

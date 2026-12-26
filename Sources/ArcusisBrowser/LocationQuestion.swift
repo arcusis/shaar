@@ -168,8 +168,14 @@ final class LocationQuestion: NSObject {
   ) {
     let token = center.addObserver(forName: name, object: nil, queue: nil) { [weak self] note in
       nonisolated(unsafe) let note = note
-      MainActor.assumeIsolated {
-        if let self { action(self, note) }
+      if Thread.isMainThread {
+        MainActor.assumeIsolated {
+          if let self { action(self, note) }
+        }
+      } else {
+        DispatchQueue.main.async { [weak self] in
+          if let self { action(self, note) }
+        }
       }
     }
     observers.append((center, token))
@@ -179,6 +185,12 @@ final class LocationQuestion: NSObject {
 extension LocationQuestion: CLLocationManagerDelegate {
   nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
     let status = manager.authorizationStatus
-    MainActor.assumeIsolated { statusChanged(status) }
+    if Thread.isMainThread {
+      MainActor.assumeIsolated { statusChanged(status) }
+    } else {
+      DispatchQueue.main.async { [weak self] in
+        self?.statusChanged(status)
+      }
+    }
   }
 }

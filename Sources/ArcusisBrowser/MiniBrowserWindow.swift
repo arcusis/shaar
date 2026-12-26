@@ -157,6 +157,7 @@ final class MiniBrowserController {
   }
 
   func openInSpace() {
+    target.engine?.bringWindowBack()
     guard let tab = store.session.selectedSpace.selectedTab,
       target.receiveMiniTab(tab, in: destinationID, profileID: profileID, archive: false)
     else { return }

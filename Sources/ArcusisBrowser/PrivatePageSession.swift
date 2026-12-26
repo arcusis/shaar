@@ -96,7 +96,7 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
       runtime?.resolveJavaScriptDialogRequestID(id, accepted: accepted, input: input)
     }
     store.onPageStays = { [weak self] id in self?.pageStays(id) }
-    store.onLeaveQuestionShown = { [weak self] id in self?.leaveQuestionShown(id) }
+    store.mayShowLeaveQuestion = { [weak self] id in self?.mayShowLeaveQuestion(id) ?? true }
     startSleepingTabWatch()
   }
 
@@ -283,6 +283,14 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
 
   /// `reconcile` goes on during a quit, and has selected the page already.
   func showPageDuringQuit(_ id: UUID) {}
+
+  func forgetPage(_ id: UUID) { pages[id] = nil }
+
+  // A private window stays on the screen until its last page has ended.
+  func leaveScreen() -> Bool { false }
+  func returnToScreen() {}
+  func returnToAsk(_ id: UUID) -> Bool { true }
+  func showWaitingQuestion() {}
 
   func scheduleReconcileAfterEngineCallback() {
     DispatchQueue.main.async { [weak self] in self?.reconcile() }
@@ -684,7 +692,7 @@ extension BrowserStore {
 /// No AI agent works in a private window, so none is asked there.
 extension PrivatePageSession {
   var agentIsAskedToLeave: Bool { false }
-  func showQuestionsOfClosingPages() {}
+  func showHiddenQuestion(in tab: UUID) {}
 }
 
 /// A private tab never moves to another window or profile, so no page leaves for that.

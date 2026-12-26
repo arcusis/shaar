@@ -33,13 +33,6 @@ extension BrowserEngine {
     #endif
   }
 
-  /// The user closes the window. A page whose question is still hidden does not ask again.
-  func showQuestionsOfClosingPages() {
-    #if !SHAAR_APPSTORE
-      windowClose.leaving.subtracting(AgentTabUse.shared.closing).forEach(showHiddenDialog)
-    #endif
-  }
-
   /// The user has confirmed that everything of this profile goes, so no agent is asked either.
   func leavePagesOfAgents(inProfile profileID: UUID) {
     #if !SHAAR_APPSTORE
@@ -54,7 +47,13 @@ extension BrowserEngine {
   }
 
   /// Whether a page of the closing window asks the agent that works there.
-  var agentIsAskedToLeave: Bool { windowClose.leaving.contains(where: agentIsAskedToLeave) }
+  var agentIsAskedToLeave: Bool {
+    #if SHAAR_APPSTORE
+      false
+    #else
+      AgentTabUse.shared.hasHiddenLeaveQuestion(in: windowClose.leaving)
+    #endif
+  }
 
   func agentIsAskedToLeave(_ tab: UUID) -> Bool {
     #if SHAAR_APPSTORE
@@ -84,6 +83,15 @@ extension BrowserEngine {
   func tellAgent(_ tab: UUID, openedBy opener: UUID) {
     #if !SHAAR_APPSTORE
       AgentTabUse.shared.note(tab, openedBy: opener)
+    #endif
+  }
+
+  /// An agent closes this window. It gets the questions, and finds only pages of a window on screen.
+  var isClosedByAgent: Bool {
+    #if SHAAR_APPSTORE
+      return false
+    #else
+      return !liveTabs.isDisjoint(with: AgentTabUse.shared.closing)
     #endif
   }
 

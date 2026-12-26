@@ -204,6 +204,13 @@
       dialogs[tab].flatMap { $0.isShown ? nil : $0.request }
     }
 
+    /// Chromium bounds the number of dialogs. Scan those, even if hundreds of tabs are closing.
+    func hasHiddenLeaveQuestion(in tabs: Set<UUID>) -> Bool {
+      dialogs.contains { tab, dialog in
+        !dialog.isShown && dialog.request.kind == .beforeUnload && tabs.contains(tab)
+      }
+    }
+
     func dialogIsShown(in tab: UUID) { dialogs[tab]?.isShown = true }
 
     /// The dialog was answered, or its page is gone.

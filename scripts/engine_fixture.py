@@ -990,6 +990,22 @@ SAVED_TAB_CAPACITY_SCOPE = (
     'four profiles, eight visited Spaces, at most eight live tabs; no user profile '
     'or external host. Does not measure hundreds of renderers or process memory.'
 )
+# The first two Spaces of each profile verify storage sharing and isolation.
+CAPACITY_SIZES = {1000: (5, 10), 1440: (4, 12), 10000: (10, 100)}
+
+
+def capacity_scope(tabs):
+    if tabs == 1440:
+        return SAVED_TAB_CAPACITY_SCOPE
+    profiles, _ = CAPACITY_SIZES[tabs]
+    visits = profiles * 2
+    return (
+        f'Owned managed workspace with authored loopback fixture; {tabs} saved tabs, '
+        f'{profiles} profiles, {visits} visited Spaces, at most {visits} live tabs; no user profile '
+        'or external host. Does not measure hundreds of renderers or process memory.'
+    )
+
+
 EXTERNAL_APP_CONSENT_MODE = 'external-app-consent-only'
 EXTERNAL_APP_CONSENT_SCOPE = (
     'Owned loopback external-app consent with native no-launch resolver; no operating-system handler launch '
@@ -1097,8 +1113,9 @@ def argument_parser():
                       help="Diagnostic only: wait two seconds on intro before Log in; cannot establish clean first-click acceptance")
     mode.add_argument("--abrupt-restart", action="store_true", help="SIGKILL the disposable probe after its fixture checkpoint, then verify recovery")
     mode.add_argument("--abrupt-control", action="store_true", help="Diagnostic only: idle 35s before SIGKILL; does not establish strict crash-recovery acceptance")
-    mode.add_argument("--saved-tab-capacity", action="store_true",
-                      help="Run only the owned 1440-saved-tab capacity probe in both phases")
+    mode.add_argument("--saved-tab-capacity", type=int, nargs="?", const=1440,
+                      choices=tuple(CAPACITY_SIZES), metavar="TABS",
+                      help="Run both saved-tab capacity phases with 1000, 1440 (default) or 10000 tabs")
     mode.add_argument("--external-app-consent", action="store_true",
                       help="Run only the external-app consent probe with native no-launch guard")
     mode.add_argument("--private-window", action="store_true",
@@ -1126,7 +1143,7 @@ def argument_parser():
 
 
 def build_engine_probe_arguments(executable, root, fixture_url, phase, *, include_bitwarden,
-                                 onboarding_control, abrupt, saved_tab_capacity,
+                                 onboarding_control, abrupt, saved_tab_capacity, capacity_tabs=1440,
                                  external_app_consent=False, private_window=False,
                                  private_window_run_id=None, quit_exit=False,
                                  quit_pending_navigation=False, session_recovery=False,
@@ -1152,6 +1169,8 @@ def build_engine_probe_arguments(executable, root, fixture_url, phase, *, includ
                          else '--probe-expect-abrupt-recovery')
     if saved_tab_capacity:
         arguments.append('--probe-saved-tab-capacity')
+        if capacity_tabs != 1440:
+            arguments.extend(['--probe-capacity-tabs', str(capacity_tabs)])
     if external_app_consent:
         arguments.append('--probe-external-app-consent')
         arguments.append('--shaar-test-external-protocol-no-launch')
@@ -1707,7 +1726,10 @@ def validate_quit_exit_report(root, phase, report, exit_code, pending_navigation
     return receipt
 
 
-def validate_saved_tab_capacity_report(root, phase, report, exit_code):
+def validate_saved_tab_capacity_report(root, phase, report, exit_code, tabs=1440):
+    profiles, spaces = CAPACITY_SIZES[tabs]
+    visits = profiles * 2
+    scope = capacity_scope(tabs)
     if not isinstance(report, dict):
         raise RuntimeError(f'{phase} engine report must be a JSON object')
     path = root / f'{phase}-saved-tab-capacity.json'
@@ -1739,10 +1761,10 @@ def validate_saved_tab_capacity_report(root, phase, report, exit_code):
     selected_tab_ids = capacity.get('selectedTabIDs')
     native_tab_ids = capacity.get('visitedNativeTabIDs')
     timings = capacity.get('visitTimings')
-    native_ids_valid = (isinstance(native_tab_ids, list) and len(native_tab_ids) == 8
+    native_ids_valid = (isinstance(native_tab_ids, list) and len(native_tab_ids) == visits
                         and all(type(value) is int and value >= 0 for value in native_tab_ids)
-                        and len(set(native_tab_ids)) == 8)
-    timing_valid = (isinstance(timings, list) and len(timings) == 8
+                        and len(set(native_tab_ids)) == visits)
+    timing_valid = (isinstance(timings, list) and len(timings) == visits
                     and all(isinstance(item, dict)
                             and item.get('spaceID') == space_ids[index]
                             and item.get('profileID') in profile_ids
@@ -1755,8 +1777,8 @@ def validate_saved_tab_capacity_report(root, phase, report, exit_code):
                             and item['elapsedMilliseconds'] >= 0
                             for index, item in enumerate(timings))
                     and {item.get('profileID') for item in timings} == set(profile_ids)) if (
-                                canonical_ids(profile_ids, 4) and canonical_ids(space_ids, 12)
-                                and canonical_ids(selected_tab_ids, 12)
+                                canonical_ids(profile_ids, profiles) and canonical_ids(space_ids, spaces)
+                                and canonical_ids(selected_tab_ids, spaces)
                                 and native_ids_valid) else False
     initial_document_ms = capacity.get('initialDocumentWaitMilliseconds')
     visits_ms = capacity.get('visitDurationMilliseconds')
@@ -1765,7 +1787,7 @@ def validate_saved_tab_capacity_report(root, phase, report, exit_code):
             or report.get('savedTabCapacityOnly') is not True
             or report.get('savedTabCapacityProbe') is not True
             or report.get('savedTabCapacityRunID') != run_id
-            or report.get('scope') != SAVED_TAB_CAPACITY_SCOPE
+            or report.get('scope') != scope
             or report.get('localFixturesPassed') is not False
             or report.get('bitwardenStoreProbe') is not False
             or report.get('bitwardenOnboardingControl') is not False
@@ -1775,19 +1797,19 @@ def validate_saved_tab_capacity_report(root, phase, report, exit_code):
             or report.get('error') is not None
             or type(capacity.get('schema')) is not int or capacity['schema'] != 1
             or capacity.get('phase') != phase or capacity.get('mode') != SAVED_TAB_CAPACITY_MODE
-            or capacity.get('scope') != SAVED_TAB_CAPACITY_SCOPE or capacity.get('runID') != run_id
+            or capacity.get('scope') != scope or capacity.get('runID') != run_id
             or capacity.get('passed') is not True or capacity.get('error') is not None
             or capacity.get('workspaceSnapshot') != 'saved-tab-capacity-workspace.json'
             or capacity.get('identityCheckpoint') != 'saved-tab-capacity-identities.json'
             or not isinstance(space_ids, list)
             or capacity.get('selectedSpaceID') not in space_ids
             or any(type(capacity.get(key)) is not int or capacity[key] != expected for key, expected in {
-                'profileCount': 4, 'spaceCount': 12, 'savedTabs': 1440, 'visitedSpaces': 8,
-                'visitedProfiles': 4, 'initialNativeLiveTabs': 1, 'peakNativeLiveTabs': 8,
-                'liveTabsAfterVisits': 8, 'unvisitedTabsMaterialized': 0,
+                'profileCount': profiles, 'spaceCount': spaces, 'savedTabs': tabs, 'visitedSpaces': visits,
+                'visitedProfiles': profiles, 'initialNativeLiveTabs': 1, 'peakNativeLiveTabs': visits,
+                'liveTabsAfterVisits': visits, 'unvisitedTabsMaterialized': 0,
             }.items())
-            or not canonical_ids(profile_ids, 4) or not canonical_ids(space_ids, 12)
-            or not canonical_ids(selected_tab_ids, 12) or not native_ids_valid
+            or not canonical_ids(profile_ids, profiles) or not canonical_ids(space_ids, spaces)
+            or not canonical_ids(selected_tab_ids, spaces) or not native_ids_valid
             or capacity.get('initialNativeTabID') != native_tab_ids[0]
             or not timing_valid
             or type(initial_document_ms) not in (int, float)
@@ -1799,7 +1821,7 @@ def validate_saved_tab_capacity_report(root, phase, report, exit_code):
             or not all(isinstance(check, str) and check for check in checks)
             or not isinstance(cleanup, dict) or cleanup.get('mode') != SAVED_TAB_CAPACITY_MODE
             or cleanup.get('phase') != phase or cleanup.get('runID') != run_id
-            or cleanup.get('scope') != SAVED_TAB_CAPACITY_SCOPE
+            or cleanup.get('scope') != scope
             or cleanup.get('engineClosed') is not True
             or cleanup.get('primaryWindowClosed') is not True
             or type(cleanup.get('routerClientCount')) is not int
@@ -1808,7 +1830,8 @@ def validate_saved_tab_capacity_report(root, phase, report, exit_code):
     return capacity
 
 
-def record_saved_tab_capacity_summary(root):
+def record_saved_tab_capacity_summary(root, tabs=1440):
+    scope = capacity_scope(tabs)
     summary_path = root / 'saved-tab-capacity-summary.json'
     summary_path.unlink(missing_ok=True)
     reports = []
@@ -1821,17 +1844,17 @@ def record_saved_tab_capacity_summary(root):
                 or main_report.get('probeMode') != SAVED_TAB_CAPACITY_MODE
                 or main_report.get('savedTabCapacityOnly') is not True
                 or main_report.get('savedTabCapacityProbe') is not True
-                or main_report.get('scope') != SAVED_TAB_CAPACITY_SCOPE
+                or main_report.get('scope') != scope
                 or main_report.get('localFixturesPassed') is not False):
             raise RuntimeError('Capacity summary has mismatched phase or main-report scope')
-        capacity = validate_saved_tab_capacity_report(root, phase, main_report, 0)
+        capacity = validate_saved_tab_capacity_report(root, phase, main_report, 0, tabs)
         reports.append(dict(phase=phase, passed=True, runID=capacity['runID'],
                             savedTabs=capacity['savedTabs'], visitedSpaces=capacity['visitedSpaces'],
                             visitedProfiles=capacity['visitedProfiles'], cleanup=capacity['cleanup']))
     if reports[0]['runID'] != reports[1]['runID']:
         raise RuntimeError('Capacity initial and restart evidence have different run identities')
     summary = dict(schema=1, mode=SAVED_TAB_CAPACITY_MODE, runID=reports[0]['runID'],
-                   scope=SAVED_TAB_CAPACITY_SCOPE, phases=reports, passed=True)
+                   scope=scope, phases=reports, passed=True)
     temporary_path = None
     try:
         with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=root,
@@ -2110,7 +2133,8 @@ def main(argv=None):
                 executable, root, f"http://127.0.0.1:{server.server_port}/account", phase,
                 include_bitwarden=include_bitwarden,
                 onboarding_control=options.bitwarden_onboarding_control,
-                abrupt=abrupt, saved_tab_capacity=options.saved_tab_capacity,
+                abrupt=abrupt, saved_tab_capacity=bool(options.saved_tab_capacity),
+                capacity_tabs=options.saved_tab_capacity,
                 external_app_consent=options.external_app_consent,
                 private_window=options.private_window,
                 private_window_run_id=private_window_run_id, quit_exit=quit_exit,
@@ -2168,7 +2192,7 @@ def main(argv=None):
                 report['exitCode'] = code
                 output.write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
             if options.saved_tab_capacity:
-                validate_saved_tab_capacity_report(root, phase, report, code)
+                validate_saved_tab_capacity_report(root, phase, report, code, options.saved_tab_capacity)
             elif options.library_only:
                 evidence_path = root / f'{phase}-library.json'
                 try:
@@ -2295,7 +2319,7 @@ def main(argv=None):
         if failures and not options.private_window:
             raise RuntimeError("; ".join(failures))
         if options.saved_tab_capacity:
-            record_saved_tab_capacity_summary(root)
+            record_saved_tab_capacity_summary(root, options.saved_tab_capacity)
         if options.external_app_consent:
             record_external_app_consent_summary(root)
         if options.session_recovery:

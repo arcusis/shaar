@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserCore
+import Foundation
 import Testing
 
 @testable import ShaarVerification
@@ -9,7 +11,7 @@ import Testing
 @Suite struct EngineProbeMeasurementArgumentsTests {
   @Test func acceptsOnlySupportedCountsAndDistinguishesAbsentFromMalformedFlags() {
     let flag = EngineProbeMeasurementArguments.flag
-    for count in [1, 10, 30, 50, 100] {
+    for count in [1, 10, 30, 50, 100, 1_000, 10_000] {
       let arguments = [flag, String(count)]
       #expect(EngineProbeMeasurementArguments.tabCount(in: arguments) == count)
       #expect(EngineProbeMeasurementArguments.hasValidTabCount(in: arguments))
@@ -24,9 +26,60 @@ import Testing
     #expect(EngineProbeMeasurementArguments.tabCount(in: [flag, "101"]) == 101)
     #expect(!EngineProbeMeasurementArguments.hasValidTabCount(in: [flag, "101"]))
     #expect(
+      EngineProbeMeasurementArguments.hasValidTabCount(in: [
+        flag, "10000", "--probe-measure-spaces", "100",
+      ]))
+    #expect(
+      !EngineProbeMeasurementArguments.hasValidTabCount(in: [
+        flag, "10000", "--probe-measure-spaces", "3",
+      ]))
+    #expect(
+      !EngineProbeMeasurementArguments.hasValidTabCount(in: [
+        flag, "10000", "--probe-measure-spaces",
+      ]))
+    #expect(
+      !EngineProbeMeasurementArguments.hasValidTabCount(in: ["--probe-measure-spaces", "100"]))
+    #expect(
       !EngineProbeMeasurementArguments.hasValidTabCount(in: [flag, "bad", flag, "10"]))
     #expect(EngineProbeMeasurementArguments.tabCount(in: [flag, "10", flag, "30"]) == nil)
     #expect(!EngineProbeMeasurementArguments.hasValidTabCount(in: [flag, "10", flag, "30"]))
+  }
+
+  @Test func multiSpaceMeasurementUsesDistinctPagesAcrossTheEntireSession() throws {
+    let fixture = URL(string: "http://127.0.0.1:4321/page-1")!
+    let session = try EngineProbeMeasurementArguments.session(
+      profile: BrowserProfile(name: "Measurement"), fixture: fixture, tabs: 10_000, spaces: 100)
+    #expect(session.spaces.count == 100)
+    #expect(session.spaces.allSatisfy { $0.tabs.count == 100 })
+    #expect(Set(session.spaces.flatMap(\.tabs).map(\.url)).count == 10_000)
+    #expect(session.selectedPage?.tab.url == fixture.appending(path: "page-1"))
+    #expect(session.spaces.last?.tabs.last?.url == fixture.appending(path: "page-10000"))
+    let flag = EngineProbeMeasurementArguments.spaceFlag
+    for arguments in [
+      ["--probe-measure-tabs", "10", flag, "100"],
+      ["--probe-measure-tabs", "1000", flag, "10", flag, "10"],
+      ["--probe-measure-tabs", "1000", flag, "zero"],
+    ] {
+      #expect(!EngineProbeMeasurementArguments.hasValidTabCount(in: arguments))
+    }
+  }
+
+  @Test func largeMeasurementsOnlyMaterializeTheSelectedTab() {
+    for count in [1_000, 10_000] {
+      #expect(
+        EngineProbeMeasurementArguments.modeDependencyFailure(
+          arguments: [], tabCount: count) == nil)
+      for modes in [
+        ["--probe-measure-eager"], ["--probe-measure-eager", "--probe-measure-sleeping"],
+      ] {
+        #expect(
+          EngineProbeMeasurementArguments.modeDependencyFailure(
+            arguments: modes, tabCount: count) != nil)
+        #expect(
+          EngineProbeMeasurementArguments.modeDependencyFailure(
+            arguments: modes, tabCount: 100) == nil)
+      }
+    }
   }
 
   @Test func measurementModesRequireTheirTabCountAndEagerSleepingBase() {

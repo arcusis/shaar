@@ -80,7 +80,7 @@ class SelectionTests(unittest.TestCase):
             "Tests/ShaarCLITests/ToolArgumentsTests.swift": ("ShaarCLITests",),
             "Tests/BrowserCoreTests/TabTests.swift": ("BrowserCoreTests",),
             "Tests/BrowserAppTests/StoreTests.swift": ("BrowserAppTests",),
-            "Tests/TestSupport/Support.swift": ("BrowserAppTests", "BrowserCoreTests"),
+            "Tests/TestSupport/Support.swift": ("BrowserAppTests", "BrowserCoreTests", "ShaarVerificationTests"),
             "Sources/Shaar/main.swift": (),
         }
         for path, suites in cases.items():

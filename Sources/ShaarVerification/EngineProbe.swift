@@ -13,7 +13,9 @@ import SwiftUI
 
 enum EngineProbeMeasurementArguments {
   static let flag = "--probe-measure-tabs"
-  static let supportedCounts: Set<Int> = [1, 10, 30, 50, 100]
+  static let supportedCounts: Set<Int> = [1, 10, 30, 50, 100, 1_000, 10_000]
+  static let spaceFlag = "--probe-measure-spaces"
+  static let supportedSpaceCounts: Set<Int> = [1, 10, 100]
 
   static func tabCount(in arguments: [String]) -> Int? {
     guard arguments.filter({ $0 == flag }).count == 1 else { return nil }
@@ -23,10 +25,50 @@ enum EngineProbeMeasurementArguments {
     return Int(arguments[index + 1])
   }
 
+  static func spaceCount(in arguments: [String]) -> Int? {
+    guard arguments.filter({ $0 == spaceFlag }).count == 1,
+      let index = arguments.firstIndex(of: spaceFlag), arguments.indices.contains(index + 1)
+    else { return nil }
+    return Int(arguments[index + 1])
+  }
+
   static func hasValidTabCount(in arguments: [String]) -> Bool {
-    guard arguments.contains(flag) else { return true }
+    guard arguments.contains(flag) else { return !arguments.contains(spaceFlag) }
     guard let count = tabCount(in: arguments) else { return false }
-    return supportedCounts.contains(count)
+    if arguments.contains(spaceFlag), spaceCount(in: arguments) == nil { return false }
+    let spaces = spaceCount(in: arguments) ?? 1
+    return supports(tabs: count, spaces: spaces)
+  }
+
+  private static func supports(tabs: Int, spaces: Int) -> Bool {
+    supportedCounts.contains(tabs) && supportedSpaceCounts.contains(spaces)
+      && tabs.isMultiple(of: spaces)
+  }
+
+  static func session(profile: BrowserProfile, fixture: URL, tabs: Int, spaces: Int) throws
+    -> BrowserSession
+  {
+    guard supports(tabs: tabs, spaces: spaces) else {
+      throw ProbeFailure("Invalid measurement layout.")
+    }
+    let tabsPerSpace = tabs / spaces
+    let groups = (0..<spaces).map { index in
+      let first = index * tabsPerSpace
+      let pages = (first..<(first + tabsPerSpace)).map { number in
+        BrowserTab(
+          id: UUID(uuidString: String(format: "00000000-0000-4000-8000-%012d", number + 1))!,
+          url: fixture.appending(path: "page-\(number + 1)"))
+      }
+      let id =
+        index == 0
+        ? "8a5d95c1-fce4-4c1c-8b4c-29df43143f27"
+        : String(format: "8a5d95c1-fce4-4c1c-8b4c-%012d", index)
+      return BrowserSpace(
+        id: UUID(uuidString: id)!, profileID: profile.id,
+        name: spaces == 1 ? "Measurement" : "Measurement \(index + 1)",
+        symbol: "speedometer", tint: .ocean, tabs: pages)
+    }
+    return try BrowserSession(profiles: [profile], spaces: groups, selectedSpaceID: groups[0].id)
   }
 
   static func conflictsWithOtherMode(arguments: [String], conflictingFlags: [String]) -> Bool {
@@ -38,6 +80,9 @@ enum EngineProbeMeasurementArguments {
     let sleeping = arguments.contains("--probe-measure-sleeping")
     let inspector = arguments.contains("--probe-measure-inspector")
     if eager && tabCount == nil { return "Eager measurement requires --probe-measure-tabs." }
+    if eager, let tabCount, tabCount > 100 {
+      return "Eager and sleeping measurements support at most 100 live tabs."
+    }
     if inspector && tabCount == nil {
       return "Inspector measurement requires --probe-measure-tabs."
     }
@@ -93,6 +138,7 @@ final class EngineProbe {
   private let mediaSessionOnlyMode: Bool
   private let fullscreenOnlyMode: Bool
   private let measurementTabCount: Int?
+  private let measurementSpaceCount: Int
   private let measurementEager: Bool
   private let measurementSleeping: Bool
   private let measurementInspector: Bool
@@ -134,6 +180,7 @@ final class EngineProbe {
     storePageOnlyMode: Bool,
     bitwardenOnboardingControl: Bool, libraryOnlyMode: Bool, bitwardenOnlyMode: Bool,
     awaitAbruptTermination: Bool, expectAbruptRecovery: Bool, savedTabCapacityMode: Bool,
+    capacitySize: SavedTabCapacitySize,
     externalAppConsentMode: Bool, privateWindowMode: Bool, privateMultiTabMode: Bool,
     privateWindowRunID: String?,
     quitExitMode: Bool, quitPendingNavigation: Bool, sessionRecoveryMode: Bool,
@@ -141,7 +188,8 @@ final class EngineProbe {
     reloadWindowMode: Bool, devModeOnly: Bool,
     mediaSessionOnlyMode: Bool,
     fullscreenOnlyMode: Bool,
-    measurementTabCount: Int?, measurementEager: Bool, measurementSleeping: Bool,
+    measurementTabCount: Int?, measurementSpaceCount: Int, measurementEager: Bool,
+    measurementSleeping: Bool,
     measurementInspector: Bool
   ) throws {
     self.root = root
@@ -169,6 +217,7 @@ final class EngineProbe {
     self.mediaSessionOnlyMode = mediaSessionOnlyMode
     self.fullscreenOnlyMode = fullscreenOnlyMode
     self.measurementTabCount = measurementTabCount
+    self.measurementSpaceCount = measurementSpaceCount
     self.measurementEager = measurementEager
     self.measurementSleeping = measurementSleeping
     self.measurementInspector = measurementInspector
@@ -189,23 +238,16 @@ final class EngineProbe {
       sessionRecoveryProbe = recovery
       store = recovery.store
     } else if savedTabCapacityMode {
-      let capacity = try SavedTabCapacityFixture.open(root: root, fixture: fixture, phase: phase)
+      let capacity = try SavedTabCapacityFixture.open(
+        root: root, fixture: fixture, phase: phase, size: capacitySize)
       savedTabCapacityFixture = capacity
       store = capacity.store
     } else if let measurementTabCount {
       savedTabCapacityFixture = nil
       let profile = BrowserProfile(id: UUID(uuidString: profileA)!, name: "Measurement")
-      let tabs = (0..<measurementTabCount).map { index in
-        BrowserTab(
-          id: UUID(uuidString: String(format: "00000000-0000-4000-8000-%012d", index + 1))!,
-          url: fixture.appending(path: "page-\(index + 1)"))
-      }
-      let space = BrowserSpace(
-        id: UUID(uuidString: "8a5d95c1-fce4-4c1c-8b4c-29df43143f27")!,
-        profileID: profile.id, name: "Measurement", symbol: "speedometer", tint: .ocean,
-        tabs: tabs)
-      let session = try BrowserSession(
-        profiles: [profile], spaces: [space], selectedSpaceID: space.id)
+      let session = try EngineProbeMeasurementArguments.session(
+        profile: profile, fixture: fixture, tabs: measurementTabCount, spaces: measurementSpaceCount
+      )
       store = BrowserStore(
         sessionFile: SessionFile(url: root.appending(path: "session.json")), session: session)
     } else {
@@ -304,6 +346,7 @@ final class EngineProbe {
       let mediaSessionOnlyMode = arguments.contains("--probe-media-session-only")
       let fullscreenOnlyMode = arguments.contains("--probe-fullscreen-only")
       let measurementTabCount = EngineProbeMeasurementArguments.tabCount(in: arguments)
+      let measurementSpaceCount = EngineProbeMeasurementArguments.spaceCount(in: arguments) ?? 1
       let measurementEager = arguments.contains("--probe-measure-eager")
       let measurementSleeping = arguments.contains("--probe-measure-sleeping")
       let measurementInspector = arguments.contains("--probe-measure-inspector")
@@ -313,7 +356,9 @@ final class EngineProbe {
         throw ProbeFailure(failure)
       }
       guard EngineProbeMeasurementArguments.hasValidTabCount(in: arguments) else {
-        throw ProbeFailure("Measurement tab count must be 1, 10, 30, 50, or 100.")
+        throw ProbeFailure(
+          "Measurement requires 1, 10, 30, 50, 100, 1000 or 10000 tabs distributed evenly over 1, 10 or 100 Spaces."
+        )
       }
       guard localizationMode == arguments.contains("--probe-localization") else {
         throw ProbeFailure("Localization mode dispatch mismatch.")
@@ -412,6 +457,7 @@ final class EngineProbe {
         libraryOnlyMode: libraryOnlyMode, bitwardenOnlyMode: bitwardenOnlyMode,
         awaitAbruptTermination: awaitAbruptTermination,
         expectAbruptRecovery: expectAbruptRecovery, savedTabCapacityMode: savedTabCapacityMode,
+        capacitySize: try SavedTabCapacitySize.parse(arguments: arguments),
         externalAppConsentMode: externalAppConsentMode, privateWindowMode: privateWindowMode,
         privateMultiTabMode: privateMultiTabMode,
         privateWindowRunID: privateWindowRunID, quitExitMode: quitExitMode,
@@ -422,7 +468,8 @@ final class EngineProbe {
         devModeOnly: devModeOnly,
         mediaSessionOnlyMode: mediaSessionOnlyMode,
         fullscreenOnlyMode: fullscreenOnlyMode,
-        measurementTabCount: measurementTabCount, measurementEager: measurementEager,
+        measurementTabCount: measurementTabCount, measurementSpaceCount: measurementSpaceCount,
+        measurementEager: measurementEager,
         measurementSleeping: measurementSleeping,
         measurementInspector: measurementInspector)
       let dataRoot = root.appending(path: "Chromium")
@@ -718,17 +765,21 @@ final class EngineProbe {
       browserEngine?.reconcile()
       if let measurementTabCount {
         guard let browserEngine else { throw ProbeFailure("Measurement engine is missing.") }
-        let tabIDs = store.session.selectedSpace.tabs.map { $0.id.uuidString }
         guard let selectedID = store.session.selectedPage?.tab.id.uuidString else {
           throw ProbeFailure("Measurement selected tab is missing.")
         }
-        let loadedIDs = measurementEager ? tabIDs : [selectedID]
+        let loadedIDs =
+          measurementEager
+          ? store.session.spaces.flatMap { $0.tabs.map { $0.id.uuidString } } : [selectedID]
         for tabID in loadedIDs { try await waitForRestoredTab(tabID) }
         for tabID in loadedIDs {
           try await waitUntilMeasurementPage(tabID)
         }
         guard browserEngine.liveTabs.count == loadedIDs.count,
-          store.session.selectedSpace.tabs.count == measurementTabCount
+          store.session.spaces.count == measurementSpaceCount,
+          store.session.spaces.allSatisfy({
+            $0.tabs.count == measurementTabCount / measurementSpaceCount
+          })
         else { throw ProbeFailure("Measurement tab materialization count is incorrect.") }
         if measurementInspector { try await openMeasurementInspector(browserEngine) }
         if measurementSleeping {
@@ -739,6 +790,7 @@ final class EngineProbe {
         let ready =
           [
             "schema": 2, "phase": phase, "tabs": measurementTabCount,
+            "spaces": measurementSpaceCount,
             "mode": measurementSleeping ? "sleeping" : (measurementEager ? "eager" : "lazy"),
             "liveTabs": browserEngine.liveTabs.count,
             "placeholders": measurementTabCount - browserEngine.liveTabs.count,
@@ -1757,7 +1809,7 @@ final class EngineProbe {
       return
         "Owned marked temporary engine profile and authored loopback fixture. No user profile or external origin."
     }
-    if savedTabCapacityMode { return SavedTabCapacityFixture.scope }
+    if let savedTabCapacityFixture { return savedTabCapacityFixture.size.scope }
     if externalAppConsentMode { return ExternalAppConsentProbe.scope }
     if quitExitMode {
       return quitPendingNavigation ? QuitExitProbe.pendingNavigationScope : QuitExitProbe.scope
@@ -1878,14 +1930,10 @@ enum EngineProbeMeasurementTabCount: Equatable {
   case valid(Int)
   case invalid
 
-  private static let allowed: Set<Int> = [1, 10, 30, 50, 100]
-
   static func parse(arguments: [String]) -> Self {
-    let indexes = arguments.indices.filter { arguments[$0] == "--probe-measure-tabs" }
-    guard !indexes.isEmpty else { return .absent }
-    guard indexes.count == 1, let index = indexes.first else { return .invalid }
-    guard arguments.indices.contains(index + 1),
-      let count = Int(arguments[index + 1]), allowed.contains(count)
+    guard arguments.contains(EngineProbeMeasurementArguments.flag) else { return .absent }
+    guard let count = EngineProbeMeasurementArguments.tabCount(in: arguments),
+      EngineProbeMeasurementArguments.supportedCounts.contains(count)
     else { return .invalid }
     return .valid(count)
   }

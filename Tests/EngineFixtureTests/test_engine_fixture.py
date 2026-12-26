@@ -94,32 +94,34 @@ class SavedTabCapacityRunnerTests(unittest.TestCase):
         self.root = Path(self.directory.name)
         self.run_id = 'C766672E-AB82-4F84-8ED3-2C6D75AEB1D1'
 
-    def main_report(self, phase):
+    def main_report(self, phase, tabs=1440):
         return dict(phase=phase, passed=True, probeMode=fixture.SAVED_TAB_CAPACITY_MODE,
                     savedTabCapacityOnly=True, savedTabCapacityProbe=True,
                     externalAppConsentOnly=False, externalAppConsentProbe=False,
-                    savedTabCapacityRunID=self.run_id, scope=fixture.SAVED_TAB_CAPACITY_SCOPE,
+                    savedTabCapacityRunID=self.run_id, scope=fixture.capacity_scope(tabs),
                     localFixturesPassed=False, bitwardenStoreProbe=False,
                     bitwardenOnboardingControl=False,
                     abruptRecoveryProbe=False, error=None)
 
-    def capacity_report(self, phase):
-        profiles = [str(uuid.UUID(int=index)).upper() for index in range(1, 5)]
-        spaces = [str(uuid.UUID(int=index)).upper() for index in range(11, 23)]
-        selected_tabs = [str(uuid.UUID(int=index)).upper() for index in range(101, 113)]
-        native_ids = list(range(501, 509))
-        visit_timings = [dict(spaceID=spaces[index], profileID=profiles[index % 4],
+    def capacity_report(self, phase, tabs=1440):
+        profile_count, space_count = {1440: (4, 12), 1000: (5, 10), 10000: (10, 100)}[tabs]
+        visits = 2 * profile_count
+        profiles = [str(uuid.UUID(int=index)).upper() for index in range(1, 1 + profile_count)]
+        spaces = [str(uuid.UUID(int=index)).upper() for index in range(11, 11 + space_count)]
+        selected_tabs = [str(uuid.UUID(int=index)).upper() for index in range(201, 201 + space_count)]
+        native_ids = list(range(501, 501 + visits))
+        visit_timings = [dict(spaceID=spaces[index], profileID=profiles[index % profile_count],
                               nativeTabID=native_ids[index], nativeLiveTabs=index + 1,
-                              elapsedMilliseconds=float(index + 1)) for index in range(8)]
+                              elapsedMilliseconds=float(index + 1)) for index in range(visits)]
         cleanup = dict(mode=fixture.SAVED_TAB_CAPACITY_MODE, phase=phase,
-                       runID=self.run_id, scope=fixture.SAVED_TAB_CAPACITY_SCOPE,
+                       runID=self.run_id, scope=fixture.capacity_scope(tabs),
                        engineClosed=True, primaryWindowClosed=True,
                        routerClientCount=0, passed=True)
         return dict(schema=1, mode=fixture.SAVED_TAB_CAPACITY_MODE, phase=phase,
-                    runID=self.run_id, scope=fixture.SAVED_TAB_CAPACITY_SCOPE,
-                    passed=True, profileCount=4, spaceCount=12, savedTabs=1440,
-                    visitedSpaces=8, visitedProfiles=4, initialNativeLiveTabs=1,
-                    peakNativeLiveTabs=8, liveTabsAfterVisits=8,
+                    runID=self.run_id, scope=fixture.capacity_scope(tabs),
+                    passed=True, profileCount=profile_count, spaceCount=space_count, savedTabs=tabs,
+                    visitedSpaces=visits, visitedProfiles=profile_count, initialNativeLiveTabs=1,
+                    peakNativeLiveTabs=visits, liveTabsAfterVisits=visits,
                     unvisitedTabsMaterialized=0, checks=['native selected tab loaded'],
                     workspaceSnapshot='saved-tab-capacity-workspace.json',
                     identityCheckpoint='saved-tab-capacity-identities.json',
@@ -130,14 +132,34 @@ class SavedTabCapacityRunnerTests(unittest.TestCase):
                     visitTimings=visit_timings,
                     cleanup=cleanup)
 
-    def write_phase(self, phase):
-        (self.root / f'{phase}.json').write_text(json.dumps(self.main_report(phase)))
+    def write_phase(self, phase, tabs=1440):
+        (self.root / f'{phase}.json').write_text(json.dumps(self.main_report(phase, tabs)))
         (self.root / f'{phase}-saved-tab-capacity.json').write_text(
-            json.dumps(self.capacity_report(phase)))
+            json.dumps(self.capacity_report(phase, tabs)))
+
+    def test_capacity_size_is_bound_to_both_phases_and_summary(self):
+        for tabs in (1000, 10000):
+            with self.subTest(tabs=tabs):
+                options = fixture.argument_parser().parse_args(['--saved-tab-capacity', str(tabs)])
+                self.assertEqual(options.saved_tab_capacity, tabs)
+                for phase in ('initial', 'restart'):
+                    arguments = fixture.build_engine_probe_arguments(
+                        '/tmp/ShaarVerification', self.root, 'http://127.0.0.1:43123/account', phase,
+                        include_bitwarden=False, onboarding_control=False, abrupt=False,
+                        saved_tab_capacity=True, capacity_tabs=tabs)
+                    self.assertEqual(arguments[arguments.index('--probe-capacity-tabs') + 1], str(tabs))
+                    self.write_phase(phase, tabs)
+                summary = fixture.record_saved_tab_capacity_summary(self.root, tabs)
+                self.assertEqual([item['savedTabs'] for item in summary['phases']], [tabs, tabs])
+                self.write_phase('restart')
+                with self.assertRaises(RuntimeError):
+                    fixture.record_saved_tab_capacity_summary(self.root, tabs)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            fixture.argument_parser().parse_args(['--saved-tab-capacity', '10001'])
 
     def test_capacity_flag_is_mutually_exclusive_with_other_runner_modes(self):
         options = fixture.argument_parser().parse_args(['--saved-tab-capacity'])
-        self.assertTrue(options.saved_tab_capacity)
+        self.assertEqual(options.saved_tab_capacity, 1440)
         for other in ('--bitwarden', '--bitwarden-onboarding-control',
                       '--abrupt-restart', '--abrupt-control'):
             with self.subTest(other=other), contextlib.redirect_stderr(io.StringIO()), \

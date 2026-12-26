@@ -22,7 +22,7 @@ import Testing
   }
 
   @Test func onlySupportedFootprintCountsAreAccepted() {
-    for count in [1, 10, 30, 50, 100] {
+    for count in [1, 10, 30, 50, 100, 1_000, 10_000] {
       #expect(
         EngineProbeMeasurementTabCount.parse(
           arguments: ["--probe-measure-tabs", String(count)]) == .valid(count))

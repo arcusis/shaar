@@ -35,6 +35,9 @@ SERIAL_TIMING_TESTS = (
     "workspaceFavoritePageValidationScalesWithSpaces",
     "workspaceSpaceDefinitionValidationScalesWithSpaces",
     "htmlBookmarkScannerHandlesLargeAdversarialUnclosedInput",
+    "projectsPinnedSplitsAndRoundTripsCompactJSON",
+    "findsLastOpenTabAmongLibraryResults",
+    "scrubsTwoDevelopmentPagesPerSpace",
 )
 SERIAL_TIMING_FILTER = "|".join(SERIAL_TIMING_TESTS)
 SERIAL_RUN = "--no-parallel"

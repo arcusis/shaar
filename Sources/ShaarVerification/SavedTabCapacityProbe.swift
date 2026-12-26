@@ -35,14 +35,15 @@ final class SavedTabCapacityProbe {
   }
 
   func run() async throws -> [String] {
+    let size = capacity.size
     let session = store.session
     let savedTabs = session.spaces.flatMap(\.tabs)
-    guard savedTabs.count == SavedTabCapacityFixture.expectedTabCount,
+    guard savedTabs.count == size.tabCount,
       capacity.initialCheckpoint.matches(
         capacity.workspaceStore.workspace, ignoringTabTitles: true),
-      session.profiles.count == SavedTabCapacityFixture.profileCount,
-      session.spaces.count == SavedTabCapacityFixture.spaceCount,
-      session.spaces.allSatisfy({ $0.tabs.count == SavedTabCapacityFixture.tabsPerSpace })
+      session.profiles.count == size.profileCount,
+      session.spaces.count == size.spaceCount,
+      session.spaces.allSatisfy({ $0.tabs.count == size.tabsPerSpace })
     else { throw SavedTabCapacityFailure("Saved capacity counts or metadata checkpoint mismatch.") }
 
     let initialSpace = session.selectedSpace
@@ -65,7 +66,7 @@ final class SavedTabCapacityProbe {
         id: runtime.nativeTabID(forID: initialTabID.uuidString), view: initialView)
     ]
     _ = try assertNativeOwnership(savedTabs, visited: nativeIdentities)
-    checks.append("\(phase) startup materialized only selected saved tab (1/1440)")
+    checks.append("\(phase) startup materialized only selected saved tab (1/\(size.tabCount))")
 
     var visitedTabs: [UUID: String] = [:]
     var visitedProfiles: Set<UUID> = []
@@ -73,7 +74,7 @@ final class SavedTabCapacityProbe {
     var maximumLiveCount = initialLiveCount
     var visitTimings: [[String: Any]] = []
     var visitDurationMilliseconds = 0.0
-    let visitSpaces = Array(session.spaces.prefix(8))
+    let visitSpaces = Array(session.spaces.prefix(size.visits))
     var revisitProofs: [[String: Any]] = []
 
     for space in visitSpaces {
@@ -166,14 +167,15 @@ final class SavedTabCapacityProbe {
         "elapsedMilliseconds": elapsedMilliseconds,
       ])
       checks.append(
-        "\(phase) Space \(space.id) loads under profile \(space.profileID); \(liveCount)/1440 selected tabs live"
+        "\(phase) Space \(space.id) loads under profile \(space.profileID); \(liveCount)/\(size.tabCount) selected tabs live"
       )
     }
 
-    guard visitedTabs.count == 8, visitedProfiles.count == SavedTabCapacityFixture.profileCount,
-      maximumLiveCount == 8
+    guard visitedTabs.count == size.visits, visitedProfiles.count == size.profileCount,
+      maximumLiveCount == size.visits
     else {
-      throw SavedTabCapacityFailure("Bounded visit did not cover four profiles and eight Spaces.")
+      throw SavedTabCapacityFailure(
+        "Bounded visit did not cover \(size.profileCount) profiles and \(size.visits) Spaces.")
     }
     let visitedNativeTabIDs = visitSpaces.compactMap { space in
       space.selectedTabID.map { runtime.nativeTabID(forID: $0.uuidString) }
@@ -248,10 +250,11 @@ final class SavedTabCapacityProbe {
           == expectedSessionMarker,
       ])
     }
-    guard revisitProofs.count == 8, nativeLiveTabs(savedTabs) == visitSpaces.count,
+    guard revisitProofs.count == size.visits, nativeLiveTabs(savedTabs) == visitSpaces.count,
       unvisitedTabs.allSatisfy({ runtime.nativeTabID(forID: $0.id.uuidString) == -1 })
-    else { throw SavedTabCapacityFailure("All-eight revisit or unvisited-tab guard failed.") }
-    checks.append("\(phase) revisited all eight Spaces with native and storage identity preserved")
+    else { throw SavedTabCapacityFailure("Revisit or unvisited-tab guard failed.") }
+    checks.append(
+      "\(phase) revisited all \(size.visits) Spaces with native and storage identity preserved")
 
     store.perform(.space(initialSpace.id))
     guard store.session.selectedSpaceID == capacity.initialCheckpoint.selectedSpaceID,
@@ -279,7 +282,7 @@ final class SavedTabCapacityProbe {
       "mode": SavedTabCapacityFixture.mode,
       "phase": phase,
       "runID": capacity.runID.uuidString,
-      "scope": SavedTabCapacityFixture.scope,
+      "scope": capacity.size.scope,
       "passed": true,
       "workspaceSnapshot": capacity.workspaceURL.lastPathComponent,
       "identityCheckpoint": capacity.initialCheckpointURL.lastPathComponent,
@@ -322,7 +325,7 @@ final class SavedTabCapacityProbe {
       "mode": SavedTabCapacityFixture.mode,
       "phase": phase,
       "runID": capacity.runID.uuidString,
-      "scope": SavedTabCapacityFixture.scope,
+      "scope": capacity.size.scope,
       "engineClosed": engineClosed,
       "primaryWindowClosed": primaryWindowClosed,
       "routerClientCount": routerClientCount,
@@ -340,8 +343,9 @@ final class SavedTabCapacityProbe {
   private func assertNativeOwnership(_ tabs: [BrowserTab], visited: [UUID: NativeIdentity]) throws
     -> Int
   {
-    guard visited.count <= 8 else {
-      throw SavedTabCapacityFailure("Capacity probe exceeded its eight-live-tab budget.")
+    guard visited.count <= capacity.size.visits else {
+      throw SavedTabCapacityFailure(
+        "Capacity probe exceeded its \(capacity.size.visits)-live-tab budget.")
     }
     for tab in tabs {
       let id = tab.id.uuidString
@@ -403,7 +407,7 @@ final class SavedTabCapacityProbe {
       report["mode"] as? String == SavedTabCapacityFixture.mode,
       report["phase"] as? String == phase,
       report["runID"] as? String == capacity.runID.uuidString,
-      report["scope"] as? String == SavedTabCapacityFixture.scope
+      report["scope"] as? String == capacity.size.scope
     else { throw SavedTabCapacityFailure("Capacity report is missing or bound to another run.") }
     return report
   }

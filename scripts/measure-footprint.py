@@ -72,7 +72,8 @@ def process_tree(root_pid):
     return [(pid, rows[pid]) for pid in members if pid in rows]
 
 
-ALLOWED_TAB_COUNTS = (1, 10, 30, 50, 100)
+ALLOWED_TAB_COUNTS = (1, 10, 30, 50, 100, 1_000, 10_000)
+ALLOWED_SPACE_COUNTS = (1, 10, 100)
 WAIT_TRAPS = (
     "mach_msg_trap",
     "mach_msg2_trap",
@@ -113,6 +114,17 @@ def parse_tab_counts(text):
     if not counts:
         raise SystemExit("at least one tab count is required")
     return counts
+
+
+def positive_spaces(text):
+    try:
+        spaces = int(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be an integer number of Spaces") from error
+    if spaces not in ALLOWED_SPACE_COUNTS:
+        allowed = ", ".join(str(item) for item in ALLOWED_SPACE_COUNTS)
+        raise argparse.ArgumentTypeError(f"must be one of {allowed}")
+    return spaces
 
 
 def positive_seconds(text):
@@ -287,7 +299,7 @@ def parse_main_thread_sample(text):
 
 def measure_case(
         executable, port, tab_count, sample_seconds, eager, inspector,
-        sleeping=False, sample_copy=None):
+        sleeping=False, sample_copy=None, *, spaces=1):
     with probe_directory(prefix="arcusis-engine-probe-", app=executable.parents[2]) as root:
         (root / ".arcusis-probe").write_text("arcusis-engine-probe-v1\n")
         report = root / "initial.json"
@@ -295,7 +307,8 @@ def measure_case(
             str(executable), "--probe-data-dir", str(root),
             "--probe-url", f"http://127.0.0.1:{port}/page-1",
             "--probe-phase", "initial", "--probe-output", str(report),
-            "--probe-measure-tabs", str(tab_count), "--probe-measure-seconds",
+            "--probe-measure-tabs", str(tab_count), "--probe-measure-spaces", str(spaces),
+            "--probe-measure-seconds",
             str(max(60, sample_seconds + 30)),
         ]
         if eager:
@@ -324,7 +337,7 @@ def measure_case(
             else:
                 raise TimeoutError(f"{tab_count}-tab probe did not become ready")
             ready = json.loads(report.read_text())
-            if ready.get("tabs") != tab_count:
+            if ready.get("tabs") != tab_count or ready.get("spaces", 1) != spaces:
                 raise RuntimeError(f"unexpected readiness report: {ready}")
             expected_live = tab_count if eager else 1
             expected_mode = "sleeping" if sleeping else ("eager" if eager else "lazy")
@@ -368,6 +381,7 @@ def measure_case(
             }
             result = {
                 "tabs": tab_count,
+                "spaces": spaces,
                 "mode": expected_mode,
                 "sleepingTabs": expected_sleeping,
                 "coldLaunchToReadySeconds": round(cold_seconds, 3),
@@ -475,7 +489,11 @@ def main():
     parser.add_argument("--sample-seconds", type=positive_seconds, default=15)
     parser.add_argument(
         "--tab-counts", default=None,
-        help="Comma-separated saved-tab counts. Allowed: 1, 10, 30, 50, 100.",
+        help="Comma-separated saved-tab counts. Allowed: 1, 10, 30, 50, 100, 1000, 10000.",
+    )
+    parser.add_argument(
+        "--spaces", type=positive_spaces, default=1,
+        help="Distribute each total tab count evenly across 1, 10, or 100 Spaces.",
     )
     parser.add_argument("--eager", action="store_true", help="measure the former eager probe mode")
     parser.add_argument(
@@ -501,13 +519,17 @@ def main():
         parser.error("--compare-sleeping cannot be combined with --eager or --inspector")
     default_counts = "50,100" if args.compare_sleeping else "1,10,30"
     tab_counts = parse_tab_counts(args.tab_counts or default_counts)
+    if (args.eager or args.sleeping or args.compare_sleeping) and max(tab_counts) > 100:
+        parser.error("eager and sleeping measurements support at most 100 live tabs")
+    counts = (1,) if args.inspector else tab_counts
+    if any(count < args.spaces or count % args.spaces for count in counts):
+        parser.error("each tab count must be divisible by --spaces")
     executable = args.app / "Contents/MacOS/ShaarVerification"
     if not executable.is_file():
         raise SystemExit(f"verification executable not found: {executable}")
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        counts = (1,) if args.inspector else tab_counts
         cases = []
         for count in counts:
             copy = None
@@ -520,11 +542,13 @@ def main():
                         executable, server.server_port, count, args.sample_seconds,
                         True, False, sleeping,
                         args.sample_out / f"{count}-{mode}.txt" if args.sample_out else None,
+                        spaces=args.spaces,
                     ))
             else:
                 cases.append(measure_case(
                     executable, server.server_port, count, args.sample_seconds,
-                    args.eager or args.sleeping, args.inspector, args.sleeping, copy,
+                    args.eager or args.sleeping, args.inspector, args.sleeping,
+                    copy, spaces=args.spaces,
                 ))
     finally:
         server.shutdown()

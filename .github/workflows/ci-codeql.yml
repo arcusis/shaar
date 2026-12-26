@@ -22,7 +22,7 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    runs-on: ${{ matrix.language == 'swift' && 'macos-26-intel' || 'ubuntu-24.04' }}
+    runs-on: ${{ matrix.language == 'swift' && 'macos-26' || 'ubuntu-24.04' }}
     env:
       CI_SWIFT_SCOPE: ${{ inputs.full && 'full' || 'shipping' }}
     timeout-minutes: ${{ matrix.language == 'swift' && 120 || 20 }}
@@ -41,9 +41,9 @@ jobs:
           mode: codeql
           xcode: image
           products: build/swiftpm/codeql
-      - name: Plan native Swift compiler commands before tracing
-        if: matrix.language == 'swift' && !inputs.full
-        run: .venv/bin/python scripts/codeql-build.py prepare --scope "$CI_SWIFT_SCOPE"
+      - name: Prepare Swift imports outside the traced build
+        if: matrix.language == 'swift'
+        run: .venv/bin/python scripts/codeql-build.py prepare --emit-imports --scope "$CI_SWIFT_SCOPE"
       - name: Initialize CodeQL
         id: init
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
@@ -54,7 +54,7 @@ jobs:
         if: matrix.language == 'swift'
         run: |
           if [[ "$CI_SWIFT_SCOPE" == full ]]; then
-            .venv/bin/python scripts/codeql-build.py full
+            .venv/bin/python scripts/codeql-build.py full --prepared
           else
             .venv/bin/python scripts/codeql-build.py replay --scope "$CI_SWIFT_SCOPE"
           fi

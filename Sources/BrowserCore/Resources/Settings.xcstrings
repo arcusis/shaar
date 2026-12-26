@@ -1750,6 +1750,17 @@
         }
       }
     },
+    "Star of David": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Star of David"}},"he":{"stringUnit":{"state":"translated","value":"מגן דוד"}}}},
+    "Synagogue": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Synagogue"}},"he":{"stringUnit":{"state":"translated","value":"בית כנסת"}}}},
+    "Menorah": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Menorah"}},"he":{"stringUnit":{"state":"translated","value":"מנורה"}}}},
+    "Torah Scroll": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Torah Scroll"}},"he":{"stringUnit":{"state":"translated","value":"ספר תורה"}}}},
+    "Church": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Church"}},"he":{"stringUnit":{"state":"translated","value":"כנסייה"}}}},
+    "Cross": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Cross"}},"he":{"stringUnit":{"state":"translated","value":"צלב"}}}},
+    "Orthodox Cross": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Orthodox Cross"}},"he":{"stringUnit":{"state":"translated","value":"צלב אורתודוקסי"}}}},
+    "Mosque": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Mosque"}},"he":{"stringUnit":{"state":"translated","value":"מסגד"}}}},
+    "Star and Crescent": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Star and Crescent"}},"he":{"stringUnit":{"state":"translated","value":"כוכב וסהר"}}}},
+    "Peace Dove": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Peace Dove"}},"he":{"stringUnit":{"state":"translated","value":"יונת שלום"}}}},
+    "Israeli Flag": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Israeli Flag"}},"he":{"stringUnit":{"state":"translated","value":"דגל ישראל"}}}},
     "Faith": {
       "localizations": {
         "he": {

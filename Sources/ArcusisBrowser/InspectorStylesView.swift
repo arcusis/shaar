@@ -5,6 +5,7 @@
 import SwiftUI
 
 struct InspectorStylesView: View {
+  @Environment(\.layoutDirection) private var layoutDirection
   @Bindable var inspector: InspectorModel
   @Bindable var model: InspectorStylesModel
   @State private var property = ""
@@ -158,9 +159,11 @@ struct InspectorStylesView: View {
                           .secondary
                         )
                         .lineLimit(1).truncationMode(.middle).help(
-                          InspectorL10n.display(rule.source)
+                          InspectorRule.displaySource(rule.source)
                         )
-                        .environment(\.layoutDirection, .leftToRight)
+                        .environment(
+                          \.layoutDirection,
+                          Self.sourceLayoutDirection(for: rule.source, inherited: layoutDirection))
                       }
                     }.tint(.secondary).id("matched-rule-\(rule.id)")
                   }
@@ -522,7 +525,10 @@ struct InspectorStylesView: View {
         Text(trace.selector).font(.system(size: 10, weight: .medium, design: .monospaced))
           .lineLimit(1).environment(\.layoutDirection, .leftToRight)
         Text(sourceLabel(trace.source)).font(.system(size: 10)).foregroundStyle(.secondary)
-          .lineLimit(1).truncationMode(.middle).environment(\.layoutDirection, .leftToRight)
+          .lineLimit(1).truncationMode(.middle)
+          .environment(
+            \.layoutDirection,
+            Self.sourceLayoutDirection(for: trace.source, inherited: layoutDirection))
       }.frame(maxWidth: .infinity, alignment: .leading)
     }
     .buttonStyle(.plain).padding(.leading, 2).padding(.bottom, 4)
@@ -530,15 +536,15 @@ struct InspectorStylesView: View {
     .help(InspectorL10n.string("Show the winning rule"))
   }
 
+  static func sourceLayoutDirection(
+    for source: String, inherited: LayoutDirection
+  ) -> LayoutDirection {
+    source.contains("://") || InspectorRule.displaySource(source) == source
+      ? .leftToRight : inherited
+  }
+
   private func sourceLabel(_ source: String) -> String {
-    if source.hasPrefix("Stylesheet ") {
-      return InspectorL10n.format(
-        "Stylesheet %@", arguments: [.string(String(source.dropFirst(11)))])
-    }
-    if ["Inline overrides", "Browser default", "Source unavailable"].contains(source) {
-      return InspectorL10n.display(source)
-    }
-    guard source.contains("://") else { return source }
+    guard source.contains("://") else { return InspectorRule.displaySource(source) }
     return source.components(separatedBy: "/").last ?? source
   }
 

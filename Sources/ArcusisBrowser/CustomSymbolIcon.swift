@@ -22,33 +22,44 @@ enum CustomSymbolIcon: String, CaseIterable, Sendable {
 
   var accessibilityLabel: String {
     switch self {
-    case .starOfDavid: "Star of David"
-    case .synagogue: "Synagogue"
-    case .menorah: "Menorah"
-    case .torah: "Torah Scroll"
-    case .church: "Church"
-    case .cross: "Cross"
-    case .orthodoxCross: "Orthodox Cross"
-    case .mosque: "Mosque"
-    case .crescent: "Star and Crescent"
-    case .dove: "Peace Dove"
-    case .israelFlag: "Israeli Flag"
+    case .starOfDavid: SettingsL10n.string("Star of David")
+    case .synagogue: SettingsL10n.string("Synagogue")
+    case .menorah: SettingsL10n.string("Menorah")
+    case .torah: SettingsL10n.string("Torah Scroll")
+    case .church: SettingsL10n.string("Church")
+    case .cross: SettingsL10n.string("Cross")
+    case .orthodoxCross: SettingsL10n.string("Orthodox Cross")
+    case .mosque: SettingsL10n.string("Mosque")
+    case .crescent: SettingsL10n.string("Star and Crescent")
+    case .dove: SettingsL10n.string("Peace Dove")
+    case .israelFlag: SettingsL10n.string("Israeli Flag")
     }
   }
 
   var searchKeywords: String {
     switch self {
-    case .starOfDavid: "star of david magen david judaism jewish israel faith religion"
-    case .synagogue: "synagogue shul temple judaism jewish faith religion building"
-    case .menorah: "menorah hanukkah chanukah judaism jewish faith religion"
-    case .torah: "torah scroll bible judaism jewish faith religion"
-    case .church: "church chapel cathedral christian christianity faith religion building"
-    case .cross: "cross christian christianity faith religion"
-    case .orthodoxCross: "orthodox cross christian christianity faith religion"
-    case .mosque: "mosque islam muslim faith religion building"
-    case .crescent: "crescent star islam muslim faith religion"
-    case .dove: "dove peace bird faith religion"
-    case .israelFlag: "israel israeli flag magen david jerusalem tel aviv hasbara"
+    case .starOfDavid:
+      "star of david magen david judaism jewish israel faith religion מגן דוד כוכב יהדות יהודי ישראל דת אמונה"
+    case .synagogue:
+      "synagogue shul temple judaism jewish faith religion building בית כנסת יהדות תפילה מקדש דת אמונה"
+    case .menorah:
+      "menorah hanukkah chanukah judaism jewish faith religion מנורה חנוכה חנוכייה יהדות דת אמונה"
+    case .torah:
+      "torah scroll bible judaism jewish faith religion ספר תורה מגילה תנ״ך יהדות דת אמונה"
+    case .church:
+      "church chapel cathedral christian christianity faith religion building כנסייה כנסיה קתדרלה נצרות נוצרי דת אמונה"
+    case .cross:
+      "cross christian christianity faith religion צלב נצרות נוצרי דת אמונה"
+    case .orthodoxCross:
+      "orthodox cross christian christianity faith religion צלב אורתודוקסי נצרות נוצרי דת אמונה"
+    case .mosque:
+      "mosque islam muslim faith religion building מסגד אסלאם איסלאם מוסלמי תפילה דת אמונה"
+    case .crescent:
+      "star and crescent islam muslim faith religion כוכב וסהר ירח אסלאם איסלאם מוסלמי דת אמונה"
+    case .dove:
+      "peace dove bird faith religion יונת שלום יונה ציפור דת אמונה"
+    case .israelFlag:
+      "israel israeli flag magen david jerusalem tel aviv hasbara דגל ישראל ישראלי מגן דוד ירושלים תל אביב"
     }
   }
 

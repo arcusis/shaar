@@ -271,7 +271,7 @@ private struct ProviderConnectButton: View {
           .font(.system(size: 14, weight: .medium))
           .foregroundStyle(.primary)
         Spacer(minLength: 0)
-        Image(systemName: "chevron.right")
+        Image(systemName: "chevron.forward")
           .font(.system(size: 11, weight: .semibold))
           .foregroundStyle(.tertiary)
       }

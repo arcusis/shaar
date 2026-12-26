@@ -17,7 +17,6 @@ static const NSUInteger ShaarDownloadReadinessLimit = 8;
 static const int64_t ShaarDownloadRetryDelay = 2500 * NSEC_PER_MSEC;
 static const NSUInteger ShaarDownloadDirectoryRetryLimit = 8;
 static const int64_t ShaarDownloadDirectoryRetryDelay = 500 * NSEC_PER_MSEC;
-static NSString * const ShaarDownloadsUnavailableNotice = @"Downloads could not be restored.";
 
 static NSString *NormalizedDownloadProfileID(NSString *profileID) {
   if (!profileID.length) return nil;
@@ -56,9 +55,8 @@ static BOOL IsDownloadNotReady(NSError *error) {
 
 static void RefreshDownloads(ARCShaarRuntime *runtime, NSString *profileID);
 
-static void PublishDownloadListFailure(ARCShaarRuntime *runtime, NSError *error) {
-  NSString *message = ShaarDownloadsUnavailableNotice;
-  if (error && !IsDownloadNotReady(error)) message = error.localizedDescription;
+static void PublishDownloadListFailure(ARCShaarRuntime *runtime) {
+  NSString *message = ARCBridgeLocalizedString(@"Downloads could not be restored.");
   if (runtime.onNotice) runtime.onNotice(message);
 }
 
@@ -162,7 +160,7 @@ static void RefreshDownloads(ARCShaarRuntime *runtime, NSString *profileID) {
       if (runtime.onDownloadsRestored) runtime.onDownloadsRestored(profileID, downloads);
       return;
     }
-    PublishDownloadListFailure(runtime, error);
+    PublishDownloadListFailure(runtime);
   }];
 }
 

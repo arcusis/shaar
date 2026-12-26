@@ -376,7 +376,8 @@ final class PrivateBrowserHost {
               ?? NSError(
                 domain: "org.arcusis.shaar.private-window", code: 1,
                 userInfo: [
-                  NSLocalizedDescriptionKey: "The private window context could not be created."
+                  NSLocalizedDescriptionKey: ShellL10n.string(
+                    "The private window context could not be created.")
                 ]
               ))
         }

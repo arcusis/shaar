@@ -1934,7 +1934,9 @@ final class BrowserEngine: PageKeyboard {
   }
 
   /// Matches the exhausted download-list notice from ChromiumEngineServices.
-  static let downloadListUnavailableNotice = "Downloads could not be restored."
+  static var downloadListUnavailableNotice: String {
+    ARCBridgeLocalizedString("Downloads could not be restored.")
+  }
 
   func reportNotice(_ message: String) { setWindowNotice(message) }
 

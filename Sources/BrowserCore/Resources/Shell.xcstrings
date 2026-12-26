@@ -1718,6 +1718,12 @@
         }
       }
     },
+    "The private window context could not be created.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The private window context could not be created." } },
+        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן ליצור סביבת גלישה לחלון הפרטי." } }
+      }
+    },
     "Could not open developer tools in this private window. Try again.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Could not open developer tools in this private window. Try again." } },

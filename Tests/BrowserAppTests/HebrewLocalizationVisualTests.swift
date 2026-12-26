@@ -421,11 +421,13 @@ final class HebrewLocalizationVisualTests: XCTestCase {
       url: URL(string: "https://example.test")!)
     let model = SiteControlsModel(target: target, backend: MockSiteControlsBackend())
     let extensions = ExtensionManagerModel(profileID: target.profileID, extensions: [])
+    let panelSize = NSSize(width: 320, height: 720)
     let panel = SiteControlsPanel(
       model: model, extensions: extensions, profileName: "אישי",
       actions: SiteControlsPanelActions(
         runExtension: { _ in }, addExtensions: {},
-        showCertificate: {}, showDeveloperTools: {}, close: {}))
+        showCertificate: {}, showDeveloperTools: {}, close: {}),
+      maxHeight: panelSize.height)
     let state = MediaSessionState(
       playbackState: .playing, title: "קטע בדיקה", artist: "אמן",
       actions: [.pause, .previousTrack, .nextTrack], volume: 0.35)
@@ -434,7 +436,7 @@ final class HebrewLocalizationVisualTests: XCTestCase {
       let scheme = theme == .dark ? "dark" : "light"
       try capture(
         panel.environment(\.colorScheme, theme), name: "site-control-center-\(scheme).png",
-        size: NSSize(width: 320, height: 720), appearance: appearance)
+        size: panelSize, appearance: appearance)
       try capture(
         SidebarMediaPlayer(volumeIsVisible: true, item: item, onSelect: {}, onCommand: { _ in })
           .environment(\.colorScheme, theme),

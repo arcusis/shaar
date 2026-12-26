@@ -130,6 +130,7 @@ private struct InspectorAuditImpactGroup: View {
             Text(finding.title).font(.system(size: 11, weight: .medium))
               .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             Text(finding.target.isEmpty ? finding.ruleID : finding.target)
+              .environment(\.layoutDirection, .leftToRight)
               .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
               .lineLimit(2).truncationMode(.middle)
           }

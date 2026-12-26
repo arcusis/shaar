@@ -60,7 +60,7 @@ struct InspectorActionsView: View {
         .accessibilityLabel(InspectorL10n.string("Copy selector"))
       InspectorIconButton(
         actionHelp("Open source", command: .inspectorSource),
-        symbol: "arrow.up.right.square"
+        symbol: "arrow.up.forward.square"
       ) {
         Task { await model.sourceActions.open() }
       }.disabled(!model.aiCopy.canCopy || model.sourceActions.busy)
@@ -91,7 +91,7 @@ struct InspectorCopyMenu: View {
   var body: some View {
     VStack(spacing: 1) {
       item(
-        "Open source", symbol: "arrow.up.right.square",
+        "Open source", symbol: "arrow.up.forward.square",
         enabled: model.aiCopy.canCopy && !model.sourceActions.busy
       ) {
         model.presentation.copyMenuOpen = false

@@ -26,7 +26,7 @@ struct JavaScriptDialogSheet: View {
         VStack(alignment: .leading, spacing: 2) {
           Text(title).font(.title2.weight(.semibold))
             .accessibilityAddTraits(Self.titleAccessibilityTraits)
-          Text(subtitle)
+          subtitle
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .lineLimit(request.isUpdateRelaunch ? 2 : 1)
@@ -153,14 +153,10 @@ struct JavaScriptDialogSheet: View {
   }
 
   static func formattedOrigin(_ origin: String) -> String {
-    guard let url = URL(string: origin), let host = url.host, !host.isEmpty else {
-      return origin
-    }
-    let scheme = url.scheme?.lowercased()
-    if let port = url.port {
-      return scheme == "https" ? "\(host):\(port)" : "\(origin)"
-    }
-    return scheme == "https" ? host : origin
+    guard let url = URL(string: origin), url.scheme?.lowercased() == "https",
+      let host = url.host, !host.isEmpty
+    else { return origin }
+    return PageAddressField.displayHost(host, port: url.port)
   }
 
   private var title: String {
@@ -170,9 +166,14 @@ struct JavaScriptDialogSheet: View {
       : ShellL10n.string("This page says")
   }
 
-  private var subtitle: String {
-    if request.isUpdateRelaunch { return ShellL10n.string("Install the update and quit anyway?") }
-    return hasSiteName ? displayOrigin : unsavedChanges
+  @ViewBuilder private var subtitle: some View {
+    if request.isUpdateRelaunch {
+      ShellL10n.text("Install the update and quit anyway?")
+    } else if hasSiteName {
+      Text(displayOrigin).environment(\.layoutDirection, .leftToRight)
+    } else {
+      Text(unsavedChanges)
+    }
   }
 
   private var cancelTitle: String {

@@ -957,7 +957,8 @@ final class BrowserStore {
   }
 
   func nativeTabChanged(_ id: UUID, url: URL, title: String) {
-    if session.page(forTabID: id)?.tab.url != url {
+    let previousURL = session.page(forTabID: id)?.tab.url
+    if previousURL != url {
       permissionFrames[id] = nil
       permissionFrameOrigins[id] = nil
     }
@@ -968,6 +969,7 @@ final class BrowserStore {
     } else {
       let updated = session.updateTab(id, url: url, title: title)
       let rebookmarked = refreshFileBookmark(id)
+      if updated && previousURL != url { fileAccess.release(id) }
       if updated || rebookmarked { save(deferred: true) }
     }
     dismissSavePromptIfPageChanged(id)
@@ -978,18 +980,30 @@ final class BrowserStore {
     isPrivate ? nil : fileAccess.bookmark(for: url)
   }
 
-  /// Re-creates a bookmark that navigation dropped or the system reported as stale.
+  /// Bookmark a new destination while the previous scope is still held.
   private func refreshFileBookmark(_ id: UUID) -> Bool {
     guard !isPrivate, let tab = session.page(forTabID: id)?.tab,
-      tab.fileBookmark == nil || fileAccess.takeStale(id),
+      tab.fileBookmark == nil,
       let bookmark = fileAccess.bookmark(for: tab.url)
     else { return false }
     return session.setFileBookmark(bookmark, for: id)
   }
 
-  /// The address the engine loads for a tab; a restored local file resolves its bookmark first.
-  func launchURL(for tab: BrowserTab) -> URL {
-    fileAccess.launchURL(for: tab)
+  /// Commit the resolved location and bookmark together, even if Chromium never changes the title.
+  func launchURL(for tab: BrowserTab) -> URL? {
+    guard !isPrivate, NavigationInput.isLocalFileURL(tab.url) else { return tab.url }
+    guard let launch = fileAccess.prepare(tab) else { return nil }
+    if launch.url != tab.url || launch.bookmark != tab.fileBookmark {
+      if launch.url != tab.url {
+        let title =
+          tab.title == BrowserTab.fallbackTitle(for: tab.url)
+          ? BrowserTab.fallbackTitle(for: launch.url) : tab.title
+        session.updateTab(tab.id, url: launch.url, title: title)
+      }
+      session.setFileBookmark(launch.bookmark, for: tab.id)
+      save()
+    }
+    return launch.url
   }
 
   /// Engine activation can reveal another Space using this profile, never another account.

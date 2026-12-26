@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserCore
 import Foundation
 import Testing
 
@@ -29,6 +30,16 @@ struct LocalFileTabProbeTests {
     ]
     let config = try LocalFileTabProbeConfiguration.parse(
       arguments: arguments, executableURL: bundledExecutable)
+    #expect(config.restoreTabID == nil)
+    let id = UUID()
+    let restore = try LocalFileTabProbeConfiguration.parse(
+      arguments: arguments + ["--probe-restore-tab", id.uuidString],
+      executableURL: bundledExecutable)
+    #expect(restore.restoreTabID == id)
+    #expect(throws: Error.self) {
+      _ = try LocalFileTabProbeConfiguration.parse(
+        arguments: arguments + ["--probe-restore-tab", "bad"], executableURL: bundledExecutable)
+    }
     #expect(config.htmlURL.lastPathComponent == "local-proof.html")
     #expect(config.pdfURL.lastPathComponent == "local-proof.pdf")
     #expect(config.unicodeHTMLURL.lastPathComponent == "שלום page.html")
@@ -164,27 +175,92 @@ struct LocalFileTabProbeTests {
   }
 
   @Test func verdictRequiresAllChecksZeroExitAndNoError() {
+    let required = LocalFileTabProbeEvaluation.initialChecks
     let allPassed = Dictionary(
-      uniqueKeysWithValues: LocalFileTabProbeEvaluation.allCheckNames.map { ($0, true) })
-    #expect(LocalFileTabProbeEvaluation.failedChecks(checks: allPassed).isEmpty)
-    #expect(LocalFileTabProbeEvaluation.notRunChecks(checks: allPassed).isEmpty)
-    #expect(LocalFileTabProbeEvaluation.passed(checks: allPassed, error: nil, exitCode: 0))
+      uniqueKeysWithValues: required.map { ($0, true) })
+    #expect(LocalFileTabProbeEvaluation.failedChecks(checks: allPassed, required: required).isEmpty)
+    #expect(LocalFileTabProbeEvaluation.notRunChecks(checks: allPassed, required: required).isEmpty)
+    #expect(
+      LocalFileTabProbeEvaluation.passed(
+        checks: allPassed, required: required, error: nil, exitCode: 0))
 
     var oneFailed = allPassed
     oneFailed["pdfLoaded"] = false
-    #expect(LocalFileTabProbeEvaluation.failedChecks(checks: oneFailed) == ["pdfLoaded"])
-    #expect(LocalFileTabProbeEvaluation.notRunChecks(checks: oneFailed).isEmpty)
-    #expect(!LocalFileTabProbeEvaluation.passed(checks: oneFailed, error: nil, exitCode: 0))
+    #expect(
+      LocalFileTabProbeEvaluation.failedChecks(checks: oneFailed, required: required) == [
+        "pdfLoaded"
+      ])
+    #expect(LocalFileTabProbeEvaluation.notRunChecks(checks: oneFailed, required: required).isEmpty)
+    #expect(
+      !LocalFileTabProbeEvaluation.passed(
+        checks: oneFailed, required: required, error: nil, exitCode: 0))
 
     var oneNotRun = allPassed
     oneNotRun.removeValue(forKey: "sleepWakeLoaded")
     oneNotRun["pdfLoaded"] = false
-    #expect(LocalFileTabProbeEvaluation.failedChecks(checks: oneNotRun) == ["pdfLoaded"])
-    #expect(LocalFileTabProbeEvaluation.notRunChecks(checks: oneNotRun) == ["sleepWakeLoaded"])
-    #expect(!LocalFileTabProbeEvaluation.passed(checks: oneNotRun, error: nil, exitCode: 0))
+    #expect(
+      LocalFileTabProbeEvaluation.failedChecks(checks: oneNotRun, required: required) == [
+        "pdfLoaded"
+      ])
+    #expect(
+      LocalFileTabProbeEvaluation.notRunChecks(checks: oneNotRun, required: required) == [
+        "sleepWakeLoaded"
+      ])
+    #expect(
+      !LocalFileTabProbeEvaluation.passed(
+        checks: oneNotRun, required: required, error: nil, exitCode: 0))
 
-    #expect(!LocalFileTabProbeEvaluation.passed(checks: allPassed, error: "failed", exitCode: 0))
-    #expect(!LocalFileTabProbeEvaluation.passed(checks: allPassed, error: nil, exitCode: 1))
-    #expect(!LocalFileTabProbeEvaluation.passed(checks: [:], error: nil, exitCode: 0))
+    #expect(
+      !LocalFileTabProbeEvaluation.passed(
+        checks: allPassed, required: required, error: "failed", exitCode: 0))
+    #expect(
+      !LocalFileTabProbeEvaluation.passed(
+        checks: allPassed, required: required, error: nil, exitCode: 1))
+    #expect(
+      !LocalFileTabProbeEvaluation.passed(checks: [:], required: required, error: nil, exitCode: 0))
+  }
+
+  @Test func savedTabMatchesTheCanonicalFixtureThroughASymlink() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appending(path: "file.html")
+    let link = root.appending(path: "alias.html")
+    try Data("fixture".utf8).write(to: file)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+    let tab = BrowserTab(url: link, fileBookmark: Data([1]))
+    #expect(LocalFileTabProbeEvaluation.matchesSavedTab(tab, id: tab.id, requested: file))
+  }
+
+  @Test func coldRestoreRequiresSavedIdentityBookmarkAndEveryRendererCheck() {
+    let file = URL(filePath: "/tmp/page.html")
+    let tab = BrowserTab(url: file, fileBookmark: Data([1]))
+    #expect(LocalFileTabProbeEvaluation.matchesSavedTab(tab, id: tab.id, requested: file))
+    #expect(!LocalFileTabProbeEvaluation.matchesSavedTab(tab, id: UUID(), requested: file))
+    #expect(
+      !LocalFileTabProbeEvaluation.matchesSavedTab(
+        tab, id: tab.id, requested: URL(filePath: "/tmp/other.html")))
+    for data in [nil, Data()] {
+      let missing = BrowserTab(url: file, fileBookmark: data)
+      #expect(
+        !LocalFileTabProbeEvaluation.matchesSavedTab(missing, id: missing.id, requested: file))
+    }
+    let required = LocalFileTabProbeEvaluation.restoreChecks
+    let checks = Dictionary(uniqueKeysWithValues: required.map { ($0, true) })
+    #expect(
+      LocalFileTabProbeEvaluation.passed(
+        checks: checks, required: required, error: nil, exitCode: 0))
+    for key in required {
+      var incomplete = checks
+      incomplete[key] = nil
+      #expect(
+        !LocalFileTabProbeEvaluation.passed(
+          checks: incomplete, required: required, error: nil, exitCode: 0))
+    }
+    #expect(
+      !LocalFileTabProbeEvaluation.matchesLoadedDocument(
+        tabURL: file, requested: file, title: LocalFileTabProbeEvaluation.restoredHTMLTitle,
+        documentTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
+        expectedTitle: LocalFileTabProbeEvaluation.restoredHTMLTitle, loading: false, notice: nil))
   }
 }

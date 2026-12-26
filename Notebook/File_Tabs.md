@@ -12,7 +12,7 @@ For Finder and Launch Services document opens (`kAEOpenDocuments`), `NativeBrows
 
 `BrowserTab.fileBookmark` holds security-scoped bookmark data, encoded only when present and dropped on decode for a non-file URL. It travels with the tab through reopen-closed-tab, window transfer, duplicate and shared pin definitions. Navigating a file tab to another file clears it, and `BrowserStore.nativeTabChanged` mints a fresh one while the old scope is still open. The tab title falls back to the file name instead of the full path.
 
-`FileTabAccess` (ArcusisBrowser) owns bookmark creation, resolution and the held access scope per tab. When the engine opens a restored tab, `BrowserStore.launchURL(for:)` resolves the bookmark, starts access and returns the current location, which follows a moved file. A stale bookmark is recreated on the next navigation event. Scopes are released when the tab leaves the session. `FileBookmarking` is injected, so tests need no sandbox.
+`FileTabAccess` (ArcusisBrowser) owns bookmark creation, resolution and the held access scope per tab. When the engine opens a restored tab, `BrowserStore.launchURL(for:)` resolves the bookmark, starts access and returns the current location, which follows a moved file. New bookmarks grant read-only access. Resolution does not display UI or mount volumes. Shaar checks readability with the scope active, renews stale bookmarks immediately and saves the resolved URL and bookmark together. If renewal fails, the old bookmark stays available for the next launch. An unresolvable bookmark never falls back to its previous path, which may belong to a different file. An inaccessible tab keeps its identity and shows how to select the file again. Leaving the file, closing the tab or window, and failed opens release the scope. `FileBookmarking` is injected, so tests need no sandbox.
 
 ## Engine boundary
 
@@ -31,5 +31,11 @@ Tab open/transfer failure notices in `BrowserEngine` are scoped to the failing t
 ## Engine ABI and bridge routing
 
 Regular-window local file tabs open through `ARCShaarRuntime.openFileTabID:profileID:windowID:url:error:`, which calls the optional `shaar_tab_open_file` export (ABI minor 26+, Engine 69) after validating the URL with `ARCIsAllowedLocalFileURL` and rejecting private identities. Older engines (`abi_minor < 26` or symbol absent) fail with `SHAAR_UNSUPPORTED_CAPABILITY` with no fallback to `shaar_tab_open`. `BrowserEngine.openNativeTab(id:profile:url:)` shares this routing across regular tab materialization, window transfers, reopen-closed-tab, duplicate, profile reassignment, and failed/restarted reloads. External file drops are disabled in private windows (`BrowserExternalDrop`, `BrowserWindow`), and `ChromiumPrivateBrowsing.mm` rejects `file:` URLs. `LocalFileTabProbe` (`scripts/test-local-file-tabs.py`) verifies HTML, PDF, Unicode filenames, reload, duplicate, reopen, sleeping-tab wake, and private-window rejection against Engine 69+.
+
+## Cold restore probe
+
+The runner waits for the first process and its helpers to quit, changes the HTML in place and relaunches the hidden host with the same workspace. The second process must restore the selected tab ID and bookmark, hold its scope, read the changed title from Chromium, and release that tab’s scope on close.
+
+For App Sandbox verification, prepare the hidden verification bundle as described in [[Engine_MAS_Build]] and run `python3 scripts/test-local-file-tabs.py --app "$app" --sandbox`. Keep the disposable profile and reports under a writable `TMPDIR`. The HTML fixture lives separately under `/private/tmp`, outside the writable exception. An implicit bookmark grants the initial process access. The runner removes that grant before relaunch, and the second process checks it cannot read the fixture before restoring the workspace. A run without `--sandbox` does not establish this access boundary.
 
 Related: [[Dropped_File_Tab_Provenance]], [[Engine_MAS_Build]], [[Session_Durability]].

@@ -9,6 +9,20 @@ import Testing
 @testable import ArcusisBrowser
 
 struct IncomingFileOpenPolicyTests {
+  @Test func nonlocalAndDecoratedFilesAreRejectedBeforeCanonicalization() throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try Data("fixture".utf8).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    for address in [
+      "file://remote.example" + file.path(), file.absoluteString + "?download",
+      file.absoluteString + "#fragment",
+    ] {
+      let url = try #require(URL(string: address))
+      #expect(IncomingFileOpenPolicy.readableFileURL(url) == nil)
+    }
+    #expect(IncomingFileOpenPolicy.readableFileURL(file.deletingLastPathComponent()) == nil)
+  }
+
   @Test func readableFileSymlinkOpensItsCanonicalTarget() throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

@@ -18,6 +18,10 @@ import SwiftUI
     /// In points from the lower left corner of the page.
     let frame: NSRect
 
+    @MainActor var customActions: [NSAccessibilityCustomAction] {
+      node.accessibilityCustomActions() ?? []
+    }
+
     @MainActor var value: Any? { node.accessibilityValue() }
     @MainActor var isOn: Bool { (value as? NSNumber)?.boolValue == true }
   }

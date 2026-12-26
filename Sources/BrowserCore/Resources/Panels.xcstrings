@@ -4185,6 +4185,214 @@
         }
       }
     },
+    "Keep": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "להשאיר"
+          }
+        }
+      }
+    },
+    "History import was interrupted.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History import was interrupted."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ייבוא ההיסטוריה נקטע."
+          }
+        }
+      }
+    },
+    "Choose the same browser and profile, then select history in Choose Items. Shaar skips visits you already have.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the same browser and profile, then select history in Choose Items. Shaar skips visits you already have."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בחרו שוב באותו דפדפן ובאותו פרופיל, ואז בחרו בהיסטוריה תחת ״בחירת פריטים״. שער ידלג על ביקורים שכבר יובאו."
+          }
+        }
+      }
+    },
+    "Choose bookmarks or history to add to this profile. Its Space and tabs stay as they are.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose bookmarks or history to add to this profile. Its Space and tabs stay as they are."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בחרו סימניות או היסטוריה להוספה לפרופיל הזה. המרחב והלשוניות שלו יישארו כפי שהם."
+          }
+        }
+      }
+    },
+    "Use Choose Items to add bookmarks or history to an existing profile without copying its Space.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Choose Items to add bookmarks or history to an existing profile without copying its Space."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לחצו על ״בחירת פריטים״ כדי להוסיף סימניות או היסטוריה לפרופיל קיים בלי להעתיק את המרחב שלו."
+          }
+        }
+      }
+    },
+    "These profiles are already in Shaar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These profiles are already in Shaar."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הפרופילים האלה כבר נמצאים בשער."
+          }
+        }
+      }
+    },
+    "Search result": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search result"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תוצאת חיפוש"
+          }
+        }
+      }
+    },
+    "Loading older pages…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading older pages…"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "טוען דפים ישנים יותר…"
+          }
+        }
+      }
+    },
+    "History pages": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History pages"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דפים בהיסטוריה"
+          }
+        }
+      }
+    },
+    "Your Space and tabs are unchanged.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Space and tabs are unchanged."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המרחב והלשוניות שלכם נשארו כפי שהיו."
+          }
+        }
+      }
+    },
+    "Now in Shaar: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now in Shaar: %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עכשיו בשער: %@"
+          }
+        }
+      }
+    },
+    "Stopping the import…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopping the import…"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עוצר את הייבוא…"
+          }
+        }
+      }
+    },
+    "Any bookmarks added by this import are removed. History already added stays.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Any bookmarks added by this import are removed. History already added stays."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הסימניות שנוספו בייבוא הזה יוסרו. היסטוריה שכבר נוספה תישאר."
+          }
+        }
+      }
+    },
     "Undo Import": {
       "localizations": {
         "he": {

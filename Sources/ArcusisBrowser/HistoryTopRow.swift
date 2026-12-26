@@ -51,9 +51,9 @@ struct HistoryTopRow: View {
             .background(colors.tint, in: Circle())
             .padding(.leading, -3)
         }
+        .spoken(as: PanelsL10n.string("Profile") + ", " + profileName)
       }
-      .accessibilityLabel(PanelsL10n.string("Profile"))
-      .accessibilityValue(profileName)
+      .accessibilityIdentifier("history.profile")
       Menu {
         choice(PanelsL10n.string("All Spaces"), isChosen: model.filter.spaceID == nil) {
           model.show(spaceID: nil)
@@ -66,9 +66,9 @@ struct HistoryTopRow: View {
         }
       } label: {
         pill(spaceName, isSet: model.filter.spaceID != nil)
+          .spoken(as: PanelsL10n.string("Space") + ", " + spaceName)
       }
-      .accessibilityLabel(PanelsL10n.string("Space"))
-      .accessibilityValue(spaceName)
+      .accessibilityIdentifier("history.space")
       Menu {
         choice(PanelsL10n.string("All Websites"), isChosen: model.filter.website == nil) {
           model.show(website: nil)
@@ -81,9 +81,9 @@ struct HistoryTopRow: View {
         }
       } label: {
         pill(websiteName, isSet: model.filter.website != nil)
+          .spoken(as: PanelsL10n.string("Website") + ", " + websiteName)
       }
-      .accessibilityLabel(PanelsL10n.string("Website"))
-      .accessibilityValue(websiteName)
+      .accessibilityIdentifier("history.website")
     }
     .menuStyle(.button)
     .menuIndicator(.hidden)
@@ -132,6 +132,7 @@ struct HistoryTopRow: View {
     HStack(spacing: 7) {
       Image(systemName: "magnifyingglass").font(.system(size: 12))
         .foregroundStyle(colors.secondary)
+        .accessibilityHidden(true)
       TextField(
         "", text: Binding(get: { model.filter.search }, set: { model.search($0) })
       )

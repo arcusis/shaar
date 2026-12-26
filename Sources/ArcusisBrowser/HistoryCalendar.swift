@@ -13,7 +13,10 @@ struct HistoryCalendar: View {
   let found: Set<Date>?
   let text: HistoryDateText
   let colors: HistoryColors
+  let onShowMonth: (Date) -> Void
   let onSelect: (Date) -> Void
+  @Environment(\.layoutDirection) private var direction
+  @FocusState private var focusedDay: Date?
   /// Nil while the month follows the shown day.
   @State private var chosenMonth: Date?
 
@@ -53,6 +56,10 @@ struct HistoryCalendar: View {
       .frame(width: 240)
       grid
     }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(PanelsL10n.string("Calendar"))
+    .accessibilityIdentifier("history.calendar")
+    .onChange(of: month.start, initial: true) { onShowMonth(month.start) }
     .onChange(of: shownDay) { chosenMonth = nil }
   }
 
@@ -64,19 +71,45 @@ struct HistoryCalendar: View {
         Text(name).font(.system(size: 10.5)).foregroundStyle(colors.tertiary).frame(height: 18)
           .accessibilityHidden(true)
       }
-      ForEach(0..<emptyCells, id: \.self) { _ in Color.clear.frame(height: 30) }
+      ForEach(0..<emptyCells, id: \.self) { _ in
+        Color.clear.frame(height: 30).accessibilityHidden(true)
+      }
       ForEach(days, id: \.self) { day in
         HistoryCalendarDay(
           number: text.number(day), state: state(day),
           shade: found == nil ? min(1, Double(pagesOfDays[day] ?? 0) / most) * 0.62 : 0,
           colors: colors, onSelect: { onSelect(day) }
         )
+        .focused($focusedDay, equals: day)
         .accessibilityLabel(
-          "\(text.dayAndMonth(day)), \(PanelsL10n.plural("%d pages", count: pagesOfDays[day] ?? 0))"
+          text.spokenDay(
+            day, pages: pagesOfDays[day],
+            isMatch: found?.contains(day) == true)
         )
+        .accessibilitySortPriority(-Double(calendar.component(.day, from: day)))
       }
     }
     .frame(width: 240)
+    .accessibilityElement(children: .contain)
+    .onMoveCommand(perform: move)
+  }
+
+  /// Follow the visual grid in either reading direction, including across a month boundary.
+  private func move(_ command: MoveCommandDirection) {
+    guard let focusedDay else { return }
+    let offset: Int
+    switch command {
+    case .left: offset = direction == .rightToLeft ? 1 : -1
+    case .right: offset = direction == .rightToLeft ? -1 : 1
+    case .up: offset = -7
+    case .down: offset = 7
+    default: return
+    }
+    guard let day = calendar.date(byAdding: .day, value: offset, to: focusedDay),
+      day <= today
+    else { return }
+    chosenMonth = day
+    self.focusedDay = day
   }
 
   private func state(_ day: Date) -> HistoryCalendarDay.State {
@@ -87,7 +120,11 @@ struct HistoryCalendar: View {
 
   private func monthButton(_ symbol: String, _ label: String, by months: Int) -> some View {
     Button {
-      chosenMonth = calendar.date(byAdding: .month, value: months, to: month.start)
+      guard let next = calendar.date(byAdding: .month, value: months, to: month.start),
+        next <= today
+      else { return }
+      chosenMonth = next
+      AccessibilityNotification.Announcement(text.month(next)).post()
     } label: {
       Image(systemName: symbol)
         .font(.system(size: 11, weight: .medium))

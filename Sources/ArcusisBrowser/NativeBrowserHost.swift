@@ -505,6 +505,11 @@ final class NativeBrowserHost:
             orderFront: { $0.orderFront(nil) },
             makeKeyAndOrderFront: { $0.makeKeyAndOrderFront(nil) })
         }
+        if self.workspace.historyImportWasInterrupted,
+          let context = self.contexts.values.first(where: { $0.window === focusedWindow })
+        {
+          context.store.offerHistoryImportRecovery(in: context.window)
+        }
         #if !SHAAR_APPSTORE
           self.notifyUpdaterBrowserWindowVisible()
         #endif

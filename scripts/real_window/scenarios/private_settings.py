@@ -25,6 +25,7 @@ from tabs import quit_app
 PAGE = "private-heron"
 SECTION = "settings.section."
 FIRST_PROFILE = "Personal"
+NO_PROFILE = "No Profile Selected"
 
 
 def settings_window(case: Case) -> dict | None:
@@ -83,12 +84,14 @@ def panes_with_private_page(case: Case) -> list[str]:
 
 
 def selected_profile(case: Case) -> str | None:
-    """The name in the details of the Profiles pane, which always shows one."""
+    """The name in the details of the Profiles pane, or None when older builds select none."""
     press(case.browser, f"{SECTION}profiles")
     field = case.browser.element("settings.renameProfile")
-    if not field:
-        raise BrowserError("The Profiles pane shows no profile")
-    return field.get("value")
+    if field:
+        return field.get("value")
+    if NO_PROFILE in window_texts(case, "Settings"):
+        return None
+    raise BrowserError("The Profiles pane shows neither a profile nor the empty state")
 
 
 def open_private_page(case: Case, path: str = f"/titled.html?name={PAGE}") -> int:

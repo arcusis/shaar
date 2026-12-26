@@ -27,6 +27,7 @@ struct HistoryUndoNote: View {
         HStack(spacing: 9) {
           Text(PanelsL10n.string("Undo")).fontWeight(.semibold).foregroundStyle(colors.accent)
           Text(verbatim: "⌘Z").font(.system(size: 11, weight: .medium))
+            .environment(\.layoutDirection, .leftToRight)
             .foregroundStyle(colors.tertiary)
         }
         .contentShape(Rectangle())

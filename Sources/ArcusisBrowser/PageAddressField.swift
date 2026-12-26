@@ -11,6 +11,7 @@ struct PageAddressField: View {
   @Bindable var store: BrowserStore
   var tabID: UUID? = nil
   @AppStorage(DevelopmentModePreference.key) private var developmentModeEnabled = true
+  @Environment(\.layoutDirection) private var layoutDirection
   @State private var pasteboardChangeCount = NSPasteboard.general.changeCount
 
   static func displayAddress(for url: URL?) -> String? {
@@ -18,8 +19,12 @@ struct PageAddressField: View {
       return displayAddress(for: website).map { "view-source:\($0)" }
     }
     guard let url, let host = url.host(), !host.isEmpty else { return nil }
+    return displayHost(host, port: url.port)
+  }
+
+  static func displayHost(_ host: String, port: Int?) -> String {
     let shownHost = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
-    return url.port.map { "\(shownHost):\($0)" } ?? shownHost
+    return port.map { "\(shownHost):\($0)" } ?? shownHost
   }
 
   static func accessibilityLabel(for url: URL?) -> String {
@@ -52,6 +57,7 @@ struct PageAddressField: View {
       HStack(spacing: 6) {
         Image(systemName: url == nil ? "magnifyingglass" : "link")
         Text(displayAddress(for: url))
+          .environment(\.layoutDirection, url == nil ? layoutDirection : .leftToRight)
           .lineLimit(1)
           .truncationMode(.middle)
       }

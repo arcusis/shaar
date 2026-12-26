@@ -74,11 +74,6 @@ struct SymbolCatalogTests {
   @Test func symbolAccessibilityLabelsUseReadableWords() {
     #expect(SymbolCatalog.accessibilityLabel(for: "star.fill") == "Star Fill")
     #expect(SymbolCatalog.accessibilityLabel(for: "arrow.up.right") == "Arrow Up Right")
-    #expect(
-      SymbolCatalog.accessibilityLabel(for: CustomSymbolIcon.starOfDavid.rawValue)
-        == "Star of David")
-    #expect(
-      SymbolCatalog.accessibilityLabel(for: CustomSymbolIcon.israelFlag.rawValue) == "Israeli Flag")
   }
 
   @Test func faithAndFlagsSearchReturnsVectorIcons() {

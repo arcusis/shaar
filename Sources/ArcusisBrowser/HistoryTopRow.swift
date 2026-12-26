@@ -151,6 +151,7 @@ struct HistoryTopRow: View {
       .accessibilityIdentifier("history.search")
       if model.filter.search.isEmpty {
         Text(verbatim: "⌘F").font(.system(size: 11, weight: .medium))
+          .environment(\.layoutDirection, .leftToRight)
           .foregroundStyle(colors.tertiary)
           .accessibilityHidden(true)
       } else {

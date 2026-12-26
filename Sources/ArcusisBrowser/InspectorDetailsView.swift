@@ -61,6 +61,7 @@ struct InspectorDetailsView: View {
             HStack {
               Image(systemName: "shippingbox").foregroundStyle(.secondary)
               Text(branch.entry.name)
+                .environment(\.layoutDirection, .leftToRight)
                 .font(.system(size: 11, design: .monospaced)).lineLimit(1)
               Spacer(minLength: 0)
               if model.selectedComponent == branch.id {
@@ -243,10 +244,13 @@ struct InspectorDetailsView: View {
         VStack(spacing: 16) {
           ForEach(data.images) { image in
             VStack(alignment: .leading, spacing: 4) {
-              Text(
-                URL(string: image.url).map { $0.lastPathComponent }
-                  ?? InspectorDetailsL10n.string("Image")
-              )
+              Group {
+                if let url = URL(string: image.url) {
+                  Text(url.lastPathComponent).environment(\.layoutDirection, .leftToRight)
+                } else {
+                  InspectorDetailsL10n.text("Image")
+                }
+              }
               .font(.system(size: 11, weight: .medium)).lineLimit(1).truncationMode(.middle).help(
                 image.url)
               InspectorProperty(
@@ -312,11 +316,13 @@ struct InspectorDetailsView: View {
           Text(
             inspector.selection?.pageFonts.joined(separator: " · ") ?? ""
           )
+          .environment(\.layoutDirection, .leftToRight)
           .font(.system(size: 11, design: .monospaced)).fixedSize(
             horizontal: false, vertical: true)
           ForEach(data.fonts) { font in
             HStack {
               Text(URL(string: font.url)?.lastPathComponent ?? font.mime)
+                .environment(\.layoutDirection, .leftToRight)
                 .font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
               Spacer(minLength: 0)
               InspectorIconButton(

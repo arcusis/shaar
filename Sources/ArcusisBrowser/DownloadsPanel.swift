@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import QuickLook
 import SwiftUI
 
 enum DownloadAccessibility {
@@ -20,6 +21,7 @@ struct DownloadsPanel: View {
   let store: BrowserStore
   let engine: BrowserEngine
   let profileID: UUID
+  @State private var quickLookURL: URL?
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -57,6 +59,15 @@ struct DownloadsPanel: View {
     }
     .padding(24).frame(width: 560, height: 440)
     .background(Color(nsColor: .windowBackgroundColor))
+    .quickLookPreview($quickLookURL)
+    .onChange(of: store.session.selectedSpace.profileID) { _, _ in quickLookURL = nil }
+    .onDisappear { quickLookURL = nil }
+  }
+
+  private func previewURL(for item: BrowserDownload) -> URL? {
+    LibraryDownloadQuery.quickLookURL(
+      for: item, profileID: profileID, currentProfileID: store.session.selectedSpace.profileID,
+      downloads: engine.downloads)
   }
 
   private var items: [BrowserDownload] { engine.downloads.items(in: profileID) }
@@ -71,6 +82,7 @@ struct DownloadsPanel: View {
     HStack(alignment: .top, spacing: 12) {
       Image(systemName: item.dangerous ? "exclamationmark.shield" : "doc")
         .font(.title2).foregroundStyle(.secondary).frame(width: 28)
+        .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 5) {
         Text(item.filename).font(.headline).lineLimit(1).truncationMode(.middle)
         Text(
@@ -98,6 +110,15 @@ struct DownloadsPanel: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       if item.canOpen {
+        Button {
+          quickLookURL = previewURL(for: item)
+          if quickLookURL == nil { engine.downloads.fileActionFailed(profileID: profileID) }
+        } label: {
+          Image(systemName: "eye")
+        }
+        .disabled(previewURL(for: item) == nil)
+        .help(PanelsL10n.string("Quick Look"))
+        .accessibilityLabel(PanelsL10n.format("Quick Look %@", .string(item.filename)))
         Button {
           engine.revealDownload(item.id, profileID: profileID, open: true)
         } label: {

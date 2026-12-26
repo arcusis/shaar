@@ -5,10 +5,10 @@
 import AppKit
 import BrowserCore
 import Observation
+import QuickLook
 import QuickLookThumbnailing
 import SwiftUI
 import UniformTypeIdentifiers
-import _QuickLook_SwiftUI
 
 struct LibraryDownloadsView: View {
   static let downloadProgressAccessibilityTraits: AccessibilityTraits = .updatesFrequently
@@ -139,7 +139,11 @@ struct LibraryDownloadsView: View {
     .background(Color(nsColor: .windowBackgroundColor))
     .quickLookPreview($quickLookURL)
     .onAppear { searchIsFocused = true }
-    .onChange(of: currentProfileID) { _, _ in thumbnails.clear() }
+    .onChange(of: currentProfileID) { _, _ in
+      quickLookURL = nil
+      thumbnails.clear()
+    }
+    .onDisappear { quickLookURL = nil }
   }
 
   private var filtersAreActive: Bool {
@@ -166,6 +170,7 @@ struct LibraryDownloadsView: View {
             Text(LibraryDownloadQuery.relativeDay(group.date))
               .font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
               .padding(.bottom, 4)
+              .accessibilityAddTraits(.isHeader)
             ForEach(group.items) { item in
               downloadRow(item)
             }
@@ -217,14 +222,7 @@ struct LibraryDownloadsView: View {
         }
       }.frame(maxWidth: .infinity, alignment: .leading)
       Menu {
-        if item.canOpen {
-          Button(PanelsL10n.string("Quick Look")) { preview(item) }
-            .disabled(!canUseFileActions)
-          Button(PanelsL10n.string("Show in Finder")) { open(item, inFinder: true) }.disabled(
-            !canUseFileActions)
-          Button(PanelsL10n.string("Open")) { open(item, inFinder: false) }.disabled(
-            !canUseFileActions)
-        }
+        fileActions(item)
         ForEach(
           downloads?.isFolderItem(item, profileID: profileID) == true ? [] : item.actions,
           id: \.rawValue
@@ -267,6 +265,18 @@ struct LibraryDownloadsView: View {
 
   static func actionsAreVisible(itemID: String, hoveredID: String?, focusedID: String?) -> Bool {
     hoveredID == itemID || focusedID == itemID
+  }
+
+  @ViewBuilder
+  private func fileActions(_ item: BrowserDownload) -> some View {
+    if item.canOpen {
+      Button(PanelsL10n.string("Quick Look")) { preview(item) }
+        .disabled(!canUseFileActions)
+      Button(PanelsL10n.string("Show in Finder")) { open(item, inFinder: true) }
+        .disabled(!canUseFileActions)
+      Button(PanelsL10n.string("Open")) { open(item, inFinder: false) }
+        .disabled(!canUseFileActions)
+    }
   }
 
   private func open(_ item: BrowserDownload, inFinder: Bool) {
@@ -359,13 +369,25 @@ struct LibraryDownloadsView: View {
       if media.kind == .video {
         Image(systemName: "play.fill").font(.system(size: 24)).foregroundStyle(.white)
           .shadow(radius: 3)
+          .accessibilityHidden(true)
       }
     }
     .aspectRatio(1, contentMode: .fit)
     .contentShape(Rectangle())
     .onTapGesture(count: 2) { open(item, inFinder: false) }
     .onDrag { dragProvider(item) }
+    .focusable()
+    .onKeyPress(keys: [.space], phases: .down) { press in
+      guard press.modifiers.isEmpty, canUseFileActions else { return .ignored }
+      preview(item)
+      return .handled
+    }
+    .contextMenu { fileActions(item) }
+    .accessibilityElement(children: .ignore)
     .accessibilityLabel(item.filename)
+    .accessibilityAddTraits(.isButton)
+    .accessibilityAction { open(item, inFinder: false) }
+    .accessibilityActions { fileActions(item) }
     .task(id: thumbnailTaskID(item, media: media)) {
       await thumbnails.load(
         item, media: media, profileID: profileID, store: store, downloads: downloads)

@@ -229,6 +229,73 @@ struct LibraryDownloadTests {
         for: item, profileID: profile, currentProfileID: profile, downloads: model) == nil)
   }
 
+  @Test func mediaAndRecentDownloadsOfferQuickLookAndFinder() throws {
+    let store = BrowserStore()
+    let profile = store.session.selectedSpace.profileID
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appending(path: "photo.png")
+    try makePNGFixture().write(to: file)
+    let model = DownloadsModel(profileDirectory: { _ in root })
+    model.changed(record(filename: file.lastPathComponent, path: file.path), profileID: profile)
+    let expected = [PanelsL10n.string("Quick Look"), PanelsL10n.string("Show in Finder")]
+
+    do {
+      let page = UnseenPage(
+        LibraryDownloadsView(store: store, profileID: profile, mediaOnly: true, downloads: model),
+        size: NSSize(width: 320, height: 480))
+      defer { page.close() }
+      let card = try #require(page.button(file.lastPathComponent))
+      #expect(page.menuTitles(of: card) == expected + [PanelsL10n.string("Open")])
+    }
+
+    let page = UnseenPage(
+      RecentDownloadsPopover(
+        items: model.items(in: profile), profileID: profile, selectedProfileID: { profile },
+        dragURL: { item in
+          LibraryDownloadQuery.quickLookURL(
+            for: item, profileID: profile, currentProfileID: profile, downloads: model)
+        }, dismiss: {}, animatesReveal: false),
+      size: NSSize(width: 212, height: 140))
+    defer { page.close() }
+    let row = try #require(page.elements.first { $0.text.contains(file.lastPathComponent) })
+    #expect(page.menuTitles(of: row) == expected)
+  }
+
+  @Test func quickLookRejectsStaleBlockedAndUnfinishedRecords() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appending(path: "photo.jpg")
+    try Data([0xff, 0xd8]).write(to: file)
+    let profile = UUID()
+    let model = DownloadsModel(profileDirectory: { _ in root })
+    let id = UUID().uuidString.lowercased()
+    func preview(_ item: BrowserDownload) -> URL? {
+      LibraryDownloadQuery.quickLookURL(
+        for: item, profileID: profile, currentProfileID: profile, downloads: model)
+    }
+    model.changed(record(id, path: file.path), profileID: profile)
+    let original = try #require(model.items(in: profile).first)
+    #expect(preview(original) != nil)
+
+    model.changed(record(id, path: file.path, start: 1), profileID: profile)
+    #expect(preview(original) == nil)
+    for row in [
+      record(id, path: file.path, dangerous: true),
+      record(id, path: file.path, state: "downloading"),
+      record(id, path: file.path, state: "failed"),
+      record(id, path: file.path, state: "cancelled"),
+    ] {
+      model.changed(row, profileID: profile)
+      let current = try #require(model.items(in: profile).first)
+      #expect(preview(current) == nil)
+    }
+    model.removed(id, profileID: profile)
+    #expect(preview(original) == nil)
+  }
+
   @Test func oldDownloadDatesUseLocalizedYearForms() throws {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(secondsFromGMT: 0)!

@@ -345,39 +345,83 @@ final class BrowserWorkspaceStore {
   }
 
   /// Forgets the closed tabs of a profile: in the archive, in Recently Closed of each window, in
-  /// the window that was closed last, and in the older copies of the workspace.
+  /// the window that was closed last, and in the older copies of the workspace. An older copy can
+  /// show such a tab open, or an open one at an earlier address.
   func clearClosedTabs(ofProfile profileID: UUID) async throws {
     workspace.clearClosedTabs(ofProfile: profileID)
     saveAndBroadcast()
-    let removed = await updateSavedCopies(
-      lastWindow: lastClosedWindow?.forgettingTabs(ofProfile: profileID),
+    let open = workspace.openAddresses
+    try await forgetPages(
       archive: { try await $0.remove(profileID: profileID) },
-      copies: { $0.clearClosedTabs(ofProfile: profileID) })
-    guard removed else { throw SavedCopiesError() }
+      where: { tab, owner in owner == profileID && open[tab.id] != tab.url })
   }
 
-  /// The same for the tabs that were closed since a moment. The archive knows when that was.
+  /// The same for everything since a moment.
   func clearClosedTabs(ofProfile profileID: UUID, since date: Date) async throws {
-    guard
-      let ids = try await closedTabArchive?.ids(ofProfile: profileID, closedSince: date)
-    else { return }
-    try await forgetClosedTabs(ids)
+    try await forget(.day(date..<Date.distantFuture), ofProfile: profileID)
+  }
+
+  /// Forgets a part of the history: closed tabs by their address and time, and in the older copies
+  /// also the same pages in other tabs. Nobody knows when a page of an older copy was visited, so
+  /// after the deletion of a time only the tabs stay that are open or still among the closed ones.
+  func forget(_ deletion: HistoryDeletion, ofProfile profileID: UUID) async throws {
+    let archived = try await closedTabArchive?.tabs() ?? []
+    let ids = closedTabs(of: deletion, ofProfile: profileID, archived: archived)
+    let offered = offeredTabs(after: deletion).subtracting(archived.map(\.id))
+    workspace.forgetClosedTabs(ids)
+    saveAndBroadcast()
+    let open = workspace.openAddresses
+    let closed = archived.map(\.closed) + workspace.windows.flatMap(\.session.closedTabs)
+    let stillClosed = Dictionary(
+      closed.filter { !ids.contains($0.id) }.map { ($0.id, $0.tab.url) },
+      uniquingKeysWith: { first, _ in first })
+    try await forgetPages(
+      keeping: offered, archive: { try await $0.removeNow(ids) },
+      where: { tab, owner in
+        guard owner == profileID else { return false }
+        if ids.contains(tab.id) { return true }
+        guard open[tab.id] != tab.url else { return false }
+        return deletion.isTime
+          ? stillClosed[tab.id] != tab.url : deletion.includes(tab.url.absoluteString)
+      })
+  }
+
+  /// A closed tab that the archive does not have has no date, so only its address can include it.
+  private func closedTabs(
+    of deletion: HistoryDeletion, ofProfile profileID: UUID, archived: [ArchivedTab]
+  ) -> Set<UUID> {
+    let dated = archived.filter { $0.closed.profileID == profileID && deletion.includes($0) }
+    let others = workspace.windows.flatMap(\.session.closedTabs).filter {
+      $0.profileID == profileID && deletion.includes($0.tab.url.absoluteString)
+    }
+    return Set(dated.map(\.id)).union(others.map(\.id))
+  }
+
+  /// The tabs that Restore Session goes on offering after a crash when a time is deleted: none if
+  /// the older copy with them was made in that time.
+  private func offeredTabs(after deletion: HistoryDeletion) -> Set<UUID> {
+    guard case .day(let times) = deletion, let backup = recoverableSessionBackup,
+      !times.contains(backup.timestamp), let saved = try? loadSessionBackup(backup)
+    else { return [] }
+    return Set(saved.windows.flatMap { workspace.unrestoredTabs(in: $0) }.map(\.id))
+  }
+
+  private func forgetPages(
+    keeping offered: Set<UUID> = [],
+    archive removeFromArchive: @escaping (ClosedTabArchive) async throws -> Void,
+    where isForgotten: @escaping @Sendable (BrowserTab, UUID) -> Bool
+  ) async throws {
+    let removed = await updateSavedCopies(
+      lastWindow: lastClosedWindow?.forgettingPages(in: workspace.catalog, where: isForgotten),
+      archive: removeFromArchive,
+      copies: { workspace in
+        workspace.forgetPages { !offered.contains($0.id) && isForgotten($0, $1) }
+      })
+    guard removed else { throw SavedCopiesError() }
   }
 
   var openTabIDs: Set<UUID> {
     Set(workspace.windows.flatMap { $0.session.spaces.flatMap(\.tabs).map(\.id) })
-  }
-
-  /// Takes these tabs out of the archive, every window and the saved copies.
-  func forgetClosedTabs(_ ids: Set<UUID>) async throws {
-    guard !ids.isEmpty else { return }
-    workspace.forgetClosedTabs(ids)
-    saveAndBroadcast()
-    let removed = await updateSavedCopies(
-      lastWindow: lastClosedWindow?.forgettingTabs(ids),
-      archive: { try await $0.removeNow(ids) },
-      copies: { $0.forgetClosedTabs(ids) })
-    guard removed else { throw SavedCopiesError() }
   }
 
   /// Only the archive knows when a tab was closed, so its rows go last. If the app ends in
@@ -388,6 +432,10 @@ final class BrowserWorkspaceStore {
     guard !old.isEmpty else { return }
     workspace.forgetClosedTabs(old)
     saveAndBroadcast()
+    let window = lastClosedWindow?.forgettingPages(in: workspace.catalog) { tab, _ in
+      old.contains(tab.id)
+    }
+    if window != lastClosedWindow { saveLastClosedWindow(window) }
     try await closedTabArchive.removeNow(old)
   }
 

@@ -20,6 +20,7 @@ public struct SessionFile: Sendable {
 
   /// Removes the file and the copy before its last save.
   func remove() throws {
+    DurableFileWriter.removeStaleTemporaryFiles(of: url)
     let files = FileManager.default
     for file in [url, snapshot.backupURL] where files.fileExists(atPath: file.path) {
       try files.removeItem(at: file)

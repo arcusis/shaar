@@ -18,10 +18,10 @@ enum EmptyFieldHint {
   static func start(for language: BrowserLanguage) {
     guard language.isRightToLeft, observer == nil else { return }
     observer = NotificationCenter.default.addObserver(
-      forName: NSTextView.didChangeSelectionNotification, object: nil, queue: nil
+      forName: NSTextView.didChangeSelectionNotification, object: nil, queue: .main
     ) { note in
       // A text view says this on the main thread only.
-      nonisolated(unsafe) let editor = note.object as? NSTextView
+      let editor = note.object as? NSTextView
       MainActor.assumeIsolated {
         if let editor { show(in: editor) }
       }

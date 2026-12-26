@@ -125,7 +125,7 @@ struct HistoryBars: View {
           .padding(.horizontal, 9)
           .frame(height: 20)
           .background(colors.accent, in: Capsule())
-          .alignmentGuide(.leading) {
+          .alignmentGuide(.leading) { [width] in
             -Self.start(of: $0.width, around: middle, within: width)
           }
           .offset(y: -24)
@@ -135,7 +135,9 @@ struct HistoryBars: View {
   }
 
   /// Where a name starts that stands over its bar, but not beyond the first and the last one.
-  static func start(of name: CGFloat, around middle: CGFloat, within width: CGFloat) -> CGFloat {
+  nonisolated static func start(of name: CGFloat, around middle: CGFloat, within width: CGFloat)
+    -> CGFloat
+  {
     max(0, min(middle - name / 2, width - name))
   }
 

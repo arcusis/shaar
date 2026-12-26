@@ -111,6 +111,20 @@ extension WindowReport {
 /// Whether the user has left a window. One report from macOS does not decide that, because
 /// occlusion and Space reports arrive early, late and out of order around native fullscreen.
 struct WindowPresence {
+  /// Visual developer tools have nothing to refresh while all app windows
+  /// are covered. Wait for AppKit instead of waking each inspector on a timer.
+  @MainActor static func waitUntilVisible() async {
+    guard let app = NSApp, app.activationPolicy() == .regular,
+      !app.occlusionState.contains(.visible)
+    else { return }
+    let changes = NotificationCenter.default.notifications(
+      named: NSApplication.didChangeOcclusionStateNotification, object: app
+    ).map { _ in () }
+    for await _ in changes {
+      if Task.isCancelled || app.occlusionState.contains(.visible) { return }
+    }
+  }
+
   /// How long a window must stay covered or on another Space before that counts.
   static let settleTime = Duration.milliseconds(150)
   /// Bounded recheck after Space or app activation changes; macOS can activate Finder or Shaar

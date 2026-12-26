@@ -82,6 +82,7 @@ final class NativeBrowserContext {
   let pageWindows: FullscreenPageWindows
   var observers: [NSObjectProtocol] = []
   var windowPresenceObservers: WindowPresenceObservers?
+  let handoff = BrowserHandoff.Publisher()
   var geometryTask: Task<Void, Never>?
   /// False for a window that a page opened without a user gesture, until the user goes there.
   var mayTakeKeyboard = true
@@ -163,12 +164,15 @@ final class NativeBrowserHost:
   /// The user works in another program and did not ask for Shaar.
   private let startsBehind: Bool
   private(set) var pendingURLs: [URL] = []
+  private var pendingHandoffURLs: [URL] = []
   private(set) var pendingFileURLs: [URL] = []
   private var claimedPrimary = false
   private var applicationDelegateInstalled = false
   private weak var installedApplication: NSApplication?
   private weak var previousApplicationDelegate: (any NSApplicationDelegate)?
   private var handledEvents: [AEEventID] = []
+  private var storeRemoval: Task<Void, Never>?
+  private var extensionReconciliation: Task<Void, Never>?
   private var started = false
   var startupFailed = false
   private(set) var restartRequested = false
@@ -196,7 +200,7 @@ final class NativeBrowserHost:
     presentation: Presentation = .visible, usesPrimaryWindow: Bool = true,
     firstRunMarker: URL? = nil,
     keyWindow: @escaping () -> NSWindow? = { NSApp?.keyWindow ?? NSApp?.mainWindow },
-    screens: @escaping () -> [NSRect] = { NSScreen.screens.map(\.visibleFrame) },
+    screens: @escaping () -> [NSRect] = { NativeWindowPlacement.visibleFrames() },
     runOpenFilePanel: @escaping (NSOpenPanel) -> NSApplication.ModalResponse = { $0.runModal() },
     savePromptKinds: @escaping SavePromptKindsProvider = {
       SavePromptPreferences.browserWindowKinds()
@@ -265,9 +269,14 @@ final class NativeBrowserHost:
     func owner(_ window: NSWindow, _ store: BrowserStore, _ engine: BrowserEngine?)
       -> FloatingPageWindows.Owner
     {
-      let tabs = store.session.spaces.flatMap(\.tabs) + store.session.favoritePages.map(\.tab)
-      return .init(
-        window: window, pageTitles: Set(tabs.map(\.title)),
+      // Key-window notifications only need identity. Walk titles lazily for
+      // floating documents that Chromium cannot match to a video window.
+      .init(
+        window: window,
+        hasPageTitle: { title in
+          store.session.spaces.contains { space in space.tabs.contains { $0.title == title } }
+            || store.session.favoritePages.contains { $0.tab.title == title }
+        },
         video: engine?.pictureInPictureControls.videoWindow)
     }
     return contexts.values.map { owner($0.window, $0.store, $0.engine) }
@@ -359,14 +368,17 @@ final class NativeBrowserHost:
   /// again after the next start.
   private func removeWebKitStoresLeftBehind(after delay: Duration) {
     guard !preferences.webKit.storesToRemove.isEmpty else { return }
-    Task(priority: .utility) { [weak self] in
-      try? await Task.sleep(for: delay)
-      for _ in 0..<20 {
-        guard let self, !self.preferences.webKit.storesToRemove.isEmpty else { return }
+    storeRemoval?.cancel()
+    storeRemoval = Task(priority: .utility) { [weak self] in
+      for attempt in 0..<20 {
+        let wait: Duration = attempt == 0 ? delay : .milliseconds(250)
+        do { try await Task.sleep(for: wait, tolerance: wait / 10) } catch { return }
+        guard !Task.isCancelled, let self, !self.preferences.webKit.storesToRemove.isEmpty
+        else { return }
         await WebKitProfileData().removeDeletedStores(noting: self.preferences) { id in
           self.workspace.workspace.catalog.profiles.contains { $0.id == id }
         }
-        try? await Task.sleep(for: .milliseconds(250))
+        if self.preferences.webKit.storesToRemove.isEmpty { return }
       }
     }
   }
@@ -429,8 +441,10 @@ final class NativeBrowserHost:
       downloadDirectoryApplier: downloadDirectoryApplier,
       presentation: presentation == .visible ? .visible : .hiddenProbe)
     if presentation == .visible, let sharedExtensions {
-      Task { @MainActor [weak self] in
-        try? await Task.sleep(for: .seconds(2))
+      extensionReconciliation = Task { [weak self] in
+        do { try await Task.sleep(for: .seconds(2), tolerance: .milliseconds(200)) } catch {
+          return
+        }
         guard let self else { return }
         let activeProfileIDs = Set(
           self.contexts.values.map(\.store.session.selectedSpace.profileID))
@@ -505,6 +519,7 @@ final class NativeBrowserHost:
             orderFront: { $0.orderFront(nil) },
             makeKeyAndOrderFront: { $0.makeKeyAndOrderFront(nil) })
         }
+        self.resumePendingHandoffs()
         #if !SHAAR_APPSTORE
           self.notifyUpdaterBrowserWindowVisible()
         #endif
@@ -536,6 +551,7 @@ final class NativeBrowserHost:
     pendingURLs.removeAll()
     for url in pendingFileURLs { openFileURL(url) }
     pendingFileURLs.removeAll()
+    if presentation == .hiddenProbe { resumePendingHandoffs() }
   }
 
   @discardableResult
@@ -650,6 +666,13 @@ final class NativeBrowserHost:
     }
   }
 
+  private var cyclingWindows: [NSWindow] {
+    NSApp.windows.filter {
+      $0.isVisible && $0.isOnActiveSpace && $0.level == .normal
+        && !$0.isMiniaturized && !$0.collectionBehavior.contains(.ignoresCycle)
+    }
+  }
+
   func canPerform(_ command: BrowserMenuCommand) -> Bool {
     guard !events.runtime.isQuitting else { return false }
     if command == .quit || floatingWindow(closedBy: command) != nil
@@ -659,7 +682,7 @@ final class NativeBrowserHost:
     }
     if command == .reopenClosedWindow { return lastClosedWindowSnapshot != nil }
     if command == .restorePreviousSession { return workspace.previousSessionBackup != nil }
-    if command == .bringAllToFront { return true }
+    if command == .bringAllToFront || command == .help { return true }
     if command == .openFile { return true }
     if command == .newWindow { return true }
     if command == .newMiniWindow {
@@ -669,7 +692,7 @@ final class NativeBrowserHost:
     if command == .fullScreen, activeMiniWindow != nil { return false }
     if command == .nextWindow || command == .previousWindow {
       return Self.cycledWindow(
-        from: keyWindow(), among: NSApp.windows.filter(\.isVisible),
+        from: keyWindow(), among: cyclingWindows,
         backwards: command == .previousWindow) != nil
     }
     if command == .checkForUpdates { return canCheckForUpdates }
@@ -788,7 +811,7 @@ final class NativeBrowserHost:
   /// Commands that act on the app rather than one window and need no window to be enabled.
   private static let appCommands: Set<BrowserMenuCommand> = [
     .openFile, .newWindow, .newPrivateWindow, .newMiniWindow, .reopenClosedWindow,
-    .restorePreviousSession, .bringAllToFront,
+    .restorePreviousSession, .bringAllToFront, .help,
     .nextWindow, .previousWindow, .quit,
   ]
 
@@ -900,11 +923,15 @@ final class NativeBrowserHost:
       } catch { report(error) }
     case .restorePreviousSession:
       if let backup = workspace.previousSessionBackup { restoreSessionBackup(backup) }
-    case .bringAllToFront:
-      let windows = NSApp.windows.filter(\.isVisible)
-      Self.bringAllWindowsToFront(
-        windows, keyWindow: NSApp.keyWindow,
-        orderFront: { $0.orderFront(nil) }, makeKey: { $0.makeKey() })
+    case .bringAllToFront: NSApp.arrangeInFront(nil)
+    case .help:
+      if let url = URL(string: "https://github.com/arcusis/shaar") {
+        if let owner = privateHost?.activeOwner {
+          owner.store.perform(.open(url))
+        } else {
+          openInRegularWindow(url)
+        }
+      }
     case .openFile:
       let panel = NSOpenPanel()
       Self.configureOpenFilePanel(panel)
@@ -915,7 +942,7 @@ final class NativeBrowserHost:
       do { try privateHost?.openWindow() } catch { report(error) }
     case .nextWindow, .previousWindow:
       if let target = Self.cycledWindow(
-        from: keyWindow(), among: NSApp.windows.filter(\.isVisible),
+        from: keyWindow(), among: cyclingWindows,
         backwards: command == .previousWindow)
       {
         target.makeKeyAndOrderFront(nil)
@@ -1157,14 +1184,10 @@ final class NativeBrowserHost:
       }
     case .splitView: store.splitSelectedTab()
     case .extensions: context.engine.showExtensionList()
-    case .help:
-      if let url = URL(string: "https://github.com/arcusis/shaar") { store.perform(.open(url)) }
     case .minimizeWindow: context.window.performMiniaturize(nil)
     case .zoomWindow: context.window.zoom(nil)
-    case .bringAllToFront:
-      for browser in contexts.values { browser.window.orderFront(nil) }
-      context.window.makeKeyAndOrderFront(nil)
-    case .newWindow, .newPrivateWindow, .newMiniWindow, .reopenClosedWindow,
+    case .help, .bringAllToFront, .newWindow, .newPrivateWindow, .newMiniWindow,
+      .reopenClosedWindow,
       .restorePreviousSession, .nextWindow,
       .previousWindow,
       .openFile, .settings, .quit, .checkForUpdates:
@@ -1246,6 +1269,9 @@ final class NativeBrowserHost:
   }
 
   func detach() {
+    storeRemoval?.cancel()
+    extensionReconciliation?.cancel()
+    pendingHandoffURLs.removeAll()
     #if !SHAAR_APPSTORE
       if presentation == .visible {
         AgentControl.shared.end(updating: updateRelaunchPending, restarting: restartRequested)
@@ -1472,6 +1498,27 @@ final class NativeBrowserHost:
     false
   }
 
+  // AppKit supplies the progress and error UI. The host restores the tab itself,
+  // so there are no responder objects to pass back to the restoration handler.
+  func application(
+    _ application: NSApplication, continue userActivity: NSUserActivity,
+    restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void
+  ) -> Bool {
+    guard !startupFailed, !events.runtime.isQuitting, !events.router.isQuitting,
+      let url = BrowserHandoff.continuationURL(for: userActivity)
+    else { return false }
+    if !started || awaitingWorkspaceReveal {
+      pendingHandoffURLs.append(url)
+      return true
+    }
+    return openInRegularWindow(url, activate: true)
+  }
+
+  private func resumePendingHandoffs() {
+    for url in pendingHandoffURLs { openInRegularWindow(url, activate: true) }
+    pendingHandoffURLs.removeAll()
+  }
+
   func application(_ application: NSApplication, open urls: [URL]) {
     guard !startupFailed, !events.runtime.isQuitting else { return }
     for url in urls.prefix(IncomingFileOpenPolicy.maximumFiles) {
@@ -1545,6 +1592,11 @@ final class NativeBrowserHost:
   }
 
   private func openReadableFileURL(_ fileURL: URL) {
+    openInRegularWindow(fileURL)
+  }
+
+  @discardableResult
+  private func openInRegularWindow(_ url: URL, activate: Bool = false) -> Bool {
     let context: NativeBrowserContext
     if let existing = activeContext ?? workspace.workspace.focusedWindowID.flatMap({ contexts[$0] })
       ?? contexts.values.first
@@ -1557,14 +1609,15 @@ final class NativeBrowserHost:
         context = created
       } catch {
         report(error)
-        return
+        return false
       }
     }
-    context.store.perform(.open(fileURL))
+    context.store.perform(.open(url))
     if presentation == .visible && !awaitingWorkspaceReveal {
-      if context.window.isMiniaturized { context.window.deminiaturize(nil) }
-      context.window.makeKeyAndOrderFront(nil)
+      if activate { NSApp.activate() }
+      Self.presentWindowForReopen(context.window, presentation: presentation)
     }
+    return context.store.session.selectedPage?.tab.url == url
   }
 
   private func openExternalURL(_ url: URL) {
@@ -1614,8 +1667,9 @@ final class NativeBrowserHost:
       await mini.engine.prepareForProfileDeletion(profileID)
       _ = mini.engine.runtime.closeWindowID(mini.engine.windowID)
     }
-    for _ in 0..<80 where closing.contains(where: { !$0.engine.isClosed }) {
-      try? await Task.sleep(for: .milliseconds(25))
+    for _ in 0..<80 {
+      guard closing.contains(where: { !$0.engine.isClosed }) else { return }
+      do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
     }
   }
 
@@ -1692,6 +1746,7 @@ final class NativeBrowserHost:
       downloadDirectoryApplier: downloadDirectoryApplier,
       webKitTabs: WebKitTabs(isEnabled: true, stores: webKitStores()))
     let hosting = NSHostingView(rootView: BrowserWindow(store: store))
+    NativeWindowPlacement.configure(window, as: .browser)
     window.title = ProductIdentity.name
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
@@ -1823,7 +1878,7 @@ final class NativeBrowserHost:
       // Do not prepare/open any profile here: Chromium attaches its new Browser
       // to this empty host only after the synchronous factory returns.
       try attach(id, source: source?.window.frame, reconcile: false, popupBounds: bounds)
-      let context = contexts[id]!
+      guard let context = contexts[id] else { throw WorkspaceError.invalidState }
       context.mayTakeKeyboard = userGesture
       context.openedOver = previousFocus
       engineRequestedWindows.insert(context.nativeID)
@@ -1940,6 +1995,7 @@ final class NativeBrowserHost:
       ) { [weak self, weak context] _ in
         MainActor.assumeIsolated {
           guard let self, let context else { return }
+          context.handoff.stop()
           self.appClosingWindows.insert(context.id)
           self.events.windowClosed(context.nativeID, quitting: false)
         }
@@ -1951,12 +2007,22 @@ final class NativeBrowserHost:
         [weak self, weak context] _ in
         MainActor.assumeIsolated {
           guard let self, let context else { return }
+          if self.presentation == .visible { context.handoff.start(in: context.store) }
           context.mayTakeKeyboard = true
           context.staysBehind = false
           context.waitsForFullscreen = false
           do { try self.workspace.focusWindow(context.id) } catch { self.report(error) }
         }
       })
+    if presentation == .visible {
+      if context.window.isKeyWindow { context.handoff.start(in: context.store) }
+      context.observers.append(
+        center.addObserver(
+          forName: NSWindow.didResignKeyNotification, object: context.window, queue: .main
+        ) { [weak context] _ in
+          MainActor.assumeIsolated { context?.handoff.stop() }
+        })
+    }
     context.windowPresenceObservers = WindowPresenceObservers(
       window: context.window, engine: context.engine)
     for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
@@ -2085,6 +2151,7 @@ final class NativeBrowserHost:
   }
 
   private func stopObserving(_ context: NativeBrowserContext) {
+    context.handoff.stop()
     context.htmlFullscreen.detach()
     context.engine.onHTMLFullscreenChanged = nil
     context.geometryTask?.cancel()
@@ -2198,7 +2265,13 @@ final class NativeBrowserHost:
         title: localizedTitle(title), action: #selector(menuAction(_:)),
         keyEquivalent: shortcut?.key ?? "")
       item.identifier = NSUserInterfaceItemIdentifier(title)
-      item.target = target
+      switch command {
+      case .minimizeWindow: item.action = #selector(NSWindow.performMiniaturize(_:))
+      case .zoomWindow: item.action = #selector(NSWindow.performZoom(_:))
+      case .bringAllToFront: item.action = #selector(NSApplication.arrangeInFront(_:))
+      case .fullScreen: item.action = #selector(NSWindow.toggleFullScreen(_:))
+      default: item.target = target
+      }
       item.representedObject = command.rawValue
       item.keyEquivalentModifierMask = shortcut?.modifiers ?? []
       menu.addItem(item)
@@ -2348,7 +2421,29 @@ final class NativeBrowserHost:
     store.perform(.space(id))
   }
 
+  /// Page fullscreen has to unwind through its engine. For ordinary windows
+  /// AppKit validates and performs the action on the current responder chain.
+  private func updateFullscreenItem(_ item: NSMenuItem) {
+    let needsEngine =
+      activeMiniWindow != nil || activeBrowserStore?.isHTMLFullscreen == true
+      || activeContext?.engine.webKitTabs.hasFullscreenPage == true
+    item.target = needsEngine ? self : nil
+    item.action = needsEngine ? #selector(menuAction(_:)) : #selector(NSWindow.toggleFullScreen(_:))
+    if !needsEngine {
+      item.title = ShellL10n.string(
+        Self.fullScreenTitle(isFullScreen: keyWindow()?.styleMask.contains(.fullScreen) == true))
+    }
+  }
+
   func menuNeedsUpdate(_ menu: NSMenu) {
+    if menu.identifier?.rawValue == "View" {
+      if let item = menu.items.first(where: {
+        $0.representedObject as? String == BrowserMenuCommand.fullScreen.rawValue
+      }) {
+        updateFullscreenItem(item)
+      }
+      return
+    }
     guard
       menu.identifier?.rawValue == "Spaces"
         || menu.title == ShellL10n.string("Spaces")
@@ -2379,6 +2474,8 @@ final class NativeBrowserHost:
     previousHelpMenu = NSApp.helpMenu
     let main = Self.makeMenu(target: self)
     menu = main
+    main.items.first(where: { $0.submenu?.identifier?.rawValue == "View" })?.submenu?.delegate =
+      self
     if let spaces = main.items.first(where: { $0.submenu?.identifier?.rawValue == "Spaces" })?
       .submenu
     {
@@ -2458,6 +2555,15 @@ final class NativeBrowserHost:
     {
       bringFloatingOwnerForward()
       return true
+    }
+    if event.modifierFlags.intersection([.command, .option, .control, .shift]) == [
+      .control, .command,
+    ],
+      let item = ShortcutPageRouting.items(matching: event, in: menu).first(where: {
+        $0.representedObject as? String == BrowserMenuCommand.fullScreen.rawValue
+      })
+    {
+      updateFullscreenItem(item)
     }
     return performDeveloperToolsKey(event)
       || ShortcutPageRouting.route(event, menu: menu, responder: event.window?.firstResponder)

@@ -17,9 +17,10 @@ extension PrivatePageSession {
 
   /// Tests shorten the interval so the watch runs on every test run.
   func startSleepingTabWatch(every interval: Duration = .seconds(30)) {
+    stopSleepingTabWatch()
     suspensionTask = Task { [weak self] in
       while !Task.isCancelled {
-        do { try await Task.sleep(for: interval) } catch { return }
+        do { try await Task.sleep(for: interval, tolerance: interval / 10) } catch { return }
         guard let self, !self.isClosed else { return }
         self.suspendInactiveTabs()
       }

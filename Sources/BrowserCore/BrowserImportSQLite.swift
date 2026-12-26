@@ -84,19 +84,19 @@ enum BrowserImportSQLite {
           guard let name = columnNames[index] else { continue }
           switch sqlite3_column_type(statement, Int32(index)) {
           case SQLITE_INTEGER:
-            row[String(cString: name)] = .integer(sqlite3_column_int64(statement, Int32(index)))
+            row[name] = .integer(sqlite3_column_int64(statement, Int32(index)))
           case SQLITE_FLOAT:
-            row[String(cString: name)] = .real(sqlite3_column_double(statement, Int32(index)))
+            row[name] = .real(sqlite3_column_double(statement, Int32(index)))
           case SQLITE_TEXT:
             if let value = sqlite3_column_text(statement, Int32(index)) {
               let bytes = Int(sqlite3_column_bytes(statement, Int32(index)))
-              row[String(cString: name)] = .text(
+              row[name] = .text(
                 String(decoding: UnsafeBufferPointer(start: value, count: bytes), as: UTF8.self))
             } else {
-              row[String(cString: name)] = .null
+              row[name] = .null
             }
           default:
-            row[String(cString: name)] = .null
+            row[name] = .null
           }
         }
         result.append(row)

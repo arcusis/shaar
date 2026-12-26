@@ -88,7 +88,7 @@ struct ShortcutCatalog {
   static let unassignedTitles: Set<String> = [
     "About \(ProductIdentity.name)", "Check for Updates…", "Show All", "Bring All to Front",
     "Share Page…", "Paste and Go", "Reopen Last Closed Window", "Restore Previous Session",
-    "Export Bookmarks…",
+    "Export Bookmarks…", "\(ProductIdentity.name) Support",
   ]
 
   static func shortcut(for command: BrowserMenuCommand) -> (
@@ -152,7 +152,7 @@ struct ShortcutCatalog {
     case .bringAllToFront, .checkForUpdates, .sharePage, .reopenClosedWindow,
       .restorePreviousSession, .pasteAndGo, .exportBookmarks:
       nil
-    case .help: ("?", .command)
+    case .help: nil
     case .minimizeWindow: ("m", .command)
     case .settings: (",", .command)
     case .quit: ("q", .command)

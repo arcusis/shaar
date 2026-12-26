@@ -105,6 +105,7 @@ final class QuitExitProbe {
     sampler = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
       MainActor.assumeIsolated { self.record("quitting") }
     }
+    sampler?.tolerance = 0.025
     // The item's own target and action, as a click delivers them. Chromium's application object
     // can drop an action sent through NSApp, so the runtime's state is the evidence Quit started.
     _ = (item.target as AnyObject?)?.perform(action, with: item)

@@ -28,7 +28,7 @@ final class FullscreenEndObserver {
   ) {
     let token = center.addObserver(forName: name, object: nil, queue: .main) {
       [weak self] notification in
-      nonisolated(unsafe) let window = notification.object as? NSWindow
+      let window = notification.object as? NSWindow
       MainActor.assumeIsolated {
         guard isEnd(window) else { return }
         // A window that closes is still there until its report has ended.

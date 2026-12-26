@@ -384,6 +384,7 @@ final class ProfileOnboardingWindow: NSObject, NSWindowDelegate {
       contentRect: NSRect(origin: .zero, size: ProfileOnboardingView.size),
       styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
     super.init()
+    NativeWindowPlacement.configure(window, as: .auxiliary)
     window.title = SettingsL10n.string("New Profile")
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true

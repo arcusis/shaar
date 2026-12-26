@@ -115,9 +115,8 @@ import Testing
   #expect(container.pageView == nil)
 }
 
-@MainActor
 private final class PrivateHTTPRuntime: ARCChromiumRuntime {
-  let nativeView = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+  @MainActor let nativeView = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
   var openedTabIDs: [String] = []
   var selectedTabIDs: [String] = []
 

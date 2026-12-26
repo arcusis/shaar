@@ -125,7 +125,7 @@ extension BrowserStore {
     return library.mutate(
       .bookmark(["op": "remove", "id": id.uuidString.lowercased()]), profile: profileID
     ) { [weak self] success in
-      guard let self, success, let editorRoute,
+      guard let self, success, editorRoute != nil,
         case .bookmarkEditor(let route) = self.sheet,
         route.itemID == id && route.profileID == profileID
       else { return }

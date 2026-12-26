@@ -85,7 +85,8 @@ final class InspectorModel {
     pollCadence = InspectorPollCadence()
     pollTask = Task { [weak self] in
       while !Task.isCancelled {
-        guard let pause = await self?.takePollPause() else { return }
+        await WindowPresence.waitUntilVisible()
+        guard !Task.isCancelled, let pause = await self?.takePollPause() else { return }
         switch pause {
         case .stop:
           return
@@ -114,7 +115,9 @@ final class InspectorModel {
     pollCadence.selectionLocked = mode == .locked
     pollCadence.pagePanel = panelMode == .page
     let delay = pollCadence.delay
-    let wait = Task<Void, Never> { try? await Task.sleep(for: delay) }
+    let wait = Task<Void, Never> {
+      do { try await Task.sleep(for: delay, tolerance: delay / 10) } catch { return }
+    }
     pollWait = wait
     if pollEpoch != epoch {
       wait.cancel()

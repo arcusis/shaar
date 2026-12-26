@@ -16,7 +16,7 @@ final class FloatingPageWindows {
   /// A browser window that can own a floating one.
   struct Owner {
     let window: NSWindow
-    let pageTitles: Set<String>
+    let hasPageTitle: @MainActor (String) -> Bool
     /// The floating video window that the engine reports for a tab of this window.
     var video: NSWindow?
   }
@@ -79,7 +79,7 @@ final class FloatingPageWindows {
     let owners = owners()
     if let playing = owners.first(where: { $0.video === floating }) { return playing.window }
     let opener = openers.object(forKey: floating) ?? lastKeyOwner
-    let titled = owners.filter { $0.pageTitles.contains(floating.title) }
+    let titled = owners.filter { $0.hasPageTitle(floating.title) }
     let candidates = titled.isEmpty ? owners : titled
     if let opener = candidates.first(where: { $0.window === opener }) { return opener.window }
     return titled.count == 1 ? titled[0].window : nil
@@ -102,9 +102,9 @@ final class FloatingPageWindows {
     _ action: @escaping @MainActor (FloatingPageWindows, NSWindow) -> Void
   ) {
     observers.append(
-      notifications.addObserver(forName: name, object: nil, queue: nil) {
+      notifications.addObserver(forName: name, object: nil, queue: .main) {
         [weak self] note in
-        nonisolated(unsafe) let window = note.object as? NSWindow
+        let window = note.object as? NSWindow
         MainActor.assumeIsolated {
           if let self, let window { action(self, window) }
         }

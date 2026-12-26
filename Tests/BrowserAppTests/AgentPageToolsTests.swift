@@ -7,6 +7,7 @@
   import ChromiumBridge
   import Foundation
   import ShaarAgentProtocol
+  import Synchronization
   import Testing
 
   @testable import ArcusisBrowser
@@ -414,7 +415,7 @@
         try await tools.answer(AgentRequest(.console, ["wait": 20_000]), in: Self.first)
       }
       try await Task.sleep(for: .milliseconds(200))
-      runtime.gone = ["A"]
+      runtime.gone.withLock { $0 = ["A"] }
       await #expect(throws: AgentError.tabIsGone) { try await waiting.value }
       #expect(ContinuousClock.now - start < .seconds(15))
       await #expect(throws: AgentError.tabIsGone) {
@@ -426,7 +427,7 @@
       let tools = tools()
       try await record(Self.first, with: tools)
       runtime.log("done", in: "A")
-      runtime.gone = ["A"]
+      runtime.gone.withLock { $0 = ["A"] }
       let request = AgentRequest(.console, ["contains": "done", "wait": 60_000])
       #expect(texts(in: try await tools.answer(request, in: Self.first)) == ["done"])
     }
@@ -463,7 +464,7 @@
     var resources: [String: String] = [:]
     var refuses = false
     /// Tabs that are closed.
-    var gone: Set<String> = []
+    nonisolated let gone = Mutex<Set<String>>([])
     private(set) var scripts: [String] = []
     private(set) var closed: [Int] = []
     private(set) var questions = 0
@@ -487,7 +488,9 @@
       onDevToolsPanelEvent?(tab, "P", "W", json, 0)
     }
 
-    override func windowID(forTabID tabID: String) -> String? { gone.contains(tabID) ? nil : "W" }
+    override func windowID(forTabID tabID: String) -> String? {
+      gone.withLock { $0.contains(tabID) ? nil : "W" }
+    }
 
     override func pageRecordRequest(
       _ operation: ARCPageRecordOperation, payload: [String: Any], tabID: String,

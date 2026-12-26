@@ -70,7 +70,7 @@ final class WindowDragRegionTests: XCTestCase {
     XCTAssertGreaterThan(frame.minY, window.contentLayoutRect.maxY - 1)
   }
 
-  func testMissingOrHiddenTrafficLightsReserveNothing() throws {
+  func testOnlyVisibleTrafficLightsReserveSpace() throws {
     let borderless = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: .borderless,
       backing: .buffered, defer: false)
@@ -83,6 +83,15 @@ final class WindowDragRegionTests: XCTestCase {
     let window = Self.titledWindow()
     defer { window.close() }
     try XCTUnwrap(window.standardWindowButton(.zoomButton)).isHidden = true
+    let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
+    let minimize = try XCTUnwrap(window.standardWindowButton(.miniaturizeButton))
+    let visible = close.convert(close.bounds, to: nil).union(
+      minimize.convert(minimize.bounds, to: nil))
+    XCTAssertEqual(TitlebarInsetsObserver.trafficLightsFrame(in: window), visible)
+    minimize.isHidden = true
+    XCTAssertEqual(
+      TitlebarInsetsObserver.trafficLightsFrame(in: window), close.convert(close.bounds, to: nil))
+    close.isHidden = true
     XCTAssertNil(TitlebarInsetsObserver.trafficLightsFrame(in: window))
   }
 

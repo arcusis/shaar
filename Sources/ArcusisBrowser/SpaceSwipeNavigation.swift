@@ -37,8 +37,16 @@ final class SpaceSwipeMonitorView: NSView {
       if oldValue !== store, let store { owner?.attach(self, store: store) }
     }
   }
-  weak var pager: SpacePagerState?
-  var isRightToLeft = false
+  weak var pager: SpacePagerState? {
+    didSet {
+      if oldValue !== pager { owner?.cancelGesture(for: self) }
+    }
+  }
+  var isRightToLeft = false {
+    didSet {
+      if oldValue != isRightToLeft { owner?.cancelGesture(for: self) }
+    }
+  }
   private var owner: SpaceSwipeWindowMonitor?
   private var ownerWindowID: ObjectIdentifier?
 
@@ -96,14 +104,17 @@ final class SpaceSwipeWindowMonitor {
   private weak var store: BrowserStore?
   private weak var clientView: SpaceSwipeMonitorView?
   private var clientViews: [WeakClientView] = []
-  private var tracking = false
-  private var gestureActive = false
-  private var consumeMomentum = false
-  private var rejected = false
-  /// How far the fingers went before the gesture was taken for a swipe or left to the list.
-  private var undecidedTravel = CGSize.zero
+  private enum Gesture {
+    case idle
+    case deciding(CGSize)
+    case tracking, momentum
+  }
+
+  private var gesture = Gesture.idle
+  private weak var activePager: SpacePagerState?
   private var monitor: Any?
   private var closeObserver: NSObjectProtocol?
+  private var focusObserver: NSObjectProtocol?
   private lazy var ownership = SpaceSwipeMonitorOwnership(
     install: { [weak self] in self?.installMonitor() },
     remove: { [weak self] in self?.removeMonitor() }
@@ -112,15 +123,6 @@ final class SpaceSwipeWindowMonitor {
   private init(window: NSWindow) {
     self.window = window
     windowID = ObjectIdentifier(window)
-    closeObserver = NotificationCenter.default.addObserver(
-      forName: NSWindow.willCloseNotification, object: window, queue: .main
-    ) { [weak self, weak window] _ in
-      MainActor.assumeIsolated {
-        guard let window else { return }
-        Self.windowDidClose(window)
-        self?.ownership.invalidate()
-      }
-    }
   }
 
   isolated deinit {
@@ -148,6 +150,7 @@ final class SpaceSwipeWindowMonitor {
   }
 
   func attach(_ client: AnyObject, store: BrowserStore) {
+    if self.store !== store || clientView !== client { cancelGesture() }
     self.store = store
     if let view = client as? SpaceSwipeMonitorView {
       clientViews.removeAll { $0.value == nil || $0.value === view }
@@ -158,6 +161,7 @@ final class SpaceSwipeWindowMonitor {
   }
 
   func detach(_ client: AnyObject) {
+    if clientView === client { cancelGesture() }
     ownership.detach(client)
     clientViews.removeAll { $0.value == nil || $0.value === client }
     clientView = clientViews.last?.value
@@ -169,7 +173,22 @@ final class SpaceSwipeWindowMonitor {
   }
 
   private func installMonitor() {
-    guard monitor == nil else { return }
+    guard monitor == nil, let window else { return }
+    let center = NotificationCenter.default
+    focusObserver = center.addObserver(
+      forName: NSWindow.didResignKeyNotification, object: window, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.cancelGesture() }
+    }
+    closeObserver = center.addObserver(
+      forName: NSWindow.willCloseNotification, object: window, queue: .main
+    ) { [weak self, weak window] _ in
+      MainActor.assumeIsolated {
+        guard let window else { return }
+        Self.windowDidClose(window)
+        self?.ownership.invalidate()
+      }
+    }
     monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
       guard let self else { return event }
       return self.route(event)
@@ -177,6 +196,9 @@ final class SpaceSwipeWindowMonitor {
   }
 
   private func removeMonitor() {
+    cancelGesture()
+    if let focusObserver { NotificationCenter.default.removeObserver(focusObserver) }
+    focusObserver = nil
     if let monitor { NSEvent.removeMonitor(monitor) }
     monitor = nil
     if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
@@ -190,90 +212,79 @@ final class SpaceSwipeWindowMonitor {
       || window.attachedSheet != nil || NSApp.modalWindow != nil
   }
 
+  func cancelGesture(for view: SpaceSwipeMonitorView? = nil) {
+    guard view == nil || clientView === view else { return }
+    activePager?.cancel()
+    activePager = nil
+    gesture = .idle
+  }
+
   func route(_ event: NSEvent) -> NSEvent? {
-    guard let store, let window, let view = clientView, let pager = view.pager else { return event }
-    guard event.window === window, !event.modifierFlags.contains(.command) else {
-      if tracking { pager.finish(store: store, cancelled: true) }
-      tracking = false
-      gestureActive = false
-      rejected = true
+    if case .idle = gesture, !event.phase.contains(.began) { return event }
+    guard let store, let window, event.window === window, window.isKeyWindow,
+      let view = clientView, let pager = view.pager, store.session.spaces.count > 1,
+      !event.modifierFlags.contains(.command), !modalOwnsInput(store: store, window: window)
+    else {
+      cancelGesture()
       return event
     }
     if event.phase.contains(.began) {
-      let inSidebar =
-        event.hasPreciseScrollingDeltas
-        && view.bounds.contains(view.convert(event.locationInWindow, from: nil))
-      if !inSidebar {
-        if tracking { pager.finish(store: store, cancelled: true) }
-        tracking = false
-        gestureActive = true
-        consumeMomentum = false
-        rejected = true
+      cancelGesture()
+      guard event.hasPreciseScrollingDeltas,
+        view.bounds.contains(view.convert(event.locationInWindow, from: nil))
+      else { return event }
+      gesture = .deciding(.zero)
+    }
+    if event.phase.contains(.cancelled) || event.phase.contains(.ended) {
+      guard case .tracking = gesture else {
+        cancelGesture()
         return event
       }
-      if modalOwnsInput(store: store, window: window) {
-        if tracking { pager.finish(store: store, cancelled: true) }
-        tracking = false
-        gestureActive = false
-        rejected = true
-        return event
-      }
-      tracking = false
-      gestureActive = true
-      consumeMomentum = false
-      rejected = false
-      undecidedTravel = .zero
-      pager.begin()
+      let cancelled = event.phase.contains(.cancelled)
+      gesture = cancelled ? .idle : .momentum
+      activePager = nil
+      pager.finish(store: store, cancelled: cancelled, timestamp: event.timestamp)
+      return nil
     }
     if !event.momentumPhase.isEmpty {
-      guard consumeMomentum else { return event }
-      if modalOwnsInput(store: store, window: window) {
-        consumeMomentum = false
-        return event
-      }
+      guard case .momentum = gesture else { return event }
       if event.momentumPhase.contains(.ended) || event.momentumPhase.contains(.cancelled) {
-        consumeMomentum = false
+        gesture = .idle
       }
       return nil
     }
-    if event.phase.contains(.cancelled) || event.phase.contains(.ended) {
-      gestureActive = false
-      guard tracking else {
-        rejected = false
-        return event
-      }
-      let cancelled =
-        event.phase.contains(.cancelled) || modalOwnsInput(store: store, window: window)
-      pager.finish(store: store, cancelled: cancelled)
-      tracking = false
-      consumeMomentum = !cancelled
-      rejected = false
-      return cancelled && !event.phase.contains(.cancelled) ? event : nil
-    }
-    guard gestureActive, !rejected, !event.phase.isEmpty else { return event }
-    if modalOwnsInput(store: store, window: window) {
-      if tracking { pager.finish(store: store, cancelled: true) }
-      tracking = false
-      gestureActive = false
-      rejected = true
+    guard !event.phase.isEmpty else { return event }
+    var deltaX = event.scrollingDeltaX
+    guard deltaX.isFinite, event.scrollingDeltaY.isFinite, event.timestamp.isFinite else {
+      cancelGesture()
       return event
     }
-    var deltaX = event.scrollingDeltaX
-    if !tracking {
-      undecidedTravel.width += event.scrollingDeltaX
-      undecidedTravel.height += event.scrollingDeltaY
-      switch SpaceSwipeNavigationDecision.direction(of: undecidedTravel) {
-      case nil: return event
+    switch gesture {
+    case .idle, .momentum: return event
+    case .deciding(var travel):
+      travel.width += deltaX
+      travel.height += event.scrollingDeltaY
+      switch SpaceSwipeNavigationDecision.direction(of: travel) {
+      case nil:
+        gesture = .deciding(travel)
+        return event
       case .vertical:
-        rejected = true
+        gesture = .idle
         return event
       case .horizontal:
-        tracking = true
-        deltaX = undecidedTravel.width
+        gesture = .tracking
+        activePager = pager
+        pager.begin()
+        deltaX = travel.width
       }
+    case .tracking: break
     }
-    let index =
-      store.session.spaces.firstIndex(where: { $0.id == store.session.selectedSpaceID }) ?? 0
+    guard
+      let index = store.session.spaces.firstIndex(where: { $0.id == store.session.selectedSpaceID })
+    else {
+      cancelGesture()
+      return event
+    }
     pager.move(
       delta: SpacePagerDecision.logicalDelta(
         deltaX, isRightToLeft: view.isRightToLeft),
@@ -285,7 +296,7 @@ final class SpaceSwipeWindowMonitor {
   func route(
     _ event: NSEvent, deltaX: CGFloat, deltaY: CGFloat, eventWindow: NSWindow? = nil
   ) -> NSEvent? {
-    guard let store, let window else { return event }
+    guard let store, let window, store.session.spaces.count > 1 else { return event }
     guard (eventWindow ?? event.window) === window, !event.modifierFlags.contains(.command) else {
       return event
     }
@@ -383,8 +394,8 @@ enum SpaceSwipeNavigationDecision {
     guard eventBelongsToWindow, !commandPressed, !modalOwnsInput,
       abs(deltaX) > abs(deltaY), deltaX != 0
     else { return .forwarded }
-    let direction = isRightToLeft ? -1 : 1
-    cycleSpace(deltaX > 0 ? -direction : direction)
+    let delta = SpacePagerDecision.logicalDelta(deltaX, isRightToLeft: isRightToLeft)
+    cycleSpace(delta > 0 ? -1 : 1)
     return .consumed
   }
 }

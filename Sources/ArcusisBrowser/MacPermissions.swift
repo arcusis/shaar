@@ -90,7 +90,7 @@ enum MacNotifications {
     every pause: Duration = .milliseconds(500), _ isAllowed: @MainActor () async -> Bool
   ) async -> Bool {
     while !Task.isCancelled {
-      if await isAllowed() { return true }
+      if await isAllowed() { return !Task.isCancelled }
       try? await Task.sleep(for: pause)
     }
     return false
@@ -100,14 +100,25 @@ enum MacNotifications {
   static func answer(
     within limit: Duration, _ ask: @escaping @MainActor () async -> Bool
   ) async -> Bool {
+    guard !Task.isCancelled, limit > .zero else { return false }
     let (answers, answer) = AsyncStream.makeStream(of: Bool.self)
-    let asking = Task { answer.yield(await ask()) }
-    defer { asking.cancel() }
-    Task {
-      try? await Task.sleep(for: limit)
+    // A system prompt can outlive the website's request. Do not wait for
+    // requestAuthorization to return when the website stops waiting.
+    let asking = Task {
+      guard !Task.isCancelled else { return }
+      answer.yield(await ask())
+    }
+    let timeout = Task {
+      do { try await Task.sleep(for: limit) } catch { return }
       answer.yield(false)
     }
-    return await answers.first { _ in true } ?? false
+    defer {
+      asking.cancel()
+      timeout.cancel()
+      answer.finish()
+    }
+    let result = await answers.first { _ in true }
+    return !Task.isCancelled && result == true
   }
 }
 

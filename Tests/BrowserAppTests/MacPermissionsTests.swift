@@ -6,6 +6,45 @@ import Testing
 
 @testable import ArcusisBrowser
 
+@Suite @MainActor
+struct MacPermissionsCancellationTests {
+  @Test func expiredRequestDoesNotStartAPrompt() async {
+    let granted = await MacNotifications.answer(within: .zero) {
+      Issue.record("Started an expired request")
+      return true
+    }
+    #expect(!granted)
+  }
+
+  @Test func cancellationWhileReadingSettingsDiscardsALateGrant() async {
+    let request = Task {
+      await MacNotifications.waitUntilAllowed {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return true
+      }
+    }
+    #expect(await request.value == false)
+  }
+
+  @Test(.timeLimit(.minutes(1))) func cancellingTheCallerEndsPolling() async {
+    let (starts, start) = AsyncStream.makeStream(of: Void.self)
+    let (stops, stop) = AsyncStream.makeStream(of: Void.self)
+    let request = Task {
+      await MacNotifications.answer(within: .seconds(120)) {
+        defer { stop.yield() }
+        return await MacNotifications.waitUntilAllowed(every: .seconds(120)) {
+          start.yield()
+          return false
+        }
+      }
+    }
+    for await _ in starts { break }
+    request.cancel()
+    #expect(await request.value == false)
+    for await _ in stops { break }
+  }
+}
+
 @Test func macPermissionsExposeStableIdentityAndPresentation() {
   #expect(
     MacPermission.allCases.map(\.id) == [

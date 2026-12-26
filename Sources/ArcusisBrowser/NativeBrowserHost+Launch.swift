@@ -82,6 +82,7 @@ extension NativeBrowserHost {
             ShaarIntentRouter.start(in: host)
             ShaarAppShortcuts.updateAppShortcutParameters()
           }
+          workspace.startSpotlight(ShaarSpotlightIndexer(index: SystemSpotlightIndex()))
           host?.installReopenHandler()
         } catch {
           host?.startupFailed = true

@@ -5,6 +5,7 @@
 import AppKit
 import BrowserCore
 import ChromiumBridge
+import CoreSpotlight
 import SwiftUI
 import os
 
@@ -178,6 +179,7 @@ final class NativeBrowserHost:
   private let startsBehind: Bool
   private(set) var pendingURLs: [URL] = []
   private(set) var pendingFileURLs: [URL] = []
+  private var pendingSpotlight: SpotlightDestination?
   private var pendingServices: [BrowserServiceRequest] = []
   private var previousServicesProvider: Any?
   private lazy var servicesProvider = BrowserServicesProvider { [weak self] request in
@@ -549,6 +551,7 @@ final class NativeBrowserHost:
         #if !SHAAR_APPSTORE
           self.notifyUpdaterBrowserWindowVisible()
         #endif
+        self.continuePendingSpotlight()
       }
       let revealWorkspace = { [weak self] in
         guard let self, !self.events.runtime.isQuitting, !self.events.router.isQuitting else {
@@ -576,6 +579,7 @@ final class NativeBrowserHost:
       }
       revealWindows(revealWorkspace)
     }
+    if !awaitingWorkspaceReveal { continuePendingSpotlight() }
   }
 
   @discardableResult
@@ -1546,6 +1550,50 @@ final class NativeBrowserHost:
 
   func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
     false
+  }
+
+  func application(
+    _ application: NSApplication, willContinueUserActivityWithType userActivityType: String
+  ) -> Bool {
+    userActivityType == CSSearchableItemActionType && !startupFailed && !events.runtime.isQuitting
+  }
+
+  func application(
+    _ application: NSApplication, continue userActivity: NSUserActivity,
+    restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void
+  ) -> Bool {
+    guard !startupFailed, !events.runtime.isQuitting,
+      let destination = SpotlightDestination(userActivity)
+    else { return false }
+    if !started || awaitingWorkspaceReveal {
+      guard destination.route(in: workspace.workspace) != nil else { return false }
+      pendingSpotlight = destination
+      return true
+    }
+    return openSpotlight(destination)
+  }
+
+  private func continuePendingSpotlight() {
+    guard let pendingSpotlight else { return }
+    self.pendingSpotlight = nil
+    _ = openSpotlight(pendingSpotlight)
+  }
+
+  private func openSpotlight(_ destination: SpotlightDestination) -> Bool {
+    guard let route = destination.route(in: workspace.workspace) else { return false }
+    do {
+      let id = try route.windowID ?? newWindow()
+      guard let context = contexts[id], !context.engine.isClosed,
+        let window = workspace.workspace.window(id),
+        destination.select(in: context.store, spaceID: route.spaceID, pins: window.pins)
+      else { return false }
+      try workspace.focusWindow(id)
+      bringForward(context)
+      return true
+    } catch {
+      report(error)
+      return false
+    }
   }
 
   func application(_ application: NSApplication, open urls: [URL]) {

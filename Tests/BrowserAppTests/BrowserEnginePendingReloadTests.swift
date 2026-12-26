@@ -108,7 +108,6 @@ import Testing
   }
 }
 
-@MainActor
 private final class OpenFailureRuntime: PageRuntimeStandIn {
   let failingTabID: UUID
 
@@ -131,7 +130,6 @@ private final class OpenFailureRuntime: PageRuntimeStandIn {
   }
 }
 
-@MainActor
 private final class ReloadSpyRuntime: PageRuntimeStandIn {
   var openedTabURLs: [String] = []
   var openedFileURLs: [String] = []

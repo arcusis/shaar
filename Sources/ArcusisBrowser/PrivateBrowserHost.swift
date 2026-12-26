@@ -609,16 +609,16 @@ final class PrivateBrowserHost {
       }
       return
     }
+    NativeWindowPlacement.configure(nativeWindow, as: .browser)
     nativeWindow.title = ProductIdentity.name
     nativeWindow.titleVisibility = .hidden
     nativeWindow.titlebarAppearsTransparent = true
     nativeWindow.styleMask.insert(.fullSizeContentView)
     nativeWindow.isMovable = true
-    nativeWindow.minSize = NSSize(width: 760, height: 520)
-    nativeWindow.setFrame(
-      NativeWindowPlacement.frame(
-        saved: nil, source: nil, screens: NSScreen.screens.map(\.visibleFrame)),
-      display: false)
+    let frame = NativeWindowPlacement.frame(
+      saved: nil, source: nil, screens: NativeWindowPlacement.visibleFrames())
+    nativeWindow.minSize = NSSize(width: min(760, frame.width), height: min(520, frame.height))
+    nativeWindow.setFrame(frame, display: false)
     let store = BrowserStore(privateSession: session)
     store.usePreferences(preferences)
     store.mediaDevices = MediaDeviceCatalog.forEngine(runtime)

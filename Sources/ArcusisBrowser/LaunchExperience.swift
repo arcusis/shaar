@@ -133,7 +133,7 @@ final class LaunchExperience {
       height: max(0, screenRect.height - topMenuBarHeight))
 
     if NSApp.activationPolicy() == .regular {
-      NSApp.activate(ignoringOtherApps: true)
+      NSApp.activate()
     }
 
     let window = NSWindow(
@@ -145,7 +145,9 @@ final class LaunchExperience {
     window.backgroundColor = .clear
     window.hasShadow = false
     window.level = .floating
-    window.collectionBehavior = [.transient]
+    window.isRestorable = false
+    window.tabbingMode = .disallowed
+    window.collectionBehavior = [.transient, .ignoresCycle]
     window.isReleasedWhenClosed = false
     window.alphaValue = 1
 
@@ -310,16 +312,14 @@ struct GatewayLaunchStageView: View {
         stageContent(elapsed: elapsed, size: geometry.size)
       }
     }
-    .onAppear {
-      startedAt = Date()
-      if reduceMotion {
-        notifyWindowRevealedOnce()
-      } else if previewElapsed == nil {
-        Task { @MainActor in
-          try? await Task.sleep(for: .milliseconds(3450))
-          notifyWindowRevealedOnce()
-        }
+    .onAppear { startedAt = Date() }
+    .task {
+      guard onWindowRevealed != nil else { return }
+      if !reduceMotion {
+        guard previewElapsed == nil else { return }
+        do { try await Task.sleep(for: .milliseconds(3450)) } catch { return }
       }
+      notifyWindowRevealedOnce()
     }
   }
 

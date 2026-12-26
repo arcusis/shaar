@@ -62,6 +62,7 @@ final class MiniBrowserController {
     hosting.frame = content.bounds
     hosting.autoresizingMask = [.width, .height]
     content.addSubview(hosting)
+    NativeWindowPlacement.configure(window, as: .browser)
     window.title = PanelsL10n.string("Mini window")
     window.setContentSize(NSSize(width: 680, height: 520))
     window.minSize = NSSize(width: 440, height: 320)

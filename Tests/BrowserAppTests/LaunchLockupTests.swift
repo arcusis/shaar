@@ -83,10 +83,14 @@ struct LaunchLockupTests {
     let picture = try picture(
       at: elapsed, language: language, display: display, reduceMotion: reduceMotion)
     let pixelsPerPoint = CGFloat(picture.pixelsWide) / display.width
+    // The icon fades in from 4.0 to 4.8 seconds. Compare the same alpha contour
+    // throughout the fade so its shadow cannot move the measured edge by one sample.
+    let iconOpacity = reduceMotion ? 1.0 : LaunchEasing.easeOutCubic((elapsed - 4.0) / 0.8)
+    let threshold = 0.1 * iconOpacity
     var area = CGRect.null
     for y in stride(from: 0, to: picture.pixelsHigh, by: 2) {
       for x in stride(from: 0, to: picture.pixelsWide, by: 2)
-      where (picture.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.1 {
+      where (picture.colorAt(x: x, y: y)?.alphaComponent ?? 0) > threshold {
         area = area.union(CGRect(x: x, y: y, width: 2, height: 2))
       }
     }

@@ -248,18 +248,9 @@ final class SiteControlsProbe: ReportingProbe {
   /// One DevTools call at a time. The engine answers or times out in 15s; overlapping
   /// calls pile up behind that and the reply lands on a waiter that already gave up.
   private func evaluateOnce(_ tab: UUID, _ expression: String) async -> EvaluateWait {
-    let box = EvaluateBox()
-    engine.runtime.evaluate(inTabID: tab.uuidString, script: expression) { value in
-      box.finish(value)
+    await EvaluateWait.result { finish in
+      engine.runtime.evaluate(inTabID: tab.uuidString, script: expression, completion: finish)
     }
-    for _ in 0..<200 {
-      let state = box.poll()
-      if state.arrived {
-        return .value(state.value)
-      }
-      try? await Task.sleep(for: .milliseconds(100))
-    }
-    return .timedOut
   }
 
   private func capture(_ model: SiteControlsModel) async throws {
@@ -323,27 +314,29 @@ final class SiteControlsProbe: ReportingProbe {
   }
 }
 
-private enum EvaluateWait {
+enum EvaluateWait: Sendable, Equatable {
   case value(String?)
   case timedOut
-}
 
-final class EvaluateBox: @unchecked Sendable {
-  private let lock = NSLock()
-  private var arrived = false
-  private var value: String?
-
-  func finish(_ value: String?) {
-    lock.lock()
-    arrived = true
-    self.value = value
-    lock.unlock()
-  }
-
-  func poll() -> (arrived: Bool, value: String?) {
-    lock.lock()
-    defer { lock.unlock() }
-    return (arrived, value)
+  @MainActor static func result(
+    limit: Duration = .seconds(20), start: (@escaping @Sendable (String?) -> Void) -> Void
+  ) async -> Self {
+    let reply = CancellableContinuation<EvaluateWait, Never>()
+    let timeout = Task {
+      do { try await Task.sleep(for: limit) } catch { return }
+      reply.resume(returning: .timedOut)
+    }
+    defer { timeout.cancel() }
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        reply.install(continuation)
+        start { value in
+          reply.resume(returning: .value(value))
+        }
+      }
+    } onCancel: {
+      reply.resume(returning: .timedOut)
+    }
   }
 }
 

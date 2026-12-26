@@ -9,7 +9,7 @@ import Testing
 
 @Suite
 struct DeviceChooserSelectionAccessibilityTests {
-  @Test func selectedTraitUsesThePresentedOptionRevision() {
+  @Test @MainActor func selectedTraitUsesThePresentedOptionRevision() {
     let option = DeviceChooserOption(optionID: "usb-0", title: "USB device", detail: "")
     let oldRevision = UUID()
     let newRevision = UUID()

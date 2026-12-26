@@ -57,10 +57,6 @@ struct BrowserWindow: View {
       ? BrowserChromeLayout.titlebarRowOverflow(titlebarHeight: titlebarHeight) : 0
   }
 
-  private var handoffURL: URL? {
-    BrowserHandoff.publishedURL(store.session.selectedPage?.tab.url, isPrivate: store.isPrivate)
-  }
-
   /// What lies over everything else in the window.
   @ViewBuilder private var topLayers: some View {
     ImportGateLayer(
@@ -216,13 +212,6 @@ struct BrowserWindow: View {
         value: SpaceChromeTint(space: store.session.selectedSpace)
       )
       .animation(spaceReduceMotion ? nil : .easeOut(duration: 0.18), value: sidebarVisibility)
-      .userActivity(BrowserHandoff.activityType, isActive: handoffURL != nil) { activity in
-        BrowserHandoff.update(
-          activity, for: handoffURL, title: store.session.selectedPage?.tab.title)
-      }
-      .onContinueUserActivity(BrowserHandoff.activityType) { activity in
-        BrowserHandoff.continueBrowsing(activity) { store.perform(.open($0)) }
-      }
       .onAppear { sidebarVisibility.setPinned(store.sidebarIsVisible) }
       .onChange(of: store.sidebarIsVisible) { _, pinned in
         sidebarVisibility.setPinned(pinned)

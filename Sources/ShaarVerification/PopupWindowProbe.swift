@@ -331,9 +331,9 @@ final class PopupWindowProbe {
   /// AppKit lists a closed window for as long as anything retains it, so note each real close.
   private func observeClosedWindows() {
     NotificationCenter.default.addObserver(
-      forName: NSWindow.willCloseNotification, object: nil, queue: nil
+      forName: NSWindow.willCloseNotification, object: nil, queue: .main
     ) { [weak self] note in
-      nonisolated(unsafe) let window = note.object as? NSWindow
+      let window = note.object as? NSWindow
       MainActor.assumeIsolated { self?.closedWindows.add(window) }
     }
   }

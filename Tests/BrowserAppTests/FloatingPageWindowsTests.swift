@@ -23,8 +23,8 @@ struct FloatingPageWindowsTests {
     _ titles: (Set<String>, Set<String>) = (["First"], ["Second"]), video: NSWindow? = nil
   ) -> FloatingPageWindows {
     let owners = [
-      FloatingPageWindows.Owner(window: first, pageTitles: titles.0),
-      FloatingPageWindows.Owner(window: second, pageTitles: titles.1, video: video),
+      FloatingPageWindows.Owner(window: first, hasPageTitle: titles.0.contains),
+      FloatingPageWindows.Owner(window: second, hasPageTitle: titles.1.contains, video: video),
     ]
     return FloatingPageWindows(
       owners: { owners }, notifications: notifications, isAppActive: { false })
@@ -51,6 +51,24 @@ struct FloatingPageWindowsTests {
   @Test func theFloatingWindowWithTheKeyboardIsInUse() {
     #expect(FloatingPageWindows.isInUse(event: nil, keyWindow: floating, now: 0))
     #expect(!FloatingPageWindows.isInUse(event: nil, keyWindow: first, now: 0))
+  }
+
+  @Test func keyChangesAndKnownVideosNeverReadTabTitles() {
+    let pages = FloatingPageWindows(
+      owners: {
+        [
+          .init(
+            window: first,
+            hasPageTitle: { _ in
+              Issue.record("Unexpected tab title scan")
+              return false
+            }, video: floating)
+        ]
+      }, notifications: notifications)
+    pages.start()
+    defer { pages.stop() }
+    becomeKey(first)
+    #expect(pages.owner(of: floating) === first)
   }
 
   @Test func ordinaryWindowsTakeTheirOwnCommands() {
@@ -131,7 +149,7 @@ struct FloatingPageWindowsTests {
     KeyboardReturn(ownerIsInThisSpace: false, expected: false),
   ])
   func closingReturnsTheKeyboardOnlyInTheActiveApp(_ scenario: KeyboardReturn) async throws {
-    let owner = FloatingPageWindows.Owner(window: first, pageTitles: [])
+    let owner = FloatingPageWindows.Owner(window: first, hasPageTitle: { _ in false })
     var receivers: [NSWindow] = []
     let pages = FloatingPageWindows(
       owners: { [owner] }, notifications: notifications,

@@ -8,45 +8,32 @@ import Foundation
 import Observation
 import ShaarEngineABI
 
-struct ShaarRuntimeExtensionsTransport: ShaarExtensionsTransport {
-  private final class RuntimeBox: @unchecked Sendable {
-    let runtime: ARCChromiumRuntime
-    init(_ runtime: ARCChromiumRuntime) { self.runtime = runtime }
-  }
-
+@MainActor
+final class ShaarRuntimeExtensionsTransport: ShaarExtensionsTransport {
   /// `SHAAR_UNSUPPORTED_CAPABILITY`: the loaded engine does not implement the operation.
-  private static let unsupportedCapabilityCode = 15
-
-  private let box: RuntimeBox
+  nonisolated private static let unsupportedCapabilityCode = 15
+  private let runtime: ARCChromiumRuntime
 
   init(runtime: ARCChromiumRuntime) {
-    self.box = RuntimeBox(runtime)
+    self.runtime = runtime
   }
 
   func submitExtensions(
     profileID: UUID, operation: ShaarExtensionsOperation, arguments: Data
   ) async throws -> Data {
-    try await withCheckedThrowingContinuation { continuation in
-      let runtime = box.runtime
-      DispatchQueue.main.async {
-        runtime.loadProfileID(profileID.uuidString) { loadError in
-          if let loadError {
-            continuation.resume(throwing: loadError)
-            return
-          }
-          runtime.submitExtensionsOperation(
-            operation.rawValue, profileID: profileID.uuidString, argumentsJSON: arguments
-          ) { data, code in
-            if code == 0, let data {
-              continuation.resume(returning: data)
-            } else if code == Self.unsupportedCapabilityCode {
-              continuation.resume(throwing: ShaarExtensionsAdapterError.unsupportedEngine)
-            } else {
-              continuation.resume(
-                throwing: ShaarExtensionsAdapterError.invalidResponse(
-                  "engine extension operation \(operation.rawValue) failed with code \(code)"))
-            }
-          }
+    try await runtime.loadProfileID(profileID.uuidString)
+    return try await withCheckedThrowingContinuation { continuation in
+      runtime.submitExtensionsOperation(
+        operation.rawValue, profileID: profileID.uuidString, argumentsJSON: arguments
+      ) { data, code in
+        if code == 0, let data {
+          continuation.resume(returning: data)
+        } else if code == Self.unsupportedCapabilityCode {
+          continuation.resume(throwing: ShaarExtensionsAdapterError.unsupportedEngine)
+        } else {
+          continuation.resume(
+            throwing: ShaarExtensionsAdapterError.invalidResponse(
+              "engine extension operation \(operation.rawValue) failed with code \(code)"))
         }
       }
     }

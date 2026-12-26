@@ -131,7 +131,10 @@ final class DeveloperPageModel {
     builtInToolsOpen = engine?.runtime.devToolsView(forTabID: target.tabID.uuidString) != nil
     mediaMonitor = Task { [weak self, mediaCheckInterval] in
       while !Task.isCancelled {
-        do { try await Task.sleep(for: mediaCheckInterval) } catch { return }
+        do {
+          try await Task.sleep(for: mediaCheckInterval, tolerance: mediaCheckInterval / 10)
+        } catch { return }
+        await WindowPresence.waitUntilVisible()
         guard let self, !Task.isCancelled, self.engine?.isClosed == false else { return }
         await self.checkInspectorMedia()
       }
@@ -240,6 +243,11 @@ final class DeveloperPageModel {
     engine.runtime.endDeveloperSession(
       forTabID: target.tabID.uuidString,
       profileID: target.profileID.uuidString, windowID: engine.windowID)
+  }
+
+  isolated deinit {
+    mediaMonitor?.cancel()
+    drainTask?.cancel()
   }
 
   func close() {
@@ -354,6 +362,19 @@ extension BrowserEngine {
   func developerDocumentChanged(_ tab: UUID, url: URL, committed: Bool = false) {
     guard let profile = store?.session.profileID(forTabID: tab) else { return }
     let target = SiteControlTarget(tabID: tab, profileID: profile, url: url)
-    developerModel(for: target).update(target: target, committed: committed)
+    if let model = developerModels[tab] {
+      model.update(target: target, committed: committed)
+      return
+    }
+    // Local framework detection evaluates its markers through the developer model.
+    // Ordinary tabs only need a model when an origin has saved overrides.
+    guard
+      DevelopmentPage.detect(url: url).isDevelopmentPage
+        || target.origin.map({
+          store?.preferences.developerSimulation(on: $0, for: profile).isActive == true
+        }) == true
+    else { return }
+    let model = developerModel(for: target)
+    if committed { model.update(target: target, committed: true) }
   }
 }

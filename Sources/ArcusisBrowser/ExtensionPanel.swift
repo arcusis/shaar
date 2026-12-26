@@ -97,7 +97,7 @@ struct ExtensionToolbar: View {
 /// The pinned extensions that have room, in their order. The others stay in the list that the
 /// Extensions button opens. This view also keeps the list of extensions while the toolbar shows it.
 private struct PinnedExtensionIcons: View {
-  private static let iconWidth: CGFloat = 22
+  nonisolated private static let iconWidth: CGFloat = 22
 
   let engine: BrowserEngine
   let store: BrowserStore
@@ -140,7 +140,7 @@ private struct PinnedExtensionIcons: View {
   }
 
   /// Half a point more, because SwiftUI may round the width down.
-  private static func count(in width: CGFloat) -> Int {
+  nonisolated private static func count(in width: CGFloat) -> Int {
     Int((width + 0.5) / iconWidth)
   }
 }
@@ -512,7 +512,7 @@ final class ExtensionPopupContainerView: NSView {
     clearFrameObserver()
     page.postsFrameChangedNotifications = true
     frameObserver = NotificationCenter.default.addObserver(
-      forName: NSView.frameDidChangeNotification, object: page, queue: nil
+      forName: NSView.frameDidChangeNotification, object: page, queue: .main
     ) { [weak self] _ in
       MainActor.assumeIsolated {
         self?.syncPageFrame()

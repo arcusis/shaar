@@ -32,14 +32,13 @@ import Testing
     #expect(GeolocationReading(nil).payload.isEmpty)
   }
 
-  @Test func evaluateBoxReportsArrivalOnlyAfterFinish() {
-    let box = EvaluateBox()
-    let pending = box.poll()
-    #expect(!pending.arrived && pending.value == nil)
-    box.finish(nil)
-    let empty = box.poll()
-    #expect(empty.arrived && empty.value == nil)
-    box.finish("{\"ok\":true}")
-    #expect(box.poll().value == "{\"ok\":true}")
+  @Test @MainActor func evaluationDistinguishesAnEmptyReplyFromATimeout() async {
+    let empty = await EvaluateWait.result { finish in
+      finish(nil)
+      finish("late")
+    }
+    #expect(empty == .value(nil))
+    let missing = await EvaluateWait.result(limit: .milliseconds(1)) { _ in }
+    #expect(missing == .timedOut)
   }
 }

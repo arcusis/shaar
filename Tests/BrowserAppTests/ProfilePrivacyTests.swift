@@ -53,15 +53,13 @@ struct ProfilePrivacyTests {
 
   /// An engine before 71 never answers, so the app goes through an open tab. There is none here.
   @Test func clearingInAnOlderEngineStillTriesTheReplacement() async throws {
-    let runtime = ImpatientClearingRuntime()
-    runtime.answers = false
+    let runtime = ImpatientClearingRuntime(answers: false)
     let error = await #expect(throws: (any Error).self) {
       try await runtime.clearCache(forProfileID: UUID().uuidString)
     }
     #expect(try #require(error) is ARCDataClearingError == false)
 
-    let older = ClearingRuntime()
-    older.answers = false
+    let older = ClearingRuntime(answers: false)
     #expect(older.value(forKey: "shaarDataClearingLimit") as? TimeInterval == 3)
   }
 
@@ -574,7 +572,13 @@ private final class PendingProfileLoadRuntime: ARCChromiumRuntime {
 @MainActor
 private class ClearingRuntime: ARCShaarRuntime {
   typealias Answer = (NSDictionary?, NSError?) -> Void
-  var answers = true
+  nonisolated let answers: Bool
+
+  init(answers: Bool = true) {
+    self.answers = answers
+    super.init()
+  }
+
   var requests = 0
   var answer: Answer?
 

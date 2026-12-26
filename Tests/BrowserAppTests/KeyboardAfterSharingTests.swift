@@ -5,6 +5,7 @@
 import AppKit
 import BrowserTestSupport
 import ScreenCaptureKit
+import Synchronization
 import Testing
 
 @testable import ArcusisBrowser
@@ -29,9 +30,10 @@ struct KeyboardAfterSharingTests {
   }
 
   /// A program that macOS could name as the one in front.
-  private final class Program: NSRunningApplication {
+  private final class Program: NSRunningApplication, @unchecked Sendable {
     private let policy: NSApplication.ActivationPolicy
-    private(set) var cameForwardFrom: [NSRunningApplication] = []
+    private let activations = Mutex<[NSRunningApplication]>([])
+    var cameForwardFrom: [NSRunningApplication] { activations.withLock { $0 } }
     override var activationPolicy: NSApplication.ActivationPolicy { policy }
 
     init(_ policy: NSApplication.ActivationPolicy) {
@@ -44,7 +46,7 @@ struct KeyboardAfterSharingTests {
     override func activate(
       from application: NSRunningApplication, options: NSApplication.ActivationOptions = []
     ) -> Bool {
-      cameForwardFrom.append(application)
+      activations.withLock { $0.append(application) }
       return true
     }
   }

@@ -68,13 +68,15 @@ extension DeveloperPageModel {
       guard let engine,
         let directory = engine.runtime.downloadsDirectory(
           forProfileID: destination.profileID.uuidString),
-        let snapshot = try await evaluate("globalThis.__shaarBugReportV1?.snapshot()")
+        var snapshot = try await evaluate("globalThis.__shaarBugReportV1?.snapshot()")
           as? [String: Any]
       else {
         throw DeveloperModeFailure(
           InspectorToolsL10n.string(
             "Page diagnostics are unavailable. Reload this page and try again."))
       }
+      engine.inspectors[destination.tabID]?.pageTools?.addRecording(
+        to: &snapshot, includeSensitiveHeaders: includeHeaders)
       let capture = try await call(
         "Page.captureScreenshot", params: ["format": "png", "captureBeyondViewport": false])
       guard let encoded = capture["data"] as? String, encoded.utf8.count <= 44 * 1024 * 1024,

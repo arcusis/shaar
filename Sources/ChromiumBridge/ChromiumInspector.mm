@@ -9,9 +9,8 @@
 @implementation ARCShaarRuntime (Inspector)
 - (BOOL)beginInspectorForPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID
                           contextID:(NSString *)contextID {
-  // Native owns a persistent target-bound CDP session. An awaited keepalive
-  // would block its serialized command queue and delay pick/read/stop requests.
-  return [self privateTabOwned:tabID windowID:windowID contextID:contextID];
+  return [self beginDevToolsOwner:SHAAR_DEVTOOLS_CAPABILITY_INSPECTOR tabID:tabID
+                       profileID:nil windowID:windowID contextID:contextID];
 }
 
 - (void)privateInspectorCall:(NSString *)method params:(NSDictionary *)params tabID:(NSString *)tabID
@@ -34,12 +33,13 @@
 }
 
 - (BOOL)beginInspectorForTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID {
-  return [self shaarDevToolsOwnsTabID:tabID profileID:profileID windowID:windowID];
+  return [self beginDevToolsOwner:SHAAR_DEVTOOLS_CAPABILITY_INSPECTOR tabID:tabID
+                       profileID:profileID windowID:windowID contextID:nil];
 }
 
 - (void)endInspectorForTabID:(NSString *)tabID {
-  // The page script removes its listeners and overlay. Native releases the
-  // shared target session when the tab closes; no asynchronous hold is needed.
+  [self endDevToolsOwner:SHAAR_DEVTOOLS_CAPABILITY_INSPECTOR tabID:tabID
+               profileID:nil windowID:nil];
 }
 
 - (void)inspectorCall:(NSString *)method params:(NSDictionary *)params tabID:(NSString *)tabID

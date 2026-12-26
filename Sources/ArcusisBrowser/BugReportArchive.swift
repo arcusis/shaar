@@ -7,10 +7,12 @@ import Foundation
 enum BugReportArchive {
   static let scope = """
     This report contains a viewport screenshot, recent page console messages, metadata, and a
-    bounded page-level HAR built from resource timing and instrumented fetch/XMLHttpRequest calls.
-    Capture starts when page tools are enabled and continues across navigation while they stay open; buffered resource timing from the current navigation is also included. Response bodies, browser-generated request headers,
-    cross-origin headers/timings without permission, workers, WebSockets, and other frames may be
-    unavailable. Unknown methods use UNKNOWN and unknown timing phases use -1. Console text redacts
+    bounded page-level HAR built from resource timing and Chromium network events.
+    Page tools include recent console history and buffered resource timing when available.
+    Live network capture begins when page tools open. Chromium always masks authorization,
+    cookie and X-API-Key values. Response bodies, browser-generated request headers, cross-origin
+    timings, workers, WebSockets, and other frames may be unavailable. Unknown methods use UNKNOWN
+    and unknown timing phases use -1. Console text redacts
     common credential patterns and strips URL credentials, queries, and fragments; HAR URLs receive
     the same URL redaction. URL paths, screenshots, and unrecognized secrets may still contain
     sensitive data. Nothing was uploaded.

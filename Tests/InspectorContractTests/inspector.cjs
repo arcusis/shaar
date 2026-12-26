@@ -312,8 +312,20 @@ async function serve() {
   assert.equal(await page.evaluate(() => window.clicked), 1, 'Page mode passes trusted input');
   await page.keyboard.press('Escape');
   assert.equal((await state()).closed, false, 'Page mode does not steal Escape');
+  await page.evaluate(() => {
+    window.originalXHROpen = XMLHttpRequest.prototype.open;
+    window.originalXHRSend = XMLHttpRequest.prototype.send;
+  });
   await page.evaluate(diagnosticsScript);
+  await page.evaluate(() => { window.firstDiagnostics = globalThis.__shaarBugReportV1; });
   await page.evaluate(diagnosticsScript);
+  assert.equal(await page.evaluate(() => globalThis.__shaarBugReportV1 === window.firstDiagnostics),
+    true, 'Idempotent installation');
+  assert.equal(await page.evaluate(() =>
+    fetch === window.originalFetch && console.error === window.originalConsoleError &&
+    XMLHttpRequest.prototype.open === window.originalXHROpen &&
+    XMLHttpRequest.prototype.send === window.originalXHRSend
+  ), true, 'Native recording leaves page functions untouched');
   await page.evaluate(async () => {
     let reads = 0;
     const value = { get secret() { reads++; return 'secret'; } };
@@ -337,16 +349,16 @@ async function serve() {
   });
   await page.waitForFunction(() => globalThis.__shaarBugReportV1.snapshot().resources.length >= 3);
   const diagnostics = await page.evaluate(() => globalThis.__shaarBugReportV1.snapshot());
-  assert.equal(diagnostics.console.filter(row => row.message.includes('diagnostics-error')).length, 1, 'Idempotent installation');
-  assert.match(diagnostics.console[0].message, /Accessor/);
-  assert(diagnostics.network.some(row => row.url.includes('?contract') && row.status === 200 && row.method === 'GET'));
-  assert(diagnostics.network.some(row => row.url.includes('?xhr') && row.status === 200));
-  assert(diagnostics.network.some(row => row.headers.some(header => header.name.toLowerCase() === 'authorization' && header.value === 'Bearer fixture')));
+  assert.equal('console' in diagnostics, false, 'Console stays in the native recording');
+  assert.equal('network' in diagnostics, false, 'Request headers stay in the native recording');
+  assert(!JSON.stringify(diagnostics).includes('Bearer fixture'));
+  assert(diagnostics.resources.some(row => row.url.includes('?contract') && row.initiator === 'fetch' && row.status === 200));
+  assert(diagnostics.resources.some(row => row.url.includes('?xhr') && row.initiator === 'xmlhttprequest' && row.status === 200));
   assert((await page.evaluate(() => globalThis.__shaarBugReportV1.tech())).some(row => row.source === 'Claimed generator metadata'));
   assert.equal(await page.evaluate(() => {
     globalThis.__shaarBugReportV1.dispose();
     return fetch === window.originalFetch && console.error === window.originalConsoleError && !globalThis.__shaarBugReportV1;
-  }), true, 'Close restores wrapped functions');
+  }), true, 'Close removes diagnostics without changing page functions');
   await page.evaluate(() => { globalThis.__shaarInspectorV2.suspend(false); globalThis.__shaarInspectorV2.pick(); });
   await page.locator('#performance-input').click({ force: true });
   assert.equal((await state()).selection.locked, true, 'Element mode resumes picking');

@@ -16,7 +16,7 @@
       let time: Date?
       let level: String
       let text: String
-      let stack: [AgentPageEvent.Details.Frame]
+      let stack: [TabPanelEvent.Details.Frame]
       let isCut: Bool
 
       var isProblem: Bool { ["error", "assert", "warning"].contains(level) }
@@ -78,7 +78,7 @@
       (number ?? 0) < gap || isCatchingUp && !isFirst
     }
 
-    mutating func add(_ event: AgentPageEvent, at time: Date = Date()) {
+    mutating func add(_ event: TabPanelEvent, at time: Date = Date()) {
       begin(event.leaseID)
       guard event.leaseID == leaseID else { return }
       let details = event.details
@@ -123,7 +123,7 @@
     }
 
     private mutating func addMessage(
-      _ details: AgentPageEvent.Details, level: String, at time: Date
+      _ details: TabPanelEvent.Details, level: String, at time: Date
     ) {
       let number = isCatchingUp ? earlierNumber ?? newNumber() : newNumber()
       numbers.message = number
@@ -135,7 +135,7 @@
       forgetOldest(of: \.messages)
     }
 
-    private mutating func addRequest(_ details: AgentPageEvent.Details, at time: Date) {
+    private mutating func addRequest(_ details: TabPanelEvent.Details, at time: Date) {
       // Without an address it only adds the headers of a request that is known.
       guard let id = details.requestID, let address = details.url else { return }
       if let known = requests.last(where: { $0.engineID == id }) {
@@ -158,7 +158,7 @@
     }
 
     private mutating func end(
-      _ details: AgentPageEvent.Details, as state: Request.State, at time: Date
+      _ details: TabPanelEvent.Details, as state: Request.State, at time: Date
     ) {
       change(details.requestID) {
         $0.state = state

@@ -61,6 +61,7 @@ final class BrowserEngine: PageKeyboard {
   var inspectors: [UUID: InspectorModel] = [:]
   var developerModels: [UUID: DeveloperPageModel] = [:]
   var developmentPages: [UUID: DevelopmentPage] = [:]
+  var localhostErrorPills: [UUID: LocalhostErrorPillState] = [:]
   var developmentPageURLs: [UUID: URL] = [:]
   var developmentProbedURLs: [UUID: URL] = [:]
   var developmentProbeRequests: [UUID: UUID] = [:]
@@ -394,6 +395,8 @@ final class BrowserEngine: PageKeyboard {
       self.developmentProbedURLs.removeAll()
       self.developmentProbeRequests.removeAll()
       self.cancelDevelopmentProbeTasks()
+      for state in self.localhostErrorPills.values { state.lease?.cancel() }
+      self.localhostErrorPills.removeAll()
       self.extensionPanel = nil
       self.store?.dismissPageFind()
       self.webKitTabs.closeWindow()
@@ -425,6 +428,8 @@ final class BrowserEngine: PageKeyboard {
       }
       if self.crashedWithWindow(tab) || self.crashedInLeave(tab) { return }
       self.pages[tab]?.loading = false
+      self.localhostErrorPills.removeValue(forKey: tab)?.lease?.cancel()
+      self.inspectors[tab]?.pageTools?.documentChanged()
       if self.store?.session.profileID(forTabID: tab) == profile {
         self.store?.receiveHTMLFullscreen(tab, active: false)
       }
@@ -443,6 +448,7 @@ final class BrowserEngine: PageKeyboard {
       }
       if !sameDocument, self.store?.session.profileID(forTabID: tab) == profile {
         self.pages[tab]?.documentID = UUID()
+        self.localhostErrorPills[tab]?.reset()
         self.autoPictureInPicture.documentCommitted(tab)
         self.pictureInPictureEnterGate.cancelPending(for: tab)
       }
@@ -953,11 +959,7 @@ final class BrowserEngine: PageKeyboard {
         inspector.close()
       }
       self.developerModels.removeValue(forKey: id)?.close()
-      self.developmentPages[id] = nil
-      self.developmentPageURLs[id] = nil
-      self.developmentProbedURLs[id] = nil
-      self.developmentProbeRequests[id] = nil
-      self.cancelDevelopmentProbe(tabID: id)
+      self.forgetDevelopmentPage(id)
       self.mediaAccess[id] = nil
       self.forgetMedia(id)
       self.dismissOffer(for: id)
@@ -1115,11 +1117,7 @@ final class BrowserEngine: PageKeyboard {
       pages[id] = nil
       if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
       developerModels.removeValue(forKey: id)?.close()
-      developmentPages[id] = nil
-      developmentPageURLs[id] = nil
-      developmentProbedURLs[id] = nil
-      developmentProbeRequests[id] = nil
-      cancelDevelopmentProbe(tabID: id)
+      forgetDevelopmentPage(id)
       mediaAccess[id] = nil
       forgetMedia(id)
       clearFavicon(id)
@@ -1171,6 +1169,7 @@ final class BrowserEngine: PageKeyboard {
       pages[id] = nil
       if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
       developerModels.removeValue(forKey: id)?.close()
+      forgetDevelopmentPage(id)
       mediaAccess[id] = nil
       forgetMedia(id)
       clearFavicon(id)
@@ -1484,11 +1483,7 @@ final class BrowserEngine: PageKeyboard {
         inspector.close()
       }
       developerModels.removeValue(forKey: removed)?.close()
-      developmentPages[removed] = nil
-      developmentPageURLs[removed] = nil
-      developmentProbedURLs[removed] = nil
-      developmentProbeRequests[removed] = nil
-      cancelDevelopmentProbe(tabID: removed)
+      forgetDevelopmentPage(removed)
       mediaAccess[removed] = nil
       forgetMedia(removed)
       tabsMutedByUser.remove(removed)

@@ -18,6 +18,7 @@ extension SpaceTint {
 
 struct BrowserWindow: View {
   @Bindable var store: BrowserStore
+  @AppStorage(DevelopmentModePreference.key) private var developmentModeEnabled = true
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
   @Environment(\.colorScheme) private var colorScheme
@@ -169,6 +170,9 @@ struct BrowserWindow: View {
     browser
       .disabled(isCovered)
       .accessibilityHidden(isCovered)
+      .onChange(of: developmentModeEnabled) { _, _ in
+        store.engine?.updateLocalhostDiagnostics()
+      }
       .overlay { commandPanelLayer }
       .overlay { TabSwitcherPanel(store: store) }
       .overlay { topLayers }

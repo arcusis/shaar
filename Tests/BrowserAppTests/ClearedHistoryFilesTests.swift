@@ -164,6 +164,42 @@ extension DeletedProfileFilesTests {
     #expect(copy.windows[0].tabsOfItsOwn.contains { $0.id == kept })
   }
 
+  /// An automatic deletion leaves the older copies alone, because none of them stays for long.
+  @Test func aTabThatIsTooOldLeavesTheOlderCopiesWithinADay() async throws {
+    let store = try store
+    _ = try open(Self.openPage, in: store)
+    store.nativeTabClosed(try open(Self.closedPage, in: store))
+    let closed = try #require(store.session.closedTabs.last)
+    archive.record(closed, at: Date(timeIntervalSinceNow: -100 * 86_400))
+    manager.capturePreCloseBackup()
+
+    try await manager.forgetTabs(closedBefore: Date(timeIntervalSinceNow: -90 * 86_400))
+    #expect(manager.persistSnapshot())
+    #expect(manager.persistSnapshot())
+    #expect(try files(with: Self.closedPage).allSatisfy { $0.hasPrefix("workspace-backups/") })
+    #expect(try !olderCopies(with: Self.closedPage).isEmpty)
+
+    file.saveRollingBackupNow(
+      manager.workspace, now: Date(timeIntervalSinceNow: WorkspaceFile.recoveryWindow + 1))
+    try expectNoFile(with: Self.closedPage)
+  }
+
+  /// No other window has closed since, so nothing else takes its place.
+  @Test func aWindowThatWasClosedTooLongAgoDoesNotComeBack() async throws {
+    let closedWindow = try manager.newWindow()
+    let store = try #require(manager.stores[closedWindow])
+    _ = try open(Self.closedPage, in: store)
+    let window = try #require(manager.workspace.window(closedWindow))
+    manager.recordClosedWindow(window)
+    try manager.removeWindow(closedWindow)
+    archive.record(window.tabsOfItsOwn, at: Date(timeIntervalSinceNow: -100 * 86_400))
+
+    try await manager.forgetTabs(closedBefore: Date(timeIntervalSinceNow: -90 * 86_400))
+
+    #expect(manager.lastClosedWindow == nil)
+    #expect(file.loadLastClosedWindow() == nil)
+  }
+
   /// The names are those of the atomic writes. Such a file stays if the app ends before the rename.
   @Test(arguments: [false, true])
   func noFileOfAnUnfinishedWriteStays(deletingTheProfile: Bool) async throws {

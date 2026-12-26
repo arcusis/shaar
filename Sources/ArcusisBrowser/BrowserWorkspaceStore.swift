@@ -432,6 +432,10 @@ final class BrowserWorkspaceStore {
     guard !old.isEmpty else { return }
     workspace.forgetClosedTabs(old)
     saveAndBroadcast()
+    let window = lastClosedWindow?.forgettingPages(in: workspace.catalog) { tab, _ in
+      old.contains(tab.id)
+    }
+    if window != lastClosedWindow { saveLastClosedWindow(window) }
     try await closedTabArchive.removeNow(old)
   }
 

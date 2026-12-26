@@ -9,7 +9,7 @@ import { type DevToolsSession, localTarget, withBrowserPage } from "./devtools";
 
 const { origin } = localTarget(process.env.SITE_CHECK_ORIGIN ?? "http://localhost:8787");
 // Chapters far down on long pages. Pictures that take their height late push them away.
-const addresses = ["/handbook/#ai-agents", "/privacy/#ai-control"];
+const addresses = ["/handbook/#ai-agents", "/privacy/#ai-control", "/#extensions", "/#downloads"];
 const screens = [
   { name: "desktop", width: 1280, height: 900 },
   { name: "phone", width: 390, height: 844 },

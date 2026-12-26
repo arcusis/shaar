@@ -108,22 +108,23 @@ export function initializeTour(): void {
 
   if (!groups.length) return;
 
-  const syncFromHash = (scrollIntoView: boolean) => {
+  const syncFromHash = (scrollMode: false | "instant" | "smooth") => {
     const hash = window.location?.hash?.replace(/^#/, "") ?? "";
     if (!hash) return;
     for (const group of groups) {
       if (group.select(hash, false)) {
-        if (scrollIntoView && typeof group.root.scrollIntoView === "function") {
+        if (scrollMode && typeof group.root.scrollIntoView === "function") {
           const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-          group.root.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+          const behavior = scrollMode === "instant" ? "instant" : reduced ? "auto" : "smooth";
+          group.root.scrollIntoView({ behavior, block: "start" });
         }
         return;
       }
     }
   };
 
-  syncFromHash(false);
-  window.addEventListener?.("hashchange", () => syncFromHash(true));
+  syncFromHash("instant");
+  window.addEventListener?.("hashchange", () => syncFromHash("smooth"));
   document.addEventListener?.("click", (event) => {
     const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href*="#"]');
     if (!link) return;

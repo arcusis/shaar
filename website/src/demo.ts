@@ -233,6 +233,7 @@ export function initializeDemo(): void {
       event.preventDefault();
       if (rows.length > 0) choose(rows[highlighted]);
     } else if (event.key === "Tab" && !event.shiftKey) {
+      event.preventDefault();
       dismissLauncher();
     }
   });

@@ -33,6 +33,7 @@ test("the home page describes Shaar, its maker and the site", () => {
   assert.equal(application?.softwareVersion, release.version);
   assert.deepEqual(application?.offers, { "@type": "Offer", price: "0", priceCurrency: "USD" });
   assert.equal(entry(graph, "Organization")?.legalName, "Arcusis LTD");
+  assert.equal(entry(graph, "Organization")?.logo, `${siteOrigin}/assets/shaar-icon.png`);
   assert.equal(entry(graph, "WebSite")?.name, "Shaar");
 });
 

@@ -47,7 +47,7 @@ const components = legalTable(
     [
       "React, Vue.js and Angular DevTools",
       "MIT",
-      `Built-in extensions for local development pages (<a href="${sourceBlob}/ThirdParty/FrameworkDevTools/licenses/react-LICENSE">license texts</a>)`,
+      `Built-in extensions for local development pages (<a href="${repository}/tree/production/ThirdParty/FrameworkDevTools/licenses">license texts</a>)`,
     ],
     [
       `<a href="https://easylist.to/">EasyList / EasyPrivacy</a> tracker domain rules`,

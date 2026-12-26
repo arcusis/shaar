@@ -138,10 +138,18 @@ test("Tab dismisses launcher and returns focus to its trigger", () => {
 
   initializeDemo();
   trigger.click();
-  const tab = new dom.Event("keydown", { bubbles: true });
+  const shiftTab = new dom.Event("keydown", { bubbles: true, cancelable: true });
+  Object.assign(shiftTab, { key: "Tab", shiftKey: true });
+  input.dispatchEvent(shiftTab);
+  assert.equal(shiftTab.defaultPrevented, false);
+  assert.equal(launcher.hidden, false);
+  assert.equal(focusCalls, 0);
+
+  const tab = new dom.Event("keydown", { bubbles: true, cancelable: true });
   Object.defineProperty(tab, "key", { value: "Tab" });
   input.dispatchEvent(tab);
 
+  assert.equal(tab.defaultPrevented, true);
   assert.equal(launcher.hidden, true);
   assert.equal(focusCalls, 1);
 });

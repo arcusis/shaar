@@ -12,6 +12,8 @@ import { notFoundPage, Pages } from "../src/pages";
 test("404 page tells search engines not to index it", () => {
   const document = parseHTML(Layout(notFoundPage, "")).document;
   assert.equal(document.querySelector('meta[name="robots"]')?.getAttribute("content"), "noindex");
+  assert.equal(document.querySelector('link[rel="canonical"]'), null);
+  assert.equal(document.querySelector('meta[property="og:url"]'), null);
 });
 
 const home = homePage();

@@ -10,7 +10,7 @@ extern "C" void shaar_site_data_register(ShaarModuleRegistry* registry) {
   static const shaar::SiteDataModuleHandlers handlers{
       .submit = &HandleSiteDataOperation};
   registry->Register(SHAAR_OP_SITE_SETTINGS_GET,
-                     SHAAR_OP_THIRD_PARTY_COOKIES_SET,
+                     SHAAR_OP_SITE_COOKIE_DELETE,
                      &HandleSiteDataOperation);
   registry->RegisterModule(SHAAR_MODULE_SITE_DATA, &handlers);
 }

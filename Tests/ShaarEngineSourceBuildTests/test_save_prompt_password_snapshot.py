@@ -9,7 +9,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0116-shaar-password-save-prompt-snapshot.patch"
+PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0066-shaar-save-prompts.patch"
 
 
 class SavePromptPasswordSnapshotTests(unittest.TestCase):
@@ -22,11 +22,12 @@ class SavePromptPasswordSnapshotTests(unittest.TestCase):
         self.assertLess(compare, state_read)
         self.assertIn("is_update, prompt_generation", patch)
         self.assertIn("int shaar_save_prompt_generation_ = 0;", patch)
-        added_lines = "\n".join(
-            line for line in patch.splitlines()
-            if line.startswith("+") and not line.startswith("+++")
-        )
-        self.assertNotIn("password", added_lines)
+        # Capture the generation and weak owner, never a copy of the credentials.
+        callback = patch.split("auto decision = base::BindOnce(", 1)[1]
+        bound = callback.split("\n+        },", 1)[1].split(");", 1)[0]
+        self.assertEqual(bound.strip().removeprefix("+").strip(),
+                         "weak_ptr_factory_.GetWeakPtr(), is_update, prompt_generation")
+        self.assertLess(state_read, patch.index("controller->GetPendingPassword()"))
 
 
 if __name__ == "__main__":

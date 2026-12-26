@@ -27,7 +27,9 @@ class SavePromptPatchTests(unittest.TestCase):
                     source.count(f'OfferSavePrompt(web_contents(), "{kind}"'), 1
                 )
 
-        self.assertEqual(source.count('HasSwitch("shaar-embedder")'), 3)
+        for section in source.split("diff --git ")[1:]:
+            if "OfferSavePrompt(web_contents()," in section:
+                self.assertIn('HasSwitch("shaar-embedder")', section)
         self.assertIn("GetPendingPassword().username_value", source)
         self.assertIn("card.NetworkAndLastFourDigits()", source)
         self.assertIn("append_field(NAME_FULL)", source)

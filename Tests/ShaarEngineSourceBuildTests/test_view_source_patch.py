@@ -9,18 +9,18 @@ from pathlib import Path
 
 from test_agent_tab_mark_patch import PATCHES, added
 
-REMOVED = PATCHES / "0193-shaar-remove-view-source-context-menu.patch"
 OFFERED = PATCHES / "0225-shaar-source-of-websites.patch"
 TABS = Path(__file__).resolve().parents[2] / (
     "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc")
 
 
 class ViewSourceTests(unittest.TestCase):
-    def test_every_block_of_the_older_patch_is_taken_out_again(self):
-        blocks = added(REMOVED.read_text()).count("IsShaarEmbedder()")
-        removed = [line for line in OFFERED.read_text().splitlines()
-                   if line.startswith("-") and "IsShaarEmbedder()" in line]
-        self.assertEqual(len(removed), blocks)
+    def test_embedder_limits_source_to_websites_without_hiding_the_commands(self):
+        patch = OFFERED.read_text()
+        self.assertNotIn("IsShaarEmbedder()", patch)
+        self.assertNotIn("AddItemWithStringId", patch)
+        self.assertIn('return url.SchemeIsHTTPOrHTTPS() ||', added(patch))
+        self.assertIn('!base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")', added(patch))
 
     def test_both_commands_ask_for_the_address_of_their_page(self):
         change = added(OFFERED.read_text())

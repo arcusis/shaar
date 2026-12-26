@@ -12,7 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / "ThirdParty/ChromiumEngine"
-PATCH = "ThirdParty/ChromiumEngine/patches/0202-shaar-new-window-links.patch"
+PATCH = "ThirdParty/ChromiumEngine/patches/0083-shaar-managed-window-requests.patch"
 LIFECYCLE = ENGINE / "layer/chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc"
 
 

@@ -2,9 +2,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Patch 0184 passes the layer's ignore decision to Chromium as kIgnored (#3907).
+"""The save prompt patch passes the layer's ignore decision to Chromium as kIgnored (#3907).
 
-Chromium records no address strike for kIgnored. The password hook is untouched, so password
+Chromium records no address strike for kIgnored. Password
 offers keep Chromium's "Not now" path.
 """
 
@@ -15,7 +15,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / "ThirdParty/ChromiumEngine"
-PATCH = ENGINE / "patches/0184-shaar-ignored-save-offers.patch"
+PATCH = ENGINE / "patches/0066-shaar-save-prompts.patch"
 
 
 def added_lines(patch_text, path):
@@ -36,8 +36,11 @@ class IgnoredSaveOffersPatchTests(unittest.TestCase):
         self.assertIn("? AddressPromptUserDecision::kIgnored", address)
         self.assertIn(": AddressPromptUserDecision::kDeclined", address)
 
-    def test_password_hook_is_unchanged(self):
-        self.assertNotIn("manage_passwords_ui_controller", PATCH.read_text())
+    def test_password_hook_keeps_the_not_now_path(self):
+        password = added_lines(PATCH.read_text(), "chrome/browser/ui/passwords/manage_passwords_ui_controller.cc")
+        self.assertNotIn("choice == 4", password)
+        self.assertIn("controller->OnNotNowClicked();", password)
+        self.assertIn("controller->OnNopeUpdateClicked();", password)
 
     def test_patch_is_in_the_series(self):
         series = json.loads((ENGINE / "source-build.json").read_text())["patches"]

@@ -44,8 +44,10 @@ class PagePanelTests(unittest.TestCase):
 
     def test_only_these_places_change(self):
         files = [PASSKEYS, SUGGESTIONS, WALLETS, SCREEN_COLOUR, LISTS, TAB, SITE_SIGN_IN]
-        self.assertEqual(re.findall(r"^diff --git a/(\S+)", self.patch, re.M), files)
-        self.assertEqual(len(re.findall(r"\b(?:IsLocalNetworkRefused|IsRefused)\(", added(self.patch))), 10)
+        files.extend(["content/browser/file_system_access/file_system_access_manager_impl.cc",
+                      "content/browser/picture_in_picture/picture_in_picture_service_impl.cc"])
+        self.assertCountEqual(re.findall(r"^diff --git a/(\S+)", self.patch, re.M), files)
+        self.assertEqual(len(re.findall(r"\b(?:IsLocalNetworkRefused|IsRefused)\(", added(self.patch))), 13)
 
     def test_a_list_is_told_that_its_menu_did_not_open(self):
         """The same answer as in a hidden tab. Typed letters choose in the page and need no menu."""

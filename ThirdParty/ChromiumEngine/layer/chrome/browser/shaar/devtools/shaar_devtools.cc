@@ -13,9 +13,11 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <limits.h>
+#include <sys/stat.h>
 
 #include <cstdio>
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
@@ -30,11 +32,13 @@
 #include <vector>
 
 #include "base/base64.h"
+#include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/containers/span.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "base/path_service.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
@@ -49,13 +53,16 @@
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.h"
+#include "chrome/common/chrome_paths.h"
 #include "chrome/common/pref_names.h"
 #include "components/prefs/pref_service.h"
 #include "base/values.h"
 #include "content/browser/renderer_host/render_widget_host_impl.h"
 #include "content/browser/renderer_host/render_widget_host_view_base.h"
+#include "content/public/browser/browser_context.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/render_widget_host_view.h"
@@ -77,17 +84,48 @@ namespace shaar::devtools {
 namespace {
 
 constexpr size_t kMaxArgumentsBytes = 1024 * 1024;
+// A live inspector page already exceeds 8MB. 64MB still rejects a runaway snapshot.
+constexpr size_t kMaxHeapSnapshotBytes = 64 * 1024 * 1024;
 constexpr int kInspector = 1;
 constexpr int kDeveloper = 2;
 constexpr int kPanel = 3;
+constexpr int kAutomation = 4;
+constexpr size_t kMaxAutomationInsertTextBytes = 65536;
+constexpr size_t kMaxAutomationFileInputCount = 32;
+constexpr size_t kMaxAutomationFilePathBytes = 4096;
+constexpr size_t kMaxAutomationPendingRequests = 64;
+constexpr size_t kMaxAutomationEphemeralClientsPerHost = 1;
+constexpr base::TimeDelta kAutomationIdleLimit = base::Seconds(30);
 constexpr base::TimeDelta kProbeCaptureTimeout = base::Seconds(12);
 constexpr base::TimeDelta kProbeCaptureLeaseWait = base::Seconds(2);
 constexpr base::TimeDelta kProbeCaptureLeaseRetry = base::Milliseconds(25);
 // Chromium drops mouse down while first-paint commit deferral is set.
 // That deferral lifts only when a main frame runs after 500ms.
+// Positions count from the top of the page, and long pages are common.
+constexpr int kMaxPagePosition = 10'000'000;
 constexpr base::TimeDelta kProbeClickCommitDelay = base::Milliseconds(600);
 constexpr base::TimeDelta kProbeClickLeaseHold = base::Milliseconds(50);
 constexpr base::TimeDelta kStoreCalloutDismissDelay = base::Milliseconds(400);
+
+bool AutomationWebContentsAllowed(content::WebContents* contents) {
+  if (!contents)
+    return false;
+  content::BrowserContext* browser_context = contents->GetBrowserContext();
+  if (!browser_context || browser_context->IsOffTheRecord())
+    return false;
+  if (contents->GetWebUI())
+    return false;
+  content::RenderFrameHost* frame = contents->GetPrimaryMainFrame();
+  if (!frame || frame->IsErrorDocument() || frame->GetWebUI() ||
+      !frame->IsRenderFrameLive())
+    return false;
+  if (auto* entry = contents->GetController().GetLastCommittedEntry();
+      entry && entry->IsViewSourceMode())
+    return false;
+  return AutomationURLAllowed(contents->GetLastCommittedURL()) &&
+         AutomationURLAllowed(contents->GetVisibleURL()) &&
+         AutomationURLAllowed(frame->GetLastCommittedURL());
+}
 
 class RuntimeServices final : public DevToolsRuntimeServices {
 public:
@@ -138,6 +176,11 @@ public:
         (operation == SHAAR_OP_DEVTOOLS_CONTROL_ENABLE ||
          operation == SHAAR_OP_DEVTOOLS_CONTROL_DISABLE))
       return false;
+    if (operation == SHAAR_OP_DEVTOOLS_CALL && capability == kAutomation) {
+      if (scope.private_session != nullptr)
+        return false;
+      return AutomationWebContentsAllowed(contents);
+    }
     return operation != SHAAR_OP_DEVTOOLS_CALL || capability == kInspector ||
            capability == kDeveloper || capability == kPanel;
   }
@@ -152,6 +195,7 @@ struct CommandEntry {
   const char* method;
   bool inspector;
   bool developer;
+  bool automation = false;
 };
 
 constexpr CommandEntry kCommands[] = {
@@ -162,11 +206,11 @@ constexpr CommandEntry kCommands[] = {
      true},
     {SHAAR_DEVTOOLS_RUNTIME_RELEASE_OBJECT_GROUP, "Runtime.releaseObjectGroup",
      true, true},
-    {SHAAR_DEVTOOLS_DOM_ENABLE, "DOM.enable", true, false},
-    {SHAAR_DEVTOOLS_DOM_GET_DOCUMENT, "DOM.getDocument", true, false},
+    {SHAAR_DEVTOOLS_DOM_ENABLE, "DOM.enable", true, false, true},
+    {SHAAR_DEVTOOLS_DOM_GET_DOCUMENT, "DOM.getDocument", true, false, true},
     {SHAAR_DEVTOOLS_DOM_REQUEST_NODE, "DOM.requestNode", true, false},
-    {SHAAR_DEVTOOLS_DOM_GET_BOX_MODEL, "DOM.getBoxModel", true, false},
-    {SHAAR_DEVTOOLS_CSS_ENABLE, "CSS.enable", true, false},
+    {SHAAR_DEVTOOLS_DOM_GET_BOX_MODEL, "DOM.getBoxModel", true, false, true},
+    {SHAAR_DEVTOOLS_CSS_ENABLE, "CSS.enable", true, true},
     {SHAAR_DEVTOOLS_CSS_GET_PLATFORM_FONTS_FOR_NODE,
      "CSS.getPlatformFontsForNode", true, false},
     {SHAAR_DEVTOOLS_CSS_GET_BACKGROUND_COLORS, "CSS.getBackgroundColors", true,
@@ -182,16 +226,16 @@ constexpr CommandEntry kCommands[] = {
     {SHAAR_DEVTOOLS_PAGE_GET_RESOURCE_CONTENT, "Page.getResourceContent", true,
      false},
     {SHAAR_DEVTOOLS_PAGE_CAPTURE_SCREENSHOT, "Page.captureScreenshot", true,
-     true},
-    {SHAAR_DEVTOOLS_OVERLAY_ENABLE, "Overlay.enable", true, false},
-    {SHAAR_DEVTOOLS_OVERLAY_DISABLE, "Overlay.disable", true, false},
+     true, true},
+    {SHAAR_DEVTOOLS_OVERLAY_ENABLE, "Overlay.enable", true, true},
+    {SHAAR_DEVTOOLS_OVERLAY_DISABLE, "Overlay.disable", true, true},
     {SHAAR_DEVTOOLS_OVERLAY_SET_SHOW_GRID_OVERLAYS,
      "Overlay.setShowGridOverlays", true, false},
     {SHAAR_DEVTOOLS_OVERLAY_SET_SHOW_FLEX_OVERLAYS,
      "Overlay.setShowFlexOverlays", true, false},
     {SHAAR_DEVTOOLS_OVERLAY_GET_GRID_HIGHLIGHT_OBJECTS_FOR_TEST,
      "Overlay.getGridHighlightObjectsForTest", true, false},
-    {SHAAR_DEVTOOLS_DOM_DESCRIBE_NODE, "DOM.describeNode", true, false},
+    {SHAAR_DEVTOOLS_DOM_DESCRIBE_NODE, "DOM.describeNode", true, false, true},
     {SHAAR_DEVTOOLS_ACCESSIBILITY_GET_PARTIAL_AX_TREE,
      "Accessibility.getPartialAXTree", true, false},
     {SHAAR_DEVTOOLS_EMULATION_SET_DEVICE_METRICS_OVERRIDE,
@@ -230,6 +274,79 @@ constexpr CommandEntry kCommands[] = {
      "Emulation.setSafeAreaInsetsOverride", false, true},
     {SHAAR_DEVTOOLS_PAGE_HANDLE_JAVASCRIPT_DIALOG,
      "Page.handleJavaScriptDialog", false, true},
+    {SHAAR_DEVTOOLS_PAGE_DISABLE, "Page.disable", true, true},
+    {SHAAR_DEVTOOLS_CSS_FORCE_PSEUDO_STATE, "CSS.forcePseudoState", true,
+     false},
+    {SHAAR_DEVTOOLS_EMULATION_SET_TOUCH_EMULATION_ENABLED,
+     "Emulation.setTouchEmulationEnabled", false, true},
+    {SHAAR_DEVTOOLS_OVERLAY_SET_SHOW_PAINT_RECTS, "Overlay.setShowPaintRects",
+     false, true},
+    {SHAAR_DEVTOOLS_OVERLAY_SET_SHOW_LAYOUT_SHIFT_REGIONS,
+     "Overlay.setShowLayoutShiftRegions", false, true},
+    {SHAAR_DEVTOOLS_OVERLAY_SET_SHOW_FPS_COUNTER, "Overlay.setShowFPSCounter",
+     false, true},
+    {SHAAR_DEVTOOLS_NETWORK_SET_CACHE_DISABLED, "Network.setCacheDisabled",
+     false, true},
+    {SHAAR_DEVTOOLS_EMULATION_SET_IDLE_OVERRIDE, "Emulation.setIdleOverride",
+     false, true},
+    {SHAAR_DEVTOOLS_EMULATION_CLEAR_IDLE_OVERRIDE,
+     "Emulation.clearIdleOverride", false, true},
+    {SHAAR_DEVTOOLS_PROFILER_START_PRECISE_COVERAGE,
+     "Profiler.startPreciseCoverage", false, true},
+    {SHAAR_DEVTOOLS_PROFILER_TAKE_PRECISE_COVERAGE,
+     "Profiler.takePreciseCoverage", false, true},
+    {SHAAR_DEVTOOLS_PROFILER_STOP_PRECISE_COVERAGE,
+     "Profiler.stopPreciseCoverage", false, true},
+    {SHAAR_DEVTOOLS_CSS_START_RULE_USAGE_TRACKING,
+     "CSS.startRuleUsageTracking", true, true},
+    {SHAAR_DEVTOOLS_CSS_STOP_RULE_USAGE_TRACKING, "CSS.stopRuleUsageTracking",
+     true, true},
+    {SHAAR_DEVTOOLS_HEAP_PROFILER_TAKE_HEAP_SNAPSHOT,
+     "HeapProfiler.takeHeapSnapshot", false, true},
+    {SHAAR_DEVTOOLS_HEAP_PROFILER_START_TRACKING_HEAP_OBJECTS,
+     "HeapProfiler.startTrackingHeapObjects", false, true},
+    {SHAAR_DEVTOOLS_HEAP_PROFILER_STOP_TRACKING_HEAP_OBJECTS,
+     "HeapProfiler.stopTrackingHeapObjects", false, true},
+    {SHAAR_DEVTOOLS_DOM_DEBUGGER_GET_EVENT_LISTENERS,
+     "DOMDebugger.getEventListeners", true, false},
+    {SHAAR_DEVTOOLS_PROFILER_ENABLE, "Profiler.enable", false, true},
+    {SHAAR_DEVTOOLS_DOM_REQUEST_CHILD_NODES, "DOM.requestChildNodes", true, false},
+    {SHAAR_DEVTOOLS_DOM_SET_ATTRIBUTE_VALUE, "DOM.setAttributeValue", true, false},
+    {SHAAR_DEVTOOLS_DOM_REMOVE_ATTRIBUTE, "DOM.removeAttribute", true, false},
+    {SHAAR_DEVTOOLS_DOM_SET_NODE_VALUE, "DOM.setNodeValue", true, false},
+    {SHAAR_DEVTOOLS_DOM_REMOVE_NODE, "DOM.removeNode", true, false},
+    {SHAAR_DEVTOOLS_DOM_SET_OUTER_HTML, "DOM.setOuterHTML", true, false},
+    {SHAAR_DEVTOOLS_DOM_MOVE_TO, "DOM.moveTo", true, false},
+    {SHAAR_DEVTOOLS_DOM_MARK_UNDOABLE_STATE, "DOM.markUndoableState", true, false},
+    {SHAAR_DEVTOOLS_DOM_UNDO, "DOM.undo", true, false},
+    {SHAAR_DEVTOOLS_DOM_PERFORM_SEARCH, "DOM.performSearch", true, false},
+    {SHAAR_DEVTOOLS_DOM_GET_SEARCH_RESULTS, "DOM.getSearchResults", true, false},
+    {SHAAR_DEVTOOLS_DOM_DISCARD_SEARCH_RESULTS, "DOM.discardSearchResults", true, false},
+    {SHAAR_DEVTOOLS_OVERLAY_HIGHLIGHT_NODE, "Overlay.highlightNode", true, false},
+    {SHAAR_DEVTOOLS_OVERLAY_HIDE_HIGHLIGHT, "Overlay.hideHighlight", true, false},
+    {SHAAR_DEVTOOLS_DOM_RESOLVE_NODE, "DOM.resolveNode", true, false},
+    {SHAAR_DEVTOOLS_RUNTIME_CALL_FUNCTION_ON, "Runtime.callFunctionOn", true, false},
+    {SHAAR_DEVTOOLS_DOM_GET_OUTER_HTML, "DOM.getOuterHTML", true, false},
+    {SHAAR_DEVTOOLS_INPUT_DISPATCH_MOUSE_EVENT, "Input.dispatchMouseEvent",
+     false, false, true},
+    {SHAAR_DEVTOOLS_INPUT_DISPATCH_KEY_EVENT, "Input.dispatchKeyEvent",
+     false, false, true},
+    {SHAAR_DEVTOOLS_INPUT_INSERT_TEXT, "Input.insertText", false, false, true},
+    {SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES, "DOM.setFileInputFiles",
+     false, false, true},
+    {SHAAR_DEVTOOLS_ACCESSIBILITY_ENABLE, "Accessibility.enable",
+     false, false, true},
+    {SHAAR_DEVTOOLS_ACCESSIBILITY_GET_FULL_AX_TREE,
+     "Accessibility.getFullAXTree", false, false, true},
+    {SHAAR_DEVTOOLS_DOM_FOCUS, "DOM.focus", false, false, true},
+    {SHAAR_DEVTOOLS_DOM_SCROLL_INTO_VIEW_IF_NEEDED,
+     "DOM.scrollIntoViewIfNeeded", false, false, true},
+    {SHAAR_DEVTOOLS_EMULATION_SET_FOCUS_EMULATION_ENABLED,
+     "Emulation.setFocusEmulationEnabled", false, false, true},
+    {SHAAR_DEVTOOLS_DOM_GET_NODE_FOR_LOCATION, "DOM.getNodeForLocation",
+     false, false, true},
+    {SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS, "Page.getLayoutMetrics",
+     false, false, true},
 };
 
 struct ReplyContext {
@@ -790,6 +907,339 @@ bool ParamsHaveOnly(const base::DictValue& params,
   return ExactKeys(params, keys);
 }
 
+bool OptionalBooleanParams(const base::DictValue& params,
+                           std::initializer_list<std::string_view> keys) {
+  if (!ParamsHaveOnly(params, keys))
+    return false;
+  for (const auto key : keys) {
+    const base::Value* value = params.Find(key);
+    if (value && !value->is_bool())
+      return false;
+  }
+  return true;
+}
+
+bool CallArgumentIsValid(const base::DictValue& argument) {
+  if (argument.size() != 1)
+    return false;
+  if (const std::string* object_id = argument.FindString("objectId"))
+    return !object_id->empty() && object_id->size() <= 512;
+  if (argument.FindBool("value").has_value())
+    return true;
+  const std::string* text = argument.FindString("value");
+  return text && text->size() <= 256;
+}
+
+bool CallArgumentsAreValid(const base::DictValue& params) {
+  if (!params.Find("arguments"))
+    return true;
+  const base::ListValue* arguments = params.FindList("arguments");
+  if (!arguments || arguments->size() > 5)
+    return false;
+  for (const base::Value& item : *arguments) {
+    if (!item.is_dict() || !CallArgumentIsValid(item.GetDict()))
+      return false;
+  }
+  return true;
+}
+
+bool ForcedPseudoClassListIsValid(const base::DictValue& params) {
+  const base::ListValue* classes = params.FindList("forcedPseudoClasses");
+  if (!classes)
+    return true;
+  if (classes->size() > 5)
+    return false;
+  bool seen_hover = false;
+  bool seen_active = false;
+  bool seen_focus = false;
+  bool seen_focus_visible = false;
+  bool seen_focus_within = false;
+  for (const base::Value& item : *classes) {
+    if (!item.is_string())
+      return false;
+    const std::string& name = item.GetString();
+    bool* seen = nullptr;
+    if (name == "hover")
+      seen = &seen_hover;
+    else if (name == "active")
+      seen = &seen_active;
+    else if (name == "focus")
+      seen = &seen_focus;
+    else if (name == "focus-visible")
+      seen = &seen_focus_visible;
+    else if (name == "focus-within")
+      seen = &seen_focus_within;
+    else
+      return false;
+    if (*seen)
+      return false;
+    *seen = true;
+  }
+  return true;
+}
+
+bool OptionalBoolean(const base::DictValue& params, std::string_view key) {
+  return !params.Find(key) || params.FindBool(key).has_value();
+}
+
+bool OptionalBoundedInteger(const base::DictValue& params,
+                            std::string_view key,
+                            int min_value,
+                            int max_value) {
+  const base::Value* value = params.Find(key);
+  if (!value)
+    return true;
+  if (!value->is_int())
+    return false;
+  const int number = value->GetInt();
+  return number >= min_value && number <= max_value;
+}
+
+bool FiniteNumericInRange(const base::Value* value,
+                          double min_value,
+                          double max_value) {
+  if (!value || (!value->is_int() && !value->is_double()))
+    return false;
+  const double number = value->GetDouble();
+  return std::isfinite(number) && number >= min_value && number <= max_value;
+}
+
+bool OptionalFiniteNumeric(const base::DictValue& params,
+                           std::string_view key,
+                           double min_value,
+                           double max_value) {
+  const base::Value* value = params.Find(key);
+  return !value || FiniteNumericInRange(value, min_value, max_value);
+}
+
+bool OptionalBoundedString(const base::DictValue& params,
+                           std::string_view key,
+                           size_t max_bytes) {
+  const base::Value* value = params.Find(key);
+  if (!value)
+    return true;
+  return value->is_string() && value->GetString().size() <= max_bytes;
+}
+
+bool OptionalNonEmptyBoundedString(const base::DictValue& params,
+                                   std::string_view key,
+                                   size_t max_bytes) {
+  const base::Value* value = params.Find(key);
+  if (!value)
+    return true;
+  return value->is_string() && !value->GetString().empty() &&
+         value->GetString().size() <= max_bytes;
+}
+
+bool ValidMouseEventType(std::string_view type) {
+  return type == "mousePressed" || type == "mouseReleased" ||
+         type == "mouseMoved" || type == "mouseWheel";
+}
+
+bool ValidMouseButton(std::string_view button) {
+  return button == "none" || button == "left" || button == "middle" ||
+         button == "right";
+}
+
+bool ValidPointerType(std::string_view pointer_type) {
+  return pointer_type == "mouse" || pointer_type == "pen";
+}
+
+bool ValidKeyEventType(std::string_view type) {
+  return type == "keyDown" || type == "keyUp" || type == "rawKeyDown" ||
+         type == "char";
+}
+
+bool ValidScreenshotFormat(std::string_view format) {
+  return format == "jpeg" || format == "png" || format == "webp";
+}
+
+bool EqualsASCIIFold(std::string_view a, std::string_view b) {
+  auto fold = [](char ch) {
+    const unsigned char c = static_cast<unsigned char>(ch);
+    return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c - 'A' + 'a')
+                                  : c;
+  };
+  return std::equal(a.begin(), a.end(), b.begin(), b.end(),
+                    [&](char lhs, char rhs) { return fold(lhs) == fold(rhs); });
+}
+
+bool IsUnconditionalClipboardKey(std::string_view value) {
+  return EqualsASCIIFold(value, "copy") || EqualsASCIIFold(value, "paste") ||
+         EqualsASCIIFold(value, "cut");
+}
+
+bool IsCtrlClipboardKeyString(std::string_view value) {
+  return EqualsASCIIFold(value, "c") || EqualsASCIIFold(value, "v") ||
+         EqualsASCIIFold(value, "x") || value == "\x03" || value == "\x16" ||
+         value == "\x18" || EqualsASCIIFold(value, "keyc") ||
+         EqualsASCIIFold(value, "keyv") || EqualsASCIIFold(value, "keyx") ||
+         EqualsASCIIFold(value, "insert") ||
+         EqualsASCIIFold(value, "u+0043") || EqualsASCIIFold(value, "u+0056") ||
+         EqualsASCIIFold(value, "u+0058");
+}
+
+bool IsShiftClipboardKeyString(std::string_view value) {
+  return EqualsASCIIFold(value, "insert") || EqualsASCIIFold(value, "delete") ||
+         EqualsASCIIFold(value, "u+007f");
+}
+
+bool IsCtrlClipboardVirtualKey(int code) {
+  return code == 45 || code == 67 || code == 86 || code == 88;
+}
+
+bool IsCtrlClipboardNativeVirtualKey(int code) {
+  return IsCtrlClipboardVirtualKey(code) || code == 7 || code == 8 ||
+         code == 9 || code == 114 || code == 117;
+}
+
+bool IsShiftClipboardVirtualKey(int code) {
+  return code == 45 || code == 46;
+}
+
+bool IsShiftClipboardNativeVirtualKey(int code) {
+  return IsShiftClipboardVirtualKey(code) || code == 114 || code == 117;
+}
+
+bool AutomationKeyEventAllowed(const base::DictValue& params) {
+  for (const char* field : {"key", "code", "keyIdentifier"}) {
+    if (const std::string* value = params.FindString(field);
+        value && IsUnconditionalClipboardKey(*value)) {
+      return false;
+    }
+  }
+  const int modifiers = params.FindInt("modifiers").value_or(0);
+  // Disallow all Meta/Command shortcuts (e.g. Cmd+C / Cmd+V / Cmd+X).
+  if ((modifiers & 4) != 0)
+    return false;
+  if ((modifiers & 2) != 0) {
+    for (const char* field :
+         {"key", "code", "text", "unmodifiedText", "keyIdentifier"}) {
+      if (const std::string* value = params.FindString(field);
+          value && IsCtrlClipboardKeyString(*value)) {
+        return false;
+      }
+    }
+    if (const auto vk = params.FindInt("windowsVirtualKeyCode");
+        vk && IsCtrlClipboardVirtualKey(*vk)) {
+      return false;
+    }
+    if (const auto nvk = params.FindInt("nativeVirtualKeyCode");
+        nvk && IsCtrlClipboardNativeVirtualKey(*nvk)) {
+      return false;
+    }
+  }
+  if ((modifiers & 8) != 0) {
+    for (const char* field : {"key", "code", "keyIdentifier"}) {
+      if (const std::string* value = params.FindString(field);
+          value && IsShiftClipboardKeyString(*value)) {
+        return false;
+      }
+    }
+    if (const auto vk = params.FindInt("windowsVirtualKeyCode");
+        vk && IsShiftClipboardVirtualKey(*vk)) {
+      return false;
+    }
+    if (const auto nvk = params.FindInt("nativeVirtualKeyCode");
+        nvk && IsShiftClipboardNativeVirtualKey(*nvk)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool ValidScrollRect(const base::DictValue& params) {
+  const base::Value* value = params.Find("rect");
+  if (!value)
+    return true;
+  const base::DictValue* rect = value->GetIfDict();
+  if (!rect || !ParamsHaveOnly(*rect, {"x", "y", "width", "height"}))
+    return false;
+  return FiniteNumericInRange(rect->Find("x"), -1e6, 1e6) &&
+         FiniteNumericInRange(rect->Find("y"), -1e6, 1e6) &&
+         FiniteNumericInRange(rect->Find("width"), 0.0, 1e6) &&
+         FiniteNumericInRange(rect->Find("height"), 0.0, 1e6);
+}
+
+bool ValidScreenshotClip(const base::DictValue& params) {
+  const base::Value* value = params.Find("clip");
+  if (!value)
+    return true;
+  const base::DictValue* clip = value->GetIfDict();
+  if (!clip ||
+      !ParamsHaveOnly(*clip, {"x", "y", "width", "height", "scale"}))
+    return false;
+  const base::Value* width = clip->Find("width");
+  const base::Value* height = clip->Find("height");
+  if (!FiniteNumericInRange(clip->Find("x"), -1e6, 1e6) ||
+      !FiniteNumericInRange(clip->Find("y"), -1e6, 1e6) ||
+      !FiniteNumericInRange(width, 0.0, 16384.0) || width->GetDouble() <= 0.0 ||
+      !FiniteNumericInRange(height, 0.0, 16384.0) ||
+      height->GetDouble() <= 0.0) {
+    return false;
+  }
+  double scale_value = 1.0;
+  if (const base::Value* scale = clip->Find("scale")) {
+    if (!FiniteNumericInRange(scale, 0.0, 4.0) || scale->GetDouble() <= 0.0)
+      return false;
+    scale_value = scale->GetDouble();
+  }
+  return width->GetDouble() * scale_value <= 16384.0 &&
+         height->GetDouble() * scale_value <= 16384.0;
+}
+
+bool ValidAutomationFilePath(const std::string& path) {
+  if (path.size() <= 1 || path.size() > kMaxAutomationFilePathBytes ||
+      path.front() != '/' || path.back() == '/')
+    return false;
+  for (unsigned char ch : path) {
+    if (ch < 0x20 || ch == 0x7F)
+      return false;
+  }
+  const std::string_view path_view(path);
+  size_t pos = 1;
+  while (pos < path_view.size()) {
+    size_t next = path_view.find('/', pos);
+    if (next == std::string_view::npos)
+      next = path_view.size();
+    const std::string_view segment = path_view.substr(pos, next - pos);
+    if (segment.empty() || segment == "." || segment == "..")
+      return false;
+    pos = next + 1;
+  }
+  return true;
+}
+
+bool PathIsSameOrUnder(const base::FilePath& candidate,
+                       const base::FilePath& root) {
+  if (root.empty())
+    return false;
+  return candidate == root || root.IsParent(candidate);
+}
+
+std::optional<std::string> ResolveCanonicalPath(const std::string& path) {
+  char* resolved = realpath(path.c_str(), nullptr);
+  if (!resolved)
+    return std::nullopt;
+  std::string canonical(resolved);
+  std::free(resolved);
+  return canonical;
+}
+
+bool FileInputFilesAreValid(const base::DictValue& params) {
+  const base::Value* value = params.Find("files");
+  if (!value)
+    return true;
+  const base::ListValue* files = value->GetIfList();
+  if (!files || files->empty() || files->size() > kMaxAutomationFileInputCount)
+    return false;
+  for (const base::Value& item : *files) {
+    if (!item.is_string() || !ValidAutomationFilePath(item.GetString()))
+      return false;
+  }
+  return true;
+}
+
 bool ValidateParams(shaar_devtools_command command,
                     const base::DictValue& params) {
   switch (command) {
@@ -809,6 +1259,7 @@ bool ValidateParams(shaar_devtools_command command,
     case SHAAR_DEVTOOLS_DOM_ENABLE:
     case SHAAR_DEVTOOLS_CSS_ENABLE:
     case SHAAR_DEVTOOLS_PAGE_ENABLE:
+    case SHAAR_DEVTOOLS_PAGE_DISABLE:
     case SHAAR_DEVTOOLS_PAGE_GET_RESOURCE_TREE:
     case SHAAR_DEVTOOLS_OVERLAY_ENABLE:
     case SHAAR_DEVTOOLS_OVERLAY_DISABLE:
@@ -818,9 +1269,48 @@ bool ValidateParams(shaar_devtools_command command,
     case SHAAR_DEVTOOLS_EMULATION_CLEAR_GEOLOCATION_OVERRIDE:
     case SHAAR_DEVTOOLS_PERFORMANCE_ENABLE:
     case SHAAR_DEVTOOLS_PERFORMANCE_GET_METRICS:
+    case SHAAR_DEVTOOLS_DOM_MARK_UNDOABLE_STATE:
+    case SHAAR_DEVTOOLS_DOM_UNDO:
+    case SHAAR_DEVTOOLS_OVERLAY_HIDE_HIGHLIGHT:
       return ParamsHaveOnly(params, {});
     case SHAAR_DEVTOOLS_DOM_GET_DOCUMENT:
       return ParamsHaveOnly(params, {"depth", "pierce"});
+    case SHAAR_DEVTOOLS_DOM_REQUEST_CHILD_NODES:
+      return ParamsHaveOnly(params, {"nodeId", "depth", "pierce"});
+    case SHAAR_DEVTOOLS_DOM_SET_ATTRIBUTE_VALUE:
+      return ParamsHaveOnly(params, {"nodeId", "name", "value"}) &&
+             params.FindString("name") && params.FindString("name")->size() <= 256 &&
+             params.FindString("value") && params.FindString("value")->size() <= 16384;
+    case SHAAR_DEVTOOLS_DOM_REMOVE_ATTRIBUTE:
+      return ParamsHaveOnly(params, {"nodeId", "name"});
+    case SHAAR_DEVTOOLS_DOM_SET_NODE_VALUE:
+      return ParamsHaveOnly(params, {"nodeId", "value"}) &&
+             params.FindString("value") && params.FindString("value")->size() <= 16384;
+    case SHAAR_DEVTOOLS_DOM_REMOVE_NODE:
+    case SHAAR_DEVTOOLS_DOM_RESOLVE_NODE:
+    case SHAAR_DEVTOOLS_DOM_GET_OUTER_HTML:
+      return ParamsHaveOnly(params, {"nodeId"});
+    case SHAAR_DEVTOOLS_DOM_SET_OUTER_HTML:
+      return ParamsHaveOnly(params, {"nodeId", "outerHTML"}) &&
+             params.FindString("outerHTML") &&
+             params.FindString("outerHTML")->size() <= 262144;
+    case SHAAR_DEVTOOLS_DOM_MOVE_TO:
+      return ParamsHaveOnly(params, {"nodeId", "targetNodeId", "insertBeforeNodeId"});
+    case SHAAR_DEVTOOLS_DOM_PERFORM_SEARCH:
+      return ParamsHaveOnly(params, {"query", "includeUserAgentShadowDOM"}) &&
+             params.FindString("query") && params.FindString("query")->size() <= 512;
+    case SHAAR_DEVTOOLS_DOM_GET_SEARCH_RESULTS:
+      return ParamsHaveOnly(params, {"searchId", "fromIndex", "toIndex"});
+    case SHAAR_DEVTOOLS_DOM_DISCARD_SEARCH_RESULTS:
+      return ParamsHaveOnly(params, {"searchId"});
+    case SHAAR_DEVTOOLS_OVERLAY_HIGHLIGHT_NODE:
+      return ParamsHaveOnly(params, {"highlightConfig", "nodeId"});
+    case SHAAR_DEVTOOLS_RUNTIME_CALL_FUNCTION_ON:
+      return ParamsHaveOnly(params, {"objectId", "functionDeclaration",
+                                     "returnByValue", "arguments"}) &&
+             params.FindString("functionDeclaration") &&
+             params.FindString("functionDeclaration")->size() <= 4096 &&
+             CallArgumentsAreValid(params);
     case SHAAR_DEVTOOLS_DOM_REQUEST_NODE:
       return ParamsHaveOnly(params, {"objectId"});
     case SHAAR_DEVTOOLS_DOM_GET_BOX_MODEL:
@@ -896,6 +1386,53 @@ bool ValidateParams(shaar_devtools_command command,
       return ParamsHaveOnly(params, {"identifier"});
     case SHAAR_DEVTOOLS_PAGE_HANDLE_JAVASCRIPT_DIALOG:
       return ParamsHaveOnly(params, {"accept", "promptText"});
+    case SHAAR_DEVTOOLS_CSS_FORCE_PSEUDO_STATE:
+      return ParamsHaveOnly(params, {"nodeId", "forcedPseudoClasses"}) &&
+             ForcedPseudoClassListIsValid(params);
+    case SHAAR_DEVTOOLS_EMULATION_SET_TOUCH_EMULATION_ENABLED:
+      return ParamsHaveOnly(params, {"enabled"});
+    case SHAAR_DEVTOOLS_OVERLAY_SET_SHOW_PAINT_RECTS:
+    case SHAAR_DEVTOOLS_OVERLAY_SET_SHOW_LAYOUT_SHIFT_REGIONS:
+      return ParamsHaveOnly(params, {"result"});
+    case SHAAR_DEVTOOLS_OVERLAY_SET_SHOW_FPS_COUNTER:
+      return ParamsHaveOnly(params, {"show"});
+    case SHAAR_DEVTOOLS_NETWORK_SET_CACHE_DISABLED:
+      return ParamsHaveOnly(params, {"cacheDisabled"});
+    case SHAAR_DEVTOOLS_EMULATION_SET_IDLE_OVERRIDE:
+      return ParamsHaveOnly(params, {"isUserActive", "isScreenUnlocked"});
+    case SHAAR_DEVTOOLS_EMULATION_CLEAR_IDLE_OVERRIDE:
+      return ParamsHaveOnly(params, {});
+    case SHAAR_DEVTOOLS_PROFILER_START_PRECISE_COVERAGE:
+      return ParamsHaveOnly(params, {"callCount", "detailed",
+                                      "allowTriggeredUpdates"}) &&
+             OptionalBoolean(params, "callCount") &&
+             OptionalBoolean(params, "detailed") &&
+             OptionalBoolean(params, "allowTriggeredUpdates");
+    case SHAAR_DEVTOOLS_PROFILER_TAKE_PRECISE_COVERAGE:
+    case SHAAR_DEVTOOLS_PROFILER_STOP_PRECISE_COVERAGE:
+    case SHAAR_DEVTOOLS_CSS_START_RULE_USAGE_TRACKING:
+    case SHAAR_DEVTOOLS_CSS_STOP_RULE_USAGE_TRACKING:
+    case SHAAR_DEVTOOLS_PROFILER_ENABLE:
+      return ParamsHaveOnly(params, {});
+    case SHAAR_DEVTOOLS_HEAP_PROFILER_TAKE_HEAP_SNAPSHOT:
+      return OptionalBooleanParams(
+          params, {"reportProgress", "captureNumericValue", "exposeInternals"});
+    case SHAAR_DEVTOOLS_HEAP_PROFILER_START_TRACKING_HEAP_OBJECTS:
+      return OptionalBooleanParams(params, {"trackAllocations"});
+    case SHAAR_DEVTOOLS_HEAP_PROFILER_STOP_TRACKING_HEAP_OBJECTS:
+      return OptionalBooleanParams(
+          params, {"reportProgress", "treatGlobalObjectsAsRoots",
+                   "captureNumericValue", "exposeInternals"});
+    case SHAAR_DEVTOOLS_DOM_DEBUGGER_GET_EVENT_LISTENERS: {
+      if (!ParamsHaveOnly(params, {"objectId", "depth", "pierce"}))
+        return false;
+      const std::string* object_id = params.FindString("objectId");
+      if (!object_id || object_id->empty() || object_id->size() > 512)
+        return false;
+      if (params.Find("depth") && !params.FindInt("depth"))
+        return false;
+      return OptionalBoolean(params, "pierce");
+    }
     case SHAAR_DEVTOOLS_NETWORK_GET_COOKIES:
       return ParamsHaveOnly(params, {"urls"});
     case SHAAR_DEVTOOLS_NETWORK_SET_COOKIE:
@@ -906,6 +1443,92 @@ bool ValidateParams(shaar_devtools_command command,
     case SHAAR_DEVTOOLS_NETWORK_DELETE_COOKIES:
       return ParamsHaveOnly(params,
                             {"name", "url", "domain", "path", "partitionKey"});
+    case SHAAR_DEVTOOLS_INPUT_DISPATCH_MOUSE_EVENT: {
+      if (!ParamsHaveOnly(params, {"type", "x", "y", "modifiers", "timestamp",
+                                   "button", "buttons", "clickCount", "deltaX",
+                                   "deltaY", "pointerType"}))
+        return false;
+      if (const base::Value* type = params.Find("type")) {
+        if (!type->is_string() || !ValidMouseEventType(type->GetString()))
+          return false;
+      }
+      if (const base::Value* button = params.Find("button")) {
+        if (!button->is_string() || !ValidMouseButton(button->GetString()))
+          return false;
+      }
+      if (const base::Value* pointer = params.Find("pointerType")) {
+        if (!pointer->is_string() || !ValidPointerType(pointer->GetString()))
+          return false;
+      }
+      return OptionalFiniteNumeric(params, "x", -1e6, 1e6) &&
+             OptionalFiniteNumeric(params, "y", -1e6, 1e6) &&
+             OptionalBoundedInteger(params, "modifiers", 0, 15) &&
+             OptionalFiniteNumeric(params, "timestamp", 0.0, 1e15) &&
+             OptionalBoundedInteger(params, "buttons", 0, 7) &&
+             OptionalBoundedInteger(params, "clickCount", 0, 3) &&
+             OptionalFiniteNumeric(params, "deltaX", -1e6, 1e6) &&
+             OptionalFiniteNumeric(params, "deltaY", -1e6, 1e6);
+    }
+    case SHAAR_DEVTOOLS_INPUT_DISPATCH_KEY_EVENT: {
+      if (!ParamsHaveOnly(params, {"type", "modifiers", "timestamp", "text",
+                                   "unmodifiedText", "keyIdentifier", "code",
+                                   "key", "windowsVirtualKeyCode",
+                                   "nativeVirtualKeyCode", "autoRepeat",
+                                   "isKeypad", "location"}))
+        return false;
+      if (const base::Value* type = params.Find("type")) {
+        if (!type->is_string() || !ValidKeyEventType(type->GetString()))
+          return false;
+      }
+      return OptionalBoundedInteger(params, "modifiers", 0, 15) &&
+             OptionalFiniteNumeric(params, "timestamp", 0.0, 1e15) &&
+             OptionalBoundedString(params, "text", 256) &&
+             OptionalBoundedString(params, "unmodifiedText", 256) &&
+             OptionalBoundedString(params, "keyIdentifier", 256) &&
+             OptionalBoundedString(params, "code", 256) &&
+             OptionalBoundedString(params, "key", 256) &&
+             OptionalBoundedInteger(params, "windowsVirtualKeyCode", 0, 255) &&
+             OptionalBoundedInteger(params, "nativeVirtualKeyCode", 0, 255) &&
+             OptionalBoolean(params, "autoRepeat") &&
+             OptionalBoolean(params, "isKeypad") &&
+             OptionalBoundedInteger(params, "location", 0, 3) &&
+             AutomationKeyEventAllowed(params);
+    }
+    case SHAAR_DEVTOOLS_INPUT_INSERT_TEXT:
+      return ParamsHaveOnly(params, {"text"}) &&
+             OptionalBoundedString(params, "text", kMaxAutomationInsertTextBytes);
+    case SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES:
+      return ParamsHaveOnly(params, {"files", "backendNodeId"}) &&
+             OptionalBoundedInteger(params, "backendNodeId", 1, INT_MAX) &&
+             FileInputFilesAreValid(params);
+    case SHAAR_DEVTOOLS_ACCESSIBILITY_ENABLE:
+      return ParamsHaveOnly(params, {});
+    case SHAAR_DEVTOOLS_ACCESSIBILITY_GET_FULL_AX_TREE:
+      return ParamsHaveOnly(params, {"depth", "frameId"}) &&
+             OptionalBoundedInteger(params, "depth", 1, 64) &&
+             OptionalNonEmptyBoundedString(params, "frameId", 256);
+    case SHAAR_DEVTOOLS_DOM_FOCUS:
+      return ParamsHaveOnly(params, {"nodeId", "backendNodeId"}) &&
+             OptionalBoundedInteger(params, "nodeId", 1, INT_MAX) &&
+             OptionalBoundedInteger(params, "backendNodeId", 1, INT_MAX);
+    case SHAAR_DEVTOOLS_DOM_SCROLL_INTO_VIEW_IF_NEEDED:
+      return ParamsHaveOnly(params, {"nodeId", "backendNodeId", "rect"}) &&
+             OptionalBoundedInteger(params, "nodeId", 1, INT_MAX) &&
+             OptionalBoundedInteger(params, "backendNodeId", 1, INT_MAX) &&
+             ValidScrollRect(params);
+    case SHAAR_DEVTOOLS_EMULATION_SET_FOCUS_EMULATION_ENABLED:
+      return ParamsHaveOnly(params, {"enabled"}) &&
+             OptionalBoolean(params, "enabled");
+    case SHAAR_DEVTOOLS_DOM_GET_NODE_FOR_LOCATION:
+      // The options of this command are refused, because the answer must be the
+      // element that a click would reach.
+      return ParamsHaveOnly(params, {"x", "y"}) &&
+             OptionalBoundedInteger(params, "x", -kMaxPagePosition,
+                                    kMaxPagePosition) &&
+             OptionalBoundedInteger(params, "y", -kMaxPagePosition,
+                                    kMaxPagePosition);
+    case SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS:
+      return params.empty();
   }
   return false;
 }
@@ -932,6 +1555,50 @@ bool HasNumericValue(const base::DictValue& params,
   return value && (value->is_int() || value->is_double());
 }
 
+bool ValidateAutomationParams(shaar_devtools_command command,
+                              const base::DictValue& params) {
+  switch (command) {
+    case SHAAR_DEVTOOLS_DOM_ENABLE:
+      return ParamsHaveOnly(params, {});
+    case SHAAR_DEVTOOLS_DOM_GET_DOCUMENT:
+      return ParamsHaveOnly(params, {"depth", "pierce"}) &&
+             OptionalBoundedInteger(params, "depth", 0, 64) &&
+             OptionalBoolean(params, "pierce");
+    case SHAAR_DEVTOOLS_DOM_GET_BOX_MODEL:
+      return ParamsHaveOnly(params, {"nodeId", "backendNodeId"}) &&
+             (HasRequiredInteger(params, "nodeId") ||
+              HasRequiredInteger(params, "backendNodeId")) &&
+             OptionalBoundedInteger(params, "nodeId", 1, INT_MAX) &&
+             OptionalBoundedInteger(params, "backendNodeId", 1, INT_MAX);
+    case SHAAR_DEVTOOLS_PAGE_CAPTURE_SCREENSHOT: {
+      if (!ParamsHaveOnly(params, {"format", "quality", "clip", "fromSurface",
+                                   "captureBeyondViewport",
+                                   "optimizeForSpeed"}))
+        return false;
+      if (const base::Value* format = params.Find("format")) {
+        if (!format->is_string() || !ValidScreenshotFormat(format->GetString()))
+          return false;
+      }
+      return OptionalBoundedInteger(params, "quality", 0, 100) &&
+             ValidScreenshotClip(params) &&
+             OptionalBoolean(params, "fromSurface") &&
+             OptionalBoolean(params, "captureBeyondViewport") &&
+             OptionalBoolean(params, "optimizeForSpeed");
+    }
+    case SHAAR_DEVTOOLS_DOM_DESCRIBE_NODE:
+      return ParamsHaveOnly(params,
+                            {"nodeId", "backendNodeId", "depth", "pierce"}) &&
+             (HasRequiredInteger(params, "nodeId") ||
+              HasRequiredInteger(params, "backendNodeId")) &&
+             OptionalBoundedInteger(params, "nodeId", 1, INT_MAX) &&
+             OptionalBoundedInteger(params, "backendNodeId", 1, INT_MAX) &&
+             OptionalBoundedInteger(params, "depth", 0, 64) &&
+             OptionalBoolean(params, "pierce");
+    default:
+      return true;
+  }
+}
+
 bool HasRequiredFields(shaar_devtools_command command,
                        const base::DictValue& params) {
   switch (command) {
@@ -948,6 +1615,37 @@ bool HasRequiredFields(shaar_devtools_command command,
              HasRequiredString(params, "objectId");
     case SHAAR_DEVTOOLS_DOM_REQUEST_NODE:
       return HasRequiredString(params, "objectId");
+    case SHAAR_DEVTOOLS_DOM_REQUEST_CHILD_NODES:
+    case SHAAR_DEVTOOLS_DOM_REMOVE_NODE:
+    case SHAAR_DEVTOOLS_DOM_RESOLVE_NODE:
+    case SHAAR_DEVTOOLS_DOM_GET_OUTER_HTML:
+      return HasRequiredInteger(params, "nodeId");
+    case SHAAR_DEVTOOLS_DOM_SET_ATTRIBUTE_VALUE:
+      return HasRequiredInteger(params, "nodeId") &&
+             HasRequiredString(params, "name");
+    case SHAAR_DEVTOOLS_DOM_REMOVE_ATTRIBUTE:
+      return HasRequiredInteger(params, "nodeId") &&
+             HasRequiredString(params, "name");
+    case SHAAR_DEVTOOLS_DOM_SET_NODE_VALUE:
+    case SHAAR_DEVTOOLS_DOM_SET_OUTER_HTML:
+      return HasRequiredInteger(params, "nodeId");
+    case SHAAR_DEVTOOLS_DOM_MOVE_TO:
+      return HasRequiredInteger(params, "nodeId") &&
+             HasRequiredInteger(params, "targetNodeId");
+    case SHAAR_DEVTOOLS_DOM_PERFORM_SEARCH:
+      return HasRequiredString(params, "query");
+    case SHAAR_DEVTOOLS_DOM_GET_SEARCH_RESULTS:
+      return HasRequiredString(params, "searchId") &&
+             HasRequiredInteger(params, "fromIndex") &&
+             HasRequiredInteger(params, "toIndex");
+    case SHAAR_DEVTOOLS_DOM_DISCARD_SEARCH_RESULTS:
+      return HasRequiredString(params, "searchId");
+    case SHAAR_DEVTOOLS_OVERLAY_HIGHLIGHT_NODE:
+      return HasRequiredInteger(params, "nodeId") &&
+             params.FindDict("highlightConfig") != nullptr;
+    case SHAAR_DEVTOOLS_RUNTIME_CALL_FUNCTION_ON:
+      return HasRequiredString(params, "objectId") &&
+             HasRequiredString(params, "functionDeclaration");
     case SHAAR_DEVTOOLS_CSS_GET_MATCHED_STYLES_FOR_NODE:
     case SHAAR_DEVTOOLS_CSS_GET_PLATFORM_FONTS_FOR_NODE:
     case SHAAR_DEVTOOLS_CSS_GET_BACKGROUND_COLORS:
@@ -986,9 +1684,9 @@ bool HasRequiredFields(shaar_devtools_command command,
              HasNumericValue(params, "longitude") &&
              HasNumericValue(params, "accuracy");
     case SHAAR_DEVTOOLS_EMULATION_SET_TIMEZONE_OVERRIDE:
-      return HasRequiredString(params, "timezoneId");
+      return params.FindString("timezoneId") != nullptr;
     case SHAAR_DEVTOOLS_EMULATION_SET_LOCALE_OVERRIDE:
-      return HasRequiredString(params, "locale");
+      return params.FindString("locale") != nullptr;
     case SHAAR_DEVTOOLS_EMULATION_SET_USER_AGENT_OVERRIDE:
       return HasRequiredString(params, "userAgent");
     case SHAAR_DEVTOOLS_EMULATION_SET_EMULATED_MEDIA:
@@ -1000,6 +1698,25 @@ bool HasRequiredFields(shaar_devtools_command command,
       return HasRequiredString(params, "identifier");
     case SHAAR_DEVTOOLS_PAGE_HANDLE_JAVASCRIPT_DIALOG:
       return HasRequiredBoolean(params, "accept");
+    case SHAAR_DEVTOOLS_CSS_FORCE_PSEUDO_STATE:
+      return HasRequiredInteger(params, "nodeId") &&
+             params.FindList("forcedPseudoClasses") != nullptr;
+    case SHAAR_DEVTOOLS_EMULATION_SET_TOUCH_EMULATION_ENABLED:
+      return HasRequiredBoolean(params, "enabled");
+    case SHAAR_DEVTOOLS_OVERLAY_SET_SHOW_PAINT_RECTS:
+    case SHAAR_DEVTOOLS_OVERLAY_SET_SHOW_LAYOUT_SHIFT_REGIONS:
+      return HasRequiredBoolean(params, "result");
+    case SHAAR_DEVTOOLS_OVERLAY_SET_SHOW_FPS_COUNTER:
+      return HasRequiredBoolean(params, "show");
+    case SHAAR_DEVTOOLS_NETWORK_SET_CACHE_DISABLED:
+      return HasRequiredBoolean(params, "cacheDisabled");
+    case SHAAR_DEVTOOLS_EMULATION_SET_IDLE_OVERRIDE:
+      return HasRequiredBoolean(params, "isUserActive") &&
+             HasRequiredBoolean(params, "isScreenUnlocked");
+    case SHAAR_DEVTOOLS_EMULATION_CLEAR_IDLE_OVERRIDE:
+      return true;
+    case SHAAR_DEVTOOLS_DOM_DEBUGGER_GET_EVENT_LISTENERS:
+      return HasRequiredString(params, "objectId");
     case SHAAR_DEVTOOLS_NETWORK_GET_COOKIES:
       return !params.Find("urls") || params.FindList("urls") != nullptr;
     case SHAAR_DEVTOOLS_NETWORK_SET_COOKIE:
@@ -1011,6 +1728,25 @@ bool HasRequiredFields(shaar_devtools_command command,
       return HasRequiredString(params, "name") &&
              (HasRequiredString(params, "url") ||
               HasRequiredString(params, "domain"));
+    case SHAAR_DEVTOOLS_INPUT_DISPATCH_MOUSE_EVENT:
+      return HasRequiredString(params, "type") &&
+             HasNumericValue(params, "x") &&
+             HasNumericValue(params, "y");
+    case SHAAR_DEVTOOLS_INPUT_DISPATCH_KEY_EVENT:
+      return HasRequiredString(params, "type");
+    case SHAAR_DEVTOOLS_INPUT_INSERT_TEXT:
+      return HasRequiredString(params, "text");
+    case SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES:
+      return params.FindList("files") != nullptr &&
+             HasRequiredInteger(params, "backendNodeId");
+    case SHAAR_DEVTOOLS_DOM_FOCUS:
+    case SHAAR_DEVTOOLS_DOM_SCROLL_INTO_VIEW_IF_NEEDED:
+      return HasRequiredInteger(params, "nodeId") ||
+             HasRequiredInteger(params, "backendNodeId");
+    case SHAAR_DEVTOOLS_EMULATION_SET_FOCUS_EMULATION_ENABLED:
+      return HasRequiredBoolean(params, "enabled");
+    case SHAAR_DEVTOOLS_DOM_GET_NODE_FOR_LOCATION:
+      return HasRequiredInteger(params, "x") && HasRequiredInteger(params, "y");
     default:
       return true;
   }
@@ -1045,7 +1781,17 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
 
   bool Attach() {
     attached_ = host_->AttachClient(this);
+    if (attached_ && HasDOMPanelLeaseForHost(host_.get()))
+      EnableDOMForPanel();
     return attached_;
+  }
+
+  void EnableDOMForPanel() {
+    if (!attached_ || dom_enabled_)
+      return;
+    dom_enabled_ = true;
+    const std::string enable = R"({"id":-2,"method":"DOM.enable"})";
+    host_->DispatchProtocolMessage(this, base::as_byte_span(enable));
   }
 
   ~ProtocolClient() override {
@@ -1059,7 +1805,7 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
     if (!parsed || !parsed->is_dict() ||
         parsed->GetDict().FindInt("id") != static_cast<int>(request.request_id))
       return false;
-    if (visibility_lease && !pending_.empty())
+    if (visibility_lease && (!pending_.empty() || parked_))
       return false;
     pending_.push_back({request, json, std::move(main_frame_id),
                         std::move(visibility_lease)});
@@ -1081,6 +1827,12 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
     const auto& dict = parsed->GetDict();
     const auto* method = dict.FindString("method");
     if (method) {
+      if (collecting_heap_snapshot_ && active_ &&
+          *method == "HeapProfiler.addHeapSnapshotChunk") {
+        TakeHeapSnapshotChunk(dict);
+        return;
+      }
+      RouteDOMPanelEventForProtocolHost(host_.get(), input);
       if (*method == "Runtime.executionContextsCleared") {
         contexts_.clear();
       } else if (*method == "Runtime.executionContextDestroyed") {
@@ -1101,6 +1853,8 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
       }
       return;
     }
+    if (CompleteParkedReply(dict))
+      return;
     if (!active_)
       return;
     if (dict.FindInt("id") == -1) {
@@ -1121,12 +1875,15 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
       Finish(SHAAR_CHROMIUM_ERROR, {}, "protocol response has no result");
       return;
     }
-    base::DictValue wrapped;
-    wrapped.Set("schemaVersion", 1);
-    wrapped.Set("result", result->Clone());
-    std::string output;
-    base::JSONWriter::Write(base::Value(std::move(wrapped)), &output);
-    Finish(SHAAR_OK, std::move(output), {});
+    base::DictValue enriched = result->Clone();
+    if (collecting_heap_snapshot_) {
+      std::string failure;
+      if (!AttachHeapSnapshot(&enriched, &failure)) {
+        Finish(SHAAR_CHROMIUM_ERROR, {}, std::move(failure));
+        return;
+      }
+    }
+    Finish(SHAAR_OK, SuccessPayload(enriched), {});
   }
 
   void AgentHostClosed(content::DevToolsAgentHost*) override {
@@ -1138,7 +1895,15 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
     if (closing_)
       return;
     closing_ = true;
+    timer_.Stop();
+    hold_timer_.Stop();
     ProtocolClients().erase(host_.get());
+    if (parked_) {
+      Pending held = std::move(*parked_);
+      parked_.reset();
+      held.visibility_lease.RunAndReset();
+      Reply(held.request, SHAAR_NOT_FOUND, {}, "DevTools target closed");
+    }
     auto pending = std::move(pending_);
     for (auto& request : pending) {
       request.visibility_lease.RunAndReset();
@@ -1155,6 +1920,36 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
     base::ScopedClosureRunner visibility_lease;
   };
 
+  void TakeHeapSnapshotChunk(const base::DictValue& event) {
+    const base::DictValue* params = event.FindDict("params");
+    const std::string* chunk = params ? params->FindString("chunk") : nullptr;
+    if (!chunk) {
+      Finish(SHAAR_CHROMIUM_ERROR, {}, "heap snapshot chunk is invalid");
+      return;
+    }
+    if (chunk->size() > kMaxHeapSnapshotBytes ||
+        heap_snapshot_chunks_.size() > kMaxHeapSnapshotBytes - chunk->size()) {
+      Finish(SHAAR_CHROMIUM_ERROR, {}, "heap snapshot is too large");
+      return;
+    }
+    heap_snapshot_chunks_.append(*chunk);
+  }
+
+  bool AttachHeapSnapshot(base::DictValue* result, std::string* failure) {
+    if (heap_snapshot_chunks_.empty()) {
+      *failure = "heap snapshot is empty";
+      return false;
+    }
+    auto snapshot = base::JSONReader::Read(
+        heap_snapshot_chunks_, base::JSON_PARSE_RFC);
+    if (!snapshot || !snapshot->is_dict()) {
+      *failure = "heap snapshot is invalid";
+      return false;
+    }
+    result->Set("snapshot", std::move(*snapshot));
+    return true;
+  }
+
   void StartNext() {
     if (active_ || pending_.empty())
       return;
@@ -1167,7 +1962,14 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
     awaiting_context_ = method && *method == "Runtime.evaluate" && params &&
         !params->Find("contextId") && !params->Find("uniqueContextId") &&
         !pending.main_frame_id.empty();
-    timer_.Start(FROM_HERE, base::Seconds(15), this, &ProtocolClient::OnTimeout);
+    collecting_heap_snapshot_ = method &&
+        (*method == "HeapProfiler.takeHeapSnapshot" ||
+         *method == "HeapProfiler.stopTrackingHeapObjects");
+    heap_snapshot_chunks_.clear();
+    base::TimeDelta timeout = base::Seconds(15);
+    if (collecting_heap_snapshot_)
+      timeout = base::Seconds(60);
+    timer_.Start(FROM_HERE, timeout, this, &ProtocolClient::OnTimeout);
     if (awaiting_context_) {
       if (contexts_.contains(pending.main_frame_id)) {
         MaybeEvaluate();
@@ -1190,11 +1992,89 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
     if (context == contexts_.end())
       return;
     auto command = base::JSONReader::Read(pending.json, base::JSON_PARSE_RFC);
-    command->GetDict().FindDict("params")->Set("contextId", context->second);
+    auto* params = command->GetDict().FindDict("params");
+    params->Set("contextId", context->second);
+    const bool hold =
+        !parked_ && params->FindBool("awaitPromise").value_or(false);
     std::string json;
     base::JSONWriter::Write(*command, &json);
     awaiting_context_ = false;
+    base::WeakPtr<ProtocolClient> weak;
+    if (hold) {
+      ParkFront();
+      weak = weak_factory_.GetWeakPtr();
+    }
     host_->DispatchProtocolMessage(this, base::as_byte_span(json));
+    if (!hold || !weak)
+      return;
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&ProtocolClient::StartNext, weak));
+  }
+
+  void ParkFront() {
+    parked_ = std::move(pending_.front());
+    pending_.pop_front();
+    active_ = false;
+    timer_.Stop();
+    hold_timer_.Start(FROM_HERE, base::Seconds(35), this,
+                      &ProtocolClient::OnHoldTimeout);
+  }
+
+  void OnHoldTimeout() {
+    if (!parked_)
+      return;
+    CompleteParked(SHAAR_NOT_READY, {}, "DevTools protocol request timed out");
+  }
+
+  bool CompleteParkedReply(const base::DictValue& dict) {
+    if (!parked_)
+      return false;
+    const std::optional<int> id = dict.FindInt("id");
+    if (!id || *id != static_cast<int>(parked_->request.request_id))
+      return false;
+    if (const auto* error = dict.FindDict("error")) {
+      const auto* detail = error->FindString("message");
+      CompleteParked(SHAAR_CHROMIUM_ERROR, {},
+                     detail && !detail->empty() ? *detail
+                                                : "protocol command failed");
+      return true;
+    }
+    const auto* result = dict.FindDict("result");
+    if (!result) {
+      CompleteParked(SHAAR_CHROMIUM_ERROR, {},
+                     "protocol response has no result");
+      return true;
+    }
+    CompleteParked(SHAAR_OK, SuccessPayload(*result), {});
+    return true;
+  }
+
+  void CompleteParked(shaar_error_code code, std::string payload,
+                      std::string message) {
+    if (!parked_)
+      return;
+    hold_timer_.Stop();
+    Pending held = std::move(*parked_);
+    parked_.reset();
+    auto lease = std::move(held.visibility_lease);
+    const ReplyContext request = held.request;
+    const bool resume = !active_;
+    auto weak = weak_factory_.GetWeakPtr();
+    lease.RunAndReset();
+    Reply(request, code, std::move(payload), std::move(message));
+    if (!weak || !resume)
+      return;
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&ProtocolClient::StartNext, weak));
+  }
+
+  static std::string SuccessPayload(const base::DictValue& result) {
+    base::DictValue wrapped;
+    wrapped.Set("schemaVersion", 1);
+    wrapped.Set("result", result.Clone());
+    std::string output;
+    base::JSONWriter::Write(base::Value(std::move(wrapped)), &output);
+    return output;
   }
 
   void OnTimeout() {
@@ -1205,6 +2085,8 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
 
   void Finish(shaar_error_code code, std::string payload, std::string message) {
     timer_.Stop();
+    collecting_heap_snapshot_ = false;
+    heap_snapshot_chunks_.clear();
     const ReplyContext request = pending_.front().request;
     auto lease = std::move(pending_.front().visibility_lease);
     pending_.pop_front();
@@ -1222,14 +2104,277 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
 
   scoped_refptr<content::DevToolsAgentHost> host_;
   std::deque<Pending> pending_;
+  std::optional<Pending> parked_;
   std::map<std::string, int> contexts_;
   base::OneShotTimer timer_;
+  base::OneShotTimer hold_timer_;
   bool closing_ = false;
   bool active_ = false;
   bool awaiting_context_ = false;
   bool attached_ = false;
+  bool dom_enabled_ = false;
+  bool collecting_heap_snapshot_ = false;
+  std::string heap_snapshot_chunks_;
   base::WeakPtrFactory<ProtocolClient> weak_factory_{this};
 };
+
+class AutomationProtocolClient;
+auto& AutomationProtocolClients() {
+  static base::NoDestructor<
+      std::map<content::DevToolsAgentHost*, AutomationProtocolClient*>>
+      clients;
+  return *clients;
+}
+
+auto& EphemeralAutomationClientCounts() {
+  static base::NoDestructor<std::map<content::DevToolsAgentHost*, size_t>>
+      counts;
+  return *counts;
+}
+
+void DecrementEphemeralAutomationClientCount(content::DevToolsAgentHost* host) {
+  auto& counts = EphemeralAutomationClientCounts();
+  auto it = counts.find(host);
+  if (it == counts.end())
+    return;
+  if (it->second <= 1) {
+    counts.erase(it);
+  } else {
+    --it->second;
+  }
+}
+
+// Dedicated CDP client for SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION. Kept isolated
+// from ProtocolClients() so automation never shares Inspector/Developer session
+// state, Runtime.enable contexts, heap snapshot state, or DOM panel event
+// routing. Persistent sessions keep MayReadLocalFiles() and
+// MayWriteLocalFiles() permanently false. Because Chromium's DOMHandler
+// captures client->MayReadLocalFiles() during AttachSession() to authorize
+// DOM.setFileInputFiles, command 85 uses an ephemeral single-request client
+// that detaches asynchronously upon reply, timeout, or target close.
+class AutomationProtocolClient final : public content::DevToolsAgentHostClient {
+ public:
+  AutomationProtocolClient(scoped_refptr<content::DevToolsAgentHost> host,
+                           bool allow_file_input,
+                           bool ephemeral)
+      : host_(std::move(host)),
+        allow_file_input_(allow_file_input),
+        ephemeral_(ephemeral) {}
+
+  ~AutomationProtocolClient() override {
+    if (counted_ephemeral_) {
+      counted_ephemeral_ = false;
+      DecrementEphemeralAutomationClientCount(host_.get());
+    }
+    if (attached_) {
+      attached_ = false;
+      host_->DetachClient(this);
+    }
+  }
+
+  bool Attach() {
+    attached_ = host_->AttachClient(this);
+    return attached_;
+  }
+
+  void MarkCountedEphemeral() { counted_ephemeral_ = true; }
+
+  bool MayAttachToURL(const GURL& url, bool is_webui) override {
+    return !is_webui && AutomationURLAllowed(url);
+  }
+
+  bool MayAttachToRenderFrameHost(content::RenderFrameHost* frame) override {
+    if (!frame || frame->IsErrorDocument() || frame->GetWebUI() ||
+        !frame->IsRenderFrameLive())
+      return false;
+    content::WebContents* contents =
+        content::WebContents::FromRenderFrameHost(frame);
+    if (!contents || contents != host_->GetWebContents())
+      return false;
+    const GURL& frame_url = frame->GetLastCommittedURL();
+    if (!frame_url.is_empty() && !AutomationURLAllowed(frame_url))
+      return false;
+    return AutomationWebContentsAllowed(contents);
+  }
+
+  bool MayReadLocalFiles() override { return allow_file_input_; }
+
+  bool MayWriteLocalFiles() override { return false; }
+
+  bool Submit(ReplyContext request, const std::string& json) {
+    if (closing_ || retiring_ || pending_.size() >= kMaxAutomationPendingRequests)
+      return false;
+    if (ephemeral_ && (active_ || !pending_.empty()))
+      return false;
+    auto parsed = base::JSONReader::Read(json, base::JSON_PARSE_RFC);
+    if (!parsed || !parsed->is_dict() ||
+        parsed->GetDict().FindInt("id") != static_cast<int>(request.request_id))
+      return false;
+    idle_timer_.Stop();
+    pending_.push_back({request, json});
+    if (!active_)
+      StartNext();
+    return true;
+  }
+
+  void DispatchProtocolMessage(content::DevToolsAgentHost*,
+                               base::span<const uint8_t> message) override {
+    if (closing_ || retiring_)
+      return;
+    const std::string_view input(reinterpret_cast<const char*>(message.data()),
+                                 message.size());
+    auto parsed = base::JSONReader::Read(input, base::JSON_PARSE_RFC);
+    if (!parsed || !parsed->is_dict()) {
+      if (active_ && !pending_.empty())
+        Finish(SHAAR_CHROMIUM_ERROR, {}, "invalid protocol response");
+      return;
+    }
+    const auto& dict = parsed->GetDict();
+    if (dict.FindString("method"))
+      return;
+    if (!active_ || pending_.empty())
+      return;
+    if (dict.FindInt("id") !=
+        static_cast<int>(pending_.front().request.request_id))
+      return;
+    if (const auto* error = dict.FindDict("error")) {
+      const auto* detail = error->FindString("message");
+      Finish(SHAAR_CHROMIUM_ERROR, {},
+             detail && !detail->empty() ? *detail : "protocol command failed");
+      return;
+    }
+    const auto* result = dict.FindDict("result");
+    if (!result) {
+      Finish(SHAAR_CHROMIUM_ERROR, {}, "protocol response has no result");
+      return;
+    }
+    Finish(SHAAR_OK, SuccessPayload(*result), {});
+  }
+
+  void AgentHostClosed(content::DevToolsAgentHost*) override {
+    attached_ = false;
+    Close();
+  }
+
+  void Close() {
+    CloseWithError(SHAAR_NOT_FOUND, "DevTools target closed");
+  }
+
+ private:
+  struct Pending {
+    ReplyContext request;
+    std::string json;
+  };
+
+  void CloseWithError(shaar_error_code code, std::string message) {
+    if (closing_)
+      return;
+    closing_ = true;
+    active_ = false;
+    timer_.Stop();
+    if (counted_ephemeral_) {
+      counted_ephemeral_ = false;
+      DecrementEphemeralAutomationClientCount(host_.get());
+    } else if (!ephemeral_) {
+      auto it = AutomationProtocolClients().find(host_.get());
+      if (it != AutomationProtocolClients().end() && it->second == this)
+        AutomationProtocolClients().erase(it);
+    }
+    if (attached_) {
+      attached_ = false;
+      host_->DetachClient(this);
+    }
+    auto pending = std::move(pending_);
+    for (auto& request : pending) {
+      Reply(request.request, code, {}, message);
+    }
+    delete this;
+  }
+
+  static std::string SuccessPayload(const base::DictValue& result) {
+    base::DictValue wrapped;
+    wrapped.Set("schemaVersion", 1);
+    wrapped.Set("result", result.Clone());
+    std::string output;
+    base::JSONWriter::Write(base::Value(std::move(wrapped)), &output);
+    return output;
+  }
+
+  void StartNext() {
+    if (closing_ || retiring_ || active_ || pending_.empty())
+      return;
+    if (!AutomationWebContentsAllowed(host_->GetWebContents())) {
+      CloseWithError(
+          SHAAR_POLICY_BLOCKED,
+          "DevTools automation requires a committed http or https page");
+      return;
+    }
+    active_ = true;
+    timer_.Start(FROM_HERE, base::Seconds(15), this,
+                 &AutomationProtocolClient::OnTimeout);
+    const std::string json = pending_.front().json;
+    host_->DispatchProtocolMessage(this, base::as_byte_span(json));
+  }
+
+  void OnTimeout() {
+    if (closing_ || retiring_ || !active_ || pending_.empty())
+      return;
+    Finish(SHAAR_NOT_READY, {}, "DevTools automation request timed out");
+  }
+
+  void Finish(shaar_error_code code, std::string payload, std::string message) {
+    if (closing_ || retiring_ || pending_.empty())
+      return;
+    timer_.Stop();
+    const ReplyContext request = pending_.front().request;
+    pending_.pop_front();
+    active_ = false;
+    auto weak = weak_factory_.GetWeakPtr();
+    Reply(request, code, std::move(payload), std::move(message));
+    if (!weak || closing_)
+      return;
+    if (ephemeral_) {
+      retiring_ = true;
+      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE, base::BindOnce(&AutomationProtocolClient::Close, weak));
+      return;
+    }
+    if (pending_.empty()) {
+      idle_timer_.Start(FROM_HERE, kAutomationIdleLimit, this,
+                        &AutomationProtocolClient::StopFocusEmulation);
+    }
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE,
+        base::BindOnce(&AutomationProtocolClient::StartNext, weak));
+  }
+
+  // Focus emulation makes Chromium count the page as captured, so a page in the
+  // background keeps drawing. Ends that for an app that went silent. Has no
+  // effect when focus emulation is off. ID 0 belongs to no request, so the
+  // answer is ignored.
+  void StopFocusEmulation() {
+    static constexpr std::string_view kRequest =
+        R"json({"id":0,"method":"Emulation.setFocusEmulationEnabled","params":{"enabled":false}})json";
+    host_->DispatchProtocolMessage(this, base::as_byte_span(kRequest));
+  }
+
+  scoped_refptr<content::DevToolsAgentHost> host_;
+  const bool allow_file_input_;
+  const bool ephemeral_;
+  std::deque<Pending> pending_;
+  base::OneShotTimer timer_;
+  base::OneShotTimer idle_timer_;
+  bool closing_ = false;
+  bool retiring_ = false;
+  bool active_ = false;
+  bool attached_ = false;
+  bool counted_ephemeral_ = false;
+  base::WeakPtrFactory<AutomationProtocolClient> weak_factory_{this};
+};
+
+bool KnownDevToolsCommand(int id) {
+  return id >= 1 && id <= SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS;
+}
 
 shaar_error_code DecodeOperation(shaar_operation operation,
                                  shaar_bytes args_json,
@@ -1262,7 +2407,8 @@ shaar_error_code DecodeOperation(shaar_operation operation,
   }
   const int cap = *root.FindInt("capability");
   const int id = *root.FindInt("command");
-  if ((cap != kInspector && cap != kDeveloper) || id < 1 || id > 45) {
+  if ((cap != kInspector && cap != kDeveloper && cap != kAutomation) ||
+      !KnownDevToolsCommand(id)) {
     *reason = "unknown DevTools capability or command";
     return SHAAR_INVALID_ARGUMENT;
   }
@@ -1288,7 +2434,9 @@ shaar_error_code DecodeOperation(shaar_operation operation,
       return SHAAR_INVALID_ARGUMENT;
     }
   }
-  if (!ValidateParams(*command, *root.FindDict("params"))) {
+  if (!ValidateParams(*command, *root.FindDict("params")) ||
+      (*capability == SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION &&
+       !ValidateAutomationParams(*command, *root.FindDict("params")))) {
     *reason = "DevTools command parameters are invalid";
     return SHAAR_INVALID_ARGUMENT;
   }
@@ -1311,6 +2459,10 @@ shaar_error_code DecodeOperation(shaar_operation operation,
     }
   }
   *params = root.FindDict("params")->Clone();
+  if (*command == SHAAR_DEVTOOLS_ACCESSIBILITY_GET_FULL_AX_TREE &&
+      !params->Find("depth")) {
+    params->Set("depth", 64);
+  }
   return SHAAR_OK;
 }
 
@@ -1489,9 +2641,73 @@ bool StartProtocolRequest(scoped_refptr<content::DevToolsAgentHost> host,
                          std::move(main_frame_id), std::move(visibility_lease));
 }
 
+void EnableProtocolDOMForPanel(content::DevToolsAgentHost* host) {
+  auto found = ProtocolClients().find(host);
+  if (found != ProtocolClients().end())
+    found->second->EnableDOMForPanel();
+}
+
 void CloseProtocolSessionForTesting(content::DevToolsAgentHost* host) {
   const auto it = ProtocolClients().find(host);
   if (it != ProtocolClients().end())
+    it->second->Close();
+}
+
+bool StartAutomationProtocolRequest(
+    scoped_refptr<content::DevToolsAgentHost> host,
+    shaar_request_id request_id,
+    shaar_reply_fn reply,
+    void* reply_context,
+    const std::string& request_json,
+    bool allow_file_input) {
+  if (!host)
+    return false;
+  if (allow_file_input) {
+    auto& counts = EphemeralAutomationClientCounts();
+    const auto existing = counts.find(host.get());
+    if (existing != counts.end() &&
+        existing->second >= kMaxAutomationEphemeralClientsPerHost) {
+      return false;
+    }
+    auto* client = new AutomationProtocolClient(
+        host, /*allow_file_input=*/true, /*ephemeral=*/true);
+    if (!client->Attach()) {
+      delete client;
+      return false;
+    }
+    ++counts[host.get()];
+    client->MarkCountedEphemeral();
+    if (!client->Submit({request_id, reply, reply_context}, request_json)) {
+      client->Close();
+      return false;
+    }
+    return true;
+  }
+  auto it = AutomationProtocolClients().find(host.get());
+  AutomationProtocolClient* client =
+      it == AutomationProtocolClients().end() ? nullptr : it->second;
+  bool created = false;
+  if (!client) {
+    client = new AutomationProtocolClient(
+        host, /*allow_file_input=*/false, /*ephemeral=*/false);
+    if (!client->Attach()) {
+      delete client;
+      return false;
+    }
+    AutomationProtocolClients()[host.get()] = client;
+    created = true;
+  }
+  if (!client->Submit({request_id, reply, reply_context}, request_json)) {
+    if (created)
+      client->Close();
+    return false;
+  }
+  return true;
+}
+
+void CloseAutomationProtocolSessionForTesting(content::DevToolsAgentHost* host) {
+  const auto it = AutomationProtocolClients().find(host);
+  if (it != AutomationProtocolClients().end())
     it->second->Close();
 }
 
@@ -1501,10 +2717,61 @@ const char* ProtocolMethod(shaar_devtools_capability capability,
     if (entry.command != command)
       continue;
     if ((capability == SHAAR_DEVTOOLS_CAPABILITY_INSPECTOR && entry.inspector) ||
-        (capability == SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER && entry.developer))
+        (capability == SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER && entry.developer) ||
+        (capability == SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION && entry.automation))
       return entry.method;
   }
   return nullptr;
+}
+
+bool AutomationURLAllowed(const GURL& url) {
+  return url.is_valid() && url.SchemeIsHTTPOrHTTPS() && url.has_host() &&
+         !url.has_username() && !url.has_password();
+}
+
+bool AutomationFileInputPathAllowed(const std::string& path,
+                                    content::WebContents* contents) {
+  if (!ValidAutomationFilePath(path))
+    return false;
+  struct stat st {};
+  if (lstat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
+    return false;
+  const std::optional<std::string> canonical = ResolveCanonicalPath(path);
+  if (!canonical || *canonical != path)
+    return false;
+  const base::FilePath candidate = base::FilePath::FromUTF8Unsafe(*canonical);
+  if (PathIsSameOrUnder(candidate, base::FilePath("/dev")) ||
+      PathIsSameOrUnder(candidate, base::FilePath("/private/dev"))) {
+    return false;
+  }
+  base::FilePath user_data_dir;
+  if (base::PathService::Get(chrome::DIR_USER_DATA, &user_data_dir) &&
+      !user_data_dir.empty()) {
+    if (PathIsSameOrUnder(candidate, user_data_dir))
+      return false;
+    if (const auto canonical_root =
+            ResolveCanonicalPath(user_data_dir.AsUTF8Unsafe());
+        canonical_root &&
+        PathIsSameOrUnder(candidate,
+                          base::FilePath::FromUTF8Unsafe(*canonical_root))) {
+      return false;
+    }
+  }
+  if (contents && contents->GetBrowserContext()) {
+    const base::FilePath profile_dir = contents->GetBrowserContext()->GetPath();
+    if (!profile_dir.empty()) {
+      if (PathIsSameOrUnder(candidate, profile_dir))
+        return false;
+      if (const auto canonical_profile =
+              ResolveCanonicalPath(profile_dir.AsUTF8Unsafe());
+          canonical_profile &&
+          PathIsSameOrUnder(
+              candidate, base::FilePath::FromUTF8Unsafe(*canonical_profile))) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 bool IsValidTargetIdentity(shaar_scope scope,
@@ -1539,6 +2806,7 @@ bool PolicyAllowsOperation(DevToolsRuntimeServices* runtime,
     case SHAAR_OP_DEVTOOLS_PANEL_OPEN:
     case SHAAR_OP_DEVTOOLS_PANEL_CLOSE:
     case SHAAR_OP_DEVTOOLS_PANEL_GET_RESPONSE_BODY:
+    case SHAAR_OP_DEVTOOLS_PANEL_NETWORK_RULES:
     case SHAAR_OP_DEVTOOLS_PANEL_PHASE2_COMMAND:
     case SHAAR_OP_DEVTOOLS_PANEL_SCREENCAST:
     case SHAAR_OP_DEVTOOLS_VIEWPORT_OPEN:
@@ -1555,7 +2823,9 @@ bool PolicyAllowsOperation(DevToolsRuntimeServices* runtime,
     default:
       return false;
   }
-  const bool panel_operation = operation == SHAAR_OP_DEVTOOLS_PANEL_OPEN ||
+  const bool panel_operation =
+      operation == SHAAR_OP_DEVTOOLS_PANEL_NETWORK_RULES ||
+      operation == SHAAR_OP_DEVTOOLS_PANEL_OPEN ||
       operation == SHAAR_OP_DEVTOOLS_PANEL_CLOSE ||
       operation == SHAAR_OP_DEVTOOLS_PANEL_GET_RESPONSE_BODY ||
       operation == SHAAR_OP_DEVTOOLS_PANEL_PHASE2_COMMAND ||
@@ -1567,9 +2837,12 @@ bool PolicyAllowsOperation(DevToolsRuntimeServices* runtime,
       operation == SHAAR_OP_DEVTOOLS_VIEWPORT_ACTION ||
       operation == SHAAR_OP_DEVTOOLS_VIEWPORT_FRAME;
   if ((operation == SHAAR_OP_DEVTOOLS_CALL && capability != kInspector &&
-       capability != kDeveloper) ||
+       capability != kDeveloper && capability != kAutomation) ||
       (panel_operation && capability != kPanel) ||
       (!panel_operation && operation != SHAAR_OP_DEVTOOLS_CALL && capability != 0))
+    return false;
+  if (operation == SHAAR_OP_DEVTOOLS_CALL && capability == kAutomation &&
+      scope.private_session != nullptr)
     return false;
   return runtime->IsOperationAllowed(engine, scope, contents, operation,
                                      capability);
@@ -1900,11 +3173,8 @@ shaar_error_code HandleDevToolsOperation(
     if (!context->devtools_runtime)
       return Fail(error, SHAAR_NOT_READY,
                   "DevTools runtime services are unavailable");
-    Profile* target_profile =
-        contents->GetBrowserContext()
-            ? Profile::FromBrowserContext(contents->GetBrowserContext())
-            : nullptr;
-    if (!target_profile || !target_profile->IsOffTheRecord())
+    content::BrowserContext* target_context = contents->GetBrowserContext();
+    if (!target_context || !target_context->IsOffTheRecord())
       return Fail(error, SHAAR_WRONG_SESSION,
                   "DevTools tab is outside private scope");
   }
@@ -2020,7 +3290,7 @@ shaar_error_code HandleDevToolsOperation(
     if (!popup || !popup->GetRenderWidgetHostView() ||
         !popup->GetRenderWidgetHostView()->GetRenderWidgetHost())
       return Fail(error, SHAAR_NOT_READY, "popup click target is unavailable");
-    base::MakeRefCounted<ProbeTrustedClick>(
+    base::MakeRefCounted<ProbeTrustedInput>(
         ReplyContext{request_id, reply, reply_context}, 0, 0,
         std::move(element_id))->Start(popup);
     return SHAAR_OK;
@@ -2197,7 +3467,8 @@ shaar_error_code HandleDevToolsOperation(
       operation == SHAAR_OP_DEVTOOLS_PANEL_CLOSE ||
       operation == SHAAR_OP_DEVTOOLS_PANEL_SCREENCAST ||
       operation == SHAAR_OP_DEVTOOLS_PANEL_GET_RESPONSE_BODY ||
-      operation == SHAAR_OP_DEVTOOLS_PANEL_PHASE2_COMMAND) {
+      operation == SHAAR_OP_DEVTOOLS_PANEL_PHASE2_COMMAND ||
+      operation == SHAAR_OP_DEVTOOLS_PANEL_NETWORK_RULES) {
     if (!PolicyAllowsOperation(context->devtools_runtime, engine, scope,
                                contents, operation, kPanel))
       return Fail(error, SHAAR_POLICY_BLOCKED, "DevTools panel is blocked");
@@ -2312,6 +3583,27 @@ shaar_error_code HandleDevToolsOperation(
     if (decode_status != SHAAR_OK)
       return Fail(error, decode_status, reason.c_str());
     capability = static_cast<int>(parsed_capability);
+    if (capability == kAutomation) {
+      if (scope.private_session != nullptr)
+        return Fail(error, SHAAR_PRIVATE_DISALLOWED,
+                    "DevTools automation is not allowed in private sessions");
+      if (!AutomationWebContentsAllowed(contents))
+        return Fail(error, SHAAR_POLICY_BLOCKED,
+                    "DevTools automation requires a committed http or https page");
+      if (parsed_command == SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES) {
+        const base::ListValue* files = params.FindList("files");
+        if (!files || files->empty())
+          return Fail(error, SHAAR_INVALID_ARGUMENT,
+                      "DevTools automation file input requires files");
+        for (const base::Value& item : *files) {
+          if (!item.is_string() ||
+              !AutomationFileInputPathAllowed(item.GetString(), contents)) {
+            return Fail(error, SHAAR_POLICY_BLOCKED,
+                        "DevTools automation file input path is not allowed");
+          }
+        }
+      }
+    }
   }
   if (!PolicyAllowsOperation(context->devtools_runtime, engine, scope,
                               contents, operation, capability))
@@ -2359,10 +3651,16 @@ shaar_error_code HandleDevToolsOperation(
           weak_contents->GetPrimaryMainFrame()->GetDevToolsFrameToken().ToString() != main_frame_id)
         return Fail(error, SHAAR_NOT_READY, "visibility probe target changed");
     }
-    if (!StartProtocolRequest(std::move(host), request_id, reply,
-                              reply_context, protocol_request,
-                              std::move(main_frame_id),
-                              std::move(visibility_lease))) {
+    const bool started = (capability == kAutomation)
+        ? StartAutomationProtocolRequest(
+              std::move(host), request_id, reply, reply_context,
+              protocol_request,
+              parsed_command == SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES)
+        : StartProtocolRequest(std::move(host), request_id, reply,
+                               reply_context, protocol_request,
+                               std::move(main_frame_id),
+                               std::move(visibility_lease));
+    if (!started) {
       return Fail(error, SHAAR_NOT_READY, "DevTools protocol attach was denied");
     }
     return SHAAR_OK;
@@ -2389,6 +3687,13 @@ shaar_error_code HandleDevToolsOperation(
       DevToolsWindow::GetInstanceForInspectedWebContents(contents) != nullptr;
   if (operation == SHAAR_OP_DEVTOOLS_UI_SHOW) {
     // Shaar owns the frontend dock, including non-primary OTR profiles.
+    Profile* page_profile =
+        Profile::FromBrowserContext(contents->GetBrowserContext());
+    if (page_profile && !page_profile->IsOffTheRecord()) {
+      std::string failure;
+      shaar::extensions_host::RegisterBundledFrameworkDevTools(
+          page_profile, &failure);
+    }
     if (!DevToolsWindow::GetInstanceForInspectedWebContents(contents))
       DevToolsSettings(Profile::FromBrowserContext(contents->GetBrowserContext()))
           .Set("currentDockState", "\"right\"");

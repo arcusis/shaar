@@ -10,7 +10,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0120-shaar-print-view-manager.patch"
+PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0120-shaar-native-printing.patch"
 MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 
 
@@ -33,14 +33,10 @@ class PrintViewManagerPatchTests(unittest.TestCase):
         self.assertIn("print_view_manager->PrintPreviewDone();", patch)
         self.assertIn("EXPECT_TRUE(scripted_print_finished);", patch)
 
-    def test_patch_applies_after_the_testing_switches(self):
+    def test_print_patch_remains_in_the_source_series(self):
         entries = json.loads(MANIFEST.read_text())["patches"]
         name = str(PATCH.relative_to(ROOT))
-        prior = "ThirdParty/ChromiumEngine/patches/0079-shaar-testing-switches.patch"
-        self.assertLess(
-            next(i for i, entry in enumerate(entries) if entry["file"] == prior),
-            next(i for i, entry in enumerate(entries) if entry["file"] == name),
-        )
+        self.assertIn(name, [entry["file"] for entry in entries])
 
     def test_failed_native_handoff_resets_state_before_rejecting_preview(self):
         patch = PATCH.read_text()

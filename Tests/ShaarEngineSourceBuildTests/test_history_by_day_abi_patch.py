@@ -4,19 +4,19 @@
 
 """An app can tell by the interface number whether the engine lists history by day."""
 
-import re
 import unittest
+from pathlib import Path
 
-from test_agent_tab_mark_patch import PATCHES
+ROOT = Path(__file__).resolve().parents[2]
+HEADER = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h"
 
 
 class HistoryByDayInterfaceTests(unittest.TestCase):
-    def test_the_patches_only_raise_the_minor(self):
-        for name, old, new in (("0227-shaar-history-by-day-abi", 33, 34),
-                               ("0228-shaar-history-count-of-days-abi", 34, 35)):
-            patch = (PATCHES / f"{name}.patch").read_text()
-            self.assertEqual(re.findall(r"(?m)^[-+](?![-+]).*", patch),
-                             [f"-#define SHAAR_ENGINE_ABI_MINOR {old}u", f"+#define SHAAR_ENGINE_ABI_MINOR {new}u"])
+    def test_history_abi_bumps_are_folded_into_the_header(self):
+        header = HEADER.read_text()
+        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 35u", header)
+        self.assertIn("SHAAR_OP_HISTORY_DAYS = 606,", header)
+        self.assertIn("SHAAR_OP_HISTORY_COUNT_DAYS = 607,", header)
 
 
 if __name__ == "__main__":

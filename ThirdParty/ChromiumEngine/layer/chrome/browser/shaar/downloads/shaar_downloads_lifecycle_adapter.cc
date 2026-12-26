@@ -18,6 +18,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
+#include "content/public/browser/download_manager.h"
 
 namespace {
 
@@ -169,6 +170,11 @@ shaar_error_code HandleLifecycleDownload(
   if (!profile || profile_id.empty())
     return SHAAR_NOT_FOUND;
   auto* downloads = GetDownloadsData(profile)->Get(profile, engine, profile_id);
+  if (operation != SHAAR_OP_DOWNLOAD_DIRECTORY &&
+      !shaar::Downloads::HasReadyDownloadHistory(
+          profile->GetDownloadManager())) {
+    return SHAAR_NOT_READY;
+  }
   std::string payload;
   std::string diagnostic;
   const std::string arguments(args_json.data ? args_json.data : "",

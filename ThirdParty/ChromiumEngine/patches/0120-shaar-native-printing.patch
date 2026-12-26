@@ -1,0 +1,316 @@
+diff --git a/chrome/browser/printing/print_view_manager.cc b/chrome/browser/printing/print_view_manager.cc
+--- a/chrome/browser/printing/print_view_manager.cc
++++ b/chrome/browser/printing/print_view_manager.cc
+@@ -12,7 +12,9 @@
+ #include <vector>
+ 
+ #include "base/check.h"
++#include "base/command_line.h"
+ #include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
+ #include "base/no_destructor.h"
+ #include "base/observer_list.h"
+ #include "build/build_config.h"
+@@ -187,6 +189,13 @@ bool PrintViewManager::BasicPrint(content::RenderFrameHost* rfh) {
+ 
+ bool PrintViewManager::PrintPreviewNow(content::RenderFrameHost* rfh,
+                                        bool has_selection) {
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++    if (has_selection) {
++      return PrintNow(rfh, /*print_selection_only=*/true);
++    }
++    return BasicPrint(rfh);
++  }
++
+   return PrintPreview(rfh,
+ #if BUILDFLAG(IS_CHROMEOS)
+                       mojo::NullAssociatedRemote(),
+@@ -264,6 +273,7 @@ void PrintViewManager::PrintPreviewDone() {
+     }
+   }
+   is_switching_to_system_dialog_ = false;
++  on_print_dialog_shown_callback_.Reset();
+ 
+   if (print_preview_state_ == SCRIPTED_PREVIEW) {
+     auto& map = GetScriptedPrintPreviewClosureMap();
+@@ -576,6 +586,20 @@ void PrintViewManager::OnScriptedPrintPreviewCallback(
+     }
+   }
+ 
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++    // Scripted printing has no browser-owned preview WebUI in the Shaar
++    // embedder. Reuse Chromium's system-dialog handoff for the native panel.
++    auto weak_this = weak_factory_.GetWeakPtr();
++    if (!PrintForSystemDialogNow(base::DoNothing())) {
++      if (!weak_this)
++        return;
++      on_print_dialog_shown_callback_.Reset();
++      is_switching_to_system_dialog_ = false;
++      OnPrintPreviewRequestRejected(rfh_id);
++    }
++    return;
++  }
++
+   auto* dialog_controller = PrintPreviewDialogController::GetInstance();
+   CHECK(dialog_controller);
+   mojom::RequestPrintPreviewParams params;
+@@ -627,6 +651,54 @@ void PrintViewManager::OnRequestPrintPreviewCallback(
+     return;
+   }
+ 
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++    // Renderer-initiated print preview (such as the PDF viewer toolbar Print
++    // button calling PrintNode()) has no browser-owned preview WebUI in the
++    // Shaar embedder. Reuse Chromium's system-dialog handoff for the native
++    // panel and clear preview state when DidShowPrintDialog() fires so repeat
++    // clicks work.
++    if (print_preview_state_ != NOT_PREVIEWING ||
++        is_switching_to_system_dialog_ || on_print_dialog_shown_callback_) {
++      return;
++    }
++    if (web_contents()->IsFullscreen()) {
++      auto weak_this = weak_factory_.GetWeakPtr();
++      web_contents()->ExitFullscreen(true);
++      if (!weak_this) {
++        return;
++      }
++      render_frame_host = content::RenderFrameHost::FromID(rfh_id);
++      if (!render_frame_host || !render_frame_host->IsRenderFrameLive() ||
++          !render_frame_host->IsActive() ||
++          print_preview_state_ != NOT_PREVIEWING ||
++          is_switching_to_system_dialog_ || on_print_dialog_shown_callback_) {
++        return;
++      }
++    }
++    if (params->webnode_only) {
++      // Renderer-initiated node printing may not have a browser->renderer
++      // PrintRenderFrame remote bound yet; establish it before
++      // SetPrintPreviewRenderFrameHost().
++      GetPrintRenderFrame(render_frame_host);
++      PrintPreviewForWebNode(render_frame_host);
++    }
++    if (print_preview_state_ != USER_INITIATED_PREVIEW ||
++        print_preview_rfh_ != render_frame_host) {
++      return;
++    }
++    auto weak_this = weak_factory_.GetWeakPtr();
++    if (!PrintForSystemDialogNow(base::BindOnce(
++            &PrintViewManager::PrintPreviewDone, weak_factory_.GetWeakPtr()))) {
++      if (!weak_this) {
++        return;
++      }
++      on_print_dialog_shown_callback_.Reset();
++      is_switching_to_system_dialog_ = false;
++      OnPrintPreviewRequestRejected(rfh_id);
++    }
++    return;
++  }
++
+   if (params->webnode_only) {
+     PrintPreviewForWebNode(render_frame_host);
+   }
+diff --git a/chrome/browser/printing/print_view_manager_unittest.cc b/chrome/browser/printing/print_view_manager_unittest.cc
+--- a/chrome/browser/printing/print_view_manager_unittest.cc
++++ b/chrome/browser/printing/print_view_manager_unittest.cc
+@@ -7,10 +7,12 @@
+ #include <memory>
+ #include <utility>
+ 
++#include "base/command_line.h"
+ #include "base/containers/span.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
+ #include "base/functional/callback_helpers.h"
++#include "base/test/scoped_command_line.h"
+ #include "base/memory/read_only_shared_memory_region.h"
+ #include "base/memory/ref_counted_memory.h"
+ #include "base/memory/scoped_refptr.h"
+@@ -276,11 +278,20 @@ class TestPrintViewManagerForSystemDialogPrint : public PrintViewManager {
+     // There has to be a target frame so DidShowPrintDialog() does not crash.
+     // Manually set it, as there is no IPC in progress.
+     print_manager_host_receivers_for_testing().SetCurrentTargetFrameForTesting(
+-        web_contents()->GetPrimaryMainFrame());
++        print_preview_rfh() ? print_preview_rfh()
++                            : web_contents()->GetPrimaryMainFrame());
++    system_dialog_shown = true;
+     DidShowPrintDialog();
+     print_manager_host_receivers_for_testing().SetCurrentTargetFrameForTesting(
+         nullptr);
+   }
++
++  void SetTargetFrameForTesting(content::RenderFrameHost* rfh) {
++    print_manager_host_receivers_for_testing().SetCurrentTargetFrameForTesting(
++        rfh);
++  }
++
++  bool system_dialog_shown = false;
+ };
+ 
+ }  // namespace
+@@ -379,6 +390,116 @@ class TestPrintViewManagerWin : public PrintViewManagerBase {
+ };
+ #endif  // BUILDFLAG(IS_WIN)
+ 
++TEST_F(PrintViewManagerTest, ShaarEmbedderScriptedPrintUsesNativePanel) {
++  base::test::ScopedCommandLine command_line;
++  command_line.GetProcessCommandLine()->AppendSwitch("shaar-embedder");
++  content::RenderFrameHost* main_frame = web_contents()->GetPrimaryMainFrame();
++  content::RenderFrameHostTester::For(main_frame)->InitializeRenderFrameIfNeeded();
++
++  auto print_view_manager =
++      std::make_unique<TestPrintViewManagerForSystemDialogPrint>(web_contents());
++  print_view_manager->SetTargetFrameForTesting(main_frame);
++  bool scripted_print_finished = false;
++  print_view_manager->SetupScriptedPrintPreview(base::BindLambdaForTesting(
++      [&]() { scripted_print_finished = true; }));
++  print_view_manager->ShowScriptedPrintPreview();
++
++  EXPECT_TRUE(print_view_manager->system_dialog_shown);
++  EXPECT_TRUE(print_view_manager->print_preview_rfh());
++  EXPECT_FALSE(scripted_print_finished);
++
++  print_view_manager->PrintPreviewDone();
++  EXPECT_TRUE(scripted_print_finished);
++}
++
++TEST_F(PrintViewManagerTest, ShaarEmbedderMenuPrintUsesNativePath) {
++  class PrintNowObserver final : public PrintViewManagerBase::TestObserver {
++   public:
++    void OnPrintNow(const content::RenderFrameHost* rfh) override {
++      print_requested = true;
++    }
++    bool print_requested = false;
++  } observer;
++
++  base::test::ScopedCommandLine command_line;
++  command_line.GetProcessCommandLine()->AppendSwitch("shaar-embedder");
++  content::RenderFrameHost* main_frame = web_contents()->GetPrimaryMainFrame();
++  content::RenderFrameHostTester::For(main_frame)
++      ->InitializeRenderFrameIfNeeded();
++
++  PrintViewManager::CreateForWebContents(web_contents());
++  PrintViewManager* print_view_manager =
++      PrintViewManager::FromWebContents(web_contents());
++  ASSERT_TRUE(print_view_manager);
++  print_view_manager->AddTestObserver(observer);
++
++  EXPECT_TRUE(print_view_manager->PrintPreviewNow(
++      main_frame, /*has_selection=*/false));
++  EXPECT_TRUE(observer.print_requested);
++  EXPECT_FALSE(print_view_manager->print_preview_rfh());
++
++  print_view_manager->RemoveTestObserver(observer);
++}
++
++TEST_F(PrintViewManagerTest,
++       ShaarEmbedderMenuPrintSelectionUsesNativePath) {
++  class PrintNowObserver final : public PrintViewManagerBase::TestObserver {
++   public:
++    void OnPrintNow(const content::RenderFrameHost* rfh) override {
++      print_requested = true;
++    }
++    bool print_requested = false;
++  } observer;
++
++  base::test::ScopedCommandLine command_line;
++  command_line.GetProcessCommandLine()->AppendSwitch("shaar-embedder");
++  content::RenderFrameHost* main_frame = web_contents()->GetPrimaryMainFrame();
++  content::RenderFrameHostTester::For(main_frame)
++      ->InitializeRenderFrameIfNeeded();
++
++  PrintViewManager::CreateForWebContents(web_contents());
++  PrintViewManager* print_view_manager =
++      PrintViewManager::FromWebContents(web_contents());
++  ASSERT_TRUE(print_view_manager);
++  print_view_manager->AddTestObserver(observer);
++
++  EXPECT_TRUE(print_view_manager->PrintPreviewNow(
++      main_frame, /*has_selection=*/true));
++  EXPECT_TRUE(observer.print_requested);
++  EXPECT_FALSE(print_view_manager->print_preview_rfh());
++
++  print_view_manager->RemoveTestObserver(observer);
++}
++
++TEST_F(PrintViewManagerTest, ShaarEmbedderWebNodeRequestPrintUsesNativePanel) {
++  base::test::ScopedCommandLine command_line;
++  command_line.GetProcessCommandLine()->AppendSwitch("shaar-embedder");
++  content::RenderFrameHost* main_frame = web_contents()->GetPrimaryMainFrame();
++  content::RenderFrameHostTester::For(main_frame)
++      ->InitializeRenderFrameIfNeeded();
++  content::RenderFrameHost* sub_frame =
++      content::RenderFrameHostTester::For(main_frame)->AppendChild("pdf_child");
++  content::RenderFrameHostTester::For(sub_frame)
++      ->InitializeRenderFrameIfNeeded();
++
++  auto print_view_manager =
++      std::make_unique<TestPrintViewManagerForSystemDialogPrint>(web_contents());
++
++  for (content::RenderFrameHost* frame : {main_frame, sub_frame}) {
++    for (int attempt = 0; attempt < 2; ++attempt) {
++      print_view_manager->system_dialog_shown = false;
++      print_view_manager->SetTargetFrameForTesting(frame);
++      auto params = mojom::RequestPrintPreviewParams::New();
++      params->webnode_only = true;
++      print_view_manager->RequestPrintPreview(std::move(params));
++      print_view_manager->SetTargetFrameForTesting(nullptr);
++
++      EXPECT_TRUE(print_view_manager->system_dialog_shown);
++      EXPECT_FALSE(print_view_manager->print_preview_rfh());
++    }
++  }
++}
++
+ TEST_F(PrintViewManagerTest, PrintSubFrameAndDestroy) {
+   content::RenderFrameHostTester::For(web_contents()->GetPrimaryMainFrame())
+       ->InitializeRenderFrameIfNeeded();
+diff --git a/chrome/browser/printing/print_view_manager_base.cc b/chrome/browser/printing/print_view_manager_base.cc
+--- a/chrome/browser/printing/print_view_manager_base.cc
++++ b/chrome/browser/printing/print_view_manager_base.cc
+@@ -154,12 +154,10 @@
+   return PrintNowImpl(rfh, /*print_selection_only=*/false);
+ }
+ 
+-#if BUILDFLAG(IS_ANDROID)
+ bool PrintViewManagerBase::PrintNow(content::RenderFrameHost* rfh,
+                                     bool print_selection_only) {
+   return PrintNowImpl(rfh, print_selection_only);
+ }
+-#endif
+ 
+ bool PrintViewManagerBase::PrintNowImpl(content::RenderFrameHost* rfh,
+                                         bool print_selection_only) {
+diff --git a/chrome/browser/printing/print_view_manager_base.h b/chrome/browser/printing/print_view_manager_base.h
+--- a/chrome/browser/printing/print_view_manager_base.h
++++ b/chrome/browser/printing/print_view_manager_base.h
+@@ -82,10 +82,8 @@
+   // asynchronous, the actual printing will not be completed on the return of
+   // this function. Returns false if printing is impossible at the moment.
+   virtual bool PrintNow(content::RenderFrameHost* rfh);
+-#if BUILDFLAG(IS_ANDROID)
+   virtual bool PrintNow(content::RenderFrameHost* rfh,
+                         bool print_selection_only);
+-#endif
+ 
+   // Like PrintNow(), but for the node under the context menu, instead of the
+   // entire frame.
+diff --git a/printing/printing_context_mac.mm b/printing/printing_context_mac.mm
+index 000000000000..000000000000 100644
+--- a/printing/printing_context_mac.mm
++++ b/printing/printing_context_mac.mm
+@@ -448,6 +448,14 @@
+     // NSPrintPanelShowsPrintSelection).
+     NSPrintPanel* panel = [NSPrintPanel printPanel];
+     panel.options |= NSPrintPanelShowsPaperSize | NSPrintPanelShowsOrientation |
+-                     NSPrintPanelShowsScaling;
++                     NSPrintPanelShowsScaling | NSPrintPanelShowsCopies |
++                     NSPrintPanelShowsPageRange;
++    // Expose the native selection option only when the page has a selection.
++    // The system panel then carries the user's choice into print settings.
++    if (has_selection) {
++      panel.options |= NSPrintPanelShowsPrintSelection;
++    } else {
++      panel.options &= ~NSPrintPanelShowsPrintSelection;
++    }
+ 
+     // Set the print job title text.

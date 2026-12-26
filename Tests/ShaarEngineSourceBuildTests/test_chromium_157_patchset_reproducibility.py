@@ -32,26 +32,11 @@ def load_module(name: str, path: Path):
 
 class Chromium157PatchsetReproducibilityTests(unittest.TestCase):
     def test_hidden_document_patches_use_weak_persistent_and_pause_guards(self):
-        for filename in (
-            "0140-blink-hidden-scroll-event-dispatch.patch",
-            "0141-blink-hidden-resize-event-dispatch.patch",
-            "0142-blink-hidden-visual-viewport-events.patch",
-            "0143-blink-hidden-scroll-snap-event-dispatch.patch",
-            "0144-blink-hidden-scroll-related-events.patch",
-        ):
-            with self.subTest(patch=filename):
-                text = (PATCHES / filename).read_text()
-                self.assertNotIn("WrapPersistent(this)", text)
-                self.assertIn("WrapWeakPersistent(this)", text)
-        for filename in (
-            "0140-blink-hidden-scroll-event-dispatch.patch",
-            "0141-blink-hidden-resize-event-dispatch.patch",
-            "0142-blink-hidden-visual-viewport-events.patch",
-            "0144-blink-hidden-scroll-related-events.patch",
-        ):
-            with self.subTest(pause_guard=filename):
-                text = (PATCHES / filename).read_text()
-                self.assertIn("GetExecutionContext()->IsContextPaused()", text)
+        text = (PATCHES / "0140-blink-hidden-event-dispatch.patch").read_text()
+        self.assertNotIn("WrapPersistent(this)", text)
+        self.assertEqual(text.count("WrapWeakPersistent(this)"), 5)
+        added = [line for line in text.splitlines() if line.startswith("+")]
+        self.assertEqual(sum("GetExecutionContext()->IsContextPaused()" in line for line in added), 10)
 
     def test_keychain_patch_drops_dead_network_service_cookie_monster_hunks(self):
         text = (PATCHES / "0012-shaar-keychain-prompt-continuation.patch").read_text()
@@ -106,11 +91,40 @@ class Chromium157PatchsetReproducibilityTests(unittest.TestCase):
             cmd = builder.ninja_command(source, root, output, ["chrome_framework"])
             self.assertEqual(cmd, [str(autoninja), "-C", str(output), "chrome_framework"])
 
+    def test_source_patch_overlap_is_limited_to_shared_chromium_files(self):
+        engine_patches = load_module("engine_patches_overlap", ENGINE_PATCHES)
+        root, _, patches = engine_patches.manifest_inputs(MANIFEST)
+        owners = {}
+        for entry in patches:
+            patch = root / entry["file"]
+            records = engine_patches.git_bytes(root, "apply", "--numstat", "-z", str(patch))
+            for record in records.rstrip(b"\0").split(b"\0"):
+                name = os.fsdecode(record.split(b"\t", 2)[2])
+                owners.setdefault(name, []).append(patch.name[:4])
+
+        # These paths host independent features. Keep their replay order explicit.
+        shared = {name: numbers for name, numbers in owners.items() if len(numbers) > 1}
+        self.assertEqual(shared, {
+            "chrome/browser/chrome_content_browser_client.cc": ["0086", "0205", "0212"],
+            "chrome/browser/devtools/devtools_ui_bindings.cc": ["0010", "0064"],
+            "chrome/browser/ui/autofill/chrome_autofill_client.cc": ["0066", "0212"],
+            "chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc":
+                ["0047", "0192", "0205"],
+            "chrome/browser/ui/navigator/browser_navigator.cc": ["0083", "0205"],
+            "content/app_shim_remote_cocoa/web_contents_view_cocoa.mm": ["0192", "0198"],
+            "content/browser/renderer_host/render_frame_host_impl.cc": ["0205", "0212"],
+            "content/browser/web_contents/web_contents_impl.cc": ["0085", "0205", "0212"],
+            "content/public/browser/BUILD.gn": ["0016", "0198"],
+        })
+
     def test_manifest_patches_validate_cleanly_with_engine_patches(self):
         engine_patches = load_module("engine_patches_verify", ENGINE_PATCHES)
         root, _revision, patches = engine_patches.manifest_inputs(MANIFEST)
-        resolved = engine_patches.checked_patches(root, patches)
-        self.assertEqual(len(resolved), len(patches))
+        extra = engine_patches.extra_series(MANIFEST.with_name("mas-build.json"), patches)
+        resolved = engine_patches.checked_patches(root, [*patches, *extra])
+        numbers = [path.name[:4] for _, path in resolved]
+        self.assertEqual(len(set(numbers)), len(numbers))
+        self.assertEqual({path for _, path in resolved}, set(PATCHES.glob("*.patch")))
 
 
 if __name__ == "__main__":

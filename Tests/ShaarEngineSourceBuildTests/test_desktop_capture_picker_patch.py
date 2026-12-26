@@ -16,7 +16,7 @@ MODULE = LAYER / "chrome/browser/shaar"
 MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 PATCHES = ROOT / "ThirdParty/ChromiumEngine/patches"
 PATCH = PATCHES / "0110-shaar-display-media-picker-delegate.patch"
-NEXT_REQUEST = PATCHES / "0216-shaar-next-media-request.patch"
+NEXT_REQUEST = PATCHES / "0045-shaar-website-media-consent.patch"
 
 
 def layer_digest(files):
@@ -61,7 +61,7 @@ class DesktopCapturePickerPatchTests(unittest.TestCase):
     def test_a_waiting_request_starts_when_the_one_before_goes_away(self):
         """For the screen, and for the camera and the microphone."""
         patches = [Path(entry["file"]).name for entry in json.loads(MANIFEST.read_text())["patches"]]
-        self.assertLess(patches.index("0045-shaar-website-media-consent.patch"), patches.index(NEXT_REQUEST.name))
+        self.assertEqual(patches.count(NEXT_REQUEST.name), 1)
         source = NEXT_REQUEST.read_text()
         self.assertEqual(source.count("has_started = false;"), 2)
         self.assertEqual(source.count("has_started = true;"), 2)

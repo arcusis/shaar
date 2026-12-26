@@ -17,7 +17,12 @@ PANEL = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/devtools/sh
 class DevToolsNetworkNavigationEventTests(unittest.TestCase):
     def test_committed_navigation_does_not_discard_queued_document_requests(self):
         source = PANEL.read_text()
-        self.assertNotIn("DidFinishNavigation", source)
+        navigation = source.split("void DidFinishNavigation(", 1)[1].split("\n  }", 1)[0]
+        self.assertIn("Enqueue(CommittedDocumentRequest(", navigation)
+        self.assertIn("Enqueue(CommittedDocumentResponse(", navigation)
+        self.assertNotIn("queue_.clear()", navigation)
+        self.assertEqual(navigation.count("Close();"), 1)
+        self.assertIn("if (!StillOwnsTarget()) {\n      Close();", navigation)
         self.assertIn("void WebContentsDestroyed() override { Close(); }", source)
         flush = source.split("  void Flush() {", 1)[1].split("  shaar_engine* engine_;", 1)[0]
         self.assertIn("if (!StillOwnsTarget())", flush)

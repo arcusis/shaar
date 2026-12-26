@@ -7,23 +7,17 @@
 import hashlib
 import json
 import re
-import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
-from test_agent_automation_patch import reconstruct_patched_layer
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / "ThirdParty/ChromiumEngine"
 PATCHES = ENGINE / "patches"
 MARK = PATCHES / "0205-shaar-tabs-without-local-network.patch"
-METRICS = PATCHES / "0206-shaar-agent-layout-metrics.patch"
-WORKERS = PATCHES / "0207-shaar-tabs-without-shared-workers.patch"
 LAYER = ENGINE / "layer/chrome/browser/shaar"
 RULE = LAYER / "local_network/shaar_local_network_rule.cc"
 LIFECYCLE = LAYER / "windows_tabs/shaar_windows_tabs_lifecycle.cc"
-SHAAR = "chrome/browser/shaar"
 BRIDGE = ROOT / "Sources/ChromiumBridge"
 FUNCTIONS = ("shaar_tab_set_local_network_refused", "shaar_tab_load_allowed_local_url")
 
@@ -49,22 +43,14 @@ def body(source, signature):
 class AgentTabMarkTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        temporary = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(temporary.cleanup)
-        cls.tree = Path(temporary.name)
-        reconstruct_patched_layer(cls.tree, last_patch=None)
-        cls.header = (cls.tree / SHAAR / "public/shaar_engine.h").read_text()
-        cls.devtools = (cls.tree / SHAAR / "devtools/shaar_devtools.cc").read_text()
+        cls.header = (LAYER / "public/shaar_engine.h").read_text()
+        cls.devtools = (LAYER / "devtools/shaar_devtools.cc").read_text()
         cls.mark = MARK.read_text()
-        cls.workers = WORKERS.read_text()
 
-    def test_the_patches_are_listed_in_order_with_their_digests(self):
+    def test_network_and_worker_rules_are_pinned(self):
         listed = json.loads((ENGINE / "source-build.json").read_text())["patches"]
-        mark, metrics, workers = ({"file": str(patch.relative_to(ROOT)),
-                          "sha256": hashlib.sha256(patch.read_bytes()).hexdigest()}
-                         for patch in (MARK, METRICS, WORKERS))
-        self.assertLess(listed.index(mark), listed.index(metrics))
-        self.assertLess(listed.index(metrics), listed.index(workers))
+        self.assertIn({"file": str(MARK.relative_to(ROOT)),
+                       "sha256": hashlib.sha256(MARK.read_bytes()).hexdigest()}, listed)
 
     def test_the_interface_has_the_functions_since_1_31(self):
         minor = re.search(r"#define SHAAR_ENGINE_ABI_MINOR (\d+)u", self.header)
@@ -205,7 +191,7 @@ class AgentTabMarkTests(unittest.TestCase):
 
     def test_a_marked_tab_uses_no_service_worker(self):
         """A worker belongs to a site. It could answer for a refused address, or use the site's Allow."""
-        contents = added(file_change(self.workers, "content/browser/web_contents/web_contents_impl.cc"))
+        contents = added(file_change(self.mark, "content/browser/web_contents/web_contents_impl.cc"))
         # Chromium asks this when a load starts, and leaves the worker out.
         self.assertIn("return IsLocalNetworkRefused(this) ||\n         (privileged_params_ &&\n"
                       "          privileged_params_->disallow_service_worker_control);", contents)
@@ -215,27 +201,27 @@ class AgentTabMarkTests(unittest.TestCase):
         }.items():
             with self.subTest(meaning=meaning):
                 self.assertIn("web_contents->DoesWebContentsDisallowServiceWorkerControl()",
-                              added(file_change(self.workers, path)))
-        download = added(file_change(self.workers, "content/browser/download/download_manager_impl.cc"))
+                              added(file_change(self.mark, path)))
+        download = added(file_change(self.mark, "content/browser/download/download_manager_impl.cc"))
         self.assertIn("!client_security_state &&", download)
 
     def test_a_worker_of_a_marked_tab_has_no_service_worker(self):
         """A dedicated worker finds the site's service worker by its own address, not through its page."""
-        host = added(file_change(self.workers, "content/browser/worker_host/dedicated_worker_host.cc"))
+        host = added(file_change(self.mark, "content/browser/worker_host/dedicated_worker_host.cc"))
         # The nearest frame, so workers that a worker starts are included.
         self.assertIn("if (IsLocalNetworkRefused(WebContents::FromRenderFrameHost(\n"
                       "          nearest_ancestor_render_frame_host))) {\n"
                       "    service_worker_handle_->DisallowServiceWorkerControl();", host)
-        handle = file_change(self.workers, "content/browser/service_worker/service_worker_main_resource_handle.cc")
+        handle = file_change(self.mark, "content/browser/service_worker/service_worker_main_resource_handle.cc")
         self.assertIn("service_worker_client()->SetDisallowsServiceWorkerControl();", added(handle))
-        container = added(file_change(self.workers, "content/browser/service_worker/service_worker_container_host.cc"))
+        container = added(file_change(self.mark, "content/browser/service_worker/service_worker_container_host.cc"))
         self.assertIn("if (service_worker_client().disallows_service_worker_control()) {\n    return false;", container)
 
     def test_a_marked_tab_connects_to_no_shared_worker(self):
-        contents = added(file_change(self.workers, "content/browser/web_contents/web_contents_impl.cc"))
+        contents = added(file_change(self.mark, "content/browser/web_contents/web_contents_impl.cc"))
         self.assertIn("return IsLocalNetworkRefused(this) ||\n"
                       "         (privileged_params_ && privileged_params_->disallow_shared_workers);", contents)
-        service = added(file_change(self.workers, "content/browser/worker_host/shared_worker_service_impl.cc"))
+        service = added(file_change(self.mark, "content/browser/worker_host/shared_worker_service_impl.cc"))
         self.assertIn("if (web_contents->DoesWebContentsDisallowSharedWorkers())", service)
 
     def test_other_tabs_keep_chromiums_own_answer_about_workers(self):

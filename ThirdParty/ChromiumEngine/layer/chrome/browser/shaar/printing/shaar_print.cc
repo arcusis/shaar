@@ -20,6 +20,7 @@
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_process_host.h"
 #include "content/public/browser/web_contents.h"
 #include "url/gurl.h"
 #include "url/origin.h"
@@ -133,7 +134,7 @@ void Request(content::WebContents* contents,
       request_id,
       PendingPrint{engine, contents, identity->window, identity->tab,
                    identity->profile_id, identity->window_id, identity->tab_id,
-                   page_url, origin, frame_id, frame->GetProcess()->GetID(),
+                   page_url, origin, frame_id, frame->GetProcess()->GetID().value(),
                    frame->GetRoutingID(), frame->GetNavigationId(),
                    std::move(decision)});
   base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(

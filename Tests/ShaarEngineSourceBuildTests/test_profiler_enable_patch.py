@@ -9,19 +9,18 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0046-shaar-devtools-profiler-enable.patch"
+DEVTOOLS = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/devtools/shaar_devtools.cc"
+HEADER = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h"
+UNITTEST = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/devtools/shaar_devtools_unittest.cc"
 
 
 class ProfilerEnablePatchTests(unittest.TestCase):
     def test_profiler_enable_is_developer_only_and_command_81(self):
-        source = PATCH.read_text()
-        self.assertIn("Profiler.enable", source)
-        self.assertIn('"Profiler.enable", false, true', source)
-        self.assertIn("SHAAR_DEVTOOLS_PROFILER_ENABLE = 81", source)
-        self.assertIn("id <= SHAAR_DEVTOOLS_PROFILER_ENABLE", source)
-        self.assertIn('"command":82', source)
+        source = DEVTOOLS.read_text()
+        self.assertIn('"Profiler.enable", false, true}', source)
+        self.assertIn("SHAAR_DEVTOOLS_PROFILER_ENABLE = 81", HEADER.read_text())
         self.assertIn("unknown DevTools capability or command", source)
-        self.assertIn("ProfilerEnableIsDeveloperOnlyAndCommand81", source)
+        self.assertIn("ProfilerEnableIsDeveloperOnlyAndCommand81", UNITTEST.read_text())
 
 
 if __name__ == "__main__":

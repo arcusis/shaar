@@ -13,7 +13,7 @@ from test_agent_tab_mark_patch import added, body, file_change
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / "ThirdParty/ChromiumEngine"
-PATCH = ENGINE / "patches/0208-shaar-certificate-fetches-stay-off-this-device.patch"
+PATCH = ENGINE / "patches/0205-shaar-tabs-without-local-network.patch"
 CHECKER = "services/network/local_network_access_checker.cc"
 
 
@@ -22,12 +22,10 @@ class CertificateFetchTests(unittest.TestCase):
     def setUpClass(cls):
         cls.patch = PATCH.read_text()
 
-    def test_the_patch_is_listed_with_its_digest_after_the_mark(self):
+    def test_the_network_patch_is_listed_with_its_digest(self):
         patches = json.loads((ENGINE / "source-build.json").read_text())["patches"]
         listed = {Path(entry["file"]).name: entry["sha256"] for entry in patches}
         self.assertEqual(listed[PATCH.name], hashlib.sha256(PATCH.read_bytes()).hexdigest())
-        names = list(listed)
-        self.assertLess(names.index("0205-shaar-tabs-without-local-network.patch"), names.index(PATCH.name))
 
     def test_missing_issuers_revocation_lists_and_ocsp_share_the_option(self):
         """All three are started in one place, so none is left out."""

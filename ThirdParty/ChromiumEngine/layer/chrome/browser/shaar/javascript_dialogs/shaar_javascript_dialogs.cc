@@ -20,12 +20,14 @@
 #include "base/time/time.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/uuid.h"
+#include "base/values.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/engine/shaar_module_registry.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/web_contents.h"
+#include "url/origin.h"
 
 namespace shaar::javascript_dialogs {
 namespace {
@@ -106,7 +108,7 @@ bool Start(shaar_engine* engine, content::WebContents* contents,
       !IsActiveOwnedTab(engine, contents, before_unload, &identity) || !HasRoomFor(contents, before_unload))
     return false;
   const std::string id = base::Uuid::GenerateRandomV4().AsLowercaseString();
-  base::Value::Dict payload;
+  base::DictValue payload;
   payload.Set("schemaVersion", 1);
   payload.Set("kind", "javascriptDialogRequested");
   payload.Set("id", id);
@@ -114,7 +116,8 @@ bool Start(shaar_engine* engine, content::WebContents* contents,
       type == content::JAVASCRIPT_DIALOG_TYPE_ALERT ? "alert" :
       type == content::JAVASCRIPT_DIALOG_TYPE_CONFIRM ? "confirm" : "prompt");
   payload.Set("pageURL", contents->GetLastCommittedURL().spec());
-  payload.Set("origin", contents->GetLastCommittedURL().GetOrigin().spec());
+  payload.Set("origin",
+              url::Origin::Create(contents->GetLastCommittedURL()).Serialize());
   payload.Set("message", before_unload ? "" : base::UTF16ToUTF8(message));
   payload.Set("defaultPrompt", before_unload ? "" : base::UTF16ToUTF8(default_prompt));
   std::string json;
@@ -158,7 +161,7 @@ void Finish(const std::string& id, bool accepted, std::u16string input) {
 void EmitDismiss(const std::string& id, const PendingDialog& pending) {
   if (!lifecycle::EngineIsReady(pending.engine))
     return;
-  base::Value::Dict payload;
+  base::DictValue payload;
   payload.Set("schemaVersion", 1);
   payload.Set("kind", "javascriptDialogDismissed");
   payload.Set("id", id);

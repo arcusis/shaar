@@ -3,13 +3,11 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 from pathlib import Path
-import json
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0122-shaar-print-selection-option.patch"
-MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
+PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0120-shaar-native-printing.patch"
 
 
 class PrintSelectionOptionPatchTests(unittest.TestCase):
@@ -26,15 +24,6 @@ class PrintSelectionOptionPatchTests(unittest.TestCase):
         self.assertIn(
             "panel.options &= ~NSPrintPanelShowsPrintSelection;", source
         )
-
-    def test_patch_is_pinned_after_embedder_print_routing(self):
-        manifest = json.loads(MANIFEST.read_text())
-        relative = str(PATCH.relative_to(ROOT))
-        files = [entry["file"] for entry in manifest["patches"]]
-        self.assertIn(relative, files)
-        self.assertGreater(files.index(relative), files.index(
-            "ThirdParty/ChromiumEngine/patches/0079-shaar-testing-switches.patch"
-        ))
 
 
 if __name__ == "__main__":

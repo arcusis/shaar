@@ -9,7 +9,7 @@ diff --git a/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc b/chr
  #include "base/functional/bind.h"
  #include "base/memory/raw_ptr.h"
  #include "base/memory/weak_ptr.h"
-@@ -119,6 +120,25 @@
+@@ -119,6 +120,25 @@ DEFINE_USER_DATA(ManagePasswordsUIController);
  
  int ManagePasswordsUIController::save_fallback_timeout_in_seconds_ = 90;
  
@@ -35,7 +35,7 @@ diff --git a/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc b/chr
  namespace {
  
  using Logger = autofill::SavePasswordProgressLogger;
-@@ -1570,6 +1587,58 @@
+@@ -1570,6 +1590,63 @@ bool ManagePasswordsUIController::BubbleManagerHasPasswordBubbleInQueue()
  }
  
  void ManagePasswordsUIController::ShowBubble() {
@@ -45,12 +45,14 @@ diff --git a/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc b/chr
 +      state == password_manager::ui::PENDING_PASSWORD_UPDATE_STATE;
 +  if ((is_save || is_update) &&
 +      base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
-+    if (shaar_save_prompt_diagnostic)
-+      shaar_save_prompt_diagnostic("hook:password");
++    if (shaar::save_prompts::shaar_save_prompt_diagnostic)
++      shaar::save_prompts::shaar_save_prompt_diagnostic("hook:password");
++    const int prompt_generation = ++shaar_save_prompt_generation_;
 +    auto decision = base::BindOnce(
 +        [](base::WeakPtr<ManagePasswordsUIController> controller, bool update,
-+           int choice) {
-+          if (!controller)
++           int prompt_generation, int choice) {
++          if (!controller ||
++              controller->shaar_save_prompt_generation_ != prompt_generation)
 +            return;
 +          const auto current = controller->GetState();
 +          const bool still_pending =
@@ -79,7 +81,7 @@ diff --git a/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc b/chr
 +            controller->OnNopeUpdateClicked();
 +          }
 +        },
-+        weak_ptr_factory_.GetWeakPtr(), is_update);
++        weak_ptr_factory_.GetWeakPtr(), is_update, prompt_generation);
 +    const std::string detail =
 +        base::UTF16ToUTF8(GetPendingPassword().username_value);
 +    if (shaar::save_prompts::OfferSavePrompt) {
@@ -89,6 +91,9 @@ diff --git a/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc b/chr
 +    } else {
 +      std::move(decision).Run(2);
 +    }
++    return;
++  }
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
 +    return;
 +  }
    if (TabDialogs* tab_dialogs = TabDialogs::FromWebContents(web_contents())) {
@@ -106,7 +111,7 @@ diff --git a/chrome/browser/ui/autofill/payments/save_card_bubble_controller_imp
  #include "base/logging.h"
  #include "base/strings/string_util.h"
  #include "base/strings/utf_string_conversions.h"
-@@ -59,6 +61,26 @@
+@@ -60,6 +62,30 @@
  #include "ui/base/resource/resource_bundle.h"
  #include "ui/base/window_open_disposition.h"
  
@@ -120,7 +125,11 @@ diff --git a/chrome/browser/ui/autofill/payments/save_card_bubble_controller_imp
 +extern "C" void shaar_save_prompt_diagnostic(const char* stage)
 +    __attribute__((weak_import));
 +
-+// Decisions are 1 save, 2 dismiss, and 3 never for a new password.
++void SupersedeSavePrompts(content::WebContents* contents)
++    __attribute__((weak_import));
++
++// Decisions are 1 save, 2 dismiss, 3 never for a new password, and 4 for an
++// offer that ended without a user choice.
 +bool OfferSavePrompt(content::WebContents* contents,
 +                     const char* prompt,
 +                     const char* detail,
@@ -133,17 +142,19 @@ diff --git a/chrome/browser/ui/autofill/payments/save_card_bubble_controller_imp
  namespace autofill {
  
  namespace {
-@@ -115,6 +134,40 @@
+@@ -116,6 +142,45 @@ void SaveCardBubbleControllerImpl::OfferLocalSave(
      payments::PaymentsAutofillClient::SaveCreditCardOptions options,
      payments::PaymentsAutofillClient::LocalSaveCardPromptCallback
          save_card_prompt_callback) {
 +  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
-+    if (shaar_save_prompt_diagnostic)
-+      shaar_save_prompt_diagnostic("hook:card");
++    if (shaar::save_prompts::shaar_save_prompt_diagnostic)
++      shaar::save_prompts::shaar_save_prompt_diagnostic("hook:card");
 +    if (current_bubble_type_ == PaymentsBubbleType::kUploadComplete)
 +      HideBubble(/*initiated_by_bubble_manager=*/false);
 +    const std::string detail =
 +        base::UTF16ToUTF8(card.NetworkAndLastFourDigits());
++    if (shaar::save_prompts::SupersedeSavePrompts)
++      shaar::save_prompts::SupersedeSavePrompts(web_contents());
 +    SetupLocalSave(card, options, std::move(save_card_prompt_callback));
 +    auto decision = base::BindOnce(
 +        [](base::WeakPtr<SaveCardBubbleControllerImpl> controller, int choice) {
@@ -153,10 +164,13 @@ diff --git a/chrome/browser/ui/autofill/payments/save_card_bubble_controller_imp
 +            controller->OnSaveButton({});
 +            return;
 +          }
++          // Only the user's own "Not now" is a decline; an offer that ended
++          // without a choice is ignored, as when Chromium's bubble closes.
++          using Decision =
++              payments::PaymentsAutofillClient::SaveCardOfferUserDecision;
 +          if (!controller->local_save_card_prompt_callback_.is_null()) {
 +            std::move(controller->local_save_card_prompt_callback_)
-+                .Run(payments::PaymentsAutofillClient::SaveCardOfferUserDecision::
-+                         kDeclined);
++                .Run(choice == 4 ? Decision::kIgnored : Decision::kDeclined);
 +          }
 +          controller->current_bubble_type_ = PaymentsBubbleType::kInactive;
 +        },
@@ -177,22 +191,22 @@ diff --git a/chrome/browser/ui/autofill/payments/save_card_bubble_controller_imp
 diff --git a/chrome/browser/ui/autofill/chrome_autofill_client.cc b/chrome/browser/ui/autofill/chrome_autofill_client.cc
 --- a/chrome/browser/ui/autofill/chrome_autofill_client.cc
 +++ b/chrome/browser/ui/autofill/chrome_autofill_client.cc
-@@ -250,7 +250,27 @@
- #include "chrome/browser/compose/chrome_compose_client.h"
+@@ -251,6 +251,27 @@
  #include "components/compose/core/browser/compose_manager.h"
  #endif
-+
+ 
 +
 +namespace content {
 +class WebContents;
 +}
- 
++
 +namespace shaar::save_prompts {
 +
 +extern "C" void shaar_save_prompt_diagnostic(const char* stage)
 +    __attribute__((weak_import));
 +
-+// Decisions are 1 save, 2 dismiss, and 3 never for a new password.
++// Decisions are 1 save, 2 dismiss, 3 never for a new password, and 4 for an
++// offer that ended without a user choice.
 +bool OfferSavePrompt(content::WebContents* contents,
 +                     const char* prompt,
 +                     const char* detail,
@@ -205,14 +219,14 @@ diff --git a/chrome/browser/ui/autofill/chrome_autofill_client.cc b/chrome/brows
  namespace autofill {
  
  namespace {
-@@ -863,6 +880,46 @@
+@@ -863,6 +884,50 @@ void ChromeAutofillClient::ConfirmSaveAddressProfile(
            : SaveUpdateAddressProfilePromptMode::kSaveNewProfile,
        std::move(callback));
  #else
 +  if (save_address_bubble_type != SaveAddressBubbleType::kMigrateToAccount &&
 +      base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
-+    if (shaar_save_prompt_diagnostic)
-+      shaar_save_prompt_diagnostic("hook:address");
++    if (shaar::save_prompts::shaar_save_prompt_diagnostic)
++      shaar::save_prompts::shaar_save_prompt_diagnostic("hook:address");
 +    std::string detail;
 +    auto append_field = [&](FieldType type) {
 +      const std::string part =
@@ -236,7 +250,11 @@ diff --git a/chrome/browser/ui/autofill/chrome_autofill_client.cc b/chrome/brows
 +                                    saved);
 +            return;
 +          }
-+          std::move(callback).Run(AddressPromptUserDecision::kDeclined,
++          // kIgnored records no strike. Only the user's own "Not now" is a
++          // decline that counts toward blocking offers on the site.
++          std::move(callback).Run(choice == 4
++                                      ? AddressPromptUserDecision::kIgnored
++                                      : AddressPromptUserDecision::kDeclined,
 +                                  std::nullopt);
 +        },
 +        weak_ptr_factory_.GetWeakPtr(), profile, std::move(callback));
@@ -252,3 +270,13 @@ diff --git a/chrome/browser/ui/autofill/chrome_autofill_client.cc b/chrome/brows
    AddressBubblesController::SetUpAndShowSaveOrUpdateAddressBubble(
        web_contents(), profile, original_profile, save_address_bubble_type,
        !GetPersonalDataManager().address_data_manager().GetProfiles().empty(),
+--- a/chrome/browser/ui/passwords/manage_passwords_ui_controller.h
++++ b/chrome/browser/ui/passwords/manage_passwords_ui_controller.h
+@@ -480,6 +480,7 @@
+   // time the internal state of ManagePasswordsUIController has nothing to do
+   // with the old bubble.
+   // Invalidating all the weak pointers will detach the current bubble.
++  int shaar_save_prompt_generation_ = 0;
+   base::WeakPtrFactory<ManagePasswordsUIController> weak_ptr_factory_{this};
+ };
+ 

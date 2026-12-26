@@ -33,7 +33,8 @@ class HeadlessCGWindowRegistryPatchTests(unittest.TestCase):
         self.assertIn("+TEST(ScopedCGWindowIDTest, HeadlessWindowsDoNotEnterRegistry)", patch)
         self.assertIn("+TEST(ScopedCGWindowIDTest, ReplacedOwnerCannotEraseNewOwner)", patch)
         self.assertIn("+TEST(ScopedCGWindowIDTest, MissingOwnerCanBeDestroyed)", patch)
-        self.assertIn('+    "//components/viz/common",', patch)
+        build = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/BUILD.gn"
+        self.assertIn('"//components/viz/common",', build.read_text())
 
 
 if __name__ == "__main__":

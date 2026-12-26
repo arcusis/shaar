@@ -3,6 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import hashlib
+import importlib.util
 import json
 import subprocess
 import sys
@@ -133,6 +134,26 @@ class EnginePatchTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
         self.assertEqual((self.src / "a.txt").read_text(), "two\n")
 
+    def test_rejects_patches_that_modify_the_checked_in_shaar_layer(self):
+        path = self.root / "ThirdParty/ChromiumEngine/patches/0003-layer.patch"
+        data = (b"--- a/chrome/browser/shaar/example.cc\n"
+                b"+++ b/chrome/browser/shaar/example.cc\n"
+                b"@@ -1 +1 @@\n-old\n+new\n")
+        path.write_bytes(data)
+        entries = [*self.entries, {
+            "file": str(path.relative_to(self.root)),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }]
+        self.manifest.write_text(json.dumps({"chromium": {"commit": self.revision},
+                                             "patches": entries}))
+
+        result = self.run_script("--apply", self.src, "--output", self.output)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("patch touches the checked-in Shaar layer: chrome/browser/shaar/example.cc", result.stderr)
+        self.assertEqual((self.src / "a.txt").read_text(), "one\n")
+        self.assertFalse(self.output.exists())
+
     def test_verify_tree_writes_receipt_without_changing_recovered_tree(self):
         self.assertEqual(self.run_script("--apply", self.src, "--output", self.output).returncode, 0)
         before = self.git("diff").stdout
@@ -243,6 +264,37 @@ class EnginePatchTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("builder receipt does not match", result.stderr)
         self.assertFalse(self.output.exists())
+
+    def test_pre_fold_receipt_is_limited_to_the_exact_manifest_archive_and_extra_series(self):
+        spec = importlib.util.spec_from_file_location("engine_patches", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        manifest = self.manifest.read_bytes()
+        module.FOLDED_MANIFEST_SHA256 = hashlib.sha256(manifest).hexdigest()
+        old = list(reversed(self.entries))
+        module.PRE_FOLD_PATCHES_SHA256 = hashlib.sha256(json.dumps(old, sort_keys=True).encode()).hexdigest()
+        series, extra = self.write_extra_series([])
+        archive = self.root / "engine.tar.xz"
+        receipt = {"schemaVersion": 1, "chromiumRevision": self.revision, "patches": [*old, extra]}
+        self.output.parent.mkdir()
+        self.output.write_text(json.dumps(receipt))
+        with tarfile.open(archive, "w:xz") as tar:
+            tar.add(self.output, arcname=module.RECEIPT)
+        pin = self.manifest.with_name("appstore-pin.json")
+        pin.write_text(json.dumps({"sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}))
+        module.verify_archive(self.manifest, archive, series)
+
+        with self.assertRaises(module.PatchError):
+            module.validate_receipt(self.output.read_bytes(), self.manifest, series)
+        with self.assertRaises(module.PatchError):
+            module.verify_archive(self.manifest, archive)
+        self.manifest.write_bytes(manifest + b"\n")
+        with self.assertRaises(module.PatchError):
+            module.verify_archive(self.manifest, archive, series)
+        self.manifest.write_bytes(manifest)
+        pin.write_text(json.dumps({"sha256": "0" * 64}))
+        with self.assertRaises(module.PatchError):
+            module.verify_archive(self.manifest, archive, series)
 
     def test_archive_receipt_requires_complete_ordered_series(self):
         self.assertEqual(self.run_script("--apply", self.src, "--output", self.output).returncode, 0)

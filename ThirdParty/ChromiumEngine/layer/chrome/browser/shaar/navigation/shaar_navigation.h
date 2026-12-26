@@ -9,6 +9,7 @@
 
 #include "chrome/browser/shaar/navigation/shaar_navigation_context.h"
 #include "chrome/browser/shaar/public/shaar_engine.h"
+#include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
 #include "url/gurl.h"
@@ -39,10 +40,14 @@ shaar_error_code ValidateURL(const std::string& input,
 // exact profile/session/window/tab ownership. They return boundary errors
 // synchronously; accepted actions are acknowledged by the owning dispatcher.
 shaar_error_code Navigate(content::WebContents* contents,
-                          const std::string& url, bool user_initiated);
+                          const std::string& url,
+                          bool user_initiated);
 shaar_error_code Go(content::NavigationController* controller, bool forward);
 shaar_error_code Reload(content::NavigationController* controller,
                         bool bypass_cache);
+content::NavigationController::LoadURLParams MakePendingReloadParams(
+    const GURL& target,
+    bool bypass_cache);
 // A reload requested while a navigation is pending restarts that destination
 // instead of falling back to the last committed entry.
 GURL ReloadTargetURL(const GURL& pending_url, const GURL& last_committed_url);

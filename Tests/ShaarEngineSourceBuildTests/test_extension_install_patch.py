@@ -21,7 +21,7 @@ INSTALL_FILES = (
     "chrome/browser/shaar/extensions/shaar_extensions.cc",
     "chrome/browser/shaar/extensions/shaar_extensions_unittest.cc",
 )
-ABI_PATCH = "ThirdParty/ChromiumEngine/patches/0194-shaar-install-declined-abi.patch"
+ABI_HEADER = LAYER / "chrome/browser/shaar/public/shaar_engine.h"
 DECLINE_REASONS = {
     "kNoCallback": "noCallback",
     "kEngineNotReady": "engineNotReady",
@@ -54,15 +54,8 @@ class ExtensionInstallPatchTests(unittest.TestCase):
         for name, text in DECLINE_REASONS.items():
             self.assertIn(f'{{InstallDecline::{name}, "{text}"}}', layer_test)
 
-    def test_abi_patch_only_raises_the_minor_to_30(self):
-        patch = (ROOT / ABI_PATCH).read_text()
-        changes = [line for line in patch.splitlines()
-                   if line.startswith(("+", "-")) and not line.startswith(("+++", "---"))]
-        self.assertEqual(changes, ["-#define SHAAR_ENGINE_ABI_MINOR 29u",
-                                   "+#define SHAAR_ENGINE_ABI_MINOR 30u"])
-        digests = {entry["file"]: entry["sha256"]
-                   for entry in json.loads(MANIFEST.read_text())["patches"]}
-        self.assertEqual(digests[ABI_PATCH], hashlib.sha256(patch.encode()).hexdigest())
+    def test_install_abi_is_folded_into_the_header(self):
+        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 35u", ABI_HEADER.read_text())
 
     def test_no_install_prompt_is_declined_silently(self):
         source = (LAYER / INSTALL_FILES[1]).read_text()

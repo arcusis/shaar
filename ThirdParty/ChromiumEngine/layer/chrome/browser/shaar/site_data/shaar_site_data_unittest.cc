@@ -198,7 +198,7 @@ TEST(ShaarSiteDataTest, RegistersItsOperationRangeAndModuleID) {
   ShaarModuleRegistry registry;
   shaar_site_data_register(&registry);
   EXPECT_EQ(registry.Find(SHAAR_OP_SITE_SETTINGS_GET), &HandleSiteDataOperation);
-  EXPECT_EQ(registry.Find(SHAAR_OP_THIRD_PARTY_COOKIES_SET),
+  EXPECT_EQ(registry.Find(SHAAR_OP_SITE_COOKIE_DELETE),
             &HandleSiteDataOperation);
   EXPECT_NE(registry.FindModule(SHAAR_MODULE_SITE_DATA), nullptr);
 }

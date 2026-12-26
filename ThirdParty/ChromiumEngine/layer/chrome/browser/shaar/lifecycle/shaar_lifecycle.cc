@@ -18,6 +18,8 @@
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/memory/raw_ptr.h"
+#include "base/strings/string_split.h"
+#include "base/strings/string_util.h"
 #include "chrome/browser/chrome_browser_main.h"
 #include "chrome/browser/chrome_browser_main_extra_parts.h"
 #include "chrome/browser/chrome_content_browser_client.h"
@@ -92,6 +94,69 @@ bool IsMarkedProbeRoot(const shaar_engine* engine) {
   std::string marker;
   return base::ReadFileToString(root.Append(".arcusis-probe"), &marker) &&
          marker == "arcusis-engine-probe-v1\n";
+}
+
+// Chromium reads one --enable-features switch, so a test's features join the
+// engine's own list instead of replacing it.
+void AppendTestingFeatures(std::vector<std::string>& arguments,
+                           const std::string& features) {
+  for (std::string& existing : arguments) {
+    if (base::StartsWith(existing, "--enable-features=")) {
+      existing += "," + features;
+      return;
+    }
+  }
+  arguments.push_back("--enable-features=" + features);
+}
+
+// SHAAR_ENGINE_TEST_SWITCHES is a whitespace-delimited list of switches. It is
+// read only in verification mode and cannot override the engine's fixed args.
+void AppendTestingSwitches(std::vector<std::string>& arguments) {
+  const char* raw_switches = std::getenv("SHAAR_ENGINE_TEST_SWITCHES");
+  if (!raw_switches || !*raw_switches)
+    return;
+
+  const std::vector<std::string> switches = base::SplitString(
+      raw_switches, " \t\r\n", base::TRIM_WHITESPACE,
+      base::SPLIT_WANT_NONEMPTY);
+  std::vector<std::string> validated_switches;
+  std::string features;
+  for (const std::string& option : switches) {
+    if (!base::StartsWith(option, "--") || option.size() <= 2)
+      return;
+    const size_t equals = option.find('=');
+    const std::string name = option.substr(2, equals - 2);
+    if (name.empty() || name.find_first_not_of(
+                            "abcdefghijklmnopqrstuvwxyz0123456789-") !=
+                            std::string::npos) {
+      return;
+    }
+    if (name == "enable-features") {
+      if (!features.empty() || equals == std::string::npos ||
+          equals + 1 == option.size())
+        return;
+      features = option.substr(equals + 1);
+      continue;
+    }
+
+    for (const std::string& existing : arguments) {
+      if (!base::StartsWith(existing, "--"))
+        continue;
+      const size_t existing_equals = existing.find('=');
+      if (existing.substr(2, existing_equals - 2) == name)
+        return;
+    }
+    for (const std::string& validated : validated_switches) {
+      const size_t validated_equals = validated.find('=');
+      if (validated.substr(2, validated_equals - 2) == name)
+        return;
+    }
+    validated_switches.push_back(option);
+  }
+  arguments.insert(arguments.end(), validated_switches.begin(),
+                   validated_switches.end());
+  if (!features.empty())
+    AppendTestingFeatures(arguments, features);
 }
 
 shaar_error_code Fail(shaar_error_code code,
@@ -273,6 +338,7 @@ std::vector<std::string> ChromeMainArguments(
     // Private privacy fixtures use this synthetic tracker hostname with the
     // owned loopback server. Never send those requests to the public network.
     arguments.push_back("--host-resolver-rules=MAP trackertest.org 127.0.0.1");
+    AppendTestingSwitches(arguments);
   }
   if (!locale.empty())
     arguments.push_back("--lang=" + locale);

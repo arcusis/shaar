@@ -20,6 +20,12 @@ from pathlib import Path
 
 RECEIPT = "applied-patches.json"
 
+# The published engines record the ordered series from 92dc8468b. Its replay
+# produced the same tree as this exact manifest. Retire these digests when
+# the engine pins have moved to archives built from the folded series.
+FOLDED_MANIFEST_SHA256 = "91da01395a21ddbbc07dff8d5280b1ac859ca325aafbc8c69a1e560e41c7746e"
+PRE_FOLD_PATCHES_SHA256 = "5c631df18805a6b39128b42e9d94ef8be64dfcde614285b108cf147095b1fdcf"
+
 
 class PatchError(Exception):
     pass
@@ -86,6 +92,12 @@ def checked_patches(root, patches):
         if not patch.is_file() or patch.is_symlink() or hashlib.sha256(patch.read_bytes()).hexdigest() != item["sha256"]:
             raise PatchError(f"patch missing or digest mismatch: {item['file']}")
         resolved.append((item, patch))
+    # Let Git parse both traditional unified diffs and Git patch headers.
+    touched = git_bytes(root, "apply", "--numstat", "-z", "--include=chrome/browser/shaar/*",
+                        *(str(path) for _, path in resolved))
+    if touched:
+        path = os.fsdecode(touched.split(b"\0", 1)[0].split(b"\t", 2)[-1])
+        raise PatchError(f"patch touches the checked-in Shaar layer: {path}")
     return resolved
 
 
@@ -239,16 +251,33 @@ def verify_tree(manifest, src, output, builder_receipt=None, extra=None):
     write_receipt(output, revision, patches)
 
 
-def validate_receipt(raw, manifest, extra=None):
+def pre_fold_archive(archive, manifest, patches, extra):
+    """Match only the pinned archive, the complete old series and the exact folded inputs."""
+    if hashlib.sha256(manifest.read_bytes()).hexdigest() != FOLDED_MANIFEST_SHA256:
+        return False
+    if hashlib.sha256(json.dumps(patches, sort_keys=True).encode()).hexdigest() != PRE_FOLD_PATCHES_SHA256:
+        return False
+    pin = manifest.with_name("appstore-pin.json" if extra else "pin.json")
+    with archive.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest() == json.loads(pin.read_text())["sha256"]
+
+
+def validate_receipt(raw, manifest, extra=None, *, archive=None):
     _, revision, patches = manifest_inputs(manifest)
-    if extra is not None:
-        patches = [*patches, *extra_series(extra, patches)]
+    extras = extra_series(extra, patches) if extra is not None else []
     try:
         receipt = json.loads(raw)
     except (UnicodeError, json.JSONDecodeError) as error:
         raise PatchError("patch receipt malformed") from error
-    if receipt != {"schemaVersion": 1, "chromiumRevision": revision, "patches": patches}:
-        raise PatchError("patch receipt does not match full pinned series")
+    expected = {"schemaVersion": 1, "chromiumRevision": revision, "patches": [*patches, *extras]}
+    if receipt == expected:
+        return
+    if archive is not None and isinstance(receipt, dict) and isinstance(receipt.get("patches"), list):
+        base = receipt["patches"][:len(receipt["patches"]) - len(extras)]
+        if (receipt == {**expected, "patches": [*base, *extras]}
+                and pre_fold_archive(archive, manifest, base, extra)):
+            return
+    raise PatchError("patch receipt does not match full pinned series")
 
 
 def verify_archive(manifest, archive, extra=None):
@@ -260,7 +289,7 @@ def verify_archive(manifest, archive, extra=None):
             stream = source.extractfile(matches[0])
             if stream is None:
                 raise PatchError("archive patch receipt cannot be read")
-            validate_receipt(stream.read(), manifest, extra)
+            validate_receipt(stream.read(), manifest, extra, archive=archive)
     except (OSError, tarfile.TarError, EOFError) as error:
         raise PatchError("archive patch receipt cannot be read") from error
 

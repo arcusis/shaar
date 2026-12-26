@@ -11,13 +11,13 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 LAYER = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar"
-COOKIES = ROOT / "ThirdParty/ChromiumEngine/patches/0019-shaar-site-cookie-items.patch"
+HEADER = LAYER / "public/shaar_engine.h"
 MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 
 
 class LayerCompileFixesPatchTests(unittest.TestCase):
-    def test_cookie_opcodes_stay_in_the_site_data_patch(self):
-        source = COOKIES.read_text()
+    def test_cookie_opcodes_stay_in_the_checked_in_layer(self):
+        source = HEADER.read_text()
         self.assertIn("SHAAR_OP_SITE_COOKIE_ITEMS = 709", source)
         self.assertIn("SHAAR_OP_SITE_COOKIE_SET = 710", source)
         self.assertIn("SHAAR_OP_SITE_COOKIE_DELETE = 711", source)

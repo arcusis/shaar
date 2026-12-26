@@ -1,0 +1,106 @@
+diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -76,6 +76,11 @@ declare_args() {
+ 
+ assert(!is_ios, "Chromium/iOS shouldn't use anything in //chrome")
+ 
++group("shaar_layer_unittests") {
++  testonly = true
++  deps = [ "//chrome/browser/shaar:shaar_layer_unittests" ]
++}
++
+ if (is_win && enable_resource_allowlist_generation) {
+   _chrome_resource_allowlist = "$target_gen_dir/chrome_resource_allowlist.txt"
+ }
+@@ -491,7 +496,8 @@ if (is_win) {
+   }
+ } else if (is_mac) {
+   chrome_helper_name = chrome_product_full_name + " Helper"
+-  chrome_framework_name = chrome_product_full_name + " Framework"
++  # Keep the framework binary path stable for the Shaar loader.
++  chrome_framework_name = "Chromium Framework"
+   chrome_framework_version = chrome_version_full
+ 
+   verify_dynamic_libraries = !is_component_build && !is_asan && !is_ubsan_any
+@@ -861,7 +867,7 @@ if (is_win) {
+           "-Wl,-rpath,@loader_path/../../../../../../../../../..",
+         ]
+       } else if (_is_aperitif_helper) {
+-        ldflags += [ "-Wcrl,installnametool,-change,@executable_path/../Frameworks/$chrome_framework_name.framework/Versions/$chrome_version_full/Libraries/libaperitif.dylib,@executable_path/../../../../Libraries/libaperitif.dylib,-change,@executable_path/../Frameworks/$chrome_framework_name.framework/Versions/$chrome_version_full/$chrome_framework_name,@executable_path/../../../../$chrome_framework_name" ]
++        ldflags += [ "-Wcrl,installnametool,-change,@executable_path/../Frameworks/$chrome_product_full_name Framework.framework/Versions/$chrome_version_full/Libraries/libaperitif.dylib,@executable_path/../../../../Libraries/libaperitif.dylib,-change,@executable_path/../Frameworks/$chrome_framework_name.framework/Versions/$chrome_version_full/$chrome_framework_name,@executable_path/../../../../$chrome_framework_name" ]
+       }
+ 
+       if (enable_stripping) {
+@@ -1331,6 +1337,7 @@ if (is_win) {
+       "//chrome/browser:chrome_process_singleton",
+       "//chrome/browser:process_singleton",
+       "//chrome/browser:startup_data",
++      "//chrome/browser/shaar:engine",
+       "//chrome/browser/lifetime",
+       "//chrome/browser/mac",
+       "//chrome/common:buildflags",
+@@ -1410,7 +1417,10 @@ if (is_win) {
+       bundle_deps += [ ":chrome_renderer_library" ]
+     }
+ 
+-    configs += [ ":chrome_dll_symbol_order" ]
++    configs += [
++      ":chrome_dll_symbol_order",
++      "//chrome/browser/shaar:exports",
++    ]
+     if (!is_component_build && !using_sanitizer) {
+       configs += [ ":chrome_dll_symbol_exports" ]
+     }
+--- a/chrome/app/theme/chromium/BRANDING
++++ b/chrome/app/theme/chromium/BRANDING
+@@ -1,10 +1,10 @@
+ COMPANY_FULLNAME=The Chromium Authors
+ COMPANY_SHORTNAME=The Chromium Authors
+-PRODUCT_FULLNAME=Chromium
+-PRODUCT_SHORTNAME=Chromium
+-PRODUCT_INSTALLER_FULLNAME=Chromium Installer
+-PRODUCT_INSTALLER_SHORTNAME=Chromium Installer
++PRODUCT_FULLNAME=Shaar
++PRODUCT_SHORTNAME=Shaar
++PRODUCT_INSTALLER_FULLNAME=Shaar Installer
++PRODUCT_INSTALLER_SHORTNAME=Shaar Installer
+ COPYRIGHT=Copyright @LASTCHANGE_YEAR@ The Chromium Authors. All rights reserved.
+-MAC_BUNDLE_ID=io.ungoogled-software.ungoogled-chromium
++MAC_BUNDLE_ID=com.arcusis.shaar.engine
+ MAC_CREATOR_CODE=Cr24
+-MAC_TEAM_ID=
++MAC_TEAM_ID=F9Z784RA6D
+--- a/chrome/common/chrome_constants.cc
++++ b/chrome/common/chrome_constants.cc
+@@ -81,9 +81,9 @@
+ 
+ #if BUILDFLAG(IS_MAC)
+ const base::FilePath::CharType kFrameworkName[] =
+-    FPL(PRODUCT_FULLNAME_STRING " Framework.framework");
++    FPL("Chromium Framework.framework");
+ const base::FilePath::CharType kFrameworkExecutableName[] =
+-    FPL(PRODUCT_FULLNAME_STRING " Framework");
++    FPL("Chromium Framework");
+ const char kMacHelperSuffixAlerts[] = " (Alerts)";
+ #endif  // BUILDFLAG(IS_MAC)
+ 
+--- a/chrome/app/chrome_exe_main_mac.cc
++++ b/chrome/app/chrome_exe_main_mac.cc
+@@ -184,13 +184,12 @@
+   // go up to find the main dylib.
+   static constexpr char entry_symbol[] = "ChromeMain";
+   static constexpr char rel_path[] =
+-      "../../../../" PRODUCT_FULLNAME_STRING " Framework";
++      "../../../../Chromium Framework";
+ #else                             // defined(HELPER_EXECUTABLE)
+   static constexpr char entry_symbol[] = "ChromeMain";
+   static constexpr char rel_path[] =
+-      "../Frameworks/" PRODUCT_FULLNAME_STRING
+-      " Framework.framework/Versions/" CHROME_VERSION_STRING
+-      "/" PRODUCT_FULLNAME_STRING " Framework";
++      "../Frameworks/Chromium Framework.framework/Versions/"
++      CHROME_VERSION_STRING "/Chromium Framework";
+ #endif                            // defined(RENDERER_HELPER_EXECUTABLE)
+ 
+   // Slice off the last part of the main executable path, and append the

@@ -4,9 +4,7 @@
 
 """Hidden documents dispatch scroll, resize, viewport and media-query events without a frame.
 
-Each patch carries its own Blink regression test; this table pins the dispatch shape the
-patches must keep. The manifest digest of every listed patch is verified once by
-test_manifest_patches_validate_cleanly_with_engine_patches; here only listing is checked.
+The consolidated Blink patch carries regression tests for each dispatch path.
 """
 
 from dataclasses import dataclass
@@ -42,8 +40,9 @@ def region(text: str, check: Check) -> str:
     return text
 
 
+PATCH = PATCHES / "0140-blink-hidden-event-dispatch.patch"
 CASES = {
-    "0140-blink-hidden-scroll-event-dispatch.patch": (
+    "scroll": (
         Check(
             contains=(
                 "if (hidden())",
@@ -62,7 +61,7 @@ CASES = {
             ),
         ),
     ),
-    "0141-blink-hidden-resize-event-dispatch.patch": (
+    "resize": (
         Check(
             contains=(
                 "if (!hidden())",
@@ -100,7 +99,7 @@ CASES = {
                      "scripted_animation_controller_->DispatchMediaQueryListEventsAndCallbacks"),),
         ),
     ),
-    "0142-blink-hidden-visual-viewport-events.patch": (
+    "visual viewport": (
         Check(
             contains=(
                 "hidden_visual_viewport_event_task_pending_",
@@ -134,28 +133,29 @@ CASES = {
             ),
         ),
     ),
-    "0143-blink-hidden-scroll-snap-event-dispatch.patch": (
+    "scroll snap": (
         Check(
             contains=(
-                "EnqueueHiddenScrollSnapEvent",
+                "EnqueueHiddenScrollRelatedEvent(",
                 "TaskType::kDOMManipulation",
                 "scrollsnapchange",
                 "scrollsnapchanging",
                 "if (hidden())",
-                "HiddenDocumentScrollSnapEventsDispatchWithoutAnimationFrame",
+                "EnqueueScrollSnapChangeEvent",
+                "EnqueueScrollSnapChangingEvent",
                 "EXPECT_TRUE(observer.Order().empty())",
-                "testing::ElementsAre(1, 2)",
+                "testing::ElementsAre(1, 2, 3)",
             ),
-            absent=("task_type.h",),
+            counts=(("blink/public/platform/task_type.h", 1),),
         ),
     ),
-    "0144-blink-hidden-scroll-related-events.patch": (
+    "overscroll": (
         Check(
             contains=(
                 "EnqueueHiddenScrollRelatedEvent",
                 "+void ScriptedAnimationController::EnqueueHiddenScrollRelatedEvent(Event* event) {\n"
                 "+  if (!GetExecutionContext())\n+    return;\n"
-                "   if (!InsertToPerFrameEventsMap(event))",
+                "+  if (!InsertToPerFrameEventsMap(event))",
                 'AtomicString("overscroll")',
                 "EnqueueOverscrollEvent",
                 '+  GetDocument().EnqueueOverscrollEvent(AtomicString("overscroll"),\n'
@@ -171,6 +171,7 @@ CASES = {
             contains=("testing::ElementsAre(1, 2, 3)",),
         ),
         Check(
+            start="HiddenDocumentMediaQueryListenerBatchesDispatchTogether",
             end="HiddenDocumentScrollRelatedEventsDispatchWithoutAnimationFrame",
             absent=("+  EXPECT_THAT(observer.Order(), testing::ElementsAre(1, 2, 3));",),
         ),
@@ -180,17 +181,15 @@ CASES = {
 
 class HiddenEventDispatchPatchTests(unittest.TestCase):
     def test_hidden_event_dispatch_patches_keep_their_dispatch_shape(self):
+        text = PATCH.read_text()
         for name, checks in CASES.items():
-            text = (PATCHES / name).read_text()
             for index, check in enumerate(checks):
-                with self.subTest(patch=name, check=index):
+                with self.subTest(event=name, check=index):
                     self.assert_check(text, check)
 
-    def test_every_hidden_event_patch_is_listed_in_the_source_build_manifest(self):
+    def test_hidden_event_patch_is_listed_once(self):
         listed = [entry["file"] for entry in json.loads(MANIFEST.read_text())["patches"]]
-        for name in CASES:
-            with self.subTest(patch=name):
-                self.assertEqual(listed.count(f"ThirdParty/ChromiumEngine/patches/{name}"), 1)
+        self.assertEqual(listed.count(str(PATCH.relative_to(ROOT))), 1)
 
     def assert_check(self, text: str, check: Check) -> None:
         part = region(text, check)

@@ -18,27 +18,13 @@ import XCTest
     let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
       .appending(path: "build/Verification/HttpsOnlySettings")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let profileID = UUID()
-    let size = NSSize(width: 720, height: 640)
+    let size = NSSize(width: 860, height: 1200)
     for scheme in [ColorScheme.light, .dark] {
       let suffix = scheme == .dark ? "dark" : "light"
       let appearance: NSAppearance.Name = scheme == .dark ? .darkAqua : .aqua
-      let view = BrowserSettingsView(
-        profiles: [
-          BrowserSettingsProfile(
-            id: profileID, name: "Personal",
-            spaces: [
-              BrowserSettingsSpace(id: UUID(), name: "Personal", symbol: "square.stack.3d.up")
-            ])
-        ],
-        searchEngines: [BrowserSettingsChoice(id: "google", title: "Google")],
-        selectedProfileID: .constant(profileID), sidebarInitiallyVisible: .constant(true),
-        selectedSearchEngine: .constant("google"),
-        httpsOnlyModeEnabled: { _ in true },
-        onSetHttpsOnlyMode: { _, _ in true },
-        initialSection: .privacy
-      )
-      .environment(\.colorScheme, scheme)
+      let state = try SettingsFixture.state(profiles: 1)
+      state.navigation.show(.privacy)
+      let view = BrowserSettingsView(state: state).environment(\.colorScheme, scheme)
       let url = root.appending(path: "after-privacy-\(suffix).png")
       let image = try VisualCapture.renderOffscreen(
         view, size: size, appearance: appearance, to: url)

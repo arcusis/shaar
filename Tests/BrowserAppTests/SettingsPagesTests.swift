@@ -1,0 +1,451 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import BrowserCore
+import ChromiumBridge
+import SwiftUI
+import Testing
+
+@testable import ArcusisBrowser
+
+/// Uses the pages of Settings as a person does. No window is on a screen, and the switches that
+/// macOS saves for the whole app have a place of their own.
+@Suite(.serialized) @MainActor
+struct SettingsPagesTests {
+  private let defaults: UserDefaults
+  private let suite = "settings-pages-\(UUID().uuidString)"
+
+  init() throws { defaults = try #require(UserDefaults(suiteName: suite)) }
+
+  private func open(
+    _ state: BrowserSettingsState, _ section: BrowserSettingsSection, height: CGFloat = 1500
+  ) -> UnseenPage {
+    state.navigation.show(section)
+    return open(BrowserSettingsView(state: state), size: NSSize(width: 860, height: height))
+  }
+
+  private func open(
+    _ view: some View, size: NSSize = NSSize(width: 640, height: 900)
+  ) -> UnseenPage {
+    UnseenPage(view.defaultAppStorage(defaults), size: size)
+  }
+
+  private func finish(_ page: UnseenPage) {
+    page.close()
+    defaults.removePersistentDomain(forName: suite)
+  }
+
+  private func string(_ key: String) -> String { SettingsL10n.string(key) }
+
+  private func settles(_ page: UnseenPage, _ condition: () -> Bool) async -> Bool {
+    for _ in 0..<40 where !condition() {
+      await Task.yield()
+      page.settle()
+    }
+    return condition()
+  }
+
+  // MARK: General
+
+  @Test func websitesThatNeverSleepAreAListWithAFieldForANewOne() throws {
+    defaults.set(
+      "https://mail.example/inbox, calendar.example\nmail.example",
+      forKey: SleepingTabPreferences.neverSleepHostsKey)
+    var hosts = SleepingTabPreferences.hostList(
+      from: defaults.string(forKey: SleepingTabPreferences.neverSleepHostsKey) ?? "")
+    #expect(hosts == ["mail.example", "calendar.example"], "Texts of the older field are read too")
+    let page = open(
+      Form {
+        SettingsHostListEditor(
+          hosts: hosts, fieldLabel: "Website", fieldIdentifier: "field",
+          add: { hosts.append($0) }, remove: { host in hosts.removeAll { $0 == host } })
+      }.formStyle(.grouped))
+    defer { finish(page) }
+
+    #expect(page.has("mail.example") && page.has("calendar.example"))
+    page.type("not a website")
+    #expect(page.button(string("Add"))?.isEnabled == false)
+    page.type("mail.example")
+    #expect(page.button(string("Add"))?.isEnabled == false, "It is in the list already")
+    page.type("https://www.chat.example/team")
+    page.pressReturn()
+    #expect(hosts.last == "chat.example")
+    #expect(page.element("field")?.value as? String == "", "The field is free for the next one")
+    page.press(try #require(page.button(SettingsL10n.format("Remove %@", .string("mail.example")))))
+    #expect(hosts == ["calendar.example", "chat.example"])
+  }
+
+  @Test func theGeneralPageSavesTheWebsitesThatNeverSleep() throws {
+    defaults.set("mail.example", forKey: SleepingTabPreferences.neverSleepHostsKey)
+    let state = try SettingsFixture.state()
+    let page = open(state, .general)
+    defer { finish(page) }
+    page.press(try #require(page.button(SettingsL10n.format("Remove %@", .string("mail.example")))))
+    #expect(defaults.string(forKey: SleepingTabPreferences.neverSleepHostsKey) == "")
+    let sleeps = try #require(page.element("settings-sleep-inactive-tabs"))
+    #expect(sleeps.isOn)
+    page.press(sleeps)
+    #expect(!defaults.bool(forKey: SleepingTabPreferences.enabledKey))
+    #expect(page.element("settings-sleep-timeout")?.isEnabled == false)
+  }
+
+  @Test func aWebsiteWithAFixedSpaceCanBeForgotten() throws {
+    let state = try SettingsFixture.fullState()
+    let gone = "gone.example"
+    state.preferences.setMiniLinkSpaceID(UUID(), forHost: gone)
+    #expect(state.miniWindowSites.map(\.host) == [gone, "tickets.example"])
+    let page = open(state, .general)
+    defer { finish(page) }
+    #expect(page.has("Work 1") && page.has(string("Deleted Space")))
+    for host in [gone, "tickets.example"] {
+      page.press(try #require(page.button(SettingsL10n.format("Remove %@", .string(host)))))
+    }
+    #expect(state.preferences.rememberedMiniLinkRoutes().isEmpty)
+    #expect(!page.has(string("Sites with a fixed Space")))
+    #expect(state.missingRows.contains(.miniWindowSites), "The search does not lead there either")
+  }
+
+  @Test func theImportOpensTheLibraryOfTheChosenProfile() throws {
+    let state = try SettingsFixture.state()
+    let work = state.profiles[1]
+    state.selectProfile(work.id)
+    var shown: [UUID] = []
+    state.onOpenSpace = { shown.append($0) }
+    let page = open(state, .general)
+    defer { finish(page) }
+    page.press(try #require(page.element("settings.import"))) { !shown.isEmpty }
+    let store = try #require(state.workspace.stores.values.first)
+    #expect(shown == [work.spaces[0].id])
+    #expect(store.session.selectedSpace.profileID == work.id)
+    #expect(store.sheet?.id == "library-\(work.id)-bookmarks")
+  }
+
+  @Test func everyLanguageIsInTheListUnderItsOwnName() {
+    #expect(BrowserLanguage.supported.map(\.ownName) == ["English", "עברית"])
+  }
+
+  // MARK: Appearance
+
+  @Test func aPictureChoosesTheTheme() throws {
+    let state = try SettingsFixture.state()
+    let page = open(state, .appearance)
+    let original = NSApp.appearance
+    defer {
+      finish(page)
+      NSApp.appearance = original
+    }
+    #expect(page.element("settings.theme.system") != nil)
+    page.press(try #require(page.element("settings.theme.dark"))) {
+      defaults.string(forKey: "settingsAppearance") == "dark"
+    }
+    #expect(defaults.string(forKey: "settingsAppearance") == "dark")
+    #expect(NSApp.appearance?.name == .darkAqua)
+    page.press(try #require(page.element("settings.theme.system"))) { NSApp.appearance == nil }
+    #expect(NSApp.appearance == nil)
+  }
+
+  @Test func newWindowsCanStartWithoutTheSidebar() throws {
+    let state = try SettingsFixture.state()
+    let page = open(state, .appearance)
+    defer { finish(page) }
+    page.press(try #require(page.element("settings.sidebarInNewWindows"))) {
+      !state.preferences.sidebarInitiallyVisible
+    }
+    #expect(!state.preferences.sidebarInitiallyVisible)
+  }
+
+  // MARK: Profiles
+
+  @Test func everyProfileIsInTheStripAndCanBeChosen() throws {
+    let state = try SettingsFixture.state(profiles: 16)
+    let page = open(state, .profiles)
+    defer { finish(page) }
+    for profile in state.profiles {
+      let chip = try #require(page.button(profile.name), "\(profile.name) is missing")
+      #expect(chip.value as? String == SettingsL10n.plural("%d Spaces", count: profile.spaceCount))
+    }
+    let last = try #require(state.profiles.last)
+    page.press(try #require(page.button(last.name))) { state.selectedProfileID == last.id }
+    #expect(state.selectedProfileID == last.id)
+    #expect(page.element("settings.renameProfile")?.value as? String == last.name)
+  }
+
+  @Test func aNewNameIsSavedWithoutAButton() async throws {
+    let state = try SettingsFixture.state()
+    let id = try #require(state.selectedProfileID)
+    let page = open(state, .profiles)
+    defer { finish(page) }
+    page.type("Private life ")
+    page.pressReturn()
+    #expect(state.selectedProfile?.name == "Private life")
+
+    page.type("   ")
+    page.pressReturn()
+    #expect(state.selectedProfile?.name == "Private life", "A profile always has a name")
+
+    page.type("Evening")
+    #expect(await settles(page) { state.selectedProfile?.name == "Evening" }, "Saved by itself")
+
+    page.type("Night")
+    state.selectProfile(state.profiles[1].id)
+    page.settle()
+    #expect(state.profiles.first { $0.id == id }?.name == "Night", "Saved when the page goes")
+    #expect(state.selectedProfile?.name == "Work")
+  }
+
+  @Test func aColorIsOneClickAway() throws {
+    let state = try SettingsFixture.state()
+    let page = open(state, .profiles)
+    defer { finish(page) }
+    let rose = SettingsL10n.format("%@ color", .string(string("Rose")))
+    page.press(try #require(page.button(rose))) { state.selectedProfile?.color.tint == .rose }
+    #expect(state.selectedProfile?.color == ProfileColorChoice(tint: .rose))
+    page.press(try #require(page.button(string("No color")))) {
+      state.selectedProfile?.color == ProfileColorChoice.none
+    }
+    #expect(state.selectedProfile?.color == ProfileColorChoice.none)
+  }
+
+  @Test func theExtensionsOfAProfileAreOnTheirOwnPage() throws {
+    let state = try SettingsFixture.state()
+    let page = open(state, .profiles)
+    defer { finish(page) }
+    page.press(try #require(page.element("settings.profileExtensions"))) {
+      state.navigation.section == .extensions
+    }
+    #expect(state.navigation.section == .extensions)
+    #expect(state.navigation.extensionScope == .oneProfile)
+  }
+
+  @Test func theOnlyProfileCannotBeDeleted() throws {
+    let page = open(try SettingsFixture.state(profiles: 1), .profiles)
+    defer { finish(page) }
+    #expect(page.element("settings.deleteProfile")?.isEnabled == false)
+    #expect(page.has(string("Shaar needs at least one profile.")))
+  }
+
+  // MARK: Privacy
+
+  /// From a private window there is no profile, and these settings used to be missing then.
+  @Test func withoutAChosenProfileEveryPrivacySettingIsThere() async throws {
+    let state = try SettingsFixture.fullState()
+    let page = open(state, .privacy, height: 2400)
+    defer { finish(page) }
+    #expect(await settles(page) { page.names("https://calls.example") })
+    for identifier in [
+      "settings.historyKeepTime", "settings.offerToSaveCardsAndAddresses", "settings.scopeProfile",
+      "settings.httpsOnlyMode", "settings.clearSiteData", "settings.clearCache",
+      "settings.protectedVideo", "settings.protectedVideo.newSite",
+    ] {
+      #expect(page.element(identifier) != nil, "\(identifier) is missing")
+    }
+    for text in ["Private Windows", "macOS Permissions", "Site Permissions", "Cookies"] {
+      #expect(page.has(string(text)), "\(text) is missing")
+    }
+    #expect(page.has(SettingsL10n.format("Only in %@", .string("Personal"))))
+  }
+
+  @Test func theHeaderChangesTheProfileOfAllItsSettings() throws {
+    let state = try SettingsFixture.fullState()
+    let work = state.profiles[1].id
+    let page = open(state, .privacy, height: 2400)
+    defer { finish(page) }
+    page.press(try #require(page.element("settings.httpsOnlyMode")))
+    #expect(!state.httpsOnlyModeEnabled(for: state.profiles[0].id))
+    state.selectProfile(work)
+    page.settle()
+    #expect(page.has(SettingsL10n.format("Only in %@", .string("Work"))))
+    #expect(page.element("settings.httpsOnlyMode")?.isOn == true)
+    #expect(!page.has("video.example"), "A website of the other profile")
+  }
+
+  @Test func privateWindowsSayWhatTheyDoInPlainWords() {
+    let page = open(Form { PrivateWindowsSettingsSection() }.formStyle(.grouped))
+    defer { finish(page) }
+    for (name, effect) in [
+      ("Trackers", "Blocked automatically"), ("Insecure connections", "Always HTTPS"),
+      ("Your local IP address", "Hidden from websites"), ("Extensions", "Off in private windows"),
+    ] {
+      #expect(page.has(string(name)) && page.has(string(effect)), "\(name)")
+    }
+    #expect(!page.texts.contains { $0.contains("Engine controlled") })
+  }
+
+  /// The names and states come from another catalog and are in the language of the app already.
+  @Test func permissionsOfMacOSKeepTheirOwnWords() async {
+    let states: [MacPermission: MacPermissionStatus] = [.camera: .allowed, .location: .denied]
+    let page = open(
+      Form {
+        MacPermissionsSection(readStatus: { states[$0] ?? .notDetermined })
+      }.formStyle(.grouped))
+    defer { finish(page) }
+    #expect(await settles(page) { page.has(MacPermissionStatus.allowed.label) })
+    for permission in MacPermission.allCases { #expect(page.has(permission.title)) }
+    #expect(page.has(MacPermissionStatus.denied.label))
+    #expect(page.texts.filter { $0 == MacPermissionStatus.notDetermined.label }.count == 3)
+  }
+
+  @Test func websitesWithPermissionsCanBeSearched() async throws {
+    let state = try SettingsFixture.fullState()
+    let model = ProfilePrivacyModel(
+      profileID: state.profiles[0].id, backend: try #require(state.profileBackend))
+    await model.load()
+    let page = open(Form { ProfilePrivacySections(model: model) }.formStyle(.grouped))
+    defer { finish(page) }
+    let (calls, news) = ("https://calls.example", "https://news.example")
+    #expect(page.names(calls) && page.names(news))
+    page.type("news")
+    #expect(!page.names(calls) && page.names(news))
+    page.type(SitePermission.camera.title)
+    #expect(page.names(calls) && !page.names(news))
+    page.type("zebra")
+    #expect(page.has(SettingsL10n.format("No websites match \"%@\".", .string("zebra"))))
+  }
+
+  // MARK: Developer
+
+  @Test func theDeveloperPageShowsWhatWasHidden() throws {
+    let state = try SettingsFixture.fullState()
+    defaults.set("zed", forKey: InspectorSourceEditor.defaultsKey)
+    let page = open(state, .developer)
+    defer { finish(page) }
+    #expect(page.element("settings.developer.editor")?.value as? String == "Zed")
+    #expect(page.has("localhost, *.localhost, *.test, 127.0.0.1, [::1]"))
+    #expect(page.has(DevelopmentPage.localNetworkPorts.map(String.init).joined(separator: ", ")))
+    #expect(page.has("http://localhost:3000"))
+    page.press(try #require(page.element("settings.developer.isOn"))) {
+      !defaults.bool(forKey: DevelopmentModePreference.key)
+    }
+    #expect(!defaults.bool(forKey: DevelopmentModePreference.key))
+  }
+
+  @Test func theRulesOnThePageAreTheRulesOfTheBrowser() throws {
+    for host in ["localhost", "shop.localhost", "shop.test", "127.0.0.1", "[::1]"] {
+      let url = try #require(URL(string: "http://\(host)/"))
+      #expect(DevelopmentPage.detect(url: url).isDevelopmentPage, "\(host)")
+    }
+    for port in DevelopmentPage.localNetworkPorts {
+      let url = try #require(URL(string: "http://192.168.1.20:\(port)/"))
+      #expect(DevelopmentPage.detect(url: url).isDevelopmentPage, "\(port)")
+    }
+  }
+
+  @Test func aSimulationCanBeResetWithoutItsPage() throws {
+    let state = try SettingsFixture.fullState()
+    let id = state.profiles[0].id
+    let origin = "http://localhost:3000"
+    let parts = state.preferences.developerSimulation(on: origin, for: id).changedParts
+    #expect(parts.count == 3)
+    #expect(DeveloperSimulation().changedParts.isEmpty)
+    let page = open(state, .developer)
+    defer { finish(page) }
+    #expect(page.has(parts.joined(separator: " · ")))
+    page.press(
+      try #require(page.button(SettingsL10n.format("Reset simulations of %@", .string(origin))))
+    ) { state.preferences.developerSimulations(for: id).isEmpty }
+    #expect(state.preferences.developerSimulations(for: id).isEmpty)
+    #expect(page.has(string("No website has any")))
+  }
+
+  @Test func projectFoldersCanBeAddedAndRemoved() throws {
+    let home = FileManager.default.temporaryDirectory.appending(path: "home-\(UUID().uuidString)")
+    let project = home.appending(path: "Code/shop")
+    try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let trusted = InspectorWorkspaceRoots(defaults: defaults, homeDirectory: home)
+    var next: URL? = home
+    let page = open(
+      Form { ProjectFolderSettings(trusted: trusted, chooseFolder: { next }) }.formStyle(.grouped))
+    defer { finish(page) }
+    #expect(page.has(string("No folders yet")))
+
+    page.press(try #require(page.element("settings.developer.addFolder")))
+    #expect(page.has(string("This folder is too broad. Choose the folder of the project itself.")))
+    #expect(defaults.stringArray(forKey: InspectorWorkspaceRoots.defaultsKey) == nil)
+
+    next = project
+    page.press(try #require(page.element("settings.developer.addFolder")))
+    let saved = try #require(defaults.stringArray(forKey: InspectorWorkspaceRoots.defaultsKey))
+    #expect(saved == [InspectorWorkspaceRoots.canonical(project.path)])
+    #expect(!page.has(string("No folders yet")))
+
+    page.press(try #require(page.button(SettingsL10n.format("Remove %@", .string(saved[0])))))
+    #expect(defaults.stringArray(forKey: InspectorWorkspaceRoots.defaultsKey) == [])
+    #expect(page.has(string("No folders yet")))
+  }
+
+  // MARK: Shortcuts
+
+  @Test func shortcutsCanBeSearchedAndSortedByPurpose() throws {
+    let page = open(SettingsShortcutsPane())
+    defer { finish(page) }
+    let newTab = "Command T"
+    let inspector = "Option Command C"
+    #expect(page.names(newTab) && page.names(inspector))
+    page.type("zebra")
+    #expect(page.has(SettingsL10n.format("No shortcuts match \"%@\".", .string("zebra"))))
+    page.type("⌘T")
+    #expect(page.names(newTab) && !page.names(inspector))
+  }
+
+  @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
+  func theFirstTopicStandsWhereReadingStarts(direction: LayoutDirection) {
+    let page = open(SettingsShortcutsPane().environment(\.layoutDirection, direction))
+    defer { finish(page) }
+    let topics = [string("All")] + ShortcutTopic.allCases.map(\.title)
+    let places = topics.compactMap { topic in
+      page.elements.first { $0.role == .radioButton && $0.text == topic }?.frame.midX
+    }
+    #expect(places.count == topics.count)
+    #expect(places == places.sorted(by: direction == .leftToRight ? (<) : (>)))
+  }
+
+  @Test func everyMenuCommandHasATopicOrBelongsToTheApp() {
+    let sorted = Dictionary(grouping: BrowserMenuCommand.allCases, by: ShortcutTopic.init)
+    for topic in ShortcutTopic.allCases { #expect((sorted[topic]?.count ?? 0) > 3, "\(topic)") }
+    #expect(sorted[nil]?.contains(.quit) == true)
+    #expect(sorted[.developer]?.contains(.inspector) == true)
+  }
+
+  @Test func keysAreDrawnOneByOneAndSpokenByName() {
+    func entry(_ key: String, _ modifiers: NSEvent.ModifierFlags) -> ShortcutCatalog.Entry {
+      ShortcutCatalog.Entry(menu: "File", title: "Example", key: key, modifiers: modifiers)
+    }
+    let all = entry("n", [.function, .control, .option, .shift, .command])
+    #expect(all.keycaps == ["fn", "⌃", "⌥", "⇧", "⌘", "N"])
+    #expect(all.displayKeys == "fn-⌃⌥⇧⌘N")
+    #expect(all.spokenKeys == "Function Control Option Shift Command N")
+    let delete = entry("\u{8}", [.command, .shift])
+    #expect(delete.displayKeys == "⇧⌘⌫" && delete.keycaps.count == 3)
+    #expect(delete.spokenKeys == "Shift Command \(string("Delete"))")
+    #expect(entry("Z", .command).keycaps == ["⇧", "⌘", "Z"])
+    let none = entry("", [])
+    #expect(none.keycaps.isEmpty && none.displayKeys == "—")
+  }
+
+  // MARK: About
+
+  @Test func aboutNamesTheVersionAsAValueOfItsOwn() throws {
+    let state = try SettingsFixture.fullState()
+    let page = open(state, .about)
+    defer { finish(page) }
+    #expect(page.has(string("Version")) && page.has(string("Build")))
+    #expect(page.has(SettingsDiagnostics(engineVersion: nil).version))
+    #expect(page.element("settings.about.copyDiagnostics") != nil)
+  }
+
+  @Test func diagnosticsNameVersionsAndNobody() {
+    let facts = SettingsDiagnostics(
+      info: ["CFBundleShortVersionString": "0.3.7", "CFBundleVersion": "14"],
+      engineVersion: "159.0.1",
+      system: OperatingSystemVersion(majorVersion: 26, minorVersion: 1, patchVersion: 0))
+    let lines = facts.report.split(separator: "\n").map(String.init)
+    #expect(lines[0].contains("0.3.7 (14), \(DistributionChannel.current.rawValue)"))
+    #expect(lines[1...2] == ["Chromium 159.0.1", "macOS 26.1.0"])
+    #expect(!facts.report.contains(NSUserName()) && !facts.report.contains(NSHomeDirectory()))
+    let without = SettingsDiagnostics(info: [:], engineVersion: nil)
+    #expect(without.version == string("Unknown") && !without.report.contains("Chromium"))
+  }
+}

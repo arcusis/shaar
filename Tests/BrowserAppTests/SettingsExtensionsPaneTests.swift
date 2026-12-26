@@ -13,14 +13,16 @@ import XCTest
 
 /// Settings → Extensions with invented extensions and profiles. No window is on a screen.
 @MainActor final class SettingsExtensionsPaneTests: XCTestCase {
-  /// The room beside the categories in the narrowest and in the usual Settings window.
-  private static let smallest = NSSize(width: 414, height: 440)
-  private static let usual = NSSize(width: 515, height: 532)
+  /// The room beside the sidebar in the narrowest and in the usual Settings window.
+  private static let smallest = NSSize(width: 560, height: 560)
+  private static let usual = NSSize(width: 640, height: 640)
 
-  func testTheDetailsHaveASwitchForEveryProfile() async throws {
+  func testARowOpensWithASwitchForEveryProfile() async throws {
     let page = try await Page(profiles: 3, extensions: 3, shared: 1, size: Self.usual)
     defer { page.close() }
 
+    XCTAssertNil(page.view.element("settings.extensions.allProfiles"))
+    try page.toggleDetails("Example 1")
     XCTAssertNotNil(page.view.element("settings.extensions.allProfiles"))
     let second = try XCTUnwrap(page.placeSwitch("Example 1", in: "Profile 2"))
     XCTAssertTrue(second.isOn)
@@ -32,6 +34,38 @@ import XCTest
     }
     XCTAssertTrue(isOff)
     XCTAssertEqual(page.placeSwitch("Example 1", in: "Profile 1")?.isOn, true)
+    try page.toggleDetails("Example 1")
+    XCTAssertNil(page.placeSwitch("Example 1", in: "Profile 2"))
+  }
+
+  func testOneProfileCanBeChosenAndHasItsSwitchesInTheRows() async throws {
+    let page = try await Page(
+      profiles: 3, extensions: 2, shared: 1, size: Self.usual, isOffInSecond: true)
+    defer { page.close() }
+    page.state.selectProfile(page.engine.profileIDs[1])
+    page.state.navigation.showExtensionsOfProfile()
+    page.view.settle()
+
+    XCTAssertFalse(page.view.has(Self.text("In all profiles")))
+    XCTAssertTrue(page.view.has(SettingsL10n.format("Only in %@", .string("Profile 2"))))
+    let first = try XCTUnwrap(page.placeSwitch("Example 1", in: "Profile 2"))
+    XCTAssertFalse(first.isOn)
+    page.view.press(first) { page.engine.enabled("Example 1") == [true, true, true] }
+    XCTAssertEqual(page.engine.enabled("Example 1"), [true, true, true])
+    XCTAssertNil(page.placeSwitch("Example 1", in: "Profile 1"))
+  }
+
+  func testTheOnlyExtensionShowsItsDetailsAtOnce() async throws {
+    let page = try await Page(profiles: 2, extensions: 1, shared: 0, size: Self.usual)
+    defer { page.close() }
+
+    XCTAssertNotNil(page.view.element("settings.extensions.remove"))
+    XCTAssertNotNil(page.view.element("settings.extensions.useInAll"))
+    XCTAssertEqual(
+      page.view.element("settings.extensions.privateWindows")?.text,
+      ExtensionDetails.privateWindowsStatusSummary())
+    try page.toggleDetails("Example 1")
+    XCTAssertNil(page.view.element("settings.extensions.remove"))
   }
 
   func testTheSwitchForAllProfilesChangesEveryCopy() async throws {
@@ -59,6 +93,8 @@ import XCTest
     XCTAssertNil(page.view.element("settings.extensions.allProfiles"))
     XCTAssertFalse(page.view.has(Self.text("Only in some")))
     XCTAssertFalse(page.view.has("Profile 1"))
+    XCTAssertNil(page.view.element("settings.extensions.scope"))
+    try page.toggleDetails("Example 1")
     XCTAssertNotNil(page.placeSwitch("Example 1", in: "Profile 1"))
     XCTAssertNil(page.view.element("settings.extensions.useInAll"))
   }
@@ -85,11 +121,14 @@ import XCTest
           profiles: profiles, extensions: extensions, shared: shared, size: Self.smallest,
           direction: direction)
         defer { page.close() }
-        for name in ["settings.extensions.remove", "settings.extensions.add"] {
-          let button = try XCTUnwrap(page.view.element(name), "\(name), \(profiles) profiles")
+        try page.toggleDetails("Example 1")
+        XCTAssertNotNil(page.view.element("settings.extensions.remove"))
+        XCTAssertNotNil(page.view.element("settings.extensions.add"))
+        let edges = page.view.host.bounds
+        for element in page.view.elements where !element.text.isEmpty {
           XCTAssertTrue(
-            page.view.host.bounds.contains(button.frame),
-            "\(name) at \(button.frame), \(profiles) profiles, \(direction)")
+            element.frame.minX >= edges.minX - 1 && element.frame.maxX <= edges.maxX + 1,
+            "\(element.text) at \(element.frame), \(profiles) profiles, \(direction)")
         }
       }
     }
@@ -109,6 +148,7 @@ import XCTest
           direction: isRightToLeft ? .rightToLeft : .leftToRight, appearance: appearance,
           isOffInSecond: profiles > 1)
         defer { page.close() }
+        try page.toggleDetails("Example 1")
         let picture = try VisualCapture.bitmap(of: page.view.host)
         let name = "\(extensions)x\(profiles)-\(appearance == .aqua ? "light" : "dark").png"
         try XCTUnwrap(picture.representation(using: .png, properties: [:]))
@@ -122,6 +162,7 @@ import XCTest
 
 @MainActor private final class Page {
   let engine: ExtensionEngine
+  let state: BrowserSettingsState
   let view: UnseenPage
   private let catalog: URL
 
@@ -145,28 +186,20 @@ import XCTest
       home: try ShaarExtensionHome(fileURL: catalog, adapter: adapter), adapter: adapter,
       profiles: { names })
     await model.reload()
-    let preferences = BrowserStore().preferences
-    let active = engine.profileIDs[0]
+    state = BrowserSettingsState(
+      workspace: try SettingsFixture.workspace(
+        profiles: engine.profileIDs.map { BrowserProfile(id: $0, name: names[$0] ?? "") }),
+      preferences: BrowserPreferencesStore(), runtime: engine, sharedExtensions: model)
     view = UnseenPage(
-      SettingsExtensionsPane(
-        profiles: engine.profileIDs.enumerated().map { index, id in
-          BrowserSettingsProfile(id: id, name: "Profile \(index + 1)", spaces: [])
-        },
-        selectedProfileID: .constant(active), sharedExtensions: model,
-        extensionManager: {
-          ExtensionManagerModel.shared(
-            runtime: engine, preferences: preferences, profileID: $0, globalExtensions: model)
-        },
-        pageOrigin: { _ in nil }, selectedTabID: { _ in nil },
-        onAddExtensions: { _ in }, onLoadUnpacked: { _ in }
-      )
-      .environment(\.layoutDirection, direction)
-      .background(Color(nsColor: .windowBackgroundColor)),
+      SettingsExtensionsPane(state: state)
+        .environment(\.layoutDirection, direction)
+        .background(Color(nsColor: .windowBackgroundColor)),
       size: size, appearance: appearance)
     _ = await settles {
       extensions == 0
         ? view.has(SettingsL10n.string("No Extensions"))
-        : placeSwitch("Example 1", in: "Profile \(count)")?.isEnabled == true
+        : details("Example 1") != nil
+          && state.extensionManagers.allSatisfy { !$0.extensions.isEmpty }
     }
   }
 
@@ -176,9 +209,15 @@ import XCTest
   }
 
   func placeSwitch(_ name: String, in profile: String) -> UnseenPage.Element? {
-    let label = ProfileExtensionsSection.toggleAccessibilityLabel(
+    let label = InstalledExtensionAccessibility.switchLabel(
       extensionName: name, profileName: profile)
     return view.elements.first { $0.text == label }
+  }
+
+  func toggleDetails(_ name: String) throws { view.press(try XCTUnwrap(details(name))) }
+
+  private func details(_ name: String) -> UnseenPage.Element? {
+    view.elements.first { $0.text == SettingsL10n.format("Details for %@", .string(name)) }
   }
 
   /// The answers of the engine arrive between the steps of a test, not while it waits in one.
@@ -244,6 +283,7 @@ private final class ExtensionEngine: ARCChromiumRuntime {
     completion(nil)
   }
   override func extensionsDirectory(forProfileID profileID: String) -> URL? { nil }
+  override func downloadsDirectory(forProfileID profileID: String) -> URL? { nil }
   override func manageExtensions(
     forProfileID profileID: String, operation: ARCExtensionManagementOperation,
     extensionID: String?, enabled: Bool, completion: @escaping (String?) -> Void
@@ -270,5 +310,12 @@ private struct ExtensionListTransport: ShaarExtensionsTransport {
       return Data(#"{"schemaVersion":1,"updated":true}"#.utf8)
     }
     return list
+  }
+}
+
+@MainActor
+extension BrowserSettingsState {
+  fileprivate var extensionManagers: [ExtensionManagerModel] {
+    profiles.compactMap { extensionManager(for: $0.id) }
   }
 }

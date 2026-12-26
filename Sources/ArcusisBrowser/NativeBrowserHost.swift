@@ -444,6 +444,8 @@ final class NativeBrowserHost:
     settingsController?.setProfileDeletionLifecycleHandlers(
       prepare: { [weak self] profileID in
         guard let self else { throw CocoaError(.userCancelled) }
+        // A sign-in window would go on writing into the profile while the engine deletes it.
+        self.cancelAccountSignIns(for: profileID)
         for context in Array(self.contexts.values) {
           await context.engine.prepareForProfileDeletion(profileID)
         }
@@ -469,6 +471,9 @@ final class NativeBrowserHost:
         self?.runSavedProfileSignIn(profile, provider: provider, purpose: .signOut)
       })
     settingsController?.setAddProfileHandler { [weak self] in self?.presentNewProfile() }
+    #if !SHAAR_APPSTORE
+      settingsController?.setUpdater { [weak self] in self?.updater }
+    #endif
     settingsController?.setRestartHandler { [weak self] in
       self?.restartForLanguageChange()
     }

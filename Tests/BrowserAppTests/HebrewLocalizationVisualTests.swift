@@ -166,28 +166,15 @@ final class HebrewLocalizationVisualTests: XCTestCase {
   }
 
   func testSettingsAndOnboardingRenderHebrewInLightAndDark() throws {
-    let id = UUID()
     for (theme, appearance) in [(ColorScheme.light, NSAppearance.Name.aqua), (.dark, .darkAqua)] {
       for section in BrowserSettingsSection.allCases {
-        let settings = BrowserSettingsView(
-          profiles: [
-            BrowserSettingsProfile(
-              id: id, name: "אישי",
-              spaces: [BrowserSettingsSpace(id: UUID(), name: "מרחב אישי", symbol: "house")])
-          ],
-          searchEngines: [BrowserSettingsChoice(id: "google", title: "Google")],
-          selectedProfileID: .constant(id), sidebarInitiallyVisible: .constant(true),
-          selectedSearchEngine: .constant("google"),
-          setHistoryKeepTime: { _ in },
-          httpsOnlyModeEnabled: { _ in true },
-          onSetHttpsOnlyMode: { _, _ in true },
-          initialSection: section
-        )
-        .environment(\.colorScheme, theme)
+        let state = try SettingsFixture.fullState()
+        state.navigation.show(section)
         let sectionName = section == .general ? "settings" : "settings-\(section.rawValue)"
         try capture(
-          settings, name: "\(sectionName)-\(theme == .dark ? "dark" : "light").png",
-          size: NSSize(width: 820, height: 620), appearance: appearance)
+          BrowserSettingsView(state: state).environment(\.colorScheme, theme),
+          name: "\(sectionName)-\(theme == .dark ? "dark" : "light").png",
+          size: NSSize(width: 860, height: 640), appearance: appearance)
       }
 
       for step in ProfileOnboardingStep.allCases {
@@ -364,10 +351,10 @@ final class HebrewLocalizationVisualTests: XCTestCase {
 
     let extensionManager = ExtensionManagerModel(profileID: profileID, extensions: [])
     try capture(
-      VStack(alignment: .leading) {
-        Text(PanelsL10n.string("Extensions")).font(.headline)
-        ProfileExtensionsSection(model: extensionManager, onAddExtensions: {})
-      }.padding(16),
+      Form {
+        ProfileExtensionsSection(model: extensionManager, manage: {})
+        UnpackedExtensionSettings(model: extensionManager, load: {})
+      }.formStyle(.grouped),
       name: "v02-extensions.png", size: NSSize(width: 460, height: 320), appearance: light)
 
     let browserExtension = try XCTUnwrap(

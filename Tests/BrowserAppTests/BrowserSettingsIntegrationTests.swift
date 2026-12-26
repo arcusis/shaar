@@ -19,8 +19,8 @@ struct BrowserSettingsIntegrationTests {
     controller.showClearHistory(for: fixture.alpha.id)
 
     #expect(controller.selectedProfileID == fixture.alpha.id)
-    #expect(controller.initialSection == .privacy)
-    #expect(controller.confirmsClearHistoryOnAppear)
+    #expect(controller.state.navigation.section == .privacy)
+    #expect(controller.state.navigation.asksToClearHistory)
     #expect(controller.window?.isVisible == false)
   }
 
@@ -128,7 +128,8 @@ struct BrowserSettingsIntegrationTests {
     controller.close()
   }
 
-  @Test func settingsStartUnselectedWithoutActiveProfileAndRefreshCatalogCounts() throws {
+  /// As from a private window, whose profile Settings must not name.
+  @Test func settingsStartWithTheFirstProfileWithoutActiveOneAndRefreshCatalogCounts() throws {
     let fixture = fixture()
     let manager = try BrowserWorkspaceStore(initialSession: fixture.session)
     let preferences = BrowserPreferencesStore()
@@ -136,7 +137,7 @@ struct BrowserSettingsIntegrationTests {
       workspace: manager, preferences: preferences, presentation: .hiddenProbe)
 
     controller.show()
-    #expect(controller.selectedProfileID == nil)
+    #expect(controller.selectedProfileID == fixture.alpha.id)
     #expect(
       manager.stores.values.first?.createSpace(
         name: "Alpha Three", sharingProfile: fixture.alpha.id, tint: .forest) == true)

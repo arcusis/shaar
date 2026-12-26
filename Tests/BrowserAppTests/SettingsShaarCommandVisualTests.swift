@@ -32,7 +32,7 @@
       let command = SettingsShaarCommandModel(installer: installer) { copied.append($0) }
       let page = try open(command)
       defer { page.close() }
-      assertShows([string("Not installed"), SettingsShaarCommandSection.footer], in: page)
+      assertShows([string("Not installed"), SettingsShaarCommandRows.footer], in: page)
       XCTAssertEqual(page.button(string("Remove Command"))?.isEnabled, false)
       try press(string("Install Command"), in: page)
       XCTAssertEqual(installer.state(), .installed(at: personal.appending(path: "shaar").path))
@@ -73,12 +73,14 @@
           SettingsAIAgentsPane(
             isOn: .constant(isOn), showsPointer: .constant(true), isListening: false,
             programs: programs, command: command),
-          height: 780)
+          height: 900)
       }
       let off = try openPage(isOn: false)
       defer { off.close() }
       let footer = SettingsAIProgramsSection.footer(for: [.codex, .cursor])
-      assertShows([SettingsAIAgentsPane.switchFooter, footer, "Cursor", "Codex"], in: off)
+      assertShows(
+        SettingsAIAgentsPane.notice.map(\.text) + [string("Off"), footer, "Cursor", "Codex"],
+        in: off)
       XCTAssertFalse(off.has(SettingsAIAgentsPane.notListening))
       XCTAssertFalse(off.has("Antigravity"))
       XCTAssertEqual(off.button(SettingsAIProgramsSection.connect)?.isEnabled, true)
@@ -89,7 +91,8 @@
       defer { on.close() }
       assertShows(
         [
-          SettingsAIAgentsPane.notListening, SettingsAIProgramsSection.connected,
+          string("Not reachable"), SettingsAIAgentsPane.notListening,
+          SettingsAIProgramsSection.connected,
           SettingsAIProgramsSection.isConnected(.cursor),
         ], in: on)
       try save(on.host, as: "page-on")
@@ -100,13 +103,13 @@
       let controller = BrowserSettingsController(
         workspace: try BrowserWorkspaceStore(initialSession: .fresh()),
         preferences: BrowserPreferencesStore(), presentation: .hiddenProbe)
+      controller.state.navigation.show(.aiAgents)
       let page = UnseenPage(
-        BrowserSettingsRoot(state: controller.state, initialSection: .aiAgents)
-          .settingsLocalization(),
-        size: NSSize(width: 820, height: 780))
+        BrowserSettingsView(state: controller.state).settingsLocalization(),
+        size: NSSize(width: 860, height: 900))
       defer { page.close() }
       assertShows(
-        [SettingsAIAgentsPane.switchFooter, SettingsShaarCommandSection.footer], in: page)
+        SettingsAIAgentsPane.notice.map(\.text) + [SettingsShaarCommandRows.footer], in: page)
       try save(page.host, as: "settings")
     }
 
@@ -123,7 +126,7 @@
         SettingsAIAgentsPane(
           isOn: .constant(true), showsPointer: .constant(true), isListening: true,
           programs: programs,
-          command: SettingsShaarCommandModel(installer: moving) { _ in }), height: 780)
+          command: SettingsShaarCommandModel(installer: moving) { _ in }), height: 900)
       defer { page.close() }
       XCTAssertNil(page.button(SettingsAIProgramsSection.connect))
       assertShows([try XCTUnwrap(moving.state().explanation)], in: page)
@@ -177,7 +180,13 @@
 
     private func open(_ command: SettingsShaarCommandModel) throws -> UnseenPage {
       try open(
-        Form { SettingsShaarCommandSection(model: command) }.formStyle(.grouped), height: 400)
+        Form {
+          Section {
+            SettingsShaarCommandRows(model: command)
+          } footer: {
+            Text(SettingsShaarCommandRows.footer)
+          }
+        }.formStyle(.grouped), height: 400)
     }
 
     private func open(_ view: some View, height: CGFloat) throws -> UnseenPage {

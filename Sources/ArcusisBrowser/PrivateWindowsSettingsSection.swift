@@ -21,15 +21,15 @@ struct PrivateWindowsSettingsSection: View {
         }
         .accessibilityIdentifier("settings.privateSiteData")
       } else {
-        engineControlled("Cookies and site storage")
+        protection("Cookies and site storage", "Blocked for every site")
       }
-      engineControlled("Trackers")
-      engineControlled("HTTPS-only browsing")
-      engineControlled("Referrers")
-      engineControlled("WebRTC local IP exposure")
-      engineControlled("Extensions")
+      protection("Trackers", "Blocked automatically")
+      protection("Insecure connections", "Always HTTPS")
+      protection("Address of the page you come from", "Never sent")
+      protection("Your local IP address", "Hidden from websites")
+      protection("Extensions", "Off in private windows")
     } header: {
-      Text(SettingsL10n.string("Private Windows"))
+      Text(SettingsL10n.string("Private Windows")).settingsRow(.privateWindows)
     } footer: {
       VStack(alignment: .leading, spacing: 6) {
         if canKeepSiteData {
@@ -46,8 +46,10 @@ struct PrivateWindowsSettingsSection: View {
     }
   }
 
-  private func engineControlled(_ name: String) -> some View {
-    LabeledContent(
-      SettingsL10n.string(name), value: SettingsL10n.string("Engine controlled"))
+  /// There is nothing to choose: every private window has it.
+  private func protection(_ name: String, _ effect: String) -> some View {
+    LabeledContent(SettingsL10n.string(name)) {
+      SettingsStatusPill(text: SettingsL10n.string(effect), kind: .active)
+    }
   }
 }

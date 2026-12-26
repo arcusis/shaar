@@ -86,8 +86,8 @@ struct InspectorActionsView: View {
 /// Drawn inside the dock, so the same menu can be rendered offscreen without ordering an NSMenu.
 struct InspectorCopyMenu: View {
   @Bindable var model: InspectorModel
-  @AppStorage("inspectorSourceEditor") private var sourceEditor = InspectorSourceEditor.vscode
-    .rawValue
+  @AppStorage(InspectorSourceEditor.defaultsKey) private var sourceEditor =
+    InspectorSourceEditor.vscode.rawValue
   var body: some View {
     VStack(spacing: 1) {
       item(

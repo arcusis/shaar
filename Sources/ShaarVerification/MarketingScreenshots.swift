@@ -189,19 +189,10 @@ final class MarketingScreenshots {
     panelHost.removeFromSuperview()
     context.hosting.isHidden = false
 
-    let settings = BrowserSettingsView(
-      profiles: host.settingsController!.profiles,
-      searchEngines: BrowserSearchEngine.allCases.map {
-        BrowserSettingsChoice(id: $0.rawValue, title: $0.displayName)
-      },
-      selectedProfileID: .constant(profile), sidebarInitiallyVisible: .constant(true),
-      selectedSearchEngine: .constant(BrowserSearchEngine.google.rawValue),
-      httpsOnlyModeEnabled: { _ in true },
-      onSetHttpsOnlyMode: { _, _ in true },
-      initialSection: .profiles
-    )
-    .environment(\.colorScheme, .light)
-    let settingsHost = NSHostingView(rootView: settings)
+    let settings = BrowserSettingsView(state: host.settingsController!.state)
+    settings.state.selectProfile(profile)
+    settings.state.navigation.show(.profiles)
+    let settingsHost = NSHostingView(rootView: settings.environment(\.colorScheme, .light))
     let settingsWindow = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,

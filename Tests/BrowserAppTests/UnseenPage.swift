@@ -76,6 +76,9 @@ import SwiftUI
 
   func has(_ text: String) -> Bool { texts.contains(text) }
 
+  /// Whether anything has this name, also a control such as a row that opens.
+  func names(_ text: String) -> Bool { elements.contains { $0.text == text } }
+
   func button(_ text: String) -> Element? {
     elements.first { $0.role == .button && $0.text == text }
   }
@@ -166,6 +169,29 @@ import SwiftUI
   private static func textField(in view: NSView) -> NSTextField? {
     if let field = view as? NSTextField, field.isEditable { return field }
     return view.subviews.lazy.compactMap(textField(in:)).first
+  }
+
+  // MARK: - System lists
+
+  /// What the rows of the only system list show, from the top. macOS tells a screen reader about
+  /// them only while the window is on the screen, so they come from the list itself.
+  var listRows: [[Element]] {
+    guard let list = Self.list(in: host) else { return [] }
+    return (0..<list.numberOfRows).map { row in
+      list.rowView(atRow: row, makeIfNecessary: true).map(elements(below:)) ?? []
+    }
+  }
+
+  /// Chooses the row with this identifier, as a click or the arrow keys do.
+  func selectListRow(_ identifier: String) {
+    guard let row = listRows.firstIndex(where: { $0.contains { $0.identifier == identifier } })
+    else { return }
+    Self.list(in: host)?.selectRowIndexes([row], byExtendingSelection: false)
+    settle()
+  }
+
+  private static func list(in view: NSView) -> NSTableView? {
+    view as? NSTableView ?? view.subviews.lazy.compactMap(list(in:)).first
   }
 
   private func elements(below parent: Any) -> [Element] {

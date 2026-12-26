@@ -28,6 +28,29 @@ struct ProfilePrivacyTests {
     #expect(!model.busy && model.busyMessage == nil)
   }
 
+  /// Reading the permissions of many websites takes a while. Nothing else has to wait for it.
+  @Test func clearingAndCookiesWorkWhilePermissionsAreRead() async {
+    let backend = ProfileSettingsStub()
+    let profileID = UUID()
+    backend.cookiePolicies[profileID] = false
+    let model = ProfilePrivacyModel(profileID: profileID, backend: backend)
+    await model.load()
+    backend.delayedProfile = profileID
+    let loading = Task { await model.load() }
+    #expect(await eventually { backend.loadContinuation != nil })
+    backend.delayedProfile = nil
+
+    await model.clear(siteData: false)
+    #expect(model.outcomes[.websiteData] == .done(SettingsL10n.string("Cache cleared.")))
+    await model.setCookiesBlocked(true)
+    #expect(model.cookiesBlocked == true)
+    #expect(model.progress.keys.map(\.self) == [.permissions])
+
+    backend.loadContinuation?.resume()
+    await loading.value
+    #expect(!model.busy && model.loaded)
+  }
+
   @Test func clearingWaitsForAnEngineThatAnswers() async throws {
     let runtime = ClearingRuntime()
     let clearing = Task { try await runtime.clearCache(forProfileID: UUID().uuidString) }

@@ -12,10 +12,6 @@ import XCTest
 
 @MainActor
 final class ProfileExtensionsSectionTests: XCTestCase {
-  func testExtensionRowNamesAreVoiceOverHeadings() {
-    XCTAssertEqual(ProfileExtensionsSection.extensionRowHeadingTraits, .isHeader)
-  }
-
   func testExtensionToolbarButtonNamesItsProfileInBothLanguages() {
     XCTAssertEqual(
       ExtensionToolbar.accessibilityLabel(profileName: "Work", language: .english),
@@ -37,41 +33,24 @@ final class ProfileExtensionsSectionTests: XCTestCase {
     XCTAssertTrue(ExtensionToolbar.popupTitleTraits.contains(.isHeader))
   }
 
-  func testProfileNamesFollowShaarsSelectedLanguageOrder() {
-    let english = UUID()
-    let hebrew = UUID()
-    let row = SharedExtensionSettingsRow(
-      id: "example", name: "Example", version: "1",
-      profiles: [
-        english: .init(name: "A", enabled: true, pending: false, failed: false),
-        hebrew: .init(name: "אב", enabled: true, pending: false, failed: false),
-      ])
-    XCTAssertEqual(
-      ProfileExtensionsSection.sortedProfileIDs(for: row, language: .hebrew),
-      [hebrew, english])
-    XCTAssertEqual(
-      ProfileExtensionsSection.sortedProfileIDs(for: row, language: .english),
-      [english, hebrew])
-  }
-
   func testSharedExtensionRetryLabelNamesTheExtensionAndProfile() {
     XCTAssertEqual(
-      ProfileExtensionsSection.installRetryLabel(
+      InstalledExtensionAccessibility.retryLabel(
         extensionName: "Notes", profileName: "Work", language: .english),
       "Retry installing Notes for Work")
     XCTAssertEqual(
-      ProfileExtensionsSection.installRetryLabel(
+      InstalledExtensionAccessibility.retryLabel(
         extensionName: "Notes", profileName: "Work", language: .hebrew),
       "ניסיון חוזר להתקנת התוסף \u{2068}Notes\u{2069} בפרופיל \u{2068}Work\u{2069}")
   }
 
   func testSharedExtensionToggleLabelsNameTheExtensionAndProfile() {
     XCTAssertEqual(
-      ProfileExtensionsSection.toggleAccessibilityLabel(
+      InstalledExtensionAccessibility.switchLabel(
         extensionName: "Notes", profileName: "Work", language: .english),
       "Extension Notes for profile Work")
     XCTAssertEqual(
-      ProfileExtensionsSection.toggleAccessibilityLabel(
+      InstalledExtensionAccessibility.switchLabel(
         extensionName: "Notes", profileName: "Work", language: .hebrew),
       "התוסף \u{2068}Notes\u{2069} בפרופיל \u{2068}Work\u{2069}")
   }
@@ -85,76 +64,81 @@ final class ProfileExtensionsSectionTests: XCTestCase {
     XCTAssertEqual(model.pinnedExtensions.map(\.id), [enabled.id])
   }
 
-  func testSectionCapturesLightAndDarkAppearances() async throws {
-    try XCTSkipUnless(SidebarVisualCaptureSupport.enabled, "Visual capture requires opt-in")
-    let root = try SidebarVisualCaptureSupport.prepare()
+  func testTheProfileSaysHowManyExtensionsItHasAndLeadsToThem() throws {
     let model = ExtensionManagerModel(
       profileID: UUID(),
       extensions: [
-        sample("Bitwarden Password Manager", enabled: true),
-        sample("Grammarly", enabled: false),
+        sample("Bitwarden Password Manager", enabled: true), sample("Grammarly", enabled: false),
       ])
-    let view = VStack(alignment: .leading, spacing: 8) {
-      Text("Extensions").font(.headline)
-      ProfileExtensionsSection(model: model, onAddExtensions: {})
-    }
-    .padding(16)
-    .frame(width: 440, height: 320, alignment: .topLeading)
-    .background(Color(nsColor: .windowBackgroundColor))
+    var opened = 0
+    let page = UnseenPage(
+      Form { ProfileExtensionsSection(model: model) { opened += 1 } }.formStyle(.grouped),
+      size: NSSize(width: 560, height: 160))
+    defer { page.close() }
 
-    for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-      let mounted = try MountedChromeSidebar(
-        view: view, size: NSSize(width: 440, height: 320), appearance: appearance)
-      defer { mounted.close() }
-      _ = try await mounted.capture(
-        to: root.appendingPathComponent("profile-extensions-\(name).png"),
-        requiredText: ["Extensions", "Bitwarden", "Grammarly", "Add Extensions"])
-    }
+    XCTAssertTrue(
+      page.has(SettingsL10n.format("%lld installed, %lld on", .integer(2), .integer(1))))
+    page.press(try XCTUnwrap(page.element("settings.profileExtensions"))) { opened == 1 }
+    XCTAssertEqual(opened, 1)
+    XCTAssertEqual(
+      ProfileExtensionsSection(model: nil, manage: {}).summary,
+      SettingsL10n.string("No Extensions"))
   }
 
   func testDeveloperModeRefusalRendersInLightAndDark() async throws {
     let runtime = RefusingDeveloperModeRuntime()
     let profileID = UUID()
-    let preferences = BrowserPreferencesStore(
-      fileURL: FileManager.default.temporaryDirectory.appending(
-        path: "extension-refusal-\(UUID()).json"))
+    let preferences = BrowserPreferencesStore()
     let model = ExtensionManagerModel.shared(
       runtime: runtime, preferences: preferences, profileID: profileID)
     let output = URL(fileURLWithPath: "build/ci/extension-section-refusal", isDirectory: true)
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-    let view = ProfileExtensionsSection(model: model, onAddExtensions: {})
-      .padding(16)
-      .frame(width: 440, height: 220, alignment: .topLeading)
+    let size = NSSize(width: 560, height: 260)
+    let view = Form { UnpackedExtensionSettings(model: model, load: {}) }
+      .formStyle(.grouped)
       .background(Color(nsColor: .windowBackgroundColor))
-
     for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-      let image = output.appending(path: "profile-extensions-before-\(name).png")
-      let bitmap = try VisualCapture.renderOffscreen(
-        view, size: NSSize(width: 440, height: 220), appearance: appearance, to: image)
-      XCTAssertGreaterThan(bitmap.pixelsWide, 0)
-      let visibleText = try await VisualTextRecognition.lines(in: image).joined(separator: " ")
-      XCTAssertTrue(visibleText.localizedCaseInsensitiveContains("Developer mode"))
+      let image = output.appending(path: "unpacked-extensions-before-\(name).png")
+      _ = try VisualCapture.renderOffscreen(view, size: size, appearance: appearance, to: image)
+      let text = try await VisualTextRecognition.lines(in: image).joined(separator: " ")
+      XCTAssertTrue(text.localizedCaseInsensitiveContains("Developer mode"), text)
       XCTAssertFalse(
-        visibleText.localizedCaseInsensitiveContains(ExtensionInstallNotice.needsNewerEngine))
+        text.localizedCaseInsensitiveContains(ExtensionInstallNotice.needsNewerEngine), text)
     }
 
-    model.setDeveloperMode(true)
+    let page = UnseenPage(view, size: size)
+    defer { page.close() }
+    page.press(try XCTUnwrap(page.element("settings.extensions.developerMode"))) {
+      model.status != nil
+    }
+    page.settle()
     XCTAssertFalse(model.developerMode)
     XCTAssertFalse(preferences.extensionDeveloperMode(for: profileID))
-    XCTAssertEqual(model.status, ExtensionInstallNotice.needsNewerEngine)
     XCTAssertEqual(runtime.actions, ["setDeveloperMode"])
+    XCTAssertEqual(page.element("settings.extensions.developerMode")?.isOn, false)
+    XCTAssertEqual(
+      page.element("settings.extensions.status")?.text, ExtensionInstallNotice.needsNewerEngine)
+    XCTAssertNil(page.element("settings.extensions.loadUnpacked"))
 
     for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-      let image = output.appending(path: "profile-extensions-after-\(name).png")
-      let bitmap = try VisualCapture.renderOffscreen(
-        view, size: NSSize(width: 440, height: 220), appearance: appearance, to: image)
-      XCTAssertGreaterThan(bitmap.pixelsWide, 0)
-      let visibleText = try await VisualTextRecognition.lines(in: image).joined(separator: " ")
+      let image = output.appending(path: "unpacked-extensions-after-\(name).png")
+      _ = try VisualCapture.renderOffscreen(view, size: size, appearance: appearance, to: image)
+      let text = try await VisualTextRecognition.lines(in: image).joined(separator: " ")
       XCTAssertTrue(
-        visibleText.localizedCaseInsensitiveContains(ExtensionInstallNotice.needsNewerEngine),
-        "The refusal was not visible in the \(name) render: \(visibleText)")
-      XCTAssertTrue(visibleText.localizedCaseInsensitiveContains("Developer mode"))
+        text.localizedCaseInsensitiveContains(ExtensionInstallNotice.needsNewerEngine),
+        "The refusal was not visible in the \(name) render: \(text)")
     }
+  }
+
+  func testUnpackedExtensionsCanBeLoadedInDeveloperMode() throws {
+    let model = ExtensionManagerModel(profileID: UUID(), extensions: [], developerMode: true)
+    var loads = 0
+    let page = UnseenPage(
+      Form { UnpackedExtensionSettings(model: model) { loads += 1 } }.formStyle(.grouped),
+      size: NSSize(width: 560, height: 260))
+    defer { page.close() }
+    page.press(try XCTUnwrap(page.element("settings.extensions.loadUnpacked"))) { loads == 1 }
+    XCTAssertEqual(loads, 1)
   }
 
   func testExtensionDetailsShowsPrivateWindowsDisabledStatusInBothLanguages() {

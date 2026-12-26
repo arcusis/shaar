@@ -37,33 +37,23 @@ final class ProfileEditorVisualTests: XCTestCase {
   }
 
   func testSettingsProfileEditorRendersInLightAndDark() throws {
-    let workID = UUID()
-    let profiles = [
-      BrowserSettingsProfile(
-        id: UUID(), name: "Personal", color: ProfileColorChoice(tint: .rose), symbol: "house.fill",
-        spaces: [BrowserSettingsSpace(id: UUID(), name: "Home", symbol: "house")]),
-      BrowserSettingsProfile(
-        id: workID, name: "Acme Work", color: ProfileColorChoice(tint: .ocean),
-        symbol: "briefcase.fill",
-        spaces: [BrowserSettingsSpace(id: UUID(), name: "Research", symbol: "book")],
-        accounts: [
-          ConnectedAccount(
-            provider: .google, email: "alex@acme.test", name: "Alex Example",
-            photoData: try AccountPhotoFixture.data())
-        ]),
-      BrowserSettingsProfile(id: UUID(), name: "Uncolored", spaces: []),
-    ]
+    let work = BrowserProfile(name: "Acme Work", tint: .ocean, symbol: "briefcase.fill")
+    let state = BrowserSettingsState(
+      workspace: try SettingsFixture.workspace(profiles: [
+        BrowserProfile(name: "Personal", tint: .rose, symbol: "house.fill"), work,
+        BrowserProfile(name: "Uncolored"),
+      ]), preferences: BrowserPreferencesStore())
+    state.preferences.setAccount(
+      ConnectedAccount(
+        provider: .google, email: "alex@acme.test", name: "Alex Example",
+        photoData: try AccountPhotoFixture.data()), for: work.id)
+    state.selectProfile(work.id)
+    state.navigation.show(.profiles)
     for scheme in schemes {
-      let view = BrowserSettingsView(
-        profiles: profiles, searchEngines: [BrowserSettingsChoice(id: "google", title: "Google")],
-        selectedProfileID: .constant(workID), sidebarInitiallyVisible: .constant(true),
-        selectedSearchEngine: .constant("google"),
-        httpsOnlyModeEnabled: { _ in true },
-        onSetHttpsOnlyMode: { _, _ in true },
-        initialSection: .profiles)
+      let view = BrowserSettingsView(state: state)
       let url = output.appending(path: "settings-profile-editor-\(scheme.name).png")
       try VisualCapture.renderOffscreen(
-        view, size: NSSize(width: 720, height: 760), appearance: scheme.appearance, to: url)
+        view, size: NSSize(width: 860, height: 760), appearance: scheme.appearance, to: url)
       XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }
   }

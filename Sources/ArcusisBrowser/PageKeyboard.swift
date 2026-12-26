@@ -31,6 +31,7 @@ protocol PageKeyboard: AnyObject {
   var store: BrowserStore? { get }
   var isClosed: Bool { get }
   func pageView(for id: UUID) -> NSView?
+  func takeFreeKeyboard(for id: UUID)
   /// Chromium's own part. It leaves the keyboard with the page's outer view when it does not show
   /// the page in this window, and no key arrives there.
   func focusInEngine(_ id: UUID)
@@ -75,10 +76,8 @@ extension PageKeyboard {
 
   /// A cross-origin commit can replace the renderer inside a page that is already in the
   /// key window. Let Chromium finish swapping its views before checking the new one.
-  func documentTookOverPage(_ id: UUID, openingPopup: Bool = false) {
-    DispatchQueue.main.async { [weak self] in
-      self?.takeFreeKeyboard(for: id, openingPopup: openingPopup)
-    }
+  func documentTookOverPage(_ id: UUID) {
+    DispatchQueue.main.async { [weak self] in self?.takeFreeKeyboard(for: id) }
   }
 
   fileprivate func pageInFront(_ id: UUID) -> (NSView, NSWindow)? {
@@ -90,16 +89,43 @@ extension PageKeyboard {
   }
 }
 
+/// The first document can commit before the app has its view or the window is key.
+enum PopupKeyboard: Equatable {
+  case requested
+  case committed(UUID)
+  case checking(UUID)
+}
+
 extension BrowserEngine {
+  func takeFreeKeyboard(for id: UUID) {
+    guard let documentID = pages[id]?.documentID, popupKeyboard == .committed(documentID),
+      let (page, window) = pageInFront(id), window.isKeyWindow, window.attachedSheet == nil,
+      page.window === runtime.window(forID: windowID), page.keyView != nil
+    else { return takeFreeKeyboard(for: id, openingPopup: false) }
+    popupKeyboard = .checking(documentID)
+    takeFreeKeyboard(for: id, openingPopup: true)
+    checkPopupKeyboard(id, documentID: documentID)
+  }
+
   /// A popup can lose document focus during its first layout even though AppKit still
   /// sends keys to the renderer. Asking Chromium to focus a healthy page would itself
   /// cause a blur, so check once after the initial resize and repair only a mismatch.
-  func checkPopupKeyboard(_ id: UUID, documentID: UUID) {
+  private func checkPopupKeyboard(_ id: UUID, documentID: UUID) {
     DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak self] in
-      guard let self, self.pages[id]?.documentID == documentID,
-        let (page, window) = self.pageInFront(id), window.isKeyWindow,
-        window.attachedSheet == nil, self.webKitTabs.page(id) == nil
+      guard let self, self.popupKeyboard == .checking(documentID) else { return }
+      self.popupKeyboard = nil
+      guard self.pages[id]?.documentID == documentID, self.webKitTabs.page(id) == nil,
+        !self.isClosed, self.store?.keyboardHolder == .page
       else { return }
+      guard let (page, window) = self.pageInFront(id), window.isKeyWindow,
+        window === self.runtime.window(forID: self.windowID), page.keyView != nil
+      else {
+        // Chromium can borrow the page again while it activates the native tab.
+        // Its return or the window becoming key will offer the keyboard again.
+        self.popupKeyboard = .committed(documentID)
+        return
+      }
+      guard window.attachedSheet == nil else { return }
       self.takeFreeKeyboard(for: id, openingPopup: true)
       guard page.hasKeyboard(in: window) else { return }
       self.runtime.evaluate(inTabID: id.uuidString, script: "document.hasFocus()") {
@@ -110,6 +136,8 @@ extension BrowserEngine {
             let (current, owner) = self.pageInFront(id), current === page, owner === window,
             owner.isKeyWindow, owner.attachedSheet == nil, current.hasKeyboard(in: owner)
           else { return }
+          // Making the very same responder first again is a no-op in AppKit.
+          guard owner.makeFirstResponder(nil) else { return }
           self.giveKeyboard(to: current, in: owner, id: id)
         }
       }

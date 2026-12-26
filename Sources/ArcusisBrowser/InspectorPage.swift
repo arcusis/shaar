@@ -31,7 +31,16 @@ struct InspectorPage: View {
               LocalhostErrorPill(
                 state: state,
                 reduceMotion: BrowserWindow.reduceMotionEnabled(
-                  systemSetting: reduceMotion, override: accessibilityOverrides.reduceMotion)
+                  systemSetting: reduceMotion, override: accessibilityOverrides.reduceMotion),
+                inspector: {
+                  guard engine.localhostErrorPills[tabID] === state,
+                    let target = engine.siteControlTarget, target.tabID == tabID
+                  else { return nil }
+                  if let existing = engine.inspectors[tabID] { return existing }
+                  let model = InspectorModel(target: target, engine: engine)
+                  engine.inspectors[tabID] = model
+                  return model
+                }
               )
               .padding(12)
             }

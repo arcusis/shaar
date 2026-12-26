@@ -1,6 +1,220 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "All": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "All" } },
+        "he": { "stringUnit": { "state": "translated", "value": "הכול" } }
+      }
+    },
+    "Errors": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Errors" } },
+        "he": { "stringUnit": { "state": "translated", "value": "שגיאות" } }
+      }
+    },
+    "Warnings": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Warnings" } },
+        "he": { "stringUnit": { "state": "translated", "value": "אזהרות" } }
+      }
+    },
+    "Filter": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Filter" } },
+        "he": { "stringUnit": { "state": "translated", "value": "סינון" } }
+      }
+    },
+    "Search": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Search" } },
+        "he": { "stringUnit": { "state": "translated", "value": "חיפוש" } }
+      }
+    },
+    "Clear": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Clear" } },
+        "he": { "stringUnit": { "state": "translated", "value": "ניקוי" } }
+      }
+    },
+    "Copy": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Copy" } },
+        "he": { "stringUnit": { "state": "translated", "value": "העתקה" } }
+      }
+    },
+    "Local issues": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Local issues" } },
+        "he": { "stringUnit": { "state": "translated", "value": "בעיות מקומיות" } }
+      }
+    },
+    "Open Console": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Open Console" } },
+        "he": { "stringUnit": { "state": "translated", "value": "פתיחת המסוף" } }
+      }
+    },
+    "Open Network": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Open Network" } },
+        "he": { "stringUnit": { "state": "translated", "value": "פתיחת הרשת" } }
+      }
+    },
+    "Hide stack": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Hide stack" } },
+        "he": { "stringUnit": { "state": "translated", "value": "הסתרת מחסנית הקריאות" } }
+      }
+    },
+    "Show stack": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Show stack" } },
+        "he": { "stringUnit": { "state": "translated", "value": "הצגת מחסנית הקריאות" } }
+      }
+    },
+    "Run JavaScript": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Run JavaScript" } },
+        "he": { "stringUnit": { "state": "translated", "value": "הרצת JavaScript" } }
+      }
+    },
+    "Could not open this source in a confirmed project.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Could not open this source in a confirmed project." } },
+        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן לפתוח את קובץ המקור בפרויקט שאושר." } }
+      }
+    },
+    "Could not evaluate the expression.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Could not evaluate the expression." } },
+        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן לחשב את הביטוי." } }
+      }
+    },
+    "API": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "API" } },
+        "he": { "stringUnit": { "state": "translated", "value": "API" } }
+      }
+    },
+    "Slow": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Slow" } },
+        "he": { "stringUnit": { "state": "translated", "value": "איטיות" } }
+      }
+    },
+    "Headers": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Headers" } },
+        "he": { "stringUnit": { "state": "translated", "value": "כותרות" } }
+      }
+    },
+    "Request headers": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Request headers" } },
+        "he": { "stringUnit": { "state": "translated", "value": "כותרות הבקשה" } }
+      }
+    },
+    "Response headers": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Response headers" } },
+        "he": { "stringUnit": { "state": "translated", "value": "כותרות התגובה" } }
+      }
+    },
+    "Response": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Response" } },
+        "he": { "stringUnit": { "state": "translated", "value": "תגובה" } }
+      }
+    },
+    "Copy fetch": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Copy fetch" } },
+        "he": { "stringUnit": { "state": "translated", "value": "העתקת fetch" } }
+      }
+    },
+    "Copy cURL": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Copy cURL" } },
+        "he": { "stringUnit": { "state": "translated", "value": "העתקת cURL" } }
+      }
+    },
+    "Replay": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Replay" } },
+        "he": { "stringUnit": { "state": "translated", "value": "שליחה חוזרת" } }
+      }
+    },
+    "Details": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Details" } },
+        "he": { "stringUnit": { "state": "translated", "value": "פרטים" } }
+      }
+    },
+    "Copy and replay omit queries, request bodies and private headers.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Copy and replay omit queries, request bodies and private headers." } },
+        "he": { "stringUnit": { "state": "translated", "value": "העתקה ושליחה חוזרת משמיטות שאילתות, גופי בקשות וכותרות פרטיות." } }
+      }
+    },
+    "Could not replay this request.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Could not replay this request." } },
+        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן לשלוח שוב את הבקשה." } }
+      }
+    },
+    "Response unavailable. Only text up to 1 MiB can be displayed.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Response unavailable. Only text up to 1 MiB can be displayed." } },
+        "he": { "stringUnit": { "state": "translated", "value": "התגובה אינה זמינה. ניתן להציג טקסט בגודל של עד 1 MiB בלבד." } }
+      }
+    },
+    "%d occurrences": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 occurrence"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d occurrences"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "הופעה אחת"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "שתי הופעות"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d הופעות"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Could not apply developer settings. Try again.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Could not apply developer settings. Try again." } },

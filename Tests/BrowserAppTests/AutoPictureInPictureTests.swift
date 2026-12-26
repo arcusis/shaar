@@ -125,6 +125,85 @@ final class AutoPictureInPictureTests: XCTestCase {
     XCTAssertEqual(entered, [page])
   }
 
+  func testWindowReturningOnAnotherTabPreservesOnlyTheHiddenPagesDeadline() {
+    let pip = controller()
+    let first = UUID()
+    let second = UUID()
+    let start = ContinuousClock.Instant.now
+    pip.visiblePagesChanged(to: [first, second], sessions: [:], now: start, allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [:], now: start, allowed: { _ in true })
+    pip.visiblePagesChanged(
+      to: [second], sessions: [first: video, second: video],
+      now: start.advanced(by: .milliseconds(100)), allowed: { _ in true })
+    XCTAssertEqual(entered, [first])
+    pip.pictureInPictureChanged(first, active: true)
+    pip.visiblePagesChanged(to: [first, second], sessions: [:], allowed: { _ in true })
+    XCTAssertEqual(exited, [first])
+  }
+
+  func testReentrantWindowCloseStopsEnteringForTheOtherPane() {
+    let first = UUID()
+    let second = UUID()
+    weak var owner: AutoPictureInPicture?
+    let pip = AutoPictureInPicture(
+      engine: .init(
+        enter: { [unowned self] page, completed in
+          entered.append(page)
+          owner?.forgetAll()
+          completed(true)
+        },
+        exit: { _ in XCTFail("A closed window has no page to exit") },
+        handlesAutomatically: { _ in false }))
+    owner = pip
+    pip.visiblePagesChanged(to: [first, second], sessions: [:], allowed: { _ in true })
+    pip.visiblePagesChanged(
+      to: [], sessions: [first: video, second: video], allowed: { _ in true })
+    XCTAssertEqual(entered.count, 1)
+    XCTAssertTrue(pip.visiblePages.isEmpty)
+  }
+
+  func testSwitchingPanesDoesNotExtendALateCaptureDeadline() {
+    let pip = controller()
+    let first = UUID()
+    let second = UUID()
+    let start = ContinuousClock.Instant.now
+    pip.visiblePagesChanged(to: [first], sessions: [:], now: start, allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [:], now: start, allowed: { _ in true })
+    pip.visiblePagesChanged(
+      to: [second], sessions: [:], now: start.advanced(by: .milliseconds(300)),
+      allowed: { _ in true })
+    pip.visiblePagesChanged(
+      to: [second], sessions: [:], capturingPages: [first],
+      now: start.advanced(by: .milliseconds(450)), allowed: { _ in true })
+    XCTAssertTrue(entered.isEmpty)
+  }
+
+  func testClosingWindowDisarmsPendingActivationAndReleasesItsCaptures() throws {
+    let store = BrowserStore(session: .fresh())
+    let runtime = AutoPiPTestRuntime()
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "pip-close", store: store,
+      presentsNativePanels: false)
+    let gate = engine.pictureInPictureEnterGate
+    let page = UUID()
+    gate.startSwitch()
+    let request = gate.begin(for: page)
+    weak var retained: NSObject?
+    do {
+      let capture = NSObject()
+      retained = capture
+      XCTAssertTrue(
+        gate.deferActivationIfRequested(timeout: 60) {
+          XCTFail("Activated a closed window with \(capture)")
+        })
+    }
+    XCTAssertNotNil(retained)
+    runtime.onWindowClosed?(engine.windowID, false)
+    XCTAssertNil(retained)
+    gate.end(generation: request, page: page)
+    XCTAssertFalse(gate.updatePendingSwitch(for: []) { XCTFail("Reused a closed window") })
+  }
+
   func testOldDepartureCannotPopOutUnrelatedPlaybackOrCapture() {
     let pip = controller()
     let page = UUID()

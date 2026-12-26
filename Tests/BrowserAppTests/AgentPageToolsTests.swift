@@ -22,7 +22,8 @@
       patience: Duration = .seconds(20), pause: Duration = .seconds(5)
     ) -> AgentPageTools {
       AgentPageTools(
-        engine: ChromiumAgentEngine(runtime: runtime), runtime: runtime, texts: texts,
+        engine: ChromiumAgentEngine(runtime: runtime), runtime: runtime,
+        panelLeases: TabPanelLeaseCenter(runtime: runtime), texts: texts,
         patience: patience, pause: pause)
     }
 
@@ -85,6 +86,23 @@
     }
 
     // MARK: Console
+
+    @Test func consoleReplaysMessagesFromExistingLocalhostSubscription() async throws {
+      let center = TabPanelLeaseCenter(runtime: runtime)
+      let local = center.subscribe(to: .init(tabID: "A", profileID: "P", windowID: "W")) { _ in }
+      _ = try await local.ready()
+      runtime.log("before", in: "A")
+      runtime.send(2, ["text": "uncaught"], to: "A")
+      let tools = AgentPageTools(
+        engine: ChromiumAgentEngine(runtime: runtime), runtime: runtime,
+        panelLeases: center, texts: texts, patience: .seconds(2), pause: .seconds(1))
+      let answer = try await tools.answer(AgentRequest(.console), in: Self.first)
+      #expect(texts(in: answer) == ["before", "uncaught"])
+      #expect(runtime.asked == [.open])
+      local.cancel()
+      #expect(runtime.closed.isEmpty)
+      tools.stop()
+    }
 
     @Test func messagesAreThereFromTheFirstConsoleCommandOn() async throws {
       let tools = tools()

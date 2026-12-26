@@ -525,18 +525,18 @@
         }
       }
     },
-    "Recorded since page tools opened, up to 300 messages. Earlier console history and worker logs are unavailable.": {
+    "Up to 300 messages, including recent console history when available. Worker logs may be missing.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recorded since page tools opened, up to 300 messages. Earlier console history and worker logs are unavailable."
+            "value": "Up to 300 messages, including recent console history when available. Worker logs may be missing."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "ההודעות נאספו מאז פתיחת כלי הדף, עד 300 הודעות. היסטוריית מסוף קודמת ויומני Web Workers אינם זמינים."
+            "value": "עד 300 הודעות, כולל היסטוריית מסוף אחרונה אם היא זמינה. ייתכן שיומני Web Workers חסרים."
           }
         }
       }
@@ -589,34 +589,34 @@
         }
       }
     },
-    "Include sensitive HAR headers": {
+    "Include additional HAR header values": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Include sensitive HAR headers"
+            "value": "Include additional HAR header values"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "לכלול כותרות HAR רגישות"
+            "value": "לכלול ערכים נוספים של כותרות בקובץ HAR"
           }
         }
       }
     },
-    "Sensitive header values are redacted by default. Console text redacts common credential patterns and strips URL credentials, queries and fragments. URL paths, screenshots and unrecognized secrets may still contain sensitive data. Nothing is uploaded.": {
+    "Chromium always masks Authorization, Proxy-Authorization, Cookie, Set-Cookie and X-API-Key. Additional headers may contain secrets. Console text redacts common credential patterns and strips URL credentials, queries and fragments. URL paths, screenshots and unrecognized secrets may still contain sensitive data. Nothing is uploaded.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sensitive header values are redacted by default. Console text redacts common credential patterns and strips URL credentials, queries and fragments. URL paths, screenshots and unrecognized secrets may still contain sensitive data. Nothing is uploaded."
+            "value": "Chromium always masks Authorization, Proxy-Authorization, Cookie, Set-Cookie and X-API-Key. Additional headers may contain secrets. Console text redacts common credential patterns and strips URL credentials, queries and fragments. URL paths, screenshots and unrecognized secrets may still contain sensitive data. Nothing is uploaded."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "ערכים רגישים בכותרות מוסתרים כברירת מחדל. טקסט המסוף מסתיר דפוסים נפוצים של פרטי התחברות ומסיר פרטי התחברות, שאילתות ומקטעים מכתובות URL. נתיבי URL, צילומי מסך וסודות שלא זוהו עדיין עלולים להכיל מידע רגיש. שום מידע אינו מועלה."
+            "value": "דפדפן Chromium תמיד מסתיר את ערכי הכותרות Authorization, Proxy-Authorization, Cookie, Set-Cookie ו־X-API-Key. כותרות נוספות עלולות להכיל סודות. טקסט המסוף מסתיר דפוסים נפוצים של פרטי התחברות ומסיר פרטי התחברות, שאילתות ומקטעים מכתובות URL. נתיבי URL, צילומי מסך וסודות שלא זוהו עדיין עלולים להכיל מידע רגיש. שום מידע אינו מועלה."
           }
         }
       }

@@ -29,6 +29,7 @@ extension BrowserEngine {
     }
     if loading || developmentProbedURLs[tabID] != url { developmentPages[tabID] = page }
     developmentPageURLs[tabID] = url
+    updateLocalhostDiagnostics(for: tabID, page: page)
     if loading { developmentProbedURLs[tabID] = nil }
     guard !loading, page.isDevelopmentPage,
       developmentProbedURLs[tabID] != url,
@@ -62,6 +63,46 @@ extension BrowserEngine {
             resourcePaths: markers.resourcePaths, documentMarkers: markers.documentMarkers))
       } catch {
         // The local page can navigate while the probe runs; URL eligibility remains valid.
+      }
+    }
+  }
+
+  func forgetDevelopmentPage(_ id: UUID) {
+    localhostErrorPills.removeValue(forKey: id)?.lease?.cancel()
+    developmentPages[id] = nil
+    developmentPageURLs[id] = nil
+    developmentProbedURLs[id] = nil
+    developmentProbeRequests[id] = nil
+    cancelDevelopmentProbe(tabID: id)
+  }
+
+  func updateLocalhostDiagnostics() {
+    for (id, page) in developmentPages { updateLocalhostDiagnostics(for: id, page: page) }
+  }
+
+  private func updateLocalhostDiagnostics(for tabID: UUID, page: DevelopmentPage) {
+    guard page.isDevelopmentPage, DevelopmentModePreference.isEnabled,
+      let profileID = store?.session.profileID(forTabID: tabID)
+    else {
+      if localhostErrorPills[tabID] != nil {
+        localhostErrorPills.removeValue(forKey: tabID)?.lease?.cancel()
+      }
+      return
+    }
+    guard localhostErrorPills[tabID]?.lease?.isValid != true else { return }
+    let target = TabPanelLeaseCenter.Target(
+      tabID: tabID.uuidString, profileID: profileID.uuidString, windowID: windowID)
+    let state = LocalhostErrorPillState()
+    localhostErrorPills[tabID] = state
+    let lease = events.panelLeases.subscribe(to: target) { [weak state] in state?.receive($0) }
+    state.lease = lease
+    Task { [weak self, weak state] in
+      do {
+        _ = try await lease.ready()
+      } catch {
+        if let state, self?.localhostErrorPills[tabID] === state {
+          self?.localhostErrorPills[tabID] = nil
+        }
       }
     }
   }

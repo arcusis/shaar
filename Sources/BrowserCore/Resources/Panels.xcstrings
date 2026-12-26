@@ -3,6 +3,8 @@
   "strings": {
     "page": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"page"}},"he":{"stringUnit":{"state":"translated","value":"דף"}}}},
     "pages": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"pages"}},"he":{"stringUnit":{"state":"translated","value":"דפים"}}}},
+    "Local errors: %d": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Local errors: %d"}},"he":{"stringUnit":{"state":"translated","value":"שגיאות מקומיות: %d"}}}},
+    "Dismiss local development errors": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Dismiss local development errors"}},"he":{"stringUnit":{"state":"translated","value":"הסתרת שגיאות הפיתוח המקומי"}}}},
     "Found": {
       "localizations": {
         "he": {

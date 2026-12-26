@@ -52,7 +52,7 @@ struct DeveloperSimulation: Codable, Equatable, Sendable {
         ))
     }
     calls += [
-      ("Network.enable", [:]),
+      // Emulation does not require subscribing the command client to network events.
       (
         "Network.emulateNetworkConditions",
         [

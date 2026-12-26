@@ -9,6 +9,8 @@ struct InspectorPage: View {
   let engine: BrowserEngine
   let tabID: UUID
   var autofocus = true
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
   var body: some View {
     InspectorPageLayout(
       model: engine.store?.htmlFullscreenFillsWindow == true ? nil : engine.inspectors[tabID],
@@ -21,6 +23,19 @@ struct InspectorPage: View {
             engine: engine, tabID: tabID, autofocus: autofocus,
             isInWebKit: engine.webKitTabs.page(tabID) != nil
           )
+          .overlay(alignment: .bottomTrailing) {
+            if let state = engine.localhostErrorPills[tabID],
+              engine.store?.htmlFullscreenFillsWindow != true,
+              engine.store?.pageWindowTabID != tabID
+            {
+              LocalhostErrorPill(
+                state: state,
+                reduceMotion: BrowserWindow.reduceMotionEnabled(
+                  systemSetting: reduceMotion, override: accessibilityOverrides.reduceMotion)
+              )
+              .padding(12)
+            }
+          }
           #if !SHAAR_APPSTORE
             .overlay { AgentPointerLayer(tabID: tabID) }
           #endif

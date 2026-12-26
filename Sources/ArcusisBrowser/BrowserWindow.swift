@@ -18,6 +18,7 @@ extension SpaceTint {
 
 struct BrowserWindow: View {
   @Bindable var store: BrowserStore
+  @AppStorage(DevelopmentModePreference.key) private var developmentModeEnabled = true
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
   @Environment(\.colorScheme) private var colorScheme
@@ -164,11 +165,15 @@ struct BrowserWindow: View {
   }
 
   /// While the gate covers the window, nothing behind it is there for VoiceOver or the keyboard.
-  var body: some View {
+  private var windowLayers: some View {
     let isCovered = store.importGate?.coversWindow == true
-    browser
+    return
+      browser
       .disabled(isCovered)
       .accessibilityHidden(isCovered)
+      .onChange(of: developmentModeEnabled) { _, _ in
+        store.engine?.updateLocalhostDiagnostics()
+      }
       .overlay { commandPanelLayer }
       .overlay { TabSwitcherPanel(store: store) }
       .overlay { topLayers }
@@ -199,6 +204,10 @@ struct BrowserWindow: View {
           .frame(width: 0, height: 0)
       }
       .background { SavePromptAnchor(store: store) }
+  }
+
+  private var windowContent: some View {
+    windowLayers
       .environment(\.browserWindowIsFullScreen, isFullScreen)
       .coordinateSpace(name: "browser-window")
       .onPreferenceChange(WebContentFramePreferenceKey.self) { frame in
@@ -235,6 +244,10 @@ struct BrowserWindow: View {
           pageEntryEdge = newIndex > oldIndex ? .trailing : .leading
         }
       }
+  }
+
+  var body: some View {
+    windowContent
       .modifier(SpaceMenuDialogs(store: store))
       .alert(
         ShellL10n.string("This connection would use HTTP"),

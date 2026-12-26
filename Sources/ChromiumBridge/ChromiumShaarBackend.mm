@@ -520,6 +520,19 @@ NSDictionary<NSString *, id> *ARCWebsitePermissionDecisionPayload(
   return payload;
 }
 
+// One Inspector and one developer model per tab. Both may begin repeatedly as
+// documents or settings change, so membership, not the number of calls, matters.
+@interface ARCDevToolsSession : NSObject
+@property(nonatomic, copy) NSString *profileID;
+@property(nonatomic, copy) NSString *contextID;
+@property(nonatomic, copy) NSString *windowID;
+@property(nonatomic) BOOL inspector;
+@property(nonatomic) BOOL developer;
+@end
+
+@implementation ARCDevToolsSession
+@end
+
 @interface ARCShaarRuntime () {
   void *_shaarLibrary;
   shaar_engine *_shaarEngine;
@@ -532,6 +545,7 @@ NSDictionary<NSString *, id> *ARCWebsitePermissionDecisionPayload(
   NSMutableSet<NSString *> *_shaarClosingWindowIDs;
   NSMutableSet<NSString *> *_shaarRetiredWindowIDs;
   NSMutableDictionary<NSString *, NSValue *> *_shaarTabs;
+  NSMutableDictionary<NSString *, ARCDevToolsSession *> *_devToolsSessions;
   NSMutableDictionary<NSString *, NSString *> *_shaarTabWindows;
   NSMutableDictionary<NSString *, NSString *> *_shaarTabProfiles;
   NSMutableDictionary<NSString *, NSString *> *_shaarSelectedTabs;
@@ -1038,6 +1052,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   [_shaarWindows removeAllObjects];
   [_shaarClosingWindowIDs removeAllObjects];
   [_shaarTabs removeAllObjects];
+  [_devToolsSessions removeAllObjects];
   [self clearProfileHandlesForTeardown];
   [_shaarFindTokens removeAllObjects];
   [_shaarFindRequests removeAllObjects];
@@ -1403,6 +1418,59 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   else [self resolveSavePromptRequestID:requestID decision:@"ignore"];
 }
 
+- (BOOL)beginDevToolsOwner:(NSUInteger)owner tabID:(NSString *)tabID
+                 profileID:(NSString *)profileID windowID:(NSString *)windowID
+                 contextID:(NSString *)contextID {
+  BOOL owned = contextID ? [self privateTabOwned:tabID windowID:windowID contextID:contextID]
+                         : [self shaarDevToolsOwnsTabID:tabID profileID:profileID windowID:windowID];
+  if (!owned) return NO;
+  if (!_devToolsSessions) _devToolsSessions = [NSMutableDictionary dictionary];
+  ARCDevToolsSession *session = _devToolsSessions[tabID];
+  if (![session.windowID isEqual:windowID] ||
+      !(contextID ? [session.contextID isEqual:contextID] : [session.profileID isEqual:profileID])) {
+    session = [ARCDevToolsSession new];
+    session.profileID = profileID;
+    session.windowID = windowID;
+    session.contextID = contextID;
+    _devToolsSessions[tabID] = session;
+  }
+  if (owner == SHAAR_DEVTOOLS_CAPABILITY_INSPECTOR) session.inspector = YES;
+  else session.developer = YES;
+  return YES;
+}
+
+- (void)endDevToolsOwner:(NSUInteger)owner tabID:(NSString *)tabID
+               profileID:(NSString *)profileID windowID:(NSString *)windowID {
+  ARCDevToolsSession *session = _devToolsSessions[tabID];
+  if (!session) return;
+  if (owner == SHAAR_DEVTOOLS_CAPABILITY_INSPECTOR) {
+    if (!session.inspector) return;
+    session.inspector = NO;
+  } else {
+    if (!session.developer || ![session.profileID isEqual:profileID] ||
+        ![session.windowID isEqual:windowID]) return;
+    session.developer = NO;
+  }
+  if (session.inspector || session.developer) return;
+  [_devToolsSessions removeObjectForKey:tabID];
+
+  // The command client is separate from the panel recording. The current ABI
+  // exposes these two domain disables but no ProtocolClient detach operation.
+  for (NSString *method in @[@"Overlay.disable", @"Page.disable"]) {
+    if (session.contextID) {
+      if (![self privateTabOwned:tabID windowID:session.windowID contextID:session.contextID]) return;
+      [self shaarPrivateDevToolsCall:method params:@{} capability:owner tabID:tabID
+                           windowID:session.windowID contextID:session.contextID
+                         completion:^(NSDictionary *, NSError *) {}];
+    } else {
+      if (![self shaarDevToolsOwnsTabID:tabID profileID:session.profileID windowID:session.windowID]) return;
+      [self shaarDevToolsCall:method params:@{} capability:owner tabID:tabID
+                   profileID:session.profileID windowID:session.windowID
+                  completion:^(NSDictionary *, NSError *) {}];
+    }
+  }
+}
+
 - (void)handleDevToolsEvent:(const shaar_event *)event kind:(NSString *)kind
                     payload:(NSDictionary *)payload data:(NSData *)data
                       tabID:(NSString *)tabID profileID:(NSString *)profileID {
@@ -1525,6 +1593,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (!windowID.length) windowID = mappedWindowID;
     if (windowID && [_shaarSelectedTabs[windowID] isEqualToString:tabID])
       [_shaarSelectedTabs removeObjectForKey:windowID];
+    [_devToolsSessions removeObjectForKey:tabID];
     [_shaarTabs removeObjectForKey:tabID];
     [_shaarClearedActiveTabs removeObject:tabID];
     [self forgetShaarMediaForTabID:tabID];
@@ -1888,6 +1957,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     NSString *findID = _shaarFindRequests[tabID];
     if (findID) { [_shaarFindTokens removeObjectForKey:findID]; [_shaarFindRequests removeObjectForKey:tabID]; }
     [_shaarClearedActiveTabs removeObject:tabID];
+    [_devToolsSessions removeObjectForKey:tabID];
     [_shaarTabs removeObjectForKey:tabID];
     [_shaarTabWindows removeObjectForKey:tabID];
     [_shaarTabProfiles removeObjectForKey:tabID];

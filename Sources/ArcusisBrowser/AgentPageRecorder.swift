@@ -12,18 +12,21 @@
   final class AgentPageRecorder {
     private(set) var record: AgentPageRecord
     private let runtime: ARCChromiumRuntime
+    private let panelLeases: TabPanelLeaseCenter
     private var target: AgentEngineTarget
     private let patience: Duration
+    private var lease: TabPanelLeaseCenter.Lease?
     private var leaseID: Int?
     private var isOver = false
     private var check: Task<Bool, Never>?
     private(set) var lastUse = ContinuousClock.now
 
     init(
-      runtime: ARCChromiumRuntime, target: AgentEngineTarget,
+      runtime: ARCChromiumRuntime, panelLeases: TabPanelLeaseCenter, target: AgentEngineTarget,
       after earlier: AgentPageRecord.Numbers?, patience: Duration
     ) {
       self.runtime = runtime
+      self.panelLeases = panelLeases
       self.target = target
       self.patience = patience
       record = AgentPageRecord(after: earlier)
@@ -34,13 +37,20 @@
     func start(in target: AgentEngineTarget) async throws {
       self.target = target
       lastUse = .now
-      let reply = try await ask(.open, [:])
-      leaseID = reply["leaseID"] as? Int
-      guard !isOver else {
-        stop()
-        throw CancellationError()
+      let panelTarget = TabPanelLeaseCenter.Target(
+        tabID: target.tabID, profileID: target.profileID, windowID: target.windowID)
+      let revalidate = lease?.target == panelTarget && lease?.isValid == true
+      if !revalidate {
+        lease?.cancel()
+        lease = panelLeases.subscribe(to: panelTarget, replayConsole: true) { [weak self] event in
+          self?.record.add(event)
+        }
       }
-      record.begin(leaseID ?? 0)
+      guard let lease else { throw CancellationError() }
+      let id = try await lease.ready(revalidate: revalidate)
+      guard !isOver, self.lease === lease else { throw CancellationError() }
+      leaseID = id
+      record.begin(id)
       guard record.isCatchingUp else { return }
       _ = await wait(for: askPlainly())
       try Task.checkCancellation()
@@ -49,18 +59,9 @@
     /// At once, so that it also works when Shaar quits.
     func stop() {
       isOver = true
-      guard let leaseID else { return }
-      runtime.pageRecordRequest(
-        .close, payload: ["leaseID": leaseID], tabID: target.tabID, profileID: target.profileID,
-        windowID: target.windowID
-      ) { _, _ in }
-    }
-
-    func receive(_ payload: Data) {
-      guard let event = try? JSONDecoder().decode(AgentPageEvent.self, from: payload) else {
-        return
-      }
-      record.add(event)
+      lease?.cancel()
+      lease = nil
+      leaseID = nil
     }
 
     /// Whether the page stands at the statement `debugger`. It then runs scripts, but gets no

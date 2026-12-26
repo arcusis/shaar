@@ -17,6 +17,8 @@ private final class BookmarkRecorder: @unchecked Sendable {
   private var started: [URL] = []
   private var stopped: [URL] = []
   var resolution: ResolvedFileBookmark?
+  var canStart = true
+  var canMake = true
 
   var madeURLs: [URL] { lock.withLock { made } }
   var startedURLs: [URL] { lock.withLock { started } }
@@ -26,12 +28,12 @@ private final class BookmarkRecorder: @unchecked Sendable {
     FileBookmarking(
       make: { [self] url in
         lock.withLock { made.append(url) }
-        return Data(url.path().utf8)
+        return canMake ? Data(url.path().utf8) : nil
       },
       resolve: { [self] _ in lock.withLock { resolution } },
       startAccess: { [self] url in
         lock.withLock { started.append(url) }
-        return true
+        return canStart
       },
       stopAccess: { [self] url in lock.withLock { stopped.append(url) } })
   }
@@ -143,10 +145,14 @@ struct FileTabStoreTests {
     store.perform(.open(file))
     let tab = try #require(openedTab(in: store, url: file))
     let moved = file.deletingLastPathComponent().appending(path: "moved.html")
+    try FileManager.default.moveItem(at: file, to: moved)
     recorder.resolution = ResolvedFileBookmark(url: moved, isStale: false)
 
     #expect(store.launchURL(for: tab) == moved)
-    #expect(store.launchURL(for: tab) == moved)
+    let updated = try #require(store.session.page(forTabID: tab.id)?.tab)
+    #expect(updated.url == moved)
+    #expect(updated.fileBookmark == tab.fileBookmark)
+    #expect(store.launchURL(for: updated) == moved)
     #expect(recorder.startedURLs == [moved])
     #expect(store.fileAccess.heldScopeCount == 1)
 
@@ -156,7 +162,7 @@ struct FileTabStoreTests {
     #expect(store.fileAccess.heldScopeCount == 0)
   }
 
-  @Test func unresolvableBookmarkFallsBackToTheStoredAddress() throws {
+  @Test func unresolvableBookmarkNeverOpensAReplacementAtTheStoredAddress() throws {
     let (root, file) = try makeFile()
     defer { try? FileManager.default.removeItem(at: root) }
     let recorder = BookmarkRecorder()
@@ -164,7 +170,7 @@ struct FileTabStoreTests {
     store.perform(.open(file))
     let tab = try #require(openedTab(in: store, url: file))
 
-    #expect(store.launchURL(for: tab) == file)
+    #expect(store.launchURL(for: tab) == nil)
     #expect(recorder.startedURLs.isEmpty)
   }
 
@@ -192,20 +198,86 @@ struct FileTabStoreTests {
     #expect(updated.fileBookmark == Data(other.path().utf8))
   }
 
-  @Test func staleBookmarkIsRefreshedOnTheNextNavigationEvent() throws {
+  @Test(arguments: [false, true], [false, true])
+  func restorePersistsTheResolvedFileBeforeAnyNavigation(stale: Bool, moved: Bool) throws {
+    let (root, file) = try makeFile()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let disk = WorkspaceFile(
+      url: root.appending(path: "workspace.json"),
+      legacySessionURL: root.appending(path: "session.json"))
+    let original = Data("saved".utf8)
+    var session = BrowserSession.fresh()
+    let opened = session.open(file, fileBookmark: original)
+    let id = try #require(opened)
+    try disk.save(BrowserWorkspace(session: session))
+    let resolved = moved ? file.deletingLastPathComponent().appending(path: "new.html") : file
+    if moved { try FileManager.default.moveItem(at: file, to: resolved) }
+    let recorder = BookmarkRecorder()
+    recorder.resolution = ResolvedFileBookmark(url: resolved, isStale: stale)
+    let workspace = try BrowserWorkspaceStore(file: disk)
+    let store = try #require(workspace.stores.values.first)
+    store.fileAccess = FileTabAccess(bookmarking: recorder.bookmarking)
+    let tab = try #require(store.session.selectedPage?.tab)
+    #expect(tab.id == id)
+    #expect(tab.fileBookmark == original)
+    #expect(store.launchURL(for: tab) == resolved)
+    try workspace.flushSaves()
+    let saved = try #require(try disk.load()?.windows.first?.session.selectedPage?.tab)
+    #expect(saved.id == id)
+    #expect(saved.url == resolved)
+    #expect(saved.fileBookmark == (stale ? Data(resolved.path().utf8) : original))
+    store.nativeTabChanged(id, url: resolved, title: "Local page")
+    #expect(recorder.madeURLs == (stale ? [resolved] : []))
+    #expect(recorder.startedURLs == [resolved])
+    #expect(recorder.stoppedURLs.isEmpty)
+    store.nativeTabChanged(id, url: URL(string: "https://example.test/")!, title: "Web")
+    #expect(recorder.stoppedURLs == [resolved])
+    #expect(store.fileAccess.heldScopeCount == 0)
+    try workspace.flushSaves()
+  }
+
+  @Test func failedStaleRenewalRetainsUsableBookmarkAndBalancesDuplicateScopes() throws {
+    let (root, file) = try makeFile()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let recorder = BookmarkRecorder()
+    recorder.resolution = ResolvedFileBookmark(url: file, isStale: true)
+    recorder.canMake = false
+    let store = try store(recorder)
+    let original = Data([1])
+    let opened = store.session.open(file, fileBookmark: original)
+    let id = try #require(opened)
+    let tab = try #require(store.session.page(forTabID: id)?.tab)
+    #expect(store.launchURL(for: tab) == file)
+    #expect(store.session.page(forTabID: id)?.tab.fileBookmark == original)
+    let duplicateID = try #require(store.duplicateTab(id, in: store.session.selectedSpaceID))
+    let duplicate = try #require(store.session.page(forTabID: duplicateID)?.tab)
+    #expect(store.launchURL(for: duplicate) == file)
+    #expect(recorder.startedURLs == [file, file])
+    store.closeTab(id)
+    #expect(recorder.stoppedURLs == [file])
+    store.fileAccess = FileTabAccess()
+    #expect(recorder.stoppedURLs == [file, file])
+  }
+
+  @Test func deniedAndMissingFilesNeverLeakOrInventAccess() throws {
     let (root, file) = try makeFile()
     defer { try? FileManager.default.removeItem(at: root) }
     let recorder = BookmarkRecorder()
     let store = try store(recorder)
     store.perform(.open(file))
-    let tab = try #require(openedTab(in: store, url: file))
+    let tab = try #require(store.session.selectedPage?.tab)
     recorder.resolution = ResolvedFileBookmark(url: file, isStale: true)
-    _ = store.launchURL(for: tab)
-    let madeBefore = recorder.madeURLs.count
-
-    store.nativeTabChanged(tab.id, url: file, title: "Local page")
-
-    #expect(recorder.madeURLs.count == madeBefore + 1)
+    recorder.canStart = false
+    #expect(store.launchURL(for: tab) == nil)
+    #expect(recorder.stoppedURLs.isEmpty)
+    recorder.canStart = true
+    try FileManager.default.removeItem(at: file)
+    #expect(store.launchURL(for: tab) == nil)
+    #expect(recorder.startedURLs == [file, file])
+    #expect(recorder.stoppedURLs == [file])
+    #expect(recorder.madeURLs == [file])
+    #expect(store.fileAccess.heldScopeCount == 0)
+    #expect(store.launchURL(for: BrowserTab(url: file)) == nil)
   }
 
   @Test func systemBookmarkingRoundTripsARealFile() throws {
@@ -218,7 +290,7 @@ struct FileTabStoreTests {
     }
     let tab = BrowserTab(url: file, fileBookmark: bookmark)
 
-    #expect(access.launchURL(for: tab).resolvingSymlinksInPath() == file)
+    #expect(access.prepare(tab)?.url.resolvingSymlinksInPath() == file)
     access.release(keeping: [])
   }
 

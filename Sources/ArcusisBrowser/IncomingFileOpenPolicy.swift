@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
 import Foundation
 
 enum IncomingFileOpenPolicy {
@@ -33,9 +34,10 @@ enum IncomingFileOpenPolicy {
   }
 
   static func readableFileURL(_ url: URL) -> URL? {
-    guard url.isFileURL else { return nil }
+    guard NavigationInput.isLocalFileURL(url) else { return nil }
     let resolved = url.resolvingSymlinksInPath().standardizedFileURL
-    guard let values = try? resolved.resourceValues(forKeys: [.isRegularFileKey, .isReadableKey]),
+    guard NavigationInput.isLocalFileURL(resolved),
+      let values = try? resolved.resourceValues(forKeys: [.isRegularFileKey, .isReadableKey]),
       values.isRegularFile == true, values.isReadable == true,
       FileManager.default.isReadableFile(atPath: resolved.path)
     else { return nil }

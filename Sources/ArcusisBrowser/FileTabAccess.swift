@@ -19,12 +19,15 @@ struct FileBookmarking: Sendable {
   let stopAccess: @Sendable (URL) -> Void
 
   static let system = FileBookmarking(
-    make: { try? $0.bookmarkData(options: .withSecurityScope) },
+    make: {
+      try? $0.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess])
+    },
     resolve: { data in
       var isStale = false
       guard
         let url = try? URL(
-          resolvingBookmarkData: data, options: .withSecurityScope, relativeTo: nil,
+          resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI, .withoutMounting],
+          relativeTo: nil,
           bookmarkDataIsStale: &isStale)
       else { return nil }
       return ResolvedFileBookmark(url: url, isStale: isStale)
@@ -39,7 +42,6 @@ struct FileBookmarking: Sendable {
 final class FileTabAccess {
   private let bookmarking: FileBookmarking
   private var scopes: [UUID: URL] = [:]
-  private var staleTabs: Set<UUID> = []
 
   init(bookmarking: FileBookmarking = .system) {
     self.bookmarking = bookmarking
@@ -55,32 +57,43 @@ final class FileTabAccess {
     return bookmarking.make(url)
   }
 
-  /// The URL to load for a tab. A restored file tab resolves its bookmark and opens its scope
-  /// first; every other tab loads its own address.
-  func launchURL(for tab: BrowserTab) -> URL {
-    guard NavigationInput.isLocalFileURL(tab.url), let data = tab.fileBookmark,
-      let resolved = bookmarking.resolve(data), NavigationInput.isLocalFileURL(resolved.url)
-    else { return tab.url }
-    if scopes[tab.id] != resolved.url {
-      scopes[tab.id].map(bookmarking.stopAccess)
-      scopes[tab.id] = bookmarking.startAccess(resolved.url) ? resolved.url : nil
+  /// Resolve before checking readability. Only the resolved URL carries the sandbox extension.
+  /// Never substitute the old path for a failed bookmark. Another file may now occupy it.
+  func prepare(_ tab: BrowserTab) -> (url: URL, bookmark: Data?)? {
+    guard let data = tab.fileBookmark else {
+      release(tab.id)
+      guard IncomingFileOpenPolicy.readableFileURL(tab.url) != nil else { return nil }
+      // A legacy tab has no grant to renew. Only a confirmed navigation can bookmark it.
+      return (tab.url, nil)
     }
-    if resolved.isStale { staleTabs.insert(tab.id) }
-    return resolved.url
+    guard let resolved = bookmarking.resolve(data), NavigationInput.isLocalFileURL(resolved.url)
+    else {
+      release(tab.id)
+      return nil
+    }
+    let url = resolved.url
+    if scopes[tab.id] != url {
+      release(tab.id)
+      guard bookmarking.startAccess(url) else { return nil }
+      scopes[tab.id] = url
+    }
+    guard IncomingFileOpenPolicy.readableFileURL(url) != nil else {
+      release(tab.id)
+      return nil
+    }
+    // If renewal fails the old bookmark is still usable. Retry on the next restore.
+    return (url, resolved.isStale ? bookmark(for: url) ?? data : data)
   }
 
-  /// True once when the system reported the tab's bookmark as outdated.
-  func takeStale(_ tabID: UUID) -> Bool {
-    staleTabs.remove(tabID) != nil
+  func release(_ id: UUID) {
+    if let url = scopes.removeValue(forKey: id) { bookmarking.stopAccess(url) }
   }
 
   func release(keeping liveTabIDs: Set<UUID>) {
-    for (id, url) in scopes where !liveTabIDs.contains(id) {
-      bookmarking.stopAccess(url)
-      scopes[id] = nil
-    }
-    staleTabs.formIntersection(liveTabIDs)
+    for id in scopes.keys where !liveTabIDs.contains(id) { release(id) }
   }
+
+  func holdsScope(for id: UUID) -> Bool { scopes[id] != nil }
 
   var heldScopeCount: Int { scopes.count }
 }

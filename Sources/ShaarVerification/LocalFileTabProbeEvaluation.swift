@@ -12,6 +12,7 @@ struct LocalFileTabProbeConfiguration: Equatable {
   let htmlURL: URL
   let pdfURL: URL
   let unicodeHTMLURL: URL
+  let restoreTabID: UUID?
 
   @MainActor
   static func parse(
@@ -29,9 +30,30 @@ struct LocalFileTabProbeConfiguration: Equatable {
       }
       return resolved
     }
-    let htmlURL = try fixtureURL(after: "--probe-html")
+    var htmlURL = try fixtureURL(after: "--probe-html")
     let pdfURL = try fixtureURL(after: "--probe-pdf")
     let unicodeHTMLURL = try fixtureURL(after: "--probe-unicode-html")
+    var restoreTabID: UUID?
+    if arguments.contains("--probe-restore-tab") {
+      guard let id = UUID(uuidString: try arguments.requiredValue(after: "--probe-restore-tab"))
+      else { throw Failure("Invalid saved tab ID.") }
+      restoreTabID = id
+    }
+    if arguments.contains("--probe-html-grant") {
+      let grant = URL(filePath: try arguments.requiredValue(after: "--probe-html-grant"))
+      var stale = false
+      guard restoreTabID == nil,
+        let granted = try? URL(
+          resolvingBookmarkData: Data(contentsOf: grant), options: [.withoutUI, .withoutMounting],
+          relativeTo: nil, bookmarkDataIsStale: &stale),
+        granted == htmlURL, !stale
+      else { throw Failure("Invalid initial HTML access grant.") }
+      htmlURL = granted
+    }
+    if arguments.contains("--probe-require-scope") {
+      guard restoreTabID != nil, !FileManager.default.isReadableFile(atPath: htmlURL.path)
+      else { throw Failure("Cold restore must start without access to the HTML file.") }
+    }
     return LocalFileTabProbeConfiguration(
       frameworkURL: framework,
       outputURL: URL(filePath: try arguments.requiredValue(after: "--probe-output")),
@@ -40,7 +62,7 @@ struct LocalFileTabProbeConfiguration: Equatable {
         directoryHint: .isDirectory),
       htmlURL: htmlURL,
       pdfURL: pdfURL,
-      unicodeHTMLURL: unicodeHTMLURL)
+      unicodeHTMLURL: unicodeHTMLURL, restoreTabID: restoreTabID)
   }
 
   struct Failure: LocalizedError {
@@ -54,7 +76,8 @@ enum LocalFileTabProbeEvaluation {
   static let expectedHTMLTitle = "Local HTML Proof"
   static let expectedUnicodeTitle = "Hebrew Space Proof"
   static let expectedPDFMetadataTitle = "Local PDF Proof"
-  static let allCheckNames: [String] = [
+  static let restoredHTMLTitle = "Local HTML Restored"
+  static let initialChecks = [
     "supportsOpenFileTab",
     "htmlLoaded",
     "htmlReloaded",
@@ -65,6 +88,15 @@ enum LocalFileTabProbeEvaluation {
     "reopenClosedLoaded",
     "sleepWakeLoaded",
     "privateWindowRejectedFile",
+    "bookmarkSaved",
+    "windowsHidden",
+  ]
+  static let restoreChecks = [
+    "supportsOpenFileTab",
+    "savedTabRestored",
+    "scopeHeld",
+    "restoredHTMLLoaded",
+    "scopeReleased",
     "windowsHidden",
   ]
 
@@ -105,15 +137,25 @@ enum LocalFileTabProbeEvaluation {
       && contentType == "application/pdf"
   }
 
-  static func failedChecks(checks: [String: Bool]) -> [String] {
-    allCheckNames.filter { checks[$0] == false }
+  static func matchesSavedTab(_ tab: BrowserTab?, id: UUID, requested: URL) -> Bool {
+    guard let tab, tab.id == id,
+      tab.url.resolvingSymlinksInPath().standardizedFileURL
+        == requested.resolvingSymlinksInPath().standardizedFileURL
+    else { return false }
+    return tab.fileBookmark?.isEmpty == false
   }
 
-  static func notRunChecks(checks: [String: Bool]) -> [String] {
-    allCheckNames.filter { checks[$0] == nil }
+  static func failedChecks(checks: [String: Bool], required: [String]) -> [String] {
+    required.filter { checks[$0] == false }
   }
 
-  static func passed(checks: [String: Bool], error: String?, exitCode: Int32) -> Bool {
-    error == nil && exitCode == 0 && allCheckNames.allSatisfy { checks[$0] == true }
+  static func notRunChecks(checks: [String: Bool], required: [String]) -> [String] {
+    required.filter { checks[$0] == nil }
+  }
+
+  static func passed(checks: [String: Bool], required: [String], error: String?, exitCode: Int32)
+    -> Bool
+  {
+    error == nil && exitCode == 0 && !required.isEmpty && required.allSatisfy { checks[$0] == true }
   }
 }

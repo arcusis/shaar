@@ -434,6 +434,12 @@
         }
       }
     },
+    "This file is unavailable. Choose Open File to select it again.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "This file is unavailable. Choose Open File to select it again." } },
+        "he": { "stringUnit": { "state": "translated", "value": "הקובץ אינו זמין. ניתן לבחור בו שוב דרך ״פתיחת קובץ״." } }
+      }
+    },
     "This tab could not be opened. Try reloading it.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "This tab could not be opened. Try reloading it." } },

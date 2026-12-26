@@ -353,6 +353,19 @@ struct SidebarTabScrollTests {
 
 @Suite @MainActor
 struct SidebarScrollTrackerTests {
+  @Test func deletingASpaceReleasesOnlyItsScrollTracker() {
+    let places = SidebarScrollPlaces()
+    let removed = UUID()
+    let kept = UUID()
+    weak var released: SidebarScrollTracker?
+    released = places.tracker(for: removed)
+    let original = places.tracker(for: kept)
+    #expect(released != nil)
+    places.keepSpaces([kept])
+    #expect(released == nil)
+    #expect(places.tracker(for: kept) === original)
+  }
+
   private let tab = BrowserTab(url: URL(string: "https://site.example")!, title: "Tab")
 
   /// A list 400 pt high that has scrolled to `offset`, with one tab whose place is not known yet.

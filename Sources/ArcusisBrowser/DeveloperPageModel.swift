@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import ChromiumBridge
 import Foundation
 import Observation
 import os
@@ -319,17 +320,31 @@ final class DeveloperPageModel {
     }
     let destination = target
     let generation = documentGeneration
+    let result = try await Self.call(
+      method, params: params, target: destination, runtime: engine.runtime,
+      windowID: engine.windowID)
+    guard !closed, destination == target && generation == documentGeneration else {
+      throw DeveloperModeFailure(InspectorToolsL10n.string("The page changed. Try again."))
+    }
+    return result
+  }
+
+  /// A one-shot framework probe shares the cancellable transport without owning a page model.
+  static func call(
+    _ method: String, params: [String: Any], target destination: SiteControlTarget,
+    runtime: ARCChromiumRuntime, windowID: String
+  ) async throws -> [String: Any] {
     let call = CancellableContinuation<DeveloperCallValue, any Error>()
-    let result = try await withTaskCancellationHandler {
+    return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in
         call.install(continuation)
         guard !Task.isCancelled else {
           call.resume(throwing: CancellationError())
           return
         }
-        engine.runtime.developerCall(
+        runtime.developerCall(
           method, params: params, tabID: destination.tabID.uuidString,
-          profileID: destination.profileID.uuidString, windowID: engine.windowID
+          profileID: destination.profileID.uuidString, windowID: windowID
         ) { result, error in
           if let error {
             call.resume(throwing: error)
@@ -347,10 +362,6 @@ final class DeveloperPageModel {
       call.resume(throwing: CancellationError())
     }
     .value
-    guard !closed, destination == target && generation == documentGeneration else {
-      throw DeveloperModeFailure(InspectorToolsL10n.string("The page changed. Try again."))
-    }
-    return result
   }
 
   func evaluate(_ expression: String) async throws -> Any? {
@@ -395,19 +406,21 @@ extension BrowserEngine {
     return model
   }
 
-  func developerDocumentChanged(_ tab: UUID, url: URL, committed: Bool = false) {
-    guard let profile = store?.session.profileID(forTabID: tab) else { return }
+  func developerDocumentChanged(
+    _ tab: UUID, url: URL, committed: Bool = false, profileID: UUID? = nil
+  ) {
+    guard !isClosed, let store, let profile = profileID ?? store.session.profileID(forTabID: tab)
+    else { return }
     let target = SiteControlTarget(tabID: tab, profileID: profile, url: url)
+    // The bridge belongs to the model, so an enabled bridge always takes this path.
     if let model = developerModels[tab] {
       model.update(target: target, committed: committed)
       return
     }
-    // Local framework detection evaluates its markers through the developer model.
-    // Ordinary tabs only need a model when an origin has saved overrides.
     guard
-      DevelopmentPage.detect(url: url).isDevelopmentPage
+      inspectors[tab]?.isOpen == true || runtime.devToolsView(forTabID: tab.uuidString) != nil
         || target.origin.map({
-          store?.preferences.developerSimulation(on: $0, for: profile).isActive == true
+          store.preferences.developerSimulation(on: $0, for: profile).isActive
         }) == true
     else { return }
     let model = developerModel(for: target)

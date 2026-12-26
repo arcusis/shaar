@@ -16,6 +16,7 @@
       let texts = AgentLongTexts()
       let tools = AgentPageTools(
         engine: engine, runtime: runtime, panelLeases: browser.events.panelLeases, texts: texts)
+      browser.events.router.onTabRetired = { [weak tools] in tools?.forget($0) }
       tabs.inUse.onTakenBack = { [weak tools] in tools?.stop(in: $0) }
       let page = AgentPages(engine: engine, texts: texts) { [weak tabs] in
         tabs?.pointer(for: $0, in: $1)

@@ -151,7 +151,7 @@ struct ProfilePrivacySections: View {
           Task { await model.resetPermissions(origin: origin) }
         }
       } message: { origin in
-        Text(origin)
+        Text(verbatim: origin).environment(\.layoutDirection, .leftToRight)
       }
       status(of: .permissions)
       if model.loaded && model.sites.isEmpty {
@@ -186,6 +186,7 @@ struct ProfilePrivacySections: View {
         .truncationMode(.middle)
         .environment(\.layoutDirection, .leftToRight)
     }
+    .accessibilityIdentifier("settings.permissionSite.\(site.id)")
     if isOpen {
       Group {
         ForEach(site.permissions) { permission in
@@ -195,6 +196,7 @@ struct ProfilePrivacySections: View {
           resettingOrigin = site.id
         }
         .disabled(model.progress[.permissions] != nil)
+        .accessibilityIdentifier("settings.resetPermissions.\(site.id)")
         .accessibilityLabel(BrowserSettingsAccessibility.resetPermissionsLabel(origin: site.id))
       }
       .padding(.leading, 16)

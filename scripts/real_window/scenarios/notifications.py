@@ -244,8 +244,10 @@ def allow_site(case: PromptCase, origin: str, page: str, seconds: float = 10) ->
 
 
 def allow(case: PromptCase) -> None:
+    early = [name for name in map(question_title, alerts(case)) if name]
+    case.check("no macOS question at startup", not early, early)
     asked = allow_site(case, case.site.origin, PAGE)
-    case.check("macOS asks about the app by its own name", asked and set(asked) == {"Shaar"}, asked)
+    case.check("macOS asks about the app by its own name", asked == ["Shaar"], asked)
     system_log(case, "allowed")
 
 
@@ -280,11 +282,26 @@ def notify(case: PromptCase, page: str, button: str, title: str, shown_event: st
     case.browser.open("/plain.html?name=other", "other")
     behind = case.site.state(page, timeout=2)
     case.check("the sending tab is behind another one", behind is not None and behind["hidden"], behind)
+    if button == "alert":
+        # The helper has its own permission. Acknowledge only that question, leaving
+        # the original notification in place for the display and click checks.
+        def helper_question() -> str | None:
+            return next((name for name in map(question_title, alerts(case))
+                         if name and name.startswith("Shaar Helper")), None)
+
+        helper = wait_until(helper_question, 15, 0.3)
+        case.check("macOS asks for the alert helper", bool(helper), helper)
+        if helper:
+            answer_question(case, helper)
     shown = wait_until(lambda: banner(case, title), 15, 0.3)
     case.shoot("banner")
     case.check("the site is told that the notification is shown",
                case.site.wait(page, shown_event, since=started, timeout=2), case.site.events(page, "note-error"))
     case.check("the banner is on screen", shown, texts(shown) if shown else "no banner")
+    if button == "alert" and shown:
+        time.sleep(8)
+        shown = banner(case, title)
+        case.check("the first alert stays on screen until clicked", shown)
     if not shown:
         system_log(case, "banner")
         raise BrowserError("There is no banner to click")
@@ -320,6 +337,10 @@ def from_page(case: PromptCase, page: str = "page-sender") -> None:
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
+    def first_alert(case: PromptCase) -> None:
+        notify(case, "first-alert", "alert", "Real window persistent alert", "note-show",
+               ("first-alert", "note-click"))
+
     def from_worker(case: PromptCase) -> None:
         notify(case, "worker-sender", "from-worker", "Real window worker note", "worker-note-show",
                ("worker", "worker-note-click"))
@@ -328,6 +349,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "notification control": control,
         "notification permission": allow,
         "notification from a page": from_page,
+        "first persistent alert": first_alert,
         "notification from a worker": from_worker,
         "notification after Settings": after_settings,
         "notification after another site": after_another_site,

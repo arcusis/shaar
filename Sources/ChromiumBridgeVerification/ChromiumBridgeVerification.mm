@@ -105,7 +105,7 @@ shaar_error_code ProbeShareReply(const char *requestID, int shared) {
   return SHAAR_OK;
 }
 
-shaar_error_code ProbePrintReply(const char *requestID, int accepted) {
+shaar_error_code ProbeConsentReply(const char *requestID, int accepted) {
   gProbeShareReplyID = requestID ? requestID : "";
   gProbeShareReplyOutcome = accepted;
   return SHAAR_OK;
@@ -519,11 +519,11 @@ NSDictionary *ARCProbeWebShareWindowCloseDispatch(void) {
   };
 }
 
-NSDictionary *ARCProbePrintEventDispatch(NSDictionary *payload, uint32_t abiMinor,
-                                          BOOL validOwner) {
+static NSDictionary *ProbeConsentEventDispatch(NSDictionary *payload, NSString *kind,
+                                               uint32_t abiMinor, BOOL validOwner) {
   ARCShaarRuntime *runtime = [ARCShaarRuntime new];
   __block NSDictionary *received = nil;
-  runtime.onPrintRequest = ^(NSDictionary *request) { received = request; };
+  auto receive = ^(NSDictionary *request) { received = request; };
   NSString *tabID = NSUUID.UUID.UUIDString;
   NSString *profileID = NSUUID.UUID.UUIDString;
   NSString *windowID = NSUUID.UUID.UUIDString;
@@ -533,23 +533,30 @@ NSDictionary *ARCProbePrintEventDispatch(NSDictionary *payload, uint32_t abiMino
     void *address = (__bridge void *)runtime;
     std::memcpy(static_cast<uint8_t *>(address) + ivar_getOffset(ivar), value, size);
   };
-  BOOL available = abiMinor >= 16;
-  setIvar("_shaarPrintAvailable", &available, sizeof(available));
-  using ReplyFunction = shaar_error_code (*)(const char *, int);
-  ReplyFunction reply = ProbePrintReply;
-  setIvar("_shaarPrintReply", &reply, sizeof(reply));
+  auto reply = &ProbeConsentReply;
+  if ([kind isEqualToString:@"externalAppRequested"]) {
+    runtime.onExternalAppRequest = receive;
+    setIvar("_shaarExternalAppReply", &reply, sizeof(reply));
+    object_setIvar(runtime, class_getInstanceVariable(runtime.class, "_shaarExternalAppRequests"),
+                   [NSMutableDictionary dictionary]);
+  } else {
+    runtime.onPrintRequest = receive;
+    BOOL available = abiMinor >= 16;
+    setIvar("_shaarPrintAvailable", &available, sizeof(available));
+    setIvar("_shaarPrintReply", &reply, sizeof(reply));
+    object_setIvar(runtime, class_getInstanceVariable(runtime.class, "_shaarPrintRequests"),
+                   [NSMutableDictionary dictionary]);
+  }
   object_setIvar(runtime, class_getInstanceVariable(runtime.class, "_shaarTabs"),
                  [@{tabID: [NSValue valueWithPointer:(void *)1]} mutableCopy]);
   object_setIvar(runtime, class_getInstanceVariable(runtime.class, "_shaarTabProfiles"),
                  [@{tabID: profileID} mutableCopy]);
   object_setIvar(runtime, class_getInstanceVariable(runtime.class, "_shaarTabWindows"),
                  [@{tabID: windowID} mutableCopy]);
-  object_setIvar(runtime, class_getInstanceVariable(runtime.class, "_shaarPrintRequests"),
-                 [NSMutableDictionary dictionary]);
   gProbeShareReplyID.clear();
   gProbeShareReplyOutcome = -1;
   NSMutableDictionary *eventPayload = [payload mutableCopy];
-  eventPayload[@"kind"] = @"printRequested";
+  eventPayload[@"kind"] = kind;
   NSData *data = [NSJSONSerialization dataWithJSONObject:eventPayload options:0 error:nil];
   NSString *eventWindow = validOwner ? windowID : NSUUID.UUID.UUIDString;
   shaar_event event = {};
@@ -565,6 +572,15 @@ NSDictionary *ARCProbePrintEventDispatch(NSDictionary *payload, uint32_t abiMino
     @"replyID": [NSString stringWithUTF8String:gProbeShareReplyID.c_str()] ?: @"",
     @"replyOutcome": @(gProbeShareReplyOutcome),
   };
+}
+
+NSDictionary *ARCProbePrintEventDispatch(NSDictionary *payload, uint32_t abiMinor,
+                                          BOOL validOwner) {
+  return ProbeConsentEventDispatch(payload, @"printRequested", abiMinor, validOwner);
+}
+
+NSDictionary *ARCProbeExternalAppEventDispatch(NSDictionary *payload, BOOL validOwner) {
+  return ProbeConsentEventDispatch(payload, @"externalAppRequested", 0, validOwner);
 }
 
 NSDictionary *ARCProbeTabActivationRequestDispatch(NSDictionary *payload, BOOL validOwner) {

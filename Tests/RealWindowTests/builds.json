@@ -17,7 +17,8 @@
       "a page behind asks beside a window in use / a typed letter goes to the window in use": "#4277",
       "a page behind asks beside a window in use / the question comes with the keyboard": "#4277",
       "100 open pages / the window is gone in 500 ms": "#4277",
-      "300 open pages / the window is gone in 500 ms": "#4277"
+      "300 open pages / the window is gone in 500 ms": "#4277",
+      "Settings from a private window / Settings starts with the first profile": "#4084"
     },
     "intermittent_failures": {}
   },

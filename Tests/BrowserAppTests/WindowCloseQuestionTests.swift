@@ -325,6 +325,8 @@ struct WindowCloseQuestionTests {
     defer { fixture.cleanUp() }
     let (hangs, asks) = (fixture.front, fixture.tabs[0])
     fixture.context.engine.windowClosePatience = .milliseconds(20)
+    var confirm: ((NSApplication.ModalResponse) -> Void)?
+    fixture.context.engine.windowClose.ask = { _, _, answer in confirm = answer }
     fixture.runtime.silent = [hangs]
     fixture.runtime.asking = [asks]
     fixture.close(.redButton)
@@ -332,11 +334,39 @@ struct WindowCloseQuestionTests {
     // The user can take any time to answer.
     try await Task.sleep(for: .milliseconds(100))
     #expect(!fixture.windowIsGone)
+    #expect(confirm == nil)
     fixture.answer(leave: true)
+    #expect(await fixture.reaches { confirm != nil })
+    #expect(!fixture.windowIsGone)
+    confirm?(.alertFirstButtonReturn)
     #expect(await fixture.reaches { fixture.windowIsGone })
     #expect(fixture.runtime.ended.contains(asks))
     #expect(fixture.front == hangs)
     #expect(fixture.sessionTabs == fixture.tabs)
+  }
+
+  @Test func aLateQuestionTakesPrecedenceOverClosingAnUnresponsivePage() async throws {
+    let fixture = try await Fixture(pages: 1)
+    defer { fixture.cleanUp() }
+    let engine = fixture.context.engine
+    engine.windowClosePatience = .milliseconds(20)
+    var confirm: ((NSApplication.ModalResponse) -> Void)?
+    engine.windowClose.ask = { _, _, answer in confirm = answer }
+    let page = fixture.front
+    fixture.runtime.silent = [page]
+    fixture.close(.command)
+    #expect(await fixture.reaches { confirm != nil })
+    #expect(!fixture.windowIsGone)
+    fixture.runtime.ask(page.uuidString)
+    #expect(await fixture.reaches { fixture.question == page })
+    // The completion of the withdrawn sheet may be delivered after the real question.
+    confirm?(.alertFirstButtonReturn)
+    #expect(!fixture.windowIsGone)
+    fixture.answer(leave: false)
+    await fixture.settle()
+    #expect(engine.windowClose.close == nil)
+    #expect(engine.liveTabs == [page])
+    #expect(fixture.runtime.replies == [false])
   }
 
   @Test func aPageThatCrashesDoesNotHoldTheWindow() async throws {

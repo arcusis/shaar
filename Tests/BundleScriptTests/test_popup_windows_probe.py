@@ -27,7 +27,7 @@ class PopupWindowsVerdictTests(unittest.TestCase):
 
     def test_every_action_the_probe_runs_is_on_the_page(self):
         probe = (ROOT / "Sources/ShaarVerification/PopupWindowProbe.swift").read_text()
-        for action in ("sized", "empty", "tiny", "huge", "unsized", "link", "pip", "focus"):
+        for action in ("draft", "sized", "empty", "tiny", "huge", "unsized", "link", "pip", "focus"):
             with self.subTest(action=action):
                 self.assertRegex(PROBE.PAGE, rf"\b{action}: (async )?\(\) =>")
                 self.assertIn(f'"{action}"', probe)

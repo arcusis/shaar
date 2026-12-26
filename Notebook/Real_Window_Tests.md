@@ -20,7 +20,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `documents`: `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
 - `opening`: `finder_open_with`, `open_from_other_apps` (the second one makes Shaar the default browser, so it runs last)
 - `windows`: `file_tab_relaunch`, `signin_popups`, `multiple_windows`, `links_and_mini_windows`, `move_between_windows`
-- `close_window_question`: one scenario, which starts each of its 22 cases with a new profile
+- `close_window_question`: one scenario, which starts each of its 23 cases with a new profile
 - `close_window_time`: one scenario, which opens windows with 100 and with 300 pages
 - `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`, `sidebar_drops`, `tab_names`
 - `long_sidebar`: one scenario, which drags in sidebars with many tabs

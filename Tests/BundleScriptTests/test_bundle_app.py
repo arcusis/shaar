@@ -85,6 +85,14 @@ class BundleAppTests(unittest.TestCase):
             "printf 'fetch-shaar-test-engine\\n' >> \"$BUNDLE_TEST_LOG\"\n"
             "printf '%s\\n' \"$BUNDLE_TEST_FRAMEWORK\"\n"
         )
+        app_intents_script = self.root / "scripts" / "stage-app-intents.sh"
+        app_intents_script.write_text(
+            "#!/bin/bash\n"
+            "set -euo pipefail\n"
+            "printf 'stage-app-intents %s\\n' \"$*\" >> \"$BUNDLE_TEST_LOG\"\n"
+            "mkdir -p \"$3/Metadata.appintents\"\n"
+            "printf '{}' > \"$3/Metadata.appintents/extract.actionsdata\"\n"
+        )
         for name in ("pin.json", "appstore-pin.json"):
             path = self.root / "ThirdParty" / "ChromiumEngine" / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -726,6 +734,45 @@ class BundleAppTests(unittest.TestCase):
             self.assertEqual((notices / name).read_bytes(),
                              (REPO / "ThirdParty/ChromiumEngine/notices" / name).read_bytes())
         self.assertIn("codesign --verify --deep --strict", self._log())
+
+    def test_engine_bundles_stage_app_intents_metadata(self):
+        config = release_feed.load_config(RELEASE_CONFIG)
+        cases = (
+            ("developerid", self.env, "build/Shaar.app"),
+            ("appstore", self._app_store_environment(), "build/Shaar App Store.app"),
+        )
+        for channel, environment, app_path in cases:
+            with self.subTest(channel=channel):
+                self.log.unlink(missing_ok=True)
+                result = self._run("--with-engine", env=environment)
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                log = self._log()
+                stage_line = (
+                    f"stage-app-intents {app_path}/Contents/MacOS/ArcusisBrowser "
+                    f"{config.bundle_identifier} {app_path}/Contents/Resources\n"
+                )
+                sign_app = f"codesign --force --timestamp=none --sign - {app_path}\n"
+                self.assertIn(stage_line, log)
+                self.assertLess(log.index(stage_line), log.index(sign_app))
+                self.assertTrue(
+                    (self.root / app_path / "Contents/Resources/Metadata.appintents/extract.actionsdata").is_file()
+                )
+
+    def test_verification_and_shell_bundles_skip_app_intents_metadata(self):
+        cases = (
+            (("--with-engine", "--verification"), self.env, "build/Shaar Verification.app"),
+            (("--with-engine", "--verification"), self._app_store_environment(), "build/Shaar Verification App Store.app"),
+            ((), self.env, "build/Shaar Shell.app"),
+        )
+        for args, environment, app_path in cases:
+            with self.subTest(args=args, app_path=app_path):
+                self.log.unlink(missing_ok=True)
+                result = self._run(*args, env=environment)
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("stage-app-intents", self._log())
+                self.assertFalse((self.root / app_path / "Contents/Resources/Metadata.appintents").exists())
 
     def test_debug_configuration_uses_debug_build_and_is_not_release_ready(self):
         result = self._run("--configuration", "debug")

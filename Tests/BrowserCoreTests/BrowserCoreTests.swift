@@ -269,10 +269,10 @@ private func openTab(_ address: String, in session: inout BrowserSession) throws
 @Test func navigationInputRecognizesLocalhostWithQueryOrFragment() {
   #expect(
     NavigationInput.destination(for: "localhost?view=1")?.absoluteString
-      == "https://localhost?view=1")
+      == "http://localhost?view=1")
   #expect(
     NavigationInput.destination(for: "localhost#section")?.absoluteString
-      == "https://localhost#section")
+      == "http://localhost#section")
 }
 
 /// The window tests type such an address and count on it that one lost character does not open the page.

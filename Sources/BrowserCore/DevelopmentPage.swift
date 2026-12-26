@@ -29,6 +29,54 @@ public struct DevelopmentPageMarkers: Sendable {
   }
 }
 
+enum LocalHost {
+  /// Returns the lowercased bare host from an authority string (`host`, `host:port`, `[::1]`, or
+  /// `[::1]:8000`).
+  static func bareHost(fromAuthority authority: String) -> String {
+    let lowered = authority.lowercased()
+    if lowered.hasPrefix("["), let closing = lowered.firstIndex(of: "]") {
+      let after = lowered.index(after: closing)
+      if after == lowered.endIndex || lowered[after] == ":" {
+        return String(lowered[lowered.index(after: lowered.startIndex)..<closing])
+      }
+    }
+    return String(lowered.prefix { $0 != ":" })
+  }
+
+  /// True when a lowercased bare host has `suffix` with a non-empty label before it.
+  static func hasDomainSuffix(_ host: String, suffix: String) -> Bool {
+    host.count > suffix.count && host.hasSuffix(suffix)
+  }
+
+  /// Parses an IPv4 dotted-quad into its four octets.
+  static func ipv4Octets(_ host: String) -> [UInt8]? {
+    let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count == 4 else { return nil }
+    var octets: [UInt8] = []
+    octets.reserveCapacity(4)
+    for part in parts {
+      guard let octet = UInt8(part) else { return nil }
+      octets.append(octet)
+    }
+    return octets
+  }
+
+  /// True for loopback, unspecified local bind addresses, and local-only dev suffixes that default
+  /// to HTTP when typed without a scheme.
+  static func isLocalHost(_ host: String) -> Bool {
+    if host == "localhost"
+      || hasDomainSuffix(host, suffix: ".localhost")
+      || hasDomainSuffix(host, suffix: ".local")
+      || hasDomainSuffix(host, suffix: ".test")
+      || host == "::1" || host == "::" || host == "0.0.0.0"
+    {
+      return true
+    }
+    guard let octets = ipv4Octets(host) else { return false }
+    return octets[0] == 127
+  }
+}
+
 public struct DevelopmentPage: Sendable {
   public let isDevelopmentPage: Bool
   public let detectedFramework: DevelopmentFramework?
@@ -42,21 +90,25 @@ public struct DevelopmentPage: Sendable {
       isDevelopmentPage: true, detectedFramework: detectFramework(markers), port: url.port)
   }
 
+  private static let commonDevelopmentPorts: Set<Int> = [
+    3000, 3001, 3333, 4000, 4173, 4200, 4321, 5000, 5173, 5174, 6006, 8000, 8080, 8081, 8787,
+    8888, 54321,
+  ]
+
   private static func isLocalDevelopmentURL(_ url: URL) -> Bool {
     guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-      let host = url.host()?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+      let host = url.host()?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")),
+      !host.isEmpty
     else { return false }
-    if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".test") {
+    if LocalHost.isLocalHost(host) || LocalHost.hasDomainSuffix(host, suffix: ".ts.net") {
       return true
     }
-    if host == "::1" || host == "127.0.0.1" { return true }
-    guard let port = url.port,
-      [3000, 3001, 3333, 4000, 4200, 4321, 5000, 5173, 5174, 8000, 8080, 8081, 8888].contains(port)
+    guard let octets = LocalHost.ipv4Octets(host),
+      let port = url.port, commonDevelopmentPorts.contains(port)
     else { return false }
-    let octets = host.split(separator: ".").compactMap { UInt8($0) }
-    guard octets.count == 4 else { return false }
-    if octets[0] == 10 || octets[0] == 192 && octets[1] == 168 { return true }
-    return octets[0] == 172 && (16...31).contains(octets[1])
+    if octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) { return true }
+    if octets[0] == 172 && (16...31).contains(octets[1]) { return true }
+    return octets[0] == 100 && (64...127).contains(octets[1])
   }
 
   private static func detectFramework(_ markers: DevelopmentPageMarkers) -> DevelopmentFramework? {
@@ -66,15 +118,17 @@ public struct DevelopmentPage: Sendable {
     func has(_ token: String, in values: [String]) -> Bool {
       values.contains { $0.contains(token) }
     }
-    if has("next.js", in: headers) || has("/_next/", in: resources) || has("__next", in: document) {
+    if has("next.js", in: headers) || has("/_next/", in: resources)
+      || has("__next", in: document) || has("__next_f", in: document)
+    {
       return .nextJS
     }
-    if has("/@vite/client", in: resources) || has("vite", in: headers) { return .vite }
     if has("ng-version", in: document) || has("angular", in: headers) { return .angular }
     if has("/_nuxt/", in: resources) || has("__nuxt", in: document) { return .nuxt }
     if has("__remix", in: document) || has("react-router", in: document) { return .remix }
     if has("astro-island", in: document) || has("astro", in: headers) { return .astro }
     if has("_app/immutable", in: resources) || has("sveltekit", in: document) { return .svelteKit }
+    if has("/@vite/client", in: resources) || has("vite", in: headers) { return .vite }
     return nil
   }
 }

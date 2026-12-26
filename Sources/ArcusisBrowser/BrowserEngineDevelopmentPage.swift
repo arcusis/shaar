@@ -87,10 +87,12 @@ extension BrowserEngine {
       }),
       documentMarkers: [
         document.querySelector('#__next') ? '__next' : '',
+        typeof self.__next_f !== 'undefined' ? '__next_f' : '',
         document.querySelector('[ng-version]') ? 'ng-version' : '',
         document.querySelector('#__nuxt') ? '__nuxt' : '',
         document.querySelector('astro-island') ? 'astro-island' : '',
         typeof window.__remixContext !== 'undefined' ? '__remix' : '',
+        typeof window.__reactRouterContext !== 'undefined' ? 'react-router' : '',
         document.querySelector('[data-sveltekit-preload-data]') ? 'sveltekit' : ''
       ].filter(Boolean)
     })

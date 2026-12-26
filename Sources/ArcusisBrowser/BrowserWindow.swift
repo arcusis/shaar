@@ -165,7 +165,7 @@ struct BrowserWindow: View {
   }
 
   /// While the gate covers the window, nothing behind it is there for VoiceOver or the keyboard.
-  private var windowContent: some View {
+  private var windowLayers: some View {
     let isCovered = store.importGate?.coversWindow == true
     return
       browser
@@ -204,6 +204,10 @@ struct BrowserWindow: View {
           .frame(width: 0, height: 0)
       }
       .background { SavePromptAnchor(store: store) }
+  }
+
+  private var windowContent: some View {
+    windowLayers
       .environment(\.browserWindowIsFullScreen, isFullScreen)
       .coordinateSpace(name: "browser-window")
       .onPreferenceChange(WebContentFramePreferenceKey.self) { frame in

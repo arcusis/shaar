@@ -15,6 +15,10 @@ enum SettingsL10n {
     BrowserLocalization.format(key, table: "Settings", arguments: arguments)
   }
 
+  static func plural(_ key: String, count: Int) -> String {
+    BrowserLocalization.plural(key, count: count, table: "Settings")
+  }
+
   static func notice(
     _ message: String, language: BrowserLanguage = .currentLaunchLanguage
   ) -> String {

@@ -276,8 +276,8 @@
 
     /// The switch gives agents everything, so the page must say it before somebody turns it on.
     @Test func thePageSaysThatShaarDoesNotAsk() {
-      #expect(SettingsAIAgentsPane.switchFooter.contains("does not ask you"))
-      #expect(!SettingsShaarCommandSection.footer.contains("permission"))
+      #expect(SettingsAIAgentsPane.notice.contains { $0.text.contains("does not ask") })
+      #expect(!SettingsShaarCommandRows.footer.contains("permission"))
     }
 
     @Test func aFailureIsShown() throws {

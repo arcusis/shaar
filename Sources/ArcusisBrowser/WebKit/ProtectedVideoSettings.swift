@@ -35,7 +35,7 @@ struct ProtectedVideoSettings: View {
       )
       .accessibilityIdentifier("settings.protectedVideo")
     } header: {
-      Text(SettingsL10n.string("Protected video"))
+      Text(SettingsL10n.string("Protected video")).settingsRow(.protectedVideo)
     } footer: {
       Text(Self.explanation)
     }

@@ -326,7 +326,8 @@ struct PrivateWindowSettingsTests {
 
     let settings = try #require(fixture.host.settingsController)
     let window = try #require(settings.window)
-    #expect(settings.selectedProfileID == nil)
+    // The first profile stands in, whichever one the private window belongs to.
+    #expect(settings.selectedProfileID == settings.profiles.first?.id)
     let profileID = regularSession.selectedSpace.profileID
     let siteAccess = settings.state.browserStoreForSiteAccess(
       profileID: profileID, keyWindow: owner.window)

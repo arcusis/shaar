@@ -364,7 +364,7 @@ class CatalogValidatorTests(unittest.TestCase):
         self.assertIn('ShellL10n.string("Could not load this profile. Try again.")', source)
 
     def test_default_browser_failure_uses_hebrew_settings_copy(self):
-        source = (ROOT / "Sources/ArcusisBrowser/BrowserSettingsView.swift").read_text(
+        source = (ROOT / "Sources/ArcusisBrowser/Settings/SettingsGeneralPane.swift").read_text(
             encoding="utf-8"
         )
         self.assertIn('SettingsL10n.string("Could not set the default browser.")', source)
@@ -735,7 +735,7 @@ class CatalogValidatorTests(unittest.TestCase):
         catalog = json.loads((ROOT / "Sources/BrowserCore/Resources/Settings.xcstrings").read_text(encoding="utf-8"))
         checks = (
             (
-                "Sources/ArcusisBrowser/BrowserSettingsView.swift",
+                "Sources/ArcusisBrowser/Settings/SettingsGeneralPane.swift",
                 "Could not set the default browser.",
                 'SettingsL10n.string("Could not set the default browser.")',
             ),

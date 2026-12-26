@@ -13,6 +13,7 @@
   @MainActor
   protocol UpdaterControlling: AnyObject {
     var canCheckForUpdates: Bool { get }
+    var automaticallyChecksForUpdates: Bool { get set }
     func checkForUpdates()
   }
 
@@ -30,6 +31,12 @@
     }
 
     var canCheckForUpdates: Bool { controller.updater.canCheckForUpdates }
+
+    /// Sparkle saves this choice itself.
+    var automaticallyChecksForUpdates: Bool {
+      get { controller.updater.automaticallyChecksForUpdates }
+      set { controller.updater.automaticallyChecksForUpdates = newValue }
+    }
 
     func checkForUpdates() {
       controller.checkForUpdates(nil)
@@ -105,7 +112,15 @@
         isQuitting: isQuitting)
     }
 
+    /// Whether this copy updates itself at all. Development builds do not.
+    var isAvailable: Bool { controller != nil }
+
     var canCheckForUpdates: Bool { controller?.canCheckForUpdates ?? false }
+
+    var checksAutomatically: Bool {
+      get { controller?.automaticallyChecksForUpdates ?? false }
+      set { controller?.automaticallyChecksForUpdates = newValue }
+    }
 
     func checkForUpdates() {
       controller?.checkForUpdates()

@@ -25,10 +25,7 @@ struct ProfileNameEditor: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      Text(SettingsL10n.string(title))
-        .font(.headline)
-        .accessibilityAddTraits(Self.headingTraits)
+    SettingsQuestion(title: SettingsL10n.string(title), message: "") {
       TextField(SettingsL10n.string("Profile name"), text: $name)
         .accessibilityLabel(SettingsL10n.string("Profile name"))
         .focused($isNameFocused)
@@ -36,27 +33,21 @@ struct ProfileNameEditor: View {
       if let errorMessage {
         Text(errorMessage).font(.callout).foregroundStyle(.red)
       }
-      HStack {
-        Spacer()
-        Button(SettingsL10n.string("Cancel"), role: .cancel, action: onCancel)
-          .keyboardShortcut(.cancelAction)
-        Button(SettingsL10n.string(initialName.isEmpty ? "Create" : "Save")) {
-          errorMessage =
-            onSave(Self.trimmedName(name))
-            ? nil : SettingsL10n.string("Profile could not be saved.")
-        }
-        .keyboardShortcut(.defaultAction)
-        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    } actions: {
+      Button(SettingsL10n.string("Cancel"), role: .cancel, action: onCancel)
+        .keyboardShortcut(.cancelAction)
+      Button(SettingsL10n.string(initialName.isEmpty ? "Create" : "Save")) {
+        errorMessage =
+          onSave(Self.trimmedName(name))
+          ? nil : SettingsL10n.string("Profile could not be saved.")
       }
+      .keyboardShortcut(.defaultAction)
+      .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
-    .padding(20)
-    .frame(width: 360)
     .onAppear { isNameFocused = true }
   }
 
   static func trimmedName(_ name: String) -> String {
     name.trimmingCharacters(in: .whitespacesAndNewlines)
   }
-
-  static let headingTraits: AccessibilityTraits = .isHeader
 }

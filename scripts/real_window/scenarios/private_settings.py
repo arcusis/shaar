@@ -24,7 +24,7 @@ from tabs import quit_app
 
 PAGE = "private-heron"
 SECTION = "settings.section."
-NO_PROFILE = "No Profile Selected"
+FIRST_PROFILE = "Personal"
 
 
 def settings_window(case: Case) -> dict | None:
@@ -83,12 +83,12 @@ def panes_with_private_page(case: Case) -> list[str]:
 
 
 def selected_profile(case: Case) -> str | None:
-    """The name in the details of the Profiles pane. None when it says that no profile is selected."""
+    """The name in the details of the Profiles pane, which always shows one."""
     press(case.browser, f"{SECTION}profiles")
     field = case.browser.element("settings.renameProfile")
-    if not field and not case.browser.element(NO_PROFILE):
-        raise BrowserError("The Profiles pane shows neither a profile nor that none is selected")
-    return field and field.get("value")
+    if not field:
+        raise BrowserError("The Profiles pane shows no profile")
+    return field.get("value")
 
 
 def open_private_page(case: Case, path: str = f"/titled.html?name={PAGE}") -> int:
@@ -123,7 +123,8 @@ def shows_nothing_private(case: Case) -> None:
     if not comma_opens_settings(case):
         return
     case.look("settings")
-    case.check("no profile is selected at first", selected_profile(case) is None, selected_profile(case))
+    chosen = selected_profile(case)
+    case.check("Settings starts with the first profile", chosen == FIRST_PROFILE, chosen)
     shown = panes_with_private_page(case)
     case.check("no pane of Settings shows the private page", not shown, shown)
     case.desktop.key("w", "cmd")
@@ -241,7 +242,7 @@ def from_a_regular_window(case: Case) -> None:
         return
     chosen = selected_profile(case)
     case.look("settings")
-    case.check("from a regular window Settings opens on that window's profile", chosen == "Personal", chosen)
+    case.check("from a regular window Settings opens on that window's profile", chosen == FIRST_PROFILE, chosen)
     close_settings(case.browser)
 
 

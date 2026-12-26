@@ -17,27 +17,26 @@ final class ExtensionManagerVisualTests: XCTestCase {
       "Extension manager capture requires explicitly enabled GitHub Actions macOS CI")
   }
 
-  func testRowsShowStatePinAndControlsInLightAndDark() async throws {
+  func testRowsShowTheirStateInLightAndDark() async throws {
     let root = try SidebarVisualCaptureSupport.prepare()
+    let model = InstalledExtensionsModel(profiles: [], manager: { _ in nil }, shared: nil)
     let items = [
-      sample("Bitwarden Password Manager", enabled: true),
-      sample("Surfshark VPN", enabled: true),
-      sample("Grammarly", enabled: false),
+      sample("Bitwarden Password Manager", .on), sample("Surfshark VPN", .on),
+      sample("Grammarly", .off),
     ]
-    let view = VStack(spacing: 2) {
-      ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-        ExtensionRow(
-          item: item, icon: nil, pinned: index == 0, canRun: true,
-          actions: ExtensionRowActions(
-            run: {}, setPinned: { _ in }, setEnabled: { _ in }, showDetails: {}))
+    let size = NSSize(width: 560, height: 240)
+    let view = Form {
+      ForEach(items) { item in
+        InstalledExtensionRow(
+          model: model, item: item, onlyProfileID: item.places[0].profileID, isOpen: false,
+          toggle: {})
       }
     }
-    .padding(8)
-    .frame(width: 320, height: 132, alignment: .top)
+    .formStyle(.grouped)
+    .frame(width: size.width, height: size.height)
     .background(Color(nsColor: .windowBackgroundColor))
     for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-      let mounted = try MountedChromeSidebar(
-        view: view, size: NSSize(width: 320, height: 132), appearance: appearance)
+      let mounted = try MountedChromeSidebar(view: view, size: size, appearance: appearance)
       defer { mounted.close() }
       _ = try await mounted.capture(
         to: root.appendingPathComponent("extension-manager-\(name).png"),
@@ -45,9 +44,11 @@ final class ExtensionManagerVisualTests: XCTestCase {
     }
   }
 
-  private func sample(_ name: String, enabled: Bool) -> ManagedExtension {
-    ManagedExtension(
-      id: String(repeating: "a", count: 32), name: name, version: "1.0", description: "",
-      enabled: enabled, mayDisable: true, permissions: [], hostPermissions: [])
+  private func sample(_ name: String, _ state: ExtensionPlace.State) -> InstalledExtension {
+    InstalledExtension(
+      id: name, name: name, version: "1.0", isInAllProfiles: false,
+      places: [
+        ExtensionPlace(profileID: UUID(), profileName: "Work", state: state, mayDisable: true)
+      ])
   }
 }

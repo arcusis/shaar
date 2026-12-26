@@ -33,8 +33,11 @@ struct ClearHistoryQuestion: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+    SettingsQuestion(
+      title: title,
+      message: SettingsL10n.string(
+        "This deletes the visited pages and the closed tabs of this profile. Open tabs stay open.")
+    ) {
       if choosesRange {
         Picker(title, selection: $range) {
           ForEach(ranges, id: \.self) { Text($0.title).tag($0) }
@@ -42,20 +45,13 @@ struct ClearHistoryQuestion: View {
         .labelsHidden()
         .accessibilityIdentifier("settings.clearHistoryRange")
       }
-      Text(
-        SettingsL10n.string(
-          "This deletes the visited pages and the closed tabs of this profile. Open tabs stay open."
-        ))
-      HStack {
-        Spacer()
-        Button(SettingsL10n.string("Cancel"), role: .cancel) { onDismiss() }
-        Button(SettingsL10n.string("Clear History"), role: .destructive) {
-          onDismiss()
-          onClear(range)
-        }
+    } actions: {
+      Button(SettingsL10n.string("Cancel"), role: .cancel, action: onDismiss)
+        .keyboardShortcut(.cancelAction)
+      Button(SettingsL10n.string("Clear History"), role: .destructive) {
+        onDismiss()
+        onClear(range)
       }
     }
-    .padding(24)
-    .frame(width: 420)
   }
 }

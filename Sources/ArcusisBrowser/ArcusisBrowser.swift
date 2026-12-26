@@ -150,7 +150,7 @@ public enum BrowserLaunch {
 
   private static func settingsPreviewSize(compact: Bool, withProfileEditor: Bool) -> NSSize {
     if withProfileEditor { return NSSize(width: 440, height: 220) }
-    return compact ? NSSize(width: 620, height: 500) : NSSize(width: 720, height: 650)
+    return compact ? SettingsWindowShell.minimumSize : SettingsWindowShell.size
   }
 
   @MainActor private static func stageCommandPreview(
@@ -206,12 +206,13 @@ public enum BrowserLaunch {
     let dark = CommandLine.arguments.contains("--settings-dark")
     application.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     let size = settingsPreviewSize(compact: compact, withProfileEditor: withProfileEditor)
+    let settings = try SettingsPreview(withProfiles: withProfiles)
     let view = Group {
       if withProfileEditor {
         ProfileNameEditor(
           title: "Rename Profile", initialName: "Work", onCancel: {}, onSave: { _ in true })
       } else {
-        SettingsPreview(withProfiles: withProfiles)
+        settings
       }
     }
     .frame(width: size.width, height: size.height)
@@ -257,53 +258,36 @@ public enum BrowserLaunch {
   }
 }
 
+/// Settings with invented profiles, or with the ones of a new installation.
 private struct SettingsPreview: View {
-  let withProfiles: Bool
-  @State private var selectedProfileID: UUID?
-  @State private var sidebarInitiallyVisible = true
-  @State private var selectedSearchEngine = "google"
+  @State private var state: BrowserSettingsState
 
-  private let profiles = [
-    BrowserSettingsProfile(
-      id: UUID(uuidString: "0A3126F1-683D-4F4F-9C48-7B7C6E741250")!, name: "Work",
-      spaces: [
-        BrowserSettingsSpace(id: UUID(), name: "Clients", symbol: "square.stack.3d.up"),
-        BrowserSettingsSpace(id: UUID(), name: "Research", symbol: "square.stack.3d.up"),
-        BrowserSettingsSpace(id: UUID(), name: "Admin", symbol: "square.stack.3d.up"),
-      ]),
-    BrowserSettingsProfile(
-      id: UUID(uuidString: "C992DA8B-4547-4218-A2CE-4E22B2D4FE88")!, name: "Personal",
-      spaces: [BrowserSettingsSpace(id: UUID(), name: "Home", symbol: "square.stack.3d.up")]),
-    BrowserSettingsProfile(
-      id: UUID(uuidString: "5FEA8AA6-47B6-4270-880C-FF565FFAC16D")!, name: "Research",
-      spaces: [
-        BrowserSettingsSpace(id: UUID(), name: "Papers", symbol: "square.stack.3d.up"),
-        BrowserSettingsSpace(id: UUID(), name: "Notes", symbol: "square.stack.3d.up"),
-      ]),
-  ]
-  private let searchEngines = [
-    BrowserSettingsChoice(id: "google", title: "Google"),
-    BrowserSettingsChoice(id: "duckDuckGo", title: "DuckDuckGo"),
-    BrowserSettingsChoice(id: "bing", title: "Bing"),
-  ]
-
-  var body: some View {
-    BrowserSettingsView(
-      profiles: withProfiles ? profiles : [], searchEngines: searchEngines,
-      selectedProfileID: $selectedProfileID, sidebarInitiallyVisible: $sidebarInitiallyVisible,
-      selectedSearchEngine: $selectedSearchEngine,
-      httpsOnlyModeEnabled: { _ in true },
-      onSetHttpsOnlyMode: { _, _ in true },
-      initialSection: withProfiles ? .profiles : .general
-    )
-    .onAppear {
-      selectedProfileID =
-        withProfiles
-        ? profiles.first?.id
-        : UUID(
-          uuidString: "E923A7C4-310F-4B2F-A174-0634C377850A")
-    }
+  @MainActor init(withProfiles: Bool) throws {
+    let session = withProfiles ? try Self.session() : .fresh()
+    let state = BrowserSettingsState(
+      workspace: try BrowserWorkspaceStore(initialSession: session),
+      preferences: BrowserPreferencesStore())
+    if withProfiles { state.navigation.show(.profiles) }
+    _state = State(initialValue: state)
   }
+
+  private static func session() throws -> BrowserSession {
+    let names = [
+      ("Work", ["Clients", "Research", "Admin"]), ("Personal", ["Home"]),
+      ("Research", ["Papers", "Notes"]),
+    ]
+    let profiles = names.map { BrowserProfile(name: $0.0) }
+    let spaces = zip(profiles, names).flatMap { profile, name in
+      name.1.map {
+        BrowserSpace(
+          profileID: profile.id, name: $0, symbol: "square.stack.3d.up", tint: .lavender)
+      }
+    }
+    return try BrowserSession(
+      profiles: profiles, spaces: spaces, selectedSpaceID: spaces[0].id)
+  }
+
+  var body: some View { BrowserSettingsView(state: state) }
 }
 
 private struct NativePreview: View {

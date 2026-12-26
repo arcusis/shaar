@@ -1109,26 +1109,6 @@
         }
       }
     },
-    "Details": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "פרטים"
-          }
-        }
-      }
-    },
-    "Details for %@": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "פרטים על %@"
-          }
-        }
-      }
-    },
     "Documents": {
       "localizations": {
         "he": {
@@ -2695,26 +2675,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ מושבת"
-          }
-        }
-      }
-    },
-    "Pin %@": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הצמדת %@"
-          }
-        }
-      }
-    },
-    "Unpin %@": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ביטול ההצמדה של %@"
           }
         }
       }

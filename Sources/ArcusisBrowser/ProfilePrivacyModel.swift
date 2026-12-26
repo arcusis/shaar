@@ -187,18 +187,47 @@ struct ProfilePermissionSite: Identifiable, Equatable {
 }
 
 /// One immutable profile identity per pane prevents late completions crossing profile selection.
+///
+/// Each part works on its own. Reading the permissions of many websites takes a while, and nobody
+/// has to wait for that to clear the cache.
 @MainActor @Observable
 final class ProfilePrivacyModel {
+  enum Part: CaseIterable { case websiteData, cookies, permissions }
+
+  enum Outcome: Equatable {
+    case done(String)
+    case failed(String)
+
+    var text: String {
+      switch self {
+      case .done(let text), .failed(let text): text
+      }
+    }
+
+    var isFailure: Bool {
+      if case .failed = self { true } else { false }
+    }
+  }
+
   let profileID: UUID
   private let backend: any ProfileSettingsBackend
   private(set) var sites: [ProfilePermissionSite] = []
   private(set) var cookiesBlocked: Bool?
   private(set) var cookiesManaged = false
-  private(set) var busy = false
-  private(set) var busyMessage: String?
   private(set) var loaded = false
-  private(set) var failure: String?
-  private(set) var message: String?
+  /// What each part does now, for the user.
+  private(set) var progress: [Part: String] = [:]
+  /// How the last action of each part ended.
+  private(set) var outcomes: [Part: Outcome] = [:]
+  private var latest: Part?
+
+  var busy: Bool { !progress.isEmpty }
+  var busyMessage: String? { Part.allCases.lazy.compactMap { self.progress[$0] }.first }
+
+  private var latestOutcome: Outcome? { latest.flatMap { outcomes[$0] } }
+  /// How the action that was started last ended.
+  var failure: String? { latestOutcome?.isFailure == true ? latestOutcome?.text : nil }
+  var message: String? { latestOutcome?.isFailure == false ? latestOutcome?.text : nil }
 
   static func resetPermissionsMessage(
     origin: String, language: BrowserLanguage = .currentLaunchLanguage
@@ -215,22 +244,22 @@ final class ProfilePrivacyModel {
 
   func load() async {
     await run(
-      progressMessage: "Loading site permissions…",
+      .permissions, progressMessage: "Loading site permissions…",
       failureMessage: "Could not load profile privacy settings. Try again."
     ) {
       try await self.backend.loadProfile(self.profileID)
       try Task.checkCancellation()
-      self.cookiesBlocked = self.backend.thirdPartyCookiesBlocked(self.profileID)
-      self.cookiesManaged = self.backend.thirdPartyCookiesManaged(self.profileID)
+      self.readCookiePolicy()
       try await self.refreshPermissions()
       try Task.checkCancellation()
       self.loaded = true
+      return nil
     }
   }
 
   func clear(siteData: Bool) async {
     await run(
-      progressMessage: siteData ? "Clearing site data…" : "Clearing cache…",
+      .websiteData, progressMessage: siteData ? "Clearing site data…" : "Clearing cache…",
       failureMessage: "Could not clear this profile's data. Try again."
     ) {
       try await self.backend.loadProfile(self.profileID)
@@ -241,14 +270,14 @@ final class ProfilePrivacyModel {
         try await self.backend.clearCache(self.profileID)
       }
       try Task.checkCancellation()
-      self.message = SettingsL10n.string(siteData ? "Site data cleared." : "Cache cleared.")
+      return .done(SettingsL10n.string(siteData ? "Site data cleared." : "Cache cleared."))
     }
   }
 
   func resetPermissions(origin: String) async {
     guard sites.contains(where: { $0.id == origin }) else { return }
     await run(
-      progressMessage: "Resetting site permissions…",
+      .permissions, progressMessage: "Resetting site permissions…",
       failureMessage: "Could not reset site permissions. Try again."
     ) {
       try await self.backend.loadProfile(self.profileID)
@@ -257,26 +286,30 @@ final class ProfilePrivacyModel {
       try Task.checkCancellation()
       try await self.refreshPermissions()
       try Task.checkCancellation()
-      self.message = Self.resetPermissionsMessage(origin: origin)
+      return .done(Self.resetPermissionsMessage(origin: origin))
     }
   }
 
   func setCookiesBlocked(_ blocked: Bool) async {
     guard cookiesBlocked != nil, !cookiesManaged else { return }
     await run(
-      progressMessage: "Updating third-party cookie setting…",
+      .cookies, progressMessage: "Updating third-party cookie setting…",
       failureMessage: "Could not update the third-party cookie setting. Try again."
     ) {
       try await self.backend.setThirdPartyCookiesBlocked(blocked, profileID: self.profileID)
       try Task.checkCancellation()
-      self.cookiesBlocked = self.backend.thirdPartyCookiesBlocked(self.profileID)
-      self.cookiesManaged = self.backend.thirdPartyCookiesManaged(self.profileID)
-      if self.cookiesBlocked != blocked {
-        self.failure = SettingsL10n.string(
+      self.readCookiePolicy()
+      guard self.cookiesBlocked != blocked else { return nil }
+      return .failed(
+        SettingsL10n.string(
           "This engine cannot read or change the third-party cookie policy. Your cookie policy has not been changed."
-        )
-      }
+        ))
     }
+  }
+
+  private func readCookiePolicy() {
+    cookiesBlocked = backend.thirdPartyCookiesBlocked(profileID)
+    cookiesManaged = backend.thirdPartyCookiesManaged(profileID)
   }
 
   private func refreshPermissions() async throws {
@@ -292,30 +325,27 @@ final class ProfilePrivacyModel {
     sites = result
   }
 
+  /// One action at a time in each part.
   private func run(
-    progressMessage: String, failureMessage: String? = nil, _ operation: () async throws -> Void
+    _ part: Part, progressMessage: String, failureMessage: String,
+    _ operation: () async throws -> Outcome?
   ) async {
-    guard !busy else { return }
-    busy = true
-    busyMessage = SettingsL10n.string(progressMessage)
-    failure = nil
-    message = nil
-    defer {
-      busy = false
-      busyMessage = nil
-    }
+    guard progress[part] == nil else { return }
+    latest = part
+    progress[part] = SettingsL10n.string(progressMessage)
+    outcomes[part] = nil
+    defer { progress[part] = nil }
     do {
-      try await operation()
+      let outcome = try await operation()
       guard !Task.isCancelled else { return }
+      outcomes[part] = outcome
     } catch is CancellationError {
       return
     } catch {
       guard !Task.isCancelled else { return }
-      if error is ProfilePermissionDataError || error is ARCDataClearingError {
-        failure = error.localizedDescription
-      } else {
-        failure = failureMessage.map(SettingsL10n.string) ?? error.localizedDescription
-      }
+      let saysWhy = error is ProfilePermissionDataError || error is ARCDataClearingError
+      outcomes[part] = .failed(
+        saysWhy ? error.localizedDescription : SettingsL10n.string(failureMessage))
     }
   }
 }

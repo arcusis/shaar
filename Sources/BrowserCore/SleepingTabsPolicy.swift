@@ -163,15 +163,16 @@ public enum SleepingTabPreferences {
       enabled: enabled, timeout: TimeInterval(minutes * 60), neverSleepHosts: hosts(from: text))
   }
 
-  public static func hosts(from text: String) -> Set<String> {
+  public static func hosts(from text: String) -> Set<String> { Set(hostList(from: text)) }
+
+  /// Each website once, in the order in which it was saved.
+  public static func hostList(from text: String) -> [String] {
     let separators = CharacterSet.whitespacesAndNewlines.union(
       CharacterSet(charactersIn: ","))
-    var hosts: Set<String> = []
-    for part in text.components(separatedBy: separators) {
-      let host = SleepingTabsPolicy.hostKey(part)
-      if !host.isEmpty { hosts.insert(host) }
-    }
-    return hosts
+    var seen: Set<String> = []
+    return text.components(separatedBy: separators)
+      .map(SleepingTabsPolicy.hostKey)
+      .filter { !$0.isEmpty && seen.insert($0).inserted }
   }
 }
 

@@ -45,6 +45,8 @@ struct InspectorSourceLocation: Equatable {
 }
 
 enum InspectorSourceEditor: String, CaseIterable, Identifiable {
+  static let defaultsKey = "inspectorSourceEditor"
+
   case vscode, cursor, zed, idea, showOnly
   var id: String { rawValue }
   var label: String {
@@ -131,7 +133,8 @@ final class InspectorSourceActions {
       location = InspectorL10n.display(InspectorAIFormatter.url(source))
       let editor =
         InspectorSourceEditor(
-          rawValue: UserDefaults.standard.string(forKey: "inspectorSourceEditor") ?? "vscode")
+          rawValue: UserDefaults.standard.string(forKey: InspectorSourceEditor.defaultsKey)
+            ?? "vscode")
         ?? .vscode
       if let local = InspectorSourceLocation.parse(source), openInWorkspace(local, editor: editor) {
         location = nil

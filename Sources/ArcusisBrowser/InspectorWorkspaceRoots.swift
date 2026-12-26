@@ -41,11 +41,18 @@ struct InspectorWorkspaceRoots {
   @discardableResult
   mutating func confirm(_ folder: URL, containing location: InspectorSourceLocation) -> Bool {
     let root = Self.canonical(folder.path)
+    guard Self.contains(root: root, path: Self.canonical(location.path)) else { return false }
+    return trust(folder)
+  }
+
+  /// Remembers a folder that the user picked without a file, in Settings.
+  @discardableResult
+  mutating func trust(_ folder: URL) -> Bool {
+    let root = Self.canonical(folder.path)
     var isDirectory: ObjCBool = false
     guard Self.isProjectFolder(root, homeDirectory: homeDirectory),
       FileManager.default.fileExists(atPath: root, isDirectory: &isDirectory),
-      isDirectory.boolValue,
-      Self.contains(root: root, path: Self.canonical(location.path))
+      isDirectory.boolValue
     else { return false }
     guard !roots.contains(root) else { return true }
     if persistsConfirmations {
@@ -55,6 +62,12 @@ struct InspectorWorkspaceRoots {
       sessionRoots = Array((sessionRoots + [root]).suffix(Self.maximumRoots))
     }
     return true
+  }
+
+  /// Forgets a saved folder. From then on a file in it needs a new confirmation.
+  func forget(_ root: String) {
+    let saved = defaults.stringArray(forKey: Self.defaultsKey) ?? []
+    defaults.set(saved.filter { $0 != root }, forKey: Self.defaultsKey)
   }
 
   /// Rejects folders that would approve far more than one project: the filesystem root and

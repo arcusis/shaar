@@ -34,6 +34,14 @@ public struct DevelopmentPage: Sendable {
   public let detectedFramework: DevelopmentFramework?
   public let port: Int?
 
+  /// The hosts that are always local, as Settings shows them. `isLocalDevelopmentURL` decides.
+  public static let localHosts = ["localhost", "*.localhost", "*.test", "127.0.0.1", "[::1]"]
+
+  /// The ports of the usual development servers. On them private addresses of the network are local.
+  public static let localNetworkPorts = [
+    3000, 3001, 3333, 4000, 4200, 4321, 5000, 5173, 5174, 8000, 8080, 8081, 8888,
+  ]
+
   public static func detect(url: URL, markers: DevelopmentPageMarkers = .init()) -> Self {
     guard isLocalDevelopmentURL(url) else {
       return Self(isDevelopmentPage: false, detectedFramework: nil, port: nil)
@@ -50,9 +58,7 @@ public struct DevelopmentPage: Sendable {
       return true
     }
     if host == "::1" || host == "127.0.0.1" { return true }
-    guard let port = url.port,
-      [3000, 3001, 3333, 4000, 4200, 4321, 5000, 5173, 5174, 8000, 8080, 8081, 8888].contains(port)
-    else { return false }
+    guard let port = url.port, localNetworkPorts.contains(port) else { return false }
     let octets = host.split(separator: ".").compactMap { UInt8($0) }
     guard octets.count == 4 else { return false }
     if octets[0] == 10 || octets[0] == 192 && octets[1] == 168 { return true }

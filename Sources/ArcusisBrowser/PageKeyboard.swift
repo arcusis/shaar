@@ -60,8 +60,14 @@ extension PageKeyboard {
   /// When the window comes into use or the page enters it. A text field, the developer tools or a
   /// control that has the keyboard keeps it.
   func takeFreeKeyboard(for id: UUID) {
+    takeFreeKeyboard(for: id, openingPopup: false)
+  }
+
+  fileprivate func takeFreeKeyboard(for id: UUID, openingPopup: Bool) {
     guard let (page, window) = pageInFront(id), window.isKeyWindow,
-      window.keyboardIsFree || page.hasHiddenResponder(in: window),
+      window.attachedSheet == nil,
+      window.keyboardIsFree || page.hasHiddenResponder(in: window)
+        || (openingPopup && page.ancestorHasKeyboard(in: window)),
       page.keyView != nil
     else { return }
     focusPage(id)
@@ -69,8 +75,10 @@ extension PageKeyboard {
 
   /// A cross-origin commit can replace the renderer inside a page that is already in the
   /// key window. Let Chromium finish swapping its views before checking the new one.
-  func documentTookOverPage(_ id: UUID) {
-    DispatchQueue.main.async { [weak self] in self?.takeFreeKeyboard(for: id) }
+  func documentTookOverPage(_ id: UUID, openingPopup: Bool = false) {
+    DispatchQueue.main.async { [weak self] in
+      self?.takeFreeKeyboard(for: id, openingPopup: openingPopup)
+    }
   }
 
   fileprivate func pageInFront(_ id: UUID) -> (NSView, NSWindow)? {
@@ -92,7 +100,7 @@ extension BrowserEngine {
         let (page, window) = self.pageInFront(id), window.isKeyWindow,
         window.attachedSheet == nil, self.webKitTabs.page(id) == nil
       else { return }
-      self.takeFreeKeyboard(for: id)
+      self.takeFreeKeyboard(for: id, openingPopup: true)
       guard page.hasKeyboard(in: window) else { return }
       self.runtime.evaluate(inTabID: id.uuidString, script: "document.hasFocus()") {
         [weak self, weak page, weak window] result in
@@ -134,6 +142,14 @@ extension NSView {
     guard let view = window.firstResponder as? NSView else { return false }
     return view.acceptsFirstResponder && view.isDescendant(of: self)
       && !hasHiddenResponder(in: window)
+  }
+
+  /// On a popup's first layout AppKit can put the keyboard on the SwiftUI host
+  /// around the page. It accepts first responder but cannot deliver keys to the page.
+  /// A field or a control beside the page is never an ancestor.
+  fileprivate func ancestorHasKeyboard(in window: NSWindow) -> Bool {
+    guard let view = window.firstResponder as? NSView else { return false }
+    return view !== self && isDescendant(of: view)
   }
 
   /// Chromium sometimes hides its only key view while preparing it. Replace a hidden

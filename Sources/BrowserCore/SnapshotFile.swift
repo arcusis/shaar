@@ -55,7 +55,7 @@ public struct SnapshotFile<Value: ValidatedSnapshot>: Sendable {
     try SnapshotFileLocks.withLocks(for: [url, backupURL]) {
       try value.validate()
       let encoder = JSONEncoder()
-      encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+      encoder.outputFormatting = [.withoutEscapingSlashes]
       try DurableFileWriter.replace(
         url, with: encoder.encode(value), backup: backupURL, syncDirectory: syncDirectory)
     }
@@ -142,17 +142,17 @@ public enum DurableFileWriter {
   }
 
   static func move(_ source: URL, to destination: URL) throws {
-    try restrictToOwner(source)
+    try restrictToOwner(source, flushing: true)
     try rename(source, to: destination)
     try flushDirectory(source.deletingLastPathComponent())
   }
 
-  private static func restrictToOwner(_ url: URL) throws {
+  private static func restrictToOwner(_ url: URL, flushing: Bool) throws {
     let descriptor = open(url.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
     guard descriptor >= 0 else { throw posixError() }
     defer { close(descriptor) }
     guard fchmod(descriptor, mode_t(0o600)) == 0 else { throw posixError() }
-    try flush(descriptor)
+    if flushing { try flush(descriptor) }
   }
 
   /// One process owns the file and writes serially, so leftovers belong to a killed writer.
@@ -191,7 +191,7 @@ public enum DurableFileWriter {
       path: ".\(backup.lastPathComponent).\(UUID().uuidString).tmp")
     guard link(url.path, staged.path) == 0 else { throw posixError() }
     do {
-      try restrictToOwner(staged)
+      try restrictToOwner(staged, flushing: false)
       try rename(staged, to: backup)
     } catch {
       unlink(staged.path)

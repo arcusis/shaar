@@ -25,11 +25,18 @@ enum BrowserImportFileReader {
     data.reserveCapacity(min(Int(info.st_size), maximumSize))
     var buffer = [UInt8](repeating: 0, count: 64 * 1024)
     while true {
-      let count = Darwin.read(descriptor, &buffer, min(buffer.count, maximumSize - data.count + 1))
-      guard count >= 0 else { throw BrowserImport.ImportError.unsupported }
+      let remaining = maximumSize - data.count
+      let toRead = remaining < buffer.count ? remaining + 1 : buffer.count
+      let count = Darwin.read(descriptor, &buffer, toRead)
+      if count < 0 {
+        if errno == EINTR { continue }
+        throw BrowserImport.ImportError.unsupported
+      }
       if count == 0 { break }
       guard data.count + count <= maximumSize else { throw BrowserImport.ImportError.unsupported }
-      data.append(contentsOf: buffer[..<count])
+      buffer.withUnsafeBufferPointer { bytes in
+        if let base = bytes.baseAddress { data.append(base, count: count) }
+      }
     }
     return data
   }
@@ -47,19 +54,42 @@ private struct BookmarkOperations {
 
   private(set) var operations: [[String: Any]] = []
   private var folders: [FolderKey: UUID] = [:]
+  private var parentIDStrings: [UUID: String] = [:]
+  private var lastResolvedPath: (rootID: UUID, components: [String], parentID: UUID)?
+
+  init(minimumCapacity: Int = 0) {
+    if minimumCapacity > 0 { operations.reserveCapacity(minimumCapacity) }
+  }
 
   mutating func add(_ item: BrowserImportItem, in rootID: UUID) {
-    var parent = rootID
-    for name in item.folderComponents ?? [] {
-      parent =
-        folders[FolderKey(parentID: parent, name: name)]
-        ?? addFolder(name, id: UUID(), in: parent, addedAt: nil)
+    let parent: UUID
+    if let components = item.folderComponents, !components.isEmpty {
+      if let cached = lastResolvedPath, cached.rootID == rootID, cached.components == components {
+        parent = cached.parentID
+      } else {
+        var current = rootID
+        for name in components {
+          let key = FolderKey(parentID: current, name: name)
+          if let existing = folders[key] {
+            current = existing
+          } else {
+            current = addFolder(name, id: UUID(), in: current, addedAt: nil)
+          }
+        }
+        parent = current
+        lastResolvedPath = (rootID, components, parent)
+      }
+    } else {
+      parent = rootID
     }
     if item.kind == .folder {
       // Always a folder of its own. What follows under this name belongs into it.
       _ = addFolder(item.title, id: item.id, in: parent, addedAt: item.addedAt)
+      lastResolvedPath = nil
     } else {
-      append(item.title, id: item.id, in: parent, addedAt: item.addedAt, address: item.address)
+      append(
+        item.title, idString: item.id.uuidString.lowercased(), in: parent, addedAt: item.addedAt,
+        address: item.address)
     }
   }
 
@@ -67,19 +97,49 @@ private struct BookmarkOperations {
     _ name: String, id: UUID, in parent: UUID, addedAt: Date?
   ) -> UUID {
     folders[FolderKey(parentID: parent, name: name)] = id
-    append(name, id: id, in: parent, addedAt: addedAt, address: nil)
+    let idString = id.uuidString.lowercased()
+    parentIDStrings[id] = idString
+    append(name, idString: idString, in: parent, addedAt: addedAt, address: nil)
     return id
   }
 
   private mutating func append(
-    _ title: String, id: UUID, in parent: UUID, addedAt: Date?, address: String?
+    _ title: String, idString: String, in parent: UUID, addedAt: Date?, address: String?
   ) {
-    var operation: [String: Any] = [
-      "op": "add", "id": id.uuidString.lowercased(), "parent": parent.uuidString.lowercased(),
-      "k": address == nil ? "f" : "u", "t": Self.shortened(title),
-    ]
-    if let address { operation["u"] = address }
-    if let addedAt { operation["a"] = Double(Int64(addedAt.timeIntervalSince1970 * 1_000)) }
+    let parentString: String
+    if let cached = parentIDStrings[parent] {
+      parentString = cached
+    } else {
+      let lowercased = parent.uuidString.lowercased()
+      parentIDStrings[parent] = lowercased
+      parentString = lowercased
+    }
+    let shortenedTitle = Self.shortened(title)
+    let operation: [String: Any]
+    switch (address, addedAt) {
+    case (let address?, let addedAt?):
+      operation = [
+        "op": "add", "id": idString, "parent": parentString,
+        "k": "u", "t": shortenedTitle, "u": address,
+        "a": Double(Int64(addedAt.timeIntervalSince1970 * 1_000)),
+      ]
+    case (let address?, nil):
+      operation = [
+        "op": "add", "id": idString, "parent": parentString,
+        "k": "u", "t": shortenedTitle, "u": address,
+      ]
+    case (nil, let addedAt?):
+      operation = [
+        "op": "add", "id": idString, "parent": parentString,
+        "k": "f", "t": shortenedTitle,
+        "a": Double(Int64(addedAt.timeIntervalSince1970 * 1_000)),
+      ]
+    case (nil, nil):
+      operation = [
+        "op": "add", "id": idString, "parent": parentString,
+        "k": "f", "t": shortenedTitle,
+      ]
+    }
     operations.append(operation)
   }
 
@@ -133,11 +193,12 @@ public struct BrowserImportItem: Identifiable, Equatable, Sendable {
 public enum BrowserImport {
   public static func read(_ url: URL) throws -> [BrowserImportItem] {
     let data = try BrowserImportFileReader.read(url)
-    if ["html", "htm"].contains(url.pathExtension.lowercased()) {
+    let fileExtension = url.pathExtension.lowercased()
+    if fileExtension == "html" || fileExtension == "htm" {
       guard let html = String(data: data, encoding: .utf8) else { throw ImportError.unsupported }
       return htmlBookmarks(html)
     }
-    if url.pathExtension.lowercased() == "plist" {
+    if fileExtension == "plist" {
       let object = try PropertyListSerialization.propertyList(from: data, format: nil)
       guard let root = object as? [String: Any] else { throw ImportError.unsupported }
       return safari(root)
@@ -197,16 +258,16 @@ public enum BrowserImport {
     for item in items where item.kind == .history && !item.visitTimes.isEmpty {
       var visits: [Double] = []
       visits.reserveCapacity(item.visitTimes.count)
-      var latest = item.visitTimes[0].timeIntervalSince1970
+      var latestMillis = Int64(item.visitTimes[0].timeIntervalSince1970 * 1_000)
       for visit in item.visitTimes {
-        let seconds = visit.timeIntervalSince1970
         // The engine accepts whole milliseconds only; Chrome and Safari store finer times.
-        visits.append(Double(Int64(seconds * 1_000)))
-        if latest < seconds { latest = seconds }
+        let millis = Int64(visit.timeIntervalSince1970 * 1_000)
+        visits.append(Double(millis))
+        if latestMillis < millis { latestMillis = millis }
       }
       rows.append([
         "u": item.address, "t": item.title, "n": visits.count,
-        "l": Double(Int64(latest * 1_000)),
+        "l": Double(latestMillis),
         "v": visits, "s": item.source.rawValue,
       ])
     }
@@ -217,7 +278,9 @@ public enum BrowserImport {
   public static func operations(
     for items: [BrowserImportItem], otherFolderID: UUID, barID: UUID? = nil
   ) -> [[String: Any]] {
-    var builder = BookmarkOperations()
+    var bookmarkCount = 0
+    for item in items where item.kind != .history { bookmarkCount += 1 }
+    var builder = BookmarkOperations(minimumCapacity: bookmarkCount)
     for item in items where item.kind != .history {
       builder.add(item, in: item.isInBar ? barID ?? otherFolderID : otherFolderID)
     }
@@ -302,36 +365,60 @@ public enum BrowserImport {
   /// Real Safari plists keep a leaf's title in `URIDictionary.title`; `Title` is the fallback.
   private static func safariLeafTitle(_ node: [String: Any]) -> String? {
     let dictionaryTitle = (node["URIDictionary"] as? [String: Any])?["title"] as? String
-    if let dictionaryTitle, !dictionaryTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    {
+    if let dictionaryTitle, hasNonWhitespace(dictionaryTitle) {
       return dictionaryTitle
     }
     return node["Title"] as? String
   }
 
   private static func walkSafari(
-    _ nodes: [[String: Any]], path: [String]?, isTopLevel: Bool,
+    _ rootNodes: [[String: Any]], path: [String]?, isTopLevel: Bool,
     into result: inout [BrowserImportItem]
   ) {
-    for node in nodes {
+    var stack:
+      [(nodes: [[String: Any]], index: Int, path: [String]?, folder: String?, isTopLevel: Bool)] = [
+        (rootNodes, 0, path, path?.joined(separator: " / "), isTopLevel)
+      ]
+    let untitledBookmark = BrowserLocalization.string("Untitled bookmark")
+    let untitledFolder = BrowserLocalization.string("Untitled folder")
+    while !stack.isEmpty {
+      let frameIndex = stack.count - 1
+      if stack[frameIndex].index >= stack[frameIndex].nodes.count {
+        stack.removeLast()
+        continue
+      }
+      let node = stack[frameIndex].nodes[stack[frameIndex].index]
+      stack[frameIndex].index += 1
       if node["WebBookmarkType"] as? String == safariProxyType { continue }
       if let address = node["URLString"] as? String, valid(address) {
         result.append(
           .init(
             id: UUID(), kind: .bookmark,
-            title: importTitle(safariLeafTitle(node), fallback: "Untitled bookmark"),
+            title: importTitle(safariLeafTitle(node), fallbackValue: untitledBookmark),
             address: address,
-            folder: path?.joined(separator: " / "), folderComponents: path))
+            folder: stack[frameIndex].folder, folderComponents: stack[frameIndex].path))
         continue
       }
       let listTitle = node["Title"] as? String
       if listTitle == safariReadingListTitle { continue }
-      let isTopLevelList = isTopLevel && listTitle.map(safariTopLevelListTitles.contains) == true
-      walkSafari(
-        node["Children"] as? [[String: Any]] ?? [],
-        path: isTopLevelList
-          ? path : (path ?? []) + [importTitle(listTitle, fallback: "Untitled folder")],
-        isTopLevel: false, into: &result)
+      guard let children = node["Children"] as? [[String: Any]], !children.isEmpty else {
+        continue
+      }
+      let isTopLevelList =
+        stack[frameIndex].isTopLevel && listTitle.map(safariTopLevelListTitles.contains) == true
+      if isTopLevelList {
+        stack.append((children, 0, stack[frameIndex].path, stack[frameIndex].folder, false))
+      } else {
+        let folderName = importTitle(listTitle, fallbackValue: untitledFolder)
+        let childPath = (stack[frameIndex].path ?? []) + [folderName]
+        let childFolder =
+          if let parentFolder = stack[frameIndex].folder {
+            "\(parentFolder) / \(folderName)"
+          } else {
+            folderName
+          }
+        stack.append((children, 0, childPath, childFolder, false))
+      }
     }
   }
 
@@ -347,81 +434,140 @@ public enum BrowserImport {
     return result
   }
 
+  private enum HTMLBookmarkTag { case dl, h3, a }
+
   /// Firefox's exported bookmarks.html uses the standard Netscape bookmark format.
   private static func htmlBookmarks(_ html: String) -> [BrowserImportItem] {
-    let bytes = Array(html.utf8)
-    var result: [BrowserImportItem] = []
-    var folderStack: [String] = []
-    var pendingFolder: (title: String, addedAt: Date?)?
-    var capture: (tag: String, start: Int, href: String?, addedAt: Date?)?
-    var index = 0
-    while index < bytes.count {
-      guard bytes[index] == 60 else {
-        index += 1
-        continue
-      }
-      if index + 3 < bytes.count, bytes[index...].starts(with: [60, 33, 45, 45]) {
-        index += 4
-        while index + 2 < bytes.count, !bytes[index...].starts(with: [45, 45, 62]) { index += 1 }
-        index = min(bytes.count, index + 3)
-        continue
-      }
-      let tokenStart = index
-      index += 1
-      let closing = index < bytes.count && bytes[index] == 47
-      if closing { index += 1 }
-      let nameStart = index
-      while index < bytes.count && isNameByte(bytes[index]) { index += 1 }
-      guard index > nameStart else { continue }
-      let name = String(decoding: bytes[nameStart..<index], as: UTF8.self).lowercased()
-      var quote: UInt8 = 0
+    var copy = html
+    return copy.withUTF8 { bytes in
+      var result: [BrowserImportItem] = []
+      var folderStack: [String] = []
+      var cachedFolderName: String?
+      var cachedFolderNameValid = true
+      var pendingFolder: (title: String, addedAt: Date?)?
+      var capture: (tag: HTMLBookmarkTag, start: Int, href: String?, addedAt: Date?)?
+      let untitledBookmark = BrowserLocalization.string("Untitled bookmark")
+      let untitledFolder = BrowserLocalization.string("Untitled folder")
+      var index = 0
       while index < bytes.count {
-        let byte = bytes[index]
-        index += 1
-        if quote != 0 {
-          if byte == quote { quote = 0 }
+        guard bytes[index] == 60 else {
+          index += 1
           continue
         }
-        if byte == 34 || byte == 39 { quote = byte } else if byte == 62 { break }
-      }
-      let tokenEnd = index
-      if let active = capture, closing, name == active.tag {
-        let content = String(decoding: bytes[active.start..<tokenStart], as: UTF8.self)
-        if active.tag == "h3" {
-          pendingFolder = (
-            importTitle(htmlText(content), fallback: "Untitled folder"), active.addedAt
-          )
-        } else if let href = active.href {
-          let address = htmlText(href)
-          if valid(address) {
-            let title = importTitle(htmlText(content), fallback: "Untitled bookmark")
-            let folder = folderStack.isEmpty ? nil : folderStack.joined(separator: " / ")
-            result.append(
-              BrowserImportItem(
-                title: title, address: address, folder: folder, folderComponents: folderStack,
-                addedAt: active.addedAt))
-          }
+        if index + 3 < bytes.count, bytes[index] == 60, bytes[index + 1] == 33,
+          bytes[index + 2] == 45, bytes[index + 3] == 45
+        {
+          index += 4
+          while index + 2 < bytes.count,
+            !(bytes[index] == 45 && bytes[index + 1] == 45 && bytes[index + 2] == 62)
+          { index += 1 }
+          index = min(bytes.count, index + 3)
+          continue
         }
-        capture = nil
+        let tokenStart = index
+        index += 1
+        let closing = index < bytes.count && bytes[index] == 47
+        if closing { index += 1 }
+        let nameStart = index
+        while index < bytes.count && isNameByte(bytes[index]) { index += 1 }
+        guard index > nameStart else { continue }
+        let nameEnd = index
+        let tag = htmlTag(in: bytes, range: nameStart..<nameEnd)
+        var quote: UInt8 = 0
+        while index < bytes.count {
+          let byte = bytes[index]
+          index += 1
+          if quote != 0 {
+            if byte == quote { quote = 0 }
+            continue
+          }
+          if byte == 34 || byte == 39 { quote = byte } else if byte == 62 { break }
+        }
+        let tokenEnd = index
+        guard let tag else { continue }
+        if let active = capture, closing, tag == active.tag {
+          let content = String(
+            decoding: UnsafeBufferPointer(rebasing: bytes[active.start..<tokenStart]), as: UTF8.self
+          )
+          if active.tag == .h3 {
+            pendingFolder = (
+              importTitle(htmlText(content), fallbackValue: untitledFolder), active.addedAt
+            )
+          } else if let href = active.href {
+            let address = htmlText(href)
+            if valid(address) {
+              let title = importTitle(htmlText(content), fallbackValue: untitledBookmark)
+              if !cachedFolderNameValid {
+                cachedFolderName =
+                  folderStack.isEmpty ? nil : folderStack.joined(separator: " / ")
+                cachedFolderNameValid = true
+              }
+              result.append(
+                BrowserImportItem(
+                  title: title, address: address, folder: cachedFolderName,
+                  folderComponents: folderStack, addedAt: active.addedAt))
+            }
+          }
+          capture = nil
+        }
+        if closing && tag == .dl {
+          if !folderStack.isEmpty {
+            folderStack.removeLast()
+            cachedFolderNameValid = false
+          }
+        } else if !closing && tag == .dl, let folder = pendingFolder {
+          result.append(
+            BrowserImportItem(
+              kind: .folder, title: folder.title, address: "", folderComponents: folderStack,
+              addedAt: folder.addedAt))
+          folderStack.append(folder.title)
+          cachedFolderNameValid = false
+          pendingFolder = nil
+        } else if !closing && (tag == .h3 || tag == .a) {
+          let attributes = htmlAttributes(
+            in: bytes, range: nameEnd..<tokenEnd, needHref: tag == .a)
+          capture = (
+            tag, tokenEnd, attributes.href,
+            attributes.addDate.flatMap(Double.init).flatMap(BookmarkDate.date)
+          )
+        }
       }
-      if closing && name == "dl" {
-        if !folderStack.isEmpty { folderStack.removeLast() }
-      } else if !closing && name == "dl", let folder = pendingFolder {
-        result.append(
-          BrowserImportItem(
-            kind: .folder, title: folder.title, address: "", folderComponents: folderStack,
-            addedAt: folder.addedAt))
-        folderStack.append(folder.title)
-        pendingFolder = nil
-      } else if !closing && (name == "h3" || name == "a") {
-        let tag = bytes[tokenStart..<tokenEnd]
-        capture = (
-          name, tokenEnd, name == "a" ? htmlAttribute(tag, named: "href") : nil,
-          htmlAttribute(tag, named: "add_date").flatMap(Double.init).flatMap(BookmarkDate.date)
-        )
-      }
+      return result
     }
-    return result
+  }
+
+  private static func asciiLowercased(_ byte: UInt8) -> UInt8 {
+    (byte >= 65 && byte <= 90) ? byte + 32 : byte
+  }
+
+  private static func htmlTag(
+    in bytes: UnsafeBufferPointer<UInt8>, range: Range<Int>
+  ) -> HTMLBookmarkTag? {
+    let count = range.count
+    if count == 1 {
+      return asciiLowercased(bytes[range.lowerBound]) == 97 ? .a : nil
+    }
+    if count == 2 {
+      let first = asciiLowercased(bytes[range.lowerBound])
+      let second = asciiLowercased(bytes[range.lowerBound + 1])
+      if first == 100 && second == 108 { return .dl }
+      if first == 104 && second == 51 { return .h3 }
+    }
+    return nil
+  }
+
+  private static func matchesASCII(
+    _ bytes: UnsafeBufferPointer<UInt8>, range: Range<Int>, lowercased target: StaticString
+  ) -> Bool {
+    guard range.count == target.utf8CodeUnitCount else { return false }
+    return target.withUTF8Buffer { targetBytes in
+      for offset in 0..<targetBytes.count {
+        if asciiLowercased(bytes[range.lowerBound + offset]) != targetBytes[offset] {
+          return false
+        }
+      }
+      return true
+    }
   }
 
   private static func isNameByte(_ byte: UInt8) -> Bool {
@@ -433,77 +579,108 @@ public enum BrowserImport {
     isNameByte(byte) || byte == 45 || byte == 95
   }
 
-  private static func htmlAttribute(_ tag: ArraySlice<UInt8>, named target: String) -> String? {
-    let bytes = Array(tag)
-    var index = 1
-    while index < bytes.count && bytes[index] != 32 && bytes[index] != 9 && bytes[index] != 10 {
-      index += 1
-    }
-    while index < bytes.count {
-      while index < bytes.count
+  private static func htmlAttributes(
+    in bytes: UnsafeBufferPointer<UInt8>, range: Range<Int>, needHref: Bool
+  ) -> (href: String?, addDate: String?) {
+    var href: String?
+    var addDate: String?
+    var index = range.lowerBound
+    let end = range.upperBound
+    while index < end {
+      while index < end
         && (bytes[index] == 32 || bytes[index] == 9 || bytes[index] == 10 || bytes[index] == 13
           || bytes[index] == 47 || bytes[index] == 62)
       { index += 1 }
+      guard index < end else { break }
       let start = index
-      while index < bytes.count && isAttributeNameByte(bytes[index]) { index += 1 }
+      while index < end && isAttributeNameByte(bytes[index]) { index += 1 }
       if index == start {
         index += 1
         continue
       }
-      let name = String(decoding: bytes[start..<index], as: UTF8.self).lowercased()
-      while index < bytes.count && (bytes[index] == 32 || bytes[index] == 9 || bytes[index] == 10) {
+      let nameRange = start..<index
+      while index < end
+        && (bytes[index] == 32 || bytes[index] == 9 || bytes[index] == 10 || bytes[index] == 13)
+      {
         index += 1
       }
-      guard index < bytes.count && bytes[index] == 61 else { continue }
+      guard index < end && bytes[index] == 61 else { continue }
       index += 1
-      while index < bytes.count && (bytes[index] == 32 || bytes[index] == 9 || bytes[index] == 10) {
+      while index < end
+        && (bytes[index] == 32 || bytes[index] == 9 || bytes[index] == 10 || bytes[index] == 13)
+      {
         index += 1
       }
-      guard index < bytes.count else { break }
+      guard index < end else { break }
       let quote = bytes[index] == 34 || bytes[index] == 39 ? bytes[index] : 0
       if quote != 0 { index += 1 }
       let valueStart = index
-      while index < bytes.count
-        && (quote != 0 ? bytes[index] != quote : bytes[index] != 32 && bytes[index] != 62)
+      while index < end
+        && (quote != 0
+          ? bytes[index] != quote
+          : bytes[index] != 32 && bytes[index] != 62 && bytes[index] != 9 && bytes[index] != 10
+            && bytes[index] != 13)
       { index += 1 }
-      let value = String(decoding: bytes[valueStart..<index], as: UTF8.self)
-      if quote != 0 && index < bytes.count { index += 1 }
-      if name == target { return value }
+      let valueEnd = index
+      if quote != 0 && index < end { index += 1 }
+      if needHref && href == nil && matchesASCII(bytes, range: nameRange, lowercased: "href") {
+        href = String(
+          decoding: UnsafeBufferPointer(rebasing: bytes[valueStart..<valueEnd]), as: UTF8.self)
+        if addDate != nil { break }
+      } else if addDate == nil && matchesASCII(bytes, range: nameRange, lowercased: "add_date") {
+        addDate = String(
+          decoding: UnsafeBufferPointer(rebasing: bytes[valueStart..<valueEnd]), as: UTF8.self)
+        if !needHref || href != nil { break }
+      }
     }
-    return nil
+    return (href, addDate)
   }
 
   private static func htmlText(_ value: String) -> String {
-    let bytes = Array(value.utf8)
-    var output: [UInt8] = []
-    var index = 0
-    var inTag = false
-    while index < bytes.count {
-      if bytes[index] == 60 {
-        inTag = true
-        index += 1
-        continue
+    var copy = value
+    return copy.withUTF8 { bytes in
+      var firstSpecial = 0
+      while firstSpecial < bytes.count && bytes[firstSpecial] != 60 && bytes[firstSpecial] != 38 {
+        firstSpecial += 1
       }
-      if inTag {
-        if bytes[index] == 62 { inTag = false }
-        index += 1
-        continue
+      guard firstSpecial < bytes.count else { return value }
+      var output: [UInt8] = []
+      output.reserveCapacity(bytes.count)
+      if firstSpecial > 0 {
+        output.append(contentsOf: UnsafeBufferPointer(rebasing: bytes[..<firstSpecial]))
       }
-      if bytes[index] == 38 {
-        var end = index + 1
-        while end < bytes.count && end - index <= 12 && bytes[end] != 59 { end += 1 }
-        if end < bytes.count && bytes[end] == 59,
-          let decoded = decodeHTMLEntity(String(decoding: bytes[(index + 1)..<end], as: UTF8.self))
-        {
-          output.append(contentsOf: decoded.utf8)
-          index = end + 1
+      var index = firstSpecial
+      var inTag = false
+      while index < bytes.count {
+        let byte = bytes[index]
+        if byte == 60 {
+          inTag = true
+          index += 1
           continue
         }
+        if inTag {
+          if byte == 62 { inTag = false }
+          index += 1
+          continue
+        }
+        if byte == 38 {
+          var end = index + 1
+          while end < bytes.count && end - index <= 12 && bytes[end] != 59 { end += 1 }
+          if end < bytes.count && bytes[end] == 59,
+            let decoded = decodeHTMLEntity(
+              String(
+                decoding: UnsafeBufferPointer(rebasing: bytes[(index + 1)..<end]), as: UTF8.self))
+          {
+            output.append(contentsOf: decoded.utf8)
+            index = end + 1
+            continue
+          }
+        }
+        output.append(byte)
+        index += 1
       }
-      output.append(bytes[index])
-      index += 1
+      return String(decoding: output, as: UTF8.self)
     }
-    return String(decoding: output, as: UTF8.self)
   }
 
   private static func decodeHTMLEntity(_ entity: String) -> String? {
@@ -525,10 +702,22 @@ public enum BrowserImport {
   }
 
   private static func walk(
-    _ nodes: [[String: Any]], path: [String]?, isInBar: Bool = false,
+    _ rootNodes: [[String: Any]], path: [String]?, isInBar: Bool = false,
     into result: inout [BrowserImportItem]
   ) {
-    for node in nodes {
+    var stack: [(nodes: [[String: Any]], index: Int, path: [String]?, folder: String?)] = [
+      (rootNodes, 0, path, path?.joined(separator: " / "))
+    ]
+    let untitledBookmark = BrowserLocalization.string("Untitled bookmark")
+    let untitledFolder = BrowserLocalization.string("Untitled folder")
+    while !stack.isEmpty {
+      let frameIndex = stack.count - 1
+      if stack[frameIndex].index >= stack[frameIndex].nodes.count {
+        stack.removeLast()
+        continue
+      }
+      let node = stack[frameIndex].nodes[stack[frameIndex].index]
+      stack[frameIndex].index += 1
       // Firefox keeps tag entries under a synthetic root; they duplicate real bookmarks.
       if node["guid"] as? String == firefoxTagsRootGUID { continue }
       let rawTitle = node["name"] as? String ?? node["title"] as? String
@@ -537,22 +726,33 @@ public enum BrowserImport {
         result.append(
           .init(
             id: UUID(), kind: .bookmark,
-            title: importTitle(rawTitle, fallback: "Untitled bookmark"), address: address,
-            folder: path?.joined(separator: " / "), folderComponents: path,
+            title: importTitle(rawTitle, fallbackValue: untitledBookmark), address: address,
+            folder: stack[frameIndex].folder, folderComponents: stack[frameIndex].path,
             isInBar: isInBar))
-      } else if let children = node["children"] as? [[String: Any]] ?? node["c"] as? [[String: Any]]
+      } else if let children = node["children"] as? [[String: Any]] ?? node["c"]
+        as? [[String: Any]],
+        !children.isEmpty
       {
-        walk(
-          children,
-          path: (path ?? []) + [importTitle(rawTitle, fallback: "Untitled folder")],
-          isInBar: isInBar, into: &result)
+        let folderName = importTitle(rawTitle, fallbackValue: untitledFolder)
+        let childPath = (stack[frameIndex].path ?? []) + [folderName]
+        let childFolder =
+          if let parentFolder = stack[frameIndex].folder {
+            "\(parentFolder) / \(folderName)"
+          } else {
+            folderName
+          }
+        stack.append((children, 0, childPath, childFolder))
       }
     }
   }
 
-  private static func importTitle(_ value: String?, fallback: String) -> String {
-    guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-      return BrowserLocalization.string(fallback)
+  private static func hasNonWhitespace(_ value: String) -> Bool {
+    value.contains { !$0.isWhitespace && !$0.isNewline }
+  }
+
+  private static func importTitle(_ value: String?, fallbackValue: String) -> String {
+    guard let value, hasNonWhitespace(value) else {
+      return fallbackValue
     }
     return value
   }

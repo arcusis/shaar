@@ -88,6 +88,57 @@ import Testing
     #expect(try Data(contentsOf: file).range(of: Data("secret-address".utf8)) == nil)
   }
 
+  @Test func removingByIDAndSpacePurgesDeletedAddressesFromDisk() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let archive = ClosedTabArchive(url: file)
+    let (spaceA, spaceB, profile) = (UUID(), UUID(), UUID())
+    let byID = tab("secret-by-id", space: spaceA, profile: profile)
+    let bySpace = tab("secret-by-space", space: spaceB, profile: profile)
+    archive.record([byID, bySpace])
+    _ = try await archive.tabs()
+
+    archive.remove(byID.id)
+    archive.remove(spaceID: spaceB)
+    archive.flush()
+
+    let walURL = URL(filePath: file.path + "-wal")
+    let mainData = try Data(contentsOf: file)
+    let walData = (try? Data(contentsOf: walURL)) ?? Data()
+    #expect(mainData.range(of: Data("secret-by-id".utf8)) == nil)
+    #expect(mainData.range(of: Data("secret-by-space".utf8)) == nil)
+    #expect(walData.range(of: Data("secret-by-id".utf8)) == nil)
+    #expect(walData.range(of: Data("secret-by-space".utf8)) == nil)
+  }
+
+  @Test func existingDatabaseWithoutAutoVacuumIsUpgradedToIncremental() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try change(
+      """
+      PRAGMA auto_vacuum = NONE;
+      CREATE TABLE closed_tabs (
+        id TEXT PRIMARY KEY, space TEXT NOT NULL, profile TEXT NOT NULL,
+        closed_at REAL NOT NULL, content BLOB NOT NULL);
+      """)
+
+    func queryAutoVacuum() throws -> Int32 {
+      var database: OpaquePointer?
+      defer { sqlite3_close(database) }
+      try #require(sqlite3_open(file.path, &database) == SQLITE_OK)
+      var statement: OpaquePointer?
+      try #require(
+        sqlite3_prepare_v2(database, "PRAGMA auto_vacuum", -1, &statement, nil) == SQLITE_OK)
+      defer { sqlite3_finalize(statement) }
+      try #require(sqlite3_step(statement) == SQLITE_ROW)
+      return sqlite3_column_int(statement, 0)
+    }
+
+    #expect(try queryAutoVacuum() == 0)
+    let archive = ClosedTabArchive(url: file)
+    _ = try await archive.tabs()
+    #expect(try queryAutoVacuum() == 2)
+  }
+
   @Test func eachSpaceKeepsItsNewestTabs() async throws {
     defer { try? FileManager.default.removeItem(at: folder) }
     let (busy, quiet, profile) = (UUID(), UUID(), UUID())

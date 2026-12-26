@@ -1825,6 +1825,7 @@ final class NativeBrowserHost:
       try attach(id, source: source?.window.frame, reconcile: false, popupBounds: bounds)
       let context = contexts[id]!
       context.mayTakeKeyboard = userGesture
+      if userGesture && type == "popup" { context.engine.popupKeyboard = .requested }
       context.openedOver = previousFocus
       engineRequestedWindows.insert(context.nativeID)
       authoredPopupWindows.insert(context.nativeID)
@@ -2419,18 +2420,26 @@ final class NativeBrowserHost:
   }
 
   func takesKey(_ event: NSEvent) -> Bool {
-    event.type == .keyUp ? keepsEarlyKey(event) : routeShortcut(event)
+    event.type == .keyUp ? routeFieldKey(event) : routeShortcut(event)
   }
 
-  /// Whether the key waits for a field of its window that was asked for and has no keyboard yet.
-  private func keepsEarlyKey(_ event: NSEvent) -> Bool {
+  /// Keep keys in order until the field has the keyboard. On replay, AppKit's editor can
+  /// already take text while SwiftUI still cannot route an exit command to the panel.
+  private func routeFieldKey(_ event: NSEvent) -> Bool {
     if keepsKeyOfPageInFullscreen(event) { return true }
     let owner = activeMiniWindow.map { ($0.store, $0.window) } ?? activeBrowser
     // The tab switcher closes when Control is let go, so it cannot open later than the key.
     guard let (store, window) = owner, event.window === window, window.attachedSheet == nil,
       NSApp.modalWindow == nil, !ControlTabRouting.matches(event)
     else { return false }
-    return store.earlyKeys.keep(event, holder: store.keyboardHolder)
+    if store.earlyKeys.keep(event, holder: store.keyboardHolder) { return true }
+    // Let the input method cancel its own composition first.
+    guard event.type == .keyDown, event.keyCode == 53, store.keyboardHolder == .commandPanel,
+      event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
+      (window.firstResponder as? NSTextView)?.hasMarkedText() != true
+    else { return false }
+    store.dismissCommand()
+    return true
   }
 
   /// The page's own window has the keyboard until fullscreen ends, or no window has it. No browser
@@ -2447,7 +2456,7 @@ final class NativeBrowserHost:
   /// Runs the shortcut and returns true when Shaar handles it.
   func routeShortcut(_ event: NSEvent) -> Bool {
     guard let menu, NSApp.mainMenu === menu, NSApp.modalWindow == nil else { return false }
-    if keepsEarlyKey(event) { return true }
+    if routeFieldKey(event) { return true }
     if isAwaitingShortcutWindow, needsBrowserWindow(event, menu: menu) { skipLaunchAnimation() }
     // macOS keeps the mouse-up of a drag, so the pane with the drag is selected a moment after the
     // drop. A shortcut in between is already meant for that pane.

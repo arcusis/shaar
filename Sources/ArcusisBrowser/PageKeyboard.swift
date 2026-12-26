@@ -31,6 +31,7 @@ protocol PageKeyboard: AnyObject {
   var store: BrowserStore? { get }
   var isClosed: Bool { get }
   func pageView(for id: UUID) -> NSView?
+  func takeFreeKeyboard(for id: UUID)
   /// Chromium's own part. It leaves the keyboard with the page's outer view when it does not show
   /// the page in this window, and no key arrives there.
   func focusInEngine(_ id: UUID)
@@ -48,6 +49,10 @@ extension PageKeyboard {
       window.makeFirstResponder(nil)
       return
     }
+    giveKeyboard(to: page, in: window, id: id)
+  }
+
+  fileprivate func giveKeyboard(to page: NSView, in window: NSWindow, id: UUID) {
     focusInEngine(id)
     guard !page.hasKeyboard(in: window) else { return }
     window.makeFirstResponder(page.keyView)
@@ -56,18 +61,87 @@ extension PageKeyboard {
   /// When the window comes into use or the page enters it. A text field, the developer tools or a
   /// control that has the keyboard keeps it.
   func takeFreeKeyboard(for id: UUID) {
-    guard let (page, window) = pageInFront(id), window.isKeyWindow, window.keyboardIsFree,
+    takeFreeKeyboard(for: id, openingPopup: false)
+  }
+
+  fileprivate func takeFreeKeyboard(for id: UUID, openingPopup: Bool) {
+    guard let (page, window) = pageInFront(id), window.isKeyWindow,
+      window.attachedSheet == nil,
+      window.keyboardIsFree || page.hasHiddenResponder(in: window)
+        || (openingPopup && page.ancestorHasKeyboard(in: window)),
       page.keyView != nil
     else { return }
     focusPage(id)
   }
 
-  private func pageInFront(_ id: UUID) -> (NSView, NSWindow)? {
+  /// A cross-origin commit can replace the renderer inside a page that is already in the
+  /// key window. Let Chromium finish swapping its views before checking the new one.
+  func documentTookOverPage(_ id: UUID) {
+    DispatchQueue.main.async { [weak self] in self?.takeFreeKeyboard(for: id) }
+  }
+
+  fileprivate func pageInFront(_ id: UUID) -> (NSView, NSWindow)? {
     guard !isClosed, let store, store.keyboardHolder == .page,
       store.session.selectedPage?.tab.id == id,
       let page = pageView(for: id), let window = page.window
     else { return nil }
     return (page, window)
+  }
+}
+
+/// The first document can commit before the app has its view or the window is key.
+enum PopupKeyboard: Equatable {
+  case requested
+  case committed(UUID)
+  case checking(UUID)
+}
+
+extension BrowserEngine {
+  func takeFreeKeyboard(for id: UUID) {
+    guard let documentID = pages[id]?.documentID, popupKeyboard == .committed(documentID),
+      let (page, window) = pageInFront(id), window.isKeyWindow, window.attachedSheet == nil,
+      page.window === runtime.window(forID: windowID), page.keyView != nil
+    else { return takeFreeKeyboard(for: id, openingPopup: false) }
+    popupKeyboard = .checking(documentID)
+    takeFreeKeyboard(for: id, openingPopup: true)
+    checkPopupKeyboard(id, documentID: documentID)
+  }
+
+  /// A popup can lose document focus during its first layout even though AppKit still
+  /// sends keys to the renderer. Asking Chromium to focus a healthy page would itself
+  /// cause a blur, so check once after the initial resize and repair only a mismatch.
+  private func checkPopupKeyboard(_ id: UUID, documentID: UUID) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak self] in
+      guard let self, self.popupKeyboard == .checking(documentID) else { return }
+      self.popupKeyboard = nil
+      guard self.pages[id]?.documentID == documentID, self.webKitTabs.page(id) == nil,
+        !self.isClosed, self.store?.keyboardHolder == .page
+      else { return }
+      guard let (page, window) = self.pageInFront(id), window.isKeyWindow,
+        window === self.runtime.window(forID: self.windowID), page.keyView != nil
+      else {
+        // Chromium can borrow the page again while it activates the native tab.
+        // Its return or the window becoming key will offer the keyboard again.
+        self.popupKeyboard = .committed(documentID)
+        return
+      }
+      guard window.attachedSheet == nil else { return }
+      self.takeFreeKeyboard(for: id, openingPopup: true)
+      guard page.hasKeyboard(in: window) else { return }
+      self.runtime.evaluate(inTabID: id.uuidString, script: "document.hasFocus()") {
+        [weak self, weak page, weak window] result in
+        guard result == "false" else { return }
+        DispatchQueue.main.async {
+          guard let self, self.pages[id]?.documentID == documentID,
+            let (current, owner) = self.pageInFront(id), current === page, owner === window,
+            owner.isKeyWindow, owner.attachedSheet == nil, current.hasKeyboard(in: owner)
+          else { return }
+          // Making the very same responder first again is a no-op in AppKit.
+          guard owner.makeFirstResponder(nil) else { return }
+          self.giveKeyboard(to: current, in: owner, id: id)
+        }
+      }
+    }
   }
 }
 
@@ -85,7 +159,7 @@ extension NSView {
   /// have it hidden at this moment, so that does not matter unless there is another one.
   var keyView: NSView? {
     let views = keyViews
-    return views.first { !$0.isHidden } ?? views.first
+    return views.first { !$0.isHiddenOrHasHiddenAncestor } ?? views.first
   }
 
   private var keyViews: [NSView] {
@@ -95,6 +169,24 @@ extension NSView {
   fileprivate func hasKeyboard(in window: NSWindow) -> Bool {
     guard let view = window.firstResponder as? NSView else { return false }
     return view.acceptsFirstResponder && view.isDescendant(of: self)
+      && !hasHiddenResponder(in: window)
+  }
+
+  /// On a popup's first layout AppKit can put the keyboard on the SwiftUI host
+  /// around the page. It accepts first responder but cannot deliver keys to the page.
+  /// A field or a control beside the page is never an ancestor.
+  fileprivate func ancestorHasKeyboard(in window: NSWindow) -> Bool {
+    guard let view = window.firstResponder as? NSView else { return false }
+    return view !== self && isDescendant(of: view)
+  }
+
+  /// Chromium sometimes hides its only key view while preparing it. Replace a hidden
+  /// responder only when the page has a visible successor.
+  fileprivate func hasHiddenResponder(in window: NSWindow) -> Bool {
+    guard let view = window.firstResponder as? NSView, view.isDescendant(of: self),
+      view.isHiddenOrHasHiddenAncestor
+    else { return false }
+    return keyView?.isHiddenOrHasHiddenAncestor == false
   }
 }
 

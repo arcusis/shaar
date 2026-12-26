@@ -46,6 +46,119 @@ struct PageKeyboardTests {
     #expect(await reaches(popup) { popup.window.firstResponder === fixture.keyView(of: page) })
   }
 
+  /// A cross-origin navigation replaces the initial blank document's renderer inside the
+  /// same outer page view. Neither the window nor the page enters the foreground again.
+  @Test(arguments: [false, true])
+  func aPopupHandsTheKeyboardToTheNewDocument(keepOldView: Bool) async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let popup = try fixture.popup(userGesture: true)
+    let id = fixture.addTab(to: popup.context, selected: true)
+    let page = try #require(fixture.runtime.pages[id.uuidString] as? PageStandIn)
+    #expect(await reaches(popup) { popup.window.firstResponder === page.inner })
+    await settle(popup)
+
+    let replacement = PageStandIn.Inner(frame: page.bounds)
+    page.addSubview(replacement)
+    if keepOldView {
+      page.inner.isHidden = true
+      popup.window.makeFirstResponder(page.inner)
+    } else {
+      page.inner.removeFromSuperview()
+    }
+    let profile = popup.context.store.session.selectedSpace.profileID.uuidString
+    fixture.runtime.onDocumentCommitted?(id.uuidString, profile, false)
+    #expect(await reaches(popup) { popup.window.firstResponder === replacement })
+  }
+
+  @Test(arguments: [false, true])
+  func aPopupTakesTheKeyboardFromItsHostingViewButNotAControl(control: Bool) async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let popup = try fixture.popup(userGesture: true)
+    let id = fixture.addTab(to: popup.context, selected: true)
+    let page = try #require(fixture.runtime.pages[id.uuidString] as? PageStandIn)
+    #expect(await reaches(popup) { popup.window.firstResponder === page.inner })
+    await settle(popup)
+
+    // AppKit can leave the keyboard with an ancestor that accepts it when the old
+    // renderer disappears. A control beside the page also accepts it and must keep it.
+    let holder = PageStandIn.Inner(frame: page.bounds)
+    popup.window.contentView?.addSubview(holder)
+    if !control {
+      popup.context.hosting.removeFromSuperview()
+      holder.addSubview(popup.context.hosting)
+      #expect(page.isDescendant(of: holder))
+    }
+    try #require(popup.window.makeFirstResponder(holder))
+    try #require(popup.window.firstResponder === holder)
+    let profile = popup.context.store.session.selectedSpace.profileID.uuidString
+    fixture.runtime.onDocumentCommitted?(id.uuidString, profile, false)
+    await settle(popup)
+    #expect(popup.window.firstResponder === (control ? holder : page.inner))
+  }
+
+  /// Chromium can temporarily take the view back for native tab activation. Its
+  /// acknowledgement puts it back after both the commit and the first layout.
+  @Test func aPopupChecksTheDocumentWhenActivationReturnsItsPageLate() async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let popup = try fixture.popup(userGesture: true)
+    let id = fixture.addTab(to: popup.context, selected: true)
+    let page = try #require(fixture.runtime.pages[id.uuidString] as? PageStandIn)
+    #expect(await reaches(popup) { popup.window.firstResponder === page.inner })
+    await settle(popup)
+    let profile = popup.context.store.session.selectedSpace.profileID.uuidString
+    popup.window.inUse = false
+    fixture.runtime.onDocumentCommitted?(id.uuidString, profile, false)
+    await settle(popup)
+    #expect(fixture.runtime.focusReply == nil)
+    page.removeFromSuperview()
+    popup.window.comeIntoUse()
+    fixture.runtime.onTabActivated?(id.uuidString, profile)
+    #expect(await reaches(popup) { fixture.runtime.focusReply != nil })
+    #expect(popup.window.firstResponder === page.inner)
+  }
+
+  enum PopupReply: CaseIterable {
+    case focused, blurred, unknown, panelOpened, windowResigned, navigated
+  }
+
+  /// In #4476 AppKit still delivered keys to the very same view after the document
+  /// reported a blur. Hold the answer until any competing change has taken effect.
+  @Test(arguments: PopupReply.allCases)
+  func aPopupRepairsOnlyTheCurrentDocumentsLostFocus(reply: PopupReply) async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let popup = try fixture.popup(userGesture: true)
+    let id = fixture.addTab(to: popup.context, selected: true)
+    let page = try #require(fixture.runtime.pages[id.uuidString] as? PageStandIn)
+    #expect(await reaches(popup) { popup.window.firstResponder === page.inner })
+    let profile = popup.context.store.session.selectedSpace.profileID.uuidString
+    fixture.runtime.onDocumentCommitted?(id.uuidString, profile, false)
+    try await waitUntil("The first popup document was asked about focus") {
+      fixture.runtime.focusReply != nil
+    }
+    let answer = try #require(fixture.runtime.focusReply)
+    fixture.runtime.focusReply = nil
+    switch reply {
+    case .panelOpened: popup.context.store.showCommand()
+    case .windowResigned: popup.window.inUse = false
+    case .navigated: fixture.runtime.onDocumentCommitted?(id.uuidString, profile, false)
+    default: break
+    }
+    let calls = fixture.runtime.focusCalls
+    answer(reply == .unknown ? nil : reply == .focused ? "true" : "false")
+    await settle(popup)
+    #expect(fixture.runtime.focusCalls == calls + (reply == .blurred ? 1 : 0))
+    #expect(fixture.runtime.focusReply == nil)
+    if reply == .panelOpened {
+      #expect(popup.window.typesInto(CommandPanel.searchPrompt))
+    } else if reply == .blurred {
+      #expect(popup.window.firstResponder === page.inner)
+    }
+  }
+
   @Test func aPopupWithoutAGestureComesForwardWithoutTheKeyboard() async throws {
     let fixture = try KeyboardFixture()
     defer { fixture.cleanUp() }
@@ -419,7 +532,14 @@ private final class KeyboardFixture {
 
   func cleanUp() {
     host.detach()
-    for window in runtime.windows.values { window.close() }
+    for window in runtime.windows.values {
+      // An offscreen window never resigns key on its own. Release the shared editor
+      // before the next test asks for it, even if a panel is still open.
+      window.inUse = false
+      window.makeFirstResponder(nil)
+      window.contentView = nil
+      window.close()
+    }
     try? FileManager.default.removeItem(at: root)
   }
 
@@ -496,6 +616,18 @@ private final class KeyboardRuntime: ARCShaarRuntime, @unchecked Sendable {
   var pages: [String: NSView] = [:]
   var askedToClose: Set<String> = []
   var showsPages = true
+  var focusCalls = 0
+  var focusReply: ((String?) -> Void)?
+
+  override func evaluate(
+    inTabID tabID: String, script: String, completion: @escaping (String?) -> Void
+  ) {
+    if script == "document.hasFocus()" {
+      focusReply = completion
+    } else {
+      completion(nil)
+    }
+  }
 
   override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
     completion(nil)
@@ -534,6 +666,7 @@ private final class KeyboardRuntime: ARCShaarRuntime, @unchecked Sendable {
   /// Chromium refuses while the window is not in use. Otherwise it goes through the outer view to
   /// the one that takes keys, and stays with the outer view when it does not show the page here.
   override func focusTabID(_ tabID: String) {
+    focusCalls += 1
     MainActor.assumeIsolated {
       guard let page = pages[tabID], let window = page.window, window.isKeyWindow else { return }
       window.makeFirstResponder(page)

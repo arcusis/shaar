@@ -93,6 +93,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("loop_restart", ("jumping_clip", "loop_restart")),
     ("intermittent", ("intermittent_rounds",)),
     ("popup_blank_repeats", ("popup_blank_repeats",)),
+    ("signin_popup_rounds", ("signin_popup_rounds",)),
     ("webkit_change", ("webkit_failed_pages", "webkit_engine_change")),
     ("webkit_pages", ("webkit_pages",)),
     ("webkit_page_media", ("webkit_page_media",)),
@@ -133,7 +134,7 @@ NEEDS_ENGINE = {"history_page": 73, "page_source": 73, "private_site_data": 73}
 # These repeat something many times, take pictures, or need public servers that others run, the files of a draft
 # release, or a new release that is already public. No run of all scenarios has them, also no release run.
 ONLY_BY_NAME = {"drag_rounds", "early_keys_rounds", "panel_click_rounds", "profile_start", "public_update",
-                "signed_update", "webkit_protected_video", "webkit_public_sites", "webkit_public_music",
+                "signed_update", "signin_popup_rounds", "webkit_protected_video", "webkit_public_sites", "webkit_public_music",
                 "website_pictures", "window_endings", "window_reopening"}
 
 

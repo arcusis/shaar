@@ -26,7 +26,7 @@ The engine asks the pages of a quit, not those of a window, and answers Stay for
 - The session keeps the tabs, so the closed window can be opened again with all of them and with the same page in front.
 - A page that asks comes to the front with its question. One Stay keeps the window, refuses the other open questions and keeps their pages.
 - The engine shows at most eight questions at a time and answers Stay to the ninth without a word. The pages that are left are told again once the open questions are answered.
-- A page that hangs or crashes does not hold the window. Chromium 157 ends a hanging page itself after half a second, except a page with a `beforeunload` handler while developer tools are attached to it. When nothing ends for three seconds and nobody is asked, the app therefore asks the pages that it has not told yet, and after that closes the window.
+- Chromium 157 can end a hanging page itself after half a second. In run 51950528667 a page with a `beforeunload` handler stayed silent both with and without the developer tools window open. After three seconds without an answer Shaar asks any remaining pages. Once every page has been asked, two consecutive quiet intervals bring up a warning. Closing requires an explicit click. Escape cancels and Return cannot discard changes. A late question from a page replaces the warning, and an answer to the old warning has no effect. The hidden popup probe and the visible `close_window_question` case exercise a four-second handler with developer tools attached.
 - A quit does not go this way. The engine asks every page itself, see above.
 
 ## Which pages can ask

@@ -3414,6 +3414,22 @@
         }
       }
     },
+    "Running local server": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running local server"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שרת מקומי פעיל"
+          }
+        }
+      }
+    },
     "Switch to Tab": {
       "localizations": {
         "en": {

@@ -73,19 +73,15 @@ public enum NavigationInput {
     if let url = URL(string: input), isWebURL(url) { return url }
     if hasUnsupportedScheme(input) { return nil }
     if input.hasPrefix(":") {
-      let portAndRest = input.dropFirst()
-      let portDigits = portAndRest.prefix(while: \.isWholeNumber)
-      if !portDigits.isEmpty, portDigits.count <= 5,
-        let port = Int(portDigits), (1...65_535).contains(port)
-      {
-        let rest = portAndRest.dropFirst(portDigits.count)
-        if rest.isEmpty || "/?#".contains(rest.first!),
-          let url = URL(string: "http://localhost" + input), isWebURL(url)
-        {
-          return url
-        }
-      }
-      return nil
+      let digits = input.dropFirst().prefix { $0.isASCII && $0.isNumber }
+      let suffix = input.dropFirst(1 + digits.count)
+      guard !digits.isEmpty, digits.count <= 5,
+        let port = UInt16(digits), port > 0,
+        suffix.isEmpty || "/?#".contains(suffix.first!),
+        !suffix.contains(where: \.isWhitespace),
+        let url = URL(string: "http://localhost:\(port)\(suffix)"), isWebURL(url)
+      else { return nil }
+      return url
     }
     // An email's @ is URL user-info syntax when a scheme is inferred; keep bare email
     // addresses in the search path while still allowing @ in a URL path.
@@ -264,6 +260,8 @@ public struct CommandResult: Identifiable, Equatable, Sendable {
   public let subtitle: String
   public let symbol: String
   public let action: CommandAction
+  public internal(set) var localServer: LocalhostServer? = nil
+  public var isLocalServer: Bool { localServer != nil }
 
   public var isOpen: Bool {
     if case .open = action { return true }
@@ -365,6 +363,21 @@ public enum CommandSearch {
     let orderedSpaces = session.spaces.sorted {
       $0.id == session.selectedSpaceID && $1.id != session.selectedSpaceID
     }
+    // Reserve the leading position before loosely matching titles fill the result budget.
+    var portTabID: UUID?
+    if candidateLimit > 0, let port = UInt16(query), port > 0 {
+      for space in orderedSpaces {
+        guard
+          let tab = space.orderedTabs.first(where: {
+            CommandText.developmentPort(of: $0.url) == Int(port)
+          })
+        else { continue }
+        portTabID = tab.id
+        leadingIndex = 0
+        results.append(.tab(tab, space: space.id, subtitle: CommandText.domain(of: tab.url)))
+        break
+      }
+    }
     let profileID = session.selectedSpace.profileID
     let profileName = session.profiles.first { $0.id == profileID }?.name ?? ""
     for favorite in session.favorites where favorite.profileID == profileID {
@@ -405,6 +418,7 @@ public enum CommandSearch {
         return value
       }
       func appendTabResult(_ tab: BrowserTab) -> Bool {
+        if tab.id == portTabID { return false }
         let path = folderPathString(to: tab.folderID)
         guard CommandText.matches(query, CommandFields.tab(tab, folderPath: path)) else {
           return false

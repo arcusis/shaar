@@ -111,7 +111,7 @@ enum AgentSetup {
     return """
       \(program.title) is connected. Start it again, then it knows Shaar.
       \(permission)
-      AI control has to be on in Shaar, in Settings > AI Agents.
+      AI control has to be on in Shaar, in Settings → AI Agents.
       """
   }
 

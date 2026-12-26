@@ -27,6 +27,13 @@ enum InspectorDetailsScript {
           }catch{return '[Unavailable]';}
         };return {value:copy(value),truncated};};
       const location=value=>{if(!value)return null;const file=value.fileName||value.file;if(!file)return null;const line=value.lineNumber??value.line,column=value.columnNumber??value.column;return cut(file,512)+(Number.isInteger(line)?':'+line:'')+(Number.isInteger(column)?':'+column:'');};
+      const stackLocation=stack=>{const raw=typeof stack==='string'?stack:typeof stack?.stack==='string'?stack.stack:'';if(!raw)return null;const lines=raw.split(/\r?\n/);const top=lines.findIndex(line=>line.includes('react-stack-top-frame')),start=top>=0?top+2:1;if(lines[start-1]?.includes('UnknownOwner'))return null;
+        for(let i=start;i<Math.min(lines.length,64);i++){const text=lines[i].trim();if(!text)continue;if(text.includes('react_stack_bottom_frame')||text.includes('UnknownOwner'))break;
+          let loc=text;if(text.startsWith('at ')){const rest=text.slice(3).trim();if(rest.endsWith(')')){const open=rest.indexOf(' (');loc=open>=0?rest.slice(open+2,-1):rest.startsWith('(')?rest.slice(1,-1):rest;}else loc=rest;}else{const at=text.indexOf('@');if(at>=0&&!text.slice(0,at).includes('/')&&!text.slice(0,at).includes(':'))loc=text.slice(at+1);}
+          const match=/^(.*):(\d+):(\d+)$/.exec(loc);if(!match)continue;const rawFile=match[1];if(!rawFile||rawFile.startsWith('node:')||rawFile.startsWith('data:')||rawFile.includes('<anonymous>'))continue;
+          const file=rawFile.replace(/[?#].*$/,'');if(file)return location({fileName:file,lineNumber:Number(match[2]),columnNumber:Number(match[3])});
+        }return null;};
+      const reactSource=fiber=>location(fiber?._debugSource)||stackLocation(fiber?._debugStack);
       const reactName=fiber=>{const t=fiber?.type;if(typeof t==='string'||!t)return null;if(typeof t==='function')return cut(t.displayName||t.name||'Anonymous component',160);return t.displayName||t.render?.displayName||t.render?.name?cut(t.displayName||t.render?.displayName||t.render?.name,160):null;};
       const owner=node=>{for(let el=node,steps=0;el&&steps++<64;el=el.parentElement){if(el.__svelte_meta)return {framework:'Svelte',value:el.__svelte_meta};const vue=el.__vueParentComponent||el.__vue__;if(vue)return {framework:'Vue',value:vue};const key=Object.keys(el).find(k=>k.startsWith('__reactFiber$')||k.startsWith('__reactInternalInstance$'));if(key)return {framework:'React',value:el[key]};}return null;};
       const rootOf=f=>{let count=0;while(f?.return&&count++<256)f=f.return;return f;};
@@ -36,10 +43,10 @@ enum InspectorDetailsScript {
         if(fiber){framework='React';const oldRoot=rootOf(fiber),root=oldRoot?.stateNode?.current||oldRoot;if(root!==oldRoot&&fiber.alternate)fiber=fiber.alternate;
           let nearest=fiber,steps=0;while(nearest&&!reactName(nearest)&&steps++<256)nearest=nearest.return;
           const chain=[];for(let f=nearest,n=0;f&&n++<256;f=f.return)if(reactName(f))chain.unshift(f);
-          let parent=null;for(const f of chain)parent=add(f,reactName(f),parent,location(f._debugSource),'react');selected=parent;
-          const stack=[[root,null]];let visited=0;while(stack.length&&visited++<4000){const [f,owner]=stack.pop();if(!f)continue;let next=owner;const name=reactName(f);if(name)next=add(f,name,owner,location(f._debugSource),'react')??owner;if(f.sibling)stack.push([f.sibling,owner]);if(f.child)stack.push([f.child,next]);}
+          let parent=null;for(const f of chain)parent=add(f,reactName(f),parent,reactSource(f),'react');selected=parent;
+          const stack=[[root,null]];let visited=0;while(stack.length&&visited++<4000){const [f,owner]=stack.pop();if(!f)continue;let next=owner;const name=reactName(f);if(name)next=add(f,name,owner,reactSource(f),'react')??owner;if(f.sibling)stack.push([f.sibling,owner]);if(f.child)stack.push([f.child,next]);}
           if(stack.length)limited=true;
-          if(selected&&entries.has(selected)&&!entries.get(selected).source)entries.get(selected).source=location(fiber?._debugSource);
+          if(selected&&entries.has(selected)&&!entries.get(selected).source)entries.get(selected).source=reactSource(fiber);
         } else {
           const vue=ownership?.framework==='Vue'?ownership.value:null;
           if(vue){framework='Vue';if(vue.$options){const chain=[];for(let v=vue,n=0;v&&n++<64;v=v.$parent)chain.unshift(v);let parent=null;for(const v of chain)parent=add(v,v.$options?.name||'Anonymous component',parent,cut(v.$options?.__file||'',512)||null,'vue2');selected=id(vue);}

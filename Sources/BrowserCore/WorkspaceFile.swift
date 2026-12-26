@@ -225,8 +225,8 @@ public struct WorkspaceFile: Sendable {
     if let failure { throw failure }
   }
 
-  /// Deletes what is left of backups whose writer ended before the rename. No save lists the
-  /// directory, so nothing else finds them. Call it only while no backup can be written.
+  /// Deletes what is left of backups whose writer ended before the rename. Call it only while no
+  /// backup can be written.
   private func removeUnfinishedBackups() throws {
     let files = FileManager.default
     guard files.fileExists(atPath: backupsDirectoryURL.path) else { return }
@@ -310,7 +310,7 @@ public struct WorkspaceFile: Sendable {
       at: backupsDirectoryURL, withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
     let encoder = JSONEncoder()
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    encoder.outputFormatting = [.withoutEscapingSlashes]
     let epochMs = Int64((now.timeIntervalSince1970 * 1000.0).rounded())
     let name = "workspace-\(epochMs)-\(workspace.windows.count)w-\(tabCount)t.json"
     try DurableFileWriter.writeAtomically(
@@ -334,6 +334,7 @@ public struct WorkspaceFile: Sendable {
     for backup in backups where !kept.contains(backup) {
       try? FileManager.default.removeItem(at: backup.url)
     }
+    try? removeUnfinishedBackups()
     return kept
   }
 

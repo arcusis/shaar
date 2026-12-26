@@ -37,6 +37,11 @@ public final class ClosedTabArchive: @unchecked Sendable {
 
   deinit { sqlite3_close(database) }
 
+  /// Waits for every queued write to reach the archive.
+  public func flush() {
+    queue.sync {}
+  }
+
   /// A failed write loses this entry only; the workspace still holds the tabs closed last.
   public func record(_ closed: ClosedBrowserTab, at date: Date = Date()) {
     record([closed], at: date)
@@ -44,28 +49,37 @@ public final class ClosedTabArchive: @unchecked Sendable {
 
   /// The tabs of a whole window go into the file in one write.
   public func record(_ closed: [ClosedBrowserTab], at date: Date = Date()) {
+    guard !closed.isEmpty else { return }
     queue.async { [self] in
-      try? inOneWrite {
-        for tab in closed { try insert(tab, at: date) }
-      }
+      try? insert(closed, at: date)
     }
   }
 
   public func remove(_ id: UUID) { remove([id]) }
 
   public func remove(_ ids: [UUID]) {
-    queue.async { [self] in try? delete(ids) }
+    guard !ids.isEmpty else { return }
+    queue.async { [self] in
+      do {
+        if try delete(ids) { try purgeDeletedPages() }
+      } catch {}
+    }
   }
 
   public func remove(spaceID: UUID) {
     queue.async { [self] in
-      try? run("DELETE FROM closed_tabs WHERE space = ?", [.text(spaceID.uuidString)])
+      do {
+        if try delete(spaceID: spaceID) { try purgeDeletedPages() }
+      } catch {}
     }
   }
 
   /// Returns only after the rows are gone from the file.
   public func remove(profileID: UUID) async throws {
-    try await perform { try $0.delete(profileID: profileID) }
+    try await perform {
+      try $0.delete(profileID: profileID)
+      try $0.purgeDeletedPages()
+    }
   }
 
   public func ids(closedBefore date: Date) async throws -> Set<UUID> {
@@ -76,7 +90,10 @@ public final class ClosedTabArchive: @unchecked Sendable {
 
   /// Returns only after the rows are gone from the file.
   public func removeNow(_ ids: Set<UUID>) async throws {
-    try await perform { try $0.delete(ids) }
+    try await perform {
+      try $0.delete(ids)
+      try $0.purgeDeletedPages()
+    }
   }
 
   /// Every closed tab, the last closed first.
@@ -92,18 +109,30 @@ public final class ClosedTabArchive: @unchecked Sendable {
           ArchivedTab(
             closed: closed, closedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 0))))
       }
+      _ = sqlite3_wal_checkpoint_v2(
+        try archive.opened(), nil, SQLITE_CHECKPOINT_PASSIVE, nil, nil)
       return tabs
     }
   }
 
-  private func insert(_ closed: ClosedBrowserTab, at date: Date) throws {
-    try run(
-      "INSERT OR REPLACE INTO closed_tabs VALUES (?, ?, ?, ?, ?)",
-      [
-        .text(closed.id.uuidString), .text(closed.spaceID.uuidString),
-        .text(closed.profileID.uuidString), .real(date.timeIntervalSince1970),
-        .blob(try JSONEncoder().encode(closed)),
-      ])
+  private func insert(_ closed: [ClosedBrowserTab], at date: Date) throws {
+    let encoder = JSONEncoder()
+    let closedAt = date.timeIntervalSince1970
+    try inOneWrite {
+      try withPrepared("INSERT OR REPLACE INTO closed_tabs VALUES (?, ?, ?, ?, ?)") { statement in
+        for tab in closed {
+          try Self.check(sqlite3_reset(statement))
+          try Self.check(sqlite3_clear_bindings(statement))
+          try Self.execute(
+            statement,
+            [
+              .text(tab.id.uuidString), .text(tab.spaceID.uuidString),
+              .text(tab.profileID.uuidString), .real(closedAt),
+              .blob(try encoder.encode(tab)),
+            ])
+        }
+      }
+    }
   }
 
   private func inOneWrite(_ work: () throws -> Void) throws {
@@ -117,16 +146,55 @@ public final class ClosedTabArchive: @unchecked Sendable {
     }
   }
 
-  private func delete(_ ids: some Sequence<UUID>) throws {
+  @discardableResult
+  private func delete(_ ids: some Sequence<UUID>) throws -> Bool {
+    var iterator = ids.makeIterator()
+    guard let first = iterator.next() else { return false }
+    let database = try opened()
+    var deleted = false
     try inOneWrite {
-      for id in ids {
-        try run("DELETE FROM closed_tabs WHERE id = ?", [.text(id.uuidString)])
+      try withPrepared("DELETE FROM closed_tabs WHERE id = ?") { statement in
+        var current: UUID? = first
+        while let id = current {
+          try Self.check(sqlite3_reset(statement))
+          try Self.check(sqlite3_clear_bindings(statement))
+          try Self.execute(statement, [.text(id.uuidString)])
+          if sqlite3_changes(database) > 0 { deleted = true }
+          current = iterator.next()
+        }
       }
     }
+    return deleted
+  }
+
+  @discardableResult
+  private func delete(spaceID: UUID) throws -> Bool {
+    let database = try opened()
+    try Self.run(
+      "DELETE FROM closed_tabs WHERE space = ?", [.text(spaceID.uuidString)], in: database)
+    return sqlite3_changes(database) > 0
   }
 
   private func delete(profileID: UUID) throws {
     try run("DELETE FROM closed_tabs WHERE profile = ?", [.text(profileID.uuidString)])
+  }
+
+  /// Writes zeroed pages back to the database file and truncates WAL frames so deleted data is gone
+  /// from disk immediately.
+  private func purgeDeletedPages() throws {
+    try Self.purgeDeletedPages(in: try opened())
+  }
+
+  private static func purgeDeletedPages(in database: OpaquePointer) throws {
+    try run("PRAGMA incremental_vacuum", in: database)
+    var logFrames: Int32 = 0
+    var checkpointedFrames: Int32 = 0
+    let code = sqlite3_wal_checkpoint_v2(
+      database, nil, SQLITE_CHECKPOINT_TRUNCATE, &logFrames, &checkpointedFrames)
+    try check(code)
+    if logFrames > 0, checkpointedFrames < logFrames {
+      throw ClosedTabArchiveError(code: SQLITE_BUSY)
+    }
   }
 
   private func perform<Value: Sendable>(
@@ -158,6 +226,15 @@ extension ClosedTabArchive {
     return ids
   }
 
+  private func withPrepared(_ sql: String, _ work: (OpaquePointer) throws -> Void) throws {
+    let database = try opened()
+    var prepared: OpaquePointer?
+    try Self.check(sqlite3_prepare_v2(database, sql, -1, &prepared, nil))
+    guard let statement = prepared else { return }
+    defer { sqlite3_finalize(statement) }
+    try work(statement)
+  }
+
   private func run(
     _ sql: String, _ values: [Value] = [], row: (OpaquePointer) -> Void = { _ in }
   ) throws {
@@ -172,6 +249,13 @@ extension ClosedTabArchive {
     try check(sqlite3_prepare_v2(database, sql, -1, &prepared, nil))
     guard let statement = prepared else { return }
     defer { sqlite3_finalize(statement) }
+    try execute(statement, values, row: row)
+  }
+
+  private static func execute(
+    _ statement: OpaquePointer, _ values: [Value] = [],
+    row: (OpaquePointer) -> Void = { _ in }
+  ) throws {
     for (index, value) in values.enumerated() {
       try check(bind(value, to: statement, at: Int32(index + 1)))
     }
@@ -207,6 +291,9 @@ extension ClosedTabArchive {
     } catch let error as ClosedTabArchiveError where error.isDamagedFile {
       // Nobody can read it any more, and it would stop every later close from being kept.
       try FileManager.default.removeItem(at: url)
+      for suffix in ["-wal", "-shm", "-journal"] {
+        _ = Darwin.unlink(url.path + suffix)
+      }
       opened = try open()
     }
     database = opened
@@ -230,6 +317,7 @@ extension ClosedTabArchive {
       throw ClosedTabArchiveError(code: code)
     }
     do {
+      try Self.check(sqlite3_busy_timeout(handle, 5_000))
       try prepare(handle)
     } catch {
       sqlite3_close(handle)
@@ -241,6 +329,16 @@ extension ClosedTabArchive {
   private func prepare(_ database: OpaquePointer) throws {
     // Deleted addresses are overwritten, not only marked as free.
     try Self.run("PRAGMA secure_delete = ON", in: database)
+    try Self.run("PRAGMA auto_vacuum = INCREMENTAL", in: database)
+    var autoVacuum: Int32 = -1
+    try Self.run("PRAGMA auto_vacuum", in: database) { row in
+      autoVacuum = sqlite3_column_int(row, 0)
+    }
+    if autoVacuum == 0 {
+      try Self.run("VACUUM", in: database)
+    }
+    try Self.run("PRAGMA journal_mode = WAL", in: database)
+    try Self.run("PRAGMA synchronous = NORMAL", in: database)
     try Self.run(
       """
       CREATE TABLE IF NOT EXISTS closed_tabs (
@@ -251,6 +349,12 @@ extension ClosedTabArchive {
       "CREATE INDEX IF NOT EXISTS closed_tabs_by_space ON closed_tabs (space, closed_at)",
       in: database)
     try Self.run(
+      "CREATE INDEX IF NOT EXISTS closed_tabs_by_closed_at ON closed_tabs (closed_at DESC)",
+      in: database)
+    try Self.run(
+      "CREATE INDEX IF NOT EXISTS closed_tabs_by_profile ON closed_tabs (profile, closed_at DESC)",
+      in: database)
+    try Self.run(
       """
       DELETE FROM closed_tabs WHERE id IN (
         SELECT id FROM (
@@ -258,6 +362,9 @@ extension ClosedTabArchive {
           FROM closed_tabs)
         WHERE place > ?)
       """, [.real(Double(limitPerSpace))], in: database)
+    if sqlite3_changes(database) > 0 {
+      try Self.purgeDeletedPages(in: database)
+    }
   }
 }
 

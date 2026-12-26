@@ -20,7 +20,7 @@ The save panel has the check box **Include Favorites and pinned tabs**, switched
 
 `BrowserImport` reads the same file. A folder is an entry of its own, so empty folders arrive and two folders with the same name stay two. Dates of bookmarks and folders come along (`ADD_DATE`, in seconds). The bookmarks bar arrives as a folder inside "Other bookmarks". A name of more than 4,096 bytes is shortened, because the engine refuses it and would stop the import there.
 
-The engine does not list the bookmarks of a profile above 10,000 entries or 1 MiB of answer. Such a profile cannot be shown or exported.
+The engine lists up to 100,000 entries in a response of up to 32 MiB. It copies the model in order and encodes the snapshot on a worker. A larger collection produces an explicit size error. The bridge decodes JSON off the main thread and the Library validates and indexes the tree before publishing it. A single change still has a 1 MiB request limit.
 
 Unit tests cover the round trip with nested, empty and equally named folders, Hebrew, emoji, quotes, HTML signs, long names, dates and 20,000 bookmarks, and each message of the command. They apply the additions to a model of the engine and answer the save panel themselves. The window scenario `save_and_open` does the round trip with the shipping app: it imports a file with dates, an empty folder and two folders of one name, exports it through the real save panel, imports the result into a second profile and exports it there. See [[Real_Window_Tests]].
 

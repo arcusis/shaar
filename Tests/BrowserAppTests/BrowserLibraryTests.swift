@@ -60,6 +60,57 @@ struct BrowserLibraryTests {
     #expect(!LibraryPanelSearch.matches("Café https://example.test", query: "resume"))
   }
 
+  @Test func aLargeCollectionCanBeListedSearchedEditedAndExported() async throws {
+    let profile = UUID()
+    func folder(_ title: String, _ children: [[String: Any]]) -> [String: Any] {
+      ["id": UUID().uuidString, "k": "f", "t": title, "c": children]
+    }
+    let folders = (0..<100).map { group in
+      folder(
+        "Group \(group)",
+        (0..<500).map { index in
+          let number = group * 500 + index
+          return [
+            "id": UUID().uuidString, "k": "u", "t": "Page \(number)",
+            "u": "https://example.test/\(number)",
+          ]
+        })
+    }
+    let reply = BookmarkReply(payload: [
+      "maxTreeNodes": 100_000, "maxTreeBytes": 32 << 20,
+      "bar": folder("Bar", [folder("Top", folders)]), "other": folder("Other", []),
+    ])
+    let start = ContinuousClock.now
+    let tree = try await reply.decode(for: profile)
+    let rows = LibraryPanelSearch.bookmarkRows(items: tree.items, collapsed: [], query: "")
+    print("50,000 bookmarks decoded and ready for the panel in \(ContinuousClock.now - start)")
+    #expect(rows.count == 50_103)
+    let found = await LibraryPanelSearch.search(rows, query: "Page 49999")
+    #expect(found.count == 1)
+    let last = try #require(found.first)
+    #expect(last.address == "https://example.test/49999")
+    #expect(
+      BookmarkRoom.takes(["op": "update", "id": last.id.uuidString, "t": "Longer title"], in: tree))
+    var room = BookmarkRoom(in: tree)
+    #expect(
+      room.fitting(Array(repeating: ["t": "More", "u": "https://example.test/"], count: 12_000))
+        .count == 12_000)
+    let file = await Task.detached { BookmarkFile(tree) }.value
+    #expect(file.leftOutCount == 0)
+    #expect(file.html.contains("https://example.test/49999"))
+  }
+
+  @Test func anOversizeTreeHasASpecificMessage() {
+    let model = BrowserLibraryModel()
+    let profile = UUID()
+    model.onLoad = { _, _, done in done(.failure(CocoaError(.fileReadTooLarge))) }
+    model.refresh(profile, section: .bookmarks)
+    #expect(
+      model.notice(profile, section: .bookmarks)
+        == BrowserLocalization.string("This bookmark collection is too large to display."))
+    #expect(model.bookmarks[profile] == nil)
+  }
+
   @Test func libraryBookmarkFilterReuseFocusedBenchmark() throws {
     let profileID = UUID()
     let children = (0..<10_000).map { index in

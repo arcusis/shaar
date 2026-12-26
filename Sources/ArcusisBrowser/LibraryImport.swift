@@ -142,15 +142,7 @@ private struct LibraryImportProgress {
   }
 
   private func bookmarkTree(of profileID: UUID) async -> BookmarkTree? {
-    guard let onLoad = library.onLoad else { return nil }
-    let key = LibraryKey(profileID: profileID, section: .bookmarks)
-    return await withCheckedContinuation { continuation in
-      onLoad(key, 0) { answer in
-        let payload = (try? answer.get()) as? [String: Any]
-        continuation.resume(
-          returning: payload.flatMap { try? BookmarkTree(profileID: profileID, payload: $0) })
-      }
-    }
+    try? await library.currentBookmarks(profileID)
   }
 }
 

@@ -7,13 +7,13 @@ import BrowserCore
 
 /// What the user hears about an export. A complete export says nothing.
 enum BookmarkExportNotice: Equatable {
-  case nothingToExport, unreadable, notSaved
+  case nothingToExport, unreadable, tooLarge, notSaved
   case leftOut(Int)
 
   var title: String {
     switch self {
     case .nothingToExport: ShellL10n.string("There are no bookmarks to export")
-    case .unreadable: ShellL10n.string("The bookmarks could not be read")
+    case .unreadable, .tooLarge: ShellL10n.string("The bookmarks could not be read")
     case .notSaved: ShellL10n.string("The bookmarks could not be saved")
     case .leftOut(let count): ShellL10n.plural("%d bookmarks were left out", count: count)
     }
@@ -23,6 +23,7 @@ enum BookmarkExportNotice: Equatable {
     switch self {
     case .nothingToExport: ShellL10n.string("This profile has no bookmarks yet.")
     case .unreadable: ShellL10n.string("Nothing was exported. Try again.")
+    case .tooLarge: BrowserLocalization.string("This bookmark collection is too large to display.")
     case .notSaved:
       ShellL10n.string(
         "No file was written. Check that the disk has space and that you can save in this folder, then try again."
@@ -58,9 +59,14 @@ struct BookmarkExportCommand {
     profileName: String, sidebar: [BookmarkFileEntry] = [], in window: NSWindow,
     mayAsk: @MainActor () -> Bool, read: @MainActor () async throws -> BookmarkTree
   ) async {
-    let tree = try? await read()
+    let tree: BookmarkTree
+    do {
+      tree = try await read()
+    } catch {
+      guard mayAsk() else { return }
+      return await tell(CocoaError.fileReadTooLarge ~= error ? .tooLarge : .unreadable, in: window)
+    }
     guard mayAsk() else { return }
-    guard let tree else { return await tell(.unreadable, in: window) }
     guard !sidebar.isEmpty || !tree.items.allSatisfy(\.isPermanent) else {
       return await tell(.nothingToExport, in: window)
     }

@@ -11,7 +11,7 @@ import Testing
 @testable import ArcusisBrowser
 
 @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
-@MainActor func developmentModeLabelShowsDetectedFrameworkAndPort(_ direction: LayoutDirection)
+@MainActor func developmentLabelShowsDetectedFrameworkAndPort(_ direction: LayoutDirection)
   async throws
 {
   let page = DevelopmentPage.detect(

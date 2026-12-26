@@ -773,12 +773,14 @@ public struct BrowserSession: Codable, Equatable, Sendable {
 
     let targetFolder = folderID.flatMap { id in targetSpace.folders.first { $0.id == id } }
     if folderID != nil && targetFolder == nil { return false }
+    if let targetFolder, let pinned, pinned != targetFolder.isPinned { return false }
     let isPinned = targetFolder?.isPinned ?? pinned ?? tab.isPinned
     let movedTab = BrowserTab(
       id: tab.id, url: tab.url, title: tab.title,
       isPinned: isPinned, folderID: folderID, keepAlive: tab.keepAlive,
       fileBookmark: tab.fileBookmark, soundNeedsPress: tab.soundNeedsPress,
       givenName: tab.givenName)
+    guard Self.canHoldTab(movedTab) else { return false }
     if let targetID {
       guard let target = targetSpace.tabs.first(where: { $0.id == targetID }),
         target.isPinned == isPinned, target.folderID == folderID

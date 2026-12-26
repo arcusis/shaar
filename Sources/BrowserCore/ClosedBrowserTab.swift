@@ -60,9 +60,10 @@ extension BrowserSession {
       url: snapshot.tab.url, title: snapshot.tab.title,
       isPinned: folder?.isPinned ?? (isBack && snapshot.tab.isPinned), folderID: folder?.id,
       keepAlive: snapshot.tab.keepAlive, fileBookmark: snapshot.tab.fileBookmark,
-      givenName: snapshot.tab.givenName)
+      soundNeedsPress: snapshot.tab.soundNeedsPress, givenName: snapshot.tab.givenName)
+    guard Self.canHoldTab(tab) else { return nil }
     let end = spaces[space].tabs.count
-    spaces[space].tabs.insert(tab, at: isBack ? min(snapshot.index, end) : end)
+    spaces[space].tabs.insert(tab, at: isBack ? max(0, min(snapshot.index, end)) : end)
     spaces[space].selectedTabID = tab.id
     spaces[space].selectedFavoriteID = nil
     spaces[space].expandFolderPath(folder?.id)

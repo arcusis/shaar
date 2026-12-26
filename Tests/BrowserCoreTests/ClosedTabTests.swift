@@ -15,6 +15,7 @@ import Testing
   let folder = session.addFolder(name: "Accounts", in: space)!
   _ = session.moveTab(middle, from: space, to: space, folderID: folder)
   _ = session.updateTab(middle, url: URL(string: "https://example.com/current")!, title: "Company")
+  session.setSoundNeedsPress(true, for: middle)
   session.selectTab(middle, in: space)
   let before = session.selectedSpace
   session.closeTab(middle)
@@ -34,12 +35,45 @@ import Testing
   #expect(session.selectedSpace.selectedTab?.url == before.selectedTab?.url)
   #expect(session.selectedSpace.selectedTab?.folderID == folder)
   #expect(session.selectedSpace.selectedTab?.isPinned == true)
+  #expect(session.selectedSpace.selectedTab?.soundNeedsPress == true)
   #expect(session.selectedSpace.folderPath(to: folder).allSatisfy { !$0.isCollapsed })
   session.closeTab(middle)  // A delayed duplicate callback cannot remove the new document.
   #expect(session.selectedSpace.tabs.contains { $0.id == id })
   #expect(session.selectedSpace.tabs.contains { $0.id == first })
   #expect(session.selectedSpace.tabs.contains { $0.id == last })
   #expect(session.closedTabs.isEmpty)
+  try session.validate()
+}
+
+@Test func reopeningClampsSnapshotPositionsToTheCurrentTabList() throws {
+  var session = BrowserSession.fresh()
+  let space = session.selectedSpace
+  let existing = session.open(URL(string: "https://example.com/existing")!)!
+  func snapshot(at index: Int) -> ClosedBrowserTab {
+    ClosedBrowserTab(
+      tab: BrowserTab(url: URL(string: "https://example.com/recovered")!),
+      spaceID: space.id, profileID: space.profileID, index: index)
+  }
+
+  let first = session.reopen(snapshot(at: .min))
+  let last = session.reopen(snapshot(at: .max))
+  let expected = [try #require(first), existing, try #require(last)]
+  #expect(session.selectedSpace.tabs.map(\.id) == expected)
+  try session.validate()
+}
+
+@Test func reopeningRefusesATemporaryPageInAFolderThatIsNowPinned() throws {
+  var session = BrowserSession.fresh()
+  let space = session.selectedSpace
+  let folder = session.addFolder(name: "Saved", in: space.id)!
+  let tab = BrowserTab(url: URL(string: "blob:https://example.com/page")!, folderID: folder)
+  let snapshot = ClosedBrowserTab(
+    tab: tab, spaceID: space.id, profileID: space.profileID, index: 0)
+  let before = session
+
+  let reopened = session.reopen(snapshot)
+  #expect(reopened == nil)
+  #expect(session == before)
   try session.validate()
 }
 

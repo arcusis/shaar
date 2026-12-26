@@ -474,7 +474,10 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
         return BrowserSplit(id: split.id, root: root)
       }
       let existingSplitIDs = Set(space.splits.map(\.id))
-      space.splits += mappedSplits.filter { !existingSplitIDs.contains($0.id) }
+      let existingPanes = Set(space.splits.flatMap(\.tabIDs))
+      space.splits += mappedSplits.filter {
+        !existingSplitIDs.contains($0.id) && existingPanes.isDisjoint(with: $0.tabIDs)
+      }
       space.reconcileSplits()
       return space
     }
@@ -710,10 +713,13 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
         bindings[tab.id] = pinID
         references.append(WorkspacePinReference(tabID: tab.id, pinID: pinID))
         let definition = oldDefinitions[pinID]
+        let url = definition?.url ?? tab.url
+        // A pin can be showing a different file from the one it opens in a new window.
+        let bookmark = tab.url == url ? tab.fileBookmark : nil
         return BrowserTab(
-          id: pinID, url: definition?.url ?? tab.url, title: definition?.title ?? tab.title,
+          id: pinID, url: url, title: definition?.title ?? tab.title,
           isPinned: true, folderID: tab.folderID, keepAlive: tab.keepAlive,
-          fileBookmark: definition.map(\.fileBookmark) ?? tab.fileBookmark,
+          fileBookmark: bookmark ?? definition?.fileBookmark,
           givenName: tab.givenName)
       }
       space.splits = source.splits.compactMap { split in
@@ -784,6 +790,7 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
         tab.isPinned = true
         tab.folderID = pin.folderID
         tab.givenName = pin.givenName
+        if let bookmark = pin.fileBookmark, tab.url == pin.url { tab.fileBookmark = bookmark }
         references.append(WorkspacePinReference(tabID: tab.id, pinID: pin.id))
         return tab
       }
@@ -794,13 +801,16 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
         split.root.mappingPanes(pinBindings).map { BrowserSplit(id: split.id, root: $0) }
       }
       let sharedPanes = Set(sharedSplits.flatMap(\.tabIDs))
+      let sharedSplitIDs = Set(sharedSplits.map(\.id))
+      var usedSplitIDs = sharedSplitIDs.union((prior?.splits ?? []).map(\.id))
       let pinnedIDs = Set(space.tabs.filter(\.isPinned).map(\.id))
       let localSplits = (prior?.splits ?? []).compactMap { split -> BrowserSplit? in
         guard !Set(split.tabIDs).isSubset(of: pinnedIDs) else { return nil }
         var root: SplitNode? = split.root
         for id in sharedPanes { root = root?.removing(id) }
         guard let root, root.paneIDs.count >= 2 else { return nil }
-        return BrowserSplit(id: split.id, root: root)
+        let id = sharedSplitIDs.contains(split.id) ? Self.allocate(&usedSplitIDs) : split.id
+        return BrowserSplit(id: id, root: root)
       }
       space.splits = sharedSplits + localSplits
       space.reconcileSplits()

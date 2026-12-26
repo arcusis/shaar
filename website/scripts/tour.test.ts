@@ -103,6 +103,15 @@ test("download, handbook, and changelog treat 0.3.6 as the current release", () 
     assert.ok(image.getAttribute("width"), image.getAttribute("src") ?? "handbook img");
     assert.ok(image.getAttribute("height"), image.getAttribute("src") ?? "handbook img");
   }
+  const shortcutsScroll = handbookDoc.querySelector(".legal-table-scroll");
+  assert.equal(shortcutsScroll?.getAttribute("tabindex"), "0");
+  const shortcutsTable = shortcutsScroll?.querySelector("table.handbook-shortcuts");
+  assert.ok(shortcutsTable);
+  const shortcutHeaders = [...shortcutsTable.querySelectorAll("th")];
+  assert.equal(shortcutHeaders.length, 2);
+  for (const header of shortcutHeaders) {
+    assert.equal(header.getAttribute("scope"), "col");
+  }
   assert.equal(download.body.includes("0.1.0"), false);
   assert.equal(download.body.includes("Coming in"), false);
   assert.equal(changelog.body.includes("Coming soon"), false);
@@ -231,8 +240,12 @@ test("same-hash Features links reselect workbench tab and reveal it inside horiz
   const spacesTab = dom.document.querySelector<HTMLButtonElement>("#tab-spaces");
   const launcherTab = dom.document.querySelector<HTMLButtonElement>("#tab-launcher");
   const root = dom.document.querySelector<HTMLElement>("[data-workbench]");
-  let rootScrolls = 0;
-  if (root) root.scrollIntoView = () => (rootScrolls += 1);
+  const rootScrolls: Array<boolean | ScrollIntoViewOptions | undefined> = [];
+  if (root) {
+    root.scrollIntoView = (options?: boolean | ScrollIntoViewOptions) => {
+      rootScrolls.push(options);
+    };
+  }
   Object.defineProperties(rail, {
     clientWidth: { value: 120, configurable: true },
     scrollLeft: { value: 0, writable: true, configurable: true },
@@ -246,7 +259,11 @@ test("same-hash Features links reselect workbench tab and reveal it inside horiz
   assert.equal(spacesTab?.getAttribute("aria-selected"), "true");
   assert.equal(rail?.getAttribute("aria-orientation"), "horizontal");
   assert.equal(rail?.scrollLeft, 200, "startup reveals active tab within rail");
-  assert.equal(rootScrolls, 0, "startup must not scroll page");
+  assert.deepEqual(
+    rootScrolls,
+    [{ behavior: "instant", block: "start" }],
+    "startup with matching hash scrolls tab group into view immediately",
+  );
 
   flexDirection = "column";
   for (const listener of resizeListeners) listener();
@@ -259,7 +276,31 @@ test("same-hash Features links reselect workbench tab and reveal it inside horiz
   link.click();
   assert.equal(spacesTab?.getAttribute("aria-selected"), "true");
   assert.equal(dom.document.querySelector<HTMLElement>("#spaces")?.hidden, false);
-  assert.equal(rootScrolls, 0, "same-hash link must not jump page");
+  assert.equal(rootScrolls.length, 1, "same-hash link must not trigger extra jump");
+});
+
+test("startup without a matching hash does not scroll tour sections", () => {
+  const dom = parseHTML(HomePage());
+  Object.assign(globalThis, {
+    document: dom.document,
+    window: {
+      location: new URL("https://shaar.test/"),
+      getComputedStyle: () => ({ flexDirection: "column" }),
+      matchMedia: () => ({ matches: false }),
+      addEventListener: () => {},
+    },
+  });
+  let scrollCalls = 0;
+  for (const root of dom.document.querySelectorAll<HTMLElement>(
+    "[data-workbench], [data-craft-inspector]",
+  )) {
+    root.scrollIntoView = () => {
+      scrollCalls += 1;
+    };
+  }
+
+  initializeTour();
+  assert.equal(scrollCalls, 0);
 });
 
 test("workbench and craft inspector stay readable without JavaScript and preserve aspect ratios", () => {

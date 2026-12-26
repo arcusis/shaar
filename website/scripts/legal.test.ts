@@ -130,6 +130,11 @@ test("copyright page credits Arcusis LTD, MPL-2.0, Chromium and the tracker list
   ]) {
     assert.ok(body.includes(text), text);
   }
+  assert.ok(
+    body.includes(
+      'href="https://github.com/arcusis/shaar/blob/production/THIRD_PARTY_NOTICES.md#built-in-framework-devtools">license texts</a>',
+    ),
+  );
 });
 
 test("legal pages link only to internal pages that exist", () => {

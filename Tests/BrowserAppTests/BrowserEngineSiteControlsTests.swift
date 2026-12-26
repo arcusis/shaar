@@ -38,7 +38,10 @@ struct BrowserEngineSiteControlsTests {
   }
 
   @Test func clearSiteDataFailsWhenTheScriptDidNotClear() {
-    #expect(BrowserEngine.pageStorageWasCleared("true"))
+    #expect(BrowserEngine.pageStorageWasCleared(true))
+    #expect(!BrowserEngine.pageStorageWasCleared(false))
+    #expect(!BrowserEngine.pageStorageWasCleared(1))
+    #expect(!BrowserEngine.pageStorageWasCleared("true"))
     #expect(!BrowserEngine.pageStorageWasCleared("false"))
     #expect(!BrowserEngine.pageStorageWasCleared(nil))
     #expect(!BrowserEngine.pageStorageWasCleared("null"))

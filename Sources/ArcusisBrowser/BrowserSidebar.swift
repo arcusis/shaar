@@ -410,9 +410,9 @@ struct BrowserSidebar: View {
                 recentDownloads.epoch == epoch,
                 let downloads
               else { return nil }
-              return downloads.fileForDrag(
-                id: item.id, profileID: profileID,
-                selectedProfileID: store.session.selectedSpace.profileID)
+              return LibraryDownloadQuery.quickLookURL(
+                for: item, profileID: profileID,
+                currentProfileID: store.session.selectedSpace.profileID, downloads: downloads)
             },
             dismiss: {
               guard downloadsProfileIsCurrent(profileID), recentDownloads.epoch == epoch

@@ -1789,6 +1789,16 @@
         }
       }
     },
+    "Quick Look %@": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הצצה מהירה ב־%@"
+          }
+        }
+      }
+    },
     "Open file": {
       "localizations": {
         "he": {

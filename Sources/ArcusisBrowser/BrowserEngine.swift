@@ -477,7 +477,12 @@ final class BrowserEngine: PageKeyboard {
           if let error {
             completion(.failure(error))
           } else if let value {
-            completion(.success(value))
+            let reply = BookmarkReply(payload: value)
+            Task {
+              do { completion(.success(try await reply.decode(for: key.profileID))) } catch {
+                completion(.failure(error))
+              }
+            }
           } else {
             completion(.failure(LibraryDataError.invalidBookmarks))
           }

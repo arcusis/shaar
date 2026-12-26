@@ -11,6 +11,7 @@
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
@@ -18,6 +19,7 @@
 #include "base/location.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "base/uuid.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
@@ -32,7 +34,10 @@
 namespace shaar {
 namespace {
 constexpr size_t kMaxInputBytes = 1 << 20;
-constexpr size_t kMaxNodes = 10000;
+// Listing a profile has a separate budget from applying a change.
+constexpr int kMaxTreeNodes = 100000;
+constexpr int kMaxTreeBytes = 32 << 20;
+constexpr char kTooLarge[] = R"({"schemaVersion":1,"tooLarge":true})";
 constexpr size_t kMaxDepth = 64;
 constexpr size_t kMaxTitleBytes = 4096;
 constexpr size_t kMaxURLBytes = 32768;
@@ -55,36 +60,89 @@ std::optional<base::Value> Parse(std::string_view json) {
     return std::nullopt;
   return base::JSONReader::Read(json, base::JSON_PARSE_RFC);
 }
-std::string NodeID(const Node *node) {
-  return node->uuid().AsLowercaseString();
+// Only BookmarkModel's sequence may read the nodes. Copy the fields once in
+// sibling order, then build and encode the JSON on a worker. No model pointers
+// survive the copy, even if the profile is deleted before the reply.
+struct TreeNode {
+  base::Uuid id;
+  std::u16string title;
+  int64_t added;
+  std::string key;
+  std::string url;
+  std::vector<TreeNode> children;
+};
+
+struct TreeBudget {
+  size_t nodes = kMaxTreeNodes;
+  size_t bytes = kMaxTreeBytes;
+  bool invalid = false;
+};
+
+bool CopyNode(const Node &node, size_t depth, TreeBudget &budget,
+              TreeNode &output) {
+  if (depth > kMaxDepth || !budget.nodes ||
+      node.children().size() >= budget.nodes)
+    return false;
+  --budget.nodes;
+  if (node.is_url() && !node.url().is_valid()) {
+    budget.invalid = true;
+    return false;
+  }
+  // Bound the copy even before escaping. Check the exact wire size below.
+  const auto &title = node.GetTitledUrlNodeTitle();
+  node.GetMetaInfo(kShaarSyncKey, &output.key);
+  const size_t bytes = title.size() + output.key.size() +
+                       (node.is_url() ? node.url().spec().size() : 0);
+  if (bytes > budget.bytes)
+    return false;
+  budget.bytes -= bytes;
+  output.id = node.uuid();
+  output.title = title;
+  output.added = node.date_added().InMillisecondsSinceUnixEpoch();
+  if (node.is_url()) {
+    output.url = node.url().spec();
+    return true;
+  }
+  output.children.reserve(node.children().size());
+  for (const auto &child : node.children()) {
+    if (!CopyNode(*child, depth + 1, budget, output.children.emplace_back()))
+      return false;
+  }
+  return true;
 }
 
-bool SerializeNode(const Node *node, size_t depth, size_t *count,
-                   Dict *output) {
-  if (!node || depth > kMaxDepth || ++*count > kMaxNodes)
-    return false;
-  output->Set("id", NodeID(node));
-  output->Set("t", base::UTF16ToUTF8(node->GetTitledUrlNodeTitle()));
-  output->Set("a", static_cast<double>(
-                       node->date_added().InMillisecondsSinceUnixEpoch()));
-  std::string sync_key;
-  if (node->GetMetaInfo(kShaarSyncKey, &sync_key) && !sync_key.empty())
-    output->Set("key", sync_key);
-  if (node->is_url()) {
-    output->Set("k", "u");
-    output->Set("u", node->url().possibly_invalid_spec());
-    return node->url().is_valid();
+Dict SerializeNode(TreeNode &node) {
+  Dict value;
+  value.Set("id", node.id.AsLowercaseString());
+  value.Set("t", base::UTF16ToUTF8(node.title));
+  value.Set("a", static_cast<double>(node.added));
+  if (!node.key.empty())
+    value.Set("key", std::move(node.key));
+  if (!node.url.empty()) {
+    value.Set("k", "u");
+    value.Set("u", std::move(node.url));
+  } else {
+    value.Set("k", "f");
+    List children;
+    children.reserve(node.children.size());
+    for (auto &child : node.children)
+      children.Append(SerializeNode(child));
+    value.Set("c", std::move(children));
   }
-  output->Set("k", "f");
-  List children;
-  for (const auto &child : node->children()) {
-    Dict value;
-    if (!SerializeNode(child.get(), depth + 1, count, &value))
-      return false;
-    children.Append(std::move(value));
-  }
-  output->Set("c", std::move(children));
-  return true;
+  return value;
+}
+
+std::string EncodeTree(TreeNode bar, TreeNode other) {
+  Dict result;
+  result.Set("schemaVersion", 1);
+  result.Set("maxTreeNodes", kMaxTreeNodes);
+  result.Set("maxTreeBytes", kMaxTreeBytes);
+  result.Set("bar", SerializeNode(bar));
+  result.Set("other", SerializeNode(other));
+  std::string payload = Write(base::Value(std::move(result)));
+  if (payload.size() > kMaxTreeBytes)
+    return kTooLarge;
+  return payload;
 }
 
 const Node *Find(Model *model, std::string_view id) {
@@ -429,19 +487,26 @@ shaar_error_code BookmarksModule::Submit(shaar_operation operation,
     return SHAAR_OK;
   }
   if (operation == SHAAR_OP_BOOKMARK_TREE) {
-    size_t count = 0;
-    Dict result;
-    result.Set("schemaVersion", 1);
-    Dict bar, other;
-    if (!SerializeNode(model_->bookmark_bar_node(), 0, &count, &bar) ||
-        !SerializeNode(model_->other_node(), 0, &count, &other))
-      return SHAAR_CHROMIUM_ERROR;
-    result.Set("bar", std::move(bar));
-    result.Set("other", std::move(other));
-    std::string payload = Write(base::Value(std::move(result)));
-    if (payload.size() > kMaxInputBytes)
-      return SHAAR_CHROMIUM_ERROR;
-    ReplyLater(reply, reply_context, SHAAR_OK, std::move(payload));
+    TreeBudget budget;
+    TreeNode bar, other;
+    if (!CopyNode(*model_->bookmark_bar_node(), 0, budget, bar) ||
+        !CopyNode(*model_->other_node(), 0, budget, other)) {
+      ReplyLater(reply, reply_context, SHAAR_CHROMIUM_ERROR,
+                 budget.invalid ? "" : kTooLarge);
+      return SHAAR_OK;
+    }
+    base::ThreadPool::PostTaskAndReplyWithResult(
+        FROM_HERE, {base::TaskPriority::USER_VISIBLE},
+        base::BindOnce(&EncodeTree, std::move(bar), std::move(other)),
+        base::BindOnce(
+            [](Reply callback, void *context, std::string payload) {
+              if (callback) {
+                const bool failed = payload.empty() || payload == kTooLarge;
+                callback(context, failed ? SHAAR_CHROMIUM_ERROR : SHAAR_OK,
+                         payload);
+              }
+            },
+            reply, reply_context));
     return SHAAR_OK;
   }
 

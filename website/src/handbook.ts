@@ -134,8 +134,8 @@ export function handbookPage(): SitePage {
       <p>Press <code>⌘T</code> anywhere to open <strong>${commandInterfaceName}</strong>, Shaar's keyboard-first launcher. Search open tabs, favorites, history, bookmarks, and browser commands from one bar. Use <code>⇧⌘C</code> to copy a clean link stripped of tracking parameters (<code>utm_*</code>, <code>fbclid</code>, <code>gclid</code>, X share codes) while preserving useful parameters like YouTube timestamps, or <code>⌥⇧⌘C</code> to copy structured page context for AI tools.</p>
       <p>All letter shortcuts resolve against your ASCII-capable layout, so <code>⌘C</code>, <code>⌘V</code>, <code>⌘T</code>, <code>⌘L</code>, and <code>⌘W</code> keep working when typing in Hebrew or other non-Latin layouts.</p>
       ${figure("command-t.webp", "Nativ command bar with matching Favorites, open tabs and history over a Shaar browsing Space", "Nativ (⌘T) searches tabs, history, bookmarks, and browser actions without leaving the keyboard.")}
-      <table class="handbook-shortcuts">
-        <thead><tr><th>Action</th><th>Shortcut</th></tr></thead>
+      <div class="legal-table-scroll" tabindex="0"><table class="handbook-shortcuts">
+        <thead><tr><th scope="col">Action</th><th scope="col">Shortcut</th></tr></thead>
         <tbody>
           <tr><td>Open ${commandInterfaceName} launcher / new tab</td><td><code>⌘T</code></td></tr>
           <tr><td>Focus address bar</td><td><code>⌘L</code></td></tr>
@@ -150,7 +150,7 @@ export function handbookPage(): SitePage {
           <tr><td>Zoom in / out / reset</td><td><code>⌘+</code> / <code>⌘-</code> / <code>⌘0</code></td></tr>
           <tr><td>Open Developer Tools</td><td><code>F12</code> or <code>⌥⌘I</code></td></tr>
         </tbody>
-      </table>
+      </table></div>
       ${figure("hebrew-window.webp", "Shaar in Hebrew, with the sidebar on the right and a Hebrew page beside it", "Full Hebrew and right-to-left support across windows, sidebar, settings, and sheets.")}
 
       <h3 id="history">History</h3>

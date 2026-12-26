@@ -124,6 +124,11 @@ test("copyright page credits Arcusis LTD, MPL-2.0, Chromium and the tracker list
   for (const text of ["Arcusis LTD", "MPL-2.0", "Chromium", "CC BY-SA 3.0", "chrome://credits"]) {
     assert.ok(body.includes(text), text);
   }
+  assert.ok(
+    body.includes(
+      'href="https://github.com/arcusis/shaar/tree/production/ThirdParty/FrameworkDevTools/licenses">license texts</a>',
+    ),
+  );
 });
 
 test("legal pages link only to internal pages that exist", () => {

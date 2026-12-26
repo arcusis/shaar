@@ -10,20 +10,24 @@ import { DocumentPage } from "../src/components/layout";
 import { siteOrigin } from "../src/content";
 import { notFoundPage, Pages } from "../src/pages";
 
-test("every generated page has a language, title, description, canonical URL, and main landmark", () => {
+test("every generated page has a language, title, description, canonical URL (when indexable), and main landmark", () => {
   const rendered = [
-    HomePage(),
-    ...Pages("License", "Notice", "Third-party notices").map((page) => DocumentPage(page)),
-    DocumentPage(notFoundPage),
+    { html: HomePage(), indexable: true },
+    ...Pages("License", "Notice", "Third-party notices").map((page) => ({
+      html: DocumentPage(page),
+      indexable: true,
+    })),
+    { html: DocumentPage(notFoundPage), indexable: false },
   ];
 
-  for (const html of rendered) {
+  for (const { html, indexable } of rendered) {
     const document = parseHTML(html).document;
     const canonical = document.querySelector('link[rel="canonical"]');
     assert.equal(document.documentElement.getAttribute("lang"), "en");
     assert.ok(document.querySelector("title")?.textContent?.trim());
     assert.ok(document.querySelector('meta[name="description"]')?.getAttribute("content"));
-    assert.ok(canonical?.getAttribute("href")?.startsWith(siteOrigin));
+    if (indexable) assert.ok(canonical?.getAttribute("href")?.startsWith(siteOrigin));
+    else assert.equal(canonical, null);
     assert.equal(document.querySelectorAll("main").length, 1);
   }
 });

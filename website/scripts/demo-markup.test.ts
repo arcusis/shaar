@@ -19,3 +19,12 @@ test("demo dialog triggers expose their popup type", () => {
     assert.equal(document.getElementById(id)?.getAttribute("role"), "dialog");
   }
 });
+
+test("decorative inline SVGs in the demo are hidden from assistive technology", () => {
+  const document = parseHTML(ShaarDemo()).document;
+  const svgs = [...document.querySelectorAll("svg")];
+  assert.ok(svgs.length >= 6);
+  for (const svg of svgs) {
+    assert.equal(svg.getAttribute("aria-hidden"), "true");
+  }
+});

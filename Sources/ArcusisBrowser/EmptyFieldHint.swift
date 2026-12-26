@@ -20,10 +20,16 @@ enum EmptyFieldHint {
     observer = NotificationCenter.default.addObserver(
       forName: NSTextView.didChangeSelectionNotification, object: nil, queue: nil
     ) { note in
-      // A text view says this on the main thread only.
+      // A text view normally posts on the main thread; hop safely if anything posts off-main.
       nonisolated(unsafe) let editor = note.object as? NSTextView
-      MainActor.assumeIsolated {
-        if let editor { show(in: editor) }
+      if Thread.isMainThread {
+        MainActor.assumeIsolated {
+          if let editor { show(in: editor) }
+        }
+      } else {
+        DispatchQueue.main.async {
+          if let editor { show(in: editor) }
+        }
       }
     }
   }

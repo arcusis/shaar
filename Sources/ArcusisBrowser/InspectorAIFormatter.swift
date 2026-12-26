@@ -79,6 +79,13 @@ enum InspectorAIFormatter {
     let feedback: String
   }
   static let formTags: Set<String> = ["input", "textarea", "select", "option", "optgroup"]
+  static let maxExportCharacters = 64_000
+
+  /// Redact macOS home directory usernames from local paths and file/bundler URLs.
+  static func redactHomePaths(_ raw: String) -> String {
+    raw.replacingOccurrences(
+      of: #"/Users/[^/\s\"'<>`():;,?#]+"#, with: "/Users/[redacted]", options: .regularExpression)
+  }
 
   static func url(_ raw: String) -> String {
     guard !raw.isEmpty else { return "Unavailable" }
@@ -90,27 +97,40 @@ enum InspectorAIFormatter {
     parts.password = nil
     guard
       parts.scheme == nil
-        || ["https", "http", "file", "webpack", "vite"].contains(parts.scheme?.lowercased() ?? "")
+        || [
+          "https", "http", "file", "webpack", "webpack-internal", "turbopack", "vite",
+        ].contains(parts.scheme?.lowercased() ?? "")
     else { return "[URL omitted]" }
-    return parts.string ?? "Unavailable"
+    guard let sanitized = parts.string else { return "Unavailable" }
+    return redactHomePaths(sanitized)
   }
 
-  /// Remove URL suffixes even when URLs occur inside diagnostics, CSS or feedback.
+  /// Remove URL suffixes and local home usernames even when they occur inside diagnostics, CSS or feedback.
   static func text(_ raw: String, limit: Int = 300) -> String {
     var value = raw.unicodeScalars.filter {
       !CharacterSet.controlCharacters.contains($0) || $0 == "\n" || $0 == "\t"
     }
     .map(String.init).joined()
     if let regex = try? NSRegularExpression(
-      pattern: #"(?:https?|file|webpack|vite)://[^\s<>\"'`]+"#, options: [.caseInsensitive])
+      pattern: #"(?:https?|file|webpack(?:-internal)?|turbopack|vite)://[^\s<>\"'`]+"#,
+      options: [.caseInsensitive])
     {
       for match in regex.matches(in: value, range: NSRange(value.startIndex..., in: value))
         .reversed()
       {
-        guard let range = Range(match.range, in: value) else { continue }
+        guard var range = Range(match.range, in: value) else { continue }
+        while range.upperBound > range.lowerBound {
+          let previous = value.index(before: range.upperBound)
+          guard value[previous] == ")" else { break }
+          let candidate = value[range]
+          guard candidate.filter({ $0 == ")" }).count > candidate.filter({ $0 == "(" }).count
+          else { break }
+          range = range.lowerBound..<previous
+        }
         value.replaceSubrange(range, with: url(String(value[range])))
       }
     }
+    value = redactHomePaths(value)
     return value.count > limit ? String(value.prefix(limit)) + "…" : value
   }
 
@@ -138,15 +158,58 @@ enum InspectorAIFormatter {
     value.isFinite ? InspectorColor.number(value) : "Unavailable"
   }
 
+  static func boundedExport(_ output: String, limit: Int = maxExportCharacters) -> String {
+    guard output.count > limit else { return output }
+    let notice = "\n\n[Truncated to \(limit) characters to fit AI context limits.]\n"
+    guard notice.count < limit else { return String(output.prefix(limit)) }
+    func unclosedFence(in text: String) -> String? {
+      var open: String?
+      for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        let ticks = line.prefix(while: { $0 == "`" }).count
+        if ticks >= 3 {
+          if let current = open {
+            if ticks >= current.count && line.dropFirst(ticks).allSatisfy(\.isWhitespace) {
+              open = nil
+            }
+          } else {
+            open = String(repeating: "`", count: ticks)
+          }
+        }
+      }
+      return open
+    }
+    var prefix = String(output.prefix(limit - notice.count))
+    if let lastNewline = prefix.lastIndex(of: "\n") {
+      prefix = String(prefix[..<lastNewline])
+    }
+    while let marker = unclosedFence(in: prefix) {
+      let closer = "\n" + marker
+      if prefix.count + closer.count + notice.count <= limit {
+        prefix += closer
+        break
+      }
+      let trimmedLength = max(0, limit - closer.count - notice.count)
+      if trimmedLength == 0 {
+        prefix = ""
+        break
+      }
+      prefix = String(prefix.prefix(trimmedLength))
+      if let lastNewline = prefix.lastIndex(of: "\n") {
+        prefix = String(prefix[..<lastNewline])
+      }
+    }
+    return prefix + notice
+  }
+
   static func element(
     _ context: Context, detailed: Bool, screenshotPath: String? = nil
   ) -> String {
     guard context.valid else { return "Form controls and unavailable selections cannot be copied." }
     let screenshot =
       screenshotPath.map { "\nScreenshot: " + $0.replacingOccurrences(of: "\n", with: " ") } ?? ""
-    return
+    return boundedExport(
       "Attached browser context from \(url(context.url))\(screenshot)\n\nSelected element:\n"
-      + fields(context) + "\n\n" + content(context, detailed: detailed) + "\n"
+        + fields(context) + "\n\n" + content(context, detailed: detailed) + "\n")
   }
 
   static func notes(_ notes: [Note], detailed: Bool) -> String {
@@ -161,22 +224,29 @@ enum InspectorAIFormatter {
       }
     }
     var sections: [String] = pages.count > 1 ? ["## Design Feedback across pages"] : []
-    for (address, title, notes) in pages {
+    var accumulated = sections.first?.count ?? 0
+    outer: for (address, title, notes) in pages {
       var page =
         "## Design Feedback: \(inline(title.isEmpty ? address : title))\n\n**URL:** \(address)"
       for (index, note) in notes.enumerated() {
         let context = note.context
         let label = context.accessibleName.isEmpty ? context.tag : context.accessibleName
-        page +=
+        var entry =
           "\n\n### \(index + 1). \(inline(label))\n\n**Intent:** \(note.intent.rawValue)\n**Selector:** \(code(context.selector))"
-        if available(context.source) { page += "\n**Source:** \(inline(url(context.source)))" }
-        if available(context.text) { page += "\n**Text:** \(inline(excerpt(context.text)))" }
-        page += "\n**Feedback:** \(inline(note.feedback, limit: 2000))"
-        if detailed { page += "\n\n" + content(context, detailed: true) }
+        if available(context.source) { entry += "\n**Source:** \(inline(url(context.source)))" }
+        if available(context.text) { entry += "\n**Text:** \(inline(excerpt(context.text)))" }
+        entry += "\n**Feedback:** \(inline(note.feedback, limit: 2000))"
+        if detailed { entry += "\n\n" + content(context, detailed: true) }
+        page += entry
+        if accumulated + page.count > maxExportCharacters {
+          sections.append(page)
+          break outer
+        }
       }
       sections.append(page)
+      accumulated += page.count + 2
     }
-    return sections.joined(separator: "\n\n") + "\n"
+    return boundedExport(sections.joined(separator: "\n\n") + "\n")
   }
 
   private static func fields(_ c: Context) -> String {

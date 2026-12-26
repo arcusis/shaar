@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import Foundation
 import Testing
 
@@ -10,7 +11,30 @@ import Testing
 
 @Suite @MainActor
 struct DownloadsModelTests {
-  @Test func directoryChangeReplacesCachedProfileFolder() throws {
+  @Test func deletionReleasesOnlyTheRemovedProfileAndCancelsPendingWork() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appending(path: "report.pdf")
+    try Data("report".utf8).write(to: file)
+    let removed = UUID()
+    let kept = UUID()
+    let model = DownloadsModel(profileDirectory: { _ in root })
+    #expect(await eventually { model.libraryItems(in: removed).count == 1 })
+    #expect(await eventually { model.libraryItems(in: kept).count == 1 })
+    weak var source = model.profileFolders[removed]
+    #expect(source != nil)
+    model.fileActionFailed(profileID: removed)
+    let generated = await DownloadsFolderFile.read(file)
+    model.registerGeneratedFile(try #require(generated), profileID: removed)
+    model.removeProfile(removed)
+    #expect(source == nil)
+    #expect(model.notices[removed] == nil)
+    #expect(Set(model.profileFolders.keys) == [kept])
+    #expect(model.libraryItems(in: kept).count == 1)
+  }
+
+  @Test func directoryChangeReplacesCachedProfileFolder() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let original = root.appending(path: "original")
     let replacement = root.appending(path: "replacement")
@@ -24,9 +48,9 @@ struct DownloadsModelTests {
     var directory = original
     let model = DownloadsModel(profileDirectory: { _ in directory })
 
-    #expect(model.libraryItems(in: profileID).map(\.filename) == ["old.pdf"])
+    #expect(await eventually { model.libraryItems(in: profileID).map(\.filename) == ["old.pdf"] })
     directory = replacement
-    #expect(model.libraryItems(in: profileID).map(\.filename) == ["new.pdf"])
+    #expect(await eventually { model.libraryItems(in: profileID).map(\.filename) == ["new.pdf"] })
   }
 
   @Test func downloadRecordsRejectBooleansInNumericFields() throws {

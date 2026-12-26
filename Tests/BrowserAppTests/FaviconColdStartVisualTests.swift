@@ -59,6 +59,7 @@ final class FaviconColdStartVisualTests: XCTestCase {
     let pinned = try XCTUnwrap(store.session.selectedSpace.tabs.first { $0.isPinned })
     store.rememberFavicon(
       FaviconFixture.icon(pinnedColor), forTab: pinned.id, host: pinned.url.host)
+    store.faviconCache?.flush()
   }
 
   private func captureColdStart(file: WorkspaceFile, favicons: URL, to url: URL) async throws

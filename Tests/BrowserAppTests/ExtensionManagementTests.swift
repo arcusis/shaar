@@ -321,15 +321,17 @@ struct ExtensionManagementTests {
     #expect(listed.first?.siteAccess == "onSite")
   }
 
-  @Test @MainActor func developerModePersistsAndUnpackedLoadReportsTheEngineRefusal() throws {
+  @Test @MainActor func developerModePersistsAndUnpackedLoadReportsTheEngineRefusal() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let file = root.appending(path: "preferences.json")
     defer { try? FileManager.default.removeItem(at: root) }
     let profile = UUID()
     let store = BrowserPreferencesStore(fileURL: file)
     store.setExtensionDeveloperMode(true, for: profile)
+    store.flush()
     #expect(BrowserPreferencesStore(fileURL: file).extensionDeveloperMode(for: profile))
     store.setExtensionDeveloperMode(false, for: profile)
+    store.flush()
     #expect(!BrowserPreferencesStore(fileURL: file).extensionDeveloperMode(for: profile))
 
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -337,16 +339,16 @@ struct ExtensionManagementTests {
     try Data(#"{"manifest_version":3,"name":"Probe"}"#.utf8).write(
       to: folder.appending(path: "manifest.json"))
     let disabled = ExtensionManagerModel(profileID: profile, extensions: [])
-    disabled.loadUnpacked(at: folder, tabID: nil)
+    await disabled.loadUnpacked(at: folder, tabID: nil)?.value
     #expect(disabled.status == "Turn on Developer mode to load an unpacked extension.")
     let model = ExtensionManagerModel(profileID: profile, extensions: [], developerMode: true)
-    model.loadUnpacked(at: folder, tabID: nil)
+    await model.loadUnpacked(at: folder, tabID: nil)?.value
     #expect(model.status == ExtensionInstallNotice.needsNewerEngine)
     let invalidFolderModel = ExtensionManagerModel(
       profileID: profile, extensions: [], developerMode: true)
     let empty = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
-    invalidFolderModel.loadUnpacked(at: empty, tabID: nil)
+    await invalidFolderModel.loadUnpacked(at: empty, tabID: nil)?.value
     #expect(invalidFolderModel.status == "Choose a folder that contains a Manifest V3 extension.")
   }
 
@@ -403,7 +405,7 @@ struct ExtensionManagementTests {
       ])
     let load = ExtensionManagerModel.shared(
       runtime: loadRuntime, preferences: loadPreferences, profileID: loadProfile)
-    load.loadUnpacked(at: folder, tabID: nil)
+    await load.loadUnpacked(at: folder, tabID: nil)?.value
     await Task.yield()
     #expect(load.developerMode)
     #expect(loadPreferences.extensionDeveloperMode(for: loadProfile))
@@ -420,7 +422,7 @@ struct ExtensionManagementTests {
       ])
     let failed = ExtensionManagerModel.shared(
       runtime: failedRuntime, preferences: failedPreferences, profileID: failedProfile)
-    failed.loadUnpacked(at: folder, tabID: nil)
+    await failed.loadUnpacked(at: folder, tabID: nil)?.value
     await Task.yield()
     #expect(failed.status == ExtensionInstallNotice.installFailed)
     #expect(failedRuntime.actions == ["setDeveloperMode", "setDeveloperMode", "loadUnpacked"])
@@ -439,7 +441,8 @@ struct ExtensionManagementTests {
     #expect(listed.incognitoEnabled != true)
   }
 
-  @Test @MainActor func developerModeCanBeAcknowledgedBeforeStartingAnUnpackedInstall() throws {
+  @Test @MainActor func developerModeCanBeAcknowledgedBeforeStartingAnUnpackedInstall() async throws
+  {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -459,7 +462,7 @@ struct ExtensionManagementTests {
     runtime.complete(0, json: #"{"schemaVersion":1,"updated":true}"#, code: 0)
     #expect(developerModeReply == .updated)
 
-    model.loadUnpacked(at: folder, tabID: UUID())
+    await model.loadUnpacked(at: folder, tabID: UUID())?.value
     #expect(runtime.actions == ["setDeveloperMode", "setDeveloperMode"])
     runtime.complete(1, json: #"{"schemaVersion":1,"updated":true}"#, code: 0)
     #expect(runtime.actions == ["setDeveloperMode", "setDeveloperMode", "loadUnpacked"])
@@ -544,6 +547,7 @@ struct ExtensionManagementTests {
     store.setExtension(String(repeating: "c", count: 32), pinned: true, for: work)
     store.setExtension(validID, pinned: false, for: work)
 
+    store.flush()
     let reloaded = BrowserPreferencesStore(fileURL: file)
     #expect(reloaded.pinnedExtensionIDs(for: work) == [String(repeating: "c", count: 32)])
     #expect(reloaded.pinnedExtensionIDs(for: personal).isEmpty)

@@ -165,6 +165,7 @@ struct WebKitDataTests {
     first.noteWebKitNotice(for: netflix, profileID: profileID)
     first.updateWebKit { $0.storesToRemove = [other] }
 
+    first.flush()
     let second = BrowserPreferencesStore(fileURL: file)
     #expect(second.pageEngineChoices(for: profileID).sites == ["netflix.com"])
     #expect(second.pageEngineRules(for: profileID).engine(for: netflix) == .chromium)
@@ -190,6 +191,7 @@ struct WebKitDataTests {
     let first = BrowserPreferencesStore(fileURL: file)
     first.setHttpsOnlyMode(false, for: profileID)
     first.setOpensListedSitesInWebKit(false)
+    first.flush()
     var document = try #require(
       try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
     for older in [["opensListedSites": false], [:]] {
@@ -248,6 +250,7 @@ struct WebKitDataTests {
     #expect(after.webKit.storesToRemove == [deleted])
     try await removeDeletedWebKitStores(noting: after) { _ in false }
     #expect(await !WKWebsiteDataStore.allDataStoreIdentifiers.contains(deleted))
+    after.flush()
     #expect(BrowserPreferencesStore(fileURL: file).webKit.storesToRemove.isEmpty)
   }
 }

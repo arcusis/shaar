@@ -99,7 +99,13 @@ final class SnapshotSaveScheduler {
   /// Blocks until the latest scheduled snapshot is on disk, writing a delayed one immediately.
   func flush() throws {
     guard let pendingWrite else { return queue.sync {} }
-    pending?.cancel()
+    // An immediate item is already enqueued. Let it finish on the worker thread even
+    // when the caller flushes before the queue starts it.
+    if deadline == nil {
+      queue.sync {}
+    } else {
+      pending?.cancel()
+    }
     forgetPending()
     try queue.sync { try pendingWrite.run() }
   }
@@ -111,9 +117,16 @@ final class SnapshotSaveScheduler {
     try queue.sync(execute: write)
   }
 
+  /// Enqueues work that must survive a later snapshot replacing the pending save.
+  func enqueue(_ work: @escaping @Sendable () -> Void) {
+    // A later snapshot must not replace a queued write ahead of this checkpoint.
+    due = nil
+    queue.async(execute: work)
+  }
+
   /// Changes other saved files between two writes. Unlike a write, a later change of the
   /// workspace does not replace it.
-  func perform(_ work: @escaping @Sendable () throws -> Void) async throws {
+  func perform<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
     try await withCheckedThrowingContinuation { continuation in
       queue.async { continuation.resume(with: Result(catching: work)) }
     }

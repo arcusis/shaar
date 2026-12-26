@@ -12,6 +12,44 @@ import Testing
 
 @Suite @MainActor
 struct FaviconCacheTests {
+  @Test func liveChangesWinWhileTheInitialScanAndWriterAreBlocked() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let initial = FaviconCache(directory: directory)
+    let deleted = UUID()
+    let pruned = UUID()
+    let navigated = UUID()
+    for id in [itemID, deleted, pruned, navigated] {
+      initial.store(FaviconFixture.icon(.red), for: id, profileID: profileID, host: "old.test")
+    }
+    initial.flush()
+    let queue = DispatchQueue(label: "test.favicons")
+    queue.suspend()
+    let cache = FaviconCache(directory: directory, queue: queue)
+    cache.store(FaviconFixture.icon(.blue), for: itemID, profileID: profileID, host: "new.test")
+    cache.remove(deleted, profileID: profileID)
+    cache.expectHost("new.test", for: navigated, profileID: profileID)
+    cache.retain([profileID: [itemID, deleted, navigated]])
+    #expect(cache.host(for: itemID, profileID: profileID) == "new.test")
+    #expect(Self.iconFileExists(directory, profileID: profileID, itemID: deleted))
+    queue.resume()
+    cache.flush()
+
+    for result in [cache, loadedCache(in: directory)] {
+      let image = try #require(result.icon(for: itemID, profileID: profileID))
+      #expect(FaviconFixture.matches(image, .blue))
+      #expect(result.icon(for: deleted, profileID: profileID) == nil)
+      #expect(result.icon(for: pruned, profileID: profileID) == nil)
+      #expect(result.icon(for: navigated, profileID: profileID) == nil)
+      #expect(result.icon(forHost: "old.test", profileID: profileID) == nil)
+    }
+  }
+
+  @Test func comparisonUsesNormalizedPixels() {
+    #expect(FaviconCache.sameImage(FaviconFixture.icon(.red), FaviconFixture.icon(.red, side: 128)))
+    #expect(!FaviconCache.sameImage(FaviconFixture.icon(.blue), FaviconFixture.icon(.red)))
+  }
+
   private let profileID = UUID()
   private let itemID = UUID()
 
@@ -22,7 +60,8 @@ struct FaviconCacheTests {
     cache.store(FaviconFixture.icon(.red), for: itemID, profileID: profileID, host: "example.test")
     #expect(cache.icon(for: itemID, profileID: profileID) != nil)
 
-    let restarted = FaviconCache(directory: directory)
+    cache.flush()
+    let restarted = loadedCache(in: directory)
     let icon = try #require(restarted.icon(for: itemID, profileID: profileID))
     #expect(FaviconFixture.matches(icon, .red))
   }
@@ -36,7 +75,8 @@ struct FaviconCacheTests {
     #expect(
       FaviconFixture.matches(try #require(cache.icon(for: itemID, profileID: profileID)), .blue))
 
-    let restarted = FaviconCache(directory: directory)
+    cache.flush()
+    let restarted = loadedCache(in: directory)
     let icon = try #require(restarted.icon(for: itemID, profileID: profileID))
     #expect(FaviconFixture.matches(icon, .blue))
   }
@@ -51,7 +91,8 @@ struct FaviconCacheTests {
     cache.remove(itemID, profileID: profileID)
     #expect(cache.icon(for: itemID, profileID: profileID) == nil)
 
-    let restarted = FaviconCache(directory: directory)
+    cache.flush()
+    let restarted = loadedCache(in: directory)
     #expect(restarted.icon(for: itemID, profileID: profileID) == nil)
     #expect(restarted.icon(for: keptID, profileID: profileID) != nil)
   }
@@ -68,7 +109,8 @@ struct FaviconCacheTests {
     #expect(cache.icon(for: itemID, profileID: UUID()) == nil)
 
     cache.remove(itemID, profileID: otherProfileID)
-    let restarted = FaviconCache(directory: directory)
+    cache.flush()
+    let restarted = loadedCache(in: directory)
     let icon = try #require(restarted.icon(for: itemID, profileID: profileID))
     #expect(FaviconFixture.matches(icon, .red))
     #expect(restarted.icon(for: itemID, profileID: otherProfileID) == nil)
@@ -90,7 +132,8 @@ struct FaviconCacheTests {
       FaviconFixture.icon(.red), for: itemID, profileID: deletedProfileID, host: "example.test")
     cache.retain([profileID: [itemID]])
 
-    let restarted = FaviconCache(directory: directory)
+    cache.flush()
+    let restarted = loadedCache(in: directory)
     #expect(restarted.icon(for: itemID, profileID: profileID) != nil)
     #expect(restarted.icon(for: removedID, profileID: profileID) == nil)
     #expect(restarted.icon(for: itemID, profileID: deletedProfileID) == nil)
@@ -104,6 +147,7 @@ struct FaviconCacheTests {
       FaviconFixture.icon(.red, side: 1024), for: itemID, profileID: profileID,
       host: "example.test")
     let file = directory.appending(path: "\(profileID.uuidString)/\(itemID.uuidString).png")
+    cache.flush()
     let bitmap = try #require(NSBitmapImageRep(data: try Data(contentsOf: file)))
     #expect(bitmap.pixelsWide == FaviconCache.pixelSide)
     #expect(bitmap.pixelsHigh == FaviconCache.pixelSide)
@@ -115,6 +159,7 @@ struct FaviconCacheTests {
     let cache = FaviconCache(directory: directory)
     cache.store(FaviconFixture.icon(.red), for: itemID, profileID: profileID, host: nil)
     #expect(cache.icon(for: itemID, profileID: profileID) != nil)
+    cache.flush()
     #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: itemID))
   }
 
@@ -126,7 +171,8 @@ struct FaviconCacheTests {
     cache.store(icon, for: itemID, profileID: profileID)
     cache.store(icon, for: itemID, profileID: profileID, host: "Example.test")
 
-    let restored = FaviconCache(directory: directory)
+    cache.flush()
+    let restored = loadedCache(in: directory)
     let saved = try #require(restored.icon(forHost: "example.test", profileID: profileID))
     #expect(FaviconFixture.matches(saved, .red))
     #expect(restored.icon(forHost: "example.test", profileID: UUID()) == nil)
@@ -164,18 +210,21 @@ struct FaviconCacheTests {
     let file = Self.iconFile(directory, profileID: profileID, itemID: itemID)
     let backup = file.appendingPathExtension("saved")
     cache.store(FaviconFixture.icon(.red), for: itemID, profileID: profileID, host: "old.test")
+    cache.flush()
     try FileManager.default.moveItem(at: file, to: backup)
     try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
 
     let replacement = FaviconFixture.icon(.blue)
     cache.store(replacement, for: itemID, profileID: profileID, host: "new.test")
+    cache.flush()
     try FileManager.default.removeItem(at: file)
     try FileManager.default.moveItem(at: backup, to: file)
-    let interrupted = FaviconCache(directory: directory)
+    let interrupted = loadedCache(in: directory)
     #expect(interrupted.icon(forHost: "new.test", profileID: profileID) == nil)
 
     cache.store(replacement, for: itemID, profileID: profileID, host: "new.test")
-    let restored = FaviconCache(directory: directory)
+    cache.flush()
+    let restored = loadedCache(in: directory)
     let saved = try #require(restored.icon(forHost: "new.test", profileID: profileID))
     #expect(FaviconFixture.matches(saved, .blue))
   }
@@ -187,9 +236,11 @@ struct FaviconCacheTests {
     cache.store(FaviconFixture.icon(.red), for: itemID, profileID: profileID, host: "example.test")
     let profile = directory.appending(path: profileID.uuidString)
     let unrelated = ["custom.png", "custom.host", "other"].map { profile.appending(path: $0) }
+    cache.flush()
     for file in unrelated { try Data("keep".utf8).write(to: file) }
-    let restored = FaviconCache(directory: directory)
+    let restored = loadedCache(in: directory)
     restored.remove(itemID, profileID: profileID)
+    restored.flush()
     #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: itemID))
     for file in unrelated { #expect(try Data(contentsOf: file) == Data("keep".utf8)) }
   }
@@ -201,14 +252,16 @@ struct FaviconCacheTests {
     let link = root.appending(path: "favicons")
     let cache = FaviconCache(directory: outside)
     cache.store(FaviconFixture.icon(.red), for: itemID, profileID: profileID, host: "example.test")
+    cache.flush()
     let orphan = Self.iconFile(outside, profileID: profileID, itemID: UUID())
     try Data("keep".utf8).write(to: orphan)
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
 
-    let redirected = FaviconCache(directory: link)
+    let redirected = loadedCache(in: link)
     #expect(redirected.icon(for: itemID, profileID: profileID) == nil)
     let otherID = UUID()
     redirected.store(FaviconFixture.icon(.red), for: otherID, profileID: profileID, host: "test")
+    redirected.flush()
     #expect(!Self.iconFileExists(outside, profileID: profileID, itemID: otherID))
     #expect(try Data(contentsOf: orphan) == Data("keep".utf8))
   }
@@ -243,6 +296,7 @@ struct FaviconCacheTests {
       to: profileDirectory.appending(path: "\(orphanHostID.uuidString).host"))
 
     let cache = FaviconCache(directory: directory)
+    cache.flush()
     #expect(cache.icon(for: validID, profileID: profileID) != nil)
     #expect(cache.host(for: validID, profileID: profileID) == "valid.example")
     #expect(cache.icon(for: orphanPNGID, profileID: profileID) == nil)
@@ -267,7 +321,7 @@ struct FaviconCacheTests {
     try FileManager.default.createDirectory(at: profileDirectory, withIntermediateDirectories: true)
     try Data(count: FaviconCache.maximumIconBytes + 1).write(
       to: profileDirectory.appending(path: "\(itemID.uuidString).png"))
-    #expect(FaviconCache(directory: directory).icon(for: itemID, profileID: profileID) == nil)
+    #expect(loadedCache(in: directory).icon(for: itemID, profileID: profileID) == nil)
   }
 
   @Test func profileDirectorySymlinkIsNeitherReadFromNorWrittenThrough() throws {
@@ -280,16 +334,18 @@ struct FaviconCacheTests {
     cache.store(FaviconFixture.icon(.red), for: itemID, profileID: profileID, host: "example.test")
     let profileDirectory = directory.appending(
       path: profileID.uuidString, directoryHint: .isDirectory)
+    cache.flush()
     try FileManager.default.moveItem(
       at: profileDirectory, to: outside.appending(path: profileID.uuidString))
     try FileManager.default.createSymbolicLink(
       at: profileDirectory, withDestinationURL: outside.appending(path: profileID.uuidString))
 
-    let redirected = FaviconCache(directory: directory)
+    let redirected = loadedCache(in: directory)
     #expect(redirected.icon(for: itemID, profileID: profileID) == nil)
     let otherItemID = UUID()
     redirected.store(
       FaviconFixture.icon(.blue), for: otherItemID, profileID: profileID, host: "example.test")
+    redirected.flush()
     #expect(
       !FileManager.default.fileExists(
         atPath: outside.appending(path: "\(profileID.uuidString)/\(otherItemID.uuidString).png")
@@ -322,6 +378,7 @@ struct FaviconCacheTests {
       at: profile.appending(path: "\(hostID.uuidString).host"), withDestinationURL: outsideHost)
 
     let cache = FaviconCache(directory: root)
+    cache.flush()
     #expect(cache.icon(for: iconID, profileID: profileID) == nil)
     #expect(cache.icon(for: hostID, profileID: profileID) == nil)
     #expect(cache.host(for: hostID, profileID: profileID) == nil)
@@ -337,7 +394,8 @@ struct FaviconCacheTests {
 
     cache.store(icon, for: itemID, profileID: profileID, host: "second.example")
     #expect(cache.host(for: itemID, profileID: profileID) == "second.example")
-    let reloaded = FaviconCache(directory: directory)
+    cache.flush()
+    let reloaded = loadedCache(in: directory)
     #expect(reloaded.host(for: itemID, profileID: profileID) == "second.example")
   }
 
@@ -360,6 +418,7 @@ struct FaviconCacheTests {
     #expect(cache.icon(for: favoriteID, profileID: profileID) != nil)
     #expect(cache.icon(for: pinID, profileID: profileID) != nil)
     #expect(cache.icon(for: ordinaryID, profileID: profileID) != nil)
+    cache.flush()
     #expect(Self.iconFileExists(directory, profileID: profileID, itemID: ordinaryID))
     let pinned = try #require(store.session.page(forTabID: pinnedID)?.tab)
     #expect(store.favicon(for: favorite).map { FaviconFixture.matches($0, .red) } == true)
@@ -369,7 +428,8 @@ struct FaviconCacheTests {
 
     #expect(store.removeFavorite(favoriteID))
     store.togglePin(pinnedID)
-    let restarted = FaviconCache(directory: directory)
+    cache.flush()
+    let restarted = loadedCache(in: directory)
     #expect(restarted.icon(for: favoriteID, profileID: profileID) == nil)
     #expect(restarted.icon(for: pinID, profileID: profileID) != nil)
     #expect(restarted.icon(for: ordinaryID, profileID: profileID) != nil)
@@ -415,7 +475,8 @@ struct FaviconCacheTests {
     let pinID = try #require(manager.workspace.windows[0].pins.first?.pinID)
     #expect(cache.icon(for: pinID, profileID: profileID) != nil)
     store.perform(.open(URL(string: "https://another.example")!))
-    let restarted = FaviconCache(directory: directory)
+    cache.flush()
+    let restarted = loadedCache(in: directory)
     let icon = try #require(restarted.icon(for: pinID, profileID: profileID))
     #expect(FaviconFixture.matches(icon, .blue))
   }
@@ -483,6 +544,7 @@ struct FaviconCacheTests {
     store.togglePin(tabID)
     #expect(cache.icon(for: tabID, profileID: profileID) != nil)
     #expect(pinID != tabID)
+    cache.flush()
     #expect(Self.iconFileExists(directory, profileID: profileID, itemID: tabID))
   }
 
@@ -506,6 +568,7 @@ struct FaviconCacheTests {
     #expect(store.createSpace(name: "Shared", sharingProfile: profileID, tint: .ocean))
     #expect(store.moveTab(tabID, from: source, to: store.session.selectedSpaceID))
     #expect(cache.icon(for: tabID, profileID: profileID) != nil)
+    cache.flush()
     #expect(Self.iconFileExists(directory, profileID: profileID, itemID: tabID))
   }
 
@@ -549,8 +612,10 @@ struct FaviconCacheTests {
     let icon = FaviconFixture.icon(.blue)
 
     engine.noteDocumentFavicon(icon, for: pinnedID, host: "pinned.example")
+    cache.flush()
     let written = try #require(Self.iconModified(directory, profileID: profileID, itemID: pinID))
     engine.noteDocumentFavicon(icon, for: pinnedID, host: "pinned.example")
+    cache.flush()
     #expect(Self.iconModified(directory, profileID: profileID, itemID: pinID) == written)
     engine.noteDocumentFavicon(nil, for: pinnedID, host: "pinned.example")
     #expect(cache.icon(for: pinID, profileID: profileID) != nil)
@@ -569,10 +634,12 @@ struct FaviconCacheTests {
     engine.noteDocumentFavicon(icon, for: ordinaryID, host: "ordinary.example")
     #expect(cache.icon(for: ordinaryID, profileID: profileID) != nil)
     #expect(engine.favicons[ordinaryID] != nil)
+    cache.flush()
     #expect(Self.iconFileExists(directory, profileID: profileID, itemID: ordinaryID))
     engine.noteDocumentFavicon(nil, for: ordinaryID, host: "other.example")
     #expect(cache.icon(for: ordinaryID, profileID: profileID) == nil)
     #expect(engine.favicons[ordinaryID] == nil)
+    cache.flush()
     #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: ordinaryID))
   }
 
@@ -593,17 +660,21 @@ struct FaviconCacheTests {
     engine.noteDocumentFavicon(icon, for: pinnedID, host: "pinned.example", loading: true)
     #expect(engine.favicons[pinnedID] != nil)
     #expect(cache.icon(for: pinID, profileID: profileID) == nil)
+    cache.flush()
     #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: pinID))
 
     engine.noteDocumentFavicon(icon, for: pinnedID, host: "pinned.example")
     #expect(cache.icon(for: pinID, profileID: profileID) != nil)
+    cache.flush()
     let written = try #require(Self.iconModified(directory, profileID: profileID, itemID: pinID))
     engine.noteDocumentFavicon(icon, for: pinnedID, host: "pinned.example", loading: true)
+    cache.flush()
     #expect(Self.iconModified(directory, profileID: profileID, itemID: pinID) == written)
 
     engine.noteDocumentFavicon(nil, for: pinnedID, host: "other.example", loading: true)
     #expect(cache.icon(for: pinID, profileID: profileID) != nil)
     #expect(engine.favicons[pinnedID] != nil)
+    cache.flush()
     #expect(Self.iconFileExists(directory, profileID: profileID, itemID: pinID))
   }
 
@@ -627,7 +698,8 @@ struct FaviconCacheTests {
     #expect(cache.host(for: pinID, profileID: profileID) == "a.example")
     #expect(cache.host(for: favoriteID, profileID: profileID) == "a.example")
 
-    let reloaded = FaviconCache(directory: directory)
+    cache.flush()
+    let reloaded = loadedCache(in: directory)
     let restarted = try BrowserWorkspaceStore(
       initialSession: store.session, faviconCache: reloaded)
     let freshStore = try #require(restarted.stores[restarted.workspace.windows[0].id])
@@ -645,6 +717,7 @@ struct FaviconCacheTests {
     #expect(reloaded.icon(for: favoriteID, profileID: profileID) == nil)
     #expect(reloaded.host(for: pinID, profileID: profileID) == nil)
     #expect(reloaded.host(for: favoriteID, profileID: profileID) == nil)
+    reloaded.flush()
     #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: pinID))
     #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: favoriteID))
   }
@@ -666,12 +739,13 @@ struct FaviconCacheTests {
 
     engine.noteDocumentFavicon(icon, for: pinnedID, host: "a.example")
     engine.noteDocumentFavicon(icon, for: favoriteTab, host: "a.example")
+    cache.flush()
     for itemID in [pinID, favoriteID] {
       try FileManager.default.removeItem(
         at: directory.appending(path: "\(profileID.uuidString)/\(itemID.uuidString).host"))
     }
 
-    let reloaded = FaviconCache(directory: directory)
+    let reloaded = loadedCache(in: directory)
     let restarted = try BrowserWorkspaceStore(
       initialSession: store.session, faviconCache: reloaded)
     let freshStore = try #require(restarted.stores[restarted.workspace.windows[0].id])
@@ -687,6 +761,7 @@ struct FaviconCacheTests {
     fresh.noteDocumentFavicon(nil, for: freshFavoriteTab, host: "b.example")
     #expect(reloaded.icon(for: pinID, profileID: profileID) == nil)
     #expect(reloaded.icon(for: favoriteID, profileID: profileID) == nil)
+    reloaded.flush()
     #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: pinID))
     #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: favoriteID))
   }
@@ -716,6 +791,12 @@ struct FaviconCacheTests {
     session.togglePin(pinnedID)
     let ordinaryID = session.open(URL(string: "https://ordinary.example")!)!
     return (session, favoriteID, pinnedID, ordinaryID)
+  }
+
+  private func loadedCache(in directory: URL) -> FaviconCache {
+    let cache = FaviconCache(directory: directory)
+    cache.flush()
+    return cache
   }
 
   private func temporaryDirectory() -> URL {

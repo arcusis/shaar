@@ -552,8 +552,9 @@ final class AutoPictureInPictureTests: XCTestCase {
       path: "\(UUID().uuidString)/preferences.json")
     defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
     let profile = UUID()
-    BrowserPreferencesStore(fileURL: file)
-      .setAutomaticPictureInPicture(false, on: "www.youtube.com", for: profile)
+    let preferences = BrowserPreferencesStore(fileURL: file)
+    preferences.setAutomaticPictureInPicture(false, on: "www.youtube.com", for: profile)
+    preferences.flush()
     let reloaded = BrowserPreferencesStore(fileURL: file)
     XCTAssertFalse(reloaded.allowsAutomaticPictureInPicture(on: "www.youtube.com", for: profile))
     XCTAssertTrue(reloaded.allowsAutomaticPictureInPicture(on: "vimeo.com", for: profile))

@@ -151,6 +151,17 @@ struct WorkspaceSessionRecoveryTests {
     #expect(backups.first?.tabCount == 1)
   }
 
+  @Test func aQueuedOrdinarySaveCannotSuppressAPreCloseCaptureWithDifferentTabs() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try file.save(makeWorkspace(tabURLs: ["https://example.com/first"]))
+    let snapshot = try makeWorkspace(tabURLs: ["https://example.com/second"])
+    let first = try #require(file.listBackups().first)
+    file.saveRollingBackupNow(snapshot, now: first.timestamp.addingTimeInterval(0.1))
+    let latest = try #require(file.listBackups().first)
+    #expect(try file.loadBackup(at: latest.url) == snapshot)
+  }
+
   @Test func forcedBackupsOfAnUnchangedWorkspaceDuringQuitAreWrittenOnce() throws {
     let (dir, file) = try makeTempWorkspaceFile()
     defer { try? FileManager.default.removeItem(at: dir) }

@@ -50,7 +50,7 @@ struct LibraryDownloadTests {
     #expect(count == 50_000)
   }
 
-  @Test func mediaGridValidationBenchmark() throws {
+  @Test func mediaGridValidationBenchmark() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -65,6 +65,7 @@ struct LibraryDownloadTests {
           UUID().uuidString.lowercased(), filename: url.lastPathComponent, path: url.path))
     }
     model.restore(rows, profileID: profile)
+    #expect(await eventually { model.libraryItems(in: profile).count == 100 })
     let items = model.items(in: profile)
 
     let beforeStart = ContinuousClock.now
@@ -203,7 +204,7 @@ struct LibraryDownloadTests {
     #expect(LibraryDownloadsView.fileType(for: nil, language: .english) == "File")
   }
 
-  @Test func quickLookSelectionRequiresTheCurrentReadableDownload() throws {
+  @Test func quickLookSelectionRequiresTheCurrentReadableDownload() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -213,6 +214,7 @@ struct LibraryDownloadTests {
     let model = DownloadsModel(profileDirectory: { _ in root })
     let id = UUID().uuidString.lowercased()
     model.restore([record(id, filename: "report.pdf", path: file.path)], profileID: profile)
+    #expect(await eventually { !model.libraryItems(in: profile).isEmpty })
     let item = try #require(model.libraryItems(in: profile).first)
 
     #expect(
@@ -229,7 +231,7 @@ struct LibraryDownloadTests {
         for: item, profileID: profile, currentProfileID: profile, downloads: model) == nil)
   }
 
-  @Test func mediaAndRecentDownloadsOfferQuickLookAndFinder() throws {
+  @Test func mediaAndRecentDownloadsOfferQuickLookAndFinder() async throws {
     let store = BrowserStore()
     let profile = store.session.selectedSpace.profileID
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -239,6 +241,11 @@ struct LibraryDownloadTests {
     try makePNGFixture().write(to: file)
     let model = DownloadsModel(profileDirectory: { _ in root })
     model.changed(record(filename: file.lastPathComponent, path: file.path), profileID: profile)
+    #expect(
+      await eventually {
+        model.items(in: profile).first.flatMap { model.previewURL(id: $0.id, profileID: profile) }
+          != nil
+      })
     let expected = [PanelsL10n.string("Quick Look"), PanelsL10n.string("Show in Finder")]
 
     do {
@@ -336,7 +343,7 @@ struct LibraryDownloadTests {
     ]
   }
 
-  @Test func classifiesOnlyReadableFinishedCurrentProfileDownloads() throws {
+  @Test func classifiesOnlyReadableFinishedCurrentProfileDownloads() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -372,6 +379,7 @@ struct LibraryDownloadTests {
         record(directoryID, filename: "folder.png", path: root.path),
       ], profileID: profile)
 
+    #expect(await eventually { model.previewURL(id: imageID, profileID: profile) != nil })
     let image = try #require(model.items(in: profile).first { $0.id == imageID })
     let video = try #require(model.items(in: profile).first { $0.id == videoID })
     let pdf = try #require(model.items(in: profile).first { $0.id == pdfID })
@@ -529,6 +537,7 @@ struct LibraryDownloadTests {
     let downloads = DownloadsModel(profileDirectory: { _ in root })
     downloads.restore(
       [record(filename: "authored-image.png", path: imageURL.path)], profileID: profile.id)
+    #expect(await eventually { !downloads.libraryItems(in: profile.id).isEmpty })
     let item = try #require(downloads.items(in: profile.id).first)
     let media = try #require(
       LibraryDownloadQuery.mediaFile(
@@ -679,9 +688,10 @@ struct LibraryDownloadTests {
     let store = BrowserStore(sessionFile: nil, session: session)
     let source = DownloadsFolderSource(directory: root)
     let model = DownloadsModel(folder: source)
-    #expect(model.libraryItems(in: profile.id).count == 2)
+    #expect(await eventually { model.libraryItems(in: profile.id).count == 2 })
     let id = UUID().uuidString.lowercased()
     model.restore([record(id, filename: "image.png", path: image.path)], profileID: profile.id)
+    #expect(await eventually { model.previewURL(id: id, profileID: profile.id) != nil })
     let merged = model.libraryItems(in: profile.id)
     #expect(merged.count == 2)
     #expect(merged.contains { $0.id == id })

@@ -45,11 +45,18 @@ extension BrowserEngine {
       guard
         self?.developmentProbeRequests[tabID] == request,
         self?.store?.session.page(forTabID: tabID)?.tab.url == url,
-        let model = self?.developerModels[tabID], model.target.url == url
+        self?.store?.session.profileID(forTabID: tabID) == profileID,
+        let runtime = self?.runtime, let windowID = self?.windowID,
+        runtime.windowID(forTabID: tabID.uuidString) == windowID
       else { return }
       do {
-        let value = try await model.evaluate(Self.frameworkMarkerScript)
-        guard let text = value as? String, let data = text.data(using: .utf8),
+        let result = try await DeveloperPageModel.call(
+          "Runtime.evaluate",
+          params: ["expression": Self.frameworkMarkerScript, "returnByValue": true],
+          target: SiteControlTarget(tabID: tabID, profileID: profileID, url: url),
+          runtime: runtime, windowID: windowID)
+        guard let text = (result["result"] as? [String: Any])?["value"] as? String,
+          let data = text.data(using: .utf8),
           let markers = try? JSONDecoder().decode(PageMarkerSnapshot.self, from: data),
           !Task.isCancelled,
           self?.developmentProbeRequests[tabID] == request,

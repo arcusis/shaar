@@ -182,6 +182,9 @@ struct BrowserSidebar: View {
     .onAppear {
       nameDrafts.shown = $nameDraft
     }
+    .onChange(of: store.session.spaces.map(\.id)) { _, ids in
+      scrollPlaces.keepSpaces(Set(ids))
+    }
     .onChange(of: store.session.selectedSpaceID) { _, _ in
       nameDrafts.end()
     }

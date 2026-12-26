@@ -230,31 +230,24 @@ struct BrowserWorkspaceStoreTests {
     runtime.retireWindow(sourceID.uuidString)
     events.windowClosed(sourceID.uuidString, quitting: false)
     try manager.removeWindow(sourceID)
-    for _ in 0..<20 {
-      try await Task.sleep(for: .milliseconds(10))
-    }
-    #expect(
-      !runtime.opened.contains {
-        $0.tabID == tabID.uuidString && $0.windowID == destinationID.uuidString
-      })
-    #expect(events.router.tabOwnerWindowID(for: tabID.uuidString) == sourceID.uuidString)
+    // Closing the source releases ownership even when no per-tab callback arrives.
+    #expect(events.router.tabOwnerWindowID(for: tabID.uuidString) != sourceID.uuidString)
     #expect(events.router.clients.contains { $0.windowID == destinationID.uuidString })
-
-    runtime.deliverClosed(tabID, from: sourceID.uuidString)
-    #expect(events.router.tabOwnerWindowID(for: tabID.uuidString) == nil)
-    #expect(events.router.clients.contains { $0.windowID == destinationID.uuidString })
-    #expect(
+    try #require(
       await eventually {
-        runtime.opened.contains {
-          $0.tabID == tabID.uuidString && $0.windowID == destinationID.uuidString
-        }
+        events.router.tabOwnerWindowID(for: tabID.uuidString) == destinationID.uuidString
       })
     #expect(destinationEngine.notice == nil)
-    #expect(destinationEngine.liveTabs.contains(tabID))
-    #expect(runtime.windowID(forTabID: tabID.uuidString) == destinationID.uuidString)
-    runtime.deliverClosed(tabID, from: sourceID.uuidString)
-    #expect(destinationEngine.liveTabs.contains(tabID))
-    #expect(runtime.windowID(forTabID: tabID.uuidString) == destinationID.uuidString)
+    for _ in 0..<2 {
+      runtime.deliverClosed(tabID, from: sourceID.uuidString)
+      #expect(events.router.tabOwnerWindowID(for: tabID.uuidString) == destinationID.uuidString)
+      #expect(destinationEngine.liveTabs.contains(tabID))
+      #expect(runtime.windowID(forTabID: tabID.uuidString) == destinationID.uuidString)
+    }
+    #expect(
+      runtime.opened.filter {
+        $0.tabID == tabID.uuidString && $0.windowID == destinationID.uuidString
+      }.count == 1)
     #expect(manager.workspace.window(sourceID) == nil)
     #expect(
       manager.workspace.window(destinationID)?.session.spaces.flatMap(\.tabs).contains {

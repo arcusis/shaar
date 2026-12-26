@@ -1176,6 +1176,53 @@ final class BrowserStore {
     failure.map { _ in ShellL10n.string("Changes could not be saved. Try again.") }
   }
 
+  /// Disconnects a retired window even if AppKit still holds its view hierarchy.
+  func detachWindow() {
+    engine = nil
+    managedSave = nil
+    visitMediaDeviceChoices.removeAll()
+    sharedPinID = nil
+    storeWithMoreTabs = nil
+    historyCommands = nil
+    launcherActions = nil
+    importGateActions = nil
+    mediaDevices = .unavailable
+    library.onLoad = nil
+    library.onMutation = nil
+    library.historySearch.onSearch = nil
+    onSessionChanged = nil
+    onRestoreSessionBackup = nil
+    onDismissSessionRecovery = nil
+    onHTMLFullscreenChanged = nil
+    onTransferTabFromAnotherWindow = nil
+    onCloseTab = nil
+    onShowExtensionSettings = nil
+    onPageStays = nil
+    onLeaveQuestionShown = nil
+    onInstallDecision = nil
+    onWebsitePermissionDecision = nil
+    onDesktopCaptureDecision = nil
+    onWebShareDecision = nil
+    onPrintDecision = nil
+    onExternalAppDecision = nil
+    onDeviceChooserDecision = nil
+    onHTTPAuthDecision = nil
+    onJavaScriptDialogDecision = nil
+    onInstallUpdateAnyway = nil
+    onSavePromptDecision = nil
+    onFindRequest = nil
+    onStopFinding = nil
+    onNavigatePage = nil
+    onReloadPage = nil
+    onStopPage = nil
+    onMediaCommand = nil
+    onAutomaticPictureInPictureChanged = nil
+    onSetSpaceProfile = nil
+    onNewProfile = nil
+    onExportBookmarks = nil
+    onSpaceRemovalImpact = nil
+  }
+
   private func reconcileTransientState() {
     let liveTabIDs = Set(
       session.spaces.flatMap(\.tabs).map(\.id) + session.favoritePages.map { $0.tab.id })
@@ -1190,6 +1237,7 @@ final class BrowserStore {
     if let pendingSplitPlacement, !liveTabIDs.contains(pendingSplitPlacement.target) {
       dismissCommand()
     }
+    visitMediaDeviceChoices = visitMediaDeviceChoices.filter { liveTabIDs.contains($0.key.tabID) }
     permissionFrames = permissionFrames.filter { liveTabIDs.contains($0.key) }
     permissionFrameOrigins = permissionFrameOrigins.filter { liveTabIDs.contains($0.key) }
     rendererFailures = rendererFailures.filter { $0.value.belongs(to: session) }

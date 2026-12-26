@@ -54,13 +54,19 @@ final class WebKitPage: NSObject {
   var findQuery: String?
   var visits = WebKitVisitLog()
   private var observations: [NSKeyValueObservation] = []
-  /// Keeps this page alive while its closed tab waits for the end of fullscreen.
+  /// Only a closed fullscreen tab needs an owner outside the tab list. The exit deadline
+  /// releases it even if WebKit never reports the final state.
+  private static var closingPages: Set<WebKitPage> = []
   private var fullscreenEnd: NSKeyValueObservation?
   private var afterFullscreen: (() -> Void)?
   private var fullscreenLimit: Task<Void, Never>?
   var longestFullscreenExit: Duration = .seconds(2)
   private var hasAskedToLeave = false
   private var keepsPageAfterFullscreen = true
+  isolated deinit {
+    fullscreenLimit?.cancel()
+  }
+
   /// The address of the page on screen, or of the first one while it loads.
   private var pageAddress: URL
   /// The address that Shaar asked for, shown until its load ends or the page starts another one.
@@ -172,7 +178,8 @@ final class WebKitPage: NSObject {
     view.uiDelegate = nil
     guard view.isInFullscreen else { return endPage() }
     view.setAllMediaPlaybackSuspended(true, completionHandler: nil)
-    leaveFullscreen(keepsPage: false) { self.endPage() }
+    Self.closingPages.insert(self)
+    leaveFullscreen(keepsPage: false) { [weak self] in self?.endPage() }
   }
 
   var isLeavingFullscreen: Bool { afterFullscreen != nil }
@@ -185,9 +192,9 @@ final class WebKitPage: NSObject {
     keepsPageAfterFullscreen = keepsPage
     hasAskedToLeave = false
     startFullscreenLimit()
-    fullscreenEnd = view.observe(\.fullscreenState, options: .initial) { _, _ in
+    fullscreenEnd = view.observe(\.fullscreenState, options: .initial) { [weak self] _, _ in
       // WebKit reports the state in the middle of its own work with the view.
-      Task { @MainActor in self.continueLeavingFullscreen() }
+      Task { @MainActor [weak self] in self?.continueLeavingFullscreen() }
     }
   }
 
@@ -195,9 +202,9 @@ final class WebKitPage: NSObject {
   /// on the way out.
   private func startFullscreenLimit() {
     fullscreenLimit?.cancel()
-    fullscreenLimit = Task { [limit = longestFullscreenExit] in
+    fullscreenLimit = Task { [weak self, limit = longestFullscreenExit] in
       try? await Task.sleep(for: limit)
-      if !Task.isCancelled { endOfFullscreen() }
+      if !Task.isCancelled { self?.endOfFullscreen() }
     }
   }
 
@@ -228,6 +235,8 @@ final class WebKitPage: NSObject {
     afterFullscreen = nil
     fullscreenEnd = nil
     fullscreenLimit?.cancel()
+    fullscreenLimit = nil
+    Self.closingPages.remove(self)
     action?()
   }
 

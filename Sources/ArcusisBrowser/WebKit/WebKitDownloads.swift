@@ -50,7 +50,7 @@ final class WebKitDownloads: NSObject {
   private let stores: WebKitStores
   private var items: [Item] = []
   /// A resumed download needs a view, and its own page may be closed.
-  private var resumeViews: [UUID: WKWebView] = [:]
+  private(set) var resumeViews: [UUID: WKWebView] = [:]
 
   init(stores: WebKitStores) {
     self.stores = stores
@@ -94,6 +94,7 @@ final class WebKitDownloads: NSObject {
 
   func endAll() async {
     for profileID in Set(items.map(\.profileID)) { await endProfile(profileID) }
+    resumeViews.removeAll()
   }
 
   /// False once the download was cancelled or removed while another command was waiting.

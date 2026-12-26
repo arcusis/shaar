@@ -76,7 +76,7 @@ final class NativeBrowserContext {
   let window: NSWindow
   let store: BrowserStore
   let engine: BrowserEngine
-  let hosting: NSHostingView<BrowserWindow>
+  let hosting: NSHostingView<BrowserWindow?>
   let contentView: NSView
   var htmlFullscreen: any HTMLFullscreenPresenting = HTMLFullscreenPresentation()
   let pageWindows: FullscreenPageWindows
@@ -94,7 +94,7 @@ final class NativeBrowserContext {
 
   init(
     id: UUID, nativeID: String, window: NSWindow, store: BrowserStore, engine: BrowserEngine,
-    hosting: NSHostingView<BrowserWindow>, contentView: NSView
+    hosting: NSHostingView<BrowserWindow?>, contentView: NSView
   ) {
     self.id = id
     self.nativeID = nativeID
@@ -1691,7 +1691,7 @@ final class NativeBrowserHost:
       lazyPinnedTabs: true, savePromptKinds: savePromptKinds,
       downloadDirectoryApplier: downloadDirectoryApplier,
       webKitTabs: WebKitTabs(isEnabled: true, stores: webKitStores()))
-    let hosting = NSHostingView(rootView: BrowserWindow(store: store))
+    let hosting = NSHostingView<BrowserWindow?>(rootView: BrowserWindow(store: store))
     window.title = ProductIdentity.name
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
@@ -2023,6 +2023,7 @@ final class NativeBrowserHost:
       workspace.capturePreCloseBackup()
       workspace.persistSnapshot()
     }
+    context.store.detachWindow()
     onClosed?(id, quitting)
   }
 
@@ -2095,6 +2096,9 @@ final class NativeBrowserHost:
     context.windowPresenceObservers?.stop()
     context.windowPresenceObservers = nil
     context.pageWindows.stop()
+    context.window.endEditing(for: nil)
+    _ = context.window.makeFirstResponder(nil)
+    PrivateBrowserHost.retireHostingContent(context.hosting)
     for observer in context.observers { NotificationCenter.default.removeObserver(observer) }
     context.observers.removeAll()
   }

@@ -21,6 +21,17 @@ struct WebKitFullscreenTests {
     return page
   }
 
+  @Test func anExitRequestDoesNotRetainAnUnownedPage() throws {
+    let view = FullscreenView(state: .enteringFullscreen)
+    var current: WebKitPage? = try page(view)
+    weak var released: WebKitPage?
+    released = current
+    current?.leaveFullscreen { Issue.record("The page has gone away") }
+    current = nil
+    #expect(released == nil)
+    view.move(to: .notInFullscreen)
+  }
+
   @Test func aClosedPageKeepsItsViewUntilFullscreenHasEnded() async throws {
     let view = FullscreenView(state: .enteringFullscreen)
     let webKitWindow = NSView()

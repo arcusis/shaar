@@ -376,7 +376,10 @@ struct PrivateBrowserHostLifecycleTests {
 
     host?.detach()
     completion(true, nil)
+    weak var released: PrivateBrowserHost?
+    released = host
     host = nil
+    #expect(released == nil)
     #expect(await eventually { runtime.releasedContexts.count >= 3 })
 
     #expect(runtime.windows.isEmpty)

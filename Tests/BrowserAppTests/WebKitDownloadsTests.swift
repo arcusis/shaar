@@ -190,6 +190,10 @@ struct WebKitDownloadsTests {
     perform(.remove)
     try await waitUntil("The row goes away") { current() == nil }
     #expect(try names(in: folder) == ["film.bin"])
+    let webKitDownloads = fixture.engine.webKitTabs.downloads
+    #expect(webKitDownloads.resumeViews[fixture.profileID] != nil)
+    await webKitDownloads.endAll()
+    #expect(webKitDownloads.resumeViews.isEmpty)
   }
 
   @Test func cancellingLeavesNoFile() async throws {

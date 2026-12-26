@@ -3,8 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import Foundation
-import ShaarAgentProtocol
 import Testing
+
+@testable import ShaarAgentProtocol
 
 @Suite struct AgentSocketTests {
   private let folder = FileManager.default.temporaryDirectory
@@ -62,6 +63,54 @@ import Testing
     there.close()
     #expect(here.readLine() == nil)
     #expect(!here.send(request))
+  }
+
+  @Test func keepsCoalescedFramesAndDropsOnlyTheTruncatedTail() throws {
+    let (here, there) = try pair()
+    defer { there.close() }
+    let bytes = Data("1\n22\n333".utf8)
+    try #require(
+      bytes.withUnsafeBytes { write(here.descriptor, $0.baseAddress, $0.count) } == bytes.count)
+    here.close()
+    #expect(there.readLine() == Data("1\n".utf8))
+    #expect(there.readLine() == Data("22\n".utf8))
+    #expect(there.readLine() == nil)
+    #expect(there.readLine() == nil)
+  }
+
+  @Test func theLineLimitIncludesTheNewlineAndFailureEndsTheStream() throws {
+    let (here, there) = try pair()
+    defer { there.close() }
+    #expect(!here.send(1234, limit: 4))
+    #expect(here.send(123, limit: 4))
+    #expect(here.send(1234))
+    #expect(here.send(5))
+    here.close()
+    #expect(there.readLine(limit: 4) == Data("123\n".utf8))
+    #expect(there.readLine(limit: 4) == nil)
+    #expect(there.readLine() == nil)
+  }
+
+  @Test func lateCancellationAndRepeatedCloseCannotTouchAReusedDescriptor() throws {
+    let (here, there) = try pair()
+    defer {
+      here.close()
+      there.close()
+    }
+    // Reserve a high descriptor so unrelated test activity will not take it between calls.
+    let number = fcntl(here.descriptor, F_DUPFD, 128)
+    try #require(number >= 0)
+    let old = try #require(AgentSocket(connected: number))
+    DispatchQueue.concurrentPerform(iterations: 8) { _ in old.close() }
+    let replacement = fcntl(here.descriptor, F_DUPFD, number)
+    defer { close(replacement) }
+    try #require(replacement == number)
+    old.hangUp()
+    old.close()
+    #expect(fcntl(replacement, F_GETFD) >= 0)
+    #expect(!old.send(1))
+    #expect(here.send(2))
+    #expect(there.readLine() == Data("2\n".utf8))
   }
 
   @Test func takesLongMessages() async throws {

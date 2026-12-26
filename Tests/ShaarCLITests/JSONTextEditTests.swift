@@ -44,6 +44,45 @@ import Testing
     #expect(back == settings)
   }
 
+  @Test(arguments: ["\r", "\r\n", "\n"])
+  func aLineCommentCannotHideTheFollowingKey(ending: String) throws {
+    let comment = #"// "s": { ' ] /* } "# + ending
+    let before = "{" + comment + #""s": "old", "keep": 1,}"#
+    let after = try edited(before) { try $0.set("new", at: ["s"]) }
+    #expect(after == "{" + comment + #""s": "new", "keep": 1,}"#)
+  }
+
+  @Test func escapedJSON5StringsAndCommentsAreNeverScannedAsStructure() throws {
+    let before = #"""
+      {
+        /* ' }], " */ 'per\u006dissions': {
+          "allow": ['don\'t, } // /*', '\x73haar', "a\\\"b",], // " [
+          'keep': 'a\\', /* } " */
+        },
+        "servers": {"shaar": '/* " } \' ,', "other": [1,2,],},
+      }
+      """#
+    let added = try edited(before) { try $0.add("shaar", toListAt: ["permissions", "allow"]) }
+    #expect(added == before)
+    let after = try edited(before) {
+      try $0.remove("shaar", fromListAt: ["permissions", "allow"])
+      try $0.set("new", at: ["servers", "shaar"])
+    }
+    #expect(
+      after
+        == before.replacing(#"'\x73haar', "#, with: "")
+        .replacing(#"'/* " } \' ,'"#, with: #""new""#))
+  }
+
+  @Test func removingTrailingEntriesKeepsCommentsAndValidCommas() throws {
+    let before = #"{"s": {"a": 0, "shaar": 1 /* ], " { */ ,}, "list": ["x", /* ' } */ ],}"#
+    let after = try edited(before) {
+      try $0.remove(at: ["s", "shaar"])
+      try $0.remove("x", fromListAt: ["list"])
+    }
+    #expect(after == #"{"s": {"a": 0 /* ], " { */ ,}, "list": [/* ' } */ ],}"#)
+  }
+
   @Test func whatIsMissingOnTheWayIsMade() throws {
     let after = try edited(nil) { try $0.set(.object(["a": .int(1)]), at: ["servers", "shaar"]) }
     #expect(after == #"{"servers":{"shaar":{"a":1}}}"# + "\n")
@@ -95,7 +134,16 @@ import Testing
     #expect(after == before)
   }
 
-  @Test(arguments: ["{", "[]", "nonsense", #"{"a": 1"#, "{unquoted: 1}"])
+  @Test func aUTF8MarkAndCommentSurviveAReplacement() throws {
+    let before = "\u{FEFF}" + #"/* { " ] */ {"a": 1,}"#
+    let after = try edited(before) { try $0.set(2, at: ["a"]) }
+    #expect(after == before.replacing("1", with: "2"))
+  }
+
+  @Test(arguments: [
+    "{", "[]", "nonsense", #"{"a": 1"#, "{unquoted: 1}", #"{"a": 1, /* " }"#,
+    #"{"a": 1, 'b': 'unterminated\'}"#,
+  ])
   func whatIsNotReadableStays(text: String) {
     #expect(throws: JSONTextEdit.Failure.notReadable) {
       try edited(text) { try $0.set(.int(1), at: ["a", "b"]) }

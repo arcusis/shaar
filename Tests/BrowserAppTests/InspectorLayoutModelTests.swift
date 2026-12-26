@@ -10,6 +10,21 @@ import Testing
 
 @Suite @MainActor
 struct InspectorLayoutModelTests {
+  @Test func missingTargetIsLocalizedAndDoesNotReportALayoutFailure() async throws {
+    let failure = InspectorFailure.targetUnavailable
+    #expect(
+      failure.description(language: .english) == "This Inspector target is no longer available.")
+    #expect(failure.description(language: .hebrew) == "יעד כלי הבדיקה אינו זמין עוד.")
+
+    let url = try #require(URL(string: "https://example.test"))
+    let inspector = InspectorModel(
+      target: SiteControlTarget(tabID: UUID(), profileID: UUID(), url: url), engine: nil)
+    inspector.open()
+    defer { inspector.close() }
+    await inspector.layout.refresh()
+    #expect(inspector.layout.failure == nil)
+  }
+
   @Test func resetCancelsAndClearsQueuedLayoutWork() async throws {
     let url = try #require(URL(string: "https://example.test"))
     let inspector = InspectorModel(

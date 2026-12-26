@@ -194,6 +194,54 @@ struct InspectorSourceActionsTests {
     #expect(!actions.openInWorkspace(workspace.location, editor: .showOnly))
   }
 
+  @Test @MainActor func sourceCaseFollowsTheWorkspaceVolume() throws {
+    let workspace = try Workspace()
+    defer { workspace.remove() }
+    let actions = actions(workspace)
+    let sibling = workspace.folder.deletingLastPathComponent().appending(path: "PROJECT")
+    let alternate = InspectorSourceLocation(
+      path: sibling.appending(path: "APP.tsx").path, line: 3, column: 1)
+    let confirmed = actions.workspaceRoots.confirm(workspace.folder, containing: workspace.location)
+    try #require(confirmed)
+    if FileManager.default.fileExists(atPath: alternate.path) {
+      // Also cover confirmations saved with a different spelling of the folder.
+      workspace.defaults.set([sibling.path], forKey: InspectorWorkspaceRoots.defaultsKey)
+      actions.chooseWorkspaceFolder = { _ in
+        Issue.record("A case variant of a confirmed file must not prompt")
+        return nil
+      }
+      actions.openEditor = { location, _ in
+        #expect(location == workspace.location)
+        return true
+      }
+      #expect(actions.openInWorkspace(alternate, editor: .vscode))
+      let confirmedAgain = actions.workspaceRoots.confirm(sibling, containing: alternate)
+      #expect(confirmedAgain)
+      #expect(actions.workspaceRoots.roots.count == 1)
+    } else {
+      try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: false)
+      try Data().write(to: URL(fileURLWithPath: alternate.path))
+      #expect(actions.workspaceRoots.confirmedPath(for: alternate) == nil)
+    }
+  }
+
+  @Test func missingFilesAndSiblingPrefixesNeverAuthorizeAWorkspace() throws {
+    let workspace = try Workspace()
+    defer { workspace.remove() }
+    let sibling = workspace.folder.deletingLastPathComponent().appending(path: "project-other")
+    try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: false)
+    let file = sibling.appending(path: "file")
+    try Data().write(to: file)
+    let link = workspace.folder.appending(path: "escape")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: sibling)
+    var roots = InspectorWorkspaceRoots(defaults: workspace.defaults)
+    let confirmed = roots.confirm(workspace.folder, containing: workspace.location)
+    try #require(confirmed)
+    for path in [file.path, link.path + "/missing", link.path + "/file", workspace.folder.path] {
+      #expect(roots.confirmedPath(for: .init(path: path, line: nil, column: nil)) == nil)
+    }
+  }
+
   @Test func symlinksCannotLeaveAConfirmedRoot() throws {
     let workspace = try Workspace()
     defer { workspace.remove() }
@@ -233,7 +281,8 @@ struct InspectorSourceActionsTests {
       "/", "/Users", "/opt", home, home + "/Library", home + "/Library/Caches/app",
       home + "/.ssh", home + "/.config/tool", "/System/Library", "/usr/local",
       "/private/tmp", "/private/var", "/private/etc/ssh", "/Applications/Editor.app",
-      "/Users/Shared",
+      "/Users/Shared", "/USERS/SHARED", "/USERS/Example", "/users/example/LIBRARY/Keys",
+      "/Users/Example/.ssh", "/sYsTeM/Library", "/etc/ssh",
     ]
     for root in rejected {
       #expect(!InspectorWorkspaceRoots.isProjectFolder(root, homeDirectory: home), "\(root)")

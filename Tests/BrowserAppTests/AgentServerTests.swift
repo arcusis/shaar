@@ -37,6 +37,26 @@
       server.stop()
     }
 
+    @Test func cancellationRacingAnAnswerLeavesOtherConnectionsUsable() async throws {
+      let (requests, received) = AsyncStream<Void>.makeStream()
+      let server = try #require(
+        AgentServer(path: path) { request in
+          if request.method == .wait { received.yield() }
+          return AgentResponse(.string(request.method.rawValue))
+        })
+      defer { server.stop() }
+      let connection = ShaarConnection(path: path)
+      var events = requests.makeAsyncIterator()
+      for _ in 0..<32 {
+        let pending = Task { await connection.answer(AgentRequest(.wait)) }
+        _ = await events.next()
+        async let other = connection.answer(AgentRequest(.status))
+        pending.cancel()
+        _ = await pending.value
+        #expect(await other == AgentResponse("status"))
+      }
+    }
+
     @Test func stopsWorkThatNobodyWaitsFor() async throws {
       let (events, news) = AsyncStream<String>.makeStream()
       let server = try #require(

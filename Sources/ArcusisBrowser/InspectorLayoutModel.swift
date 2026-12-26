@@ -130,8 +130,9 @@ final class InspectorLayoutModel {
       }
     } catch is CancellationError {
       return
+    } catch InspectorFailure.targetUnavailable {
+      return
     } catch {
-      if unavailable(error) { return }
       noteFailure(generation: generation, stamp: stamp)
     }
   }
@@ -276,8 +277,9 @@ final class InspectorLayoutModel {
       failure = nil
     } catch is CancellationError {
       return
+    } catch InspectorFailure.targetUnavailable {
+      return
     } catch {
-      if unavailable(error) { return }
       noteFailure(generation: generation, stamp: stamp)
     }
   }
@@ -307,10 +309,6 @@ final class InspectorLayoutModel {
   private func noteFailure(generation: Int, stamp: Int) {
     guard live(generation: generation, stamp: stamp) else { return }
     failure = InspectorL10n.string("The page could not complete the Inspector request.")
-  }
-
-  private func unavailable(_ error: Error) -> Bool {
-    error.localizedDescription == "This Inspector target is no longer available."
   }
 
   static let install = #"""

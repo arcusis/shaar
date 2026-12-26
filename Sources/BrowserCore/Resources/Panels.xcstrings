@@ -171,22 +171,6 @@
         "he": { "stringUnit": { "state": "translated", "value": "התחברות" } }
       }
     },
-    "The selected file could not be read. Try another file.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The selected file could not be read. Try another file."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לא ניתן לקרוא את הקובץ שנבחר. כדאי לנסות קובץ אחר."
-          }
-        }
-      }
-    },
     "No bookmarks or history were found there. Choose the folder of a profile or a file with bookmarks.": {
       "localizations": {
         "en": {
@@ -367,52 +351,6 @@
         }
       }
     },
-    "There is no room for %d bookmarks in this profile.": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "There is no room for 1 bookmark in this profile. It will not be imported."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "There is no room for %d bookmarks in this profile. They will not be imported."
-                }
-              }
-            }
-          }
-        },
-        "he": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "אין מקום לסימנייה אחת בפרופיל הזה. היא לא תיובא."
-                }
-              },
-              "two": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "אין מקום לשתי סימניות בפרופיל הזה. הן לא ייובאו."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "אין מקום ל-%d סימניות בפרופיל הזה. הן לא ייובאו."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%d bookmark": {
       "localizations": {
         "en": {
@@ -459,84 +397,6 @@
         }
       }
     },
-    "%d history entry": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "1 history entry"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%d history entries"
-                }
-              }
-            }
-          }
-        },
-        "he": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "פריט היסטוריה אחד"
-                }
-              },
-              "two": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "שני פריטי היסטוריה"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%d פריטי היסטוריה"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%@ and %@ are ready to import into %@.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ and %@ are ready to import into %@."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ ו־%@ מוכנים לייבוא לפרופיל %@."
-          }
-        }
-      }
-    },
-    "Could not open this browser export. Check that it is supported and try again.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not open this browser export. Check that it is supported and try again."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לא ניתן לפתוח את קובץ הייצוא של הדפדפן. כדאי לוודא שהפורמט נתמך ולנסות שוב."
-          }
-        }
-      }
-    },
     "History could not be read, so only bookmarks will be imported.": {
       "localizations": {
         "en": {
@@ -565,22 +425,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "ההיסטוריה ארוכה מכדי לייבא את כולה. ייובאו רק הביקורים האחרונים."
-          }
-        }
-      }
-    },
-    "Import Data": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import Data"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ייבוא נתונים"
           }
         }
       }
@@ -805,16 +649,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "הדפדפן חסם את הקובץ. אי אפשר לפתוח אותו כאן."
-          }
-        }
-      }
-    },
-    "Bookmark": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "סימנייה"
           }
         }
       }
@@ -1355,16 +1189,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "תיקייה: %@"
-          }
-        }
-      }
-    },
-    "From %@": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "מ־%@"
           }
         }
       }
@@ -3985,16 +3809,6 @@
         }
       }
     },
-    "Which browser are you coming from?": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "מאיזה דפדפן אתם מגיעים?"
-          }
-        }
-      }
-    },
     "Choose one, and Shaar shows you what it can copy. Nothing changes in your old browser.": {
       "localizations": {
         "he": {
@@ -4025,32 +3839,12 @@
         }
       }
     },
-    "You have reached the gate.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הגעתם לשער."
-          }
-        }
-      }
-    },
     "Shaar will copy %@ from %@.": {
       "localizations": {
         "he": {
           "stringUnit": {
             "state": "translated",
             "value": "שער יעתיק %@ מ־%@."
-          }
-        }
-      }
-    },
-    "Everything is left out right now. Click Choose Items to add something again.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "כרגע לא נבחר שום דבר. לחצו על ״בחירת פריטים״ כדי להוסיף."
           }
         }
       }
@@ -4095,26 +3889,6 @@
         }
       }
     },
-    "Click a tab or folder in the sidebar to leave it out. Click it again to put it back.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לחצו על לשונית או על תיקייה בסרגל הצד כדי לוותר עליה. לחיצה נוספת תחזיר אותה."
-          }
-        }
-      }
-    },
-    "Import this Space": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לייבא את המרחב הזה"
-          }
-        }
-      }
-    },
     "Profile in Shaar": {
       "localizations": {
         "he": {
@@ -4145,16 +3919,6 @@
         }
       }
     },
-    "Welcome to Shaar.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ברוכים הבאים לשער."
-          }
-        }
-      }
-    },
     "Now in Shaar: %@. Your websites will ask you to sign in again.": {
       "localizations": {
         "he": {
@@ -4171,16 +3935,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "האתרים שלכם יבקשו מכם להתחבר מחדש."
-          }
-        }
-      }
-    },
-    "Start Browsing": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "מתחילים לגלוש"
           }
         }
       }
@@ -4245,26 +3999,6 @@
         }
       }
     },
-    "Drop the file here": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "גררו לכאן את הקובץ"
-          }
-        }
-      }
-    },
-    "You can also drop the file into the gate.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "אפשר גם לגרור את הקובץ אל תוך השער."
-          }
-        }
-      }
-    },
     "Everything is already in Shaar.": {
       "localizations": {
         "he": {
@@ -4305,32 +4039,12 @@
         }
       }
     },
-    "To import another Space once more, click its round sign on the gate.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "רוצים לייבא שוב מרחב אחר? לחצו על העיגול שלו בשער."
-          }
-        }
-      }
-    },
     "In Shaar": {
       "localizations": {
         "he": {
           "stringUnit": {
             "state": "translated",
             "value": "כבר בשער"
-          }
-        }
-      }
-    },
-    "Left out": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לא ייובא"
           }
         }
       }
@@ -4351,16 +4065,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "מועדפים"
-          }
-        }
-      }
-    },
-    "Close %@": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "סגירת %@"
           }
         }
       }
@@ -4615,52 +4319,6 @@
         }
       }
     },
-    "Also import %d open tabs": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Also import 1 open tab"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Also import %d open tabs"
-                }
-              }
-            }
-          }
-        },
-        "he": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "גם לשונית פתוחה אחת"
-                }
-              },
-              "two": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "גם שתי לשוניות פתוחות"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "גם %d לשוניות פתוחות"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%d addresses that are not websites": {
       "localizations": {
         "en": {
@@ -4845,26 +4503,6 @@
         }
       }
     },
-    "Imported: %@": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הייבוא הושלם: %@"
-          }
-        }
-      }
-    },
-    "Bookmarks and history from Arc…": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "סימניות והיסטוריה מ־Arc…"
-          }
-        }
-      }
-    },
     "The import did not work.": {
       "localizations": {
         "he": {
@@ -4975,26 +4613,6 @@
         }
       }
     },
-    "Import this profile": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לייבא את הפרופיל הזה"
-          }
-        }
-      }
-    },
-    "Switch off what you do not want in Shaar.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "כבו את מה שאתם לא רוצים בשער."
-          }
-        }
-      }
-    },
     "%@ locks its tabs, so Shaar cannot copy them. Bookmarks and history are copied.": {
       "localizations": {
         "he": {
@@ -5025,16 +4643,6 @@
         }
       }
     },
-    "To import another profile once more, click its round sign on the gate.": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "רוצים לייבא שוב פרופיל אחר? לחצו על העיגול שלו בשער."
-          }
-        }
-      }
-    },
     "Shaar needs your permission.": {
       "localizations": {
         "he": {
@@ -5061,56 +4669,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "בחירת התיקייה…"
-          }
-        }
-      }
-    },
-    "Everything": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הכול"
-          }
-        }
-      }
-    },
-    "Bookmarks file…": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "קובץ סימניות…"
-          }
-        }
-      }
-    },
-    "Bookmarks only": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "סימניות בלבד"
-          }
-        }
-      }
-    },
-    "Export Data list…": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "קובץ Export Data…"
-          }
-        }
-      }
-    },
-    "Tabs only": {
-      "localizations": {
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לשוניות בלבד"
           }
         }
       }
@@ -5477,6 +5035,182 @@
           "stringUnit": {
             "state": "translated",
             "value": "הסימניות והלשוניות יוסרו. ההיסטוריה שיובאה תישאר בפרופילים שהיו לכם קודם."
+          }
+        }
+      }
+    },
+    "Choose the folder of %@": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בחירת התיקייה של %@"
+          }
+        }
+      }
+    },
+    "Reading %@…": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קוראים את הנתונים של %@…"
+          }
+        }
+      }
+    },
+    "Ready to import from %@": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הכול מוכן לייבוא מ־%@"
+          }
+        }
+      }
+    },
+    "Import complete": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הייבוא הושלם"
+          }
+        }
+      }
+    },
+    "macOS lets Shaar read it only after you choose it. The next window opens in the right place. Click Import there.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‏macOS מאפשר לשער לקרוא אותה רק אחרי שתבחרו בה. החלון הבא נפתח במקום הנכון. לחצו בו על ״ייבוא״."
+          }
+        }
+      }
+    },
+    "%lld open tab": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 open tab"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld open tabs"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "לשונית פתוחה אחת"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "שתי לשוניות פתוחות"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld לשוניות פתוחות"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "In Safari, open the File menu and choose Export Browsing Data to File. Then choose the exported bookmarks here.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בתפריט ״קובץ״ של Safari, בחרו ״ייצוא נתוני גלישה לקובץ״. אחר כך בחרו כאן את הסימניות שיוצאו."
+          }
+        }
+      }
+    },
+    "Bookmarks and history": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סימניות והיסטוריה"
+          }
+        }
+      }
+    },
+    "You can also drop the file or folder here.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אפשר גם לגרור לכאן את הקובץ או את התיקייה."
+          }
+        }
+      }
+    },
+    "Profiles": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פרופילים"
+          }
+        }
+      }
+    },
+    "The import is undone.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הייבוא בוטל."
+          }
+        }
+      }
+    },
+    "What to import": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מה לייבא"
+          }
+        }
+      }
+    },
+    "Nothing is selected. Choose below what to import.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא נבחר שום דבר. בחרו למטה מה לייבא."
+          }
+        }
+      }
+    },
+    "Keep Imported Data": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "להשאיר את מה שיובא"
           }
         }
       }

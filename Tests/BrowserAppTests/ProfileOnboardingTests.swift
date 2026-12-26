@@ -58,40 +58,25 @@ private final class OnboardingRecorder {
 private struct CreationFailure: Error {}
 
 @Suite @MainActor struct ProfileOnboardingTests {
-  @Test func onboardingStepTitleIsVoiceOverHeading() {
-    #expect(OnboardingStepHeader.headingTraits == .isHeader)
-  }
-
-  @Test func stepProgressAccessibilityLabelUsesTheSelectedLanguage() {
-    #expect(
-      ProfileOnboardingAccessibility.stepLabel(stepIndex: 2, stepCount: 5, language: .english)
-        == "Step 2 of 5")
-    #expect(
-      ProfileOnboardingAccessibility.stepLabel(stepIndex: 2, stepCount: 5, language: .hebrew)
-        == "שלב 2 מתוך 5")
-  }
-
-  @Test func stepsAdvanceSkipAndGoBackInOrder() {
-    let model = OnboardingRecorder().model()
-    #expect(model.step == .name)
-    #expect(!model.canContinue && !model.canGoBack && !model.canSkip)
+  @Test func twoStepsLeadToAProfile() {
+    let recorder = OnboardingRecorder()
+    let model = recorder.model()
+    #expect(model.step == .identity && !model.canContinue && !model.canGoBack)
     model.name = "   "
     model.continueToNext()
-    #expect(model.step == .name)
+    #expect(model.step == .identity)
     model.name = "Work"
-    for step in [ProfileOnboardingStep.icon, .color, .account] {
-      model.continueToNext()
-      #expect(model.step == step)
-    }
-    #expect(model.canSkip && model.canGoBack && !model.canContinue)
-    model.skip()
-    #expect(model.step == .done && !model.canSkip)
-    for step in [ProfileOnboardingStep.account, .color, .icon, .name] {
-      model.back()
-      #expect(model.step == step)
-    }
+    model.continueToNext()
+    #expect(model.step == .account && model.canGoBack)
     model.back()
-    #expect(model.step == .name)
+    #expect(model.step == .identity && !model.canGoBack)
+    model.back()
+    model.continueToNext()
+    // Without an account there is still a way to the end.
+    #expect(model.canContinue && model.connectedAccounts.isEmpty)
+    model.continueToNext()
+    #expect(recorder.drafts.map(\.name) == ["Work"])
+    #expect(recorder.outcomes == [.created(recorder.createdID)])
   }
 
   @Test(arguments: AccountProvider.allCases)
@@ -103,31 +88,30 @@ private struct CreationFailure: Error {}
     model.symbol = "💼"
     model.connect(provider)
     #expect(recorder.signIns.isEmpty)
-    advanceToAccount(model)
+    model.continueToNext()
     model.connect(provider)
     #expect(recorder.signIns.map(\.provider) == [provider])
     #expect(recorder.signIns.first?.profile.id == model.profileID)
     #expect(recorder.signIns.first?.profile.name == "Work")
     #expect(recorder.signIns.first?.profile.symbol == "💼")
     #expect(recorder.signIns.first?.profile.tint == .ocean)
-    #expect(!model.canSkip && !model.canGoBack && !model.canContinue)
+    #expect(!model.canGoBack && !model.canContinue)
     let account = ConnectedAccount(provider: provider, email: "alex@example.test")
     recorder.finishSignIn(account)
-    #expect(model.identityAccount == account && model.canContinue && !model.canSkip)
+    #expect(model.connectedAccounts == [account] && model.canContinue)
     model.connect(provider)
     #expect(recorder.signIns.count == 1)
-    model.continueToNext()
-    #expect(model.step == .done)
     model.back()
-    #expect(model.step == .account && model.identityAccount == account)
+    model.continueToNext()
+    #expect(model.step == .account && model.connectedAccounts == [account])
     #expect(recorder.drafts.isEmpty)
   }
 
-  @Test func addingAccountsKeepsEarlierOnesAndTheFirstNamesTheProfile() {
+  @Test func addingAccountsKeepsEarlierOnesInTheirOrder() {
     let recorder = OnboardingRecorder()
     let model = recorder.model()
     model.name = "Work"
-    advanceToAccount(model)
+    model.continueToNext()
     let microsoft = ConnectedAccount(provider: .microsoft, email: "alex@example.test")
     let google = ConnectedAccount(provider: .google, email: "alex@example.test")
     model.connect(.microsoft)
@@ -136,10 +120,8 @@ private struct CreationFailure: Error {}
     #expect(model.connecting == .google)
     recorder.finishSignIn(google)
     #expect(model.connectedAccounts == [microsoft, google])
-    #expect(model.identityAccount == microsoft)
     model.connect(.microsoft)
     #expect(recorder.signIns.map(\.provider) == [.microsoft, .google])
-    model.continueToNext()
     model.continueToNext()
     #expect(recorder.drafts.first?.accounts == [microsoft, google])
   }
@@ -148,60 +130,76 @@ private struct CreationFailure: Error {}
     let recorder = OnboardingRecorder()
     let model = recorder.model()
     model.name = "Work"
-    advanceToAccount(model)
+    model.continueToNext()
     model.connect(.apple)
     recorder.finishSignIn(nil)
-    #expect(model.canSkip && model.identityAccount == nil)
+    #expect(model.canContinue && model.connectedAccounts.isEmpty)
     model.connect(.apple)
     recorder.finishSignIn(ConnectedAccount(provider: .google, email: "wrong@example.test"))
-    #expect(model.canSkip && model.identityAccount == nil)
+    #expect(model.canContinue && model.connectedAccounts.isEmpty)
   }
 
   @Test func retryIgnoresAnEarlierAttemptsLateCallback() {
     let recorder = OnboardingRecorder()
     let model = recorder.model()
     model.name = "Work"
-    advanceToAccount(model)
+    model.continueToNext()
     model.connect(.apple)
     let stale = recorder.pendingSignIn
     recorder.finishSignIn(nil)
     model.connect(.apple)
     stale?(ConnectedAccount(provider: .apple, email: "stale@example.test"))
-    #expect(model.connecting == .apple && model.identityAccount == nil)
+    #expect(model.connecting == .apple && model.connectedAccounts.isEmpty)
     recorder.finishSignIn(ConnectedAccount(provider: .apple, email: "current@example.test"))
-    #expect(model.identityAccount?.email == "current@example.test")
+    #expect(model.connectedAccounts.map(\.email) == ["current@example.test"])
   }
 
   @Test func cancelCreatesNothingAndIgnoresLateCompletion() {
     let recorder = OnboardingRecorder()
     let model = recorder.model(spaceID: UUID())
     model.name = "Work"
-    advanceToAccount(model)
+    model.continueToNext()
     model.connect(.google)
     let late = recorder.pendingSignIn
     model.cancel()
     late?(ConnectedAccount(provider: .google, email: "late@example.test"))
-    model.skip()
     model.continueToNext()
     model.cancel()
     #expect(recorder.stoppedSignIns == 1)
     #expect(model.connectedAccounts.isEmpty && recorder.drafts.isEmpty)
-    #expect(recorder.outcomes == [.cancelled])
+    #expect(recorder.outcomes == [.cancelled(leavesData: true)])
   }
 
-  @Test func doneCreatesExactlyOnceWithAllChoicesAndOneAccount() {
+  /// The storage of a profile opens with its first sign-in, and then stays on the disk.
+  @Test func cancelSaysWhetherASignInLeftData() {
+    let recorder = OnboardingRecorder()
+    let untouched = recorder.model()
+    untouched.name = "Work"
+    untouched.continueToNext()
+    untouched.cancel()
+    #expect(recorder.outcomes == [.cancelled(leavesData: false)])
+
+    let connected = recorder.model()
+    connected.name = "Work"
+    connected.continueToNext()
+    connected.connect(.google)
+    recorder.finishSignIn(ConnectedAccount(provider: .google, email: "alex@example.test"))
+    connected.cancel()
+    #expect(recorder.outcomes.last == .cancelled(leavesData: true))
+  }
+
+  @Test func theLastStepCreatesExactlyOnceWithAllChoicesAndTheAccount() {
     let recorder = OnboardingRecorder()
     let spaceID = UUID()
     let model = recorder.model(spaceID: spaceID)
     model.name = " Client "
     model.symbol = "paintpalette"
     model.color = ProfileColorChoice(customRGB: SpaceRGBColor(red: 12, green: 34, blue: 56))
-    advanceToAccount(model)
+    model.continueToNext()
     model.connect(.microsoft)
     let account = ConnectedAccount(provider: .microsoft, email: "worker@example.test")
     recorder.finishSignIn(account)
-    model.continueToNext()
-    #expect(recorder.drafts.isEmpty && model.step == .done)
+    #expect(recorder.drafts.isEmpty)
     model.continueToNext()
     model.continueToNext()
     model.cancel()
@@ -218,8 +216,7 @@ private struct CreationFailure: Error {}
     recorder.creationError = CreationFailure()
     let model = recorder.model()
     model.name = "Work"
-    advanceToAccount(model)
-    model.skip()
+    model.continueToNext()
     model.continueToNext()
     #expect(model.failure == SettingsL10n.string("Could not create this profile. Try again."))
     #expect(model.outcome == nil && recorder.outcomes.isEmpty)
@@ -232,16 +229,6 @@ private struct CreationFailure: Error {}
     model.continueToNext()
     #expect(recorder.drafts.count == 2 && recorder.signIns.isEmpty)
     #expect(recorder.outcomes == [.created(recorder.createdID)])
-  }
-
-  @Test func profileCreationFailureHasNaturalHebrewCopy() {
-    #expect(
-      ProfileOnboardingModel.creationFailure(language: .hebrew)
-        == "לא ניתן ליצור את הפרופיל. כדאי לנסות שוב.")
-  }
-
-  private func advanceToAccount(_ model: ProfileOnboardingModel) {
-    for _ in 0..<3 { model.continueToNext() }
   }
 
   @Test func draftCreatesTheProfileWithItsIdentityColorAccountsAndSpace() throws {

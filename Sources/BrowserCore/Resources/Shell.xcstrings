@@ -370,22 +370,6 @@
         }
       }
     },
-    "A little room for your next idea.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A little room for your next idea."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "יש כאן מקום לרעיון הבא שלכם."
-          }
-        }
-      }
-    },
     "Favorites are full (12). Remove one to add another.": {
       "localizations": {
         "en": {
@@ -4043,6 +4027,16 @@
     "Retry disconnect": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Retry disconnect"}},"he":{"stringUnit":{"state":"translated","value":"ניסיון חוזר לניתוק"}}}},
     "Disconnect": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Disconnect"}},"he":{"stringUnit":{"state":"translated","value":"ניתוק"}}}},
     "%d connected agents": {"localizations":{"en":{"variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"1 connected agent"}},"other":{"stringUnit":{"state":"translated","value":"%d connected agents"}}}}},"he":{"variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"סוכן מחובר אחד"}},"two":{"stringUnit":{"state":"translated","value":"שני סוכנים מחוברים"}},"other":{"stringUnit":{"state":"translated","value":"%d סוכנים מחוברים"}}}}}}},
-    "The agent bridge returned an invalid reply.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"The agent bridge returned an invalid reply."}},"he":{"stringUnit":{"state":"translated","value":"גישור הסוכנים החזיר תשובה לא תקינה."}}}}},
+    "The agent bridge returned an invalid reply.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"The agent bridge returned an invalid reply."}},"he":{"stringUnit":{"state":"translated","value":"גישור הסוכנים החזיר תשובה לא תקינה."}}}},
+    "Import from Another Browser…": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ייבוא מדפדפן אחר…"
+          }
+        }
+      }
+    }},
   "version": "1.0"
 }

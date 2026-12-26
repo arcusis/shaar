@@ -57,7 +57,7 @@ const components = legalTable(
     [
       `Arcusis Sans, based on <a href="https://github.com/googlefonts/rubik">Rubik</a>`,
       "SIL Open Font License 1.1",
-      `Font of the launch animation (<a href="${sourceBlob}/Resources/Fonts/OFL.txt">license text</a>)`,
+      `Font of the welcome window (<a href="${sourceBlob}/Resources/Fonts/OFL.txt">license text</a>)`,
     ],
     [
       `<a href="https://github.com/electron/electron">Electron</a> Mac App Store patches`,

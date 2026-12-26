@@ -30,6 +30,7 @@ from scenarios.session import (choose_range, close_settings, find, nodes, open_s
                                tabs, text_of)
 from steps import Case, run_cases, with_new_profile
 from tabs import close_row, quit_app, row_with
+from two_spaces import use_two_spaces
 import webkit_control
 
 
@@ -155,6 +156,7 @@ def stores_of(case: Case, owners: set[str]) -> set[str]:
 
 def delete_profile(case: Case) -> None:
     """Settings opens with the profile of the first Space, which is the one that has the player's site."""
+    use_two_spaces(case)  # The last profile cannot be deleted.
     page = "deleted"
     open_player(case, page, "player.html")
     check_plays(case, "control: the video plays", page)

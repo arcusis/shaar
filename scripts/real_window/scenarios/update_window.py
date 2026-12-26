@@ -8,8 +8,8 @@ A candidate has no update feed. Here a copy of it gets a loopback feed that offe
 number, a public key made for this run, and a new ad-hoc signature. Nothing is installed, so no
 release key is needed. A release already has a feed and keeps its signature.
 
-Each launch finds the update in one of three ways: while the launch splash and then first-run setup
-cover the screen, while only the splash does, or after the browser window is already in use.
+Each launch finds the update in one of three ways: while first-run setup comes before the browser window, right at a
+start, or after the browser window is already in use.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from scenarios.update import (Feed, clear_feed, forget_keychain_item, read_info,
 
 MENU_ITEM = "Check for Updates\u2026"
 BROWSER_WINDOW = "sidebar.leading"
-# The splash ends after 2 to 9 seconds, so an answer after 25 finds the browser window open.
+# 0.3.6 and older show the browser window after 2 to 9 seconds, so an answer after 25 finds it open.
 LATE_ANSWER_SECONDS = 25
 SIGN = """import CryptoKit
 import Foundation
@@ -83,7 +83,7 @@ def app_with_feed(browser: Browser, public_key: str) -> Iterator[None]:
 
 
 def launch(steps: Steps, feed: Feed, first_run: bool, delay: float = 0) -> None:
-    """Starts the app as if it never looked for updates, and waits until the splash is gone."""
+    """Starts the app as if it never looked for updates, and waits for setup or the browser window."""
     require_hosted_runner()
     browser = steps.browser
     stop(browser)
@@ -95,14 +95,10 @@ def launch(steps: Steps, feed: Feed, first_run: bool, delay: float = 0) -> None:
     feed.answers.clear()
     subprocess.run(["open", "-a", browser.app], check=True)
     browser.pid = wait_until(browser.running, 30)
-    # Where macOS reduces motion, the splash lasts only two seconds.
-    splash = wait_until(browser.floating_windows, 30)
-    others = [item["title"] for item in browser.windows() if item["layer"] == 0 and item["title"] != "Software Update"]
-    steps.shoot("splash")
-    steps.check("control: the launch splash comes first", splash and not others, others)
     expected = "Skip Setup" if first_run else BROWSER_WINDOW
-    if not wait_until(lambda: not browser.floating_windows() and browser.element(expected), 40, interval=0.5):
-        raise BrowserError(f"{expected!r} did not appear after the launch splash")
+    if not wait_until(lambda: not browser.floating_windows() and browser.element(expected), 60, interval=0.5):
+        raise BrowserError(f"{expected!r} did not appear after the start")
+    steps.shoot("started")
 
 
 def is_open(browser: Browser) -> bool:
@@ -228,6 +224,7 @@ def rest_of_launch(steps: Steps, number: int, page: str) -> None:
 def found_during_first_run(steps: Steps, feed: Feed) -> None:
     browser = steps.browser
     launch(steps, feed, first_run=True)
+    wait_until(lambda: feed.answers, 20)
     time.sleep(2)
     steps.shoot("first-run")
     steps.check("control: the update is known before first-run setup ends", feed.answers and
@@ -236,9 +233,9 @@ def found_during_first_run(steps: Steps, feed: Feed) -> None:
     check_in_front(steps, "the automatic notice is in front and fully visible", "notice")
 
 
-def found_during_splash(steps: Steps, feed: Feed) -> None:
+def found_at_the_start(steps: Steps, feed: Feed) -> None:
     launch(steps, feed, first_run=False)
-    steps.check("control: the update is known when the browser window appears", feed.answers)
+    steps.check("control: the app asks for the update at its start", wait_until(lambda: feed.answers, 20))
     check_in_front(steps, "the automatic notice is in front and fully visible", "notice")
 
 
@@ -266,7 +263,7 @@ def found_later(steps: Steps, feed: Feed) -> None:
 
 
 # How each update is found, and how many launches repeat it.
-WAYS = {"first run": (found_during_first_run, 5), "splash": (found_during_splash, 5), "later": (found_later, 2)}
+WAYS = {"first run": (found_during_first_run, 5), "start": (found_at_the_start, 5), "later": (found_later, 2)}
 
 
 def run(browser: Browser, evidence: Evidence) -> None:

@@ -25,10 +25,19 @@ public enum BrowserProfileList {
     case .firefox: path = "Firefox"
     case .arc, .safari: return nil
     }
-    // Asked from the account, because the sandbox has a home of its own.
-    guard let account = getpwuid(getuid()) else { return nil }
-    return URL(filePath: String(cString: account.pointee.pw_dir), directoryHint: .isDirectory)
-      .appending(path: "Library/Application Support/\(path)", directoryHint: .isDirectory)
+    return home?.appending(path: "Library/Application Support/\(path)", directoryHint: .isDirectory)
+  }
+
+  /// Where Safari keeps its bookmarks and history. It has no list of profiles there.
+  public static var safariFolder: URL? {
+    home?.appending(path: "Library/Safari", directoryHint: .isDirectory)
+  }
+
+  /// Asked from the account, because the sandbox has a home of its own.
+  private static var home: URL? {
+    getpwuid(getuid()).map {
+      URL(filePath: String(cString: $0.pointee.pw_dir), directoryHint: .isDirectory)
+    }
   }
 
   public static func read(_ folder: URL, source: BrowserImportSource) throws

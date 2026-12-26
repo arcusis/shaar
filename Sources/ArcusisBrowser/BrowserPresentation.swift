@@ -39,6 +39,7 @@ enum BrowserSheet: Identifiable {
   case recentlyClosed(spaceID: UUID)
   case library(profileID: UUID, section: LibrarySection)
   case bookmarkEditor(BookmarkEditorRoute)
+  case browserImport(BrowserImportModel)
 
   var id: String {
     switch self {
@@ -57,12 +58,14 @@ enum BrowserSheet: Identifiable {
     case .recentlyClosed(let space): "closed-\(space)"
     case .library(let profile, let section): "library-\(profile)-\(section)"
     case .bookmarkEditor(let route): "bookmark-\(route.id)"
+    case .browserImport: "browser-import"
     }
   }
 
   var isConsent: Bool {
     switch self {
-    case .space, .downloads, .folder, .recentlyClosed, .library, .bookmarkEditor: false
+    case .space, .downloads, .folder, .recentlyClosed, .library, .bookmarkEditor, .browserImport:
+      false
     case .extensionInstall, .websitePermission, .desktopCapture, .webShare, .print, .externalApp,
       .deviceChooser, .httpAuth, .javascriptDialog:
       true
@@ -86,7 +89,8 @@ enum BrowserSheet: Identifiable {
 
   func matches(_ session: BrowserSession) -> Bool {
     switch self {
-    case .space, .downloads, .folder, .recentlyClosed, .library, .bookmarkEditor: false
+    case .space, .downloads, .folder, .recentlyClosed, .library, .bookmarkEditor, .browserImport:
+      false
     case .extensionInstall(let request): request.matches(session)
     case .websitePermission(let request): request.matches(session)
     case .desktopCapture(let request): request.matches(session)

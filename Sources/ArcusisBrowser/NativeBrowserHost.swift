@@ -39,7 +39,7 @@ enum BrowserMenuCommand: String, CaseIterable {
     print, savePage, closeWindow, addFavorite
   case openFile
   case reopenClosed, reopenClosedWindow, restorePreviousSession, recentlyClosed, bookmarkPage,
-    bookmarks, exportBookmarks, history,
+    bookmarks, exportBookmarks, importFromBrowser, history,
     clearHistory, downloads, pasteAndGo
   case back, forward, find, findNext, findPrevious, sidebar, nextSpace, previousSpace, reload,
     hardReload, stopLoading, developerTools, chromiumDeveloperTools, zoomIn, zoomOut, actualSize
@@ -131,10 +131,9 @@ final class NativeBrowserHost:
   var bookmarkExport: BookmarkExportCommand?
   private let screens: () -> [NSRect]
   private let runOpenFilePanel: (NSOpenPanel) -> NSApplication.ModalResponse
-  private let deferReveal: (@escaping () -> Void) -> Void
+  /// Shows the restored windows. Tests hold them back, so that nothing comes on the screen.
+  private let revealWindows: (@escaping () -> Void) -> Void
   private let presentFirstRunSetup: (FirstRunSetupWindow) -> Void
-  private let isAppActive: () -> Bool
-  private let skipLaunchAnimation: () -> Void
   /// Save offers that browser and mini windows show; follows the Settings switch.
   private let savePromptKinds: SavePromptKindsProvider
   let preferences: BrowserPreferencesStore
@@ -157,6 +156,8 @@ final class NativeBrowserHost:
   private var miniWindowOrder: [String] = []
   private(set) var accountSignIns: [String: ProfileAccountSignIn] = [:]
   private(set) var profileOnboarding: ProfileOnboardingWindow?
+  /// Nil until the engine runs.
+  private(set) var unsavedProfiles: UnsavedProfileData?
   var firstRunSetup: FirstRunSetupWindow?
   private let firstRunMarker: URL?
   private var awaitingWorkspaceReveal = false
@@ -201,12 +202,8 @@ final class NativeBrowserHost:
     savePromptKinds: @escaping SavePromptKindsProvider = {
       SavePromptPreferences.browserWindowKinds()
     },
-    deferReveal: @escaping (@escaping () -> Void) -> Void = {
-      LaunchExperience.shared.deferReveal($0)
-    },
+    revealWindows: @escaping (@escaping () -> Void) -> Void = { $0() },
     presentFirstRunSetup: @escaping (FirstRunSetupWindow) -> Void = { $0.show() },
-    isAppActive: @escaping () -> Bool = { NSApp?.isActive ?? false },
-    skipLaunchAnimation: @escaping () -> Void = { LaunchExperience.shared.skip() },
     startsBehind: Bool = BackgroundStart.isThisOne
   ) {
     self.events = events
@@ -226,10 +223,8 @@ final class NativeBrowserHost:
     self.keyWindow = keyWindow
     self.screens = screens
     self.runOpenFilePanel = runOpenFilePanel
-    self.deferReveal = deferReveal
+    self.revealWindows = revealWindows
     self.presentFirstRunSetup = presentFirstRunSetup
-    self.isAppActive = isAppActive
-    self.skipLaunchAnimation = skipLaunchAnimation
     self.startsBehind = startsBehind
     super.init()
     floatingPages.owners = { [weak self] in self?.floatingPageOwners ?? [] }
@@ -301,6 +296,14 @@ final class NativeBrowserHost:
       return nil
     }
     return accountSignIns.values.first { $0.owns(window) }
+  }
+
+  /// The close shortcuts close setup and New Profile, which have no tabs to close either.
+  private func setupWindow(closedBy command: BrowserMenuCommand) -> NSWindow? {
+    guard command == .closeTab || command == .closeWindow, let window = keyWindow() else {
+      return nil
+    }
+    return [firstRunSetup?.window, profileOnboarding?.window].first { $0 === window } ?? nil
   }
 
   var activeContext: NativeBrowserContext? {
@@ -428,6 +431,13 @@ final class NativeBrowserHost:
       sharedExtensions: sharedExtensions,
       downloadDirectoryApplier: downloadDirectoryApplier,
       presentation: presentation == .visible ? .visible : .hiddenProbe)
+    unsavedProfiles = settingsController?.state.profileBackend.map { backend in
+      UnsavedProfileData(
+        backend: backend,
+        directory: { [events] in
+          events.runtime.profileDataDirectory(forProfileID: $0.uuidString)
+        }, defaults: presentation == .visible ? .standard : nil)
+    }
     if presentation == .visible, let sharedExtensions {
       Task { @MainActor [weak self] in
         try? await Task.sleep(for: .seconds(2))
@@ -477,10 +487,16 @@ final class NativeBrowserHost:
     #endif
     installMenus()
     removeWebKitStoresLeftBehind(after: .seconds(20))
+    if presentation == .visible { deleteUnsavedProfilesLeftBehind(after: .seconds(20)) }
+    awaitingWorkspaceReveal = presentation == .visible
+    // First what other apps asked for, so that a link that started Shaar opens in front at once.
+    for url in pendingURLs { openExternalURL(url) }
+    pendingURLs.removeAll()
+    for url in pendingFileURLs { openFileURL(url) }
+    pendingFileURLs.removeAll()
     if presentation == .visible {
       floatingPages.start()
       locationQuestion.start()
-      awaitingWorkspaceReveal = true
       let showBrowserWindows = { [weak self] in
         guard let self, !self.events.runtime.isQuitting, !self.events.router.isQuitting else {
           return
@@ -518,8 +534,11 @@ final class NativeBrowserHost:
           let context = focused.flatMap({ self.contexts[$0] }) ?? self.contexts.values.first
         {
           let setup = FirstRunSetupWindow(
-            store: context.store, marker: firstRunMarker,
-            location: FirstRunLocation(application: Bundle.main.bundleURL))
+            model: FirstRunSetupModel(
+              store: context.store, workspace: self.workspace,
+              location: FirstRunLocation(application: Bundle.main.bundleURL),
+              browserImport: context.store.makeBrowserImport()),
+            marker: firstRunMarker)
           setup.onClose = { [weak self] in
             self?.firstRunSetup = nil
             showBrowserWindows()
@@ -530,12 +549,8 @@ final class NativeBrowserHost:
           showBrowserWindows()
         }
       }
-      deferReveal(revealWorkspace)
+      revealWindows(revealWorkspace)
     }
-    for url in pendingURLs { openExternalURL(url) }
-    pendingURLs.removeAll()
-    for url in pendingFileURLs { openFileURL(url) }
-    pendingFileURLs.removeAll()
   }
 
   @discardableResult
@@ -653,7 +668,7 @@ final class NativeBrowserHost:
   func canPerform(_ command: BrowserMenuCommand) -> Bool {
     guard !events.runtime.isQuitting else { return false }
     if command == .quit || floatingWindow(closedBy: command) != nil
-      || accountSignIn(closedBy: command) != nil
+      || accountSignIn(closedBy: command) != nil || setupWindow(closedBy: command) != nil
     {
       return true
     }
@@ -802,6 +817,7 @@ final class NativeBrowserHost:
       signIn.close(window)
       return
     }
+    if let setup = setupWindow(closedBy: command) { return setup.performClose(nil) }
     if command == .reopenClosed, activeBrowserStore?.canReopenClosedTab != true {
       _ = performAppCommand(.reopenClosedWindow)
       return
@@ -1092,6 +1108,7 @@ final class NativeBrowserHost:
     case .bookmarkPage: Self.bookmarkCurrentPage(in: store)
     case .bookmarks: Self.showBookmarks(in: store)
     case .exportBookmarks: exportBookmarks(in: context)
+    case .importFromBrowser: store.showBrowserImport()
     case .history: Self.showAllHistory(in: store)
     case .clearHistory: break  // Routed through the settings controller above.
     case .downloads: store.showDownloads()
@@ -1276,8 +1293,7 @@ final class NativeBrowserHost:
     for flow in Array(accountSignIns.values) { flow.cancel() }
     profileOnboarding?.close()
     profileOnboarding = nil
-    firstRunSetup?.onClose = nil
-    firstRunSetup?.window.close()
+    firstRunSetup?.endWithApp()
     firstRunSetup = nil
     events.onWindowRequest = nil
     events.onWindowShowRequest = nil
@@ -1380,6 +1396,7 @@ final class NativeBrowserHost:
   private func profileOnboardingActions() -> ProfileOnboardingActions {
     ProfileOnboardingActions(
       connect: { [weak self] profile, option, completion in
+        self?.unsavedProfiles?.note(profile.id)
         self?.runAccountSignIn(
           profile, provider: option.provider, purpose: .signIn, option: option,
           completion: completion)
@@ -1394,20 +1411,44 @@ final class NativeBrowserHost:
       close: { [weak self] outcome in self?.profileOnboardingClosed(outcome) })
   }
 
+  private func deleteUnsavedProfilesLeftBehind(after delay: Duration) {
+    guard unsavedProfiles?.noted.isEmpty == false else { return }
+    Task(priority: .utility) { [weak self] in
+      try? await Task.sleep(for: delay)
+      guard let self, !self.events.runtime.isQuitting else { return }
+      await self.unsavedProfiles?.deleteLeftBehind(
+        savedProfiles: Set(self.workspace.workspace.catalog.profiles.map(\.id)))
+    }
+  }
+
+  /// The accounts that were connected before Cancel stay on the disk otherwise.
+  private func deleteData(ofUnsavedProfile id: UUID) {
+    guard !events.runtime.isQuitting else { return }
+    Task { [weak self] in
+      await self?.unsavedProfiles?.delete(id)
+      self?.removeWebKitStore(ofDeletedProfile: id)
+    }
+  }
+
   private func cancelAccountSignIns(for profileID: UUID) {
     for flow in Array(accountSignIns.values) where flow.profileID == profileID { flow.cancel() }
   }
 
   private func profileOnboardingClosed(_ outcome: ProfileOnboardingModel.Outcome) {
+    let unsavedID = profileOnboarding?.model.profileID
     profileOnboarding?.close()
     profileOnboarding = nil
-    if case .created(let id) = outcome {
+    switch outcome {
+    case .created(let id):
+      unsavedProfiles?.forget(id)
       settingsController?.selectProfile(id)
       if let sharedExtensions {
         Task { @MainActor in
           await sharedExtensions.reconcile(profileID: id)
         }
       }
+    case .cancelled(let leavesData):
+      if leavesData, let unsavedID { deleteData(ofUnsavedProfile: unsavedID) }
     }
   }
 
@@ -1459,7 +1500,7 @@ final class NativeBrowserHost:
   func applicationShouldHandleReopen(
     _ sender: NSApplication, hasVisibleWindows flag: Bool
   ) -> Bool {
-    if firstRunSetup != nil || LaunchExperience.shared.isPresenting {
+    if firstRunSetup != nil {
       reopenApplication()
       return false
     }
@@ -1486,10 +1527,8 @@ final class NativeBrowserHost:
 
   private func reopenApplication() {
     guard started, !startupFailed, !events.runtime.isQuitting else { return }
-    if firstRunSetup != nil || LaunchExperience.shared.isPresenting {
-      if let setup = firstRunSetup {
-        Self.presentWindowForReopen(setup.window, presentation: presentation)
-      }
+    if let firstRunSetup {
+      Self.presentWindowForReopen(firstRunSetup.window, presentation: presentation)
       return
     }
     do {
@@ -1731,16 +1770,16 @@ final class NativeBrowserHost:
     store.onExportBookmarks = { [weak self, weak context] in
       if let context { self?.exportBookmarks(in: context) }
     }
-    store.importGateActions = ImportGateActions(workspace: workspace, windowID: id) {
+    store.importActions = BrowserImportActions(workspace: workspace, windowID: id) {
       [weak self] profileID in
-      // Without it the profile would stay, and the gate has to say so.
+      // Without it the profile would stay, and the import has to say so.
       guard let settings = self?.settingsController?.state else {
         throw CocoaError(.featureUnsupported)
       }
       try await settings.deleteProfile(profileID, movingSpacesTo: nil)
     }
-    store.importGateActions?.makeLibrary = { [weak self, library = store.library] in
-      EngineImportGateLibrary(
+    store.importActions?.makeLibrary = { [weak self, library = store.library] in
+      EngineBrowserImportLibrary(
         LibraryImport(library: library) { profileID in
           guard let backend = self?.settingsController?.state.profileBackend else {
             throw CocoaError(.featureUnsupported)
@@ -2237,6 +2276,7 @@ final class NativeBrowserHost:
     add(.newMiniWindow, "New Mini Window", to: file)
     add(.newWindow, "New Window", to: file)
     add(.openFile, "Open File…", to: file)
+    add(.importFromBrowser, "Import from Another Browser…", to: file)
     add(.newTab, "New tab", to: file)
     add(.search, CommandPanel.searchPrompt, to: file)
     add(.savePage, "Save Page As…", to: file)
@@ -2448,7 +2488,6 @@ final class NativeBrowserHost:
   func routeShortcut(_ event: NSEvent) -> Bool {
     guard let menu, NSApp.mainMenu === menu, NSApp.modalWindow == nil else { return false }
     if keepsEarlyKey(event) { return true }
-    if isAwaitingShortcutWindow, needsBrowserWindow(event, menu: menu) { skipLaunchAnimation() }
     // macOS keeps the mouse-up of a drag, so the pane with the drag is selected a moment after the
     // drop. A shortcut in between is already meant for that pane.
     if let press = activeBrowserStore?.splitPanePress, isBrowserShortcut(event, menu: menu) {
@@ -2470,12 +2509,6 @@ final class NativeBrowserHost:
         || ControlTabRouting.route(event, store: store))
   }
 
-  /// The launch animation still hides every browser window, so no window can take a shortcut.
-  /// First-run setup comes before the browser windows and is never skipped.
-  private var isAwaitingShortcutWindow: Bool {
-    awaitingWorkspaceReveal && firstRunMarker == nil && keyWindow() == nil && isAppActive()
-  }
-
   private func switchesTabs(_ event: NSEvent) -> Bool {
     NextTabShortcutRouting.offset(for: event) != nil
       || ControlTabRouting.matches(event)
@@ -2487,15 +2520,5 @@ final class NativeBrowserHost:
   private func isBrowserShortcut(_ event: NSEvent, menu: NSMenu) -> Bool {
     switchesTabs(event) || ShaarDevToolsShortcut.command(for: event) != nil
       || ShortcutPageRouting.items(matching: event, in: menu).contains { $0.target === self }
-  }
-
-  private func needsBrowserWindow(_ event: NSEvent, menu: NSMenu) -> Bool {
-    if switchesTabs(event) { return true }
-    // Close commands wait: nobody means to close a tab or window they cannot see yet.
-    let closeCommands = [BrowserMenuCommand.closeTab, .closeWindow].map(\.rawValue)
-    return ShortcutPageRouting.items(matching: event, in: menu).contains { item in
-      item.target === self && !validateMenuItem(item)
-        && !closeCommands.contains(item.representedObject as? String ?? "")
-    }
   }
 }

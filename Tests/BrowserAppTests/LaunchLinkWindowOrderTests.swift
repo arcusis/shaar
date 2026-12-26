@@ -13,7 +13,7 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct LaunchLinkWindowOrderTests {
-  @Test func linkStartingAppOpensMiniWindowInFrontOfMainWindowAfterDeferredReveal() throws {
+  @Test func linkStartingAppOpensMiniWindowInFrontOfMainWindow() throws {
     let fixture = try LaunchOrderFixture()
     defer { fixture.cleanUp() }
 
@@ -25,7 +25,7 @@ struct LaunchLinkWindowOrderTests {
     #expect(mini.store.session.selectedPage?.tab.url.absoluteString == "https://example.com/start")
     #expect(fixture.events.isEmpty)
 
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
 
     #expect(
       fixture.events == [
@@ -38,7 +38,7 @@ struct LaunchLinkWindowOrderTests {
     let fixture = try LaunchOrderFixture(additionalWindow: true, startsBehind: true)
     defer { fixture.cleanUp() }
     try fixture.host.restore()
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
 
     let focused = try #require(fixture.workspace.workspace.focusedWindowID)
     let contexts = fixture.host.contexts
@@ -56,7 +56,7 @@ struct LaunchLinkWindowOrderTests {
     let fixture = try LaunchOrderFixture(firstRunMarker: marker, startsBehind: true)
     defer { fixture.cleanUp() }
     try fixture.host.restore()
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
 
     let window = try #require(fixture.mainWindow)
     #expect(fixture.presentedFirstRunSetup == nil)
@@ -64,7 +64,7 @@ struct LaunchLinkWindowOrderTests {
     #expect(FileManager.default.fileExists(atPath: marker.path))
   }
 
-  @Test func linkArrivingDuringLaunchSplashOpensMiniWindowInFrontAfterReveal() throws {
+  @Test func linkArrivingBeforeTheWindowsOpensMiniWindowInFront() throws {
     let fixture = try LaunchOrderFixture()
     defer { fixture.cleanUp() }
 
@@ -72,11 +72,11 @@ struct LaunchLinkWindowOrderTests {
     let mainWindow = try #require(fixture.host.contexts.values.first?.window)
     #expect(fixture.events.isEmpty)
 
-    fixture.deliverExternalURL("https://example.com/during-splash")
+    fixture.deliverExternalURL("https://example.com/early")
     let mini = try #require(fixture.host.miniWindows.values.first)
     #expect(fixture.events.isEmpty)
 
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
 
     #expect(
       fixture.events == [
@@ -101,7 +101,7 @@ struct LaunchLinkWindowOrderTests {
     let mini = try #require(fixture.host.miniWindows.values.first)
     #expect(fixture.events.isEmpty)
 
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
     let setup = try #require(fixture.presentedFirstRunSetup)
     #expect(fixture.events.isEmpty)
 
@@ -115,12 +115,33 @@ struct LaunchLinkWindowOrderTests {
       ])
   }
 
+  /// Nothing comes before the browser window: no splash, no sound, no wait.
+  @Test func aStartShowsTheBrowserWindowRightAway() throws {
+    let fixture = try LaunchOrderFixture(holdsWindowsBack: false)
+    defer { fixture.cleanUp() }
+    try fixture.host.restore()
+    let window = try #require(fixture.mainWindow)
+    #expect(fixture.events == [.makeKeyAndOrderFront(window)])
+    #expect(fixture.presentedFirstRunSetup == nil)
+  }
+
+  @Test func theFirstStartShowsSetupRightAway() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "first-run-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let marker = try #require(try FirstRunState.pendingMarker(in: root))
+    let fixture = try LaunchOrderFixture(firstRunMarker: marker, holdsWindowsBack: false)
+    defer { fixture.cleanUp() }
+    try fixture.host.restore()
+    let setup = try #require(fixture.presentedFirstRunSetup)
+    #expect(setup.model.steps == FirstRunStep.allCases && fixture.events.isEmpty)
+  }
+
   @Test func linkWhileAlreadyRunningOpensMiniWindowImmediatelyInFront() throws {
     let fixture = try LaunchOrderFixture()
     defer { fixture.cleanUp() }
 
     try fixture.host.restore()
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
     let mainWindow = try #require(fixture.host.contexts.values.first?.window)
     #expect(fixture.events == [.makeKeyAndOrderFront(mainWindow)])
 
@@ -138,7 +159,7 @@ struct LaunchLinkWindowOrderTests {
     defer { fixture.cleanUp() }
 
     try fixture.host.restore()
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
 
     let focusedID = try #require(fixture.workspace.workspace.focusedWindowID)
     let focusedWindow = try #require(fixture.host.contexts[focusedID]?.window)
@@ -151,26 +172,26 @@ struct LaunchLinkWindowOrderTests {
       ])
   }
 
-  @Test func runtimeQuitSuppressesDeferredWorkspaceReveal() throws {
+  @Test func runtimeQuitKeepsTheWindowsHidden() throws {
     let fixture = try LaunchOrderFixture()
     defer { fixture.cleanUp() }
 
     try fixture.host.restore()
     fixture.runtime.quittingForTest = true
 
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
 
     #expect(fixture.events.isEmpty)
   }
 
-  @Test func routerQuitSuppressesDeferredWorkspaceReveal() throws {
+  @Test func routerQuitKeepsTheWindowsHidden() throws {
     let fixture = try LaunchOrderFixture()
     defer { fixture.cleanUp() }
 
     try fixture.host.restore()
     fixture.host.events.router.prepareForQuit()
 
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
 
     #expect(fixture.events.isEmpty)
   }
@@ -185,7 +206,7 @@ struct LaunchLinkWindowOrderTests {
     defer { fixture.cleanUp() }
 
     try fixture.host.restore()
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
     let setup = try #require(fixture.presentedFirstRunSetup)
     #expect(fixture.events.isEmpty)
 
@@ -206,7 +227,7 @@ struct LaunchLinkWindowOrderTests {
     defer { fixture.cleanUp() }
 
     try fixture.host.restore()
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
     let setup = try #require(fixture.presentedFirstRunSetup)
     #expect(fixture.events.isEmpty)
 
@@ -217,7 +238,7 @@ struct LaunchLinkWindowOrderTests {
     #expect(fixture.events.isEmpty)
   }
 
-  @Test func runtimeQuitSuppressesDeferredFirstRunPresentation() throws {
+  @Test func runtimeQuitKeepsSetupHidden() throws {
     let root = FileManager.default.temporaryDirectory.appending(path: "first-run-\(UUID())")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -229,14 +250,14 @@ struct LaunchLinkWindowOrderTests {
     try fixture.host.restore()
     fixture.runtime.quittingForTest = true
 
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
 
     #expect(fixture.presentedFirstRunSetup == nil)
     #expect(fixture.host.firstRunSetup == nil)
     #expect(fixture.events.isEmpty)
   }
 
-  @Test func routerQuitSuppressesDeferredFirstRunPresentation() throws {
+  @Test func routerQuitKeepsSetupHidden() throws {
     let root = FileManager.default.temporaryDirectory.appending(path: "first-run-\(UUID())")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -248,7 +269,7 @@ struct LaunchLinkWindowOrderTests {
     try fixture.host.restore()
     fixture.host.events.router.prepareForQuit()
 
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
 
     #expect(fixture.presentedFirstRunSetup == nil)
     #expect(fixture.host.firstRunSetup == nil)
@@ -265,7 +286,7 @@ struct LaunchLinkWindowOrderTests {
     defer { fixture.cleanUp() }
 
     try fixture.host.restore()
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
     let setup = try #require(fixture.presentedFirstRunSetup)
     #expect(setup.onClose != nil)
     #expect(fixture.host.firstRunSetup === setup)
@@ -277,79 +298,7 @@ struct LaunchLinkWindowOrderTests {
     #expect(fixture.events.isEmpty)
   }
 
-  @Test func tabShortcutsDuringLaunchShowTheWindowAndSwitchTabs() throws {
-    let shortcuts: [(event: NSEvent, selected: Int)] = [
-      (try keyDown("\t", keyCode: 48, .control), 0),
-      (try keyDown("\t", keyCode: 48, [.control, .shift]), 1),
-      (try keyDown("2", keyCode: 19, .command), 1),
-    ]
-    for shortcut in shortcuts {
-      let fixture = try LaunchOrderFixture()
-      defer { fixture.cleanUp() }
-      let store = try fixture.restoreWithThreeTabs()
-      let tabs = store.session.selectedSpace.tabs.map(\.id)
-      #expect(store.session.selectedPage?.tab.id == tabs[2])
-
-      #expect(fixture.host.routeShortcut(shortcut.event))
-
-      #expect(fixture.skippedAnimations == 1)
-      #expect(
-        fixture.events == [.makeKeyAndOrderFront(try #require(fixture.mainWindow))])
-      // A restored window has no order of use yet: its selected tab leads the sidebar order.
-      store.tabSwitcher.commit(store: store)
-      #expect(store.session.selectedPage?.tab.id == tabs[shortcut.selected])
-
-      _ = fixture.host.routeShortcut(shortcut.event)
-      #expect(fixture.skippedAnimations == 1)
-    }
-  }
-
-  @Test func menuShortcutDuringLaunchShowsTheWindowAndRuns() throws {
-    let fixture = try LaunchOrderFixture()
-    defer { fixture.cleanUp() }
-    let store = try fixture.restoreWithThreeTabs()
-
-    #expect(fixture.host.routeShortcut(try keyDown("l", keyCode: 37, .command)))
-
-    #expect(fixture.skippedAnimations == 1)
-    #expect(fixture.events == [.makeKeyAndOrderFront(try #require(fixture.mainWindow))])
-    #expect(store.commandIsOpen)
-    #expect(store.commandEditsCurrentURL)
-  }
-
-  @Test func otherKeysAndCloseShortcutsLeaveTheLaunchAnimationAlone() throws {
-    let fixture = try LaunchOrderFixture()
-    defer { fixture.cleanUp() }
-    let store = try fixture.restoreWithThreeTabs()
-
-    for event in [
-      try keyDown("l", keyCode: 37, []),
-      try keyDown("w", keyCode: 13, .command),
-      try keyDown("w", keyCode: 13, [.command, .shift]),
-    ] {
-      #expect(!fixture.host.routeShortcut(event))
-    }
-
-    #expect(fixture.skippedAnimations == 0)
-    #expect(fixture.events.isEmpty)
-    #expect(store.session.selectedSpace.tabs.count == 3)
-  }
-
-  @Test func shortcutsDoNotShowTheWindowWhileAnotherAppIsActive() throws {
-    let fixture = try LaunchOrderFixture(isAppActive: false)
-    defer { fixture.cleanUp() }
-    let store = try fixture.restoreWithThreeTabs()
-    let selected = store.session.selectedPage?.tab.id
-
-    #expect(!fixture.host.routeShortcut(try keyDown("\t", keyCode: 48, .control)))
-    #expect(!fixture.host.routeShortcut(try keyDown("l", keyCode: 37, .command)))
-
-    #expect(fixture.skippedAnimations == 0)
-    #expect(fixture.events.isEmpty)
-    #expect(store.session.selectedPage?.tab.id == selected)
-  }
-
-  @Test func shortcutsDoNotSkipFirstRunSetup() throws {
+  @Test func shortcutsLeaveThePagesAloneDuringSetup() throws {
     let root = FileManager.default.temporaryDirectory.appending(path: "first-run-\(UUID())")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -360,12 +309,10 @@ struct LaunchLinkWindowOrderTests {
     let selected = store.session.selectedPage?.tab.id
     let controlTab = try keyDown("\t", keyCode: 48, .control)
 
-    #expect(!fixture.host.routeShortcut(controlTab))
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
     #expect(fixture.host.firstRunSetup != nil)
     #expect(!fixture.host.routeShortcut(controlTab))
 
-    #expect(fixture.skippedAnimations == 0)
     #expect(fixture.events.isEmpty)
     #expect(store.session.selectedPage?.tab.id == selected)
   }
@@ -374,7 +321,7 @@ struct LaunchLinkWindowOrderTests {
     let fixture = try LaunchOrderFixture()
     defer { fixture.cleanUp() }
     let store = try fixture.restoreWithThreeTabs()
-    try fixture.runDeferredReveal()
+    try fixture.showWindows()
     let tabs = store.session.selectedSpace.tabs.map(\.id)
     let controlTab = try keyDown("\t", keyCode: 48, .control)
     let shiftControlTab = try keyDown("\t", keyCode: 48, [.control, .shift])
@@ -435,7 +382,6 @@ private final class LaunchOrderFixture {
   var host: NativeBrowserHost!
   var pendingReveal: (() -> Void)?
   var presentedFirstRunSetup: FirstRunSetupWindow?
-  private(set) var skippedAnimations = 0
   private let previousExternalLinkPreference: Any?
 
   var events: [WindowOrderEvent] { runtime.events }
@@ -443,8 +389,8 @@ private final class LaunchOrderFixture {
   var mainWindow: NSWindow? { host.contexts.values.first?.window }
 
   init(
-    additionalWindow: Bool = false, firstRunMarker: URL? = nil, isAppActive: Bool = true,
-    startsBehind: Bool = false
+    additionalWindow: Bool = false, firstRunMarker: URL? = nil, startsBehind: Bool = false,
+    holdsWindowsBack: Bool = true
   ) throws {
     let defaults = UserDefaults.standard
     previousExternalLinkPreference = defaults.object(forKey: "externalLinksInMainWindow")
@@ -465,21 +411,16 @@ private final class LaunchOrderFixture {
       usesPrimaryWindow: false,
       firstRunMarker: firstRunMarker,
       keyWindow: { [weak self] in self?.runtime.keyWindow },
-      deferReveal: { [weak self] action in
-        self?.pendingReveal = action
+      revealWindows: { [weak self] action in
+        if holdsWindowsBack { self?.pendingReveal = action } else { action() }
       },
       presentFirstRunSetup: { [weak self] setup in
         self?.presentedFirstRunSetup = setup
       },
-      isAppActive: { isAppActive },
-      skipLaunchAnimation: { [weak self] in
-        self?.skippedAnimations += 1
-        try? self?.runDeferredReveal()
-      },
       startsBehind: startsBehind)
   }
 
-  /// Restores the host with the last of three tabs selected; the launch animation still runs.
+  /// Restores the host with the last of three tabs selected. The windows are still hidden.
   func restoreWithThreeTabs() throws -> BrowserStore {
     try host.restore()
     let store = try #require(host.contexts.values.first?.store)
@@ -498,7 +439,7 @@ private final class LaunchOrderFixture {
     host.handleURL(event, reply: NSAppleEventDescriptor.null())
   }
 
-  func runDeferredReveal() throws {
+  func showWindows() throws {
     let reveal = try #require(pendingReveal)
     pendingReveal = nil
     reveal()

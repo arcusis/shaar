@@ -61,13 +61,6 @@ struct BrowserWindow: View {
     BrowserHandoff.publishedURL(store.session.selectedPage?.tab.url, isPrivate: store.isPrivate)
   }
 
-  /// What lies over everything else in the window.
-  @ViewBuilder private var topLayers: some View {
-    ImportGateLayer(
-      store: store, placement: chromePlacement, titlebarRowOverflow: titlebarRowOverflow)
-    BrowserToastOverlay(message: store.toast, reduceMotion: spaceReduceMotion)
-  }
-
   private var browser: some View {
     ZStack(alignment: .top) {
       SpaceChromeTint(space: store.session.selectedSpace).color(for: colorScheme)
@@ -163,15 +156,11 @@ struct BrowserWindow: View {
     }
   }
 
-  /// While the gate covers the window, nothing behind it is there for VoiceOver or the keyboard.
   var body: some View {
-    let isCovered = store.importGate?.coversWindow == true
     browser
-      .disabled(isCovered)
-      .accessibilityHidden(isCovered)
       .overlay { commandPanelLayer }
       .overlay { TabSwitcherPanel(store: store) }
-      .overlay { topLayers }
+      .overlay { BrowserToastOverlay(message: store.toast, reduceMotion: spaceReduceMotion) }
       .overlay(alignment: .top) {
         if store.htmlFullscreenFillsWindow, let tab = store.htmlFullscreenTabID {
           HTMLFullscreenHint(
@@ -262,9 +251,6 @@ struct BrowserWindow: View {
         }
         if !isOpen { focusPageAfterPanel() }
       }
-      .onChange(of: store.importGate == nil) { _, isGone in
-        if isGone && !store.commandIsOpen { focusPageAfterPanel() }
-      }
       .onChange(of: store.commandFocusRequest) { _, _ in
         if store.commandIsOpen {
           store.engine?.extensionPanel = nil
@@ -342,40 +328,7 @@ struct BrowserWindow: View {
             ProgressView(ShellL10n.string("Loading profile…"))
           }
         } else {
-          VStack(spacing: 18) {
-            SymbolImage(symbol: store.session.selectedSpace.symbol)
-              .font(.system(size: 32, weight: .light))
-              .foregroundStyle(.secondary)
-            Text(store.session.selectedSpace.name)
-              .font(.system(size: 30, weight: .medium, design: .rounded))
-            ShellL10n.text(
-              store.session.selectedPage == nil
-                ? "A little room for your next idea."
-                : "Browsing is not available in this development preview."
-            )
-            .font(.system(size: 14))
-            .foregroundStyle(.secondary)
-            Button {
-              store.showCommand()
-            } label: {
-              HStack {
-                Image(systemName: "magnifyingglass")
-                Text(CommandPanel.searchPrompt)
-                Spacer(minLength: 40)
-                ShellL10n.text("⌘T").foregroundStyle(.tertiary)
-              }
-              .font(.system(size: 14))
-              .padding(16)
-              .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
-              .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary))
-            }
-            .buttonStyle(.plain)
-            .frame(maxWidth: 420)
-            Text(ShellL10n.format("%@ profile", arguments: [.string(store.profileName)]))
-              .font(.system(size: 11))
-              .foregroundStyle(.tertiary)
-          }
-          .padding(32)
+          SpaceStartSurface(store: store)
         }
       }
       .focusable()
@@ -528,7 +481,7 @@ struct BrowserWindow: View {
       .transition(.scale(scale: 0.94, anchor: anchor).combined(with: .opacity))
   }
 
-  /// The command panel or the import gate has closed.
+  /// The command panel has closed.
   private func focusPageAfterPanel() {
     guard store.pageFind == nil else { return }
     if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {
@@ -616,6 +569,7 @@ struct BrowserWindowSheets: ViewModifier {
     case .library(let profile, let section):
       LibraryPanel(store: store, profileID: profile, section: section)
     case .bookmarkEditor(let route): BookmarkEditor(store: store, route: route)
+    case .browserImport(let model): BrowserImportSheet(model: model) { store.sheet = nil }
     case .extensionInstall(let request): ExtensionConsent(store: store, request: request)
     case .websitePermission(let request): WebsitePermissionConsent(store: store, request: request)
     case .desktopCapture(let request): DesktopCapturePicker(request: request, store: store)

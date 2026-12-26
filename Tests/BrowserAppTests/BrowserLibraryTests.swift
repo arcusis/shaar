@@ -21,16 +21,6 @@ struct BrowserLibraryTests {
         == "מנוע הדפדפן החזיר נתוני סימנייה לא תקינים.")
   }
 
-  @Test func importReadFailureUsesHebrewRecoveryCopyAndKeepsKnownImportErrors() {
-    #expect(
-      LibraryPanel.importFailure(CocoaError(.fileReadNoPermission), language: .hebrew)
-        == "לא ניתן לפתוח את קובץ הייצוא של הדפדפן. כדאי לוודא שהפורמט נתמך ולנסות שוב.")
-    let knownError = BrowserImport.ImportError.unsupported
-    #expect(
-      LibraryPanel.importFailure(knownError, language: .hebrew)
-        == knownError.description(language: .hebrew))
-  }
-
   @Test func runtimeLoadFailureShowsLocalizedLibraryRecoveryNotice() {
     let model = BrowserLibraryModel()
     let profile = UUID()
@@ -43,15 +33,6 @@ struct BrowserLibraryTests {
 
     #expect(model.notice(profile, section: .bookmarks) == BrowserLibraryModel.loadFailure(failure))
     #expect(model.notice(profile, section: .bookmarks) != "Raw bookmark read error.")
-  }
-
-  @Test func importReadErrorsUseLocalizedFallbackAndKeepKnownImporterMessages() {
-    let fallback = "The selected file could not be read. Try another file."
-    #expect(
-      LibraryPanel.importErrorMessage(CocoaError(.fileReadNoPermission))
-        == PanelsL10n.string(fallback))
-    let knownError = BrowserImport.ImportError.unsupported
-    #expect(LibraryPanel.importErrorMessage(knownError) == knownError.localizedDescription)
   }
 
   @Test func bookmarkAndHistorySearchFindsTitlesWithoutTypingAccents() {
@@ -131,22 +112,6 @@ struct BrowserLibraryTests {
     let after = afterStart.duration(to: .now)
     print("libraryHistoryFilterReuseFocusedBenchmark: before=\(before), after=\(after)")
     #expect(beforeCount == afterCount && afterCount == 200_000)
-  }
-
-  @Test func bookmarkImportRequiresDestinationTreeAfterLoadFailure() {
-    let bookmark = BrowserImportItem(title: "Page", address: "https://example.test")
-    let history = BrowserImportItem(
-      kind: .history, title: "Visited", address: "https://example.test",
-      visitTimes: [Date()])
-    #expect(
-      !LibraryPanel.canImportPreview(
-        items: [bookmark], hasBookmarkTree: false, busy: false, loading: false))
-    #expect(
-      LibraryPanel.canImportPreview(
-        items: [history], hasBookmarkTree: false, busy: false, loading: false))
-    #expect(
-      LibraryPanel.canImportPreview(
-        items: [bookmark], hasBookmarkTree: true, busy: false, loading: false))
   }
 
   @Test func newerReadsWinAndMalformedRepliesKeepLastGoodProfileSnapshot() throws {

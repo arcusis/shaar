@@ -25,6 +25,7 @@ from scenarios.dialogs import PromptCase
 from site_server import Site
 from steps import Case, run_cases, with_new_profile
 from tabs import comes_on_screen, open_page
+from two_spaces import with_two_spaces
 
 
 SHORT_ROUNDS, MANY = 5, (100, 300)
@@ -99,7 +100,7 @@ def many_pages(count: int) -> Callable[[Case], None]:
 # Command-Q
 
 def go_to_other_space(case: PromptCase) -> None:
-    """A new profile has two Spaces. The last one comes before the first."""
+    """There are two Spaces, and the last one comes before the first."""
     case.desktop.key("[", "ctrl+alt")
     time.sleep(1)
 
@@ -187,7 +188,7 @@ def check_cancel(case: PromptCase) -> None:
 def run(browser: Browser, evidence: Evidence) -> None:
     # First, because each of these cases forgets the reports of its pages at its end.
     quits = {f"Command-Q with {count} open page{'s' if count > 1 else ''}":
-             with_new_profile(quit_and_cancel(count, thinks)) for count, thinks in QUITS.items()}
+             with_two_spaces(quit_and_cancel(count, thinks)) for count, thinks in QUITS.items()}
     run_cases(browser, evidence, quits, PromptCase)
     run_cases(browser, evidence, {"one open page": with_new_profile(one_page)}
               | {f"{count} open pages": with_new_profile(many_pages(count)) for count in MANY})

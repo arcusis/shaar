@@ -781,7 +781,7 @@ private final class Fixture {
         initialSession: .fresh()),
       presentation: .visible, usesPrimaryWindow: false, keyWindow: { nil },
       screens: { [NSRect(x: 0, y: 0, width: 1600, height: 1000)] },
-      deferReveal: { _ in })
+      revealWindows: { _ in })
     try host.restore()
     context = try #require(host.contexts.values.first)
     // Only the tests about this time may reach it, however slow the Mac is.

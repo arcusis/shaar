@@ -7,20 +7,7 @@ import Foundation
 import Observation
 
 enum ProfileOnboardingStep: Int, CaseIterable {
-  case name, icon, color, account, done
-
-  var title: String {
-    switch self {
-    case .name: SettingsL10n.string("Name")
-    case .icon: SettingsL10n.string("Icon")
-    case .color: SettingsL10n.string("Color")
-    case .account: SettingsL10n.string("Account")
-    case .done: SettingsL10n.string("Ready")
-    }
-  }
-
-  fileprivate var next: Self? { Self(rawValue: rawValue + 1) }
-  fileprivate var previous: Self? { Self(rawValue: rawValue - 1) }
+  case identity, account
 }
 
 /// Everything onboarding gathered for the one profile it creates.
@@ -71,12 +58,14 @@ struct ProfileOnboardingActions {
   var close: (ProfileOnboardingModel.Outcome) -> Void
 }
 
-/// Drives New Profile onboarding. Nothing is written until Done, so Cancel leaves no profile.
+/// Drives New Profile onboarding. The profile is saved only at the end. A sign-in before that
+/// already leaves data on the disk, and the host deletes it when the user cancels.
 @MainActor @Observable
 final class ProfileOnboardingModel {
   enum Outcome: Equatable {
     case created(UUID)
-    case cancelled
+    /// `leavesData` says that a sign-in opened the storage of the profile that never came.
+    case cancelled(leavesData: Bool)
   }
 
   let profileID = UUID()
@@ -84,7 +73,7 @@ final class ProfileOnboardingModel {
   var name = ""
   var color = ProfileColorChoice.none
   var symbol = BrowserProfile.defaultSymbol
-  private(set) var step = ProfileOnboardingStep.name
+  private(set) var step = ProfileOnboardingStep.identity
   /// In the order the accounts were connected; the first one names the profile.
   private(set) var connectedAccounts: [ConnectedAccount] = []
   private(set) var connecting: AccountProvider?
@@ -92,6 +81,7 @@ final class ProfileOnboardingModel {
   private(set) var failure: String?
   @ObservationIgnored private let actions: ProfileOnboardingActions
   @ObservationIgnored private var connectionID: UUID?
+  @ObservationIgnored private var hasOpenedStorage = false
 
   init(spaceID: UUID? = nil, actions: ProfileOnboardingActions) {
     self.spaceID = spaceID
@@ -100,35 +90,22 @@ final class ProfileOnboardingModel {
 
   var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
   var isBusy: Bool { connecting != nil || outcome != nil }
-  var canGoBack: Bool { step.previous != nil && !isBusy }
-  var canSkip: Bool { step == .account && connectedAccounts.isEmpty && !isBusy }
+  var canGoBack: Bool { step == .account && !isBusy }
+  var canContinue: Bool { !trimmedName.isEmpty && !isBusy }
 
-  var canContinue: Bool {
+  /// An account is optional, so the second step always has a way to the end.
+  func continueToNext() {
+    guard canContinue else { return }
     switch step {
-    case .name: !trimmedName.isEmpty && !isBusy
-    case .icon, .color: !isBusy
-    case .account: !connectedAccounts.isEmpty && !isBusy
-    case .done: !isBusy
+    case .identity: step = .account
+    case .account: create()
     }
   }
 
-  var identityAccount: ConnectedAccount? { connectedAccounts.identityAccount }
-
-  func continueToNext() {
-    guard canContinue else { return }
-    if step == .done { return create() }
-    advance()
-  }
-
-  func skip() {
-    guard canSkip else { return }
-    advance()
-  }
-
   func back() {
-    guard canGoBack, let previous = step.previous else { return }
+    guard canGoBack else { return }
     failure = nil
-    step = previous
+    step = .identity
   }
 
   func connect(_ provider: AccountProvider) {
@@ -139,6 +116,7 @@ final class ProfileOnboardingModel {
     let provider = option.provider
     guard !isBusy, step == .account, !isConnected(provider), !trimmedName.isEmpty else { return }
     connecting = provider
+    hasOpenedStorage = true
     let attempt = UUID()
     connectionID = attempt
     actions.connect(
@@ -155,14 +133,9 @@ final class ProfileOnboardingModel {
     connectionID = nil
     if connecting != nil { actions.stopConnecting() }
     connecting = nil
-    outcome = .cancelled
-    actions.close(.cancelled)
-  }
-
-  private func advance() {
-    guard let next = step.next else { return }
-    failure = nil
-    step = next
+    let outcome = Outcome.cancelled(leavesData: hasOpenedStorage)
+    self.outcome = outcome
+    actions.close(outcome)
   }
 
   private func connectionFinished(
@@ -191,10 +164,5 @@ final class ProfileOnboardingModel {
     } catch {
       failure = SettingsL10n.string("Could not create this profile. Try again.")
     }
-  }
-
-  static func creationFailure(language: BrowserLanguage = .currentLaunchLanguage) -> String {
-    BrowserLocalization.string(
-      "Could not create the profile. Try again.", table: "Settings", language: language)
   }
 }

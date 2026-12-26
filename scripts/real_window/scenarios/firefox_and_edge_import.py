@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Import from Firefox and Edge: invented profiles at the usual places come through the gate (#4368).
+"""Import from Firefox and Edge: invented profiles at the usual places (#4368).
 
 Firefox keeps its data in files of its own, and Edge in those of Chrome. One case has 20,000 visits and keeps how
 long they need to arrive.
@@ -22,7 +22,8 @@ import time
 from browser import Browser, BrowserError
 from desktop import remove, require_hosted_runner, wait_until
 from evidence import Evidence
-from scenarios.arc_import import names, open_gate, saved, tree_of, wait_for_text, window_text
+from scenarios.arc_import import (
+    names, reach_what_was_found, saved, tree_of, wait_for_text, window_text, words)
 from scenarios.chrome_import import FROM_1601, OWN, library_lists, write_chrome
 from scenarios.session import press, press_key
 from steps import Case, run_cases, with_new_profile
@@ -99,15 +100,12 @@ def write_long_history(folder: Path, origin: str, now: float) -> None:
 # The steps
 
 def bring_over(case: Case, source: str, button: str, found: str, arrived: str) -> None:
-    open_gate(case, source=source)
-    if not wait_for_text(case, "You have reached the gate.", 60):
-        raise BrowserError(f"The gate did not show what {source} has")
-    case.look("found")
-    case.check(f"the gate says what comes from {source}", found in window_text(case), window_text(case))
+    said = reach_what_was_found(case, source, 60)
+    case.check(f"the import says what comes from {source}", found in said, said)
     press(case.browser, button, "AXButton")
     case.check(f"everything from {source} arrives", wait_for_text(case, arrived, 60), window_text(case))
     case.look("arrived")
-    press(case.browser, "Start Browsing", "AXButton")
+    press(case.browser, words(case)["done"], "AXButton")
 
 
 def from_firefox(case: Case) -> None:
@@ -158,9 +156,7 @@ def history_in_front(folder: Path) -> Path:
 def long_history(case: Case) -> None:
     """Counts the visits in copies of the file of the engine. A look at the window would hold up the import."""
     open_tabs(case, [OWN])
-    open_gate(case, source="Edge")
-    if not wait_for_text(case, "You have reached the gate.", 60):
-        raise BrowserError("The gate did not show the long history")
+    reach_what_was_found(case, "Edge", 60)
     history = history_in_front(case.browser.data_directories()[0])
     press(case.browser, "Import", "AXButton")
     started, progress, arrived = time.monotonic(), [], 0
@@ -170,7 +166,7 @@ def long_history(case: Case) -> None:
         progress.append([round(time.monotonic() - started), arrived])
     case.save("long-history.json", {"visits": MANY, "seconds and visits": progress})
     case.check("every visit arrives", arrived >= MANY, progress[-1])
-    case.check("the welcome says it", wait_for_text(case, "Now in Shaar: your history.", 60), window_text(case))
+    case.check("the end of the import says it", wait_for_text(case, "Now in Shaar: your history.", 60), window_text(case))
 
 
 def with_files(folder: Path, write: Callable[[Path, str, float], None], action: Callable[[Case], None],

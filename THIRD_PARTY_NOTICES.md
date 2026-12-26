@@ -169,7 +169,7 @@ Shaar bundles the official Chrome Web Store CRX packages for local development p
 
 ## Arcusis Sans
 
-- **Component:** `ArcusisSans.ttf`, the variable font of the launch animation, bundled in `Resources/Fonts`.
+- **Component:** `ArcusisSans.ttf`, the variable font of the welcome window, bundled in `Resources/Fonts`.
 - **Source:** Arcusis Sans is based on [Rubik](https://github.com/googlefonts/rubik).
 - **License:** SIL Open Font License 1.1. Copyright 2015 The Rubik Project Authors.
 - **License text:** [Resources/Fonts/OFL.txt](Resources/Fonts/OFL.txt), also included in the app bundle beside the font.

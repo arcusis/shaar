@@ -42,6 +42,7 @@ extension NativeBrowserHost {
         file: WorkspaceFile(
           url: directory.appending(path: "workspace.json"),
           legacySessionURL: directory.appending(path: "session.json")),
+        initialSession: .newUser(),
         faviconCache: FaviconCache(
           directory: directory.appending(path: "favicons", directoryHint: .isDirectory)),
         closedTabArchive: ClosedTabArchive(url: directory.appending(path: "closed-tabs.sqlite")))
@@ -67,7 +68,8 @@ extension NativeBrowserHost {
       runtime.onReady = { [weak host] in
         BrowserSettingsAppearance.apply(
           UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
-        if !BackgroundStart.isThisOne { LaunchExperience.shared.present() }
+        // The user started Shaar, so its windows come in front of the other programs.
+        if !BackgroundStart.isThisOne { NSApp.activate() }
         #if !SHAAR_APPSTORE
           host?.installMainBundleUpdater()
         #endif

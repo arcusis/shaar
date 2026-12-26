@@ -26,9 +26,13 @@ Related: [[Source_And_Native_Verification]], [[Engine_Interop_Boundary]], [[Buil
 
 ## Hidden performance footprint probe
 
-`scripts/measure-footprint.py` launches `build/Shaar Verification.app` with a marked disposable profile and a local-only static HTML fixture. It runs 1, 10 and 30 saved tabs in separate hidden app processes, waits until every fixture document is complete, and records launch-to-ready time, app-plus-descendant RSS, sampled process-tree CPU time, process count, app bundle size and Chromium Framework size. The script never opens the shipping bundle or sends desktop input.
+`scripts/measure-footprint.py` launches `build/Shaar Verification.app` with a marked disposable profile and a local-only static HTML fixture. It runs 1, 10 and 30 saved tabs in separate hidden app processes, waits for the selected document by default or every document in eager mode, and records launch-to-ready time, app-plus-descendant RSS, sampled process-tree CPU time, process count, app bundle size and Chromium Framework size. The script never opens the shipping bundle or sends desktop input.
 
-Build the verification bundle once with `nice -n 15 bash scripts/bundle-app.sh --with-engine --verification`, then run `python3 scripts/measure-footprint.py --sample-seconds 15`. The result is written to `build/performance-baseline.json`. RSS is summed from `ps` rows for the app and its descendants; physical footprint, energy and physical paint are not measured. The verification app size includes its harness executable and must not be reported as the shipping bundle size.
+Build the verification bundle once with `nice -n 15 bash scripts/bundle-app.sh --with-engine --verification`, then run `.venv/bin/python scripts/measure-footprint.py --sample-seconds 15`. The result is written to `build/performance-baseline.json`. RSS is summed from `ps` rows for the app and its descendants; physical footprint, energy and physical paint are not measured. The verification app size includes its harness executable and must not be reported as the shipping bundle size.
+
+Run `.venv/bin/python scripts/measure-footprint.py --tab-counts 1000,10000 --spaces 100` to measure lazy startup at both sizes. Each total must divide evenly across 1, 10 or 100 Spaces. The footprint probe uses one profile and opens only the selected page. Eager, sleeping and sleeping-comparison modes load every document and accept up to 100 tabs. For multi-profile restart checks, see [[Saved_Tab_Capacity_Verification]].
+
+Run `swift test --filter WorkspaceScaleTests` for the deterministic 10,000-tab model workload. The serial timing pass enables CPU budgets with `SPEEDUP_BENCHMARK=1`. All runs check projection, compact JSON, search results and page removal.
 
 `--sample-seconds` must be a positive integer; invalid durations are rejected before the verification app is launched.
 

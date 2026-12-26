@@ -109,10 +109,10 @@ let package = Package(
       name: "ShaarVerification",
       dependencies: [
         "ArcusisBrowser", "BrowserCore", "ChromiumBridge", "ChromiumBridgeVerification",
-        "ShaarEngineABI",
+        "ShaarEngineABI", "BrowserTestSupport",
       ],
       linkerSettings: bundleFrameworksLinkerSettings),
-    .target(name: "BrowserTestSupport", path: "Tests/TestSupport"),
+    .target(name: "BrowserTestSupport", dependencies: ["BrowserCore"], path: "Tests/TestSupport"),
     .testTarget(
       name: "BrowserCoreTests", dependencies: ["BrowserCore", "BrowserTestSupport", "CSQLite"],
       resources: [.copy("Fixtures/BrowserImport")],

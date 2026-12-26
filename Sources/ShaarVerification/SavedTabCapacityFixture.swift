@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import Foundation
 
 @testable import ArcusisBrowser
@@ -32,6 +33,7 @@ struct SavedTabCapacityIdentityCheckpoint: Codable, Equatable {
     let tabs: [Tab]
     let selectedTabID: UUID?
     let folders: [Folder]
+    let splits: [BrowserSplit]
   }
 
   let schema: Int
@@ -62,7 +64,7 @@ struct SavedTabCapacityIdentityCheckpoint: Codable, Equatable {
         selectedTabID: space.selectedTabID,
         folders: space.folders.map {
           Folder(id: $0.id, name: $0.name, parentID: $0.parentID, isCollapsed: $0.isCollapsed)
-        })
+        }, splits: space.splits)
     }
   }
 
@@ -78,7 +80,7 @@ struct SavedTabCapacityIdentityCheckpoint: Codable, Equatable {
       actual.id == saved.id && actual.profileID == saved.profileID
         && actual.name == saved.name && actual.symbol == saved.symbol && actual.tint == saved.tint
         && actual.selectedTabID == saved.selectedTabID
-        && actual.tabs.count == saved.tabs.count
+        && actual.splits == saved.splits && actual.tabs.count == saved.tabs.count
         && zip(actual.tabs, saved.tabs).allSatisfy { tab, expected in
           tab.id == expected.id && tab.url.absoluteString == expected.url
             && (ignoringTabTitles || tab.title == expected.title)
@@ -91,16 +93,55 @@ struct SavedTabCapacityIdentityCheckpoint: Codable, Equatable {
   }
 }
 
+enum SavedTabCapacitySize: Equatable {
+  case standard
+  case scale(ScaleWorkspaceFixture)
+
+  static func parse(arguments: [String]) throws -> Self {
+    let flag = "--probe-capacity-tabs"
+    guard let index = arguments.firstIndex(of: flag) else { return .standard }
+    guard arguments.contains("--probe-saved-tab-capacity"),
+      arguments.lastIndex(of: flag) == index, arguments.indices.contains(index + 1),
+      let count = Int(arguments[index + 1])
+    else { throw SavedTabCapacityFailure("Expected one tab count in saved-tab capacity mode.") }
+    if count == Self.standard.tabCount { return .standard }
+    guard let scale = ScaleWorkspaceFixture(rawValue: count) else {
+      throw SavedTabCapacityFailure("Capacity requires 1000, 1440 or 10000 saved tabs.")
+    }
+    return .scale(scale)
+  }
+
+  var spaceCount: Int {
+    switch self {
+    case .standard: 12
+    case .scale(let fixture): fixture.spaceCount
+    }
+  }
+
+  var profileCount: Int {
+    switch self {
+    case .standard: 4
+    case .scale(let fixture): fixture.profileCount
+    }
+  }
+
+  var tabsPerSpace: Int { self == .standard ? 120 : 100 }
+  var tabCount: Int { spaceCount * tabsPerSpace }
+  var visits: Int { profileCount * 2 }
+
+  var scope: String {
+    let profiles = self == .standard ? "four" : String(profileCount)
+    let visited = self == .standard ? "eight" : String(visits)
+    return
+      "Owned managed workspace with authored loopback fixture; \(tabCount) saved tabs, \(profiles) profiles, \(visited) visited Spaces, at most \(visited) live tabs; no user profile or external host. Does not measure hundreds of renderers or process memory."
+  }
+}
+
 @MainActor
 struct SavedTabCapacityFixture {
-  static let spaceCount = 12
-  static let tabsPerSpace = 120
-  static let profileCount = 4
-  static let expectedTabCount = spaceCount * tabsPerSpace
   static let mode = "saved-tab-capacity-only"
-  static let scope =
-    "Owned managed workspace with authored loopback fixture; 1440 saved tabs, four profiles, eight visited Spaces, at most eight live tabs; no user profile or external host. Does not measure hundreds of renderers or process memory."
 
+  let size: SavedTabCapacitySize
   let workspaceStore: BrowserWorkspaceStore
   let store: BrowserStore
   let initialCheckpoint: SavedTabCapacityIdentityCheckpoint
@@ -110,7 +151,9 @@ struct SavedTabCapacityFixture {
   let workspaceURL: URL
   let phase: String
 
-  static func open(root: URL, fixture: URL, phase: String) throws -> Self {
+  static func open(
+    root: URL, fixture: URL, phase: String, size: SavedTabCapacitySize = .standard
+  ) throws -> Self {
     guard ["initial", "restart"].contains(phase) else {
       throw SavedTabCapacityFailure("Invalid saved-tab capacity phase.")
     }
@@ -119,7 +162,11 @@ struct SavedTabCapacityFixture {
     let restartCheckpointURL = root.appending(path: "saved-tab-capacity-restart-identities.json")
     let workspaceFile = WorkspaceFile(
       url: workspaceURL, legacySessionURL: root.appending(path: "unused-legacy-session.json"))
-    let authoredSession = try makeSession(fixture: fixture)
+    let authoredSession: BrowserSession =
+      switch size {
+      case .standard: try makeSession(fixture: fixture)
+      case .scale(let scale): try scale.session(loopbackPage: fixture)
+      }
     let workspaceStore: BrowserWorkspaceStore
 
     if phase == "initial" {
@@ -167,9 +214,9 @@ struct SavedTabCapacityFixture {
       initialCheckpoint = try read(initialCheckpointURL)
       let restartCheckpoint = try read(restartCheckpointURL)
       guard initialCheckpoint.runID == restartCheckpoint.runID,
-        initialCheckpoint.spaces.count == spaceCount,
-        initialCheckpoint.profiles.count == profileCount,
-        initialCheckpoint.spaces.allSatisfy({ $0.tabs.count == tabsPerSpace }),
+        initialCheckpoint.spaces.count == size.spaceCount,
+        initialCheckpoint.profiles.count == size.profileCount,
+        initialCheckpoint.spaces.allSatisfy({ $0.tabs.count == size.tabsPerSpace }),
         initialCheckpoint.matches(workspaceStore.workspace, ignoringTabTitles: true),
         restartCheckpoint.matches(workspaceStore.workspace)
       else {
@@ -180,7 +227,8 @@ struct SavedTabCapacityFixture {
     }
 
     return Self(
-      workspaceStore: workspaceStore, store: store, initialCheckpoint: initialCheckpoint,
+      size: size, workspaceStore: workspaceStore, store: store,
+      initialCheckpoint: initialCheckpoint,
       runID: runID, initialCheckpointURL: initialCheckpointURL,
       restartCheckpointURL: restartCheckpointURL, workspaceURL: workspaceURL, phase: phase)
   }
@@ -199,13 +247,14 @@ struct SavedTabCapacityFixture {
   }
 
   private static func makeSession(fixture: URL) throws -> BrowserSession {
-    let profiles = (0..<profileCount).map { index in
+    let size = SavedTabCapacitySize.standard
+    let profiles = (0..<size.profileCount).map { index in
       BrowserProfile(id: identity(kind: 1, index: index), name: "Capacity Account \(index)")
     }
-    let spaces = (0..<spaceCount).map { spaceIndex -> BrowserSpace in
+    let spaces = (0..<size.spaceCount).map { spaceIndex -> BrowserSpace in
       let rootFolderID = identity(kind: 3, index: spaceIndex * 2)
       let nestedFolderID = identity(kind: 3, index: spaceIndex * 2 + 1)
-      let tabs = (0..<tabsPerSpace).map { tabIndex -> BrowserTab in
+      let tabs = (0..<size.tabsPerSpace).map { tabIndex -> BrowserTab in
         let pinned = tabIndex.isMultiple(of: 8)
         let folderID: UUID? =
           switch tabIndex {
@@ -214,12 +263,13 @@ struct SavedTabCapacityFixture {
           default: nil
           }
         return BrowserTab(
-          id: identity(kind: 4, index: spaceIndex * tabsPerSpace + tabIndex),
+          id: identity(kind: 4, index: spaceIndex * size.tabsPerSpace + tabIndex),
           url: fixture, title: "Saved Space \(spaceIndex) Tab \(tabIndex)",
           isPinned: pinned, folderID: folderID)
       }
       return BrowserSpace(
-        id: identity(kind: 2, index: spaceIndex), profileID: profiles[spaceIndex % profileCount].id,
+        id: identity(kind: 2, index: spaceIndex),
+        profileID: profiles[spaceIndex % size.profileCount].id,
         name: "Saved Space \(spaceIndex)", symbol: "square.stack",
         tint: SpaceTint.allCases[spaceIndex % SpaceTint.allCases.count], tabs: tabs,
         selectedTabID: tabs[spaceIndex % tabs.count].id,

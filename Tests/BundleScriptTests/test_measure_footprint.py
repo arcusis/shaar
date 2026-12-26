@@ -2,7 +2,10 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import contextlib
 import importlib.util
+import io
+import json
 import subprocess
 import tempfile
 import unittest
@@ -30,6 +33,50 @@ def thread(total, frames, trailer=""):
 
 
 class MeasureFootprintSampleTests(unittest.TestCase):
+    def test_tab_counts_include_thousand_and_ten_thousand_and_spaces_are_bounded(self):
+        self.assertEqual(
+            measure_footprint.parse_tab_counts("1,100,1000,10000"),
+            [1, 100, 1000, 10000],
+        )
+        self.assertEqual(measure_footprint.positive_spaces("100"), 100)
+        for value in ("0", "3", "many"):
+            with self.subTest(value=value), self.assertRaises(
+                measure_footprint.argparse.ArgumentTypeError
+            ):
+                measure_footprint.positive_spaces(value)
+
+    def test_large_footprints_reject_live_modes_before_launch(self):
+        for mode in ("--eager", "--sleeping", "--compare-sleeping"):
+            with self.subTest(mode=mode), patch.object(
+                measure_footprint.sys, "argv", ["measure", "--tab-counts", "100,1000,10000", mode]
+            ), contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit):
+                measure_footprint.main()
+            self.assertIn("at most 100 live tabs", error.getvalue())
+
+    def test_measurement_rejects_impossible_space_layouts_before_launch(self):
+        for args in (["--tab-counts", "10"], ["--tab-counts", "10000", "--inspector"]):
+            with self.subTest(args=args), patch.object(
+                measure_footprint.sys, "argv", ["measure", "--spaces", "100", *args]
+            ), contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit):
+                measure_footprint.main()
+            self.assertIn("each tab count must be divisible by --spaces", error.getvalue())
+
+    def test_measurement_checks_the_requested_number_of_spaces_in_readiness(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            executable = root / "App/Contents/MacOS/ShaarVerification"
+            ready = dict(tabs=10000, spaces=10, mode="lazy", liveTabs=1,
+                         placeholders=9999, sleepingTabs=0)
+            (root / "initial.json").write_text(json.dumps(ready))
+            with patch.object(
+                measure_footprint, "probe_directory", return_value=contextlib.nullcontext(root)
+            ), patch.object(measure_footprint.subprocess, "Popen") as launch:
+                launch.return_value.poll.side_effect = [None, 0]
+                with self.assertRaisesRegex(RuntimeError, "unexpected readiness report"):
+                    measure_footprint.measure_case(executable, 1234, 10000, 1, False, False, spaces=100)
+                command = launch.call_args.args[0]
+                self.assertEqual(command[command.index("--probe-measure-spaces") + 1], "100")
+
     def test_tab_counts_reject_duplicates_that_would_overwrite_comparison_results(self):
         for value in ("1,1", "50, 50"):
             with self.subTest(value=value), self.assertRaisesRegex(

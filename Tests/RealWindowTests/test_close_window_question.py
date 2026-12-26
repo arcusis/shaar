@@ -30,7 +30,7 @@ class App:
         self.pages, self.asks, self.open, self.runs, self.opens_tabs = [], [], True, True, True
         self.text = "" if "loses text" in faults else scenario.TEXT
 
-    def show(self, _, layout):
+    def show(self, _, layout, *, delay_ms=0):
         self.pages, self.layout = list(scenario.LAYOUTS[layout]), layout
         return WINDOW
 
@@ -99,6 +99,11 @@ class CloseWindowTests(unittest.TestCase):
         self.assertEqual(self.failed("red button, one page, Leave", "closes at once"),
                          ["question 1 is on screen", "no page runs on without its window"])
 
+    def test_the_late_question_and_the_original_text_are_both_required(self):
+        name = "red button, late question"
+        self.assertEqual(self.failed(name, "closes at once"), ["question 1 after four seconds is on screen"])
+        self.assertEqual(self.failed(name, "loses text"), ["the page that stays has its text"])
+
     def test_a_window_that_stays_without_a_question_must_still_work(self):
         failed = self.failed("Shift-Command-W, one page, Stay", "stops working")
         self.assertLess({"question 1 is on screen", "a new tab opens in the window", "the window closes"}, set(failed))
@@ -113,7 +118,8 @@ class CloseWindowTests(unittest.TestCase):
             self.assertIn(f"{way}, no text", names)
             for layout in ("one page", "page behind", "two pages"):
                 self.assertLessEqual({f"{way}, {layout}, Stay", f"{way}, {layout}, Leave"}, names)
-        self.assertEqual(len(names), 22)
+        self.assertIn("red button, late question", names)
+        self.assertEqual(len(names), 23)
 
     def test_a_window_that_waits_for_a_page_that_hangs_fails(self):
         for name in ("red button, a page that hangs", "red button, a page that hangs with developer tools"):

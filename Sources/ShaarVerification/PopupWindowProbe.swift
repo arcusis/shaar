@@ -112,6 +112,7 @@ final class PopupWindowProbe {
       let tab = store.session.selectedSpace.selectedTabID,
       await wait({ await self.evaluate(tab, "window.__ready === true") as? Bool == true })
     else { return finish("The fixture page did not load.") }
+    await lateQuestion(from: tab)
     await checkPopups(from: tab, in: opener)
     await checkLink(from: tab, in: opener)
     await checkDocumentPictureInPicture(from: tab)
@@ -121,6 +122,39 @@ final class PopupWindowProbe {
   }
 
   // MARK: Popups
+
+  /// Developer tools keep Chromium from ending a slow renderer on its own. The page takes
+  /// four seconds to ask, beyond the point where Shaar used to discard the entire window.
+  private func lateQuestion(from tab: UUID) async {
+    checks["lateQuestion"] = false
+    checks["draftRetained"] = false
+    guard let popup = await openWindow("draft", from: tab),
+      let page = popup.store.session.selectedSpace.selectedTabID,
+      await wait({ await self.evaluate(page, "document.title") as? String == "Draft" }),
+      await click("draft", in: page),
+      await evaluate(page, "navigator.userActivation.hasBeenActive") as? Bool == true,
+      runtime.showDevTools(forTabID: page.uuidString),
+      await wait({ self.runtime.devToolsView(forTabID: page.uuidString) != nil })
+    else { return }
+    let started = ContinuousClock.now
+    host.requestCloseWindow(popup)
+    _ = await wait { !popup.store.leaveQuestions.isEmpty || self.host.contexts[popup.id] == nil }
+    let elapsed = started.duration(to: .now)
+    details["draftWait"] = elapsed.description
+    details["draftWindowClosed"] = host.contexts[popup.id] == nil
+    if let question = popup.store.leaveQuestions.first, question.tabID == page {
+      checks["lateQuestion"] = elapsed >= .seconds(4)
+      popup.store.resolveJavaScriptDialog(question.id, accepted: false, input: nil)
+      checks["draftRetained"] = await wait {
+        guard self.host.contexts[popup.id] != nil, popup.engine.windowClose.close == nil
+        else { return false }
+        return await self.evaluate(page, "document.querySelector('textarea').value") as? String
+          == "draft"
+      }
+      _ = await evaluate(page, "window.onbeforeunload = null; true")
+    }
+    if host.contexts[popup.id] != nil { await close(popup) }
+  }
 
   private func checkPopups(from tab: UUID, in opener: NativeBrowserContext) async {
     if let popup = await openWindow("sized", from: tab) {

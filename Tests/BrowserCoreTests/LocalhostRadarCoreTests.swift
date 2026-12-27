@@ -106,4 +106,47 @@ struct LocalhostRadarCoreTests {
     #expect(
       rows("example.org:3000").first?.action == .open(URL(string: "https://example.org:3000")!))
   }
+
+  @Test func normalizesIPv6LoopbackAndDeduplicatesFavoritesAndHistory() throws {
+    let ipv6 = LocalhostServer(host: "::1", port: 3000)
+    #expect(ipv6.host == "[::1]")
+    #expect(ipv6.url.absoluteString == "http://[::1]:3000")
+
+    var session = BrowserSession.fresh()
+    let profile = session.selectedSpace.profileID
+    _ = session.addSpace(name: "Work", sharingProfile: profile)
+    let addedFav = session.addFavorite(
+      profileID: profile, originalURL: URL(string: "http://localhost:4173")!, title: "Preview")
+    let favID = try #require(addedFav)
+    _ = session.addFavorite(
+      profileID: profile, originalURL: URL(string: "https://example.org")!, title: "Docs")
+    let notesTabID = session.open(URL(string: "https://example.org/4173-notes")!)
+    let notesID = try #require(notesTabID)
+
+    let historyEntry = try BrowserHistoryEntry(
+      profileID: profile,
+      payload: ["u": "http://localhost:4173", "t": "Preview", "n": 5, "v": [1000]])
+    let server = LocalhostServer(port: 4173, runtime: "vite")
+    let sources = CommandSources(history: [historyEntry], localServers: [server])
+
+    let suggested = CommandLauncher.sections(for: "", filter: nil, in: session, sources: sources)
+    let localSuggested = try #require(suggested.first { $0.id == "local-servers" })
+    #expect(localSuggested.results.first?.action == .favorite(profile: profile, id: favID))
+    #expect(localSuggested.results.first?.subtitle == "localhost:4173 · vite")
+    let mostVisited = suggested.first { $0.id == "most-visited" }?.results ?? []
+    #expect(!mostVisited.contains { $0.title == "Preview" })
+
+    let searched = CommandLauncher.sections(for: "4173", filter: nil, in: session, sources: sources)
+    #expect(searched.first?.id == "local-servers")
+    #expect(searched.results.first?.action == .favorite(profile: profile, id: favID))
+    #expect(
+      searched.results.contains {
+        $0.action == .tab(space: session.selectedSpaceID, tab: notesID)
+      })
+    #expect(
+      !searched.results.contains {
+        if case .history = $0.action { return true }
+        return false
+      })
+  }
 }

@@ -4,6 +4,7 @@
 
 import BrowserCore
 import Foundation
+import Network
 import Synchronization
 import Testing
 
@@ -181,6 +182,172 @@ struct LocalhostPortRadarTests {
       try FileManager.default.moveItem(at: head, to: target)
       try FileManager.default.createSymbolicLink(at: head, withDestinationURL: target)
       #expect(LocalProcess.branch(in: directory) == nil)
+
+      try FileManager.default.removeItem(at: head)
+      try "0123456789abcdef\n".write(to: head, atomically: true, encoding: .utf8)
+      #expect(LocalProcess.branch(in: directory) == nil)
+      try "ref: refs/heads/\n".write(to: head, atomically: true, encoding: .utf8)
+      #expect(LocalProcess.branch(in: directory) == nil)
+      try "ref: refs/heads/bad branch\n".write(to: head, atomically: true, encoding: .utf8)
+      #expect(LocalProcess.branch(in: directory) == nil)
+      try Data().write(to: head)
+      #expect(LocalProcess.branch(in: directory) == nil)
+      try FileManager.default.removeItem(at: head)
+      try FileManager.default.createDirectory(at: head, withIntermediateDirectories: true)
+      #expect(LocalProcess.branch(in: directory) == nil)
+    }
+
+    @Test func listenerMetadataCoversIPv6AndInvalidSockets() {
+      var nonTCP = socket_info()
+      nonTCP.soi_kind = 0
+      #expect(LocalProcess.listeningPort(nonTCP) == nil)
+
+      var zeroPort = socket_info()
+      zeroPort.soi_kind = Int32(SOCKINFO_TCP)
+      zeroPort.soi_family = AF_INET
+      zeroPort.soi_proto.pri_tcp.tcpsi_state = TSI_S_LISTEN
+      zeroPort.soi_proto.pri_tcp.tcpsi_ini.insi_lport = 0
+      #expect(LocalProcess.listeningPort(zeroPort) == nil)
+
+      var unixSocket = zeroPort
+      unixSocket.soi_family = AF_UNIX
+      unixSocket.soi_proto.pri_tcp.tcpsi_ini.insi_lport = Int32(UInt16(8080).bigEndian)
+      #expect(LocalProcess.listeningPort(unixSocket) == nil)
+
+      var v6 = zeroPort
+      v6.soi_family = AF_INET6
+      v6.soi_proto.pri_tcp.tcpsi_ini.insi_lport = Int32(UInt16(4321).bigEndian)
+      #expect(LocalProcess.listeningPort(v6) == 4321)
+
+      withUnsafeMutableBytes(of: &v6.soi_proto.pri_tcp.tcpsi_ini.insi_laddr.ina_6) { bytes in
+        bytes[15] = 1
+      }
+      #expect(LocalProcess.listeningPort(v6) == 4321)
+
+      withUnsafeMutableBytes(of: &v6.soi_proto.pri_tcp.tcpsi_ini.insi_laddr.ina_6) { bytes in
+        bytes[0] = 0xfe
+      }
+      #expect(LocalProcess.listeningPort(v6) == nil)
+    }
+
+    @Test func discoversChildProcessListenerMetadata() throws {
+      let dir = FileManager.default.temporaryDirectory.appending(path: "radar-\(UUID().uuidString)")
+      defer { try? FileManager.default.removeItem(at: dir) }
+      let git = dir.appending(path: ".git")
+      try FileManager.default.createDirectory(at: git, withIntermediateDirectories: true)
+      try "ref: refs/heads/radar-test\n".write(
+        to: git.appending(path: "HEAD"), atomically: true, encoding: .utf8)
+
+      let process = Process()
+      process.executableURL = URL(filePath: "/usr/bin/python3")
+      process.arguments = [
+        "-u", "-c",
+        "import socket, sys; s = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen(1); "
+          + "print(s.getsockname()[1], flush=True); sys.stdin.read()",
+      ]
+      process.currentDirectoryURL = dir
+      let stdout = Pipe()
+      let stdin = Pipe()
+      process.standardOutput = stdout
+      process.standardInput = stdin
+      try process.run()
+      defer {
+        try? stdin.fileHandleForWriting.close()
+        process.terminate()
+        process.waitUntilExit()
+      }
+
+      var line = Data()
+      while !line.contains(UInt8(ascii: "\n")) {
+        let chunk = stdout.fileHandleForReading.availableData
+        if chunk.isEmpty { break }
+        line.append(chunk)
+      }
+      let portText = String(decoding: line, as: UTF8.self).trimmingCharacters(
+        in: .whitespacesAndNewlines)
+      let port = try #require(Int(portText))
+
+      let listeners = LocalProcess.listeners()
+      let meta = try #require(listeners[port])
+      #expect(meta.runtime == "python")
+      #expect(meta.projectName == dir.lastPathComponent)
+      #expect(meta.gitBranch == "radar-test")
     }
   #endif
+
+  @Test func profileSwitchResetsCacheAndIncludesFavoritePorts() async throws {
+    let seen = Mutex<Set<Int>>([])
+    let radar = LocalhostPortRadar(
+      probe: { port in
+        seen.withLock { _ = $0.insert(port) }
+        return nil
+      }, listeners: { [:] })
+    var session = BrowserSession.fresh()
+    let firstProfile = session.selectedSpace.profileID
+    _ = session.addFavorite(
+      profileID: firstProfile, originalURL: URL(string: "http://localhost:44123")!)
+    radar.refresh(session: session, history: [])
+    await radar.scan?.value
+    #expect(seen.withLock { $0.contains(44123) })
+
+    _ = session.addSpace(name: "Other")
+    seen.withLock { $0.removeAll() }
+    radar.refresh(session: session, history: [])
+    await radar.scan?.value
+    #expect(!seen.withLock { $0.contains(44123) })
+    #expect(seen.withLock { $0.contains(3000) })
+  }
+
+  @Test func loopbackProbeReadsHTTPFallsBackOnTLSAndIgnoresClosedPorts() async throws {
+    func startListener(response: String) async throws -> (NWListener, Int) {
+      let params = NWParameters.tcp
+      params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+      let listener = try NWListener(using: params)
+      let queue = DispatchQueue(label: "shaar.localhost.test.\(UUID().uuidString)")
+      let (states, continuation) = AsyncStream<NWListener.State>.makeStream()
+      listener.stateUpdateHandler = { continuation.yield($0) }
+      let payload = Data(response.utf8)
+      listener.newConnectionHandler = { connection in
+        connection.start(queue: queue)
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { _, _, _, _ in
+          connection.send(
+            content: payload,
+            completion: .contentProcessed { _ in connection.cancel() })
+        }
+      }
+      listener.start(queue: queue)
+      for await state in states {
+        switch state {
+        case .ready:
+          continuation.finish()
+          let port = try #require(listener.port)
+          return (listener, Int(port.rawValue))
+        case .failed(let error):
+          continuation.finish()
+          throw error
+        default: continue
+        }
+      }
+      throw CancellationError()
+    }
+
+    let (httpListener, httpPort) = try await startListener(
+      response:
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n"
+        + "<title>Loopback App</title><script src='/@vite/client'></script>")
+    defer { httpListener.cancel() }
+    let detected = await LoopbackProbe.server(port: httpPort)
+    #expect(detected?.port == httpPort)
+    #expect(detected?.scheme == "http")
+    #expect(detected?.title == "Loopback App")
+    #expect(detected?.framework == "Vite")
+
+    let (tlsListener, tlsPort) = try await startListener(
+      response: "HTTP/1.1 400 Bad Request\r\n\r\nClient sent HTTP to HTTPS server")
+    defer { tlsListener.cancel() }
+    #expect(await LoopbackProbe.server(port: tlsPort) == nil)
+
+    tlsListener.cancel()
+    #expect(await LoopbackProbe.server(port: tlsPort) == nil)
+  }
 }

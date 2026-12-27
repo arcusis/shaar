@@ -101,9 +101,9 @@
     }
 
     /// A timeout returns the current state, even if the tab is still loading.
-    func wait(_ options: AgentLoadOptions) async throws {
+    func wait(_ options: AgentLoadOptions, beginningGrace: Duration = .seconds(1)) async throws {
       guard options.until != .none, options.timeout > .zero else { return }
-      let beginning = ContinuousClock.now + .seconds(1)
+      let beginning = ContinuousClock.now + beginningGrace
       var hasBegun = false
       let dom = DOMReadiness(deadline: .now + options.timeout)
       defer { dom.task?.cancel() }

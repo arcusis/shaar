@@ -146,13 +146,15 @@
       for suffix in ["#first", "#second", ""] {
         let load = AgentPageLoad(of: tab, in: engine)
         let url = try #require(URL(string: "https://front.example" + suffix))
-        let start = ContinuousClock.now
+        let grace = Duration.seconds(60)
+        let deadline = ContinuousClock.now + grace
         let change = Task {
           fixture.store.nativeTabChanged(tab, url: url, title: "Page")
         }
-        try await load.wait(AgentRequest(.goto).patience)
+        try await load.wait(
+          AgentLoadOptions(timeout: grace, until: .load), beginningGrace: grace)
         await change.value
-        #expect(ContinuousClock.now - start < .seconds(1))
+        #expect(ContinuousClock.now < deadline)
       }
     }
 

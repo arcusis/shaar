@@ -158,6 +158,16 @@
     var answers: [Answer] = []
     var closing: [String] = []
     private var dialogWindows: [String: String] = [:]
+    typealias ScriptCompletion = @MainActor ([String: Any]?, (any Error)?) -> Void
+    var scripts: [(String, ScriptCompletion)] = []
+
+    override func developerCall(
+      _ method: String, params: [AnyHashable: Any], tabID: String, profileID: String,
+      windowID: String, completion: @escaping ScriptCompletion
+    ) {
+      scripts.append((params["expression"] as? String ?? "", completion))
+    }
+
     var finishesLoading = true
     var answersWake = true
     /// Pages that ask whether to leave them stay for now.

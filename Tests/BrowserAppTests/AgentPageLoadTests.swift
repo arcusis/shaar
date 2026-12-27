@@ -1,0 +1,168 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#if !SHAAR_APPSTORE
+  import BrowserTestSupport
+  import Foundation
+  import JavaScriptCore
+  import Observation
+  import ShaarAgentProtocol
+  import Testing
+
+  @testable import ArcusisBrowser
+
+  @MainActor
+  struct AgentPageLoadTests {
+    @Observable fileprivate final class State {
+      var step = 0
+    }
+
+    @Test func observesChangesWithoutPeriodicChecks() async throws {
+      let state = State()
+      var checks: [Int] = []
+      let wait = Task {
+        try await AgentPatience.wait(.seconds(10), beginning: .now + .seconds(10)) {
+          checks.append(state.step)
+          return state.step == 2
+        }
+      }
+      defer { wait.cancel() }
+      try #require(await eventually { !checks.isEmpty })
+      try await Task.sleep(for: .milliseconds(125))
+      state.step = 1
+      try #require(await eventually { checks.last == 1 })
+      state.step = 2
+      #expect(try await wait.value)
+      #expect(checks == [0, 1, 2])
+    }
+
+    @Test func cancelsWhileWaitingForAChange() async throws {
+      let state = State()
+      var started = false
+      let wait = Task {
+        try await AgentPatience.wait(.seconds(30), beginning: .now + .seconds(1)) {
+          started = true
+          return state.step != 0
+        }
+      }
+      try #require(await eventually { started })
+      wait.cancel()
+      await #expect(throws: CancellationError.self) { try await wait.value }
+      state.step = 1
+    }
+
+    @Test func fallsBackForUnobservedStateAndHonorsTheDeadline() async throws {
+      var checks = 0
+      let found = try await AgentPatience.wait(.seconds(10)) {
+        checks += 1
+        return checks == 3
+      }
+      #expect(found)
+      #expect(try await !AgentPatience.wait(.milliseconds(5)) { false })
+      #expect(try await AgentPatience.wait(.zero) { true })
+    }
+
+    @Test func loadOptionsKeepExistingDefaultsAndTimeoutLimits() {
+      #expect(AgentRequest(.goto).patience.until == .load)
+      #expect(AgentRequest(.goto).patience.timeout == .seconds(30))
+      #expect(AgentRequest(.goto, ["timeout": -1]).patience.timeout == .zero)
+      #expect(AgentRequest(.goto, ["timeout": 600_001]).patience.timeout == .seconds(600))
+    }
+  }
+
+  // AgentTabsFixture shares tab ownership with the other tests in this serialized suite.
+  extension AgentTabsTests {
+    @Test func fragmentJumpsFinishWhenTheAddressChanges() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      let engine = try #require(fixture.store.engine)
+      let tab = fixture.front
+      for suffix in ["#first", "#second", ""] {
+        let load = AgentPageLoad(of: tab, in: engine)
+        let url = try #require(URL(string: "https://front.example" + suffix))
+        let start = ContinuousClock.now
+        let change = Task {
+          fixture.store.nativeTabChanged(tab, url: url, title: "Page")
+        }
+        try await load.wait(AgentRequest(.goto).patience)
+        await change.value
+        #expect(ContinuousClock.now - start < .seconds(1))
+      }
+    }
+
+    @Test func aDifferentQueryStillWaitsForNavigation() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      let engine = try #require(fixture.store.engine)
+      let load = AgentPageLoad(of: fixture.front, in: engine)
+      let url = try #require(URL(string: "https://front.example?next#fragment"))
+      fixture.store.nativeTabChanged(fixture.front, url: url, title: "Page")
+      let start = ContinuousClock.now
+      try await load.wait(AgentRequest(.goto).patience)
+      #expect(ContinuousClock.now - start >= .seconds(1))
+    }
+
+    @Test func gotoCanReturnBeforeTheFirstLoadCallback() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      fixture.runtime.finishesLoading = false
+      let start = ContinuousClock.now
+      _ = try await fixture.ask(
+        .goto, ["tab": fixture.id(fixture.front), "url": "slow.example", "waitUntil": "none"])
+      #expect(ContinuousClock.now - start < .seconds(1))
+      #expect(await eventually { fixture.store.engine?.pages[fixture.front]?.loading == true })
+    }
+
+    @Test func gotoWaitsForTheDOMOfTheLatestCommit() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      let runtime = fixture.runtime
+      defer { runtime.scripts.removeAll() }
+      let tab = fixture.front.uuidString
+      let profile = fixture.profile.id.uuidString
+      runtime.finishesLoading = false
+      runtime.onDocumentCommitted?(tab, profile, false)
+      let wait = Task {
+        try await fixture.ask(
+          .goto, ["tab": .string(tab), "url": "slow.example", "waitUntil": "domcontentloaded"])
+      }
+      defer { wait.cancel() }
+      try #require(await eventually { fixture.store.engine?.pages[fixture.front]?.loading == true })
+      #expect(runtime.scripts.isEmpty)
+      runtime.onDocumentCommitted?(tab, profile, false)
+      try #require(await eventually { runtime.scripts.count == 1 })
+      runtime.onDocumentCommitted?(tab, profile, false)
+      try #require(await eventually { runtime.scripts.count == 2 })
+      let (script, complete) = runtime.scripts[1]
+      let context = try #require(JSContext())
+      context.evaluateScript(
+        """
+        const setTimeout = () => 1, clearTimeout = () => {};
+        let fired = false, notify, timing = {domContentLoadedEventStart: 0};
+        const performance = {getEntriesByType: () => [timing]};
+        const document = {readyState: 'interactive', addEventListener(name, f) {
+          if (name === 'DOMContentLoaded') notify = f;
+        }};
+        """)
+      context.evaluateScript("(\(script)).then(() => fired = true)")
+      #expect(!context.evaluateScript("fired").toBool())
+      context.evaluateScript("notify()")
+      #expect(context.evaluateScript("fired").toBool())
+      context.evaluateScript("timing.domContentLoadedEventStart = 1")
+      #expect(context.evaluateScript(script).isBoolean)
+      #expect(context.exception == nil)
+      runtime.scripts[0].1(["result": ["value": true]], nil)
+      let start = ContinuousClock.now
+      complete(["result": ["value": true]], nil)
+      let answer = try await wait.value
+      #expect(ContinuousClock.now - start < .seconds(10))
+      #expect(answer["isLoading"] == true)
+      #expect(answer["url"] == "https://slow.example")
+    }
+  }
+#endif

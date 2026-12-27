@@ -45,6 +45,21 @@ import Testing
     #expect(arguments.params == line.params)
   }
 
+  @Test func gotoWaitsForLoadByDefaultAndOffersEarlierMilestones() throws {
+    let command = ["goto", "--tab", "t", "example.org"]
+    let original = try ToolArguments(command)
+    #expect(original.params == ["tab": "t", "url": "example.org"])
+    for value in ["load", "domcontentloaded", "none"] {
+      let arguments = try ToolArguments(command + ["--wait-until", value])
+      #expect(arguments.params["waitUntil"] == .string(value))
+    }
+    #expect(ToolHelp.text(for: ["goto"]).contains("--wait-until load|domcontentloaded|none"))
+    #expect(throws: AgentError.self) { try ToolArguments(command + ["--wait-until=idle"]) }
+    #expect(throws: AgentError.self) {
+      try ToolArguments(["back", "--tab=t", "--wait-until=none"])
+    }
+  }
+
   @Test func readsWhatIsForTheToolItself() throws {
     let arguments = try ToolArguments([
       "screenshot", "--tab", "t", "--out", "a.png", "--json", "--agent", "Example",

@@ -8,7 +8,14 @@
 
   /// What an agent waits for on a page.
   struct AgentPageWait {
-    static let pause = Duration.milliseconds(200)
+    struct Backoff {
+      private var delay = Duration.milliseconds(20)
+
+      mutating func next() -> Duration {
+        defer { delay = min(delay * 2, .milliseconds(150)) }
+        return delay
+      }
+    }
 
     let isThere: String
     let patience: Duration
@@ -17,7 +24,7 @@
       patience = .milliseconds(min(max(request.number("timeout") ?? 30_000, 200), 600_000))
       isThere =
         if let text = request.text("text") {
-          "\(AgentPageScript.text).includes(\(AgentPageScript.quoted(text)))"
+          Self.containsText(text)
         } else if let url = request.text("url") {
           "location.href.includes(\(AgentPageScript.quoted(url)))"
         } else if let selector = request.text("selector") {
@@ -26,13 +33,31 @@
           "document.readyState === 'complete'"
         }
     }
+
+    /// Look in same-origin frames too. Only ask for rendered text when there's a candidate.
+    private static func containsText(_ text: String) -> String {
+      """
+      (() => {
+        const q = \(AgentPageScript.quoted(text));
+        const contains = (page) => {
+          if (page.body?.textContent?.includes(q) && page.body.innerText?.includes(q)) return true;
+          for (const frame of page.querySelectorAll('iframe, frame')) {
+            if (frame.contentDocument && contains(frame.contentDocument)) return true;
+          }
+          return false;
+        };
+        return contains(document);
+      })()
+      """
+    }
   }
 
   extension AgentPageInput {
     /// Keeps to its time also if the page does not answer at all.
     func wait(for wait: AgentPageWait) async throws {
       let work = Task {
-        while !(try await isThere(wait)) { try await Task.sleep(for: AgentPageWait.pause) }
+        var backoff = AgentPageWait.Backoff()
+        while !(try await isThere(wait)) { try await Task.sleep(for: backoff.next()) }
       }
       let end = Task {
         try await Task.sleep(for: wait.patience)

@@ -21,7 +21,7 @@ extension AgentCommand {
     Option(name: name, kind: .choice(choices), summary: summary, isRequired: isRequired)
   }
 
-  private static let tab = text("tab", "Id of the tab.", isRequired: true)
+  private static let tab = text("tab", "Tab ID.", isRequired: true)
   private static let tabs = Option(
     name: "tab", kind: .list, summary: "Ids of one or many tabs.", isRequired: true)
   private static let folder = text("folder", "Id or name.", isRequired: true)
@@ -111,8 +111,14 @@ extension AgentCommand {
       bare: "space"),
 
     .init(
-      .goto, "goto", "Open an address in a tab and wait for the page.",
-      [tab, text("url", "The address to open.", isRequired: true), timeout], bare: "url"),
+      .goto, "goto", "Open an address in a tab.",
+      [
+        tab, text("url", "The address to open.", isRequired: true), timeout,
+        choice(
+          "waitUntil", ["load", "domcontentloaded", "none"],
+          "Wait for load (default), the DOM in Chromium, or return immediately."
+        ),
+      ], bare: "url"),
     .init(.back, "back", "Go back in a tab.", [tab]),
     .init(.forward, "forward", "Go forward in a tab.", [tab]),
     .init(

@@ -60,6 +60,10 @@ struct BrowserImportFound: View {
   private var remarks: [String] {
     model.warnings.map(text.warning)
       + [
+        model.places.contains { $0.libraryOnly != nil }
+          ? text.string(
+            "Use Choose Items to add bookmarks or history to an existing profile without copying its Space."
+          ) : nil,
         model.locksTabs ? text.locksTabs(model.source) : nil, text.leftOut(model.notes),
       ].compactMap(\.self)
   }
@@ -74,27 +78,67 @@ private struct BrowserImportPlaceRow: View {
 
   var body: some View {
     HStack(spacing: 12) {
-      Toggle(
-        isOn: Binding(
-          get: { place.isChosen },
-          set: { isChosen in model.updatePlace(place.id) { $0.isChosen = isChosen } })
-      ) {
-        HStack(spacing: 10) {
-          BrowserImportSpaceBadge(space: place.preview)
-          VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: place.preview.name).lineLimit(1)
-            if let caption { Text(caption).font(.callout).foregroundStyle(.secondary) }
-          }
+      if let library = place.libraryOnly {
+        label
+        Spacer(minLength: 8)
+        Button(text.string("Choose Items")) { showsItems = true }
+          .popover(isPresented: $showsItems) { choices(library).shellLocalization() }
+      } else {
+        Toggle(
+          isOn: Binding(
+            get: { place.isChosen },
+            set: { isChosen in model.updatePlace(place.id) { $0.isChosen = isChosen } })
+        ) { label }
+        .toggleStyle(.checkbox)
+        .accessibilityIdentifier("import.place.\(place.id)")
+        Spacer(minLength: 8)
+        if place.isChosen {
+          if !model.areProfiles { target }
+          if place.hasEntries { items }
         }
       }
-      .toggleStyle(.checkbox)
-      .accessibilityIdentifier("import.place.\(place.id)")
-      Spacer(minLength: 8)
-      if place.isChosen {
-        if !model.areProfiles { target }
-        if place.hasEntries { items }
+    }
+  }
+
+  private var label: some View {
+    HStack(spacing: 10) {
+      BrowserImportSpaceBadge(space: place.preview)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(verbatim: place.preview.name).lineLimit(1)
+        if let caption { Text(caption).font(.callout).foregroundStyle(.secondary) }
       }
     }
+  }
+
+  private func choices(_ library: BrowserImportModel.Library) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text(verbatim: place.preview.name).font(.headline)
+      Text(
+        text.string(
+          "Choose bookmarks or history to add to this profile. Its Space and tabs stay as they are."
+        ))
+      if library.bookmarks > 0 { choice(.bookmarks, count: library.bookmarks) }
+      if library.historyPages > 0 { choice(.history, count: library.historyPages) }
+    }
+    .padding(16)
+    .frame(width: 340)
+  }
+
+  private func choice(_ content: BrowserImportModel.Content, count: Int) -> some View {
+    Toggle(
+      text.amount(count, of: content),
+      isOn: Binding(
+        get: { place.libraryOnly?.selection.contains(content) == true },
+        set: { take in
+          model.updatePlace(place.id) {
+            if take {
+              $0.libraryOnly?.selection.insert(content)
+            } else {
+              $0.libraryOnly?.selection.remove(content)
+            }
+          }
+        })
+    )
   }
 
   private var caption: String? {

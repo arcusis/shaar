@@ -73,14 +73,17 @@ struct HistoryPageView: View {
         spaces: store.session.spaces, colors: colors, isSearchFocused: $isSearchFocused,
         actions: pageActions
       )
+      .accessibilityElement(children: .contain)
+      .accessibilitySortPriority(3)
       .padding(.top, 20)
       .padding(.horizontal, layout.inset)
       bars(layout)
+        .accessibilitySortPriority(2)
         .padding(.top, layout.isNarrowest ? 30 : 32)
         .padding(.horizontal, layout.inset)
         // The name of a day hangs over the row above.
         .zIndex(1)
-      if model.isEmpty {
+      if model.isEmpty && model.failure == nil {
         emptyPage.padding(.top, layout.isWide ? 142 : 60)
       } else if layout.isWide {
         HStack(alignment: .top, spacing: 0) {
@@ -138,6 +141,16 @@ struct HistoryPageView: View {
       + PanelsL10n.format("since %@", .string(text.dayAndMonth(found.since)))
   }
 
+  private var spokenHeading: String {
+    if !model.isSearching { return text.spokenDay(model.shownDay, pages: pagesOfShownDay) }
+    guard let found = model.found else { return subtitle }
+    return PanelsL10n.plural("%d pages", count: found.pages) + ", " + subtitle
+  }
+
+  private var deleteDayLabel: String {
+    PanelsL10n.string("Delete Day") + ", " + text.spokenDay(model.shownDay)
+  }
+
   private var dayColumn: some View {
     VStack(alignment: .leading, spacing: 0) {
       Text(bigNumber)
@@ -149,9 +162,12 @@ struct HistoryPageView: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(height: 64)
         .padding(.leading, -3)
+        .accessibilityLabel(spokenHeading)
+        .accessibilityAddTraits(.isHeader)
       Text(headline).font(.system(size: 17, weight: .semibold)).foregroundStyle(colors.text)
-        .padding(.top, 9)
+        .padding(.top, 9).accessibilityHidden(true)
       Text(subtitle).font(.system(size: 13)).foregroundStyle(colors.secondary).padding(.top, 4)
+        .accessibilityHidden(true)
       calendar.padding(.top, 30)
       if !model.isSearching {
         Button(action: deleteShownDay) {
@@ -164,11 +180,13 @@ struct HistoryPageView: View {
         }
         .buttonStyle(.plain)
         .disabled(pagesOfShownDay == 0)
+        .accessibilityLabel(deleteDayLabel)
         .accessibilityIdentifier("history.delete-day")
         .padding(.top, 22)
       }
     }
     .accessibilityElement(children: .contain)
+    .accessibilitySortPriority(1)
   }
 
   private var dayLine: some View {
@@ -176,11 +194,14 @@ struct HistoryPageView: View {
       Text(bigNumber)
         .font(.system(size: 44, weight: .medium, design: .rounded))
         .tracking(-1.5)
+        .accessibilityLabel(spokenHeading)
+        .accessibilityAddTraits(.isHeader)
         .foregroundStyle(colors.text)
       VStack(alignment: .leading, spacing: 0) {
         Text(headline).font(.system(size: 15, weight: .semibold)).foregroundStyle(colors.text)
         Text(subtitle).font(.system(size: 12.5)).foregroundStyle(colors.secondary)
       }
+      .accessibilityHidden(true)
       Spacer(minLength: 0)
       roundButton("calendar", PanelsL10n.string("Calendar")) { showsCalendar = true }
         .popover(isPresented: $showsCalendar, arrowEdge: .bottom) {
@@ -188,17 +209,21 @@ struct HistoryPageView: View {
         }
       if !model.isSearching {
         roundButton("trash", PanelsL10n.string("Delete Day"), action: deleteShownDay)
+          .accessibilityLabel(deleteDayLabel)
+          .disabled(pagesOfShownDay == 0)
           .accessibilityIdentifier("history.delete-day")
       }
     }
     .frame(height: 46)
+    .accessibilityElement(children: .contain)
+    .accessibilitySortPriority(1)
   }
 
   private var calendar: some View {
     HistoryCalendar(
       shownDay: model.shownDay, today: model.today, pagesOfDays: model.pagesOfDays,
       found: model.foundDays,
-      text: text, colors: colors
+      text: text, colors: colors, onShowMonth: model.countBars(since:)
     ) { day in
       showsCalendar = false
       model.show(day: day)
@@ -295,6 +320,8 @@ struct HistoryPageView: View {
   // MARK: Keys
 
   private func press(_ key: KeyPress) -> KeyPress.Result {
+    // A focused calendar button owns its arrows and Return, even with a row selected.
+    guard isListFocused || isSearchFocused || key.key == .escape else { return .ignored }
     let isDay = key.modifiers.contains(.option)
     switch key.key {
     case .downArrow:

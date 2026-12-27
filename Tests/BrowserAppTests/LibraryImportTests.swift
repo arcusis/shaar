@@ -137,6 +137,26 @@ import Testing
     #expect(engine.titles == ["Own"])
   }
 
+  @Test func cancellationStopsAtTheCurrentBatchAndPreservesBookmarkUndo() async {
+    let engine = EngineLibrary()
+    let step = LibraryImport(library: engine.model) { _ in }
+    let many = (0..<5_001).map {
+      BrowserImportItem(
+        kind: .history, title: "Page", address: "https://page.example/\($0)",
+        visitTimes: [Date(timeIntervalSince1970: 1_700_000_000 + TimeInterval($0))])
+    }
+    let batch = BrowserImportBatch(source: .chrome, items: Self.batch.bookmarks + many)
+    engine.onHistory = { withUnsafeCurrentTask { $0?.cancel() } }
+    let task = Task { @MainActor in
+      let result = await step.add([LibraryImportPart(profileID: profile, batch: batch)] + parts)
+      #expect(result.historyPages == 5_000 && result.bookmarks == 2)
+      #expect(engine.visitedPages.count == 5_000)
+      #expect(await step.undoBookmarks(of: result))
+      #expect(engine.titles == ["Own"])
+    }
+    await task.value
+  }
+
   @Test func historyThatFailedGoesOnWhereItStopped() async {
     let engine = EngineLibrary()
     let many = (0..<5_001).map {
@@ -256,6 +276,7 @@ import Testing
   let model = BrowserLibraryModel()
   var operationsUntilFailure: Int?
   var historyRequestsUntilFailure: Int?
+  var onHistory: (() -> Void)?
   var answers = true
   var stopsAnsweringAfterAChange = false
   private(set) var visitedPages: [String] = []
@@ -290,6 +311,7 @@ import Testing
       case .importHistory(_, let rows):
         guard historyRequestsUntilFailure != 0 else { return completion("failed") }
         historyRequestsUntilFailure = historyRequestsUntilFailure.map { $0 - 1 }
+        onHistory?()
         visitedPages += rows.compactMap { $0["u"] as? String }
         completion(nil)
       case .bookmark, .deleteHistory: completion("unexpected")

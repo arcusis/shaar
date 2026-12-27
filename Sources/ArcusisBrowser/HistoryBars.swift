@@ -69,7 +69,11 @@ struct HistoryBars: View {
     .environment(\.layoutDirection, .leftToRight)
     .accessibilityElement()
     .accessibilityLabel(PanelsL10n.string("Days"))
-    .accessibilityValue(name(shownDay))
+    .accessibilityValue(
+      text.spokenDay(
+        shownDay, pages: pagesOfDays[shownDay],
+        isMatch: found?.contains(shownDay) == true)
+    )
     .accessibilityAdjustableAction { onStep($0 == .increment ? .newer : .older) }
     .accessibilityIdentifier("history.bars")
   }
@@ -114,6 +118,7 @@ struct HistoryBars: View {
   @ViewBuilder private var pin: some View {
     if let pinned {
       let middle = x(pinned) + pitch / 3
+      let availableWidth = width
       ZStack(alignment: .topLeading) {
         Rectangle().fill(colors.accent)
           .frame(width: 1.5, height: Self.height + 4)
@@ -126,7 +131,7 @@ struct HistoryBars: View {
           .frame(height: 20)
           .background(colors.accent, in: Capsule())
           .alignmentGuide(.leading) {
-            -Self.start(of: $0.width, around: middle, within: width)
+            -Self.start(of: $0.width, around: middle, within: availableWidth)
           }
           .offset(y: -24)
       }
@@ -135,7 +140,9 @@ struct HistoryBars: View {
   }
 
   /// Where a name starts that stands over its bar, but not beyond the first and the last one.
-  static func start(of name: CGFloat, around middle: CGFloat, within width: CGFloat) -> CGFloat {
+  nonisolated static func start(of name: CGFloat, around middle: CGFloat, within width: CGFloat)
+    -> CGFloat
+  {
     max(0, min(middle - name / 2, width - name))
   }
 

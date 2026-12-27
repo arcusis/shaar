@@ -39,7 +39,10 @@ struct BrowserImportText {
   }
 
   private func newTitle(_ count: Int, areProfiles: Bool) -> String {
-    guard count > 0 else { return string("Everything is already in Shaar.") }
+    guard count > 0 else {
+      return string(
+        areProfiles ? "These profiles are already in Shaar." : "Everything is already in Shaar.")
+    }
     return plural(areProfiles ? "%d profiles are new." : "%d Spaces are new.", count)
   }
 
@@ -59,6 +62,8 @@ struct BrowserImportText {
       string("Nothing was changed in Shaar. Try again, or go back and choose once more.")
     case .found where model.failure == .undoing:
       string("Some of the import is still in your sidebar. You can delete it there.")
+    case .found where model.areProfiles && model.isSecondImport:
+      found(model.counts, from: model.source)
     case .found where model.isSecondImport:
       added(model.places.filter { !$0.isKnown }.map(\.preview.name), in: model.source)
     case .found: found(model.counts, from: model.source)
@@ -124,6 +129,10 @@ struct BrowserImportText {
       areProfiles && groups > 0 ? plural("%d tab group", groups) : nil,
       receipt.favorites.isEmpty ? nil : plural("%d Favorite", receipt.favorites.count),
     ])
+    if areProfiles, receipt.isEmpty {
+      return things.isEmpty
+        ? string("Your Space and tabs are unchanged.") : format("Now in Shaar: %@", things)
+    }
     guard !things.isEmpty else { return string("Your websites will ask you to sign in again.") }
     return format("Now in Shaar: %@. Your websites will ask you to sign in again.", things)
   }
@@ -271,8 +280,13 @@ struct BrowserImportText {
   }
 
   /// Before Undo: what goes, and what stays.
-  func undoQuestion(kept history: BrowserImportModel.KeptHistory, wasUsed: Bool) -> String {
-    [
+  func undoQuestion(
+    kept history: BrowserImportModel.KeptHistory, wasUsed: Bool, libraryOnly: Bool = false
+  ) -> String {
+    if libraryOnly {
+      return string("Any bookmarks added by this import are removed. History already added stays.")
+    }
+    return [
       wasUsed
         ? string(
           "You used what was imported since. Undo removes the imported Spaces and Favorites with everything in them now."

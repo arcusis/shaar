@@ -42,8 +42,13 @@ struct BrowserImportFlowView: View {
       }
       // In Hebrew "Cancel" and "Undo" begin with the same word, so this button says what stays.
       Button(text.string("Keep Imported Data"), role: .cancel) {}
+        .keyboardShortcut(.cancelAction)
     } message: {
-      Text(text.undoQuestion(kept: model.keptHistory, wasUsed: model.wasUsed))
+      if case .arrived(let receipt) = model.step {
+        Text(
+          text.undoQuestion(
+            kept: model.keptHistory, wasUsed: model.wasUsed, libraryOnly: receipt.isEmpty))
+      }
     }
   }
 
@@ -184,7 +189,9 @@ private struct BrowserImportArrived: View {
         if model.isDelivering {
           HStack(spacing: 10) {
             ProgressView().controlSize(.small)
-            Text(text.string("Adding your bookmarks and history…"))
+            Text(
+              text.string(
+                model.isWorking ? "Stopping the import…" : "Adding your bookmarks and history…"))
           }
           .foregroundStyle(.secondary)
         } else if let failed = model.delivery.flatMap(text.failed) {

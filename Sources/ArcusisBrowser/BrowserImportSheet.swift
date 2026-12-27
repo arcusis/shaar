@@ -5,6 +5,25 @@
 import BrowserCore
 import SwiftUI
 
+extension BrowserStore {
+  /// Reading the other browser again needs an explicit choice, including after a restart.
+  func offerHistoryImportRecovery(in window: NSWindow) {
+    guard !isPrivate, let importActions else { return }
+    let text = BrowserImportText()
+    let alert = NSAlert()
+    alert.messageText = text.string("History import was interrupted.")
+    alert.informativeText = text.string(
+      "Choose the same browser and profile, then select history in Choose Items. Shaar skips visits you already have."
+    )
+    alert.addButton(withTitle: text.string("Import from Another Browser…"))
+    alert.addButton(withTitle: text.string("Cancel")).keyEquivalent = "\u{1b}"
+    alert.beginSheetModal(for: window) { [weak self] response in
+      importActions.workspace.acknowledgeInterruptedImport()
+      if response == .alertFirstButtonReturn { self?.showBrowserImport() }
+    }
+  }
+}
+
 /// The import over a browser window: File > Import from Another Browser, the Library, and History.
 struct BrowserImportSheet: View {
   static let size = CGSize(width: 580, height: 540)
@@ -67,8 +86,10 @@ struct BrowserImportButtons: View {
         action: model.bringOver
       )
       .disabled(model.counts.isEmpty)
-    case .arrived:
-      undoButton
+    case .arrived(let receipt):
+      if !receipt.isEmpty || model.isDelivering || (model.delivery?.bookmarks ?? 0) > 0 {
+        undoButton
+      }
       main(finish.title, action: finish.action)
     case .missing: main(text.string("Choose a File…"), action: chooseFile)
     case .refused: refused
@@ -106,10 +127,10 @@ struct BrowserImportButtons: View {
     }
   }
 
-  /// Takes the whole import back, once everything has arrived.
+  /// Undo can also stop a delivery in progress.
   private var undoButton: some View {
     Button(text.string("Undo Import")) { Task { await model.undo() } }
-      .disabled(model.isDelivering || model.isWorking)
+      .disabled(model.isWorking)
       .accessibilityIdentifier("import.undo")
   }
 

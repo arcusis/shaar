@@ -10,6 +10,7 @@ struct HistoryUndoNote: View {
   let deletion: HistoryDeletion
   let colors: HistoryColors
   let onUndo: () -> Void
+  @AccessibilityFocusState(for: .voiceOver) private var undoFocused: Bool
 
   private var message: String {
     switch deletion {
@@ -22,6 +23,7 @@ struct HistoryUndoNote: View {
   var body: some View {
     HStack(spacing: 9) {
       Image(systemName: "trash").font(.system(size: 11.5)).foregroundStyle(colors.secondary)
+        .accessibilityHidden(true)
       Text(message).foregroundStyle(colors.text)
       Button(action: onUndo) {
         HStack(spacing: 9) {
@@ -34,6 +36,8 @@ struct HistoryUndoNote: View {
       .buttonStyle(.plain)
       .keyboardShortcut("z", modifiers: .command)
       .accessibilityLabel(PanelsL10n.string("Undo"))
+      .accessibilityHint(message)
+      .accessibilityFocused($undoFocused)
       .accessibilityIdentifier("history.undo")
       .padding(.leading, 10)
     }
@@ -43,7 +47,10 @@ struct HistoryUndoNote: View {
     .background(.regularMaterial, in: Capsule())
     .overlay(Capsule().strokeBorder(colors.line, lineWidth: 0.5))
     .shadow(color: .black.opacity(0.2), radius: 14, y: 8)
-    .onAppear { AccessibilityNotification.Announcement(message).post() }
+    .onChange(of: deletion, initial: true) {
+      AccessibilityNotification.Announcement(message).post()
+      undoFocused = true
+    }
   }
 }
 

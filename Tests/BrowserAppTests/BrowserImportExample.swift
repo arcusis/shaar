@@ -13,6 +13,8 @@ import Testing
 final class FakeImportLibrary: BrowserImportLibrary {
   var answers: [BrowserImportDelivery]
   var undoWorks = true
+  var onAdd: (() async -> Void)?
+  private(set) var wasCancelled = false
   private(set) var parts: [(profileID: UUID, batch: BrowserImportBatch)] = []
   private(set) var retries = 0
   private(set) var undone = false
@@ -21,6 +23,8 @@ final class FakeImportLibrary: BrowserImportLibrary {
 
   func add(_ parts: [(profileID: UUID, batch: BrowserImportBatch)]) async -> BrowserImportDelivery {
     self.parts = parts
+    await onAdd?()
+    wasCancelled = Task.isCancelled
     return answers.removeFirst()
   }
 

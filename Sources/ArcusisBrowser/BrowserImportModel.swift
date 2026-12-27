@@ -71,6 +71,8 @@ final class BrowserImportModel: Identifiable {
     let isKnown: Bool
     var isChosen: Bool
     var leftOut: Set<UUID> = []
+    /// A returning profile can add library items independently of the new profiles.
+    var libraryOnly: Library?
     /// Whether there is something to look at and to leave out.
     var hasEntries: Bool { !preview.tabs.isEmpty || !preview.folders.isEmpty }
     var id: String { space.id }
@@ -106,6 +108,7 @@ final class BrowserImportModel: Identifiable {
     let batch: BrowserImportBatch
     let bookmarks: Int
     let historyPages: Int
+    var selection: Set<Content> = []
 
     init(_ batch: BrowserImportBatch) {
       self.batch = batch
@@ -126,6 +129,7 @@ final class BrowserImportModel: Identifiable {
   private(set) var targets: [String: SidebarImportPart.Target] = [:]
   private(set) var isWorking = false
   /// Bookmarks and history are still on their way.
+  @ObservationIgnored private var deliveryTask: Task<Void, Never>?
   private(set) var isDelivering = false
   private(set) var delivery: BrowserImportDelivery?
   private(set) var failure: Failure?
@@ -247,13 +251,20 @@ final class BrowserImportModel: Identifiable {
     libraries = finding.libraries.mapValues(Library.init)
     areProfiles = finding.areProfiles
     delivery = nil
+    historyTargets = []
     failure = nil
     notes = sidebar.notes
     places = sidebar.profiles.flatMap { profile in
       profile.choices(from: source).map { space in
-        Place(
+        var place = Place(
           space: space, profileID: profile.id,
           isKnown: workspace.earlierImport(of: space) != nil)
+        if areProfiles, place.isKnown, let library = libraries[profile.id],
+          library.bookmarks + library.historyPages > 0
+        {
+          place.libraryOnly = library
+        }
+        return place
       }
     }
     targets = Dictionary(
@@ -275,7 +286,10 @@ final class BrowserImportModel: Identifiable {
   // MARK: - Choosing
 
   var profiles: [BrowserProfile] { workspace.catalog.profiles }
-  var chosen: [Place] { places.filter(\.isChosen) }
+  var chosen: [Place] { places.filter { $0.isChosen && $0.libraryOnly == nil } }
+  private var returning: [Place] {
+    places.filter { $0.libraryOnly?.selection.isEmpty == false }
+  }
   /// Said when the import could not be written to the disk. It can clear by itself.
   var storageNotice: String? { actions.workspace.storageNotice }
   var isSecondImport: Bool { places.contains(where: \.isKnown) }
@@ -339,13 +353,17 @@ final class BrowserImportModel: Identifiable {
   var counts: BrowserImportCounts {
     let spaces = chosen.map { $0.kept(contents) }
     let favorites = chosenProfiles.reduce(0) { $0 + $1.favorites.count }
+    let additions = returning.compactMap(\.libraryOnly)
+    let bookmarks = additions.filter { $0.selection.contains(.bookmarks) }
+      .reduce(0) { $0 + $1.bookmarks }
     return BrowserImportCounts(
       spaces: spaces.count, tabs: spaces.reduce(0) { $0 + countedTabs(in: $1.pinnedTabs).count },
       favorites: contents.contains(.pinnedTabs) ? favorites : 0,
       groups: areProfiles ? spaces.reduce(0) { $0 + $1.folders.count } : 0,
       openTabs: spaces.reduce(0) { $0 + $1.openTabs.count },
-      bookmarks: contents.contains(.bookmarks) ? amount(of: .bookmarks) : 0,
-      hasHistory: contents.contains(.history) && amount(of: .history) > 0,
+      bookmarks: bookmarks + (contents.contains(.bookmarks) ? amount(of: .bookmarks) : 0),
+      hasHistory: additions.contains { $0.selection.contains(.history) }
+        || contents.contains(.history) && amount(of: .history) > 0,
       areProfiles: areProfiles)
   }
 
@@ -368,19 +386,27 @@ final class BrowserImportModel: Identifiable {
   /// Adds the Spaces at once. Bookmarks and history follow through the engine.
   func bringOver() {
     guard step == .found, !counts.isEmpty else { return }
-    let coming = chosenProfiles.compactMap { profile in
-      targets[profile.id].map { (profile: profile, target: $0) }
-    }
-    let parts = coming.map { profile, target in
-      SidebarImportPart(
-        target: target, favorites: contents.contains(.pinnedTabs) ? profile.favorites : [],
-        spaces: arrivingSpaces(of: profile, in: target))
-    }
+    let existing = Dictionary(uniqueKeysWithValues: returning.map { ($0.profileID, $0) })
+    let ids = Set(chosen.map(\.profileID)).union(existing.keys)
+    let coming = finding?.sidebar.profiles.filter { ids.contains($0.id) } ?? []
     do {
+      let parts = try coming.map { profile -> SidebarImportPart in
+        guard let target = targets[profile.id] else { throw WorkspaceError.invalidState }
+        if let known = existing[profile.id] {
+          // Another window may have moved or removed the Space since the preview.
+          guard let space = workspace.earlierImport(of: known.space),
+            target == .existing(space.profileID)
+          else { throw WorkspaceError.invalidState }
+          return SidebarImportPart(target: target, favorites: [], spaces: [])
+        }
+        return SidebarImportPart(
+          target: target, favorites: contents.contains(.pinnedTabs) ? profile.favorites : [],
+          spaces: arrivingSpaces(of: profile, in: target))
+      }
       let receipt = try actions.workspace.importSidebar(parts, arrivingIn: actions.windowID)
       step = .arrived(receipt)
       failure = nil
-      deliver(to: receipt, from: coming.map(\.profile.id))
+      deliver(to: receipt, from: coming.map(\.id), existing: existing)
       if !isDelivering { announceArrival() }
     } catch {
       failure = .importing
@@ -398,11 +424,14 @@ final class BrowserImportModel: Identifiable {
   }
 
   /// Each profile's bookmarks and history follow into the profile that its Space went to.
-  private func deliver(to receipt: SidebarImportReceipt, from profileIDs: [String]) {
+  private func deliver(
+    to receipt: SidebarImportReceipt, from profileIDs: [String], existing: [String: Place]
+  ) {
     guard let library else { return }
     let parts = zip(profileIDs, receipt.targetProfileIDs).compactMap { id, target in
+      let selected = existing[id]?.libraryOnly?.selection ?? contents
       let kept = libraries[id]?.batch.keeping(
-        bookmarks: contents.contains(.bookmarks), history: contents.contains(.history))
+        bookmarks: selected.contains(.bookmarks), history: selected.contains(.history))
       return target.flatMap { target in
         kept.flatMap { $0.items.isEmpty ? nil : (profileID: target, batch: $0) }
       }
@@ -419,12 +448,17 @@ final class BrowserImportModel: Identifiable {
 
   /// Goes on when the person closes the import. What fails then is told in the window.
   private func run(_ work: @escaping () async -> BrowserImportDelivery) {
-    guard !isDelivering else { return }
+    guard !isDelivering, !isWorking else { return }
     isDelivering = true
-    Task {
+    let tracksHistory = delivery?.failed.contains(.history) ?? !historyTargets.isEmpty
+    if tracksHistory { actions.workspace.beginHistoryImport() }
+    deliveryTask = Task {
       let result = await work()
+      if tracksHistory { actions.workspace.endHistoryImport() }
+      deliveryTask = nil
       delivery = result
       isDelivering = false
+      guard !Task.isCancelled else { return }
       guard isClosed else { return announceArrival() }
       if let words = BrowserImportText().failed(result) { actions.tell(words) }
     }
@@ -442,7 +476,8 @@ final class BrowserImportModel: Identifiable {
   enum KeptHistory { case none, all, inOldProfiles }
 
   var keptHistory: KeptHistory {
-    guard case .arrived(let receipt) = step, (delivery?.historyPages ?? 0) > 0 else { return .none }
+    guard case .arrived(let receipt) = step, isDelivering || (delivery?.historyPages ?? 0) > 0
+    else { return .none }
     let old = historyTargets.subtracting(receipt.profileIDs)
     if old.isEmpty { return .none }
     return old.count == historyTargets.count ? .all : .inOldProfiles
@@ -450,7 +485,7 @@ final class BrowserImportModel: Identifiable {
 
   /// Asks first when the person used the imported Spaces since.
   func undo() async {
-    guard case .arrived(let receipt) = step, !isDelivering, !isWorking else { return }
+    guard case .arrived(let receipt) = step, !isWorking else { return }
     if keptHistory != .none || workspace.hasChanges(since: receipt) {
       wasUsed = workspace.hasChanges(since: receipt)
       asksBeforeUndo = true
@@ -463,9 +498,14 @@ final class BrowserImportModel: Identifiable {
     guard case .arrived(let receipt) = step, !isWorking else { return }
     isWorking = true
     defer { isWorking = false }
+    // Wait for the in-flight mutation and its receipt before removing anything it wrote.
+    deliveryTask?.cancel()
+    await deliveryTask?.value
     var problem: Failure?
     if delivery != nil, await library?.undoBookmarks() == false { problem = .undoing }
-    do { try await actions.undo(receipt) } catch { problem = .undoing }
+    if !receipt.isEmpty {
+      do { try await actions.undo(receipt) } catch { problem = .undoing }
+    }
     // What is known and where it goes can be different now.
     if let finding { show(finding) }
     failure = problem
@@ -487,7 +527,7 @@ struct BrowserImportCounts: Equatable {
 
   /// The number of profiles says nothing by itself. A Space of Arc is worth importing without tabs.
   var isEmpty: Bool {
-    spaces == 0 || areProfiles && !hasHistory && tabs + groups + openTabs + bookmarks == 0
+    (spaces == 0 || areProfiles) && !hasHistory && tabs + groups + openTabs + bookmarks == 0
   }
 }
 

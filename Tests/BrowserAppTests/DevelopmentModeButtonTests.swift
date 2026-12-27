@@ -10,25 +10,24 @@ import Testing
 
 @testable import ArcusisBrowser
 
-@Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
-@MainActor func developmentLabelShowsDetectedFrameworkAndPort(_ direction: LayoutDirection)
-  async throws
-{
+@Test @MainActor func developmentLabelShowsDetectedFrameworkAndPort() async throws {
   let page = DevelopmentPage.detect(
     url: URL(string: "http://localhost:5173/dashboard")!,
     markers: .init(resourcePaths: ["/@vite/client"]))
-  let view = DevelopmentModeLabel(page: page)
-    .frame(width: 200, height: 36)
-    .background(Color.white)
-    .environment(\.colorScheme, .light)
-    .environment(\.layoutDirection, direction)
-  let imageURL = FileManager.default.temporaryDirectory.appending(
-    path: "development-mode-label-\(UUID().uuidString).png")
-  defer { try? FileManager.default.removeItem(at: imageURL) }
+  for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+    let view = DevelopmentModeLabel(page: page)
+      .frame(width: 200, height: 36)
+      .background(Color.white)
+      .environment(\.colorScheme, .light)
+      .environment(\.layoutDirection, direction)
+    let imageURL = FileManager.default.temporaryDirectory.appending(
+      path: "development-mode-label-\(UUID().uuidString).png")
+    defer { try? FileManager.default.removeItem(at: imageURL) }
 
-  _ = try VisualCapture.renderOffscreen(
-    view, size: NSSize(width: 200, height: 36), appearance: .aqua, to: imageURL)
-  let visibleText = try await VisualTextRecognition.lines(in: imageURL).joined(separator: " ")
-  let normalized = visibleText.replacingOccurrences(of: " ", with: "")
-  #expect(normalized.contains("Vite:5173"), "\(visibleText)")
+    _ = try VisualCapture.renderOffscreen(
+      view, size: NSSize(width: 200, height: 36), appearance: .aqua, to: imageURL)
+    let visibleText = try await VisualTextRecognition.lines(in: imageURL).joined(separator: " ")
+    let normalized = visibleText.replacingOccurrences(of: " ", with: "")
+    #expect(normalized.contains("Vite:5173"), "\(direction): \(visibleText)")
+  }
 }

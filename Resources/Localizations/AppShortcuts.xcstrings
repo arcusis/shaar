@@ -1,0 +1,9 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "List Spaces in ${applicationName}" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "List Spaces in ${applicationName}" } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "הצגת רשימת המרחבים ביישום ${applicationName}" } } } },
+    "Open a URL in a ${applicationName} Space" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Open a URL in a ${applicationName} Space" } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "פתיחת כתובת במרחב של ${applicationName}" } } } },
+    "Switch Spaces in ${applicationName}" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Switch Spaces in ${applicationName}" } }, "he" : { "stringUnit" : { "state" : "translated", "value" : "מעבר בין מרחבים ביישום ${applicationName}" } } } }
+  },
+  "version" : "1.1"
+}

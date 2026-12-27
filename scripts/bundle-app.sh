@@ -278,6 +278,10 @@ fi
 # A produced ArcusisBrowser_*.bundle that is not copied into Contents/Resources fails the build.
 "$python" scripts/stage-browser-resources.py \
   "$binary_dir" "$app/Contents/Resources"
+if $with_engine && ! $with_verification; then
+  bash scripts/stage-app-intents.sh "$app/Contents/MacOS/$executable" \
+    "$bundle_identifier" "$app/Contents/Resources"
+fi
 cp Resources/Branding/Shaar.icns "$app/Contents/Resources/Shaar.icns"
 if [[ -d Resources/Audio ]]; then
   mkdir -p "$app/Contents/Resources/Audio"

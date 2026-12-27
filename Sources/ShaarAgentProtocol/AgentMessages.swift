@@ -57,6 +57,8 @@ public struct AgentError: Error, Codable, Equatable, Sendable {
 
 /// One line on the socket, from an agent to Shaar.
 public struct AgentRequest: Codable, Equatable, Sendable {
+  /// Absent for one-shot callers. On a shared connection each outstanding request has its own id.
+  public var id: UInt64?
   public let method: AgentMethod
   public let params: [String: JSONValue]
   /// The name of the program, for the sign on the tab. Nothing is decided from it.
@@ -77,6 +79,8 @@ public struct AgentRequest: Codable, Equatable, Sendable {
 
 /// The answer, also one line.
 public struct AgentResponse: Codable, Equatable, Sendable {
+  /// Echoed for both successes and errors. Independent of the caller's JSON-RPC id.
+  public var id: UInt64?
   public let result: JSONValue?
   public let error: AgentError?
 
@@ -89,4 +93,11 @@ public struct AgentResponse: Codable, Equatable, Sendable {
     result = nil
     self.error = error
   }
+}
+
+/// A control frame on a shared socket. It never invokes a browser command or expects a response.
+public struct AgentCancellation: Codable, Sendable {
+  public let cancel: UInt64
+
+  public init(_ id: UInt64) { cancel = id }
 }

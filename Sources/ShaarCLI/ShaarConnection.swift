@@ -25,17 +25,13 @@ struct ShaarConnection: Sendable {
   private func send(_ request: AgentRequest, over socket: AgentSocket) async throws(AgentError)
     -> AgentResponse
   {
-    let line = await withTaskCancellationHandler {
-      await withCheckedContinuation { continuation in
-        DispatchQueue(label: "com.arcusis.browser.tool").async {
-          // The I/O queue owns close. Cancellation only wakes it, even if the reply just arrived.
-          let line = socket.send(request) ? socket.readLine() : nil
-          socket.close()
-          continuation.resume(returning: line)
-        }
-      }
+    let stream = AgentStream(socket)
+    defer { stream.close() }
+    let line: Data? = await withTaskCancellationHandler {
+      guard await stream.send(request) == .sent else { return nil }
+      return await stream.readLine()
     } onCancel: {
-      socket.hangUp()
+      stream.close()
     }
     guard let line, let response = try? JSONDecoder().decode(AgentResponse.self, from: line) else {
       throw AgentError(.notRunning, "Shaar closed the connection.")
@@ -43,7 +39,7 @@ struct ShaarConnection: Sendable {
     return response
   }
 
-  private func socket(for request: AgentRequest) async throws(AgentError) -> AgentSocket {
+  fileprivate func socket(for request: AgentRequest) async throws(AgentError) -> AgentSocket {
     if let socket = try listeningSocket() { return socket }
     guard let app else { throw AgentError(.notRunning, "Shaar does not run.") }
     guard app.letsAgentsIn() else {
@@ -88,5 +84,165 @@ struct ShaarConnection: Sendable {
       }
     }
     throw AgentError(.notRunning, "Shaar was opened, but it does not answer yet. Try again.")
+  }
+}
+
+/// One session per MCP server. Only the writer opens sockets and writes frames. The reader runs
+/// independently so a slow browser operation never holds up the next request or its cancellation.
+actor ShaarSession {
+  private struct Call {
+    let continuation: CheckedContinuation<AgentResponse, Never>
+    let timer: Task<Void, Never>
+    enum Phase { case queued, writing, sent }
+    var phase = Phase.queued
+  }
+
+  private enum Frame {
+    case request(AgentRequest, UInt64)
+    case cancel(AgentStream, UInt64)
+  }
+
+  private let connection: ShaarConnection
+  private let timeout: Duration
+  private var socket: AgentStream?
+  private var nextID: UInt64 = 0
+  private var calls: [UInt64: Call] = [:]
+  private var outgoing: [Frame] = []
+  private var cancellations: [Frame] = []
+  private var writer: Task<Void, Never>?
+  private static let closed = AgentResponse(AgentError(.notRunning, "Shaar closed the connection."))
+
+  // Page waits may themselves last up to ten minutes.
+  init(_ connection: ShaarConnection, timeout: Duration = .seconds(660)) {
+    self.connection = connection
+    self.timeout = timeout
+  }
+
+  deinit { socket?.close() }
+
+  func answer(_ request: AgentRequest) async -> AgentResponse {
+    nextID += 1
+    let id = nextID
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        guard !Task.isCancelled else { return continuation.resume(returning: Self.closed) }
+        let timer = Task {
+          do { try await Task.sleep(for: timeout) } catch { return }
+          cancel(id, because: AgentResponse(AgentError(.timeout, "Shaar did not answer in time.")))
+        }
+        calls[id] = Call(continuation: continuation, timer: timer)
+        enqueue(.request(request, id))
+      }
+    } onCancel: {
+      Task { await self.cancel(id, because: Self.closed) }
+    }
+  }
+
+  func close() {
+    writer?.cancel()
+    outgoing.removeAll()
+    cancellations.removeAll()
+    socket?.close()
+    socket = nil
+    for id in calls.keys { finish(id, with: Self.closed) }
+  }
+
+  private func finish(_ id: UInt64, with response: AgentResponse) {
+    guard let call = calls.removeValue(forKey: id) else { return }
+    call.timer.cancel()
+    call.continuation.resume(returning: response)
+  }
+
+  private func cancel(_ id: UInt64, because response: AgentResponse) {
+    if let call = calls[id], call.phase != .queued, let socket { enqueue(.cancel(socket, id)) }
+    finish(id, with: response)
+    if calls.isEmpty, socket == nil { writer?.cancel() }
+  }
+
+  private func enqueue(_ frame: Frame) {
+    switch frame {
+    case .cancel: cancellations.append(frame)
+    case .request: outgoing.append(frame)
+    }
+    if writer == nil { writer = Task { await writeFrames() } }
+  }
+
+  private func writeFrames() async {
+    // Never split a partly written line. At each boundary take cancellations first, in order.
+    while !Task.isCancelled {
+      guard !cancellations.isEmpty || !outgoing.isEmpty else { break }
+      switch cancellations.isEmpty ? outgoing.removeFirst() : cancellations.removeFirst() {
+      case .cancel(let peer, let id):
+        if socket === peer, await peer.send(AgentCancellation(id)) != .sent {
+          disconnect(peer)
+        }
+      case .request(var request, let id):
+        request.id = id
+        await send(request, id: id)
+      }
+    }
+    writer = outgoing.isEmpty && cancellations.isEmpty ? nil : Task { await writeFrames() }
+  }
+
+  private func send(_ request: AgentRequest, id: UInt64) async {
+    // Retry only an incomplete write. Once the newline was sent, even a lost reply may mean a
+    // click or an upload succeeded. Replaying it on another connection would run it twice.
+    for _ in 0..<2 {
+      guard calls[id] != nil else { return }
+      if socket == nil {
+        do {
+          let connected = try await connection.socket(for: request)
+          guard !Task.isCancelled else { return connected.close() }
+          let peer = AgentStream(connected)
+          socket = peer
+          readReplies(from: peer)
+        } catch {
+          return finish(id, with: AgentResponse(error))
+        }
+      }
+      guard let peer = socket, calls[id] != nil else { return }
+      calls[id]?.phase = .writing
+      switch await peer.send(request) {
+      case .invalid:
+        return finish(
+          id,
+          with: AgentResponse(
+            AgentError(.invalidRequest, "Cannot encode this request within the socket limit.")))
+      case .disconnected:
+        calls[id]?.phase = .queued
+        disconnect(peer)
+      case .sent:
+        guard socket === peer else { return finish(id, with: Self.closed) }
+        calls[id]?.phase = .sent
+        return
+      }
+    }
+    finish(id, with: Self.closed)
+  }
+
+  private func readReplies(from peer: AgentStream) {
+    Task.detached { [weak self] in
+      let decoder = JSONDecoder()
+      while let line = await peer.readLine(),
+        let response = try? decoder.decode(AgentResponse.self, from: line), let id = response.id
+      {
+        await self?.receive(response, id: id, from: peer)
+      }
+      await self?.disconnect(peer)
+    }
+  }
+
+  private func receive(_ response: AgentResponse, id: UInt64, from peer: AgentStream) {
+    guard socket === peer, calls[id]?.phase != .queued else { return }
+    var reply = response
+    reply.id = nil
+    finish(id, with: reply)
+  }
+
+  private func disconnect(_ peer: AgentStream) {
+    guard socket === peer else { return }
+    peer.close()
+    socket = nil
+    for (id, call) in calls where call.phase == .sent { finish(id, with: Self.closed) }
   }
 }

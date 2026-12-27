@@ -28,11 +28,22 @@ public final class AgentSocket: Sendable {
   public init?(connected descriptor: Int32) {
     var user = uid_t.max
     var group = gid_t.max
-    guard getpeereid(descriptor, &user, &group) == 0, user == geteuid() else { return nil }
+    guard getpeereid(descriptor, &user, &group) == 0, user == geteuid(),
+      fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0, Self.makeNonblocking(descriptor)
+    else { return nil }
     var isOn: Int32 = 1
     let size = socklen_t(MemoryLayout<Int32>.size)
     guard setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &isOn, size) == 0 else { return nil }
+    var capacity: Int32 = 256 * 1024
+    for option in [SO_SNDBUF, SO_RCVBUF] {
+      _ = setsockopt(descriptor, SOL_SOCKET, option, &capacity, size)
+    }
     self.descriptor = descriptor
+  }
+
+  package static func makeNonblocking(_ descriptor: Int32) -> Bool {
+    let flags = fcntl(descriptor, F_GETFL)
+    return flags >= 0 && fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0
   }
 
   /// `nil` if nobody listens there.
@@ -44,7 +55,8 @@ public final class AgentSocket: Sendable {
     let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
     let cloexecOK = descriptor >= 0 && fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0
     let isThere =
-      cloexecOK && withAddress(path) { Darwin.connect(descriptor, $0, $1) } == 0
+      cloexecOK && makeNonblocking(descriptor)
+      && withAddress(path) { Darwin.connect(descriptor, $0, $1) } == 0
     let problem = POSIXErrorCode(rawValue: errno) ?? .ENOENT
     if isThere, let connection = AgentSocket(connected: descriptor) { return connection }
     if descriptor >= 0 { Darwin.close(descriptor) }
@@ -102,59 +114,132 @@ public final class AgentSocket: Sendable {
   }
 
   func send(_ message: some Encodable, limit: Int) -> Bool {
-    guard var line = try? JSONEncoder().encode(message), line.count < min(limit, Self.longestLine)
-    else {
-      return false
-    }
-    line.append(UInt8(ascii: "\n"))
+    guard let frame = Self.encode(message, limit: limit) else { return false }
     return withOpenSocket(or: false) {
-      line.withUnsafeBytes { bytes in
-        var offset = 0
-        while offset < bytes.count {
-          let count = Darwin.write(
-            descriptor, bytes.baseAddress?.advanced(by: offset), bytes.count - offset)
-          if count < 0, errno == EINTR { continue }
-          guard count > 0 else { return false }
+      var offset = 0
+      while offset < frame.count {
+        let count = write(frame, at: offset)
+        if count > 0 {
           offset += count
+        } else if count == 0 || !wait(for: POLLOUT) {
+          return false
         }
-        return true
+      }
+      return true
+    }
+  }
+
+  package enum SendResult { case sent, invalid, disconnected }
+
+  package static func encode(_ message: some Encodable, limit: Int = longestLine) -> Data? {
+    guard var line = try? JSONEncoder().encode(message), line.count < min(limit, longestLine)
+    else { return nil }
+    line.append(UInt8(ascii: "\n"))
+    return line
+  }
+
+  /// The synchronous helpers are for standalone callers. AgentStream never waits in poll.
+  private func wait(for event: Int32) -> Bool {
+    var state = pollfd(fd: descriptor, events: Int16(event), revents: 0)
+    while poll(&state, 1, -1) < 0 {
+      if errno != EINTR { return false }
+    }
+    return true
+  }
+
+  /// True when the peer has already shut down or reset the connection and no unread bytes remain.
+  fileprivate var isPeerClosed: Bool {
+    var byte: UInt8 = 0
+    while true {
+      let count = Darwin.recv(descriptor, &byte, 1, MSG_PEEK | MSG_DONTWAIT)
+      if count == 0 { return true }
+      if count > 0 { return false }
+      if errno == EINTR { continue }
+      return errno != EAGAIN && errno != EWOULDBLOCK
+    }
+  }
+
+  /// Positive for progress, -1 for backpressure, zero for a broken connection.
+  fileprivate func write(_ frame: Data, at offset: Int) -> Int {
+    frame.withUnsafeBytes { bytes in
+      while true {
+        let count = Darwin.write(
+          descriptor, bytes.baseAddress?.advanced(by: offset), bytes.count - offset)
+        if count >= 0 { return count }
+        if errno != EINTR { return errno == EAGAIN || errno == EWOULDBLOCK ? -1 : 0 }
       }
     }
   }
 
-  /// Only the reader takes this lock. A hangup must be able to interrupt a blocked read.
-  private let pending = Mutex<Data?>(Data())
+  private struct Reader {
+    var bytes = [UInt8](repeating: 0, count: 64 * 1024)
+    var unread = 0..<0
+    var line = Data()
+    var ended = false
+  }
+
+  private let reader = Mutex(Reader())
+  package var hasBufferedInput: Bool { reader.withLock { !$0.unread.isEmpty } }
 
   public func readLine() -> Data? { readLine(limit: Self.longestLine) }
 
-  /// Keep bytes after the first newline for the next call. EOF, a partial line and a missing
-  /// terminator at the limit all end the stream. Never parse the tail of a rejected frame.
   func readLine(limit: Int) -> Data? {
-    pending.withLock { pending in
-      guard var line = pending, limit > 0, limit <= Self.longestLine else { return nil }
-      pending = nil
-      return withOpenSocket(or: nil) {
-        let newline = UInt8(ascii: "\n")
-        if let end = line.firstIndex(of: newline) {
-          guard line[...end].count <= limit else { return nil }
-          pending = line[(end + 1)...]
-          return Data(line[...end])
+    withOpenSocket(or: nil) {
+      while true {
+        switch next(limit: limit) {
+        case .line(let data): return data
+        case .partial: continue
+        case .waiting: if !wait(for: POLLIN) { return nil }
+        case .end: return nil
         }
-        var buffer = [UInt8](repeating: 0, count: min(256 * 1024, limit))
-        while line.count < limit {
-          let size = min(buffer.count, limit - line.count)
-          let count = Darwin.read(descriptor, &buffer, size)
-          if count < 0, errno == EINTR { continue }
-          guard count > 0 else { return nil }
-          if let end = buffer[..<count].firstIndex(of: newline) {
-            line.append(contentsOf: buffer[...end])
-            pending = Data(buffer[(end + 1)..<count])
-            return line
-          }
-          line.append(contentsOf: buffer[..<count])
-        }
-        return nil
       }
+    }
+  }
+
+  fileprivate enum Input {
+    case line(Data)
+    case partial, waiting, end
+  }
+
+  /// Consume at most one scratch buffer per turn. Retain both the incomplete frame and any
+  /// coalesced tail. A rejected line poisons the stream, including bytes already in memory.
+  fileprivate func next(limit: Int = longestLine) -> Input {
+    reader.withLock { reader in
+      guard !reader.ended, limit > 0, limit <= Self.longestLine else { return .end }
+      if reader.unread.isEmpty {
+        let size = reader.bytes.count
+        var count: Int
+        repeat {
+          count = Darwin.read(descriptor, &reader.bytes, size)
+        } while count < 0 && errno == EINTR
+        if count < 0, errno == EAGAIN || errno == EWOULDBLOCK { return .waiting }
+        guard count > 0 else {
+          reader.ended = true
+          return .end
+        }
+        reader.unread = 0..<count
+      }
+      let remaining = limit - reader.line.count
+      let part = reader.bytes[reader.unread].prefix(remaining)
+      let length = part.withUnsafeBufferPointer { bytes -> Int? in
+        guard let start = bytes.baseAddress,
+          let newline = memchr(start, Int32(UInt8(ascii: "\n")), bytes.count)
+        else { return nil }
+        return UnsafeRawPointer(start).distance(to: newline) + 1
+      }
+      if let length {
+        reader.line.append(contentsOf: part.prefix(length))
+        reader.unread = reader.unread.dropFirst(length)
+        defer { reader.line = Data() }
+        return .line(reader.line)
+      }
+      guard part.count < remaining else {
+        reader.ended = true
+        return .end
+      }
+      reader.line.append(contentsOf: part)
+      reader.unread = 0..<0
+      return .partial
     }
   }
 
@@ -211,5 +296,196 @@ public final class AgentSocket: Sendable {
         shutdown(descriptor, SHUT_RDWR)
       }
     }
+  }
+}
+
+/// Takes exclusive ownership of a connected socket. All mutable state and descriptor access
+/// are confined to io. Only arm a source while someone is waiting for that direction.
+package final class AgentStream: @unchecked Sendable {
+  private let io = DispatchQueue(label: "com.arcusis.agent.io", qos: .userInitiated)
+  private let socket: AgentSocket
+  private let input: any DispatchSourceRead
+  private let output: any DispatchSourceWrite
+  private let timer: any DispatchSourceTimer
+  private let timeout: DispatchTimeInterval
+  private let byteLimit: Int
+  private var readDeadline: DispatchTime = .distantFuture
+  private var writeDeadline: DispatchTime = .distantFuture
+  private var reader: CheckedContinuation<Data?, Never>?
+  private var reading = false
+  private var stopped = false
+  private var finishing = false
+
+  private struct Pending {
+    let bytes: Data
+    let completion: CheckedContinuation<AgentSocket.SendResult, Never>?
+  }
+
+  private var pending: [Pending] = []
+  private var offset = 0
+  private var queuedBytes = 0
+  private var writing = false
+
+  package init(
+    _ socket: AgentSocket, timeout: DispatchTimeInterval = .seconds(60),
+    byteLimit: Int = AgentSocket.longestLine, onClose: @escaping @Sendable () -> Void = {}
+  ) {
+    self.socket = socket
+    self.timeout = timeout
+    self.byteLimit = byteLimit
+    input = DispatchSource.makeReadSource(fileDescriptor: socket.descriptor, queue: io)
+    output = DispatchSource.makeWriteSource(fileDescriptor: socket.descriptor, queue: io)
+    timer = DispatchSource.makeTimerSource(queue: io)
+    // A descriptor cannot be reused until both sources have relinquished it.
+    let sources = DispatchGroup()
+    sources.enter()
+    sources.enter()
+    input.setCancelHandler { sources.leave() }
+    output.setCancelHandler { sources.leave() }
+    sources.notify(queue: io) {
+      socket.close()
+      onClose()
+    }
+    input.setEventHandler { [weak self] in self?.readAvailable() }
+    // Keep the stream alive through a deferred close until cancellation releases this handler.
+    output.setEventHandler { [self] in flush() }
+    timer.setEventHandler { [weak self] in
+      guard let self else { return }
+      if min(readDeadline, writeDeadline) <= .now() { terminate() }
+    }
+    timer.activate()
+  }
+
+  /// One outstanding read. Established sessions may be idle indefinitely between frames.
+  package func readLine(initial: Bool = false) async -> Data? {
+    await withCheckedContinuation { continuation in
+      io.async { [self] in
+        guard !stopped else { return continuation.resume(returning: nil) }
+        precondition(reader == nil)
+        reader = continuation
+        if initial {
+          readDeadline = .now() + timeout
+          scheduleTimeout()
+        }
+        readAvailable()
+      }
+    }
+  }
+
+  private func readAvailable() {
+    guard let reader else { return }
+    switch socket.next() {
+    case .end: return terminate()
+    case .line(let data):
+      if reading {
+        input.suspend()
+        reading = false
+      }
+      self.reader = nil
+      if readDeadline != .distantFuture {
+        readDeadline = .distantFuture
+        scheduleTimeout()
+      }
+      return reader.resume(returning: data)
+    case .partial:
+      readDeadline = .now() + timeout
+      scheduleTimeout()
+    case .waiting: break
+    }
+    if !reading {
+      reading = true
+      input.resume()
+    }
+  }
+
+  /// Server replies never wait for the recipient to make room.
+  package func enqueue(_ frame: Data) {
+    io.async { [self] in append(Pending(bytes: frame, completion: nil)) }
+  }
+
+  /// Clients need to know whether the terminating newline was sent before deciding to retry.
+  package func send(_ message: some Encodable & Sendable) async -> AgentSocket.SendResult {
+    guard let frame = AgentSocket.encode(message) else { return .invalid }
+    return await withCheckedContinuation { continuation in
+      io.async { [self] in append(Pending(bytes: frame, completion: continuation)) }
+    }
+  }
+
+  private func append(_ frame: Pending) {
+    guard !finishing, frame.bytes.count <= byteLimit - queuedBytes, pending.count < 4096 else {
+      frame.completion?.resume(returning: .disconnected)
+      return terminate()
+    }
+    pending.append(frame)
+    queuedBytes += frame.bytes.count
+    if !writing { flush() }
+  }
+
+  private func flush() {
+    guard let frame = pending.first else { return }
+    if offset == 0, frame.completion != nil, socket.isPeerClosed { return terminate() }
+    let count = socket.write(frame.bytes, at: offset)
+    guard count != 0 else { return terminate() }
+    if count > 0 {
+      offset += count
+      if offset == frame.bytes.count {
+        queuedBytes -= frame.bytes.count
+        pending.removeFirst().completion?.resume(returning: .sent)
+        offset = 0
+      }
+    }
+    if pending.isEmpty {
+      if writing {
+        output.suspend()
+        writing = false
+      }
+      if finishing { return terminate() }
+      guard writeDeadline != .distantFuture else { return }
+      writeDeadline = .distantFuture
+    } else {
+      if !writing || count > 0 { writeDeadline = .now() + timeout }
+      if !writing {
+        writing = true
+        output.resume()
+      }
+    }
+    scheduleTimeout()
+  }
+
+  private func scheduleTimeout() {
+    timer.schedule(deadline: min(readDeadline, writeDeadline))
+  }
+
+  package func stopReading() { io.async { [self] in stopInput() } }
+
+  private func stopInput() {
+    stopped = true
+    if !input.isCancelled {
+      input.cancel()
+      if !reading { input.resume() }
+    }
+    readDeadline = .distantFuture
+    reader?.resume(returning: nil)
+    reader = nil
+  }
+
+  package func close(afterWriting: Bool = false) {
+    if !afterWriting { socket.hangUp() }
+    io.async { [self] in
+      stopInput()
+      finishing = true
+      if !afterWriting || pending.isEmpty { terminate() }
+    }
+  }
+
+  private func terminate() {
+    guard !output.isCancelled else { return }
+    finishing = true
+    stopInput()
+    timer.cancel()
+    output.cancel()
+    if !writing { output.resume() }
+    for frame in pending { frame.completion?.resume(returning: .disconnected) }
+    pending.removeAll()
   }
 }

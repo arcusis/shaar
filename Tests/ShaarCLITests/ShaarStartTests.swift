@@ -155,4 +155,170 @@ import Testing
     _ = await caller.value
     #expect(app.openings == 1)
   }
+
+  @Test func retriesAnIncompleteFrameOnAFreshSocket() async throws {
+    let path = FileManager.default.temporaryDirectory
+      .appending(path: "s\(UUID().uuidString.prefix(8))/control.sock").path
+    let listener = try #require(AgentSocket.listen(at: path))
+    defer { close(listener) }
+    let session = ShaarSession(ShaarConnection(path: path), timeout: .seconds(10))
+    let value = JSONValue.string(String(repeating: "a", count: 4_000_000))
+    let peer = Task.detached {
+      let first = try #require(AgentSocket(connected: accept(listener, nil, nil)))
+      var byte: UInt8 = 0
+      var readable = pollfd(fd: first.descriptor, events: Int16(POLLIN), revents: 0)
+      try #require(poll(&readable, 1, 10_000) == 1)
+      let count = read(first.descriptor, &byte, 1)
+      first.close()
+      try #require(count == 1)
+      var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+      try #require(poll(&ready, 1, 10_000) == 1)
+      let second = try #require(AgentSocket(connected: accept(listener, nil, nil)))
+      defer { second.close() }
+      let line = try #require(second.readLine())
+      let request = try JSONDecoder().decode(AgentRequest.self, from: line)
+      #expect(request.params["value"] == value)
+      var reply = AgentResponse("done")
+      reply.id = request.id
+      try #require(second.send(reply))
+    }
+    #expect(await session.answer(AgentRequest(.fill, ["value": value])) == AgentResponse("done"))
+    await session.close()
+    try await peer.value
+  }
+
+  @Test func cancellationSendsTheSocketIDAndDiscardsALateReply() async throws {
+    let path = FileManager.default.temporaryDirectory
+      .appending(path: "s\(UUID().uuidString.prefix(8))/control.sock").path
+    let listener = try #require(AgentSocket.listen(at: path))
+    defer { close(listener) }
+    let session = ShaarSession(ShaarConnection(path: path), timeout: .seconds(5))
+    let (started, news) = AsyncStream<Void>.makeStream()
+    let peer = Task.detached {
+      let socket = try #require(AgentSocket(connected: accept(listener, nil, nil)))
+      defer { socket.close() }
+      let decoder = JSONDecoder()
+      let first = try decoder.decode(AgentRequest.self, from: #require(socket.readLine()))
+      let id = try #require(first.id)
+      news.yield()
+      let cancel = try decoder.decode(AgentCancellation.self, from: #require(socket.readLine()))
+      #expect(cancel.cancel == id)
+      let next = try decoder.decode(AgentRequest.self, from: #require(socket.readLine()))
+      #expect(next.id != id)
+      var reply = AgentResponse("late")
+      reply.id = id
+      try #require(socket.send(reply))
+      reply = AgentResponse("fresh")
+      reply.id = next.id
+      try #require(socket.send(reply))
+    }
+    let first = Task { await session.answer(AgentRequest(.wait)) }
+    var events = started.makeAsyncIterator()
+    _ = await events.next()
+    first.cancel()
+    #expect(await first.value.error?.code == .notRunning)
+    #expect(await session.answer(AgentRequest(.status)) == AgentResponse("fresh"))
+    await session.close()
+    try await peer.value
+  }
+
+  @Test(.timeLimit(.minutes(1)))
+  func cancellationOvertakesQueuedRequestsAtTheNextFrameBoundary() async throws {
+    let path = ClosedApp().path
+    let listener = try #require(AgentSocket.listen(at: path))
+    defer { close(listener) }
+    let session = ShaarSession(ShaarConnection(path: path), timeout: .seconds(10))
+    let first = Task { await session.answer(AgentRequest(.wait)) }
+    let descriptor: Int32 = await withCheckedContinuation { continuation in
+      Thread.detachNewThread {
+        var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+        continuation.resume(
+          returning: poll(&ready, 1, 10_000) == 1 ? accept(listener, nil, nil) : -1)
+      }
+    }
+    let socket = try #require(AgentSocket(connected: descriptor))
+    let peer = AgentStream(socket, timeout: .seconds(10))
+    defer { peer.close() }
+    let decoder = JSONDecoder()
+    func request() async throws -> AgentRequest {
+      let line = try #require(await peer.readLine(initial: true))
+      return try decoder.decode(AgentRequest.self, from: line)
+    }
+    let id = try #require(try await request().id)
+    let value = JSONValue.string(String(repeating: "a", count: 2_000_000))
+    async let large = session.answer(AgentRequest(.fill, ["value": value]))
+    // Leave the second frame partly written, then queue more work behind it.
+    let deadline = ContinuousClock.now + .seconds(10)
+    var byte: UInt8 = 0
+    while recv(descriptor, &byte, 1, MSG_PEEK) < 0 && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(1))
+    }
+    try #require(byte == UInt8(ascii: "{"))
+    async let next = session.answer(AgentRequest(.status))
+    try await Task.sleep(for: .milliseconds(20))
+    first.cancel()
+    #expect(await first.value.error?.code == .notRunning)
+    let fill = try await request()
+    #expect(fill.params["value"] == value)
+    let line = try #require(await peer.readLine(initial: true))
+    #expect(try decoder.decode(AgentCancellation.self, from: line).cancel == id)
+    let status = try await request()
+    #expect(status.method == .status)
+    for call in [fill, status] {
+      var response = AgentResponse("ok")
+      response.id = call.id
+      #expect(await peer.send(response) == .sent)
+    }
+    #expect(await large == AgentResponse("ok"))
+    #expect(await next == AgentResponse("ok"))
+    await session.close()
+  }
+
+  @Test func standardOutputDrainsLargeLinesInOrder() async throws {
+    let pipe = Pipe()
+    let writer = CLIWriter(pipe.fileHandleForWriting)
+    let first = Data((String(repeating: "a", count: 1_000_000) + "\n").utf8)
+    let last = Data("last\n".utf8)
+    writer.send(first)
+    writer.send(last)
+    // A synchronous send would never reach the reader.
+    let drain = Task {
+      await writer.drain()
+      try pipe.fileHandleForWriting.close()
+    }
+    let data: Data = await withCheckedContinuation { continuation in
+      Thread.detachNewThread {
+        continuation.resume(returning: pipe.fileHandleForReading.readDataToEndOfFile())
+      }
+    }
+    try await drain.value
+    #expect(data == first + last)
+  }
+
+  @Test func brokenOutputStopsOnceAndDiscardsLaterWrites() async throws {
+    var ends: [Int32] = [-1, -1]
+    try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
+    defer { close(ends[0]) }
+    var enabled: Int32 = 1
+    try #require(setsockopt(ends[0], SOL_SOCKET, SO_NOSIGPIPE, &enabled, 4) == 0)
+    close(ends[1])
+    let errors = Mutex(0)
+    let writer = CLIWriter(FileHandle(fileDescriptor: ends[0])) { errors.withLock { $0 += 1 } }
+    writer.send(Data("first\n".utf8))
+    writer.send(Data("last\n".utf8))
+    await writer.drain()
+    #expect(errors.withLock { $0 } == 1)
+  }
+
+  @Test func cancellingTheLastSharedCallStopsStartup() async {
+    let app = ClosedApp(answersFrom: 100)
+    let session = ShaarSession(app.connection())
+    let pending = Task { await session.answer(AgentRequest(.tabList)) }
+    while app.openings == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+    pending.cancel()
+    #expect(await pending.value.error?.code == .notRunning)
+    #expect(await session.answer(AgentRequest(.status)).error?.code == .notRunning)
+    #expect(app.openings == 1)
+    await session.close()
+  }
 }

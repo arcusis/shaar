@@ -11,36 +11,45 @@ import argparse
 import hashlib
 import ipaddress
 import json
+import os
 from pathlib import Path
 import re
+import tempfile
 import urllib.request
 
 
 REPOSITORY = "https://github.com/easylist/easylist"
 SOURCE_FILES = tuple(f"easyprivacy/easyprivacy_trackingservers{suffix}.txt" for suffix in (
     "", "_general", "_thirdparty", "_international", "_mining", "_admiral", "_notifications"))
-DOMAIN_RULE = re.compile(r"\|\|([a-z0-9.-]+)\^(?:\$third-party)?", re.ASCII)
+DOMAIN_RULE = re.compile(
+    r"\|\|([a-z0-9.-]+)\^(?:\$(?:third-party(?:,important)?|3p|important|all))?", re.ASCII)
+RESERVED_SUFFIXES = (".localhost", ".test", ".local", ".invalid")
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.ASCII)
 OUTPUT = Path(__file__).resolve().parents[1] / "Resources/Privacy/tracker-domains.json"
 MAX_SOURCE_BYTES = 4 * 1024 * 1024
-# Dedicated analytics/advertising collectors documented by their operator.
-# General-purpose Google domains are excluded.
-SUPPLEMENTAL_SOURCE = "https://developers.google.com/tag-platform/security/guides/csp"
+# Shaar's additions apply only to third-party requests. Keep shared sign-in hosts out.
+SUPPLEMENTAL_SOURCE = "scripts/update-private-trackers.py"
 SUPPLEMENTAL_DOMAINS = (
-    "ad.doubleclick.net", "fls.doubleclick.net", "g.doubleclick.net",
-    "google-analytics.com", "googleadservices.com", "googletagmanager.com",
-    "pagead2.googlesyndication.com",
+    "ad.doubleclick.net", "ads.tiktok.com", "adservice.google.com", "alb.reddit.com",
+    "analytics.google.com", "analytics.tiktok.com", "analytics.twitter.com", "bat.bing.com",
+    "browser-intake-datadoghq.com", "c.amazon-adsystem.com", "ct.pinterest.com",
+    "data.pendo.io", "eu.i.posthog.com", "events.reddit.com", "fls.doubleclick.net",
+    "g.doubleclick.net", "google-analytics.com", "googleadservices.com", "googletagmanager.com",
+    "hm.baidu.com", "mc.yandex.com", "mc.yandex.ru", "pagead2.googlesyndication.com",
+    "pixel.quantserve.com", "px.ads.linkedin.com", "rum.browser-intake-datadoghq.com",
+    "static.ads-twitter.com", "stats.wp.com", "tr.snapchat.com", "track.hubspot.com",
+    "trc.taboola.com", "us.i.posthog.com", "websdk.appsflyer.com",
 )
 
 
 def domains_from(text: str) -> set[str]:
     domains = set()
     for line in text.splitlines():
-        match = DOMAIN_RULE.fullmatch(line.strip())
+        match = DOMAIN_RULE.fullmatch(line.strip().lower())
         if not match:
             continue
         domain = match[1]
-        if (len(domain) > 253 or "." not in domain
+        if (len(domain) > 253 or "." not in domain or domain.endswith(RESERVED_SUFFIXES)
                 or not all(LABEL.fullmatch(label) for label in domain.split("."))):
             continue
         try:
@@ -48,6 +57,16 @@ def domains_from(text: str) -> set[str]:
         except ValueError:
             domains.add(domain)
     return domains
+
+
+def has_parent_rule(domain: str, domains: set[str]) -> bool:
+    """The engine matches a domain at every subdomain depth."""
+    parent = domain.partition(".")[2]
+    while parent:
+        if parent in domains:
+            return True
+        parent = parent.partition(".")[2]
+    return False
 
 
 def build_rules(revision: str, sources: dict[str, bytes]) -> dict:
@@ -68,7 +87,7 @@ def build_rules(revision: str, sources: dict[str, bytes]) -> dict:
     domains.update(SUPPLEMENTAL_DOMAINS)
     if len(domains) > 100000:
         raise ValueError("tracker ruleset has an invalid domain count")
-    ordered = sorted(domains)
+    ordered = sorted(domain for domain in domains if not has_parent_rule(domain, domains))
     content_hash = hashlib.sha256(("\n".join(ordered) + "\n").encode("utf-8")).hexdigest()
     rules = {
         "schema": 1,
@@ -106,7 +125,17 @@ def write_rules(output: Path, rules: dict) -> None:
     if output.exists() and not output.is_file():
         raise ValueError(f"tracker rules output is not a regular file: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(rules, indent=2) + "\n", encoding="utf-8")
+    temporary = tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=output.parent, delete=False)
+    path = Path(temporary.name)
+    try:
+        with temporary:
+            json.dump(rules, temporary, indent=2)
+            temporary.write("\n")
+            os.fchmod(temporary.fileno(), 0o644)
+        os.replace(path, output)
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def main() -> None:

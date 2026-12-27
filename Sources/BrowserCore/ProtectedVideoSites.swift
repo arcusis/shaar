@@ -28,6 +28,13 @@ public struct ProtectedVideoService: Equatable, Sendable {
     players.contains { player in
       guard player.host == host else { return false }
       guard let section = player.path else { return true }
+      var path = path.lowercased()[...]
+      // Amazon storefronts can prefix the video section with a language and region.
+      if section == "/gp/video",
+        let locale = path.prefixMatch(of: #/^/-/[a-z]{2,3}(?:[-_][a-z]{2})?(?=/)/#)
+      {
+        path = path[locale.range.upperBound...]
+      }
       return path == section || path.hasPrefix(section + "/")
     }
   }
@@ -38,6 +45,8 @@ public enum ProtectedVideoSites {
   private static let stores = [
     "amazon.com", "amazon.ca", "amazon.co.jp", "amazon.co.uk", "amazon.com.au", "amazon.com.br",
     "amazon.com.mx", "amazon.de", "amazon.es", "amazon.fr", "amazon.in", "amazon.it",
+    "amazon.nl", "amazon.pl", "amazon.se", "amazon.sg", "amazon.ae", "amazon.sa",
+    "amazon.com.tr", "amazon.com.be",
   ]
 
   static let services = [
@@ -53,7 +62,7 @@ public enum ProtectedVideoSites {
     ProtectedVideoService("peacocktv.com"),
     ProtectedVideoService("crunchyroll.com"),
     ProtectedVideoService("tv.apple.com"),
-    ProtectedVideoService("music.apple.com"),
+    ProtectedVideoService("music.apple.com", alsoAt: [.init(host: "classical.music.apple.com")]),
     ProtectedVideoService("open.spotify.com"),
     ProtectedVideoService("listen.tidal.com"),
     ProtectedVideoService("deezer.com"),
@@ -62,10 +71,24 @@ public enum ProtectedVideoSites {
       alsoAt: stores.dropFirst().map { .init(host: "music." + $0) }),
     // Untested: they use protected video, but nobody has reported playback in an app like Shaar.
     ProtectedVideoService("dazn.com"),
-    ProtectedVideoService("hotstar.com"),
+    ProtectedVideoService("hotstar.com", alsoAt: [.init(host: "jiohotstar.com")]),
     ProtectedVideoService("rakuten.tv"),
     ProtectedVideoService("skyshowtime.com"),
     ProtectedVideoService("nowtv.com"),
+    ProtectedVideoService("tv.youtube.com"),
+    ProtectedVideoService("plus.espn.com", alsoAt: [.init(host: "espn.com", path: "/watch")]),
+    ProtectedVideoService("discoveryplus.com"),
+    ProtectedVideoService("fubo.tv"),
+    ProtectedVideoService("watch.sling.com"),
+    ProtectedVideoService("stream.directv.com"),
+    ProtectedVideoService("starz.com"),
+    ProtectedVideoService("mgmplus.com"),
+    ProtectedVideoService("amcplus.com"),
+    ProtectedVideoService("britbox.com"),
+    ProtectedVideoService("mubi.com"),
+    ProtectedVideoService("criterionchannel.com"),
+    ProtectedVideoService("f1tv.formula1.com"),
+    ProtectedVideoService("play.qobuz.com"),
   ]
 
   /// The service whose player is at this address, if any.
@@ -98,7 +121,8 @@ public enum ProtectedVideoSites {
   /// The page's site without a leading `www.`, or nil for an address that is not a web page.
   static func host(of url: URL) -> String? {
     guard let site = SiteSettingKey.site(for: url) else { return nil }
-    return site.hasPrefix("www.") ? String(site.dropFirst(4)) : site
+    let host = site.hasPrefix("www.") ? String(site.dropFirst(4)) : site
+    return host.isEmpty ? nil : host
   }
 
   private static func usesDefaultPort(_ url: URL) -> Bool {

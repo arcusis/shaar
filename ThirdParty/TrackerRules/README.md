@@ -11,10 +11,12 @@ and license. Domain entries cover matching hosts and their subdomains in
 third-party requests. Conditional, path, wildcard-host, and exception rules are
 not imported. This is a domain subset of EasyPrivacy.
 
-The data also includes dedicated Google Analytics and advertising collector
-domains identified in [the operator's CSP documentation](https://developers.google.com/tag-platform/security/guides/csp).
-These supplemental domains are recorded separately; general-purpose Google
-domains are excluded. The runtime revision hashes the effective domain set.
+Shaar adds analytics and advertising endpoints listed in
+[`SUPPLEMENTAL_DOMAINS`](../../scripts/update-private-trackers.py), including
+Google collectors identified in [the operator's CSP documentation](https://developers.google.com/tag-platform/security/guides/csp).
+The bundle records these additions separately. The effective rules omit
+subdomains already covered by a parent, including those from the supplemental
+list. The runtime revision hashes the effective domain set.
 
 The data is adapted from [the EasyList authors](https://easylist.to/), under
 [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), one of the

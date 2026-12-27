@@ -17,6 +17,8 @@ struct InspectorStorageView: View {
   }
 
   @Bindable var model: InspectorPageToolsModel
+  // The diagnostics poller only knows local, session and cookies.
+  @State private var cockpitArea: String?
   @State private var selected: String?
   @State private var key = ""
   @State private var value = ""
@@ -28,11 +30,54 @@ struct InspectorStorageView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      Picker(InspectorToolsL10n.string("Storage area"), selection: $model.storageArea) {
-        Text(InspectorToolsL10n.string("Local")).tag("local")
-        Text(InspectorToolsL10n.string("Session")).tag("session")
-        Text(InspectorToolsL10n.string("Cookies")).tag("cookies")
-      }.pickerStyle(.segmented).labelsHidden().controlSize(.small).padding(12)
+      ViewThatFits(in: .horizontal) {
+        picker.pickerStyle(.segmented).fixedSize().controlSize(.small)
+        picker.pickerStyle(.segmented).fixedSize().controlSize(.mini)
+        picker.pickerStyle(.menu).controlSize(.small)
+      }.labelsHidden().padding(10)
+      if let cockpitArea {
+        InspectorStorageCockpitView(
+          tools: model, page: cockpitArea == "indexedDB" ? .databases : .services
+        )
+        .id(
+          "\(cockpitArea)-\(model.developer.documentGeneration)-\(model.inspector?.documentGeneration ?? -1)"
+        )
+      } else {
+        editor
+      }
+    }
+    .onChange(of: model.developer.documentGeneration) { _, _ in
+      reset()
+      if cockpitArea == nil { refresh() }
+    }
+  }
+
+  private var picker: some View {
+    Picker(
+      InspectorToolsL10n.string("Storage area"),
+      selection: Binding(
+        get: { cockpitArea ?? model.storageArea },
+        set: { area in
+          reset()
+          if area == "indexedDB" || area == "services" {
+            cockpitArea = area
+          } else {
+            cockpitArea = nil
+            model.storageArea = area
+            refresh()
+          }
+        })
+    ) {
+      Text(InspectorToolsL10n.string("Local")).tag("local")
+      Text(InspectorToolsL10n.string("Session")).tag("session")
+      Text(InspectorToolsL10n.string("Cookies")).tag("cookies")
+      Text(InspectorToolsL10n.string("IndexedDB")).tag("indexedDB")
+      Text(InspectorToolsL10n.string("Cache & SW")).tag("services")
+    }
+  }
+
+  private var editor: some View {
+    VStack(spacing: 0) {
       HStack {
         Text(
           model.storageArea == "cookies"
@@ -136,14 +181,6 @@ struct InspectorStorageView: View {
         }.frame(maxHeight: 340).layoutPriority(1)
       }
     }
-    .onChange(of: model.storageArea) { _, _ in
-      reset()
-      refresh()
-    }
-    .onChange(of: model.inspector?.documentGeneration) { _, _ in
-      reset()
-      refresh()
-    }
   }
 
   private func entry(
@@ -161,6 +198,7 @@ struct InspectorStorageView: View {
         .background(selected == id ? Color.accentColor.opacity(0.08) : .clear)
         .contentShape(Rectangle()).overlay(alignment: .bottom) { Divider() }
     }.buttonStyle(.plain)
+      .environment(\.layoutDirection, .leftToRight)
       .accessibilityAddTraits(Self.entryAccessibilityTraits(isSelected: selected == id))
   }
 
@@ -223,5 +261,123 @@ struct InspectorStorageView: View {
     editing = false
     reading = false
     document = -1
+  }
+}
+
+struct InspectorStorageCockpitView: View {
+  @State private var model: InspectorStorageCockpitModel
+
+  init(tools: InspectorPageToolsModel, page: InspectorStorageCockpitModel.Page) {
+    _model = State(initialValue: InspectorStorageCockpitModel(tools: tools, page: page))
+  }
+
+  var body: some View {
+    InspectorStorageContent(model: model)
+      .task { await model.load(model.page) }
+  }
+}
+
+struct InspectorStorageContent: View {
+  let model: InspectorStorageCockpitModel
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        if let parent = model.page.parent {
+          InspectorIconButton(InspectorToolsL10n.string("Back"), symbol: "chevron.backward") {
+            Task { await model.load(parent) }
+          }
+        }
+        StorageLiteral(value: model.origin ?? InspectorToolsL10n.string("Unavailable"))
+          .lineLimit(1).truncationMode(.middle)
+        Spacer()
+        if model.busy {
+          ProgressView().controlSize(.small)
+            .accessibilityLabel(InspectorToolsL10n.string("Reading page…"))
+        }
+        InspectorIconButton(InspectorToolsL10n.string("Refresh storage"), symbol: "arrow.clockwise")
+        {
+          Task { await model.load(model.page) }
+        }
+      }.disabled(model.pending != nil)
+      Divider()
+      if let message = model.message {
+        Text(message).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
+      if let action = model.pending {
+        confirmation(action)
+      }
+      ScrollView {
+        if let snapshot = model.snapshot {
+          switch model.page {
+          case .databases, .stores, .records:
+            InspectorIndexedDBView(model: model, snapshot: snapshot)
+          case .services, .entries:
+            InspectorServiceWorkerView(model: model, snapshot: snapshot)
+          }
+        }
+      }.disabled(model.pending != nil)
+      if let snapshot = model.snapshot, model.pending == nil {
+        if snapshot.more || model.page.request.offset > 0 {
+          HStack {
+            pageButton(forward: false)
+            Spacer()
+            let offset = model.page.request.offset
+            if !snapshot.rows.isEmpty {
+              StorageLiteral(value: "\(offset + 1)–\(offset + snapshot.rows.count)")
+            }
+            Spacer()
+            pageButton(forward: true).disabled(!snapshot.more)
+          }
+        }
+        Divider()
+        Button(InspectorStorageCockpitModel.Action.clearOrigin.title, role: .destructive) {
+          model.request(.clearOrigin)
+        }.frame(maxWidth: .infinity)
+      }
+    }.disabled(model.busy).font(.system(size: 11)).controlSize(.small)
+      .padding(.horizontal, 12).padding(.bottom, 10)
+  }
+
+  private func pageButton(forward: Bool) -> some View {
+    let next = model.page.shifted(forward: forward)
+    return Button(InspectorToolsL10n.string(forward ? "Next" : "Previous")) {
+      if let next { Task { await model.load(next) } }
+    }.disabled(next == nil)
+  }
+
+  private func confirmation(_ action: InspectorStorageCockpitModel.Action) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(action.title).bold().accessibilityAddTraits(.isHeader)
+      if action == .clearOrigin {
+        Text(
+          InspectorToolsL10n.string(
+            "Clear local and session storage, delete IndexedDB databases and caches, and unregister service workers? Cookies will be kept."
+          )
+        ).fixedSize(horizontal: false, vertical: true)
+      } else {
+        if let name = model.page.request.name { StorageLiteral(value: name).lineLimit(2) }
+        if let store = model.page.request.store { StorageLiteral(value: store).lineLimit(2) }
+        if case .deleteEntry(let url) = action { StorageLiteral(value: url).lineLimit(3) }
+      }
+      HStack {
+        Button(InspectorToolsL10n.string("Cancel"), role: .cancel) { model.cancel() }
+          .keyboardShortcut(.cancelAction)
+        Spacer()
+        Button(action.title, role: .destructive) { Task { await model.confirm() } }
+      }
+      Divider()
+    }
+  }
+}
+
+struct StorageLiteral: View {
+  let value: String
+
+  var body: some View {
+    Text(verbatim: value.isEmpty ? "\"\"" : value)
+      .font(.system(size: 11, design: .monospaced))
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .environment(\.layoutDirection, .leftToRight)
   }
 }

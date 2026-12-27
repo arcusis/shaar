@@ -113,7 +113,8 @@ import Testing
       there.close()
     }
     #expect(fcntl(there.descriptor, F_GETFD) & FD_CLOEXEC != 0)
-    let sizes = [8188, 8189, 8190, 16382, 1]
+    #expect(fcntl(there.descriptor, F_GETFL) & O_NONBLOCK != 0)
+    let sizes = [8188, 8189, 8190, 16382, 65532, 65533, 65534, 131072, 1]
     let sender = Task.detached {
       for size in sizes { #expect(here.send(String(repeating: "x", count: size))) }
     }
@@ -155,6 +156,69 @@ import Testing
     #expect(response.result?.stringValue == text)
     here.close()
     there.close()
+  }
+
+  @Test func incompleteFramesTimeOutWithoutClosingAnIdleSession() async throws {
+    let (here, there) = try pair()
+    let stream = AgentStream(there, timeout: .milliseconds(100))
+    defer {
+      here.close()
+      stream.close()
+    }
+    async let first = stream.readLine()
+    try await Task.sleep(for: .milliseconds(200))
+    try #require(here.send(42))
+    #expect(await first == Data("42\n".utf8))
+    var byte: UInt8 = 49
+    try #require(write(here.descriptor, &byte, 1) == 1)
+    #expect(await stream.readLine() == nil)
+    #expect(await stream.readLine() == nil)
+    #expect(await stream.send(1) == .disconnected)
+  }
+
+  @Test func stalledFirstReadAndWriteReleaseTheirWaiters() async throws {
+    let (here, there) = try pair()
+    let stream = AgentStream(there, timeout: .milliseconds(100))
+    defer {
+      here.close()
+      stream.close()
+    }
+    #expect(await stream.readLine(initial: true) == nil)
+    let (sender, receiver) = try pair()
+    let writer = AgentStream(sender, timeout: .milliseconds(100))
+    defer {
+      receiver.close()
+      writer.close()
+    }
+    #expect(await writer.send(String(repeating: "x", count: 2_000_000)) == .disconnected)
+  }
+
+  @Test func outboundCapDisconnectsAnUnreadPeerAndResumesBothDirections() async throws {
+    let (here, there) = try pair()
+    let stream = AgentStream(there, byteLimit: 2_000_000)
+    defer {
+      here.close()
+      stream.close()
+    }
+    async let line = stream.readLine()
+    stream.enqueue(Data(repeating: 65, count: 1_500_000))
+    #expect(await stream.send(String(repeating: "b", count: 600_000)) == .disconnected)
+    #expect(await line == nil)
+    #expect(await stream.send(1) == .disconnected)
+  }
+
+  @Test func drainsMultipleQueuedFramesBeforeClosing() async throws {
+    let (here, there) = try pair()
+    let sender = AgentStream(here)
+    let receiver = AgentStream(there)
+    defer { receiver.close() }
+    let frame = Data((String(repeating: "x", count: 1_000_000) + "\n").utf8)
+    sender.enqueue(frame)
+    sender.enqueue(frame)
+    sender.close(afterWriting: true)
+    #expect(await receiver.readLine() == frame)
+    #expect(await receiver.readLine() == frame)
+    #expect(await receiver.readLine() == nil)
   }
 
   @Test func theTwoCopiesOfShaarHaveTheirOwnPlace() throws {

@@ -199,6 +199,130 @@
       }.value
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func cancellationReclaimsASlotWhileBusyRepliesAreBackpressured() async throws {
+      let (release, gate) = AsyncStream<Void>.makeStream()
+      let (events, news) = AsyncStream<String>.makeStream()
+      let large = String(repeating: "x", count: 2_000_000)
+      let server = try #require(
+        AgentServer(path: path) { request in
+          switch request.method {
+          case .text: return AgentResponse(.string(large))
+          case .status:
+            news.yield("replacement")
+            return AgentResponse("new")
+          default:
+            if request.id == 1 {
+              news.yield("original")
+              // Ignore cancellation until the replacement has been admitted.
+              await Task.detached { for await _ in release { break } }.value
+              news.yield(Task.isCancelled ? "cancelled" : "done")
+            } else {
+              try? await Task.sleep(for: .seconds(30))
+            }
+            return AgentResponse("old")
+          }
+        })
+      defer {
+        gate.finish()
+        server.stop()
+      }
+      let socket = try #require(AgentSocket.connect(to: path))
+      let receiver = AgentStream(socket)
+      defer { receiver.close() }
+      func send(_ method: AgentMethod, _ id: UInt64) throws {
+        var request = AgentRequest(method)
+        request.id = id
+        try #require(socket.send(request))
+      }
+      try send(.text, 100)
+      // Wait for the large reply to fill the socket without consuming any bytes.
+      let deadline = ContinuousClock.now + .seconds(10)
+      var byte: UInt8 = 0
+      while recv(socket.descriptor, &byte, 1, MSG_PEEK) < 0 && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(1))
+      }
+      try #require(byte == UInt8(ascii: "{"))
+      let overflow = UInt64(AgentServer.maxRequestsPerConnection + 1)
+      for id in 1...overflow { try send(.wait, id) }
+      var iterator = events.makeAsyncIterator()
+      #expect(await iterator.next() == "original")
+      try #require(socket.send(AgentCancellation(1)))
+      try send(.status, 1)
+      #expect(await iterator.next() == "replacement")
+      gate.finish()
+      #expect(await iterator.next() == "cancelled")
+      let decoder = JSONDecoder()
+      func response() async throws -> AgentResponse {
+        let line = try #require(await receiver.readLine(initial: true))
+        return try decoder.decode(AgentResponse.self, from: line)
+      }
+      #expect(try await response().result?.stringValue == large)
+      let busy = try await response()
+      #expect(busy.id == overflow && busy.error?.code == .internalError)
+      let replacement = try await response()
+      #expect(replacement.id == 1 && replacement.result == "new")
+    }
+
+    @Test func partialRequestsOnManyConnectionsLeaveOthersResponsive() async throws {
+      let server = try #require(
+        AgentServer(path: path) { request in AgentResponse(.string(request.method.rawValue)) })
+      defer { server.stop() }
+      var idle: [AgentSocket] = []
+      defer { for socket in idle { socket.close() } }
+      for _ in 0..<40 {
+        let socket = try #require(AgentSocket.connect(to: path))
+        idle.append(socket)
+        var byte = UInt8(ascii: "{")
+        try #require(write(socket.descriptor, &byte, 1) == 1)
+      }
+      let session = ShaarSession(ShaarConnection(path: path), timeout: .seconds(10))
+      await withTaskGroup(of: Void.self) { group in
+        for tab in 0..<24 {
+          group.addTask {
+            let request = AgentRequest(.text, ["tab": .string("tab-\(tab)")])
+            #expect(await session.answer(request) == AgentResponse("text"))
+          }
+        }
+      }
+      await session.close()
+    }
+
+    @Test func parallelTabTransportBenchmark() async throws {
+      let server = try #require(
+        AgentServer(path: path, maxConnections: 1) { request in
+          AgentResponse(request.params["tab"] ?? .null)
+        })
+      defer { server.stop() }
+      let session = ShaarSession(ShaarConnection(path: path), timeout: .seconds(10))
+      let samples = try await withThrowingTaskGroup(of: [Duration].self) { group in
+        for tab in 0..<24 {
+          group.addTask {
+            let value = JSONValue.string("tab-\(tab)")
+            let request = AgentRequest(.text, ["tab": value])
+            var samples: [Duration] = []
+            for i in 0..<110 {
+              let start = ContinuousClock.now
+              let reply = await session.answer(request)
+              let elapsed = start.duration(to: .now)
+              try #require(reply.result == value)
+              if i >= 10 { samples.append(elapsed) }
+            }
+            return samples
+          }
+        }
+        var durations: [Duration] = []
+        for try await batch in group { durations += batch }
+        return durations.sorted()
+      }
+      await session.close()
+      let p99 = samples[(samples.count * 99 / 100) - 1]
+      print("24 tabs, \(samples.count) round trips, p99 \(p99)")
+      if ProcessInfo.processInfo.environment["SPEEDUP_BENCHMARK"] == "1" {
+        #expect(p99 < .milliseconds(5))
+      }
+    }
+
     @Test func encodingFailuresLeaveOtherRequestsAlone() async throws {
       let (started, news) = AsyncStream<Void>.makeStream()
       let (release, gate) = AsyncStream<Void>.makeStream()

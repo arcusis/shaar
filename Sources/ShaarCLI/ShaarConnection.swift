@@ -25,17 +25,13 @@ struct ShaarConnection: Sendable {
   private func send(_ request: AgentRequest, over socket: AgentSocket) async throws(AgentError)
     -> AgentResponse
   {
-    let line = await withTaskCancellationHandler {
-      await withCheckedContinuation { continuation in
-        DispatchQueue.global().async {
-          // The I/O queue owns close. Cancellation only wakes it, even if the reply just arrived.
-          let line = socket.send(request) ? socket.readLine() : nil
-          socket.close()
-          continuation.resume(returning: line)
-        }
-      }
+    let stream = AgentStream(socket)
+    defer { stream.close() }
+    let line: Data? = await withTaskCancellationHandler {
+      guard await stream.send(request) == .sent else { return nil }
+      return await stream.readLine()
     } onCancel: {
-      socket.hangUp()
+      stream.close()
     }
     guard let line, let response = try? JSONDecoder().decode(AgentResponse.self, from: line) else {
       throw AgentError(.notRunning, "Shaar closed the connection.")
@@ -103,15 +99,16 @@ actor ShaarSession {
 
   private enum Frame {
     case request(AgentRequest, UInt64)
-    case cancel(AgentSocket, UInt64)
+    case cancel(AgentStream, UInt64)
   }
 
   private let connection: ShaarConnection
   private let timeout: Duration
-  private var socket: AgentSocket?
+  private var socket: AgentStream?
   private var nextID: UInt64 = 0
   private var calls: [UInt64: Call] = [:]
   private var outgoing: [Frame] = []
+  private var cancellations: [Frame] = []
   private var writer: Task<Void, Never>?
   private static let closed = AgentResponse(AgentError(.notRunning, "Shaar closed the connection."))
 
@@ -144,6 +141,7 @@ actor ShaarSession {
   func close() {
     writer?.cancel()
     outgoing.removeAll()
+    cancellations.removeAll()
     socket?.close()
     socket = nil
     for id in calls.keys { finish(id, with: Self.closed) }
@@ -162,15 +160,20 @@ actor ShaarSession {
   }
 
   private func enqueue(_ frame: Frame) {
-    outgoing.append(frame)
+    switch frame {
+    case .cancel: cancellations.append(frame)
+    case .request: outgoing.append(frame)
+    }
     if writer == nil { writer = Task { await writeFrames() } }
   }
 
   private func writeFrames() async {
-    while !outgoing.isEmpty, !Task.isCancelled {
-      switch outgoing.removeFirst() {
+    // Never split a partly written line. At each boundary take cancellations first, in order.
+    while !Task.isCancelled {
+      guard !cancellations.isEmpty || !outgoing.isEmpty else { break }
+      switch cancellations.isEmpty ? outgoing.removeFirst() : cancellations.removeFirst() {
       case .cancel(let peer, let id):
-        if socket === peer, await write(AgentCancellation(id), to: peer) != .sent {
+        if socket === peer, await peer.send(AgentCancellation(id)) != .sent {
           disconnect(peer)
         }
       case .request(var request, let id):
@@ -178,7 +181,7 @@ actor ShaarSession {
         await send(request, id: id)
       }
     }
-    writer = outgoing.isEmpty ? nil : Task { await writeFrames() }
+    writer = outgoing.isEmpty && cancellations.isEmpty ? nil : Task { await writeFrames() }
   }
 
   private func send(_ request: AgentRequest, id: UInt64) async {
@@ -188,17 +191,9 @@ actor ShaarSession {
       guard calls[id] != nil else { return }
       if socket == nil {
         do {
-          let peer = try await connection.socket(for: request)
-          guard !Task.isCancelled else { return peer.close() }
-          var limit = timeval(tv_sec: 60, tv_usec: 0)
-          guard
-            setsockopt(
-              peer.descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit,
-              socklen_t(MemoryLayout<timeval>.size)) == 0
-          else {
-            peer.close()
-            return finish(id, with: Self.closed)
-          }
+          let connected = try await connection.socket(for: request)
+          guard !Task.isCancelled else { return connected.close() }
+          let peer = AgentStream(connected)
           socket = peer
           readReplies(from: peer)
         } catch {
@@ -207,7 +202,7 @@ actor ShaarSession {
       }
       guard let peer = socket, calls[id] != nil else { return }
       calls[id]?.phase = .writing
-      switch await write(request, to: peer) {
+      switch await peer.send(request) {
       case .invalid:
         return finish(
           id,
@@ -225,41 +220,26 @@ actor ShaarSession {
     finish(id, with: Self.closed)
   }
 
-  private func write(_ frame: some Encodable & Sendable, to peer: AgentSocket) async
-    -> AgentSocket.SendResult
-  {
-    await withCheckedContinuation { continuation in
-      DispatchQueue.global().async { continuation.resume(returning: peer.sendFrame(frame)) }
-    }
-  }
-
-  private func readReplies(from peer: AgentSocket) {
-    Task { [weak self] in
-      while let response = await Self.read(from: peer), let id = response.id {
+  private func readReplies(from peer: AgentStream) {
+    Task.detached { [weak self] in
+      let decoder = JSONDecoder()
+      while let line = await peer.readLine(),
+        let response = try? decoder.decode(AgentResponse.self, from: line), let id = response.id
+      {
         await self?.receive(response, id: id, from: peer)
       }
       await self?.disconnect(peer)
     }
   }
 
-  private static func read(from peer: AgentSocket) async -> AgentResponse? {
-    await withCheckedContinuation { continuation in
-      DispatchQueue.global().async {
-        let line = peer.readLine()
-        continuation.resume(
-          returning: line.flatMap { try? JSONDecoder().decode(AgentResponse.self, from: $0) })
-      }
-    }
-  }
-
-  private func receive(_ response: AgentResponse, id: UInt64, from peer: AgentSocket) {
+  private func receive(_ response: AgentResponse, id: UInt64, from peer: AgentStream) {
     guard socket === peer, calls[id]?.phase != .queued else { return }
     var reply = response
     reply.id = nil
     finish(id, with: reply)
   }
 
-  private func disconnect(_ peer: AgentSocket) {
+  private func disconnect(_ peer: AgentStream) {
     guard socket === peer else { return }
     peer.close()
     socket = nil

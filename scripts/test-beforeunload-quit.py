@@ -23,8 +23,8 @@ import time
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ci_crash_reports import utc
-from probe_runner import crash_names, probe_directory, receipt_output_path, running_processes
+from ci_crash_reports import read_report, report_time, utc
+from probe_runner import crash_paths, probe_directory, receipt_output_path, running_processes
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,6 +141,18 @@ def run_case(executable, framework, port, route, placement, locale, shots):
     }
 
 
+def runner_crashes(before: set[str], runner_started_at: float) -> list[str]:
+    """Exclude delayed reports only when their process demonstrably predates this runner."""
+    crashes = set()
+    for path in crash_paths():
+        if path.name in before:
+            continue
+        launched = report_time((read_report(path) or {}).get("procLaunch"))
+        if launched is None or launched >= runner_started_at:
+            crashes.add(path.name)
+    return sorted(crashes)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, default=ROOT / "build/Shaar Verification.app")
@@ -155,7 +167,8 @@ def main():
     if not executable.is_file():
         parser.error(f"Missing verification app: {executable}")
     shots = options.receipt.parent / "screenshots"
-    before = crash_names()
+    before = {path.name for path in crash_paths()}
+    runner_started_at = time.time()
     cases = []
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -173,7 +186,7 @@ def main():
                      if case["report"] and not case["passed"] else ""), flush=True)
         server.shutdown()
     time.sleep(30)
-    crashes = sorted(crash_names() - before)
+    crashes = runner_crashes(before, runner_started_at)
     receipt = {
         "verificationExecutable": str(executable),
         "cases": cases,

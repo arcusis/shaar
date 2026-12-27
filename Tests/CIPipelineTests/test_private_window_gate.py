@@ -81,7 +81,7 @@ class PrivateWindowGateTests(unittest.TestCase):
         stages = re.search(r"needs: \[(.*)\]", workflow_job("required"))[1].split(", ")
         needs = {stage: {"result": "success"} for stage in stages}
         needs.update({stage: {"result": "skipped"}
-                      for stage in ("website", "shipping-probe-guard", "sanitizers", "dead-code")})
+                      for stage in ("website", "shipping-probe-guard", "sanitizers", "scale-benchmark", "dead-code")})
         needs["engine"]["result"] = engine
         needs["private-window"]["result"] = private_window
         gate_env = {"CI_NEEDS": json.dumps(needs), "CI_FULL": planned["full"], "CI_NIGHTLY": "false",

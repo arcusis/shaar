@@ -247,7 +247,7 @@ class WorkflowWiringTests(unittest.TestCase):
     def test_replaced_queue_run_stops_each_of_its_macos_jobs(self):
         workflow = self.source_checks()
         for job in ("python-tests", "build", "basic-browsing", "debug-tests", "visuals", "text", "localization-captures", "localization",
-                    "engine-bundle", "engine", "shaar-engine-simulation", "shipping"):
+                    "engine-bundle", "engine", "shaar-engine-simulation", "shipping", "appstore"):
             section = workflow.split(f"\n  {job}:\n", 1)[1].split("\n\n  ", 1)[0]
             with self.subTest(job=job):
                 self.assertIn("group: source-checks-${{ github.event_name }}-"

@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       deep_checks:
-        description: Include sanitizer and dead-code checks (disable only for PR-graph timing)
+        description: Include sanitizers, scale benchmarks and dead-code checks (disable only for PR-graph timing)
         type: boolean
         default: true
       probe_iterations:
@@ -216,7 +216,7 @@ jobs:
           mode: fast
           tools: 'true'
       - name: Run the complete Python test suite with JUnit
-        run: .venv/bin/python scripts/test-python.py --junit build/ci/python/python.xml
+        run: .venv/bin/python scripts/test-python.py --jobs 3 --junit build/ci/python/python.xml
       - uses: ./.github/actions/ci-evidence
         if: always()
         with:
@@ -670,15 +670,41 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
         with:
-          mode: shipping
+          mode: shipping-probe-guard
           xcode: image
           products: build/swiftpm/default
-      - name: Build shipping bundle and run assert_no_verification_code
+      - name: Check ArcusisBrowser and shaar for verification code in the shell bundle
         env:
           SHAAR_BUNDLE_SWIFT_JOBS: '4'
-        run: bash scripts/bundle-app.sh --with-engine
+        run: bash scripts/bundle-app.sh
       - name: Build everything that CodeQL compiles, with its own command
         run: .venv/bin/python scripts/codeql-build.py full
+
+  appstore:
+    name: App Store shell verification
+    needs: [plan, fast]
+    concurrency:
+      group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-appstore
+      cancel-in-progress: ${{ github.event_name == 'merge_group' }}
+    if: needs.plan.outputs.full == 'true'
+    runs-on: ${{ needs.plan.outputs.xcode_runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-setup
+        with:
+          mode: appstore
+          products: build/swiftpm/appstore
+      - name: Verify the App Store shell and distribution channel
+        env:
+          SHAAR_BUNDLE_SWIFT_JOBS: '4'
+        run: .venv/bin/python scripts/ci-stage.py appstore
+      - uses: ./.github/actions/ci-evidence
+        if: always()
+        with:
+          stage: appstore
 
   shipping:
     name: Shipping bundle
@@ -736,6 +762,27 @@ jobs:
         if: always()
         with:
           stage: sanitize-${{ matrix.sanitizer }}
+
+  scale-benchmark:
+    name: Nightly 10,000-tab sidebar and command search benchmarks
+    needs: [plan, fast, build]
+    if: ${{ !cancelled() && needs.fast.result == 'success' && needs.build.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deep_checks)) }}
+    runs-on: ${{ needs.plan.outputs.xcode_runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-setup
+        with:
+          mode: scale-benchmark
+          products: build/swiftpm/scale-benchmark
+      - name: Measure optimized performance and verify sidebar work counts
+        run: .venv/bin/python scripts/ci-stage.py scale-benchmark
+      - uses: ./.github/actions/ci-evidence
+        if: always()
+        with:
+          stage: scale-benchmark
 
   dead-code:
     name: Nightly dead-code report
@@ -834,7 +881,7 @@ jobs:
   required:
     name: CI required
     if: always()
-    needs: [plan, fast, python-tests, dependency-review, build, text, coverage, visuals, localization, localization-captures, engine, private-window, basic-browsing, shaar-engine-simulation, shipping, shipping-probe-guard, codeql, inspector-contracts, website, sanitizers, dead-code]
+    needs: [plan, fast, python-tests, dependency-review, build, text, coverage, visuals, localization, localization-captures, engine, private-window, basic-browsing, shaar-engine-simulation, shipping, shipping-probe-guard, appstore, codeql, inspector-contracts, website, sanitizers, scale-benchmark, dead-code]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

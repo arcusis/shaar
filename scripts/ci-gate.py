@@ -16,7 +16,8 @@ from ci_support import output_file
 
 # These block whatever CI_ADVISORY_STAGES says. The private-window check reads its result out of the
 # engine shards, so it blocks while the rest of the engine stage stays advisory (#3956).
-ALWAYS_BLOCKING = frozenset({"plan", "fast", "dependency-review", "codeql", "build", "text", "private-window"})
+ALWAYS_BLOCKING = frozenset({"plan", "fast", "dependency-review", "codeql", "build", "text",
+                             "private-window", "scale-benchmark"})
 
 
 def advisory_stages(raw: str | None) -> set[str]:
@@ -46,7 +47,7 @@ def gate_errors(needs: dict, full: bool, nightly: bool, website: bool = False,
     expected = {"plan", "codeql"} if queue_verified else {"plan", "fast", "dependency-review", "codeql"}
     native = {
         "python-tests", "build", "text", "coverage", "visuals", "localization", "localization-captures",
-        "engine", "private-window", "shaar-engine-simulation", "shipping", "inspector-contracts",
+        "engine", "private-window", "shaar-engine-simulation", "shipping", "appstore", "inspector-contracts",
     }
     if full:
         expected |= native
@@ -58,10 +59,11 @@ def gate_errors(needs: dict, full: bool, nightly: bool, website: bool = False,
         expected.add("website")
     if shipping_guard:
         expected.add("shipping-probe-guard")
+    deep_checks = {"sanitizers", "dead-code", "scale-benchmark"}
     if nightly:
-        expected |= {"sanitizers", "dead-code"}
-    optional = (native | {"fast", "dependency-review", "basic-browsing", "sanitizers", "dead-code",
-                          "website", "shipping-probe-guard"}) - expected
+        expected |= deep_checks
+    optional = (native | deep_checks | {"fast", "dependency-review", "basic-browsing",
+                                        "website", "shipping-probe-guard"}) - expected
     advisory = (advisory or set()) - ALWAYS_BLOCKING
     errors = [f"{name}: {needs.get(name, {}).get('result', 'missing')}"
               for name in sorted(expected - advisory) if needs.get(name, {}).get("result") != "success"]

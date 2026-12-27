@@ -125,7 +125,7 @@ class QuitHelperEvidenceTests(unittest.TestCase):
                      "--routes", "dock", "--placements", "selected", "--locales", "en"]
         environment = {"STAND_IN_SECONDS": "1", "STAND_IN_CRASH": str(crashes / crash) if crash else ""}
         with patch.object(sys, "argv", arguments), patch.dict(os.environ, environment), \
-                patch.object(QUIT, "crash_names", partial(probe_runner.crash_names, crashes)), \
+                patch.object(QUIT, "crash_paths", partial(probe_runner.crash_paths, crashes)), \
                 patch.object(QUIT, "time", Mock(wraps=time, sleep=Mock())), \
                 redirect_stdout(io.StringIO()):
             try:
@@ -154,6 +154,16 @@ class QuitHelperEvidenceTests(unittest.TestCase):
         code, receipt = self.run_probe(crash=LATE_CRASH)
         self.assertTrue(receipt["cases"][0]["passed"])
         self.assertEqual((code, receipt["crashReports"], receipt["passed"]), (1, [LATE_CRASH], False))
+
+    def test_only_reports_from_processes_launched_before_the_runner_are_excluded(self):
+        paths = []
+        for name, launched in (("known", "10"), ("earlier", "09"), ("same", "10"), ("later", "11")):
+            path = self.root / f"Chromium Helper-{name}.ips"
+            path.write_text('{}\n' + json.dumps({"procLaunch": f"1970-01-01 00:00:{launched}.000 +0000"}))
+            paths.append(path)
+        with patch.object(QUIT, "crash_paths", return_value=paths):
+            self.assertEqual(QUIT.runner_crashes({paths[0].name}, 10.0),
+                             sorted([paths[2].name, paths[3].name]))
 
     def run_script(self, script, *arguments: str, crash: str = "") -> tuple[int | str, str]:
         """Runs a script against the stand-in app. Returns its exit code or clean-up error, and output."""

@@ -55,7 +55,8 @@ extension BrowserSession {
     for (tab, previous) in zip(tabs, old) where tab != previous {
       guard tab.id == previous.id, tab.isPinned == previous.isPinned,
         tab.folderID == previous.folderID, tab.keepAlive == previous.keepAlive,
-        tab.givenName == previous.givenName
+        tab.givenName == previous.givenName,
+        !tab.isPinned || tab.fileBookmark == previous.fileBookmark
       else { return nil }
       changed.append(tab)
     }

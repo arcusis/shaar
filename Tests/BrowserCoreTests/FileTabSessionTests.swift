@@ -179,6 +179,56 @@ struct FileTabSessionTests {
     #expect(pinned.fileBookmark == bookmark)
   }
 
+  @Test func renewingAPinnedBookmarkUpdatesTheCatalogAndWindowsShowingThatFile() throws {
+    var session = BrowserSession.fresh()
+    let id = session.open(file)!
+    session.togglePin(id)
+    var workspace = try BrowserWorkspace(session: session)
+    let first = workspace.windows[0].id
+    let second = try workspace.addWindow()
+
+    session.setFileBookmark(bookmark, for: id)
+    try workspace.updateWindow(first, session: session)
+    #expect(workspace.catalog.spaces[0].tabs.first?.fileBookmark == bookmark)
+    var peer = try #require(workspace.window(second)?.session)
+    let pin = try #require(peer.selectedSpace.tabs.first)
+    #expect(pin.fileBookmark == bookmark)
+
+    let renewed = Data("renewed".utf8)
+    peer.setFileBookmark(renewed, for: pin.id)
+    peer.open(URL(string: "https://example.test")!)
+    try workspace.updateWindow(second, session: peer)
+    #expect(workspace.catalog.spaces[0].tabs.first?.fileBookmark == renewed)
+    #expect(workspace.window(first)?.session.selectedSpace.tabs.first?.fileBookmark == renewed)
+    let third = try workspace.addWindow()
+    #expect(workspace.window(third)?.session.selectedSpace.tabs.first?.fileBookmark == renewed)
+    try workspace.validate()
+  }
+
+  @Test func navigatingAPinToAnotherFileKeepsBothBookmarksWithTheirOwnURLs() throws {
+    var session = BrowserSession.fresh()
+    let id = session.open(file, fileBookmark: bookmark)!
+    session.togglePin(id)
+    var workspace = try BrowserWorkspace(session: session)
+    let first = workspace.windows[0].id
+    let other = file.deletingLastPathComponent().appending(path: "other.html")
+    let otherBookmark = Data("other".utf8)
+    session.updateTab(id, url: other, title: "Other")
+    session.setFileBookmark(otherBookmark, for: id)
+    try workspace.updateWindow(first, session: session)
+
+    let second = try workspace.addWindow()
+    var peer = try #require(workspace.window(second)?.session)
+    let pin = try #require(peer.selectedSpace.tabs.first)
+    #expect(pin.url == file)
+    #expect(pin.fileBookmark == bookmark)
+    peer.setFileBookmark(Data("renewed".utf8), for: pin.id)
+    try workspace.updateWindow(second, session: peer)
+    #expect(
+      workspace.window(first)?.session.selectedSpace.selectedTab?.fileBookmark == otherBookmark)
+    try workspace.validate()
+  }
+
   @Test func transferredFileTabKeepsItsBookmark() throws {
     var source = BrowserSession.fresh()
     var destination = BrowserSession.fresh()

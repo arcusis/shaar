@@ -6,6 +6,56 @@ import BrowserCore
 import Foundation
 import Testing
 
+@Test func transferringATemporaryPageRejectsBothWaysToPinIt() throws {
+  var source = BrowserSession.fresh()
+  var destination = source
+  let space = source.selectedSpaceID
+  let folder = destination.addFolder(name: "Saved", in: space)!
+  let id = source.open(URL(string: "https://example.com")!)!
+  let temporary = URL(string: "blob:https://example.com/page")!
+  source.updateTab(id, url: temporary, title: "Preview")
+  let original = source
+  let target = destination
+
+  let pinned = source.transferTab(id, from: space, to: &destination, in: space, pinned: true)
+  #expect(!pinned)
+  #expect(source == original && destination == target)
+  let filed = source.transferTab(id, from: space, to: &destination, in: space, folderID: folder)
+  #expect(!filed)
+  #expect(source == original && destination == target)
+
+  let moved = source.transferTab(id, from: space, to: &destination, in: space)
+  #expect(moved)
+  #expect(destination.selectedSpace.selectedTab?.url == temporary)
+  try source.validate()
+  try destination.validate()
+}
+
+@Test(arguments: [true, false])
+func transferringATabRequiresTheRequestedSectionToMatchItsFolder(isPinned: Bool) throws {
+  var source = BrowserSession.fresh()
+  var destination = source
+  let space = source.selectedSpaceID
+  let folder = destination.addFolder(
+    name: "Reading", in: space, section: isPinned ? .pinned : .today)!
+  let id = source.open(URL(string: "https://example.com")!)!
+  let original = source
+  let target = destination
+
+  let refused = source.transferTab(
+    id, from: space, to: &destination, in: space, pinned: !isPinned, folderID: folder)
+  #expect(!refused)
+  #expect(source == original && destination == target)
+
+  let moved = source.transferTab(
+    id, from: space, to: &destination, in: space, pinned: isPinned, folderID: folder)
+  #expect(moved)
+  #expect(destination.selectedSpace.selectedTab?.folderID == folder)
+  #expect(destination.selectedSpace.selectedTab?.isPinned == isPinned)
+  try source.validate()
+  try destination.validate()
+}
+
 @Test func sessionValidationScaleBenchmark() throws {
   let profile = BrowserProfile(name: "Main")
   let folderIDs = (0..<300).map { _ in UUID() }

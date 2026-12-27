@@ -70,11 +70,12 @@ WindowVisibility::WindowVisibility(NSWindow* window) : window_(window) {
          NSWindowDidDeminiaturizeNotification,
          kPageHostWindowOrderedNotification, NSWindowWillMoveNotification,
          NSWindowDidMoveNotification, NSWindowWillStartLiveResizeNotification,
-         NSWindowDidResizeNotification, NSWindowDidEndLiveResizeNotification,
+         NSWindowDidResizeNotification,
          NSWindowWillCloseNotification
        ]) {
     observe(name, window, changed);
   }
+  observe(NSWindowDidEndLiveResizeNotification, window, changed);
   auto fullscreen_started = ^(NSNotification*) { FullscreenChangeStarted(); };
   auto fullscreen_ended = ^(NSNotification*) { FullscreenChangeEnded(); };
   observe(NSWindowWillEnterFullScreenNotification, window, fullscreen_started);
@@ -204,6 +205,12 @@ void WindowVisibility::OnShownLimit() {
 
 // static
 void WindowVisibility::UpdateCovers(NSWindow* changed) {
+  // Occlusion notifications also reach the windows behind the resizing one.
+  // Defer the whole scan until the last live resize ends.
+  for (const auto& [_, window] : Windows()) {
+    if (window->window_.inLiveResize)
+      return;
+  }
   for (const auto& [_, window] : Windows())
     window->UpdateCover(changed);
 }

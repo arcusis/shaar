@@ -349,8 +349,8 @@ TEST_F(PaneTest, SelectingThePageOfAPaneNeverChangesItsSize) {
   Show(page_, right_);
   sizes_.clear();
   ASSERT_TRUE(host_.Attach(page_));
-  EXPECT_EQ(page_.superview, host_.view());
-  EXPECT_TRUE(NSEqualRects(page_.frame, right_.frame));
+  EXPECT_EQ(page_.superview, right_);
+  EXPECT_TRUE(NSEqualRects(page_.frame, right_.bounds));
   ASSERT_TRUE(SelectInChromium());
   EXPECT_TRUE(NSEqualRects(page_.frame, right_.frame));
   Show(page_, right_);
@@ -376,14 +376,16 @@ TEST_F(PaneTest, ContainerWithoutASizeGivesNone) {
   right_.frame = NSZeroRect;
   Show(page_, right_);
   ASSERT_TRUE(host_.Attach(page_));
-  EXPECT_EQ(Size(page_), gfx::Size(1024, 677));
+  EXPECT_EQ(page_.superview, right_);
+  EXPECT_EQ(Size(page_), gfx::Size(0, 0));
 }
 
 TEST_F(PaneTest, WindowThatChangesItsSizeEndsTheWait) {
   Show(page_, right_);
   ASSERT_TRUE(host_.Attach(page_));
   host_.Resize(NSMakeSize(1200, 780));
-  EXPECT_EQ(Size(page_), gfx::Size(1200, 780));
+  EXPECT_EQ(page_.superview, right_);
+  EXPECT_EQ(Size(page_), gfx::Size(400, 594));
   // In its pane the page follows the pane only.
   Show(page_, right_);
   host_.Resize(NSMakeSize(1300, 800));
@@ -432,8 +434,9 @@ TEST_F(PaneTest, DockedDevToolsStayInThePaneWhileThePageWaits) {
   ASSERT_TRUE(host_.Attach(page_));
   host_.SetDevToolsView(other_);
   host_.SetDevToolsPageBounds(gfx::Rect(100, 0, 300, 594));
-  EXPECT_TRUE(NSEqualRects(other_.frame, right_.frame));
-  EXPECT_TRUE(NSEqualRects(page_.frame, NSMakeRect(716, 8, 300, 594)));
+  EXPECT_EQ(other_.superview, right_);
+  EXPECT_TRUE(NSEqualRects(other_.frame, right_.bounds));
+  EXPECT_TRUE(NSEqualRects(page_.frame, NSMakeRect(100, 0, 300, 594)));
 }
 
 TEST(ShaarPageViewHostTest, WindowStartsHiddenAndRejectsForeignFocus) {

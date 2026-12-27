@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import os
@@ -62,8 +63,19 @@ class Chromium157PatchsetReproducibilityTests(unittest.TestCase):
         self.assertNotIn("exclude_unwind_tables = true", builder.GN_ARGS)
         self.assertIn("symbol_level = 1", builder.GN_ARGS)
         self.assertIn("use_thin_lto = true", builder.GN_ARGS)
-        self.assertIn("chrome_pgo_phase = 0", builder.GN_ARGS)
-        self.assertIs(spec["chromium"]["checkoutPgoProfiles"], False)
+        for setting in ("chrome_pgo_phase = 2", "v8_symbol_level = 0",
+                        "use_icf = true", "enable_stripping = true",
+                        "skia_use_dawn = true", "dawn_enable_metal = true",
+                        "is_official_build = true", 'target_cpu = "arm64"',
+                        "disable_fieldtrial_testing_config = true"):
+            self.assertIn(setting, builder.GN_ARGS.splitlines())
+        self.assertNotRegex(builder.GN_ARGS, r"-Ofast|-ffast-math")
+        self.assertIs(spec["chromium"]["checkoutPgoProfiles"], True)
+        with tempfile.TemporaryDirectory() as tmp:
+            builder.write_gclient(Path(tmp))
+            line = (Path(tmp) / ".gclient").read_text().splitlines()[0]
+            solution, = ast.literal_eval(line.removeprefix("solutions = "))
+            self.assertIs(solution["custom_vars"]["checkout_pgo_profiles"], True)
 
     def test_build_script_removes_hardcoded_local_paths_and_wrapper_requirement(self):
         script_text = BUILD_SCRIPT.read_text()
@@ -114,6 +126,8 @@ class Chromium157PatchsetReproducibilityTests(unittest.TestCase):
             "content/app_shim_remote_cocoa/web_contents_view_cocoa.mm": ["0192", "0198"],
             "content/browser/renderer_host/render_frame_host_impl.cc": ["0205", "0212"],
             "content/browser/web_contents/web_contents_impl.cc": ["0085", "0205", "0212"],
+            "content/browser/web_contents/web_contents_view_mac.mm": ["0198", "0230"],
+            "content/public/browser/shaar_page_place.h": ["0198", "0230"],
             "content/public/browser/BUILD.gn": ["0016", "0198"],
         })
 

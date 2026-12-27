@@ -28,6 +28,7 @@ static NSArray<NSWindow*>* g_ordered_windows = nil;
 }
 
 - (BOOL)isVisible { return self.probeVisible; }
+- (BOOL)inLiveResize { return self.probeLiveResize; }
 - (BOOL)isMiniaturized { return self.probeMiniaturized; }
 - (NSWindowOcclusionState)occlusionState { return self.probeOcclusion; }
 - (BOOL)isKeyWindow { return self.probeKey; }

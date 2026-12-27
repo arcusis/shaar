@@ -52,8 +52,9 @@ TEST(ShaarLifecycleProbeTest, BackgroundSwitchesAreVerificationOnly) {
             verification.end());
   for (const auto& arguments : {production, verification}) {
     for (const char* option : {"--shaar-embedder", "--no-first-run",
+                               "--skia-graphite-dawn-backend=metal",
                                "--disable-features=HttpsFirstDialogUi,FedCm",
-                               "--enable-features=DocumentPipStandaloneWindow"}) {
+                               "--enable-features=DocumentPipStandaloneWindow,SkiaGraphite,BackForwardCache"}) {
       EXPECT_NE(std::find(arguments.begin(), arguments.end(), option),
                 arguments.end());
     }
@@ -62,7 +63,7 @@ TEST(ShaarLifecycleProbeTest, BackgroundSwitchesAreVerificationOnly) {
       "/test/Shaar", "/tmp/prod", "en", false,
       /*use_system_capture_picker=*/true);
   EXPECT_NE(std::find(with_picker.begin(), with_picker.end(),
-                      "--enable-features=DocumentPipStandaloneWindow,"
+                      "--enable-features=DocumentPipStandaloneWindow,SkiaGraphite,BackForwardCache,"
                       "UseSCContentSharingPicker"),
             with_picker.end());
   for (const char* option : {"--disable-renderer-backgrounding",
@@ -129,10 +130,10 @@ TEST(ShaarLifecycleProbeTest, TestFeaturesJoinTheEngineFeatures) {
   };
   EXPECT_EQ(features(production),
             std::vector<std::string>(
-                {"--enable-features=DocumentPipStandaloneWindow"}));
+                {"--enable-features=DocumentPipStandaloneWindow,SkiaGraphite,BackForwardCache"}));
   EXPECT_EQ(features(verification),
             std::vector<std::string>(
-                {"--enable-features=DocumentPipStandaloneWindow,"
+                {"--enable-features=DocumentPipStandaloneWindow,SkiaGraphite,BackForwardCache,"
                  "TestFeature:Delay/5s"}));
   EXPECT_NE(std::find(verification.begin(), verification.end(),
                       "--enable-logging=stderr"),

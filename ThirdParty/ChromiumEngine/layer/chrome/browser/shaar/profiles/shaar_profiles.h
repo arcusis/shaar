@@ -16,6 +16,9 @@ class Profile;
 
 namespace shaar::profiles {
 
+// Refill an empty spare pool for a regular profile with memory headroom.
+void MaybeWarmSpareRenderer(Profile* profile);
+
 // Clears an ABI handle's borrowed Profile pointer before Chromium destroys it.
 class ProfileHandleObserver final : public ProfileObserver {
  public:

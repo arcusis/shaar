@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/byte_size.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/functional/callback.h"
@@ -19,6 +20,7 @@
 #include "base/json/json_reader.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/system/sys_info.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
@@ -48,6 +50,7 @@
 #include "components/content_settings/core/common/pref_names.h"
 #include "components/language/core/browser/language_prefs.h"
 #include "components/language/core/browser/pref_names.h"
+#include "content/public/browser/spare_render_process_host_manager.h"
 
 struct shaar_profile {
   struct Waiter {
@@ -357,6 +360,7 @@ void OnProfileReady(shaar_profile* handle,
     return;
   }
   handle->ready = true;
+  shaar::profiles::MaybeWarmSpareRenderer(profile);
   // Load framework DevTools only when DevTools opens; restored workers break quit.
   const std::string payload = "{\"kind\":\"loaded\",\"schemaVersion\":1}";
   shaar::EmitEvent(handle->engine, SHAAR_EVENT_PROFILE,
@@ -478,6 +482,20 @@ shaar_error_code ReserveAndLoad(shaar_engine* engine,
 }  // namespace
 
 namespace shaar::profiles {
+
+void MaybeWarmSpareRenderer(Profile* profile) {
+  if (!profile || profile->IsOffTheRecord() || !profile->IsRegularProfile())
+    return;
+  // Never evict another profile's spare. Chromium also checks process limits
+  // and memory pressure when creating a spare.
+  auto& manager = content::SpareRenderProcessHostManager::Get();
+  if (!manager.GetSpares().empty() || base::SysInfo::IsLowEndDevice() ||
+      base::SysInfo::AmountOfTotalPhysicalMemory() <= base::GiB(8) ||
+      base::SysInfo::AmountOfAvailablePhysicalMemory() < base::GiB(2))
+    return;
+  manager.WarmupSpare(profile);
+}
+
 
 ProfileHandleObserver::~ProfileHandleObserver() {
   StopObserving();

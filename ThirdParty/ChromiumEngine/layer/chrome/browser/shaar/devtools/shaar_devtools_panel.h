@@ -19,8 +19,10 @@ bool ProjectCommittedDocumentForTesting(std::string_view request_id,
                                         std::string* request,
                                         std::string* response);
 bool HasDOMPanelLeaseForHost(content::DevToolsAgentHost* host);
-void RouteDOMPanelEventForProtocolHost(content::DevToolsAgentHost* host,
-                                       std::string_view message);
+bool RouteProtocolPanelEvent(content::DevToolsAgentHost* host,
+                             std::string_view method,
+                             const base::DictValue& params,
+                             size_t message_size);
 bool BuildPhase2CommandForTesting(int command_id, std::string_view params,
                                   std::string_view origin, std::string* output);
 bool ProjectPhase2EventForTesting(std::string_view message,

@@ -16,6 +16,9 @@ DEVTOOLS_CC = "chrome/browser/shaar/devtools/shaar_devtools.cc"
 DEVTOOLS_TEST = "chrome/browser/shaar/devtools/shaar_devtools_unittest.cc"
 
 EXPECTED_PREEXISTING_AUTOMATION_COMMANDS = {
+    "SHAAR_DEVTOOLS_ACCESSIBILITY_GET_PARTIAL_AX_TREE": (25, "Accessibility.getPartialAXTree", "true", "false"),
+    "SHAAR_DEVTOOLS_DOM_RESOLVE_NODE": (60, "DOM.resolveNode", "true", "false"),
+    "SHAAR_DEVTOOLS_RUNTIME_CALL_FUNCTION_ON": (61, "Runtime.callFunctionOn", "true", "false"),
     "SHAAR_DEVTOOLS_DOM_ENABLE": (5, "DOM.enable", "true", "false"),
     "SHAAR_DEVTOOLS_DOM_GET_DOCUMENT": (6, "DOM.getDocument", "true", "false"),
     "SHAAR_DEVTOOLS_DOM_GET_BOX_MODEL": (8, "DOM.getBoxModel", "true", "false"),
@@ -35,6 +38,12 @@ EXPECTED_COMMANDS = {
     "SHAAR_DEVTOOLS_EMULATION_SET_FOCUS_EMULATION_ENABLED": (90, "Emulation.setFocusEmulationEnabled"),
     "SHAAR_DEVTOOLS_DOM_GET_NODE_FOR_LOCATION": (91, "DOM.getNodeForLocation"),
     "SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS": (92, "Page.getLayoutMetrics"),
+}
+
+
+ENGINE_AUTOMATION_COMMANDS = {
+    **EXPECTED_COMMANDS,
+    "SHAAR_DEVTOOLS_PAGE_GET_ANNOTATED_PAGE_CONTENT": (98, "Page.getAnnotatedPageContent"),
 }
 
 
@@ -58,7 +67,7 @@ class AgentAutomationPatchTests(unittest.TestCase):
             r"typedef enum \{(.*?)\} shaar_devtools_command;", self.header, re.S)
         self.assertIsNotNone(cmd_match)
         cmd_body = cmd_match.group(1)
-        for enum_name, (numeric_id, _) in EXPECTED_COMMANDS.items():
+        for enum_name, (numeric_id, _) in ENGINE_AUTOMATION_COMMANDS.items():
             with self.subTest(command=enum_name):
                 self.assertRegex(cmd_body, rf"\b{enum_name}\s*=\s*{numeric_id}\b")
 
@@ -85,11 +94,9 @@ class AgentAutomationPatchTests(unittest.TestCase):
         self.assertIn("url.SchemeIsHTTPOrHTTPS()", self.devtools_cc)
         self.assertIn("SHAAR_DEVTOOLS_DOM_SCROLL_INTO_VIEW_IF_NEEDED", self.devtools_cc)
 
-        # Runtime.evaluate, Network.getCookies, HeapProfiler, and command 25
-        # (Accessibility.getPartialAXTree) stay disallowed on automation.
+        # Unrestricted evaluation, cookie access and profiling stay blocked.
         for disallowed in (
             r'\{SHAAR_DEVTOOLS_RUNTIME_EVALUATE,\s*"Runtime\.evaluate",\s*true,\s*true\}',
-            r'\{SHAAR_DEVTOOLS_ACCESSIBILITY_GET_PARTIAL_AX_TREE,\s*"Accessibility\.getPartialAXTree",\s*true,\s*false\}',
             r'\{SHAAR_DEVTOOLS_NETWORK_GET_COOKIES,\s*"Network\.getCookies",\s*false,\s*true\}',
             r'\{SHAAR_DEVTOOLS_HEAP_PROFILER_TAKE_HEAP_SNAPSHOT,\s*"HeapProfiler\.takeHeapSnapshot",\s*false,\s*true\}',
         ):
@@ -102,7 +109,7 @@ class AgentAutomationPatchTests(unittest.TestCase):
                     rf'\{{{enum_name},\s*"{re.escape(method)}",\s*{inspector},\s*{developer},\s*true\}}',
                 )
 
-        for enum_name, (_, method) in EXPECTED_COMMANDS.items():
+        for enum_name, (_, method) in ENGINE_AUTOMATION_COMMANDS.items():
             with self.subTest(method=method):
                 self.assertRegex(
                     self.devtools_cc,
@@ -121,10 +128,9 @@ class AgentAutomationPatchTests(unittest.TestCase):
             )
             if auto == "true"
         }
-        expected_automation = set(EXPECTED_PREEXISTING_AUTOMATION_COMMANDS) | set(EXPECTED_COMMANDS)
-        self.assertEqual(len(expected_automation), 16)
+        expected_automation = set(EXPECTED_PREEXISTING_AUTOMATION_COMMANDS) | set(ENGINE_AUTOMATION_COMMANDS)
+        self.assertEqual(len(expected_automation), 20)
         self.assertEqual(automation_enabled, expected_automation)
-        self.assertNotIn("SHAAR_DEVTOOLS_ACCESSIBILITY_GET_PARTIAL_AX_TREE", automation_enabled)
 
     def test_file_input_validation_guards_count_absolute_path_traversal_and_control_chars(self):
         self.assertIn("kMaxAutomationFileInputCount = 32", self.devtools_cc)
@@ -151,7 +157,7 @@ class AgentAutomationPatchTests(unittest.TestCase):
         self.assertIn("if (active_ && !pending_.empty())", self.devtools_cc)
         self.assertIn("retiring_ = true;", self.devtools_cc)
         self.assertIn("base::BindOnce(&AutomationProtocolClient::Close, weak)", self.devtools_cc)
-        close_section = self.devtools_cc.split("void CloseWithError(", 1)[1].split("static std::string SuccessPayload(", 1)[0]
+        close_section = self.devtools_cc.split("void CloseWithError(", 1)[1].split("void StartNext()", 1)[0]
         self.assertIn("closing_ = true;", close_section)
         self.assertIn("active_ = false;", close_section)
         self.assertIn("host_->DetachClient(this);", close_section)
@@ -241,11 +247,13 @@ class AgentAutomationPatchTests(unittest.TestCase):
             "bool ValidateAutomationParams(", 1
         )[1].split("bool HasRequiredFields(", 1)[0]
         for enum_name in EXPECTED_PREEXISTING_AUTOMATION_COMMANDS:
-            self.assertIn(f"case {enum_name}:", validate_automation_section)
-        self.assertNotIn(
-            "case SHAAR_DEVTOOLS_ACCESSIBILITY_GET_PARTIAL_AX_TREE:",
-            validate_automation_section,
-        )
+            if enum_name == "SHAAR_DEVTOOLS_DOM_RESOLVE_NODE":
+                # Both capabilities share the same mutually exclusive node selectors.
+                resolve = self.devtools_cc.split("case SHAAR_DEVTOOLS_DOM_RESOLVE_NODE:", 1)[1]
+                self.assertIn('params.contains("nodeId") != params.contains("backendNodeId")',
+                              resolve.split("case ", 1)[0])
+            else:
+                self.assertIn(f"case {enum_name}:", validate_automation_section)
         self.assertLess(
             self.devtools_cc.index("bool HasRequiredInteger("),
             self.devtools_cc.index("bool ValidateAutomationParams("),
@@ -260,8 +268,8 @@ class AgentAutomationPatchTests(unittest.TestCase):
         self.assertIn("#include <algorithm>", self.devtools_test)
         self.assertIn("#include <utility>", self.devtools_test)
         self.assertNotIn('"capability":2,"command":82', self.devtools_test)
-        self.assertEqual(self.devtools_test.count('"capability":2,"command":93'), 4)
-        self.assertIn('"capability":4,"command":93', self.devtools_test)
+        self.assertEqual(self.devtools_test.count('"capability":2,"command":99'), 4)
+        self.assertIn('"capability":4,"command":99', self.devtools_test)
         self.assertIn("if (last_attached == client)\n      last_attached = nullptr;", self.devtools_test)
         self.assertIn("EXPECT_EQ(1, host->detach_count);", self.devtools_test)
         self.assertIn(

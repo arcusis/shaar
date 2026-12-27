@@ -13,6 +13,7 @@
 // that the test sets.
 @interface ShaarVisibilityProbeWindow : NSWindow
 @property(nonatomic) BOOL probeVisible;
+@property(nonatomic) BOOL probeLiveResize;
 @property(nonatomic) BOOL probeMiniaturized;
 @property(nonatomic) NSWindowOcclusionState probeOcclusion;
 @property(nonatomic) BOOL probeKey;

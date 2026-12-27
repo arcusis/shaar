@@ -519,12 +519,15 @@ shaar_error_code HandleTabLifecycleOperation(
   } else if (operation == SHAAR_OP_TAB_FREEZE) {
     status = FreezeTab(contents, unit, &message);
   } else if (operation == SHAAR_OP_TAB_WAKE) {
-    shaar::tab_lifecycle::WakePage(contents);
-    if (unit->GetTabState() == mojom::LifecycleUnitState::FROZEN) {
-      unit->UpdateLifecycleState(
-          performance_manager::mojom::LifecycleState::kRunning);
+    const auto state = unit->GetTabState();
+    if (state != mojom::LifecycleUnitState::ACTIVE) {
+      shaar::tab_lifecycle::WakePage(contents);
+      if (state == mojom::LifecycleUnitState::FROZEN) {
+        unit->UpdateLifecycleState(
+            performance_manager::mojom::LifecycleState::kRunning);
+      }
+      unit->MaybeLoad();
     }
-    unit->MaybeLoad();
   } else if (operation != SHAAR_OP_TAB_LIFECYCLE_GET) {
     return Fail(error, SHAAR_UNSUPPORTED_CAPABILITY,
                 "tab lifecycle operation is unknown");

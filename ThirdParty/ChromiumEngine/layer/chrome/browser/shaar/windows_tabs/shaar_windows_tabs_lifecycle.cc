@@ -53,6 +53,7 @@
 #include "chrome/browser/shaar/media/shaar_media.h"
 #include "chrome/browser/shaar/devtools/shaar_agent_bridge.h"
 #include "chrome/browser/shaar/private_sessions/shaar_private_sessions.h"
+#include "chrome/browser/shaar/profiles/shaar_profiles.h"
 #include "chrome/browser/shaar/navigation/shaar_local_file_url.h"
 #include "chrome/browser/shaar/navigation/shaar_navigation.h"
 #include "chrome/browser/shaar/tab_lifecycle/shaar_tab_lifecycle.h"
@@ -2171,6 +2172,7 @@ static shaar_error_code OpenTabInternal(shaar_scope scope,
       }
     }
   }
+  shaar::profiles::MaybeWarmSpareRenderer(profile);
   return Result(SHAAR_OK, error);
 }
 

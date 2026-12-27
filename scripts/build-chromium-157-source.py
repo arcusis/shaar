@@ -40,7 +40,7 @@ MINIMUM_FREE_BYTES = 25 * 1024**3
 MINIMUM_LAYER_TESTS = 84
 LAYER_TESTS_RECEIPT = "layer-tests.json"
 LAYER_TESTS_GTEST_REPORT = "layer-tests-gtest.json"
-GN_ARGS = """chrome_pgo_phase = 0
+GN_ARGS = """chrome_pgo_phase = 2
 clang_use_chrome_plugins = false
 disable_fieldtrial_testing_config = true
 enable_hangout_services_extension = false
@@ -69,12 +69,15 @@ fatal_linker_warnings = false
 enable_updater = false
 symbol_level = 1
 blink_symbol_level = 0
+v8_symbol_level = 0
+use_icf = true
+enable_stripping = true
+skia_use_dawn = true
+dawn_enable_metal = true
 use_thin_lto = true
 shaar_enable_probe_exports = true
 target_cpu = \"arm64\"
 use_remoteexec = false
-
-enable_browser_tests = false
 """
 
 
@@ -167,7 +170,10 @@ def write_gclient(chromium_parent: Path) -> None:
             "url": f"{chromium['repository']}@{chromium['commit']}",
             "managed": False,
             "custom_deps": {},
-            "custom_vars": {"checkout_configuration": "small"},
+            "custom_vars": {
+                "checkout_configuration": "small",
+                "checkout_pgo_profiles": chromium["checkoutPgoProfiles"],
+            },
         }]
     contents = "solutions = " + repr(solutions) + "\ntarget_os = ['mac']\n"
     (chromium_parent / ".gclient").write_text(contents)

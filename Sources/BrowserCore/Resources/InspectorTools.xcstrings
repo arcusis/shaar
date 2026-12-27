@@ -73,6 +73,174 @@
         "he": { "stringUnit": { "state": "translated", "value": "נתוני הרינדור אינם זמינים. מנסה שוב…" } }
       }
     },
+    "Responsive Trio": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Responsive Trio" } },
+        "he": { "stringUnit": { "state": "translated", "value": "שלושה גדלי מסך" } }
+      }
+    },
+    "Theme Pair": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Theme Pair" } },
+        "he": { "stringUnit": { "state": "translated", "value": "מצב בהיר וכהה" } }
+      }
+    },
+    "BiDi Pair": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "BiDi Pair" } },
+        "he": { "stringUnit": { "state": "translated", "value": "השוואת כיווני כתיבה" } }
+      }
+    },
+    "Replace all viewports": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Replace all viewports" } },
+        "he": { "stringUnit": { "state": "translated", "value": "החלפת כל התצוגות" } }
+      }
+    },
+    "Open in all viewports": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Open in all viewports" } },
+        "he": { "stringUnit": { "state": "translated", "value": "פתיחת כתובת בכל התצוגות" } }
+      }
+    },
+    "Refresh previews": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Refresh previews" } },
+        "he": { "stringUnit": { "state": "translated", "value": "רענון התצוגות המקדימות" } }
+      }
+    },
+    "Add viewport": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Add viewport" } },
+        "he": { "stringUnit": { "state": "translated", "value": "הוספת תצוגה" } }
+      }
+    },
+    "iPhone 15 Pro": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "iPhone 15 Pro" } },
+        "he": { "stringUnit": { "state": "translated", "value": "\u200FiPhone 15 Pro" } }
+      }
+    },
+    "iPad": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "iPad" } },
+        "he": { "stringUnit": { "state": "translated", "value": "\u200FiPad" } }
+      }
+    },
+    "Pixel 8": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Pixel 8" } },
+        "he": { "stringUnit": { "state": "translated", "value": "\u200FPixel 8" } }
+      }
+    },
+    "Desktop · 1280": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Desktop · 1280" } },
+        "he": { "stringUnit": { "state": "translated", "value": "מחשב · 1280" } }
+      }
+    },
+    "Desktop · 1440": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Desktop · 1440" } },
+        "he": { "stringUnit": { "state": "translated", "value": "מחשב · 1440" } }
+      }
+    },
+    "Could not update the viewports.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Could not update the viewports." } },
+        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן לעדכן את התצוגות." } }
+      }
+    },
+    "Restart previews": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Restart previews" } },
+        "he": { "stringUnit": { "state": "translated", "value": "הפעלה מחדש של התצוגות" } }
+      }
+    },
+    "This engine applies appearance and direction to preview controls only.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "This engine applies appearance and direction to preview controls only." } },
+        "he": { "stringUnit": { "state": "translated", "value": "בגרסה זו של המנוע, ערכת הנושא וכיוון הכתיבה חלים רק על פקדי התצוגה המקדימה." } }
+      }
+    },
+    "Light": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Light" } },
+        "he": { "stringUnit": { "state": "translated", "value": "בהיר" } }
+      }
+    },
+    "Dark": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Dark" } },
+        "he": { "stringUnit": { "state": "translated", "value": "כהה" } }
+      }
+    },
+    "Rotate viewport": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Rotate viewport" } },
+        "he": { "stringUnit": { "state": "translated", "value": "סיבוב התצוגה" } }
+      }
+    },
+    "Disable safe area": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Disable safe area" } },
+        "he": { "stringUnit": { "state": "translated", "value": "ביטול השוליים הבטוחים" } }
+      }
+    },
+    "Enable safe area": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Enable safe area" } },
+        "he": { "stringUnit": { "state": "translated", "value": "הפעלת שוליים בטוחים" } }
+      }
+    },
+    "Scroll up": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Scroll up" } },
+        "he": { "stringUnit": { "state": "translated", "value": "גלילה למעלה" } }
+      }
+    },
+    "Scroll down": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Scroll down" } },
+        "he": { "stringUnit": { "state": "translated", "value": "גלילה למטה" } }
+      }
+    },
+    "Remove viewport": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Remove viewport" } },
+        "he": { "stringUnit": { "state": "translated", "value": "הסרת התצוגה" } }
+      }
+    },
+    "Click center in all viewports": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Click center in all viewports" } },
+        "he": { "stringUnit": { "state": "translated", "value": "לחיצה במרכז כל התצוגות" } }
+      }
+    },
+    "Preview unavailable": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Preview unavailable" } },
+        "he": { "stringUnit": { "state": "translated", "value": "התצוגה המקדימה אינה זמינה" } }
+      }
+    },
+    "Loading preview…": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Loading preview…" } },
+        "he": { "stringUnit": { "state": "translated", "value": "התצוגה המקדימה נטענת…" } }
+      }
+    },
+    "English, left to right": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "English, left to right" } },
+        "he": { "stringUnit": { "state": "translated", "value": "אנגלית, משמאל לימין" } }
+      }
+    },
+    "Hebrew, right to left": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Hebrew, right to left" } },
+        "he": { "stringUnit": { "state": "translated", "value": "עברית, מימין לשמאל" } }
+      }
+    },
     "Could not apply developer settings. Try again.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Could not apply developer settings. Try again." } },

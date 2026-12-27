@@ -34,6 +34,11 @@
         scrollX, scrollY})
       """
 
+    static let picture = """
+      ({...\(viewport), devicePixelRatio, fullWidth: document.documentElement.scrollWidth,
+        fullHeight: document.documentElement.scrollHeight})
+      """
+
     /// The text as it is shown, with that of the frames of the same site.
     static let text = """
       (() => {

@@ -12,19 +12,22 @@
     /// A visible element is measured in viewport coordinates after scrolling to it.
     @MainActor
     static func capture(
-      _ request: AgentRequest, on page: AgentPageInput, visibleBox: CGRect? = nil
+      _ request: AgentRequest, on page: AgentPageInput, elementBox: CGRect? = nil
     ) async throws -> JSONValue {
-      let facts = try await page.run("({...\(AgentPageScript.facts), devicePixelRatio})")
+      let facts = try await page.run(AgentPageScript.picture)
       func number(_ name: String) -> CGFloat { facts[name]?.doubleValue ?? 0 }
       let rect: CGRect
-      if visibleBox == nil && request.isSet("fullPage") {
+      if elementBox == nil && request.isSet("fullPage") {
         rect = CGRect(
           x: 0, y: 0, width: number("fullWidth"), height: min(number("fullHeight"), 16_000))
       } else {
-        if visibleBox != nil { try page.check(facts) }
+        if elementBox != nil { try page.check(facts) }
         let viewport = CGRect(x: 0, y: 0, width: number("width"), height: number("height"))
-        let part = visibleBox?.integral.intersection(viewport) ?? viewport
-        rect = part.offsetBy(dx: number("scrollX"), dy: number("scrollY"))
+        let part = elementBox?.intersection(viewport) ?? viewport
+        if elementBox != nil && part.isEmpty {
+          throw AgentError(.notVisible, "This element is not in the visible part of the page.")
+        }
+        rect = part.integral.offsetBy(dx: number("scrollX"), dy: number("scrollY"))
       }
       return try await capture(
         request, on: page, rect: rect, pixelRatio: facts["devicePixelRatio"]?.doubleValue ?? 1)
@@ -71,12 +74,6 @@
       return ["picture": .string(encoded), "mimeType": .string("image/\(format)")]
     }
 
-    @concurrent
-    private static func resize(_ encoded: String, fitting size: CGSize) async -> String? {
-      guard let data = Data(base64Encoded: encoded) else { return nil }
-      return await png(data, fitting: size)?.base64EncodedString()
-    }
-
     /// Only the first 32 Base64 characters are needed for PNG's IHDR dimensions.
     private static func pngSize(_ data: Data) -> CGSize? {
       guard data.count >= 24, data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]),
@@ -89,27 +86,21 @@
       }
     }
 
-    /// Makes a picture smaller if the screen draws a point with several dots, and cuts out a part.
     @concurrent
-    static func png(_ data: Data, fitting size: CGSize, only box: CGRect? = nil) async -> Data? {
-      if box == nil, pngSize(data) == size,
-        data.suffix(8).elementsEqual([73, 69, 78, 68, 174, 66, 96, 130])
-      {
-        return data
-      }
+    private static func resize(_ encoded: String, fitting size: CGSize) async -> String? {
+      guard let data = Data(base64Encoded: encoded) else { return nil }
       let options: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceThumbnailMaxPixelSize: Int(max(size.width, size.height, 1)),
       ]
       let result = NSMutableData()
       guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-        let whole = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
-        let image = box.map({ whole.cropping(to: $0.integral) }) ?? whole,
+        let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
         let file = CGImageDestinationCreateWithData(
           result, UTType.png.identifier as CFString, 1, nil)
       else { return nil }
       CGImageDestinationAddImage(file, image, nil)
-      return CGImageDestinationFinalize(file) ? result as Data : nil
+      return CGImageDestinationFinalize(file) ? (result as Data).base64EncodedString() : nil
     }
   }
 #endif

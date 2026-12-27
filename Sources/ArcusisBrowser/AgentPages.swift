@@ -41,11 +41,13 @@
       case .snapshot: return try await snapshot(request, of: page)
       case .text: return texts.shorten(try await page.run(AgentPageScript.text).stringValue ?? "")
       case .screenshot:
-        let facts = try await page.run(AgentPageScript.facts)
-        guard let element = try element("ref", of: request, on: page, facts: facts) else {
-          return try await page.picture(isWhole: request.isSet("fullPage"), facts: facts)
+        if request.text("ref") != nil,
+          let element = try element(
+            "ref", of: request, on: page, facts: await page.run(AgentPageScript.viewport))
+        {
+          return try await page.picture(request, of: element)
         }
-        return try await page.picture(of: element)
+        return try await AgentPicture.capture(request, on: page)
       case .wait:
         try await page.wait(for: AgentPageWait(request))
         return ["done": true]

@@ -31,7 +31,7 @@ const organization = {
   name: "Arcusis",
   legalName: "Arcusis LTD",
   url: arcusisUrl,
-  logo: `${siteOrigin}/assets/arcusis-logo-green.svg`,
+  logo: `${siteOrigin}/assets/shaar-icon.png`,
 };
 
 const website = {

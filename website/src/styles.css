@@ -2032,6 +2032,7 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
     linear-gradient(to left, var(--line), transparent) right / 1rem 100% no-repeat scroll;
 }
 
+.legal-table-scroll .handbook-shortcuts,
 .legal-table-scroll .legal-table {
   margin-block: 0;
 }
@@ -2615,6 +2616,42 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
   .demo-results li,
   .footer-group a {
     min-height: var(--target);
+  }
+
+  .demo-permissions li {
+    padding: 0;
+  }
+
+  .demo-switch {
+    width: var(--target);
+    height: var(--target);
+    background: transparent;
+  }
+
+  .demo-switch::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 38px;
+    height: 24px;
+    transform: translate(-50%, -50%);
+    border-radius: 10px;
+    background: var(--ink-3);
+    transition: background-color var(--quick);
+  }
+
+  .demo-switch[aria-pressed="true"] {
+    background: transparent;
+  }
+
+  .demo-switch[aria-pressed="true"]::before {
+    background: var(--forest);
+  }
+
+  .demo-switch::after {
+    top: calc(50% - 8px);
+    left: calc(50% - 15px);
   }
 }
 

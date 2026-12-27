@@ -35,6 +35,18 @@ test("layout provides matching Twitter metadata for page shares", () => {
     "https://shaar.arcusis.com/assets/shaar-social.jpg",
   );
   assert.equal(
+    document.querySelector('meta[property="og:locale"]')?.getAttribute("content"),
+    "en_US",
+  );
+  assert.equal(
+    document.querySelector('meta[property="og:url"]')?.getAttribute("content"),
+    "https://shaar.arcusis.com/privacy/",
+  );
+  assert.equal(
+    document.querySelector('meta[property="og:image:type"]')?.getAttribute("content"),
+    "image/jpeg",
+  );
+  assert.equal(
     document.querySelector('meta[property="og:image:alt"]')?.getAttribute("content"),
     "Shaar, a free, open-source Mac browser, above a green landscape with a gateway",
   );

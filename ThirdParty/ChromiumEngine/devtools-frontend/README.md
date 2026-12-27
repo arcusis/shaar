@@ -74,4 +74,4 @@ it stays on the Chromium tree.
 `shaar-meta.js` once. The proof panel is `build-info`, titled Shaar, and lists
 the overlay id, the Chromium version, and the frontend revision.
 
-How to build a panel: [Shaar DevTools frontend panel](../../../Notebook/Shaar_DevTools_Frontend_Panel.md).
+How to build a panel: [Shaar DevTools frontend panel](../../../Notebook/Developer_Tools/Shaar_DevTools_Frontend_Panel.md).

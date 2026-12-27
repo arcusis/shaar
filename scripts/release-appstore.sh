@@ -12,7 +12,7 @@
 #   bash scripts/release-appstore.sh --diagnostic-no-profile --diagnostic-shell-bundle
 #                                   # exercise signing and packaging without a profile or engine
 # Credentials come from the environment and the keychain; none is read from or written to the
-# repository. Process, variables and limits: Notebook/Releasing.md "Mac App Store package".
+# repository. Process, variables and limits: Notebook/Release_And_CI/Releasing.md "Mac App Store package".
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -131,7 +131,7 @@ if [[ -f "$provision_profile" ]]; then
 elif $no_profile; then
   echo 'warning: --diagnostic-no-profile: building without a provisioning profile; the result cannot launch or ship.' >&2
 else
-  echo "error: provisioning profile is missing: $provision_profile (see Notebook/Releasing.md; --diagnostic-no-profile only exercises signing)." >&2
+  echo "error: provisioning profile is missing: $provision_profile (see Notebook/Release_And_CI/Releasing.md; --diagnostic-no-profile only exercises signing)." >&2
   exit 1
 fi
 

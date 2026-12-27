@@ -25,7 +25,7 @@ Follow planned work on the [roadmap](https://github.com/orgs/arcusis/projects/13
 
 For local builds, test commands, and pull request conventions, read
 [CONTRIBUTING.md](https://github.com/arcusis/shaar/blob/production/CONTRIBUTING.md)
-and [Build and Run](https://github.com/arcusis/shaar/blob/production/Notebook/Build_And_Run.md).
+and [Build and Run](https://github.com/arcusis/shaar/blob/production/Notebook/Architecture/Build_And_Run.md).
 
 ## Security and conduct
 

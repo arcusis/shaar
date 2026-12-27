@@ -5,7 +5,7 @@
 name: Nightly
 
 # The full window tests of the newest production app on macOS 27, so that a fault is found days before
-# a release. See Notebook/CI_Pipeline.md. 22:17 UTC is after midnight where the team works.
+# a release. See Notebook/Release_And_CI/CI_Pipeline.md. 22:17 UTC is after midnight where the team works.
 on:
   schedule:
     - cron: '17 22 * * *'

@@ -5,7 +5,7 @@
 # method and the HIServices dlsym (engine mas.5).
 # Listing a name here records it as known. It does not make it public API.
 # Remove an entry when a patch takes the name out of the bundle. Tracked in
-# #3825; see Notebook/Engine_MAS_Build.md.
+# #3825; see Notebook/Engine/Engine_MAS_Build.md.
 #
 # Each entry is `kind:name` and accepts one finding:
 #   selector:name               a selector reference

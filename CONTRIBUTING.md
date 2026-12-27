@@ -5,7 +5,7 @@ behavior changes. Open an issue to discuss substantial changes before starting
 work.
 
 Each 0.3.x release can carry both new features and bug fixes. See
-[Versions](Notebook/Versions.md) for the version numbers and the
+[Versions](Notebook/Release_And_CI/Versions.md) for the version numbers and the
 [milestones](https://github.com/arcusis/shaar/milestones) for planned work.
 
 ## Your first pull request
@@ -79,8 +79,8 @@ layout) and `marketing/appstore/requirements.txt` (App Store preview fonts). Ins
 `bash scripts/test-engine.sh` downloads the pinned engine and builds its own
 verification app. To build the browser with that engine, use
 `bash scripts/bundle-app.sh --with-engine`.
-Read [Build and Run](Notebook/Build_And_Run.md) and
-[Source and Native Verification](Notebook/Source_And_Native_Verification.md)
+Read [Build and Run](Notebook/Architecture/Build_And_Run.md) and
+[Source and Native Verification](Notebook/Verification/Source_And_Native_Verification.md)
 for setup instructions and test coverage. Do not include private profiles,
 credentials, or real user data in tests or reports.
 
@@ -103,7 +103,7 @@ Keep index links current when renaming or removing notes. Describe behavior
 present on the target branch separately from proposals in open pull requests,
 and state verification limits. Run `.venv/bin/python scripts/check-notebook-links.py`
 before submitting; CI rejects notes missing index links. See
-[Notebook maintenance](Notebook/Notebook_Maintenance.md).
+[Notebook maintenance](Notebook/Verification/Notebook_Maintenance.md).
 
 Start every new source file with the MPL-2.0 header used across the repository;
 `scripts/check-license-headers.py` enforces it.
@@ -135,7 +135,7 @@ phone numbers. The `commit-msg` hook also rejects AI attribution trailers such a
 `Co-Authored-By` naming an AI tool and "Generated with" footers, plus personal
 paths and emails in the message. Only new content is checked; existing history is
 not rescanned. Public fixtures belong in `scripts/leak-allowlist.json` with a
-reason; see [Content leak checks](Notebook/Content_Leak_Checks.md). Rerun the
+reason; see [Content leak checks](Notebook/Release_And_CI/Content_Leak_Checks.md). Rerun the
 hook installer once to add the `commit-msg` launcher to an existing checkout.
 
 Private-key filenames (`.p8`, `.pem`, `.key`, `.p12`, `.pfx`, conventional SSH keys
@@ -144,7 +144,7 @@ and Sparkle private/secret keys), environment files (`.env`, `.env.*`, `*.env`,
 limit applies regardless of extension. Store large distribution assets in releases.
 CI enforces the same tree policy and scans all new commits, including files or
 secrets added and deleted before the final revision. Bypassing a local hook does
-not bypass those CI gates. See [Commit gates](Notebook/Commit_Gates.md).
+not bypass those CI gates. See [Commit gates](Notebook/Release_And_CI/Commit_Gates.md).
 
 ## Changes and commits
 

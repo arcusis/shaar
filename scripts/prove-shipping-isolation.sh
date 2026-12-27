@@ -15,7 +15,7 @@
 #   bash scripts/prove-shipping-isolation.sh [--receipt <path>]
 # SIGN_IDENTITY defaults to "-" (ad hoc) for hosts without the Developer ID certificate. An ad hoc
 # signature has no Team ID, so that bundle also turns off library validation; see release-signing.sh.
-# Process: Notebook/Shipping_Isolation_Proof.md.
+# Process: Notebook/Verification/Shipping_Isolation_Proof.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -36,7 +36,7 @@ while (($#)); do
 done
 python="${PYTHON:-.venv/bin/python}"
 if [[ ! -x "$python" ]]; then
-  echo "error: $python not found; create .venv as described in Notebook/Build_And_Run.md." >&2
+  echo "error: $python not found; create .venv as described in Notebook/Architecture/Build_And_Run.md." >&2
   exit 1
 fi
 # The receipt names one commit, so the bundle must be built from exactly that source.

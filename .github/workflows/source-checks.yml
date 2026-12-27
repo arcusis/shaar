@@ -282,7 +282,7 @@ jobs:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-debug-tests
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
     if: needs.plan.outputs.full == 'true'
-    # Same macOS as the jobs that use it. See Notebook/CI_Xcode.md.
+    # Same macOS as the jobs that use it. See Notebook/Release_And_CI/CI_Xcode.md.
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -328,7 +328,7 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
     # Runs without the shared build too, like the visuals.
     if: ${{ !cancelled() && needs.plan.outputs.full == 'true' && needs.debug-tests.result != 'cancelled' }}
-    # The hosted Macs with macOS 27 cannot read the text of a picture. See Notebook/CI_Xcode.md.
+    # The hosted Macs with macOS 27 cannot read the text of a picture. See Notebook/Release_And_CI/CI_Xcode.md.
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -361,7 +361,7 @@ jobs:
     # Runs without the shared build too, and builds the tests itself then. A cancelled build means that
     # the queue has replaced this run.
     if: ${{ !cancelled() && needs.plan.outputs.full == 'true' && needs.debug-tests.result != 'cancelled' }}
-    # The hosted Macs with macOS 27 cannot read the text of a picture. See Notebook/CI_Xcode.md.
+    # The hosted Macs with macOS 27 cannot read the text of a picture. See Notebook/Release_And_CI/CI_Xcode.md.
     runs-on: macos-26
     # Long enough for a build that stood still and was started once more.
     timeout-minutes: 30

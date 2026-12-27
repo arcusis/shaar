@@ -12,7 +12,7 @@ run-name: >-
   || 'all scenarios' }}
 
 # Runs the shipping app in a visible window, on the runner's own desktop. "CI required" does not
-# wait for it: start it by hand before a release. nightly.yml runs it too. See Notebook/Real_Window_Tests.md.
+# wait for it: start it by hand before a release. nightly.yml runs it too. See Notebook/Verification/Real_Window_Tests.md.
 on:
   pull_request:
     paths:

@@ -16,7 +16,7 @@
 #                                   # only show whether that run allows the release of this commit
 #   bash scripts/release.sh --notes notes.html --allow-unsigned-update
 #                                   # dry run without the Sparkle EdDSA key
-# Versions, feed and release repository: scripts/release-config.sh. Process: Notebook/Releasing.md.
+# Versions, feed and release repository: scripts/release-config.sh. Process: Notebook/Release_And_CI/Releasing.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -203,7 +203,7 @@ if $notarize || ! $allow_unsigned; then
 fi
 if $notarize; then
   if ! xcrun notarytool history --keychain-profile "$notary_profile" >/dev/null 2>&1; then
-    echo "error: notarytool profile '$notary_profile' is missing or invalid; see Notebook/Releasing.md." >&2
+    echo "error: notarytool profile '$notary_profile' is missing or invalid; see Notebook/Release_And_CI/Releasing.md." >&2
     exit 1
   fi
 fi
@@ -219,7 +219,7 @@ if $upload; then
   fi
 fi
 # Unsafe navigation blocking and private-window disk isolation must be proven on a bundle built
-# from this commit and engine and signed the release way (Notebook/Shipping_Isolation_Proof.md).
+# from this commit and engine and signed the release way (Notebook/Verification/Shipping_Isolation_Proof.md).
 if [[ -n "$isolation_receipt" ]]; then
   echo '==> Checking the shipping isolation proof'
   "$python" scripts/shipping_isolation.py check --receipt "$isolation_receipt" \
@@ -227,7 +227,7 @@ if [[ -n "$isolation_receipt" ]]; then
     --build-version "$SHAAR_BUILD_VERSION"
 fi
 # The shipping app of this commit must have passed the tests in a real window
-# (Notebook/Real_Window_Tests.md, "Release gate").
+# (Notebook/Verification/Real_Window_Tests.md, "Release gate").
 if [[ -n "$real_window_run" ]]; then
   check_real_window_run
 fi

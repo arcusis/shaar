@@ -20,8 +20,8 @@
     "sum": "1fd172cb1b3c"
   },
   "/building/": {
-    "changed": "2026-12-24",
-    "sum": "22c484391563"
+    "changed": "2026-12-27",
+    "sum": "361118caf5c6"
   },
   "/privacy/": {
     "changed": "2026-12-25",
@@ -44,8 +44,8 @@
     "sum": "a68f2af38584"
   },
   "/verification/": {
-    "changed": "2026-12-24",
-    "sum": "d45cdf11e452"
+    "changed": "2026-12-27",
+    "sum": "eef7be744a93"
   },
   "/license/": {
     "changed": "2026-12-17",

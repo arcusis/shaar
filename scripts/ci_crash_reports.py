@@ -7,7 +7,7 @@
 CI artifacts of a public repository are public. A raw .ips file names the user's home folder
 (procPath, image paths), identifies the machine (crashReporterKey, boot and sleep UUIDs, device
 identifier, model) and dumps registers and memory. Only the fields listed here are copied; a field
-macOS adds later stays out until someone adds it. See Notebook/Engine_Test_Strategy.md.
+macOS adds later stays out until someone adds it. See Notebook/Verification/Engine_Test_Strategy.md.
 
 Engine shards and Swift test stages use the collector from ci-stage.py. A workflow step that runs
 its own command calls this file with the time the command started.

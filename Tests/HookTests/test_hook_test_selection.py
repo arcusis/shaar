@@ -28,7 +28,7 @@ class SelectionTests(unittest.TestCase):
         return selection.select_suites(list(paths))
 
     def test_documentation_only_changes_select_no_tests(self):
-        chosen = self.select("Notebook/Commit_Gates.md", "README.md", "website/src/styles.css", "marketing/app-preview/atlas.py")
+        chosen = self.select("Notebook/Release_And_CI/Commit_Gates.md", "README.md", "website/src/styles.css", "marketing/app-preview/atlas.py")
         self.assertFalse(chosen.runs_python)
         self.assertFalse(chosen.runs_swift)
         self.assertEqual(chosen.describe(), "Python tests: none. Swift tests: none.")

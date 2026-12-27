@@ -8,7 +8,7 @@ import ShaarEngineC
 import Testing
 
 /// What the engine hears when history is deleted, and what counts as done. The answers are those of
-/// Notebook/Engine_Module_history.md.
+/// Notebook/Engine/Engine_Module_history.md.
 @Suite @MainActor
 struct HistoryDeletionBridgeTests {
   private let runtime = AnsweringRuntime(openProfiles: ["home"])

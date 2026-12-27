@@ -6,7 +6,7 @@
 
 Each runner is an existing `scripts/test-*.py` script that launches the shared
 verification bundle against loopback fixtures and exits non-zero on failure.
-See Notebook/Engine_Test_Strategy.md for why each runner is here and which
+See Notebook/Verification/Engine_Test_Strategy.md for why each runner is here and which
 runners are deliberately left out.
 """
 

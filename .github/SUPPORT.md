@@ -1,35 +1,25 @@
-# Support
+# Shaar support
 
-Shaar is in early public beta and under active development. There is no fixed
-support window or dedicated support service. Use the resources below to find
-answers, report problems, or suggest improvements.
+Shaar is in early public beta. There is no dedicated support service or guaranteed response time.
 
-## Documentation
+## Get help or share an idea
 
-- Read the [Shaar Handbook](https://shaar.arcusis.com/handbook/) for
-  walkthroughs, keyboard shortcuts, and how Spaces, profiles, extensions, and
-  AI agents work.
-- Check the [latest release](https://github.com/arcusis/shaar/releases/latest)
-  to make sure you are running the current version (**Shaar → Check for
-  Updates…**).
-- See [milestones](https://github.com/arcusis/shaar/milestones) for planned
-  work.
+Start with the [Shaar Handbook](https://shaar.arcusis.com/handbook/) for setup, keyboard shortcuts and walkthroughs. Join [GitHub Discussions](https://github.com/arcusis/shaar/discussions) to talk with other users and contributors.
 
-## Bugs and feature ideas
+- [Q&A](https://github.com/arcusis/shaar/discussions/categories/q-a) — Ask how to use a feature or troubleshoot a setup.
+- [Ideas](https://github.com/arcusis/shaar/discussions/categories/ideas) — Describe what you want to do and where you get stuck.
+- [Show and tell](https://github.com/arcusis/shaar/discussions/categories/show-and-tell) — Share a workspace, a developer workflow or an integration.
 
-Search [GitHub Issues](https://github.com/arcusis/shaar/issues) first to see if
-someone has already reported the same issue or suggested the same idea.
+Issues and discussions are public. Remove passwords, tokens, private URLs and personal data from text, logs and screenshots. Report suspected vulnerabilities [privately](https://github.com/arcusis/shaar/security/advisories/new).
 
-- **Report a bug:** open a
-  [bug report](https://github.com/arcusis/shaar/issues/new?template=bug_report.yml)
-  with reproduction steps, your Mac and macOS version, and your Shaar version
-  (**Shaar → About Shaar**) or commit.
-- **Suggest an idea:** open a
-  [feature idea](https://github.com/arcusis/shaar/issues/new?template=feature_request.yml)
-  describing what you want to do and what gets in the way today.
+## Report a bug or request a feature
 
-Issues are public. Do not include passwords, tokens, addresses of private pages,
-or personal data in descriptions, logs, or screenshots.
+Choose **Shaar → Check for Updates…** to get the [latest release](https://github.com/arcusis/shaar/releases/latest). Search [existing issues](https://github.com/arcusis/shaar/issues) before opening a new one.
+
+- [Report a bug](https://github.com/arcusis/shaar/issues/new?template=bug_report.yml) with steps to reproduce it, what you expected and what happened. Include your Mac model, macOS version and Shaar version (**Shaar → About Shaar**) or commit.
+- [Request a feature](https://github.com/arcusis/shaar/issues/new?template=feature_request.yml) when you have a specific change in mind. Link any related discussion.
+
+Follow planned work on the [roadmap](https://github.com/orgs/arcusis/projects/13/views/1) and in [release milestones](https://github.com/arcusis/shaar/milestones).
 
 ## Building from source and contributing
 
@@ -39,11 +29,6 @@ and [Build and Run](https://github.com/arcusis/shaar/blob/production/Notebook/Bu
 
 ## Security and conduct
 
-- **Security vulnerabilities:** report suspected vulnerabilities privately
-  through [GitHub Security Advisories](https://github.com/arcusis/shaar/security/advisories/new),
-  never in a public issue. See
-  [SECURITY.md](https://github.com/arcusis/shaar/blob/production/SECURITY.md).
-- **Code of Conduct:** report conduct concerns privately through
-  [GitHub Security Advisories](https://github.com/arcusis/shaar/security/advisories/new)
-  and note that the report concerns the Code of Conduct. See
-  [CODE_OF_CONDUCT.md](https://github.com/arcusis/shaar/blob/production/CODE_OF_CONDUCT.md).
+Use [GitHub Security Advisories](https://github.com/arcusis/shaar/security/advisories/new) for private reports of suspected vulnerabilities or conduct concerns. For a conduct report, mention the Code of Conduct in the subject.
+
+See the [security policy](https://github.com/arcusis/shaar/blob/production/SECURITY.md) and [Code of Conduct](https://github.com/arcusis/shaar/blob/production/CODE_OF_CONDUCT.md).

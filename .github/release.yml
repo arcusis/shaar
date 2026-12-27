@@ -1,0 +1,49 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+changelog:
+  exclude:
+    labels:
+      - internal
+      - chore
+      - ci
+      - skip-changelog
+      - duplicate
+      - invalid
+      - wontfix
+  categories:
+    - title: New Features
+      labels: [enhancement, feature]
+      # Keep area-specific improvements in their own sections.
+      exclude:
+        labels:
+          - performance
+          - ai-agents
+          - developer-tools
+          - security
+          - privacy
+          - permissions
+          - private-windows
+          - code-scanning
+          - localization
+          - hebrew
+          - accessibility
+          - bug
+          - dependencies
+    - title: Performance & AI Speed
+      labels: [performance, ai-agents]
+    - title: Developer Tools
+      labels: [developer-tools]
+    - title: Security & Privacy
+      labels: [security, privacy, permissions, private-windows, code-scanning]
+    - title: Localization & Accessibility
+      labels: [localization, hebrew, accessibility]
+    - title: Bug Fixes
+      labels: [bug]
+    - title: Dependencies
+      labels: [dependencies]
+    - title: Other Changes
+      labels: ['*']
+      exclude:
+        labels: [documentation, tests, github_actions]

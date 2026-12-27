@@ -272,7 +272,7 @@ class CrashReportEvidenceTests(unittest.TestCase):
     def test_the_shard_job_uploads_the_directory_that_holds_the_reports(self):
         workflow = (ROOT / ".github/workflows/ci-engine.yml").read_text()
         action = (ROOT / ".github/actions/ci-evidence/action.yml").read_text()
-        self.assertIn("if: always()\n        with:\n          stage: engine-shard-${{ matrix.shard }}", workflow)
+        self.assertIn("if: failure() || github.event_name == 'schedule'\n        with:\n          stage: engine-shard-${{ matrix.shard }}", workflow)
         self.assertIn("path: build/ci/${{ inputs.stage }}/", action)
 
 

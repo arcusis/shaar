@@ -62,7 +62,8 @@ SWIFT_BUILD_PROCESSES = ("swift-build",)
 SWIFT_BUILD_OUTPUT = ".build/out"
 # One debug build of the tests serves every job that only runs a few of them.
 DEBUG_TESTS_ARCHIVE = "debug-tests.tar.zst"
-DEBUG_TESTS_OPTIONS = ["--jobs", "2", "--force-resolved-versions"]
+SWIFT_JOBS = str(min(os.cpu_count() or 1, 6))
+DEBUG_TESTS_OPTIONS = ["--jobs", SWIFT_JOBS, "--force-resolved-versions"]
 # Only the compiler reads these. Without them the archive is much smaller.
 COMPILER_ONLY = ("*/debug/*.build", "*/debug/ModuleCache", "*/debug/index", "*/debug/Modules")
 SPLIT_TEST_TARGETS = (
@@ -206,7 +207,7 @@ def test_commands(
     split_targets: tuple[str, ...] = SPLIT_TEST_TARGETS,
     serial_timing_tests: tuple[str, ...] = SERIAL_TIMING_TESTS,
 ) -> int:
-    flags = ["--scratch-path", scratch, "--jobs", "2", "--force-resolved-versions", "--enable-code-coverage",
+    flags = ["--scratch-path", scratch, "--jobs", SWIFT_JOBS, "--force-resolved-versions", "--enable-code-coverage",
              *ATOMIC_COVERAGE_COUNTERS]
     xunit = ["--xunit-output", str(checks.directory / "swift.xml")]
     if build_swift_tests(checks, "build", flags, cwd=cwd):
@@ -272,7 +273,7 @@ def merge_test_coverage(
     subprocess.run(["xcrun", "llvm-profdata", "merge", "-sparse",
                     *map(str, earlier_profiles), str(second_profile), "-o", str(merged_profile)], check=True)
     with coverage_path.open("w") as output:
-        subprocess.run(["xcrun", "llvm-cov", "export", "-instr-profile", str(merged_profile),
+        subprocess.run(["xcrun", "llvm-cov", "export", "-summary-only", "-instr-profile", str(merged_profile),
                         str(executable), *objects], stdout=output, check=True)
 
 
@@ -314,9 +315,8 @@ def compare_coverage(checks: Commands) -> None:
             or candidate_metadata["toolchain"] != baseline_metadata.get("toolchain")):
         raise ValueError("Coverage baseline and candidate toolchains differ")
     revision = os.environ.get("GITHUB_SHA")
-    # The baseline was built in this run, or it comes from the run that tested the base commit.
     if (not revision or candidate_metadata.get("revision") != revision
-            or baseline_metadata.get("revision") not in (revision, os.environ.get("CI_BASE_SHA"))):
+            or baseline_metadata.get("revision") != os.environ.get("CI_BASE_SHA")):
         raise ValueError("Coverage reports came from different CI revisions")
     checks.run("coverage-no-regression", [sys.executable, "scripts/check-coverage.py",
                "--base", str(baseline / "coverage.json"),
@@ -332,17 +332,17 @@ def run_engine(checks: Commands, mode: str, iterations: int) -> None:
         run_probe_iterations(checks, selected, range(1, repetitions + 1))
 
 
-def restore_shared_verification_bundle() -> bool:
+def restore_shared_verification_bundle(*, test_engine: bool = False) -> bool:
     directory = ROOT / "build/ci/engine-build"
     if not (directory / "bundle.json").is_file():
         return False
-    restore_bundle(ROOT, directory)
+    restore_bundle(ROOT, directory, test_engine=test_engine)
     return True
 
 
 def discard_shared_verification_bundle() -> None:
     directory = ROOT / "build/ci/engine-build"
-    for name in ("bundle.json", "verification.tar.gz"):
+    for name in ("bundle.json", "verification.tar.zst"):
         (directory / name).unlink(missing_ok=True)
     bundle = ROOT / "build" / BUNDLE_NAME
     if bundle.is_symlink() or bundle.is_file():
@@ -351,11 +351,11 @@ def discard_shared_verification_bundle() -> None:
         shutil.rmtree(bundle)
 
 
-def take_shared_verification_bundle() -> bool:
+def take_shared_verification_bundle(*, test_engine: bool = False) -> bool:
     """False when the job has to build the bundle itself."""
     try:
-        return restore_shared_verification_bundle()
-    except (OSError, ValueError, tarfile.TarError, EOFError) as error:
+        return restore_shared_verification_bundle(test_engine=test_engine)
+    except (OSError, ValueError, tarfile.TarError, subprocess.CalledProcessError, EOFError) as error:
         print(f"Shared verification bundle could not be restored; rebuilding it: {error}")
         discard_shared_verification_bundle()
         return False
@@ -364,17 +364,20 @@ def take_shared_verification_bundle() -> bool:
 def prepare_shaar_engine_bundle(checks: Commands) -> None:
     """The verification bundle with the pinned Shaar test engine in place of the shipping engine."""
     require_hosted_mac()
-    if take_shared_verification_bundle():
-        checks.run("swap-test-engine", ["bash", "scripts/swap-test-engine.sh"])
+    if take_shared_verification_bundle(test_engine=True):
+        checks.run("test-engine-signature", ["codesign", "--verify", "--deep", "--strict", f"build/{BUNDLE_NAME}"])
         return
     checks.run("verification-build",
                ["bash", "scripts/bundle-app.sh", "--configuration", "release", "--with-engine", "--verification"],
                env=dict(os.environ, SHAAR_TEST_SHAAR_ENGINE="1"))
 
 
-def run_basic_browsing(checks: Commands) -> None:
+def run_basic_browsing(checks: Commands, *, reuse_local: bool = False) -> None:
     require_hosted_mac()
-    if not take_shared_verification_bundle() and checks.run(
+    if reuse_local:
+        if checks.run("verification-signature", ["codesign", "--verify", "--deep", "--strict", f"build/{BUNDLE_NAME}"]):
+            return
+    elif not take_shared_verification_bundle() and checks.run(
         "verification-build", ["bash", "scripts/bundle-app.sh", "--with-engine", "--verification"]
     ):
         return
@@ -402,7 +405,7 @@ def build_engine_bundle(checks: Commands, iterations: int) -> None:
         except (OSError, ValueError, tarfile.TarError) as error:
             print(f"Discarding unusable verification bundle cache and rebuilding: {error}")
             (checks.directory / "bundle.json").unlink(missing_ok=True)
-            (checks.directory / "verification.tar.gz").unlink(missing_ok=True)
+            (checks.directory / "verification.tar.zst").unlink(missing_ok=True)
         else:
             checks.results.append({
                 "name": "verification-bundle-cache-validation",
@@ -492,7 +495,7 @@ def run_visuals(checks: Commands, shard: str) -> None:
     for name in filters:
         run_swift_tests(
             checks, name,
-            ["swift", "test", "--skip-build", "--jobs", "2", "--filter", name,
+            ["swift", "test", "--skip-build", "--jobs", SWIFT_JOBS, "--filter", name,
              "--xunit-output", str(checks.directory / "swift.xml")],
             env=environment,
         )
@@ -510,7 +513,7 @@ def run_text_reading_tests(checks: Commands) -> None:
 
 def run_localization_captures(checks: Commands) -> None:
     require_hosted_mac()
-    if build_swift_tests(checks, "localization-build", ["--jobs", "2", "--force-resolved-versions"]):
+    if prepare_debug_tests(checks, "localization-build"):
         return
     checks.run("localization-captures", [sys.executable, "scripts/test-localization.py"])
 
@@ -605,7 +608,7 @@ def run_appstore(checks: Commands) -> None:
             return
         # Restrict the build as well as the filter to avoid recompiling the app and engine tests.
         if not run_swift_tests(checks, "distribution-channel", [
-                "swift", "test", "--test-product", "BrowserCoreTests", "--jobs", "2",
+                "swift", "test", "--test-product", "BrowserCoreTests", "--jobs", SWIFT_JOBS,
                 "--manifest-cache", "none", "--disable-automatic-resolution",
                 "--scratch-path", "build/swiftpm/appstore", "--filter", "|".join(DISTRIBUTION_TESTS),
                 "--xunit-output", str(checks.directory / "swift.xml")], env=environment):
@@ -615,7 +618,7 @@ def run_appstore(checks: Commands) -> None:
 
 
 def run_dead_code(checks: Commands) -> None:
-    if build_swift_tests(checks, "dead-code-build", ["--jobs", "2", "--force-resolved-versions"]):
+    if build_debug_tests(checks, "dead-code-build"):
         return
     checks.run("periphery", [
         "periphery", "scan", "--disable-update-check", "--index-store-path", str(ROOT / SWIFT_BUILD_OUTPUT),
@@ -650,6 +653,7 @@ def main() -> int:
         "engine-shard", "basic-browsing", "debug-tests", "visual", "text", "localization",
         "localization-captures", "shaar-engine-simulation", "shipping", "appstore", "sanitize",
         "scale-benchmark", "dead-code"))
+    parser.add_argument("--reuse-local-bundle", dest="reuse_local", action="store_true")
     parser.add_argument("--shard", choices=engine_shards(10), default="baseline-1")
     parser.add_argument("--visual-shard", choices=("all", *VISUAL_SHARDS), default="all")
     parser.add_argument("--mode", choices=("all", *ENGINE_MODES), default="all")
@@ -683,7 +687,7 @@ def main() -> int:
         elif options.stage == "engine-shard":
             run_engine_shard(checks, options.shard, options.iterations, options.runners)
         elif options.stage == "basic-browsing":
-            run_basic_browsing(checks)
+            run_basic_browsing(checks, reuse_local=getattr(options, "reuse_local", False))
         elif options.stage == "debug-tests":
             pack_debug_tests(checks)
         elif options.stage == "visual":

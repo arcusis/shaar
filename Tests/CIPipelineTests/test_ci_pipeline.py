@@ -238,7 +238,11 @@ class PipelineGateTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "source-checks.yml").read_text()
         guard = workflow.split("\n  shipping-probe-guard:\n", 1)[1].split("\n\n  ", 1)[0]
         self.assertIn("mode: shipping-probe-guard\n", guard)
-        self.assertIn("run: bash scripts/bundle-app.sh\n", guard)
+        self.assertIn("swift build -c release --product ArcusisBrowser --force-resolved-versions", guard)
+        self.assertIn('scripts/check-shipping-harness.py --binary "$bin/ArcusisBrowser"', guard)
+        self.assertNotIn("bundle-app.sh\n", guard)
+        self.assertNotIn("codesign", guard)
+        self.assertIn("if: github.event_name != 'pull_request'\n        run: .venv/bin/python scripts/codeql-build.py full", guard)
         self.assertIn("SHAAR_BUNDLE_TOOL=true\n", (ROOT / "scripts/release-config.sh").read_text())
         self.assertIn("CI_SHIPPING_GUARD:", workflow)
         needs = self.results(native="skipped")
@@ -505,7 +509,25 @@ class PipelineGateTests(unittest.TestCase):
                 PLAN.main()
             self.assertIn("full=false", (root / "output").read_text())
             self.assertIn(f"xcode_runner={PLAN.load_pin().runner}\n", (root / "output").read_text())
-            self.assertIn("Draft pull request: **True**", (root / "summary").read_text())
+            self.assertIn("| Draft pull request | True |", (root / "summary").read_text())
+
+    def test_external_fork_uses_hosted_runner_and_image_xcode_for_abi_checks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            event = {"pull_request": {"head": {"repo": {"fork": True}}, "base": {"sha": "b" * 40}}}
+            (root / "event.json").write_text(json.dumps(event))
+            env = {"GITHUB_EVENT_PATH": str(root / "event.json"), "GITHUB_EVENT_NAME": "pull_request",
+                   "GITHUB_OUTPUT": str(root / "output"), "GITHUB_STEP_SUMMARY": str(root / "summary")}
+            with patch.dict(os.environ, env, clear=True), patch.object(PLAN.subprocess, "run") as command:
+                command.return_value.returncode = 0
+                command.return_value.stdout = b"Sources/ChromiumBridge/Bridge.mm\0"
+                self.assertEqual(PLAN.main(), 0)
+            output = (root / "output").read_text()
+            self.assertIn("abi_contract=true", output)
+            self.assertIn("xcode_runner=macos-26", output)
+            self.assertIn("shipping_guard=true", output)
+            setup = (ROOT / ".github/actions/ci-setup/action.yml").read_text()
+            self.assertIn("!(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)", setup)
 
     def test_website_gate_rejects_unexpected_skip_or_missing_result(self):
         needs = self.results(native="skipped")
@@ -683,15 +705,26 @@ class PipelineGateTests(unittest.TestCase):
         self.assertEqual(GATE.advisory_stages(" engine, ,visuals "), {"engine", "visuals"})
         self.assertEqual(GATE.advisory_stages(None), set())
 
-    def run_gate(self, needs, advisory):
+    def run_gate(self, needs, advisory, browsing=False):
         """The exit status, the log and the summary of the gate for a full run."""
         with tempfile.TemporaryDirectory() as directory:
             summary = Path(directory) / "summary"
             environment = {"CI_NEEDS": json.dumps(needs), "CI_FULL": "true", "CI_NIGHTLY": "false",
+                           "CI_BROWSING": str(browsing).lower(),
                            "CI_ADVISORY_STAGES": advisory, "GITHUB_STEP_SUMMARY": str(summary)}
             with patch.dict(os.environ, environment, clear=True), patch("sys.stdout", io.StringIO()) as log:
                 status = GATE.main()
             return status, log.getvalue(), summary.read_text()
+
+    def test_browsing_remains_independently_blocking_on_the_shared_runner(self):
+        needs = self.results()
+        del needs["basic-browsing"]
+        for result in ("success", "failure", "skipped", "cancelled", ""):
+            with self.subTest(result=result):
+                needs["localization"]["outputs"] = {"browsing": result}
+                status, _, summary = self.run_gate(needs, "localization", browsing=True)
+                self.assertEqual(status, int(result != "success"))
+                self.assertIn(f"| basic-browsing | {result or 'missing'} |", summary)
 
     def test_advisory_stage_that_did_not_pass_is_a_warning(self):
         for result in ("failure", "cancelled", "skipped"):
@@ -840,7 +873,7 @@ class CoverageGateTests(unittest.TestCase):
             (candidate / "metadata.json").write_text(json.dumps(metadata))
             (baseline / "metadata.json").write_text(json.dumps(metadata))
             checks = SimpleNamespace(run=lambda *_: 0)
-            with patch.object(STAGES, "ROOT", root), patch.dict(os.environ, GITHUB_SHA="a" * 40):
+            with patch.object(STAGES, "ROOT", root), patch.dict(os.environ, GITHUB_SHA="a" * 40, CI_BASE_SHA="a" * 40):
                 STAGES.compare_coverage(checks)
                 for changed in ({"toolchain": "other"}, {"revision": "b" * 40}):
                     (baseline / "metadata.json").write_text(json.dumps(metadata | changed))
@@ -1249,18 +1282,39 @@ class SupplyChainTests(unittest.TestCase):
 
         self.assertIn("timeout-minutes: 10", fetch)
 
-    def test_swiftpm_cache_key_tracks_build_plugin_sources(self):
+    def test_public_workflow_headers_pins_and_diagnostic_conditions(self):
+        versions = set()
+        for path in [*(ROOT / ".github/workflows").glob("*.yml"), ROOT / ".github/actions/ci-setup/action.yml"]:
+            text = path.read_text()
+            with self.subTest(path=path):
+                self.assertIn("https://mozilla.org/MPL/2.0/", text.splitlines()[2])
+                versions.update(re.findall(r"corepack prepare pnpm@([0-9.]+)", text))
+                for line in text.splitlines():
+                    if "uses:" in line and "@" in line:
+                        self.assertRegex(line, r"@[a-f0-9]{40} # v[0-9]+\.[0-9]+\.[0-9]+$")
+                for step in text.split("uses: ./.github/actions/ci-evidence\n")[1:]:
+                    self.assertIn("failure", step.splitlines()[0])
+        self.assertEqual(versions, {"10.32.1"})
+
+    def test_queue_limits_and_required_check(self):
+        rules = json.loads((ROOT / ".github/production-ruleset.json").read_text())[0]["rules"]
+        by_type = {rule["type"]: rule["parameters"] for rule in rules}
+        queue = by_type["merge_queue"]
+        self.assertEqual((queue["grouping_strategy"], queue["max_entries_to_build"],
+                          queue["max_entries_to_merge"]), ("HEADGREEN", 3, 5))
+        self.assertIn({"context": "CI required"}, by_type["required_status_checks"]["required_status_checks"])
+
+    def test_swiftpm_cache_holds_only_lockfile_dependencies(self):
         setup = (ROOT / ".github/actions/ci-setup/action.yml").read_text()
-        self.assertIn("hashFiles('Package.swift', 'Package.resolved', 'Sources/**', 'Tests/**', 'Plugins/**')", setup)
-    def test_swiftpm_dependency_cache_reuses_same_toolchain_sources_after_lock_changes(self):
-        setup = (ROOT / ".github/actions/ci-setup/action.yml").read_text()
-        cache = setup.split("    - name: Cache SwiftPM dependencies without compiled app objects\n", 1)[1]
-        cache = cache.split("    - name:", 1)[0]
-        self.assertIn("restore-keys: |", cache)
-        self.assertIn(
-            "swift-dependencies-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.identity }}-",
-            cache,
-        )
+        self.assertNotIn("inputs.products", setup)
+        self.assertNotIn(".build", setup)
+        self.assertNotIn("Sources/**", setup)
+        cache = setup.split("    - name: Cache SwiftPM dependencies", 1)[1].split("    - name:", 1)[0]
+        self.assertIn("~/Library/Caches/org.swift.swiftpm", cache)
+        self.assertIn("~/.cache/org.swift.swiftpm", cache)
+        self.assertIn("key: swift-dependencies-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}", cache)
+        self.assertNotIn("restore-keys:", cache)
+
     def test_python_environment_cache_key_separates_requirement_sets_by_mode(self):
         setup = (ROOT / ".github/actions/ci-setup/action.yml").read_text()
         cache = setup.split("    - name: Restore Python environment for locked requirements\n", 1)[1]
@@ -1620,7 +1674,7 @@ class SwiftCoverageTests(unittest.TestCase):
                 self.assertEqual(merge.args[0], ["xcrun", "llvm-profdata", "merge", "-sparse", str(first),
                                                 str(second), str(coverage / "default.profdata"),
                                                 "-o", str(merged)])
-                expected = ["xcrun", "llvm-cov", "export", "-instr-profile", str(merged), executables[0]]
+                expected = ["xcrun", "llvm-cov", "export", "-summary-only", "-instr-profile", str(merged), executables[0]]
                 for executable in executables[1:]:
                     expected.extend(["-object", executable])
                 self.assertEqual(export.args[0], expected)
@@ -1666,6 +1720,7 @@ class SwiftCoverageTests(unittest.TestCase):
         self.assertEqual(self.build_command[:3], ["swift", "build", "--build-tests"])
         for command in (self.build_command, *commands):
             with self.subTest(command=command[:2]):
+                self.assertEqual(command[command.index("--jobs") + 1], str(min(os.cpu_count() or 1, 6)))
                 self.assertIn("--enable-code-coverage", command)
                 start = command.index(STAGES.ATOMIC_COVERAGE_COUNTERS[0])
                 self.assertEqual(command[start:start + len(STAGES.ATOMIC_COVERAGE_COUNTERS)],
@@ -2596,7 +2651,7 @@ class EngineTransferTests(unittest.TestCase):
             directory = root / "evidence"
             directory.mkdir()
 
-            for name in ("verification.tar.gz", "bundle.json"):
+            for name in ("verification.tar.zst", "bundle.json"):
                 with self.subTest(name=name):
                     target = root / f"outside-{name}"
                     target.write_text("preserve this", encoding="utf-8")
@@ -2685,6 +2740,9 @@ class EngineTransferTests(unittest.TestCase):
             pin.write_text(json.dumps({"sha256": "b" * 64}))
             bundle = root / "build" / BUNDLE_NAME
             bundle.mkdir(parents=True)
+            engine = bundle / "Contents/Frameworks/Chromium Framework.framework"
+            engine.mkdir(parents=True)
+            (engine / "payload").write_bytes(os.urandom(1_000_000))
             executable = bundle / "Main"
             executable.write_bytes(b"authored executable")
             executable.chmod(0o755)
@@ -2697,12 +2755,16 @@ class EngineTransferTests(unittest.TestCase):
                 restore_bundle(root, directory)
             with patch.dict(os.environ, {"CI_TOOLCHAIN_ID": "other-toolchain"}), self.assertRaises(ValueError):
                 restore_bundle(root, directory)
-            restore_bundle(root, directory)
+            self.assertLess((directory / "verification.tar.zst").stat().st_size, 10_000)
+            with patch("ci_engine.restage_engine") as stage:
+                restore_bundle(root, directory)
+                stage.assert_called_once_with(root, False)
+            self.assertFalse(engine.exists())
             self.assertEqual(executable.read_bytes(), b"authored executable")
             self.assertEqual(executable.stat().st_mode & 0o111, 0o111)
             self.assertEqual((bundle / "Alias").readlink(), Path("Main"))
             shutil.rmtree(bundle)
-            with (directory / "verification.tar.gz").open("ab") as archive:
+            with (directory / "verification.tar.zst").open("ab") as archive:
                 archive.write(b"tampered")
             with self.assertRaisesRegex(ValueError, "digest"):
                 restore_bundle(root, directory)
@@ -2745,7 +2807,7 @@ class EngineTransferTests(unittest.TestCase):
             import shutil
             shutil.rmtree(root / "build" / BUNDLE_NAME)
             checks = SimpleNamespace(run=Mock(return_value=0))
-            with patch.object(STAGES, "ROOT", root), patch.object(STAGES, "require_hosted_mac"):
+            with patch.object(STAGES, "ROOT", root), patch.object(STAGES, "require_hosted_mac"), patch("ci_engine.restage_engine"):
                 STAGES.run_basic_browsing(checks)
             self.assertEqual([call.args[0] for call in checks.run.call_args_list], ["normal-window-browsing"])
             self.assertTrue((root / "build" / BUNDLE_NAME).is_dir())
@@ -2757,7 +2819,7 @@ class EngineTransferTests(unittest.TestCase):
             evidence = root / "build/ci/engine-build"
             evidence.mkdir(parents=True)
             (evidence / "bundle.json").write_text("{")
-            (evidence / "verification.tar.gz").write_bytes(b"partial archive")
+            (evidence / "verification.tar.zst").write_bytes(b"partial archive")
             partial_bundle = root / "build" / BUNDLE_NAME
             partial_bundle.mkdir(parents=True)
             (partial_bundle / "partial").write_text("incomplete extraction")
@@ -2777,7 +2839,7 @@ class EngineTransferTests(unittest.TestCase):
             evidence = root / "build/ci/engine-build"
             evidence.mkdir(parents=True)
             (evidence / "bundle.json").write_text("[]")
-            (evidence / "verification.tar.gz").write_bytes(b"partial archive")
+            (evidence / "verification.tar.zst").write_bytes(b"partial archive")
             checks = SimpleNamespace(run=Mock(return_value=0))
             with patch.object(STAGES, "ROOT", root), patch.object(STAGES, "require_hosted_mac"):
                 STAGES.run_basic_browsing(checks)
@@ -2787,14 +2849,15 @@ class EngineTransferTests(unittest.TestCase):
                 ["verification-build", "normal-window-browsing"],
             )
             self.assertFalse((evidence / "bundle.json").exists())
-            self.assertFalse((evidence / "verification.tar.gz").exists())
+            self.assertFalse((evidence / "verification.tar.zst").exists())
 
     def test_first_tab_check_swaps_the_engine_of_the_shared_bundle_or_builds_its_own(self):
-        for shared, name in ((True, "swap-test-engine"), (False, "verification-build")):
+        for shared, name in ((True, "test-engine-signature"), (False, "verification-build")):
             checks = SimpleNamespace(run=Mock(return_value=0))
             with (self.subTest(shared=shared), patch.object(STAGES, "require_hosted_mac"),
-                  patch.object(STAGES, "take_shared_verification_bundle", return_value=shared)):
+                  patch.object(STAGES, "take_shared_verification_bundle", return_value=shared) as restore):
                 STAGES.prepare_shaar_engine_bundle(checks)
+                restore.assert_called_once_with(test_engine=True)
                 [call] = checks.run.call_args_list
                 self.assertEqual(call.args[0], name)
         self.assertEqual(call.kwargs["env"]["SHAAR_TEST_SHAAR_ENGINE"], "1")
@@ -2807,13 +2870,29 @@ class EngineTransferTests(unittest.TestCase):
         self.assertIn("continue-on-error: true", download.split("- name:", 1)[0])
         self.assertIn("ci-stage.py shaar-engine-simulation", download)
 
-    def test_normal_browsing_continues_when_shared_bundle_artifact_download_fails(self):
-        workflow = (ROOT / ".github/workflows/source-checks.yml").read_text()
-        basic_browsing = workflow.split("  basic-browsing:\n", 1)[1].split("\n  coverage:\n", 1)[0]
-        download = basic_browsing.split(
-            "      - name: Download shared exact-source verification bundle\n", 1
-        )[1].split("      - name:", 1)[0]
-        self.assertIn("continue-on-error: true", download)
+    def test_basic_browsing_cli_selects_the_local_bundle_only_when_requested(self):
+        for flags, first_step in ((["--reuse-local-bundle"], "verification-signature"),
+                                  ([], "verification-build")):
+            with (self.subTest(flags=flags), tempfile.TemporaryDirectory() as temporary,
+                  patch.object(sys, "argv", ["ci-stage.py", "basic-browsing", *flags]),
+                  patch.object(signal, "signal"), patch.object(STAGES, "Commands") as commands,
+                  patch.object(STAGES, "require_hosted_mac"),
+                  patch.object(STAGES, "take_shared_verification_bundle", return_value=False)):
+                checks = commands.return_value
+                checks.directory = Path(temporary)
+                checks.run.return_value = 0
+                checks.finish.return_value = 0
+                self.assertEqual(STAGES.main(), 0)
+                self.assertEqual([call.args[0] for call in checks.run.call_args_list],
+                                 [first_step, "normal-window-browsing"])
+
+    def test_combined_browsing_checks_the_local_signature_and_never_rebuilds(self):
+        for signature in (0, 1):
+            checks = SimpleNamespace(run=Mock(return_value=signature))
+            with patch.object(STAGES, "require_hosted_mac"):
+                STAGES.run_basic_browsing(checks, reuse_local=True)
+            self.assertEqual([call.args[0] for call in checks.run.call_args_list],
+                             ["verification-signature"] + ([] if signature else ["normal-window-browsing"]))
 
     def test_localization_engine_requires_restored_bundle_without_rebuilding_it(self):
         checks = SimpleNamespace(run=Mock(return_value=0))

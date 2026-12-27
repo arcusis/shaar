@@ -112,6 +112,19 @@ class QueueRunReleaseGateTests(unittest.TestCase):
                     self.assertEqual(RELEASE_CI.main(), 1)
         self.assertEqual(api.call_count, 1)
 
+    def test_only_a_verified_queue_run_can_supply_the_production_summary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "output"
+            args = ["check-release-ci.py", "--repository", "arcusis/shaar", "--revision", REVISION,
+                    "--queue-only", "--queue-output", str(path)]
+            with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()):
+                for names in ([], ["CI required"]):
+                    responses = [{"workflow_runs": [queue_run()]}, jobs(*names)]
+                    with patch.object(RELEASE_CI, "api", side_effect=responses):
+                        self.assertEqual(RELEASE_CI.main(), int(not names))
+                    self.assertEqual(path.exists(), bool(names))
+            self.assertEqual(path.read_text(), "run_id=7\n")
+
     def test_queue_only_mode_requires_an_exact_revision(self):
         with patch.object(sys, "argv", ["check-release-ci.py", "--repository", "arcusis/shaar",
                                         "--revision", "main", "--queue-only"]):
@@ -161,10 +174,12 @@ class ProductionPushPlanTests(unittest.TestCase):
         with patch.object(PLAN.subprocess, "check_output", return_value="b" * 40 + "\n"):
             by_hand = self.run_plan("", ref="refs/heads/topic", event_name="workflow_dispatch")
         self.assertEqual((by_hand["full"], by_hand["shipping_guard"]), ("true", "true"))
-        self.assertEqual(self.run_plan("", event_name="merge_group")["shipping_guard"], "false")
+        self.assertEqual(self.run_plan("", event_name="merge_group")["shipping_guard"], "true")
         workflow = (ROOT / ".github/workflows/source-checks.yml").read_text()
         events = """contains(fromJSON('["pull_request", "merge_group", "workflow_dispatch"]'), github.event_name)"""
-        browsing = workflow.split("\n  basic-browsing:\n", 1)[1].split("runs-on:", 1)[0]
+        browsing = workflow.split("\n  localization:\n", 1)[1].split("\n  engine-bundle:", 1)[0]
+        self.assertIn("browsing: ${{ steps.browsing.outcome }}", browsing)
+        self.assertIn("ci-stage.py basic-browsing --reuse-local-bundle", browsing)
         self.assertIn(events, browsing)
         self.assertIn("CI_BROWSING: ${{ needs.plan.outputs.full == 'true' && " + events, workflow)
 
@@ -239,6 +254,7 @@ class WorkflowWiringTests(unittest.TestCase):
             section = workflow.split(f"\n  {job}:\n", 1)[1].split("\n\n  ", 1)[0]
             self.assertIn("if: needs.plan.outputs.queue_verified != 'true'", section, job)
         shipping = workflow.split("\n  shipping:\n", 1)[1].split("\n\n  ", 1)[0]
+        self.assertIn("needs: [plan, fast, dependency-review]", shipping)
         self.assertIn("needs.plan.outputs.queue_verified == 'true'", shipping)
         self.assertIn("!contains(needs.*.result, 'failure')", shipping)
         self.assertIn("!contains(needs.*.result, 'cancelled')", shipping)
@@ -246,7 +262,7 @@ class WorkflowWiringTests(unittest.TestCase):
 
     def test_replaced_queue_run_stops_each_of_its_macos_jobs(self):
         workflow = self.source_checks()
-        for job in ("python-tests", "build", "basic-browsing", "debug-tests", "visuals", "text", "localization-captures", "localization",
+        for job in ("python-tests", "build", "shipping-probe-guard", "debug-tests", "visuals", "text", "localization-captures", "localization",
                     "engine-bundle", "engine", "shaar-engine-simulation", "shipping", "appstore"):
             section = workflow.split(f"\n  {job}:\n", 1)[1].split("\n\n  ", 1)[0]
             with self.subTest(job=job):

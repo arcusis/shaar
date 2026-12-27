@@ -1,12 +1,13 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 name: CI toolchain and caches
-description: Configure Python, SwiftPM products and independently pinned engine archives
+description: Configure Python, SwiftPM dependencies and independently pinned engine archives
 inputs:
   mode:
-    description: Cache namespace for this build mode
+    description: Select tools and dependencies for this stage
     required: true
-  products:
-    description: Mode-specific SwiftPM scratch directory
-    default: .build
   tools:
     description: Install checksum-pinned fast-check tools
     default: 'false'
@@ -17,11 +18,11 @@ runs:
   using: composite
   steps:
     - name: Select the pinned Xcode and refuse any other build
-      if: runner.os == 'macOS' && inputs.xcode != 'image'
+      if: runner.os == 'macOS' && inputs.xcode != 'image' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)
       shell: bash
       run: python3 scripts/ci_xcode.py
     - name: Install uv
-      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         version: '0.13.8'
         enable-cache: true
@@ -29,12 +30,11 @@ runs:
         cache-python: true
         cache-dependency-glob: scripts/*requirements.txt
     - name: Restore Python environment for locked requirements
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .venv
-        key: python-${{ runner.os }}-${{ runner.arch }}-3.13-${{ inputs.mode == 'codeql' && 'stdlib' || inputs.mode == 'engine-probe' && 'stdlib' || inputs.mode == 'shipping' && 'shipping' || 'release' }}-${{ hashFiles('scripts/*requirements.txt') }}
+        key: python-${{ runner.os }}-${{ runner.arch }}-3.13-${{ inputs.mode == 'codeql' && 'stdlib' || inputs.mode == 'engine-probe' && 'stdlib' || inputs.mode == 'engine-runtime' && 'stdlib' || inputs.mode == 'shipping' && 'shipping' || 'release' }}-${{ hashFiles('scripts/*requirements.txt') }}
     - name: Configure Python and report toolchain
-      id: toolchain
       shell: bash
       env:
         CI_MODE: ${{ inputs.mode }}
@@ -43,7 +43,7 @@ runs:
         if [[ ! -x .venv/bin/python ]]; then uv venv --python 3.13 .venv; fi
         requirements=(scripts/release-requirements.txt)
         if [[ "$CI_MODE" == shipping ]]; then requirements+=(scripts/sbom-requirements.txt); fi
-        if [[ "$CI_MODE" != codeql && "$CI_MODE" != engine-probe ]]; then
+        if [[ "$CI_MODE" != codeql && "$CI_MODE" != engine-probe && "$CI_MODE" != engine-runtime ]]; then
           uv pip sync --python .venv/bin/python --require-hashes --only-binary=:all: "${requirements[@]}"
         fi
         echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
@@ -52,8 +52,9 @@ runs:
         swift --version
         .venv/bin/python --version
         toolchain=$( { if [[ "$RUNNER_OS" == macOS ]]; then xcodebuild -version; fi; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)
-        echo "identity=$toolchain" >> "$GITHUB_OUTPUT"
         echo "CI_TOOLCHAIN_ID=$toolchain" >> "$GITHUB_ENV"
+        jobs=$(.venv/bin/python -c 'import os; print(min(os.cpu_count() or 1, 6))')
+        echo "SHAAR_BUNDLE_SWIFT_JOBS=$jobs" >> "$GITHUB_ENV"
         {
           echo '### Toolchain'
           echo '```text'
@@ -62,33 +63,23 @@ runs:
           .venv/bin/python --version
           echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
-    - name: Cache SwiftPM products for this source and mode
-      if: inputs.mode != 'fast' && inputs.mode != 'codeql' && inputs.mode != 'engine-probe'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: ${{ inputs.products }}
-        key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.identity }}-${{ inputs.mode }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Sources/**', 'Tests/**', 'Plugins/**') }}
-        restore-keys: |
-          swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.identity }}-${{ inputs.mode }}-
     - name: Cache SwiftPM dependencies without compiled app objects
-      if: inputs.mode != 'fast' && inputs.mode != 'engine-probe'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: inputs.mode != 'fast' && inputs.mode != 'engine-probe' && inputs.mode != 'engine-runtime'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/Library/Caches/org.swift.swiftpm
           ~/.cache/org.swift.swiftpm
-        key: swift-dependencies-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.identity }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
-        restore-keys: |
-          swift-dependencies-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.identity }}-
+        key: swift-dependencies-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}
     - name: Cache pinned engine archive independently
-      if: inputs.mode == 'fast' || inputs.mode == 'verification' || inputs.mode == 'shipping'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: inputs.mode == 'fast' || inputs.mode == 'verification' || inputs.mode == 'shipping' || inputs.mode == 'engine-runtime'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: build/EngineCache/*.tar.xz
         key: engine-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ThirdParty/ChromiumEngine/pin.json') }}
     - name: Cache checksum-pinned fast-check archives
       if: inputs.tools == 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: build/ci-tool-archives
         key: ci-tool-archives-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-tools.json') }}

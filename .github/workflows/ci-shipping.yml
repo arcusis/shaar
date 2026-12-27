@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 name: Shipping bundle
 on:
   workflow_call:
@@ -12,28 +16,46 @@ permissions:
   id-token: write
 jobs:
   bundle:
-    name: Release bundle builds without verification code
+    name: Release validation
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 40
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
         with:
           mode: shipping
-          products: build/swiftpm/default
       - name: Build unsigned candidate, enforce bundle guard and verify signature
         run: .venv/bin/python scripts/ci-stage.py shipping
+      - name: Prepare downstream artifact
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        id: withhold
+        env:
+          EVIDENCE: build/ci/transfer/
+        run: |
+          python3 scripts/ci_withhold_dumps.py build/ci/shipping/
+          mkdir "$EVIDENCE"
+          cp build/ci/shipping/metadata.json build/ci/shipping/Shaar-unsigned-candidate.zip build/ci/shipping/candidate.sha256 build/ci/shipping/sbom.spdx.json "$EVIDENCE"
+          python3 scripts/ci_withhold_dumps.py "$EVIDENCE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.withhold.outcome == 'success'
+        with:
+          name: ci-shipping-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/ci/transfer/
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
       - uses: ./.github/actions/ci-evidence
-        if: always()
+        if: failure() || github.event_name == 'schedule'
         with:
           stage: shipping
           compression-level: '0'
   attest:
-    name: Attest unsigned production candidate
+    name: Build provenance
     needs: bundle
     if: github.event_name == 'push' && github.ref == 'refs/heads/production'
     runs-on: ubuntu-24.04
@@ -44,7 +66,7 @@ jobs:
       id-token: write
     steps:
       - name: Download this run's CI-built shipping artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ci-shipping-${{ github.run_id }}-${{ github.run_attempt }}
           path: candidate
@@ -52,7 +74,7 @@ jobs:
         working-directory: candidate
         run: sha256sum --check candidate.sha256
       - name: Attest unsigned candidate built in this workflow
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             candidate/Shaar-unsigned-candidate.zip

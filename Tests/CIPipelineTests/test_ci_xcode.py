@@ -32,6 +32,7 @@ OTHER_RUNNERS = {
     ("source-checks.yml", "shipping-probe-guard"): "proves that the code still builds for CodeQL",
     ("source-checks.yml", "text"): "reads the text of pictures, which the hosted macOS 27 cannot",
     ("source-checks.yml", "debug-tests"): "builds the tests for the two jobs that read text",
+    ("source-checks.yml", "localization-captures"): "uses the shared debug test bundle",
     ("source-checks.yml", "visuals"): "reads the text of pictures, which the hosted macOS 27 cannot",
     ("real-window.yml", "test"): "drives the finished app on the macOS chosen for the run",
     ("real-window.yml", "signed"): "drives the finished app, and starts it on two versions of macOS",
@@ -154,7 +155,7 @@ class XcodeUseTests(unittest.TestCase):
         self.assertIn(command, guard)
         self.assertIn(command, codeql)
         self.assertIn("runs-on: macos-26\n", guard)
-        self.assertIn("run: bash scripts/bundle-app.sh\n", guard)
+        self.assertIn("swift build -c release --product ArcusisBrowser", guard)
         self.assertNotIn("--with-engine", guard)
         for block in (guard, codeql):
             self.assertIn("xcode: image\n", block)
@@ -167,9 +168,10 @@ class XcodeUseTests(unittest.TestCase):
                 self.assertIn(name, required)
                 self.assertEqual(runner_of(jobs[name]), "${{ needs.plan.outputs.xcode_runner }}")
                 self.assertIn(f"mode: {name}\n", jobs[name])
-                self.assertIn(f"products: build/swiftpm/{name}\n", jobs[name])
+                self.assertNotIn("products:", jobs[name])
+                self.assertIn(f"build/swiftpm/{name}", (ROOT / "scripts/ci-stage.py").read_text())
                 self.assertIn(f"run: .venv/bin/python scripts/ci-stage.py {name}\n", jobs[name])
-                self.assertIn(f"if: always()\n        with:\n          stage: {name}\n", jobs[name])
+                self.assertIn(f"if: failure() || github.event_name == 'schedule'\n        with:\n          stage: {name}\n", jobs[name])
         self.assertIn("if: needs.plan.outputs.full == 'true'", jobs["appstore"])
         self.assertIn("github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' "
                       "&& inputs.deep_checks)", jobs["scale-benchmark"])

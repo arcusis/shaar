@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   plan:
-    name: Skip a night without a change
+    name: Analysis plan
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -29,7 +29,7 @@ jobs:
     outputs:
       needed: ${{ steps.plan.outputs.needed }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: plan
@@ -67,7 +67,7 @@ jobs:
       contents: read
       security-events: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Require Swift success and no open code-scanning alerts
@@ -79,7 +79,7 @@ jobs:
           python3 scripts/check-release-ci.py --repository "$GITHUB_REPOSITORY" --alerts-only
 
   issues:
-    name: Sync code-scanning issues
+    name: Code scanning issues
     needs: analyze
     if: always() && needs.analyze.result == 'success'
     runs-on: ubuntu-24.04
@@ -89,7 +89,7 @@ jobs:
       issues: write
       security-events: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Open an issue per open alert and close fixed ones

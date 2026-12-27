@@ -99,6 +99,10 @@ def main() -> int:
             print(f"CI required gate: {name} must be 'true' or 'false'", file=sys.stderr)
             return 2
 
+    # Browsing shares the localization runner. Its step outcome precedes continue-on-error.
+    if os.environ.get("CI_BROWSING") == "true":
+        outputs = needs.get("localization", {}).get("outputs", {})
+        needs["basic-browsing"] = {"result": outputs.get("browsing") or "missing"}
     advisory = advisory_stages(os.environ.get("CI_ADVISORY_STAGES"))
     problems = partial(gate_errors, needs, os.environ["CI_FULL"] == "true", os.environ["CI_NIGHTLY"] == "true",
                        os.environ.get("CI_WEBSITE") == "true",

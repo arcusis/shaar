@@ -8,8 +8,8 @@
 The full native pipeline runs once per merge, in the merge queue. A production push whose exact
 commit already has a successful merge-queue run (CI_QUEUE_VERIFIED, set by the workflow from the
 GitHub API) selects only what the push uniquely needs: Python/Actions code scanning, the shipping
-bundle with its SBOM and attestation, and the required-check evidence. Every other push selects
-the full pipeline, so a direct push or an unverifiable queue run is never left unchecked.
+bundle with its SBOM and attestation, coverage cache promotion and the required check.
+Every other push selects the full pipeline.
 """
 
 import json
@@ -206,12 +206,14 @@ def main() -> int:
     full, website = select_stages(paths, name, uses_fast_lane(name))
     ref = os.environ.get("GITHUB_REF", "")
     swift = runs_swift_codeql(name, ref)
-    shipping_guard = (name in {"pull_request", "workflow_dispatch"} and not draft
+    shipping_guard = (name in {"pull_request", "workflow_dispatch", "merge_group", "push"} and not draft
                       and needs_shipping_probe_guard(paths))
     abi_contract = name in {"pull_request", "merge_group", "push"} and needs_abi_contract(paths)
     reuse = reuses_queue_run(name, ref, queue_verified)
     if reuse:
-        full, website, abi_contract = False, False, False
+        full, website, abi_contract, shipping_guard = False, False, False, False
+    fork = name == "pull_request" and (event.get("pull_request", {}).get("head", {}).get("repo") or {}).get("fork", False)
+    runner = "macos-26" if fork else xcode.runner
     queue_pr = merge_group_pr_number(event, name)
     runners = engine_probe_runners(paths, name) if full else []
     github_output = output_file(Path(os.environ["GITHUB_OUTPUT"]))
@@ -222,14 +224,18 @@ def main() -> int:
         output.write(f"shipping_guard={str(shipping_guard).lower()}\n")
         output.write(f"abi_contract={str(abi_contract).lower()}\n")
         output.write(f"engine_probes={','.join(runners)}\n")
-        output.write(f"xcode_runner={xcode.runner}\n")
+        output.write(f"xcode_runner={runner}\n")
     with step_summary.open("a") as output:
-        output.write(f"### CI selection\n\nFull native pipeline: **{full}**. Merge-queue run reused: **{reuse}**. Draft pull request: **{draft}**. "
-                     f"Immutable baseline: `{base}`. "
-                     f"Newest Xcode: **{xcode.version} ({xcode.build})** on `{xcode.runner}`. "
-                     f"Website checks: **{website}**. Swift CodeQL (production push and schedule only): **{swift}**. Requested probe repetitions: **{iterations}**; private/Quit minimum: **3**. "
-                     f"Standalone probe runners: **{', '.join(runners) or 'none'}**. "
-                     f"Blocked by known bugs: **{', '.join(blocked_runners()) or 'none'}**.\n")
+        output.write("### CI selection\n\n| Setting | Value |\n| --- | --- |\n")
+        for label, value in (
+            ("Full native pipeline", full), ("Verified queue run", reuse), ("Draft pull request", draft),
+            ("Baseline", f"`{base}`"), ("Runner", f"`{runner}`"),
+            ("Xcode", "Runner image" if fork else f"{xcode.version} ({xcode.build})"),
+            ("Website", website), ("Swift CodeQL", swift), ("Probe repetitions", f"{iterations} (private/Quit ≥ 3)"),
+            ("Standalone probes", ", ".join(runners) or "none"),
+            ("Blocked probes", ", ".join(blocked_runners()) or "none"),
+        ):
+            output.write(f"| {label} | {value} |\n")
     return 0
 
 

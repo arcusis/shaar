@@ -146,6 +146,8 @@ struct SettingsShellTests {
       state.navigation.show(section)
       let page = open(state, size: size, direction: direction)
       defer { page.close() }
+      // A wider host also moves the RTL sidebar, making the measured room look large enough.
+      #expect(page.host.bounds.width == size.width, "\(section)")
       let split = try #require(page.host.firstDescendant(of: NSSplitView.self))
       let sidebar = try #require(split.arrangedSubviews.map(\.frame).min { $0.width < $1.width })
       #expect(sidebar.width == SettingsWindowShell.sidebarWidth)
@@ -162,6 +164,24 @@ struct SettingsShellTests {
           element.frame.minX >= room.lowerBound - 1 && element.frame.maxX <= room.upperBound + 1,
           "\(section): \(element.text) at \(element.frame)")
       }
+    }
+  }
+
+  @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
+  func shortcutControlsFitTheNarrowestPage(direction: LayoutDirection) {
+    let width = SettingsWindowShell.minimumPageWidth
+    let page = UnseenPage(
+      SettingsShortcutsPane().environment(\.layoutDirection, direction),
+      size: CGSize(width: width, height: SettingsWindowShell.minimumSize.height))
+    defer { page.close() }
+
+    #expect(page.host.bounds.width == width)
+    #expect(page.names("Command T"))
+    // Keycaps and the topic filter have accessibility roles other than static text.
+    for element in page.elements where !element.text.isEmpty {
+      #expect(
+        element.frame.minX >= -1 && element.frame.maxX <= width + 1,
+        "\(element.text) at \(element.frame)")
     }
   }
 

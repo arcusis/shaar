@@ -25,11 +25,7 @@ struct SettingsShortcutsPane: View {
     SettingsPage(section: .shortcuts) {
       SettingsFilterField(prompt: SettingsL10n.string("Search shortcuts"), text: $search)
         .settingsRow(.keyboardShortcuts)
-      SettingsSegments(
-        name: SettingsL10n.string("Show"), choices: [nil] + ShortcutTopic.allCases,
-        selection: $topic, title: { $0?.title ?? SettingsL10n.string("All") }
-      )
-      .accessibilityIdentifier("settings.shortcuts.topic")
+      topicFilter
     } content: {
       ForEach(menus, id: \.self) { menu in
         Section(menu) {
@@ -47,6 +43,29 @@ struct SettingsShortcutsPane: View {
         }
       }
     }
+  }
+
+  // Equal-width segments can make the whole form wider than the detail column.
+  private var topicFilter: some View {
+    let name = SettingsL10n.string("Show")
+    let choices = [nil] + ShortcutTopic.allCases
+    let title = { (topic: ShortcutTopic?) in topic?.title ?? SettingsL10n.string("All") }
+    let segments = SettingsSegments(
+      name: name, choices: choices, selection: $topic, title: title
+    ).fixedSize()
+
+    return ViewThatFits(in: .horizontal) {
+      segments
+      segments.controlSize(.small)
+      Picker(name, selection: $topic) {
+        ForEach(choices, id: \.self) { choice in
+          Text(title(choice)).tag(choice)
+        }
+      }
+      .pickerStyle(.menu)
+      .labelsHidden()
+    }
+    .accessibilityIdentifier("settings.shortcuts.topic")
   }
 
   private func row(_ entry: ShortcutCatalog.Entry) -> some View {

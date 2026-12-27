@@ -266,7 +266,15 @@ private let pageOrigin = "https://app.example"
       context.evaluateScript("\(hub).streamAPI.read().map(x=>x.raw).join(',')")?.toString()
         == "data: a,data: b,one,two")
     context.evaluateScript("for(let i=0;i<525;i++) ws.emit('message',String(i))")
-    #expect(context.evaluateScript("\(hub).streamAPI.read().length")?.toInt32() == 500)
+    // A poll shares its byte budget across streams. Drain all batches before checking eviction.
+    context.evaluateScript(
+      """
+      const retained = [];
+      for (let batch; (batch = \(hub).streamAPI.read()).length; ) retained.push(...batch);
+      """)
+    #expect(context.evaluateScript("retained.length")?.toInt32() == 500)
+    #expect(context.evaluateScript("retained[0].raw")?.toString() == "25")
+    #expect(context.evaluateScript("retained[499].raw")?.toString() == "524")
     #expect(
       context.evaluateScript("\(hub).streamAPI.dispose(); fetch === original")?.toBool() == true)
   }
@@ -274,12 +282,16 @@ private let pageOrigin = "https://app.example"
   @Test func closeDuringRegistrationRemovesOnlyOwnedIdentifier() async {
     var removed = [String]()
     var expressions = [String]()
-    var registration: InspectorScriptRegistration!
-    registration = InspectorScriptRegistration(owner: UUID(), slot: "stream") { method, params in
+    @MainActor final class Owner {
+      weak var registration: InspectorScriptRegistration?
+    }
+    let owner = Owner()
+    let registration = InspectorScriptRegistration(owner: UUID(), slot: "stream") {
+      method, params in
       switch method {
       case "Page.addScriptToEvaluateOnNewDocument":
         #expect(params.count == 1 && params["source"] as? String == "install")
-        registration.update(nil)
+        owner.registration?.update(nil)
         return ["identifier": "ours"]
       case "Page.removeScriptToEvaluateOnNewDocument":
         removed.append(params["identifier"] as? String ?? "")
@@ -287,11 +299,11 @@ private let pageOrigin = "https://app.example"
       }
       return [:]
     }
+    owner.registration = registration
     registration.update("install")
     await registration.waitForStop()
     #expect(removed == ["ours"])
     #expect(expressions.count == 1 && expressions.first?.contains("dispose()") == true)
-    registration = nil
   }
 
   @Test func modelLifecycleAndBounds() async throws {

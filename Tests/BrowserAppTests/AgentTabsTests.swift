@@ -115,6 +115,11 @@
       defer { fixture.cleanUp() }
       let answer = try await fixture.ask(.tabOpen, ["url": "localhost:3000/a"])
       #expect(answer["url"] == "http://localhost:3000/a")
+      let tab = try #require(answer["id"]?.stringValue)
+      #expect(
+        fixture.runtime.navigation[tab] == [
+          .open(""), .refuse(true), .allow("http://localhost:3000/a"),
+        ])
       #expect(answer["isSelected"] == false)
       #expect(answer["isLoading"] == false)
       #expect(fixture.selected == fixture.front)
@@ -702,32 +707,94 @@
     private func openInWebKit(_ fixture: AgentTabsFixture) async throws -> UUID {
       fixture.store.preferences.choosePageEngine(
         .webKit, forSite: "player.example", profileID: fixture.profile.id)
-      let opened = try await fixture.ask(
-        .tabOpen, ["url": "https://player.example/watch", "timeout": 100])
-      #expect(opened["engine"] == "webkit")
-      #expect(opened["isSelected"] == false)
-      return try #require(opened["id"]?.stringValue.flatMap(UUID.init(uuidString:)))
+      let url = try #require(URL(string: "https://player.example/watch"))
+      let tab = try #require(fixture.store.openTab(url, in: fixture.space.id, isSelected: false))
+      fixture.store.engine?.openBehind(tab)
+      try await waitUntil("The user's page opens in WebKit") {
+        fixture.store.engine?.webKitTabs.page(tab) != nil
+      }
+      return tab
     }
 
-    @Test func anAddressTakesATabBehindToItsEngineAndBack() async throws {
+    @Test func agentNavigationStaysInIsolatedChromiumEvenForAWebKitSite() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }
       fixture.store.preferences.choosePageEngine(
         .webKit, forSite: "player.example", profileID: fixture.profile.id)
-      let tab = fixture.id(fixture.behind)
-      _ = try await fixture.use(fixture.behind)
+      let opened = try await fixture.ask(.tabOpen, ["url": "https://player.example/watch"])
+      let tab = try #require(opened["id"]?.stringValue)
+      #expect(opened["engine"] == nil)
+      #expect(
+        fixture.runtime.navigation[tab] == [
+          .open(""), .refuse(true), .navigate("https://player.example/watch"),
+        ])
       let there = try await fixture.ask(
-        .goto, ["tab": tab, "url": "https://player.example/watch", "timeout": 3000])
-      #expect(there["engine"] == "webkit")
+        .goto, ["tab": fixture.id(fixture.front), "url": "https://player.example/watch"])
+      #expect(there["engine"] == nil)
       #expect(there["url"] == "https://player.example/watch")
+      #expect(
+        fixture.runtime.navigation[fixture.front.uuidString] == [
+          .open("https://front.example"), .refuse(true), .navigate("https://player.example/watch"),
+        ])
+    }
 
-      let back = try await fixture.ask(.goto, ["tab": tab, "url": "https://behind.example"])
-      #expect(back["engine"] == nil)
-      #expect(back["url"] == "https://behind.example")
-      #expect(back["isLoading"] == false)
-      _ = try await fixture.use(fixture.behind)
-      #expect(fixture.runtime.opened.filter { $0 == fixture.behind.uuidString }.count == 2)
-      #expect(fixture.selected == fixture.front)
+    @Test func onlyExplicitLoopbackGetsAnAllowanceAndNeverASecondLoad() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let tab = fixture.id(fixture.front)
+      let id = fixture.front.uuidString
+      try #require(await fixture.titlesArrived())
+      fixture.runtime.navigation[id] = []
+      for url in ["http://[::1]:8000/", "http://127.0.0.2:9000/", "http://dev.localhost/"] {
+        _ = try await fixture.ask(.goto, ["tab": tab, "url": .string(url), "timeout": 0])
+        #expect(fixture.runtime.navigation[id] == [.refuse(true), .allow(url)])
+        fixture.runtime.navigation[id] = []
+      }
+      for url in ["https://127.example.org/", "https://localhost.example/", "http://192.168.0.1/"] {
+        _ = try await fixture.ask(.goto, ["tab": tab, "url": .string(url), "timeout": 0])
+        #expect(fixture.runtime.navigation[id] == [.refuse(true), .navigate(url)])
+        fixture.runtime.navigation[id] = []
+      }
+      let local = try #require(URL(string: "http://localhost:8888/"))
+      #expect(fixture.store.engine?.navigateCurrentPage(to: local) == true)
+      #expect(fixture.runtime.navigation[id] == [.allow(local.absoluteString)])
+    }
+
+    @Test func missingNetworkControlsNeverFallBackToUnrestrictedNavigation() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      fixture.runtime.supportsRefusal = false
+      let tab = fixture.id(fixture.front)
+      let denied = Task { try await fixture.ask(.goto, ["tab": tab, "url": "example.org"]) }
+      #expect(await code(of: denied) == .pageError)
+      #expect(
+        fixture.runtime.navigation[fixture.front.uuidString] == [
+          .open("https://front.example"), .refuse(true),
+        ])
+      let hidden = Task { try await fixture.use(fixture.behind) }
+      #expect(await code(of: hidden) == .pageError)
+      #expect(fixture.runtime.navigation[fixture.behind.uuidString] == [.open(""), .refuse(true)])
+      #expect(
+        fixture.store.session.page(forTabID: fixture.behind)?.tab.url.absoluteString
+          == "https://behind.example")
+      let engine = try #require(fixture.store.engine)
+      #expect(engine.tabEngines[fixture.behind]?.refusesLocalNetwork != true)
+      engine.tabEngines[fixture.behind, default: .init()].refusesLocalNetwork = true
+      let retry = Task { try await fixture.use(fixture.behind) }
+      #expect(await code(of: retry) == .pageError)
+      #expect(engine.tabEngines[fixture.behind]?.refusesLocalNetwork == true)
+      let deniedNew = Task { try await fixture.ask(.tabOpen, ["url": "https://new.example/"]) }
+      #expect(await code(of: deniedNew) == .pageError)
+      let newID = try #require(fixture.runtime.opened.last)
+      #expect(fixture.runtime.navigation[newID] == [.open(""), .refuse(true)])
+      fixture.runtime.supportsRefusal = true
+      fixture.runtime.supportsAllowance = false
+      let local = Task { try await fixture.ask(.goto, ["tab": tab, "url": "localhost:3000"]) }
+      #expect(await code(of: local) == .pageError)
+      #expect(
+        fixture.runtime.navigation[fixture.front.uuidString]?.last
+          == .allow("http://localhost:3000"))
     }
 
     @Test func refusesWhatIsNoAddressOfTheWeb() async throws {
@@ -764,6 +831,45 @@
           return .null
         }
       }
+    }
+
+    @Test func movingAnIsolatedTabMarksTheNewHandleBeforeItsFirstLoad() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let window = try await fixture.ask(.windowOpen, ["url": "https://new.example"])
+      let id = fixture.behind.uuidString
+      _ = try await fixture.use(fixture.behind)
+      fixture.runtime.navigation[id] = []
+      let tab = fixture.id(fixture.behind)
+      _ = try await fixture.ask(.tabMove, ["tab": tab, "window": window["id"] ?? .null])
+      let destination = try fixture.tabs.place(of: fixture.behind).context
+      #expect(destination.engine.tabEngines[fixture.behind]?.refusesLocalNetwork == true)
+      // User selection, with no further agent page command to reapply a missing mark.
+      destination.store.perform(.tab(space: fixture.space.id, tab: fixture.behind))
+      try await waitUntil("The moved tab opens") { destination.engine.hasPage(fixture.behind) }
+      #expect(
+        fixture.runtime.navigation[id] == [
+          .open(""), .refuse(true), .navigate("https://behind.example"),
+        ])
+    }
+
+    @Test func changingSpaceProfileKeepsIsolationOnTheNewHandle() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let studio = try fixture.host.workspace.createProfile(name: "Studio")
+      let id = fixture.front.uuidString
+      try #require(await fixture.titlesArrived())
+      _ = try await fixture.use(fixture.front)
+      fixture.runtime.navigation[id] = []
+      _ = try await fixture.ask(
+        .spaceChange, ["space": .string(fixture.space.id.uuidString), "profile": "Studio"])
+      try await waitUntil("The tab opens under the new profile") {
+        fixture.runtime.profileID(forTabID: id) == studio.uuidString
+      }
+      #expect(
+        fixture.runtime.navigation[id] == [
+          .open(""), .refuse(true), .navigate("https://front.example"),
+        ])
     }
 
     @Test func opensAWindowBehindAndMovesATabThere() async throws {

@@ -14,36 +14,31 @@
       let (window, space) = try placeForNewTab(request)
       let isShown = request.isSet("focus")
       if isShown { try checkShowsNoQuestion(window) }
-      let tab = try open(url, in: space, of: window, isSelected: isShown)
+      let tab = try openBlankTab(in: space, of: window, isSelected: isShown)
       if isShown { try openBrowser().bringForward(window) }
-      return try await loadedTab(tab, for: request)
+      return try await navigate(request, in: tab, to: url)
     }
 
     func openWindow(_ request: AgentRequest) async throws -> JSONValue {
       let url = try request.text("url").map(address)
       let window = try openBrowser().openWindowBehind(showing: spaceForNewWindow(request).id)
       guard let url else { return describe(window) }
-      let tab = try open(url, in: window.store.session.selectedSpace, of: window, isSelected: true)
-      _ = try await loadedTab(tab, for: request)
+      let tab = try openBlankTab(
+        in: window.store.session.selectedSpace, of: window, isSelected: true)
+      _ = try await navigate(request, in: tab, to: url)
       return describe(window)
     }
 
-    private func open(
-      _ url: URL, in space: BrowserSpace, of window: NativeBrowserContext, isSelected: Bool
+    private func openBlankTab(
+      in space: BrowserSpace, of window: NativeBrowserContext, isSelected: Bool
     ) throws -> UUID {
-      guard let tab = window.store.openTab(url, in: space.id, isSelected: isSelected) else {
+      let store = window.store
+      guard let tab = store.session.openBlankTab(in: space.id, foreground: isSelected) else {
         throw AgentError(.internalError, "The tab could not be opened.")
       }
-      window.engine.openBehind(tab)
+      if isSelected { store.session.selectTab(tab, in: space.id) }
+      store.save()
       return tab
-    }
-
-    private func loadedTab(_ tab: UUID, for request: AgentRequest) async throws -> JSONValue {
-      try await turn(in: tab, by: request.agent) { [self] tab in
-        let place = try await wake(tab)
-        try await AgentPageLoad(ofNew: tab, in: place.context.engine).wait(request.patience)
-        return try describe(self.place(of: tab))
-      }
     }
 
     func placeForNewTab(

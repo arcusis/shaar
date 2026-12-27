@@ -4,9 +4,42 @@
 
 import AppKit
 import BrowserCore
+import ChromiumBridge
+import Network
 
 // What AI control needs from the pages of a window.
 extension BrowserEngine {
+  /// A missing ABI or a mismatched owner must stop the load.
+  func refuseLocalNetwork(_ id: UUID) -> Bool {
+    guard !isClosed, liveTabs.contains(id),
+      let profile = store?.session.profileID(forTabID: id),
+      let runtime = runtime as? ARCShaarRuntime,
+      runtime.setLocalNetworkRefused(
+        true, tabID: id.uuidString, windowID: windowID, profileID: profile.uuidString)
+    else { return false }
+    tabEngines[id, default: .init()].refusesLocalNetwork = true
+    return true
+  }
+
+  /// Only an explicit address gets an exception. The engine loads it and revokes the
+  /// host-and-port allowance when the page leaves, including on a redirect.
+  func navigateIsolatedPage(_ id: UUID, to url: URL) -> Bool {
+    guard tabEngines[id]?.refusesLocalNetwork == true else { return false }
+    guard Self.isLoopbackAddress(url) else { return navigateInChromium(id, to: url) }
+    guard !isClosed, liveTabs.contains(id), let profile = store?.session.profileID(forTabID: id),
+      let runtime = runtime as? ARCShaarRuntime
+    else { return false }
+    return runtime.loadAllowedLocalURL(
+      url, tabID: id.uuidString, windowID: windowID, profileID: profile.uuidString)
+  }
+
+  private static func isLoopbackAddress(_ url: URL) -> Bool {
+    guard NavigationInput.isWebURL(url), let host = url.host()?.lowercased() else { return false }
+    if host == "localhost" || host.hasSuffix(".localhost") { return true }
+    if let address = IPv4Address(host) { return address.rawValue.first == 127 }
+    return host == "[::1]" || host == "::1"
+  }
+
   /// Shows the dialog of a page, or keeps it for the agent that works in this tab.
   func offerDialog(_ request: JavaScriptDialogRequest) -> Bool {
     #if SHAAR_APPSTORE

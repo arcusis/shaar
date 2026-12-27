@@ -119,7 +119,7 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored private var tabsAwaitingProfileReassignment: Set<UUID> = []
   /// Tabs moved from another window stay in the workspace while Chromium closes the old owner.
   @ObservationIgnored private(set) var tabsAwaitingWindowTransfer: Set<UUID> = []
-  @ObservationIgnored private var failedTabs: Set<UUID> = []
+  @ObservationIgnored private(set) var failedTabs: Set<UUID> = []
   /// Crashed documents whose native reload failed before the close event arrived.
   @ObservationIgnored private var tabsAwaitingReload: Set<UUID> = []
   /// Restart Page closes the native document and opens the same tab again.
@@ -262,7 +262,10 @@ final class BrowserEngine: PageKeyboard {
   }
 
   func navigatePage(_ id: UUID, to url: URL) -> Bool {
-    navigateOutsideChromium(id, to: url) || navigateInChromium(id, to: url)
+    if tabEngines[id]?.refusesLocalNetwork == true {
+      return navigateIsolatedPage(id, to: url)
+    }
+    return navigateOutsideChromium(id, to: url) || navigateInChromium(id, to: url)
   }
 
   func navigateInChromium(_ id: UUID, to url: URL) -> Bool {
@@ -1024,6 +1027,7 @@ final class BrowserEngine: PageKeyboard {
       if isKeptBehind { self.tabsKeptBehind.insert(id) }
       if let opener = openerID.flatMap({ self.tabEngines[$0] }) {
         self.tabEngines[id, default: .init()].visit.opens(from: opener.visit)
+        self.tabEngines[id]?.refusesLocalNetwork = opener.refusesLocalNetwork
       }
       // nativeTabOpened saves, and that save reconciles. Doing it here calls
       // place-tabs while Chromium is still notifying the insertion.
@@ -1157,7 +1161,9 @@ final class BrowserEngine: PageKeyboard {
     for id in ids {
       let wasInWebKit = webKitTabs.close(id)
       dismissOffer(for: id)
-      tabEngines[id] = nil
+      // Only the refusal follows the tab. The old profile's page and local allowance expire.
+      let isolated = tabEngines[id]?.refusesLocalNetwork == true
+      tabEngines[id] = isolated ? TabEngineState(refusesLocalNetwork: true) : nil
       if wasInWebKit { reopenSoon(id) }
       if lastActivatedTabID == id { lastActivatedTabID = nil }
       clearTabNotice(for: id)
@@ -1630,14 +1636,28 @@ final class BrowserEngine: PageKeyboard {
   /// everything else to `openTabID` with no fallback between the two. Every new native document
   /// of a tab starts here, so the user's mute is set here too.
   private func openNativeTab(id: UUID, profile: UUID, url: URL) throws {
+    let isolated = tabEngines[id]?.refusesLocalNetwork == true
     if NavigationInput.isLocalFileURL(url) {
+      // The file-only entry point cannot install a rule before the document loads.
+      guard !isolated else { throw CocoaError(.featureUnsupported) }
       try runtime.openFileTabID(
         id.uuidString, profileID: profile.uuidString, windowID: windowID,
         url: url.absoluteString)
     } else {
+      // A recreated tab has a new native handle. Never give it a saved URL before the mark.
       try runtime.openTabID(
         id.uuidString, profileID: profile.uuidString, windowID: windowID,
-        url: url.absoluteString)
+        url: isolated ? "" : url.absoluteString)
+      if isolated {
+        guard refuseLocalNetwork(id),
+          url.absoluteString == "about:blank" || navigateInChromium(id, to: url)
+        else {
+          // A synchronous close of this blank handle must not delete the user's saved tab.
+          events.router.forgetTab(id.uuidString, windowID: windowID)
+          runtime.discardTabID(id.uuidString)
+          throw CocoaError(.featureUnsupported)
+        }
+      }
     }
     restoreUserMute(id)
   }

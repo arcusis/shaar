@@ -281,10 +281,15 @@ struct SettingsPagesTests {
         MacPermissionsSection(readStatus: { states[$0] ?? .notDetermined })
       }.formStyle(.grouped))
     defer { finish(page) }
-    #expect(await settles(page) { page.has(MacPermissionStatus.allowed.label) })
+    // Each permission loads separately, so the camera can be ready before the other rows.
+    #expect(
+      await settles(page) {
+        let texts = page.texts
+        return texts.contains(MacPermissionStatus.allowed.label)
+          && texts.contains(MacPermissionStatus.denied.label)
+          && texts.filter { $0 == MacPermissionStatus.notDetermined.label }.count == 3
+      }, "Permission labels: \(page.texts)")
     for permission in MacPermission.allCases { #expect(page.has(permission.title)) }
-    #expect(page.has(MacPermissionStatus.denied.label))
-    #expect(page.texts.filter { $0 == MacPermissionStatus.notDetermined.label }.count == 3)
   }
 
   @Test func websitesWithPermissionsCanBeSearched() async throws {

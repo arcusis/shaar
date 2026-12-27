@@ -160,6 +160,22 @@
     var answers: [Answer] = []
     var closing: [String] = []
     private var dialogWindows: [String: String] = [:]
+    typealias ScriptCompletion = @MainActor ([String: Any]?, (any Error)?) -> Void
+    var capturesScripts = false
+    var scripts: [(String, ScriptCompletion)] = []
+
+    override func developerCall(
+      _ method: String, params: [AnyHashable: Any], tabID: String, profileID: String,
+      windowID: String, completion: @escaping ScriptCompletion
+    ) {
+      guard capturesScripts else {
+        return super.developerCall(
+          method, params: params, tabID: tabID, profileID: profileID, windowID: windowID,
+          completion: completion)
+      }
+      scripts.append((params["expression"] as? String ?? "", completion))
+    }
+
     var finishesLoading = true
     var answersWake = true
     var acceptsWake = true

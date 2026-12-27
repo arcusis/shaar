@@ -21,7 +21,7 @@ extension AgentCommand {
     Option(name: name, kind: .choice(choices), summary: summary, isRequired: isRequired)
   }
 
-  private static let tab = text("tab", "Id of the tab.", isRequired: true)
+  private static let tab = text("tab", "Tab ID.", isRequired: true)
   private static let tabs = Option(
     name: "tab", kind: .list, summary: "Ids of one or many tabs.", isRequired: true)
   private static let folder = text("folder", "Id or name.", isRequired: true)
@@ -111,8 +111,14 @@ extension AgentCommand {
       bare: "space"),
 
     .init(
-      .goto, "goto", "Open an address in a tab and wait for the page.",
-      [tab, text("url", "The address to open.", isRequired: true), timeout], bare: "url"),
+      .goto, "goto", "Open an address in a tab.",
+      [
+        tab, text("url", "The address to open.", isRequired: true), timeout,
+        choice(
+          "waitUntil", ["load", "domcontentloaded", "none"],
+          "Default load. DOM only in Chromium."
+        ),
+      ], bare: "url"),
     .init(.back, "back", "Go back in a tab.", [tab]),
     .init(.forward, "forward", "Go forward in a tab.", [tab]),
     .init(
@@ -129,13 +135,12 @@ extension AgentCommand {
       [tab, anElement, flag("fullPage", "Also what is not visible.")],
       onlyReads: true),
     .init(
-      .wait, "wait", "Wait for one thing on a page.",
+      .wait, "wait", "Wait on a page.",
       [
-        tab, text("text", "Until the page shows this text."),
-        text("url", "Until the address contains this."),
-        text("selector", "Until an element for this CSS selector is visible."),
-        flag("load", "Until the page is loaded."), timeout,
-      ], oneOf: ["text", "url", "selector", "load"], onlyReads: true),
+        tab, text("text", "Text appears."), text("noText", "Text absent."),
+        text("url", "URL contains."), text("selector", "Visible CSS match."),
+        text("hidden", "No visible CSS match."), flag("load", "Page loaded."), timeout,
+      ], oneOf: ["text", "noText", "url", "selector", "hidden", "load"], onlyReads: true),
 
     .init(
       .click, "click", "Click an element, or a point of the visible part of the page.",

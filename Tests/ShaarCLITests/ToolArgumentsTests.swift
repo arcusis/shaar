@@ -45,6 +45,38 @@ import Testing
     #expect(arguments.params == line.params)
   }
 
+  @Test func gotoWaitsForLoadByDefaultAndOffersEarlierMilestones() throws {
+    let command = ["goto", "--tab", "t", "example.org"]
+    let original = try ToolArguments(command)
+    #expect(original.params == ["tab": "t", "url": "example.org"])
+    for value in ["load", "domcontentloaded", "none"] {
+      let arguments = try ToolArguments(command + ["--wait-until", value])
+      #expect(arguments.params["waitUntil"] == .string(value))
+    }
+    #expect(ToolHelp.text(for: ["goto"]).contains("--wait-until load|domcontentloaded|none"))
+    #expect(throws: AgentError.self) { try ToolArguments(command + ["--wait-until=idle"]) }
+    #expect(throws: AgentError.self) {
+      try ToolArguments(["back", "--tab=t", "--wait-until=none"])
+    }
+  }
+
+  @Test func waitsForASingleAbsenceCondition() throws {
+    let wait = ["wait", "--tab=t"]
+    let hidden = try ToolArguments(wait + ["--hidden", ".busy", "--timeout=300"])
+    #expect(hidden.params == ["tab": "t", "hidden": ".busy", "timeout": 300])
+    let absent = try ToolArguments(wait + ["--no-text=Saving changes"])
+    #expect(absent.params == ["tab": "t", "noText": "Saving changes"])
+    let help = ToolHelp.text(for: ["wait"])
+    #expect(help.contains("--hidden <selector>"))
+    #expect(help.contains("--no-text <text>"))
+    for flags in [
+      ["--hidden"], ["--no-text"], ["--hidden=x", "--selector=y"],
+      ["--no-text=a", "--load"], ["--no-text=a", "--hidden=b"],
+    ] {
+      #expect(throws: AgentError.self) { try ToolArguments(wait + flags) }
+    }
+  }
+
   @Test func readsWhatIsForTheToolItself() throws {
     let arguments = try ToolArguments([
       "screenshot", "--tab", "t", "--out", "a.png", "--json", "--agent", "Example",

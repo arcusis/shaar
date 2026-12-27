@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import ChromiumBridge
   import CoreGraphics
   import Foundation
   import ShaarAgentProtocol
@@ -15,6 +16,62 @@
     let scrolled: CGPoint
 
     var middle: CGPoint { CGPoint(x: box.midX, y: box.midY) }
+  }
+
+  // Partial AX reads belong to the Inspector capability. Keep object handles on that same
+  // connection, and only inspect the tab of the current turn.
+  extension AgentPageSession {
+    fileprivate func readNode(_ element: Int?) async throws -> AgentScreenReaderTree {
+      if let element {
+        return try await partialTree(["backendNodeId": element])
+      }
+      let group = UUID().uuidString
+      defer {
+        runtime.inspectorCall(
+          "Runtime.releaseObjectGroup", params: ["objectGroup": group], tabID: target.tabID,
+          profileID: target.profileID, windowID: target.windowID
+        ) { _, _ in }
+      }
+      let object = try await inspect(
+        "Runtime.evaluate", ["expression": AgentPageScript.activeElement, "objectGroup": group]
+      ) { ($0["result"] as? [String: Any])?["objectId"] as? String }
+      guard let object else { throw AgentError(.pageError, "No element has the focus.") }
+      return try await partialTree(["objectId": object])
+    }
+
+    private func partialTree(_ node: [String: Any]) async throws -> AgentScreenReaderTree {
+      var params = node
+      params["fetchRelatives"] = false
+      return try await inspect("Accessibility.getPartialAXTree", params) {
+        AgentScreenReaderTree(reply: $0)
+      }
+    }
+
+    /// A dialog or a user stop must interrupt this read even if Chromium is still busy.
+    private func inspect<Value: Sendable>(
+      _ method: String, _ params: [String: Any],
+      read: @escaping @MainActor ([String: Any]) -> Value
+    ) async throws -> Value {
+      let answer = CancellableContinuation<Value, any Error>()
+      return try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+          answer.install(continuation)
+          guard !Task.isCancelled else { return }
+          runtime.inspectorCall(
+            method, params: params, tabID: target.tabID, profileID: target.profileID,
+            windowID: target.windowID
+          ) { reply, error in
+            if let reply, error == nil {
+              answer.resume(returning: read(reply))
+            } else {
+              answer.resume(throwing: AgentError(error ?? AgentError.tabIsGone))
+            }
+          }
+        }
+      } onCancel: {
+        answer.resume(throwing: CancellationError())
+      }
+    }
   }
 
   /// Does the steps of a command in one page.
@@ -52,6 +109,27 @@
           .invalidArgument, details ?? problem["text"] as? String ?? "The script failed.")
       }
       guard let value = (reply["result"] as? [String: Any])?["value"] else { return .null }
+      return try Self.json(value)
+    }
+
+    /// CDP already returned Foundation JSON. Preserve the decoder's distinction between
+    /// booleans, whole numbers and fractions, including NSNumber(0) and NSNumber(1).
+    private static func json(_ value: Any) throws -> JSONValue {
+      switch value {
+      case is NSNull: return .null
+      case let text as String: return .string(text)
+      case let number as NSNumber:
+        if CFGetTypeID(number) == CFBooleanGetTypeID() { return .bool(number.boolValue) }
+        guard number.doubleValue.isFinite else {
+          throw AgentError(.pageError, "The script returned a non-finite number.")
+        }
+        if number is NSDecimalNumber { break }
+        if let integer = number as? Int64 { return .int(integer) }
+        return .double(number.doubleValue)
+      case let values as [Any]: return .array(try values.map(json))
+      case let values as [String: Any]: return .object(try values.mapValues(json))
+      default: throw AgentError(.pageError, "The script returned a non-JSON value.")
+      }
       let data = try JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed)
       return try JSONDecoder().decode(JSONValue.self, from: data)
     }
@@ -75,17 +153,42 @@
       AgentPageNode(try await call(.describeElement, ["backendNodeId": element])["node"]).hasState
     }
 
+    func node(of element: Int?) async throws -> AgentScreenReaderTree {
+      guard let session = AgentPageSession.current, session.target == target else {
+        throw AgentError.tabIsGone
+      }
+      return try await session.readNode(element)
+    }
+
     /// The page under 0, and every frame that the engine can read under the number of its element.
-    func trees() async throws -> [Int: AgentScreenReaderTree] {
-      try await call(.enableAccessibilityTree)
+    func trees(in document: String) async throws -> [Int: AgentScreenReaderTree] {
+      let session = AgentPageSession.current
+      if session?.accessibilityDocument != document || document.isEmpty {
+        try await call(.enableAccessibilityTree)
+        session?.accessibilityDocument = document
+      }
       let page = AgentScreenReaderTree(reply: try await call(.accessibilityTree))
       var trees = [0: page]
+      var seen: Set<Int> = [0]
       var frames = page.frames
-      while let frame = frames.popLast() {
-        guard let tree = try? await tree(ofFrame: frame), trees[frame] == nil else { continue }
-        trees[frame] = tree
-        frames += tree.frames
+      // Keep the automation queue bounded even for a page with hundreds of frames.
+      await withTaskGroup(of: (Int, AgentScreenReaderTree?).self) { group in
+        var pending = 0
+        while !Task.isCancelled {
+          while pending < 8, let frame = frames.popLast() {
+            guard seen.insert(frame).inserted else { continue }
+            group.addTask { (frame, try? await tree(ofFrame: frame)) }
+            pending += 1
+          }
+          guard let (frame, tree) = await group.next() else { break }
+          pending -= 1
+          if let tree {
+            trees[frame] = tree
+            frames += tree.frames
+          }
+        }
       }
+      try Task.checkCancellation()
       return trees
     }
 
@@ -97,8 +200,7 @@
     }
 
     /// One dot of the picture is one point of the page, so that a place in it can be clicked.
-    func picture(isWhole: Bool) async throws -> JSONValue {
-      let facts = try await run(AgentPageScript.facts)
+    func picture(isWhole: Bool, facts: JSONValue) async throws -> JSONValue {
       func measure(_ width: String, _ height: String) -> CGSize {
         // The engine draws no longer pictures.
         CGSize(
@@ -220,7 +322,7 @@
       let reply = try await call(.boxOfElement, ["backendNodeId": element])
       let corners = ((reply["model"] as? [String: Any])?["border"] as? [NSNumber] ?? [])
         .map(\.doubleValue)
-      let facts = try await run(AgentPageScript.facts)
+      let facts = try await run(AgentPageScript.viewport)
       try check(facts)
       func number(_ name: String) -> Double { facts[name]?.doubleValue ?? 0 }
       guard corners.count == 8 else {
@@ -309,11 +411,23 @@
       if answer == "done" { return }
       guard answer == "type" else { throw AgentError(.pageError, answer) }
       if value.isEmpty, !isAdded { return try await press(AgentKey("Delete"), in: nil) }
-      var rest = value[...]
+      try await insert(value[...])
+    }
+
+    private func insert(_ text: Substring) async throws {
+      var rest = text
       while !rest.isEmpty {
-        let part = rest.prefix(Self.longestText)
+        var part = rest.prefix(Self.longestText)
+        // A grapheme can contain arbitrarily many combining marks.
+        while part.utf8.count > 65_536 {
+          let half = part.count / 2
+          guard half > 0 else {
+            throw AgentError(.invalidArgument, "A single character exceeds the 64 KB input limit.")
+          }
+          part = part.prefix(half)
+        }
         try await call(.insertText, ["text": String(part)])
-        rest = rest.dropFirst(part.count)
+        rest = rest[part.endIndex...]
       }
     }
 
@@ -325,13 +439,17 @@
 
     func type(_ text: String, into element: Int?) async throws {
       if let element { try await focus(element) }
-      for sign in text {
-        if let key = try? AgentKey(sign == "\n" ? "Enter" : String(sign)) {
-          try await press(key, in: nil)
-        } else {
-          try await call(.insertText, ["text": String(sign)])
-        }
+      var start = text.startIndex
+      for index in text.indices {
+        let sign = text[index]
+        guard sign.isNewline || sign.unicodeScalars.first?.properties.generalCategory == .control
+        else { continue }
+        try await insert(text[start..<index])
+        let key = sign.isNewline ? "Enter" : sign == "\t" ? "Tab" : String(sign)
+        try await press(AgentKey(key), in: nil)
+        start = text.index(after: index)
       }
+      try await insert(text[start...])
     }
 
     func press(_ key: AgentKey, in element: Int?) async throws {
@@ -342,7 +460,6 @@
 
     private func focus(_ element: Int) async throws {
       try await show(element)
-      pointer?.move(onto: element, of: self)
       do {
         try await call(.focusElement, ["backendNodeId": element])
       } catch  where AgentError(error).code == .pageError {
@@ -350,18 +467,27 @@
       }
       // Some pages move the focus on, for example into a field that opens over this one.
       let node = try await describe(element)
-      let answer = try await run(AgentPageScript.focusedElements)
+      let answer = try await run(AgentPageScript.focusedElements(measure: pointer != nil))
       try check(answer)
       let isLikeIt = answer["focused"]?.arrayValue?.contains(.string(node.signature)) == true
       // Two fields can look the same to a script, such as those for the digits of a code.
-      guard isLikeIt,
-        try await trees().values.contains(where: { $0.focused.contains(where: node.holds) })
-      else {
+      guard isLikeIt, try await hasFocus(element, in: node) else {
         throw AgentError(
           .pageError,
           "The page moved the focus to another element, so nothing was written. "
             + "Take a new snapshot.")
       }
+      if let point = answer["point"], let x = point["x"]?.doubleValue,
+        let y = point["y"]?.doubleValue
+      {
+        pointer?.move(to: CGPoint(x: x, y: y))
+      }
+    }
+
+    private func hasFocus(_ element: Int, in node: AgentPageNode) async throws -> Bool {
+      if try await self.node(of: element).focused.contains(element) { return true }
+      // A frame or shadow host may have delegated focus to a descendant.
+      return try await self.node(of: nil).focused.contains(where: node.holds)
     }
 
     // MARK: - Files

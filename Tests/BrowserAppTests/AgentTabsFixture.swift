@@ -98,12 +98,14 @@
 
   @MainActor
   final class RecordingAgentEngine: AgentEngine {
+    var fails = false
     private(set) var commands: [AgentEngineCommand] = []
 
     func call(
       _ command: AgentEngineCommand, _ params: [String: Any], in target: AgentEngineTarget
     ) async throws -> [String: Any] {
       commands.append(command)
+      if fails { throw AgentError.tabIsGone }
       return [:]
     }
   }
@@ -160,6 +162,7 @@
     private var dialogWindows: [String: String] = [:]
     var finishesLoading = true
     var answersWake = true
+    var acceptsWake = true
     /// Pages that ask whether to leave them stay for now.
     var closesTabs = true
     var asking: Set<UUID> = []
@@ -251,7 +254,7 @@
       _ tabID: String, completion: @escaping @MainActor @Sendable (Bool) -> Void
     ) {
       woken.append(tabID)
-      if answersWake { completion(true) }
+      if answersWake { completion(acceptsWake) }
     }
 
     /// The engine does not find the pages of a window that closes. They never get to ask, and an

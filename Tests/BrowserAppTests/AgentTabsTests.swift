@@ -204,6 +204,77 @@
       #expect(fixture.runtime.woken == [fixture.behind.uuidString])
     }
 
+    @Test func renewsBackgroundWorkOnlyWhenNeeded() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      var time = ContinuousClock.now
+      fixture.tabs.now = { time }
+      let id = fixture.behind
+      _ = try await fixture.use(id)
+      time += .seconds(14)
+      _ = try await fixture.use(id)
+      #expect(fixture.engine.commands == [.actAsInFront])
+      #expect(fixture.runtime.woken == [id.uuidString])
+      time += .seconds(1)
+      _ = try await fixture.use(id)
+      #expect(fixture.engine.commands.count == 2)
+      #expect(fixture.runtime.woken.count == 2)
+      _ = try await fixture.use(fixture.front)
+      _ = try await fixture.use(id)
+      #expect(fixture.engine.commands.count == 3)
+      #expect(fixture.runtime.woken.count == 2)
+      fixture.runtime.onDocumentCommitted?(id.uuidString, fixture.profile.id.uuidString, false)
+      _ = try await fixture.use(id)
+      #expect(fixture.engine.commands.count == 4)
+      #expect(fixture.runtime.woken.count == 3)
+      fixture.inUse.stop(id)
+      fixture.inUse.allow(id)
+      _ = try await fixture.use(id)
+      #expect(fixture.engine.commands.count == 5)
+      #expect(fixture.runtime.woken.count == 4)
+      #expect(fixture.selected == fixture.front)
+    }
+
+    @Test func sharesAccessibilitySetupOnlyWithinOneNativeDocument() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let engine = FakeAgentEngine()
+      let pages = AgentPages(engine: engine, texts: AgentLongTexts())
+      func snapshot(_ tab: UUID) async throws {
+        _ = try await fixture.use(tab) { target in
+          try await pages.answer(AgentRequest(.snapshot), in: target)
+        }
+      }
+      try await snapshot(fixture.front)
+      try await snapshot(fixture.behind)
+      try await snapshot(fixture.front)
+      #expect(engine.params(of: .enableAccessibilityTree).count == 2)
+      fixture.runtime.onDocumentCommitted?(
+        fixture.front.uuidString, fixture.profile.id.uuidString, false)
+      try await snapshot(fixture.front)
+      #expect(engine.params(of: .enableAccessibilityTree).count == 3)
+      #expect(AgentPageSession.current == nil)
+    }
+
+    @Test func retriesRejectedWakesAndFailedFocus() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let id = fixture.behind
+      fixture.runtime.acceptsWake = false
+      fixture.engine.fails = true
+      await #expect(throws: AgentError.self) { try await fixture.use(id) }
+      fixture.engine.fails = false
+      fixture.runtime.acceptsWake = true
+      _ = try await fixture.use(id)
+      _ = try await fixture.use(id)
+      #expect(fixture.runtime.woken.count == 2)
+      #expect(fixture.engine.commands.count == 2)
+      fixture.store.noteTabSleeping(id)
+      _ = try await fixture.use(id)
+      #expect(fixture.runtime.woken.count == 3)
+      #expect(fixture.engine.commands.count == 3)
+    }
+
     @Test func doesOneThingAfterTheOtherInATabAndTwoTabsAtOnce() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

@@ -33,8 +33,9 @@
       case .snapshot: return try await snapshot(isShort: request.isSet("interactive"), of: page)
       case .text: return texts.shorten(try await page.run(AgentPageScript.text).stringValue ?? "")
       case .screenshot:
-        guard let element = try await element("ref", of: request, on: page) else {
-          return try await page.picture(isWhole: request.isSet("fullPage"))
+        let facts = try await page.run(AgentPageScript.facts)
+        guard let element = try element("ref", of: request, on: page, facts: facts) else {
+          return try await page.picture(isWhole: request.isSet("fullPage"), facts: facts)
         }
         return try await page.picture(of: element)
       case .wait:
@@ -43,14 +44,14 @@
       default:
         let before = try await page.run(AgentPageScript.facts)
         page.pointer?.measure(before)
-        let element = try await element("ref", of: request, on: page)
-        try await act(request, on: element, of: page)
+        let element = try element("ref", of: request, on: page, facts: before)
+        try await act(request, on: element, of: page, facts: before)
         return try await news(after: request, on: element, of: page, since: before)
       }
     }
 
     private func act(
-      _ request: AgentRequest, on element: Int?, of page: AgentPageInput
+      _ request: AgentRequest, on element: Int?, of page: AgentPageInput, facts: JSONValue
     ) async throws {
       switch (request.method, element) {
       case (.click, _): try await click(request, on: element, of: page)
@@ -68,7 +69,7 @@
       case (.scroll, nil):
         try await page.scroll(request.text("direction") ?? "", by: request.number("amount") ?? 600)
       case (.drag, let element?):
-        guard let goal = try await self.element("to", of: request, on: page) else { return }
+        guard let goal = try self.element("to", of: request, on: page, facts: facts) else { return }
         try await page.drag(element, to: goal)
       case (.upload, let element?):
         try await page.upload(request.texts("files"), to: element)
@@ -124,7 +125,7 @@
       return .object(news)
     }
 
-    /// Such as the field that a button for the search opens. Only then the whole page is read for it.
+    /// Such as the field that a button for the search opens.
     private static func isInAnotherField(_ now: JSONValue, _ before: JSONValue) -> Bool {
       now["field"] != before["field"] && now["field"]?.stringValue?.isEmpty == false
     }
@@ -145,10 +146,10 @@
     private func line(
       of element: Int?, on page: AgentPageInput, _ document: String
     ) async throws -> JSONValue? {
-      let trees = try? await page.trees()
+      let tree = try? await page.node(of: element)
       try Task.checkCancellation()
-      guard let trees else { return nil }
-      var outline = AgentOutline(trees: trees, isShort: true, names: names(document, of: page))
+      guard let tree else { return nil }
+      var outline = AgentOutline(trees: [0: tree], isShort: true, names: names(document, of: page))
       guard let line = outline.line(of: element) else { return nil }
       self.names[page.target.tabID] = outline.names
       return texts.shorten(line)
@@ -159,7 +160,7 @@
     private func snapshot(isShort: Bool, of page: AgentPageInput) async throws -> JSONValue {
       let facts = try await page.run(AgentPageScript.facts)
       let document = facts["document"]?.stringValue ?? ""
-      let trees = try await page.trees()
+      let trees = try await page.trees(in: document)
       var outline = AgentOutline(
         trees: trees, isShort: isShort, names: names(document, of: page))
       outline.write()
@@ -178,13 +179,13 @@
     }
 
     private func element(
-      _ option: String, of request: AgentRequest, on page: AgentPageInput
-    ) async throws -> Int? {
+      _ option: String, of request: AgentRequest, on page: AgentPageInput, facts: JSONValue
+    ) throws -> Int? {
       guard let name = request.text(option) else { return nil }
       guard let element = names[page.target.tabID]?[name] else {
         throw AgentError(.elementNotFound, "There is no \(name) on this page. Take a new snapshot.")
       }
-      try page.check(try await page.run(AgentPageScript.facts))
+      try page.check(facts)
       return element
     }
   }

@@ -3,9 +3,29 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import ChromiumBridge
   import Foundation
   import Observation
   import ShaarAgentProtocol
+
+  /// The native page behind one turn. A new document or window gets a fresh session.
+  @MainActor
+  final class AgentPageSession {
+    @TaskLocal static var current: AgentPageSession?
+
+    let target: AgentEngineTarget
+    let runtime: ARCChromiumRuntime
+    let document: UUID?
+    var lastWake: ContinuousClock.Instant?
+    var lastFocus: ContinuousClock.Instant?
+    var accessibilityDocument: String?
+
+    init(target: AgentEngineTarget, runtime: ARCChromiumRuntime, document: UUID?) {
+      self.target = target
+      self.runtime = runtime
+      self.document = document
+    }
+  }
 
   /// Which tabs agents work in, and what the pages there ask. The sidebar shows a sign on such a
   /// tab, it does not go to sleep, and the user can take it back.
@@ -38,6 +58,24 @@
     private struct Work {
       let cancel: () -> Void
       var reason: AgentError?
+    }
+
+    @ObservationIgnored private var sessions: [UUID: AgentPageSession] = [:]
+
+    func session(for place: AgentTabPlace) -> AgentPageSession {
+      let id = place.tab.id
+      let engine = place.context.engine
+      let document = engine.pages[id]?.documentID
+      if let session = sessions[id], session.target == place.target, session.document == document,
+        session.runtime === engine.runtime, engine.hasPage(id), !place.hasCrashed,
+        !place.context.store.sleepingTabIDs.contains(id)
+      {
+        return session
+      }
+      let session = AgentPageSession(
+        target: place.target, runtime: engine.runtime, document: document)
+      sessions[id] = session
+      return session
     }
 
     /// What the page of each tab opened since the last answer about it.
@@ -137,6 +175,7 @@
       ends.removeValue(forKey: tab)?.cancel()
       names[tab] = nil
       opened[tab] = nil
+      sessions[tab] = nil
       onForgotten?(tab)
       // Nobody sees this dialog and nobody will answer it. The page would wait for ever.
       if let dialog = dialogs[tab], !dialog.isShown { answer(dialog, false, nil) }

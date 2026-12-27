@@ -1,8 +1,8 @@
 # Inspector context, source and page notes
 
-**Copy for AI** (Option-Shift-Command-C) copies the locked element of the [[Shaar_Inspector]] as context for a coding agent. Copy URL uses Shift-Command-C. The context comes from the collectors that the panel already has; there is no second picker and no upload.
+**Copy for AI** (Option-Shift-Command-C) exports the element locked in [[Shaar_Inspector]] as coding context. Copy URL uses Shift-Command-C. The export reuses panel collectors without reopening the picker or uploading data.
 
-## What is copied
+## Pasteboard formats
 
 Element export puts **one pasteboard item** with plain text, Markdown and PNG. The Markdown includes `Screenshot: <absolute path>`, so a local agent can open the picture when its terminal accepts only text. PNG files are written to `~/Library/Caches/Shaar/Inspector/` with private permissions, and a new capture removes its own files older than seven days. Copy image exports the PNG alone. Copy with notes joins the element and the notes without clearing them.
 

@@ -1,6 +1,6 @@
 # Test hygiene
 
-Tests that cannot fail or only print cost CI time without protecting behaviour.
+Require assertions that fail when the behavior under test regresses. Logging alone provides no regression protection.
 
 Unit stage (`scripts/ci-stage.py`, `test_commands`) runs three Swift passes, each with its own report prefix and coverage profile, merged afterwards:
 
@@ -16,15 +16,21 @@ No test may make a sound on a developer's Mac: it opens the sound output, and wi
 
 A Swift test that needs settings of its own takes them from `TemporaryDefaults` and calls `remove()` at the end, or uses the short form `withTemporaryDefaults` (`Tests/TestSupport/TemporaryDefaults.swift`). With an ordinary suite name every run leaves a file of 42 bytes in the Preferences folder of the Mac: macOS writes it some seconds after `removePersistentDomain`, also when the test has deleted the file. The helper uses a path in a temporary folder as the name.
 
-Source-grep Python tests that duplicate a behavioural Swift test are deleted rather than kept as a second gate. The hidden-document event dispatch patch text pins live in one table, `Tests/ShaarEngineSourceBuildTests/test_hidden_event_dispatch_patches.py`. The SHA-256 of every manifest patch is verified once by `test_manifest_patches_validate_cleanly_with_engine_patches`, and `Tests/EnginePatchTests/test_patch_manifests.py` checks that every patch file is listed exactly once across the manifests. Per-patch tests do not repeat either check; they keep only application-order and patch-content assertions. Layer file digests are checked as a whole by `test_manifest_lists_every_layer_file_with_its_digest` in `test_external_app_consent_patch.py`; several per-patch tests still repeat digests for their own layer files.
+Source-grep Python tests that duplicate a behavioural Swift test are deleted rather than kept as a second gate. The hidden-document event dispatch patch text pins live in one table, `Tests/ShaarEngineSourceBuildTests/test_hidden_event_dispatch_patches.py`. The SHA-256 of every manifest patch is verified once by `test_manifest_patches_validate_cleanly_with_engine_patches`, and `Tests/EnginePatchTests/test_patch_manifests.py` checks that every patch file is listed exactly once across the manifests.
+
+Per-patch tests do not repeat either check; they keep only application-order and patch-content assertions. Layer file digests are checked as a whole by `test_manifest_lists_every_layer_file_with_its_digest` in `test_external_app_consent_patch.py`; several per-patch tests still repeat digests for their own layer files.
 
 ## Parallel tests on runners with few cores
 
 Swift's cooperative thread pool has one thread per CPU, three on a hosted runner, so a test that blocks a pool thread can deadlock the whole pass. `VisualTextRecognition` runs text recognition one request at a time on its own queue and its callers `await` it, because Vision blocks its caller until work on that pool finishes. Every test OCR goes through it: PNG captures through `lines(in:)` or `observations(in:)`, in-memory bitmaps through `literalLines(in:)` (no upscaling and no language correction, so a clipped word stays clipped).
 
-Rules for tests in the parallel pass: never block the main actor on work that needs the cooperative pool (synchronous Vision, semaphores waiting for a `Task`), and never block a pool thread waiting for the main thread or another task (`DispatchQueue.main.sync`, semaphores signalled by a `Task`). Await a signal instead, as `BrowserImportCancellationTests` does, and finish the stream when the producer ends so a missing signal fails instead of hanging. A test that must wait on semaphores runs that part on its own thread and awaits the result, as `SnapshotFileTests.separateSnapshotValuesSerializeWritesToTheSamePath` does.
+Rules for tests in the parallel pass: never block the main actor on work that needs the cooperative pool (synchronous Vision, semaphores waiting for a `Task`), and never block a pool thread waiting for the main thread or another task (`DispatchQueue.main.sync`, semaphores signalled by a `Task`).
 
-Every Swift test run in CI stops after five minutes without output (`SWIFT_TEST_STALL_SECONDS`; a healthy hosted run is silent for about a minute at most). `NSUnbufferedIO` makes the test process print each line at once. Without it the lines wait for a full block of 64 KiB, and a sanitizer run can be stopped while its tests still run. Before stopping, the run samples the threads of each test process into `swift-test-stall-<pid>.txt` in the stage's evidence, so a new deadlock fails in minutes with its stacks instead of at the job timeout. A failed sample is logged as a warning and the run still ends with status 124. The watched command leads its own process group, but `swift test` gives each test process another one. So `ci-stage.py` samples and stops what the command started, by parent and not by group, also when it is interrupted or gets SIGTERM.
+Await a signal instead, as `BrowserImportCancellationTests` does, and finish the stream when the producer ends so a missing signal fails instead of hanging. A test that must wait on semaphores runs that part on its own thread and awaits the result, as `SnapshotFileTests.separateSnapshotValuesSerializeWritesToTheSamePath` does.
+
+Every Swift test run in CI stops after five minutes without output (`SWIFT_TEST_STALL_SECONDS`; a healthy hosted run is silent for about a minute at most). `NSUnbufferedIO` makes the test process print each line at once. Without it the lines wait for a full block of 64 KiB, and a sanitizer run can be stopped while its tests still run.
+
+Before stopping, the run samples the threads of each test process into `swift-test-stall-<pid>.txt` in the stage's evidence, so a new deadlock fails in minutes with its stacks instead of at the job timeout. A failed sample is logged as a warning and the run still ends with status 124. The watched command leads its own process group, but `swift test` gives each test process another one. So `ci-stage.py` samples and stops what the command started, by parent and not by group, also when it is interrupted or gets SIGTERM.
 
 ## Waiting for the main actor
 

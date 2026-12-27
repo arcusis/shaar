@@ -1,6 +1,6 @@
 # Page context actions
 
-Shaar extends Chromium's page context menu with copy and download actions. They work in regular, private and Mini windows.
+Shaar adds copy and download actions to Chromium’s page context menu. They work in regular, private and Mini windows.
 
 ## Actions
 
@@ -17,7 +17,7 @@ From ABI minor 33 on, Chromium's menu has View Page Source and View Frame Source
 
 Clean links remove `utm_*` and common tracking keys (`fbclid`, `gclid`, `msclkid`, `igsh` and similar), site-specific keys such as YouTube `si` and Amazon `ref`/`pd_rd_*`, and unwrap Google redirect links up to three levels deep (`CleanLink` in BrowserCore). Google sends both `q` and `url`, often with one empty (`/url?sa=t&q=&url=…`), so each is tried until one is a web URL. Command-Shift-C copies the page URL cleaned the same way, in regular, private and Mini windows; Option-Shift-Command-C is Copy for AI (see [[Keyboard_Commands]]).
 
-## How the click is resolved
+## Hit testing
 
 `PageContextActions` binds one click to the tab, document, profile and window (regular or private) that owned it. Before the menu opens, it runs a bounded script in the page (`PageContextHit.script`) at the click position, normalized to the viewport so Retina scaling and page zoom do not shift it. The reply is untrusted:
 

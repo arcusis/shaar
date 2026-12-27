@@ -1,6 +1,6 @@
 # Shipping isolation proof
 
-Two security claims need proof on a bundle shaped like the one users install, not only in the unsigned CI harness ([issue #3793](https://github.com/arcusis/shaar/issues/3793)):
+Two security claims require a distribution-equivalent bundle ([issue #3793](https://github.com/arcusis/shaar/issues/3793)). The unsigned CI harness alone cannot establish either claim.
 
 - A page cannot navigate to `file:`, `chrome:`, `devtools:` or `javascript:` URLs.
 - A closed private window leaves no browsing data on disk.

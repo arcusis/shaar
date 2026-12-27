@@ -1,6 +1,6 @@
 # Engine test strategy
 
-How the Chromium layer and the engine probes are tested, what runs in CI, and what is deliberately left out. Related: [[CI_Pipeline]], [[Engine_Source_Build]], [[Engine_Layer]], [[Verification_Harness]], [[Test_Coverage]].
+Layer tests and engine probes cover different contracts. CI runs the subsets documented below. Related: [[CI_Pipeline]], [[Engine_Source_Build]], [[Engine_Layer]], [[Verification_Harness]], [[Test_Coverage]].
 
 ## Test layers
 
@@ -51,7 +51,9 @@ Artifacts of this repository are public, and a raw `.ips` file holds the home fo
 
 The other jobs that collect crash reports use the same filter: the first-tab job runs `scripts/ci_crash_reports.py` with the time its command started, the Swift test stages write `<pass>-crash-report-<n>.json`, and the localization probe writes `<case>-crash-<n>.json`. No CI job uploads a raw `.ips` file.
 
-A minidump (`.dmp`) holds raw memory and cannot be filtered, so none is published. When the localization probe crashes, `<case>-failure.json` records each Crashpad dump by case, size and time, next to the filtered crash report. As a second barrier, every step that uploads a directory first runs `scripts/ci_withhold_dumps.py`: it deletes minidumps, core files, raw `.ips` and `.crash` files, Crashpad databases and symbolic links, recognising dumps by content as well as by name, and lists what it deleted in `withheld-files.json`. The upload runs only if that step succeeded. It does not look inside archives; the two that CI uploads, the verification bundle and the shipping candidate, are packed from build output. `Tests/CIPipelineTests/test_published_memory_dumps.py` fails if a workflow uploads a directory without that step.
+A minidump (`.dmp`) holds raw memory and cannot be filtered, so none is published. When the localization probe crashes, `<case>-failure.json` records each Crashpad dump by case, size and time, next to the filtered crash report. As a second barrier, every step that uploads a directory first runs `scripts/ci_withhold_dumps.py`: it deletes minidumps, core files, raw `.ips` and `.crash` files, Crashpad databases and symbolic links, recognising dumps by content as well as by name, and lists what it deleted in `withheld-files.json`.
+
+The upload runs only if that step succeeded. It does not look inside archives; the two that CI uploads, the verification bundle and the shipping candidate, are packed from build output. `Tests/CIPipelineTests/test_published_memory_dumps.py` fails if a workflow uploads a directory without that step.
 
 A report has neither the arguments of the process nor the state of its folders, and a helper can die before its threads are named. Two records fill that gap:
 
@@ -60,7 +62,11 @@ A report has neither the arguments of the process nor the state of its folders, 
 
 At quit the engine starts a helper, `--type=code-sign-clone-cleanup`, that deletes its temporary copy of the app. It is meant to outlive the app, writes its output to `/dev/null`, and is not given `--user-data-dir`. A runner that captures the app's output therefore does not wait for it, and a search for the data folder in the process list does not find it. It creates the default data folder under `HOME` if that is missing, which in most runners is inside the folder being deleted.
 
-Every script that starts the app and deletes its data folder therefore does it through `probe_directory` or `remove_probe_directory` in `scripts/probe_runner.py`. They first call `wait_for_helpers`, which looks for processes started from the tested app bundle that have a `--type=` and no parent app left, and waits until there are none. The helper normally ends about a second after the app. After 30 seconds the test fails with the type and age of each helper, and the folder stays: a helper that remains after quit is a product bug. The wait ends no process and does not wait for the helpers of an app that is still running. Receipts are written after the folder is gone, or record the failed clean-up, so none says passed for a run that failed. Crash reports are compared after the wait, so a helper that crashes late still fails its test. The browsing edge probe crashes renderers on purpose; only a helper crash without a parent app fails it. `Tests/CIPipelineTests/test_quit_helper_evidence.py` proves this with stand-in processes and fails when a script deletes a folder on its own.
+Every script that starts the app and deletes its data folder therefore does it through `probe_directory` or `remove_probe_directory` in `scripts/probe_runner.py`. They first call `wait_for_helpers`, which looks for processes started from the tested app bundle that have a `--type=` and no parent app left, and waits until there are none. The helper normally ends about a second after the app.
+
+After 30 seconds the test fails with the type and age of each helper, and the folder stays: a helper that remains after quit is a product bug. The wait ends no process and does not wait for the helpers of an app that is still running. Receipts are written after the folder is gone, or record the failed clean-up, so none says passed for a run that failed.
+
+Crash reports are compared after the wait, so a helper that crashes late still fails its test. The browsing edge probe crashes renderers on purpose; only a helper crash without a parent app fails it. `Tests/CIPipelineTests/test_quit_helper_evidence.py` proves this with stand-in processes and fails when a script deletes a folder on its own.
 
 Recording does not change a verdict: a fixture mode still passes when only a helper crashes. `quit-exit` and the standalone runners keep their own crash checks.
 

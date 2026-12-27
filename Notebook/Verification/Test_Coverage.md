@@ -1,6 +1,6 @@
 # Test coverage
 
-How to measure coverage, which tests cover which feature, and how the merge queue compares coverage.
+The merge queue compares module coverage against the base commit. This guide maps features to test suites and documents the measurement procedure.
 
 ## Reproduce
 
@@ -87,4 +87,3 @@ Nothing else is less strict:
 - A module of which no measured line is left still fails.
 
 It also works the other way: deleting badly tested code no longer makes room for new code without tests.
-

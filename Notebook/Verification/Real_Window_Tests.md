@@ -1,20 +1,20 @@
-# Real window tests
+# Real-window tests
 
-The other engine and app checks run a verification bundle with hidden windows, and some simulate what macOS reports. These tests run the **shipping app** in a visible window on a GitHub-hosted macOS runner, with real mouse and keyboard events (#3974).
+Other engine and application checks use a hidden verification bundle and may simulate macOS events. These tests run the **shipping app** in a visible window on a GitHub-hosted macOS runner, with real mouse and keyboard events (#3974).
 
-## How a run works
+## Execution model
 
 `.github/workflows/real-window.yml` selects builds and splits the scenarios into macOS shards per build so every job finishes well within its 90-minute limit and side effects stay isolated:
 
 - `core`: `fullscreen`, `fullscreen_trace`, `launch`, `windows`, `public_sites`
 - `prompts`: `dialogs`, `payments`, `notifications`, `permissions`, `screen_sharing` (`notifications` runs before `permissions`; `screen_sharing` runs last because it restarts `tccd`)
-- `notifications_refused`: one scenario, because macOS asks about an app only once, and here the answer is no
-- `notifications_late`: one scenario for the same reason, and here the answer comes late
+- `notifications_refused`: isolated denial of the single macOS notification prompt
+- `notifications_late`: isolated delayed response to the same prompt
 - `state`: `session`, `profiles`, `private_windows`
 - `stored_data`: `extensions`, `clear_history`, `clear_site_data`, `long_history`, `history_import`
-- `history_page`: one scenario, because it fills a history of three years
+- `history_page`: isolated three-year history fixture
 - `updates`: `update`, `upgrade_retention` (isolated because update cases swap the app bundle)
-- `update_window`: one scenario, because it starts the app once for each moment of a launch
+- `update_window`: separate launches for each startup phase
 - `large_upgrade`: one scenario, because it starts the app about eighteen times with 1,000 tabs and swaps the app bundle
 - `files`: `upload`, `finder_drops`, `downloads`, `sidebar_order`
 - `documents`: `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
@@ -23,24 +23,24 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `close_window_question`: one scenario, which starts each of its 22 cases with a new profile
 - `close_window_time`: one scenario, which opens windows with 100 and with 300 pages
 - `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`, `sidebar_drops`, `tab_names`
-- `long_sidebar`: one scenario, which drags in sidebars with many tabs
-- `spaces_overview`: one scenario, which starts the app with saved sessions and drags slowly
+- `long_sidebar`: drag operations in high-tab-count sidebars
+- `spaces_overview`: slow drags after restoring saved sessions
 - `panels`: `command_panel_clicks`
 - `panel_input`: `panel_typing`, `panel_return`, `site_controls_low_screen`
 - `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`, `early_keys`
-- `temporary_pages`: one scenario, because it waits until other tabs go to sleep
+- `temporary_pages`: isolated wait for other tabs to sleep
 - `setup`: `setup_clicks`, `install_notice`, `start_inherited`, `ai_agents`
 - `calls`: `call_with_sharing`
 - `private_commands`: `private_settings`, `private_output`, `private_sidebar`, `private_site_data`
 - `engine`: `page_menu`, `page_source`, `bluetooth_question`, `passkey_window`, `new_window_links`, `local_program`
 - `page_requests`: `tab_comes_forward`, `certificate_choice`, `space_questions` (`certificate_choice` makes a certificate and a keychain for the run and deletes the keychain afterwards)
-- `muted_tabs`: one scenario, because it waits until a tab goes to sleep
+- `muted_tabs`: isolated wait for tab sleep
 - `agents`: `agent_pages`, `agent_tabs` (`agent_tabs` waits up to nine minutes for a tab to sleep)
-- `agent_tools`: `agent_start`, `agent_organize`, `agent_page_tools` (the last one takes about 11 minutes, because it waits until a recording ends)
+- `agent_tools`: `agent_start`, `agent_organize`, `agent_page_tools` (the final scenario waits for recording expiry and takes about 11 minutes)
 - `floating_video`: `pip_return_cases`, `floating_video_cases`
 - `departures`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit. `space_that_closes` may take 120 minutes instead of 90
-- `fullscreen_rounds`, `fullscreen_rounds_more`: the places of the fullscreen rounds, five and four
-- `own_fullscreen_window`, `own_window_departures`, `own_window_rounds`: the cases of a window of its own, cut in three
+- `fullscreen_rounds`, `fullscreen_rounds_more`: five and four fullscreen rounds respectively
+- `own_fullscreen_window`, `own_window_departures`, `own_window_rounds`: dedicated fullscreen window cases across three shards
 - `loop_restart`: `jumping_clip`, `loop_restart`
 - `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
 - `popup_blank_repeats`: one scenario with 100 popups
@@ -51,7 +51,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `webkit_change`: `webkit_failed_pages`, `webkit_engine_change`
 - `webkit_pages`, `webkit_page_media`: the cases of pages in the macOS web engine, cut in two
 - `webkit_video`: `webkit_protected_video`, `webkit_public_sites`, `webkit_public_music`. They run only when they are named, because they need public servers that others run
-- `many_tabs`: one scenario, because it waits until a tab goes to sleep
+- `many_tabs`: isolated wait for tab sleep
 - `profile_start`: a measurement that runs only when it is named
 
 ### Job length
@@ -62,7 +62,7 @@ Before you cut a long scenario, check that each case that moves starts with a ne
 
 Each shard installs the app into `/Applications`, then `scripts/real_window/run.py` runs its scenarios. Each scenario starts with a reset loopback server, a deleted profile and the first-run window. After the macOS jobs finish, an Ubuntu `verify` job (`scripts/real_window/verify_shards.py`) downloads all shard artifacts and checks merged completeness across every build.
 
-- `baseline` is the last release, from its published disk image. `Tests/RealWindowTests/builds.json` names it, and this is the only place that changes after a release ("The baseline after a release").
+- `baseline` is the last release, from its published disk image. `Tests/RealWindowTests/builds.json` names it, and this is the only place that changes after a release ("Post-release baseline").
 - `candidate` is the shipping bundle of a "Source checks" run (`ci-shipping-*` artifact, kept for seven days). `builds.json` names the run; `null` means the newest successful production run. The `select` job chooses the run once, so all jobs test the same app. It has an ad-hoc signature, so signing, notarization and Gatekeeper are not covered.
 
 The workflow runs for a pull request that changes its own files, and by hand. A pull request that changes only scenario files runs only those scenarios; a change to shared code runs all. The unit tests of the scenarios (`Tests/RealWindowTests/test_*.py`) do not count, because Source checks runs them. What others merged into production in the meantime does not count either. A manual run chooses the scenarios, the build, the candidate run and the runner (`macos-26` by default, or `xcode-27`):
@@ -90,11 +90,13 @@ The candidate can have another engine than the branch pins, for example in a pul
 
 The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions. A single case called from a Python shell refuses too: files outside a run's own folder, such as those in Downloads, are deleted only through `desktop.remove`, and a unit test finds every other call that deletes.
 
-After its last scenario each job looks at the crash reports of macOS, about the app, its command line tool and all helpers (`crash_reports.py`). Every scenario has the check "no program of the app crashes", and a report counts for the scenario that ran at the time of the crash. Only the reason and the stacks go into the evidence, as `crash-<name>.json`. Beside it, `log-<name>.json` has the last log lines of the app, its helpers and the kernel, without paths and addresses, and the memory of the Mac. In a released build a crash is noted and does not count. In an update test, the UUID in the report tells whether the crashed program belongs to the build under test. A report that does not tell counts. The step that withholds memory dumps deletes raw reports.
+After its last scenario each job looks at the crash reports of macOS, about the app, its command line tool and all helpers (`crash_reports.py`). Every scenario has the check "no program of the app crashes", and a report counts for the scenario that ran at the time of the crash. Only the reason and the stacks go into the evidence, as `crash-<name>.json`.
+
+Beside it, `log-<name>.json` has the last log lines of the app, its helpers and the kernel, without paths and addresses, and the memory of the Mac. In a released build a crash is noted and does not count. In an update test, the UUID in the report tells whether the crashed program belongs to the build under test. A report that does not tell counts. The step that withholds memory dumps deletes raw reports.
 
 A job that is stopped, by its time limit or by hand, has a failed check "every scenario runs to its end" that names the scenario it was in.
 
-## What is real
+## Evidence boundaries
 
 - `desktop.swift` posts `CGEvent`s at the HID level, so they take the same path as a mouse and keyboard.
 - Results come from outside the app: screenshots and their pixels, the window list (`CGWindowList`), the accessibility tree, and what the test page reports to a loopback server. The shipping app has no test hook.
@@ -109,21 +111,21 @@ Command-W closes whatever has the keyboard. `browser.close_window(id)` first bri
 
 Reading the accessibility tree switches on Chromium's accessibility mode, as a screen reader does.
 
-## Clicks, keys and drags that macOS loses
+## Input delivery and retry policy
 
 A hosted Mac sometimes loses a click of the test tool, or only its release, and then believes that the button is held. `desktop.click()` therefore reads how often macOS counted the press and the release:
 
-- Neither was counted: it makes the click once more.
-- Only the release is missing: it lets go once more. A second press would be a click that nobody made.
-- Both were counted: nothing is repeated, so a click that the app ignores stays a failure.
+- If neither event registered, retry the click once.
+- If only the release is missing, repeat the release alone to prevent a duplicate click.
+- If both events registered, preserve the result. Ignored clicks remain application failures.
 
 If macOS does not count the repeated part either, the round or the case is "not tested" (`ClickNotCounted`). `results.md` and `results.json` say how many clicks were lost. In `fullscreen_rounds` such a stop still counts as a failed round. The first click on Skip Setup, a right-click, a click with Shift or with a shortcut, a prepared click, `drag_then_key()` and `drag_and_watch()` are not repeated.
 
-`desktop.drag()` and `desktop.drag_on()` count the same way and let go once more when only the release is missing. Without that, the dragged thing stays on the pointer and drops at the next release. A drag that started is never repeated.
+`desktop.drag()` and `desktop.drag_on()` count the same way and let go once more when only the release is missing. Otherwise the dragged item remains attached until the next release. Never replay a drag that already started.
 
 `desktop.type()` ends only when macOS has counted all letters. When an address is not complete after two seconds, `type_address()` looks for ten more. If the rest comes late, the case goes on and `results.md` says so. If it never comes, the case fails and says how many letters macOS counted: if it counted all of them the app lost them, otherwise the test tool did.
 
-## Writing checks that can be trusted
+## Reliable assertions
 
 - A floating window in the window list is no proof that the user sees the video. `Departure.check_drawn` looks for the colour of the test clip in the picture of the screen, and `Departure.check_above_dock` compares the video's lower edge with the visible screen area.
 - A round keeps what the page reported (`round n-page.json`), the Spaces and windows (`round n-macos.jsonl`) and their order with times (`round n-order.json`). The Spaces come from functions of macOS that are not public, through `desktop.watch(everywhere=True)`.
@@ -145,11 +147,11 @@ If macOS does not count the repeated part either, the round or the case is "not 
 5. Use `not_tested` when the runner or a public site stops the test. It is never counted as a pass.
 6. A released app looks for updates and opens a window when there is a newer version, which takes the keyboard from the page. So every new profile gets Sparkle's setting `SUEnableAutomaticChecks` = NO, also where a scenario starts an older version first. A scenario that needs the check goes into `LOOK_FOR_UPDATES` in `scripts/real_window/run.py`. Builds of a branch have no update feed and never look.
 
-## What each scenario checks
+## Scenario coverage
 
-Each file in `scripts/real_window/scenarios` says at its top what it checks. Some of them measure times and set no limit; compare those numbers only between builds of the same run.
+Each module in `scripts/real_window/scenarios` documents its assertions. Compare timings without explicit thresholds only across builds in the same run.
 
-## A map of the ways a page reaches the browser (not made)
+## Proposed browser integration coverage matrix
 
 Shaar shows Chromium pages in its own windows, so faults can sit between engine code and those windows, which Chromium's own tests do not run. A map could list every method of `content::WebContentsDelegate` and every feature that Chromium serves outside it, such as permission prompts, choosers, passkeys, payments and sharing. Each line would name its scenario, a manual check, or why a page on a Mac cannot reach it. With a check in the engine build, a new Chromium version could not add a method without a line (#3974).
 
@@ -189,11 +191,15 @@ A run with `release` tests every scenario and both builds, also the scenarios th
 
 `verify` writes what the gate reads, `real-window-result.json`, into the artifact `verified-real-window-<run>-<attempt>`. It is kept for 30 days. The gate reads this file and not the green mark, because GitHub also accepts a skipped job.
 
-A check of the candidate that was not tested, or that is missing, stops the release unless `Tests/RealWindowTests/not_tested.json` names it with a reason, an issue, a responsible person and a last day (`until`). After that day the entry stops the release, and so does an entry that is no longer needed. Two kinds of checks are never missing, because chance decides whether they exist: those that only a failed case has, and the first click on Skip Setup, as long as one scenario of the candidate has it. A round of `loop_restart` that misses the new start of the clip says nothing about Shaar: up to two of 20 rounds in a case are allowed without an entry, and `check` names them. One exception for entries: a public site decides whether it plays a video for a hosted runner. An entry with `public_site`, the name of a site in `public_sites.py`, may be there without being needed. It can only name checks of that site. In return, fullscreen must have held on at least three different sites in the run (YouTube and Vimeo count once each), so a day without network does not pass. A failure on any site stops the release. The other exception is `"needed": "sometimes"` for "the page stays fullscreen" of "two quick swipes": macOS decides in every run whether it takes the second swipe, and a repeat cannot tell a lost swipe from an app that put the page back in its window. The gate refuses this mark for every other check.
+A check of the candidate that was not tested, or that is missing, stops the release unless `Tests/RealWindowTests/not_tested.json` names it with a reason, an issue, a responsible person and a last day (`until`). After that day the entry stops the release, and so does an entry that is no longer needed. Two kinds of checks are never missing, because chance decides whether they exist: those that only a failed case has, and the first click on Skip Setup, as long as one scenario of the candidate has it.
+
+A round of `loop_restart` that misses the new start of the clip says nothing about Shaar: up to two of 20 rounds in a case are allowed without an entry, and `check` names them. One exception for entries: a public site decides whether it plays a video for a hosted runner. An entry with `public_site`, the name of a site in `public_sites.py`, may be there without being needed. It can only name checks of that site.
+
+In return, fullscreen must have held on at least three different sites in the run (YouTube and Vimeo count once each), so a day without network does not pass. A failure on any site stops the release. The other exception is `"needed": "sometimes"` for "the page stays fullscreen" of "two quick swipes": macOS decides in every run whether it takes the second swipe, and a repeat cannot tell a lost swipe from an app that put the page back in its window. The gate refuses this mark for every other check.
 
 To see the result without building: `bash scripts/release.sh --real-window-run <run id> --check-only`, in a checkout of the release commit.
 
-## The signed files before they are published
+## Signed artifact checks before publication
 
 The gate tests the package that Source checks built, not the signed files. `draft_tag` tests the files of the draft itself, before anybody publishes it:
 
@@ -229,7 +235,7 @@ gh workflow run real-window.yml --ref <branch or tag of the release> -f draft_ta
 gh workflow run real-window.yml --ref production -f scenarios=window_endings,window_reopening -f build=candidate -f candidate_run=<Source checks run>
 ```
 
-## Pictures for the website
+## Website screenshots
 
 `website_pictures` takes them from the last release, on a display with two pixels per point:
 
@@ -237,7 +243,7 @@ gh workflow run real-window.yml --ref production -f scenarios=window_endings,win
 gh workflow run real-window.yml --ref production -f scenarios=website_pictures -f build=baseline
 ```
 
-## The public update after a release
+## Post-release update check
 
 `public_update` starts the last release (`baseline` in `builds.json`), which reads its own public feed, and installs the new version from the public download. Nothing stands in for a public part:
 
@@ -247,7 +253,7 @@ gh workflow run real-window.yml --ref <branch> -f scenarios=public_update -f bui
 
 Run it after publishing and before `baseline` moves to the new release. It uses Check for Updates and does not wait for the automatic notice.
 
-## The baseline after a release
+## Post-release baseline
 
 Set `release` of `baseline` in `builds.json` to the new tag. `upgrade_retention`, `large_upgrade` and `signed_update` take the old version from there (`releases.py`). `update` reads the version, the archive and the signature of the last release from the public feed, so it needs no change.
 
@@ -255,7 +261,9 @@ Every entry under `baseline` has to be shown again by a run on the new release. 
 
 ## Evidence
 
-Screenshots, window lists, page events and `results.md` are uploaded for 30 days. GitHub shows no summary over 1024 KB, so `GITHUB_STEP_SUMMARY` has only the number of checks of each job by result, and those that failed or were not tested. Every `results.md` and `GITHUB_STEP_SUMMARY` starts with a `### Build and toolchain` table (and the merged summary starts with a side-by-side `## Builds and toolchains` table). Scenarios and cases also run a sticky-modifier guard (`desktop.assert_no_modifiers`) at start and end so held modifier keys fail loudly instead of corrupting later checks. The artifacts are public: use test pages and public sites only. Raw memory dumps are removed before the upload; see [[Engine_Test_Strategy]].
+Screenshots, window lists, page events and `results.md` are uploaded for 30 days. GitHub shows no summary over 1024 KB, so `GITHUB_STEP_SUMMARY` has only the number of checks of each job by result, and those that failed or were not tested. Every `results.md` and `GITHUB_STEP_SUMMARY` starts with a `### Build and toolchain` table (and the merged summary starts with a side-by-side `## Builds and toolchains` table).
+
+Scenarios and cases also run a sticky-modifier guard (`desktop.assert_no_modifiers`) at start and end so held modifier keys fail loudly instead of corrupting later checks. The artifacts are public: use test pages and public sites only. Raw memory dumps are removed before the upload; see [[Engine_Test_Strategy]].
 
 ## Limits
 

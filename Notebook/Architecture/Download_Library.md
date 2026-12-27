@@ -1,6 +1,6 @@
 # Profile-owned downloads
 
-Downloads use Chromium's authenticated transfer pipeline and a native profile-scoped panel (Shift-Command-J). It shows progress, pause/resume/cancel, completed-file actions, and removal from the list. Transfers continue across space switches; engine history owns their persistence. Normal files use the engine's Downloads directory. File actions require the selected owning profile, a completed non-blocked record, and an existing regular file. A download that Chromium holds back cannot be approved in Shaar. A download goes on after its window closed and ends with the app, so quitting asks first.
+Chromium authenticates transfers. Shift-Command-J opens the native downloads panel for the active Profile. It shows progress, pause/resume/cancel, completed-file actions, and removal from the list. Transfers continue across space switches; engine history owns their persistence. Normal files use the engine's Downloads directory. File actions require the selected owning profile, a completed non-blocked record, and an existing regular file. Shaar cannot override a Chromium download block. Transfers survive window closure but stop at app exit, so quitting requires confirmation.
 
 The panel names its profile with the same line as Library and Extensions ("Work profile").
 
@@ -25,7 +25,9 @@ A download record also names the tab it came from and whether a click or a key i
 
 ## Chromium's own download windows
 
-Each Shaar window has a hidden Chromium browser window, whose toolbar would open a download bubble and a download animation of its own. Patch `0188-shaar-no-download-windows.patch` adds `download::MayOpenDownloadWindows()`, false in Shaar, and checks it where those windows are created. The controllers stay, because `chrome.downloads` and the spoken announcements use them. The bubble also started the timer that cancels a held download after an hour without an answer; the patch starts it instead. The runner `download-bubble` (`scripts/test-download-bubble.py`) checks this. Insecure downloads are held: a file of a type that Chromium does not list as safe, over plain HTTP from a host other than localhost.
+Each Shaar window has a hidden Chromium browser window, whose toolbar would open a download bubble and a download animation of its own. Patch `0188-shaar-no-download-windows.patch` adds `download::MayOpenDownloadWindows()`, false in Shaar, and checks it where those windows are created. The controllers stay, because `chrome.downloads` and the spoken announcements use them.
+
+The bubble also started the timer that cancels a held download after an hour without an answer; the patch starts it instead. The runner `download-bubble` (`scripts/test-download-bubble.py`) checks this. Insecure downloads are held: a file of a type that Chromium does not list as safe, over plain HTTP from a host other than localhost.
 
 ## Dragging files out
 

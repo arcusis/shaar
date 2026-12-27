@@ -1,8 +1,8 @@
 # Legal hub
 
-The public site has a legal hub (#3871) at `/legal/` with three documents issued by Arcusis LTD: the privacy policy (`/privacy/`), terms and EULA (`/terms/`), and copyright and notices (`/copyright/`). The pages are written in `website/src/legal/` (`privacy.ts`, `terms.ts`, `copyright.ts`, `hub.ts`, shared helpers in `shared.ts`) and linked from the site footer. `/privacy/` keeps its address because the App Store listing points to it (`marketing/appstore/listing.json`), so the listing did not change. `/license/` and `/notice/` remain as the full license and notices pages.
+The legal hub at `/legal/` (#3871) links three Arcusis LTD documents covering privacy (`/privacy/`), terms and EULA (`/terms/`), and copyright and notices (`/copyright/`). The pages are written in `website/src/legal/` (`privacy.ts`, `terms.ts`, `copyright.ts`, `hub.ts`, shared helpers in `shared.ts`) and linked from the site footer. `/privacy/` keeps its address because the App Store listing points to it (`marketing/appstore/listing.json`), so the listing did not change. `/license/` and `/notice/` remain as the full license and notices pages.
 
-The documents are not legal advice. A change of their text goes to the site with the manual website deploy, after a maintainer read it.
+The documents are not legal advice. Maintainers review text changes before manual website deployment.
 
 ## Offline acknowledgements
 
@@ -27,7 +27,7 @@ or use the App Store bundle path and `appstore`.
 - **EULA:** the Mac App Store edition uses Apple's Standard Licensed Application EULA, which App Store Connect applies when no custom EULA is entered. The listing sets none. The website download has its own short terms. MPL-2.0 section 3.2(b) lets Arcusis distribute binaries under different terms as long as they do not limit the recipient's rights in the source. A custom EULA would need Apple's minimum terms (Apple's "Instructions for Minimum Terms of Developer's End-User License Agreement") and gives nothing the Standard EULA lacks for a free app.
 - **Privacy:** "Data Not Collected" means data stays on the Mac. The table below says where in the source to look for each claim. Update the page and the App Store privacy label together if the app starts to collect anything.
 
-## Where each claim comes from
+## Sources for public disclosures
 
 These are sources in code and build scripts, not measurements of a released app.
 

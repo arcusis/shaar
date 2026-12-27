@@ -1,6 +1,6 @@
 # Private browsing
 
-A private window uses an off-the-record session of its source profile. Private windows of one profile share its temporary cookies and storage, and closing the last of them releases the session. Regular windows keep their persistent profiles. Private tabs and cookie allowances are not written to Shaar's workspace or preferences.
+Each private window belongs to an off-the-record session scoped to its source Profile. Private windows of one profile share its temporary cookies and storage, and closing the last of them releases the session. Regular windows keep their persistent profiles. Private tabs and cookie allowances are not written to Shaar's workspace or preferences.
 
 The native host owns the store of a private window. Views and editable bindings keep weak references to it, and the page adapter carries window and context IDs instead of the model, so cached SwiftUI actions cannot extend its lifetime. Confirmed closure ends field editing, removes the hosting view's SwiftUI root and only then clears the store. The host hears of a confirmed close synchronously; native teardown stays queued.
 

@@ -1,8 +1,8 @@
-# The Xcode that CI builds with
+# Xcode selection in CI
 
-Everything that CI compiles uses the newest Xcode, the same one as the app we ship. `.github/xcode.json` names the runner, the version and the build number in one line. An update changes that line and nothing else.
+CI pins the release toolchain for compiled artifacts, with the exceptions listed below. `.github/xcode.json` defines the runner, version and build number. Update all three together.
 
-`scripts/ci-plan.py` gives the runner to every job. `ci-setup` runs `scripts/ci_xcode.py`, which selects `/Applications/Xcode_<version>.app` and fails when the build number is another one. Before an update, look up version, build number and link in the [list of the runner image](https://github.com/actions/runner-images/tree/main/images/macos).
+`scripts/ci-plan.py` gives the runner to every job. `ci-setup` runs `scripts/ci_xcode.py`, which selects `/Applications/Xcode_<version>.app` and rejects a mismatched build number. Before an update, look up version, build number and link in the [list of the runner image](https://github.com/actions/runner-images/tree/main/images/macos).
 
 ## Jobs that stay on macOS 26
 
@@ -18,9 +18,9 @@ Everything that CI compiles uses the newest Xcode, the same one as the app we sh
 
 On the hosted `xcode-27` runner `VNRecognizeTextRequest` fails at the accurate level, and a WebKit canvas comes back empty unless it asks for `willReadFrequently`. Both work on `macos-26` and on a real Mac with macOS 27. The tests that read text are named in `TEXT_READING_TESTS` (`scripts/ci_support.py`); a new one that is missing there fails with `nilError` in the unit tests. A picture test can also report `InvalidTransition`, which is an error that Apple's gesture code throws and catches; the manifest of the pictures names the real one. When the runner image gets a newer macOS, try the pinned Xcode again.
 
-## A build that stands still
+## Build watchdog
 
-The build system can stop while it plans the modules. `build_swift_tests` in `scripts/ci-stage.py` watches it: after five minutes without output it samples, stops and starts the build once more, with a warning. A second standstill fails, and a build with an error is never repeated.
+The build system can stop while it plans the modules. `build_swift_tests` in `scripts/ci-stage.py` watches it: after five minutes without output it samples, stops and starts the build once more, with a warning. A second stall fails the job. Compiler errors never trigger a retry.
 
 Cache keys contain the identity of the toolchain, so the first runs after an update build everything again.
 

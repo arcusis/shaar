@@ -1,12 +1,12 @@
 # Commit and push gates
 
-The local hooks run the fast checks of [[CI_Pipeline]] on exactly what is committed or pushed. Personal data, attribution, commit messages and test selection are in [[Content_Leak_Checks]].
+Local hooks run the fast checks from [[CI_Pipeline]] against the exact staged snapshot or outgoing commits. Personal data, attribution, commit messages and test selection are in [[Content_Leak_Checks]].
 
 ## Installation
 
 `.venv/bin/python scripts/install-hooks.py` installs the check tools, pinned by checksum, and hooks for this worktree only. Hooks that were there before are kept and run first. Git identity and global hooks are never changed.
 
-## What is checked
+## Validation scope
 
 - **pre-commit** checks a temporary snapshot of the index, so partly staged files are judged as they will be committed.
 - **pre-push** and CI check every outgoing commit, so a file or secret that was added and then removed is still caught.

@@ -1,6 +1,6 @@
 # Sparkle update simulation
 
-A hosted check that Sparkle really installs an update, as part of the shipping stage of [[CI_Pipeline]]. Developer ID signing, notarization, publishing and the production Sparkle key are not part of CI.
+The shipping stage of [[CI_Pipeline]] exercises a Sparkle update installation on a hosted runner. Developer ID signing, notarization, publishing and the production Sparkle key are not part of CI.
 
 ## Installation proof
 
@@ -30,7 +30,9 @@ Sources: [Sparkle CLI](https://sparkle-project.org/documentation/sparkle-cli/), 
 
 `scripts/ci-sparkle.py` calls the hosted-only `sparkle_fixture.py` runner after successful shipping checks. It verifies both candidate/SBOM manifest entries, the previous-release pin, the CLI checkout revision and the bundled framework version. ZIP paths and symlinks are checked before extraction. Each case receives fresh bundle identifiers, key files and data, and cleans its owned SDK helpers and payload before the next case. The existing candidate remains unchanged and retains its original checksum. Results and updater logs join shipping evidence; fixture payloads/keys stay in disposable runner storage.
 
-The pinned SDK wraps pre-extraction signature failures in `SUInstallationError` (4005), then its installer can wrap that again in an extraction error. The upstream CLI normally hides underlying errors. Its disposable user-driver source copy gains bounded error-chain logging in the existing error callback, retaining the original acknowledgement and updater flow. A unique exact-source match is required; callback drift fails before compilation. Evidence records original/compiled source digests and SDK revision. Rejection checks require both an allowed SDK error code and signature-validation text, so unrelated installation/network failures cannot pass.
+The pinned SDK wraps pre-extraction signature failures in `SUInstallationError` (4005), then its installer can wrap that again in an extraction error. The upstream CLI normally hides underlying errors. Its disposable user-driver source copy gains bounded error-chain logging in the existing error callback, retaining the original acknowledgement and updater flow.
+
+A unique exact-source match is required; callback drift fails before compilation. Evidence records original/compiled source digests and SDK revision. Rejection checks require both an allowed SDK error code and signature-validation text, so unrelated installation/network failures cannot pass.
 
 The driver's copied SDK helpers are sealed ad hoc inside out, retaining Downloader entitlements. Otherwise upstream Developer ID helpers would require a caller with their team identity and reject the ad-hoc fixture driver. Only this disposable SDK copy is resealed; original candidate, prior-release archive and local release signing remain unchanged.
 

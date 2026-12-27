@@ -1,6 +1,6 @@
 # Shaar engine ABI conventions
 
-The rules of the C boundary between the app and the engine. The header `ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h`, with the patches applied, is authoritative where it differs from this note. See [[Engine_Layer]].
+The C ABI defines the contract between the app and Chromium. The header `ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h`, with the patches applied, is authoritative where it differs from this note. See [[Engine_Layer]].
 
 ## Version and naming
 
@@ -51,4 +51,6 @@ What each newer minor version added, where the app still asks for it:
 
 ## Numeric IDs copied into the app
 
-The bridge holds hand-copied engine numbers: the `shaar_devtools_command` IDs sent with `SHAAR_OP_DEVTOOLS_CALL` (an explicit method-to-ID table in `ChromiumDevTools.mm`), and `SHAAR_OP_DEVICE_CHOOSER_DECISION` 1600, which the layer header does not declare. Never derive a command ID from list position: patches insert members, and `Page.handleJavaScriptDialog` is 45, so `DOM.requestChildNodes` is 46 and `Page.disable` is 63 (patches 0022, 0031, 0034). `Tests/EngineMigrationTests/test_devtools_command_ids.py` applies the `source-build.json` patch series to the layer's `shaar_engine.h` and `shaar_devtools.cc` and compares every ID the app sends with the result, so a renumbered patch fails the test instead of sending another command. When a patch adds a command, add its entry to the bridge table.
+The bridge holds hand-copied engine numbers: the `shaar_devtools_command` IDs sent with `SHAAR_OP_DEVTOOLS_CALL` (an explicit method-to-ID table in `ChromiumDevTools.mm`), and `SHAAR_OP_DEVICE_CHOOSER_DECISION` 1600, which the layer header does not declare. Never derive a command ID from list position: patches insert members, and `Page.handleJavaScriptDialog` is 45, so `DOM.requestChildNodes` is 46 and `Page.disable` is 63 (patches 0022, 0031, 0034).
+
+`Tests/EngineMigrationTests/test_devtools_command_ids.py` applies the `source-build.json` patch series to the layer's `shaar_engine.h` and `shaar_devtools.cc` and compares every ID the app sends with the result, so a renumbered patch fails the test instead of sending another command. When a patch adds a command, add its entry to the bridge table.

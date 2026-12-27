@@ -1,6 +1,6 @@
 # Site control center
 
-The page toolbar's site controls button opens a native popover for the selected page and its owning profile. It never opens Chromium settings pages.
+The site controls button presents a native popover scoped to the selected page and its owning Profile. It never opens Chromium settings pages.
 
 - **Extensions:** the profile's pinned extensions run on the selected page; the add button opens the Chrome Web Store catalog.
 - **Permissions:** microphone, camera, location, notifications, pop-ups and sound are Chromium content-setting exceptions read and written through the pinned `ac_site_settings_get` / `ac_site_settings_set` services for the site's origin in that profile. On means allow, off means block; a setting still at Chromium's ask default reads off with "Asks first". Below the camera and microphone rows, a picker chooses which device the site uses when the computer has more than one; it is saved per profile and site in Shaar preferences, not in Chromium (see [[Media_Consent]]).

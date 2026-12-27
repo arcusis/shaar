@@ -1,6 +1,6 @@
 # Quit exit verification
 
-Quit must end the browser process and every Chromium helper. Two engine behaviors could leave a windowless process running:
+Successful shutdown terminates the browser process and every Chromium helper. Two engine behaviors could leave a windowless process running:
 
 - Chromium background mode. Extensions with the `background` permission may keep Chromium alive after its windows close. Chromium has no switch for it, so the runtime sets `background_mode.enabled` to false in the profile directory's `Local State` before every launch. An unreadable `Local State` is left for Chromium to recover.
 - A lost event-loop stop. After every browser closes, Chromium releases its keep-alives and stops the AppKit loop when idle. If that stop is lost, the process stays in `-[NSApplication run]`. The runner's exit bound and the process-group check detect this.
@@ -17,7 +17,9 @@ The post-loop audit reloads `workspace.json` after draining pending writes and c
 
 The bridge publishes a confirmed window close synchronously, before the engine loop can return. Native teardown stays queued until the close callback unwinds.
 
-One helper is meant to outlive the browser. At quit the engine starts `--type=code-sign-clone-cleanup`, which waits for the browser to exit and then deletes the engine's temporary copy of the app. Until patch `0197` it also set up a data folder it never uses: the default one, because it is started without `--user-data-dir`. That left an empty `Chromium` folder in Application Support and stopped the helper with a crash report when the folder could not be created (#3953). Patch `0197` skips that step for this helper only. Its crash handler, logging and feature start-up do not need the folder. The App Store series applies on top of `0197` and changes the same file, so the added include stands apart from the lines `0179` expects.
+One helper is meant to outlive the browser. At quit the engine starts `--type=code-sign-clone-cleanup`, which waits for the browser to exit and then deletes the engine's temporary copy of the app. Until patch `0197` it also set up a data folder it never uses: the default one, because it is started without `--user-data-dir`.
+
+That left an empty `Chromium` folder in Application Support and stopped the helper with a crash report when the folder could not be created (#3953). Patch `0197` skips that step for this helper only. Its crash handler, logging and feature start-up do not need the folder. The App Store series applies on top of `0197` and changes the same file, so the added include stands apart from the lines `0179` expects.
 
 `BackgroundModeLocalStateTests` and `QuitExitRunnerTests` cover the preference and the runner's exit accounting. CI repeats the probe at least three times.
 

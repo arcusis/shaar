@@ -62,21 +62,23 @@ def navigation_text(path: Path) -> str:
 
 def link_target(source: Path, target: str, names: dict[str, Path]) -> Path:
     """Resolve a vault-relative path without consulting the host's case rules."""
-    if not target.endswith(".md"):
+    if not target.lower().endswith(".md"):
         target += ".md"
     if "/" not in target:
         return names.get(target, source.parent / target)
     if target.startswith("Notebook/"):
-        return Path(target.removeprefix("Notebook/"))
+        return Path(os.path.normpath(target.removeprefix("Notebook/")))
+    relative = Path(os.path.normpath(source.parent / target))
+    if target.startswith(("./", "../")):
+        return relative
     # Obsidian also writes paths from the vault root without the Notebook prefix.
-    if names.get(Path(target).name) == Path(target):
-        return Path(target)
-    return Path(os.path.normpath(source.parent / target))
+    rooted = Path(target)
+    return rooted if names.get(rooted.name) == rooted else relative
 
 
 def check_notebook(notebook: Path) -> int:
-    names = {}
-    folded = {}
+    names: dict[str, Path] = {}
+    folded: dict[str, Path] = {}
     failed = False
     for path in sorted(notebook.rglob("*")):
         relative = path.relative_to(notebook)
@@ -98,7 +100,7 @@ def check_notebook(notebook: Path) -> int:
         print(f"No _INDEX_*.md files found in {notebook}", file=sys.stderr)
         return 1
 
-    links = {}
+    links: dict[Path, set[Path]] = {}
     for source in sorted(notes):
         links[source] = set()
         for match in WIKI_LINK.finditer(navigation_text(notebook / source)):

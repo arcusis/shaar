@@ -1,6 +1,6 @@
 # Page tab adoption
 
-A page `target=_blank` link or `window.open` creates a WebContents Shaar did not open. Patch `0047-shaar-tab-adoption.patch` keeps that WebContents in the opener's hidden window and emits a tab `opened` event. The bridge loads optional `shaar_tab_find`, registers the tab, and delivers the existing `onNewTab` callback. The verification harness (`scripts/test-tab-adoption-shipping.py` against `build/Shaar Verification.app`) verifies that trusted clicks on both controls create owned Shaar tabs at the destination origin while every window remains hidden.
+Chromium creates a new `WebContents` for page-initiated `target=_blank` links and `window.open` calls. Patch `0047-shaar-tab-adoption.patch` keeps that WebContents in the opener's hidden window and emits a tab `opened` event. The bridge loads optional `shaar_tab_find`, registers the tab, and delivers the existing `onNewTab` callback. The verification harness (`scripts/test-tab-adoption-shipping.py` against `build/Shaar Verification.app`) verifies that trusted clicks on both controls create owned Shaar tabs at the destination origin while every window remains hidden.
 
 The patch also hands `AdoptPageWebContents` the popup's window features (#3949, see [[Native_Window_Ownership]]). A Document Picture-in-Picture WebContents is never adopted: Chromium keeps it and opens its own floating window (#3947, see [[Automatic_Picture_In_Picture]]).
 

@@ -1,6 +1,6 @@
 # Space icon picker
 
-Spaces and profiles each have an icon. The Space editor, the profile editor and profile onboarding choose it in `SymbolPicker`, a searchable grid shared by all three. The Settings, sidebar, window toolbar, Library overview and profile color surfaces draw it through `SymbolImage`. The stored value is one string on the Space or profile: an SF Symbol name, a custom vector icon identifier, or, for older data, plain text such as an emoji.
+Spaces and Profiles store separate icons. The Space editor, Profile editor and onboarding flow share the searchable `SymbolPicker` grid. The Settings, sidebar, window toolbar, Library overview and profile color surfaces draw it through `SymbolImage`. The stored value is one string on the Space or profile: an SF Symbol name, a custom vector icon identifier, or, for older data, plain text such as an emoji.
 
 ## Catalog
 

@@ -1,8 +1,8 @@
 # CI pipeline
 
-`source-checks.yml` runs the checks of a change. It calls reusable workflows for the build, the engine shards, the shipping bundle and CodeQL, and shares setup and evidence steps as composite actions. See [[CI_Xcode]], [[Commit_Gates]], [[Content_Leak_Checks]], [[Coverage_Determinism]], [[Engine_Test_Strategy]] and [[Sparkle_Update_Simulation]].
+`source-checks.yml` orchestrates validation for each change. It calls reusable workflows for the build, the engine shards, the shipping bundle and CodeQL, and shares setup and evidence steps as composite actions. See [[CI_Xcode]], [[Commit_Gates]], [[Content_Leak_Checks]], [[Coverage_Determinism]], [[Engine_Test_Strategy]] and [[Sparkle_Update_Simulation]].
 
-## When it runs
+## Workflow triggers
 
 - **Pull request:** the fast lane.
 - **Merge queue:** the full pipeline, once for each merge, unless the diff is only documentation or the website.
@@ -28,7 +28,7 @@ No native fixture is retried: a repetition that fails fails its stage.
 - `swift-security.yml` skips a commit that it has already analyzed.
 - `nightly-report.yml` keeps one issue, "Nightly checks are failing", for the scheduled runs of these two and of `Source checks`. It opens on a failure and closes when all pass. The repository variable `NIGHTLY_ASSIGNEES` (comma separated) says who it is assigned to.
 
-## What blocks
+## Required checks
 
 `CI required` is the one required status. It runs `always()` and fails on a failed, cancelled, missing or unexpectedly skipped stage. The repository variable `CI_ADVISORY_STAGES` names stages that report without blocking; `ALWAYS_BLOCKING` in `scripts/ci-gate.py` names those it cannot exempt, among them the private-window check. A warning names the failed jobs of the last nightly run.
 

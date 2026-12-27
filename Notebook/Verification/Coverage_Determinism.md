@@ -1,8 +1,8 @@
 # Coverage determinism
 
-The coverage gate (`scripts/check-coverage.py`) compares a change with its base. A line that is covered only some of the time makes that fail on unrelated changes.
+`scripts/check-coverage.py` compares candidate coverage with the base revision. Nondeterministic line coverage can fail unrelated changes.
 
-## Two causes
+## Sources of variance
 
 **Lost counter increments.** Plain profile counters are not atomic. With Swift Testing running in parallel, two tests that run the same code lose increments, and llvm-cov, which derives some region counts by subtraction, can then report a line that never ran as covered. `test_commands` in `scripts/ci-stage.py` therefore builds base and candidate with `ATOMIC_COVERAGE_COUNTERS`.
 

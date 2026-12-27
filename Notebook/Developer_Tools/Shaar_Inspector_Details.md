@@ -1,6 +1,6 @@
 # Inspector component, accessibility and asset details
 
-The native Inspector adds **Component**, **A11y** and **Assets** tabs alongside Design and CSS. Each reads the locked element in its owning tab, profile and window. Selection/document changes invalidate pending results, and closing clears snapshots and page listeners. Copy actions appear on hover and keyboard focus. The compact layout keeps native controls and monospace values in both appearances.
+The native Inspector supplements Design and CSS with **Component**, **A11y** and **Assets** tabs. Each reads the locked element in its owning tab, profile and window. Selection/document changes invalidate pending results, and closing clears snapshots and page listeners. Copy actions appear on hover and keyboard focus. The compact layout keeps native controls and monospace values in both appearances.
 
 ## Exposed component data
 
@@ -16,7 +16,9 @@ Roles, computed accessible names, ignored status and exposed properties come fro
 
 Tab position is an explicit document estimate over up to 5,000 candidates. Shadow roots, nested frames, radio groups and browser focus rules can change actual sequential order. The loopback fixture verifies the common order using trusted renderer Tab input in the headless contract. This selected-element view is not a complete page accessibility audit.
 
-The A11y panel also runs the pinned axe-core 4.14.0 audit against the current page or locked element on demand. It reports at most 300 affected elements, clears results on navigation, and clears selected-element results when the selection changes. Results are an audit aid, not a complete accessibility certification. The audit scripts ship in `ArcusisBrowser_ArcusisBrowser.bundle`. The panel reads that bundle from the packaged app. A missing script shows "The accessibility audit is unavailable." and does not terminate the process. `swift test` still reads the SwiftPM bundle when the host is not a packaged app. Inactive CSS declarations show layout-based hints in the matched rules list.
+The A11y panel also runs the pinned axe-core 4.14.0 audit against the current page or locked element on demand. It reports at most 300 affected elements, clears results on navigation, and clears selected-element results when the selection changes. Results are an audit aid, not a complete accessibility certification.
+
+The audit scripts ship in `ArcusisBrowser_ArcusisBrowser.bundle`. The panel reads that bundle from the packaged app. A missing script shows "The accessibility audit is unavailable." and does not terminate the process. `swift test` still reads the SwiftPM bundle when the host is not a packaged app. Inactive CSS declarations show layout-based hints in the matched rules list.
 
 ## Assets
 

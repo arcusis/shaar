@@ -14,6 +14,8 @@ Inspector, Localhost Studio and the F12 workbench.
 
 ## Development workflows
 
+- [Localhost Studio](Localhost_Studio.md) [[Localhost_Studio]]
+- [Next-generation F12 workbench](Next_Gen_F12_Workbench.md) [[Next_Gen_F12_Workbench]]
 - [Adding a Shaar DevTools panel](Shaar_DevTools_Frontend_Panel.md) [[Shaar_DevTools_Frontend_Panel]]
 - [DevTools panel stream](Shaar_DevTools_Panel_Stream.md) [[Shaar_DevTools_Panel_Stream]]
 - [DevTools Server log panel](Shaar_DevTools_Server_Log.md) [[Shaar_DevTools_Server_Log]]

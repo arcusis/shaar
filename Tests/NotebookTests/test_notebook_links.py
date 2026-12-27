@@ -181,6 +181,23 @@ class NotebookLinksTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("Nested/Missing.md (from Nested/Note.md)", result.stderr)
 
+    def test_explicit_relative_link_does_not_fall_back_to_root(self):
+        result = self.run_check({
+            "_INDEX_Main.md": "[[Root]] [[A/Note]]",
+            "Root.md": "", "A/Note.md": "[[./Root]]",
+        })
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("A/Root.md (from A/Note.md)", result.stderr)
+
+    def test_nested_orphan_is_reported_with_its_full_path(self):
+        result = self.run_check({
+            "_INDEX_Main.md": "[[A/_INDEX_A]]",
+            "A/_INDEX_A.md": "[[One]]",
+            "A/One.md": "[[Two]]", "A/Details/Two.md": "",
+        })
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Note not linked from any index: A/Details/Two.md", result.stderr)
+
     def test_duplicate_names_across_directories_are_ambiguous(self):
         for other in ("Note.md", "NOTE.md", "note.MD"):
             with self.subTest(other=other):

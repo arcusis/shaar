@@ -1,14 +1,18 @@
 # Verification harness
 
-Engine probes run in `ShaarVerification`, a separate executable target. The shipped `ArcusisBrowser` executable is a thin `Shaar` target over the `ArcusisBrowser` library and contains no probe code or probe flags.
+The separate `ShaarVerification` executable hosts engine probes. The shipped `ArcusisBrowser` executable is a thin `Shaar` target over the `ArcusisBrowser` library and contains no probe code or probe flags.
 
 ```sh
 bash scripts/bundle-app.sh --with-engine --verification
 ```
 
-This builds `build/Shaar Verification.app`: the same engine, resources and Info.plist as `build/Shaar.app`, with `ShaarVerification` as its executable and its own bundle identifier, `SHAAR_VERIFICATION_BUNDLE_IDENTIFIER` in `scripts/release-config.sh` (`com.arcusis.browser.verification`). macOS files crash reports, preferences and saved window state by identifier, so a crashing probe never makes the installed Shaar offer to reopen windows. `release_feed.py` rejects a config where the two identifiers match, and `engine_fixture.py` refuses to launch a harness whose Info.plist carries anything but the verification identifier. `bash scripts/test-engine.sh` builds it and passes the probe flags to it; the Source Checks workflow runs the private window fixture the same way.
+This builds `build/Shaar Verification.app`: the same engine, resources and Info.plist as `build/Shaar.app`, with `ShaarVerification` as its executable and its own bundle identifier, `SHAAR_VERIFICATION_BUNDLE_IDENTIFIER` in `scripts/release-config.sh` (`com.arcusis.browser.verification`). macOS files crash reports, preferences and saved window state by identifier, so a crashing probe never makes the installed Shaar offer to reopen windows.
 
-`ShaarVerification` reaches app internals through `@testable import ArcusisBrowser`, so its release build passes `-Xswiftc -enable-testing` in its own scratch path, `build/swiftpm/verification`. Shipping builds use `build/swiftpm/default`, build only the `ArcusisBrowser` product and never enable testing. `scripts/check-shipping-harness.py`, run by `bundle-app.sh`, reads the verification sources and rejects those symbols, launch flags, and fixture ids in every other `Sources` directory and in the shipping executable. Its source scanner handles nested Swift block comments. The product flag `--render-preview` stays legal. Setting `SHAAR_ENGINE_TESTING` is allowed only in the engine start path.
+`release_feed.py` rejects a config where the two identifiers match, and `engine_fixture.py` refuses to launch a harness whose Info.plist carries anything but the verification identifier. `bash scripts/test-engine.sh` builds it and passes the probe flags to it; the Source Checks workflow runs the private window fixture the same way.
+
+`ShaarVerification` reaches app internals through `@testable import ArcusisBrowser`, so its release build passes `-Xswiftc -enable-testing` in its own scratch path, `build/swiftpm/verification`. Shipping builds use `build/swiftpm/default`, build only the `ArcusisBrowser` product and never enable testing.
+
+`scripts/check-shipping-harness.py`, run by `bundle-app.sh`, reads the verification sources and rejects those symbols, launch flags, and fixture ids in every other `Sources` directory and in the shipping executable. Its source scanner handles nested Swift block comments. The product flag `--render-preview` stays legal. Setting `SHAAR_ENGINE_TESTING` is allowed only in the engine start path.
 
 Test-only engine entry points live in `ChromiumBridgeVerification` (`Sources/ChromiumBridgeVerification`). Only the harness and its tests import it. Each entry point returns nothing unless the runtime started in testing mode with an owned, marked disposable probe root. The trusted-click allowlist `ARCProbeTrustedClickElementAllowed`, `submitTrustedProbeClickInTabID:`, `ARCProbeRootIsOwned`, and `probeFrameworkDevToolsForProfileID:` live there. Smoke and probe launch flags dispatch from `ShaarVerificationMain`.
 
@@ -20,7 +24,11 @@ Tests for harness code are in `Tests/ShaarVerificationTests`.
 
 ## Space and Profile switch latency
 
-Before the 20 scored same-profile Space switches, the probe selects each target tab once and waits for its native selection and display. It records these two cold-activation warm-up latencies separately as `spaceWarmupSamples`; they are excluded from the steady-state p95 because the first selection of each tab can include one-time WebContents activation and first-display setup. The artifact includes the discarded samples and reason. The baseline-lifecycle engine probe then measures 20 Space switches within one profile and 20 Profile switches between profiles during both initial launch and session restart. The interval starts before the native store selection and ends when the native selection audit confirms the requested tab/profile is active. The budget is p95 <= 100 ms on a local or other non-CI run, and 150 ms where `CI=true`, to allow for a stall of a shared runner. The report fields `latencyBudgetMilliseconds` and `spaceSwitchWithinBudget` keep the 100 ms limit. Each phase also waits for the selected native WebContents to be displayed and checks authored JavaScript snapshots for account, document, and session continuity; those correctness checks are outside the latency interval. Physical paint and energy are not measured.
+Before the 20 scored same-profile Space switches, the probe selects each target tab once and waits for its native selection and display. It records these two cold-activation warm-up latencies separately as `spaceWarmupSamples`; they are excluded from the steady-state p95 because the first selection of each tab can include one-time WebContents activation and first-display setup. The artifact includes the discarded samples and reason.
+
+The baseline-lifecycle engine probe then measures 20 Space switches within one profile and 20 Profile switches between profiles during both initial launch and session restart. The interval starts before the native store selection and ends when the native selection audit confirms the requested tab/profile is active. The budget is p95 <= 100 ms on a local or other non-CI run, and 150 ms where `CI=true`, to allow for a stall of a shared runner.
+
+The report fields `latencyBudgetMilliseconds` and `spaceSwitchWithinBudget` keep the 100 ms limit. Each phase also waits for the selected native WebContents to be displayed and checks authored JavaScript snapshots for account, document, and session continuity; those correctness checks are outside the latency interval. Physical paint and energy are not measured.
 
 Related: [[Source_And_Native_Verification]], [[Engine_Interop_Boundary]], [[Build_And_Run]].
 

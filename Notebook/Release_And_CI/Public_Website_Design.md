@@ -1,6 +1,6 @@
 # Public website design
 
-The public site in `website/` presents Shaar's early public beta and the page inventory from issue #337: home, download, changelog, building, privacy, license, notices and security/verification, plus the handbook added for 0.3.0 (#3767). Product claims follow the repository README and release notes; release requirements follow `scripts/release-config.sh`. Related: [[Product_Identity]], [[Build_And_Run]], [[Releasing]].
+The public beta site (`website/`) includes home, download, changelog, build instructions, privacy, license, notices and security/verification pages (#337). The handbook debuted in 0.3.0 (#3767). Product claims follow the repository README and release notes; release requirements follow `scripts/release-config.sh`. Related: [[Product_Identity]], [[Build_And_Run]], [[Releasing]].
 
 ## Legal pages
 
@@ -14,9 +14,11 @@ An original vector landscape opens the home page: layered green hills, a winding
 
 `/handbook/` (`website/src/handbook.ts`, #3767) is a task-oriented guide with a table of contents, real WebP screenshots under `website/screens`, and a keyboard shortcut table. Its sections cover Spaces and profiles, keyboard shortcuts and the command launcher, extensions and passkeys, Mini windows for CLI and OAuth links, media, meetings, fullscreen and Picture in Picture, privacy, site controls and developer tools, and AI agents. The navigation and footer link to it. It describes only behavior in the released browser; update it with the release, not ahead of it.
 
-## Search and the page for people who come from Arc
+## Search and Arc migration
 
-`/arc-alternative/` (`website/src/arc.ts`) says what carries over from Arc, what does not, and who should choose another browser. It names Arc because people search for that name, and says that Shaar has no tie with its maker. The steps for the import are those of 0.3.6 and were tried in window tests with invented data, never with a real Arc sidebar ([[Browser_Import_Fidelity]]). Lines that hold for one version are in `versionLimits`. A test compares `checkedFor` with the release and fails when only one of them changes, so both change in the commit that brings the website to a new release. The last chapter of the handbook has the same facts for Arc, Chrome, Edge and Firefox.
+`/arc-alternative/` (`website/src/arc.ts`) says what carries over from Arc, what does not, and who should choose another browser. It names Arc because people search for that name, and says that Shaar has no tie with its maker. The steps for the import are those of 0.3.6 and were tried in window tests with invented data, never with a real Arc sidebar ([[Browser_Import_Fidelity]]).
+
+Lines that hold for one version are in `versionLimits`. A test compares `checkedFor` with the release and fails when only one of them changes, so both change in the commit that brings the website to a new release. The last chapter of the handbook has the same facts for Arc, Chrome, Edge and Firefox.
 
 Titles say what a page is in words that people search for. The large line on the home page is not a title and stays. Structured data repeats only what a page shows, so there are no ratings. Arcusis has the identifier `https://arcusis.com/#organization` there, so that all its websites describe one company, while the app and this site keep identifiers of their own under `https://shaar.arcusis.com/`. There is no `llms.txt` and no markup for questions: [Google's guide](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) says that AI answers use the same pages and signals as search.
 
@@ -30,7 +32,9 @@ The same file defines the two public limitations: `streamingNotice` (this build 
 
 ## Page headers and Cloudflare
 
-Cloudflare can add scripts to the HTML it proxies: the Web Analytics beacon and JavaScript detections. The content policy blocks both, but each page then logs errors and contradicts the site's "no analytics scripts" statement (#3976). `_headers` therefore sends `Cache-Control: no-transform` with every page, which Cloudflare documents as an opt-out for both. It also stops edge compression, so pages are sent uncompressed (the home page is 42 KB instead of 9 KB) while `/assets/*` keeps the default header and stays compressed. `pnpm check:served` requests pages as a browser does and fails on any script the build did not add. Plain requests do not receive the beacon.
+Cloudflare can add scripts to the HTML it proxies: the Web Analytics beacon and JavaScript detections. The content policy blocks both, but each page then logs errors and contradicts the site's "no analytics scripts" statement (#3976). `_headers` therefore sends `Cache-Control: no-transform` with every page, which Cloudflare documents as an opt-out for both.
+
+It also stops edge compression, so pages are sent uncompressed (the home page is 42 KB instead of 9 KB) while `/assets/*` keeps the default header and stays compressed. `pnpm check:served` requests pages as a browser does and fails on any script the build did not add. Plain requests do not receive the beacon.
 
 ## Narrow screens
 
@@ -56,7 +60,9 @@ The sun makes one slow rise-and-set cycle, then rests; hills enter with restrain
 
 ## Hosting and checks
 
-TypeScript generates static HTML and a small client bundle. Cloudflare Workers serves `dist/` through the assets binding, with real 404s and clean directory URLs. See [static assets](https://developers.cloudflare.com/workers/static-assets/), [HTML handling](https://developers.cloudflare.com/workers/static-assets/routing/advanced/html-handling/) and [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/). Deployment is manual, see the [website setup](../../website/README.md). The Sparkle feed stays at `https://arcusis.github.io/shaar/appcast.xml`; this site never publishes or proxies it.
+TypeScript generates static HTML and a small client bundle. Cloudflare Workers serves `dist/` through the assets binding, with real 404s and clean directory URLs. See [static assets](https://developers.cloudflare.com/workers/static-assets/), [HTML handling](https://developers.cloudflare.com/workers/static-assets/routing/advanced/html-handling/) and [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/).
+
+Deployment is manual, see the [website setup](../../website/README.md). The Sparkle feed stays at `https://arcusis.github.io/shaar/appcast.xml`; this site never publishes or proxies it.
 
 `website-checks.yml` runs on pull requests and on production pushes. It serves the site with Wrangler and runs `check:served`, `check:a11y` and `check:anchors`. It never deploys and has no cloud credentials. After a deploy, `SITE_CHECK_ORIGIN=https://shaar.arcusis.com pnpm check:served` checks the live site.
 

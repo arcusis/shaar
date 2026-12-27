@@ -1,11 +1,11 @@
 # Versions
 
-The Shaar version, such as `0.3.6`, is the only number you need to install Shaar or report a problem. The other numbers serve the update system and the build scripts.
+Use the Shaar application version (for example, `0.3.6`) for installation and bug reports. The updater and build scripts use separate identifiers.
 
 | Number | Example | What it is | Who needs it |
 | --- | --- | --- | --- |
 | Shaar version | `0.3.6` | The app you download and install. The release tag is `v0.3.6`. | Everyone |
-| Build number | `13` | Rises with every Shaar release, so the updater can tell which copy is newer. It can skip numbers. | The updater |
+| Build number | `13` | Increases with each release to establish update order. Gaps are valid. | The updater |
 | Engine build | `engine-157.0.8103.51-shaar.73` | Shaar's own build of Chromium 157.0.8103.51, the 73rd in its series. | The build scripts |
 | App Store engine build | `engine-157.0.8103.51-mas.6` | The same kind of build, for the Mac App Store edition. | Maintainers who build that edition |
 | Mac App Store version | `1.0` | The version of the Mac App Store edition, separate from the Shaar version. | Users of that edition |
@@ -18,7 +18,7 @@ Download Shaar from the [latest release](https://github.com/arcusis/shaar/releas
 
 ## Engine builds
 
-The [full release list](https://github.com/arcusis/shaar/releases) also contains engine builds, marked as prereleases. They are there because the build scripts download them. They are not apps and cannot be installed. The same goes for `framework-devtools-pins`, which holds extension packages the build scripts download.
+The [full release list](https://github.com/arcusis/shaar/releases) also contains engine builds, marked as prereleases. Build scripts consume these archives directly. They contain no installable application. The same restriction applies to `framework-devtools-pins`, which holds extension packages the build scripts download.
 
 `ThirdParty/ChromiumEngine/pin.json` names the engine build that the source uses. `appstore-pin.json` in the same folder names the one for the Mac App Store edition. An engine build can be published without ever shipping in a Shaar release.
 

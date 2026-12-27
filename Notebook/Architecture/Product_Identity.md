@@ -1,14 +1,14 @@
 # Product identity: Shaar
 
-The browser is **Shaar** (Hebrew שער, "gateway"): a browser is a gateway to the internet. Arcusis is the company; it appears as the copyright holder ("© 2026 Arcusis. All rights reserved."), not in the product name.
+**Shaar** (Hebrew שער, “gateway”) denotes a gateway to the internet. Arcusis is the company; it appears as the copyright holder ("© 2026 Arcusis. All rights reserved."), not in the product name.
 
-## What carries the name
+## Display name
 
-`ProductIdentity.name` in `Sources/BrowserCore/ProductIdentity.swift` is the only place the name is spelled. Menus, window titles, the quit dialog, Settings About, the process-lock message read it. The bundle is `build/Shaar.app` (`build/Shaar Shell.app` for the UI-only preview).
+`ProductIdentity.name` in `Sources/BrowserCore/ProductIdentity.swift` defines the display name for menus, window titles, the quit dialog, Settings About and the process-lock message. The bundle is `build/Shaar.app` (`build/Shaar Shell.app` for the UI-only preview).
 
-## What deliberately keeps the old identity
+## Stable identifiers
 
-- Bundle identifier `com.arcusis.browser`. The never-shipped probe harness uses `com.arcusis.browser.verification` instead; see [[Verification_Harness]].
+- Bundle identifier `com.arcusis.browser`. The test-only probe harness uses `com.arcusis.browser.verification` instead; see [[Verification_Harness]].
 - Data folder name `Arcusis Browser` (`ProductIdentity.dataFolderName`) under the user-level Application Support directory.
 - Swift target and executable names (`ArcusisBrowser`).
 

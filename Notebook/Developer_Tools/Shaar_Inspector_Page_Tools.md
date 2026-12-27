@@ -1,6 +1,6 @@
 # Shaar Inspector page tools
 
-The Inspector's **Page** mode provides Tech stack, Vitals, Network, Console, Storage, Simulations and Bug report tabs in the native dock. Element picking and DOM arrow navigation are suspended in Page mode, so the page and storage editor receive normal input. The pick button returns to element inspection. Chromium's docked Developer Tools remains independent.
+In **Page** mode, the native Inspector organizes diagnostics into Tech stack, Vitals, Network, Console, Storage, Simulations and Bug report tabs. Element picking and DOM arrow navigation are suspended in Page mode, so the page and storage editor receive normal input. The pick button returns to element inspection. Chromium's docked Developer Tools remains independent.
 
 ## Diagnostics and capture lifetime
 
@@ -20,7 +20,9 @@ Local/session storage lists up to 200 keys with 256-character previews. Selectin
 
 Simulation presets cover desktop/phone/tablet viewports, normal/slow-3G/offline networking, 4×/6× CPU slowdown, dark appearance, reduced motion, location, timezone and language. Preferences are stored by origin and profile. Overrides remain active when Inspector closes; the toolbar's blue simulations button resets them in one click. Location still requires site permission. Page code that cached language or media values may require reload.
 
-Simulations use an owned DevTools session lease because the pinned bridge detaches idle callers. Chromium's own DevTools frontend can reset emulated media and language when it opens or closes. `DeveloperPageModel` records each open-to-closed dock transition and reapplies the active simulation when the dock closes. Because the frontend can reset overrides after its first successful close response, it then checks the page up to four times, sampling every 500 ms while language, dark mode or reduced motion is simulated. A check that finds a mismatch replays the simulation, at most twice, and a sample or reply that a settings change, navigation or shutdown superseded is discarded. No system network, location or appearance settings change.
+Simulations use an owned DevTools session lease because the pinned bridge detaches idle callers. Chromium's own DevTools frontend can reset emulated media and language when it opens or closes. `DeveloperPageModel` records each open-to-closed dock transition and reapplies the active simulation when the dock closes.
+
+Because the frontend can reset overrides after its first successful close response, it then checks the page up to four times, sampling every 500 ms while language, dark mode or reduced motion is simulated. A check that finds a mismatch replays the simulation, at most twice, and a sample or reply that a settings change, navigation or shutdown superseded is discarded. No system network, location or appearance settings change.
 
 ## Local bug reports
 

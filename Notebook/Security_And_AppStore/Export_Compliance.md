@@ -1,6 +1,6 @@
 # Export compliance (encryption)
 
-This note records Arcusis's App Store Connect declaration and the engineering inventory for the Chromium engine pinned in `ThirdParty/ChromiumEngine/appstore-pin.json`.
+Arcusis’s App Store Connect declaration covers the Chromium engine pinned in `ThirdParty/ChromiumEngine/appstore-pin.json`. The inventory below documents that build.
 
 ## Answer
 

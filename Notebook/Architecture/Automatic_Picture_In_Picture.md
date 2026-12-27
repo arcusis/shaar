@@ -1,14 +1,16 @@
 # Automatic picture-in-picture
 
-## Triggers
+## Activation criteria
 
-When a page with a playing, audible video leaves the screen, Shaar asks the page, with a user gesture, to open Chromium's own video picture-in-picture window for its largest playing video. The request runs before the native selection changes. A page counts as off screen when:
+When a page playing audible video leaves the screen, Shaar uses a user gesture to request Chromium picture-in-picture for the largest playing video. The request runs before the native selection changes. A page counts as off screen when:
 
 - another tab, Shaar Space or split selection replaces it;
 - the window is minimized, or on a single display it is not key and another normal window (or another app's modal panel) sits in front of it, or it is already covered or on another Space. These count at once;
 - the window is fully covered or on another macOS Space while still key, and still is 150 ms later.
 
-`WindowPresence` holds these rules and is the only place that decides whether a window has left. `BrowserEngine.handOffPictureInPicture()` gives it the window's current state (`WindowReport`) after every key, minimize, occlusion, Space and active-application notification (shared by main browser windows and Mini windows through `WindowPresenceObservers`), at the end of a fullscreen transition, and on every media report and selection change. `AutoPictureInPicture` then decides what to do with the pages. With more than one display, losing key status alone does not count, because Shaar can still be visible on another screen. On a single display, when the window is visible, on the active Space and not behind another normal window or another app's modal panel (excluding the window's own sheets and child windows, floating picture-in-picture windows and desktop elements), it counts as on screen regardless of which app is active.
+`WindowPresence` holds these rules and is the only place that decides whether a window has left. `BrowserEngine.handOffPictureInPicture()` gives it the window's current state (`WindowReport`) after every key, minimize, occlusion, Space and active-application notification (shared by main browser windows and Mini windows through `WindowPresenceObservers`), at the end of a fullscreen transition, and on every media report and selection change.
+
+`AutoPictureInPicture` then decides what to do with the pages. With more than one display, losing key status alone does not count, because Shaar can still be visible on another screen. On a single display, when the window is visible, on the active Space and not behind another normal window or another app's modal panel (excluding the window's own sheets and child windows, floating picture-in-picture windows and desktop elements), it counts as on screen regardless of which app is active.
 
 ### Native fullscreen is not a departure
 
@@ -56,6 +58,8 @@ The engine polls picture-in-picture apart from its deadline for a stalled browse
 
 ## Verification
 
-`AutoPictureInPictureTests` and `SiteSettingKeyTests` cover state and host-key normalization, and `WindowPresenceTests` covers when a window has left. `MediaSessionProbe` checks tab and Space departure and return, per-site opt-out, rapid tab switches and engine picture-in-picture events against silent loopback media, and compares the fixture video, Chromium's report and the native controls. These checks use controlled pages. Physical multi-display transitions, a visible system picture-in-picture panel and signed-in streaming or meeting services are not covered. The visible per-site toggle lives in [[Site_Control_Center]].
+`AutoPictureInPictureTests` and `SiteSettingKeyTests` cover state and host-key normalization, and `WindowPresenceTests` covers when a window has left. `MediaSessionProbe` checks tab and Space departure and return, per-site opt-out, rapid tab switches and engine picture-in-picture events against silent loopback media, and compares the fixture video, Chromium's report and the native controls.
+
+These checks use controlled pages. Physical multi-display transitions, a visible system picture-in-picture panel and signed-in streaming or meeting services are not covered. The visible per-site toggle lives in [[Site_Control_Center]].
 
 Related: [[Media_Playback]], [[Picture_In_Picture_Controls]], [[Profile_Space_Isolation]], [[Media_Consent]].

@@ -1,11 +1,20 @@
 # Notebook maintenance
 
-A pull request updates the Notebook when it changes how something works or why, including tooling, tests and CI. A repair that brings back the described behavior, or a corrected text, needs no note. Keep one concept per note; update existing notes before creating duplicates. Each Markdown note must have a direct wiki link from at least one `_INDEX_*.md`. Related-note links supplement indexes and do not replace them. Renames and removals must update links. The contribution rule lives in [CONTRIBUTING](../../CONTRIBUTING.md).
+Update the notebook in the same pull request as a change to behavior or design, including tests, tooling and CI. A repair that restores documented behavior or corrects copy needs no new note. See [CONTRIBUTING](../../CONTRIBUTING.md).
 
-Run `.venv/bin/python scripts/check-notebook-links.py` from any working directory; its default vault is this repository's `Notebook/`. The standalone standard-library script accepts `--notebook <path>` for fixture checks. It requires a directory, rejects a symlinked root or entries beneath it, checks all Markdown notes recursively, excludes indexes from orphan checks, and fails with each orphan or broken index target, or when no index exists. Index wiki links accept aliases, headings, `.md` extensions and an optional `Notebook/` prefix, which resolves from the vault root. Targets are case-sensitive. Comments, inline code, escaped wiki markup and fenced examples do not count as navigation links. `Tests/NotebookTests/test_notebook_links.py` covers positive and negative CLI behavior and is discovered by `scripts/test-python.py`.
+## Authoring and navigation
 
-The Source checks workflow runs the script after Python setup, before the Swift build. This check proves index membership and index-target existence, not prose accuracy, broken links outside index wiki links or whether every feature has a note.
+1. Update the existing decision first. Give each new concept one `.md` file under `Notebook/` in the relevant domain. Choose a basename unique across the entire notebook, ignoring case.
+2. Add a direct wiki link to the domain’s `_INDEX_*.md` and a relative Markdown link for GitHub readers. Keep every domain index reachable through index links from [the main hub](../_INDEX_Main.md). Links from ordinary notes cannot establish membership.
+3. Resolve bare names such as `[[Project_State]]` across domains. Use `[[../Architecture/Project_State]]` for a relative path or `[[Notebook/Architecture/Project_State.md#Modules|Modules]]` for a vault-root path. Match case exactly. Update inbound references and relative links after every move.
+4. Verify claims against source. Mark proposals and pending pull requests explicitly and link the relevant source. Retain the revision, configuration and scope of historical measurements. Identify fixture results separately from local verification.
 
-Reconcile claims against source and current PR state. Open-PR designs must carry a pending status and source link; reported fixture results are not new local verification. Historical measurements must keep their revision and scope.
+## Validation
 
-Related: [[Project_State]], [[Source_And_Native_Verification]].
+Run `.venv/bin/python scripts/check-notebook-links.py` from the repository root. The standard-library checker locates the vault relative to the script and accepts `--notebook <path>` for fixtures. It rejects missing indexes, symlinks in the vault or at its root or parent, duplicate filenames, orphan notes and unresolved wiki targets anywhere in the tree.
+
+Comments, escaped markup, inline code and fenced examples do not establish links. The checker validates note names only. Review section anchors, Markdown destinations, prose accuracy and feature coverage separately.
+
+Source checks run the checker after Python setup and before the Swift build. Run `Tests/NotebookTests/test_notebook_links.py` through `scripts/test-python.py` with `.venv/bin/python scripts/test-python.py --pattern 'NotebookTests/*'`.
+
+See [[Project_State]] and [[Source_And_Native_Verification]].

@@ -9,7 +9,7 @@ Product scope, build prerequisites, window ownership and session durability.
 - [Product identity: Shaar](Product_Identity.md) [[Product_Identity]]
 - [Project state](Project_State.md) [[Project_State]]
 - [Build and run](Build_And_Run.md) [[Build_And_Run]]
-- [First-run setup](First_Run_Setup.md) [[First_Run_Setup]]
+- [Developer checkout setup](First_Run_Setup.md) [[First_Run_Setup]]
 - [Native browser architecture](Browser_Architecture.md) [[Browser_Architecture]]
 
 ## Windows and profiles
@@ -20,13 +20,15 @@ Product scope, build prerequisites, window ownership and session durability.
 - [Profile-wide Favorites](Profile_Favorites.md) [[Profile_Favorites]]
 - [Page tab adoption](Page_Tab_Adoption.md) [[Page_Tab_Adoption]]
 - [Renderer recovery](Renderer_Recovery.md) [[Renderer_Recovery]]
+- [Hardware-adaptive performance](Hardware_Adaptive_Performance.md) [[Hardware_Adaptive_Performance]]
+- [120 Hz rendering and resize guardrails](120Hz_Rendering_And_Resize_Guardrails.md) [[120Hz_Rendering_And_Resize_Guardrails]]
 
 ## Session lifecycle
 
 - [Managed workspace persistence](Managed_Workspace_Persistence.md) [[Managed_Workspace_Persistence]]
 - [Session durability](Session_Durability.md) [[Session_Durability]]
 - [Closed-tab recovery](Closed_Tab_Recovery.md) [[Closed_Tab_Recovery]]
-- [Quitting with a page that asks before it unloads](BeforeUnload_Quit.md) [[BeforeUnload_Quit]]
+- [Shutdown and beforeunload consent](BeforeUnload_Quit.md) [[BeforeUnload_Quit]]
 
 ## Files and profile data
 

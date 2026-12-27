@@ -1,6 +1,6 @@
-# Shaar installs no web apps
+# Web app installation policy
 
-Chromium lets a page ask to be installed as an app, with its own button (`beforeinstallprompt`) or with the newer `navigator.install()`. Shaar has no windows for such apps, and the question opened in Chromium's own window, which Shaar keeps hidden. The page then waited for an answer that nobody could give.
+Chromium exposes web app installation through `beforeinstallprompt` and `navigator.install()`. Shaar has no windows for such apps, and the question opened in Chromium's own window, which Shaar keeps hidden. The page then waited for an answer that nobody could give.
 
 Patch 0214 switches this off in Shaar, in the same way as Chromium does in a private window:
 

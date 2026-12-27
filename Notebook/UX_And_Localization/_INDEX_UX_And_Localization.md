@@ -7,7 +7,9 @@ First launch, keyboard and VoiceOver controls, Hebrew and right-to-left layout.
 ## Interaction and accessibility
 
 - [Launch experience](Launch_Experience.md) [[Launch_Experience]]
+- [Settings and first launch](Settings_And_Onboarding.md) [[Settings_And_Onboarding]]
 - [Native keyboard commands](Keyboard_Commands.md) [[Keyboard_Commands]]
+- [VoiceOver navigation](VoiceOver_Navigation.md) [[VoiceOver_Navigation]]
 - [Hebrew localization](Hebrew_Localization.md) [[Hebrew_Localization]]
 - [Hebrew interface glossary](Hebrew_Glossary.md) [[Hebrew_Glossary]]
 
@@ -16,7 +18,7 @@ First launch, keyboard and VoiceOver controls, Hebrew and right-to-left layout.
 - [Sidebar tab and folder organization](Sidebar_Tab_Organization.md) [[Sidebar_Tab_Organization]]
 - [Space icon picker](Space_Icon_Picker.md) [[Space_Icon_Picker]]
 - [Library drawer](Library_Drawer.md) [[Library_Drawer]]
-- [History page](History_Timeline.md) [[History_Timeline]]
+- [History timeline](History_Timeline.md) [[History_Timeline]]
 
 ## Page actions
 

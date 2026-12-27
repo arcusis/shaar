@@ -1,8 +1,10 @@
 # Library drawer
 
-The sidebar Library button separates hover from click. Hover shows recent downloads and preserves readable-file dragging; click opens an in-window drawer. Its rail contains Spaces, Downloads and Media. Spaces fills available window width with horizontally browsable colored cards and independently scrollable folders/tabs. Selecting a Space or existing tab closes the drawer and keeps the owning window and Profile. Edit and Add Space use existing editors.
+The sidebar Library button has distinct hover and click actions. Hover shows recent downloads and preserves readable-file dragging; click opens an in-window drawer. Its rail contains Spaces, Downloads and Media. Spaces fills available window width with horizontally browsable colored cards and independently scrollable folders/tabs. Selecting a Space or existing tab closes the drawer and keeps the owning window and Profile. Edit and Add Space use existing editors.
 
-Downloads and Media capture the active Profile. The Library scans that Profile's configured folder, or its engine-provided Downloads folder when no override is saved, and merges files with Chromium download records. Finished records whose files were deleted are omitted. Media contains downloaded images, videos and PDFs rather than a scan of the laptop or webpage caches. File actions revalidate ownership and readiness. Thumbnail generation uses readable completed files, at most three concurrent requests and a bounded 64-image cache; stale Profile/file results are discarded. Missing previews use native file-type fallbacks.
+Downloads and Media capture the active Profile. The Library scans that Profile's configured folder, or its engine-provided Downloads folder when no override is saved, and merges files with Chromium download records. Finished records whose files were deleted are omitted.
+
+Media contains downloaded images, videos and PDFs rather than a scan of the laptop or webpage caches. File actions revalidate ownership and readiness. Thumbnail generation uses readable completed files, at most three concurrent requests and a bounded 64-image cache; stale Profile/file results are discarded. Missing previews use native file-type fallbacks.
 
 The folder watcher waits for 225 ms without a new event before rescanning. Directory enumeration, file metadata checks and path hashing run in the background. The drawer reads the latest completed scan. Changing the folder or deleting its Profile cancels pending work and releases the watcher.
 
@@ -10,7 +12,9 @@ Command-T, native sheets and consent dismiss the drawer. Profile changes invalid
 
 ## Moving in the overview
 
-Tabs move between the cards of the Spaces overview by dragging. A card is one destination: the tab goes to the end of its section, pinned or not, as with a drop on a Space in the sidebar. `BrowserStore.acceptLibraryDrop` only refuses the card the tab comes from and hands everything else to `acceptSidebarDrop`, so profiles, open sheets and private windows follow the rules of the sidebar. A refusal is written under the search field, because the sidebar is hidden while the Library is open. The menu of a row has Move to Space for the keyboard and VoiceOver. Like the sidebar, the overview has no undo for moves. The state of the pointer lives in `LibrarySpaceDropTarget`, so a drag over the cards does not build them again.
+Tabs move between the cards of the Spaces overview by dragging. A card is one destination: the tab goes to the end of its section, pinned or not, as with a drop on a Space in the sidebar. `BrowserStore.acceptLibraryDrop` only refuses the card the tab comes from and hands everything else to `acceptSidebarDrop`, so profiles, open sheets and private windows follow the rules of the sidebar.
+
+A refusal is written under the search field, because the sidebar is hidden while the Library is open. The menu of a row has Move to Space for the keyboard and VoiceOver. Like the sidebar, the overview has no undo for moves. The state of the pointer lives in `LibrarySpaceDropTarget`, so a drag over the cards does not build them again.
 
 Command-click marks a tab in the overview, Shift-click marks everything up to it in the same card, and the row menu has Select Tab. Marked tabs may stand in several Spaces. Dragging one of them, or Move to Space in its menu, moves all of them in their order, or none when one belongs to another profile (`BrowserStore.moveTabs`). A split whose tabs are all marked stays a split. Dragging a tab that is not marked moves only that tab.
 

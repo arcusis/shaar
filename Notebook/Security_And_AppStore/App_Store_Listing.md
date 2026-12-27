@@ -1,6 +1,6 @@
 # Mac App Store listing
 
-Shaar's App Store Connect record is the macOS app for `com.arcusis.browser`, version 1.0. `marketing/appstore/listing.json` holds everything the listing says, and `scripts/appstore_listing.py` writes it to App Store Connect through the App Store Connect API with the same key variables as [[Releasing]] (`SHAAR_ASC_KEY_ID`, `SHAAR_ASC_ISSUER_ID`, `AuthKey_<id>.p8`).
+The macOS App Store Connect record identifies Shaar as `com.arcusis.browser`, version 1.0. `marketing/appstore/listing.json` defines the listing metadata, and `scripts/appstore_listing.py` writes it to App Store Connect through the App Store Connect API with the same key variables as [[Releasing]] (`SHAAR_ASC_KEY_ID`, `SHAAR_ASC_ISSUER_ID`, `AuthKey_<id>.p8`).
 
 ```sh
 .venv/bin/python scripts/appstore_listing.py status   # read-only: version state, media counts, availability drift

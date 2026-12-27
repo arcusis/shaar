@@ -1,6 +1,6 @@
 # Dropped-file tab handling
 
-What happens with a local file that is dropped on a window, and with links between local files. ABI minor 29, patch `0192-shaar-unhandled-external-file-drop.patch`.
+The engine tracks the provenance of files dropped on a window and links between local files. ABI minor 29, patch `0192-shaar-unhandled-external-file-drop.patch`.
 
 Related: [[File_Tabs]], [[Page_Tab_Adoption]], [[Engine_ABI_Conventions]], [[Native_Window_Ownership]].
 

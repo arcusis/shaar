@@ -1,6 +1,6 @@
 # Sparkle relaunch probe
 
-Sparkle's installer quits the app with a system quit event, and a page can ask to stay. This probe checks that **Install and Relaunch** ends the running Shaar, keeps tabs, cookies and history, and starts the new version. [[Sparkle_Update_Simulation]] never starts the old app, so it cannot check this.
+Sparkle requests termination through a system quit event. A page can cancel termination through `beforeunload`. This probe checks that **Install and Relaunch** ends the running Shaar, keeps tabs, cookies and history, and starts the new version. [[Sparkle_Update_Simulation]] never starts the old app, so it cannot check this.
 
 ## Update sheet
 

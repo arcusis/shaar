@@ -1,6 +1,6 @@
 # Engine source build and patches
 
-Normal bundles, CI and releases fetch the prebuilt archive pinned in `ThirdParty/ChromiumEngine/pin.json`. That file names the engine of production. `scripts/fetch-engine.sh` checks the archive SHA-256 and the extracted framework payload. `scripts/build-chromium-157-source.py` is the opt-in source-build runner; its output is not used by `fetch-engine.sh` or `bundle-app.sh`. Engine archives are published as GitHub releases tagged `engine-157.0.8103.51-shaar.<n>`; the recent ones link their source manifest and list the archive SHA-256.
+Application bundles, CI and releases fetch the production engine archive pinned in `ThirdParty/ChromiumEngine/pin.json`. `scripts/fetch-engine.sh` checks the archive SHA-256 and the extracted framework payload. `scripts/build-chromium-157-source.py` is the opt-in source-build runner; its output is not used by `fetch-engine.sh` or `bundle-app.sh`. Engine archives are published as GitHub releases tagged `engine-157.0.8103.51-shaar.<n>`; the recent ones link their source manifest and list the archive SHA-256.
 
 `ThirdParty/ChromiumEngine/source-build.json` pins Chromium 157.0.8103.51, ungoogled-chromium and ungoogled-chromium-macos source commits, `depot_tools`, the Siso and Git LFS toolchain, the Shaar layer tree digest, the ordered patch list and the required exports. The layer lives in `ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/` and the patches in `ThirdParty/ChromiumEngine/patches/`. See [[Engine_Layer]] for the layer and [[Engine_ABI_Conventions]] for the C ABI.
 
@@ -10,9 +10,15 @@ Normal bundles, CI and releases fetch the prebuilt archive pinned in `ThirdParty
 python3 scripts/build-chromium-157-source.py /path/to/fresh/build-root
 ```
 
-The runner creates fresh Chromium, ungoogled-chromium and ungoogled-chromium-macos checkouts under the build root. It applies the pinned upstream stack, copies the Shaar layer, applies the manifest patch list, records `applied-patches.json`, generates `Release_GN_arm64` and asks ninja for `chrome_framework` and `shaar_layer_unittests` in one command. Today that command fails on the unit tests (see [Layer unit tests in the ungoogled tree](#layer-unit-tests-in-the-ungoogled-tree)), so the run ends there with an error: no test runs, no `layer-tests.json` is written and the framework may be unfinished. To finish the framework, build that target alone in the same tree: `<build-root>/depot_tools/autoninja -C <build-root>/chromium_git/chromium/src/out/Release_GN_arm64 chrome_framework`. When the one command does succeed, the runner runs the tests with a gtest JSON report and writes the result (counts, binary SHA-256, exit status) to `layer-tests.json` in the build root and into the build receipt under `layerTests`; a failing, timed-out or too-small run (under 84 tests) stops the build after the record is written. See [[Engine_Test_Strategy]]. Options `--prepare-only`, `--resume-after-sync`, `--resume-after-core` and `--resume-after-upstream` stop or resume the stages; `--chromium-reference` accepts a local object reference while checkout files stay fresh. The builder uses `SHAAR_BUILD_WRAPPER` when set, otherwise `autoninja`.
+The runner creates fresh Chromium, ungoogled-chromium and ungoogled-chromium-macos checkouts under the build root. It applies the pinned upstream stack, copies the Shaar layer, applies the manifest patch list, records `applied-patches.json`, generates `Release_GN_arm64` and asks ninja for `chrome_framework` and `shaar_layer_unittests` in one command.
 
-Facts that matter when running it:
+The combined build currently fails on the unit-test target (see [Layer unit tests in the ungoogled tree](#layer-unit-tests-in-the-ungoogled-tree)), so the run ends there with an error: no test runs, no `layer-tests.json` is written and the framework may be unfinished. To finish the framework, build that target alone in the same tree: `<build-root>/depot_tools/autoninja -C <build-root>/chromium_git/chromium/src/out/Release_GN_arm64 chrome_framework`.
+
+When the combined build succeeds, the runner runs the tests with a gtest JSON report and writes the result (counts, binary SHA-256, exit status) to `layer-tests.json` in the build root and into the build receipt under `layerTests`; a failing, timed-out or too-small run (under 84 tests) stops the build after the record is written. See [[Engine_Test_Strategy]].
+
+Options `--prepare-only`, `--resume-after-sync`, `--resume-after-core` and `--resume-after-upstream` stop or resume the stages; `--chromium-reference` accepts a local object reference while checkout files stay fresh. The builder uses `SHAAR_BUILD_WRAPPER` when set, otherwise `autoninja`.
+
+### Build constraints
 
 - Run source builds on a dedicated release or build Mac, not on a development machine. The manifest sets 4 sync jobs and 8 build jobs, and records a 100 GiB free-space floor; the runner itself refuses to start with less than 25 GiB free.
 - Sync is shallow: the Chromium clone uses `--depth 1` and `gclient sync --no-history`.

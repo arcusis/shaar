@@ -1,8 +1,8 @@
 # Web payments: PaymentRequest, Google Pay and Apple Pay
 
-Patch 0186 and the layer module `payments` let a page open its payment sheet in Shaar's window.
+Patch 0186 and the `payments` layer module present website payment sheets in Shaar’s window.
 
-## Why it needs a patch
+## Native presentation requirements
 
 Chromium's `PaymentRequest::Show()` asks `ChromePaymentRequestDelegate::IsBrowserWindowActive()`, which checks whether Chromium's own browser window is active. Shaar never shows that window: `CreateHiddenBrowser` hides every `BrowserView`, and the page view moves into Shaar's window (see [[Native_Window_Ownership]]). So the answer would always be no, and every `PaymentRequest.show()` would fail. With a yes alone the sheet would open unseen, because `constrained_window::ShowWebModalDialogViews` attaches it to the same hidden `BrowserView`. Patch 0063 does the same for the iCloud passkey dialog.
 
@@ -22,9 +22,13 @@ Domain substitution changes the browser's built-in Google Pay constants (`https:
 
 ## Verification
 
-`scripts/test-payment-request.py` (registry runner `payment-request`) serves a loopback checkout page and runs `ShaarVerification --probe-payments` in English and Hebrew. With the window hidden, a trusted click must still be refused as a background tab. With the window shown as an invisible rendering surface (alpha 0, click-through, ordered front), a trusted click must open a sheet window. `SurfaceGuard` (`ProbeSurfaceGuard.swift`, shared with the platform parity probe) keeps that window off screen and records it. The sheet opens as a `NativeWidgetMacNSWindow` child of Shaar's window, in English and Hebrew, and the hidden case is still refused. The fixture page offers only `basic-card`, so after the sheet opens `show()` ends with `NotSupportedError`.
+`scripts/test-payment-request.py` (registry runner `payment-request`) serves a loopback checkout page and runs `ShaarVerification --probe-payments` in English and Hebrew. With the window hidden, a trusted click must still be refused as a background tab. With the window shown as an invisible rendering surface (alpha 0, click-through, ordered front), a trusted click must open a sheet window.
 
-`--probe-payments` takes a JSON case list. With `--probe-allow-remote` it also opens https pages, for example `gpay-live-demo.web.app/basic.html`, `applepaydemo.apple.com` or a Stripe page. Remote pages refuse the trusted probe click, so those cases use a script click (`"synthetic": true`). `PaymentRequest.show()` is allowed once per page without user activation, which is enough to reach the window check. Use one probe launch per case: a second `show()` in the same browser fails with "Another PaymentRequest UI is already showing". pay.js on a loopback page and `gpay-live-demo.web.app` both leave `show()` pending with the sheet attached to Shaar's window; `applepaydemo.apple.com` is unchanged (SDK modal with the `applepaycode` iframe, no native `ApplePaySession`).
+`SurfaceGuard` (`ProbeSurfaceGuard.swift`, shared with the platform parity probe) keeps that window off screen and records it. The sheet opens as a `NativeWidgetMacNSWindow` child of Shaar's window, in English and Hebrew, and the hidden case is still refused. The fixture page offers only `basic-card`, so after the sheet opens `show()` ends with `NotSupportedError`.
+
+`--probe-payments` takes a JSON case list. With `--probe-allow-remote` it also opens https pages, for example `gpay-live-demo.web.app/basic.html`, `applepaydemo.apple.com` or a Stripe page. Remote pages refuse the trusted probe click, so those cases use a script click (`"synthetic": true`). `PaymentRequest.show()` is allowed once per page without user activation, which is enough to reach the window check.
+
+Use one probe launch per case: a second `show()` in the same browser fails with "Another PaymentRequest UI is already showing". pay.js on a loopback page and `gpay-live-demo.web.app` both leave `show()` pending with the sheet attached to Shaar's window; `applepaydemo.apple.com` is unchanged (SDK modal with the `applepaycode` iframe, no native `ApplePaySession`).
 
 A case with `captureAfterSeconds` writes `<case>-sheet.png`: Shaar's window and its child windows, moved off every display, made opaque only while there, imaged one by one with `CGWindowListCreateImage` and composited. `SurfaceGuard.withUnconstrainedSurface` stops AppKit from pulling the titled window back on screen. Shaar's own views come out, but Chromium does not paint the page or the sheet while the window is off screen, so those areas are blank. A window below the desktop level images as fully transparent. The sheet's class, parent and frame in the report are the evidence, not the picture.
 

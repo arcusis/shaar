@@ -1,34 +1,34 @@
 # Protected video
 
-Many streaming services refuse a Chromium build without a paid certification. Some of them also serve Apple's protection, which a WebKit page can play. Shaar therefore opens their players in WebKit (#4096). Whether a service accepts WebKit inside an app is its own decision and can change.
+Some streaming services require paid Chromium certification. Shaar opens compatible players in WebKit to use Apple’s content protection (#4096). Support for embedded WebKit depends on the service and can change.
 
-## Which engine shows an address
+## URL routing
 
-`PageEngineRules` in `BrowserCore` decides, and has no side effects.
+`PageEngineRules` in `BrowserCore` selects the engine without side effects.
 
 - `ProtectedVideoSites` lists players by exact host, ignoring a leading `www.`, and by path where a player shares its host with a shop. A service's other hosts stay in Chromium. In particular, other sites sign people in through some of them, and those pages must finish in the engine where they started.
 - No service in the list has been tried in Shaar with an account. For DAZN, Hotstar, Rakuten TV, SkyShowtime, NOW, Hulu, Peacock, Apple TV and the Amazon stores of Brazil and Mexico no report of playback in another app with WebKit was found either. The app and the release notes therefore promise no service by name.
 - One switch in Settings, Privacy turns the list off for the whole app. It is on by default. While the saved preferences cannot be read, the list counts as off.
 - The user's choice for a site wins over the list. A choice made on a listed player covers every player of that service; any other choice covers one host.
-- A submitted form stays where it is, because what it sends cannot move.
+- Form submissions remain in the originating engine because request bodies cannot transfer.
 - A popup keeps the engine of the page that opened it, so the two pages stay connected. A link that opens in a tab of its own (Command-click, Shift-Command-click, middle button) keeps it too, so the sign-in stays. WebKit leaves these clicks to the app. Shift-click alone opens the link in the same tab, where Chromium opens a window.
 - A WebKit page stays in WebKit while it navigates itself, so a sign-in that passes through another site returns to the same cookies.
 
-Only the usual port counts as a player. The address's real host decides, never the user name in front of it.
+Match only the default port and the parsed URL host. Ignore user information in the authority.
 
-## When a tab changes its engine
+## Engine transitions
 
 `BrowserEngineChoice.swift` applies the rules in ordinary browser windows. Private windows stay in Chromium for now. The small window for links from other apps and account sign-in windows always use it: they create their `WebKitTabs` without `isEnabled`.
 
-- **Shaar opens the address.** A new, restored, reopened, duplicated or moved tab is given its engine when `reconcile()` opens its page. An address typed or chosen in an open tab can change the engine of that tab.
-- **A page goes there itself.** WebKit pages stay in WebKit, except for plain http. A Chromium page moves only as described below.
+- **App-initiated navigation.** A new, restored, reopened, duplicated or moved tab is given its engine when `reconcile()` opens its page. An address typed or chosen in an open tab can change the engine of that tab.
+- **Page-initiated navigation.** WebKit pages stay in WebKit, except for plain http. A Chromium page moves only as described below.
 - **Changing** keeps the tab with its place, folder, split and pin, replaces its page and opens the address again. Cookies, site data, the state of the old page and what a form sent stay behind. A Chromium page may first ask "Leave this page?"; if the user stays, or the question runs out, nothing changes. WebKit has no such question in its public interface. At a quit these pages are therefore not asked and not counted in the time that Chromium's pages have to ask ([[BeforeUnload_Quit]]). They report to the window directly, so a cancelled quit has nothing to hand over for them.
 - **Plain http** stays out of WebKit while the profile requires secure connections. Only Chromium shows Shaar's question about an insecure page; WebKit would end on an empty page. Such a profile uses WebKit's `errorOnFailure` policy: with `userMediatedFallbackToHTTP` WebKit reported no error for a secure page that could not be loaded, and the tab showed no message. When a WebKit page links, redirects or opens a popup to a plain address, that tab goes to Chromium with the address, without what a form sent. It then stays there until Shaar opens an address in it, because Chromium may turn the address into https again.
 - **Back** crosses the change once: it opens the page before the change again. Anything older in the other engine is lost, and then Back is disabled.
 
 ### Links in Chromium
 
-The engine reports a page only after it has arrived, and does not say whether a form or a link brought it. So a page moves by itself only when all of this is true:
+Chromium reports completed navigation without distinguishing form submissions from links. Automatic engine transitions require all of the following conditions.
 
 - It is a listed player, or a site that the user chose for WebKit.
 - The tab, and the tab that opened it, showed no other page of the same company since Shaar last opened an address there. A sign-in may be under way in such a tab (`ChromiumVisit`).
@@ -50,11 +50,15 @@ On macOS 27.3 the next protected title of a playlist got its licence and played 
 
 ### Protected video that plays in neither engine
 
-`WebKitProtectedVideoWatch` looks at clips that report themselves as encrypted on a page in WebKit. A clip that has an error, or that should play and stands still for 20 seconds, gets a notice above the page with "Open in Safari" instead of only a black picture. The notice goes when the clip plays after all, or with the next page. About every tenth start of a public live stream stands still in WebKit although it has data, in a plain WebKit window as well. Waiting for 60 seconds did not help, a pause did in 5 of 5 cases. So Shaar pauses and plays a clip that has data and stands still for 5 seconds, once per stream and never a clip that is paused. A clip that never reports itself as encrypted, for example because the service refused before that and shows its own message, is not noticed. In Chromium the page is offered WebKit first.
+`WebKitProtectedVideoWatch` looks at clips that report themselves as encrypted on a page in WebKit. A clip that has an error, or that should play and stands still for 20 seconds, gets a notice above the page with "Open in Safari" instead of only a black picture. The notice goes when the clip plays after all, or with the next page. About every tenth start of a public live stream stands still in WebKit although it has data, in a plain WebKit window as well.
+
+Waiting for 60 seconds did not help, a pause did in 5 of 5 cases. So Shaar pauses and plays a clip that has data and stands still for 5 seconds, once per stream and never a clip that is paused. A clip that never reports itself as encrypted, for example because the service refused before that and shows its own message, is not noticed. In Chromium the page is offered WebKit first.
 
 ### Open This Site in macOS Web Engine
 
-The site controls of a Chromium page offer this for every site, because protected video on a site that is not on the list fails without a word. It moves the tab and saves the choice, as "Add a website" in Settings does. The notice then shows again even if the profile has seen it, because its button is the quickest way back. The choice is saved only once the page has closed: a user who answers "Leave this page?" with Stay has changed nothing. The row is missing where WebKit may not open the address: other addresses than http and https, plain http while the profile requires secure connections, private windows and the small window for links.
+The site controls of a Chromium page offer this for every site, because protected video on a site that is not on the list fails without a word. It moves the tab and saves the choice, as "Add a website" in Settings does. The notice then shows again even if the profile has seen it, because its button is the quickest way back.
+
+The choice is saved only once the page has closed: a user who answers "Leave this page?" with Stay has changed nothing. The row is missing where WebKit may not open the address: other addresses than http and https, plain http while the profile requires secure connections, private windows and the small window for links.
 
 ### An offer when protection fails (#4285, open)
 

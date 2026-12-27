@@ -1,6 +1,6 @@
 # External application consent
 
-Requests that reach Chromium's external-protocol consent hook enter a native consent queue. The sheet identifies the application, initiating origin, Profile, and scheme. Destination paths, query strings, fragments, credentials, and upstream prompt text are not passed to the UI. Approval applies once and does not create a persistent allowlist or register a handler.
+Chromium forwards external-protocol consent requests to a native queue. The sheet identifies the application, initiating origin, Profile, and scheme. Destination paths, query strings, fragments, credentials, and upstream prompt text are not passed to the UI. Approval applies once and does not create a persistent allowlist or register a handler.
 
 Each request is bound to its native window, tab, Profile, and document generation. Unknown, malformed, duplicate, replayed, stale, or foreign decisions are denied. Navigation, reload, selection change, renderer loss, closure, and shutdown invalidate pending requests. Existing Chromium fallback behavior remains when the host callback is unavailable.
 

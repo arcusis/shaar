@@ -1,10 +1,10 @@
 # Swift and Chromium interoperability
 
-Native UI uses SwiftUI/AppKit. Web pages use the pinned Shaar Chromium framework. The [Shaar engine header](../../ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h) defines the C ABI. [Package.swift](../../Package.swift) gives Swift a `ChromiumBridge` module around that interface.
+SwiftUI and AppKit render the native interface. Web pages use the pinned Shaar Chromium framework. The [Shaar engine header](../../ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h) defines the C ABI. [Package.swift](../../Package.swift) gives Swift a `ChromiumBridge` module around that interface.
 
-The adapter loads the framework, owns engine/profile/tab/window handles, returns native views, translates callbacks and validates ownership. These responsibilities remain necessary with Chromium. They do not require rebuilding Chromium in Swift.
+The adapter loads the framework, owns engine/profile/tab/window handles, returns native views, translates callbacks and validates ownership. Keep Chromium implementation details behind the adapter.
 
-Objective-C++ is an implementation choice, not a requirement for every browser feature. Keep feature state/UI in Swift and the engine adapter narrow.
+Limit Objective-C++ to the adapter. Keep feature state and UI in Swift.
 
 The JavaScript files under `Tests/Fixtures/ProfileExtension` are authored MV3 test-extension fixtures. Media state and controls are described in [[Media_Playback]]. Swift probe code evaluates page/extension expressions for diagnostics. The application shell remains native SwiftUI/AppKit, and web pages execute their own JavaScript through Chromium.
 

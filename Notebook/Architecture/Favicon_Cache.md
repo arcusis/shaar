@@ -1,6 +1,6 @@
 # Favicon cache
 
-Favorites, pinned tabs and ordinary tabs keep their last known site icon so the sidebar can show it before that page loads again, including for sleeping tabs and tabs restored at launch.
+The sidebar caches the last site icon for each Favorite, pinned tab and ordinary tab. Sleeping and restored tabs can display their icons before navigation.
 
 `FaviconCache` stores one PNG per item under `favicons/<profile UUID>/<item UUID>.png` in the application support directory, next to `workspace.json`. Favorites are keyed by Favorite ID, pinned tabs by their shared pin ID, and ordinary tabs by their tab ID, so every window, including new ones, restores the same icon. Profiles never share entries.
 

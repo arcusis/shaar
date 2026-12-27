@@ -13,6 +13,7 @@ Versioning, release gates, automation and the public website.
 ## Continuous integration
 
 - [CI pipeline](CI_Pipeline.md) [[CI_Pipeline]]
-- [The Xcode that CI builds with](CI_Xcode.md) [[CI_Xcode]]
+- [CI/CD performance guardrails](CICD_Performance_Guardrails.md) [[CICD_Performance_Guardrails]]
+- [Xcode selection in CI](CI_Xcode.md) [[CI_Xcode]]
 - [Commit and push gates](Commit_Gates.md) [[Commit_Gates]]
 - [Content leak checks and commit-message rules](Content_Leak_Checks.md) [[Content_Leak_Checks]]

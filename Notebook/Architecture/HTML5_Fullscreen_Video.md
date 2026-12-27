@@ -1,10 +1,12 @@
 # HTML5 fullscreen video
 
-When a page requests element fullscreen, as a video player on YouTube or X does, Shaar shows the page edge to edge. It hides the sidebar and top chrome, and it uses native macOS fullscreen where that is safe.
+Shaar presents element fullscreen requests edge to edge, including video players on YouTube and X. It hides the sidebar and top chrome, and it uses native macOS fullscreen where that is safe.
 
 ## Engine event
 
-The engine bridges Chromium's `WebContentsObserver::DidToggleFullscreenModeForTab` in `shaar_windows_tabs_lifecycle.cc`. It emits a tab event of kind `fullscreen` with an `active` flag. `BrowserEngine` forwards it to `BrowserStore.receiveHTMLFullscreen(_:active:)`. Only the selected tab can enter, or the page in another pane of its Split View while no page fills the screen: its pane is selected then, because the click that opens fullscreen selects it only when the button is up (#4127; the engine allows it from ABI minor 33 on). `syncHTMLFullscreen()` follows selection changes, so switching tabs ends the presented state of the old tab.
+The engine bridges Chromium's `WebContentsObserver::DidToggleFullscreenModeForTab` in `shaar_windows_tabs_lifecycle.cc`. It emits a tab event of kind `fullscreen` with an `active` flag. `BrowserEngine` forwards it to `BrowserStore.receiveHTMLFullscreen(_:active:)`.
+
+Only the selected tab can enter, or the page in another pane of its Split View while no page fills the screen: its pane is selected then, because the click that opens fullscreen selects it only when the button is up (#4127; the engine allows it from ABI minor 33 on). `syncHTMLFullscreen()` follows selection changes, so switching tabs ends the presented state of the old tab.
 
 ## Presentation
 

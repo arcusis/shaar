@@ -1,14 +1,14 @@
 # The Shaar engine layer
 
-The code between the app and Chromium. It lives in `ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/`, with one folder for each module, and in the numbered patches in `ThirdParty/ChromiumEngine/patches/`. In the app, `Sources/ChromiumBridge` is its only user. See [[Engine_ABI_Conventions]], [[Engine_Source_Build]] and [[Engine_Test_Strategy]].
+The Shaar layer exposes Chromium services to the app. Its modules reside in `ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/`, with one folder for each module, and in the numbered patches in `ThirdParty/ChromiumEngine/patches/`. In the app, `Sources/ChromiumBridge` is its only user. See [[Engine_ABI_Conventions]], [[Engine_Source_Build]] and [[Engine_Test_Strategy]].
 
-## Why Shaar has its own layer
+## Scope and ABI isolation
 
 Shaar builds Chromium with its own layer and does not embed another browser shell.
 
 - Every operation names the profile or the private session that it works for. There is no fallback to a default or last used profile.
 - A private session has an ID of its own on every call and event, so private activity cannot be mistaken for that of the profile it came from.
-- Only C crosses the boundary (`public/shaar_engine.h`). No Chromium type and no C++ exception reaches the app, so the two sides can change apart from each other and the ABI version says what fits together.
+- Only C crosses the boundary (`public/shaar_engine.h`). Chromium types and C++ exceptions stay inside the engine. ABI versions define compatibility across independently built components.
 
 ## One process for app and browser
 
@@ -29,12 +29,12 @@ The app loads the engine framework itself, and `shaar_engine_run` runs the AppKi
 
 ## Page visibility
 
-One place decides whether a page is visible, covered or hidden: `windows_tabs/shaar_page_visibility.{h,mm}`. A page that draws nothing while it is in front was marked covered or hidden by somebody else, so do not add another writer.
+`windows_tabs/shaar_page_visibility.{h,mm}` owns visibility state. A competing writer can incorrectly mark a foreground page covered or hidden and suppress rendering.
 
 - `PageVisibility` belongs to one page and is its only writer. Shaar takes a page over when the app asks for its view, attaches or activates it, or accepts it as a popup. Patch `0198` makes Chromium report the place of such a page instead of writing. A docked DevTools frontend is taken over while it is docked.
 - `WindowVisibility` belongs to one window and reads it again at every change.
 
-The first match wins:
+Apply the following rules in order.
 
 | State | Page |
 | --- | --- |
@@ -51,9 +51,9 @@ macOS reports a new window as covered until it has drawn it, so its answer count
 
 ## Page size while a tab is selected
 
-Selecting a tab moves its view twice, and Chromium sends a page one size at a time. A size that is meant only for that moment could therefore stay. So nobody gives the page a size on the way: `PageViewHost::Attach` lets a page that is already in the window wait at the place of its container, and `ScopedPageSize` keeps Chromium's contents view invisible during the selection. A page from elsewhere, or a changed window size, fills the window.
+Tab selection moves the view twice. Chromium serializes size updates, so an intermediate geometry can persist. Suppress transient dimensions during the move. `PageViewHost::Attach` lets a page that is already in the window wait at the place of its container, and `ScopedPageSize` keeps Chromium's contents view invisible during the selection. Pages arriving from another window and pages in resized windows fill the available bounds. See [[120Hz_Rendering_And_Resize_Guardrails]].
 
-## Behavior of single modules
+## Module contracts
 
 - Printing: `shaar_tab_print` starts Chromium's print for the frame that is in use, so a PDF prints itself and not the page around it. Patch `0189` sends the Print button of the PDF viewer the same way. Patch `0203` looks up only the printers set up on this Mac, so saving a PDF needs no network.
 - Sound: a tab is muted with the reason `kAudioIndicator`, because Chromium takes back a mute without it at the next page. A tab that sleeps keeps its mute (`CarryMuteOver`).

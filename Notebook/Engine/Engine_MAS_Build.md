@@ -1,12 +1,14 @@
 # Engine Mac App Store build flag
 
-The `shaar_mas_build` GN argument (default `false`) builds the Chromium engine without private macOS API and without Chromium's own Seatbelt sandbox, so the engine can run inside the Mac App Store App Sandbox. Developer ID builds leave it off and are unchanged: every guard reads `BUILDFLAG(IS_MAS_BUILD)` from `build/mas_buildflags.h`, which is `0` by default. Tracked in #3828 with #3824 (App Sandbox) and #3825 (private API).
+The `shaar_mas_build` GN argument defaults to `false`. Enabling it excludes private macOS APIs and Chromium’s Seatbelt sandbox so the engine can run inside the Mac App Store App Sandbox. Developer ID builds leave it off and are unchanged: every guard reads `BUILDFLAG(IS_MAS_BUILD)` from `build/mas_buildflags.h`, which is `0` by default. Tracked in #3828 with #3824 (App Sandbox) and #3825 (private API).
 
 Add `shaar_mas_build = true` to `args.gn` of a separate output directory such as `out/Release_MAS_arm64`. The flag is only valid on macOS.
 
 ## Patches
 
-Series `0168` to `0181` and `0185` in `ThirdParty/ChromiumEngine/patches/`, each listed with its SHA-256 in `ThirdParty/ChromiumEngine/mas-build.json`, not in `source-build.json`, so the pinned engine and its patch receipt stay unchanged. Apply them after the pinned series with `python3 scripts/engine_patches.py --apply <src> --extra-series ThirdParty/ChromiumEngine/mas-build.json`; the receipt then lists both series. `--verify-tree <src> --extra-series ...` verifies such a tree. The payload verifier rejects a symlink chain that climbs above the framework root instead of clamping it there. Parts are adapted from Electron's Mac App Store patches (MIT); see `ThirdParty/ChromiumEngine/notices/README.md`:
+Series `0168` to `0181` and `0185` in `ThirdParty/ChromiumEngine/patches/`, each listed with its SHA-256 in `ThirdParty/ChromiumEngine/mas-build.json`, not in `source-build.json`, so the pinned engine and its patch receipt stay unchanged. Apply them after the pinned series with `python3 scripts/engine_patches.py --apply <src> --extra-series ThirdParty/ChromiumEngine/mas-build.json`; the receipt then lists both series.
+
+`--verify-tree <src> --extra-series ...` verifies such a tree. The payload verifier rejects a symlink chain that climbs above the framework root instead of clamping it there. Parts are adapted from Electron's Mac App Store patches (MIT); see `ThirdParty/ChromiumEngine/notices/README.md`:
 
 - `0168` declares the argument and the `mas_buildflags` header and adds it to the `//base` public deps.
 - `0169` remote CoreAnimation layers (`CAContext`, `CALayerHost`). `RemoteLayerAPISupported()` returns false, so the GPU process uses the IOSurface path that upstream already has. Shaar patch 0008 only uses `DisplayCALayerTree`, but the combination has no runtime verification.
@@ -53,7 +55,9 @@ The App Sandbox puts the application support and caches of the App Store app in 
 
 The App Store build omits the Inspector's per-tab Agent Bridge controls and requests. The bridge needs a loopback listener, and the app has no `com.apple.security.network.server` entitlement.
 
-`Resources/Signing/AppStore.entitlements` grants the sandboxed app network client, user-selected and Downloads read-write, app-scope security-scoped bookmarks for local file tabs (see below), print, location, camera, microphone and Bluetooth (`com.apple.security.device.bluetooth`), plus the application group and `cs.allow-jit`. Without the Bluetooth entitlement the App Sandbox denies Web Bluetooth and the device chooser finds nothing (#3872). The Bluetooth usage string (`NSBluetoothAlwaysUsageDescription`) already ships in English and Hebrew in `Resources/Localizations/InfoPlist.xcstrings` and in the bundle `Info.plist` written by `bundle-app.sh`, which the App Store build shares. `Tests/ReleaseFeedTests/test_appstore_signing.py` pins the exact entitlement set. The Chromium helpers inherit the sandbox only and carry no device entitlements.
+`Resources/Signing/AppStore.entitlements` grants the sandboxed app network client, user-selected and Downloads read-write, app-scope security-scoped bookmarks for local file tabs (see below), print, location, camera, microphone and Bluetooth (`com.apple.security.device.bluetooth`), plus the application group and `cs.allow-jit`. Without the Bluetooth entitlement the App Sandbox denies Web Bluetooth and the device chooser finds nothing (#3872).
+
+The Bluetooth usage string (`NSBluetoothAlwaysUsageDescription`) already ships in English and Hebrew in `Resources/Localizations/InfoPlist.xcstrings` and in the bundle `Info.plist` written by `bundle-app.sh`, which the App Store build shares. `Tests/ReleaseFeedTests/test_appstore_signing.py` pins the exact entitlement set. The Chromium helpers inherit the sandbox only and carry no device entitlements.
 
 ## Local file tabs and the sandbox
 

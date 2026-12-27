@@ -1,12 +1,12 @@
 # Tabs without access to the local network
 
-The engine can mark a tab, and the mark keeps everything in that tab away from this Mac and the local network. **Shaar marks no tab today:** a tab that an agent uses reaches what the user's own tabs reach, with the same questions. A tab without the mark is not changed in any way. Patch `0205` and `local_network/shaar_local_network_rule.cc` implement it, from ABI minor 31 on (see [[Engine_ABI_Conventions]]).
+The engine supports a per-tab restriction on connections to the host Mac and local network. **The app currently leaves this restriction disabled on all tabs.** Agent and user tabs have the same network reach and permission prompts. Unmarked tabs retain their normal behavior. Patch `0205` and `local_network/shaar_local_network_rule.cc` implement it, from ABI minor 31 on (see [[Engine_ABI_Conventions]]).
 
-## What the mark does
+## Enforcement for marked tabs
 
 - **One place decides:** the check of the address that a connection really reached, in the network service (`local_network_access_checker.cc`). A public name that leads to a local address is refused as well. The refusal comes before Chromium's own rules, because one of them lets a page reach its own address.
 - **This Mac's own public address counts as local.** With IPv6 a Mac usually has a public address, and a program that listens on all addresses answers there too. For a marked tab the network service compares a public address with those of the network interfaces (`own_networks.cc`, patch `0205`): the Mac's own addresses and every address in the same directly connected network are refused. The list is read on another thread, dropped at every change, and read again while it is in use. While it is not known, a marked tab is refused. A network is never taken for wider than `/48` (IPv4 `/16`), because a VPN may name a much wider one.
-- **What asks there:** the main page, redirects, frames, requests, the page's own workers, WebSocket, WebTransport, and downloads.
+- **Covered requests** include the main page, redirects, frames, requests, the page's own workers, WebSocket, WebTransport, and downloads.
 - **Switched off for a marked tab:** connecting ahead (`preconnect`, `dns-prefetch`), and loading pages ahead (speculation rules). They know nothing of the tab. WebRTC gets no direct UDP: the mark sets that itself, because ordinary tabs start with `default_public_interface_only` (patch `0211`), where calls may use UDP and a page learns no local address. Private windows set the strict rule too.
 - **Not given to a marked tab, because the browser itself would load an address that the page names:** loading ahead in a hidden page (`<link rel="prerender">`), payment requests, installing a web app, and passkeys for related sites. Such a load belongs to no tab.
 - **No service or shared workers** (patch `0207`). They belong to a site and not to a tab: such a worker could answer for a refused address, or use an Allow that the user gave the site. A marked tab neither uses nor starts one. The cost: no offline use, no push messages, and a site that insists on a shared worker can fail there.
@@ -33,6 +33,6 @@ The back/forward cache is emptied when the allowance ends. That happens while Ch
 
 Any server can show any certificate, and a certificate names addresses: of its issuer, a revocation list, or an OCSP server. Chromium fetches them by itself with one plain GET. For every tab, also without the mark, such a fetch is refused when it leads to this Mac: to a loopback address or an address of its own interfaces, judged by the address that was really reached, and again after a redirect (patch `0208`). A company's certificate server in the local network stays reachable. Chromium's own unit tests of this fetcher use a server on this device and cannot pass with the patch.
 
-## What is measured
+## Verification scope
 
 `scripts/test-tabs-without-local-network.py` runs the app hidden and counts what arrives at two servers on the same Mac: a marked tab sends nothing where an ordinary tab does. It also checks the allowance, workers, file panels, downloads, popups and the removed mark. The rest of this note is read in the source or covered by unit tests.

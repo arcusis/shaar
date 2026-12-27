@@ -1,27 +1,21 @@
-# AI agent pages in the background
+# Background page automation
 
-An agent window opens behind the user's window and never takes focus. Chromium then treats its page as hidden and not focused: a click may never be handled, and a wheel event gets no answer because the page draws no frame. Patch `0199-shaar-devtools-background-automation.patch` adds two DevTools commands for this. Both are open to the automation capability only (see [[Engine_ABI_Conventions]]) and need ABI minor 30 or later.
+An agent window must preserve the user’s focus. Chromium can classify its page as hidden and unfocused, preventing click dispatch or wheel acknowledgements when no frame renders. Historical patch `0199-shaar-devtools-background-automation.patch` introduced the automation commands now maintained in [shaar_devtools.cc](../../ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/devtools/shaar_devtools.cc). See [[Engine_ABI_Conventions]].
 
-| ID | Command | Parameters |
-| --- | --- | --- |
-| 90 | `Emulation.setFocusEmulationEnabled` | `enabled` (boolean) |
-| 91 | `DOM.getNodeForLocation` | `x`, `y` (integers) |
+| ID | Minimum ABI minor | Automation command | Parameters |
+| --- | --- | --- | --- |
+| 90 | 30 | `Emulation.setFocusEmulationEnabled` | Boolean `enabled` |
+| 91 | 30 | `DOM.getNodeForLocation` | Integer `x` and `y` |
+| 92 | 31 | `Page.getLayoutMetrics` | None |
 
-ABI minor 31 adds command 92, `Page.getLayoutMetrics`, without parameters. It gives the scroll position that command 91 needs.
+## Capture lifetime
 
-## Focus emulation and the capture hold
+Command 90 uses Chromium’s capture hold to maintain frame production. Repeated enablement acquires one hold. It preserves the page’s view size, requires no separate Shaar hold and allows system sleep. The hold overrides effective visibility without changing the app’s stored visibility. Release restores the most recent value.
 
-- Chromium's own handler for command 90 also counts the page as captured, without a size and without keeping the Mac awake. A captured page draws frames. Shaar therefore adds no hold of its own. Switching on twice takes one hold.
-- The capture count sits on top of the visibility that Shaar sets for a page. It never writes that visibility. While the hold lasts, the page counts as visible whatever the value is; when it ends, Chromium applies the last value again.
-- The hold ends on `enabled: false`, when the automation session closes (tab closed, target gone, page no longer allowed), and after 30 seconds without an automation command. The last one covers an app that stops calling.
-- The short-lived client for file uploads never takes or releases the hold.
-- The page keeps its own view size.
-- The patch does not touch sound. The app must mute agent tabs unless the user unmutes them, because media that pauses in a hidden page keeps playing here.
+The hold ends on `enabled: false`, session closure (tab closure, target loss or revoked access) or 30 seconds without an automation command. Short-lived upload clients never modify the hold. Media can continue playing while captured. The app must mute agent tabs unless the user explicitly unmutes them.
 
-## Which element is at a point
+## Hit testing
 
-- Command 91 answers with the element a click at that point would reach, so the app can refuse a click when something else covers the target.
-- Its point is relative to the document. The point of `Input.dispatchMouseEvent` is relative to the viewport. The app must add the scroll position, `cssLayoutViewport.pageX` and `pageY` of command 92.
-- For a frame of another site it answers with the frame element in the parent page.
-- Its options are refused, because with them it could name an element that a click passes through, or an internal part of a control.
-- The page can still change between the answer and the click.
+Command 91 resolves the element that would receive a click. Unlike viewport-relative `Input.dispatchMouseEvent`, it requires document coordinates. Add `cssLayoutViewport.pageX` and `pageY` from command 92. A cross-site frame resolves to its element in the parent document.
+
+Reject optional parameters that could expose internal controls or elements transparent to clicks. The page can still change between hit testing and dispatch. See [[AI_Control]].

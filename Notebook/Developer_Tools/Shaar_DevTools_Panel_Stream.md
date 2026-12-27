@@ -1,15 +1,17 @@
 # DevTools panel stream
 
-The engine can record the console and the requests of one tab without its own Developer Tools. The app asks through `pageRecordRequest` of `ChromiumBridge` (open, close, read the content of one answer) and gets every event through `onDevToolsPanelEvent`. The bridge only passes on events of a regular tab that is in the named profile and window; private tabs have no counterpart.
+Chromium can record console events and network requests for a single tab without opening DevTools. The `pageRecordRequest` method in `ChromiumBridge` opens and closes recordings and retrieves response bodies. Events arrive through `onDevToolsPanelEvent`. [[Localhost_Studio]] describes shared subscriptions. The bridge only passes on events of a regular tab that is in the named profile and window; private tabs have no counterpart.
 
-What the engine source says (the patches on `shaar_devtools_panel.cc`; read, not measured):
+## Source contract in `shaar_devtools_panel.cc`
+
+These limits come from source inspection. Runtime verification depends on the engine build.
 
 - A tab has one recording. Opening it again answers with the same `leaseID`. It ends when the tab closes or moves to another window; the next open then gives a new `leaseID`.
 - A new recording begins with what the console of the page still holds.
-- Events have no time. Texts are cut at 4 KB, and at most 256 events wait at once; an events-dropped notice says that some are gone. It does not end the recording.
+- Events lack timestamps. Text is truncated at 4 KB. Queue overflow beyond 256 events emits a loss notification and keeps the recording active.
 - An uncaught error carries what the page's console would say and where it was (patch `0223`).
 - Values of the headers with cookies and sign-in data are replaced before they reach the app.
-- The content of an answer can be read up to 1 MB, for requests since the last page load. That leaves out the page itself.
+- Response bodies are limited to 1 MB and to requests since the last navigation, excluding the document itself.
 - Only the main page and frames in its process are covered.
 - The recording switches on the debugger of the engine and tells it to skip every pause, so a page that runs `debugger` does not stop (patch `0222`).
 

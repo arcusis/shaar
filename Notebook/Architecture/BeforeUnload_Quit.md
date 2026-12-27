@@ -1,56 +1,47 @@
-# Quitting with a page that asks before it unloads
+# Shutdown and beforeunload consent
 
-Cmd-Q, Quit in the Dock and a quit Apple event ask every page that wants to, also a background tab and a page of a private window, before the engine ends.
+Command-Q (Cmd-Q), Dock Quit and a quit Apple event must honor `beforeunload` handlers in every Space, including background tabs and private windows.
 
-## Engine
+## Engine protocol
 
-- The layer finds the tab of a leaving page also while a quit runs (`FindTabOfLeavingPage`). Every other dialog is refused during a quit, and alerts of private pages stay suppressed. The question of a private page names its session, and only that session may answer.
-- The question arrives as `javascriptDialogRequested` with `dialogType` `beforeUnload`. Leave lets the quit go on. Stay makes Chromium cancel it, and the engine sends `engine.quitCancelled`.
-- A question answered through DevTools reaches the app as `javascriptDialogDismissed` (patch `0187`).
-- A window that has begun to close never opens again, so `shaar_window_close` answers Leave for its open and later questions. The app therefore asks the pages first and closes the window after the last Leave.
-- `shaar_engine_request_quit_with_options` with `SHAAR_QUIT_SKIP_BEFORE_UNLOAD` answers Leave for every question of that quit. It is for a quit that the user already confirmed, such as an update.
+- `FindTabOfLeavingPage` resolves the requesting tab during shutdown. Suppress other dialogs and private alerts. Private prompts carry a session ID and accept replies only from that session.
+- `javascriptDialogRequested` with `dialogType` set to `beforeUnload` requires a decision. Leave continues shutdown. Stay cancels it and emits `engine.quitCancelled`. A DevTools response emits `javascriptDialogDismissed` (patch `0187`).
+- Once window closure begins it cannot be reversed. `shaar_window_close` answers Leave for outstanding and subsequent prompts. Resolve all pages before calling it.
+- For an explicitly confirmed quit, `shaar_engine_request_quit_with_options` accepts `SHAAR_QUIT_SKIP_BEFORE_UNLOAD` to answer Leave automatically. Install and Relaunch uses `-[ARCChromiumRuntime quitWithoutBeforeUnloadPrompts]` through the update sheet. See [[Sparkle_Relaunch_Probe]].
 
-## App
+## Presentation and timeout
 
-- `JavaScriptDialogRequest.matches` binds a beforeunload request to its live tab and profile without requiring the selected Space, because a quit asks pages in every Space.
-- When the prompt arrives during a quit in a visible host, the app comes forward with the tab's window, and the page that asks comes to the front there with its Space, because the prompt names only the site. `reconcile` stands still during a quit, so the app tells the engine itself to show the page. After Stay the page stays in front; after Leave the next start shows the page that was in front before.
-- Leave takes no yes in its first half second, here and when a tab or a window closes. The window gets the keyboard, and Return can be meant for the text that somebody was just typing.
-- The bridge's `_exit(0)` fail-safe for Cmd-Q waits while a beforeunload prompt is unanswered. Chromium asks every page before it ends the first tab, reports none of that, and needs about a second for a page that hangs. In that time the fail-safe takes 3.5 s and one more for each open page, at most 30 s. From the first tab that ends it takes 3.5 s from one event to the next. It measures only time in which nothing happens: Leave starts it anew, and so does an answer that reached Chromium without the host. Stay stops it at once, because `engine.quitCancelled` arrives a moment later.
-- `-[ARCChromiumRuntime quitWithoutBeforeUnloadPrompts]` quits with the skip option. Shaar's update sheet uses it for Install and Relaunch; see [[Sparkle_Relaunch_Probe]].
+`JavaScriptDialogRequest.matches` binds the request to the live tab and Profile independently of Space selection. A visible host activates the window, Space and page because the sheet names only the site. Since `reconcile` pauses during quit, the host updates engine visibility directly. Stay retains that selection. After Leave, the next launch restores the original selection.
+
+Disable Leave for the first half second on tab, window and application closure. This prevents an in-flight Return keystroke from confirming the prompt as focus transfers.
+
+The bridge suspends the Cmd-Q `_exit(0)` watchdog while a prompt awaits a response. Chromium checks every page before reporting the first closure. An unresponsive page can consume about a second without progress events. Allow 3.5 s plus one second per open page, capped at 30 s, then 3.5 s between events after the first closure. Leave or an external response resets the timer. Stay stops it immediately, before `engine.quitCancelled` arrives.
 
 ## Closing one window
 
-The engine asks the pages of a quit, not those of a window, and answers Stay for a window that is closing. The app therefore ends the pages before the engine hears about the window. `BrowserEngine.closeWindow` serves Shift-Command-W, the menu, Command-W in an empty window and the close button:
+Chromium’s application quit path checks every page. For individual windows the app must close pages before requesting engine window closure to avoid an implicit Stay. `BrowserEngine.closeWindow` handles Shift-Command-W, the menu, Command-W in an empty window and the close button.
 
-- The page in front, or all pages of a Split View, end first and alone, each as if its tab were closed. When nobody there wants to stay, all others follow together.
-- The session keeps the tabs, so the closed window can be opened again with all of them and with the same page in front.
-- A page that asks comes to the front with its question. One Stay keeps the window, refuses the other open questions and keeps their pages.
-- The engine shows at most eight questions at a time and answers Stay to the ninth without a word. The pages that are left are told again once the open questions are answered.
-- A page that hangs or crashes does not hold the window. Chromium 157 ends a hanging page itself after half a second, except a page with a `beforeunload` handler while developer tools are attached to it. When nothing ends for three seconds and nobody is asked, the app therefore asks the pages that it has not told yet, and after that closes the window.
-- A quit does not go this way. The engine asks every page itself, see above.
+1. Close the selected page or Split View panes individually. Once all accept, process remaining pages concurrently. Preserve the session’s tabs and selection for reopening.
+2. Present each pending prompt with its page. Stay retains the window, rejects other outstanding prompts and preserves those pages. Chromium allows eight simultaneous prompts and silently answers Stay to the ninth. Retry outstanding pages after active prompts resolve.
+3. Crashes and hangs must not block window closure indefinitely. Chromium 157 normally terminates an unresponsive page after half a second, except when DevTools is attached to a page with a `beforeunload` handler. After three seconds without closure or a prompt, process pages still awaiting a request, then close the window.
 
-## Which pages can ask
+## Eligible documents
 
-Every page, also a local file, a page of an extension, `blob:`, `data:` and `about:` pages and very long addresses. Where there is no site name, the sheet says "This page may have unsaved changes." Alert, confirm and prompt come from websites only.
+Local files, extensions, `blob:`, `data:`, `about:` and very long URLs can all request confirmation. Without a site name the sheet reads “This page may have unsaved changes.” Standard alert, confirm and prompt dialogs remain website-only.
 
-## Moving a tab, and changing its Space
+## Tab transfers and Profile changes
 
-A tab that moves to another window loads its page again there, so the page here ends and can ask first.
+`BrowserEngine.leavePages` closes documents before `BrowserWorkspaceStore` mutates tab lists. A cross-window move reloads the page at its destination. Stay preserves the original tab and unsaved text. Bring the requesting window and page forward for interactive moves. Agent moves route prompts to the agent as for tab closure.
 
-`BrowserEngine.leavePages` ends the pages while their tabs are still in the list. `BrowserWorkspaceStore` changes the lists afterwards:
-
-- A tab moves to another window, by hand or by an agent, when its page has ended. After Stay it is where it was, with its text.
-- A Space gets another profile when all its pages have ended, in every window. One Stay keeps the profile, and the pages that ended load again.
-- A page that asks comes to the front with its question, and so does its window. An agent that moves a tab gets the question itself, as when it closes one.
-- When a page neither ends nor asks for `windowClosePatience`, the tab stays and the window to which it should move says so. If the page ends after all, its tab stays in the list and loads again.
-- The pages of a deleted Space get Leave without a question, because the user has confirmed that the Space goes with its tabs.
-
-When another page of the Space opens while one asks, it has to leave too, before any of them opens again. Otherwise each round opens the pages of the one before, and the Space never gets its profile.
-
-A question that cannot be shown gets Leave, never Stay: the tab is in no list of its window, or the app does not know the window or the tab. The text of such a page cannot be reached any more. After Stay nobody could close the page, and it would cancel every quit. The fail-safe cannot do this: a Stay is an answer, so the quit is cancelled and not stalled.
+- If no response or closure arrives within `windowClosePatience`, retain the source tab and report the failure in the destination window. A late closure reloads the source tab.
+- A Space can switch Profiles only after all its pages in every window have closed. Include pages opened during confirmation before reopening any documents to prevent a reload loop. Stay preserves the Profile and reloads pages already closed.
+- Deleting a Space includes explicit confirmation of tab removal. Its pages receive Leave without a second prompt.
+- If the app cannot locate the tab or window or the tab is absent from the window’s lists, answer Leave. The document is unreachable and Stay would cancel every future quit. The watchdog cannot recover from a completed cancellation.
 
 ## Verification
 
-`scripts/test-beforeunload-quit.py` (registry runner `beforeunload-quit`) launches the hidden host once per case: routes `cmd-q`, `dock` (`NSApp.terminate`, which the Dock's Quit reaches) and `apple-event` (a `kAEQuitApplication` event sent to the app's own process), with the asking page selected or in a background tab, in English and Hebrew. The page gets user activation from a trusted click. The probe answers the first prompt Stay, which must cancel the quit and keep the page, and the second Leave, which must end the engine loop with the tab still in the saved workspace. It records the localized title and buttons and renders the sheet offscreen. The fail-safe timer is off in testing mode, so the probe does not cover it; `test_beforeunload_quit_source.py` checks its source.
+`scripts/test-beforeunload-quit.py` (registry runner `beforeunload-quit`) launches the hidden host once per case: routes `cmd-q`, `dock` (`NSApp.terminate`, which the Dock's Quit reaches) and `apple-event` (a `kAEQuitApplication` event sent to the app's own process), with the asking page selected or in a background tab, in English and Hebrew. The page gets user activation from a trusted click.
+
+The probe answers the first prompt Stay, which must cancel the quit and keep the page, and the second Leave, which must end the engine loop with the tab still in the saved workspace. It records the localized title and buttons and renders the sheet offscreen. The fail-safe timer is off in testing mode, so the probe does not cover it; `test_beforeunload_quit_source.py` checks its source.
 
 Related: [[Quit_Exit_Verification]], [[Engine_ABI_Conventions]], [[Engine_Layer]].

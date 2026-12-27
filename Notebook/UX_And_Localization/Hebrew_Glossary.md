@@ -1,5 +1,7 @@
 # Hebrew interface glossary
 
+Use these terms consistently across menus, Settings and accessibility labels. See [[Hebrew_Localization]] for plural rules and right-to-left layout.
+
 | English | Hebrew | Notes |
 | --- | --- | --- |
 | Shaar | Shaar | Retained product brand. |

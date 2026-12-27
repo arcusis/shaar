@@ -1,6 +1,6 @@
 # Shaar Inspector
 
-Option-Command-C, View → Inspect Element, or the site control center's **Inspect Element** action opens a native Inspector dock beside the selected page. Chromium's **Developer Tools** action and Option-Command-I remain available alongside it. Narrow cards place Inspector below the page.
+Open the native Inspector beside the selected page with Option-Command-C, View → Inspect Element or **Inspect Element** in the site control center. Chromium's **Developer Tools** action and Option-Command-I remain available alongside it. Narrow cards place Inspector below the page.
 
 ## Element inspection
 
@@ -28,7 +28,9 @@ Inspector polls a page script rather than subscribing to DevTools events. No deb
 
 `InspectorProbe` runs in both phases of `bash scripts/test-engine.sh` on `inspector.localhost`. It verifies trusted pointer hover/click, nonactivation while locking, arrow navigation, breadcrumb selection, box/style/rendered-font values, alpha contrast, complex-background limits, same-origin frames, Escape cleanup, native dock allocation and unchanged desktop focus. Probe windows remain unordered and offscreen.
 
-`Tests/InspectorContractTests` runs the exact embedded page script in headless Playwright, including locator resolution and iframe navigation cleanup. CI uploads a source-hashed contract receipt. Run with `pnpm --dir Tests/InspectorContractTests test` after installing its pinned dependencies and Chromium headless shell. `InspectorColorTests` checks independent WCAG reference values and color conversion. Native unit coverage also validates selection acceptance, malformed-packet rejection, navigation/close retirement, JavaScript syntax, failure receipts, and unordered panel rendering across appearances and color formats. These transport-free tests complement the real-engine probes; they do not claim renderer execution. The staged CI aggregate requires the headless renderer contract job alongside the production gates.
+`Tests/InspectorContractTests` runs the exact embedded page script in headless Playwright, including locator resolution and iframe navigation cleanup. CI uploads a source-hashed contract receipt. Run with `pnpm --dir Tests/InspectorContractTests test` after installing its pinned dependencies and Chromium headless shell. `InspectorColorTests` checks independent WCAG reference values and color conversion.
+
+Native unit coverage also validates selection acceptance, malformed-packet rejection, navigation/close retirement, JavaScript syntax, failure receipts, and unordered panel rendering across appearances and color formats. These transport-free tests complement the real-engine probes; they do not claim renderer execution. The staged CI aggregate requires the headless renderer contract job alongside the production gates.
 
 `SHAAR_INSPECTOR_PUBLIC_CAPTURE=1 bash scripts/test-engine.sh` additionally visits MDN and W3C public documentation in disposable offscreen tabs, selects their headings through trusted renderer input, and captures the live panel in both appearances. Public capture is optional and excluded from deterministic CI. Panel captures prove native layout with real renderer data; they do not prove physical hover timing or VoiceOver speech.
 

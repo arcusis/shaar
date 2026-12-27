@@ -1,6 +1,6 @@
 # Managed workspace, window and host verification
 
-All of these checks use hidden windows. None of them verifies physical key dispatch, focus, pointer input or real external accounts.
+The managed-host suite exercises hidden windows. It excludes physical key dispatch, focus, pointer input or real external accounts.
 
 ## Workspace
 

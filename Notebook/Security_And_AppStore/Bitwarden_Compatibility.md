@@ -1,6 +1,6 @@
 # Bitwarden extension compatibility
 
-Bitwarden is supported as a regular Chromium extension through Shaar's global extension support. The compatibility probe installs the signed Chrome Web Store extension into a disposable Profile and checks its onboarding and restart behavior:
+Shaar supports Bitwarden as a standard Chromium extension through the shared extension home. The compatibility probe installs the signed Chrome Web Store extension into a disposable Profile and checks its onboarding and restart behavior:
 
 ```sh
 bash scripts/test-engine.sh --bitwarden
@@ -8,7 +8,7 @@ bash scripts/test-engine.sh --bitwarden
 
 The probe does not enter vault credentials or access an existing account. Results cover this extension flow only; they do not establish every Bitwarden feature or vendor support commitment.
 
-## What the engine does for it
+## Engine integration
 
 - **Persistent side drawer:** Extension popups dock in a right-hand side drawer (`340–420pt`) that stays open when switching to other apps (such as Apple Passwords) and keeps focus/visibility synced without fighting Chromium auto-resize.
 - **`window.close()` lifecycle:** `shaar_extension_views.mm` binds `ExtensionHost::SetCloseHandler` so popups closing themselves after autofill do not hit `ExtensionHost::Close()`'s null-handler `SIGTRAP`.

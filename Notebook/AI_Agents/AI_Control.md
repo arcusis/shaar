@@ -1,74 +1,84 @@
-# AI control
+# AI control through the CLI and MCP
 
-One switch in Settings lets every program of the same user work in the ordinary profiles and tabs of Shaar. There is no question for a program, a profile or a step. Private windows are never listed, and their ids are answered like ids that do not exist.
+AI control is a single Settings permission. Once enabled, any process running as the same user can operate regular Profiles and tabs without per-client, per-Profile or per-command approval. Private windows are excluded from enumeration. Requests for private identifiers return the same response as unknown identifiers.
 
-## Parts
+## Implementation map
 
-| Part | Where |
+| Responsibility | Source |
 | --- | --- |
-| Commands and options, for the tool, MCP and the app alike | `Sources/ShaarAgentProtocol/AgentCommands.swift` |
-| Socket: one line of JSON for a request, one for its answer | `AgentSocket.swift`, `AgentServer.swift` |
-| The switch | `AgentControl.swift` |
-| Which part does which command | `AgentService.swift` |
-| Tabs, windows, dialogs, downloads | `AgentTabs.swift` and `AgentTabs+….swift` |
-| Moving, pinning and closing many tabs, folders | `AgentTabs+Order.swift`, `BrowserStoreOrganizing.swift`, `SessionTabGroups.swift` |
+| Shared CLI, MCP and app command definitions | `Sources/ShaarAgentProtocol/AgentCommands.swift` |
+| Newline-delimited JSON requests and responses | `AgentSocket.swift`, `AgentServer.swift` |
+| Permission and dispatch | `AgentControl.swift`, `AgentService.swift` |
+| Tabs, windows, dialogs and downloads | `AgentTabs.swift` and `AgentTabs+….swift` |
+| Bulk ordering, pins, closures and folders | `AgentTabs+Order.swift`, `BrowserStoreOrganizing.swift`, `SessionTabGroups.swift` |
 | Favorites and Spaces | `AgentTabs+Spaces.swift`, `SessionChangeBehind.swift` |
-| Sign on a tab, Stop, dialogs of a page | `AgentTabUse.swift` |
-| Snapshot, mouse, keys, pictures, waiting | `AgentPages.swift` and `AgentPageInput.swift` |
-| Scripts, console, network | `AgentPageTools.swift` |
-| Pointer over the page | `AgentPointers.swift`, `AgentPointerLayer.swift` |
-| Tool `shaar` and `shaar mcp` | `Sources/ShaarCLI` |
+| Activity indicator, Stop and page dialogs | `AgentTabUse.swift` |
+| Snapshots, input, screenshots and waits | `AgentPages.swift`, `AgentPageInput.swift` |
+| Scripts, console and network | `AgentPageTools.swift` |
+| Pointer overlays | `AgentPointers.swift`, `AgentPointerLayer.swift` |
+| `shaar` and `shaar mcp` | `Sources/ShaarCLI` |
 
-A new command is one entry in `AgentCommands.swift` and one case in the part that does it. Help, checks and the MCP tool come from the entry.
+Register each command once in `AgentCommands.swift` and implement its dispatch case. The definition drives help, validation and MCP tool generation.
 
-## Decisions
+## Connection and launch
 
-- The socket is in the cache folder that macOS gives each user, in a folder only this user can open. Both ends also ask the system for the user at the other end. No web page and nothing from the network can reach it.
-- If nobody listens, the tool reads the switch from the settings of the app it belongs to. Off gives `switchedOff`, and nothing starts. On opens the app and waits for the socket; only `shaar status` never does. macOS starts one copy, however many ask. A Shaar that is just quitting does not open again, so the tool asks macOS again every 15 seconds and gives up after a minute (`ShaarConnection`, `ShaarApp`).
-- Shaar leaves a note in its settings when it quits, and takes it away when it runs again (`AgentControl.end`, `AgentStart`). If the user quit it while an agent worked in a tab, no command opens it for ten minutes, and the answer says why. This holds for every agent, because an agent need not say its name. If an update is installed, the tool waits 45 seconds for Shaar to come back before it opens anything, because it could start the old version. A restart for another language leaves no note.
-- A start for an agent has the argument `--opened-for-agent`: no animation, no sound, and the windows of the last session come behind those of the other programs without the keyboard (`BackgroundStart`). A setup that the user never finished waits for the next start by the user.
-- Each command is a connection of its own. If the caller hangs up, the work for it stops.
-- A name such as `e14` belongs to one element until the document changes and is never given to another one. A click on an old name fails and does not hit something else.
-- Every text has a name of its own, also a part of a sentence. The accessibility tree does not say whether an element around it can be clicked or dragged, and reading the whole page for that would cost more than the names. The engine finds the place of a text by its number, but at a point it only names the element around it, so a click on a text checks that this element holds the text.
-- Texts and names come from the accessibility tree of the engine ([[Agent_Background_Pages]] has the rest of the engine side).
-- Filling selects the content of the field and types over it. Dates, colors and sliders get their value from a script.
-- What a page itself lets one drag is dragged with events from a script. The mouse would start a real drag on the screen of the user.
-- One tab does one thing after the other; different tabs do not wait for each other. Answering a dialog, closing, selecting and moving a tab wait for nobody, because the work that has the turn may wait for them. Waiting, the console and the network take no turn either, but they count as work: the sign stays, the tab stays awake, and Stop ends them.
-- A tab that was never shown has no page and no size. It gets both without being selected (`openBehind`, `giveSize`). A tab that sleeps or is frozen is woken before each command.
-- The first command in a page waits up to 15 seconds until it is loaded. After that the page is used as far as it is there, and later commands do not wait for the same document again.
-- What a page opens stays behind if an agent uses the page and the user does not look at it: a new tab is not selected, although the engine puts it in front, and a new window comes behind the one in use and without the keyboard (`isUsedBehind`, `staysBehind`). The agent finds both in the list of tabs.
-- While the user works in a fullscreen window, a new window of an agent does not come on the screen at all, because macOS would make it a fullscreen window too and go there. The agent works in it all the same. It comes behind when the user has left fullscreen (`waitsForFullscreen`, `FullscreenEndObserver`).
-- A tab counts as used until two minutes after the last command. That long it has its sign, does not go to sleep, and its dialogs wait for the agent although no window shows them. After that such a dialog gets a no, so that the page goes on. The question whether to leave such a page waits for the agent too, unless the user closes the tab or its window or quits: then the user sees it.
-- "Stop AI in this tab" ends what runs there. Every later command for this tab gets `stoppedByUser` until the user allows it again in the same menu, also one to close its window. A tab that is closed and brought back is free again.
-- What ends a command is what its answer names, also if the command was done in the same moment: `stoppedByUser`, `switchedOff`, `notRunning` when Shaar quits, and `tabNotFound` for a tab that closes while somebody waits for its console.
-- A page an agent works in acts as if it were in front. The engine ends that by itself 30 seconds after the last command, also after Stop and when AI control goes off (`kAutomationIdleLimit` in the patch for background automation, test `EndsAfterThirtySecondsWithoutACommand`). It knows nothing of an agent that only waits, so the app tells it again every 20 seconds for as long as the wait lasts.
-- Stop also ends the recording of the console and the requests of the tab (`onTakenBack`).
-- Nothing takes away a question that the user looks at: while a window shows one, no agent selects or moves a tab there.
-- Many tabs move with one command, one change of the session and one save, so that sorting hundreds of them needs no hundreds of calls. Before anything moves, every window is looked at: if an id is wrong, a window shows a question or a tab cannot go there, nothing changes. The model lists the ids in the order it wants. Tabs go to another window one after the other, because each page has to end first. If one asks whether to leave it, the answer names the tabs that are there already, and the same command can be given again. In the same way `tab close` names the tabs that are still open.
-- What an agent closes comes back like what the user closed: Shift-Command-T brings the last 25 of a Space back to their place and folder, and Recently Closed has the older ones.
-- What an agent sorts does not open a closed folder, wake a page or change the Space on the screen, unless it moves the tab that the user looks at: then the user goes with it, as when they drag it. Two tabs of a Split View stay together if both move. The same holds for favorites and Spaces: a new Space is not shown, and only the Space on the screen gives way when it is deleted (`SessionChangeBehind`).
-- Each change starts from what the sidebar shows in that moment, so nothing that the user did meanwhile is undone.
-- The pointer of an agent is a view of Shaar over the page, in a tab that is on the screen. The page, the engine and the pictures that agents take know nothing of it, and a click of the user goes through it. The agent never waits for it: clicks, drags and scrolling use the place that is known already, and only for a field that gets text its place is asked for, beside the command. The points are those of the page, so the layer converts them to the size of the view when the page is zoomed. It goes away with the sign of the tab. When a page gets its own fullscreen window, Shaar draws the same pointers above the page and below the exit hint. The overlay leaves as soon as the user switches tabs or the page starts to leave fullscreen (#4328). Each program has its own shade, the same in every tab, and its name goes to the other side of the arrow where the page ends ([picture](../Assets/AI_Control/agent-pointers.png)).
-- A click on an element presses nothing if something else covers it, such as a cookie banner, and says what lies there. It counts as the element if the point is on something inside it or on its label. The mouse goes there before the look, because a menu can open under it, and an element under a bar at the edge is brought to the middle once. A click on a point always happens.
-- The answer to a step says what is known at once, so that an agent needs no snapshot after each: the line of the element after `fill`, `type`, `choose`, `upload` and a click that ticks or opens something, the field that the page gave the focus to (`focused`), the address and title if they changed, that the page loads, and the tabs it opened. Nothing is waited for. What a page does later is not in there.
-- `screenshot --ref` scrolls to the element and cuts it out of a picture of what the page shows. If the engine drew only that part, the page would jump. `fill --append` puts the text cursor at the end of the field and types. A field without a text cursor, such as one for a date, refuses it.
-- `fill`, `choose`, `type` and `press` compare the element with the focus to the one that was named, because some pages move the focus on. Scripts do not know the numbers of the engine, so tag, id, name, type and value are compared, and then the element with the focus in the accessibility tree, because two fields can look the same.
-- A pressed mouse button is always released, also when the agent hangs up.
-- Codex keeps commands in a terminal away from the socket with its sandbox (`EPERM`). The tool answers `notAllowed` then and names the tools over MCP. There is no way around the sandbox. An MCP server runs outside of it.
-- Codex repeats the instructions of an MCP server with every tool, and cuts off a list of tools that is too long. So the instructions are a few sentences, and the guide is a tool of its own, `shaar_guide`. A test holds the size of both together.
-- An entry in the settings of another program is written without a space after its name (`"allow":[`). So the objects and lists that Shaar made can be told from empty ones of the user and go away with the entry. A file that was not there before stays as `{}`. The list of allowed tools of Cursor stays when it is empty, because an empty one means something there.
-- Shaar connects no AI program by itself, also not after an update or when one is installed later. The user presses Connect for each.
-- Settings lists a program if its folder for settings, its command or its app is there, so also one that was never started. For Claude Code only its files count, because the skill makes the folder as well.
-- An app does not know the folders that the shell of the user knows, so Connect in Settings first looks in the usual ones. Only if the program is in none of them, it asks the login shell once for its `PATH`, in the background and for at most five seconds (`pathOfShell`). `shaar setup` does not: an interactive shell would take the terminal away from it, and it has the `PATH` of that terminal anyway.
+The Unix socket resides in a user-only directory under the macOS user cache. Both endpoints verify peer identity with the OS. The socket has no web or network listener. Each command owns a connection and cancels work on disconnect.
 
-## Real windows
+- Without a listener, the CLI checks its associated app’s preference. Disabled control returns `switchedOff`. Otherwise the tool opens Shaar and waits for the socket, except for `shaar status`, which never launches it. macOS coalesces concurrent launches. During shutdown, `ShaarConnection` and `ShaarApp` retry every 15 seconds for up to one minute.
+- `AgentControl.end` records the quit reason and `AgentStart` clears it on launch. If the user quits during agent activity, all clients receive an explanation and cannot reopen Shaar for ten minutes. Agent identity is optional. During an update, clients wait 45 seconds for relaunch to avoid starting the old binary. A language restart leaves no marker.
+- `--opened-for-agent` uses `BackgroundStart` to suppress animation and sound, restore windows behind other applications and preserve keyboard focus. Incomplete onboarding resumes on the next interactive launch.
 
-The unit tests use a stand-in for the engine. The scenarios `agent_tabs`, `agent_pages`, `agent_page_tools` and `agent_start` ask the real one, see [[Real_Window_Tests]]. The engine takes only the real path of a file to upload, so the app resolves links first (`realPlace`).
+## Scheduling and cancellation
 
-## Limits
+Tab operations serialize per tab and run independently across tabs. Dialog replies, close, selection and moves bypass the queue because the active operation may depend on them. Waits and console or network reads also bypass serialization while retaining the activity indicator, sleep prevention and Stop support.
 
-- If the user reloads a tab behind that an agent uses, and the page asks whether to leave it, the question goes to the agent. The user sees it once they choose or close the tab.
-- A tab that moves to another window is shown there, and its page loads again, as when the user drags it. A pinned tab stays in its window.
-- A page in the macOS web engine ([[Protected_Video]]) cannot be read or used, and a command says so at once. Opening, going to an address, Back, Forward, Reload, listing, moving and closing work. Its tab has `engine: webkit` in the answers. Its dialogs go to the window only.
-- A favorite shows no sign on its tile. Its menu has the item to stop AI there.
-- Frames of another site are named as such in the snapshot, but their content is not listed. A click on a point reaches them.
+`openBehind` and `giveSize` initialize an unseen tab without selecting it. Commands wake sleeping or frozen tabs. The first operation on a document waits up to 15 seconds for loading. Subsequent operations use available state without repeating the initial wait.
+
+The activity indicator persists for two minutes after the last command. During this period the tab stays awake and hidden dialogs wait for the agent. Expired dialogs receive a negative response. A user-initiated tab close, window close or quit presents a pending leave prompt to the user.
+
+“Stop AI in this tab” cancels active work and stops console and request recording through `onTakenBack`. Later commands, including window closure, return `stoppedByUser` until the user restores access from the same menu. Closing and restoring the tab resets this restriction.
+
+A terminal event takes precedence over simultaneous completion. Return `stoppedByUser` for Stop, `switchedOff` for disabled control, `notRunning` on shutdown and `tabNotFound` for a console wait on a closed tab. The engine releases emulated focus after 30 seconds of inactivity, including after Stop or disablement (`kAutomationIdleLimit`, `EndsAfterThirtySecondsWithoutACommand`). Pending waits refresh the engine every 20 seconds. See [[Agent_Background_Pages]].
+
+## Window and workspace ownership
+
+- Background actions leave new tabs unselected even when Chromium initially selects them. New windows open behind the active window without taking focus (`isUsedBehind`, `staysBehind`). Both appear in the tab list. During fullscreen, macOS could switch to a new fullscreen Space. Keep agent windows offscreen but usable until exit, then order them behind the active window (`waitsForFullscreen`, `FullscreenEndObserver`).
+- Never select or move a tab in a window displaying a user prompt. Validate all IDs, destinations and window prompts before bulk operations. Preserve the supplied order. A bulk reorder uses one command, session change and save.
+- Cross-window moves close pages sequentially. If confirmation interrupts a move, report completed transfers so the caller can retry. `tab close` similarly reports remaining tabs. Shift-Command-T restores the last 25 closures per Space with position and folder. Recently Closed retains older entries.
+- Apply changes to the latest sidebar state. Preserve collapsed folders, sleeping pages and the visible Space unless the selected tab moves, in which case selection follows it. Move paired Split View tabs together. New Spaces stay in the background. Deleting the visible Space changes selection (`SessionChangeBehind`). The same visibility rules apply to Favorites.
+
+## Element identity and input
+
+Accessibility references such as `e14` identify one element for the lifetime of a document. Never recycle stale references. Text fragments receive independent references because the tree omits ancestor interaction capabilities and scanning the full page is more expensive. Hit testing returns the enclosing element, so verify that it contains the referenced text.
+
+- The current click path moves the pointer before hit testing to account for hover menus. Center an edge-obscured element once. Accept the target, a descendant or its label. Report an obstruction without clicking. Explicit coordinate clicks bypass element checks. See [[AI_Speed_And_Token_Economy]] for the proposed background exception.
+- `fill` selects existing content before typing. Dates, colors and sliders use scripted values. `fill --append` moves the insertion point to the end and rejects controls without a caret. For `fill`, `choose`, `type` and `press`, compare tag, ID, name, type and value, then confirm the accessibility focus to disambiguate identical fields.
+- Page-supported drags use scripted events to avoid starting a system drag. Always release pressed buttons on disconnect. Resolve upload symlinks through `realPlace` because the engine requires canonical paths.
+- Return immediately available state after each action. Include the updated element after `fill`, `type`, `choose`, `upload` and toggle or expansion clicks, the `focused` field, changed URL or title, load state and new tabs. Later asynchronous changes require a wait or snapshot.
+- `screenshot --ref` scrolls the target into view and crops a viewport capture to avoid layout jumps.
+
+## Pointer presentation
+
+Shaar renders [agent pointers](../Assets/AI_Control/agent-pointers.png) as click-through overlays on visible tabs. They are absent from page state, engine output and agent screenshots. Reuse known click, drag and scroll coordinates. Resolve text-field positions concurrently with input. Convert page coordinates to the zoomed view and remove the overlay with the activity indicator.
+
+Fullscreen pointers render above the page and below the exit hint. Remove them when selection changes or fullscreen exit begins (#4328). Each client keeps a consistent color across tabs. Flip its label at page edges.
+
+## Client integration
+
+A sandboxed terminal can return `EPERM` when opening the socket. Respond with `notAllowed` and identify available MCP tools. The MCP server runs separately. Keep server instructions short because clients may repeat them per tool and truncate long lists. Expose the guide through `shaar_guide` and test the combined size.
+
+Connection requires an explicit Connect action for each client, including after updates or new installations. Detect clients by configuration directory, executable or application. For Claude Code require actual files because skill installation can create the directory independently.
+
+Preserve user-owned empty configuration objects. The writer distinguishes its own containers by omitting whitespace after keys (for example, `"allow":[`). Disconnect removes generated containers, leaves newly created files as `{}` and preserves Cursor’s semantically significant empty allowlist.
+
+Settings searches standard locations before requesting the login shell’s `PATH` once in the background with a five-second timeout (`pathOfShell`). `shaar setup` uses its inherited terminal environment to avoid interactive shell interference.
+
+## Verification and limits
+
+Unit tests substitute the engine. [[Real_Window_Tests]] covers `agent_tabs`, `agent_pages`, `agent_page_tools` and `agent_start`.
+
+- A user reload of a background agent tab can route the leave prompt to the agent until the user selects or closes the tab.
+- Cross-window moves reload and display the page at the destination. Pinned tabs retain their original window.
+- WebKit tabs report `engine: webkit`. Opening, navigation, Back, Forward, Reload, listing, moving and closing work. Page inspection and input fail immediately. Only the window handles dialogs. See [[Protected_Video]].
+- Favorite tiles expose Stop through their menu without an activity indicator.
+- Snapshots identify cross-site frames but omit their contents. Coordinate clicks can reach them.

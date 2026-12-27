@@ -1,8 +1,8 @@
 # Content leak checks and commit-message rules
 
-This repository is public, so personal data or tool attribution in a commit stays visible even after a later commit removes it. Local hooks and CI therefore share one set of checks over new content only. They extend [[Commit_Gates]] and run inside the shared fast entrypoint described in [[CI_Pipeline]].
+Public Git history retains personal data and attribution even after a subsequent deletion. Local hooks and CI therefore share one set of checks over new content only. They extend [[Commit_Gates]] and run inside the shared fast entrypoint described in [[CI_Pipeline]].
 
-## What is rejected
+## Rejected content
 
 `scripts/leak_check.py` scans the lines a change adds, never whole files and never history that already landed:
 
@@ -15,7 +15,9 @@ Findings print the file, line, kind and length, never the value, because CI logs
 
 ## Allowlist
 
-`scripts/leak-allowlist.json` is the only escape hatch. There is no inline marker. Every entry needs a kind, a glob and a reason, and may be limited to path globs. `ignored_paths` skips whole vendored files such as the Public Suffix List and third-party notices. The file is read from the content being judged (the index for commits, the head tree for pushes and CI), so an allowlist change is part of the reviewed diff. It exempts itself from scanning, so reviewers read every change to it by hand. A test fails when an `ignored_paths` or `paths` glob stops matching any tracked file. Tests build personal-looking fixtures at run time so source files stay clean.
+`scripts/leak-allowlist.json` is the only escape hatch. There is no inline marker. Every entry needs a kind, a glob and a reason, and may be limited to path globs. `ignored_paths` skips whole vendored files such as the Public Suffix List and third-party notices.
+
+The file is read from the content being judged (the index for commits, the head tree for pushes and CI), so an allowlist change is part of the reviewed diff. It exempts itself from scanning, so reviewers read every change to it by hand. A test fails when an `ignored_paths` or `paths` glob stops matching any tracked file. Tests build personal-looking fixtures at run time so source files stay clean.
 
 ## Commit messages
 
@@ -27,7 +29,7 @@ The `commit-msg` hook, installed by `scripts/install-hooks.py` next to pre-commi
 
 Human co-author trailers pass, including a person whose first name is Claude. Ordinary prose such as "screenshots generated with the capture script" passes. Git's own comment lines and the verbose-commit diff below the scissors line are ignored by the hook. Messages of commits authored by Dependabot are not checked, because they quote upstream release notes; their added lines are still scanned.
 
-## Where it runs
+## Enforcement points
 
 | Stage | Scope |
 | --- | --- |

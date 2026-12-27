@@ -15,10 +15,10 @@ Sandbox boundaries, private browsing, consent, compliance and legal disclosures.
 
 - [External application consent](External_App_Consent.md) [[External_App_Consent]]
 - [Site protocol handlers](Site_Protocol_Handlers.md) [[Site_Protocol_Handlers]]
-- [The choice of a certificate when a site asks who you are](Certificate_Choice.md) [[Certificate_Choice]]
+- [Client certificate selection](Certificate_Choice.md) [[Certificate_Choice]]
 - [Media consent and fixture limits](Media_Consent.md) [[Media_Consent]]
 - [Web payments: PaymentRequest, Google Pay and Apple Pay](Web_Payments.md) [[Web_Payments]]
-- [Shaar installs no web apps](Web_App_Installs.md) [[Web_App_Installs]]
+- [Web app installation policy](Web_App_Installs.md) [[Web_App_Installs]]
 
 ## Extensions
 

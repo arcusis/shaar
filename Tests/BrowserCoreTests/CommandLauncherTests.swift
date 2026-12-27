@@ -397,6 +397,15 @@ import Testing
   #expect(CommandText.pageKey("https://example.com/") == "https://example.com")
 }
 
+@Test func commandLauncherDoesNotSubmitAReplacementForAMissingSelection() {
+  let rows = [row("one"), row("two")]
+  let selection = CommandSelection(index: 1, in: rows)
+  #expect(selection.selectedIndex(in: rows.reversed()) == 0)
+  #expect(selection.selectedIndex(in: [row("one"), row("three")]) == nil)
+  #expect(CommandSelection().selectedIndex(in: rows) == 0)
+  #expect(CommandSelection().selectedIndex(in: []) == nil)
+}
+
 @Test func selectionFollowsItsRowAndClampsWhenTheRowIsGone() {
   let rows = ["a", "b", "c"].map(row)
   var selection = CommandSelection(index: 1, in: rows)

@@ -10,6 +10,31 @@ import Testing
 
 @Suite @MainActor
 struct FolderStoreTests {
+  @Test func nestedTodayDraftsAndDropsStayInTheParentSection() throws {
+    let store = BrowserStore()
+    let space = store.session.selectedSpaceID
+    let root = try #require(store.createFolder(name: "Today", in: space, section: .today))
+    let child = try #require(store.createFolder(name: "Notes", in: space, parentID: root))
+    let drafts = SidebarNameDrafts()
+    drafts.begin(parentID: child, in: store.session)
+    let draft = try #require(drafts.current)
+    #expect(draft.createsFolder(in: .today, parentID: child))
+    store.perform(.open(URL(string: "https://one.example")!))
+    let first = try #require(store.session.selectedSpace.selectedTabID)
+    #expect(store.moveTab(first, from: space, to: space, folderID: child))
+    store.perform(.open(URL(string: "https://two.example")!))
+    let second = try #require(store.session.selectedSpace.selectedTabID)
+    let item = SidebarTransfer.tab(
+      sessionID: store.dragSessionID, sourceSpaceID: space, tabID: second)
+    let folder = try #require(store.createFolderFromDrop(item, onto: first, name: "Both"))
+    #expect(store.session.selectedSpace.folderPath(to: folder).map(\.id) == [folder, child, root])
+    #expect(store.session.selectedSpace.tabs.allSatisfy { $0.folderID == folder && !$0.isPinned })
+    #expect(store.moveFolder(root, from: space, to: space, pinned: true))
+    #expect(!draft.isValid(in: store.session))
+    #expect(store.session.selectedSpace.orderedTabs.map(\.id) == [first, second])
+    try store.session.validate()
+  }
+
   @Test func folderEditorTitleIsVoiceOverHeading() {
     #expect(FolderEditor.headingTraits.contains(.isHeader))
   }

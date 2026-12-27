@@ -115,8 +115,9 @@ final class BrowserStore {
     }
   }
   private(set) var commandFocusRequest = UUID() {
-    didSet { earlyKeys.start(for: .commandPanel) }
+    didSet { earlyKeys.start(for: .commandPanel, preservingPendingKeys: commandResumesTyping) }
   }
+  private(set) var commandResumesTyping = false
   @ObservationIgnored let earlyKeys = EarlyKeys()
 
   /// A tab was chosen while another Space was in front. Each time counts, also for a tab that was
@@ -129,6 +130,7 @@ final class BrowserStore {
 
   var commandQuery = "" {
     didSet {
+      guard commandQuery != oldValue else { return }
       if let keyword = commandProviderKeyword,
         !commandQuery.lowercased().hasPrefix(keyword + " ")
       {
@@ -140,9 +142,9 @@ final class BrowserStore {
   private(set) var commandProviderKeyword: String?
   var commandEditsCurrentURL = false
   private(set) var commandSelectedRow = CommandSelection()
-  @ObservationIgnored private var commandSelectionMoved = false
   var commandFilter: CommandFilter? {
     didSet {
+      guard commandFilter != oldValue else { return }
       if commandFilter != .actions { commandProviderKeyword = nil }
       resetCommandSelection()
     }
@@ -466,23 +468,25 @@ final class BrowserStore {
     closeLibraryDrawer()
     dismissPageFind()
     let history = isPrivate ? [] : library.history[session.selectedSpace.profileID] ?? []
-    localhostRadar.refresh(session: session, history: history) { [weak self] in
-      // Promote an exact port typed during discovery, but preserve any keyboard selection.
-      guard let self, !commandSelectionMoved, !commandQuery.isEmpty,
-        results.first?.isLocalServer == true
-      else { return }
-      resetCommandSelection()
-    }
+    localhostRadar.refresh(session: session, history: history)
+    commandResumesTyping = false
     commandEditsCurrentURL = false
     commandQuery = ""
     commandProviderKeyword = nil
     commandFilter = nil
+    resetCommandSelection()
     pendingSplitPlacement = nil
     if commandIsOpen {
       commandFocusRequest = UUID()
     } else {
       commandIsOpen = true
     }
+  }
+
+  /// Buffer keys until AppKit has restored the insertion point after leaving a filter.
+  func resumeCommandTyping() {
+    commandResumesTyping = true
+    commandFocusRequest = UUID()
   }
 
   func showAddressEditor(tabID: UUID? = nil) {
@@ -612,17 +616,19 @@ final class BrowserStore {
   }
 
   func moveCommandSelection(by amount: Int) {
-    commandSelectionMoved = true
     let results = results
     guard !results.isEmpty else { return }
     let index = commandSelectedRow.index(in: results) + amount
     commandSelectedRow = CommandSelection(index: index, in: results)
   }
 
-  /// Selects the default row: the first row of the current results.
+  /// Follow the top result as localhost discovery updates it until the user chooses a row.
   private func resetCommandSelection() {
-    commandSelectionMoved = false
-    commandSelectedRow = CommandSelection(index: 0, in: results)
+    commandSelectedRow = CommandSelection()
+  }
+
+  var submitsTypedAddress: Bool {
+    commandEditsCurrentURL && commandFilter == nil && commandSelectedRow.id == nil
   }
 
   func cycleCommandFilter(by offset: Int) {
@@ -661,8 +667,7 @@ final class BrowserStore {
 
   var selectedCommandResult: CommandResult? {
     let results = results
-    let index = commandSelectedRow.index(in: results)
-    return results.indices.contains(index) ? results[index] : nil
+    return commandSelectedRow.selectedIndex(in: results).map { results[$0] }
   }
 
   /// A private window never opens local files or DevTools pages.

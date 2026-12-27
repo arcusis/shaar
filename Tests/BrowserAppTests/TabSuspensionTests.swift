@@ -13,6 +13,78 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct TabSuspensionTests {
+  @Test func debuggingExemptsBackgroundPagesFromFreezeIdleAndPressure() throws {
+    let active = BrowserTab(url: URL(string: "https://active.example")!)
+    let inspected = BrowserTab(url: URL(string: "https://inspected.example")!)
+    let tools = BrowserTab(url: URL(string: "https://tools.example")!)
+    let performance = BrowserTab(url: URL(string: "https://metrics.example")!)
+    let local = BrowserTab(url: URL(string: "http://localhost:5173/app")!)
+    let frontend = BrowserTab(url: URL(string: "devtools://devtools/bundled/node_app.html")!)
+    let tabs = [active, inspected, tools, performance, local, frontend]
+    let (store, engine, runtime) = try makeEngine(tabs: tabs)
+    defer { engine.suspensionTask?.cancel() }
+    engine.liveTabs = Set(tabs.map(\.id))
+    let profile = store.session.selectedSpace.profileID
+    engine.inspectors[inspected.id] = InspectorModel(
+      target: SiteControlTarget(tabID: inspected.id, profileID: profile, url: inspected.url),
+      engine: engine)
+    runtime.devToolsOpenTabIDs.insert(tools.id.uuidString)
+    let model = engine.developerModel(
+      for: SiteControlTarget(tabID: performance.id, profileID: profile, url: performance.url))
+    model.performanceEnabled = true
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    engine.suspendInactiveTabs(now: start)
+    engine.suspendInactiveTabs(now: start.addingTimeInterval(301))
+    engine.sleepForMemoryPressure(now: start.addingTimeInterval(302))
+    #expect(runtime.evaluatedScripts.isEmpty)
+    #expect(runtime.frozen.isEmpty)
+    #expect(runtime.slept.isEmpty)
+    #expect(store.sleepingTabIDs.isEmpty)
+
+    model.performanceEnabled = false
+    store.session.updateTab(local.id, url: URL(string: "https://ordinary.example")!, title: "Page")
+    engine.sleepForMemoryPressure(now: start.addingTimeInterval(303))
+    #expect(store.sleepingTabIDs == [performance.id, local.id])
+  }
+
+  @Test func devToolsOpeningDuringDiscardWakesThePageEvenOnALateLifecycleEvent() throws {
+    let active = BrowserTab(url: URL(string: "https://active.example")!)
+    let background = BrowserTab(url: URL(string: "https://background.example")!)
+    let (store, engine, runtime) = try makeEngine(tabs: [active, background])
+    defer { engine.suspensionTask?.cancel() }
+    engine.liveTabs = [active.id, background.id]
+    let id = background.id.uuidString
+    #expect(engine.events.router.bindTab(id, windowID: engine.windowID))
+    runtime.holdSleepCompletion = true
+    engine.sleepForMemoryPressure(now: Date(timeIntervalSince1970: 1_800_000_000))
+    #expect(runtime.slept.map(\.0) == [id])
+    runtime.devToolsOpenTabIDs.insert(id)
+    runtime.deliverHeldSleep()
+    #expect(runtime.woke == [id])
+    #expect(store.sleepingTabIDs.isEmpty)
+    runtime.onTabLifecycle?(id, "discarded", false, false)
+    #expect(runtime.woke == [id, id])
+    #expect(store.sleepingTabIDs.isEmpty)
+  }
+
+  @Test func privateDebuggingAlsoRejectsLateDiscard() throws {
+    let first = UUID()
+    let store = BrowserStore(
+      privateSession: try .privateWindow(sourceProfileID: UUID(), firstTabID: first))
+    let runtime = SuspensionTestRuntime()
+    let session = PrivatePageSession(
+      runtime: runtime, contextID: "private-context", windowID: "private-window",
+      firstTabID: first, store: store)
+    defer { session.stopSleepingTabWatch() }
+    store.session.open(URL(string: "https://active.example")!)
+    session.reconcile()
+    session.privateDeveloperTools.insert(first)
+    session.acceptSleep(first)
+    session.applyLifecycle(first, state: "discarded", audible: false, capturing: false)
+    #expect(runtime.privateWoke == [first.uuidString, first.uuidString])
+    #expect(store.sleepingTabIDs.isEmpty)
+  }
+
   @Test func deinitializingEngineCancelsItsBackgroundSuspensionTask() throws {
     let tab = BrowserTab(url: URL(string: "https://engine-lifetime.example")!)
     var store: BrowserStore?

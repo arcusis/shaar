@@ -96,6 +96,13 @@ public struct CommandSelection: Equatable, Sendable {
     return Self.clamp(index, count: results.count)
   }
 
+  /// The clamped position is useful for the next arrow key, but a replacement row
+  /// must not inherit Return from a row the user explicitly selected.
+  public func selectedIndex(in results: [CommandResult]) -> Int? {
+    if let id { return results.firstIndex { $0.id == id } }
+    return results.isEmpty ? nil : Self.clamp(index, count: results.count)
+  }
+
   private static func clamp(_ index: Int, count: Int) -> Int {
     min(max(index, 0), max(count - 1, 0))
   }

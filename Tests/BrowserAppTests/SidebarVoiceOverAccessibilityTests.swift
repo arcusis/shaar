@@ -153,8 +153,8 @@ struct SidebarVoiceOverAccessibilityTests {
     store.showsHistoryPage = false
 
     let mini = MiniBrowserWindow(
-      store: store, engine: nil, destinations: store.session.spaces,
-      destination: store.session.selectedSpaceID, onNavigate: { _ in },
+      store: store, engine: nil,
+      destination: .init(target: store, space: store.session.selectedSpace), onNavigate: { _ in },
       onDestination: { _ in true }, onOpen: {})
     let page = UnseenPage(
       mini.environment(\.layoutDirection, direction), size: NSSize(width: 680, height: 520))

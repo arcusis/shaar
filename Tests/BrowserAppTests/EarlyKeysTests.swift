@@ -14,6 +14,22 @@ import Testing
 /// Keys typed right after Command-T, before the field has the keyboard, go to the field.
 @Suite(.serialized, .keyboardTurn, .timeLimit(.minutes(1))) @MainActor
 struct EarlyKeysTests {
+  @Test func commandLauncherFilterSwitchesKeepKeysWaitingForTheField() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    try fixture.press("t", .command)
+    try fixture.type("he")
+    fixture.store.commandFilter = .tabs
+    fixture.store.resumeCommandTyping()
+    try fixture.type("ro")
+    fixture.store.commandFilter = .history
+    fixture.store.resumeCommandTyping()
+    try fixture.type("n")
+    #expect(await fixture.eventually { fixture.store.commandQuery == "heron" })
+    #expect(fixture.store.commandFilter == .history)
+    #expect(fixture.page.keys.isEmpty)
+  }
+
   @Test(arguments: [1, 1000]) func typingAtOnceOpensTheAddress(tabs: Int) async throws {
     let fixture = try EarlyKeysFixture(tabs: tabs)
     defer { fixture.cleanUp() }

@@ -22,7 +22,6 @@ struct CommandPanel: View {
   @Environment(\.layoutDirection) private var layoutDirection
   @FocusState private var searchIsFocused: Bool
   @FocusState private var focusedFilter: CommandFilter?
-  @State private var movedSelection = false
   @Namespace private var selectionNamespace
 
   var body: some View {
@@ -42,15 +41,9 @@ struct CommandPanel: View {
         .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
     }
     .shadow(color: .black.opacity(0.18), radius: 30, y: 16)
-    .onChange(of: store.commandQuery) { _, _ in
-      movedSelection = false
-    }
-    .onChange(of: store.commandFilter) { _, _ in
-      movedSelection = true
-    }
     .onKeyPress(.upArrow) {
       if focusedFilter != nil {
-        searchIsFocused = true
+        resumeTyping()
         return .handled
       }
       if store.commandSections.results.isEmpty {
@@ -62,7 +55,7 @@ struct CommandPanel: View {
     }
     .onKeyPress(.downArrow) {
       if focusedFilter != nil {
-        searchIsFocused = true
+        resumeTyping()
         return .handled
       }
       if store.commandSections.results.isEmpty {
@@ -125,8 +118,9 @@ struct CommandPanel: View {
             label: Self.searchPrompt,
             canFocus: { [store] in Self.canFocus(store: store) },
             expectedText: { [store] in store.commandQuery },
-            selectAllIfMatching: { [store] in
-              store.commandEditsCurrentURL ? store.commandQuery : nil
+            selection: { [store] in
+              if store.commandResumesTyping { return .end }
+              return store.commandEditsCurrentURL ? .all : nil
             },
             onFocused: {
               if focusedFilter != nil { focusedFilter = nil }
@@ -192,12 +186,18 @@ struct CommandPanel: View {
 
   private func applyFilter(_ filter: CommandFilter) {
     store.commandFilter = store.commandFilter == filter ? nil : filter
-    searchIsFocused = true
+    resumeTyping()
+  }
+
+  private func resumeTyping() {
+    focusedFilter = nil
+    store.resumeCommandTyping()
   }
 
   private func moveFocus(by offset: Int) {
     let next = CommandPanelKeyboard.nextFocus(from: focusedFilter, by: offset)
-    searchIsFocused = next == nil
+    guard let next else { return resumeTyping() }
+    searchIsFocused = false
     focusedFilter = next
   }
 
@@ -210,7 +210,7 @@ struct CommandPanel: View {
   private var resultsList: some View {
     let sections = store.commandSections
     let results = sections.results
-    let selection = store.commandSelection
+    let selection = store.commandSelectedRow.selectedIndex(in: results)
     return ScrollViewReader { proxy in
       ScrollView {
         LazyVStack(spacing: 2) {
@@ -229,7 +229,7 @@ struct CommandPanel: View {
       }
       .frame(height: resultsHeight)
       .onChange(of: selection) { _, index in
-        guard results.indices.contains(index) else { return }
+        guard let index, results.indices.contains(index) else { return }
         proxy.scrollTo(results[index].id)
       }
     }
@@ -248,7 +248,6 @@ struct CommandPanel: View {
   /// Only keyboard moves animate, so the highlight slides between rows without animating the
   /// rows themselves.
   private func moveSelection(by amount: Int) {
-    movedSelection = true
     withAnimation(reduceMotion ? nil : .spring(duration: 0.2, bounce: 0.1)) {
       store.moveCommandSelection(by: amount)
     }
@@ -268,7 +267,7 @@ struct CommandPanel: View {
   }
 
   private func acceptCommand() {
-    if store.commandEditsCurrentURL, !movedSelection,
+    if store.submitsTypedAddress,
       let url = NavigationInput.destination(
         for: store.commandQuery,
         searchEngine: store.preferences.searchEngine(for: store.session.selectedSpace.profileID))
@@ -299,7 +298,7 @@ struct CommandPanel: View {
     {
       let url = store.session.favoritePage(for: favoriteID)?.tab.url ?? favorite.originalURL
       store.perform(.open(url))
-    } else if store.commandEditsCurrentURL, !movedSelection,
+    } else if store.submitsTypedAddress,
       let url = NavigationInput.destination(
         for: store.commandQuery,
         searchEngine: store.preferences.searchEngine(for: store.session.selectedSpace.profileID))

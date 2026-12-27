@@ -46,7 +46,9 @@ extension PrivatePageSession {
   }
 
   func acceptSleep(_ id: UUID) {
-    guard let store, store.session.page(forTabID: id) != nil else { return }
+    guard let store, let tab = store.session.page(forTabID: id)?.tab,
+      !wakeIfDebugging(tab)
+    else { return }
     if store.session.selectedPage?.tab.id == id || store.visiblePageIDs.contains(id) {
       wakeNow(id)
       return
@@ -65,7 +67,18 @@ extension PrivatePageSession {
   func applyLifecycle(_ id: UUID, state: String, audible: Bool, capturing: Bool) {
     guard let store else { return }
     sleepingTabs.apply(
-      state: state, audible: audible, capturing: capturing, id: id, store: store)
+      state: state, audible: audible, capturing: capturing, id: id, store: store,
+      wakeIfDebugging: wakeIfDebugging)
+  }
+
+  private func wakeIfDebugging(_ tab: BrowserTab) -> Bool {
+    guard debugging(tab.id).keepsAwake(tab) else { return false }
+    wakeNow(tab.id)
+    return true
+  }
+
+  private func debugging(_ id: UUID) -> SleepingTabScheduler.Debugging {
+    .init(inspector: inspectors[id] != nil, tools: privateDeveloperTools.contains(id), agent: false)
   }
 
   /// The downloads of the ordinary windows are not known here, and do not matter.
@@ -120,9 +133,7 @@ extension PrivatePageSession {
       in: store, liveTabs: liveTabs,
       isPlaying: { store.media.sessions[$0]?.isPlaying == true },
       isCapturing: { self.mediaAccess[$0]?.isCapturing == true },
-      hasInspector: { self.inspectors[$0] != nil },
-      hasDeveloperTools: { self.privateDeveloperTools.contains($0) },
-      hasAgentConnection: { _ in false },
+      debugging: debugging,
       profileIsDownloading: { _ in self.isDownloading })
   }
 }

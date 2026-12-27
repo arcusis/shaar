@@ -413,6 +413,7 @@ final class BrowserEngine: PageKeyboard {
       self.pages.removeAll()
       self.mediaAccess.removeAll()
       self.store?.media.removeAll()
+      self.pictureInPictureEnterGate.startSwitch()
       self.autoPictureInPicture.forgetAll()
       self.pictureInPictureControls.detach()
       self.favicons.removeAll()

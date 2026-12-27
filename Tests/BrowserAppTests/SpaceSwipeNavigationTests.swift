@@ -226,7 +226,7 @@ struct SpaceSwipeNavigationTests {
   @Test func scrollOutsideSidebarRejectsWithoutStartingPagerOrConsumingEvent() throws {
     let store = BrowserStore()
     let initialSpaceID = store.session.selectedSpaceID
-    let window = NSWindow(
+    let window = OnScreenWindowDouble(
       contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
       styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -267,7 +267,7 @@ struct SpaceSwipeNavigationTests {
   @Test(arguments: [(1, 0), (2, -1), (-3, 1)] as [(CGFloat, CGFloat)])
   func aSlantedStartLeavesAVerticalGestureToTheList(start: (CGFloat, CGFloat)) throws {
     let store = BrowserStore()
-    let window = NSWindow(
+    let window = OnScreenWindowDouble(
       contentRect: NSRect(x: 0, y: 0, width: 240, height: 600),
       styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -296,6 +296,145 @@ struct SpaceSwipeNavigationTests {
     #expect(isLeftToTheList(.ended, 0, 0))
     #expect(isLeftToTheList([], 0, -20, momentum: .began))
     #expect(pager.offset == 0)
+  }
+
+  @MainActor
+  private struct Sidebar {
+    let store = BrowserStore(session: .fresh())
+    let window = OnScreenWindowDouble(
+      contentRect: NSRect(x: 0, y: 0, width: 240, height: 600),
+      styleMask: [.titled], backing: .buffered, defer: true)
+    let view = SpaceSwipeMonitorView(frame: NSRect(x: 0, y: 0, width: 240, height: 600))
+    let pager = SpacePagerState()
+
+    init() {
+      store.perform(.space(store.session.spaces[0].id))
+      window.isReleasedWhenClosed = false
+      pager.width = 240
+      view.store = store
+      view.pager = pager
+      window.contentView?.addSubview(view)
+    }
+
+    func close() {
+      view.detachFromWindow()
+      window.close()
+    }
+
+    func consumed(
+      _ phase: NSEvent.Phase, _ delta: CGFloat = 0, at timestamp: TimeInterval = 1,
+      momentum: NSEvent.Phase = []
+    ) -> Bool {
+      let event = SyntheticScrollEvent(
+        targetWindow: window, location: NSPoint(x: 100, y: 300), phase: phase,
+        momentumPhase: momentum, hasPrecise: true, deltaX: delta, deltaY: 0, timestamp: timestamp)
+      return SpaceSwipeWindowMonitor.owner(for: window).route(event) == nil
+    }
+  }
+
+  @Test @MainActor func focusLossCancelsTrackingAndReleasesMomentum() {
+    let sidebar = Sidebar()
+    defer { sidebar.close() }
+    let initial = sidebar.store.session.selectedSpaceID
+    #expect(sidebar.consumed(.began, -160))
+    #expect(sidebar.pager.offset == -160)
+    sidebar.window.loseKeyboard()
+    #expect(sidebar.pager.offset == 0)
+    #expect(!sidebar.consumed(.began, -160))
+    sidebar.window.key = true
+    #expect(!sidebar.consumed(.ended))
+    #expect(sidebar.store.session.selectedSpaceID == initial)
+
+    #expect(sidebar.consumed(.began, -160))
+    #expect(sidebar.consumed(.ended))
+    #expect(sidebar.consumed([], momentum: .began))
+    sidebar.window.loseKeyboard()
+    sidebar.window.key = true
+    #expect(!sidebar.consumed([], momentum: .changed))
+  }
+
+  @Test @MainActor func cancellationAndRestartDiscardPreviousTravel() {
+    let sidebar = Sidebar()
+    defer { sidebar.close() }
+    let initial = sidebar.store.session.selectedSpaceID
+    #expect(sidebar.consumed(.began, -160))
+    #expect(sidebar.consumed(.cancelled))
+    #expect(!sidebar.consumed([], momentum: .began))
+    #expect(sidebar.pager.offset == 0)
+    #expect(sidebar.consumed(.began, -160))
+    #expect(!sidebar.consumed(.began, -2))
+    #expect(sidebar.pager.offset == 0)
+    #expect(sidebar.consumed(.changed, -2))
+    #expect(sidebar.pager.offset == -4)
+    #expect(sidebar.consumed(.ended))
+    #expect(sidebar.store.session.selectedSpaceID == initial)
+  }
+
+  @Test @MainActor func losingTheLastNeighbourForwardsTheRestOfTheSwipe() {
+    let sidebar = Sidebar()
+    defer { sidebar.close() }
+    let initial = sidebar.store.session.selectedSpaceID
+    #expect(sidebar.consumed(.began, -140))
+    for space in sidebar.store.session.spaces where space.id != initial {
+      #expect(sidebar.store.removeSpace(space.id))
+    }
+    #expect(!sidebar.consumed(.changed, -50))
+    #expect(sidebar.pager.offset == 0)
+    #expect(!sidebar.consumed(.ended))
+    #expect(!sidebar.consumed(.began, -160))
+    #expect(sidebar.store.session.selectedSpaceID == initial)
+  }
+
+  @Test @MainActor func changingDirectionOrDetachingResetsTheOriginalPager() {
+    let sidebar = Sidebar()
+    defer { sidebar.close() }
+    #expect(sidebar.consumed(.began, -140))
+    sidebar.view.isRightToLeft = true
+    #expect(sidebar.pager.offset == 0)
+    #expect(!sidebar.consumed(.ended))
+    #expect(sidebar.consumed(.began, 140))
+    sidebar.view.detachFromWindow()
+    #expect(sidebar.pager.offset == 0)
+  }
+
+  @Test @MainActor func rightToLeftSwipeMirrorsMovementAndVelocity() {
+    let sidebar = Sidebar()
+    defer { sidebar.close() }
+    sidebar.view.isRightToLeft = true
+    #expect(sidebar.consumed(.began, 10, at: 0))
+    #expect(sidebar.consumed(.changed, 20, at: 0.01))
+    #expect(sidebar.pager.offset == -30)
+    #expect(sidebar.consumed(.ended, at: 0.02))
+    #expect(sidebar.store.session.selectedSpaceID == sidebar.store.session.spaces[1].id)
+  }
+
+  @Test @MainActor func pausesAndDuplicateTimestampsDiscardVelocity() {
+    let sidebar = Sidebar()
+    defer { sidebar.close() }
+    let initial = sidebar.store.session.selectedSpaceID
+    for pause in [true, false] {
+      #expect(sidebar.consumed(.began, -10))
+      #expect(sidebar.consumed(.changed, -20, at: 1.01))
+      if !pause { #expect(sidebar.consumed(.changed, -1, at: 1.01)) }
+      #expect(sidebar.consumed(.ended, at: pause ? 1.5 : 1.02))
+      #expect(sidebar.store.session.selectedSpaceID == initial)
+    }
+  }
+
+  @Test func snapThresholdAndResistanceStayBounded() {
+    func target(_ offset: CGFloat, _ velocity: CGFloat = 0) -> Int {
+      SpacePagerDecision.targetIndex(
+        index: 2, count: 8, offset: offset, velocity: velocity, width: 100)
+    }
+    #expect(target(-49) == 2)
+    #expect(target(-50) == 3)
+    #expect(target(-5, -100_000) == 3)
+    #expect(target(-210, -100_000) == 5)
+    #expect(SpacePagerDecision.rubberBand(90, index: 0, count: 1, width: 100) == 0)
+    #expect(SpacePagerDecision.rubberBand(.nan, index: 0, count: 2, width: 100) == 0)
+    let limit = SpacePagerDecision.rubberBand(
+      .greatestFiniteMagnitude, index: 0, count: 2, width: 100)
+    #expect(limit > 0 && limit <= 100)
   }
 
   @MainActor

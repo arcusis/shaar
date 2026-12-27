@@ -52,7 +52,9 @@ final class AutoPictureInPicture {
     visiblePages = visible
     // Reports can trail a switch. Only accept them during that switch's
     // activation budget, without keeping a timer alive for every hidden tab.
-    if !hidden.isEmpty || !shown.isEmpty { awaitingMedia.removeAll() }
+    // Another pane can change or the window can reappear on a different tab
+    // while the departing page is still hidden.
+    for page in shown { awaitingMedia[page] = nil }
     for page in hidden.subtracting(openPages) {
       awaitingMedia[page] = Departure(
         deadline: now.advanced(by: .seconds(PictureInPictureEnterGate.activationTimeout)))
@@ -63,7 +65,9 @@ final class AutoPictureInPicture {
       }
       closeAutomaticWindowIfVisible(page)
     }
-    for (page, departure) in awaitingMedia {
+    for page in awaitingMedia.keys {
+      // Entering for another pane can synchronously change the selection.
+      guard let departure = awaitingMedia[page] else { continue }
       guard now < departure.deadline, allowed(page) else {
         awaitingMedia[page] = nil
         continue
@@ -184,6 +188,10 @@ final class PictureInPictureEnterGate: @unchecked Sendable {
   private var pendingPagesBySwitch: [Int: Set<UUID>] = [:]
   private var pendingAnonymousBySwitch: [Int: Int] = [:]
   private var armed: ArmedSwitch?
+
+  deinit {
+    armed?.timeout.cancel()
+  }
 
   /// If a PiP-enter wait is already armed for the same target selection, or for a different
   /// target that does not bring any pending PiP page back on screen, updates the armed target and
@@ -335,8 +343,8 @@ final class PictureInPictureEnterGate: @unchecked Sendable {
       runIfCurrent(switchID)
       return
     }
-    DispatchQueue.main.async { [self] in
-      self.runIfCurrent(switchID)
+    DispatchQueue.main.async { [weak self] in
+      self?.runIfCurrent(switchID)
     }
   }
 

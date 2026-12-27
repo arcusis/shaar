@@ -16,11 +16,11 @@ final class SpacePagerState {
   @ObservationIgnored private var velocity: CGFloat = 0
   /// How fast the row itself moves, which is slower than the fingers past the first and last Space.
   @ObservationIgnored private var rowVelocity: CGFloat = 0
-  @ObservationIgnored private var lastTimestamp: TimeInterval = 0
+  @ObservationIgnored private var lastTimestamp: TimeInterval?
 
   /// The Spaces that need a list now, and their places.
   func pages(among ids: [UUID], front: UUID) -> SpacePagerRow {
-    let passed = width > 0 ? Int((-offset / width).rounded()) : 0
+    let passed = width > 0 ? Int(exactly: (-offset / width).rounded()) ?? 0 : 0
     row.update(ids: ids, front: front, passed: passed)
     return row
   }
@@ -31,21 +31,44 @@ final class SpacePagerState {
   }
 
   func move(delta: CGFloat, timestamp: TimeInterval, index: Int, count: Int) {
+    guard count > 1, width.isFinite, width > 0, (rawOffset + delta).isFinite,
+      timestamp.isFinite
+    else {
+      cancel()
+      return
+    }
     rawOffset += delta
     let target = SpacePagerDecision.rubberBand(rawOffset, index: index, count: count, width: width)
-    if lastTimestamp > 0, timestamp > lastTimestamp {
-      velocity = delta / CGFloat(timestamp - lastTimestamp)
-      rowVelocity = (target - offset) / CGFloat(timestamp - lastTimestamp)
+    velocity = 0
+    rowVelocity = 0
+    if let lastTimestamp, timestamp > lastTimestamp {
+      let dt = CGFloat(timestamp - lastTimestamp)
+      velocity = delta / dt
+      rowVelocity = (target - offset) / dt
     }
     lastTimestamp = timestamp
     if !reduceMotion { offset = target }
   }
 
-  func finish(store: BrowserStore, cancelled: Bool) {
+  func cancel() {
+    row.endSwipe(switches: false)
+    offset = 0
+    resetGesture()
+  }
+
+  func finish(store: BrowserStore, cancelled: Bool, timestamp: TimeInterval? = nil) {
     let spaces = store.session.spaces
-    guard let index = spaces.firstIndex(where: { $0.id == store.session.selectedSpaceID }) else {
-      offset = 0
+    guard spaces.count > 1,
+      let index = spaces.firstIndex(where: { $0.id == store.session.selectedSpaceID })
+    else {
+      cancel()
       return
+    }
+    if let timestamp, let lastTimestamp,
+      !(0...SpacePagerDecision.projectionTime).contains(timestamp - lastTimestamp)
+    {
+      velocity = 0
+      rowVelocity = 0
     }
     let target =
       cancelled
@@ -71,7 +94,7 @@ final class SpacePagerState {
     rawOffset = 0
     velocity = 0
     rowVelocity = 0
-    lastTimestamp = 0
+    lastTimestamp = nil
   }
 }
 
@@ -144,6 +167,8 @@ extension Transaction {
 }
 
 enum SpacePagerDecision {
+  static let projectionTime: TimeInterval = 0.12
+
   /// Faster than this the row would shoot past its place.
   private static let highestStart = 18.0
 
@@ -157,7 +182,7 @@ enum SpacePagerDecision {
 
   /// The speed as a part of the way that is left, which is what a spring asks for.
   static func settlingStart(velocity: CGFloat, distance: CGFloat) -> Double {
-    guard velocity.isFinite, abs(distance) > 1 else { return 0 }
+    guard velocity.isFinite, distance.isFinite, abs(distance) > 1 else { return 0 }
     return min(max(Double(velocity / distance), -highestStart), highestStart)
   }
 
@@ -166,7 +191,8 @@ enum SpacePagerDecision {
   }
 
   static func rubberBand(_ offset: CGFloat, index: Int, count: Int, width: CGFloat) -> CGFloat {
-    guard width > 0, count > 0 else { return 0 }
+    guard width.isFinite, width > 0, count > 1, (0..<count).contains(index), offset.isFinite
+    else { return 0 }
     let minOffset = -CGFloat(count - 1 - index) * width
     let maxOffset = CGFloat(index) * width
     if offset < minOffset { return minOffset - resistance(minOffset - offset, width: width) }
@@ -175,7 +201,7 @@ enum SpacePagerDecision {
   }
 
   private static func resistance(_ distance: CGFloat, width: CGFloat) -> CGFloat {
-    width * 0.55 * distance / (width + 0.55 * distance)
+    width * ((0.55 * distance) / (width + 0.55 * distance))
   }
 
   static func targetIndex(
@@ -183,7 +209,9 @@ enum SpacePagerDecision {
   ) -> Int {
     guard count > 0, width > 0 else { return index }
     let current = min(max(index, 0), count - 1)
-    let projected = offset + velocity * 0.12
+    // Long drags can pass several Spaces. A single fast sample adds at most one more.
+    guard velocity.isFinite else { return current }
+    let projected = offset + min(width, max(-width, velocity * projectionTime))
     guard projected.isFinite else { return current }
     let target = Double(current) + Double((-projected / width).rounded())
     guard target.isFinite else { return current }

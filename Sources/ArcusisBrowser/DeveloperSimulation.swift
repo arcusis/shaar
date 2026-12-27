@@ -107,3 +107,24 @@ struct DeveloperSimulation: Codable, Equatable, Sendable {
     return calls
   }
 }
+
+extension DeveloperSimulation {
+  /// Rendering diagnostics belong to the open inspector, never to saved site preferences.
+  enum RenderingOverlay: String, CaseIterable {
+    case paint = "Overlay.setShowPaintRects"
+    case shifts = "Overlay.setShowLayoutShiftRegions"
+    case fps = "Overlay.setShowFPSCounter"
+
+    func parameters(enabled: Bool) -> [String: Bool] {
+      [self == .fps ? "show" : "result": enabled]
+    }
+
+    var title: String {
+      switch self {
+      case .paint: InspectorToolsL10n.string("Paint flashing")
+      case .shifts: InspectorToolsL10n.string("CLS regions")
+      case .fps: InspectorToolsL10n.string("FPS overlay")
+      }
+    }
+  }
+}

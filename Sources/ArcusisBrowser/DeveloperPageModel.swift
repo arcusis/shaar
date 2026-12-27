@@ -13,6 +13,7 @@ final class DeveloperPageModel {
   #if !SHAAR_APPSTORE
     let agentBridge: AgentBridgeModel
   #endif
+  let vitals: VitalsHUDModel
   private(set) var simulation: DeveloperSimulation
   var includeSensitiveHeaders = false
   var creatingBugReport = false
@@ -47,6 +48,15 @@ final class DeveloperPageModel {
     self.target = target
     self.engine = engine
     self.mediaCheckInterval = mediaCheckInterval
+    // Pin the session to the original tab. Developer commands verify ownership on both
+    // sides of the reply, including cleanup after this model closes.
+    vitals = VitalsHUDModel {
+      [weak runtime = engine?.runtime, window = engine?.windowID] method, params in
+      guard let runtime, let window else { throw InspectorFailure.targetUnavailable }
+      return try await runtime.developerCall(
+        method, params: params, tabID: target.tabID.uuidString,
+        profileID: target.profileID.uuidString, windowID: window)
+    }
     #if !SHAAR_APPSTORE
       agentBridge = AgentBridgeModel(target: target) {
         [weak engine] operation, target, completion in
@@ -69,6 +79,13 @@ final class DeveloperPageModel {
 
   func update(target: SiteControlTarget, committed: Bool = false) {
     guard !closed else { return }
+    if target.origin == nil || target.tabID != self.target.tabID
+      || target.profileID != self.target.profileID
+    {
+      vitals.stop()
+    } else if committed {
+      vitals.documentChanged()
+    }
     let changed = self.target.origin != target.origin || self.target.profileID != target.profileID
     let toolsOpen = engine?.runtime.devToolsView(forTabID: target.tabID.uuidString) != nil
     let toolsChanged = observeDock(open: toolsOpen)
@@ -250,6 +267,7 @@ final class DeveloperPageModel {
   }
 
   func close() {
+    vitals.stop()
     #if !SHAAR_APPSTORE
       agentBridge.close()
     #endif

@@ -1,6 +1,78 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "FPS %@, LCP %@, CLS %@, INP %@": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "FPS %@, LCP %@, CLS %@, INP %@" } },
+        "he": { "stringUnit": { "state": "translated", "value": "\u200FFPS %@, LCP %@, CLS %@, INP %@" } }
+      }
+    },
+    "Paint flashing": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Paint flashing" } },
+        "he": { "stringUnit": { "state": "translated", "value": "הבהוב אזורי צביעה" } }
+      }
+    },
+    "CLS regions": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "CLS regions" } },
+        "he": { "stringUnit": { "state": "translated", "value": "\u200FCLS – אזורי תזוזה בפריסה" } }
+      }
+    },
+    "FPS overlay": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "FPS overlay" } },
+        "he": { "stringUnit": { "state": "translated", "value": "\u200FFPS – מונה פריימים" } }
+      }
+    },
+    "Render-thrash heatmap": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Render-thrash heatmap" } },
+        "he": { "stringUnit": { "state": "translated", "value": "מפת חום של רינדורים חוזרים" } }
+      }
+    },
+    "Long tasks": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Long tasks" } },
+        "he": { "stringUnit": { "state": "translated", "value": "משימות ממושכות" } }
+      }
+    },
+    "Layout shifts": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Layout shifts" } },
+        "he": { "stringUnit": { "state": "translated", "value": "תזוזות בפריסה" } }
+      }
+    },
+    "DOM changes per second": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "DOM changes per second" } },
+        "he": { "stringUnit": { "state": "translated", "value": "שינויים ב־DOM בשנייה" } }
+      }
+    },
+    "React commits": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "React commits" } },
+        "he": { "stringUnit": { "state": "translated", "value": "עדכונים של React" } }
+      }
+    },
+    "Expand rendering diagnostics": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Expand rendering diagnostics" } },
+        "he": { "stringUnit": { "state": "translated", "value": "הרחבת נתוני הרינדור" } }
+      }
+    },
+    "Collapse rendering diagnostics": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Collapse rendering diagnostics" } },
+        "he": { "stringUnit": { "state": "translated", "value": "צמצום נתוני הרינדור" } }
+      }
+    },
+    "Rendering diagnostics unavailable. Retrying…": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Rendering diagnostics unavailable. Retrying…" } },
+        "he": { "stringUnit": { "state": "translated", "value": "נתוני הרינדור אינם זמינים. מנסה שוב…" } }
+      }
+    },
     "Could not apply developer settings. Try again.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Could not apply developer settings. Try again." } },

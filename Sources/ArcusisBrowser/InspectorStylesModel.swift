@@ -60,6 +60,7 @@ final class InspectorStylesModel {
   private(set) var busy = false
   private(set) var overlay = false
   private(set) var undoDepth = 0
+  private(set) var diff = InspectorCSSDiff()
   private(set) var capturing = false
   private(set) var forcedPseudos: Set<String> = []
   var filter = ""
@@ -81,6 +82,7 @@ final class InspectorStylesModel {
     selectedID = nil
     overlay = false
     undoDepth = 0
+    diff = InspectorCSSDiff()
     sources = [:]
     resources = []
     resourcesLoaded = false
@@ -142,6 +144,8 @@ final class InspectorStylesModel {
         }
         rules = []
         computed = []
+        diff = InspectorCSSDiff()
+        undoDepth = 0
       }
       let (matched, values) = try await inspector.withSelectedNode { node in
         let matched = try await inspector.call(
@@ -205,11 +209,13 @@ final class InspectorStylesModel {
         (try? await inspector.evaluate(
           InspectorInactiveCSSRules.expression(properties: properties))) as? [String: String]
         ?? [:]
+      let depth =
+        try await inspector.evaluate("globalThis.__shaarInspectorStyles.undoDepth()") as? Int ?? 0
+      _ = try await inspector.evaluate(InspectorAICopyScript.install)
+      let changes = try await inspector.aiCopy.liveDiff(selectionID: selection.id)
       try receive(
         rules: nextRules, computed: nextComputed, inactiveHints: inactiveHints,
-        selectionID: selection.id, generation: generation)
-      undoDepth =
-        try await inspector.evaluate("globalThis.__shaarInspectorStyles.undoDepth()") as? Int ?? 0
+        selectionID: selection.id, generation: generation, diff: changes, undoDepth: depth)
       failure = nil
     } catch {
       if inspector.documentGeneration == generation, !(error is CancellationError) {
@@ -221,7 +227,7 @@ final class InspectorStylesModel {
   /// Commit one bounded snapshot only while its original selection and document remain current.
   func receive(
     rules: [InspectorRule], computed: [InspectorDeclaration], inactiveHints: [String: String] = [:],
-    selectionID: Int, generation: Int
+    selectionID: Int, generation: Int, diff: InspectorCSSDiff = .init(), undoDepth: Int = 0
   ) throws {
     guard let inspector, inspector.isOpen, inspector.selection?.id == selectionID,
       inspector.documentGeneration == generation
@@ -234,6 +240,8 @@ final class InspectorStylesModel {
         $0.name.count <= 128 && $0.value.count <= 4110
       })
     else { throw InspectorFailure(InspectorL10n.string("Style data exceeds the supported size.")) }
+    self.diff = diff
+    self.undoDepth = undoDepth
     self.rules = rules
     self.computed = computed
     self.inactiveHints = inactiveHints
@@ -562,11 +570,18 @@ final class InspectorStylesModel {
     } catch { failure = Self.failureMessage(for: error) }
   }
 
-  func undo() async {
-    guard !Task.isCancelled, !busy, let inspector else { return }
+  func undo() async { await restore("undo") }
+
+  func revert() async { await restore("revert") }
+
+  private func restore(_ action: String) async {
+    guard !Task.isCancelled, !busy, let inspector, let selection = inspector.selection,
+      selection.locked, selection.id == selectedID
+    else { return }
     do {
       let result =
-        try await inspector.evaluate("globalThis.__shaarInspectorStyles.undo()") as? [String: Any]
+        try await inspector.evaluate("globalThis.__shaarInspectorStyles.\(action)(\(selection.id))")
+        as? [String: Any]
       guard result?["ok"] as? Bool == true else {
         throw InspectorFailure(
           InspectorL10n.display(result?["error"] as? String ?? "CSS could not be restored."))

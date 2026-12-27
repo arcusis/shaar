@@ -23,6 +23,7 @@ struct InspectorStylesView: View {
   @State private var showNewRule = false
   @State private var newSelector = ""
   @State private var showComputed: Bool
+  @State private var showDiff = false
 
   static func declarationToggleAccessibilityLabel(for declaration: InspectorDeclaration) -> String {
     declaration.name
@@ -49,6 +50,10 @@ struct InspectorStylesView: View {
               Task { await model.togglePseudo(name) }
             }
             if model.selectedID == inspector.selection?.id {
+              if !model.diff.changes.isEmpty {
+                styleDiff
+                Divider()
+              }
               InspectorSection(
                 InspectorL10n.string("Styles"), id: "Styles",
                 copy: { inspector.copy(model.css, label: "CSS") },
@@ -219,6 +224,52 @@ struct InspectorStylesView: View {
         }
       }
     }
+  }
+
+  private var styleDiff: some View {
+    DisclosureGroup(isExpanded: $showDiff) {
+      VStack(alignment: .leading, spacing: 6) {
+        InspectorL10n.text("CSS").foregroundStyle(.secondary)
+        Text(verbatim: model.diff.css)
+        Divider()
+        InspectorL10n.text("Tailwind").foregroundStyle(.secondary)
+        Text(verbatim: model.diff.tailwind)
+      }
+      .font(.system(size: 10, design: .monospaced))
+      .textSelection(.enabled)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .environment(\.layoutDirection, .leftToRight)
+    } label: {
+      HStack(spacing: 5) {
+        InspectorL10n.text("Style Diff").fontWeight(.medium)
+        Text(verbatim: "(\(model.diff.changes.count))").foregroundStyle(.secondary)
+        Spacer(minLength: 0)
+        diffCopy("Copy CSS Diff", title: "CSS", part: .css)
+        diffCopy("Copy Tailwind Diff", title: "Tailwind", part: .tailwind)
+        Button(InspectorL10n.string("Revert")) { Task { await model.revert() } }
+          .disabled(model.busy)
+          .help(InspectorL10n.string("Revert all style changes for this element"))
+          .accessibilityLabel(InspectorL10n.string("Revert all style changes for this element"))
+      }
+    }.controlSize(.mini).font(.system(size: 11)).padding(10)
+  }
+
+  private func diffCopy(_ label: String, title: String, part: InspectorAgentBundle.Part)
+    -> some View
+  {
+    Button {
+      Task { await inspector.sourceActions.copyForAgent(part) }
+    } label: {
+      Label {
+        Text(verbatim: title)
+      } icon: {
+        Image(systemName: "doc.on.doc")
+      }
+    }
+    .help(InspectorL10n.string(label))
+    .accessibilityLabel(InspectorL10n.string(label))
+    .disabled(!inspector.aiCopy.canCopy || inspector.sourceActions.busy)
   }
 
   private func apply() {

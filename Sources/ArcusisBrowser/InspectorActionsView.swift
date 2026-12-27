@@ -11,23 +11,29 @@ struct InspectorActionsView: View {
     HStack(spacing: 8) {
       HStack(spacing: 0) {
         Button {
-          Task { await model.aiCopy.copy(.element) }
+          Task { await model.sourceActions.copyForAgent() }
         } label: {
           HStack(spacing: 5) {
             Image(systemName: "doc.on.clipboard").font(.system(size: 10))
-            Text(InspectorL10n.string(model.aiCopy.busy ? "Copying…" : "Copy for AI"))
-              .font(.system(size: 11, weight: .medium))
+            Text(
+              InspectorL10n.string(
+                model.aiCopy.busy || model.sourceActions.busy ? "Copying…" : "Send to Agent")
+            )
+            .font(.system(size: 11, weight: .medium))
           }.padding(.horizontal, 8).frame(height: 27)
-        }.buttonStyle(.plain).disabled(!model.aiCopy.canCopy)
-          .help(actionHelp("Copy context and screenshot", command: .inspectorCopy))
+        }.buttonStyle(.plain).disabled(!model.aiCopy.canCopy || model.sourceActions.busy)
+          .help(actionHelp("Copy full bundle to clipboard", command: .inspectorAgentCopy))
+          .accessibilityHint(InspectorL10n.string("Copy full bundle to clipboard"))
         Rectangle().fill(.primary.opacity(0.12)).frame(width: 0.5, height: 15)
         Button {
           model.presentation.copyMenuOpen.toggle()
         } label: {
           Image(systemName: "chevron.down").font(.system(size: 8, weight: .medium))
             .frame(width: 25, height: 27).contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(model.aiCopy.busy).help(InspectorL10n.string("Copy options"))
-          .accessibilityLabel(InspectorL10n.string("Copy options"))
+        }.buttonStyle(.plain).disabled(model.aiCopy.busy || model.sourceActions.busy).help(
+          InspectorL10n.string("Copy options")
+        )
+        .accessibilityLabel(InspectorL10n.string("Copy options"))
       }
       .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 5))
       .overlay(
@@ -64,12 +70,6 @@ struct InspectorActionsView: View {
       ) {
         Task { await model.sourceActions.open() }
       }.disabled(!model.aiCopy.canCopy || model.sourceActions.busy)
-      InspectorIconButton(
-        actionHelp("Copy for agent", command: .inspectorAgentCopy),
-        symbol: "terminal"
-      ) {
-        Task { await model.sourceActions.copyForAgent() }
-      }.disabled(!model.aiCopy.canCopy || model.sourceActions.busy)
       InspectorIconButton(InspectorL10n.string("Save element at 2×"), symbol: "camera") {
         Task { await model.styles.saveScreenshot() }
       }.disabled(model.selection?.locked != true || model.aiCopy.busy)
@@ -90,20 +90,10 @@ struct InspectorCopyMenu: View {
     .rawValue
   var body: some View {
     VStack(spacing: 1) {
-      item(
-        "Open source", symbol: "arrow.up.forward.square",
-        enabled: model.aiCopy.canCopy && !model.sourceActions.busy
-      ) {
-        model.presentation.copyMenuOpen = false
-        Task { await model.sourceActions.open() }
-      }
-      item(
-        "Copy for agent", symbol: "terminal",
-        enabled: model.aiCopy.canCopy && !model.sourceActions.busy
-      ) {
-        model.presentation.copyMenuOpen = false
-        Task { await model.sourceActions.copyForAgent() }
-      }
+      agentItem("Full Bundle", symbol: "doc.on.clipboard", part: .full)
+      agentItem("Element Only", symbol: "curlybraces", part: .element)
+      agentItem("Style Diff", symbol: "plus.forwardslash.minus", part: .styles)
+      Divider().padding(.vertical, 2).padding(.horizontal, 5)
       Menu {
         ForEach(InspectorSourceEditor.allCases) { editor in
           Button(editor.label) { sourceEditor = editor.rawValue }
@@ -120,10 +110,10 @@ struct InspectorCopyMenu: View {
           Image(systemName: InspectorL10n.forwardChevron())
             .font(.system(size: 8)).foregroundStyle(.secondary)
         }.padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading)
-          .frame(height: 27).contentShape(Rectangle())
+          .frame(height: 25).contentShape(Rectangle())
       }.buttonStyle(.plain).frame(maxWidth: .infinity)
       Divider().padding(.vertical, 4).padding(.horizontal, 5)
-      item("Copy element", symbol: "doc.on.doc", enabled: model.aiCopy.canCopy) {
+      item("Copy context and screenshot", symbol: "doc.on.doc", enabled: model.aiCopy.canCopy) {
         perform(.element)
       }
       item(
@@ -142,7 +132,7 @@ struct InspectorCopyMenu: View {
             .opacity(model.aiCopy.detailed ? 1 : 0).frame(width: 14)
           Text(InspectorL10n.string("Detailed")).font(.system(size: 11))
           Spacer()
-        }.padding(.horizontal, 8).frame(height: 27).contentShape(Rectangle())
+        }.padding(.horizontal, 8).frame(height: 25).contentShape(Rectangle())
       }.buttonStyle(InspectorMenuItemStyle()).help(
         InspectorL10n.string("Include computed styles, CSS rules and page diagnostics")
       )
@@ -155,6 +145,15 @@ struct InspectorCopyMenu: View {
       .shadow(color: .black.opacity(0.17), radius: 8, y: 3)
       .accessibilityElement(children: .contain).accessibilityLabel(
         InspectorL10n.string("Copy options"))
+  }
+
+  private func agentItem(_ title: String, symbol: String, part: InspectorAgentBundle.Part)
+    -> some View
+  {
+    item(title, symbol: symbol, enabled: model.aiCopy.canCopy && !model.sourceActions.busy) {
+      model.presentation.copyMenuOpen = false
+      Task { await model.sourceActions.copyForAgent(part) }
+    }
   }
 
   private func perform(_ kind: InspectorAICopyModel.CopyKind) {
@@ -171,7 +170,7 @@ struct InspectorCopyMenu: View {
           width: 14)
         InspectorL10n.text(title).font(.system(size: 11))
         Spacer()
-      }.padding(.horizontal, 8).frame(height: 27).contentShape(Rectangle())
+      }.padding(.horizontal, 8).frame(height: 25).contentShape(Rectangle())
     }.buttonStyle(InspectorMenuItemStyle()).disabled(!enabled)
   }
 }

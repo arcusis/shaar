@@ -1,6 +1,6 @@
 # Swift and Chromium interoperability
 
-Native UI uses SwiftUI/AppKit. Web pages use the pinned Shaar Chromium framework. The [Shaar engine header](../ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h) defines the C ABI. [Package.swift](../Package.swift) gives Swift a `ChromiumBridge` module around that interface.
+Native UI uses SwiftUI/AppKit. Web pages use the pinned Shaar Chromium framework. The [Shaar engine header](../../ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h) defines the C ABI. [Package.swift](../../Package.swift) gives Swift a `ChromiumBridge` module around that interface.
 
 The adapter loads the framework, owns engine/profile/tab/window handles, returns native views, translates callbacks and validates ownership. These responsibilities remain necessary with Chromium. They do not require rebuilding Chromium in Swift.
 

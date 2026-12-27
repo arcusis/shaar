@@ -9,7 +9,7 @@ import Testing
 
 @testable import ArcusisBrowser
 
-/// What the engine hears from the history page. The answers are those of Notebook/Engine_Module_history.md.
+/// What the engine hears from the history page. The answers are those of Notebook/Engine/Engine_Module_history.md.
 @Suite @MainActor
 struct HistoryDaysBridgeTests {
   private let runtime = AnsweringRuntime(openProfiles: ["home"])

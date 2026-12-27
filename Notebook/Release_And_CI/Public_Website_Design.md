@@ -56,7 +56,7 @@ The sun makes one slow rise-and-set cycle, then rests; hills enter with restrain
 
 ## Hosting and checks
 
-TypeScript generates static HTML and a small client bundle. Cloudflare Workers serves `dist/` through the assets binding, with real 404s and clean directory URLs. See [static assets](https://developers.cloudflare.com/workers/static-assets/), [HTML handling](https://developers.cloudflare.com/workers/static-assets/routing/advanced/html-handling/) and [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/). Deployment is manual, see the [website setup](../website/README.md). The Sparkle feed stays at `https://arcusis.github.io/shaar/appcast.xml`; this site never publishes or proxies it.
+TypeScript generates static HTML and a small client bundle. Cloudflare Workers serves `dist/` through the assets binding, with real 404s and clean directory URLs. See [static assets](https://developers.cloudflare.com/workers/static-assets/), [HTML handling](https://developers.cloudflare.com/workers/static-assets/routing/advanced/html-handling/) and [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/). Deployment is manual, see the [website setup](../../website/README.md). The Sparkle feed stays at `https://arcusis.github.io/shaar/appcast.xml`; this site never publishes or proxies it.
 
 `website-checks.yml` runs on pull requests and on production pushes. It serves the site with Wrangler and runs `check:served`, `check:a11y` and `check:anchors`. It never deploys and has no cloud credentials. After a deploy, `SITE_CHECK_ORIGIN=https://shaar.arcusis.com pnpm check:served` checks the live site.
 

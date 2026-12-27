@@ -33,7 +33,7 @@ Wrangler's build hook generates `dist/` before serving at `http://localhost:8787
 - `src/questions.ts`: questions with plain answers, shown on the download page and on `/arc-alternative/`.
 - `art/shaar-social.jpg`: the picture that other sites show with a link, 1200 × 630. Its source is `art/shaar-social.html`. After a change, render it with `chrome --headless=new --hide-scrollbars --window-size=1200,630 --screenshot=shaar-social.png art/shaar-social.html` and save it as a JPEG of quality 82.
 
-Design decisions and accessibility behavior: [Public Website Design](../Notebook/Public_Website_Design.md).
+Design decisions and accessibility behavior: [Public Website Design](../Notebook/Release_And_CI/Public_Website_Design.md).
 
 For accessibility checks, start the local preview (`pnpm wrangler dev`), then run `pnpm check:a11y [url]` (default `http://localhost:8787/`). The script starts a headless Chrome or Chromium, loads the local page, and runs the installed axe-core rules through the DevTools protocol; it adds no scripts to production assets. It looks for Chrome or Chromium in the usual macOS and Linux locations; set `CHROME_PATH` to use another executable. Only local preview URLs are accepted. Check several viewport sizes, inspect screenshots, and verify keyboard navigation and reduced motion separately. Automated checks do not establish full accessibility conformance.
 

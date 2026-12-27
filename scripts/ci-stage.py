@@ -718,7 +718,7 @@ def main() -> int:
                     checks.run("sparkle-update", [sys.executable, "scripts/ci-sparkle.py"])
                     # Report-only until every case has several green hosted runs, before-unload
                     # included (#3917). The budget keeps the 40-minute shipping job safe. See
-                    # Notebook/Sparkle_Relaunch_Probe.md. Its test app is built last, when the
+                    # Notebook/Verification/Sparkle_Relaunch_Probe.md. Its test app is built last, when the
                     # candidate is already archived.
                     if not checks.run("relaunch-test-build",
                                       ["bash", "scripts/build-relaunch-test-app.sh"]):

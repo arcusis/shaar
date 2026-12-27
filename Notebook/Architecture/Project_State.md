@@ -30,7 +30,7 @@ Views send user actions to app coordinators and `BrowserStore`. BrowserCore chec
 
 ## Website
 
-`https://shaar.arcusis.com` is served by the `shaar-website` Cloudflare Worker. There is no staging site. CI checks the website without Cloudflare credentials and never deploys: a deploy is done by hand, as [website/README.md](../website/README.md) describes. See [[Public_Website_Design]].
+`https://shaar.arcusis.com` is served by the `shaar-website` Cloudflare Worker. There is no staging site. CI checks the website without Cloudflare credentials and never deploys: a deploy is done by hand, as [website/README.md](../../website/README.md) describes. See [[Public_Website_Design]].
 
 ## Known limits
 

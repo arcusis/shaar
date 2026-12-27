@@ -1,6 +1,6 @@
 # Security posture
 
-The accepted OpenSSF Scorecard findings, and the reason each one is accepted, are in [SECURITY.md](../SECURITY.md). This note records which Scorecard checks that decision covers.
+The accepted OpenSSF Scorecard findings, and the reason each one is accepted, are in [SECURITY.md](../../SECURITY.md). This note records which Scorecard checks that decision covers.
 
 | Check | Issue | Decision |
 | --- | --- | --- |

@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Test the installed shipping app in a visible window. See Notebook/Real_Window_Tests.md.
+"""Test the installed shipping app in a visible window. See Notebook/Verification/Real_Window_Tests.md.
 
 It takes over the screen, mouse and keyboard and deletes the app's profile, so it refuses to run
 anywhere but on a GitHub Actions runner.

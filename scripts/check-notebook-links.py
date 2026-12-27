@@ -3,11 +3,12 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Fail when a Notebook note has no direct wiki link from an _INDEX_*.md file."""
+"""Validate Notebook wiki links, unique note names and direct index membership."""
 
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import re
 import sys
@@ -17,7 +18,7 @@ DEFAULT_NOTEBOOK = Path(__file__).resolve().parents[1] / "Notebook"
 WIKI_LINK = re.compile(r"(?<!\\)\[\[([^\]\n]+)\]\]")
 
 
-def index_text(path: Path) -> str:
+def navigation_text(path: Path) -> str:
     """Exclude comments and fenced examples, which are not navigation links."""
     lines = []
     fence = None
@@ -59,47 +60,76 @@ def index_text(path: Path) -> str:
     return "\n".join(lines)
 
 
-def linked_notes(indexes: list[Path], notebook: Path) -> set[Path]:
-    linked = set()
-    for index in indexes:
-        for match in WIKI_LINK.finditer(index_text(index)):
-            target = match[1].split("|", 1)[0].split("#", 1)[0].strip()
-            if not target:
-                continue
-            base = index.parent
-            if target.startswith("Notebook/"):
-                base = notebook
-                target = target.removeprefix("Notebook/")
-            if not target.endswith(".md"):
-                target += ".md"
-            linked.add((base / target).resolve())
-    return linked
+def link_target(source: Path, target: str, names: dict[str, Path]) -> Path:
+    """Resolve a vault-relative path without consulting the host's case rules."""
+    if not target.endswith(".md"):
+        target += ".md"
+    if "/" not in target:
+        return names.get(target, source.parent / target)
+    if target.startswith("Notebook/"):
+        return Path(target.removeprefix("Notebook/"))
+    # Obsidian also writes paths from the vault root without the Notebook prefix.
+    if names.get(Path(target).name) == Path(target):
+        return Path(target)
+    return Path(os.path.normpath(source.parent / target))
 
 
 def check_notebook(notebook: Path) -> int:
-    notes = sorted(notebook.rglob("*.md"))
-    symlinks = sorted(path for path in notebook.rglob("*") if path.is_symlink())
-    if symlinks:
-        for path in symlinks:
-            print(f"Notebook contains symlink: {path.relative_to(notebook)}", file=sys.stderr)
+    names = {}
+    folded = {}
+    failed = False
+    for path in sorted(notebook.rglob("*")):
+        relative = path.relative_to(notebook)
+        if path.is_symlink():
+            print(f"Notebook contains symlink: {relative}", file=sys.stderr)
+            failed = True
+        elif path.suffix.lower() == ".md" and path.is_file():
+            previous = folded.setdefault(path.name.casefold(), relative)
+            if previous != relative:
+                print(f"Notebook name collision: {previous} and {relative}", file=sys.stderr)
+                failed = True
+            names[path.name] = relative
+    if failed:
         return 1
-    indexes = [path for path in notes if path.name.startswith("_INDEX_")]
+
+    notes = set(names.values())
+    indexes = {path for path in notes if path.name.startswith("_INDEX_")}
     if not indexes:
         print(f"No _INDEX_*.md files found in {notebook}", file=sys.stderr)
         return 1
-    linked = linked_notes(indexes, notebook)
-    existing = {path.resolve() for path in notes}
-    orphans = [path for path in notes if path not in indexes and path.resolve() not in linked]
-    broken = sorted(linked - existing)
-    for path in orphans:
-        print(f"Note not linked from any index: {path.relative_to(notebook)}", file=sys.stderr)
-    for path in broken:
-        try:
-            target = path.relative_to(notebook.resolve())
-        except ValueError:
-            target = path
-        print(f"Broken Notebook index link: {target}", file=sys.stderr)
-    if orphans or broken:
+
+    links = {}
+    for source in sorted(notes):
+        links[source] = set()
+        for match in WIKI_LINK.finditer(navigation_text(notebook / source)):
+            target = match[1].split("|", 1)[0].split("#", 1)[0].strip()
+            if not target:  # Same-document heading
+                continue
+            path = link_target(source, target, names)
+            if path not in notes:
+                kind = "index" if source in indexes else "note"
+                print(f"Broken Notebook {kind} link: {path} (from {source})", file=sys.stderr)
+                failed = True
+            else:
+                links[source].add(path)
+
+    main = Path("_INDEX_Main.md")
+    if main in indexes:
+        reachable = {main}
+        pending = [main]
+        while pending:
+            for child in (links[pending.pop()] & indexes) - reachable:
+                reachable.add(child)
+                pending.append(child)
+        for path in sorted(indexes - reachable):
+            print(f"Index unreachable from {main}: {path}", file=sys.stderr)
+            failed = True
+
+    indexed = set().union(*(links[index] for index in indexes))
+    for path in sorted(notes - indexes - indexed):
+        print(f"Note not linked from any index: {path}", file=sys.stderr)
+        failed = True
+    if failed:
         return 1
     print(f"Notebook links OK: {len(notes) - len(indexes)} notes, {len(indexes)} indexes")
     return 0
@@ -111,9 +141,6 @@ def main() -> int:
     args = parser.parse_args()
     if args.notebook.is_symlink() or args.notebook.parent.is_symlink():
         print(f"Notebook root and its parent must not be symlinks: {args.notebook}", file=sys.stderr)
-        return 1
-    if not args.notebook.is_dir():
-        print(f"Notebook path is not a directory: {args.notebook}", file=sys.stderr)
         return 1
     if not args.notebook.is_dir():
         print(f"Notebook path is not a directory: {args.notebook}", file=sys.stderr)

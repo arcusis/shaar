@@ -41,7 +41,7 @@ A Mac with Apple silicon running macOS 26 or later.
 
 Download `Shaar_<version>_aarch64.dmg` from the [latest release](https://github.com/arcusis/shaar/releases/latest), open it and drag Shaar to Applications. Releases are signed with Developer ID and notarized by Apple. Shaar checks for updates automatically. To check manually, choose **Shaar → Check for Updates…**.
 
-The full release list also contains engine builds, which only the build scripts use. [Versions](Notebook/Versions.md) explains the version numbers.
+The full release list also contains engine builds, which only the build scripts use. [Versions](Notebook/Release_And_CI/Versions.md) explains the version numbers.
 
 ## AI agents
 
@@ -189,7 +189,7 @@ swift build
 swift run ArcusisBrowser
 ```
 
-More detail, including building the engine from source, is in [Build and Run](Notebook/Build_And_Run.md).
+More detail, including building the engine from source, is in [Build and Run](Notebook/Architecture/Build_And_Run.md).
 
 ## Architecture
 
@@ -216,7 +216,7 @@ Both ends of the socket verify the macOS user ID of their peer. The browser chec
 | `Sources/CSQLite` | Module map for the system SQLite library. |
 | `Sources/ShaarVerification` | Verification harness for engine probes; built separately and never distributed. |
 
-Design notes live in the [Notebook](Notebook/_INDEX_Main.md), starting with [Browser Architecture](Notebook/Browser_Architecture.md) and the [Engine Interop Boundary](Notebook/Engine_Interop_Boundary.md).
+Design notes live in the [Notebook](Notebook/_INDEX_Main.md), starting with [Browser Architecture](Notebook/Architecture/Browser_Architecture.md) and the [Engine Interop Boundary](Notebook/Engine/Engine_Interop_Boundary.md).
 
 ## Testing
 
@@ -228,7 +228,7 @@ bash scripts/test-engine.sh                                 # real-engine probes
 .venv/bin/python scripts/test-python.py --pattern test_hooks # one Python test module
 ```
 
-Every pull request that changes code runs the same checks on GitHub-hosted runners, including the engine probes against the pinned Chromium build, a release bundle build and visual captures. Documentation-only changes skip the native build and tests. See [Test Coverage](Notebook/Test_Coverage.md) and the [Verification Harness](Notebook/Verification_Harness.md).
+Every pull request that changes code runs the same checks on GitHub-hosted runners, including the engine probes against the pinned Chromium build, a release bundle build and visual captures. Documentation-only changes skip the native build and tests. See [Test Coverage](Notebook/Verification/Test_Coverage.md) and the [Verification Harness](Notebook/Verification/Verification_Harness.md).
 
 ## Project layout
 

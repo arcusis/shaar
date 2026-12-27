@@ -142,6 +142,7 @@ class NotebookLinksTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 1)
             self.assertIn("Notebook root and its parent must not be symlinks", result.stderr)
+
     def test_notebook_prefix_in_nested_index_resolves_from_notebook_root(self):
         result = self.run_check({
             "_INDEX_Main.md": "[[nested/_INDEX_Nested]]",
@@ -149,6 +150,59 @@ class NotebookLinksTests(unittest.TestCase):
             "Target.md": "# Root target",
         })
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_nested_indexes_and_cross_domain_links(self):
+        result = self.run_check({
+            "_INDEX_Main.md": "[[A/_INDEX_A]]",
+            "A/_INDEX_A.md": "[[One]] [[../B/_INDEX_B.md|B]]",
+            "B/_INDEX_B.md": "[[B/Two]]",
+            "A/One.md": "[[Two#Details|More]] [[Notebook/B/Two]] [[#Here]]",
+            "B/Two.md": "[[../A/One]] [[A/One]] `[[Example]]` <!-- [[Hidden]] -->",
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("2 notes, 3 indexes", result.stdout)
+
+    def test_qualified_links_require_exact_path_even_if_name_exists(self):
+        for target in ("wrong/Two", "b/Two", "B/two", "../B/Two", "Notebook/Two", "two"):
+            with self.subTest(target=target):
+                result = self.run_check({
+                    "_INDEX_Main.md": "[[One]] [[B/Two]]",
+                    "One.md": f"[[{target}]]", "B/Two.md": "",
+                })
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Broken Notebook note link:", result.stderr)
+                self.assertIn("from One.md", result.stderr)
+
+    def test_missing_note_link_cannot_hide_behind_valid_index(self):
+        result = self.run_check({
+            "_INDEX_Main.md": "[[Nested/Note]]",
+            "Nested/Note.md": "[[Missing#Heading|alias]]",
+        })
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Nested/Missing.md (from Nested/Note.md)", result.stderr)
+
+    def test_duplicate_names_across_directories_are_ambiguous(self):
+        for other in ("Note.md", "NOTE.md", "note.MD"):
+            with self.subTest(other=other):
+                result = self.run_check({
+                    "_INDEX_Main.md": "[[A/Note]] [[B/Note]]",
+                    "A/Note.md": "", f"B/{other}": "",
+                })
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"Notebook name collision: A/Note.md and B/{other}", result.stderr)
+
+    def test_duplicate_index_names_are_rejected(self):
+        result = self.run_check({"A/_INDEX_Domain.md": "", "B/_INDEX_domain.md": ""})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Notebook name collision", result.stderr)
+
+    def test_disconnected_cycle_of_indexes_is_unreachable(self):
+        result = self.run_check({
+            "_INDEX_Main.md": "[[One]]", "One.md": "[[_INDEX_A]]",
+            "A/_INDEX_A.md": "[[_INDEX_B]]", "B/_INDEX_B.md": "[[_INDEX_A]]",
+        })
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Index unreachable from _INDEX_Main.md: A/_INDEX_A.md", result.stderr)
 
     def test_non_directory_notebook_argument_gets_a_direct_error(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -9,7 +9,7 @@ CI artifacts of a public repository are public. A minidump or core file holds ra
 macOS crash report holds registers, memory and machine details. None of them can be published, so
 they are deleted here and only their name, size and time are kept. Dumps are recognised by content
 as well as by name. Symbolic links are removed too, because the upload would follow them out of the
-directory. An upload must run only when this step succeeded; see Notebook/Engine_Test_Strategy.md.
+directory. An upload must run only when this step succeeded; see Notebook/Verification/Engine_Test_Strategy.md.
 
 Runs on the runner's own Python, so it also works when the job's setup failed. That Python can be
 as old as 3.9.

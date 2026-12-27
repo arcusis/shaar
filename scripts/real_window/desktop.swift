@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Real input and window state for the real-window tests, seen from outside the app.
-// Every command prints JSON. See Notebook/Real_Window_Tests.md.
+// Every command prints JSON. See Notebook/Verification/Real_Window_Tests.md.
 
 import AppKit
 import ApplicationServices

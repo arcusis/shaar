@@ -147,6 +147,18 @@ public final class AgentSocket: Sendable {
     return true
   }
 
+  /// True when the peer has already shut down or reset the connection and no unread bytes remain.
+  fileprivate var isPeerClosed: Bool {
+    var byte: UInt8 = 0
+    while true {
+      let count = Darwin.recv(descriptor, &byte, 1, MSG_PEEK | MSG_DONTWAIT)
+      if count == 0 { return true }
+      if count > 0 { return false }
+      if errno == EINTR { continue }
+      return errno != EAGAIN && errno != EWOULDBLOCK
+    }
+  }
+
   /// Positive for progress, -1 for backpressure, zero for a broken connection.
   fileprivate func write(_ frame: Data, at offset: Int) -> Int {
     frame.withUnsafeBytes { bytes in
@@ -411,6 +423,7 @@ package final class AgentStream: @unchecked Sendable {
 
   private func flush() {
     guard let frame = pending.first else { return }
+    if offset == 0, frame.completion != nil, socket.isPeerClosed { return terminate() }
     let count = socket.write(frame.bytes, at: offset)
     guard count != 0 else { return terminate() }
     if count > 0 {
@@ -457,6 +470,7 @@ package final class AgentStream: @unchecked Sendable {
   }
 
   package func close(afterWriting: Bool = false) {
+    if !afterWriting { socket.hangUp() }
     io.async { [self] in
       stopInput()
       finishing = true

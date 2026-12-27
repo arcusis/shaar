@@ -221,6 +221,17 @@ import Testing
     #expect(await receiver.readLine() == nil)
   }
 
+  @Test func sendDetectsPeerHangUpBeforeWriting() async throws {
+    let (here, there) = try pair()
+    let stream = AgentStream(here)
+    defer {
+      stream.close()
+      there.close()
+    }
+    there.hangUp()
+    #expect(await stream.send(1) == .disconnected)
+  }
+
   @Test func theTwoCopiesOfShaarHaveTheirOwnPlace() throws {
     let normal = try #require(AgentSocket.path())
     #expect(normal != AgentSocket.path(isPreview: true))

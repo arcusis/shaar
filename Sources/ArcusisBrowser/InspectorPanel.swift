@@ -18,7 +18,7 @@ struct InspectorPanel: View {
       VStack(spacing: 0) {
         header
         Divider()
-        if model.supportsPageTools { modeSwitch.padding(.vertical, 6) }
+        modeSwitch.padding(.vertical, 6)
         if model.panelMode == .element {
           VStack(alignment: .leading, spacing: 7) {
             if let selection = model.selection { elementHeader(selection) }
@@ -136,7 +136,7 @@ struct InspectorPanel: View {
         InspectorL10n.string(model.mode == .locked ? "Unlock element" : "Lock element"),
         symbol: model.mode == .locked ? "lock.fill" : "lock.open", action: model.toggleLock
       )
-      .disabled(model.selection == nil || model.panelMode == .page)
+      .disabled(model.selection == nil || model.panelMode != .element)
       InspectorIconButton(
         InspectorL10n.string("Close Inspector"), symbol: "xmark", action: model.close)
     }.padding(.horizontal, 12).frame(height: 34)
@@ -144,7 +144,10 @@ struct InspectorPanel: View {
 
   private var modeSwitch: some View {
     HStack(spacing: 2) {
-      ForEach(InspectorModel.PanelMode.allCases, id: \.self) { value in
+      ForEach(
+        InspectorModel.PanelMode.allCases.filter { $0 != .page || model.supportsPageTools },
+        id: \.self
+      ) { value in
         Button {
           model.setPanelMode(value)
         } label: {
@@ -298,7 +301,9 @@ struct InspectorPanel: View {
   }
 
   @ViewBuilder private var content: some View {
-    if model.panelMode == .page, let tools = model.pageTools {
+    if model.panelMode == .api, let tools = model.apiTools {
+      InspectorAPIView(model: tools)
+    } else if model.panelMode == .page, let tools = model.pageTools {
       InspectorPageToolsView(inspector: model, model: tools)
     } else if model.tab == .notes {
       InspectorNotesView(model: model.aiCopy)

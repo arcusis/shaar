@@ -29,8 +29,10 @@ final class InspectorModel {
   enum PanelMode: String, CaseIterable {
     case element = "Element"
     case page = "Page"
+    case api = "API tools"
   }
   private(set) var panelMode = PanelMode.element
+  private(set) var apiTools: InspectorStreamModel?
   private(set) var pageTools: InspectorPageToolsModel?
   var tab = Tab.design
   let presentation = InspectorPresentation()
@@ -110,9 +112,9 @@ final class InspectorModel {
       return .immediately
     }
     pollCadence.note(read)
-    pollCadence.picking = mode == .picking && panelMode != .page
+    pollCadence.picking = mode == .picking && panelMode == .element
     pollCadence.selectionLocked = mode == .locked
-    pollCadence.pagePanel = panelMode == .page
+    pollCadence.pagePanel = panelMode != .element
     let delay = pollCadence.delay
     let wait = Task<Void, Never> { try? await Task.sleep(for: delay) }
     pollWait = wait
@@ -153,6 +155,8 @@ final class InspectorModel {
     fontTask?.cancel()
     fontTask = nil
     mode = .closed
+    apiTools?.stop()
+    apiTools = nil
     pageTools?.stop()
     pageTools = nil
     panelMode = .element
@@ -182,6 +186,7 @@ final class InspectorModel {
       styles.reset()
       details.reset()
       layout.reset()
+      apiTools?.documentChanged(origin: next.origin)
       pageTools?.documentChanged()
       target = next
       installed = false
@@ -201,10 +206,13 @@ final class InspectorModel {
 
   func setPanelMode(_ value: PanelMode) {
     guard isOpen else { return }
-    guard value == .element || supportsPageTools else { return }
+    guard value != .page || supportsPageTools else { return }
     wakePoll()
     presentation.copyMenuOpen = false
     panelMode = value
+    if value == .api, apiTools == nil, let connection {
+      apiTools = InspectorStreamModel(target: target, connection: connection)
+    }
     if value == .page, pageTools == nil, let engine {
       pageTools = InspectorPageToolsModel(
         inspector: self, developer: engine.developerModel(for: target))
@@ -214,8 +222,8 @@ final class InspectorModel {
     Task { [weak self] in
       guard let self, self.isOpen, self.generation == generation else { return }
       _ = try? await self.evaluate(
-        "globalThis.__shaarInspectorV2?.suspend(\(self.panelMode == .page)); true")
-      if self.panelMode == .page { await self.styles.clearOverlay(generation: generation) }
+        "globalThis.__shaarInspectorV2?.suspend(\(self.panelMode != .element)); true")
+      if self.panelMode != .element { await self.styles.clearOverlay(generation: generation) }
     }
   }
 
@@ -327,12 +335,12 @@ final class InspectorModel {
         if let pageTools, pageTools.active {
           Task { [weak pageTools] in await pageTools?.refresh() }
         }
-        if panelMode == .page {
+        if panelMode != .element {
           _ = try await evaluate("globalThis.__shaarInspectorV2.suspend(true)")
         }
         return .changed
       }
-      if panelMode == .page { return .unchanged }
+      if panelMode != .element { return .unchanged }
       guard
         let state = try await evaluate("globalThis.__shaarInspectorV2?.read()") as? [String: Any],
         revision == generation, isOpen

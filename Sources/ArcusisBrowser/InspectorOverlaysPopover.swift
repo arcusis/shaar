@@ -19,6 +19,7 @@ struct InspectorOverlayControls: View {
         .buttonStyle(.glass)
         .popover(isPresented: $presented) {
           InspectorOverlaysPopover(inspector: inspector, model: model) { presented = false }
+            .inspectorLocalization()
         }
         if model.busy {
           ProgressView().accessibilityLabel(InspectorDetailsL10n.text("Reading details…"))

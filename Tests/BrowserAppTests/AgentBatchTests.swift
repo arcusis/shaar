@@ -14,12 +14,13 @@
   @MainActor
   @Suite struct AgentBatchTests {
     private let engine = FakeAgentEngine()
+    private let pages: AgentPages
     private let service: AgentService
     private let session: AgentPageSession
 
     init() {
       let texts = AgentLongTexts()
-      let pages = AgentPages(engine: engine, texts: texts)
+      pages = AgentPages(engine: engine, texts: texts)
       service = AgentService(tabs: FakeAgentTabs(), page: pages, tools: pages, texts: texts)
       session = AgentPageSession(target: FakeAgentTabs.target, runtime: engine, document: nil)
     }
@@ -51,7 +52,7 @@
       let reply = try JSONDecoder().decode(JSONValue.self, from: Data(output.text.utf8))
       #expect(reply["result"]?["turn"]?["steps"]?.arrayValue?.count == 2)
       #expect(calls.withLock { $0 } == [.batch])
-      #expect(engine.params(of: .insertText).compactMap { $0["text"] as? String } == ["A", "B"])
+      #expect(engine.params(of: .key).compactMap { $0["text"] as? String } == ["A", "B"])
       #expect(engine.params(of: .accessibilityTree).isEmpty)
     }
 
@@ -86,10 +87,43 @@
       #expect(result["diff"] == true)
       #expect(result["snapshot"] == "~ 2 - textbox \"Mail\" [e2] focused value=\"Ada\"")
       #expect(engine.params(of: .accessibilityTree).count == 2)
-      #expect(engine.inspections.map(\.method) == ["Accessibility.getPartialAXTree"])
+      #expect(
+        engine.inspections.map(\.method) == [
+          "Runtime.evaluate", "Runtime.releaseObjectGroup", "Accessibility.getPartialAXTree",
+          "Runtime.evaluate", "Runtime.releaseObjectGroup",
+        ])
       #expect(
         engine.calls.map(\.command).filter { [.insertText, .key, .mouse].contains($0) }
-          == [.mouse, .insertText, .key, .key, .mouse, .mouse, .mouse])
+          == [.mouse, .insertText, .key, .key, .mouse, .mouse])
+      #expect(
+        engine.params(of: .script).contains {
+          $0["expression"] as? String == AgentPageScript.scroll(x: 0, y: 600)
+        })
+    }
+
+    @Test func finalReadUsesTheExactSnapshotScope() async throws {
+      engine.selectorReply = ["result": ["objectId": "match"]]
+      engine.selectorElement = 1
+      engine.visible = [5, 8]
+      engine.text = "Static"
+      var params: [String: JSONValue] = [
+        "tab": "t", "interactive": true, "maxDepth": 0, "selector": "#form",
+        "maxTokens": 128, "viewportOnly": true,
+      ]
+      try await AgentPageSession.$current.withValue(session) {
+        let first = try await pages.answer(AgentRequest(.snapshot, params), in: session.target)
+        #expect(first["snapshot"] == #"- button "Send" [e1]"#)
+        params["actions"] = [["action": "type", "text": "A"]]
+        params["diff"] = true
+        let result = try await pages.answer(AgentRequest(.batch, params), in: session.target)
+        #expect(result["diff"] == true)
+        #expect(result["snapshot"] == "unchanged")
+        params["diff"] = false
+        params["snapshot"] = true
+        let full = try await pages.answer(AgentRequest(.batch, params), in: session.target)
+        #expect(full["snapshot"] == first["snapshot"])
+        #expect(full["diff"] == nil)
+      }
     }
 
     @Test(arguments: [true, false]) func stopsByDefaultAndCanContinue(stop: Bool) async throws {
@@ -108,7 +142,7 @@
       #expect(result["steps"]?[1]?["error"] == "elementNotFound")
       #expect(result["snapshot"]?.stringValue != nil)
       #expect(
-        engine.params(of: .insertText).compactMap { $0["text"] as? String }
+        engine.params(of: .key).compactMap { $0["text"] as? String }
           == (stop ? ["a"] : ["a", "b"]))
     }
 
@@ -149,7 +183,7 @@
             .batch,
             [
               "tab": "t", "stopOnError": false, "snapshot": true,
-              "actions": [["action": "type", "text": "x"], ["action": "press", "key": "Enter"]],
+              "actions": [["action": "type", "text": "xy"], ["action": "press", "key": "Enter"]],
             ]))
       }.value
       #expect(response.error?.code == .timeout)

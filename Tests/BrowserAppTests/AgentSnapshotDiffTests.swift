@@ -4,6 +4,7 @@
 
 #if !SHAAR_APPSTORE
   import Foundation
+  import JavaScriptCore
   import ShaarAgentProtocol
   import Testing
 
@@ -51,11 +52,11 @@
     @Test func eachReadReplacesTheBaseline() async throws {
       #expect(try await read([:])["diff"] == nil)
       engine.text = "Ready"
-      #expect(try await read()["snapshot"] == "+ 3 - text \"Ready\" [e3]")
+      #expect(try await read()["snapshot"] == "+ 3 - text \"Ready\"")
       engine.value = "new"
       #expect(try await read()["snapshot"] == "~ 2 - textbox \"Mail\" [e2] value=\"new\"")
       engine.text = nil
-      #expect(try await read()["snapshot"] == "- 3 - text \"Ready\" [e3]")
+      #expect(try await read()["snapshot"] == "- 3 - text \"Ready\"")
       engine.isPressed = true
       engine.value = ""
       #expect(try await read()["diff"] == false)
@@ -106,12 +107,16 @@
       #expect(
         calls.map(\.method) == [
           "Runtime.evaluate", "DOM.describeNode", "Runtime.releaseObjectGroup",
+          "Runtime.evaluate", "Runtime.releaseObjectGroup",
         ])
       #expect(
         calls.first?.params["expression"] as? String
           == #"document.querySelector("input[name=\"mail\"]")"#)
       let group = try #require(calls.first?.params["objectGroup"] as? String)
-      #expect(calls.last?.params["objectGroup"] as? String == group)
+      #expect(calls[2].params["objectGroup"] as? String == group)
+      #expect(calls[3].params["serializationOptions"] != nil)
+      #expect(
+        calls[3].params["objectGroup"] as? String == calls[4].params["objectGroup"] as? String)
       engine.selectorElement = nil
       await #expect(throws: AgentError.self) { try await read(["selector": "input"]) }
       engine.selectorReply = ["result": ["subtype": "null"]]
@@ -122,9 +127,124 @@
       await #expect(throws: AgentError(.invalidArgument, "Invalid CSS selector.")) {
         try await read(["selector": "["])
       }
-      #expect(engine.inspections.filter { $0.method == "Runtime.releaseObjectGroup" }.count == 4)
+      #expect(engine.inspections.filter { $0.method == "Runtime.releaseObjectGroup" }.count == 5)
       await #expect(throws: AgentError.tabIsGone) {
         try await pages.answer(AgentRequest(.snapshot, ["selector": "input"]), in: session.target)
+      }
+    }
+
+    @Test func measuresViewportAndPicksTopVisibleDialog() throws {
+      let context = try #require(JSContext())
+      context.evaluateScript(
+        """
+        const innerWidth = 100, innerHeight = 100;
+        function box(id, top, zIndex, cursor = 'auto') {
+          return {id, nodeType: 1, cursor, zIndex, visibility: 'visible', opacity: '1',
+            matches: s => s !== ':modal' && zIndex > 0,
+            getBoundingClientRect: () => ({top, left: 0, width: 50, height: 10, bottom: top + 10, right: 50}),
+            contains: hit => hit === id};
+        }
+        const high = box('high', 20, 4), low = box('low', 10, 2);
+        const hidden = box('hidden', 30, 5);
+        hidden.visibility = 'hidden';
+        const nodes = [box('card', -2, 0, 'pointer'), high, low, hidden, box('out', 100, 8),
+          box('footer', 105, 0, 'pointer')];
+        const document = {
+          defaultView: { getComputedStyle: node => node },
+          createRange: () => ({}),
+          createTreeWalker: () => { let i = 0; return {nextNode: () => nodes[i++]}; },
+          elementFromPoint: (x, y) => y < 20 ? 'low' : 'high'
+        };
+        """)
+      let visible = try #require(
+        context.evaluateScript(AgentSnapshotLayout.script(viewportOnly: true)))
+      #expect(context.exception == nil)
+      #expect(visible.atIndex(1).forProperty("id").toString() == "high")
+      #expect(visible.atIndex(2).forProperty("length").toInt32() == 1)
+      #expect(visible.atIndex(2).atIndex(0).forProperty("id").toString() == "card")
+      #expect(visible.atIndex(3).forProperty("length").toInt32() == 1)
+      let all = try #require(
+        context.evaluateScript(AgentSnapshotLayout.script(viewportOnly: false)))
+      #expect(all.atIndex(2).forProperty("length").toInt32() == 2)
+    }
+
+    @Test func visibleScopeKeepsTargetsAndRequiresGeometry() async throws {
+      engine.text = "Clickable"
+      engine.pointers = [8]
+      engine.visible = [6]
+      let options: [String: JSONValue] = ["viewportOnly": true, "diff": true]
+      let first = try await read(options)
+      #expect(first["snapshot"] == "- textbox \"Mail\" [e1]\n- text \"Clickable\" [e2]")
+      #expect(try await read(options)["snapshot"] == "unchanged")
+      #expect(try await read()["diff"] == false)
+      engine.reportsLayout = false
+      await #expect(throws: AgentError.self) { try await read(options) }
+      #expect(try await read([:])["snapshot"]?.stringValue?.contains("[e3]") == true)
+    }
+
+    @Test func onlyOrdinarySnapshotsCanRecoverFromMissingLayoutSupport() async throws {
+      engine.inspectionError = AgentError(.unsupported, "Unavailable")
+      #expect(try await read()["snapshot"]?.stringValue?.contains("Send") == true)
+      await #expect(throws: AgentError.self) { try await read(["viewportOnly": true]) }
+      await #expect(throws: AgentError.self) { try await read(["maxTokens": 0]) }
+      engine.inspectionError = .tabIsGone
+      await #expect(throws: AgentError.tabIsGone) { try await read() }
+    }
+
+    @Test func changingLoaderInvalidatesNamesAndDeltas() async throws {
+      engine.loaderID = "first"
+      _ = try await read()
+      #expect(try await read()["snapshot"] == "unchanged")
+      engine.loaderID = "next"
+      await #expect(throws: AgentError.self) { try await read(["ref": "e1"]) }
+      let next = try await read()
+      #expect(next["diff"] == false)
+      #expect(next["snapshot"] == "- button \"Send\" [e3]\n- textbox \"Mail\" [e4]")
+      await #expect(throws: AgentError.self) { try await read(["ref": "e1"]) }
+    }
+
+    @Test func autoScopesToModalUnlessAnExplicitRootWins() async throws {
+      engine.replies[.accessibilityTree] = Node.reply(
+        Node(
+          role: "RootWebArea",
+          children: [
+            Node(role: "button", name: "Behind", element: 5),
+            Node(
+              role: "dialog", name: "Confirm", element: 6, properties: ["modal": true],
+              children: [Node(role: "button", name: "Done", element: 7)]),
+          ]))
+      _ = try await read()
+      engine.modal = 6
+      let modal = try await read()
+      #expect(modal["diff"] == false)
+      #expect(modal["snapshot"] == "- dialog \"Confirm\" [e2] modal\n  - button \"Done\" [e3]")
+      #expect(try await read()["snapshot"] == "unchanged")
+      #expect(try await read(["ref": "e1"])["snapshot"] == "- button \"Behind\" [e1]")
+    }
+
+    @Test func tokenLimitAlsoBoundsDiffAndRetainsTheLastControl() async throws {
+      engine.replies[.accessibilityTree] = Node.reply(
+        Node(
+          role: "RootWebArea",
+          children: [
+            Node(role: "heading", name: "Order", element: 1),
+            Node(role: "StaticText", name: String(repeating: "🙂", count: 200)),
+            Node(role: "button", name: "Submit", element: 2),
+          ]))
+      let options: [String: JSONValue] = ["diff": true, "maxTokens": 96]
+      let first = try await read(options)
+      let text = try #require(first["snapshot"]?.stringValue)
+      #expect(text.utf8.count <= 96)
+      #expect(text.hasPrefix(#"- heading "Order" [e1]"#))
+      #expect(text.contains("\n…\n"))
+      #expect(text.hasSuffix(#"- button "Submit" [e2]"#))
+      #expect(try await read(options)["snapshot"] == "unchanged")
+      for budget in [1, 4, 8, 9, 10, 64, 108, 1200] {
+        let params: [String: JSONValue] = ["diff": true, "maxTokens": .int(Int64(budget))]
+        #expect(try await read(params)["diff"] == false)
+        let second = try await read(params)
+        let output = try #require(second["snapshot"]?.stringValue)
+        #expect(output.utf8.count <= budget)
       }
     }
 
@@ -141,6 +261,7 @@
       show(ids)
       let large = try await read()
       #expect(large["snapshot"]?["more"] != nil)
+      #expect(large["snapshot"]?["text"]?.stringValue?.hasSuffix("[e1500]") == true)
       ids.remove(at: 4)
       ids.insert(1501, at: 10)
       show(ids, changed: 999)

@@ -31,8 +31,11 @@
       try Task.checkCancellation()
       var result: [String: JSONValue] = ["done": .bool(done), "steps": .array(steps)]
       if request.isSet("snapshot") || request.isSet("diff") {
-        let read = AgentRequest(
-          .snapshot, ["diff": .bool(request.isSet("diff"))], agent: request.agent)
+        let options = request.params.filter {
+          ["diff", "interactive", "selector", "maxDepth", "viewportOnly", "maxTokens"].contains(
+            $0.key)
+        }
+        let read = AgentRequest(.snapshot, options, agent: request.agent)
         do {
           let final = try await step(read, in: target, includeNews: false)
           for (key, value) in final.objectValue ?? [:] { result[key] = value }

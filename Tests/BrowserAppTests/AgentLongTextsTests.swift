@@ -31,6 +31,26 @@
       #expect(part["isCut"] == nil)
     }
 
+    @Test func outlinePreviewKeepsBothEndsAndResumesAtTheGap() throws {
+      let texts = AgentLongTexts(partLength: 103)
+      let body = String(repeating: "👍", count: 200) + "\n- button Done"
+      let part = texts.shorten(AgentSnapshotDiff.Output(text: body, isDiff: false))
+      let preview = try #require(part["text"]?.stringValue)
+      #expect(preview.unicodeScalars.count == 103)
+      #expect(preview.hasSuffix("- button Done"))
+      #expect(part["more"]?["from"] == 80)
+      var restored = String(preview.prefix(80))
+      var more = part["more"]
+      while let next = more {
+        let rest = try texts.answer(Self.ask(next))
+        restored += rest["text"]?.stringValue ?? ""
+        more = rest["more"]
+      }
+      #expect(restored == body)
+      let delta = texts.shorten(AgentSnapshotDiff.Output(text: body, isDiff: true))
+      #expect(delta["more"]?["from"] == 103)
+    }
+
     @Test func onlyTheLastTextsAreKept() throws {
       let texts = AgentLongTexts(partLength: 1, maximumCount: 2, maximumLength: 6)
       let first = texts.shorten("aa")

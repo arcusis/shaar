@@ -27,6 +27,51 @@
       self.maximumLength = maximumLength
     }
 
+    /// Preserve the ordinary contiguous "more" stream for texts and edit scripts.
+    /// For outlines, resume after the preview's head so no omitted content is lost.
+    func shorten(_ output: AgentSnapshotDiff.Output) -> JSONValue {
+      let part = shorten(output.text)
+      guard !output.isDiff, var result = part.objectValue, let id = part["more"]?["id"] else {
+        return part
+      }
+      let preview = Self.preview(output.text, limit: partLength, bytes: false)
+      result["text"] = .string(preview.text)
+      result["more"] = ["id": id, "from": .int(Int64(preview.from))]
+      return .object(result)
+    }
+
+    /// A UTF-8 byte per token is a conservative ceiling for byte-based tokenizers.
+    /// Keep the last action whole if it needs slightly more than a fifth of the space.
+    nonisolated static func preview(_ text: String, limit: Int, bytes: Bool)
+      -> (text: String, from: Int)
+    {
+      let scalars = text.unicodeScalars
+      func cost(_ scalar: Unicode.Scalar) -> Int { bytes ? scalar.utf8.count : 1 }
+      let marker = "\n…\n"
+      let room = limit - (bytes ? marker.utf8.count : 3)
+      guard room > 0 else { return (limit >= (bytes ? 3 : 1) ? "…" : "", 0) }
+      let last = scalars.reversed().prefix(room / 2 + 1).prefix { $0 != "\n" }
+      let lastCost = last.reduce(0) { $0 + cost($1) }
+      let tail = max(room / 5, lastCost <= room / 2 ? lastCost : 0)
+      var start = scalars.endIndex
+      var spent = 0
+      while start > scalars.startIndex, spent < tail {
+        let index = scalars.index(before: start)
+        let next = spent + cost(scalars[index])
+        if next > tail { break }
+        start = index
+        spent = next
+      }
+      var end = scalars.startIndex
+      while end < start {
+        spent += cost(scalars[end])
+        if spent > room { break }
+        scalars.formIndex(after: &end)
+      }
+      let head = String(scalars[..<end])
+      return (head + marker + String(scalars[start...]), head.unicodeScalars.count)
+    }
+
     /// The first part, with an id for the others. Short texts come back as they are.
     func shorten(_ text: String) -> JSONValue {
       let length = text.unicodeScalars.count

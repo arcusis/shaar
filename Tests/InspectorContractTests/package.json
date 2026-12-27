@@ -5,7 +5,7 @@
     "test": "node inspector.cjs && node axe-contract.cjs && node inactive-css-contract.cjs"
   },
   "devDependencies": {
-    "esbuild": "0.25.12",
+    "esbuild": "0.28.2",
     "playwright": "1.58.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",

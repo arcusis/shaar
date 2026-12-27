@@ -11,7 +11,20 @@ enum CommandText {
   static func domain(of url: URL?) -> String {
     guard let url else { return "" }
     let host = url.host() ?? url.absoluteString
+    if let port = developmentPort(of: url) {
+      let name = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+      return "\(name):\(port)"
+    }
     return host.lowercased().hasPrefix("www.") ? String(host.dropFirst(4)) : host
+  }
+
+  static func developmentPort(of url: URL) -> Int? {
+    guard let port = url.port,
+      !(port == 80 && url.scheme?.lowercased() == "http"),
+      !(port == 443 && url.scheme?.lowercased() == "https"),
+      DevelopmentPage.detect(url: url).isDevelopmentPage
+    else { return nil }
+    return port
   }
 
   /// True when the URL's site (host without `www.`) starts with the non-empty query.

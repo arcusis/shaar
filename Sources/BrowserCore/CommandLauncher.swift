@@ -112,17 +112,19 @@ public struct CommandSources: Equatable, Sendable {
   public var commands: [LauncherCommand]
   public var searchEngine: BrowserSearchEngine
   public var providerSearch: CommandSearchProvider?
+  public var localServers: [LocalhostServer]
 
   public init(
     bookmarks: [BrowserBookmark] = [], history: [BrowserHistoryEntry] = [],
     commands: [LauncherCommand] = [], searchEngine: BrowserSearchEngine = .google,
-    providerSearch: CommandSearchProvider? = nil
+    providerSearch: CommandSearchProvider? = nil, localServers: [LocalhostServer] = []
   ) {
     self.bookmarks = bookmarks
     self.history = history
     self.commands = commands
     self.searchEngine = searchEngine
     self.providerSearch = providerSearch
+    self.localServers = localServers
   }
 }
 
@@ -161,6 +163,8 @@ public enum CommandLauncher {
   {
     let space = session.selectedSpace
     let tabs = space.orderedTabs
+    let local = localSection(for: "", in: session, sources: sources, limit: suggestedTabLimit)
+    let shown = Set(local.results.map(\.action))
     let openTabs = tabs.filter { !$0.isPinned }.prefix(suggestedTabLimit).map {
       CommandResult.tab($0, space: space.id, subtitle: CommandText.domain(of: $0.url))
     }
@@ -173,16 +177,18 @@ public enum CommandLauncher {
     }
     return [
       CommandSection(
-        id: "open-tabs", title: BrowserLocalization.string("Open Tabs"), results: Array(openTabs)),
+        id: "open-tabs", title: BrowserLocalization.string("Open Tabs"),
+        results: openTabs.filter { !shown.contains($0.action) }),
+      local,
       CommandSection(
         id: "favorites", title: BrowserLocalization.string("Favorites & Pinned"),
-        results: Array(favorites) + pinned),
+        results: (Array(favorites) + pinned).filter { !shown.contains($0.action) }),
       CommandSection(
         id: "recently-closed", title: BrowserLocalization.string("Recently Closed"),
         results: Array(closed)),
       CommandSection(
         id: "most-visited", title: BrowserLocalization.string("Most Visited"),
-        results: mostVisited(in: session, history: sources.history)),
+        results: mostVisited(in: session, history: sources.history).filter { !local.includes($0) }),
     ]
   }
 
@@ -235,14 +241,91 @@ public enum CommandLauncher {
     for query: String, in session: BrowserSession, sources: CommandSources
   ) -> [CommandSection] {
     let actions = actionSection(for: query, sources: sources, limit: searchActionLimit)
+    let budget = CommandSearch.resultLimit - actions.results.count
+    let local = localSection(for: query, in: session, sources: sources, limit: budget - 1)
     let results = CommandSearch.results(
       for: query, in: session, bookmarks: sources.bookmarks, history: sources.history,
       searchEngine: sources.searchEngine,
-      limit: CommandSearch.resultLimit - actions.results.count)
+      limit: budget - local.results.count
+    ).filter { !local.includes($0) }
     let hits = CommandSection(id: "top-hits", title: "", results: results.filter { !$0.isOpen })
     let open = CommandSection(id: "open", title: "", results: results.filter(\.isOpen))
-    if hits.results.isEmpty { return [open, actions] }
-    return [open, hits, actions]
+    if let port = Int(query), local.results.first?.localServer?.port == port {
+      return [local, open, hits, actions]
+    }
+    if case .tab(_, let id) = results.first?.action, let tab = session.page(forTabID: id)?.tab {
+      if query.hasPrefix(":"), let address = NavigationInput.address(for: query),
+        CommandText.sameAddress(tab.url, address)
+      {
+        return [hits, local, actions]
+      }
+      if let port = Int(query), CommandText.developmentPort(of: tab.url) == port {
+        return [hits, open, local, actions]
+      }
+    }
+    return [open, local, hits, actions]
+  }
+
+  private static func localSection(
+    for query: String, in session: BrowserSession, sources: CommandSources, limit: Int
+  ) -> CommandSection {
+    guard !sources.localServers.isEmpty else {
+      return CommandSection(id: "local-servers", title: "", results: [])
+    }
+    let exact = Int(query)
+    // A framework such as Next.js is also a plausible domain. Keep the navigation
+    // row first for those queries while still matching the framework by name.
+    let address =
+      query.hasPrefix(":") || query.contains("://")
+      ? NavigationInput.address(for: query) : nil
+    var seen: Set<Int> = []
+    let servers = sources.localServers.filter { server in
+      guard seen.insert(server.port).inserted else { return false }
+      if let address { return CommandText.sameAddress(server.url, address) }
+      if server.port == exact { return true }
+      return CommandText.matches(
+        query,
+        (
+          "\(server.host):\(server.port)", server.framework ?? "", server.title ?? "",
+          server.projectName ?? ""
+        ))
+    }.sorted { $0.port == exact && $1.port != exact }
+    let profile = session.selectedSpace.profileID
+    var targets: [Int: CommandAction] = [:]
+    if !servers.isEmpty {
+      let spaces = session.spaces.filter { $0.profileID == profile }.sorted {
+        $0.id == session.selectedSpaceID && $1.id != session.selectedSpaceID
+      }
+      for space in spaces {
+        for tab in space.orderedTabs {
+          guard let port = LocalhostServer.port(of: tab.url), targets[port] == nil,
+            address.map({ CommandText.sameAddress(tab.url, $0) }) ?? true
+          else { continue }
+          targets[port] = .tab(space: space.id, tab: tab.id)
+        }
+      }
+      for favorite in session.favorites where favorite.profileID == profile {
+        guard let page = session.favoritePage(for: favorite.id),
+          let port = LocalhostServer.port(of: page.tab.url), targets[port] == nil,
+          address.map({ CommandText.sameAddress(page.tab.url, $0) }) ?? true
+        else { continue }
+        targets[port] = .favorite(profile: profile, id: favorite.id)
+      }
+    }
+    let rows = servers.prefix(limit).map { server in
+      let endpoint = "\(server.host):\(server.port)"
+      let subtitle = [endpoint, server.framework ?? server.runtime].compactMap { $0 }
+        .joined(separator: " · ")
+      let title = [
+        server.title ?? server.projectName ?? BrowserLocalization.string("Local Server"),
+        server.gitBranch,
+      ].compactMap { $0 }.joined(separator: " · ")
+      return CommandResult(
+        title: title, subtitle: subtitle, symbol: "server.rack",
+        action: targets[server.port] ?? .open(server.url), localServer: server)
+    }
+    return CommandSection(
+      id: "local-servers", title: BrowserLocalization.string("Local Servers"), results: rows)
   }
 
   // MARK: Chips
@@ -352,5 +435,20 @@ public enum CommandLauncher {
   ) -> Bool {
     let path = space.folderPath(to: folder.id).reversed().map(\.name).joined(separator: " / ")
     return CommandText.matches(query, path)
+  }
+}
+
+extension CommandSection {
+  fileprivate func includes(_ result: CommandResult) -> Bool {
+    results.contains { row in
+      if row.action == result.action { return true }
+      guard let server = row.localServer else { return false }
+      switch result.action {
+      case .open(let url): return CommandText.sameAddress(url, server.url)
+      case .history(_, let address):
+        return CommandText.sameAddress(URL(string: address), server.url)
+      default: return false
+      }
+    }
   }
 }

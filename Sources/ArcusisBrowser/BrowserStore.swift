@@ -102,8 +102,10 @@ final class BrowserStore {
     }
   }
 
+  var localhostRadar = LocalhostPortRadar()
   var commandIsOpen = false {
     didSet {
+      if !commandIsOpen { localhostRadar.cancel() }
       if commandIsOpen && !oldValue {
         commandFocusRequest = UUID()
         if !isPrivate {
@@ -138,6 +140,7 @@ final class BrowserStore {
   private(set) var commandProviderKeyword: String?
   var commandEditsCurrentURL = false
   private(set) var commandSelectedRow = CommandSelection()
+  @ObservationIgnored private var commandSelectionMoved = false
   var commandFilter: CommandFilter? {
     didSet {
       if commandFilter != .actions { commandProviderKeyword = nil }
@@ -458,7 +461,7 @@ final class BrowserStore {
         commandSearchProviders.first {
           CommandProviderSearch.supports(keyword: keyword, provider: $0)
         }
-      })
+      }, localServers: commandIsOpen ? localhostRadar.servers : [])
     return CommandSectionsKey(
       query: commandQuery, filter: commandFilter, session: session, sources: sources)
   }
@@ -479,6 +482,14 @@ final class BrowserStore {
   func showCommand() {
     closeLibraryDrawer()
     dismissPageFind()
+    let history = isPrivate ? [] : library.history[session.selectedSpace.profileID] ?? []
+    localhostRadar.refresh(session: session, history: history) { [weak self] in
+      // Promote an exact port typed during discovery, but preserve any keyboard selection.
+      guard let self, !commandSelectionMoved, !commandQuery.isEmpty,
+        results.first?.isLocalServer == true
+      else { return }
+      resetCommandSelection()
+    }
     commandEditsCurrentURL = false
     commandQuery = ""
     commandProviderKeyword = nil
@@ -618,6 +629,7 @@ final class BrowserStore {
   }
 
   func moveCommandSelection(by amount: Int) {
+    commandSelectionMoved = true
     let results = results
     guard !results.isEmpty else { return }
     let index = commandSelectedRow.index(in: results) + amount
@@ -626,6 +638,7 @@ final class BrowserStore {
 
   /// Selects the default row: the first row of the current results.
   private func resetCommandSelection() {
+    commandSelectionMoved = false
     commandSelectedRow = CommandSelection(index: 0, in: results)
   }
 

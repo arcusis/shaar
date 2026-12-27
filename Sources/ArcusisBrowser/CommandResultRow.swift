@@ -20,10 +20,25 @@ struct CommandResultRow: View {
       Text(result.title)
         .font(.system(size: 13, weight: .medium))
         .lineLimit(1)
-      Text(subtitle)
-        .font(.system(size: 12))
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
+      if result.isLocalServer {
+        HStack(spacing: 5) {
+          Circle()
+            .fill(.green)
+            .frame(width: 7, height: 7)
+            .accessibilityLabel(ShellL10n.string("Running local server"))
+          Text(verbatim: subtitle)
+            .font(.system(size: 12, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .layoutPriority(1)
+      } else {
+        Text(subtitle)
+          .font(.system(size: 12))
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+      }
       Spacer(minLength: 8)
       if let actionHint {
         hint(actionHint)

@@ -333,6 +333,38 @@
         }
       }
     },
+    "Local Server": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local Server"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שרת מקומי"
+          }
+        }
+      }
+    },
+    "Local Servers": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local Servers"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שרתים מקומיים"
+          }
+        }
+      }
+    },
     "Most Visited": {
       "localizations": {
         "he": {

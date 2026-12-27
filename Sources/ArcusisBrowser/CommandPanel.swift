@@ -238,7 +238,7 @@ struct CommandPanel: View {
   private func row(_ result: CommandResult, isSelected: Bool) -> some View {
     CommandResultButton(
       store: store, result: result, subtitle: subtitle(for: result),
-      favicon: favicon(for: result.action),
+      favicon: result.isLocalServer ? nil : favicon(for: result.action),
       actionHint: isSelected ? actionLabel(for: result) : nil, isSelected: isSelected,
       selectionNamespace: selectionNamespace
     )

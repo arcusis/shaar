@@ -39,12 +39,10 @@ struct ChromiumPage: NSViewRepresentable {
   }
 
   func updateNSView(_ container: ChromiumPageContainerView, context: Context) {
-    container.contextMenuActions = Self.contextMenuActions(engine: engine, tabID: tabID)
-    container.offerKeyboard = { [weak engine] in engine?.takeFreeKeyboard(for: tabID) }
-    if container.select(
-      engine.engineView(of: tabID), tabID: tabID, liveTabs: engine.shownTabs),
-      autofocus
-    {
+    container.configureActions(engine: engine, tabID: tabID)
+    // An opening or transferred tab may still have a native view in another window.
+    let page = engine.pages[tabID] == nil ? nil : engine.engineView(of: tabID)
+    if container.select(page, tabID: tabID, liveTabs: engine.shownTabs), autofocus {
       engine.focusPage(tabID)
     }
   }
@@ -190,6 +188,8 @@ final class ChromiumPageContainerView: NSView {
 
   private(set) weak var pageView: NSView?
   private var retainedPages: [UUID: NSView] = [:]
+  private var recentTabs: [UUID] = []
+  private var displayObservers: [NSObjectProtocol] = []
   private var shownTabID: UUID?
   private var selectionOrder: UInt64 = 0
   private var rightClickMonitor: Any?
@@ -201,9 +201,42 @@ final class ChromiumPageContainerView: NSView {
   /// Called when the window comes into use and when the page enters it.
   var offerKeyboard: (() -> Void)?
   private var keyObserver: NSObjectProtocol?
+  private weak var actionsEngine: BrowserEngine?
+  private var actionsTabID: UUID?
+
+  func configureActions(engine: BrowserEngine, tabID: UUID) {
+    guard actionsTabID != tabID || actionsEngine !== engine else { return }
+    actionsEngine = engine
+    actionsTabID = tabID
+    contextMenuActions = ChromiumPage.contextMenuActions(engine: engine, tabID: tabID)
+    offerKeyboard = { [weak engine] in engine?.takeFreeKeyboard(for: tabID) }
+  }
+
+  override var preservesContentDuringLiveResize: Bool { false }
+
+  override func makeBackingLayer() -> CALayer {
+    let layer = super.makeBackingLayer()
+    let disabled = NSNull()
+    layer.actions = [
+      "bounds": disabled, "position": disabled, "frame": disabled,
+      "contents": disabled, "sublayers": disabled,
+    ]
+    return layer
+  }
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    layerContentsPlacement = .topLeft
+    wantsLayer = true
+    applyAppearanceBackground()
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError() }
 
   isolated deinit {
     if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+    displayObservers.forEach(NotificationCenter.default.removeObserver)
     teardownRightClickMonitor()
   }
 
@@ -213,7 +246,20 @@ final class ChromiumPageContainerView: NSView {
     super.viewDidMoveToWindow()
     teardownRightClickMonitor()
     observeWindowInUse()
-    guard window != nil else { return }
+    displayObservers.forEach(NotificationCenter.default.removeObserver)
+    displayObservers.removeAll()
+    guard let window else { return }
+    for name in [
+      NSWindow.didChangeBackingPropertiesNotification, NSWindow.didChangeScreenNotification,
+    ] {
+      displayObservers.append(
+        NotificationCenter.default.addObserver(
+          forName: name, object: window, queue: .main
+        ) { [weak self] _ in
+          MainActor.assumeIsolated { self?.applyAppearanceBackground() }
+        })
+    }
+    applyAppearanceBackground()
     // Chromium may present and dismiss its native menu before the fallback timer fires.
     menuTrackingObserver = NotificationCenter.default.addObserver(
       forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main
@@ -485,8 +531,6 @@ final class ChromiumPageContainerView: NSView {
     shownTabID = liveTabs.contains(tabID) ? tabID : nil
     Self.nextSelectionOrder &+= 1
     selectionOrder = Self.nextSelectionOrder
-    wantsLayer = true
-    applyAppearanceBackground()
     for id in retainedPages.keys.filter({ !liveTabs.contains($0) }) {
       if let view = retainedPages.removeValue(forKey: id), view.superview === self {
         view.removeFromSuperview()
@@ -504,6 +548,17 @@ final class ChromiumPageContainerView: NSView {
     {
       previous.removeFromSuperview()
     }
+    // Keep recent views mounted for instant switches. Eviction drops only our hidden view
+    // reference. The runtime still owns the tab and can return its view on demand.
+    recentTabs.removeAll { $0 == tabID || retainedPages[$0] == nil }
+    recentTabs.append(tabID)
+    let limit = HardwarePerformanceProfile.current.cachedPageLimit
+    while recentTabs.count > limit {
+      let id = recentTabs.removeFirst()
+      if let old = retainedPages.removeValue(forKey: id), old.superview === self {
+        old.removeFromSuperview()
+      }
+    }
     pageView = page
     mountIfNeeded(page)
     page.isHidden = false
@@ -516,6 +571,8 @@ final class ChromiumPageContainerView: NSView {
   private func putAside(_ pages: [UUID: NSView]) {
     for (tabID, page) in pages where page.superview === self {
       page.isHidden = true
+      // A cached, hidden page must not reflow on every resize of the selected page.
+      page.autoresizingMask = []
       if let current = Self.latestLiveContainer(for: tabID), current !== self {
         current.attach(page)
       }
@@ -528,6 +585,9 @@ final class ChromiumPageContainerView: NSView {
   }
 
   func dismantle() {
+    actionsEngine = nil
+    actionsTabID = nil
+    contextMenuActions = nil
     offerKeyboard = nil
     teardownRightClickMonitor()
     let owned = retainedPages.filter { $0.value.superview === self }
@@ -544,6 +604,7 @@ final class ChromiumPageContainerView: NSView {
     if page == nil {
       for view in retainedPages.values where view.superview === self { view.removeFromSuperview() }
       retainedPages.removeAll()
+      recentTabs.removeAll()
     }
     page?.isHidden = false
     if pageView === page, page?.superview === self { return false }
@@ -559,7 +620,12 @@ final class ChromiumPageContainerView: NSView {
   }
 
   private func mountIfNeeded(_ page: NSView) {
-    guard page.superview !== self, (page as? WKWebView)?.isInFullscreen != true else { return }
+    guard (page as? WKWebView)?.isInFullscreen != true else { return }
+    if page.superview === self {
+      page.autoresizingMask = [.width, .height]
+      if page.isHidden && page.frame != bounds { page.frame = bounds }
+      return
+    }
     page.removeFromSuperview()
     page.translatesAutoresizingMaskIntoConstraints = true
     page.autoresizingMask = [.width, .height]
@@ -575,7 +641,12 @@ final class ChromiumPageContainerView: NSView {
 
   private func applyAppearanceBackground() {
     effectiveAppearance.performAsCurrentDrawingAppearance {
-      layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+      guard let layer else { return }
+      if let screen = window?.screen {
+        DisplayProfile(screen: screen).apply(to: layer)
+      } else {
+        layer.backgroundColor = NSColor.windowBackgroundColor.cgColor
+      }
     }
   }
 

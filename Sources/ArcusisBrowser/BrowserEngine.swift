@@ -94,6 +94,7 @@ final class BrowserEngine: PageKeyboard {
     }
   }
   @ObservationIgnored private(set) weak var store: BrowserStore?
+  @ObservationIgnored private var backgroundProfilesReady = false
   @ObservationIgnored private var loadedProfiles: Set<UUID> = []
   @ObservationIgnored private var loadingProfiles: Set<UUID> = []
   @ObservationIgnored private var failedProfiles: Set<UUID> = []
@@ -1609,17 +1610,11 @@ final class BrowserEngine: PageKeyboard {
       forgetTabState(removed)
       if wasLive { runtime.discardTabID(removed.uuidString) }
     }
-    for profile in Set(session.spaces.map(\.profileID)) where !deletingProfiles.contains(profile) {
-      guard !loadedProfiles.contains(profile), !loadingProfiles.contains(profile),
-        !failedProfiles.contains(profile)
-      else { continue }
-      loadingProfiles.insert(profile)
-      runtime.loadProfileID(
-        profile, httpsOnly: store.preferences.httpsOnlyChoice(for: profile)
-      ) { [weak self] error in
-        Task { @MainActor [weak self] in
-          await self?.finishLoadingProfile(profile, error: error)
-        }
+    let active = session.selectedSpace.profileID
+    loadProfileIfNeeded(active, store: store)
+    if backgroundProfilesReady {
+      for profile in Set(session.spaces.map(\.profileID)) where profile != active {
+        loadProfileIfNeeded(profile, store: store)
       }
     }
     let tabsElsewhere = events.router.tabIDs(outsideWindow: windowID)
@@ -1971,8 +1966,22 @@ final class BrowserEngine: PageKeyboard {
     }
   }
 
+  private func loadProfileIfNeeded(_ profile: UUID, store: BrowserStore) {
+    guard !deletingProfiles.contains(profile), !loadedProfiles.contains(profile),
+      !loadingProfiles.contains(profile), !failedProfiles.contains(profile)
+    else { return }
+    loadingProfiles.insert(profile)
+    runtime.loadProfileID(
+      profile, httpsOnly: store.preferences.httpsOnlyChoice(for: profile)
+    ) { [weak self] error in
+      Task { @MainActor [weak self] in
+        await self?.finishLoadingProfile(profile, error: error)
+      }
+    }
+  }
+
   private func finishLoadingProfile(_ profile: UUID, error: Error?) async {
-    loadingProfiles.remove(profile)
+    defer { loadingProfiles.remove(profile) }
     guard !isClosed else { return }
     if error != nil {
       failedProfiles.insert(profile)
@@ -1993,23 +2002,43 @@ final class BrowserEngine: PageKeyboard {
             if store?.preferences.downloadDirectory(for: profile) == directory { throw error }
           }
         }
-        guard !isClosed else { return }
+        guard !isClosed, !deletingProfiles.contains(profile),
+          store?.session.profiles.contains(where: { $0.id == profile }) == true
+        else { return }
         loadedProfiles.insert(profile)
         onProfileLoaded?(profile)
-        store?.library.refresh(profile, section: .bookmarks)
-        store?.library.refresh(profile, section: .history)
-        // Download history initializes asynchronously and can return an empty early list.
-        scheduleDelayedRefreshes(after: [300, 700, 2_000]) { [weak self] in
-          guard let self else { return }
-          self.runtime.refreshDownloads(forProfileID: profile.uuidString)
-        }
       } catch {
         guard !isClosed else { return }
         failedProfiles.insert(profile)
         setWindowNotice(ShellL10n.string("Could not load this profile. Try again."))
       }
     }
-    DispatchQueue.main.async { [weak self] in self?.reconcile() }
+    // Reconcile the selected tab first. A newly selected profile always bypasses the delay.
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.isClosed else { return }
+      self.reconcile()
+      self.scheduleDelayedRefreshes(after: [150]) { [weak self] in
+        guard let self else { return }
+        if !self.backgroundProfilesReady {
+          self.backgroundProfilesReady = true
+          self.reconcile()
+        }
+        self.refreshLoadedProfile(profile)
+      }
+    }
+  }
+
+  private func refreshLoadedProfile(_ profile: UUID) {
+    guard loadedProfiles.contains(profile), !deletingProfiles.contains(profile) else { return }
+    store?.library.refresh(profile, section: .bookmarks)
+    store?.library.refresh(profile, section: .history)
+    // Download history initializes asynchronously and can return an empty early list.
+    scheduleDelayedRefreshes(after: [300, 700, 2_000]) { [weak self] in
+      guard let self, self.loadedProfiles.contains(profile),
+        !self.deletingProfiles.contains(profile)
+      else { return }
+      self.runtime.refreshDownloads(forProfileID: profile.uuidString)
+    }
   }
 
   var pendingDelayedRefreshTaskCount: Int { delayedRefreshTasks.count }

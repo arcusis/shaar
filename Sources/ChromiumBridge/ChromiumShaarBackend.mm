@@ -34,6 +34,9 @@
 #include "../../ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h"
 #import "ChromiumShaarReplyRegistry.h"
 
+// Private to the startup path.
+BOOL ARCPrepareLaunchLocalState(NSURL *userDataDirectory);
+
 // Optional for older engine builds that do not emit tab "opened" events.
 extern "C" shaar_error_code shaar_tab_find(
     shaar_engine *engine, shaar_bytes window_id, shaar_bytes tab_id,
@@ -552,9 +555,7 @@ NSDictionary<NSString *, id> *ARCWebsitePermissionDecisionPayload(
   NSMutableDictionary<NSString *, NSString *> *_shaarTabProfiles;
   NSMutableDictionary<NSString *, NSString *> *_shaarSelectedTabs;
   NSMutableSet<NSString *> *_shaarClearedActiveTabs;
-  NSMutableDictionary<NSString *, id> *_hostResizeObservers;
   NSMutableDictionary<NSString *, id> *_hostCloseObservers;
-  NSMutableDictionary<NSString *, NSValue *> *_hostSizes;
   NSMutableDictionary<NSString *, NSString *> *_shaarFindTokens;
   NSMutableDictionary<NSString *, NSString *> *_shaarFindRequests;
   NSMutableDictionary<NSString *, NSString *> *_shaarMediaRequests;
@@ -936,9 +937,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   _shaarTabProfiles = [NSMutableDictionary dictionary];
   _shaarSelectedTabs = [NSMutableDictionary dictionary];
   _shaarClearedActiveTabs = [NSMutableSet set];
-  _hostResizeObservers = [NSMutableDictionary dictionary];
   _hostCloseObservers = [NSMutableDictionary dictionary];
-  _hostSizes = [NSMutableDictionary dictionary];
   _shaarFindTokens = [NSMutableDictionary dictionary];
   _shaarFindRequests = [NSMutableDictionary dictionary];
   _shaarMediaRequests = [NSMutableDictionary dictionary];
@@ -957,7 +956,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   _shaarSavePrompts = [NSMutableDictionary dictionary];
   _nextRequestID = 1;
   NSURL *binary = [url URLByAppendingPathComponent:@"Versions/Current/Chromium Framework"];
-  _shaarLibrary = dlopen(binary.fileSystemRepresentation, RTLD_NOW | RTLD_GLOBAL);
+  _shaarLibrary = dlopen(binary.fileSystemRepresentation, RTLD_LAZY | RTLD_GLOBAL);
   if (!_shaarLibrary || !_symbols.Load(_shaarLibrary) || _symbols.abi_major() != 1) {
     if (error) {
       NSString *format = ARCBridgeLocalizedString(@"Cannot load Chromium: %@");
@@ -992,8 +991,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   if (![NSFileManager.defaultManager createDirectoryAtURL:directory
                               withIntermediateDirectories:YES attributes:nil error:nil]) return 1;
   _shaarUserDataDirectory = directory;
-  ARCDisableBackgroundMode(directory);
-  ARCDisableHttpsFirstDialog(directory);
+  ARCPrepareLaunchLocalState(directory);
   ARCDisableFedCm(directory, _symbols.abi_minor());
   char *resolved = realpath(directory.fileSystemRepresentation, nullptr);
   if (!resolved) return 1;
@@ -1044,13 +1042,9 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   _shaarQuitting = YES;
   if (self.onQuitRequested) self.onQuitRequested();
   for (NSString *windowID in [_shaarWindows.allKeys copy]) [self finishWindowID:windowID];
-  for (id observer in _hostResizeObservers.allValues)
-    [NSNotificationCenter.defaultCenter removeObserver:observer];
-  [_hostResizeObservers removeAllObjects];
   for (id observer in _hostCloseObservers.allValues)
     [NSNotificationCenter.defaultCenter removeObserver:observer];
   [_hostCloseObservers removeAllObjects];
-  [_hostSizes removeAllObjects];
   [_shaarWindows removeAllObjects];
   [_shaarClosingWindowIDs removeAllObjects];
   [_shaarTabs removeAllObjects];
@@ -1927,13 +1921,9 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   if (!_shaarWindows[windowID]) return;
   [_shaarClosingWindowIDs removeObject:windowID];
   [_shaarRetiredWindowIDs addObject:windowID];
-  id observer = _hostResizeObservers[windowID];
-  if (observer) [NSNotificationCenter.defaultCenter removeObserver:observer];
   id closeObserver = _hostCloseObservers[windowID];
   if (closeObserver) [NSNotificationCenter.defaultCenter removeObserver:closeObserver];
-  [_hostResizeObservers removeObjectForKey:windowID];
   [_hostCloseObservers removeObjectForKey:windowID];
-  [_hostSizes removeObjectForKey:windowID];
   [_shaarSelectedTabs removeObjectForKey:windowID];
   for (NSString *requestID in [_shaarShareRequests.allKeys copy]) {
     NSString *tabID = _shaarShareRequests[requestID];
@@ -1982,26 +1972,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 - (NSView *)hostViewForWindowID:(NSString *)windowID {
   shaar_window *window = (shaar_window *)_shaarWindows[windowID].pointerValue;
   if (!window) return nil;
-  NSView *view = (__bridge NSView *)_symbols.window_host_view(window);
-  if (!view || _hostResizeObservers[windowID]) return view;
-  view.postsFrameChangedNotifications = YES;
-  __weak ARCShaarRuntime *weakSelf = self;
-  _hostResizeObservers[windowID] = [NSNotificationCenter.defaultCenter
-      addObserverForName:NSViewFrameDidChangeNotification object:view
-                   queue:nil usingBlock:^(NSNotification *notification) {
-    ARCShaarRuntime *owner = weakSelf;
-    if (!owner) return;
-    shaar_window *current = (shaar_window *)owner->_shaarWindows[windowID].pointerValue;
-    if (!current || !owner->_shaarEngine) return;
-    NSSize size = [(NSView *)notification.object bounds].size;
-    NSValue *last = owner->_hostSizes[windowID];
-    if (last && NSEqualSizes(last.sizeValue, size)) return;
-    owner->_hostSizes[windowID] = [NSValue valueWithSize:size];
-    shaar_error error = EmptyError();
-    owner->_symbols.window_host_resize(owner->_shaarEngine, current,
-                                        size.width, size.height, &error);
-  }];
-  return view;
+  // PageViewHost observes its own frame changes.
+  return (__bridge NSView *)_symbols.window_host_view(window);
 }
 
 /// The tab as the engine knows it, also one that Shaar has not taken over yet.
@@ -3650,8 +3622,6 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 - (void)dealloc {
-  for (id observer in _hostResizeObservers.allValues)
-    [NSNotificationCenter.defaultCenter removeObserver:observer];
   for (id observer in _hostCloseObservers.allValues)
     [NSNotificationCenter.defaultCenter removeObserver:observer];
   for (void (^waiter)(NSError *) in _shaarProfileDeleteWaiters.allValues)

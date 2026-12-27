@@ -129,11 +129,12 @@ If macOS does not count the repeated part either, the round or the case is "not 
 - A round keeps what the page reported (`round n-page.json`), the Spaces and windows (`round n-macos.jsonl`) and their order with times (`round n-order.json`). The Spaces come from functions of macOS that are not public, through `desktop.watch(everywhere=True)`.
 - A check that depends on a moment that the test can miss counts as "not tested" when it missed it, never as passed.
 - The test server keeps what the pages report until the scenario ends. A new profile does not clear it. If an earlier case used a page with the same name, `site.events()` and `site.wait()` need `since`.
-- Hosted Macs have Reduce Motion on, which shortens the launch animation. `reduce_motion.py` switches the setting off where the time matters, checks that macOS reports it, and puts the old value back.
+- Hosted Macs have Reduce Motion on, which switches off the animations of Shaar. `reduce_motion.py` switches the setting off where the time matters, checks that macOS reports it, and puts the old value back.
 - A fix can make a button larger than what is drawn. Measure near misses from the text or shape in a picture of the screen, because the accessibility frame grows with the button.
 - macOS asks some questions, such as the one about Bluetooth, only once per app. A scenario that needs the question makes macOS forget the answer before each case, on GitHub Actions only.
 - The `webkit_*` scenarios need a local page that belongs in the macOS web engine. The test server answers under two names, which are two sites for the browser: `page_engine.py` adds `127.0.0.1` under Your sites in Settings, and `localhost` stays in Chromium as the control.
 - `steps.py` holds `Case`, which names the checks and pictures of one case, and `run_cases`, which runs them one after the other so that a case that stops does not hide the next.
+- A new user has one Space. A case that needs a second one with a profile of its own gets it from `two_spaces.py`, which adds it to the saved windows and starts the app again. 0.3.6 and older had it from the start.
 
 ## Add a scenario
 

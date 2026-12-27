@@ -21,12 +21,13 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, near_colour, remove, static_text, wait_until, walk
 from evidence import Evidence
-from scenarios.arc_import import wait_for_text, window_text
+from scenarios.arc_import import choose_browser, wait_for_text, window_text, words
 from scenarios.session import choose_menu, press, press_key
 from site_server import PAGES
 from steps import (Case, app_nodes, go_to, run_cases, save_in_panel, wait_for_control, wait_for_file,
-                   wait_for_new_window, with_new_profile)
+                   wait_for_new_window)
 from tabs import ROW, tab_count
+from two_spaces import SECOND, with_two_spaces
 
 
 FOLDER = Path.home() / "Shaar saved pages"
@@ -38,7 +39,7 @@ LOCAL_PAGES = {"first.html": "First local page", "second.html": "Second local pa
 LOCAL_COLOURS = {"first.html": LOCAL_COLOUR, "second.html": SECOND_LOCAL_COLOUR}
 HEBREW_PAGE = {"עמוד מקומי.html": "Local page with a Hebrew name"}
 OPEN_FAILURE_NOTICE = "This tab could not be opened. Try reloading it."
-EXPORT, SECOND_SPACE = "Export Bookmarks\u2026", "Work"
+EXPORT = "Export Bookmarks\u2026"
 # Depth, name, address of a page or None for a folder, and the second in which it was added.
 BOOKMARKS = [
     (0, "Harbour & <quay>", None, 1_600_000_000),
@@ -346,13 +347,12 @@ def bookmarks_window(case: Case) -> list[str]:
 
 
 def import_bookmarks(case: Case, file: Path) -> None:
-    """Imports a file from the open Bookmarks window through the gate, and opens the window again. The first release
-    with the gate, 0.3.6, is also the first that exports bookmarks, so no older one comes here.
+    """Imports a file from the open Bookmarks window, and opens the window again. 0.3.6, the first release that
+    exports bookmarks, is also the first with this import, so no older one comes here.
     """
-    press(case.browser, "Import\u2026")
-    press(case.browser, "Chrome", "AXMenuItem")
+    choose_browser(case, "Chrome")
     if not wait_for_text(case, "No Chrome data on this Mac."):
-        raise BrowserError("The gate does not say that this Mac has no Chrome")
+        raise BrowserError("The import does not say that this Mac has no Chrome")
     wait_for_new_window(case, lambda: press(case.browser, "Choose a File\u2026", "AXButton"))
     go_to(case, file)
     case.look("import-panel")
@@ -360,12 +360,12 @@ def import_bookmarks(case: Case, file: Path) -> None:
     links = sum(address is not None for _, _, address, _ in BOOKMARKS)
     offered = wait_for_text(case, f"Shaar will copy {links} bookmarks from Chrome.")
     case.look("import-preview")
-    case.check("the gate says how many bookmarks the file has", offered, window_text(case))
+    case.check("the import says how many bookmarks the file has", offered, window_text(case))
     press(case.browser, "Import", "AXButton")
     arrived = wait_for_text(case, f"Now in Shaar: {links} bookmarks.", 30)
     case.look("imported")
     case.check("the engine takes every entry, so the import ends", arrived, window_text(case))
-    press(case.browser, "Start Browsing", "AXButton")
+    press(case.browser, words(case)["done"], "AXButton")
     time.sleep(2)
     bookmarks_window(case)
 
@@ -402,12 +402,12 @@ def bookmarks_in_and_out(case: Case) -> None:
     first = check_export(case, lambda: press(case.browser, EXPORT, "AXButton"), "from-the-window")
 
     press(case.browser, "Done", "AXButton")
-    press(case.browser, f"Switch to {SECOND_SPACE}")
+    press(case.browser, f"Switch to {SECOND}")
     time.sleep(2)
     rows = bookmarks_window(case)
     case.check("the second profile has none of the bookmarks", not any(row.startswith(names) for row in rows), rows)
     case.check("control: the window belongs to the second profile",
-               f"{SECOND_SPACE} profile" in static_text(case.desktop.sheet(case.browser.pid) or {}))
+               f"{SECOND} profile" in static_text(case.desktop.sheet(case.browser.pid) or {}))
     import_bookmarks(case, first)
     press(case.browser, "Done", "AXButton")
     check_export(case, lambda: choose_menu(case.browser, "Bookmarks", EXPORT), "from-the-menu")
@@ -420,4 +420,4 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "Save Page as a single file": single_file, "Save Page as HTML only": html_only,
         "Save Page cancelled": cancelled, "Open File": open_one_file, "Open File with two files": open_two_files,
         "Open File with a Hebrew name": open_hebrew_name, "Open File with a saved page": open_saved_page,
-        "bookmarks file in and out": with_new_profile(bookmarks_in_and_out)})
+        "bookmarks file in and out": with_two_spaces(bookmarks_in_and_out)})

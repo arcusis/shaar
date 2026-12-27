@@ -26,7 +26,7 @@ final class ProfileOnboardingVisualTests: XCTestCase {
     }
   }
 
-  /// The summary uses an authored session-photo fixture; no external account is accessed.
+  /// The account uses an authored session-photo fixture; no external account is accessed.
   private static func model(at step: ProfileOnboardingStep) -> ProfileOnboardingModel {
     var pendingSignIn: ((ConnectedAccount?) -> Void)?
     let model = ProfileOnboardingModel(
@@ -36,16 +36,13 @@ final class ProfileOnboardingVisualTests: XCTestCase {
     model.name = "Acme Work"
     model.color = ProfileColorChoice(tint: .ocean)
     model.symbol = "briefcase.fill"
-    while model.step != step {
-      if model.step == .account {
-        model.connect(.google)
-        pendingSignIn?(
-          ConnectedAccount(
-            provider: .google, email: "alex@example.test", name: "Alex Example",
-            photoData: try? AccountPhotoFixture.data()))
-      }
-      model.continueToNext()
-    }
+    guard step == .account else { return model }
+    model.continueToNext()
+    model.connect(.google)
+    pendingSignIn?(
+      ConnectedAccount(
+        provider: .google, email: "alex@example.test", name: "Alex Example",
+        photoData: try? AccountPhotoFixture.data()))
     return model
   }
 }

@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from browser import BrowserError
 import evidence
 from fake_desktop import fake_desktop
-from scenarios import links_and_mini_windows, open_from_other_apps, page_keyboard, setup_clicks, tab_order
+from scenarios import links_and_mini_windows, open_from_other_apps, page_keyboard, tab_order
 import steps
 
 
@@ -152,10 +152,6 @@ class FixCaseTests(unittest.TestCase):
                                      wait_until=lambda probe, *_: probe()):
                 open_from_other_apps.make_default(self.case)
             self.assertEqual(self.results()["Settings shows no error after Shaar became the default browser"], expected)
-
-    def test_only_the_green_of_the_panel_counts_as_green(self):
-        self.assertTrue(all(map(setup_clicks.is_green, ([19, 68, 51], [7, 55, 39]))))
-        self.assertFalse(any(map(setup_clicks.is_green, ([255, 255, 255], [40, 40, 40], [0, 0, 0]))))
 
     def test_control_tab_without_a_floating_document_fails(self):
         self.case.browser.floating_windows.return_value = []

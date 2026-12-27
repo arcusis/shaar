@@ -64,6 +64,7 @@ enum LauncherCommands {
     case .bookmarkPage: "bookmark"
     case .bookmarks: "book"
     case .exportBookmarks: "square.and.arrow.up"
+    case .importFromBrowser: "square.and.arrow.down"
     case .history: "clock"
     case .downloads: "arrow.down.circle"
     case .find: "magnifyingglass"

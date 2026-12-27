@@ -253,7 +253,7 @@ struct FloatingWindowCommandTests {
     let model = try #require(fixture.host.profileOnboarding?.model)
     defer { model.cancel() }
     model.name = "Work"
-    for _ in 0..<3 { model.continueToNext() }
+    model.continueToNext()
     model.connect(.google)
     let flow = try #require(fixture.host.accountSignIns.values.first)
     let popup = try #require(flow.requestedWindow(type: "popup", userGesture: true))
@@ -270,6 +270,32 @@ struct FloatingWindowCommandTests {
     #expect(fixture.host.accountSignIns.isEmpty)
     #expect(model.connecting == nil)
     #expect(context.store.session.selectedSpace.tabs.map(\.id) == tabs)
+  }
+
+  /// Neither has tabs, so the close shortcuts close the window itself.
+  @Test(arguments: [BrowserMenuCommand.closeTab, .closeWindow])
+  func closingEndsSetupAndNewProfile(_ command: BrowserMenuCommand) throws {
+    let fixture = try FloatingCommandFixture()
+    defer { fixture.cleanUp() }
+    let context = try #require(fixture.host.contexts.values.first)
+    fixture.host.presentNewProfile()
+    fixture.keyWindow = try #require(fixture.host.profileOnboarding?.window)
+    #expect(fixture.host.canPerform(command) && !fixture.host.canPerform(.newTab))
+    fixture.host.perform(command)
+    #expect(fixture.host.profileOnboarding == nil)
+
+    let folder = try TemporaryFolder()
+    defer { folder.remove() }
+    let marker = try #require(try FirstRunState.pendingMarker(in: folder.url))
+    let setup = FirstRunSetupWindow(
+      model: FirstRunSetupModel(store: context.store, location: .installed), marker: marker)
+    var closed = 0
+    setup.onClose = { closed += 1 }
+    fixture.host.firstRunSetup = setup
+    fixture.keyWindow = setup.window
+    #expect(fixture.host.canPerform(command) && !fixture.host.canPerform(.newTab))
+    fixture.host.perform(command)
+    #expect(closed == 1 && !FileManager.default.fileExists(atPath: marker.path))
   }
 
   @Test func aPrivateWindowKeepsTheCommandsOfItsFloatingWindow() throws {

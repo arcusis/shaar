@@ -43,7 +43,7 @@ final class ProfileOnboardingProbe {
       host.presentNewProfile()
       guard let model = host.profileOnboarding?.model else { throw Failure("Onboarding missing") }
       model.name = "Fixture \(provider.title)"
-      for _ in 0..<3 { model.continueToNext() }
+      model.continueToNext()
       model.connect(option: option)
       guard let flow = host.accountSignIns.values.first(where: { $0.profileID == model.profileID }),
         let tab = flow.store.session.selectedSpace.selectedTabID
@@ -80,14 +80,22 @@ final class ProfileOnboardingProbe {
         "onboarding-popup-probe: \(provider.title) draft popup preserves session, opener and callback; Cancel closes every transient host"
       )
       let windows = flow.windowIDs
+      let data = runtime.profileDataDirectory(forProfileID: model.profileID.uuidString)
+      guard let data, FileManager.default.fileExists(atPath: data.path) else {
+        throw Failure("The sign-in left no data to delete")
+      }
       model.cancel()
       guard Self.preservesProfileOwnership(before: before, after: host.workspace.workspace),
-        model.outcome == .cancelled,
+        model.outcome == .cancelled(leavesData: true),
         host.accountSignIns.isEmpty, host.profileOnboarding == nil,
         windows.allSatisfy({
           runtime.window(forID: $0) == nil || runtime.window(forID: $0)?.isVisible == false
         })
       else { throw Failure("Cancelled sign-in changed saved workspace or leaked a host") }
+      try await wait("the data of the cancelled profile to be deleted") {
+        !FileManager.default.fileExists(atPath: data.path)
+      }
+      checks.append("\(option.title): Cancel deletes the data that the sign-in left on the disk")
     }
     guard NSApp.windows.allSatisfy({ !$0.isVisible }) else { throw Failure("Visible probe window") }
     return checks

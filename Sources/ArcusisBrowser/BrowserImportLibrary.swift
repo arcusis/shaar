@@ -6,7 +6,7 @@ import BrowserCore
 import Foundation
 
 /// What became of the bookmarks and the history of all profiles.
-struct ImportGateDelivery: Equatable {
+struct BrowserImportDelivery: Equatable {
   var bookmarks = 0
   var historyPages = 0
   /// Bookmarks beyond what the engine lists for a profile. They are not lost, but trying again
@@ -18,30 +18,30 @@ struct ImportGateDelivery: Equatable {
 
 /// Bookmarks and history go through the engine, after the Spaces are there.
 @MainActor
-protocol ImportGateLibrary {
-  func add(_ parts: [(profileID: UUID, batch: BrowserImportBatch)]) async -> ImportGateDelivery
+protocol BrowserImportLibrary {
+  func add(_ parts: [(profileID: UUID, batch: BrowserImportBatch)]) async -> BrowserImportDelivery
   /// Tries only what failed. Nothing comes twice.
-  func addWhatIsMissing() async -> ImportGateDelivery
+  func addWhatIsMissing() async -> BrowserImportDelivery
   /// Takes the bookmarks out that are still as they arrived. The history stays.
   func undoBookmarks() async -> Bool
 }
 
-/// The real one: `LibraryImport` with the result of the import that the gate shows.
+/// The real one: `LibraryImport` with the result of the import that is on the screen.
 @MainActor
-final class EngineImportGateLibrary: ImportGateLibrary {
+final class EngineBrowserImportLibrary: BrowserImportLibrary {
   private let step: LibraryImport
   private var result: LibraryImportResult?
 
   init(_ step: LibraryImport) { self.step = step }
 
-  func add(_ parts: [(profileID: UUID, batch: BrowserImportBatch)]) async -> ImportGateDelivery {
+  func add(_ parts: [(profileID: UUID, batch: BrowserImportBatch)]) async -> BrowserImportDelivery {
     let result = await step.add(
       parts.map { LibraryImportPart(profileID: $0.profileID, batch: $0.batch) })
     return keep(result)
   }
 
-  func addWhatIsMissing() async -> ImportGateDelivery {
-    guard let result else { return ImportGateDelivery() }
+  func addWhatIsMissing() async -> BrowserImportDelivery {
+    guard let result else { return BrowserImportDelivery() }
     return keep(await step.addWhatIsMissing(in: result))
   }
 
@@ -50,9 +50,9 @@ final class EngineImportGateLibrary: ImportGateLibrary {
     return await step.undoBookmarks(of: result)
   }
 
-  private func keep(_ result: LibraryImportResult) -> ImportGateDelivery {
+  private func keep(_ result: LibraryImportResult) -> BrowserImportDelivery {
     self.result = result
-    return ImportGateDelivery(
+    return BrowserImportDelivery(
       bookmarks: result.bookmarks, historyPages: result.historyPages,
       bookmarksWithoutRoom: result.bookmarksWithoutRoom, failed: result.failed)
   }

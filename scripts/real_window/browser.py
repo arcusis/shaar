@@ -81,6 +81,13 @@ class Browser:
         """Whether this build has the hidden setting. An older one ignores it without a word."""
         return name.encode() in (self.app / "Contents/MacOS" / self.info["CFBundleExecutable"]).read_bytes()
 
+    @property
+    def has_old_setup(self) -> bool:
+        """0.3.6 and older start with an animation and a sound, have a setup of six steps, and import in a picture of
+        a gate. This can go, with everything that asks for it, once 0.3.7 is the last release.
+        """
+        return (self.app / "Contents/Resources/Audio").is_dir()
+
     def start_app(self) -> None:
         """Starts the app as Finder does."""
         subprocess.run(["open", "-a", self.app], check=True)

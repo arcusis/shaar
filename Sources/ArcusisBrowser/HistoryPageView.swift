@@ -277,7 +277,7 @@ struct HistoryPageView: View {
     HistoryPageActions(
       clearHistory: { store.historyCommands?.clear() },
       showSettings: { store.historyCommands?.showSettings() },
-      importHistory: { store.showLibrary(.bookmarks) },
+      importHistory: { store.showBrowserImport() },
       askToDeleteWebsite: { websiteToDelete = $0 })
   }
 

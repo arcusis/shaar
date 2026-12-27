@@ -1,20 +1,38 @@
-# Launch experience
+# Launch and setup
 
-At every app start, Shaar plays a short vector animation of the Gateway opening (שער, "gateway") before it shows the browser windows. `LaunchExperience` (`Sources/ArcusisBrowser/LaunchExperience.swift`) owns it.
+A start shows the browser windows at once. Nothing comes before them: no picture, no sound and no wait. Only on the first start a setup window comes first.
 
-## Behavior
+## A start
 
-- **One window.** `showGatewaySplash()` opens a single borderless, transparent, floating window that covers the main screen below the menu bar. The scene (`GatewayLaunchStageView`) is a SwiftUI `Canvas` driven by a 60 fps `TimelineView`.
-- **Deferred reveal.** `NativeBrowserHost` registers the restore or first-run-setup step with `LaunchExperience.shared.deferReveal(_:)`. The step runs when the Gateway opens, and runs at once when no animation is showing. Several deferred actions run in registration order. The workspace windows therefore appear as the Gateway opens instead of before the animation (#3761). When an external link starts Shaar (or arrives during the Gateway animation or first-run setup), its Mini window loads immediately without ordering front early; once the workspace reveals (and after first-run setup closes), restored browser windows order behind the Mini window so the requested page stays in front and key (#4031).
-- **Timing.** A normal run reveals the workspace after about 8.6 seconds and then fades out over 0.85 seconds. With macOS Reduce Motion nothing moves: the settled picture stands, the workspace appears after 2 seconds and the picture fades out in 0.3 seconds.
-- **Words.** `LaunchLockup` (`Sources/ArcusisBrowser/LaunchLockup.swift`) draws the icon, the name שער large beside it and the line "A gateway to your web." small below, in white (#4356). The icon comes in at second 4, the name opens from the icon in reading direction, and the line follows at second 5. The sizes grow with the display. The words are gone at second 8.45, before the browser appears at 8.6; `LaunchTimeline` holds both times, so they stay together. With Reduce Motion the words stand still from the start and fade out in the last 0.3 seconds before the browser appears.
-- **Font.** `BrandFont` reads Arcusis Sans from `Resources/Fonts` in the app bundle, without registering it for the process. One variable file has the Latin and Hebrew letters. If it cannot be read, the words use the system font.
-- **Skip.** Clicking the animation reveals the workspace and fades out in 0.42 seconds. `dismissImmediately()` removes it with no fade, and it flushes any pending reveal first. A tab switch or a menu shortcut that needs a browser window does the same as a click and then runs in the revealed window (#4083). Close Tab and Close Window do not, because their target is still hidden. Nothing is revealed while another app is active or before first-run setup finishes.
-- **Sound.** A short ambient sound plays with the animation. Four bundled tracks in `Resources/Audio` rotate in order, and the next index is stored in user defaults (`launchSoundRotationIndex`). The user default `launchSoundEnabled` turns the sound off; it is on when unset. The sound fades out with the animation.
-- **Click handling.** Once the reveal has run, the animation window ignores mouse events, so it cannot swallow the first click on the revealed browser window (#3765).
+- `runtime.onReady` calls `NativeBrowserHost.restore()`, which attaches every saved window, opens what other apps asked for, and then shows the windows through `revealWindows`. Tests replace that closure and hold the windows back.
+- A link that starts Shaar opens its Mini window before the browser windows show. They come behind it, so the requested page is in front and has the keyboard (#4031). The same holds for a link that arrives during setup.
+- A start for an AI agent (`BackgroundStart`) shows every window behind the other programs and leaves setup to the next start by the user.
+- Until 0.3.6 an animation with a sound covered the screen for up to nine seconds. It is gone with its four sound files, because nobody could turn it off and it held up every start.
+
+## Setup
+
+`FirstRunSetupModel` holds the choices, `FirstRunSetupView` shows them, and `FirstRunSetupWindow` ends them. There are four steps, and each can be skipped:
+
+1. **Welcome**, with how to install Shaar when it runs from the disk image or from Downloads.
+2. **Import from another browser**, the same import as in the File menu; see [[Browser_Import_Fidelity]]. Without an engine that can import there is no such step.
+3. **Make it yours**: name, icon and color of the first profile and of the Space that comes with it, the appearance, and the default browser. Without a name the old one stays, and the icon and the color count all the same.
+4. **Tools for builders**: local development mode, and AI control ([[AI_Control]]), which stays off until the user turns it on. Shaar looks for AI programs only after that, because it reads their settings files. The App Store version has no AI control.
+
+- The marker `first-run-pending` in the data folder says that setup is due. Skip Setup, Start Browsing, the close button and Command-W all delete it and keep what was chosen. From the disk image it stays, because setup goes on once Shaar is in Applications. It also stays when the user quits Shaar.
+- A marker that cannot be deleted is logged and never holds the window open.
+- The window moves at its top part only (`OnboardingFrame`). Everywhere else a click belongs to the controls, also the click that brings the window forward (#4082).
+- Reduce Motion removes the fade between the steps. VoiceOver starts to read at the title of each step.
+
+## After setup
+
+A new user has one Space with one profile (`BrowserSession.newUser`). The window shows it, or the first imported Space. A Space without a page shows `SpaceStartSurface`: its name and a button that opens the launcher. As long as nothing was opened, saved or imported in any Space, it also offers the import and a new Space.
+
+## New Profile
+
+`ProfileOnboardingView` uses the same frame for two steps: name, color and icon, then an account if the user wants one. A sign-in needs the engine storage of the profile before the profile is saved. `UnsavedProfileData` notes the profile before its first page opens. Cancel deletes its data in the engine, its folder and its WebKit store. After a crash or a quit in between, the next start finds the note and deletes the data then.
 
 ## Verification
 
-`LaunchExperienceTests` checks the arch shape, renders `GatewayLaunchStageView` offscreen at several moments, in both languages, for a small and a large display and in Reduce Motion (set `SHAAR_DUMP_LAUNCH_FRAMES` to a folder to save the frames), and checks that present and dismiss respect the sound preference and run deferred reveals. `LaunchLockupTests` checks where the words stand, that they grow with the display, and that none is left when the browser appears. `BrandFontTests` checks the font and its fallback, and `Tests/BundleScriptTests` checks that the font and its license are in the bundle. `LaunchLinkWindowOrderTests` checks offscreen window ordering when external links start Shaar, arrive during the launch reveal, or arrive on first run. They do not measure real display pacing or audio output.
+`LaunchLinkWindowOrderTests` checks the order of the windows, `FirstRunSetupTests` the steps, the marker and the first click, `UnsavedProfileDataTests` what Cancel deletes. `FirstRunVisualTests`, `BrowserImportViewTests` and `SpaceStartSurfaceTests` draw every step offscreen. With `SHAAR_SETUP_CAPTURE` or `SHAAR_IMPORT_CAPTURE` the pictures stay in that folder. In a real window, `launch_shortcuts` looks and listens for anything before the browser window, and `setup_clicks` uses setup with the mouse ([[Real_Window_Tests]]).
 
 Related: [[Native_Window_Ownership]], [[Managed_Workspace_Persistence]].

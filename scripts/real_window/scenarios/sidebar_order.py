@@ -13,6 +13,7 @@ from desktop import center, wait_until
 from evidence import Evidence
 from steps import Case, run_cases
 from tabs import ROW
+from two_spaces import with_two_spaces
 
 
 HOME, WORK = ["home-1", "home-2", "home-3"], ["work-1", "work-2", "work-3"]
@@ -109,4 +110,4 @@ def reorder(case: Case) -> None:
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    run_cases(browser, evidence, {"drag a tab in the sidebar": reorder})
+    run_cases(browser, evidence, {"drag a tab in the sidebar": with_two_spaces(reorder)})

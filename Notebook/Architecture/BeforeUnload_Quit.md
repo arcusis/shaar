@@ -23,7 +23,7 @@ Chromium’s application quit path checks every page. For individual windows the
 
 1. Close the selected page or Split View panes individually. Once all accept, process remaining pages concurrently. Preserve the session’s tabs and selection for reopening.
 2. Present each pending prompt with its page. Stay retains the window, rejects other outstanding prompts and preserves those pages. Chromium allows eight simultaneous prompts and silently answers Stay to the ninth. Retry outstanding pages after active prompts resolve.
-3. Crashes and hangs must not block window closure indefinitely. Chromium 157 normally terminates an unresponsive page after half a second, except when DevTools is attached to a page with a `beforeunload` handler. After three seconds without closure or a prompt, process pages still awaiting a request, then close the window.
+3. Chromium 157 can end a hanging page itself after half a second. In run 51950528667 a page with a `beforeunload` handler stayed silent both with and without the developer tools window open. After three seconds without an answer Shaar asks any remaining pages. Once every page has been asked, two consecutive quiet intervals bring up a warning. Closing requires an explicit click. Escape cancels and Return cannot discard changes. A late question from a page replaces the warning, and an answer to the old warning has no effect. The hidden popup probe and the visible `close_window_question` case exercise a four-second handler with developer tools attached.
 
 ## Eligible documents
 

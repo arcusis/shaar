@@ -61,10 +61,11 @@ def write(case: PromptCase, page: str) -> None:
         raise BrowserError(f"The page {page} did not receive the typed text")
 
 
-def open_window(case: PromptCase, layout: str) -> int:
+def open_window(case: PromptCase, layout: str, *, delay_ms: int = 0) -> int:
     """Opens the pages in the only window of a new profile, and drives this window from now on."""
     for number, (page, writes) in enumerate(LAYOUTS[layout].items()):
-        open_page(case, f"/leave.html?name={page}&title=Page%20{page}", page, "t" if number else "l")
+        address = f"/leave.html?name={page}&title=Page%20{page}&wait={delay_ms}"
+        open_page(case, address, page, "t" if number else "l")
         if writes:
             write(case, page)
     case.refuse_system_prompts()
@@ -247,6 +248,29 @@ def click_from_corner(case: PromptCase, page: str, name: str, corner: tuple[floa
     return started
 
 
+def open_developer_tools(case: PromptCase) -> None:
+    case.desktop.key("i", "cmd+alt")
+    if not wait_until(lambda: case.browser.element("Console"), 15, 0.5):
+        raise BrowserError("The developer tools did not open")
+
+
+def late_question(case: PromptCase) -> None:
+    """Keep Chromium's own hang timeout out of the way while the handler works for four seconds."""
+    window = open_window(case, "one page", delay_ms=4000)
+    open_developer_tools(case)
+    started = time.monotonic()
+    close(case, RED_BUTTON, window)
+    if not case.site.wait("first", "beforeunload", since=started, timeout=6):
+        raise BrowserError("The page did not start its beforeunload handler")
+    if not answer(case, [STAY], " after four seconds"):
+        return
+    case.desktop.key("i", "cmd+alt")
+    if stays_with_its_text(case, window):
+        case.desktop.key("a", "cmd")
+        case.desktop.key("backspace")
+        check_works(case)
+
+
 def close_with_a_page_that_hangs(developer_tools: bool) -> Callable[[PromptCase], None]:
     """The page cannot answer. Chromium waits for it without end when the developer tools are open."""
     def action(case: PromptCase) -> None:
@@ -254,9 +278,7 @@ def close_with_a_page_that_hangs(developer_tools: bool) -> Callable[[PromptCase]
         window = case.browser.window()
         corner = case.browser.origin(HANGS, center(window["frame"]))
         if developer_tools:
-            case.desktop.key("i", "cmd+alt")
-            if not wait_until(lambda: case.browser.element("Console"), 15, 0.5):
-                raise BrowserError("The developer tools did not open")
+            open_developer_tools(case)
         if not case.site.wait(HANGS, "hanging", since=click_from_corner(case, HANGS, "hang", corner), timeout=5):
             raise BrowserError("The page did not get the click")
         time.sleep(1)
@@ -264,6 +286,10 @@ def close_with_a_page_that_hangs(developer_tools: bool) -> Callable[[PromptCase]
             raise BrowserError("The page does not hang")
         case.look("before")
         close(case, RED_BUTTON, window["id"])
+        # Chromium may leave the page waiting even without an open developer tools window.
+        if case.wait_sheet("This page may have unsaved changes.", 12):
+            case.look("unresponsive")
+            case.press("Close window")
         gone = wait_until(lambda: not is_open(case, window["id"]), 20)
         case.look("closed")
         case.check("the window closes", gone and case.browser.running())
@@ -282,6 +308,7 @@ def cases() -> dict[str, Callable[[PromptCase], None]]:
     found[f"{MINI_WINDOW}, Stay and then Leave"] = close_mini_window("one page", (STAY, LEAVE))
     found["red button, a page that hangs"] = close_with_a_page_that_hangs(False)
     found["red button, a page that hangs with developer tools"] = close_with_a_page_that_hangs(True)
+    found["red button, late question"] = late_question
     # Last, because the app has to quit after the scenario and no page may ask then.
     return found | {f"{LAST_TAB}, Stay": stay(LAST_TAB, "one page"),
                     f"{LAST_TAB}, Leave": leave(LAST_TAB, "one page")}

@@ -38,6 +38,7 @@ setInterval(() => {
 }, 100);
 document.getElementById('video').srcObject = canvas.captureStream(10);
 window.__actions = {
+  draft: () => window.open('/draft', 'draft', 'popup,width=460,height=520'),
   sized: () => window.open('/popup', 'sized', 'popup,width=360,height=600,left=200,top=150'),
   empty: () => {
     const child = window.open('', 'empty', 'width=480,height=400');
@@ -64,7 +65,19 @@ window.__ready = true;
 POPUP = """<!doctype html><meta charset="utf-8"><title>Popup</title>
 <script>window.opener.postMessage('from popup', location.origin);</script>"""
 OTHER = '<!doctype html><meta charset="utf-8"><title>Other</title>'
-ROUTES = {"/page": PAGE, "/popup": POPUP, "/other": OTHER}
+DRAFT = """<!doctype html><meta charset="utf-8"><title>Draft</title>
+<button id="parity-action">Write</button><textarea></textarea>
+<script>
+document.querySelector('button').onclick = () => {
+  document.querySelector('textarea').value = 'draft';
+  window.onbeforeunload = event => {
+    for (const end = performance.now() + 4000; performance.now() < end;);
+    event.preventDefault();
+    event.returnValue = '';
+  };
+};
+</script>"""
+ROUTES = {"/page": PAGE, "/popup": POPUP, "/other": OTHER, "/draft": DRAFT}
 
 
 class Fixture(BaseHTTPRequestHandler):

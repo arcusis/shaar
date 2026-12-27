@@ -21,6 +21,11 @@ struct WindowClose {
   /// A page asked since the last look, so its answer can still be on the way.
   var hasJustAsked = false
   var silence: Task<Void, Never>?
+  var confirmation: NSAlert?
+  var ask: @MainActor (NSAlert, NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void =
+    {
+      $0.beginSheetModal(for: $1, completionHandler: $2)
+    }
 }
 
 /// The pages of one window, and how to end one of them.
@@ -58,6 +63,7 @@ extension BrowserEngine: PagesOfAWindow {
 extension PagesOfAWindow {
   /// Closes the window when no page wants to stay. The pages in front are asked before any other ends.
   func closeWindow(_ close: @escaping () -> Bool) {
+    guard windowClose.confirmation == nil else { return }
     guard windowClose.close == nil else {
       if store?.leaveQuestions.isEmpty != false { endNextPages() }
       return
@@ -69,7 +75,13 @@ extension PagesOfAWindow {
 
   /// Whether the page may ask. After one Stay the others do not ask any more.
   func mayAsk(_ request: JavaScriptDialogRequest) -> Bool {
-    if request.kind == .beforeUnload { windowClose.hasJustAsked = true }
+    if request.kind == .beforeUnload {
+      windowClose.hasJustAsked = true
+      if windowClose.confirmation != nil {
+        withdrawConfirmation()
+        waitForPages()
+      }
+    }
     guard request.kind == .beforeUnload, windowClose.leaving.contains(request.tabID),
       !runtime.isQuitting
     else { return true }
@@ -106,6 +118,7 @@ extension PagesOfAWindow {
       return endedWithWindow
     }
     if endedWithWindow { windowClose.ended.insert(id) }
+    withdrawConfirmation()
     let hadAsked = windowClose.asked.remove(id) != nil
     if windowClose.leaving.isEmpty || (hadAsked && windowClose.asked.isEmpty) {
       DispatchQueue.main.async { [weak self] in self?.endNextPages() }
@@ -159,15 +172,15 @@ extension PagesOfAWindow {
   }
 
   /// Chromium ends a page that hangs after a second, but not while developer tools look at it.
-  private func waitForPages() {
+  private func waitForPages(afterSilence: Bool = false) {
     windowClose.silence?.cancel()
     windowClose.silence = Task { [weak self, windowClosePatience] in
       try? await Task.sleep(for: windowClosePatience)
-      if !Task.isCancelled { self?.nothingEnded() }
+      if !Task.isCancelled { self?.nothingEnded(afterSilence: afterSilence) }
     }
   }
 
-  private func nothingEnded() {
+  private func nothingEnded(afterSilence: Bool) {
     guard windowClose.close != nil else {
       // The engine refused these pages without a word. Their next question is one of its own.
       windowClose.leaving = []
@@ -181,8 +194,36 @@ extension PagesOfAWindow {
     }
     let untold = liveTabs.subtracting(windowClose.leaving)
     guard untold.isEmpty else { return endPages(untold) }
-    if let front = windowClose.front { store?.selectPage(front) }
-    hostWindow?.close()
+    // A busy main thread can spend the whole first interval away from the engine.
+    // Give it another interval to deliver any pending question.
+    guard afterSilence else { return waitForPages(afterSilence: true) }
+    guard let window = hostWindow else { return }
+    guard window.attachedSheet == nil else { return waitForPages() }
+    confirmClose(of: window)
+  }
+
+  /// Silence cannot distinguish a hung renderer from a slow beforeunload handler.
+  private func confirmClose(of window: NSWindow) {
+    let alert = NSAlert.question(
+      ShellL10n.string("This page may have unsaved changes."), "",
+      button: ShellL10n.string("Close window"), losesSomething: true)
+    alert.window.preventsApplicationTerminationWhenModal = false
+    windowClose.confirmation = alert
+    windowClose.ask(alert, window) { [weak self, weak alert] response in
+      guard let self, let alert, self.windowClose.confirmation === alert else { return }
+      self.windowClose.confirmation = nil
+      guard !self.isClosed, !self.runtime.isQuitting else { return }
+      guard response == .alertFirstButtonReturn else { return self.keepWindow() }
+      guard self.liveTabs.isSubset(of: self.windowClose.leaving) else { return self.endNextPages() }
+      self.showPageFromBeforeClosing()
+      self.hostWindow?.close()
+    }
+  }
+
+  private func withdrawConfirmation() {
+    guard let sheet = windowClose.confirmation?.window else { return }
+    windowClose.confirmation = nil
+    sheet.sheetParent?.endSheet(sheet, returnCode: .cancel)
   }
 
   func keepWindow() {
@@ -196,6 +237,7 @@ extension PagesOfAWindow {
   }
 
   private func forgetWindowClose() {
+    withdrawConfirmation()
     windowClose.silence?.cancel()
     windowClose = WindowClose(leaving: windowClose.leaving)
   }

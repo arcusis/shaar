@@ -160,15 +160,28 @@ struct PrivateLeaveQuestionTests {
     #expect(fixture.question == nil)
   }
 
-  @Test func aPageThatHangsDoesNotHoldTheWindow() async throws {
+  @Test(arguments: [false, true])
+  func onlyExplicitConfirmationClosesASilentPrivateWindow(close: Bool) async throws {
     let fixture = try Fixture(pages: 2)
     defer { fixture.host.detach() }
     fixture.owner.page.windowClosePatience = .milliseconds(100)
+    var confirm: ((NSApplication.ModalResponse) -> Void)?
+    fixture.owner.page.windowClose.ask = { _, _, answer in confirm = answer }
     fixture.runtime.silent = Set(fixture.tabs)
     fixture.close(.redButton)
     let window = try #require(fixture.owner.window as? UnseenPrivateWindow)
-    #expect(await fixture.reaches { window.isGone })
-    #expect(fixture.runtime.cancelled == [fixture.owner.contextID])
+    #expect(await fixture.reaches { confirm != nil })
+    #expect(!window.isGone)
+    confirm?(close ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+    if close {
+      #expect(await fixture.reaches { window.isGone })
+      #expect(fixture.runtime.cancelled == [fixture.owner.contextID])
+    } else {
+      await fixture.settle()
+      #expect(!window.isGone)
+      #expect(fixture.owner.page.windowClose.close == nil)
+      #expect(fixture.runtime.cancelled.isEmpty)
+    }
   }
 
   @Test func aCancelledQuitOpensThePagesAgain() async throws {

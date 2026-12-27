@@ -175,11 +175,11 @@
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }
       try #require(await fixture.titlesArrived())
+      // The runtime queues the first callback on the main queue and never sends a finish.
       fixture.runtime.finishesLoading = false
-      let start = ContinuousClock.now
-      _ = try await fixture.ask(
+      let answer = try await fixture.ask(
         .goto, ["tab": fixture.id(fixture.front), "url": "slow.example", "waitUntil": "none"])
-      #expect(ContinuousClock.now - start < .seconds(1))
+      #expect(answer["isLoading"] == false)
       #expect(await eventually { fixture.store.engine?.pages[fixture.front]?.loading == true })
     }
 

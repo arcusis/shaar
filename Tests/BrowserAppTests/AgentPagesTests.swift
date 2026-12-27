@@ -94,6 +94,8 @@
 
     private(set) var inspections: [(method: String, params: [AnyHashable: Any])] = []
     var inspectionError: AgentError?
+    var selectorReply: [String: Any]?
+    var selectorElement: Int?
     var waitsForInspection = false
 
     override func inspectorCall(
@@ -114,7 +116,11 @@
           ?? (params["objectId"] as? String == "active" ? focus : nil)
         let nodes = tree["nodes"] as? [[String: Any]] ?? []
         completion(["nodes": nodes.filter { $0["backendDOMNodeId"] as? Int == id }], nil)
+      case "DOM.describeNode":
+        #expect(params["objectId"] as? String == "match")
+        completion(["node": ["backendNodeId": selectorElement as Any]], nil)
       case "Runtime.evaluate":
+        if let selectorReply { return completion(selectorReply, nil) }
         #expect(params["expression"] as? String == AgentPageScript.activeElement)
         completion(["result": ["objectId": "active"]], nil)
       case "Runtime.releaseObjectGroup": completion([:], nil)

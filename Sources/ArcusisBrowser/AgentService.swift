@@ -85,7 +85,7 @@
         .favoriteRemove, .favoriteMove, .spaceCreate, .spaceChange, .spaceDelete, .goto, .back,
         .forward, .reload, .dialog, .downloads:
         try await tabs.answer(request)
-      case .snapshot, .text, .screenshot, .click, .hover, .fill, .type, .press, .choose,
+      case .batch, .snapshot, .text, .screenshot, .click, .hover, .fill, .type, .press, .choose,
         .scroll, .drag, .upload:
         try await use(page, for: request)
       case .eval: try await use(tools, for: request)

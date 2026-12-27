@@ -228,9 +228,29 @@ extension AgentCommand.Option {
   fileprivate var schema: JSONValue {
     var schema: [String: JSONValue] = ["description": .string(summary)]
     switch kind {
-    case .text: schema["type"] = "string"
-    case .number: schema["type"] = "integer"
-    case .flag: schema["type"] = "boolean"
+    case .text:
+      schema["type"] = "string"
+      // Omit repeated ID hints from tools/list. The snapshot tool explains refs.
+      if ["tab", "ref", "window"].contains(name) { schema["description"] = nil }
+    case .number:
+      schema["type"] = "integer"
+      if name == "maxDepth" { schema["minimum"] = 0 }
+    case .flag:
+      schema["type"] = "boolean"
+      if name == "stopOnError" { schema["default"] = true }
+    case .actions:
+      schema["type"] = "array"
+      schema["minItems"] = 1
+      schema["maxItems"] = .int(Int64(AgentCommand.maximumActions))
+      schema["items"] = [
+        "type": "object", "required": ["action"],
+        "properties": [
+          "action": [
+            "type": "string",
+            "enum": .array(AgentCommand.batchMethods.map { .string($0.rawValue) }),
+          ]
+        ],
+      ]
     case .list:
       schema["type"] = "array"
       schema["items"] = ["type": "string"]

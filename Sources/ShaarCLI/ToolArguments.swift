@@ -73,6 +73,11 @@ struct ToolArguments: Equatable {
         throw AgentError(.invalidArgument, "'\(option.flag)' has to be a whole number.")
       }
       params[option.name] = .int(number)
+    case .actions:
+      guard let actions = try? JSONDecoder().decode(JSONValue.self, from: Data(value.utf8)) else {
+        throw AgentError(.invalidArgument, "'--actions' needs a JSON array.")
+      }
+      params[option.name] = actions
     case .list:
       params[option.name] = .array((params[option.name]?.arrayValue ?? []) + [.string(value)])
     case .text, .choice, .flag: params[option.name] = .string(value)

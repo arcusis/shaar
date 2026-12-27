@@ -9,7 +9,7 @@ import Foundation
 public struct AgentCommand: Sendable {
   public struct Option: Sendable {
     public enum Kind: Equatable, Sendable {
-      case text, number, flag, list
+      case text, number, flag, list, actions
       case choice([String])
     }
 
@@ -70,7 +70,56 @@ public struct AgentCommand: Sendable {
     if !oneOf.isEmpty, oneOf.count(where: { params[$0] != nil }) != 1 {
       return "'\(words)' needs exactly one of: \(oneOf.joined(separator: ", "))."
     }
+    if method == .snapshot {
+      if params["ref"] != nil && params["selector"] != nil {
+        return "Give either 'ref' or 'selector'."
+      }
+      if let depth = params["maxDepth"]?.intValue, depth < 0 {
+        return "'maxDepth' must be nonnegative."
+      }
+    }
+    if method == .batch {
+      do {
+        _ = try AgentRequest(.batch, params).batchActions()
+      } catch {
+        return error.message
+      }
+    }
     return nil
+  }
+
+  static let batchMethods: [AgentMethod] = [
+    .click, .fill, .type, .press, .choose, .hover, .scroll, .wait,
+  ]
+  static let maximumActions = 100
+}
+
+extension AgentRequest {
+  /// Validate the entire workflow before the first action can change the page.
+  public func batchActions() throws(AgentError) -> [AgentRequest] {
+    guard let actions = params["actions"]?.arrayValue,
+      (1...AgentCommand.maximumActions).contains(actions.count)
+    else {
+      throw AgentError(.invalidArgument, "Give 1 to \(AgentCommand.maximumActions) actions.")
+    }
+    var steps: [AgentRequest] = []
+    for (index, action) in actions.enumerated() {
+      guard var options = action.objectValue,
+        let name = options.removeValue(forKey: "action")?.stringValue,
+        let method = AgentMethod(rawValue: name), AgentCommand.batchMethods.contains(method)
+      else {
+        throw AgentError(.invalidArgument, "Step \(index + 1) needs a supported 'action'.")
+      }
+      guard options["tab"] == nil else {
+        throw AgentError(.invalidArgument, "Give 'tab' once for the whole batch.")
+      }
+      options["tab"] = params["tab"]
+      if let problem = AgentCommand.of(method).problem(in: options) {
+        throw AgentError(.invalidArgument, "Step \(index + 1): \(problem)")
+      }
+      steps.append(AgentRequest(method, options, agent: agent))
+    }
+    return steps
   }
 }
 
@@ -80,6 +129,7 @@ extension AgentCommand.Option.Kind {
     case .text: value.stringValue == nil ? "text" : nil
     case .number: value.intValue == nil ? "a whole number" : nil
     case .flag: value.boolValue == nil ? "true or false" : nil
+    case .actions: value.arrayValue == nil ? "an array of actions" : nil
     case .list: value.textsValue == nil ? "a list of texts" : nil
     case .choice(let choices):
       value.stringValue.map(choices.contains) == true

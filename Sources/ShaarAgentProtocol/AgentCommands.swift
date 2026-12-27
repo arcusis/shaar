@@ -121,8 +121,26 @@ extension AgentCommand {
 
     .init(
       .snapshot, "snapshot",
-      "Read a page as an outline. Everything one can act on has a ref, such as e14.",
-      [tab, flag("interactive", "Only what one can act on, without the text.")], onlyReads: true),
+      "Read an outline with element refs like e14. Scope by ref or selector.",
+      [
+        tab, flag("interactive", "Controls only."), anElement,
+        text("selector", "First CSS match."), number("maxDepth", "Outline depth from 0."),
+        flag(
+          "diff",
+          "Changes from the last outline in this scope (+ add, - remove, ~ replace), else full."),
+      ], onlyReads: true),
+    .init(
+      .batch, "batch", "Run actions in order in one tab.",
+      [
+        tab,
+        Option(
+          name: "actions", kind: .actions,
+          summary:
+            "Use each tool's options without tab, e.g. {\"action\":\"click\",\"ref\":\"e1\"}.",
+          isRequired: true),
+        flag("stopOnError", "Defaults to true."), flag("snapshot", "End with an outline."),
+        flag("diff", "End with an outline diff."),
+      ], bare: "actions"),
     .init(.text, "text", "Read the text of a page.", [tab], onlyReads: true),
     .init(
       .screenshot, "screenshot", "Take a picture of a page or of one element.",

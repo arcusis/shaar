@@ -71,4 +71,28 @@ import Testing
   func saysWhatIsWrong(words: [String], message: String) {
     #expect(throws: AgentError(.invalidArgument, message)) { try ToolArguments(words) }
   }
+
+  @Test func readsSnapshotScopesAndBatchJSON() throws {
+    let snapshot = try ToolArguments([
+      "snapshot", "--tab", "t", "--selector", ".form", "--max-depth", "0", "--diff",
+    ])
+    #expect(snapshot.params == ["tab": "t", "selector": ".form", "maxDepth": 0, "diff": true])
+    #expect(try ToolArguments(["snapshot", "--tab=t", "--ref=e3"]).params["ref"] == "e3")
+    let actions = #"[{"action":"press","key":"Tab"}]"#
+    let batch = try ToolArguments([
+      "batch", "--tab=t", "--actions", actions, "--stop-on-error=false", "--snapshot",
+    ])
+    #expect(
+      batch.params == [
+        "tab": "t", "actions": [["action": "press", "key": "Tab"]], "stopOnError": false,
+        "snapshot": true,
+      ])
+    #expect(
+      try ToolArguments(["batch", "--tab=t", actions]).params["actions"] == batch.params["actions"])
+    #expect(throws: AgentError.self) { try ToolArguments(["batch", "--tab=t", "["]) }
+    #expect(throws: AgentError.self) { try ToolArguments(["batch", "--tab=t", "[]"]) }
+    #expect(throws: AgentError.self) {
+      try ToolArguments(["snapshot", "--tab=t", "--max-depth=-1"])
+    }
+  }
 }

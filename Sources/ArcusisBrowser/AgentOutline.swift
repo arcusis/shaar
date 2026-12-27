@@ -14,6 +14,7 @@
     private let trees: [Int: AgentScreenReaderTree]
     /// Only what one can act on.
     private let isShort: Bool
+    private let maxDepth: Int?
 
     /// One can act on these. All others are there to be read.
     private static let controls: Set = [
@@ -31,15 +32,32 @@
     /// Their text comes a second time, from the node around them.
     private static let doubled: Set = ["inlinetextbox", "listmarker", "linebreak"]
 
-    init(trees: [Int: AgentScreenReaderTree], isShort: Bool, names: AgentElementNames) {
+    init(
+      trees: [Int: AgentScreenReaderTree], isShort: Bool, names: AgentElementNames,
+      maxDepth: Int? = nil
+    ) {
+      self.maxDepth = maxDepth
       self.trees = trees
       self.isShort = isShort
       self.names = names
     }
 
-    mutating func write() {
-      guard let page = trees[0], let root = page.root else { return }
-      write(root, of: page, depth: 0, around: nil)
+    /// Depth counts printed ancestors. Ignored wrappers never consume a level.
+    @discardableResult
+    mutating func write(root element: Int? = nil) -> Bool {
+      if let element {
+        for tree in trees.values {
+          if let node = tree.nodes.values.first(where: { $0.element == element }) {
+            write(node.id, of: tree, depth: 0, around: nil)
+            return true
+          }
+        }
+        return false
+      }
+      if let page = trees[0], let root = page.root {
+        write(root, of: page, depth: 0, around: nil)
+      }
+      return true
     }
 
     /// Only the line of this element, or of the one with the focus.
@@ -61,6 +79,7 @@
     ) {
       guard let node = tree.nodes[id], !Self.doubled.contains(node.role) else { return }
       let isWritten = line(for: node, depth: depth, around: around)
+      if isWritten && depth == maxDepth { return }
       let next = isWritten || !node.isIgnored ? node : around
       for child in node.children {
         write(child, of: tree, depth: isWritten ? depth + 1 : depth, around: next)

@@ -48,7 +48,7 @@
     }
 
     /// A dialog or a user stop must interrupt this read even if Chromium is still busy.
-    private func inspect<Value: Sendable>(
+    func inspect<Value: Sendable>(
       _ method: String, _ params: [String: Any],
       read: @escaping @MainActor ([String: Any]) -> Value
     ) async throws -> Value {

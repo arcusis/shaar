@@ -13,7 +13,7 @@ public enum AgentMethod: String, Codable, CaseIterable, Sendable {
   case favoriteAdd, favoriteRemove, favoriteMove
   case spaceCreate, spaceChange, spaceDelete
   case goto, back, forward, reload
-  case snapshot, text, screenshot, wait
+  case snapshot, batch, text, screenshot, wait
   case click, hover, fill, type, press, choose, scroll, drag, upload
   case eval, console, network, more
   case dialog, downloads

@@ -51,54 +51,11 @@ extension BrowserStore {
   }
 
   func applyTidyGroups(_ groups: [SidebarTidyGroup], in spaceID: UUID) {
-    guard session.selectedSpaceID == spaceID, sheet == nil,
-      let space = session.spaces.first(where: { $0.id == spaceID })
-    else { return }
-    var todayIDs: Set<UUID> = []
-    for tab in space.tabs where !tab.isPinned { todayIDs.insert(tab.id) }
-    let byTopic = Dictionary(grouping: groups) {
-      $0.topic.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-    let combined = byTopic.map {
-      SidebarTidyGroup(topic: $0.key, tabIDs: $0.value.flatMap(\.tabIDs))
-    }.sorted { $0.topic.localizedStandardCompare($1.topic) == .orderedAscending }
-    let tabsByID = Dictionary(uniqueKeysWithValues: space.tabs.map { ($0.id, $0) })
-    let foldersByID = Dictionary(uniqueKeysWithValues: space.folders.map { ($0.id, $0) })
-    var tabIDsByFolderID: [UUID: Set<UUID>] = [:]
-    for tab in space.tabs {
-      if let folderID = tab.folderID { tabIDsByFolderID[folderID, default: []].insert(tab.id) }
-    }
-    var handled: Set<UUID> = []
-    for group in combined where group.tabIDs.count > 1 {
-      let ids = Set(group.tabIDs)
-      guard ids.isSubset(of: todayIDs), ids.isDisjoint(with: handled) else { continue }
-      if tidyGroupIsCurrent(
-        group, ids: ids, tabsByID: tabsByID, foldersByID: foldersByID,
-        tabIDsByFolderID: tabIDsByFolderID)
-      {
-        handled.formUnion(ids)
-        continue
-      }
-      guard let folder = createFolder(name: group.topic, in: spaceID, section: .today) else {
-        continue
-      }
-      for id in group.tabIDs {
-        _ = moveTab(id, from: spaceID, to: spaceID, folderID: folder)
-      }
-      handled.formUnion(ids)
-    }
-  }
-
-  private func tidyGroupIsCurrent(
-    _ group: SidebarTidyGroup, ids: Set<UUID>, tabsByID: [UUID: BrowserTab],
-    foldersByID: [UUID: BrowserFolder], tabIDsByFolderID: [UUID: Set<UUID>]
-  ) -> Bool {
-    guard let first = group.tabIDs.first,
-      let folderID = tabsByID[first]?.folderID,
-      let folder = foldersByID[folderID], !folder.isPinned,
-      folder.name == group.topic.trimmingCharacters(in: .whitespacesAndNewlines)
-    else { return false }
-    return tabIDsByFolderID[folderID] == ids
+    guard session.selectedSpaceID == spaceID, sheet == nil else { return }
+    var draft = session
+    guard draft.applyTidyGroups(groups, in: spaceID) else { return }
+    session = draft
+    save()
   }
 
   @discardableResult

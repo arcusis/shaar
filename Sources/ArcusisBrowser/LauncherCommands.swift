@@ -16,7 +16,7 @@ struct LauncherActions {
 struct CommandSectionsKey: Equatable {
   let query: String
   let filter: CommandFilter?
-  let session: BrowserSession
+  let sessionRevision: UInt64
   let sources: CommandSources
 }
 

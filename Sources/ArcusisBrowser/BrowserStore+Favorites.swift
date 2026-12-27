@@ -141,9 +141,12 @@ extension BrowserStore {
 
   func nativeFavoritePageChanged(_ id: UUID, profileID: UUID, url: URL, title: String) {
     guard let page = session.favoritePages.first(where: { $0.tab.id == id }),
-      session.profileID(forTabID: id) == profileID,
-      session.updateFavoritePage(page.favoriteID, url: url, title: title)
+      session.profileID(forTabID: id) == profileID
     else { return }
+    let providedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    let cleanTitle = providedTitle.isEmpty ? url.host() ?? url.absoluteString : providedTitle
+    guard page.tab.url != url || page.tab.title != cleanTitle else { return }
+    guard session.updateFavoritePage(page.favoriteID, url: url, title: title) else { return }
     save(deferred: true)
   }
 

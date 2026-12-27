@@ -100,6 +100,13 @@ final class TabSwitcherController {
 }
 
 struct TabSwitcherPanel: View {
+  private struct VisibleChoice: Identifiable {
+    let index: Int
+    let id: UUID
+  }
+
+  static let maxVisibleChoices = 20
+
   let store: BrowserStore
   private var controller: TabSwitcherController { store.tabSwitcher }
 
@@ -108,11 +115,17 @@ struct TabSwitcherPanel: View {
       TabSwitcherMonitor(store: store)
         .frame(width: 0, height: 0)
       if !controller.choices.isEmpty {
+        let visibleRange = Self.visibleChoiceRange(
+          count: controller.choices.count, selectedIndex: controller.index)
+        let visibleChoices = visibleRange.map {
+          VisibleChoice(index: $0, id: controller.choices[$0])
+        }
+        let visibleTabs = Self.tabsByID(for: visibleChoices.map(\.id), in: store.session)
         VStack(alignment: .leading, spacing: 3) {
-          ForEach(Array(controller.choices.enumerated()), id: \.element) { index, id in
-            if let tab = store.session.page(forTabID: id)?.tab {
+          ForEach(visibleChoices) { choice in
+            if let tab = visibleTabs[choice.id] {
               HStack(spacing: 10) {
-                if let icon = store.engine?.favicons[id] {
+                if let icon = store.engine?.favicons[choice.id] {
                   Image(nsImage: icon).resizable().frame(width: 16, height: 16)
                 } else {
                   Image(systemName: "globe").frame(width: 16, height: 16)
@@ -122,12 +135,12 @@ struct TabSwitcherPanel: View {
               }
               .padding(8)
               .background(
-                index == controller.index ? Color.accentColor.opacity(0.25) : .clear,
+                choice.index == controller.index ? Color.accentColor.opacity(0.25) : .clear,
                 in: RoundedRectangle(cornerRadius: 6)
               )
               .accessibilityElement(children: .combine)
               .accessibilityLabel(tab.displayName)
-              .accessibilityAddTraits(index == controller.index ? .isSelected : [])
+              .accessibilityAddTraits(choice.index == controller.index ? .isSelected : [])
             }
           }
         }
@@ -144,6 +157,42 @@ struct TabSwitcherPanel: View {
     .onChange(of: store.session.selectedSpace.tabs.map(\.id)) { _, _ in
       controller.record(store: store)
     }
+  }
+
+  static func visibleChoiceRange(
+    count: Int, selectedIndex: Int, limit: Int = maxVisibleChoices
+  ) -> Range<Int> {
+    guard count > 0, limit > 0 else { return 0..<0 }
+    guard count > limit else { return 0..<count }
+    let clampedIndex = min(max(selectedIndex, 0), count - 1)
+    let start = min(max(0, clampedIndex - limit / 2), count - limit)
+    return start..<(start + limit)
+  }
+
+  static func tabsByID(
+    for ids: [UUID], in session: BrowserSession
+  ) -> [UUID: BrowserTab] {
+    guard !ids.isEmpty else { return [:] }
+    let needed = Set(ids)
+    var result: [UUID: BrowserTab] = [:]
+    result.reserveCapacity(needed.count)
+
+    let selectedSpaceID = session.selectedSpaceID
+    for tab in session.selectedSpace.tabs where needed.contains(tab.id) {
+      if result[tab.id] == nil { result[tab.id] = tab }
+      if result.count == needed.count { return result }
+    }
+    for page in session.favoritePages where needed.contains(page.tab.id) {
+      if result[page.tab.id] == nil { result[page.tab.id] = page.tab }
+      if result.count == needed.count { return result }
+    }
+    for space in session.spaces where space.id != selectedSpaceID {
+      for tab in space.tabs where needed.contains(tab.id) {
+        if result[tab.id] == nil { result[tab.id] = tab }
+        if result.count == needed.count { return result }
+      }
+    }
+    return result
   }
 }
 

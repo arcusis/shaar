@@ -9,22 +9,25 @@ enum InspectorAgentPayload {
   static func markdown(_ context: InspectorAIFormatter.Context, locator: String) -> String {
     guard context.valid else { return "" }
     typealias Format = InspectorAIFormatter
-    var lines = ["## Element", "Page: \(Format.url(context.url))"]
+    let clean = InspectorAgentBundle.clean
+    var lines = ["## Element", "Page: \(clean(Format.url(context.url)))"]
     let chain = context.components.prefix(12).filter(Format.readableComponent)
     if !chain.isEmpty {
       lines.append(
-        "Component: " + chain.map { Format.inline($0, limit: 120) }.joined(separator: " → "))
+        "Component: " + chain.map { Format.inline(clean($0), limit: 120) }.joined(separator: " → "))
     }
     if Format.available(context.source) {
-      lines.append("Source: \(Format.inline(Format.url(context.source), limit: 512))")
+      lines.append("Source: \(Format.inline(clean(Format.url(context.source)), limit: 512))")
     }
-    let preferred = locator.isEmpty ? context.selector : locator
-    if !preferred.isEmpty { lines.append("Locator: \(Format.code(preferred, limit: 512))") }
+    if !context.selector.isEmpty {
+      lines.append("Selector: \(Format.code(clean(context.selector), limit: 512))")
+    }
+    if !locator.isEmpty { lines.append("Locator: \(Format.code(clean(locator), limit: 512))") }
     if Format.available(context.role) {
-      lines.append("Role: \(Format.inline(context.role, limit: 80))")
+      lines.append("Role: \(Format.inline(clean(context.role), limit: 80))")
     }
     if !context.accessibleName.isEmpty {
-      lines.append("Name: \(Format.inline(context.accessibleName, limit: 160))")
+      lines.append("Name: \(Format.inline(clean(context.accessibleName), limit: 160))")
     }
     lines.append(
       "Box: \(Format.number(context.bounds.width.rounded())) × \(Format.number(context.bounds.height.rounded()))"
@@ -37,13 +40,19 @@ enum InspectorAgentPayload {
     if !styles.isEmpty {
       lines.append(
         "Styles: "
-          + styles.map { "\($0.name): \(Format.inline($0.value, limit: 80))" }.joined(
+          + styles.map { "\($0.name): \(Format.inline(clean($0.value), limit: 80))" }.joined(
             separator: "; "))
     }
-    let html = Format.html(context.html)
+    let html = clean(Format.html(context.html))
     if !html.isEmpty { lines.append("HTML: \(Format.code(String(html.prefix(900)), limit: 900))") }
-    let output = lines.joined(separator: "\n") + "\n"
-    guard output.utf8.count > 4096 else { return output }
-    return String(decoding: output.utf8.prefix(4000), as: UTF8.self) + "…\n"
+    var output = ""
+    for line in lines {
+      guard output.utf8.count + line.utf8.count + 5 <= 4096 else {
+        output += "…\n"
+        break
+      }
+      output += line + "\n"
+    }
+    return output
   }
 }

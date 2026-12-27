@@ -155,6 +155,40 @@ final class InspectorAICopyModel {
     else { throw CancellationError() }
     return context
   }
+
+  func liveDiff(selectionID: Int) async throws -> InspectorCSSDiff {
+    guard let inspector else { throw CancellationError() }
+    // The form scrubber exempts structural selector fields. Rule text needs the full scrub.
+    let raw = try await inspector.evaluate(
+      """
+      (()=>{
+        const selection=globalThis.__shaarInspectorV2.read().selection;
+        if(!selection?.locked||selection.id!==\(selectionID))return null;
+        const rows=globalThis.__shaarInspectorStyles.diff();
+        if(!rows.length)return [];
+        return globalThis.__shaarInspectorCopy.sanitize(
+          rows.map(({selector,...row})=>({...row,scope:selector}))
+        ).map(({scope,...row})=>({...row,selector:scope}));
+      })()
+      """)
+    guard let raw else { throw CancellationError() }
+    return try InspectorCSSDiff.decode(raw)
+  }
+
+  func diagnostics() async throws -> InspectorAgentBundle.Diagnostics? {
+    guard let inspector, let tools = inspector.pageTools, tools.active else { return nil }
+    let rows = InspectorAgentBundle.Diagnostics(console: tools.console, requests: tools.requests)
+    let literal = String(decoding: try JSONEncoder().encode(rows), as: UTF8.self)
+    guard literal.utf8.count <= 524_288,
+      let safe = try await inspector.evaluate(
+        "globalThis.__shaarInspectorCopy.sanitize(\(literal))")
+    else {
+      throw InspectorFailure(InspectorL10n.string("Detailed context exceeds the copy limit."))
+    }
+    return try JSONDecoder().decode(
+      InspectorAgentBundle.Diagnostics.self, from: JSONSerialization.data(withJSONObject: safe))
+  }
+
   private struct Envelope: Codable {
     let context: Formatter.Context
     let details: Formatter.Details

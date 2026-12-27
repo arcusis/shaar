@@ -25,6 +25,9 @@
       })()
       """
 
+    /// Recheck identity after the hit test without asking for another layout.
+    static let document = "({document: String(performance.timeOrigin)})"
+
     /// Scrolling to a node can change both the viewport and the document.
     static let viewport = """
       ({document: String(performance.timeOrigin), width: innerWidth, height: innerHeight,

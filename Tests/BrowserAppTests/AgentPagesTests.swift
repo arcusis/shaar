@@ -93,7 +93,7 @@
     }
 
     private(set) var inspections: [(method: String, params: [AnyHashable: Any])] = []
-    var refusesInspection = false
+    var inspectionError: AgentError?
     var waitsForInspection = false
 
     override func inspectorCall(
@@ -102,8 +102,8 @@
     ) {
       inspections.append((method, params))
       if waitsForInspection { return }
-      if refusesInspection {
-        completion(nil, AgentError(.pageError, "No page."))
+      if let inspectionError {
+        completion(nil, inspectionError)
         return
       }
       switch method {
@@ -143,6 +143,7 @@
     }
 
     private func result(of script: String) -> Any {
+      if script == AgentPageScript.document { return ["document": document] }
       if script == AgentPageScript.facts || script == AgentPageScript.viewport { return facts }
       if script == AgentPageScript.focusedElements(measure: false) {
         return ["document": document, "focused": focused]
@@ -310,11 +311,65 @@
 
     @Test func requiresFocusProofButCanOmitNews() async throws {
       try await ask(.snapshot)
-      engine.refusesInspection = true
+      engine.inspectionError = AgentError(.pageError, "No page.")
+      engine.failures = [.accessibilityTree]
       #expect(await code { try await ask(.fill, ["ref": "e2", "value": "x"]) } == .pageError)
       #expect(engine.params(of: .insertText).isEmpty)
       #expect(try await ask(.type, ["text": "x"]) == ["done": true])
+      #expect(engine.params(of: .accessibilityTree).count == 3)
+    }
+
+    @Test func readsAndFillsWithoutATaskLocalSession() async throws {
+      func answer(_ method: AgentMethod, _ params: [String: JSONValue] = [:]) async throws
+        -> JSONValue
+      {
+        try await pages.answer(AgentRequest(method, params), in: session.target)
+      }
+      _ = try await answer(.snapshot)
+      let result = try await answer(.fill, ["ref": "e2", "value": "hello"])
+      #expect(result["element"] == #"textbox "Mail" [e2] focused"#)
+      let page = AgentPageInput(engine: engine, target: session.target)
+      #expect(try await page.node(of: nil).focused == [6])
+      #expect(engine.inspections.isEmpty)
+      #expect(engine.params(of: .insertText).count == 1)
+      await #expect(throws: AgentError.self) { try await page.node(of: 99) }
+    }
+
+    @Test func findsTheRequestedNodeInAFrameWithoutInspector() async throws {
+      engine.replies[.accessibilityTree] = FakeScreenReaderNode.reply(
+        FakeScreenReaderNode(role: "Iframe", element: 5))
+      engine.frames["5"] = FakeScreenReaderNode.reply(
+        FakeScreenReaderNode(role: "textbox", element: 9, properties: ["focused": true]))
+      let page = AgentPageInput(engine: engine, target: session.target)
+      #expect(try await page.node(of: 9).focused == [9])
+      #expect(try await page.node(of: nil).focused == [9])
+      #expect(engine.inspections.isEmpty)
+    }
+
+    @Test func fallsBackToAutomationWhenInspectorCannotReadTheNode() async throws {
+      try await ask(.snapshot)
+      engine.inspectionError = AgentError(.unsupported, "Partial tree unavailable.")
+      let result = try await ask(.fill, ["ref": "e2", "value": "hello"])
+      #expect(result["element"] == #"textbox "Mail" [e2] focused"#)
+      #expect(engine.params(of: .accessibilityTree).count == 3)
+      #expect(engine.params(of: .enableAccessibilityTree).count == 1)
+      engine.focusGoesTo = 5
+      #expect(await code { try await ask(.fill, ["ref": "e2", "value": "x"]) } == .pageError)
+      #expect(engine.params(of: .insertText).count == 1)
+    }
+
+    @Test func neverFallsBackAcrossTabsOrAfterTabClosure() async throws {
+      let other = AgentEngineTarget(tabID: "other", profileID: "p", windowID: "w")
+      let page = AgentPageInput(engine: engine, target: other)
+      await AgentPageSession.$current.withValue(session) {
+        await #expect(throws: AgentError.tabIsGone) { try await page.node(of: 5) }
+      }
+      #expect(engine.inspections.isEmpty)
+      try await ask(.snapshot)
+      engine.inspectionError = .tabIsGone
+      #expect(await code { try await ask(.type, ["ref": "e2", "text": "secret"]) } == .tabNotFound)
       #expect(engine.params(of: .accessibilityTree).count == 1)
+      #expect(engine.params(of: .key).isEmpty && engine.params(of: .insertText).isEmpty)
     }
 
     @Test func cancellationInterruptsAnUnansweredFocusCheck() async throws {
@@ -324,6 +379,7 @@
       #expect(await eventually { !engine.inspections.isEmpty })
       filling.cancel()
       await #expect(throws: CancellationError.self) { try await filling.value }
+      #expect(engine.params(of: .accessibilityTree).count == 1)
       #expect(engine.params(of: .insertText).isEmpty)
     }
 
@@ -371,11 +427,13 @@
       try await ask(.click, ["ref": "e1", "count": 2])
       #expect(
         mouse() == [
-          "mouseMoved 30.0,30.0", "mousePressed 30.0,30.0", "mouseReleased 30.0,30.0",
+          "mousePressed 30.0,30.0", "mouseReleased 30.0,30.0",
           "mousePressed 30.0,30.0", "mouseReleased 30.0,30.0",
         ])
       #expect(engine.params(of: .scrollToElement).first?["backendNodeId"] as? Int == 5)
       #expect(engine.params(of: .mouse).last?["clickCount"] as? Int == 2)
+      #expect(engine.params(of: .elementAtPoint).count == 1)
+      #expect(engine.params(of: .describeElement).compactMap { $0["depth"] as? Int } == [0])
     }
 
     @Test func clicksOnlyWhatCanBeSeen() async throws {
@@ -399,6 +457,7 @@
       } catch {
         #expect(AgentError(error).code == .notVisible)
         #expect(AgentError(error).message.contains("div \"Accept all\""))
+        #expect(!AgentError(error).message.contains("[e"))
       }
       #expect(await code { try await ask(.drag, ["ref": "e1", "to": "e2"]) } == .notVisible)
       engine.failures = [.elementAtPoint]
@@ -411,15 +470,19 @@
       #expect(presses() == 1)
     }
 
-    @Test func looksAfterTheMouseIsThere() async throws {
+    @Test func namesAKnownCoverWithoutMovingOrPressingTheMouse() async throws {
       try await ask(.snapshot)
-      engine.onCall = { [engine] in
-        if $0.params["type"] as? String == "mouseMoved" {
-          engine.replies[.elementAtPoint] = ["backendNodeId": 7]
-        }
+      engine.replies[.elementAtPoint] = ["backendNodeId": 6]
+      engine.seen = ["name": "input"]
+      do {
+        try await ask(.click, ["ref": "e1"])
+        Issue.record("The click has to fail.")
+      } catch {
+        #expect(AgentError(error).code == .notVisible)
+        #expect(AgentError(error).message.contains("input [e2]"))
       }
-      #expect(await code { try await ask(.click, ["ref": "e1"]) } == .notVisible)
-      #expect(presses() == 0)
+      #expect(mouse().isEmpty)
+      #expect(engine.params(of: .describeElement).count == 1)
     }
 
     @Test func bringsAnElementOutFromUnderABarOnce() async throws {
@@ -439,6 +502,7 @@
       }
       try await ask(.click, ["ref": "e1"])
       #expect(scrolls().count == 2 && presses() == 1)
+      #expect(engine.params(of: .describeElement).count == 2)
     }
 
     @Test func pressesWhatIsInAnElementAndItsLabel() async throws {
@@ -486,6 +550,10 @@
       engine.replies[.elementAtPoint] = ["backendNodeId": 7]
       #expect(await code { try await ask(.click, ["ref": "e3"]) } == .notVisible)
       #expect(presses() == 1)
+      #expect(
+        engine.params(of: .describeElement).compactMap { $0["backendNodeId"] as? Int } == [
+          8, 5, 8, 7,
+        ])
     }
 
     @Test func pressesALinkOverTwoLinesWhereItIs() async throws {
@@ -531,7 +599,7 @@
 
     @Test func clicksAPoint() async throws {
       try await ask(.click, ["point": "3, 4.5"])
-      #expect(mouse().last == "mouseReleased 3.0,4.5")
+      #expect(mouse() == ["mousePressed 3.0,4.5", "mouseReleased 3.0,4.5"])
       #expect(await code { try await ask(.click, ["point": "3"]) } == .invalidArgument)
       #expect(await code { try await ask(.click, ["point": "-1,2"]) } == .invalidArgument)
     }
@@ -548,6 +616,8 @@
       try await ask(.snapshot)
       try await ask(.fill, ["ref": "e2", "value": "a\"b"])
       #expect(engine.params(of: .focusElement).first?["backendNodeId"] as? Int == 6)
+      #expect(engine.params(of: .describeElement).compactMap { $0["depth"] as? Int } == [0])
+      #expect(engine.params(of: .key).isEmpty)
       #expect(engine.params(of: .insertText).first?["text"] as? String == "a\"b")
       try await ask(.fill, ["ref": "e2", "value": ""])
       #expect(engine.params(of: .key).first?["key"] as? String == "Delete")
@@ -575,7 +645,7 @@
     @Test func saysWhatIsInAFieldAfterwards() async throws {
       try await ask(.snapshot)
       engine.onCall = { [engine] in
-        if $0.command == .insertText { engine.value = $0.params["text"] as? String ?? "" }
+        if let text = $0.params["text"] as? String { engine.value = text }
       }
       #expect(
         try await ask(.fill, ["ref": "e2", "value": "a@b"])
@@ -693,6 +763,23 @@
       #expect(engine.params(of: .insertText).count == 1)
     }
 
+    @Test func verifiesDelegatedFocusWithOneDescriptionOfTheHost() async throws {
+      try await ask(.snapshot)
+      engine.focused = ["my-field||||", "input||||"]
+      engine.focusGoesTo = 6
+      engine.replies[.describeElement] = [
+        "node": [
+          "backendNodeId": 5, "nodeName": "MY-FIELD",
+          "shadowRoots": [["children": [["backendNodeId": 6]]]],
+        ]
+      ]
+      try await ask(.type, ["ref": "e1", "text": "hi"])
+      #expect(engine.params(of: .describeElement).compactMap { $0["depth"] as? Int } == [64])
+      #expect(engine.params(of: .insertText).first?["text"] as? String == "h")
+      #expect(engine.params(of: .key).compactMap { $0["text"] as? String } == ["i"])
+      #expect(engine.params(of: .accessibilityTree).count == 1)
+    }
+
     @Test func batchesPrintableRunsBetweenKeys() async throws {
       try await ask(.type, ["text": "aB\n👍🏽 café\tשלום\r\n"])
       let inputs = engine.calls.compactMap { call -> String? in
@@ -702,13 +789,28 @@
       }
       #expect(
         inputs == [
-          "aB", "keyDown Enter", "keyUp Enter", "👍🏽 café", "keyDown Tab", "keyUp Tab",
-          "שלום", "keyDown Enter", "keyUp Enter",
+          "a", "keyDown B", "keyUp B", "keyDown Enter", "keyUp Enter",
+          "👍🏽 caf", "keyDown é", "keyUp é", "keyDown Tab", "keyUp Tab",
+          "שלו", "keyDown ם", "keyUp ם", "keyDown Enter", "keyUp Enter",
         ])
-      #expect(engine.params(of: .key).first?["text"] as? String == "\r")
+      #expect(
+        engine.params(of: .key).compactMap { $0["text"] as? String } == ["B", "\r", "é", "ם", "\r"])
       #expect(engine.params(of: .focusElement).isEmpty)
       try await ask(.press, ["key": "Shift+Tab"])
       #expect(engine.params(of: .key).suffix(2).compactMap { $0["modifiers"] as? Int } == [8, 8])
+    }
+
+    @Test func typesTheLastCharacterAndDispatchesEditingKeysWithoutText() async throws {
+      try await ask(.type, ["text": "word\u{08}\u{1b}\u{7f}+"])
+      #expect(engine.params(of: .insertText).compactMap { $0["text"] as? String } == ["wor"])
+      let events = engine.params(of: .key)
+      let keys = ["d", "Backspace", "Escape", "Delete", "+"]
+      #expect(events.compactMap { $0["key"] as? String } == keys.flatMap { [$0, $0] })
+      #expect(
+        events.compactMap { $0["type"] as? String } == keys.flatMap { _ in ["keyDown", "keyUp"] })
+      #expect(events.compactMap { $0["text"] as? String } == ["d", "+"])
+      #expect(
+        events.compactMap { $0["windowsVirtualKeyCode"] as? Int } == [68, 68, 8, 8, 27, 27, 46, 46])
     }
 
     @Test func chunksLongRunsWithoutSplittingCharacters() async throws {
@@ -716,9 +818,11 @@
       try await ask(.type, ["text": .string(text)])
       try await ask(.type, ["text": ""])
       let parts = engine.params(of: .insertText).compactMap { $0["text"] as? String }
-      #expect(parts.map(\.count) == [2_000, 2_000, 1])
-      #expect(parts.joined() == text)
-      #expect(engine.params(of: .key).isEmpty)
+      #expect(parts.map(\.count) == [2_000, 2_000])
+      let keys = engine.params(of: .key)
+      #expect(keys.compactMap { $0["type"] as? String } == ["keyDown", "keyUp"])
+      #expect(keys.compactMap { $0["key"] as? String } == ["👍🏽", "👍🏽"])
+      #expect(parts.joined() + keys.compactMap { $0["text"] as? String }.joined() == text)
     }
 
     @Test func limitsInsertionsByBytesAsWellAsCharacters() async throws {
@@ -759,7 +863,8 @@
       try await ask(.snapshot)
       engine.scriptResult = false
       try await ask(.drag, ["ref": "e1", "to": "e2"])
-      #expect(mouse().count == 13)
+      #expect(mouse().count == 12)
+      #expect(mouse().first == "mousePressed 30.0,30.0")
       #expect(engine.params(of: .mouse)[5]["buttons"] as? Int == 1)
       engine.scriptResult = true
       try await ask(.drag, ["ref": "e1", "to": "e2"])
@@ -937,7 +1042,7 @@
       AgentPageScript.scroll(x: 0, y: -5), AgentPageScript.seen(at: CGPoint(x: 1.5, y: 2)),
       AgentPageScript.focusedElements(measure: true),
       AgentPageScript.focusedElements(measure: false),
-      AgentPageScript.activeElement, AgentPageScript.viewport,
+      AgentPageScript.activeElement, AgentPageScript.viewport, AgentPageScript.document,
       AgentPageScript.drag(from: CGPoint(x: 1.5, y: 2), to: CGPoint(x: 3, y: 4)),
     ]
 

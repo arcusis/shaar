@@ -100,7 +100,9 @@
         try Task.checkCancellation()
         let reminders = Task { try await keepActingAsInFront(session) }
         defer { reminders.cancel() }
-        return try await work(session.target)
+        return try await AgentPageSession.$current.withValue(session) {
+          try await work(session.target)
+        }
       }
     }
 

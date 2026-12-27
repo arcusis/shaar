@@ -89,6 +89,7 @@
     var document: String?
     /// Shows the user where the agent works. None for a page that is not on the screen.
     var pointer: AgentPointer?
+    var names: AgentElementNames?
 
     @discardableResult
     func call(
@@ -141,23 +142,33 @@
       }
     }
 
-    private func describe(_ element: Int) async throws -> AgentPageNode {
+    private func describe(_ element: Int, deep: Bool = true) async throws -> AgentPageNode {
       let params: [String: Any] = [
-        "backendNodeId": element, "depth": Self.deepest, "pierce": true,
+        "backendNodeId": element, "depth": deep ? Self.deepest : 0, "pierce": deep,
       ]
       return AgentPageNode(try await call(.describeElement, params)["node"])
     }
 
-    /// Whether a click can tick this element, open it or the like.
-    func hasState(_ element: Int) async throws -> Bool {
-      AgentPageNode(try await call(.describeElement, ["backendNodeId": element])["node"]).hasState
-    }
-
     func node(of element: Int?) async throws -> AgentScreenReaderTree {
-      guard let session = AgentPageSession.current, session.target == target else {
-        throw AgentError.tabIsGone
+      if let session = AgentPageSession.current {
+        guard session.target == target else { throw AgentError.tabIsGone }
+        do {
+          return try await session.readNode(element)
+        } catch  where [.unsupported, .pageError, .internalError].contains(AgentError(error).code) {
+          // A backend node can be unavailable to Inspector even when automation can read it.
+          try Task.checkCancellation()
+        }
       }
-      return try await session.readNode(element)
+      // Engines without an Inspector session still support the automation tree, including frames.
+      let trees = try await trees(in: document ?? "")
+      for tree in trees.values {
+        if let element {
+          if tree.nodes.values.contains(where: { $0.element == element }) { return tree }
+        } else if !tree.focused.isEmpty {
+          return tree
+        }
+      }
+      throw AgentError(.pageError, "The page did not report this element.")
     }
 
     /// The page under 0, and every frame that the engine can read under the number of its element.
@@ -255,48 +266,54 @@
       try await visiblePart(of: element).middle
     }
 
-    /// Moves the mouse to a point where it reaches the element itself. Fails if something else
-    /// covers it, also in the middle of the page, away from bars at the edges.
-    func moveOnto(_ element: Int) async throws -> CGPoint {
+    /// Probe the middle first. Moving the mouse here can stall a background tab for seconds.
+    func hitTest(_ element: Int) async throws -> (point: CGPoint, hasState: Bool) {
       try await show(element)
-      let node = try await describe(element)
-      let part = try await visiblePart(of: element)
-      let first = try await moveOnto(node, in: part)
-      if let point = first.point { return point }
-      let way = Int(part.middle.y - part.page.midY)
-      if try await run(AgentPageScript.scroll(x: 0, y: way)).boolValue == true,
-        let point = try await moveOnto(node, in: visiblePart(of: element)).point
-      {
-        return point
+      var part = try await visiblePart(of: element)
+      var cached: AgentPageNode?
+      var textParents: [Int: Bool] = [:]
+      var cover: (name: String, element: Int?)?
+      for attempt in 0...1 {
+        for point in Self.points(in: part.box) {
+          let top = try await self.element(
+            at: CGPoint(x: point.x + part.scrolled.x, y: point.y + part.scrolled.y))
+          // A direct hit only needs the target's attributes. Reuse the same description for
+          // descendants, labels, corner probes and the retry after scrolling.
+          let node: AgentPageNode
+          if let cached {
+            node = cached
+          } else {
+            node = try await describe(element, deep: top != element)
+            cached = node
+          }
+          var inside = top.map(node.holds) ?? false
+          if let text = node.text, let top {
+            // Chromium reports the element around a text node.
+            if textParents[top] == nil { textParents[top] = try await describe(top).holds(text) }
+            inside = textParents[top] == true
+          }
+          if inside {
+            try check(await run(AgentPageScript.document))
+            return (point, node.hasState)
+          }
+          let seen = try await run(AgentPageScript.seen(at: point))
+          try check(seen)
+          if seen["control"]?.stringValue == node.signature { return (point, node.hasState) }
+          if cover == nil { cover = (seen["name"]?.stringValue ?? "nothing", top) }
+        }
+        let way = Int(part.middle.y - part.page.midY)
+        guard attempt == 0, try await run(AgentPageScript.scroll(x: 0, y: way)).boolValue == true
+        else { break }
+        part = try await visiblePart(of: element)
+      }
+      var description = cover?.name ?? "nothing"
+      if let id = cover?.element, var lookup = names {
+        // Only report a name already issued in this document.
+        let name = lookup.name(for: id)
+        if names?[name] == id { description += " [\(name)]" }
       }
       throw AgentError(
-        .notVisible, "Nothing was pressed, because this lies over the element: \(first.cover)")
-    }
-
-    /// The mouse comes first and the look after it, because a menu can open under the mouse.
-    private func moveOnto(
-      _ node: AgentPageNode, in part: VisiblePart
-    ) async throws -> (point: CGPoint?, cover: String) {
-      var cover: String?
-      for point in Self.points(in: part.box) {
-        try await hover(point)
-        let top = try await self.element(
-          at: CGPoint(x: point.x + part.scrolled.x, y: point.y + part.scrolled.y))
-        let seen = try await run(AgentPageScript.seen(at: point))
-        try check(seen)
-        let isInside = try await isInside(top, node)
-        // Many pages hide a box to tick and show its label instead.
-        if isInside || seen["control"]?.stringValue == node.signature { return (point, "") }
-        cover = cover ?? seen["name"]?.stringValue
-      }
-      return (nil, cover ?? "nothing")
-    }
-
-    /// The engine never says that a text is at a point, only the element around it.
-    private func isInside(_ top: Int?, _ node: AgentPageNode) async throws -> Bool {
-      guard let top else { return false }
-      guard let text = node.text else { return node.holds(top) }
-      return try await describe(top).holds(text)
+        .notVisible, "Nothing was pressed, because this lies over the element: \(description)")
     }
 
     /// The middle, and near the corners: the middle of a link over two lines is not on the link.
@@ -344,14 +361,13 @@
 
     func hover(_ point: CGPoint) async throws { try await mouse("mouseMoved", point) }
 
-    /// The mouse is there already.
     func click(_ point: CGPoint, count: Int) async throws {
       for number in 1...min(max(count, 1), 3) { try await press(from: point, to: point, number) }
     }
 
     func drag(_ element: Int, to goal: Int) async throws {
       try await show(goal)
-      let start = try await moveOnto(element)
+      let start = try await hitTest(element).point
       let end = try await visiblePart(of: goal).middle
       if try await run(AgentPageScript.drag(from: start, to: end)).boolValue == true { return }
       try await press(from: start, to: end, 1) {
@@ -444,12 +460,34 @@
         let sign = text[index]
         guard sign.isNewline || sign.unicodeScalars.first?.properties.generalCategory == .control
         else { continue }
-        try await insert(text[start..<index])
-        let key = sign.isNewline ? "Enter" : sign == "\t" ? "Tab" : String(sign)
+        try await typeRun(text[start..<index])
+        let key: String =
+          switch sign {
+          case "\t": "Tab"
+          case "\u{08}": "Backspace"
+          case "\u{1B}": "Escape"
+          case "\u{7F}": "Delete"
+          default: sign.isNewline ? "Enter" : String(sign)
+          }
         try await press(AgentKey(key), in: nil)
         start = text.index(after: index)
       }
-      try await insert(text[start...])
+      try await typeRun(text[start...])
+    }
+
+    /// Editors and typeaheads need a real key event after the batched text.
+    private func typeRun(_ text: Substring) async throws {
+      guard let last = text.last else { return }
+      let key = String(last)
+      // Chromium's keyboard event text holds four UTF-16 units. Keep longer graphemes intact.
+      guard key.utf16.count <= 4 else { return try await insert(text) }
+      try await insert(text.dropLast())
+      if key.unicodeScalars.count == 1 {
+        try await press(AgentKey(key), in: nil)
+      } else {
+        try await call(.key, ["type": "keyDown", "key": key, "text": key])
+        try await call(.key, ["type": "keyUp", "key": key])
+      }
     }
 
     func press(_ key: AgentKey, in element: Int?) async throws {
@@ -466,12 +504,17 @@
         throw AgentError(.pageError, "This element takes no input.")
       }
       // Some pages move the focus on, for example into a field that opens over this one.
-      let node = try await describe(element)
       let answer = try await run(AgentPageScript.focusedElements(measure: pointer != nil))
       try check(answer)
-      let isLikeIt = answer["focused"]?.arrayValue?.contains(.string(node.signature)) == true
-      // Two fields can look the same to a script, such as those for the digits of a code.
-      guard isLikeIt, try await hasFocus(element, in: node) else {
+      // Two fields can look the same to a script. Only inspect descendants for delegated focus.
+      let focused = try await node(of: element).focused.contains(element)
+      let node = try await describe(element, deep: !focused)
+      let hasFocus =
+        if focused { true } else {
+          try await self.node(of: nil).focused.contains(where: node.holds)
+        }
+      guard hasFocus, answer["focused"]?.arrayValue?.contains(.string(node.signature)) == true
+      else {
         throw AgentError(
           .pageError,
           "The page moved the focus to another element, so nothing was written. "
@@ -482,12 +525,6 @@
       {
         pointer?.move(to: CGPoint(x: x, y: y))
       }
-    }
-
-    private func hasFocus(_ element: Int, in node: AgentPageNode) async throws -> Bool {
-      if try await self.node(of: element).focused.contains(element) { return true }
-      // A frame or shadow host may have delegated focus to a descendant.
-      return try await self.node(of: nil).focused.contains(where: node.holds)
     }
 
     // MARK: - Files

@@ -204,6 +204,30 @@
       #expect(fixture.runtime.woken == [fixture.behind.uuidString])
     }
 
+    @Test func firstWakeAndWatchShareTheNewDocument() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let id = fixture.behind
+      let engine = try #require(fixture.store.engine)
+      #expect(!engine.hasPage(id))
+      var watched: AgentPageSession?
+      _ = try await fixture.tabs.watch(id.uuidString, by: nil) { target in
+        let session = try #require(AgentPageSession.current)
+        #expect(session.target == target)
+        #expect(session.document == engine.pages[id]?.documentID)
+        #expect(session.lastWake != nil)
+        watched = session
+        return .null
+      }
+      #expect(AgentPageSession.current == nil)
+      _ = try await fixture.use(id) { _ in
+        #expect(AgentPageSession.current === watched)
+        return .null
+      }
+      #expect(fixture.runtime.woken == [id.uuidString])
+      #expect(fixture.selected == fixture.front)
+    }
+
     @Test func renewsBackgroundWorkOnlyWhenNeeded() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

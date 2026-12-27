@@ -462,7 +462,7 @@ import Testing
     let answer = try JSONDecoder().decode(JSONValue.self, from: list)
     let count = try #require(answer["result"]?["tools"]?.arrayValue).count
     let whole = list.count + count * AgentGuide.short.count
-    #expect(whole <= 25_000, "\(list.count) and \(count) times \(AgentGuide.short.count)")
+    #expect(whole <= 20_500, "\(list.count) and \(count) times \(AgentGuide.short.count)")
   }
 
   /// A command in the guide that the tool refuses would stop every agent.

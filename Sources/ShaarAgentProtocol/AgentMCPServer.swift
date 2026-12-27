@@ -4,8 +4,8 @@
 
 import Foundation
 
-/// Answers a program that speaks the Model Context Protocol (MCP): lists every command of
-/// ``AgentCommand`` as a tool and passes the calls on.
+/// Answers a program that speaks the Model Context Protocol (MCP): groups related commands
+/// into tools and passes the calls on.
 public actor AgentMCPServer {
   public typealias Send = @Sendable (Data) -> Void
   public typealias Execute = @Sendable (AgentRequest) async -> AgentResponse
@@ -67,7 +67,50 @@ public actor AgentMCPServer {
     calls[id]?.cancel()
   }
 
-  private static let tools = [guideTool] + AgentCommand.all.map(\.tool)
+  private static let groups = [
+    (
+      "folder",
+      "Create, rename, move or delete folders. parentFolder is an id or name, empty for root."
+    ),
+    ("space", "Manage spaces. Change can reassign a profile. Delete removes tabs."),
+    ("favorite", "Add a tab or move or remove a favorite."),
+    (
+      "profile",
+      "Manage profiles. Open behind or switch in a window. Delete erases data and spaces unless reassigned."
+    ),
+    (
+      "settings",
+      "List preferences, get by key or set a typed value. Defaults to the current profile."
+    ),
+  ]
+
+  private static let tools: [JSONValue] = {
+    let singles = AgentCommand.all.filter { command in
+      !groups.contains { command.words.hasPrefix($0.0 + " ") }
+    }
+    return [guideTool] + singles.map(\.tool)
+      + groups.map { group, summary in
+        let commands = AgentCommand.cli.filter { $0.words.hasPrefix(group + " ") }
+        let actions = commands.map { $0.verb }
+        let inputs = commands.compactMap { command -> String? in
+          let required = command.options.filter(\.isRequired).map(\.name)
+          guard !required.isEmpty else { return nil }
+          return command.verb + "(" + required.joined(separator: ",") + ")"
+        }
+        var properties: [String: JSONValue] = [
+          "action": ["enum": .array(actions.map(JSONValue.string)), "type": "string"]
+        ]
+        for option in commands.flatMap(\.options) { properties[option.name] = option.schema }
+        return [
+          "name": .string("shaar_" + group),
+          "description": .string(summary + " " + inputs.joined(separator: ", ")),
+          "inputSchema": [
+            "type": "object", "properties": .object(properties), "required": ["action"],
+          ],
+        ]
+      }
+  }()
+
   private static let guideTool: JSONValue = [
     "name": "shaar_guide", "description": "Read how to work well with these tools.",
     "inputSchema": ["type": "object"], "annotations": ["readOnlyHint": true],
@@ -92,14 +135,29 @@ public actor AgentMCPServer {
     if params["name"] == Self.guideTool["name"] {
       return answer(id, Self.result(of: AgentResponse(.string(guide))))
     }
-    guard let name = params["name"]?.stringValue,
-      let command = AgentCommand.all.first(where: { $0.toolName == name })
-    else { return refuse(id, .invalidParams, "There is no such tool.") }
+    guard let name = params["name"]?.stringValue else {
+      return refuse(id, .invalidParams, "Missing tool name.")
+    }
+    var arguments = params["arguments"]?.objectValue ?? [:]
+    let command: AgentCommand
+    if let group = Self.groups.first(where: { "shaar_" + $0.0 == name }) {
+      guard let action = arguments.removeValue(forKey: "action")?.stringValue,
+        let match = AgentCommand.cli.first(where: { $0.words == group.0 + " " + action })
+      else { return refuse(id, .invalidParams, "Unknown action for \(name).") }
+      command = match
+    } else {
+      // Older clients can keep calling the individual tools. Never allow an action to
+      // turn the read-only profiles tool into a mutation.
+      guard let match = AgentCommand.all.first(where: { $0.toolName == name }),
+        arguments["action"] == nil
+      else { return refuse(id, .invalidParams, "There is no such tool or action.") }
+      command = match
+    }
+    if let action = command.action { arguments["action"] = .string(action.rawValue) }
     guard calls[id] == nil else {
       return refuse(id, .invalidRequest, "A call with this id is still running.")
     }
-    let request = AgentRequest(
-      command.method, params["arguments"]?.objectValue ?? [:], agent: agent)
+    let request = AgentRequest(command.method, arguments, agent: agent)
     let tabs = orderedTabs(for: request)
     let before = tabs.compactMap { latest[$0].flatMap { calls[$0] } }
     for tab in tabs { latest[tab] = id }
@@ -110,7 +168,9 @@ public actor AgentMCPServer {
       // A client can reuse this ID for a later call on a different tab.
       for tab in tabs where latest[tab] == id { latest[tab] = nil }
       // The program expects no answer to a call that it cancelled.
-      if !Task.isCancelled { answer(id, Self.result(of: response)) }
+      if !Task.isCancelled {
+        answer(id, Self.result(of: response, asJSON: name == "shaar_settings"))
+      }
     }
   }
 
@@ -125,12 +185,17 @@ public actor AgentMCPServer {
   }
 
   /// The model reads the content, so an error of a command is part of it.
-  private static func result(of response: AgentResponse) -> JSONValue {
+  private static func result(of response: AgentResponse, asJSON: Bool = false) -> JSONValue {
     if let error = response.error {
       let text = "\(error.code.rawValue): \(error.message)"
       return ["content": [["type": "text", "text": .string(text)]], "isError": true]
     }
     let result = response.result ?? .null
+    if asJSON, let data = try? JSONEncoder().encode(result) {
+      return [
+        "content": [["type": "text", "text": .string(String(decoding: data, as: UTF8.self))]]
+      ]
+    }
     if let picture = result["picture"] {
       return ["content": [["type": "image", "data": picture, "mimeType": "image/png"]]]
     }
@@ -204,11 +269,12 @@ extension AgentCommand {
   /// `tab open` is the tool `shaar_tab_open`.
   var toolName: String { "shaar_" + words.replacing(" ", with: "_") }
 
+  fileprivate var verb: String { String(words.drop(while: { $0 != " " }).dropFirst()) }
+
   fileprivate var tool: JSONValue {
     let properties = options.map { ($0.name, $0.schema) }
     var schema: [String: JSONValue] = [
       "type": "object", "properties": .object(Dictionary(uniqueKeysWithValues: properties)),
-      "additionalProperties": false,
     ]
     let required = options.filter(\.isRequired).map { JSONValue.string($0.name) }
     if !required.isEmpty { schema["required"] = .array(required) }
@@ -226,8 +292,18 @@ extension AgentCommand {
 
 extension AgentCommand.Option {
   fileprivate var schema: JSONValue {
-    var schema: [String: JSONValue] = ["description": .string(summary)]
+    var schema: [String: JSONValue] = [:]
+    // Describe units and non-obvious behavior once. The type and name cover simple fields.
+    switch name {
+    case "timeout", "after", "focus", "index", "point", "count", "amount", "wait", "fullPage",
+      "files", "from":
+      schema["description"] = .string(summary)
+    case "folder" where !isRequired: schema["description"] = .string(summary)
+    case "tab" where kind == .list: schema["description"] = .string(summary)
+    default: break
+    }
     switch kind {
+    case .scalar: schema["type"] = ["string", "integer", "boolean"]
     case .text:
       schema["type"] = "string"
       // Omit repeated ID hints from tools/list. The snapshot tool explains refs.

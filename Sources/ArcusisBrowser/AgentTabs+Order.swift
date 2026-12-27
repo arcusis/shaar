@@ -146,15 +146,107 @@
     // MARK: - Folders
 
     func createFolder(_ request: AgentRequest) throws -> JSONValue {
-      let space = try placeForNewTab(request).1
+      let (space, parent) = try folderDestination(request, from: nil)
+      let pinned = parent?.isPinned ?? request.isSet("pinned")
       var id: UUID?
       try organize {
         id = $0.addFolder(
           name: request.text("name") ?? "", in: space.id,
-          section: request.isSet("pinned") ? .pinned : .today)
+          section: pinned ? .pinned : .today, parentID: parent?.id)
         return id != nil
       }
-      return ["id": .string(id?.uuidString ?? ""), "space": .string(space.id.uuidString)]
+      return try folderResult(id, in: space.id)
+    }
+
+    private func folderDestination(_ request: AgentRequest, from source: BrowserSpace?) throws
+      -> (BrowserSpace, BrowserFolder?)
+    {
+      let profile = try request.text("profile").map(self.profile)?.id ?? source?.profileID
+      let spaces = try openBrowser().workspace.workspace.catalog.spaces.filter {
+        profile == nil || $0.profileID == profile
+      }
+      let space = try request.text("space").map { try self.space($0, in: spaces) }
+      guard let name = request.text("parentFolder"), !name.isEmpty else {
+        return try (space ?? source ?? placeForNewTab(request).1, nil)
+      }
+      let (parent, home) = try folder(name, in: space.map { [$0] } ?? spaces)
+      if let pinned = request.params["pinned"]?.boolValue, parent.isPinned != pinned {
+        throw AgentError(.invalidArgument, "A folder must match its parent's pinned state.")
+      }
+      return (home, parent)
+    }
+
+    private func folderResult(_ id: UUID?, in space: UUID) throws -> JSONValue {
+      guard let id,
+        let home = try openBrowser().workspace.workspace.catalog.spaces.first(where: {
+          $0.id == space
+        }),
+        let folder = home.folders.first(where: { $0.id == id })
+      else { throw AgentError(.internalError, "The folder change could not be saved.") }
+      var result: [String: JSONValue] = [
+        "id": .string(id.uuidString), "space": .string(space.uuidString),
+      ]
+      result["parentFolder"] = folder.parentID.map { .string($0.uuidString) }
+      if folder.isPinned { result["isPinned"] = true }
+      return .object(result)
+    }
+
+    func moveFolder(_ request: AgentRequest) throws -> JSONValue {
+      let (folder, source) = try anyFolder(request.text("folder") ?? "")
+      let (home, parent) = try folderDestination(request, from: source)
+      guard !home.folderPath(to: parent?.id).contains(where: { $0.id == folder.id }) else {
+        throw AgentError(
+          .invalidArgument, "A folder cannot contain itself or one of its ancestors.")
+      }
+      let pinned = parent?.isPinned ?? request.params["pinned"]?.boolValue ?? folder.isPinned
+      if source.id == home.id, folder.parentID == parent?.id, pinned == folder.isPinned {
+        return try folderResult(folder.id, in: home.id)
+      }
+      // Shared pins follow the catalog. Ordinary tabs belong to individual windows, so
+      // remember their folders before broadcasting the new tree to the other windows.
+      let children = Dictionary(grouping: source.folders, by: \.parentID)
+      var tree = Set<UUID>()
+      var remaining = [folder.id]
+      while let next = remaining.popLast(), tree.insert(next).inserted {
+        remaining.append(contentsOf: children[next, default: []].map(\.id))
+      }
+      var local: [(window: NativeBrowserContext, tabs: [BrowserTab])] = []
+      func moveTree(_ session: inout BrowserSession) -> Bool {
+        session.changeBehind {
+          $0.moveFolder(
+            folder.id, from: source.id, to: home.id, parentID: parent?.id, pinned: pinned)
+        }
+      }
+      for window in try openWindows() {
+        var draft = window.store.session
+        let members =
+          draft.spaces.first { $0.id == source.id }?.tabs.filter {
+            $0.folderID.map(tree.contains) == true
+          } ?? []
+        guard !members.isEmpty else { continue }
+        try checkShowsNoQuestion(window)
+        for member in members { try inUse.check(member.id) }
+        guard moveTree(&draft) else {
+          throw AgentError(.unsupported, "A tab in this folder cannot move there.")
+        }
+        local.append((window, members))
+      }
+      try organize(in: local.first?.window, moveTree)
+      if source.id != home.id || folder.isPinned != pinned {
+        for (window, members) in local.dropFirst() where !folder.isPinned || !pinned {
+          let grouped = Dictionary(grouping: members, by: \.folderID)
+          try organize(in: window) { session in
+            session.changeBehind { draft in
+              grouped.allSatisfy { id, tabs in
+                guard let id else { return false }
+                return draft.moveTabs(
+                  tabs.map(\.id), to: TabDestination(space: home.id, folder: .inside(id)))
+              }
+            }
+          }
+        }
+      }
+      return try folderResult(folder.id, in: home.id)
     }
 
     func renameFolder(_ request: AgentRequest) throws -> JSONValue {

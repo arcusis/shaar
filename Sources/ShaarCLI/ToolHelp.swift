@@ -11,7 +11,7 @@ enum ToolHelp {
       ("setup", "Connect an AI program with Shaar."),
       ("version", "Print the Shaar app version."),
     ]
-    let commands = AgentCommand.all.map { ($0.words, $0.summary) } + own
+    let commands = AgentCommand.cli.map { ($0.words, $0.summary) } + own
     let width = commands.map(\.0.count).max() ?? 0
     let lines = commands.map { words, summary in
       "  \(words)\(String(repeating: " ", count: width - words.count))  \(summary)"
@@ -41,7 +41,7 @@ enum ToolHelp {
       return "shaar version | shaar --version | shaar -v\n\nPrint the Shaar app version."
     default: break
     }
-    guard let command = AgentCommand.all.first(where: { $0.words == words.joined(separator: " ") })
+    guard let command = AgentCommand.cli.first(where: { $0.words == words.joined(separator: " ") })
     else { return all }
     var lines = command.options.map(line)
     if command.method == .snapshot {
@@ -54,6 +54,9 @@ enum ToolHelp {
         #"  shaar batch --tab t '[{"action":"fill","ref":"e1","value":"a"},{"action":"press","key":"Enter"}]' --diff"#
       )
       lines.append("  Use --stop-on-error=false to continue after a failed action.")
+    }
+    if command.action == .settingsSet {
+      lines.append("  Example: shaar settings set sidebarInitiallyVisible false --json")
     }
     if command.method == .screenshot { lines.append("  --out <text>  Where to save the picture.") }
     return ([usage(of: command), "", command.summary, ""] + lines).joined(separator: "\n")
@@ -78,6 +81,7 @@ enum ToolHelp {
     let value =
       switch option.kind {
       case .text: " <text>"
+      case .scalar: " <text|true|false|integer>"
       case .number: option.minimum.map { " <number> (minimum \($0))" } ?? " <number>"
       case .flag: ""
       case .actions: " <JSON array>"

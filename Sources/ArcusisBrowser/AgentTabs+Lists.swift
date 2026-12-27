@@ -49,6 +49,7 @@
       ]
       if folder.isPinned { facts["isPinned"] = true }
       facts["folder"] = folder.parentID.map { .string($0.uuidString) }
+      facts["parentFolder"] = facts["folder"]
       return .object(facts)
     }
 

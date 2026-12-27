@@ -40,6 +40,13 @@ import Testing
     #expect(output.text == #"{"result":{"a":"x/y","b":1}}"#)
   }
 
+  @Test func settingsReturnTypedJSON() async {
+    let tool = tool(AgentResponse(["key": "warnBeforeQuit", "value": false]))
+    let output = await tool.run(["settings", "set", "warnBeforeQuit", "false", "--json"])
+    #expect(output.text == #"{"result":{"key":"warnBeforeQuit","value":false}}"#)
+    #expect(app.last?.params == ["action": "settingsSet", "key": "warnBeforeQuit", "value": false])
+  }
+
   @Test func saysWhatWentWrong() async {
     let tool = self.tool(AgentResponse(AgentError(.tabNotFound, "Gone.")))
     #expect(
@@ -82,7 +89,7 @@ import Testing
     #expect(app.last?.params["files"] == ["/work/a.txt", "/c"])
   }
 
-  @Test(arguments: AgentCommand.all) func explainsEveryCommand(command: AgentCommand) async {
+  @Test(arguments: AgentCommand.cli) func explainsEveryCommand(command: AgentCommand) async {
     let words = command.words.split(separator: " ").map(String.init)
     let tool = tool(AgentResponse(.null))
     let output = await tool.run(["help"] + words)
@@ -101,7 +108,7 @@ import Testing
     let tool = tool(AgentResponse(.null))
     let output = await tool.run([])
     #expect(output.exitCode == 0 && output.problem.isEmpty)
-    for command in AgentCommand.all { #expect(output.text.contains("  \(command.words) ")) }
+    for command in AgentCommand.cli { #expect(output.text.contains("  \(command.words) ")) }
     for word in ["mcp", "setup", "skills get", "version", "-v", "--version", "-h", "--help"] {
       #expect(output.text.contains(word))
     }

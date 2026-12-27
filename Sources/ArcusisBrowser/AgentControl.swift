@@ -30,7 +30,7 @@
     private(set) var isListening = false
 
     @ObservationIgnored private let path: String?
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored private let inUse: AgentTabUse
     @ObservationIgnored private var service: AgentService?
     @ObservationIgnored private var server: AgentServer?

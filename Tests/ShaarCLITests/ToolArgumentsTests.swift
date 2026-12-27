@@ -15,6 +15,24 @@ import Testing
   }
 
   static let lines = [
+    Line(
+      words: ["settings", "set", "sleepTimeoutMinutes", "--value", "30"], method: .profiles,
+      params: ["action": "settingsSet", "key": "sleepTimeoutMinutes", "value": 30]),
+    Line(
+      words: ["settings", "set", "searchEngine", "bing", "--profile", "Work"], method: .profiles,
+      params: ["action": "settingsSet", "key": "searchEngine", "value": "bing", "profile": "Work"]),
+    Line(
+      words: ["profile", "rename", "Work", "--name", "Lab"], method: .profiles,
+      params: ["action": "profileRename", "profile": "Work", "name": "Lab"]),
+    Line(
+      words: ["folder", "create", "Bills", "--parent-folder", "Work"], method: .folderCreate,
+      params: ["name": "Bills", "parentFolder": "Work"]),
+    Line(
+      words: ["folder", "move", "Bills", "--parent-folder="], method: .profiles,
+      params: ["action": "folderMove", "folder": "Bills", "parentFolder": ""]),
+    Line(
+      words: ["tab", "move", "t", "--folder=", "--pinned"], method: .tabMove,
+      params: ["tab": ["t"], "folder": "", "pinned": true]),
     Line(words: ["status"], method: .status, params: [:]),
     Line(
       words: ["tab", "open", "example.com", "--focus"], method: .tabOpen,
@@ -87,6 +105,8 @@ import Testing
   }
 
   @Test(arguments: [
+    (["tab", "move", "t", "--pinned=maybe"], "'--pinned' takes true or false."),
+    (["settings", "set", "searchEngine"], "'settings set' needs 'value'."),
     (["dance"], "There is no such command. 'shaar help' lists them."),
     (["tab"], "There is no such command. 'shaar help' lists them."),
     (["back", "--tab"], "'--tab' needs a value."),

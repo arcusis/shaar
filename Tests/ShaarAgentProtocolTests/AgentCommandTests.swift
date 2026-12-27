@@ -13,11 +13,27 @@ import Testing
     #expect(Set(AgentCommand.all.map(\.words)).count == AgentCommand.all.count)
   }
 
-  @Test(arguments: AgentCommand.all) func namesOnlyItsOwnOptions(command: AgentCommand) {
+  @Test(arguments: AgentCommand.cli) func namesOnlyItsOwnOptions(command: AgentCommand) {
     let names = command.options.map(\.name)
     #expect(Set(names).count == names.count)
     #expect(Set(command.oneOf).isSubset(of: names))
     #expect(command.bareOption.map(names.contains) ?? true)
+  }
+
+  @Test func validatesEachWorkspaceActionBeforeDispatch() {
+    #expect(Set(AgentCommand.workspace.compactMap(\.action)) == Set(AgentCommand.Action.allCases))
+    let profiles = AgentCommand.of(.profiles)
+    for params: [String: JSONValue] in [
+      ["action": "unknown"], ["action": "profileDelete"],
+      ["action": "profileSwitch", "profile": 1],
+      ["action": "settingsGet", "key": "searchEngine", "value": "bing"],
+      ["action": "settingsSet", "key": "searchEngine", "value": []],
+      ["action": "settingsList", "key": "searchEngine"],
+      ["action": "spaceRename", "space": "Work"],
+      ["action": "folderMove", "folder": "Test", "parentFolder": false],
+    ] {
+      #expect(profiles.problem(in: params) != nil)
+    }
   }
 
   @Test func writesFlagsAsInATerminal() {

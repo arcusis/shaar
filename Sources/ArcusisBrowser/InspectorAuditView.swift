@@ -17,6 +17,13 @@ struct InspectorAuditView: View {
       VStack(alignment: .leading, spacing: 8) {
         scopePicker
         runControls
+        Button(
+          InspectorDetailsL10n.string("Focus order"), systemImage: InspectorOverlayTool.focus.symbol
+        ) {
+          Task { await inspector.details.overlays.toggle(.focus) }
+        }
+        .disabled(inspector.details.overlays.busy)
+        .accessibilityAddTraits(inspector.details.overlays.enabled(.focus) ? .isSelected : [])
         failureText
         reportContent
         emptyText

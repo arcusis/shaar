@@ -29,6 +29,39 @@
     "Copy Hydration Fix Prompt": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy Hydration Fix Prompt"}},"he":{"stringUnit":{"state":"translated","value":"העתקת הנחיה לתיקון ההידרציה"}}}},
     "Server HTML": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Server HTML"}},"he":{"stringUnit":{"state":"translated","value":"\u200FHTML מהשרת"}}}},
     "Client HTML": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Client HTML"}},"he":{"stringUnit":{"state":"translated","value":"\u200FHTML בצד הלקוח"}}}},
+    "Record coverage to match script IDs to source files.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Record coverage to match script IDs to source files."}},"he":{"stringUnit":{"state":"translated","value":"הקלטת כיסוי הקוד מאפשרת לשייך מזהי סקריפטים לקובצי המקור."}}}},
+    "Could not record coverage. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not record coverage. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן להקליט את נתוני הכיסוי. כדאי לנסות שוב."}}}},
+    "Some resources could not be measured.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Some resources could not be measured."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן למדוד חלק מהמשאבים."}}}},
+    "Some listeners could not be shown.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Some listeners could not be shown."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן להציג חלק מהמאזינים."}}}},
+    "Could not read event listeners.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not read event listeners."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לקרוא את המאזינים לאירועים."}}}},
+    "Could not open the source file.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not open the source file."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לפתוח את קובץ המקור."}}}},
+    "Event listeners": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Event listeners"}},"he":{"stringUnit":{"state":"translated","value":"מאזינים לאירועים"}}}},
+    "Refresh listeners": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Refresh listeners"}},"he":{"stringUnit":{"state":"translated","value":"רענון רשימת המאזינים"}}}},
+    "No listeners on this element.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"No listeners on this element."}},"he":{"stringUnit":{"state":"translated","value":"אין מאזינים באלמנט הזה."}}}},
+    "Capture": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Capture"}},"he":{"stringUnit":{"state":"translated","value":"לכידה"}}}},
+    "Passive": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Passive"}},"he":{"stringUnit":{"state":"translated","value":"פסיבי"}}}},
+    "Once": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Once"}},"he":{"stringUnit":{"state":"translated","value":"חד־פעמי"}}}},
+    "Open in the selected editor": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open in the selected editor"}},"he":{"stringUnit":{"state":"translated","value":"פתיחה בעורך שנבחר"}}}},
+    "CSS and JavaScript coverage": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"CSS and JavaScript coverage"}},"he":{"stringUnit":{"state":"translated","value":"כיסוי קוד CSS ו־JavaScript"}}}},
+    "Stop and show coverage": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Stop and show coverage"}},"he":{"stringUnit":{"state":"translated","value":"עצירה והצגת הכיסוי"}}}},
+    "Start recording": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Start recording"}},"he":{"stringUnit":{"state":"translated","value":"התחלת הקלטה"}}}},
+    "Private tabs record CSS only.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Private tabs record CSS only."}},"he":{"stringUnit":{"state":"translated","value":"בכרטיסיות פרטיות ניתן למדוד כיסוי CSS בלבד."}}}},
+    "No coverage data returned.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"No coverage data returned."}},"he":{"stringUnit":{"state":"translated","value":"לא התקבלו נתוני כיסוי."}}}},
+    "Unused bytes": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Unused bytes"}},"he":{"stringUnit":{"state":"translated","value":"בתים שלא היו בשימוש"}}}},
+    "≈ Estimated from script offsets when source text is unavailable.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"≈ Estimated from script offsets when source text is unavailable."}},"he":{"stringUnit":{"state":"translated","value":"הסימן ≈ מציין אומדן לפי מיקומים בסקריפט כשקוד המקור אינו זמין."}}}},
+    "Horizontal overflow": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Horizontal overflow"}},"he":{"stringUnit":{"state":"translated","value":"גלישה אופקית"}}}},
+    "Option-hover distances": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Option-hover distances"}},"he":{"stringUnit":{"state":"translated","value":"מדידת מרחקים בריחוף עם מקש Option"}}}},
+    "Focus order": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Focus order"}},"he":{"stringUnit":{"state":"translated","value":"סדר מעבר המיקוד"}}}},
+    "Stacking contexts": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Stacking contexts"}},"he":{"stringUnit":{"state":"translated","value":"הקשרי ערימה"}}}},
+    "Accessibility tree unavailable. Showing DOM order only.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Accessibility tree unavailable. Showing DOM order only."}},"he":{"stringUnit":{"state":"translated","value":"עץ הנגישות אינו זמין. מוצג רק הסדר לפי ה־DOM."}}}},
+    "Could not update overlays.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not update overlays."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לעדכן את שכבות התצוגה."}}}},
+    "Visual overlays": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Visual overlays"}},"he":{"stringUnit":{"state":"translated","value":"שכבות תצוגה"}}}},
+    "Recording": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Recording"}},"he":{"stringUnit":{"state":"translated","value":"בהקלטה"}}}},
+    "Hide overlay": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Hide overlay"}},"he":{"stringUnit":{"state":"translated","value":"הסתרת שכבת התצוגה"}}}},
+    "Hold Option over another element. Top, right, bottom, left.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Hold Option over another element. Top, right, bottom, left."}},"he":{"stringUnit":{"state":"translated","value":"יש להחזיק את מקש Option ולרחף מעל אלמנט אחר. סדר המדידות הוא למעלה, מימין, למטה ומשמאל."}}}},
+    "No matching elements.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"No matching elements."}},"he":{"stringUnit":{"state":"translated","value":"לא נמצאו אלמנטים מתאימים."}}}},
+    "Limited to 100 results from 5,000 elements.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Limited to 100 results from 5,000 elements."}},"he":{"stringUnit":{"state":"translated","value":"מוצגות עד 100 תוצאות מתוך 5,000 אלמנטים."}}}},
+    "Possible focus trap": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Possible focus trap"}},"he":{"stringUnit":{"state":"translated","value":"חשש ללכידת המיקוד"}}}},
     "Inspector details could not be loaded. Try again.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Inspector details could not be loaded. Try again." } },
@@ -801,7 +834,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "SVG"
+            "value": "‏SVG"
           }
         }
       }

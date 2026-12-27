@@ -86,6 +86,9 @@ struct InspectorAssetsData: Decodable {
 final class InspectorDetailsModel {
   @ObservationIgnored weak var inspector: InspectorModel?
   @ObservationIgnored lazy var audit = InspectorAuditModel(inspector: inspector)
+  @ObservationIgnored lazy var overlays = InspectorOverlayModel(inspector: inspector)
+  @ObservationIgnored lazy var listeners = InspectorEventListenersModel(inspector: inspector)
+  @ObservationIgnored lazy var coverage = InspectorCoverageModel(inspector: inspector)
   private(set) var tree: InspectorComponentTree?
   private(set) var component: InspectorComponentData?
   private(set) var accessibility: InspectorAccessibilityData?
@@ -103,6 +106,9 @@ final class InspectorDetailsModel {
 
   func reset() {
     audit.reset()
+    overlays.reset()
+    listeners.reset()
+    coverage.reset()
     componentRequest += 1
     tree = nil
     component = nil

@@ -63,6 +63,34 @@ final class InspectorAuditModel {
 
   init(inspector: InspectorModel?) { self.inspector = inspector }
 
+  /// Only regular web tabs have an automation channel. Private and local
+  /// documents use the Inspector's per-element AX lookup instead.
+  func fullFocusTree() async throws -> Set<Int>? {
+    guard let inspector, inspector.isOpen else { throw CancellationError() }
+    let target = inspector.target
+    guard !inspector.isPrivate, ["http", "https"].contains(target.url.scheme?.lowercased() ?? "")
+    else { return nil }
+    guard let engine = inspector.engine else { throw InspectorFailure.targetUnavailable }
+    let generation = inspector.documentGeneration
+    func automation(_ method: String) async throws -> [String: Any] {
+      let reply = try await engine.runtime.automationCall(
+        method, params: [:], tabID: target.tabID.uuidString,
+        profileID: target.profileID.uuidString, windowID: engine.windowID)
+      guard inspector.isOpen, inspector.documentGeneration == generation, !Task.isCancelled
+      else { throw CancellationError() }
+      return reply
+    }
+    _ = try await automation("Accessibility.enable")
+    let reply = try await automation("Accessibility.getFullAXTree")
+    guard let nodes = reply["nodes"] as? [[String: Any]] else {
+      throw CocoaError(.coderInvalidValue)
+    }
+    return Set(
+      nodes.compactMap { node in
+        InspectorOverlayModel.warning(node) ? node["backendDOMNodeId"] as? Int : nil
+      })
+  }
+
   func setScope(_ value: Scope) {
     guard !busy else { return }
     scope = value

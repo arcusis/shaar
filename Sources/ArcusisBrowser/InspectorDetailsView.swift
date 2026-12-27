@@ -17,6 +17,12 @@ struct InspectorDetailsView: View {
   var body: some View {
     ScrollView {
       VStack(spacing: 0) {
+        InspectorOverlayControls(inspector: inspector, model: model.overlays)
+        if model.overlays.panel == .listeners {
+          InspectorEventListenersView(inspector: inspector, model: model.listeners)
+        } else if model.overlays.panel == .coverage {
+          InspectorCoverageView(model: model.coverage, isPrivate: inspector.isPrivate)
+        }
         if inspector.tab == .accessibility {
           InspectorAuditView(model: model.audit, inspector: inspector)
         }
@@ -42,6 +48,7 @@ struct InspectorDetailsView: View {
     }.scrollBounceBehavior(.basedOnSize)
       .task(id: inspector.documentGeneration) {
         while !Task.isCancelled {
+          await model.overlays.refresh()
           await model.refresh()
           do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
         }

@@ -329,7 +329,10 @@ class AgentAutomationPatchTests(unittest.TestCase):
 
         # M2: ChromiumDevTools.mm JSON validity guard, main-thread assert,
         # shaarDevToolsCall automation gate, and engine error preservation.
-        self.assertIn("[NSJSONSerialization isValidJSONObject:payload]", devtools_mm)
+        self.assertNotIn("isValidJSONObject:", devtools_mm)
+        self.assertEqual(devtools_mm.count("dataWithJSONObject:payload"), 1)
+        self.assertIn("NSInvalidArgumentException", devtools_mm)
+        self.assertIn("if (!json)", devtools_mm)
         devtools_call_start = devtools_mm.index("- (void)shaarDevToolsCall:")
         automation_call_start = devtools_mm.index("- (void)automationCall:", devtools_call_start)
         private_call_start = devtools_mm.index("- (void)shaarPrivateDevToolsCall:", automation_call_start)

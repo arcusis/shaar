@@ -22,6 +22,12 @@ static constexpr NSUInteger kShaarDevToolsCapabilityAutomation =
 static constexpr NSUInteger kShaarDevToolsCapabilityAutomation = 4;
 #endif
 
+using DevToolsCompletion = void (^)(NSDictionary *, NSError *);
+
+@interface ARCShaarRuntime (DevToolsDecoding)
++ (void)decodeDevToolsPayload:(NSData *)payload completion:(DevToolsCompletion)completion;
+@end
+
 namespace {
 char kShaarFrontendViews;
 char kShaarDockTabs;
@@ -170,6 +176,31 @@ NSUInteger ShaarDevToolsCommandID(NSString *method) {
   return commandID ? commandID.unsignedIntegerValue : NSNotFound;
 }
 
+void FinishDevToolsReply(DevToolsCompletion completion, NSDictionary *reply, NSError *error) {
+  if (NSThread.isMainThread) {
+    completion(reply, error);
+  } else {
+    dispatch_async(dispatch_get_main_queue(), ^{ completion(reply, error); });
+  }
+}
+
+// Consume the borrowed bytes on the calling thread. The generic callback would first
+// copy an off-main reply and send it to the main thread just to be copied back out.
+void ReceiveDevToolsReply(void *context, const shaar_result *result) {
+  auto handler = ARCShaarRepliesInternal::ShaarReplies().Take(reinterpret_cast<uintptr_t>(context));
+  if (handler) handler(result);
+}
+
+void DecodeDevToolsReply(NSData *data, DevToolsCompletion completion) {
+  NSDictionary *envelope = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+  if (![envelope isKindOfClass:NSDictionary.class] || ![envelope[@"schemaVersion"] isEqual:@1]) {
+    FinishDevToolsReply(completion, nil, ShaarDevToolsError(@"DevTools returned an invalid reply."));
+    return;
+  }
+  NSDictionary *result = envelope[@"result"];
+  FinishDevToolsReply(completion, [result isKindOfClass:NSDictionary.class] ? result : envelope, nil);
+}
+
 void IgnoreShaarDevToolsReply(void *, const shaar_result *) {}
 
 BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
@@ -177,12 +208,18 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
                          NSUInteger operation, NSDictionary *payload,
                          void (^completion)(NSDictionary *, NSError *)) {
   static auto submit = reinterpret_cast<decltype(&shaar_submit)>(dlsym(RTLD_DEFAULT, "shaar_submit"));
-  if (!payload || ![NSJSONSerialization isValidJSONObject:payload]) {
+  NSData *json = nil;
+  @try {
+    if (payload) json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+  } @catch (NSException *exception) {
+    // Foundation raises for unsupported objects, even with an NSError out parameter.
+    if (![exception.name isEqual:NSInvalidArgumentException]) @throw;
+  }
+  if (!json) {
     if (completion) completion(nil, ShaarDevToolsError(@"Invalid DevTools request payload."));
     return NO;
   }
-  NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
-  if (!submit || !json || ![runtime privateEngineHandle]) {
+  if (!submit || ![runtime privateEngineHandle]) {
     if (completion) completion(nil, ShaarDevToolsError(@"Shaar DevTools is unavailable."));
     return NO;
   }
@@ -196,19 +233,28 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
   shaar_reply_fn callback = IgnoreShaarDevToolsReply;
   if (completion) {
     token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
-      if (!result) { completion(nil, ShaarDevToolsError(@"DevTools returned no reply.")); return; }
+      if (!result) {
+        FinishDevToolsReply(completion, nil, ShaarDevToolsError(@"DevTools returned no reply."));
+        return;
+      }
       if (result->size < sizeof(*result) || result->error.size < sizeof(result->error)) {
-        completion(nil, ShaarDevToolsError(@"DevTools returned an invalid result.")); return;
+        FinishDevToolsReply(completion, nil, ShaarDevToolsError(@"DevTools returned an invalid result."));
+        return;
       }
-      if (result->error.code != SHAAR_OK) { completion(nil, ShaarDevToolsEngineError(result->error.code, result->error.message)); return; }
-      NSData *data = [NSData dataWithBytes:result->payload_json.data ?: "" length:result->payload_json.size];
-      NSDictionary *envelope = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-      if (![envelope isKindOfClass:NSDictionary.class] || ![envelope[@"schemaVersion"] isEqual:@1]) {
-        completion(nil, ShaarDevToolsError(@"DevTools returned an invalid reply.")); return;
+      if (result->error.code != SHAAR_OK) {
+        FinishDevToolsReply(completion, nil, ShaarDevToolsEngineError(result->error.code, result->error.message));
+        return;
       }
-      completion([envelope[@"result"] isKindOfClass:NSDictionary.class] ? envelope[@"result"] : envelope, nil);
+      const auto bytes = result->payload_json;
+      if (!bytes.data || !bytes.size) {
+        FinishDevToolsReply(completion, nil, ShaarDevToolsError(@"DevTools returned an invalid reply."));
+        return;
+      }
+      NSData *payload = [NSData dataWithBytesNoCopy:const_cast<char *>(bytes.data)
+                                             length:bytes.size freeWhenDone:NO];
+      [ARCShaarRuntime decodeDevToolsPayload:payload completion:completion];
     });
-    callback = ARCShaarRepliesInternal::ShaarReplyCallback;
+    callback = ReceiveDevToolsReply;
   }
   void *context = reinterpret_cast<void *>(token);
   shaar_error error = {};
@@ -225,6 +271,25 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
 }
 
 }  // namespace
+
+@implementation ARCShaarRuntime (DevToolsDecoding)
+
++ (void)decodeDevToolsPayload:(NSData *)payload completion:(DevToolsCompletion)completion {
+  if (payload.length <= 16 * 1024) {
+    DecodeDevToolsReply(payload, completion);
+    return;
+  }
+  // The engine owns the payload only until the callback returns. An immutable NSData
+  // can return itself from -copy, so take an explicit byte copy before handing it off.
+  NSData *owned = [NSData dataWithBytes:payload.bytes length:payload.length];
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    @autoreleasepool {
+      DecodeDevToolsReply(owned, completion);
+    }
+  });
+}
+
+@end
 
 @interface ARCShaarRuntime (NativeFrontend)
 - (NSView *)shaarNativeFrontendViewForTabID:(NSString *)tabID

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import ChromiumBridge
   import CoreGraphics
   import Foundation
   import ShaarAgentProtocol
@@ -15,6 +16,62 @@
     let scrolled: CGPoint
 
     var middle: CGPoint { CGPoint(x: box.midX, y: box.midY) }
+  }
+
+  // Partial AX reads belong to the Inspector capability. Keep object handles on that same
+  // connection, and only inspect the tab of the current turn.
+  extension AgentPageSession {
+    fileprivate func readNode(_ element: Int?) async throws -> AgentScreenReaderTree {
+      if let element {
+        return try await partialTree(["backendNodeId": element])
+      }
+      let group = UUID().uuidString
+      defer {
+        runtime.inspectorCall(
+          "Runtime.releaseObjectGroup", params: ["objectGroup": group], tabID: target.tabID,
+          profileID: target.profileID, windowID: target.windowID
+        ) { _, _ in }
+      }
+      let object = try await inspect(
+        "Runtime.evaluate", ["expression": AgentPageScript.activeElement, "objectGroup": group]
+      ) { ($0["result"] as? [String: Any])?["objectId"] as? String }
+      guard let object else { throw AgentError(.pageError, "No element has the focus.") }
+      return try await partialTree(["objectId": object])
+    }
+
+    private func partialTree(_ node: [String: Any]) async throws -> AgentScreenReaderTree {
+      var params = node
+      params["fetchRelatives"] = false
+      return try await inspect("Accessibility.getPartialAXTree", params) {
+        AgentScreenReaderTree(reply: $0)
+      }
+    }
+
+    /// A dialog or a user stop must interrupt this read even if Chromium is still busy.
+    private func inspect<Value: Sendable>(
+      _ method: String, _ params: [String: Any],
+      read: @escaping @MainActor ([String: Any]) -> Value
+    ) async throws -> Value {
+      let answer = CancellableContinuation<Value, any Error>()
+      return try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+          answer.install(continuation)
+          guard !Task.isCancelled else { return }
+          runtime.inspectorCall(
+            method, params: params, tabID: target.tabID, profileID: target.profileID,
+            windowID: target.windowID
+          ) { reply, error in
+            if let reply, error == nil {
+              answer.resume(returning: read(reply))
+            } else {
+              answer.resume(throwing: AgentError(error ?? AgentError.tabIsGone))
+            }
+          }
+        }
+      } onCancel: {
+        answer.resume(throwing: CancellationError())
+      }
+    }
   }
 
   /// Does the steps of a command in one page.
@@ -32,6 +89,7 @@
     var document: String?
     /// Shows the user where the agent works. None for a page that is not on the screen.
     var pointer: AgentPointer?
+    var names: AgentElementNames?
 
     @discardableResult
     func call(
@@ -52,6 +110,27 @@
           .invalidArgument, details ?? problem["text"] as? String ?? "The script failed.")
       }
       guard let value = (reply["result"] as? [String: Any])?["value"] else { return .null }
+      return try Self.json(value)
+    }
+
+    /// CDP already returned Foundation JSON. Preserve the decoder's distinction between
+    /// booleans, whole numbers and fractions, including NSNumber(0) and NSNumber(1).
+    private static func json(_ value: Any) throws -> JSONValue {
+      switch value {
+      case is NSNull: return .null
+      case let text as String: return .string(text)
+      case let number as NSNumber:
+        if CFGetTypeID(number) == CFBooleanGetTypeID() { return .bool(number.boolValue) }
+        guard number.doubleValue.isFinite else {
+          throw AgentError(.pageError, "The script returned a non-finite number.")
+        }
+        if number is NSDecimalNumber { break }
+        if let integer = number as? Int64 { return .int(integer) }
+        return .double(number.doubleValue)
+      case let values as [Any]: return .array(try values.map(json))
+      case let values as [String: Any]: return .object(try values.mapValues(json))
+      default: throw AgentError(.pageError, "The script returned a non-JSON value.")
+      }
       let data = try JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed)
       return try JSONDecoder().decode(JSONValue.self, from: data)
     }
@@ -63,29 +142,64 @@
       }
     }
 
-    private func describe(_ element: Int) async throws -> AgentPageNode {
+    private func describe(_ element: Int, deep: Bool = true) async throws -> AgentPageNode {
       let params: [String: Any] = [
-        "backendNodeId": element, "depth": Self.deepest, "pierce": true,
+        "backendNodeId": element, "depth": deep ? Self.deepest : 0, "pierce": deep,
       ]
       return AgentPageNode(try await call(.describeElement, params)["node"])
     }
 
-    /// Whether a click can tick this element, open it or the like.
-    func hasState(_ element: Int) async throws -> Bool {
-      AgentPageNode(try await call(.describeElement, ["backendNodeId": element])["node"]).hasState
+    func node(of element: Int?) async throws -> AgentScreenReaderTree {
+      if let session = AgentPageSession.current {
+        guard session.target == target else { throw AgentError.tabIsGone }
+        do {
+          return try await session.readNode(element)
+        } catch  where [.unsupported, .pageError, .internalError].contains(AgentError(error).code) {
+          // A backend node can be unavailable to Inspector even when automation can read it.
+          try Task.checkCancellation()
+        }
+      }
+      // Engines without an Inspector session still support the automation tree, including frames.
+      let trees = try await trees(in: document ?? "")
+      for tree in trees.values {
+        if let element {
+          if tree.nodes.values.contains(where: { $0.element == element }) { return tree }
+        } else if !tree.focused.isEmpty {
+          return tree
+        }
+      }
+      throw AgentError(.pageError, "The page did not report this element.")
     }
 
     /// The page under 0, and every frame that the engine can read under the number of its element.
-    func trees() async throws -> [Int: AgentScreenReaderTree] {
-      try await call(.enableAccessibilityTree)
+    func trees(in document: String) async throws -> [Int: AgentScreenReaderTree] {
+      let session = AgentPageSession.current
+      if session?.accessibilityDocument != document || document.isEmpty {
+        try await call(.enableAccessibilityTree)
+        session?.accessibilityDocument = document
+      }
       let page = AgentScreenReaderTree(reply: try await call(.accessibilityTree))
       var trees = [0: page]
+      var seen: Set<Int> = [0]
       var frames = page.frames
-      while let frame = frames.popLast() {
-        guard let tree = try? await tree(ofFrame: frame), trees[frame] == nil else { continue }
-        trees[frame] = tree
-        frames += tree.frames
+      // Keep the automation queue bounded even for a page with hundreds of frames.
+      await withTaskGroup(of: (Int, AgentScreenReaderTree?).self) { group in
+        var pending = 0
+        while !Task.isCancelled {
+          while pending < 8, let frame = frames.popLast() {
+            guard seen.insert(frame).inserted else { continue }
+            group.addTask { (frame, try? await tree(ofFrame: frame)) }
+            pending += 1
+          }
+          guard let (frame, tree) = await group.next() else { break }
+          pending -= 1
+          if let tree {
+            trees[frame] = tree
+            frames += tree.frames
+          }
+        }
       }
+      try Task.checkCancellation()
       return trees
     }
 
@@ -97,8 +211,7 @@
     }
 
     /// One dot of the picture is one point of the page, so that a place in it can be clicked.
-    func picture(isWhole: Bool) async throws -> JSONValue {
-      let facts = try await run(AgentPageScript.facts)
+    func picture(isWhole: Bool, facts: JSONValue) async throws -> JSONValue {
       func measure(_ width: String, _ height: String) -> CGSize {
         // The engine draws no longer pictures.
         CGSize(
@@ -153,48 +266,54 @@
       try await visiblePart(of: element).middle
     }
 
-    /// Moves the mouse to a point where it reaches the element itself. Fails if something else
-    /// covers it, also in the middle of the page, away from bars at the edges.
-    func moveOnto(_ element: Int) async throws -> CGPoint {
+    /// Probe the middle first. Moving the mouse here can stall a background tab for seconds.
+    func hitTest(_ element: Int) async throws -> (point: CGPoint, hasState: Bool) {
       try await show(element)
-      let node = try await describe(element)
-      let part = try await visiblePart(of: element)
-      let first = try await moveOnto(node, in: part)
-      if let point = first.point { return point }
-      let way = Int(part.middle.y - part.page.midY)
-      if try await run(AgentPageScript.scroll(x: 0, y: way)).boolValue == true,
-        let point = try await moveOnto(node, in: visiblePart(of: element)).point
-      {
-        return point
+      var part = try await visiblePart(of: element)
+      var cached: AgentPageNode?
+      var textParents: [Int: Bool] = [:]
+      var cover: (name: String, element: Int?)?
+      for attempt in 0...1 {
+        for point in Self.points(in: part.box) {
+          let top = try await self.element(
+            at: CGPoint(x: point.x + part.scrolled.x, y: point.y + part.scrolled.y))
+          // A direct hit only needs the target's attributes. Reuse the same description for
+          // descendants, labels, corner probes and the retry after scrolling.
+          let node: AgentPageNode
+          if let cached {
+            node = cached
+          } else {
+            node = try await describe(element, deep: top != element)
+            cached = node
+          }
+          var inside = top.map(node.holds) ?? false
+          if let text = node.text, let top {
+            // Chromium reports the element around a text node.
+            if textParents[top] == nil { textParents[top] = try await describe(top).holds(text) }
+            inside = textParents[top] == true
+          }
+          if inside {
+            try check(await run(AgentPageScript.document))
+            return (point, node.hasState)
+          }
+          let seen = try await run(AgentPageScript.seen(at: point))
+          try check(seen)
+          if seen["control"]?.stringValue == node.signature { return (point, node.hasState) }
+          if cover == nil { cover = (seen["name"]?.stringValue ?? "nothing", top) }
+        }
+        let way = Int(part.middle.y - part.page.midY)
+        guard attempt == 0, try await run(AgentPageScript.scroll(x: 0, y: way)).boolValue == true
+        else { break }
+        part = try await visiblePart(of: element)
+      }
+      var description = cover?.name ?? "nothing"
+      if let id = cover?.element, var lookup = names {
+        // Only report a name already issued in this document.
+        let name = lookup.name(for: id)
+        if names?[name] == id { description += " [\(name)]" }
       }
       throw AgentError(
-        .notVisible, "Nothing was pressed, because this lies over the element: \(first.cover)")
-    }
-
-    /// The mouse comes first and the look after it, because a menu can open under the mouse.
-    private func moveOnto(
-      _ node: AgentPageNode, in part: VisiblePart
-    ) async throws -> (point: CGPoint?, cover: String) {
-      var cover: String?
-      for point in Self.points(in: part.box) {
-        try await hover(point)
-        let top = try await self.element(
-          at: CGPoint(x: point.x + part.scrolled.x, y: point.y + part.scrolled.y))
-        let seen = try await run(AgentPageScript.seen(at: point))
-        try check(seen)
-        let isInside = try await isInside(top, node)
-        // Many pages hide a box to tick and show its label instead.
-        if isInside || seen["control"]?.stringValue == node.signature { return (point, "") }
-        cover = cover ?? seen["name"]?.stringValue
-      }
-      return (nil, cover ?? "nothing")
-    }
-
-    /// The engine never says that a text is at a point, only the element around it.
-    private func isInside(_ top: Int?, _ node: AgentPageNode) async throws -> Bool {
-      guard let top else { return false }
-      guard let text = node.text else { return node.holds(top) }
-      return try await describe(top).holds(text)
+        .notVisible, "Nothing was pressed, because this lies over the element: \(description)")
     }
 
     /// The middle, and near the corners: the middle of a link over two lines is not on the link.
@@ -220,7 +339,7 @@
       let reply = try await call(.boxOfElement, ["backendNodeId": element])
       let corners = ((reply["model"] as? [String: Any])?["border"] as? [NSNumber] ?? [])
         .map(\.doubleValue)
-      let facts = try await run(AgentPageScript.facts)
+      let facts = try await run(AgentPageScript.viewport)
       try check(facts)
       func number(_ name: String) -> Double { facts[name]?.doubleValue ?? 0 }
       guard corners.count == 8 else {
@@ -242,14 +361,13 @@
 
     func hover(_ point: CGPoint) async throws { try await mouse("mouseMoved", point) }
 
-    /// The mouse is there already.
     func click(_ point: CGPoint, count: Int) async throws {
       for number in 1...min(max(count, 1), 3) { try await press(from: point, to: point, number) }
     }
 
     func drag(_ element: Int, to goal: Int) async throws {
       try await show(goal)
-      let start = try await moveOnto(element)
+      let start = try await hitTest(element).point
       let end = try await visiblePart(of: goal).middle
       if try await run(AgentPageScript.drag(from: start, to: end)).boolValue == true { return }
       try await press(from: start, to: end, 1) {
@@ -309,11 +427,23 @@
       if answer == "done" { return }
       guard answer == "type" else { throw AgentError(.pageError, answer) }
       if value.isEmpty, !isAdded { return try await press(AgentKey("Delete"), in: nil) }
-      var rest = value[...]
+      try await insert(value[...])
+    }
+
+    private func insert(_ text: Substring) async throws {
+      var rest = text
       while !rest.isEmpty {
-        let part = rest.prefix(Self.longestText)
+        var part = rest.prefix(Self.longestText)
+        // A grapheme can contain arbitrarily many combining marks.
+        while part.utf8.count > 65_536 {
+          let half = part.count / 2
+          guard half > 0 else {
+            throw AgentError(.invalidArgument, "A single character exceeds the 64 KB input limit.")
+          }
+          part = part.prefix(half)
+        }
         try await call(.insertText, ["text": String(part)])
-        rest = rest.dropFirst(part.count)
+        rest = rest[part.endIndex...]
       }
     }
 
@@ -325,12 +455,38 @@
 
     func type(_ text: String, into element: Int?) async throws {
       if let element { try await focus(element) }
-      for sign in text {
-        if let key = try? AgentKey(sign == "\n" ? "Enter" : String(sign)) {
-          try await press(key, in: nil)
-        } else {
-          try await call(.insertText, ["text": String(sign)])
-        }
+      var start = text.startIndex
+      for index in text.indices {
+        let sign = text[index]
+        guard sign.isNewline || sign.unicodeScalars.first?.properties.generalCategory == .control
+        else { continue }
+        try await typeRun(text[start..<index])
+        let key: String =
+          switch sign {
+          case "\t": "Tab"
+          case "\u{08}": "Backspace"
+          case "\u{1B}": "Escape"
+          case "\u{7F}": "Delete"
+          default: sign.isNewline ? "Enter" : String(sign)
+          }
+        try await press(AgentKey(key), in: nil)
+        start = text.index(after: index)
+      }
+      try await typeRun(text[start...])
+    }
+
+    /// Editors and typeaheads need a real key event after the batched text.
+    private func typeRun(_ text: Substring) async throws {
+      guard let last = text.last else { return }
+      let key = String(last)
+      // Chromium's keyboard event text holds four UTF-16 units. Keep longer graphemes intact.
+      guard key.utf16.count <= 4 else { return try await insert(text) }
+      try await insert(text.dropLast())
+      if key.unicodeScalars.count == 1 {
+        try await press(AgentKey(key), in: nil)
+      } else {
+        try await call(.key, ["type": "keyDown", "key": key, "text": key])
+        try await call(.key, ["type": "keyUp", "key": key])
       }
     }
 
@@ -342,25 +498,32 @@
 
     private func focus(_ element: Int) async throws {
       try await show(element)
-      pointer?.move(onto: element, of: self)
       do {
         try await call(.focusElement, ["backendNodeId": element])
       } catch  where AgentError(error).code == .pageError {
         throw AgentError(.pageError, "This element takes no input.")
       }
       // Some pages move the focus on, for example into a field that opens over this one.
-      let node = try await describe(element)
-      let answer = try await run(AgentPageScript.focusedElements)
+      let answer = try await run(AgentPageScript.focusedElements(measure: pointer != nil))
       try check(answer)
-      let isLikeIt = answer["focused"]?.arrayValue?.contains(.string(node.signature)) == true
-      // Two fields can look the same to a script, such as those for the digits of a code.
-      guard isLikeIt,
-        try await trees().values.contains(where: { $0.focused.contains(where: node.holds) })
+      // Two fields can look the same to a script. Only inspect descendants for delegated focus.
+      let focused = try await node(of: element).focused.contains(element)
+      let node = try await describe(element, deep: !focused)
+      let hasFocus =
+        if focused { true } else {
+          try await self.node(of: nil).focused.contains(where: node.holds)
+        }
+      guard hasFocus, answer["focused"]?.arrayValue?.contains(.string(node.signature)) == true
       else {
         throw AgentError(
           .pageError,
           "The page moved the focus to another element, so nothing was written. "
             + "Take a new snapshot.")
+      }
+      if let point = answer["point"], let x = point["x"]?.doubleValue,
+        let y = point["y"]?.doubleValue
+      {
+        pointer?.move(to: CGPoint(x: x, y: y))
       }
     }
 

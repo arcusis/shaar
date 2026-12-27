@@ -25,6 +25,15 @@
       })()
       """
 
+    /// Recheck identity after the hit test without asking for another layout.
+    static let document = "({document: String(performance.timeOrigin)})"
+
+    /// Scrolling to a node can change both the viewport and the document.
+    static let viewport = """
+      ({document: String(performance.timeOrigin), width: innerWidth, height: innerHeight,
+        scrollX, scrollY})
+      """
+
     /// The text as it is shown, with that of the frames of the same site.
     static let text = """
       (() => {
@@ -80,18 +89,41 @@
       };
       """
 
-    /// The element with the focus, and all frames and shadow trees around it.
-    static let focusedElements = """
+    static let activeElement = """
       (() => {
-        \(signature)
-        const focused = [];
-        for (let element = document.activeElement; element;) {
-          focused.push(signature(element));
-          element = element.shadowRoot?.activeElement ?? element.contentDocument?.activeElement;
-        }
-        return {document: String(performance.timeOrigin), focused};
+        \(focused)
+        return focused();
       })()
       """
+
+    /// The element with the focus, and all frames and shadow trees around it.
+    static func focusedElements(measure: Bool) -> String {
+      """
+      (() => {
+        \(signature)
+        const focused = [], measure = \(measure);
+        let x = 0, y = 0, point;
+        for (let element = document.activeElement; element;) {
+          focused.push(signature(element));
+          const inner = element.shadowRoot?.activeElement ?? element.contentDocument?.activeElement;
+          if (measure && !inner) {
+            const box = element.getBoundingClientRect();
+            const left = Math.max(0, x + box.left), right = Math.min(innerWidth, x + box.right);
+            const top = Math.max(0, y + box.top), bottom = Math.min(innerHeight, y + box.bottom);
+            if (right > left && bottom > top) {
+              point = {x: (left + right) / 2, y: (top + bottom) / 2};
+            }
+          } else if (measure && inner.ownerDocument !== element.ownerDocument) {
+            const box = element.getBoundingClientRect();
+            x += box.left + element.clientLeft;
+            y += box.top + element.clientTop;
+          }
+          element = inner;
+        }
+        return {document: String(performance.timeOrigin), focused, point};
+      })()
+      """
+    }
 
     /// Selects what is in the field with the focus, so that typing replaces it, or goes to its end.
     /// Fields that open a picker, such as a date or a color, get their value at once. Says `type`,

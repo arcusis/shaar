@@ -20,6 +20,9 @@
     /// The engine lets a page go 30 seconds after the last command that it knows of, and it knows
     /// nothing of an agent that only waits.
     var reminder = Duration.seconds(20)
+    /// Renew halfway through Chromium’s 30-second automation idle limit.
+    private static let lifetime = Duration.seconds(15)
+    var now: () -> ContinuousClock.Instant = { .now }
     private let engine: any AgentEngine
 
     init(browser: NativeBrowserHost, engine: any AgentEngine, inUse: AgentTabUse = .shared) {
@@ -66,9 +69,11 @@
       _ work: @escaping @MainActor (AgentEngineTarget) async throws -> JSONValue
     ) async throws -> JSONValue {
       try await turn(in: place(of: tab).tab.id, by: agent) { [self] id in
-        let target = try await loadedPage(id)
-        try await actAsInFront(target)
-        return try await addNews(of: id, to: work(target))
+        let session = try await loadedPage(id)
+        try await actAsInFront(session)
+        return try await AgentPageSession.$current.withValue(session) {
+          try await addNews(of: id, to: work(session.target))
+        }
       }
     }
 
@@ -89,13 +94,15 @@
     ) async throws -> JSONValue {
       let id = try place(of: tab).tab.id
       return try await inUse.watch(in: id, by: agent) { [self] in
-        let target = try await loadedPage(id)
+        let session = try await loadedPage(id)
         // Who only waits or reads notes can do so on any page.
-        try? await actAsInFront(target)
+        try? await actAsInFront(session)
         try Task.checkCancellation()
-        let reminders = Task { try await keepActingAsInFront(target) }
+        let reminders = Task { try await keepActingAsInFront(session) }
         defer { reminders.cancel() }
-        return try await work(target)
+        return try await AgentPageSession.$current.withValue(session) {
+          try await work(session.target)
+        }
       }
     }
 
@@ -107,22 +114,32 @@
       try await inUse.run(in: tab, by: agent) { try await work(tab) }
     }
 
-    private func keepActingAsInFront(_ target: AgentEngineTarget) async throws {
+    private func keepActingAsInFront(_ session: AgentPageSession) async throws {
+      // A watch can begin near the end of a cached hold. Count from the last successful call.
+      var delay = reminder - (now() - (session.lastFocus ?? now()))
       while true {
-        try await Task.sleep(for: reminder)
-        try? await actAsInFront(target)
+        try await Task.sleep(for: max(.zero, delay))
+        try? await actAsInFront(session, renew: true)
+        delay = reminder
       }
     }
 
-    private func actAsInFront(_ target: AgentEngineTarget) async throws {
-      _ = try await engine.call(.actAsInFront, ["enabled": true], in: target)
+    private func recently(_ instant: ContinuousClock.Instant?) -> Bool {
+      guard let instant else { return false }
+      return now() - instant < Self.lifetime
+    }
+
+    private func actAsInFront(_ session: AgentPageSession, renew: Bool = false) async throws {
+      if !renew && recently(session.lastFocus) { return }
+      _ = try await engine.call(.actAsInFront, ["enabled": true], in: session.target)
+      session.lastFocus = now()
     }
   }
 
   // From a tab to its page.
   extension AgentTabs {
     /// The page of a tab once there is something to work with.
-    private func loadedPage(_ id: UUID) async throws -> AgentEngineTarget {
+    private func loadedPage(_ id: UUID) async throws -> AgentPageSession {
       let place = try await wake(id)
       try await waitForPage(of: id, in: place)
       try checkIsInChromium(place)
@@ -130,7 +147,7 @@
       guard !place.hasCrashed else {
         throw AgentError(.pageError, "This page has crashed. Reload it with shaar reload.")
       }
-      return place.target
+      return inUse.session(for: place)
     }
 
     private func checkIsInChromium(_ place: AgentTabPlace) throws {
@@ -185,7 +202,10 @@
       } else if !engine.refuseLocalNetwork(id) {
         throw AgentError(.pageError, "The tab could not be isolated from the local network.")
       }
-      try await engine.wakeBehind(id)
+      let session = inUse.session(for: place)
+      if try await engine.wakeBehind(id, recentlyWoken: recently(session.lastWake)) {
+        session.lastWake = now()
+      }
       return place
     }
   }

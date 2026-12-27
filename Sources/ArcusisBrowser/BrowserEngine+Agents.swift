@@ -191,16 +191,16 @@ extension BrowserEngine {
     }
 
     /// Wakes a page and leaves it where it is.
-    func wakeBehind(_ tab: UUID) async throws {
+    func wakeBehind(_ tab: UUID, recentlyWoken: Bool) async throws -> Bool {
       giveSize(to: tab)
-      guard store?.visiblePageIDs.contains(tab) == false else { return }
-      let answer = CancellableContinuation<Void, any Error>()
-      try await withTaskCancellationHandler {
+      guard !recentlyWoken, store?.visiblePageIDs.contains(tab) == false else { return false }
+      let answer = CancellableContinuation<Bool, any Error>()
+      return try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
           answer.install(continuation)
           runtime.wakeTabID(tab.uuidString) { [weak self] accepted in
             self?.store?.resolveWake(tab, accepted: accepted)
-            answer.resume(returning: ())
+            answer.resume(returning: accepted)
           }
         }
       } onCancel: {

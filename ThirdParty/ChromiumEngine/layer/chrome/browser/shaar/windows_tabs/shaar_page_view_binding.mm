@@ -24,6 +24,7 @@
 #include "chrome/browser/shaar/windows_tabs/shaar_page_visibility.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/shaar_page_place.h"
 #include "content/public/browser/web_contents.h"
 
 namespace {
@@ -82,16 +83,12 @@ void DetachChromePresentation(Browser* browser, content::WebContents* contents,
   if (!contents_view || contents_view->web_contents() != contents)
     return;
   NSView* native_view = contents->GetNativeView().GetNativeNSView();
-  NSView* parent = native_view.window == host->window()
-                       ? native_view.superview : nil;
-  const NSRect frame = native_view.frame;
-  contents_view->SetWebContents(nullptr);
-  if (parent) {
-    // SetWebContents hid the view. It is shown again, so do not hide the page.
-    native_view.hidden = NO;
-    [parent addSubview:native_view];
-    native_view.frame = frame;
+  if (native_view.window == host->window() && native_view.superview) {
+    auto preserve = content::PreservePageViewOnDetach(contents);
+    contents_view->SetWebContents(nullptr);
+    return;
   }
+  contents_view->SetWebContents(nullptr);
 }
 
 shaar_error_code Result(shaar_error_code status, shaar_error* error) {

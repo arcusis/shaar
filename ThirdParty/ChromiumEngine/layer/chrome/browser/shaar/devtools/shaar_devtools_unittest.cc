@@ -383,6 +383,26 @@ class MainFrameContextAgentHost final : public content::MockDevToolsAgentHost {
   int context_id_ = 27;
 };
 
+// Synthetic hosts use literal CDP messages in place of the ABI decoder.
+bool StartProtocolRequest(scoped_refptr<content::DevToolsAgentHost> host,
+                          shaar_request_id id, shaar_reply_fn reply, void* context,
+                          std::string_view json, std::string frame = {},
+                          base::ScopedClosureRunner lease = {}) {
+  auto command = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+  return command && shaar::devtools::StartProtocolRequest(
+      std::move(host), id, reply, context, std::move(*command),
+      std::move(frame), std::move(lease));
+}
+
+bool StartAutomationProtocolRequest(
+    scoped_refptr<content::DevToolsAgentHost> host, shaar_request_id id,
+    shaar_reply_fn reply, void* context, std::string_view json,
+    bool allow_file_input = false) {
+  auto command = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+  return command && shaar::devtools::StartAutomationProtocolRequest(
+      std::move(host), id, reply, context, std::move(*command), allow_file_input);
+}
+
 struct CapturedReply {
   shaar_request_id request_id = 0;
   shaar_error_code code = SHAAR_CHROMIUM_ERROR;
@@ -731,7 +751,7 @@ TEST(ShaarDevToolsTest, RenderingOverlayCommandsAreDeveloperOnly) {
       Bytes(R"({"schemaVersion":1,"capability":1,"command":66,"params":{"result":true}})"),
       66, &output, &reason));
   EXPECT_EQ(SHAAR_INVALID_ARGUMENT, EncodeProtocolRequest(
-      Bytes(R"({"schemaVersion":1,"capability":2,"command":93,"params":{}})"),
+      Bytes(R"({"schemaVersion":1,"capability":2,"command":99,"params":{}})"),
       93, &output, &reason));
   EXPECT_EQ("unknown DevTools capability or command", reason);
 }
@@ -755,7 +775,7 @@ TEST(ShaarDevToolsTest, CacheDisabledIsDeveloperOnlyAndCommand69) {
            R"({"schemaVersion":1,"capability":1,"command":69,"params":{"cacheDisabled":true}})",
            R"({"schemaVersion":1,"capability":2,"command":69,"params":{}})",
            R"({"schemaVersion":1,"capability":2,"command":69,"params":{"cacheDisabled":true,"extra":1}})",
-           R"({"schemaVersion":1,"capability":2,"command":93,"params":{"cacheDisabled":true}})"}) {
+           R"({"schemaVersion":1,"capability":2,"command":99,"params":{"cacheDisabled":true}})"}) {
     std::string rejected;
     std::string rejectReason;
     EXPECT_NE(SHAAR_OK, EncodeProtocolRequest(Bytes(args), 44, &rejected, &rejectReason));
@@ -812,7 +832,7 @@ TEST(ShaarDevToolsTest, IdleOverrideIsDeveloperOnly) {
       Bytes(R"({"schemaVersion":1,"capability":1,"command":70,"params":{"isUserActive":true,"isScreenUnlocked":true}})"),
       70, &output, &reason));
   EXPECT_EQ(SHAAR_INVALID_ARGUMENT, EncodeProtocolRequest(
-      Bytes(R"({"schemaVersion":1,"capability":2,"command":93,"params":{}})"),
+      Bytes(R"({"schemaVersion":1,"capability":2,"command":99,"params":{}})"),
       93, &output, &reason));
   EXPECT_EQ("unknown DevTools capability or command", reason);
 }
@@ -1763,7 +1783,7 @@ TEST(ShaarDevToolsTest, ProfilerEnableIsDeveloperOnlyAndCommand81) {
       Bytes(R"({"schemaVersion":1,"capability":2,"command":81,"params":{"extra":true}})"),
       81, &output, &reason));
   EXPECT_EQ(SHAAR_INVALID_ARGUMENT, EncodeProtocolRequest(
-      Bytes(R"({"schemaVersion":1,"capability":2,"command":93,"params":{}})"),
+      Bytes(R"({"schemaVersion":1,"capability":2,"command":99,"params":{}})"),
       93, &output, &reason));
   EXPECT_EQ("unknown DevTools capability or command", reason);
 }
@@ -1824,8 +1844,7 @@ TEST(ShaarDevToolsTest, AutomationCapabilityAllowsCommands82Through89AndBlocksPr
 
   for (shaar_devtools_command blocked : {
            SHAAR_DEVTOOLS_RUNTIME_EVALUATE,
-           SHAAR_DEVTOOLS_RUNTIME_CALL_FUNCTION_ON,
-           SHAAR_DEVTOOLS_ACCESSIBILITY_GET_PARTIAL_AX_TREE,
+           SHAAR_DEVTOOLS_FETCH_ENABLE,
            SHAAR_DEVTOOLS_NETWORK_GET_COOKIES,
            SHAAR_DEVTOOLS_NETWORK_SET_COOKIE,
            SHAAR_DEVTOOLS_NETWORK_DELETE_COOKIES,
@@ -1849,7 +1868,7 @@ TEST(ShaarDevToolsTest, AutomationCapabilityAllowsCommands82Through89AndBlocksPr
           Bytes(R"json({"schemaVersion":1,"capability":4,"command":1,"params":{"expression":"1"}})json"),
           1, &output, &reason));
   EXPECT_EQ(
-      SHAAR_UNSUPPORTED_CAPABILITY,
+      SHAAR_OK,
       EncodeProtocolRequest(
           Bytes(R"json({"schemaVersion":1,"capability":4,"command":25,"params":{"backendNodeId":7,"fetchRelatives":true}})json"),
           25, &output, &reason));
@@ -1861,7 +1880,7 @@ TEST(ShaarDevToolsTest, AutomationCapabilityAllowsCommands82Through89AndBlocksPr
   EXPECT_EQ(
       SHAAR_INVALID_ARGUMENT,
       EncodeProtocolRequest(
-          Bytes(R"json({"schemaVersion":1,"capability":4,"command":93,"params":{}})json"),
+          Bytes(R"json({"schemaVersion":1,"capability":4,"command":99,"params":{}})json"),
           93, &output, &reason));
   EXPECT_EQ("unknown DevTools capability or command", reason);
 
@@ -1983,6 +2002,65 @@ TEST(ShaarDevToolsTest, AutomationCapabilityAllowsCommands82Through89AndBlocksPr
               EncodeProtocolRequest(Bytes(invalid), 89, &output, &reason))
         << invalid;
   }
+}
+
+TEST(ShaarDevToolsTest, DeveloperFetchAndAutomationCommandsStayScoped) {
+  std::string output;
+  std::string reason;
+  for (const auto command : {SHAAR_DEVTOOLS_FETCH_ENABLE,
+                             SHAAR_DEVTOOLS_FETCH_DISABLE,
+                             SHAAR_DEVTOOLS_FETCH_FULFILL_REQUEST,
+                             SHAAR_DEVTOOLS_FETCH_FAIL_REQUEST,
+                             SHAAR_DEVTOOLS_FETCH_CONTINUE_REQUEST}) {
+    EXPECT_NE(nullptr, ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER, command));
+    EXPECT_EQ(nullptr, ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_INSPECTOR, command));
+    EXPECT_EQ(nullptr, ProtocolMethod(SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION, command));
+  }
+  for (const std::string valid : {
+           R"({"schemaVersion":1,"capability":2,"command":93,"params":{"patterns":[{"urlPattern":"*"}]}})",
+           R"({"schemaVersion":1,"capability":2,"command":94,"params":{}})",
+           R"({"schemaVersion":1,"capability":2,"command":95,"params":{"requestId":"a","responseCode":200,"body":"b2s="}})",
+           R"({"schemaVersion":1,"capability":2,"command":96,"params":{"requestId":"a","errorReason":"Aborted"}})",
+           R"({"schemaVersion":1,"capability":2,"command":97,"params":{"requestId":"a"}})",
+           R"({"schemaVersion":1,"capability":4,"command":60,"params":{"backendNodeId":2}})",
+           R"({"schemaVersion":1,"capability":4,"command":61,"params":{"objectId":"a","functionDeclaration":"function(){return this.id}","returnByValue":true}})",
+           R"({"schemaVersion":1,"capability":4,"command":98,"params":{"includeActionableInformation":true}})"}) {
+    EXPECT_EQ(SHAAR_OK, EncodeProtocolRequest(Bytes(valid), 1, &output, &reason))
+        << valid << reason;
+  }
+  for (const std::string invalid : {
+           R"({"schemaVersion":1,"capability":2,"command":93,"params":{"handleAuthRequests":true}})",
+           R"({"schemaVersion":1,"capability":2,"command":94,"params":{"patterns":[]}})",
+           R"({"schemaVersion":1,"capability":2,"command":95,"params":{"requestId":"a","responseCode":0}})",
+           R"({"schemaVersion":1,"capability":2,"command":96,"params":{"requestId":"a"}})",
+           R"({"schemaVersion":1,"capability":2,"command":97,"params":{"requestId":""}})",
+           R"({"schemaVersion":1,"capability":4,"command":25,"params":{"nodeId":0}})",
+           R"({"schemaVersion":1,"capability":4,"command":60,"params":{"nodeId":1,"backendNodeId":2}})",
+           R"({"schemaVersion":1,"capability":4,"command":61,"params":{"functionDeclaration":"function(){}"}})",
+           R"({"schemaVersion":1,"capability":4,"command":98,"params":{"includeActionableInformation":1}})"}) {
+    EXPECT_EQ(SHAAR_INVALID_ARGUMENT,
+              EncodeProtocolRequest(Bytes(invalid), 1, &output, &reason)) << invalid;
+  }
+}
+
+TEST(ShaarDevToolsPanelTest, StreamAndFetchEventsExposeOnlyProjectedFields) {
+  std::string output;
+  ASSERT_TRUE(ProjectPanelEventForTesting(
+      R"({"method":"Network.eventSourceMessageReceived","params":{"requestId":"s","eventName":"tick","eventId":"42","data":"hello","timestamp":2.5,"headers":"secret"}})",
+      7, &output));
+  EXPECT_NE(std::string::npos, output.find(R"("eventID":36)"));
+  EXPECT_NE(std::string::npos, output.find(R"("data":"hello")"));
+  EXPECT_NE(std::string::npos, output.find(R"("eventId":"42")"));
+  EXPECT_EQ(std::string::npos, output.find("secret"));
+  EXPECT_FALSE(ProjectPanelEventForTesting(
+      R"({"method":"Network.eventSourceMessageReceived","params":{"data":"x"}})",
+      7, &output));
+  ASSERT_TRUE(ProjectPanelEventForTesting(
+      R"({"method":"Fetch.requestPaused","params":{"requestId":"f","request":{"url":"https://example.test/","method":"POST","postData":"secret"}}})",
+      7, &output));
+  EXPECT_NE(std::string::npos, output.find(R"("eventID":37)"));
+  EXPECT_NE(std::string::npos, output.find(R"("requestID":"f")"));
+  EXPECT_EQ(std::string::npos, output.find("secret"));
 }
 
 TEST(ShaarDevToolsTest, FocusEmulationAndNodeForLocationAreAutomationOnly) {
@@ -2450,6 +2528,53 @@ class MultiClientAutomationHost final : public content::MockDevToolsAgentHost {
   const std::string result_json_;
 };
 
+TEST_F(ShaarRegularDevToolsAutomationTest, FetchWithoutAPanelResumesImmediately) {
+  NavigateAndCommit(GURL("https://example.test/"));
+  auto host = base::MakeRefCounted<MultiClientAutomationHost>(
+      web_contents(), /*synchronous_reply=*/true);
+  CapturedReply reply;
+  ASSERT_TRUE(StartProtocolRequest(
+      host, 1, &CaptureReply, &reply, R"({"id":1,"method":"Fetch.enable"})"));
+  EXPECT_EQ(0u, reply.request_id);
+  task_environment()->RunUntilIdle();
+  EXPECT_EQ(SHAAR_OK, reply.code);
+  constexpr std::string_view paused =
+      R"({"method":"Fetch.requestPaused","params":{"requestId":"f","request":{"url":"https://example.test/","method":"GET"}}})";
+  host->last_attached->DispatchProtocolMessage(host.get(), base::as_byte_span(paused));
+  EXPECT_NE(std::string::npos, host->last_request.find("Fetch.continueRequest"));
+  EXPECT_NE(std::string::npos, host->last_request.find(R"("requestId":"f")"));
+  CloseProtocolSessionForTesting(host.get());
+}
+
+TEST_F(ShaarRegularDevToolsAutomationTest, OnlyAcknowledgedFocusIsReused) {
+  NavigateAndCommit(GURL("https://example.test/"));
+  auto host = base::MakeRefCounted<MultiClientAutomationHost>(
+      web_contents(), /*synchronous_reply=*/false, /*auto_reply=*/false);
+  CapturedReply replies[4];
+  for (int i = 0; i < 4; ++i) {
+    const std::string command = R"({"id":)" + std::to_string(i + 1) +
+        R"(,"method":"Emulation.setFocusEmulationEnabled","params":{"enabled":)" +
+        (i == 2 ? "false}}" : "true}}");
+    ASSERT_TRUE(StartAutomationProtocolRequest(
+        host, i + 1, &CaptureReply, &replies[i], command));
+  }
+  EXPECT_EQ(0u, replies[1].request_id);
+  for (int id : {1, 3, 4}) {
+    ASSERT_EQ(1u, host->deferred_replies.size());
+    EXPECT_NE(std::string::npos, host->last_request.find(
+        R"("id":)" + std::to_string(id)));
+    host->DeliverNextDeferred();
+    // A response arriving on UI completes before another task has to run.
+    EXPECT_EQ(SHAAR_OK, replies[id - 1].code);
+    task_environment()->RunUntilIdle();
+  }
+  for (int i = 0; i < 4; ++i) {
+    EXPECT_EQ(i + 1u, replies[i].request_id);
+    EXPECT_EQ(SHAAR_OK, replies[i].code);
+  }
+  CloseAutomationProtocolSessionForTesting(host.get());
+}
+
 TEST_F(ShaarRegularDevToolsAutomationTest,
        AutomationProtocolClientEnforcesAttachPolicyAndIsolatesFromProtocolClients) {
   NavigateAndCommit(GURL("https://example.test/"));
@@ -2525,6 +2650,11 @@ TEST_F(ShaarRegularDevToolsAutomationTest,
   CapturedReply bad_reply;
   EXPECT_FALSE(StartAutomationProtocolRequest(
       bad_host, 99, &CaptureReply, &bad_reply, "not-valid-json"));
+  // Malformed JSON never reaches the host. A mismatched ID fails in Submit.
+  EXPECT_EQ(0, bad_host->detach_count);
+  EXPECT_FALSE(StartAutomationProtocolRequest(
+      bad_host, 99, &CaptureReply, &bad_reply,
+      R"({"id":100,"method":"DOM.enable","params":{}})"));
   EXPECT_TRUE(bad_host->attached_clients.empty());
   EXPECT_EQ(1, bad_host->detach_count);
 

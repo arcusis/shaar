@@ -31,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/auto_reset.h"
 #include "base/base64.h"
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
@@ -60,6 +61,7 @@
 #include "content/browser/renderer_host/render_widget_host_impl.h"
 #include "content/browser/renderer_host/render_widget_host_view_base.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/browser_thread.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
@@ -78,6 +80,7 @@
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/image/image.h"
 #include "ui/base/page_transition_types.h"
+#include "net/http/http_util.h"
 #include "url/gurl.h"
 
 namespace shaar::devtools {
@@ -237,7 +240,7 @@ constexpr CommandEntry kCommands[] = {
      "Overlay.getGridHighlightObjectsForTest", true, false},
     {SHAAR_DEVTOOLS_DOM_DESCRIBE_NODE, "DOM.describeNode", true, false, true},
     {SHAAR_DEVTOOLS_ACCESSIBILITY_GET_PARTIAL_AX_TREE,
-     "Accessibility.getPartialAXTree", true, false},
+     "Accessibility.getPartialAXTree", true, false, true},
     {SHAAR_DEVTOOLS_EMULATION_SET_DEVICE_METRICS_OVERRIDE,
      "Emulation.setDeviceMetricsOverride", false, true},
     {SHAAR_DEVTOOLS_EMULATION_CLEAR_DEVICE_METRICS_OVERRIDE,
@@ -324,8 +327,8 @@ constexpr CommandEntry kCommands[] = {
     {SHAAR_DEVTOOLS_DOM_DISCARD_SEARCH_RESULTS, "DOM.discardSearchResults", true, false},
     {SHAAR_DEVTOOLS_OVERLAY_HIGHLIGHT_NODE, "Overlay.highlightNode", true, false},
     {SHAAR_DEVTOOLS_OVERLAY_HIDE_HIGHLIGHT, "Overlay.hideHighlight", true, false},
-    {SHAAR_DEVTOOLS_DOM_RESOLVE_NODE, "DOM.resolveNode", true, false},
-    {SHAAR_DEVTOOLS_RUNTIME_CALL_FUNCTION_ON, "Runtime.callFunctionOn", true, false},
+    {SHAAR_DEVTOOLS_DOM_RESOLVE_NODE, "DOM.resolveNode", true, false, true},
+    {SHAAR_DEVTOOLS_RUNTIME_CALL_FUNCTION_ON, "Runtime.callFunctionOn", true, false, true},
     {SHAAR_DEVTOOLS_DOM_GET_OUTER_HTML, "DOM.getOuterHTML", true, false},
     {SHAAR_DEVTOOLS_INPUT_DISPATCH_MOUSE_EVENT, "Input.dispatchMouseEvent",
      false, false, true},
@@ -347,6 +350,13 @@ constexpr CommandEntry kCommands[] = {
      false, false, true},
     {SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS, "Page.getLayoutMetrics",
      false, false, true},
+    {SHAAR_DEVTOOLS_FETCH_ENABLE, "Fetch.enable", false, true},
+    {SHAAR_DEVTOOLS_FETCH_DISABLE, "Fetch.disable", false, true},
+    {SHAAR_DEVTOOLS_FETCH_FULFILL_REQUEST, "Fetch.fulfillRequest", false, true},
+    {SHAAR_DEVTOOLS_FETCH_FAIL_REQUEST, "Fetch.failRequest", false, true},
+    {SHAAR_DEVTOOLS_FETCH_CONTINUE_REQUEST, "Fetch.continueRequest", false, true},
+    {SHAAR_DEVTOOLS_PAGE_GET_ANNOTATED_PAGE_CONTENT,
+     "Page.getAnnotatedPageContent", false, false, true},
 };
 
 struct ReplyContext {
@@ -1240,6 +1250,52 @@ bool FileInputFilesAreValid(const base::DictValue& params) {
   return true;
 }
 
+bool ValidFetchPatterns(const base::DictValue& params) {
+  // Fetch.authRequired has no reply command on this capability.
+  if (!ParamsHaveOnly(params, {"patterns", "handleAuthRequests"}) ||
+      (params.contains("handleAuthRequests") &&
+       params.FindBool("handleAuthRequests") != false))
+    return false;
+  if (!params.contains("patterns"))
+    return true;
+  const auto* patterns = params.FindList("patterns");
+  if (!patterns || patterns->size() > 128)
+    return false;
+  for (const auto& value : *patterns) {
+    const auto* pattern = value.GetIfDict();
+    if (!pattern ||
+        !ParamsHaveOnly(*pattern, {"urlPattern", "resourceType", "requestStage"}) ||
+        !OptionalBoundedString(*pattern, "urlPattern", 4096) ||
+        !OptionalNonEmptyBoundedString(*pattern, "resourceType", 64))
+      return false;
+    if (pattern->contains("requestStage")) {
+      const auto* stage = pattern->FindString("requestStage");
+      if (!stage || (*stage != "Request" && *stage != "Response"))
+        return false;
+    }
+  }
+  return true;
+}
+
+bool ValidFetchHeaders(const base::DictValue& params, std::string_view key) {
+  if (!params.contains(key))
+    return true;
+  const auto* headers = params.FindList(key);
+  if (!headers || headers->size() > 256)
+    return false;
+  for (const auto& entry : *headers) {
+    const auto* header = entry.GetIfDict();
+    if (!header || !ExactKeys(*header, {"name", "value"}))
+      return false;
+    const auto* name = header->FindString("name");
+    const auto* value = header->FindString("value");
+    if (!name || !value || !net::HttpUtil::IsValidHeaderName(*name) ||
+        !net::HttpUtil::IsValidHeaderValue(*value))
+      return false;
+  }
+  return true;
+}
+
 bool ValidateParams(shaar_devtools_command command,
                     const base::DictValue& params) {
   switch (command) {
@@ -1287,7 +1343,6 @@ bool ValidateParams(shaar_devtools_command command,
       return ParamsHaveOnly(params, {"nodeId", "value"}) &&
              params.FindString("value") && params.FindString("value")->size() <= 16384;
     case SHAAR_DEVTOOLS_DOM_REMOVE_NODE:
-    case SHAAR_DEVTOOLS_DOM_RESOLVE_NODE:
     case SHAAR_DEVTOOLS_DOM_GET_OUTER_HTML:
       return ParamsHaveOnly(params, {"nodeId"});
     case SHAAR_DEVTOOLS_DOM_SET_OUTER_HTML:
@@ -1527,6 +1582,39 @@ bool ValidateParams(shaar_devtools_command command,
                                     kMaxPagePosition) &&
              OptionalBoundedInteger(params, "y", -kMaxPagePosition,
                                     kMaxPagePosition);
+    case SHAAR_DEVTOOLS_DOM_RESOLVE_NODE:
+      return ParamsHaveOnly(params, {"nodeId", "backendNodeId"}) &&
+             params.contains("nodeId") != params.contains("backendNodeId") &&
+             OptionalBoundedInteger(params, "nodeId", 1, INT_MAX) &&
+             OptionalBoundedInteger(params, "backendNodeId", 1, INT_MAX);
+    case SHAAR_DEVTOOLS_PAGE_GET_ANNOTATED_PAGE_CONTENT:
+      return ParamsHaveOnly(params, {"includeActionableInformation"}) &&
+             OptionalBoolean(params, "includeActionableInformation");
+    case SHAAR_DEVTOOLS_FETCH_ENABLE:
+      return ValidFetchPatterns(params);
+    case SHAAR_DEVTOOLS_FETCH_FULFILL_REQUEST:
+      return ParamsHaveOnly(params, {"requestId", "responseCode", "responseHeaders",
+                                     "binaryResponseHeaders", "body", "responsePhrase"}) &&
+             params.FindInt("responseCode").has_value() &&
+             OptionalBoundedInteger(params, "responseCode", 100, 599) &&
+             !(params.contains("responseHeaders") && params.contains("binaryResponseHeaders")) &&
+             ValidFetchHeaders(params, "responseHeaders") &&
+             OptionalBoundedString(params, "binaryResponseHeaders", 65536) &&
+             OptionalBoundedString(params, "body", kMaxArgumentsBytes) &&
+             OptionalBoundedString(params, "responsePhrase", 512);
+    case SHAAR_DEVTOOLS_FETCH_FAIL_REQUEST:
+      return ParamsHaveOnly(params, {"requestId", "errorReason"}) &&
+             params.FindString("errorReason") &&
+             OptionalNonEmptyBoundedString(params, "errorReason", 64);
+    case SHAAR_DEVTOOLS_FETCH_CONTINUE_REQUEST:
+      return ParamsHaveOnly(params, {"requestId", "url", "method", "postData",
+                                     "headers", "interceptResponse"}) &&
+             OptionalNonEmptyBoundedString(params, "url", 16384) &&
+             OptionalNonEmptyBoundedString(params, "method", 64) &&
+             OptionalBoundedString(params, "postData", kMaxArgumentsBytes) &&
+             ValidFetchHeaders(params, "headers") &&
+             OptionalBoolean(params, "interceptResponse");
+    case SHAAR_DEVTOOLS_FETCH_DISABLE:
     case SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS:
       return params.empty();
   }
@@ -1558,6 +1646,16 @@ bool HasNumericValue(const base::DictValue& params,
 bool ValidateAutomationParams(shaar_devtools_command command,
                               const base::DictValue& params) {
   switch (command) {
+    case SHAAR_DEVTOOLS_ACCESSIBILITY_GET_PARTIAL_AX_TREE:
+      return (params.contains("nodeId") + params.contains("backendNodeId") +
+              params.contains("objectId") == 1) &&
+             OptionalBoundedInteger(params, "nodeId", 1, INT_MAX) &&
+             OptionalBoundedInteger(params, "backendNodeId", 1, INT_MAX) &&
+             OptionalNonEmptyBoundedString(params, "objectId", 512) &&
+             OptionalBoolean(params, "fetchRelatives");
+    case SHAAR_DEVTOOLS_RUNTIME_CALL_FUNCTION_ON:
+      return OptionalNonEmptyBoundedString(params, "objectId", 512) &&
+             OptionalBoolean(params, "returnByValue");
     case SHAAR_DEVTOOLS_DOM_ENABLE:
       return ParamsHaveOnly(params, {});
     case SHAAR_DEVTOOLS_DOM_GET_DOCUMENT:
@@ -1602,6 +1700,11 @@ bool ValidateAutomationParams(shaar_devtools_command command,
 bool HasRequiredFields(shaar_devtools_command command,
                        const base::DictValue& params) {
   switch (command) {
+    case SHAAR_DEVTOOLS_FETCH_FULFILL_REQUEST:
+    case SHAAR_DEVTOOLS_FETCH_FAIL_REQUEST:
+    case SHAAR_DEVTOOLS_FETCH_CONTINUE_REQUEST:
+      return HasRequiredString(params, "requestId") &&
+             OptionalNonEmptyBoundedString(params, "requestId", 128);
     case SHAAR_DEVTOOLS_RUNTIME_EVALUATE:
       return HasRequiredString(params, "expression");
     case SHAAR_DEVTOOLS_RUNTIME_RELEASE_OBJECT:
@@ -1617,7 +1720,6 @@ bool HasRequiredFields(shaar_devtools_command command,
       return HasRequiredString(params, "objectId");
     case SHAAR_DEVTOOLS_DOM_REQUEST_CHILD_NODES:
     case SHAAR_DEVTOOLS_DOM_REMOVE_NODE:
-    case SHAAR_DEVTOOLS_DOM_RESOLVE_NODE:
     case SHAAR_DEVTOOLS_DOM_GET_OUTER_HTML:
       return HasRequiredInteger(params, "nodeId");
     case SHAAR_DEVTOOLS_DOM_SET_ATTRIBUTE_VALUE:
@@ -1768,6 +1870,29 @@ bool HasEmptyVersionedSchema(shaar_bytes args_json) {
 // A target keeps its domains and remote object/node IDs for the lifetime of the
 // inspected tab. HandleDevToolsOperation still validates scope and capability
 // before every submission; this map is not an authorization cache.
+// A synchronous CDP response must not call back into the app before Submit
+// returns. Asynchronous responses already on UI need no extra task.
+thread_local bool g_submitting_protocol_request = false;
+
+void ReplyToProtocol(ReplyContext request, shaar_error_code code,
+                     std::string payload, std::string message) {
+  if (!g_submitting_protocol_request &&
+      content::BrowserThread::CurrentlyOn(content::BrowserThread::UI)) {
+    DeliverReply(request, code, std::move(payload), std::move(message));
+    return;
+  }
+  Reply(request, code, std::move(payload), std::move(message));
+}
+
+std::string SuccessPayload(base::DictValue result) {
+  base::DictValue wrapped;
+  wrapped.Set("schemaVersion", 1);
+  wrapped.Set("result", std::move(result));
+  std::string output;
+  base::JSONWriter::Write(base::Value(std::move(wrapped)), &output);
+  return output;
+}
+
 class ProtocolClient;
 auto& ProtocolClients() {
   static base::NoDestructor<std::map<content::DevToolsAgentHost*, ProtocolClient*>> clients;
@@ -1799,15 +1924,14 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
       host_->DetachClient(this);
   }
 
-  bool Submit(ReplyContext request, const std::string& json,
+  bool Submit(ReplyContext request, base::DictValue command,
               std::string main_frame_id, base::ScopedClosureRunner visibility_lease) {
-    auto parsed = base::JSONReader::Read(json, base::JSON_PARSE_RFC);
-    if (!parsed || !parsed->is_dict() ||
-        parsed->GetDict().FindInt("id") != static_cast<int>(request.request_id))
+    if (command.FindInt("id") != static_cast<int>(request.request_id))
       return false;
+    base::AutoReset<bool> submitting(&g_submitting_protocol_request, true);
     if (visibility_lease && (!pending_.empty() || parked_))
       return false;
-    pending_.push_back({request, json, std::move(main_frame_id),
+    pending_.push_back({request, std::move(command), std::move(main_frame_id),
                         std::move(visibility_lease)});
     if (!active_)
       StartNext();
@@ -1824,7 +1948,7 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
         Finish(SHAAR_CHROMIUM_ERROR, {}, "invalid protocol response");
       return;
     }
-    const auto& dict = parsed->GetDict();
+    auto& dict = parsed->GetDict();
     const auto* method = dict.FindString("method");
     if (method) {
       if (collecting_heap_snapshot_ && active_ &&
@@ -1832,7 +1956,17 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
         TakeHeapSnapshotChunk(dict);
         return;
       }
-      RouteDOMPanelEventForProtocolHost(host_.get(), input);
+      if (*method == "Fetch.requestPaused" || method->starts_with("DOM.")) {
+        const auto* params = dict.FindDict("params");
+        if (!params)
+          return;
+        if (*method == "Fetch.requestPaused") {
+          HandleFetchPause(*params, message.size());
+        } else {
+          RouteProtocolPanelEvent(host_.get(), *method, *params, message.size());
+        }
+        return;
+      }
       if (*method == "Runtime.executionContextsCleared") {
         contexts_.clear();
       } else if (*method == "Runtime.executionContextDestroyed") {
@@ -1870,20 +2004,19 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
              detail && !detail->empty() ? *detail : "protocol command failed");
       return;
     }
-    const auto* result = dict.FindDict("result");
+    auto* result = dict.FindDict("result");
     if (!result) {
       Finish(SHAAR_CHROMIUM_ERROR, {}, "protocol response has no result");
       return;
     }
-    base::DictValue enriched = result->Clone();
     if (collecting_heap_snapshot_) {
       std::string failure;
-      if (!AttachHeapSnapshot(&enriched, &failure)) {
+      if (!AttachHeapSnapshot(result, &failure)) {
         Finish(SHAAR_CHROMIUM_ERROR, {}, std::move(failure));
         return;
       }
     }
-    Finish(SHAAR_OK, SuccessPayload(enriched), {});
+    Finish(SHAAR_OK, SuccessPayload(std::move(*result)), {});
   }
 
   void AgentHostClosed(content::DevToolsAgentHost*) override {
@@ -1915,10 +2048,39 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
  private:
   struct Pending {
     ReplyContext request;
-    std::string json;
+    base::DictValue command;
     std::string main_frame_id;
     base::ScopedClosureRunner visibility_lease;
   };
+
+  // Only the session that intercepted the request can resolve its ID. Never
+  // strand a navigation if the panel is missing, full or stops responding.
+  void HandleFetchPause(const base::DictValue& params, size_t size) {
+    const auto* id = params.FindString("requestId");
+    if (!id || id->empty())
+      return;
+    if (fetch_deadlines_.size() >= 128 ||
+        !RouteProtocolPanelEvent(host_.get(), "Fetch.requestPaused", params, size)) {
+      ContinueFetch(*id);
+      return;
+    }
+    fetch_deadlines_[*id].Start(
+        FROM_HERE, base::Seconds(15),
+        base::BindOnce(&ProtocolClient::ContinueFetch, weak_factory_.GetWeakPtr(), *id));
+  }
+
+  void ContinueFetch(std::string id) {
+    fetch_deadlines_.erase(id);
+    base::DictValue params;
+    params.Set("requestId", std::move(id));
+    base::DictValue command;
+    command.Set("id", -3);
+    command.Set("method", "Fetch.continueRequest");
+    command.Set("params", std::move(params));
+    std::string json;
+    if (base::JSONWriter::Write(command, &json))
+      host_->DispatchProtocolMessage(this, base::as_byte_span(json));
+  }
 
   void TakeHeapSnapshotChunk(const base::DictValue& event) {
     const base::DictValue* params = event.FindDict("params");
@@ -1955,10 +2117,16 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
       return;
     active_ = true;
     auto& pending = pending_.front();
-    auto parsed = base::JSONReader::Read(pending.json, base::JSON_PARSE_RFC);
-    const auto& command = parsed->GetDict();
+    const auto& command = pending.command;
     const auto* method = command.FindString("method");
     const auto* params = command.FindDict("params");
+    if (method && method->starts_with("Fetch.")) {
+      disabling_fetch_ = *method == "Fetch.disable";
+      if (params) {
+        if (const auto* id = params->FindString("requestId"))
+          resolving_fetch_ = *id;
+      }
+    }
     awaiting_context_ = method && *method == "Runtime.evaluate" && params &&
         !params->Find("contextId") && !params->Find("uniqueContextId") &&
         !pending.main_frame_id.empty();
@@ -1978,8 +2146,11 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
         host_->DispatchProtocolMessage(this, base::as_byte_span(enable));
       }
     } else {
-      // Copy: a synchronous response may remove the pending entry.
-      const std::string json = pending.json;
+      std::string json;
+      if (!base::JSONWriter::Write(base::Value(std::move(pending.command)), &json)) {
+        Finish(SHAAR_INVALID_ARGUMENT, {}, "could not serialize DevTools command");
+        return;
+      }
       host_->DispatchProtocolMessage(this, base::as_byte_span(json));
     }
   }
@@ -1991,13 +2162,15 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
     const auto context = contexts_.find(pending.main_frame_id);
     if (context == contexts_.end())
       return;
-    auto command = base::JSONReader::Read(pending.json, base::JSON_PARSE_RFC);
-    auto* params = command->GetDict().FindDict("params");
+    auto* params = pending.command.FindDict("params");
     params->Set("contextId", context->second);
     const bool hold =
         !parked_ && params->FindBool("awaitPromise").value_or(false);
     std::string json;
-    base::JSONWriter::Write(*command, &json);
+    if (!base::JSONWriter::Write(base::Value(std::move(pending.command)), &json)) {
+      Finish(SHAAR_INVALID_ARGUMENT, {}, "could not serialize evaluation");
+      return;
+    }
     awaiting_context_ = false;
     base::WeakPtr<ProtocolClient> weak;
     if (hold) {
@@ -2005,7 +2178,7 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
       weak = weak_factory_.GetWeakPtr();
     }
     host_->DispatchProtocolMessage(this, base::as_byte_span(json));
-    if (!hold || !weak)
+    if (!hold || !weak || active_ || pending_.empty())
       return;
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE, base::BindOnce(&ProtocolClient::StartNext, weak));
@@ -2026,7 +2199,7 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
     CompleteParked(SHAAR_NOT_READY, {}, "DevTools protocol request timed out");
   }
 
-  bool CompleteParkedReply(const base::DictValue& dict) {
+  bool CompleteParkedReply(base::DictValue& dict) {
     if (!parked_)
       return false;
     const std::optional<int> id = dict.FindInt("id");
@@ -2039,13 +2212,13 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
                                                 : "protocol command failed");
       return true;
     }
-    const auto* result = dict.FindDict("result");
+    auto* result = dict.FindDict("result");
     if (!result) {
       CompleteParked(SHAAR_CHROMIUM_ERROR, {},
                      "protocol response has no result");
       return true;
     }
-    CompleteParked(SHAAR_OK, SuccessPayload(*result), {});
+    CompleteParked(SHAAR_OK, SuccessPayload(std::move(*result)), {});
     return true;
   }
 
@@ -2061,20 +2234,11 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
     const bool resume = !active_;
     auto weak = weak_factory_.GetWeakPtr();
     lease.RunAndReset();
-    Reply(request, code, std::move(payload), std::move(message));
-    if (!weak || !resume)
+    ReplyToProtocol(request, code, std::move(payload), std::move(message));
+    if (!weak || !resume || active_ || pending_.empty())
       return;
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE, base::BindOnce(&ProtocolClient::StartNext, weak));
-  }
-
-  static std::string SuccessPayload(const base::DictValue& result) {
-    base::DictValue wrapped;
-    wrapped.Set("schemaVersion", 1);
-    wrapped.Set("result", result.Clone());
-    std::string output;
-    base::JSONWriter::Write(base::Value(std::move(wrapped)), &output);
-    return output;
   }
 
   void OnTimeout() {
@@ -2087,6 +2251,14 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
     timer_.Stop();
     collecting_heap_snapshot_ = false;
     heap_snapshot_chunks_.clear();
+    if (code == SHAAR_OK) {
+      if (disabling_fetch_)
+        fetch_deadlines_.clear();
+      else if (!resolving_fetch_.empty())
+        fetch_deadlines_.erase(resolving_fetch_);
+    }
+    resolving_fetch_.clear();
+    disabling_fetch_ = false;
     const ReplyContext request = pending_.front().request;
     auto lease = std::move(pending_.front().visibility_lease);
     pending_.pop_front();
@@ -2094,18 +2266,20 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
     awaiting_context_ = false;
     auto weak = weak_factory_.GetWeakPtr();
     lease.RunAndReset();
-    Reply(request, code, std::move(payload), std::move(message));
-    if (!weak)
+    ReplyToProtocol(request, code, std::move(payload), std::move(message));
+    if (!weak || active_ || pending_.empty())
       return;
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE, base::BindOnce(&ProtocolClient::StartNext,
-                                  weak_factory_.GetWeakPtr()));
+        FROM_HERE, base::BindOnce(&ProtocolClient::StartNext, weak));
   }
 
   scoped_refptr<content::DevToolsAgentHost> host_;
   std::deque<Pending> pending_;
   std::optional<Pending> parked_;
   std::map<std::string, int> contexts_;
+  std::map<std::string, base::OneShotTimer> fetch_deadlines_;
+  std::string resolving_fetch_;
+  bool disabling_fetch_ = false;
   base::OneShotTimer timer_;
   base::OneShotTimer hold_timer_;
   bool closing_ = false;
@@ -2201,17 +2375,27 @@ class AutomationProtocolClient final : public content::DevToolsAgentHostClient {
 
   bool MayWriteLocalFiles() override { return false; }
 
-  bool Submit(ReplyContext request, const std::string& json) {
+  bool Submit(ReplyContext request, base::DictValue command) {
     if (closing_ || retiring_ || pending_.size() >= kMaxAutomationPendingRequests)
       return false;
     if (ephemeral_ && (active_ || !pending_.empty()))
       return false;
-    auto parsed = base::JSONReader::Read(json, base::JSON_PARSE_RFC);
-    if (!parsed || !parsed->is_dict() ||
-        parsed->GetDict().FindInt("id") != static_cast<int>(request.request_id))
+    if (command.FindInt("id") != static_cast<int>(request.request_id))
+      return false;
+    base::AutoReset<bool> submitting(&g_submitting_protocol_request, true);
+    std::optional<bool> focus;
+    const auto* method = command.FindString("method");
+    if (method && *method == "Emulation.setFocusEmulationEnabled") {
+      const auto* params = command.FindDict("params");
+      focus = params ? params->FindBool("enabled") : std::nullopt;
+      if (!focus)
+        return false;
+    }
+    std::string json;
+    if (!base::JSONWriter::Write(command, &json))
       return false;
     idle_timer_.Stop();
-    pending_.push_back({request, json});
+    pending_.push_back({request, std::move(json), focus});
     if (!active_)
       StartNext();
     return true;
@@ -2229,7 +2413,7 @@ class AutomationProtocolClient final : public content::DevToolsAgentHostClient {
         Finish(SHAAR_CHROMIUM_ERROR, {}, "invalid protocol response");
       return;
     }
-    const auto& dict = parsed->GetDict();
+    auto& dict = parsed->GetDict();
     if (dict.FindString("method"))
       return;
     if (!active_ || pending_.empty())
@@ -2243,12 +2427,12 @@ class AutomationProtocolClient final : public content::DevToolsAgentHostClient {
              detail && !detail->empty() ? *detail : "protocol command failed");
       return;
     }
-    const auto* result = dict.FindDict("result");
+    auto* result = dict.FindDict("result");
     if (!result) {
       Finish(SHAAR_CHROMIUM_ERROR, {}, "protocol response has no result");
       return;
     }
-    Finish(SHAAR_OK, SuccessPayload(*result), {});
+    Finish(SHAAR_OK, SuccessPayload(std::move(*result)), {});
   }
 
   void AgentHostClosed(content::DevToolsAgentHost*) override {
@@ -2264,6 +2448,7 @@ class AutomationProtocolClient final : public content::DevToolsAgentHostClient {
   struct Pending {
     ReplyContext request;
     std::string json;
+    std::optional<bool> focus;
   };
 
   void CloseWithError(shaar_error_code code, std::string message) {
@@ -2291,15 +2476,6 @@ class AutomationProtocolClient final : public content::DevToolsAgentHostClient {
     delete this;
   }
 
-  static std::string SuccessPayload(const base::DictValue& result) {
-    base::DictValue wrapped;
-    wrapped.Set("schemaVersion", 1);
-    wrapped.Set("result", result.Clone());
-    std::string output;
-    base::JSONWriter::Write(base::Value(std::move(wrapped)), &output);
-    return output;
-  }
-
   void StartNext() {
     if (closing_ || retiring_ || active_ || pending_.empty())
       return;
@@ -2310,9 +2486,14 @@ class AutomationProtocolClient final : public content::DevToolsAgentHostClient {
       return;
     }
     active_ = true;
+    // Check at the head of the queue, after any earlier disable or failure.
+    if (pending_.front().focus == true && focus_emulated_) {
+      Finish(SHAAR_OK, SuccessPayload(base::DictValue()), {});
+      return;
+    }
     timer_.Start(FROM_HERE, base::Seconds(15), this,
                  &AutomationProtocolClient::OnTimeout);
-    const std::string json = pending_.front().json;
+    const std::string json = std::move(pending_.front().json);
     host_->DispatchProtocolMessage(this, base::as_byte_span(json));
   }
 
@@ -2327,10 +2508,15 @@ class AutomationProtocolClient final : public content::DevToolsAgentHostClient {
       return;
     timer_.Stop();
     const ReplyContext request = pending_.front().request;
+    if (const auto focus = pending_.front().focus) {
+      focus_emulated_ = code == SHAAR_OK && *focus;
+      // A timed-out enable may still have taken effect in Chromium.
+      focus_cleanup_needed_ = code != SHAAR_OK;
+    }
     pending_.pop_front();
     active_ = false;
     auto weak = weak_factory_.GetWeakPtr();
-    Reply(request, code, std::move(payload), std::move(message));
+    ReplyToProtocol(request, code, std::move(payload), std::move(message));
     if (!weak || closing_)
       return;
     if (ephemeral_) {
@@ -2339,9 +2525,14 @@ class AutomationProtocolClient final : public content::DevToolsAgentHostClient {
           FROM_HERE, base::BindOnce(&AutomationProtocolClient::Close, weak));
       return;
     }
+    if (active_)
+      return;
     if (pending_.empty()) {
+      if (!focus_emulated_ && !focus_cleanup_needed_)
+        return;
       idle_timer_.Start(FROM_HERE, kAutomationIdleLimit, this,
                         &AutomationProtocolClient::StopFocusEmulation);
+      return;
     }
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE,
@@ -2353,6 +2544,8 @@ class AutomationProtocolClient final : public content::DevToolsAgentHostClient {
   // effect when focus emulation is off. ID 0 belongs to no request, so the
   // answer is ignored.
   void StopFocusEmulation() {
+    focus_emulated_ = false;
+    focus_cleanup_needed_ = false;
     static constexpr std::string_view kRequest =
         R"json({"id":0,"method":"Emulation.setFocusEmulationEnabled","params":{"enabled":false}})json";
     host_->DispatchProtocolMessage(this, base::as_byte_span(kRequest));
@@ -2366,6 +2559,8 @@ class AutomationProtocolClient final : public content::DevToolsAgentHostClient {
   base::OneShotTimer idle_timer_;
   bool closing_ = false;
   bool retiring_ = false;
+  bool focus_emulated_ = false;
+  bool focus_cleanup_needed_ = false;
   bool active_ = false;
   bool attached_ = false;
   bool counted_ephemeral_ = false;
@@ -2373,15 +2568,25 @@ class AutomationProtocolClient final : public content::DevToolsAgentHostClient {
 };
 
 bool KnownDevToolsCommand(int id) {
-  return id >= 1 && id <= SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS;
+  return id >= 1 && id <= SHAAR_DEVTOOLS_PAGE_GET_ANNOTATED_PAGE_CONTENT;
 }
 
-shaar_error_code DecodeOperation(shaar_operation operation,
-                                 shaar_bytes args_json,
-                                 shaar_devtools_capability* capability,
-                                 shaar_devtools_command* command,
-                                 base::DictValue* params,
+struct DecodedOperation {
+  shaar_devtools_capability capability;
+  shaar_devtools_command command;
+  base::DictValue protocol;
+  bool probe_visible = false;
+};
+
+shaar_error_code DecodeOperation(shaar_bytes args_json,
+                                 shaar_request_id request_id,
+                                 shaar_engine* engine,
+                                 DecodedOperation* decoded,
                                  std::string* reason) {
+  if (!request_id || request_id > static_cast<uint64_t>(INT_MAX)) {
+    *reason = "invalid DevTools request ID";
+    return SHAAR_INVALID_ARGUMENT;
+  }
   if (!args_json.data || args_json.size == 0 || args_json.size > kMaxArgumentsBytes) {
     *reason = "invalid DevTools arguments";
     return SHAAR_INVALID_ARGUMENT;
@@ -2392,9 +2597,14 @@ shaar_error_code DecodeOperation(shaar_operation operation,
     *reason = "invalid DevTools JSON";
     return SHAAR_INVALID_ARGUMENT;
   }
-  const auto& root = parsed->GetDict();
-  if (operation != SHAAR_OP_DEVTOOLS_CALL ||
-      !(ExactKeys(root, {"schemaVersion", "capability", "command", "params"}) ||
+  auto& root = parsed->GetDict();
+  decoded->probe_visible = root.contains("probeVisibleForRenderer");
+  if (engine && (decoded->probe_visible || root.contains("probeQuitDialogCancellation")) &&
+      !shaar::lifecycle::HasOwnedProbeRoot(engine)) {
+    *reason = "DevTools test command requires an owned probe root";
+    return SHAAR_POLICY_BLOCKED;
+  }
+  if (!(ExactKeys(root, {"schemaVersion", "capability", "command", "params"}) ||
         ExactKeys(root, {"schemaVersion", "capability", "command", "params",
                          "probeVisibleForRenderer"}) ||
         ExactKeys(root, {"schemaVersion", "capability", "command", "params",
@@ -2412,12 +2622,14 @@ shaar_error_code DecodeOperation(shaar_operation operation,
     *reason = "unknown DevTools capability or command";
     return SHAAR_INVALID_ARGUMENT;
   }
-  *capability = static_cast<shaar_devtools_capability>(cap);
-  *command = static_cast<shaar_devtools_command>(id);
-  if (!ProtocolMethod(*capability, *command)) {
+  decoded->capability = static_cast<shaar_devtools_capability>(cap);
+  decoded->command = static_cast<shaar_devtools_command>(id);
+  const char* method = ProtocolMethod(decoded->capability, decoded->command);
+  if (!method) {
     *reason = "DevTools command is not allowed for this capability";
     return SHAAR_UNSUPPORTED_CAPABILITY;
   }
+  auto* params = root.FindDict("params");
   if (id == SHAAR_DEVTOOLS_PAGE_HANDLE_JAVASCRIPT_DIALOG ||
       root.contains("probeQuitDialogCancellation")) {
     const char* testing = std::getenv("SHAAR_ENGINE_TESTING");
@@ -2428,19 +2640,19 @@ shaar_error_code DecodeOperation(shaar_operation operation,
     if (id != SHAAR_DEVTOOLS_PAGE_HANDLE_JAVASCRIPT_DIALOG ||
         cap != kDeveloper ||
         root.FindBool("probeQuitDialogCancellation") != true ||
-        root.FindDict("params")->size() != 1 ||
-        root.FindDict("params")->FindBool("accept") != false) {
+        params->size() != 1 ||
+        params->FindBool("accept") != false) {
       *reason = "invalid quit dialog cancellation probe";
       return SHAAR_INVALID_ARGUMENT;
     }
   }
-  if (!ValidateParams(*command, *root.FindDict("params")) ||
-      (*capability == SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION &&
-       !ValidateAutomationParams(*command, *root.FindDict("params")))) {
+  if (!ValidateParams(decoded->command, *params) ||
+      (decoded->capability == SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION &&
+       !ValidateAutomationParams(decoded->command, *params))) {
     *reason = "DevTools command parameters are invalid";
     return SHAAR_INVALID_ARGUMENT;
   }
-  if (!HasRequiredFields(*command, *root.FindDict("params"))) {
+  if (!HasRequiredFields(decoded->command, *params)) {
     *reason = "DevTools command is missing required parameters";
     return SHAAR_INVALID_ARGUMENT;
   }
@@ -2452,17 +2664,19 @@ shaar_error_code DecodeOperation(shaar_operation operation,
     }
     if (root.FindBool("probeVisibleForRenderer") != true ||
         cap != kDeveloper || id != SHAAR_DEVTOOLS_RUNTIME_EVALUATE ||
-        root.FindDict("params")->FindBool("awaitPromise") != true ||
-        root.FindDict("params")->FindBool("returnByValue") != true) {
+        params->FindBool("awaitPromise") != true ||
+        params->FindBool("returnByValue") != true) {
       *reason = "invalid renderer visibility probe";
       return SHAAR_INVALID_ARGUMENT;
     }
   }
-  *params = root.FindDict("params")->Clone();
-  if (*command == SHAAR_DEVTOOLS_ACCESSIBILITY_GET_FULL_AX_TREE &&
+  if (decoded->command == SHAAR_DEVTOOLS_ACCESSIBILITY_GET_FULL_AX_TREE &&
       !params->Find("depth")) {
     params->Set("depth", 64);
   }
+  decoded->protocol.Set("id", static_cast<int>(request_id));
+  decoded->protocol.Set("method", method);
+  decoded->protocol.Set("params", std::move(*params));
   return SHAAR_OK;
 }
 
@@ -2622,7 +2836,7 @@ bool StartProtocolRequest(scoped_refptr<content::DevToolsAgentHost> host,
                           shaar_request_id request_id,
                           shaar_reply_fn reply,
                           void* reply_context,
-                          const std::string& request_json,
+                          base::DictValue command,
                           std::string main_frame_id,
                           base::ScopedClosureRunner visibility_lease) {
   if (!host)
@@ -2637,7 +2851,7 @@ bool StartProtocolRequest(scoped_refptr<content::DevToolsAgentHost> host,
     }
     ProtocolClients()[host.get()] = client;
   }
-  return client->Submit({request_id, reply, reply_context}, request_json,
+  return client->Submit({request_id, reply, reply_context}, std::move(command),
                          std::move(main_frame_id), std::move(visibility_lease));
 }
 
@@ -2658,7 +2872,7 @@ bool StartAutomationProtocolRequest(
     shaar_request_id request_id,
     shaar_reply_fn reply,
     void* reply_context,
-    const std::string& request_json,
+    base::DictValue command,
     bool allow_file_input) {
   if (!host)
     return false;
@@ -2677,7 +2891,7 @@ bool StartAutomationProtocolRequest(
     }
     ++counts[host.get()];
     client->MarkCountedEphemeral();
-    if (!client->Submit({request_id, reply, reply_context}, request_json)) {
+    if (!client->Submit({request_id, reply, reply_context}, std::move(command))) {
       client->Close();
       return false;
     }
@@ -2697,7 +2911,7 @@ bool StartAutomationProtocolRequest(
     AutomationProtocolClients()[host.get()] = client;
     created = true;
   }
-  if (!client->Submit({request_id, reply, reply_context}, request_json)) {
+  if (!client->Submit({request_id, reply, reply_context}, std::move(command))) {
     if (created)
       client->Close();
     return false;
@@ -2852,21 +3066,13 @@ shaar_error_code EncodeProtocolRequest(shaar_bytes args_json,
                                        shaar_request_id request_id,
                                        std::string* request_json,
                                        std::string* reason) {
-  if (!request_json || !reason || request_id == 0 ||
-      request_id > static_cast<uint64_t>(INT_MAX))
+  if (!request_json || !reason)
     return SHAAR_INVALID_ARGUMENT;
-  shaar_devtools_capability capability;
-  shaar_devtools_command command;
-  base::DictValue params;
-  const auto status = DecodeOperation(SHAAR_OP_DEVTOOLS_CALL, args_json,
-                                      &capability, &command, &params, reason);
+  DecodedOperation decoded;
+  const auto status = DecodeOperation(args_json, request_id, nullptr, &decoded, reason);
   if (status != SHAAR_OK)
     return status;
-  base::DictValue protocol;
-  protocol.Set("id", static_cast<int>(request_id));
-  protocol.Set("method", ProtocolMethod(capability, command));
-  protocol.Set("params", std::move(params));
-  if (!base::JSONWriter::Write(base::Value(std::move(protocol)), request_json)) {
+  if (!base::JSONWriter::Write(decoded.protocol, request_json)) {
     *reason = "could not serialize DevTools command";
     return SHAAR_INVALID_ARGUMENT;
   }
@@ -3333,11 +3539,8 @@ shaar_error_code HandleDevToolsOperation(
     protocol.Set("id", static_cast<int>(request_id));
     protocol.Set("method", "Runtime.evaluate");
     protocol.Set("params", std::move(params));
-    std::string request_json;
-    if (!base::JSONWriter::Write(base::Value(std::move(protocol)), &request_json))
-      return Fail(error, SHAAR_CHROMIUM_ERROR, "could not serialize popup probe");
     if (!StartProtocolRequest(ProtocolAgentHostFor(popup), request_id, reply,
-                              reply_context, request_json,
+                              reply_context, std::move(protocol),
                               frame->GetDevToolsFrameToken().ToString(), {}))
       return Fail(error, SHAAR_NOT_READY, "popup probe attach was denied");
     return SHAAR_OK;
@@ -3385,13 +3588,9 @@ shaar_error_code HandleDevToolsOperation(
     protocol.Set("id", static_cast<int>(request_id));
     protocol.Set("method", "Runtime.evaluate");
     protocol.Set("params", std::move(params));
-    std::string request_json;
-    if (!base::JSONWriter::Write(base::Value(std::move(protocol)), &request_json))
-      return Fail(error, SHAAR_CHROMIUM_ERROR,
-                  "could not serialize DevTools frontend probe");
     // The frontend is not a tab, so its agent host is not a page target.
     if (!StartProtocolRequest(content::DevToolsAgentHost::GetOrCreateFor(frontend),
-                              request_id, reply, reply_context, request_json,
+                              request_id, reply, reply_context, std::move(protocol),
                               frame->GetDevToolsFrameToken().ToString(), {}))
       return Fail(error, SHAAR_NOT_READY,
                   "DevTools frontend probe attach was denied");
@@ -3561,28 +3760,13 @@ shaar_error_code HandleDevToolsOperation(
   }
 
   int capability = 0;
-  shaar_devtools_command parsed_command = SHAAR_DEVTOOLS_RUNTIME_EVALUATE;
+  DecodedOperation decoded;
   if (operation == SHAAR_OP_DEVTOOLS_CALL) {
-    auto envelope = args_json.data
-        ? base::JSONReader::Read(std::string_view(args_json.data, args_json.size),
-                                 base::JSON_PARSE_RFC)
-        : std::nullopt;
-    const base::DictValue* root = envelope && envelope->is_dict()
-                                      ? &envelope->GetDict() : nullptr;
-    if (root && (root->contains("probeQuitDialogCancellation") ||
-                 root->contains("probeVisibleForRenderer")) &&
-        !shaar::lifecycle::HasOwnedProbeRoot(engine))
-      return Fail(error, SHAAR_POLICY_BLOCKED,
-                  "DevTools test command requires an owned probe root");
-    shaar_devtools_capability parsed_capability;
-    base::DictValue params;
     std::string reason;
-    const shaar_error_code decode_status = DecodeOperation(
-        operation, args_json, &parsed_capability, &parsed_command, &params,
-        &reason);
-    if (decode_status != SHAAR_OK)
-      return Fail(error, decode_status, reason.c_str());
-    capability = static_cast<int>(parsed_capability);
+    const auto status = DecodeOperation(args_json, request_id, engine, &decoded, &reason);
+    if (status != SHAAR_OK)
+      return Fail(error, status, reason.c_str());
+    capability = static_cast<int>(decoded.capability);
     if (capability == kAutomation) {
       if (scope.private_session != nullptr)
         return Fail(error, SHAAR_PRIVATE_DISALLOWED,
@@ -3590,8 +3774,8 @@ shaar_error_code HandleDevToolsOperation(
       if (!AutomationWebContentsAllowed(contents))
         return Fail(error, SHAAR_POLICY_BLOCKED,
                     "DevTools automation requires a committed http or https page");
-      if (parsed_command == SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES) {
-        const base::ListValue* files = params.FindList("files");
+      if (decoded.command == SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES) {
+        const auto* files = decoded.protocol.FindDict("params")->FindList("files");
         if (!files || files->empty())
           return Fail(error, SHAAR_INVALID_ARGUMENT,
                       "DevTools automation file input requires files");
@@ -3612,17 +3796,11 @@ shaar_error_code HandleDevToolsOperation(
 
   const ReplyContext request{request_id, reply, reply_context};
   if (operation == SHAAR_OP_DEVTOOLS_CALL) {
-    std::string protocol_request;
-    std::string reason;
-    const shaar_error_code status =
-        EncodeProtocolRequest(args_json, request_id, &protocol_request, &reason);
-    if (status != SHAAR_OK)
-      return Fail(error, status, reason.c_str());
     auto host = ProtocolAgentHostFor(contents);
     if (!host)
       return Fail(error, SHAAR_NOT_READY, "DevTools protocol target is unavailable");
     std::string main_frame_id;
-    if (parsed_command == SHAAR_DEVTOOLS_RUNTIME_EVALUATE) {
+    if (decoded.command == SHAAR_DEVTOOLS_RUNTIME_EVALUATE) {
       auto* frame = contents->GetPrimaryMainFrame();
       if (!frame)
         return Fail(error, SHAAR_NOT_READY,
@@ -3630,9 +3808,7 @@ shaar_error_code HandleDevToolsOperation(
       main_frame_id = frame->GetDevToolsFrameToken().ToString();
     }
     base::ScopedClosureRunner visibility_lease;
-    auto envelope = base::JSONReader::Read(
-        std::string_view(args_json.data, args_json.size), base::JSON_PARSE_RFC);
-    if (envelope->GetDict().contains("probeVisibleForRenderer")) {
+    if (decoded.probe_visible) {
       const auto& url = contents->GetLastCommittedURL();
       if (!scope.private_session || !url.SchemeIs("http") ||
           url.host() != "127.0.0.1" ||
@@ -3654,10 +3830,10 @@ shaar_error_code HandleDevToolsOperation(
     const bool started = (capability == kAutomation)
         ? StartAutomationProtocolRequest(
               std::move(host), request_id, reply, reply_context,
-              protocol_request,
-              parsed_command == SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES)
+              std::move(decoded.protocol),
+              decoded.command == SHAAR_DEVTOOLS_DOM_SET_FILE_INPUT_FILES)
         : StartProtocolRequest(std::move(host), request_id, reply,
-                               reply_context, protocol_request,
+                               reply_context, std::move(decoded.protocol),
                                std::move(main_frame_id),
                                std::move(visibility_lease));
     if (!started) {

@@ -140,9 +140,8 @@ bool PageViewHost::Attach(NSView* tab_view) {
   tab_view.hidden = NO;
   if (selected_view_ == tab_view && tab_view.window == window_)
     return true;
-  // The app puts the page back into its container a moment later. Chromium sends
-  // a page one size at a time, so a size for that moment can hold back the final
-  // one, and the page then stays laid out for the whole window.
+  // Remember pane geometry in case Chromium takes the page back before the
+  // next attachment. Keep a page already in a Swift pane in place.
   const std::optional<NSRect> place = PlaceOf(tab_view);
   void* identity = (__bridge void*)tab_view;
   auto prior = SelectedOwners().find(identity);
@@ -152,11 +151,13 @@ bool PageViewHost::Attach(NSView* tab_view) {
     ReleaseSelectedView();
   else if (selected_view_)
     Detach(selected_view_);
-  [tab_view removeFromSuperview];
   waiting_place_ = place;
-  tab_view.frame = place.value_or(view_.bounds);
-  tab_view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-  [view_ addSubview:tab_view];
+  if (tab_view.window != window_ || !tab_view.superview) {
+    [tab_view removeFromSuperview];
+    tab_view.frame = place.value_or(view_.bounds);
+    tab_view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [view_ addSubview:tab_view];
+  }
   selected_view_ = tab_view;
   tab_view.postsFrameChangedNotifications = YES;
   page_frame_observer_ = [NSNotificationCenter.defaultCenter
@@ -249,10 +250,6 @@ void PageViewHost::SetDevToolsView(NSView* frontend) {
     devtools_view_ = frontend;
   }
   if (frontend) {
-    if (frontend.superview != view_) {
-      [frontend removeFromSuperview];
-      [view_ addSubview:frontend];
-    }
     frontend.hidden = NO;
     frontend.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   } else {
@@ -295,6 +292,10 @@ void PageViewHost::LayoutPages() {
   const NSRect bounds = container == view_
                             ? waiting_place_.value_or(view_.bounds)
                             : container.bounds;
+  if (container != view_ && NSIsEmptyRect(bounds)) {
+    laying_out_pages_ = false;
+    return;
+  }
   NSRect page_frame = bounds;
   if (devtools_view_) {
     // Chromium's DevTools frontend owns the splitter and paints a placeholder

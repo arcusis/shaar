@@ -693,6 +693,33 @@ bool Project(std::string_view method, const base::DictValue& params,
     CopyHeaders(&data, "requestHeaders",
                 request ? request->FindDict("headers") : nullptr,
                 &result->truncated);
+  } else if (method == "Fetch.requestPaused") {
+    const auto* id = params.FindString("requestId");
+    const auto* request = params.FindDict("request");
+    const auto* url = request ? request->FindString("url") : nullptr;
+    if (!id || id->empty() || id->size() > 128 || !url || !ValidRuleURL(*url))
+      return false;
+    result->id = SHAAR_DEVTOOLS_PANEL_FETCH_REQUEST_PAUSED;
+    data.Set("requestID", *id);
+    data.Set("url", *url);
+    PutString(&data, "method", request->FindString("method"), &result->truncated);
+    PutString(&data, "resourceType", params.FindString("resourceType"),
+              &result->truncated);
+    if (auto status = params.FindInt("responseStatusCode"))
+      data.Set("responseStatusCode", *status);
+  } else if (method == "Network.eventSourceMessageReceived") {
+    const auto* message = params.FindString("data");
+    if (!message)
+      return false;
+    result->id = SHAAR_DEVTOOLS_PANEL_EVENT_SOURCE_MESSAGE_RECEIVED;
+    PutString(&data, "requestID", params.FindString("requestId"),
+              &result->truncated);
+    PutString(&data, "eventName", params.FindString("eventName"),
+              &result->truncated);
+    PutString(&data, "eventId", params.FindString("eventId"), &result->truncated);
+    PutString(&data, "data", message, &result->truncated);
+    if (auto timestamp = params.FindDouble("timestamp"))
+      data.Set("timestamp", *timestamp);
   } else if (method == "Network.webSocketCreated") {
     result->id = SHAAR_DEVTOOLS_PANEL_WEB_SOCKET_CREATED;
     PutString(&data, "requestID", params.FindString("requestId"),
@@ -1597,14 +1624,13 @@ class PanelClient final : public content::DevToolsAgentHostClient,
     EnableProtocolDOMForPanel(host_.get());
   }
 
-  void ReceiveDOMEvent(std::string_view method, const base::DictValue& params) {
+  bool ReceiveProtocolEvent(std::string_view method, const base::DictValue& params) {
     if (!StillOwnsTarget()) {
       Close();
-      return;
+      return false;
     }
     Projection projection{};
-    if (Project(method, params, &projection))
-      Enqueue(std::move(projection));
+    return Project(method, params, &projection) && Enqueue(std::move(projection));
   }
   const DevToolsTargetIdentity& identity() const { return identity_; }
   bool Matches(shaar_engine* engine, const DevToolsTargetIdentity& identity) const {
@@ -2444,20 +2470,16 @@ bool HasDOMPanelLeaseForHost(content::DevToolsAgentHost* host) {
   return found != Leases().end() && found->second->host() == host;
 }
 
-void RouteDOMPanelEventForProtocolHost(content::DevToolsAgentHost* host,
-                                       std::string_view message) {
-  if (!HasDOMPanelLeaseForHost(host) || message.size() > kMaxEventInputBytes)
-    return;
-  auto parsed = base::JSONReader::Read(message, base::JSON_PARSE_RFC);
-  if (!parsed || !parsed->is_dict())
-    return;
-  const auto* method = parsed->GetDict().FindString("method");
-  const auto* params = parsed->GetDict().FindDict("params");
-  if (!method || method->rfind("DOM.", 0) != 0 || !params)
-    return;
+bool RouteProtocolPanelEvent(content::DevToolsAgentHost* host,
+                             std::string_view method,
+                             const base::DictValue& params,
+                             size_t message_size) {
+  if (!host || message_size > kMaxEventInputBytes ||
+      (!method.starts_with("DOM.") && method != "Fetch.requestPaused"))
+    return false;
   auto found = Leases().find(host->GetWebContents());
-  if (found != Leases().end())
-    found->second->ReceiveDOMEvent(*method, *params);
+  return found != Leases().end() && found->second->host() == host &&
+         found->second->ReceiveProtocolEvent(method, params);
 }
 
 bool BuildNetworkRulesCommandForTesting(std::string_view input,

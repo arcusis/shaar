@@ -241,7 +241,7 @@ class AgentTabMarkTests(unittest.TestCase):
                          r'\{SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS, "Page.getLayoutMetrics",\s*false, false, true\}')
         self.assertRegex(self.devtools,
                          r"case SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS:\s*return params\.empty\(\);")
-        self.assertIn("id <= SHAAR_DEVTOOLS_PAGE_GET_LAYOUT_METRICS;", self.devtools)
+        self.assertIn("id <= SHAAR_DEVTOOLS_PAGE_GET_ANNOTATED_PAGE_CONTENT;", self.devtools)
         self.assertIn("constexpr int kMaxPagePosition = 10'000'000;", self.devtools)
 
     def test_the_bridge_knows_both_read_commands(self):

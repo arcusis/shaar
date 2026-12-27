@@ -66,6 +66,18 @@ class EngineIDContractTests(unittest.TestCase):
         self.assertEqual(self.engine_commands["Page.disable"], 63)
         self.assertEqual(self.engine_commands["CSS.forcePseudoState"], 64)
 
+    def test_engine_74_appends_commands_without_renumbering_existing_methods(self):
+        expected = {
+            "Accessibility.getPartialAXTree": 25, "DOM.resolveNode": 60,
+            "Runtime.callFunctionOn": 61, "Page.getLayoutMetrics": 92,
+            "Fetch.enable": 93, "Fetch.disable": 94, "Fetch.fulfillRequest": 95,
+            "Fetch.failRequest": 96, "Fetch.continueRequest": 97,
+            "Page.getAnnotatedPageContent": 98,
+        }
+        for method, number in expected.items():
+            self.assertEqual(self.engine_commands[method], number, method)
+        self.assertEqual(sorted(self.engine_commands.values()), list(range(1, 99)))
+
     def test_bridge_sends_the_engine_id_for_every_method(self):
         sent = bridge_command_ids(BRIDGE_DEVTOOLS.read_text())
         self.assertGreater(len(sent), 60)

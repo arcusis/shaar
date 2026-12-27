@@ -15,6 +15,7 @@
 #include "chrome/browser/shaar/public/shaar_engine.h"
 
 namespace base {
+class DictValue;
 class Value;
 }
 namespace content {
@@ -113,7 +114,7 @@ bool StartProtocolRequest(scoped_refptr<content::DevToolsAgentHost> host,
                           shaar_request_id request_id,
                           shaar_reply_fn reply,
                           void* reply_context,
-                          const std::string& request_json,
+                          base::DictValue command,
                           std::string main_frame_id = {},
                           base::ScopedClosureRunner visibility_lease = {});
 
@@ -130,7 +131,7 @@ bool StartAutomationProtocolRequest(
     shaar_request_id request_id,
     shaar_reply_fn reply,
     void* reply_context,
-    const std::string& request_json,
+    base::DictValue command,
     bool allow_file_input = false);
 void CloseAutomationProtocolSessionForTesting(content::DevToolsAgentHost* host);
 

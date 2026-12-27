@@ -161,6 +161,19 @@ TEST_F(CoveredPageTest, CountsOnlyAfterOneSecond) {
   WaitUntilCovered();
 }
 
+TEST_F(CoveredPageTest, DefersCoverChangesUntilLiveResizeEnds) {
+  WaitUntilCovered();
+  front_.probeLiveResize = YES;
+  [front_ probePost:NSWindowWillStartLiveResizeNotification];
+  [front_ setFrame:NSInsetRect(front_.frame, 50, 50) display:NO];
+  [front_ probePost:NSWindowDidResizeNotification];
+  [back_ probePost:NSWindowDidChangeOcclusionStateNotification];
+  EXPECT_EQ(visibility(), Visibility::OCCLUDED);
+  front_.probeLiveResize = NO;
+  [front_ probePost:NSWindowDidEndLiveResizeNotification];
+  ExpectVisibleForGood();
+}
+
 TEST_F(CoveredPageTest, FrontWindowStaysVisible) {
   ordered_.Set(@[ back_, front_ ]);
   [back_ probePost:kPageHostWindowOrderedNotification];

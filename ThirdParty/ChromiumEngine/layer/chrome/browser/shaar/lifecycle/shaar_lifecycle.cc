@@ -322,6 +322,10 @@ std::vector<std::string> ChromeMainArguments(
   // Shaar keeps every Browser window hidden. The standalone host shows the same
   // floating window without one.
   std::string features = "DocumentPipStandaloneWindow";
+  // Keep the standard Apple GPU and navigation paths without field trials.
+  // Leave GPU blocklist and software fallback decisions to Chromium.
+  features += ",SkiaGraphite,BackForwardCache";
+  arguments.push_back("--skia-graphite-dawn-backend=metal");
   // The picker of macOS for shared windows and screens. It needs no Screen
   // Recording permission, because the person chooses in a window of macOS.
   if (use_system_capture_picker)

@@ -1,0 +1,51 @@
+diff --git a/content/browser/web_contents/web_contents_view_mac.mm b/content/browser/web_contents/web_contents_view_mac.mm
+index 8b2f5f0..343a9ba 100644
+--- a/content/browser/web_contents/web_contents_view_mac.mm
++++ b/content/browser/web_contents/web_contents_view_mac.mm
+@@ -68,4 +68,6 @@
+ namespace {
+ 
++WebContents* g_preserved_page_view = nullptr;
++
+ // This helper's sole task is to write out data for a promised file; the caller
+ // is responsible for opening the file. It takes the drop data and an open file
+@@ -615,4 +617,8 @@ void SetReadWritePermissionsForFile(base::File& file) {
+ }
+ 
++base::AutoReset<WebContents*> PreservePageViewOnDetach(WebContents* contents) {
++  return base::AutoReset<WebContents*>(&g_preserved_page_view, contents);
++}
++
+ void SetPagePlaceChangedCallback(WebContents* web_contents,
+                                  base::RepeatingClosure callback) {
+@@ -849,6 +855,8 @@ void SetPagePlaceChangedCallback(WebContents* web_contents,
+     [GetInProcessNSView() setHost:this];
+   }
+-  in_process_ns_view_bridge_->SetVisible(false);
+-  in_process_ns_view_bridge_->ResetParentNSView();
++  if (web_contents() != g_preserved_page_view) {
++    in_process_ns_view_bridge_->SetVisible(false);
++    in_process_ns_view_bridge_->ResetParentNSView();
++  }
+   video_capture_lock_.RunAndReset();
+   views_host_ = nullptr;
+diff --git a/content/public/browser/shaar_page_place.h b/content/public/browser/shaar_page_place.h
+index ca8be21..1a447fe 100644
+--- a/content/public/browser/shaar_page_place.h
++++ b/content/public/browser/shaar_page_place.h
+@@ -6,4 +6,5 @@
+ #define CONTENT_PUBLIC_BROWSER_SHAAR_PAGE_PLACE_H_
+ 
++#include "base/auto_reset.h"
+ #include "base/functional/callback_forward.h"
+ #include "content/common/content_export.h"
+@@ -13,4 +14,9 @@ namespace content {
+ class WebContents;
+ 
++// While the app releases the Views compositor on the UI thread, leave the
++// in-process page in its existing AppKit pane.
++[[nodiscard]] CONTENT_EXPORT base::AutoReset<WebContents*>
++PreservePageViewOnDetach(WebContents* contents);
++
+ // Takes the decision whether a page is visible, covered or hidden away from
+ // Chromium's page view, its window occlusion checker and its one-second delay.

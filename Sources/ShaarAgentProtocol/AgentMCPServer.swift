@@ -234,7 +234,7 @@ extension AgentCommand.Option {
       if ["tab", "ref", "window"].contains(name) { schema["description"] = nil }
     case .number:
       schema["type"] = "integer"
-      if name == "maxDepth" { schema["minimum"] = 0 }
+      if let minimum { schema["minimum"] = .int(minimum) }
     case .flag:
       schema["type"] = "boolean"
       if name == "stopOnError" { schema["default"] = true }

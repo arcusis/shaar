@@ -249,11 +249,18 @@ import Testing
       actions["items"]?["properties"]?["action"]?["enum"]?.arrayValue?.contains("fill") == true)
     let snapshot = try #require(tools.first { $0["name"] == "shaar_snapshot" })
     #expect(snapshot["annotations"]?["readOnlyHint"] == true)
-    let properties = try #require(snapshot["inputSchema"]?["properties"])
-    #expect(properties["maxDepth"]?["type"] == "integer")
-    #expect(properties["selector"]?["type"] == "string")
-    #expect(properties["ref"]?["type"] == "string")
-    #expect(properties["diff"]?["type"] == "boolean")
+    #expect(snapshot["inputSchema"]?["properties"]?["ref"]?["type"] == "string")
+    for tool in [snapshot, batch] {
+      let properties = try #require(tool["inputSchema"]?["properties"])
+      #expect(properties["maxDepth"]?["type"] == "integer")
+      #expect(properties["maxDepth"]?["minimum"] == 0)
+      #expect(properties["maxTokens"]?["type"] == "integer")
+      #expect(properties["maxTokens"]?["minimum"] == 1)
+      #expect(properties["selector"]?["type"] == "string")
+      #expect(properties["interactive"]?["type"] == "boolean")
+      #expect(properties["viewportOnly"]?["type"] == "boolean")
+      #expect(properties["diff"]?["type"] == "boolean")
+    }
   }
 
   @Test func sendsTheEntireBatchAsOneRequest() async {
@@ -263,7 +270,7 @@ import Testing
       return AgentResponse(["done": true])
     }
     await say(
-      #"{"id":1,"method":"tools/call","params":{"name":"shaar_batch","arguments":{"tab":"t","actions":[{"action":"type","text":"A"},{"action":"press","key":"Enter"}],"diff":true}}}"#,
+      #"{"id":1,"method":"tools/call","params":{"name":"shaar_batch","arguments":{"tab":"t","actions":[{"action":"type","text":"A"},{"action":"press","key":"Enter"}],"diff":true,"maxTokens":128}}}"#,
       to: server)
     let sent = requests.withLock { $0 }
     #expect(
@@ -273,7 +280,7 @@ import Testing
           [
             "tab": "t",
             "actions": [["action": "type", "text": "A"], ["action": "press", "key": "Enter"]],
-            "diff": true,
+            "diff": true, "maxTokens": 128,
           ])
       ])
     #expect(program.answers.count == 1)

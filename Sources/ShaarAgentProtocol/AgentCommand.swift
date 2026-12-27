@@ -17,6 +17,17 @@ public struct AgentCommand: Sendable {
     public let kind: Kind
     public let summary: String
     public let isRequired: Bool
+    public private(set) var minimum: Int64?
+
+    package func problem(with value: JSONValue, as label: String) -> String? {
+      if let wanted = kind.mismatch(with: value) {
+        return "'\(label)' has to be \(wanted)."
+      }
+      if let minimum, let number = value.intValue, number < minimum {
+        return "'\(label)' has to be at least \(minimum)."
+      }
+      return nil
+    }
 
     /// `fullPage` is written `--full-page` on the command line.
     public var flag: String {
@@ -63,20 +74,13 @@ public struct AgentCommand: Sendable {
         if option.isRequired { return "'\(words)' needs '\(option.name)'." }
         continue
       }
-      if let wanted = option.kind.mismatch(with: value) {
-        return "'\(option.name)' has to be \(wanted)."
-      }
+      if let problem = option.problem(with: value, as: option.name) { return problem }
     }
     if !oneOf.isEmpty, oneOf.count(where: { params[$0] != nil }) != 1 {
       return "'\(words)' needs exactly one of: \(oneOf.joined(separator: ", "))."
     }
-    if method == .snapshot {
-      if params["ref"] != nil && params["selector"] != nil {
-        return "Give either 'ref' or 'selector'."
-      }
-      if let depth = params["maxDepth"]?.intValue, depth < 0 {
-        return "'maxDepth' must be nonnegative."
-      }
+    if method == .snapshot, params["ref"] != nil && params["selector"] != nil {
+      return "Give either 'ref' or 'selector'."
     }
     if method == .batch {
       do {

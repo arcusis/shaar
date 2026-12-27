@@ -69,10 +69,11 @@ struct ToolArguments: Equatable {
   ) throws(AgentError) {
     switch option.kind {
     case .number:
-      guard let number = Int64(value) else {
-        throw AgentError(.invalidArgument, "'\(option.flag)' has to be a whole number.")
+      let number = Int64(value).map(JSONValue.int) ?? .string(value)
+      if let problem = option.problem(with: number, as: option.flag) {
+        throw AgentError(.invalidArgument, problem)
       }
-      params[option.name] = .int(number)
+      params[option.name] = number
     case .actions:
       guard let actions = try? JSONDecoder().decode(JSONValue.self, from: Data(value.utf8)) else {
         throw AgentError(.invalidArgument, "'--actions' needs a JSON array.")

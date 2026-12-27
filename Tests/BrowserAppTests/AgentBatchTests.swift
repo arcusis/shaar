@@ -110,20 +110,29 @@
         "tab": "t", "interactive": true, "maxDepth": 0, "selector": "#form",
         "maxTokens": 128, "viewportOnly": true,
       ]
-      try await AgentPageSession.$current.withValue(session) {
-        let first = try await pages.answer(AgentRequest(.snapshot, params), in: session.target)
-        #expect(first["snapshot"] == #"- button "Send" [e1]"#)
-        params["actions"] = [["action": "type", "text": "A"]]
-        params["diff"] = true
-        let result = try await pages.answer(AgentRequest(.batch, params), in: session.target)
-        #expect(result["diff"] == true)
-        #expect(result["snapshot"] == "unchanged")
-        params["diff"] = false
-        params["snapshot"] = true
-        let full = try await pages.answer(AgentRequest(.batch, params), in: session.target)
-        #expect(full["snapshot"] == first["snapshot"])
-        #expect(full["diff"] == nil)
-      }
+      let first = try #require(await ask(AgentRequest(.snapshot, params)).result?["turn"])
+      #expect(first["snapshot"] == #"- button "Send" [e1]"#)
+      params["actions"] = [["action": "type", "text": "A"]]
+      params["diff"] = true
+      let result = try #require(await ask(AgentRequest(.batch, params)).result?["turn"])
+      #expect(result["diff"] == true)
+      #expect(result["snapshot"] == "unchanged")
+      params["diff"] = false
+      params["snapshot"] = true
+      let full = try #require(await ask(AgentRequest(.batch, params)).result?["turn"])
+      #expect(full["snapshot"] == first["snapshot"])
+      #expect(full["diff"] == nil)
+    }
+
+    @Test func rejectsInvalidBudgetBeforeActing() async {
+      let response = await ask(
+        AgentRequest(
+          .batch,
+          [
+            "tab": "t", "actions": [["action": "type", "text": "x"]], "diff": true, "maxTokens": 0,
+          ]))
+      #expect(response.error?.code == .invalidArgument)
+      #expect(engine.calls.isEmpty)
     }
 
     @Test(arguments: [true, false]) func stopsByDefaultAndCanContinue(stop: Bool) async throws {

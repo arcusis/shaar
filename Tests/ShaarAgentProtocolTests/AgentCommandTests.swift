@@ -65,6 +65,7 @@ import Testing
   @Test(
     arguments: [
       ["ref": "e1", "selector": "#save"], ["maxDepth": -1], ["maxDepth": .double(1.5)], ["diff": 1],
+      ["maxTokens": 0], ["maxTokens": -1], ["maxTokens": .double(1.5)], ["viewportOnly": "true"],
     ] as [[String: JSONValue]])
   func rejectsInvalidScopes(options: [String: JSONValue]) {
     let params = options.merging(["tab": "t"]) { $1 }

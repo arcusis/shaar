@@ -49,6 +49,7 @@ enum ToolHelp {
     }
     if command.method == .batch {
       lines.append("  Each action can be click, fill, type, press, choose, hover, scroll or wait.")
+      lines.append("  Outline options apply to the final --snapshot or --diff.")
       lines.append(
         #"  shaar batch --tab t '[{"action":"fill","ref":"e1","value":"a"},{"action":"press","key":"Enter"}]' --diff"#
       )
@@ -71,7 +72,7 @@ enum ToolHelp {
     let value =
       switch option.kind {
       case .text: " <text>"
-      case .number: " <number>"
+      case .number: option.minimum.map { " <number> (minimum \($0))" } ?? " <number>"
       case .flag: ""
       case .actions: " <JSON array>"
       case .list: " <text>, more than once"

@@ -209,6 +209,9 @@ class BundleAppTests(unittest.TestCase):
         )
         self.env.pop("SHAAR_MOCK_KEYCHAIN", None)
         self.env.pop("SHAAR_DISTRIBUTION", None)
+        self.env.pop("SHAAR_BUNDLE_SWIFT_JOBS", None)
+        self.env.pop("SHAAR_BUNDLE_VERIFICATION_SCRATCH_PATH", None)
+        self.env.pop("SHAAR_TEST_SHAAR_ENGINE", None)
 
     def tearDown(self):
         self.temp.cleanup()

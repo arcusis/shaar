@@ -358,6 +358,22 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>$bundle_name</string>
   <key>CFBundleDisplayName</key><string>$bundle_name</string>
   <key>NSUserActivityTypes</key><array><string>NSUserActivityTypeBrowsingWeb</string></array>
+  <key>NSServices</key><array>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Open URL in Shaar</string></dict>
+      <key>NSMessage</key><string>openURLInShaar</string>
+      <key>NSPortName</key><string>$bundle_name</string>
+      <key>NSRequiredContext</key><dict/>
+      <key>NSSendTypes</key><array><string>public.url</string><string>public.utf8-plain-text</string></array>
+    </dict>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Search with Shaar</string></dict>
+      <key>NSMessage</key><string>searchWithShaar</string>
+      <key>NSPortName</key><string>$bundle_name</string>
+      <key>NSRequiredContext</key><dict/>
+      <key>NSSendTypes</key><array><string>public.utf8-plain-text</string></array>
+    </dict>
+  </array>
   <key>ShaarDataFolderName</key><string>$data_folder_name</string>
   <key>ShaarCacheFolderName</key><string>$cache_folder_name</string>
   <key>CFBundleURLTypes</key><array><dict>

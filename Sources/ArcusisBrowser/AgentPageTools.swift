@@ -22,6 +22,7 @@
     private let texts: AgentLongTexts
     private let engine: any AgentEngine
     private let runtime: ARCChromiumRuntime
+    private let panelLeases: TabPanelLeaseCenter
     /// How long a recording goes on after its last use.
     var idleTime: Duration
     private let patience: Duration
@@ -37,19 +38,18 @@
     private var runningScripts: [String: Int] = [:]
 
     init(
-      engine: any AgentEngine, runtime: ARCChromiumRuntime, texts: AgentLongTexts,
+      engine: any AgentEngine, runtime: ARCChromiumRuntime, panelLeases: TabPanelLeaseCenter,
+      texts: AgentLongTexts,
       idleTime: Duration = .seconds(300), patience: Duration = .seconds(3),
       pause: Duration = .seconds(5)
     ) {
       self.engine = engine
       self.runtime = runtime
+      self.panelLeases = panelLeases
       self.texts = texts
       self.idleTime = idleTime
       self.patience = patience
       self.pause = pause
-      runtime.onDevToolsPanelEvent = { [weak self] tab, _, _, payload, _ in
-        self?.recorders[tab]?.receive(payload)
-      }
     }
 
     func answer(_ request: AgentRequest, in target: AgentEngineTarget) async throws -> JSONValue {
@@ -86,7 +86,8 @@
       let recorder =
         recorders[tab]
         ?? AgentPageRecorder(
-          runtime: runtime, target: target, after: lastNumbers[tab], patience: patience)
+          runtime: runtime, panelLeases: panelLeases, target: target,
+          after: lastNumbers[tab], patience: patience)
       if recorders.updateValue(recorder, forKey: tab) == nil { watch(recorder, in: tab) }
       try await recorder.start(in: target)
       await endIfStandingStill(recorder, in: tab)

@@ -70,9 +70,19 @@ struct InspectorPageToolsView: View {
       .font(.system(size: 10)).foregroundStyle(.secondary)
       .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(height: 28)
     }
-    .onChange(of: model.tool) { _, tool in
-      if tool == .storage { Task { try? await model.loadStorage() } }
-      Task { await model.refresh() }
+    .task(id: model.tool) {
+      // Only live Vitals need repeated sampling. Console and network rows arrive via CDP.
+      let samplingVitals = model.tool == .vitals
+      defer {
+        if samplingVitals, model.developer.performanceEnabled {
+          model.developer.setPerformanceEnabled(false)
+        }
+      }
+      await model.refresh()
+      while samplingVitals && model.tool == .vitals && model.active {
+        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        await model.refresh()
+      }
     }
   }
 
@@ -237,7 +247,7 @@ struct InspectorPageToolsView: View {
       ) {
         hint(
           InspectorToolsL10n.string(
-            "Recorded since page tools opened, up to 300 messages. Earlier console history and worker logs are unavailable."
+            "Up to 300 messages, including recent console history when available. Worker logs may be missing."
           )
         )
       }
@@ -257,7 +267,7 @@ struct InspectorPageToolsView: View {
               .frame(maxWidth: .infinity, alignment: .leading)
           }.foregroundStyle(
             ["error", "unhandledrejection"].contains(row.level)
-              ? Color.red : row.level == "warn" ? .orange : .primary
+              ? Color.red : ["warn", "warning"].contains(row.level) ? .orange : .primary
           )
           .padding(12).overlay(alignment: .bottom) { Divider() }
         }
@@ -279,13 +289,13 @@ struct InspectorPageToolsView: View {
           )
         )
         Toggle(
-          InspectorToolsL10n.string("Include sensitive HAR headers"),
+          InspectorToolsL10n.string("Include additional HAR header values"),
           isOn: Bindable(model.developer).includeSensitiveHeaders
         )
         .toggleStyle(.checkbox).font(.system(size: 11))
         hint(
           InspectorToolsL10n.string(
-            "Sensitive header values are redacted by default. Console text redacts common credential patterns and strips URL credentials, queries and fragments. URL paths, screenshots and unrecognized secrets may still contain sensitive data. Nothing is uploaded."
+            "Chromium always masks Authorization, Proxy-Authorization, Cookie, Set-Cookie and X-API-Key. Additional headers may contain secrets. Console text redacts common credential patterns and strips URL credentials, queries and fragments. URL paths, screenshots and unrecognized secrets may still contain sensitive data. Nothing is uploaded."
           )
         )
         Button {

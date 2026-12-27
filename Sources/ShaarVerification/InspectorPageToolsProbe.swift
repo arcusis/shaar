@@ -362,7 +362,7 @@ import SwiftUI
 
   private func bugReport(_ model: DeveloperPageModel) async throws {
     _ = try await model.evaluate(
-      "console.error('shaar-report-fixture-error');fetch('/inspector-slow?report='+Math.random(),{headers:{Authorization:'Bearer fixture-report-secret'}}).then(r=>r.text()).then(()=>true)"
+      "console.error('shaar-report-fixture-error');fetch('/inspector-slow?report='+Math.random(),{headers:{Authorization:'Bearer fixture-report-secret','X-Shaar-Report':'fixture-optional'}}).then(r=>r.text()).then(()=>true)"
     )
     _ = try await model.evaluate(
       "new Promise((resolve,reject)=>{const request=new XMLHttpRequest();request.open('GET','/inspector-slow?xhr='+Math.random());request.setRequestHeader('Authorization','Bearer fixture-xhr-secret');request.onload=()=>resolve(true);request.onerror=()=>reject(Error('XHR fixture failed'));request.send();})"
@@ -391,7 +391,8 @@ import SwiftUI
     try expect(
       har.contains("inspector-slow") && har.lowercased().contains("authorization")
         && har.contains("[redacted]")
-        && !har.contains("fixture-report-secret") && !har.contains("fixture-xhr-secret"),
+        && !har.contains("fixture-optional") && !har.contains("fixture-report-secret")
+        && !har.contains("fixture-xhr-secret"),
       "default HAR contains requests with authorization value redacted")
     let metadata = try Self.reportMetadata(file)
     try expect(
@@ -413,9 +414,10 @@ import SwiftUI
     let sensitive = String(
       decoding: try Self.readZip(included, member: "network.har"), as: UTF8.self)
     try expect(
-      sensitive.contains("Bearer fixture-report-secret")
-        && sensitive.contains("Bearer fixture-xhr-secret"),
-      "explicit opt-in retains exposed authorization value")
+      sensitive.contains("fixture-optional") && sensitive.lowercased().contains("authorization")
+        && sensitive.contains("[redacted]") && !sensitive.contains("fixture-report-secret")
+        && !sensitive.contains("fixture-xhr-secret"),
+      "opt-in includes additional headers while Chromium keeps credentials masked")
     store.closeLibraryDrawer()
     model.includeSensitiveHeaders = false
   }

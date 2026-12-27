@@ -15,6 +15,7 @@ final class BrowserRuntimeEvents {
 
   let runtime: ARCChromiumRuntime
   let router = BrowserRuntimeRouter()
+  let panelLeases: TabPanelLeaseCenter
   private(set) var runningDownloads = RunningDownloads()
   var onWindowClosed: ((String, Bool) -> Void)?
   var onDeviceChooserResolution: ((String, String, String?) -> Void)?
@@ -44,9 +45,11 @@ final class BrowserRuntimeEvents {
 
   init(runtime: ARCChromiumRuntime) {
     self.runtime = runtime
+    panelLeases = TabPanelLeaseCenter(runtime: runtime)
     runtime.onQuitRequested = { [weak self] in self?.prepareForQuit() }
     runtime.onQuitCancelled = { [weak self] in self?.quitCancelled() }
     runtime.onWindowClosed = { [weak self] id, quitting in
+      self?.panelLeases.invalidate { $0.windowID == id }
       self?.windowClosed(id, quitting: quitting)
     }
     runtime.onWindowClosing = { [weak self] id, closing in
@@ -63,6 +66,7 @@ final class BrowserRuntimeEvents {
       if self.router.isQuitting { self.heldChanges[id] = report } else { report() }
     }
     runtime.onTabClosed = { [weak self] id, windowID in
+      self?.panelLeases.invalidate { $0.tabID == id && $0.windowID == windowID }
       self?.forgetHeldReports(of: id)
       self?.router.tabClosed(id, windowID: windowID)
       self?.onTabClosed?(id, windowID)
@@ -78,9 +82,11 @@ final class BrowserRuntimeEvents {
       self.tabClient(id)?.onTabActivated?(id, profile)
     }
     runtime.onRendererGone = { [weak self] id, profile, status, code in
+      self?.panelLeases.invalidate { $0.tabID == id && $0.profileID == profile }
       self?.tabClient(id)?.onRendererGone?(id, profile, status, code)
     }
     runtime.onDocumentCommitted = { [weak self] id, profile, sameDocument in
+      if !sameDocument { self?.panelLeases.documentChanged(tabID: id, profileID: profile) }
       self?.tabClient(id)?.onDocumentCommitted?(id, profile, sameDocument)
     }
     runtime.onTabLifecycle = { [weak self] id, state, audible, capturing in

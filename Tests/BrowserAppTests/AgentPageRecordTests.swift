@@ -11,11 +11,11 @@
   @Suite struct AgentPageRecordTests {
     private static let start = Date(timeIntervalSince1970: 1_000)
 
-    private static func event(_ id: Int, _ data: String, lease: Int = 1) throws -> AgentPageEvent {
+    private static func event(_ id: Int, _ data: String, lease: Int = 1) throws -> TabPanelEvent {
       let json = """
         {"schemaVersion":1,"kind":"panelEvent","eventID":\(id),"leaseID":\(lease),"data":\(data)}
         """
-      return try JSONDecoder().decode(AgentPageEvent.self, from: Data(json.utf8))
+      return try JSONDecoder().decode(TabPanelEvent.self, from: Data(json.utf8))
     }
 
     private static func record(_ events: [(Int, String)]) throws -> AgentPageRecord {

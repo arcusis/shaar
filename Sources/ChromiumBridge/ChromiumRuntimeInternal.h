@@ -26,6 +26,14 @@ void ARCSetPictureInPictureWindowObserver(ARCPictureInPictureWindowObserver obse
                             tabID:(NSString *)tabID;
 @end
 
+@interface ARCShaarRuntime (DevToolsSessions)
+- (BOOL)beginDevToolsOwner:(NSUInteger)owner tabID:(nonnull NSString *)tabID
+                 profileID:(nullable NSString *)profileID windowID:(nonnull NSString *)windowID
+                 contextID:(nullable NSString *)contextID;
+- (void)endDevToolsOwner:(NSUInteger)owner tabID:(nonnull NSString *)tabID
+               profileID:(nullable NSString *)profileID windowID:(nullable NSString *)windowID;
+@end
+
 @interface ARCShaarRuntime (DevToolsTransport)
 - (BOOL)shaarPrivateDevToolsSubmit:(NSUInteger)operation tabID:(NSString *)tabID
                         windowID:(NSString *)windowID contextID:(NSString *)contextID

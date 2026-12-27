@@ -9,14 +9,14 @@
 @implementation ARCShaarRuntime (DeveloperMode)
 - (BOOL)beginDeveloperSessionForTabID:(NSString *)tabID profileID:(NSString *)profileID
                               windowID:(NSString *)windowID {
-  // Native owns the persistent target session. Do not enqueue timer promises:
-  // they block the same serialized CDP queue used by Inspector page tools.
-  return [self shaarDevToolsOwnsTabID:tabID profileID:profileID windowID:windowID];
+  return [self beginDevToolsOwner:SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER tabID:tabID
+                       profileID:profileID windowID:windowID contextID:nil];
 }
 
 - (void)endDeveloperSessionForTabID:(NSString *)tabID profileID:(NSString *)profileID
                             windowID:(NSString *)windowID {
-  // Native releases its target-bound session when the tab closes.
+  [self endDevToolsOwner:SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER tabID:tabID
+               profileID:profileID windowID:windowID];
 }
 
 - (void)developerCall:(NSString *)method params:(NSDictionary *)params tabID:(NSString *)tabID

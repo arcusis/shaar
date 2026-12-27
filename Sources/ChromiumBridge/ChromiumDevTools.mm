@@ -63,8 +63,7 @@ NSError *ShaarDevToolsEngineError(shaar_error_code code, shaar_bytes message) {
 // Protocol method to `shaar_devtools_command` ID. The values are copied from the
 // enum in the patched shaar_engine.h and never derived from list position.
 // Tests/EngineMigrationTests/test_devtools_command_ids.py compares every entry
-// with the engine's command table. Page.handleJavaScriptDialog (45) and
-// Page.disable (63) are engine commands the app does not send.
+// with the engine's command table. Page.handleJavaScriptDialog (45) is not sent by the app.
 NSDictionary<NSString *, NSNumber *> *ShaarDevToolsCommandIDs() {
   static NSDictionary<NSString *, NSNumber *> *commandIDs;
   static dispatch_once_t once;
@@ -131,6 +130,7 @@ NSDictionary<NSString *, NSNumber *> *ShaarDevToolsCommandIDs() {
       @"DOM.resolveNode": @60,
       @"Runtime.callFunctionOn": @61,
       @"DOM.getOuterHTML": @62,
+      @"Page.disable": @63,
       @"CSS.forcePseudoState": @64,
       @"Emulation.setTouchEmulationEnabled": @65,
       @"Overlay.setShowPaintRects": @66,

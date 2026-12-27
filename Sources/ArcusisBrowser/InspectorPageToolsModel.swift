@@ -43,10 +43,15 @@ final class InspectorPageToolsModel {
     let id: Int
     let url: String
     let method: String
-    let status: Int
-    let duration: Double?
-    let bytes: Double?
-    let kind: String
+    var status: Int
+    var duration: Double?
+    var bytes: Double?
+    var kind: String
+    var requestID: String?
+    var start: Double?
+    var headers: [[String: String]] = []
+    var responseHeaders: [[String: String]] = []
+    var error: String?
   }
   struct StorageRow: Decodable, Identifiable {
     let key: String
@@ -89,13 +94,11 @@ final class InspectorPageToolsModel {
     InspectorDiagnosticsScript.install.replacingOccurrences(
       of: "__SHAAR_DIAGNOSTICS_OWNER__", with: owner)
   }
-  @ObservationIgnored private var bootstrapID: String?
-  @ObservationIgnored private var bootstrapTarget: SiteControlTarget?
+  @ObservationIgnored private var lease: TabPanelLeaseCenter.Lease?
+  @ObservationIgnored private var nextRequestID = 0
   @ObservationIgnored private var busy = false
   @ObservationIgnored private var previousCPU: (Double, Double)?
-  @ObservationIgnored private var epoch = -1
-  @ObservationIgnored private var storageUpdated = Date.distantPast
-  @ObservationIgnored private var pollTask: Task<Void, Never>?
+  @ObservationIgnored private var refreshPending = false
   @ObservationIgnored private var updateWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
   @ObservationIgnored var lifecycleID = UUID()
 
@@ -110,11 +113,20 @@ final class InspectorPageToolsModel {
     guard !active else { return }
     active = true
     lifecycleID = UUID()
-    pollTask = Task { [weak self] in
-      while !Task.isCancelled {
-        if let self, self.active { await self.refresh() } else { return }
-        do { try await Task.sleep(for: .seconds(1)) } catch { return }
-      }
+    subscribeIfNeeded()
+    Task { [weak self] in await self?.refresh() }
+  }
+
+  private func subscribeIfNeeded() {
+    guard lease?.isValid != true, let inspector, let engine = inspector.engine else { return }
+    let target = TabPanelLeaseCenter.Target(
+      tabID: inspector.target.tabID.uuidString, profileID: inspector.target.profileID.uuidString,
+      windowID: engine.windowID)
+    let lifecycle = lifecycleID
+    lease = engine.events.panelLeases.subscribe(to: target, replayConsole: true) {
+      [weak self] event in
+      guard let self, self.isCurrent(lifecycle) else { return }
+      self.receive(event)
     }
   }
 
@@ -127,7 +139,6 @@ final class InspectorPageToolsModel {
     cpu = nil
     previousCPU = nil
     startedAt = nil
-    storageUpdated = .distantPast
     failure = nil
     signalUpdate()
   }
@@ -162,73 +173,34 @@ final class InspectorPageToolsModel {
 
   func stop() {
     active = false
+    refreshPending = false
     lifecycleID = UUID()
-    pollTask?.cancel()
-    pollTask = nil
-    developer.setPerformanceEnabled(false)
-    let script = bootstrapID
-    let owner = owner
-    let destination = bootstrapTarget
-    bootstrapID = nil
-    bootstrapTarget = nil
-    if let engine = inspector?.engine, let destination {
+    lease?.cancel()
+    lease = nil
+    if developer.performanceEnabled { developer.setPerformanceEnabled(false) }
+    if let engine = inspector?.engine {
+      let destination = developer.target
+      let owner = owner
       let window = engine.windowID
       Task { [weak runtime = engine.runtime] in
-        if let script {
-          _ = try? await runtime?.developerCall(
-            "Page.removeScriptToEvaluateOnNewDocument", params: ["identifier": script],
-            tabID: destination.tabID.uuidString, profileID: destination.profileID.uuidString,
-            windowID: window)
-        }
         _ = try? await runtime?.developerCall(
           "Runtime.evaluate",
-          params: [
-            "expression":
-              InspectorDiagnosticsScript.dispose(owner: owner)
-          ], tabID: destination.tabID.uuidString, profileID: destination.profileID.uuidString,
+          params: ["expression": InspectorDiagnosticsScript.dispose(owner: owner)],
+          tabID: destination.tabID.uuidString, profileID: destination.profileID.uuidString,
           windowID: window)
       }
     }
     documentChanged()
   }
 
-  private func recording() async throws {
-    guard let inspector, let engine = inspector.engine else {
-      throw InspectorFailure(InspectorToolsL10n.string("The page is no longer available."))
-    }
-    if bootstrapID == nil {
-      let target = developer.target
-      let window = engine.windowID
-      let result = try await engine.runtime.developerCall(
-        "Page.addScriptToEvaluateOnNewDocument", params: ["source": recordingScript],
-        tabID: target.tabID.uuidString, profileID: target.profileID.uuidString, windowID: window)
-      guard let id = result["identifier"] as? String else {
-        throw InspectorFailure(
-          InspectorToolsL10n.string("Chromium did not install the page diagnostics bootstrap."))
-      }
-      if active {
-        bootstrapID = id
-        bootstrapTarget = target
-      } else {
-        _ = try? await engine.runtime.developerCall(
-          "Page.removeScriptToEvaluateOnNewDocument", params: ["identifier": id],
-          tabID: target.tabID.uuidString, profileID: target.profileID.uuidString, windowID: window)
-        // A navigation can execute the bootstrap before its registration reply arrives.
-        _ = try? await engine.runtime.developerCall(
-          "Runtime.evaluate",
-          params: ["expression": InspectorDiagnosticsScript.dispose(owner: owner)],
-          tabID: target.tabID.uuidString, profileID: target.profileID.uuidString, windowID: window)
-        throw CancellationError()
-      }
-    }
-    guard try await developer.evaluate(recordingScript) as? Bool == true else {
-      throw InspectorFailure(
-        InspectorToolsL10n.string("Page diagnostics are unavailable in this document."))
-    }
-  }
-
   func refresh() async {
-    guard !busy, active, let inspector, inspector.isOpen, let engine = inspector.engine,
+    // SwiftUI can switch tools while the first snapshot is awaiting Chromium.
+    // Coalesce overlapping requests, then refresh the current selection.
+    if busy {
+      refreshPending = true
+      return
+    }
+    guard active, let inspector, inspector.isOpen, let engine = inspector.engine,
       engine.pages[inspector.target.tabID]?.loading == false
     else { return }
     let lifecycle = lifecycleID
@@ -237,23 +209,28 @@ final class InspectorPageToolsModel {
       return
     }
     busy = true
-    defer { busy = false }
+    defer {
+      busy = false
+      if refreshPending {
+        refreshPending = false
+        // A tool change cancels the previous SwiftUI task. Start the new read independently.
+        Task { [weak self] in await self?.refresh() }
+      }
+    }
+    subscribeIfNeeded()
     let generation = inspector.documentGeneration
     let destination = inspector.target
     do {
-      try await recording()
-      guard isCurrent(lifecycle), generation == inspector.documentGeneration,
-        destination == inspector.target
-      else { return }
-      if epoch != generation {
-        epoch = generation
-        documentChanged()
-      }
-      guard
-        let snapshot = try await developer.evaluate("globalThis.__shaarBugReportV1.snapshot()")
-          as? [String: Any]
-      else {
-        throw InspectorFailure(InspectorToolsL10n.string("Page diagnostics are unavailable."))
+      if startedAt == nil {
+        _ = try await lease?.ready()
+        guard isCurrent(lifecycle), generation == inspector.documentGeneration else { return }
+        guard try await developer.evaluate(recordingScript) as? Bool == true,
+          let snapshot = try await developer.evaluate("globalThis.__shaarBugReportV1.snapshot()")
+            as? [String: Any]
+        else {
+          throw InspectorFailure(InspectorToolsL10n.string("Page diagnostics are unavailable."))
+        }
+        try receive(snapshot, generation: generation, lifecycle: lifecycle)
       }
       if tool == .overview {
         let value = try await developer.evaluate("globalThis.__shaarBugReportV1.tech()") ?? []
@@ -276,14 +253,15 @@ final class InspectorPageToolsModel {
           previousCPU = (task, clock)
         }
       }
-      if tool == .storage && Date().timeIntervalSince(storageUpdated) > 10 {
+      if tool == .storage {
         try await loadStorage(lifecycle: lifecycle)
       }
       guard isCurrent(lifecycle), inspector.isOpen,
         generation == inspector.documentGeneration,
         destination == inspector.target
       else { return }
-      try receive(snapshot, generation: generation, lifecycle: lifecycle)
+      failure = nil
+      signalUpdate()
     } catch {
       if isCurrent(lifecycle), generation == inspector.documentGeneration,
         !(error is CancellationError)
@@ -334,10 +312,97 @@ final class InspectorPageToolsModel {
         bytes: bytes.flatMap { $0.isFinite && $0 > 0 ? $0 : nil },
         kind: String((entry["_initiator"] as? String ?? "").prefix(32)))
     }
-    console = nextConsole
-    requests = nextRequests
+    // The panel can deliver events while the initial resource timing snapshot is in flight.
+    if console.isEmpty { console = nextConsole }
+    let liveURLs = Set(requests.map(\.url))
+    requests = Array((nextRequests.filter { !liveURLs.contains($0.url) } + requests).suffix(500))
     failure = nil
     signalUpdate()
+  }
+
+  /// Push notifications have no timestamp. Use arrival time for live durations.
+  func receive(_ event: TabPanelEvent, now: Date = Date()) {
+    guard active, inspector?.isOpen == true, inspector?.target.origin != nil else { return }
+    let time = now.timeIntervalSince1970 * 1000
+    let data = event.details
+    switch event.kind {
+    case .consoleCall, .logEntry, .exception:
+      guard let text = data.text else { return }
+      let level = event.kind == .exception ? "error" : data.level ?? "log"
+      console.append(.init(level: level, message: text, time: time))
+      if console.count > 300 { console.removeFirst() }
+    case .request:
+      guard let id = data.requestID, let url = data.url else { return }
+      let address = DeveloperPageModel.redactedReportPageURL(url)
+      if let last = requests.last(where: { $0.requestID == id }), last.url == address { return }
+      nextRequestID += 1
+      requests.append(
+        .init(
+          id: -nextRequestID, url: address, method: data.method ?? "UNKNOWN", status: 0,
+          duration: nil, bytes: nil, kind: "", requestID: id, start: time,
+          headers: data.requestHeaders ?? []))
+      if requests.count > 500 { requests.removeFirst() }
+    case .response, .finished, .failed:
+      guard let id = data.requestID, let index = requests.lastIndex(where: { $0.requestID == id }),
+        let start = requests[index].start
+      else { return }
+      if event.kind == .response {
+        guard let status = data.status, (0...999).contains(status) else { return }
+        requests[index].status = Int(status)
+        requests[index].kind = data.mimeType ?? ""
+        requests[index].responseHeaders = data.responseHeaders ?? []
+      } else {
+        requests[index].duration = max(0, time - start)
+        requests[index].bytes = data.encodedBytes
+        requests[index].error = data.text
+      }
+    default: return
+    }
+    signalUpdate()
+  }
+
+  // Chromium can see browser and cross-origin headers that page scripts cannot read.
+  // By default export only content metadata. Chromium redactions also apply to opt-in reports.
+  private func reportHeaders(_ headers: [[String: String]], includeSensitive: Bool) -> [[String:
+    String]]
+  {
+    if includeSensitive { return headers }
+    let metadata: Set<String> = ["content-type", "content-length", "content-encoding", "accept"]
+    return headers.prefix(24).compactMap { header in
+      guard let name = header["name"], let value = header["value"] else { return nil }
+      return ["name": name, "value": metadata.contains(name.lowercased()) ? value : "[redacted]"]
+    }
+  }
+
+  /// Merge in Swift. Browser diagnostics must never be sent back into page JavaScript.
+  func addRecording(to snapshot: inout [String: Any], includeSensitiveHeaders: Bool) {
+    guard active else { return }
+    snapshot["console"] = console.map {
+      ["level": $0.level, "message": $0.message, "time": $0.time]
+    }
+    let origin = snapshot["timeOrigin"] as? Double ?? 0
+    let calls = requests.filter { $0.start != nil }.suffix(200)
+    // Match the same redacted addresses in the resource timing and CDP records.
+    // Query values must never become identifiers in the report.
+    if let resources = snapshot["resources"] as? [[String: Any]] {
+      snapshot["resources"] = resources.suffix(1001).map { resource in
+        var row = resource
+        if let url = row["url"] as? String {
+          row["url"] = DeveloperPageModel.redactedReportPageURL(url)
+        }
+        return row
+      }
+    }
+    snapshot["network"] = calls.map { row -> [String: Any] in
+      let start = (row.start ?? origin) - origin
+      return [
+        "url": row.url, "method": row.method, "status": row.status, "start": start,
+        "end": start + (row.duration ?? 0), "error": row.error ?? "",
+        "headers": reportHeaders(row.headers, includeSensitive: includeSensitiveHeaders),
+        "responseHeaders": reportHeaders(
+          row.responseHeaders, includeSensitive: includeSensitiveHeaders),
+      ]
+    }
   }
 
   func receiveTechnologies(_ value: Any, generation: Int, lifecycle: UUID? = nil) throws {
@@ -392,7 +457,6 @@ final class InspectorPageToolsModel {
       try receiveStorage(value, area: area, generation: generation, lifecycle: lifecycle)
     }
     guard active, lifecycle == lifecycleID else { throw CancellationError() }
-    storageUpdated = Date()
   }
 
   func receiveStorage(
@@ -526,5 +590,5 @@ final class InspectorPageToolsModel {
     return InspectorToolsL10n.string("The page-tools request could not be completed. Try again.")
   }
 
-  isolated deinit { pollTask?.cancel() }
+  isolated deinit { lease?.cancel() }
 }

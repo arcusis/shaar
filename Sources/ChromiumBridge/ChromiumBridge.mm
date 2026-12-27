@@ -116,6 +116,13 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
   }
 }
 
+- (void)pageRecordRequest:(ARCPageRecordOperation)operation payload:(NSDictionary *)payload
+                    tabID:(NSString *)tabID profileID:(NSString *)profileID
+                 windowID:(NSString *)windowID
+               completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> *, NSError *))completion {
+  completion(nil, ARCBridgeError(@"Shaar engine unavailable."));
+}
+
 - (void)discardTabID:(NSString *)tabID {}
 
 - (void)probeTabLifecycleForTabID:(NSString *)tabID completion:(void (^)(BOOL))completion {

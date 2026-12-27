@@ -314,12 +314,19 @@ final class InspectorModel {
         _ = try await evaluate(InspectorPageScript.install)
         _ = try await evaluate(InspectorStyleScript.install)
         _ = try await evaluate(InspectorDetailsScript.install)
+        // A close during script installation may already have disabled these domains.
+        guard revision == generation, isOpen else { return .unchanged }
         _ = try await call("Page.enable")
+        guard revision == generation, isOpen else { return .unchanged }
         _ = try await call("DOM.enable")
         _ = try await call("DOM.getDocument", params: ["depth": 0])
+        guard revision == generation, isOpen else { return .unchanged }
         _ = try await call("CSS.enable")
         guard revision == generation, isOpen else { return .unchanged }
         installed = true
+        if let pageTools, pageTools.active {
+          Task { [weak pageTools] in await pageTools?.refresh() }
+        }
         if panelMode == .page {
           _ = try await evaluate("globalThis.__shaarInspectorV2.suspend(true)")
         }

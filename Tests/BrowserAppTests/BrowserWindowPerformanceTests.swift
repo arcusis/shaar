@@ -117,13 +117,17 @@ struct BrowserWindowPerformanceTests {
       })
     #expect(widths == [container.bounds.width])
     store.closeLibraryDrawer()
+    // The runtime can still return a view from the previous window during a transfer.
+    let previousParent = NSView()
+    previousParent.addSubview(secondPage)
+    runtime.events.views[second.uuidString] = secondPage
     store.session.selectSpace(secondSpace)
     #expect(
       await eventually(within: .seconds(2)) {
         host.layoutSubtreeIfNeeded()
         return container.pageView == nil && container.contextMenuActions?.currentURL() == secondURL
       })
-    runtime.events.views[second.uuidString] = secondPage
+    #expect(secondPage.superview === previousParent)
     engine.liveTabs.insert(second)
     engine.setPage(page, for: second)
     #expect(

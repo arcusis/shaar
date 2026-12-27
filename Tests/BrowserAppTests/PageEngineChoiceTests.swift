@@ -112,19 +112,26 @@ struct PageEngineChoiceTests {
       backing: .buffered, defer: true)
     window.isReleasedWhenClosed = false
     window.contentView = host
+    defer { window.close() }
     func shows(_ view: NSView?) -> Bool {
       guard let view, let container = Self.pageContainer(in: host) else { return false }
       return container.pageView === view && view.superview === container && !view.isHidden
     }
     try await waitUntil("The Chromium page shows") { shows(runtime.views[id.uuidString]) }
+    let chromium = try #require(runtime.views[id.uuidString])
+    let container = try #require(chromium.superview as? ChromiumPageContainerView)
 
     #expect(fixture.engine.navigateCurrentPage(to: Self.player))
     let page = try await waitForWebKit(fixture)
     try await waitUntil("The WebKit page shows") { shows(page.view) }
+    #expect(page.view.superview === container)
+    #expect(chromium.superview == nil)
 
     #expect(fixture.engine.navigateCurrentPage(to: Self.ordinary))
     try await waitUntil("The new Chromium page shows") { shows(runtime.views[id.uuidString]) }
+    #expect(runtime.views[id.uuidString]?.superview === container)
     #expect(page.view.superview == nil)
+    #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
   }
 
   private static func pageContainer(in view: NSView) -> ChromiumPageContainerView? {

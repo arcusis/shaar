@@ -40,9 +40,10 @@ struct ChromiumPage: NSViewRepresentable {
 
   func updateNSView(_ container: ChromiumPageContainerView, context: Context) {
     container.configureActions(engine: engine, tabID: tabID)
-    // An opening or transferred tab may still have a native view in another window.
-    let page = engine.pages[tabID] == nil ? nil : engine.engineView(of: tabID)
-    if container.select(page, tabID: tabID, liveTabs: engine.shownTabs), autofocus {
+    // A live view can precede its first page state. A tab awaiting transfer still belongs elsewhere.
+    let shownTabs = engine.shownTabs
+    let page = shownTabs.contains(tabID) ? engine.engineView(of: tabID) : nil
+    if container.select(page, tabID: tabID, liveTabs: shownTabs), autofocus {
       engine.focusPage(tabID)
     }
   }

@@ -2870,6 +2870,22 @@ class EngineTransferTests(unittest.TestCase):
         self.assertIn("continue-on-error: true", download.split("- name:", 1)[0])
         self.assertIn("ci-stage.py shaar-engine-simulation", download)
 
+    def test_basic_browsing_cli_selects_the_local_bundle_only_when_requested(self):
+        for flags, first_step in ((["--reuse-local-bundle"], "verification-signature"),
+                                  ([], "verification-build")):
+            with (self.subTest(flags=flags), tempfile.TemporaryDirectory() as temporary,
+                  patch.object(sys, "argv", ["ci-stage.py", "basic-browsing", *flags]),
+                  patch.object(signal, "signal"), patch.object(STAGES, "Commands") as commands,
+                  patch.object(STAGES, "require_hosted_mac"),
+                  patch.object(STAGES, "take_shared_verification_bundle", return_value=False)):
+                checks = commands.return_value
+                checks.directory = Path(temporary)
+                checks.run.return_value = 0
+                checks.finish.return_value = 0
+                self.assertEqual(STAGES.main(), 0)
+                self.assertEqual([call.args[0] for call in checks.run.call_args_list],
+                                 [first_step, "normal-window-browsing"])
+
     def test_combined_browsing_checks_the_local_signature_and_never_rebuilds(self):
         for signature in (0, 1):
             checks = SimpleNamespace(run=Mock(return_value=signature))

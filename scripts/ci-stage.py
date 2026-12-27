@@ -653,7 +653,7 @@ def main() -> int:
         "engine-shard", "basic-browsing", "debug-tests", "visual", "text", "localization",
         "localization-captures", "shaar-engine-simulation", "shipping", "appstore", "sanitize",
         "scale-benchmark", "dead-code"))
-    parser.add_argument("--reuse-local-bundle", action="store_true")
+    parser.add_argument("--reuse-local-bundle", dest="reuse_local", action="store_true")
     parser.add_argument("--shard", choices=engine_shards(10), default="baseline-1")
     parser.add_argument("--visual-shard", choices=("all", *VISUAL_SHARDS), default="all")
     parser.add_argument("--mode", choices=("all", *ENGINE_MODES), default="all")
@@ -687,7 +687,7 @@ def main() -> int:
         elif options.stage == "engine-shard":
             run_engine_shard(checks, options.shard, options.iterations, options.runners)
         elif options.stage == "basic-browsing":
-            run_basic_browsing(checks, reuse_local=options.reuse_local)
+            run_basic_browsing(checks, reuse_local=getattr(options, "reuse_local", False))
         elif options.stage == "debug-tests":
             pack_debug_tests(checks)
         elif options.stage == "visual":

@@ -144,10 +144,55 @@ import Testing
 
   @Test func givesAPictureAsAPicture() async {
     let server = self.server { _ in AgentResponse(["picture": "QUJD"]) }
-    await say(#"{"id":1,"method":"tools/call","params":{"name":"shaar_screenshot"}}"#, to: server)
+    let call = #"{"name":"shaar_screenshot","arguments":{"tab":"t"}}"#
+    await say(#"{"id":1,"method":"tools/call","params":\#(call)}"#, to: server)
     #expect(
       program.answers.last?["result"]?["content"]
         == [["type": "image", "data": "QUJD", "mimeType": "image/png"]])
+  }
+
+  @Test func describesScreenshotOptions() async throws {
+    await say(#"{"id":1,"method":"tools/list"}"#, to: server())
+    let tools = try #require(program.answers.first?["result"]?["tools"]?.arrayValue)
+    let schema = try #require(tools.first { $0["name"] == "shaar_screenshot" }?["inputSchema"])
+    #expect(schema["required"] == ["tab"])
+    let properties = try #require(schema["properties"])
+    #expect(properties["format"]?["enum"] == ["png", "jpeg", "webp"])
+    #expect(properties["format"]?["default"] == "png")
+    #expect(properties["quality"]?["type"] == "integer")
+    #expect(properties["quality"]?["minimum"] == 1)
+    #expect(properties["quality"]?["maximum"] == 100)
+  }
+
+  @Test(arguments: ["jpeg", "webp"])
+  func returnsScreenshotBytesWithTheirMediaType(format: String) async {
+    let server = self.server { request in
+      #expect(request.text("format") == format)
+      #expect(request.number("quality") == 73)
+      return AgentResponse(["picture": "QUJD", "mimeType": .string("image/\(format)")])
+    }
+    let args = #"{"tab":"t","format":"\#(format)","quality":73}"#
+    let call = #"{"name":"shaar_screenshot","arguments":\#(args)}"#
+    await say(#"{"id":1,"method":"tools/call","params":\#(call)}"#, to: server)
+    #expect(
+      program.answers.last?["result"]?["content"]
+        == [["type": "image", "data": "QUJD", "mimeType": .string("image/\(format)")]])
+  }
+
+  @Test(arguments: [
+    #""format":"jpg""#, #""format":false"#, #""quality":80"#, #""format":"png","quality":1"#,
+    #""format":"jpeg","quality":0"#, #""format":"webp","quality":101"#,
+    #""format":"jpeg","quality":3.5"#, #""format":"webp","quality":"50""#,
+    #""format":"jpeg","quality":true"#, #""format":"jpeg","quality":null"#,
+  ])
+  func rejectsInvalidScreenshotOptions(options: String) async {
+    let server = self.server { _ in
+      Issue.record("Invalid screenshot reached the browser")
+      return AgentResponse(.null)
+    }
+    let call = #"{"name":"shaar_screenshot","arguments":{"tab":"t",\#(options)}}"#
+    await say(#"{"id":1,"method":"tools/call","params":\#(call)}"#, to: server)
+    #expect(program.answers.last?["result"]?["isError"] == true)
   }
 
   @Test func tellsTheModelWhatWentWrong() async {

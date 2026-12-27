@@ -95,6 +95,39 @@ import Testing
     }
   }
 
+  @Test func screenshotOptions() throws {
+    let help = ToolHelp.text(for: ["screenshot"])
+    #expect(help.contains("--format png|jpeg|webp"))
+    #expect(help.contains("--quality <number>"))
+    let base = ["screenshot", "--tab", "t"]
+    #expect(try ToolArguments(base).params == ["tab": "t"])
+    #expect(try ToolArguments(base + ["--format=png"]).output == nil)
+    for format in ["jpeg", "webp"] {
+      let words = base + ["--format", format]
+      #expect(try ToolArguments(words).output?.hasSuffix(".\(format)") == true)
+      for quality in [1, 100] {
+        let arguments = try ToolArguments(words + ["--quality=\(quality)", "--out", "file"])
+        #expect(arguments.output == "file")
+        #expect(
+          arguments.params == [
+            "tab": "t", "format": .string(format), "quality": .int(Int64(quality)),
+          ])
+      }
+    }
+  }
+
+  @Test(arguments: [
+    ["--format"], ["--format=gif"], ["--format=JPEG"], ["--quality", "90"],
+    ["--format=png", "--quality=90"], ["--format=jpeg", "--quality"],
+    ["--format=jpeg", "--quality=-1"], ["--format=webp", "--quality=101"],
+    ["--format=jpeg", "--quality=5.5"], ["--format=webp", "--quality=high"],
+  ])
+  func refusesBadScreenshotOptions(options: [String]) {
+    #expect(throws: AgentError.self) {
+      try ToolArguments(["screenshot", "--tab", "t"] + options)
+    }
+  }
+
   @Test func readsWhatIsForTheToolItself() throws {
     let arguments = try ToolArguments([
       "screenshot", "--tab", "t", "--out", "a.png", "--json", "--agent", "Example",

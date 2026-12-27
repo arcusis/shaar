@@ -205,8 +205,12 @@ extension AgentCommand {
       ] + outlineOptions, bare: "actions"),
     .init(.text, "text", "Read the text of a page.", [tab], onlyReads: true),
     .init(
-      .screenshot, "screenshot", "Take a picture of a page or of one element.",
-      [tab, anElement, flag("fullPage", "Also what is not visible.")],
+      .screenshot, "screenshot", "Capture a page or element.",
+      [
+        tab, anElement, flag("fullPage", "Also what is not visible."),
+        choice("format", ["png", "jpeg", "webp"], "Image format. Defaults to png."),
+        number("quality", "JPEG or WebP quality from 1 to 100. Defaults to the browser's choice."),
+      ],
       onlyReads: true),
     .init(
       .wait, "wait", "Wait on a page.",

@@ -94,6 +94,12 @@ public struct AgentCommand: Sendable {
       }
       if let problem = option.problem(with: value, as: option.name) { return problem }
     }
+    if method == .screenshot, let quality = params["quality"]?.intValue {
+      guard (1...100).contains(quality) else { return "'quality' has to be from 1 to 100." }
+      guard params["format"] == "jpeg" || params["format"] == "webp" else {
+        return "'quality' needs 'format' set to jpeg or webp."
+      }
+    }
     if !oneOf.isEmpty, oneOf.count(where: { params[$0] != nil }) != 1 {
       return "'\(words)' needs exactly one of: \(oneOf.joined(separator: ", "))."
     }

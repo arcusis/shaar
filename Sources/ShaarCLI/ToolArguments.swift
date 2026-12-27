@@ -42,6 +42,13 @@ struct ToolArguments: Equatable {
     }
     try take(bare, command)
     if let problem = command.problem(in: params) { throw AgentError(.invalidArgument, problem) }
+    if method == .screenshot, output == nil, let format = params["format"]?.stringValue,
+      format != "png"
+    {
+      output =
+        FileManager.default.temporaryDirectory
+        .appending(path: "shaar-\(UUID().uuidString).\(format)").path
+    }
     if let action = command.action { params["action"] = .string(action.rawValue) }
   }
 

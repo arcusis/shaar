@@ -100,7 +100,11 @@ public actor AgentMCPServer {
         var properties: [String: JSONValue] = [
           "action": ["enum": .array(actions.map(JSONValue.string)), "type": "string"]
         ]
-        for option in commands.flatMap(\.options) { properties[option.name] = option.schema }
+        for command in commands {
+          for option in command.options {
+            properties[option.name] = option.schema(for: command.method)
+          }
+        }
         return [
           "name": .string("shaar_" + group),
           "description": .string(summary + " " + inputs.joined(separator: ", ")),
@@ -158,6 +162,9 @@ public actor AgentMCPServer {
       return refuse(id, .invalidRequest, "A call with this id is still running.")
     }
     let request = AgentRequest(command.method, arguments, agent: agent)
+    if command.method == .screenshot, let problem = command.problem(in: request.params) {
+      return answer(id, Self.result(of: AgentResponse(AgentError(.invalidArgument, problem))))
+    }
     let tabs = orderedTabs(for: request)
     let before = tabs.compactMap { latest[$0].flatMap { calls[$0] } }
     for tab in tabs { latest[tab] = id }
@@ -197,7 +204,8 @@ public actor AgentMCPServer {
       ]
     }
     if let picture = result["picture"] {
-      return ["content": [["type": "image", "data": picture, "mimeType": "image/png"]]]
+      let mimeType = result["mimeType"] ?? "image/png"
+      return ["content": [["type": "image", "data": picture, "mimeType": mimeType]]]
     }
     return ["content": [["type": "text", "text": .string(result.plainText)]]]
   }
@@ -272,7 +280,7 @@ extension AgentCommand {
   fileprivate var verb: String { String(words.drop(while: { $0 != " " }).dropFirst()) }
 
   fileprivate var tool: JSONValue {
-    let properties = options.map { ($0.name, $0.schema) }
+    let properties = options.map { ($0.name, $0.schema(for: method)) }
     var schema: [String: JSONValue] = [
       "type": "object", "properties": .object(Dictionary(uniqueKeysWithValues: properties)),
     ]
@@ -291,7 +299,7 @@ extension AgentCommand {
 }
 
 extension AgentCommand.Option {
-  fileprivate var schema: JSONValue {
+  fileprivate func schema(for method: AgentMethod) -> JSONValue {
     var schema: [String: JSONValue] = [:]
     // Describe units and non-obvious behavior once. The type and name cover simple fields.
     switch name {
@@ -333,6 +341,16 @@ extension AgentCommand.Option {
     case .choice(let choices):
       schema["type"] = "string"
       schema["enum"] = .array(choices.map { .string($0) })
+    }
+    if method == .screenshot {
+      // Keep tools/list within the client budget. The tool description and constraints
+      // cover these options. The CLI still prints their full help.
+      schema["description"] = nil
+      if name == "format" { schema["default"] = "png" }
+      if name == "quality" {
+        schema["minimum"] = 1
+        schema["maximum"] = 100
+      }
     }
     return .object(schema)
   }

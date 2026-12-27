@@ -10,7 +10,9 @@ import os
 @MainActor @Observable
 final class DeveloperPageModel {
   private(set) var target: SiteControlTarget
-  let agentBridge: AgentBridgeModel
+  #if !SHAAR_APPSTORE
+    let agentBridge: AgentBridgeModel
+  #endif
   private(set) var simulation: DeveloperSimulation
   var includeSensitiveHeaders = false
   var creatingBugReport = false
@@ -45,16 +47,19 @@ final class DeveloperPageModel {
     self.target = target
     self.engine = engine
     self.mediaCheckInterval = mediaCheckInterval
-    agentBridge = AgentBridgeModel(target: target) { [weak engine] operation, target, completion in
-      guard let engine, !engine.isClosed else {
-        completion(nil, AgentBridgeFailure.invalidReply)
-        return
+    #if !SHAAR_APPSTORE
+      agentBridge = AgentBridgeModel(target: target) {
+        [weak engine] operation, target, completion in
+        guard let engine, !engine.isClosed else {
+          completion(nil, AgentBridgeFailure.invalidReply)
+          return
+        }
+        engine.runtime.agentBridgeRequest(
+          UInt(operation.rawValue), forTabID: target.tabID.uuidString,
+          profileID: target.profileID.uuidString, windowID: engine.windowID,
+          completion: completion)
       }
-      engine.runtime.agentBridgeRequest(
-        UInt(operation.rawValue), forTabID: target.tabID.uuidString,
-        profileID: target.profileID.uuidString, windowID: engine.windowID,
-        completion: completion)
-    }
+    #endif
     simulation =
       target.origin.map {
         engine?.store?.preferences.developerSimulation(on: $0, for: target.profileID)
@@ -68,7 +73,9 @@ final class DeveloperPageModel {
     let toolsOpen = engine?.runtime.devToolsView(forTabID: target.tabID.uuidString) != nil
     let toolsChanged = observeDock(open: toolsOpen)
     if self.target != target { self.target = target }
-    agentBridge.update(target: target, committed: committed)
+    #if !SHAAR_APPSTORE
+      agentBridge.update(target: target, committed: committed)
+    #endif
     if changed {
       simulation =
         target.origin.map {
@@ -243,7 +250,9 @@ final class DeveloperPageModel {
   }
 
   func close() {
-    agentBridge.close()
+    #if !SHAAR_APPSTORE
+      agentBridge.close()
+    #endif
     closed = true
     revision += 1
     drainTask?.cancel()

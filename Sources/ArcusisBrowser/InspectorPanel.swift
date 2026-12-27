@@ -9,7 +9,9 @@ struct InspectorPanel: View {
   var layout: InspectorLayoutSnapshot? = nil
   @State private var copyButtonFrame = CGRect.zero
   @State private var breadcrumbPosition: Int?
-  @State private var showsAgentBridge = false
+  #if !SHAAR_APPSTORE
+    @State private var showsAgentBridge = false
+  #endif
   static var titleAccessibilityTraits: AccessibilityTraits { .isHeader }
   var body: some View {
     GeometryReader { geometry in
@@ -109,22 +111,24 @@ struct InspectorPanel: View {
       Text(InspectorL10n.string("Inspector")).font(.system(size: 12, weight: .semibold))
         .accessibilityAddTraits(Self.titleAccessibilityTraits)
       Spacer()
-      if let bridge = model.engine?.developerModels[model.target.tabID]?.agentBridge {
-        let presentation = AgentBridgePresentation(model: bridge)
-        Button {
-          showsAgentBridge.toggle()
-        } label: {
-          Image(systemName: presentation.symbol)
-            .font(.system(size: 12))
-            .foregroundStyle(presentation.tint)
+      #if !SHAAR_APPSTORE
+        if let bridge = model.engine?.developerModels[model.target.tabID]?.agentBridge {
+          let presentation = AgentBridgePresentation(model: bridge)
+          Button {
+            showsAgentBridge.toggle()
+          } label: {
+            Image(systemName: presentation.symbol)
+              .font(.system(size: 12))
+              .foregroundStyle(presentation.tint)
+          }
+          .buttonStyle(.plain)
+          .help(presentation.title)
+          .accessibilityLabel(presentation.title)
+          .popover(isPresented: $showsAgentBridge) {
+            AgentBridgeControls(model: bridge).inspectorLocalization()
+          }
         }
-        .buttonStyle(.plain)
-        .help(presentation.title)
-        .accessibilityLabel(presentation.title)
-        .popover(isPresented: $showsAgentBridge) {
-          AgentBridgeControls(model: bridge).inspectorLocalization()
-        }
-      }
+      #endif
       InspectorIconButton(
         InspectorL10n.string("Pick an element"), symbol: "cursorarrow.rays"
       ) { model.pick() }

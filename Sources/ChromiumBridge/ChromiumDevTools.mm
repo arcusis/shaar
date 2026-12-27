@@ -296,6 +296,17 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
                                  profileID:(NSString *)profileID windowID:(NSString *)windowID;
 @end
 
+@implementation ARCChromiumRuntime (ViewportTransport)
+
+- (void)viewportRequest:(ARCViewportOperation)operation payload:(NSDictionary *)payload
+                    tabID:(NSString *)tabID profileID:(NSString *)profileID
+                 windowID:(NSString *)windowID
+               completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> *, NSError *))completion {
+  completion(nil, ShaarDevToolsError(@"Shaar engine unavailable."));
+}
+
+@end
+
 @implementation ARCShaarRuntime (DevToolsTransport)
 
 - (void)pageRecordRequest:(ARCPageRecordOperation)operation payload:(NSDictionary *)payload
@@ -308,6 +319,33 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
     case ARCPageRecordOperationClose: engineOperation = SHAAR_OP_DEVTOOLS_PANEL_CLOSE; break;
     case ARCPageRecordOperationResponseBody:
       engineOperation = SHAAR_OP_DEVTOOLS_PANEL_GET_RESPONSE_BODY; break;
+    case ARCPageRecordOperationPhase2Command:
+      engineOperation = SHAAR_OP_DEVTOOLS_PANEL_PHASE2_COMMAND; break;
+    default:
+      completion(nil, ShaarDevToolsError(@"Invalid page record operation."));
+      return;
+  }
+  NSMutableDictionary *request = [payload mutableCopy];
+  request[@"schemaVersion"] = @1;
+  [self shaarDevToolsSubmit:engineOperation tabID:tabID profileID:profileID windowID:windowID
+                    payload:request completion:completion];
+}
+
+- (void)viewportRequest:(ARCViewportOperation)operation payload:(NSDictionary *)payload
+                    tabID:(NSString *)tabID profileID:(NSString *)profileID
+                 windowID:(NSString *)windowID
+               completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> *, NSError *))completion {
+  NSUInteger engineOperation = 0;
+  switch (operation) {
+    case ARCViewportOperationOpen: engineOperation = SHAAR_OP_DEVTOOLS_VIEWPORT_OPEN; break;
+    case ARCViewportOperationClose: engineOperation = SHAAR_OP_DEVTOOLS_VIEWPORT_CLOSE; break;
+    case ARCViewportOperationAdd: engineOperation = SHAAR_OP_DEVTOOLS_VIEWPORT_ADD; break;
+    case ARCViewportOperationRemove: engineOperation = SHAAR_OP_DEVTOOLS_VIEWPORT_REMOVE; break;
+    case ARCViewportOperationAction: engineOperation = SHAAR_OP_DEVTOOLS_VIEWPORT_ACTION; break;
+    case ARCViewportOperationFrame: engineOperation = SHAAR_OP_DEVTOOLS_VIEWPORT_FRAME; break;
+    default:
+      completion(nil, ShaarDevToolsError(@"Invalid viewport operation."));
+      return;
   }
   NSMutableDictionary *request = [payload mutableCopy];
   request[@"schemaVersion"] = @1;

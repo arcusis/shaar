@@ -84,6 +84,18 @@ typedef NS_ENUM(NSInteger, ARCPageRecordOperation) {
   ARCPageRecordOperationOpen,
   ARCPageRecordOperationClose,
   ARCPageRecordOperationResponseBody,
+  /// Takes the panel leaseID, a fixed commandID and a params dictionary.
+  ARCPageRecordOperationPhase2Command = 1012,
+};
+
+/// Hidden children of a regular tab have a separate lease from the panel recording.
+typedef NS_ENUM(NSInteger, ARCViewportOperation) {
+  ARCViewportOperationOpen = 1013,
+  ARCViewportOperationClose = 1014,
+  ARCViewportOperationAdd = 1015,
+  ARCViewportOperationRemove = 1016,
+  ARCViewportOperationAction = 1017,
+  ARCViewportOperationFrame = 1018,
 };
 
 /// Installs the package localization bundle before engine startup. English literals remain fallback.
@@ -556,6 +568,12 @@ FOUNDATION_EXPORT BOOL ARCPrivateProtectionsAreActive(NSDictionary *status, BOOL
 
 /// Chromium's own inspector, hosted alongside its inspected page inside the page card.
 @interface ARCChromiumRuntime (DevTools)
+/// Open takes an empty payload. All other requests require the returned viewport leaseID.
+- (void)viewportRequest:(ARCViewportOperation)operation payload:(NSDictionary<NSString *, id> *)payload
+                    tabID:(NSString *)tabID profileID:(NSString *)profileID
+                 windowID:(NSString *)windowID
+               completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable,
+                                                       NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 - (BOOL)showDevToolsForTabID:(NSString *)tabID;
 - (void)toggleDevToolsForTabID:(NSString *)tabID
                    completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;

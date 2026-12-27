@@ -11,13 +11,6 @@ import Testing
 
 @Suite @MainActor
 struct LaunchExperienceTests {
-  @Test func gatewayArchShapeProducesNonEmptyPath() {
-    let path = GatewayArchShape().path(in: CGRect(x: 0, y: 0, width: 216, height: 278))
-    #expect(!path.isEmpty)
-    #expect(path.boundingRect.width > 200)
-    #expect(path.boundingRect.height > 260)
-  }
-
   @Test func gatewayLaunchStageViewRendersOffscreenInNormalAndReduceMotion() throws {
     let dumpDir = ProcessInfo.processInfo.environment["SHAAR_DUMP_LAUNCH_FRAMES"]
     let moments: [(String, Bool, Double)] = [

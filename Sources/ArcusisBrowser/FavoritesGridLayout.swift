@@ -94,18 +94,34 @@ extension View {
   }
 }
 
-/// Presentation measurements used by the offscreen sidebar probes.
-struct FavoritesGridPresentation: Equatable {
-  var ids: [UUID?] = []
-  var refusal: String?
-}
+#if DEBUG
+  /// Presentation measurements used by the offscreen sidebar probes.
+  struct FavoritesGridPresentation: Equatable {
+    var ids: [UUID?] = []
+    var refusal: String?
+  }
 
-struct FavoritesGridPresentationKey: PreferenceKey {
-  static let defaultValue = FavoritesGridPresentation()
-  static func reduce(
-    value: inout FavoritesGridPresentation, nextValue: () -> FavoritesGridPresentation
-  ) {
-    let next = nextValue()
-    if !next.ids.isEmpty || next.refusal != nil { value = next }
+  struct FavoritesGridPresentationKey: PreferenceKey {
+    static let defaultValue = FavoritesGridPresentation()
+    static func reduce(
+      value: inout FavoritesGridPresentation, nextValue: () -> FavoritesGridPresentation
+    ) {
+      let next = nextValue()
+      if !next.ids.isEmpty || next.refusal != nil { value = next }
+    }
+  }
+#endif
+
+extension View {
+  func reportFavoritesGridPresentation(
+    ids: @autoclosure () -> [UUID?], refusal: @autoclosure () -> String?
+  ) -> some View {
+    #if DEBUG
+      preference(
+        key: FavoritesGridPresentationKey.self,
+        value: FavoritesGridPresentation(ids: ids(), refusal: refusal()))
+    #else
+      self
+    #endif
   }
 }

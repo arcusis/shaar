@@ -9,12 +9,6 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <cmath>
 
-NSString *const ARCMediaSessionMessage = @"arcusisMediaSession";
-NSString *const ARCMediaActionMessage = @"arcusisMediaAction";
-NSString *const ARCMediaVolumeMessage = @"arcusisMediaVolume";
-NSString *const ARCAutoPictureInPictureMessage = @"arcusisAutoPictureInPicture";
-NSString *const ARCPictureInPictureCommandMessage = @"arcusisPictureInPicture";
-
 static const NSUInteger ARCMediaTextLimit = 300;
 static const NSUInteger ARCMediaArtworkLimit = 2048;
 
@@ -186,18 +180,6 @@ NSString *ARCMediaSessionPageScript(void) {
   return [NSString stringWithUTF8String:ARCMediaSessionScriptSource];
 }
 
-NSString *ARCComposedPageScript(NSArray<NSString *> *scripts) {
-  if (scripts.count == 1) return scripts.firstObject;
-  return [NSString stringWithFormat:
-      @"(function(post){const receivers=[%@].map(install=>install(post));"
-       "return function(kind,json){for(const receive of receivers)receive(kind,json);};})",
-      [scripts componentsJoinedByString:@","]];
-}
-
-static NSArray<NSString *> *ARCMediaSessionActionNames(void) {
-  return @[@"play", @"pause", @"previoustrack", @"nexttrack", @"seekbackward", @"seekforward", @"seekto"];
-}
-
 static NSString *ARCMediaText(id value) {
   if (![value isKindOfClass:NSString.class]) return @"";
   NSString *text = [(NSString *)value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -211,16 +193,6 @@ static NSString *ARCMediaArtwork(id value) {
   return url.host.length && ([scheme isEqualToString:@"https"] || [scheme isEqualToString:@"http"]) ? value : @"";
 }
 
-static NSArray<NSString *> *ARCMediaActions(id value) {
-  if (![value isKindOfClass:NSArray.class]) return @[];
-  NSSet *reported = [NSSet setWithArray:value];
-  NSMutableArray *actions = [NSMutableArray array];
-  for (NSString *name in ARCMediaSessionActionNames()) {
-    if ([reported containsObject:name]) [actions addObject:name];
-  }
-  return actions;
-}
-
 static BOOL ARCMediaFlag(id value) {
   return ARCMediaIsJSONBoolean(value) && [value boolValue];
 }
@@ -230,35 +202,6 @@ static id ARCMediaVolume(id value) {
       CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) return NSNull.null;
   double volume = [value doubleValue];
   return std::isfinite(volume) && volume >= 0 && volume <= 1 ? @(volume) : NSNull.null;
-}
-
-/// The video in Chromium's picture-in-picture window, or NSNull when the frame has none.
-static id ARCPictureInPictureVideo(id value) {
-  if (![value isKindOfClass:NSDictionary.class]) return NSNull.null;
-  return @{@"playing": @(ARCMediaFlag(value[@"playing"])), @"live": @(ARCMediaFlag(value[@"live"]))};
-}
-
-/// Page messages are untrusted: keep only known keys with bounded, typed values.
-static NSDictionary<NSString *, id> *ARCMediaSessionStateFromJSON(NSString *json) {
-  NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
-  if (!data || data.length > 16384) return nil;
-  id report = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingFragmentsAllowed error:nil];
-  if (![report isKindOfClass:NSDictionary.class]) return nil;
-  NSString *playback = report[@"playbackState"];
-  if (![@[@"none", @"paused", @"playing"] containsObject:playback ?: @""]) return nil;
-  return @{
-    @"playbackState": playback,
-    @"title": ARCMediaText(report[@"title"]),
-    @"artist": ARCMediaText(report[@"artist"]),
-    @"album": ARCMediaText(report[@"album"]),
-    @"artwork": ARCMediaArtwork(report[@"artwork"]),
-    @"actions": ARCMediaActions(report[@"actions"]),
-    @"hasVideo": @(ARCMediaFlag(report[@"hasVideo"])),
-    @"canSeek": @(ARCMediaFlag(report[@"canSeek"])),
-    @"silent": @(ARCMediaFlag(report[@"silent"])),
-    @"volume": ARCMediaVolume(report[@"volume"]),
-    @"pictureInPicture": ARCPictureInPictureVideo(report[@"pictureInPicture"]),
-  };
 }
 
 static const void *ShaarMediaCacheKey = &ShaarMediaCacheKey;

@@ -85,7 +85,7 @@ public actor AgentMCPServer {
   ]
 
   private static let tools: [JSONValue] = {
-    let singles = AgentCommand.all.filter { command in
+    let singles = AgentCommand.commands.filter { command in
       !groups.contains { command.words.hasPrefix($0.0 + " ") }
     }
     return [guideTool] + singles.map(\.tool)
@@ -152,7 +152,7 @@ public actor AgentMCPServer {
     } else {
       // Older clients can keep calling the individual tools. Never allow an action to
       // turn the read-only profiles tool into a mutation.
-      guard let match = AgentCommand.all.first(where: { $0.toolName == name }),
+      guard let match = AgentCommand.commands.first(where: { $0.toolName == name }),
         arguments["action"] == nil
       else { return refuse(id, .invalidParams, "There is no such tool or action.") }
       command = match
@@ -161,10 +161,17 @@ public actor AgentMCPServer {
     guard calls[id] == nil else {
       return refuse(id, .invalidRequest, "A call with this id is still running.")
     }
-    let request = AgentRequest(command.method, arguments, agent: agent)
-    if command.method == .screenshot, let problem = command.problem(in: request.params) {
+    if arguments["inline"] != nil || arguments["webmcp"] != nil {
+      return answer(
+        id, Self.result(of: AgentResponse(AgentError(.invalidArgument, "Unknown option."))))
+    }
+    if command.method == .screenshot || command.method == .drag || command.webMCP != nil,
+      let problem = command.problem(in: arguments)
+    {
       return answer(id, Self.result(of: AgentResponse(AgentError(.invalidArgument, problem))))
     }
+    if let operation = command.webMCP { arguments["webmcp"] = .string(operation) }
+    let request = AgentRequest(command.method, arguments, agent: agent)
     let tabs = orderedTabs(for: request)
     let before = tabs.compactMap { latest[$0].flatMap { calls[$0] } }
     for tab in tabs { latest[tab] = id }
@@ -335,12 +342,18 @@ extension AgentCommand.Option {
           ]
         ],
       ]
+    case .object: schema["type"] = "object"
     case .list:
       schema["type"] = "array"
       schema["items"] = ["type": "string"]
     case .choice(let choices):
       schema["type"] = "string"
       schema["enum"] = .array(choices.map { .string($0) })
+    }
+    if ["tab", "ref", "window", "profile", "folder", "space", "favorite", "name", "url", "timeout"]
+      .contains(name)
+    {
+      schema["description"] = nil
     }
     if method == .screenshot {
       // Keep tools/list within the client budget. The tool description and constraints

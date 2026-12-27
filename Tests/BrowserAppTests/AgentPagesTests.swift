@@ -894,7 +894,92 @@
       #expect(engine.params(of: .mouse)[5]["buttons"] as? Int == 1)
       engine.scriptResult = true
       try await ask(.drag, ["ref": "e1", "to": "e2"])
+      #expect(presses() == 2)
+      #expect(
+        !engine.params(of: .script).contains {
+          ($0["expression"] as? String)?.contains("DragEvent") == true
+        })
+    }
+
+    @Test func interpolatesViewportDragWithoutAReference() async throws {
+      try await ask(.drag, ["point": "10,90", "to": "70,30", "steps": 3])
+      #expect(
+        mouse() == [
+          "mousePressed 10.0,90.0", "mouseMoved 30.0,70.0", "mouseMoved 50.0,50.0",
+          "mouseMoved 70.0,30.0", "mouseReleased 70.0,30.0",
+        ])
+      let events = engine.params(of: .mouse)
+      #expect(events.allSatisfy { $0["button"] as? String == "left" })
+      #expect(events.compactMap { $0["buttons"] as? Int } == [1, 1, 1, 1, 0])
+      #expect(engine.params(of: .accessibilityTree).isEmpty)
+      #expect(
+        await code { try await ask(.drag, ["point": "10,20", "to": "800,20"]) } == .notVisible)
+      #expect(
+        await code { try await ask(.drag, ["point": "10,20", "to": "20,10", "steps": 0]) }
+          == .invalidArgument)
       #expect(presses() == 1)
+    }
+
+    @Test func marksIssueRealRefsWithoutScrollingOrChangingTheDocument() async throws {
+      let original = FakeAgentEngine.picture(width: 800, height: 600)
+      engine.replies[.picture] = ["data": original]
+      let result = try await ask(.screenshot, ["marks": true])
+      #expect(result["picture"]?.stringValue != original)
+      #expect(
+        engine.params(of: .boxOfElement).compactMap { $0["backendNodeId"] as? Int }.sorted() == [
+          5, 6,
+        ])
+      #expect(engine.params(of: .scrollToElement).isEmpty)
+      #expect(
+        engine.params(of: .script).allSatisfy {
+          [AgentPageScript.document, AgentPageScript.picture].contains(
+            $0["expression"] as? String ?? "")
+        })
+      try await ask(.click, ["ref": "e1"])
+      #expect(engine.params(of: .scrollToElement).first?["backendNodeId"] as? Int == 5)
+      let outline = try await ask(.snapshot)["snapshot"]?.stringValue
+      #expect(outline?.contains("Mail\" [e2]") == true)
+      engine.document = "2"
+      _ = try await ask(.screenshot, ["marks": true])
+      #expect(await code { try await ask(.click, ["ref": "e1"]) } == .elementNotFound)
+      try await ask(.click, ["ref": "e3"])
+    }
+
+    @Test func skipsMissingBoxesAndRefusesMarksFromAnotherDocument() async throws {
+      let original = FakeAgentEngine.picture(width: 800, height: 600)
+      engine.replies[.picture] = ["data": original]
+      engine.replies[.boxOfElement] = [:]
+      #expect(try await ask(.screenshot, ["marks": true])["picture"]?.stringValue == original)
+      engine.onCall = { [weak engine] call in
+        if call.command == .picture { engine?.document = "2" }
+      }
+      #expect(await code { try await ask(.screenshot, ["marks": true]) } == .elementNotFound)
+    }
+
+    @Test func measuresLargeOutlinesInOrderAndKeepsSnapshotNumbers() async throws {
+      let page = AgentPageInput(engine: engine, target: FakeAgentTabs.target)
+      let controls = (1...20).map { ("e\($0)", $0) }
+      let marks = try await AgentSetOfMark.measure(controls, on: page)
+      #expect(marks.map(\.ref) == controls.map { $0.0 })
+      var table = AgentElementNames()
+      table.start(engine.document)
+      _ = table.name(for: 6)
+      _ = table.name(for: 8)
+      pages.names[FakeAgentTabs.target.tabID] = table
+      engine.replies[.picture] = ["data": FakeAgentEngine.picture(width: 40, height: 20)]
+      let result = try await ask(.screenshot, ["marks": true, "ref": "e1"])
+      #expect(result["picture"] != nil)
+      #expect(engine.params(of: .scrollToElement).last?["backendNodeId"] as? Int == 6)
+      try await ask(.click, ["ref": "e3"])
+      #expect(engine.params(of: .scrollToElement).last?["backendNodeId"] as? Int == 5)
+    }
+
+    @Test func gridAloneDoesNotReadAccessibility() async throws {
+      let original = FakeAgentEngine.picture(width: 800, height: 600)
+      engine.replies[.picture] = ["data": original]
+      let result = try await ask(.screenshot, ["grid": true])
+      #expect(result["picture"]?.stringValue != original)
+      #expect(engine.calls.map(\.command) == [.script, .picture])
     }
 
     @Test func passesThroughNativeViewportPNG() async throws {
@@ -916,7 +1001,7 @@
       engine.pictureFacts["fullWidth"] = 120
       let encoded = FakeAgentEngine.picture(width: 120, height: 16_000)
       engine.replies[.picture] = ["data": encoded]
-      let result = try await ask(.screenshot, ["fullPage": true, "format": "png"])
+      let result = try await ask(.screenshot, ["fullPage": true, "format": "png", "raw": true])
       #expect(result == ["picture": .string(encoded)])
       let clip = try #require(engine.params(of: .picture).first?["clip"] as? [String: CGFloat])
       #expect(clip == ["x": 0, "y": 0, "width": 120, "height": 16_000, "scale": 0.5])

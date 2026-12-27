@@ -80,6 +80,7 @@ enum ToolHelp {
   private static func line(_ option: AgentCommand.Option) -> String {
     let value =
       switch option.kind {
+      case .object: " <JSON object>"
       case .text: " <text>"
       case .scalar: " <text|true|false|integer>"
       case .number: option.minimum.map { " <number> (minimum \($0))" } ?? " <number>"

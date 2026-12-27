@@ -42,6 +42,8 @@ struct ToolArguments: Equatable {
     }
     try take(bare, command)
     if let problem = command.problem(in: params) { throw AgentError(.invalidArgument, problem) }
+    if let operation = command.webMCP { params["webmcp"] = .string(operation) }
+    if output != nil { params["inline"] = true }
     if method == .screenshot, output == nil, let format = params["format"]?.stringValue,
       format != "png"
     {
@@ -89,6 +91,12 @@ struct ToolArguments: Equatable {
   ) throws(AgentError) {
     switch option.kind {
     case .scalar: params[option.name] = Self.scalar(value)
+    case .object:
+      guard let object = try? JSONDecoder().decode([String: JSONValue].self, from: Data(value.utf8))
+      else {
+        throw AgentError(.invalidArgument, "'\(option.flag)' needs a JSON object.")
+      }
+      params[option.name] = .object(object)
     case .number:
       let number = Int64(value).map(JSONValue.int) ?? .string(value)
       if let problem = option.problem(with: number, as: option.flag) {

@@ -13,7 +13,7 @@
     let engine: any AgentEngine
     private let texts: AgentLongTexts
     /// What the snapshots of each tab have named.
-    private var names: [String: AgentElementNames] = [:]
+    var names: [String: AgentElementNames] = [:]
     var snapshots: [String: AgentSnapshotDiff] = [:]
     private let pointer: (AgentRequest, AgentEngineTarget) -> AgentPointer?
 
@@ -39,15 +39,9 @@
         pointer: pointer(request, target), names: names[target.tabID])
       switch request.method {
       case .snapshot: return try await snapshot(request, of: page)
+      case .text where request.text("webmcp") != nil: return try await webMCP(request, on: page)
       case .text: return texts.shorten(try await page.run(AgentPageScript.text).stringValue ?? "")
-      case .screenshot:
-        if request.text("ref") != nil,
-          let element = try element(
-            "ref", of: request, on: page, facts: await page.run(AgentPageScript.viewport))
-        {
-          return try await page.picture(request, of: element)
-        }
-        return try await AgentPicture.capture(request, on: page)
+      case .screenshot: return try await screenshot(request, on: page)
       case .wait:
         try await page.wait(for: AgentPageWait(request))
         return ["done": true]
@@ -71,7 +65,7 @@
         try await page.click(hit.point, count: request.number("count") ?? 1)
         return hit.hasState
       case (.click, nil):
-        try await page.click(Self.point(request), count: request.number("count") ?? 1)
+        try await page.click(Self.point(request.text("point")), count: request.number("count") ?? 1)
       case (.hover, let element?): try await page.hover(page.place(of: element))
       case (.fill, let element?):
         try await page.fill(
@@ -85,11 +79,7 @@
         page.pointer?.move(onto: element, of: page)
       case (.scroll, nil):
         try await page.scroll(request.text("direction") ?? "", by: request.number("amount") ?? 600)
-      case (.drag, let element?):
-        guard let goal = try self.element("to", of: request, on: page, facts: facts) else {
-          return false
-        }
-        try await page.drag(element, to: goal)
+      case (.drag, _): try await drag(request, from: element, on: page, facts: facts)
       case (.upload, let element?):
         try await page.upload(request.texts("files"), to: element)
       default: throw AgentError(.internalError, "Shaar cannot do this on a page.")
@@ -97,10 +87,12 @@
       return [.fill, .type, .choose, .upload].contains(request.method)
     }
 
-    private static func point(_ request: AgentRequest) throws -> CGPoint {
-      let numbers = (request.text("point") ?? "").split(separator: ",")
+    static func point(_ value: String?) throws -> CGPoint {
+      let numbers = (value ?? "").split(separator: ",", omittingEmptySubsequences: false)
         .map { Double($0.trimmingCharacters(in: .whitespaces)) }
-      guard numbers.count == 2, let x = numbers[0], let y = numbers[1], x >= 0, y >= 0 else {
+      guard numbers.count == 2, let x = numbers[0], let y = numbers[1], x.isFinite, y.isFinite,
+        x >= 0, y >= 0
+      else {
         throw AgentError(.invalidArgument, "A point is written like 120,300.")
       }
       return CGPoint(x: x, y: y)
@@ -174,13 +166,13 @@
     }
 
     /// The names in this document. In another one, all begin anew.
-    private func names(_ document: String, of page: AgentPageInput) -> AgentElementNames {
+    func names(_ document: String, of page: AgentPageInput) -> AgentElementNames {
       var names = self.names[page.target.tabID] ?? AgentElementNames()
       if names.document != document { names.start(document) }
       return names
     }
 
-    private func element(
+    func element(
       _ option: String, of request: AgentRequest, on page: AgentPageInput, facts: JSONValue
     ) throws -> Int? {
       guard let name = request.text(option) else { return nil }

@@ -210,13 +210,6 @@
       return AgentScreenReaderTree(reply: try await call(.accessibilityTree, ["frameId": frame]))
     }
 
-    /// Measure after scrolling so the clip uses the element's new viewport coordinates.
-    func picture(_ request: AgentRequest, of element: Int) async throws -> JSONValue {
-      try await show(element)
-      let box = try await box(of: element)
-      return try await AgentPicture.capture(request, on: self, elementBox: box)
-    }
-
     // MARK: - The mouse
 
     func show(_ element: Int) async throws {
@@ -306,7 +299,7 @@
       }
     }
 
-    private func box(of element: Int) async throws -> CGRect {
+    func box(of element: Int) async throws -> CGRect {
       let reply = try await call(.boxOfElement, ["backendNodeId": element])
       let corners = ((reply["model"] as? [String: Any])?["border"] as? [NSNumber] ?? [])
         .map(\.doubleValue)
@@ -340,17 +333,16 @@
       for number in 1...min(max(count, 1), 3) { try await press(from: point, to: point, number) }
     }
 
-    func drag(_ element: Int, to goal: Int) async throws {
-      try await show(goal)
-      let start = try await hitTest(element).point
-      let end = try await visiblePart(of: goal).middle
-      if try await run(AgentPageScript.drag(from: start, to: end)).boolValue == true { return }
+    func drag(from start: CGPoint, to end: CGPoint, steps: Int) async throws {
+      guard (1...100).contains(steps) else {
+        throw AgentError(.invalidArgument, "Drag needs between 1 and 100 steps.")
+      }
       try await press(from: start, to: end, 1) {
-        for step in 1...10 {
-          let part = Double(step) / 10
+        for step in 1...steps {
+          let part = CGFloat(step) / CGFloat(steps)
           let point = CGPoint(
             x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part)
-          try await mouse("mouseMoved", point, isPressed: true)
+          try await mouse("mouseMoved", step == steps ? end : point, isPressed: true)
         }
       }
     }
@@ -376,7 +368,8 @@
       var params: [String: Any] = ["type": type, "x": point.x, "y": point.y]
       if let count { params["clickCount"] = count }
       if count != nil || isPressed { params["button"] = "left" }
-      if isPressed { params["buttons"] = 1 }
+      if isPressed || type == "mousePressed" { params["buttons"] = 1 }
+      if type == "mouseReleased" { params["buttons"] = 0 }
       pointer?.move(to: point, isClick: type == "mousePressed")
       try await call(.mouse, params)
     }

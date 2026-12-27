@@ -9,7 +9,7 @@ import Foundation
 public struct AgentCommand: Sendable {
   public struct Option: Sendable {
     public enum Kind: Equatable, Sendable {
-      case text, number, flag, list, actions, scalar
+      case text, number, flag, list, actions, scalar, object
       case choice([String])
     }
 
@@ -43,6 +43,10 @@ public struct AgentCommand: Sendable {
   }
 
   public let action: Action?
+
+  /// WebMCP shares the serialized page-text transport. Keep the operation out of the
+  /// public schemas so a read-only tool cannot be used to invoke another tool.
+  public let webMCP: String?
   public let method: AgentMethod
   /// What is typed after `shaar`, such as `tab open`.
   public let words: String
@@ -58,9 +62,10 @@ public struct AgentCommand: Sendable {
   init(
     _ method: AgentMethod, _ words: String, _ summary: String, _ options: [Option] = [],
     bare bareOption: String? = nil, oneOf: [String] = [], onlyReads: Bool = false,
-    action: Action? = nil
+    action: Action? = nil, webMCP: String? = nil
   ) {
     self.action = action
+    self.webMCP = webMCP
     self.method = method
     self.words = words
     self.summary = summary
@@ -84,7 +89,16 @@ public struct AgentCommand: Sendable {
       options.removeValue(forKey: "action")
       return command.problem(in: options)
     }
+    if method == .text, webMCP == nil, let operation = params["webmcp"] {
+      guard let command = Self.webTools.first(where: { $0.webMCP == operation.stringValue }) else {
+        return "Unknown WebMCP operation."
+      }
+      return command.problem(in: params.filter { $0.key != "webmcp" })
+    }
+    if webMCP == "call", params["name"] == "" { return "A tool name is required." }
+    // Only the CLI with an explicit --out needs the bytes even for a large picture.
     for name in params.keys.sorted() where !options.contains(where: { $0.name == name }) {
+      if method == .screenshot, name == "inline", params[name] == true { continue }
       return "'\(words)' has no option '\(name)'."
     }
     for option in options {
@@ -93,6 +107,19 @@ public struct AgentCommand: Sendable {
         continue
       }
       if let problem = option.problem(with: value, as: option.name) { return problem }
+    }
+    if method == .drag, let steps = params["steps"]?.intValue, !(1...100).contains(steps) {
+      return "'steps' has to be from 1 to 100."
+    }
+    if method == .screenshot {
+      for key in ["width", "height"] {
+        if let size = params[key]?.intValue, !(1...16_384).contains(size) {
+          return "'\(key)' has to be from 1 to 16384."
+        }
+      }
+      if params["format"] == "webp", params["marks"] == true || params["grid"] == true {
+        return "Use png or jpeg for overlays."
+      }
     }
     if method == .screenshot, let quality = params["quality"]?.intValue {
       guard (1...100).contains(quality) else { return "'quality' has to be from 1 to 100." }
@@ -157,6 +184,7 @@ extension AgentCommand.Option.Kind {
     case .scalar:
       value.stringValue != nil || value.boolValue != nil || value.intValue != nil
         ? nil : "text, true, false or a whole number"
+    case .object: value.objectValue == nil ? "a JSON object" : nil
     case .text: value.stringValue == nil ? "text" : nil
     case .number: value.intValue == nil ? "a whole number" : nil
     case .flag: value.boolValue == nil ? "true or false" : nil

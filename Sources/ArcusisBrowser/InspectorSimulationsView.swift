@@ -8,13 +8,6 @@ struct InspectorSimulationsView: View {
   @Bindable var model: DeveloperPageModel
 
   var body: some View {
-    if model.target.origin != nil {
-      VitalsCanvasHUD(model: model.vitals)
-        .padding(.top, 12)
-        .onAppear { if !model.closed { model.vitals.start() } }
-        .onDisappear { model.vitals.stop() }
-        .id(ObjectIdentifier(model))
-    }
     InspectorSection(InspectorToolsL10n.string("Environment")) {
       VStack(alignment: .leading, spacing: 12) {
         row(

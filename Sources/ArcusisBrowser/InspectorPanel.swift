@@ -111,6 +111,10 @@ struct InspectorPanel: View {
       Text(InspectorL10n.string("Inspector")).font(.system(size: 12, weight: .semibold))
         .accessibilityAddTraits(Self.titleAccessibilityTraits)
       Spacer()
+      if let engine = model.engine, let target = model.viewportTarget {
+        InspectorViewportButton(engine: engine, target: target)
+          .id(target)
+      }
       #if !SHAAR_APPSTORE
         if let bridge = model.engine?.developerModels[model.target.tabID]?.agentBridge {
           let presentation = AgentBridgePresentation(model: bridge)
@@ -307,13 +311,12 @@ struct InspectorPanel: View {
       InspectorPageToolsView(inspector: model, model: tools)
     } else if model.tab == .notes {
       InspectorNotesView(model: model.aiCopy)
-    } else if model.tab == .accessibility {
+    } else if [.component, .accessibility, .assets].contains(model.tab) {
+      // Page-wide overlays and coverage work even before an element is locked.
       InspectorDetailsView(inspector: model, model: model.details)
     } else if let selection = model.selection {
       if model.tab == .styles {
         InspectorStylesView(inspector: model, model: model.styles)
-      } else if [.component, .accessibility, .assets].contains(model.tab) {
-        InspectorDetailsView(inspector: model, model: model.details)
       } else {
         InspectorDesignView(model: model, selection: selection)
       }

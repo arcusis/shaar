@@ -988,7 +988,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "XPath"
+            "value": "\u200FXPath"
           }
         }
       }
@@ -1676,7 +1676,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "CSS"
+            "value": "\u200FCSS"
           }
         }
       }
@@ -2140,7 +2140,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Grid"
+            "value": "\u200FGrid"
           }
         }
       }
@@ -2156,7 +2156,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flex"
+            "value": "\u200FFlex"
           }
         }
       }
@@ -2604,7 +2604,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tailwind"
+            "value": "\u200FTailwind"
           }
         }
       }
@@ -2812,7 +2812,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "AAA"
+            "value": "\u200FAAA"
           }
         }
       }
@@ -2828,7 +2828,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "AA"
+            "value": "\u200FAA"
           }
         }
       }

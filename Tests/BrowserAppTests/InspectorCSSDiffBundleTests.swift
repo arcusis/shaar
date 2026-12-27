@@ -197,9 +197,10 @@ import Testing
         selector: ".save", property: "background-image", before: "url(/test?relativePrivate)",
         after: ""),
     ])
-    let simulation = DeveloperSimulation(
+    var simulation = DeveloperSimulation(
       device: .phone, network: .offline, cpu: .four,
-      location: .london, timezone: .tokyo, language: .hebrew, darkMode: true, reducedMotion: true)
+      location: .london, timezone: .tokyo, language: .hebrew, reducedMotion: true)
+    simulation.darkMode = true
     let output = Bundle.markdown(
       context, locator: "Bearer locatorPrivate", diff: changes,
       diagnostics: diagnostics, simulation: simulation)

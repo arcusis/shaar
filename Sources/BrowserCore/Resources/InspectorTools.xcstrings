@@ -7,6 +7,12 @@
         "he": { "stringUnit": { "state": "translated", "value": "\u200FFPS %@, LCP %@, CLS %@, INP %@" } }
       }
     },
+    "Multi-viewport workbench": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Multi-viewport workbench" } },
+        "he": { "stringUnit": { "state": "translated", "value": "סביבת עבודה מרובת חלוניות תצוגה" } }
+      }
+    },
     "Paint flashing": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Paint flashing" } },

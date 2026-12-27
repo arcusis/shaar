@@ -116,6 +116,7 @@ import Testing
     try workspace.flushSaves()
     let reloadedWorkspace = try BrowserWorkspaceStore(
       file: workspaceFile, initialSession: .fresh())
+    preferences.flush()
     let reloadedPreferences = BrowserPreferencesStore(fileURL: preferencesURL)
     let reloadedProfile = try #require(
       reloadedWorkspace.workspace.catalog.profiles.first { $0.id == profileID })

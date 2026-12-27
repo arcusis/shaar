@@ -1223,6 +1223,7 @@ final class NativeBrowserHost:
     workspace.capturePreCloseBackup()
     workspace.persistSnapshot()
     try? workspace.flushSaves()
+    preferences.flush()
   }
 
   /// Sparkle's Install and Relaunch, before Sparkle sends its quit event. The host stays attached,

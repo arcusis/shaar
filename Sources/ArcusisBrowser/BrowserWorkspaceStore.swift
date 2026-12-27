@@ -17,6 +17,8 @@ final class BrowserWorkspaceStore {
   private(set) var storageNotice: String?
   private(set) var previousExitWasUnclean = false
   private(set) var recoverableSessionBackup: WorkspaceFile.SessionBackup?
+  @ObservationIgnored private(set) var backupRefresh: Task<Void, Never>?
+  @ObservationIgnored private var reviewedBackupGeneration: Int?
   @ObservationIgnored private(set) var stores: [UUID: BrowserStore] = [:]
   @ObservationIgnored private let file: WorkspaceFile?
   @ObservationIgnored private var maySave = true
@@ -30,7 +32,6 @@ final class BrowserWorkspaceStore {
   @ObservationIgnored private var recoverableBackupNeedsRefresh = false
   @ObservationIgnored private var recoverableBackupNeedsBannerUpdate = false
   @ObservationIgnored private var recoverableBackupRefreshGeneration = 0
-  @ObservationIgnored private var recoverableBackupRefreshTask: Task<Void, Never>?
 
   init(
     file: WorkspaceFile? = nil, initialSession: BrowserSession = .fresh(),
@@ -67,7 +68,7 @@ final class BrowserWorkspaceStore {
     if isNew && maySave { persistSnapshot() }
   }
 
-  isolated deinit { recoverableBackupRefreshTask?.cancel() }
+  isolated deinit { backupRefresh?.cancel() }
 
   @discardableResult
   func newWindow(from sourceID: UUID? = nil) throws -> UUID {
@@ -97,26 +98,29 @@ final class BrowserWorkspaceStore {
   }
 
   func removeWindow(_ id: UUID) throws {
-    if maySave { file?.saveRollingBackupNow(workspace) }
+    capturePreCloseBackup()
     try workspace.removeWindow(id)
     stores[id] = nil
     saveAndBroadcast()
     scheduleRecoverableBackupRefresh()
   }
 
-  /// Records a rolling backup immediately before a destructive window close or shutdown.
+  /// Capture the pre-close state before the next snapshot can replace it.
   func capturePreCloseBackup() {
-    guard maySave else { return }
-    file?.saveRollingBackupNow(workspace)
+    guard maySave, let file else { return }
+    let snapshot = workspace
+    snapshotScheduler.enqueue { file.saveRollingBackupNow(snapshot) }
     scheduleRecoverableBackupRefresh()
   }
 
   func markCleanShutdown() {
-    recoverableBackupRefreshTask?.cancel()
-    recoverableBackupRefreshTask = nil
+    backupRefresh?.cancel()
+    backupRefresh = nil
     recoverableBackupNeedsRefresh = false
     recoverableBackupNeedsBannerUpdate = false
     recoverableBackupRefreshGeneration += 1
+    reviewedBackupGeneration = nil
+    faviconCache?.flush()
     guard maySave else { return }
     file?.markCleanShutdown()
   }
@@ -135,10 +139,11 @@ final class BrowserWorkspaceStore {
   }
 
   func latestRecoverableBackup() -> WorkspaceFile.SessionBackup? {
-    recoverableBackupRefreshTask?.cancel()
-    recoverableBackupRefreshTask = nil
+    backupRefresh?.cancel()
+    backupRefresh = nil
     recoverableBackupNeedsRefresh = false
     recoverableBackupRefreshGeneration += 1
+    reviewedBackupGeneration = nil
     let candidate = file?.bestRecoverableBackup(comparedTo: workspace)
     cachedRecoverableBackup = candidate
     if recoverableBackupNeedsBannerUpdate {
@@ -518,6 +523,7 @@ final class BrowserWorkspaceStore {
     defer { closedTabArchive?.flush() }
     do {
       try snapshotScheduler.flush()
+      scheduleRecoverableBackupRefresh()
     } catch {
       showSaveResult(failure: error.localizedDescription)
       throw error
@@ -739,54 +745,67 @@ final class BrowserWorkspaceStore {
     }
   }
 
-  private func scheduleRecoverableBackupRefresh() {
+  private func scheduleRecoverableBackupRefresh(afterSave: Bool = false) {
     guard let file else {
       cachedRecoverableBackup = nil
       recoverableBackupNeedsRefresh = false
       recoverableBackupNeedsBannerUpdate = false
       return
     }
+    if !afterSave { reviewedBackupGeneration = nil }
     recoverableBackupNeedsRefresh = true
-    guard recoverableBackupRefreshTask == nil else { return }
-    recoverableBackupRefreshTask = makeRecoverableBackupRefreshTask(file: file)
+    guard backupRefresh == nil else { return }
+    backupRefresh = makeRecoverableBackupRefreshTask(file: file, afterSave: afterSave)
   }
 
   private func refreshRecoverableBackupNow(file: WorkspaceFile, updateBanner: Bool) async {
     if updateBanner { recoverableBackupNeedsBannerUpdate = true }
-    recoverableBackupRefreshTask?.cancel()
-    recoverableBackupRefreshTask = nil
-    recoverableBackupRefreshTask = makeRecoverableBackupRefreshTask(file: file)
-    while let task = recoverableBackupRefreshTask {
+    reviewedBackupGeneration = nil
+    backupRefresh?.cancel()
+    backupRefresh = nil
+    backupRefresh = makeRecoverableBackupRefreshTask(file: file, afterSave: false)
+    while let task = backupRefresh {
       await task.value
     }
   }
 
-  private func makeRecoverableBackupRefreshTask(file: WorkspaceFile) -> Task<Void, Never> {
+  /// Menu validation must never enumerate or decode the rolling backup ring.
+  private func makeRecoverableBackupRefreshTask(file: WorkspaceFile, afterSave: Bool) -> Task<
+    Void, Never
+  > {
     recoverableBackupNeedsRefresh = false
     recoverableBackupRefreshGeneration += 1
     let generation = recoverableBackupRefreshGeneration
+    let previous = afterSave ? reviewedBackupGeneration : nil
     let snapshot = workspace
-    return Task { @MainActor [weak self] in
-      let candidate = await Task.detached(priority: .utility) {
-        file.bestRecoverableBackup(comparedTo: snapshot)
-      }.value
+    return Task { @MainActor [weak self, snapshotScheduler] in
+      let result = try? await snapshotScheduler.perform {
+        let backupGeneration = file.rollingBackupGeneration
+        let candidate =
+          backupGeneration == previous
+          ? nil : file.bestRecoverableBackup(comparedTo: snapshot)
+        return (backupGeneration, candidate)
+      }
       guard let self, !Task.isCancelled, self.recoverableBackupRefreshGeneration == generation
       else {
         return
       }
-      self.recoverableBackupRefreshTask = nil
-      self.cachedRecoverableBackup = candidate
-      if self.recoverableBackupNeedsBannerUpdate {
-        if !self.recoverableBackupNeedsRefresh {
-          self.recoverableBackupNeedsBannerUpdate = false
-        }
-        if self.recoverableSessionBackup != nil {
-          self.recoverableSessionBackup = candidate
-          self.syncRecoveryBannerToStores()
+      self.backupRefresh = nil
+      if let (backupGeneration, candidate) = result, backupGeneration != previous {
+        self.reviewedBackupGeneration = backupGeneration
+        self.cachedRecoverableBackup = candidate
+        if self.recoverableBackupNeedsBannerUpdate {
+          if !self.recoverableBackupNeedsRefresh {
+            self.recoverableBackupNeedsBannerUpdate = false
+          }
+          if self.recoverableSessionBackup != nil {
+            self.recoverableSessionBackup = candidate
+            self.syncRecoveryBannerToStores()
+          }
         }
       }
       if self.recoverableBackupNeedsRefresh {
-        self.recoverableBackupRefreshTask = self.makeRecoverableBackupRefreshTask(file: file)
+        self.backupRefresh = self.makeRecoverableBackupRefreshTask(file: file, afterSave: false)
       }
     }
   }
@@ -816,7 +835,13 @@ final class BrowserWorkspaceStore {
   /// change removes no tab, so it leaves every saved icon in use.
   private func scheduleSnapshot(deferred: Bool, change: WorkspaceChange = .structure) {
     guard maySave else { return }
-    if change == .structure { faviconCache?.retain(workspace.faviconItemIDs) }
+    if change == .structure {
+      // A later page-only save can replace this snapshot before it is written.
+      backupRefresh?.cancel()
+      backupRefresh = nil
+      reviewedBackupGeneration = nil
+      faviconCache?.retain(workspace.faviconItemIDs)
+    }
     guard let file else { return }
     let snapshot = workspace
     let savedTabCount = snapshot.totalTabCount
@@ -828,7 +853,7 @@ final class BrowserWorkspaceStore {
         if failure == nil,
           self.workspace.totalTabCount < savedTabCount || self.recoverableBackupNeedsRefresh
         {
-          self.scheduleRecoverableBackupRefresh()
+          self.scheduleRecoverableBackupRefresh(afterSave: true)
         }
       })
   }

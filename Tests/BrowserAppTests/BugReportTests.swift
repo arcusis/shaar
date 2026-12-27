@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserTestSupport
 import Foundation
 import Testing
 
@@ -49,7 +50,7 @@ import Testing
   #expect(String(decoding: included, as: UTF8.self).contains("fixture-api-key-secret"))
 }
 
-@MainActor @Test func generatedReportSurvivesEngineHistoryRefreshAndStaysProfileScoped() throws {
+@MainActor @Test func generatedReportSurvivesHistoryRefreshAndStaysProfileScoped() async throws {
   let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
   defer { try? FileManager.default.removeItem(at: root) }
@@ -57,12 +58,14 @@ import Testing
   try Data("report".utf8).write(to: file)
   let profile = UUID()
   let model = DownloadsModel()
-  model.registerGeneratedFile(file, profileID: profile)
+  let generated = await DownloadsFolderFile.read(file)
+  model.registerGeneratedFile(try #require(generated), profileID: profile)
   model.restore([], profileID: profile)
   #expect(model.libraryItems(in: profile).first?.filename == "report.zip")
   #expect(model.libraryItems(in: UUID()).isEmpty)
   try FileManager.default.removeItem(at: file)
-  #expect(model.libraryItems(in: profile).isEmpty)
+  model.refreshFiles(in: profile)
+  #expect(await eventually { model.libraryItems(in: profile).isEmpty })
 }
 
 @Test func reportCreatesSingleZipWithRestrictedPermissions() async throws {

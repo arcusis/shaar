@@ -33,6 +33,11 @@ extension DeletedProfileFilesTests {
     try file.listBackups().map { try file.loadBackup(at: $0.url) }
   }
 
+  /// An ordinary save queued before the pre-close capture may also have written an older copy.
+  private func preCloseCopy(containing tabID: UUID) throws -> BrowserWorkspace {
+    try #require(try savedCopies().first { $0.windows[0].session.page(forTabID: tabID) != nil })
+  }
+
   @Test func clearHistoryReachesPagesThatWereOpenInAnOlderCopy() async throws {
     let store = try store
     let staying = try open(Self.openPage, in: store)
@@ -125,7 +130,7 @@ extension DeletedProfileFilesTests {
     try await manager.forget(deletion, ofProfile: deleted)
 
     try expectNoFile(with: Self.closedPage)
-    let copy = try #require(try savedCopies().last)
+    let copy = try preCloseCopy(containing: kept)
     #expect(copy.windows[0].tabsOfItsOwn.map(\.id) == [staying, kept])
     #expect(try await archive.tabs().map(\.id) == [kept])
   }
@@ -145,7 +150,7 @@ extension DeletedProfileFilesTests {
 
     try expectNoFile(with: Self.closedPage)
     #expect(try await archive.tabs().map(\.id) == [kept])
-    let copy = try #require(try savedCopies().last)
+    let copy = try preCloseCopy(containing: kept)
     #expect(copy.windows[0].tabsOfItsOwn.map(\.id) == [kept])
   }
 
@@ -160,7 +165,7 @@ extension DeletedProfileFilesTests {
     try await manager.forget(.website(Self.closedPage), ofProfile: deleted)
 
     #expect(try await archive.tabs().map(\.id) == [kept])
-    let copy = try #require(try savedCopies().last)
+    let copy = try preCloseCopy(containing: kept)
     #expect(copy.windows[0].tabsOfItsOwn.contains { $0.id == kept })
   }
 
@@ -240,6 +245,7 @@ extension DeletedProfileFilesTests {
     try empty.updateWindow(empty.windows[0].id, session: session)
     try file.save(empty)
     let launched = try BrowserWorkspaceStore(file: file, closedTabArchive: archive)
+    await launched.backupRefresh?.value
     #expect(launched.recoverableSessionBackup != nil)
 
     if let earlier {

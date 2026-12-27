@@ -215,7 +215,7 @@ final class BrowserEngine: PageKeyboard {
     }
     // A loading tick, or a tick that names no site, is not a different site.
     guard !loading, let documentHost, !documentHost.isEmpty else { return }
-    let previous = faviconHosts[tabID] ?? store?.faviconHost(forTab: tabID)
+    let previous = faviconHosts[tabID] ?? store?.faviconHost(forTab: tabID, expecting: documentHost)
     guard let previous else {
       faviconHosts[tabID] = documentHost
       return
@@ -1148,6 +1148,7 @@ final class BrowserEngine: PageKeyboard {
   func finishProfileDeletion(_ profileID: UUID, deleted: Bool) {
     deletingProfiles.remove(profileID)
     if deleted {
+      downloads.removeProfile(profileID)
       loadedProfiles.remove(profileID)
       loadingProfiles.remove(profileID)
       failedProfiles.remove(profileID)

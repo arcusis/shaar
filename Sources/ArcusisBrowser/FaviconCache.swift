@@ -4,35 +4,94 @@
 
 import AppKit
 import Observation
+import Synchronization
+import UniformTypeIdentifiers
 
 /// Last known site icons of Favorites and tabs, stored per profile so the sidebar can
 /// show them at launch before any page loads.
 @MainActor @Observable
 final class FaviconCache {
   /// Files above this size were not written by the cache and are skipped at launch.
-  static let maximumIconBytes = 64 * 1024
-  static let maximumIconsPerProfile = 512
+  nonisolated static let maximumIconBytes = 64 * 1024
+  nonisolated static let maximumIconsPerProfile = 512
   /// Four times the 16-point favicon size keeps Favorite tiles sharp on Retina displays.
-  static let pixelSide = 64
-  static let pointSide: CGFloat = 16
+  nonisolated static let pixelSide = 64
+  nonisolated static let pointSide: CGFloat = 16
 
-  private struct Entry {
-    let image: NSImage
-    let data: Data
+  @MainActor private final class Entry {
+    let bitmap: CGImage
     let host: String?
-    var persisted = true
+    nonisolated let writeFailed = Mutex(false)
+    lazy var image = NSImage(cgImage: bitmap, size: NSSize(width: pointSide, height: pointSide))
+
+    init(bitmap: CGImage, host: String?) {
+      self.bitmap = bitmap
+      self.host = host
+    }
   }
 
-  @ObservationIgnored private let directory: URL
-  private var entries: [UUID: [UUID: Entry]] { didSet { iconsByHost = [:] } }
+  @ObservationIgnored private let disk: FaviconDisk
+  @ObservationIgnored private let queue: DispatchQueue
+  @ObservationIgnored private let initial = Mutex<FaviconDisk.Icons?>(nil)
+  @ObservationIgnored private var loading = true
+  @ObservationIgnored private var removed: [UUID: Set<UUID>] = [:]
+  @ObservationIgnored private var expectedHosts: [UUID: [UUID: String]] = [:]
+  @ObservationIgnored private var retained: [UUID: Set<UUID>]?
+  private var entries: [UUID: [UUID: Entry]] = [:] { didSet { iconsByHost = [:] } }
   /// The icons of a profile by their site, put together when one is asked for after a change.
-  @ObservationIgnored private var iconsByHost: [UUID: [String: NSImage]] = [:]
+  @ObservationIgnored private var iconsByHost: [UUID: [String: Entry]] = [:]
   /// How often all icons of a profile were gone through.
   @ObservationIgnored private(set) var passesOverIcons = 0
 
-  init(directory: URL) {
-    self.directory = directory
-    entries = Self.load(from: directory)
+  init(
+    directory: URL,
+    queue: DispatchQueue = DispatchQueue(label: "browser.favicons", qos: .utility)
+  ) {
+    self.queue = queue
+    disk = FaviconDisk(directory: directory)
+    queue.async { [weak self, disk] in
+      let icons = disk.load()
+      self?.initial.withLock { $0 = icons }
+      DispatchQueue.main.async { [weak self] in self?.finishLoading() }
+    }
+  }
+
+  /// Drain the serial writer at shutdown, including any cleanup discovered during launch.
+  func flush() {
+    if loading {
+      queue.sync {}
+      finishLoading()
+    }
+    queue.sync {}
+  }
+
+  private func finishLoading() {
+    guard loading else { return }
+    let icons = initial.withLock { value in
+      defer { value = nil }
+      return value
+    }
+    guard let icons else { return }
+    loading = false
+    var merged = entries
+    for (profileID, items) in icons {
+      for (id, icon) in items {
+        guard merged[profileID]?[id] == nil, removed[profileID]?.contains(id) != true else {
+          continue
+        }
+        let hostChanged = expectedHosts[profileID]?[id].map { $0 != icon.host } ?? false
+        if hostChanged || (retained != nil && retained?[profileID]?.contains(id) != true) {
+          queue.async { [disk] in disk.remove(id, profileID: profileID) }
+          continue
+        }
+        guard (merged[profileID]?.count ?? 0) < Self.maximumIconsPerProfile else { break }
+        merged[profileID, default: [:]][id] = Entry(bitmap: icon.bitmap, host: icon.host)
+      }
+    }
+    expectedHosts = [:]
+    retained = nil
+    removed = [:]
+    if !icons.isEmpty { entries = merged }
   }
 
   func icon(for itemID: UUID, profileID: UUID) -> NSImage? {
@@ -45,13 +104,19 @@ final class FaviconCache {
     guard let site = Self.siteHost(host), let profileEntries = entries[profileID] else {
       return nil
     }
-    if let icons = iconsByHost[profileID] { return icons[site] }
+    if let icons = iconsByHost[profileID] { return icons[site]?.image }
     passesOverIcons += 1
     let icons = Dictionary(
-      profileEntries.values.compactMap { entry in entry.host.map { ($0, entry.image) } },
+      profileEntries.values.compactMap { entry in entry.host.map { ($0, entry) } },
       uniquingKeysWith: { first, _ in first })
     iconsByHost[profileID] = icons
-    return icons[site]
+    return icons[site]?.image
+  }
+
+  /// The first completed navigation can precede the initial scan. Only accept a matching icon.
+  func expectHost(_ host: String, for itemID: UUID, profileID: UUID) {
+    guard loading else { return }
+    expectedHosts[profileID, default: [:]][itemID] = Self.siteHost(host)
   }
 
   func host(for itemID: UUID, profileID: UUID) -> String? {
@@ -64,36 +129,32 @@ final class FaviconCache {
       return
     }
     let site = Self.siteHost(host) ?? existing?.host
-    let data: Data
-    if let existing, Self.sameImage(existing.image, image) {
-      data = existing.data
-    } else {
-      guard let png = Self.pngData(for: image) else { return }
-      data = png
-    }
-    if let existing, existing.data == data, existing.host == site,
-      existing.persisted || site == nil
+    if let existing, existing.host == site, !existing.writeFailed.withLock({ $0 }),
+      Self.sameImage(existing.image, image)
     {
       return
     }
-    guard var entry = Self.entry(decoding: data, host: site) else { return }
-    entry.persisted = persist(entry, for: itemID, profileID: profileID)
+    guard let bitmap = Self.bitmap(for: image)?.cgImage else { return }
+    let entry = Entry(bitmap: bitmap, host: site)
     entries[profileID, default: [:]][itemID] = entry
+    guard let site else { return }
+    queue.async { [disk] in
+      if !disk.persist(bitmap, host: site, for: itemID, profileID: profileID) {
+        entry.writeFailed.withLock { $0 = true }
+      }
+    }
   }
 
   func remove(_ itemID: UUID, profileID: UUID) {
-    guard entries[profileID]?.removeValue(forKey: itemID) != nil else { return }
+    guard entries[profileID]?.removeValue(forKey: itemID) != nil || loading else { return }
+    if loading { removed[profileID, default: []].insert(itemID) }
     if entries[profileID]?.isEmpty == true { entries[profileID] = nil }
-    let profile = profileDirectory(profileID)
-    guard Self.isSafeDirectory(directory), Self.isSafeDirectory(profile) else { return }
-    unlink(hostURL(for: itemID, profileID: profileID).path)
-    unlink(fileURL(for: itemID, profileID: profileID).path)
-    // Never recursively delete unrelated files or directories inside a profile.
-    if entries[profileID] == nil { rmdir(profile.path) }
+    queue.async { [disk] in disk.remove(itemID, profileID: profileID) }
   }
 
   /// Drops icons whose Favorite or tab no longer exists, including deleted profiles.
   func retain(_ itemIDs: [UUID: Set<UUID>]) {
+    if loading { retained = itemIDs }
     for (profileID, profileEntries) in entries {
       let kept = itemIDs[profileID] ?? []
       for itemID in profileEntries.keys where !kept.contains(itemID) {
@@ -102,8 +163,62 @@ final class FaviconCache {
     }
   }
 
-  private func persist(_ entry: Entry, for itemID: UUID, profileID: UUID) -> Bool {
-    guard let site = entry.host else { return false }
+  nonisolated fileprivate static func siteHost(_ host: String?) -> String? {
+    guard let host = host?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+      !host.isEmpty, host.count <= 253, !host.contains("/")
+    else { return nil }
+    return host
+  }
+
+  static func sameImage(_ lhs: NSImage, _ rhs: NSImage) -> Bool {
+    if lhs === rhs { return true }
+    guard let left = bitmap(for: lhs), let right = bitmap(for: rhs),
+      let a = left.bitmapData, let b = right.bitmapData
+    else { return false }
+    return withExtendedLifetime((left, right)) {
+      memcmp(a, b, pixelSide * pixelSide * 4) == 0
+    }
+  }
+
+  /// Redraws into a fixed-size sRGB bitmap so stored files stay small and independent of the
+  /// display that reported the icon.
+  private static func bitmap(for image: NSImage) -> NSBitmapImageRep? {
+    guard
+      let bitmap = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: pixelSide, pixelsHigh: pixelSide, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .calibratedRGB,
+        bytesPerRow: pixelSide * 4, bitsPerPixel: 32)?.retagging(with: .sRGB),
+      let context = NSGraphicsContext(bitmapImageRep: bitmap)
+    else { return nil }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    image.draw(in: NSRect(x: 0, y: 0, width: pixelSide, height: pixelSide))
+    NSGraphicsContext.restoreGraphicsState()
+    return bitmap
+  }
+}
+
+private struct FaviconDisk: Sendable {
+  typealias Icons = [UUID: [UUID: (bitmap: CGImage, host: String)]]
+  let directory: URL
+
+  func remove(_ itemID: UUID, profileID: UUID) {
+    let profile = profileDirectory(profileID)
+    guard Self.isSafeDirectory(directory), Self.isSafeDirectory(profile) else { return }
+    unlink(hostURL(for: itemID, profileID: profileID).path)
+    unlink(fileURL(for: itemID, profileID: profileID).path)
+    // Never recursively delete unrelated files or directories inside a profile.
+    rmdir(profile.path)
+  }
+
+  func persist(_ bitmap: CGImage, host site: String, for itemID: UUID, profileID: UUID) -> Bool {
+    let data = NSMutableData()
+    guard
+      let destination = CGImageDestinationCreateWithData(
+        data, UTType.png.identifier as CFString, 1, nil)
+    else { return false }
+    CGImageDestinationAddImage(destination, bitmap, nil)
+    guard CGImageDestinationFinalize(destination) else { return false }
     let profile = profileDirectory(profileID)
     let sidecar = hostURL(for: itemID, profileID: profileID)
     let png = fileURL(for: itemID, profileID: profileID)
@@ -115,7 +230,7 @@ final class FaviconCache {
       // The sidecar marks a complete pair. An interrupted replacement must never
       // associate the old icon with a new host, or the new icon with the old host.
       guard unlink(sidecar.path) == 0 || errno == ENOENT else { return false }
-      try entry.data.write(to: png, options: .atomic)
+      try (data as Data).write(to: png, options: .atomic)
       try Data(site.utf8).write(to: sidecar, options: .atomic)
       return true
     } catch {
@@ -142,8 +257,10 @@ final class FaviconCache {
     return values.isDirectory == true && values.isSymbolicLink != true
   }
 
-  private static func load(from directory: URL) -> [UUID: [UUID: Entry]] {
-    var entries: [UUID: [UUID: Entry]] = [:]
+  func load() -> Icons { Self.load(from: directory) }
+
+  private static func load(from directory: URL) -> Icons {
+    var entries: Icons = [:]
     guard isSafeDirectory(directory) else { return [:] }
     for profileURL in contents(of: directory) {
       guard let profileID = UUID(uuidString: profileURL.lastPathComponent),
@@ -162,7 +279,7 @@ final class FaviconCache {
             if isSafeRegularFile(sidecar) { unlink(sidecar.path) }
             continue
           }
-          guard (entries[profileID]?.count ?? 0) < maximumIconsPerProfile,
+          guard (entries[profileID]?.count ?? 0) < FaviconCache.maximumIconsPerProfile,
             let entry = loadEntry(at: fileURL, host: site)
           else { continue }
           entries[profileID, default: [:]][itemID] = entry
@@ -184,12 +301,20 @@ final class FaviconCache {
     return urls ?? []
   }
 
-  private static func loadEntry(at fileURL: URL, host: String) -> Entry? {
+  private static func loadEntry(at fileURL: URL, host: String) -> (CGImage, String)? {
     guard let size = try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-      size <= maximumIconBytes,
-      let data = try? Data(contentsOf: fileURL)
+      size <= FaviconCache.maximumIconBytes,
+      let data = try? Data(contentsOf: fileURL),
+      let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let image = CGImageSourceCreateThumbnailAtIndex(
+        source, 0,
+        [
+          kCGImageSourceCreateThumbnailFromImageAlways: true,
+          kCGImageSourceThumbnailMaxPixelSize: FaviconCache.pixelSide,
+          kCGImageSourceShouldCacheImmediately: true,
+        ] as CFDictionary)
     else { return nil }
-    return entry(decoding: data, host: host)
+    return (image, host)
   }
 
   private static func isSafeRegularFile(_ url: URL) -> Bool {
@@ -205,44 +330,7 @@ final class FaviconCache {
       size <= 1024
     else { return nil }
     guard let text = try? String(contentsOf: hostURL, encoding: .utf8) else { return nil }
-    return siteHost(text)
+    return FaviconCache.siteHost(text)
   }
 
-  private static func siteHost(_ host: String?) -> String? {
-    guard let host = host?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-      !host.isEmpty, host.count <= 253, !host.contains("/")
-    else { return nil }
-    return host
-  }
-
-  private static func entry(decoding data: Data, host: String?) -> Entry? {
-    guard let image = NSImage(data: data) else { return nil }
-    image.size = NSSize(width: pointSide, height: pointSide)
-    return Entry(image: image, data: data, host: host)
-  }
-
-  /// True when both images already have the same bitmap, so the cache can skip a redraw.
-  static func sameImage(_ lhs: NSImage, _ rhs: NSImage) -> Bool {
-    guard let left = lhs.tiffRepresentation, let right = rhs.tiffRepresentation else {
-      return false
-    }
-    return left == right
-  }
-
-  /// Redraws into a fixed-size sRGB bitmap so stored files stay small and independent of the
-  /// display that reported the icon.
-  private static func pngData(for image: NSImage) -> Data? {
-    guard
-      let bitmap = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: pixelSide, pixelsHigh: pixelSide, bitsPerSample: 8,
-        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .calibratedRGB,
-        bytesPerRow: 0, bitsPerPixel: 0)?.retagging(with: .sRGB),
-      let context = NSGraphicsContext(bitmapImageRep: bitmap)
-    else { return nil }
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = context
-    image.draw(in: NSRect(x: 0, y: 0, width: pixelSide, height: pixelSide))
-    NSGraphicsContext.restoreGraphicsState()
-    return bitmap.representation(using: .png, properties: [:])
-  }
 }

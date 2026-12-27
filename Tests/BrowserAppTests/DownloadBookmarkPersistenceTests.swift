@@ -24,6 +24,7 @@ import Testing
   let preferences = BrowserPreferencesStore(fileURL: file)
   #expect(preferences.storageNotice == nil)
   preferences.setSidebarInitiallyVisible(false)
+  preferences.flush()
 
   let document = try #require(
     JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])

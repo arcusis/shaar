@@ -55,7 +55,9 @@ struct SessionAccountPageTests {
       provider: .apple, email: "alex@example.test", name: "Alex Example", photoData: data)
     let id = UUID()
     let file = root.appending(path: "preferences.json")
-    BrowserPreferencesStore(fileURL: file).setAccount(account, for: id)
+    let preferences = BrowserPreferencesStore(fileURL: file)
+    preferences.setAccount(account, for: id)
+    preferences.flush()
     let restored = try #require(BrowserPreferencesStore(fileURL: file).accounts(for: id).first)
     #expect(restored == account && restored.cachedPhoto != nil)
     let image = try VisualCapture.renderOffscreen(

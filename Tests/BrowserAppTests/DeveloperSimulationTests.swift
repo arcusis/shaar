@@ -18,11 +18,13 @@ import Testing
   value.device = .phone
   value.language = .french
   preferences.setDeveloperSimulation(value, on: "https://example.com", for: profile)
+  preferences.flush()
   let loaded = BrowserPreferencesStore(fileURL: file)
   #expect(loaded.developerSimulation(on: "https://example.com", for: profile) == value)
   #expect(!loaded.developerSimulation(on: "https://example.com", for: other).isActive)
   #expect(!loaded.developerSimulation(on: "https://other.com", for: profile).isActive)
   loaded.setDeveloperSimulation(DeveloperSimulation(), on: "https://example.com", for: profile)
+  loaded.flush()
   #expect(
     !BrowserPreferencesStore(fileURL: file).developerSimulation(
       on: "https://example.com", for: profile

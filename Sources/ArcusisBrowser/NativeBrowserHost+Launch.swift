@@ -102,6 +102,7 @@ extension NativeBrowserHost {
         } catch {
           flushed = false
         }
+        preferences.flush()
         // Only a healthy run whose saves landed is clean. A failed startup, non-zero exit,
         // or failed flush keeps the marker so the next launch can offer session recovery.
         if !host.startupFailed && code == 0 && flushed {

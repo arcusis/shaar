@@ -150,8 +150,10 @@ final class ProfileDeletionPersistenceTests: XCTestCase {
     let preferences = BrowserPreferencesStore(fileURL: file)
 
     preferences.setSidebarInitiallyVisible(false)
+    preferences.flush()
     let first = try Data(contentsOf: file)
     preferences.setSidebarInitiallyVisible(true)
+    preferences.flush()
 
     XCTAssertNil(preferences.storageNotice)
     XCTAssertEqual(try Data(contentsOf: file.appendingPathExtension("backup")), first)

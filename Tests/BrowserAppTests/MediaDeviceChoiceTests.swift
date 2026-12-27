@@ -143,6 +143,7 @@ struct MediaDeviceChoiceTests {
     preferences.setMediaDeviceChoice(
       MediaDeviceChoice(cameraID: "cam-1"), on: "https://meet.example", for: other)
 
+    preferences.flush()
     let reloaded = BrowserPreferencesStore(fileURL: file)
     #expect(reloaded.mediaDeviceChoice(on: "https://meet.example", for: profile) == choice)
     #expect(reloaded.mediaDeviceChoice(on: "https://other.example", for: profile).isEmpty)

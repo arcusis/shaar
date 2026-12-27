@@ -177,6 +177,10 @@ enum ExtensionPageOrigin {
 
 /// A directory the user chose for an unpacked Manifest V3 extension.
 enum ExtensionUnpackedFolder {
+  @concurrent static func validatedDirectory(_ url: URL) async -> String? {
+    directory(url)
+  }
+
   static func directory(_ url: URL) -> String? {
     guard url.isFileURL else { return nil }
     let folder = url.standardizedFileURL
@@ -271,6 +275,23 @@ enum ExtensionIconLoader {
   static func icon(for extensionID: String, version: String, in extensionsDirectory: URL)
     -> NSImage?
   {
+    data(for: extensionID, version: version, in: extensionsDirectory).flatMap(NSImage.init(data:))
+  }
+
+  @concurrent static func readIcons(_ items: [ManagedExtension], in directory: URL) async
+    -> [String: Data]
+  {
+    var result: [String: Data] = [:]
+    for item in items {
+      guard !Task.isCancelled else { break }
+      result[item.id] = data(for: item.id, version: item.version, in: directory)
+    }
+    return result
+  }
+
+  private static func data(for extensionID: String, version: String, in extensionsDirectory: URL)
+    -> Data?
+  {
     guard BrowserExtension.isValidID(extensionID) else { return nil }
     let resolvedExtensionsDirectory = extensionsDirectory.resolvingSymlinksInPath()
       .standardizedFileURL
@@ -304,7 +325,7 @@ enum ExtensionIconLoader {
       let iconSize = iconValues.fileSize, iconSize <= 4 * 1_048_576,
       let data = try? Data(contentsOf: resolvedFile), data.count <= 4 * 1_048_576
     else { return nil }
-    return NSImage(data: data)
+    return data
   }
 
   private static func isContained(_ child: URL, in parent: URL) -> Bool {

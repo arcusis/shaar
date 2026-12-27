@@ -11,6 +11,26 @@ import Testing
 
 @Suite @MainActor
 struct ExtensionManagerModelTests {
+  @Test func disablingDeveloperModeSupersedesAnUnpackedManifestRead() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try Data(#"{"manifest_version":3,"name":"Example"}"#.utf8)
+      .write(to: folder.appending(path: "manifest.json"))
+    let runtime = DelayedSiteAccessRuntime()
+    let model = ExtensionManagerModel.shared(
+      runtime: runtime, preferences: BrowserPreferencesStore(), profileID: UUID())
+    model.setDeveloperMode(true)
+    runtime.complete(0, json: #"{"schemaVersion":1,"updated":true}"#, code: 0)
+    let validation = try #require(model.loadUnpacked(at: folder, tabID: nil))
+    model.setDeveloperMode(false)
+    runtime.complete(1, json: #"{"schemaVersion":1,"updated":true}"#, code: 0)
+    await validation.value
+    #expect(!model.developerMode)
+    #expect(model.status == nil)
+    #expect(runtime.replies.count == 2)
+  }
+
   @Test func siteAccessRequiresAnExactOriginAndReportsEngineRefusal() {
     let runtime = SiteAccessRuntime()
     let profileID = UUID()
@@ -132,7 +152,7 @@ private final class SiteAccessRuntime: ARCShaarRuntime {
 
 @MainActor
 private final class DelayedSiteAccessRuntime: ARCShaarRuntime {
-  nonisolated(unsafe) private var replies: [(String?, Int) -> Void] = []
+  nonisolated(unsafe) private(set) var replies: [(String?, Int) -> Void] = []
 
   override func submitExtensionManage(
     forProfileID profileID: String, tabID: String?, payload: [String: Any],

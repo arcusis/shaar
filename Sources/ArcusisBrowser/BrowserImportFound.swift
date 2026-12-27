@@ -82,7 +82,7 @@ private struct BrowserImportPlaceRow: View {
         label
         Spacer(minLength: 8)
         Button(text.string("Choose Items")) { showsItems = true }
-          .popover(isPresented: $showsItems) { choices(library) }
+          .popover(isPresented: $showsItems) { choices(library).shellLocalization() }
       } else {
         Toggle(
           isOn: Binding(
@@ -122,7 +122,6 @@ private struct BrowserImportPlaceRow: View {
     }
     .padding(16)
     .frame(width: 340)
-    .shellLocalization()
   }
 
   private func choice(_ content: BrowserImportModel.Content, count: Int) -> some View {

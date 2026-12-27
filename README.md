@@ -4,33 +4,110 @@
 
 # Shaar
 
-Shaar is a free, open-source browser for the Mac with a native interface, built on Chromium.<br>
-Your tabs are in a sidebar, sorted into Spaces, and each profile has its own sign-ins, history and extensions.
+**A native Mac browser built on Chromium, with Spaces, localhost tools and built-in MCP.**
 
-[**Download Shaar for Mac**](https://github.com/arcusis/shaar/releases/latest) &nbsp;·&nbsp; macOS 26 or later &nbsp;·&nbsp; Apple silicon
+[![Latest release](https://img.shields.io/github/v/release/arcusis/shaar?label=release&color=026748)](https://github.com/arcusis/shaar/releases/latest)
+[![Source checks CI](https://github.com/arcusis/shaar/actions/workflows/source-checks.yml/badge.svg?branch=production)](https://github.com/arcusis/shaar/actions/workflows/source-checks.yml)
+[![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-026748)](LICENSE)
+[![macOS 26+ on Apple silicon](https://img.shields.io/badge/macOS_26%2B-Apple_silicon-34383D)](#requirements)
+[![Swift 6.2](https://img.shields.io/badge/Swift-6.2-D94B26)](Package.swift)
+[![MCP Ready](https://img.shields.io/badge/MCP-Ready-026748)](#ai-agents)
+[![GitHub Discussions](https://img.shields.io/badge/GitHub-Discussions-5363B0)](https://github.com/arcusis/shaar/discussions)
 
-<img src="website/screens/hero.webp" alt="A Shaar window: the sidebar with Favorites, a pinned tab and an open folder, and a web page beside it" width="860">
-
+[**Download Shaar for Mac**](https://github.com/arcusis/shaar/releases/latest) ·
 [Website](https://shaar.arcusis.com) ·
 [Handbook](https://shaar.arcusis.com/handbook/) ·
-[Features](#features) ·
-[Install](#install) ·
 [Build from source](#build-from-source) ·
-[Roadmap](#roadmap) ·
-[Contributing](#contributing)
+[Roadmap](#roadmap)
 
-[![Latest release](https://img.shields.io/github/v/release/arcusis/shaar?label=release&color=45BC52)](https://github.com/arcusis/shaar/releases/latest)
-[![Source checks](https://github.com/arcusis/shaar/actions/workflows/source-checks.yml/badge.svg?branch=production)](https://github.com/arcusis/shaar/actions/workflows/source-checks.yml)
-[![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-026748)](LICENSE)
+<img src="website/screens/hero.webp" alt="Shaar showing Favorites, a pinned tab and an open folder in the sidebar beside a web page" width="860">
 
 </div>
 
-## Status
+- **Native on Mac.** Organize tabs in [Spaces](#spaces-and-profiles) and choose which ones share a sign-in. Shaar uses Swift 6.2, SwiftUI and AppKit with Liquid Glass on macOS 26.
+- **Built-in [MCP and CLI](#ai-agents).** Let a coding agent work in your signed-in tabs over an authenticated local connection. No separate headless Chrome session or second login required.
+- **[Localhost DevTools](#localhost-devtools).** Press `F12` to see server logs beside browser errors, compare HTML before and after hydration, or find the element causing a horizontal scrollbar.
 
 > [!NOTE]
-> Shaar is in **early public beta**. It is usable day to day, but expect rough edges and missing features. Please report problems and ideas in [GitHub Issues](https://github.com/arcusis/shaar/issues).
+> Shaar is free, open source and in **early public beta**. Expect rough edges and missing features. [Report a bug](https://github.com/arcusis/shaar/issues) or [ask the community](https://github.com/arcusis/shaar/discussions).
 
-The name Shaar (Hebrew שער) means “gateway”.
+[Install](#install) · [Agent setup](#ai-agents) · [Performance](#performance-and-scale) · [Comparison](#comparison) · [Features](#features) · [Architecture](#architecture) · [Contributing](#contributing)
+
+## Requirements
+
+A Mac with Apple silicon running macOS 26 or later.
+
+## Install
+
+Download `Shaar_<version>_aarch64.dmg` from the [latest release](https://github.com/arcusis/shaar/releases/latest), open it and drag Shaar to Applications. Releases are signed with Developer ID and notarized by Apple. Shaar checks for updates automatically. To check manually, choose **Shaar → Check for Updates…**.
+
+The full release list also contains engine builds, which only the build scripts use. [Versions](Notebook/Versions.md) explains the version numbers.
+
+## AI agents
+
+The direct download includes the `shaar` CLI and a Model Context Protocol (MCP) server. The Mac App Store edition omits both.
+
+> [!IMPORTANT]
+> While access is on, **any program running as your macOS user** can read and act in all regular profiles, including signed-in accounts. Shaar never prompts for individual actions. Set limits in your agent. Private windows are excluded.
+
+Open Shaar from Applications. In **Settings → AI Agents**, turn on **Let AI agents use Shaar**. Click **Connect** beside your client or run its command below. Each command registers `shaar mcp` and leaves approval prompts to the client.
+
+| Client | Run in Terminal |
+| --- | --- |
+| Claude Code | `/Applications/Shaar.app/Contents/MacOS/shaar setup claude --ask` |
+| Codex | `/Applications/Shaar.app/Contents/MacOS/shaar setup codex --ask` |
+| Cursor | `/Applications/Shaar.app/Contents/MacOS/shaar setup cursor --ask` |
+
+For clients that read `mcpServers` JSON, merge this entry into their configuration.
+
+```json
+{"mcpServers":{"shaar":{"command":"/Applications/Shaar.app/Contents/MacOS/shaar","args":["mcp"]}}}
+```
+
+Restart your client and try **“List my open Shaar tabs and tell me which ones are running on localhost.”**
+
+Choose **Stop AI in this tab** from a tab’s sidebar menu to end access there, or turn off the switch in Settings for all tabs. For terminal use, choose **Install Command** in the same settings and run `shaar help`.
+
+## Localhost DevTools
+
+Open your app in Shaar and press `F12` or `⌥⌘I` for Chromium DevTools. Start with these Shaar panels.
+
+| What you see | Where to look |
+| --- | --- |
+| A request fails in the browser | In **Server log**, choose **Connect log file…**. New lines from your local log appear alongside page messages in Console. |
+| Content changes on first load | **Hydration** compares the server HTML with the DOM after hydration. |
+| A narrow viewport scrolls sideways | **Overflow** lists elements that extend beyond the viewport. |
+
+Shaar Inspector also offers **Copy for AI** to share debugging context with a coding agent.
+
+## Performance and scale
+
+The [workspace stress tests](Tests/BrowserCoreTests/WorkspaceScaleTests.swift) passed on an Apple M4 Pro with 10,000 saved tabs. The five agent results below are reported measurements from development builds. They vary with the page and workload.
+
+| Workload | Apple M4 Pro | What the result covers |
+| --- | ---: | --- |
+| Workspace stress test | **10,000 tabs across 100 Spaces** | Ten profiles, nested folders, pinned splits and a JSON round trip |
+| Batched agent workflow | **4.65× faster** | One batch compared with separate action requests |
+| DOM mutation wait | **p95 ≤ 0.2 ms** | Time to detect a change in the DOM |
+| Main-thread JSON blocking | **154× less time blocked** | Main-thread work only, excluding background decoding |
+| Incremental snapshots | **Up to 99.5% fewer tokens** | A diff compared with a full snapshot |
+| MCP socket round trip | **0.23 ms** | Steady-state local transport, excluding page work |
+
+Follow work on [batching and diffs](https://github.com/arcusis/shaar/pull/4541), [waits](https://github.com/arcusis/shaar/pull/4538) and [persistent sockets](https://github.com/arcusis/shaar/pull/4540). To repeat the saved-workspace test after [setup](#build-from-source), run the following command. It exercises the workspace model without loading 10,000 live pages.
+
+```sh
+SPEEDUP_BENCHMARK=1 swift test --filter WorkspaceScaleTests
+```
+
+## Comparison
+
+| Tool | Workspace or session | Developer tools and automation |
+| --- | --- | --- |
+| **Shaar** | Sidebar Spaces with shared or separate profiles | Chromium DevTools with localhost panels. Bundled MCP and CLI use signed-in tabs. |
+| Chrome | Profiles and tab groups | Chrome DevTools and the separately installed [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp). |
+| Arc | Sidebar Spaces, folders and pinned tabs | [Retired in December 2026](https://resources.arc.net/hc/en-us/articles/44412972248471-Arc-Sunset-Key-Dates-and-What-to-Expect). Shaar can import saved Arc data. |
+| Safari | Profiles and Tab Groups | Web Inspector and [WebDriver](https://developer.apple.com/documentation/webkit/about-webdriver-for-safari) with isolated automation windows. |
+| [Playwright MCP](https://github.com/microsoft/playwright-mcp) | Standalone automation server | Runs browser sessions or connects to existing Chrome and Edge tabs with an extension. |
 
 ## Features
 
@@ -74,42 +151,26 @@ Shaar disables Chromium's built-in password prompts. Bitwarden can show its own 
 
 Links from other Mac apps and command-line tools open in a **Mini window**. Shaar uses sign-in hints, sites associated with a single profile and your past choices to select a Space and profile.
 
-### AI agents
+### Everyday browsing
 
-In the website download, open **Settings → AI Agents** and enable **Let AI agents use Shaar** to connect tools such as Claude Code and Codex. Other programs can connect through MCP or the `shaar` command.
+- **Library and tabs.** Open the Library drawer for downloads, media and Spaces. View two tabs in Split View, put inactive tabs to sleep, reopen recently closed tabs or find text on a page.
+- **Search and history.** Pick Google, DuckDuckGo, Brave Search, Kagi, Startpage, Ecosia, Bing or Perplexity per profile. Press `⌘Y` for a calendar of your history. Shaar keeps a year by default. You can choose three months or keep it indefinitely.
+- **Hebrew and keyboard layouts.** The Hebrew interface reads right to left. Shortcuts such as `⌘C`, `⌘V`, `⌘T`, `⌘L` and `⌘W` work across keyboard layouts.
+- **Media and meetings.** Use full-screen video or automatic Picture in Picture for videos, Google Meet and Microsoft Teams calls across displays.
+- **Protected video.** Some sites use the macOS web engine in the same tab. Extensions are unavailable there. Shaar ships without Google Widevine, so some protected audio and video may fail to play.
 
-Agents can read pages, click, type and manage tabs using your signed-in accounts. Shaar does not ask for confirmation at each step. Set limits in the agent itself. To end access to a tab, choose **Stop AI in this tab** from its sidebar menu. Agents cannot access private windows.
+### Data and privacy
 
-### More features
-
-- **Media and meetings** support full-screen video and automatic Picture in Picture for videos, Google Meet and Microsoft Teams calls across multiple displays.
-- **Protected video:** Some streaming websites open in the web engine of macOS, in the same tab. Extensions do not work there. Shaar does not include Google Widevine, so some protected audio and video may not play.
-- **Hebrew** uses a right-to-left layout. Shortcuts such as `⌘C`/`⌘V`/`⌘T`/`⌘L`/`⌘W` work on any keyboard layout.
-- **Search engines per profile:** Google, DuckDuckGo, Brave Search, Kagi, Startpage, Ecosia, Bing or Perplexity.
-- **Library & sleeping tabs:** Downloads, media, and Spaces in a Library drawer, Split View, inactive tab sleeping, recently closed tabs, and find in page.
-- **Developer tools:** Press `F12` or `⌥⌘I` for Chromium Developer Tools with Shaar panels, plus Shaar Inspector with **Copy for AI**.
-- **History:** `⌘Y` opens your history as a page, day by day with a calendar. It is kept for one year unless you choose 3 months or forever.
-- **Import and export:** bring Spaces, bookmarks, history and tabs from Arc, Chrome, Firefox or Edge, see what was found before anything is copied, and undo it. Passwords, cookies and extensions do not come along. Export your bookmarks to one file.
-- **Private windows** in the same profile share temporary site data until you close the last private window for that profile. Downloaded files stay on your Mac.
-- **Automatic updates** for the website download use [Sparkle](https://sparkle-project.org). The Mac App Store manages updates for its edition.
-- **Website permissions** that follow macOS privacy settings for the camera, microphone, location, notifications, and MIDI.
+- **Import and export.** Preview Spaces, bookmarks, history and tabs from Arc, Chrome, Firefox or Edge before importing. You can undo the import or export bookmarks to a file. Passwords, cookies and extensions stay in the original browser.
+- **Private windows** in a profile share temporary site data until the last private window for that profile closes. Downloaded files stay on your Mac.
+- **Website permissions** follow macOS privacy settings for the camera, microphone, location, notifications and MIDI.
+- **Automatic updates** use [Sparkle](https://sparkle-project.org) for the direct download. The Mac App Store manages updates for its edition.
 
 Read the full [**Shaar Handbook**](https://shaar.arcusis.com/handbook/) for walkthroughs, shortcuts, and screenshots.
 
-## Requirements
-
-- macOS 26 or later
-- A Mac with Apple silicon
-
-## Install
-
-Download the latest `Shaar_<version>_aarch64.dmg` from the [latest release](https://github.com/arcusis/shaar/releases/latest), open it and drag Shaar to Applications. Releases are signed with Developer ID and notarized by Apple. Shaar checks for updates automatically. To check manually, choose **Shaar → Check for Updates…**.
-
-The full release list also contains engine builds, which only the build scripts use. [Versions](Notebook/Versions.md) explains the version numbers.
-
 ## Build from source
 
-You need Xcode 26 or later with Swift 6.2 or later, plus `bash`, `curl`, `jq` and Python 3.13 (see `.python-version`). The bundle, release and test scripts use the repository's `.venv/bin/python`, which `scripts/bootstrap.sh` creates once per checkout:
+You need Xcode 26 or later with Swift 6.2 or later, plus `bash`, `curl`, `jq` and Python 3.13 (see `.python-version`). Run `scripts/bootstrap.sh` once per checkout to create `.venv/bin/python` for the bundle, release and test scripts.
 
 ```sh
 git clone https://github.com/arcusis/shaar.git
@@ -121,7 +182,7 @@ bash scripts/bundle-app.sh --with-engine
 open build/Shaar.app
 ```
 
-The bundle script downloads the pinned engine, verifies its digest and payload, and signs the result ad hoc for local use. For a quick UI-only shell without the engine:
+The bundle script downloads the pinned engine, verifies its digest and payload, and signs the result ad hoc for local use. To try the UI without the engine, run the shell on its own.
 
 ```sh
 swift build
@@ -132,25 +193,21 @@ More detail, including building the engine from source, is in [Build and Run](No
 
 ## Architecture
 
-```text
-┌──────────────────────────────────────────────────────────────┐
-│ Shaar (executable)                                           │
-│  └─ ArcusisBrowser  SwiftUI + AppKit app: windows, sidebar,  │
-│                     Spaces, settings, launcher, consent UI   │
-│      ├─ BrowserCore      sessions, profiles, search, links,  │
-│      │                   update feed — pure Swift, no UI     │
-│      └─ ChromiumBridge   Objective-C++ bridge to the engine  │
-│              └─ Chromium Framework (pinned Shaar build)      │
-│ shaar (command line, inside the app) ─ ShaarAgentProtocol    │
-│        AI programs reach the running app through it          │
-└──────────────────────────────────────────────────────────────┘
-ShaarVerification — separate harness that drives the real engine in tests; never shipped
+The [pinned Chromium 157 framework](ThirdParty/ChromiumEngine/pin.json) runs in the app process. The Swift shell handles both user actions and agent requests, including permission checks and tab selection.
+
+```mermaid
+flowchart LR
+    agents["Coding agents"] <-->|MCP over stdio| cli["shaar mcp / CLI"]
+    cli <-->|Local Unix socket| shell["SwiftUI + AppKit shell"]
+    shell <-->|Objective-C++ bridge| engine["In-process Chromium 157"]
 ```
+
+Both ends of the socket verify the macOS user ID of their peer. The browser checks the agent setting and excludes private windows.
 
 | Module | Role |
 |---|---|
-| `Sources/ArcusisBrowser` | The app: windows, sidebar, Spaces, Library, settings, Nativ, extension and permission consent. |
-| `Sources/BrowserCore` | Platform-independent model: sessions, profiles, workspaces, search, clean links, update feed. |
+| `Sources/ArcusisBrowser` | Windows, sidebar, Spaces, Library, settings, Nativ and permission prompts. |
+| `Sources/BrowserCore` | Platform-independent models for sessions, profiles, workspaces, search, clean links and updates. |
 | `Sources/ChromiumBridge` | Objective-C++ bridge between Swift and the Chromium framework. |
 | `Sources/Shaar` | The thin executable that starts the app. |
 | `Sources/ShaarCLI`, `Sources/ShaarAgentProtocol` | The `shaar` command in the website download and its protocol for controlling the browser. |
@@ -189,6 +246,13 @@ Every pull request that changes code runs the same checks on GitHub-hosted runne
 
 ## Roadmap
 
+Explore the [Shaar project](https://github.com/orgs/arcusis/projects/13) by timeline, status, area or release.
+
+[Roadmap](https://github.com/orgs/arcusis/projects/13/views/1) ·
+[Board by Status](https://github.com/orgs/arcusis/projects/13/views/2) ·
+[By Area](https://github.com/orgs/arcusis/projects/13/views/3) ·
+[All Releases](https://github.com/orgs/arcusis/projects/13/views/4)
+
 Planned work is grouped into [milestones](https://github.com/arcusis/shaar/milestones). Release dates depend on testing.
 
 - [Shaar 0.3.7](https://github.com/arcusis/shaar/milestone/10) is the next version.
@@ -197,7 +261,9 @@ Planned work is grouped into [milestones](https://github.com/arcusis/shaar/miles
 
 ## Contributing
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the build, test and commit conventions, and the [Code of Conduct](CODE_OF_CONDUCT.md). A good place to start is the list of [open issues](https://github.com/arcusis/shaar/issues).
+Ask questions, suggest ideas or share your setup in [GitHub Discussions](https://github.com/arcusis/shaar/discussions). See [Support](.github/SUPPORT.md) for help reporting a problem.
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for the build, test and commit conventions, and the [Code of Conduct](CODE_OF_CONDUCT.md). A good place to start is the list of [open issues](https://github.com/arcusis/shaar/issues).
 
 ## Security
 
@@ -205,7 +271,7 @@ Please report vulnerabilities privately through [GitHub Security Advisories](htt
 
 ## Credits
 
-Shaar is built on [Chromium](https://www.chromium.org). Its design draws inspiration from [Arc](https://arc.net). Shaar is independent of The Browser Company.
+Shaar (Hebrew שער) means “gateway”. Shaar is built on [Chromium](https://www.chromium.org). Its design draws inspiration from [Arc](https://arc.net). Shaar is independent of The Browser Company.
 
 Choose **Shaar → About Shaar → Acknowledgements** to read bundled licenses offline. See [project credits](CREDITS.md), [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md) for sources and license details.
 

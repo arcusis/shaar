@@ -19,6 +19,11 @@ final class LocalFileTabProbe {
   private let host: NativeBrowserHost
   private let workspace: BrowserWorkspaceStore
   private let store: BrowserStore
+  private let savedTab: BrowserTab?
+  private var requiredChecks: [String] {
+    config.restoreTabID == nil
+      ? LocalFileTabProbeEvaluation.initialChecks : LocalFileTabProbeEvaluation.restoreChecks
+  }
   private var checks: [String: Bool] = [:]
   private var details: [String: Any] = [:]
   private var visibleWindows: [[String: String]] = []
@@ -34,11 +39,16 @@ final class LocalFileTabProbe {
         as? ARCShaarRuntime
     else { throw LocalFileTabProbeConfiguration.Failure("Shaar runtime could not be created.") }
     runtime = selected
-    workspace = try BrowserWorkspaceStore()
+    let file = WorkspaceFile(
+      url: config.dataRoot.appending(path: "workspace.json"),
+      legacySessionURL: config.dataRoot.appending(path: "session.json"))
+    workspace = try BrowserWorkspaceStore(file: file)
     guard let window = workspace.workspace.windows.first,
       let store = workspace.stores[window.id]
     else { throw LocalFileTabProbeConfiguration.Failure("Fresh workspace has no window.") }
     self.store = store
+    // Capture before host.restore() can process a single engine event or mint a bookmark.
+    savedTab = store.session.selectedPage?.tab
     host = NativeBrowserHost(
       events: BrowserRuntimeEvents(runtime: runtime), workspace: workspace,
       presentation: .hiddenProbe)
@@ -77,9 +87,16 @@ final class LocalFileTabProbe {
     }
     let result = runtime.run(
       withDataDirectory: config.dataRoot.appending(path: "Chromium"), testing: true)
-    let passed = LocalFileTabProbeEvaluation.passed(checks: checks, error: error, exitCode: result)
-    writeReport(passed: passed)
     host.detach()
+    do {
+      try workspace.flushSaves()
+      workspace.markCleanShutdown()
+    } catch {
+      self.error = "Workspace flush failed."
+    }
+    let passed = LocalFileTabProbeEvaluation.passed(
+      checks: checks, required: requiredChecks, error: error, exitCode: result)
+    writeReport(passed: passed)
     return passed ? 0 : 1
   }
 
@@ -99,6 +116,11 @@ final class LocalFileTabProbe {
     recordWindowsHidden()
     guard runtime.supportsOpenFileTab else {
       return finish("Loaded engine does not support shaar_tab_open_file (ABI minor 26+).")
+    }
+
+    if let id = config.restoreTabID {
+      await verifyRestoredTab(id, context: context, profileID: profileID)
+      return
     }
 
     // 1. Open local HTML file and read rendered document.title.
@@ -276,7 +298,54 @@ final class LocalFileTabProbe {
       recordError("Private window did not reject local file URLs.")
     }
     recordWindowsHidden()
+    step = "save-workspace"
+    guard let htmlTab else { return finish("No HTML tab to restore.") }
+    store.session.selectTab(htmlTab, in: spaceID)
+    store.save()
+    host.persistQuitSnapshot()
+    details["snapshot"] = [
+      "selected": store.session.selectedPage?.tab.id == htmlTab,
+      "hasBookmark": store.session.selectedPage?.tab.fileBookmark?.isEmpty == false,
+      "scopeHeld": store.fileAccess.holdsScope(for: htmlTab),
+      "storageNotice": workspace.storageNotice ?? "",
+    ]
+    checks["bookmarkSaved"] =
+      workspace.storageNotice == nil
+      && LocalFileTabProbeEvaluation.matchesSavedTab(
+        store.session.selectedPage?.tab, id: htmlTab, requested: config.htmlURL)
+    details["savedTabID"] = htmlTab.uuidString
     finish(errors.isEmpty ? nil : errors.joined(separator: " | "))
+  }
+
+  private func verifyRestoredTab(
+    _ id: UUID, context: NativeBrowserContext, profileID: UUID
+  ) async {
+    step = "cold-restore"
+    checks["savedTabRestored"] =
+      !workspace.previousExitWasUnclean
+      && LocalFileTabProbeEvaluation.matchesSavedTab(savedTab, id: id, requested: config.htmlURL)
+    guard checks["savedTabRestored"] == true else {
+      return finish("The selected file tab and its bookmark did not survive quit.")
+    }
+    // The runner rewrote the file in place after the first process exited. Neither the
+    // saved tab title nor a cached document can supply the new renderer title.
+    let loaded = await waitForHTML(
+      tabID: id, requested: config.htmlURL,
+      expectedTitle: LocalFileTabProbeEvaluation.restoredHTMLTitle,
+      context: context, profileID: profileID, key: "restoredHTML")
+    checks["scopeHeld"] = store.fileAccess.holdsScope(for: id)
+    checks["restoredHTMLLoaded"] =
+      loaded && store.session.selectedPage?.tab.id == id
+      && store.rendererFailures[id] == nil
+    recordWindowsHidden()
+    step = "close-restored-tab"
+    store.closeTab(id)
+    checks["scopeReleased"] = await waitUntil(seconds: 10) {
+      !context.engine.liveTabs.contains(id) && self.store.session.page(forTabID: id) == nil
+        && !self.store.fileAccess.holdsScope(for: id)
+    }
+    recordWindowsHidden()
+    finish(nil)
   }
 
   private func waitForHTML(
@@ -442,18 +511,20 @@ final class LocalFileTabProbe {
     finished = true
     error = message
     writeReport(passed: false)
-    for context in host.contexts.values { _ = runtime.closeWindowID(context.nativeID) }
     runtime.quit()
   }
 
   private func writeReport(passed: Bool) {
     let report: [String: Any] = [
-      "schemaVersion": 1,
+      "schemaVersion": 2,
+      "phase": config.restoreTabID == nil ? "initial" : "restore",
       "probeMode": "local-file-tabs",
       "passed": passed,
       "checks": checks,
-      "failedChecks": LocalFileTabProbeEvaluation.failedChecks(checks: checks),
-      "notRunChecks": LocalFileTabProbeEvaluation.notRunChecks(checks: checks),
+      "failedChecks": LocalFileTabProbeEvaluation.failedChecks(
+        checks: checks, required: requiredChecks),
+      "notRunChecks": LocalFileTabProbeEvaluation.notRunChecks(
+        checks: checks, required: requiredChecks),
       "details": details,
       "visibleWindows": visibleWindows,
       "step": step,

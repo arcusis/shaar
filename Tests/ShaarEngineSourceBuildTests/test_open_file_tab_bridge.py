@@ -51,7 +51,7 @@ class OpenFileTabBridgeTests(unittest.TestCase):
         self.assertIn("runtime.openFileTabID(", engine)
         self.assertEqual(engine.count("runtime.openTabID("), 1)
         self.assertEqual(engine.count("runtime.openFileTabID("), 1)
-        self.assertEqual(engine.count("try openNativeTab("), 2)
+        self.assertEqual(engine.count("try openNativeTab("), 1)
 
 
 if __name__ == "__main__":

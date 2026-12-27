@@ -39,6 +39,20 @@ class AgentOrganizeTests(unittest.TestCase):
         self.assertEqual(scenario.difference(found, {**found, "Travel": ["d", "b"], "News": ["e"]}), {
             "Travel": {"found": ["b", "d"], "expected": ["d", "b"]}, "News": {"found": [], "expected": ["e"]}})
 
+    def test_expanded_folder_matches_current_and_legacy_voiceover_labels(self):
+        browser = mock.Mock()
+        browser.element.side_effect = lambda text: {"label": text, "value": "expanded"} if text == "Travel, folder" else None
+        self.assertIsNotNone(scenario.expanded_folder(browser, "Travel"))
+
+        browser.element.side_effect = lambda text: {"label": text, "value": "collapsed"} if text == "Travel, folder" else None
+        self.assertIsNone(scenario.expanded_folder(browser, "Travel"))
+
+        browser.element.side_effect = lambda text: {"label": text} if text == "Travel, expanded" else None
+        self.assertIsNotNone(scenario.expanded_folder(browser, "Travel"))
+
+        browser.element.side_effect = lambda _: None
+        self.assertIsNone(scenario.expanded_folder(browser, "Travel"))
+
 
 if __name__ == "__main__":
     unittest.main()

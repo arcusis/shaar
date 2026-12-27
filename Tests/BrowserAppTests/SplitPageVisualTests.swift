@@ -241,7 +241,7 @@ final class SplitPageVisualTests: XCTestCase {
     }
     let view = SidebarSplitRow(
       segments: segments, focusedID: segments[1].id, isSelected: true,
-      onSelect: { _ in }, onClose: { _ in },
+      onSelect: { _ in }, onClose: { _ in }, onUnsplit: { _ in },
       onDrag: { .tab(sessionID: UUID(), sourceSpaceID: UUID(), tabID: $0) }
     )
     .padding(.horizontal, 12)

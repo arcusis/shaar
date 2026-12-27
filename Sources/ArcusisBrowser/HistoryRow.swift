@@ -35,15 +35,18 @@ struct HistoryRow: View {
   private var showsActions: Bool { isSelected || isHovered }
 
   var body: some View {
+    let time = text.time(page.date)
     HStack(spacing: 10) {
       Button(action: openPage) { label }
         .buttonStyle(.plain)
         .accessibilityLabel(spokenName)
+        .accessibilityValue(time)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
       // These come and go with the pointer, so what is always there stands after them and stays in place.
       if showsActions { rowButtons }
       if let tab = page.closedTab { reopenButton(tab) }
-      Text(text.time(page.date))
+      Text(time)
+        .accessibilityHidden(true)
         .font(.system(size: 12))
         .monospacedDigit()
         .foregroundStyle(colors.secondary)
@@ -95,8 +98,15 @@ struct HistoryRow: View {
   }
 
   private var spokenName: String {
-    [page.title, page.website, page.closedTab == nil ? nil : closedIn, text.time(page.date)]
-      .compactMap { $0 }.joined(separator: ", ")
+    let title = page.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    var name = title.isEmpty ? page.id.address : title
+    if let site = page.website, site != name, name != page.id.address {
+      name = ShellL10n.format("%@, %@", arguments: [.string(name), .string(site)])
+    }
+    if page.closedTab != nil {
+      name = ShellL10n.format("%@, %@", arguments: [.string(name), .string(closedIn)])
+    }
+    return name
   }
 
   private func openPage() {

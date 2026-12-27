@@ -20,6 +20,10 @@ import SwiftUI
 
     @MainActor var value: Any? { node.accessibilityValue() }
     @MainActor var isOn: Bool { (value as? NSNumber)?.boolValue == true }
+    @MainActor var isSelected: Bool { node.isAccessibilitySelected() }
+    @MainActor var actions: [NSAccessibilityCustomAction] {
+      node.accessibilityCustomActions() ?? []
+    }
   }
 
   private static let assistiveAccess = NSAccessibility.Attribute(

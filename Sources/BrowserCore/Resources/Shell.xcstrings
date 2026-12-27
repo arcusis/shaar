@@ -1,6 +1,14 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@, pane %d": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"%@, pane %d"}},"he":{"stringUnit":{"state":"translated","value":"%@, חלונית %d"}}}},
+    "%@, pinned folder": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"%@, pinned folder"}},"he":{"stringUnit":{"state":"translated","value":"%@, תיקייה נעוצה"}}}},
+    "%@, folder": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"%@, folder"}},"he":{"stringUnit":{"state":"translated","value":"%@, תיקייה"}}}},
+    "Playing audio": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Playing audio"}},"he":{"stringUnit":{"state":"translated","value":"משמיעה שמע"}}}},
+    "Muted": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Muted"}},"he":{"stringUnit":{"state":"translated","value":"מושתקת"}}}},
+    "Browser toolbar": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Browser toolbar"}},"he":{"stringUnit":{"state":"translated","value":"סרגל הכלים של הדפדפן"}}}},
+    "Show sidebar (Command-S)": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Show sidebar (Command-S)"}},"he":{"stringUnit":{"state":"translated","value":"הצגת סרגל הצד (Command-S)"}}}},
+    "Pinned tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Pinned"}},"he":{"stringUnit":{"state":"translated","value":"נעוצה"}}}},
     "Close History": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Close History"}},"he":{"stringUnit":{"state":"translated","value":"סגירת ההיסטוריה"}}}},
     "An AI agent is using this tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "An AI agent is using this tab"}}, "he": {"stringUnit": {"state": "translated", "value": "סוכן AI משתמש בלשונית הזאת"}}}},
     "%@ is using this tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ is using this tab"}}, "he": {"stringUnit": {"state": "translated", "value": "%@ משתמש בלשונית הזאת"}}}},

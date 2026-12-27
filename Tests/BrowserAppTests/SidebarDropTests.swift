@@ -133,6 +133,7 @@ final class SidebarDropVisualTests: XCTestCase {
         .init(id: UUID(), title: "Research", favicon: nil),
         .init(id: UUID(), title: "Planning", favicon: nil),
       ], focusedID: nil, isSelected: false, onSelect: { _ in }, onClose: { _ in },
+      onUnsplit: { _ in },
       onDrag: { id in .tab(sessionID: UUID(), sourceSpaceID: UUID(), tabID: id) }
     )
     .frame(width: 240)

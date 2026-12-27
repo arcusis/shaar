@@ -10,9 +10,14 @@ import Testing
 @Suite @MainActor
 struct SidebarSplitRowLayoutTests {
   @Test func splitSegmentsActivateWithReturnAndSpace() {
-    #expect(SidebarSplitRow.isActivationKey(.return))
-    #expect(SidebarSplitRow.isActivationKey(.space))
-    #expect(!SidebarSplitRow.isActivationKey(.leftArrow))
+    var selections = 0
+    func select() { selections += 1 }
+    #expect(SidebarSplitRow.activate(.return, select: select) == .handled)
+    #expect(selections == 1)
+    #expect(SidebarSplitRow.activate(.space, select: select) == .handled)
+    #expect(selections == 2)
+    #expect(SidebarSplitRow.activate(.leftArrow, select: select) == .ignored)
+    #expect(selections == 2)
   }
 
   @Test func hoverAnimationRespectsReduceMotion() {
@@ -21,13 +26,6 @@ struct SidebarSplitRowLayoutTests {
     #expect(SidebarSplitRow.hoverAnimation(systemSetting: true, override: false) == nil)
     #expect(SidebarSplitRow.hoverAnimation(systemSetting: false, override: false) != nil)
     #expect(SidebarSplitRow.hoverAnimation(systemSetting: false, override: nil) != nil)
-  }
-
-  @Test func keyboardActivationRunsSplitSelection() {
-    var selections = 0
-    let activate = SidebarSplitRow.keyboardActivationAction { selections += 1 }
-    #expect(activate() == .handled)
-    #expect(selections == 1)
   }
 
   @Test func titlesRequireActualPaneWidthAfterHandleAndSpacing() {

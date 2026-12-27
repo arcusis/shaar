@@ -60,6 +60,23 @@ import Testing
     }
   }
 
+  @Test func waitsForASingleAbsenceCondition() throws {
+    let wait = ["wait", "--tab=t"]
+    let hidden = try ToolArguments(wait + ["--hidden", ".busy", "--timeout=300"])
+    #expect(hidden.params == ["tab": "t", "hidden": ".busy", "timeout": 300])
+    let absent = try ToolArguments(wait + ["--no-text=Saving changes"])
+    #expect(absent.params == ["tab": "t", "noText": "Saving changes"])
+    let help = ToolHelp.text(for: ["wait"])
+    #expect(help.contains("--hidden <selector>"))
+    #expect(help.contains("--no-text <text>"))
+    for flags in [
+      ["--hidden"], ["--no-text"], ["--hidden=x", "--selector=y"],
+      ["--no-text=a", "--load"], ["--no-text=a", "--hidden=b"],
+    ] {
+      #expect(throws: AgentError.self) { try ToolArguments(wait + flags) }
+    }
+  }
+
   @Test func readsWhatIsForTheToolItself() throws {
     let arguments = try ToolArguments([
       "screenshot", "--tab", "t", "--out", "a.png", "--json", "--agent", "Example",

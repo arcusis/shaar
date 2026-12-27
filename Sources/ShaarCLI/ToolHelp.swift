@@ -50,7 +50,13 @@ enum ToolHelp {
 
   private static func usage(of command: AgentCommand) -> String {
     let options = command.options.map { option in
-      let value = option.kind == .flag ? "" : " <\(option.name)>"
+      let name =
+        switch (command.method, option.name) {
+        case (.wait, "hidden"): "selector"
+        case (.wait, "noText"): "text"
+        default: option.name
+        }
+      let value = option.kind == .flag ? "" : " <\(name)>"
       let text = option.name == command.bareOption ? "<\(option.name)>" : option.flag + value
       return option.isRequired ? text : "[\(text)]"
     }

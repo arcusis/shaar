@@ -18,12 +18,12 @@
       var step = 0
     }
 
-    @Test func observesChangesWithoutPeriodicChecks() async throws {
+    @Test func observationsStayArmedAcrossTimerWakes() async throws {
       let state = State()
       var checks: [Int] = []
       let wait = Task {
         try await AgentPatience.wait(.seconds(10), beginning: .now + .seconds(10)) {
-          checks.append(state.step)
+          if checks.last != state.step { checks.append(state.step) }
           return state.step == 2
         }
       }
@@ -35,6 +35,20 @@
       state.step = 2
       #expect(try await wait.value)
       #expect(checks == [0, 1, 2])
+    }
+
+    @Test func unobservedOwnershipChangesAfterTheGracePeriodStillWake() async throws {
+      let beginning = ContinuousClock.now + .milliseconds(30)
+      var held = true
+      var finished = false
+      let task = Task {
+        finished = try await AgentPatience.wait(.seconds(30), beginning: beginning) { !held }
+      }
+      defer { task.cancel() }
+      try await Task.sleep(until: beginning + .milliseconds(60))
+      held = false
+      try #require(await eventually(within: .seconds(1)) { finished })
+      try await task.value
     }
 
     @Test func cancelsWhileWaitingForAChange() async throws {
@@ -73,6 +87,56 @@
 
   // AgentTabsFixture shares tab ownership with the other tests in this serialized suite.
   extension AgentTabsTests {
+    @Test func closingTheWindowDuringASlowLoadEndsTheWait() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      let engine = try #require(fixture.store.engine)
+      let load = AgentPageLoad(of: fixture.front, in: engine)
+      fixture.runtime.finishesLoading = false
+      _ = try await fixture.ask(
+        .goto, ["tab": fixture.id(fixture.front), "url": "slow.example", "waitUntil": "none"])
+      try #require(await eventually { engine.pages[fixture.front]?.loading == true })
+      var finished = false
+      let task = Task {
+        try await load.wait(AgentRequest(.goto).patience)
+        finished = true
+      }
+      defer { task.cancel() }
+      try await Task.sleep(for: .milliseconds(1_100))
+      #expect(!finished)
+      fixture.runtime.onWindowClosed?(engine.windowID, false)
+      try #require(await eventually(within: .seconds(1)) { finished })
+      try await task.value
+    }
+
+    @Test func earlyCommitRetriesBeforeLoadWithoutAnotherCommit() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      let runtime = fixture.runtime
+      runtime.capturesScripts = true
+      defer { runtime.scripts.removeAll() }
+      runtime.finishesLoading = false
+      let tab = fixture.front.uuidString
+      let wait = Task {
+        try await fixture.ask(
+          .goto, ["tab": .string(tab), "url": "slow.example", "waitUntil": "domcontentloaded"])
+      }
+      defer { wait.cancel() }
+      try #require(await eventually { fixture.store.engine?.pages[fixture.front]?.loading == true })
+      runtime.onDocumentCommitted?(tab, fixture.profile.id.uuidString, false)
+      try #require(await eventually { runtime.scripts.count == 1 })
+      runtime.scripts[0].1(nil, NSError(domain: "org.arcusis.shaar.engine.devtools", code: 13))
+      try #require(await eventually(within: .seconds(2)) { runtime.scripts.count == 2 })
+      runtime.scripts[1].1(["result": ["value": false]], nil)
+      try #require(await eventually(within: .seconds(2)) { runtime.scripts.count == 3 })
+      let start = ContinuousClock.now
+      runtime.scripts[2].1(["result": ["value": true]], nil)
+      #expect(try await wait.value["isLoading"] == true)
+      #expect(ContinuousClock.now - start < .seconds(10))
+    }
+
     @Test func fragmentJumpsFinishWhenTheAddressChanges() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }
@@ -122,6 +186,7 @@
       defer { fixture.cleanUp() }
       try #require(await fixture.titlesArrived())
       let runtime = fixture.runtime
+      runtime.capturesScripts = true
       defer { runtime.scripts.removeAll() }
       let tab = fixture.front.uuidString
       let profile = fixture.profile.id.uuidString

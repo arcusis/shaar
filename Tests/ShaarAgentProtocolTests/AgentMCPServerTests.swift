@@ -61,6 +61,12 @@ import Testing
     #expect(
       go["inputSchema"]?["properties"]?["waitUntil"]?["enum"]
         == ["load", "domcontentloaded", "none"])
+    let wait = try #require(tools.first { $0["name"] == "shaar_wait" })
+    #expect(wait["inputSchema"]?["required"] == ["tab"])
+    for name in ["hidden", "noText"] {
+      #expect(wait["inputSchema"]?["properties"]?[name]?["type"] == "string")
+      #expect(AgentCommand.of(.wait).problem(in: ["tab": "t", name: true]) != nil)
+    }
     let upload = try #require(tools.first { $0["name"] == "shaar_upload" })
     #expect(upload["inputSchema"]?["required"] == ["tab", "ref", "files"])
     #expect(upload["inputSchema"]?["properties"]?["files"]?["items"] == ["type": "string"])

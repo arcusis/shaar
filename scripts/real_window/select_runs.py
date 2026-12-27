@@ -129,7 +129,7 @@ MINUTES = {
 
 # These test what a newer engine brings. A run of all scenarios leaves them out until pin.json names that
 # engine. A release run never does.
-NEEDS_ENGINE = {"history_page": 73, "page_source": 73, "private_site_data": 73}
+NEEDS_ENGINE: dict[str, int] = {}
 # These repeat something many times, take pictures, or need public servers that others run, the files of a draft
 # release, or a new release that is already public. No run of all scenarios has them, also no release run.
 ONLY_BY_NAME = {"drag_rounds", "early_keys_rounds", "panel_click_rounds", "profile_start", "public_update",

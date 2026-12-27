@@ -82,7 +82,7 @@ enum ShortcutTopic: CaseIterable, Identifiable {
     switch command {
     case .search, .back, .forward, .reload, .hardReload, .stopLoading, .openFile, .pasteAndGo,
       .history, .clearHistory, .recentlyClosed, .bookmarkPage, .bookmarks, .exportBookmarks,
-      .downloads:
+      .importFromBrowser, .downloads:
       self = .navigation
     case .newTab, .closeTab, .reopenClosed, .splitView, .addFavorite, .createFolder, .sidebar,
       .newSpace, .editSpace, .nextSpace, .previousSpace, .newWindow, .newPrivateWindow,

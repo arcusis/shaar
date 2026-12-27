@@ -6,6 +6,7 @@
     "Browser": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Browser"}},"he":{"stringUnit":{"state":"translated","value":"דפדפן"}}}},
     "Safety & Controls": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Safety & Controls"}},"he":{"stringUnit":{"state":"translated","value":"בטיחות ושליטה"}}}},
     "Power Tools": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Power Tools"}},"he":{"stringUnit":{"state":"translated","value":"כלים מתקדמים"}}}},
+    "Appearance": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Appearance"}},"he":{"stringUnit":{"state":"translated","value":"מראה"}}}},
     "Appearance & Sidebar": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Appearance & Sidebar"}},"he":{"stringUnit":{"state":"translated","value":"מראה וסרגל צד"}}}},
     "Profiles & Spaces": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Profiles & Spaces"}},"he":{"stringUnit":{"state":"translated","value":"פרופילים ומרחבים"}}}},
     "Developer & Localhost": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Developer & Localhost"}},"he":{"stringUnit":{"state":"translated","value":"פיתוח ו-localhost"}}}},

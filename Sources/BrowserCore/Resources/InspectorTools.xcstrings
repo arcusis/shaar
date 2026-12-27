@@ -749,6 +749,180 @@
         }
       }
     },
+    "IndexedDB": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "IndexedDB" } },
+        "he": { "stringUnit": { "state": "translated", "value": "\u200FIndexedDB" } }
+      }
+    },
+    "Cache & SW": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Cache & SW" } },
+        "he": { "stringUnit": { "state": "translated", "value": "מטמון ו־SW" } }
+      }
+    },
+    "Databases": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Databases" } },
+        "he": { "stringUnit": { "state": "translated", "value": "מסדי נתונים" } }
+      }
+    },
+    "Object stores": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Object stores" } },
+        "he": { "stringUnit": { "state": "translated", "value": "מאגרי אובייקטים" } }
+      }
+    },
+    "Clear Store": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Clear Store" } },
+        "he": { "stringUnit": { "state": "translated", "value": "ריקון המאגר" } }
+      }
+    },
+    "Delete Database": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Delete Database" } },
+        "he": { "stringUnit": { "state": "translated", "value": "מחיקת מסד הנתונים" } }
+      }
+    },
+    "Delete Cache": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Delete Cache" } },
+        "he": { "stringUnit": { "state": "translated", "value": "מחיקת המטמון" } }
+      }
+    },
+    "Clear Origin Storage": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Clear Origin Storage" } },
+        "he": { "stringUnit": { "state": "translated", "value": "ניקוי האחסון של מקור זה" } }
+      }
+    },
+    "Clear local and session storage, delete IndexedDB databases and caches, and unregister service workers? Cookies will be kept.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Clear local and session storage, delete IndexedDB databases and caches, and unregister service workers? Cookies will be kept." } },
+        "he": { "stringUnit": { "state": "translated", "value": "לנקות את האחסון המקומי ואת אחסון ההפעלה, למחוק את מסדי הנתונים של IndexedDB ואת המטמונים ולבטל את הרישום של עובדי השירות? קובצי ה־Cookie יישמרו." } }
+      }
+    },
+    "Update": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Update" } },
+        "he": { "stringUnit": { "state": "translated", "value": "עדכון" } }
+      }
+    },
+    "Skip Waiting": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Skip Waiting" } },
+        "he": { "stringUnit": { "state": "translated", "value": "דילוג על ההמתנה" } }
+      }
+    },
+    "Unregister": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Unregister" } },
+        "he": { "stringUnit": { "state": "translated", "value": "ביטול הרישום" } }
+      }
+    },
+    "Database deletion is pending. Close open connections, then refresh.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Database deletion is pending. Close open connections, then refresh." } },
+        "he": { "stringUnit": { "state": "translated", "value": "מחיקת מסד הנתונים ממתינה לסגירת החיבורים הפתוחים. יש לסגור אותם ולרענן." } }
+      }
+    },
+    "Some storage could not be cleared. Refresh to check.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Some storage could not be cleared. Refresh to check." } },
+        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן היה למחוק חלק מהנתונים. יש לרענן כדי לבדוק מה נשאר." } }
+      }
+    },
+    "Request sent. The worker must handle SKIP_WAITING.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Request sent. The worker must handle SKIP_WAITING." } },
+        "he": { "stringUnit": { "state": "translated", "value": "הבקשה נשלחה. על עובד השירות לתמוך בהודעת SKIP_WAITING." } }
+      }
+    },
+    "Back": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Back" } },
+        "he": { "stringUnit": { "state": "translated", "value": "חזרה" } }
+      }
+    },
+    "Previous": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Previous" } },
+        "he": { "stringUnit": { "state": "translated", "value": "הקודם" } }
+      }
+    },
+    "Next": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Next" } },
+        "he": { "stringUnit": { "state": "translated", "value": "הבא" } }
+      }
+    },
+    "No entries": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "No entries" } },
+        "he": { "stringUnit": { "state": "translated", "value": "אין רשומות" } }
+      }
+    },
+    "Some entries exceed the display limits.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Some entries exceed the display limits." } },
+        "he": { "stringUnit": { "state": "translated", "value": "חלק מהרשומות חורגות ממגבלות התצוגה." } }
+      }
+    },
+    "Duplicate or oversized URL \u00b7 read only": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Duplicate or oversized URL · read only" } },
+        "he": { "stringUnit": { "state": "translated", "value": "כתובת כפולה או ארוכה מדי · לקריאה בלבד" } }
+      }
+    },
+    "Service workers": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Service workers" } },
+        "he": { "stringUnit": { "state": "translated", "value": "עובדי שירות" } }
+      }
+    },
+    "Bypass for Network": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Bypass for Network" } },
+        "he": { "stringUnit": { "state": "translated", "value": "טעינה ישירה מהרשת" } }
+      }
+    },
+    "Reload once without the service worker or HTTP cache.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Reload once without the service worker or HTTP cache." } },
+        "he": { "stringUnit": { "state": "translated", "value": "טעינה חד־פעמית ללא עובד השירות וללא מטמון HTTP." } }
+      }
+    },
+    "CacheStorage": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "CacheStorage" } },
+        "he": { "stringUnit": { "state": "translated", "value": "\u200FCacheStorage" } }
+      }
+    },
+    "Scope": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Scope" } },
+        "he": { "stringUnit": { "state": "translated", "value": "תחום" } }
+      }
+    },
+    "Installing": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Installing" } },
+        "he": { "stringUnit": { "state": "translated", "value": "בהתקנה" } }
+      }
+    },
+    "Waiting": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Waiting" } },
+        "he": { "stringUnit": { "state": "translated", "value": "בהמתנה" } }
+      }
+    },
+    "Active": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Active" } },
+        "he": { "stringUnit": { "state": "translated", "value": "פעיל" } }
+      }
+    },
     "Refresh storage": {
       "localizations": {
         "en": {

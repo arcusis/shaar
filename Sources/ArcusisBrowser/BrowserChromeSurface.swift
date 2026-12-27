@@ -139,12 +139,13 @@ struct BrowserChromeSurface: View {
         .frame(minWidth: 8, maxWidth: .infinity, maxHeight: .infinity)
       if store.selectedSplit == nil {
         HStack(spacing: 4) {
-          address.frame(maxWidth: .infinity)
+          address
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Only the space around the address should drag, leaving Share outside the region.
+            .background { WindowDragRegion() }
           shareButton
         }
         .frame(maxWidth: 520, maxHeight: .infinity)
-        // The space around a short address moves the window too.
-        .background { WindowDragRegion() }
         .layoutPriority(1)
         WindowDragRegion()
           .frame(minWidth: 8, maxWidth: .infinity, maxHeight: .infinity)

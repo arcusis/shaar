@@ -44,6 +44,17 @@ enum ToolHelp {
     guard let command = AgentCommand.all.first(where: { $0.words == words.joined(separator: " ") })
     else { return all }
     var lines = command.options.map(line)
+    if command.method == .snapshot {
+      lines.append("  Apply edits in order using one-based line numbers. A new scope starts fresh.")
+    }
+    if command.method == .batch {
+      lines.append("  Each action can be click, fill, type, press, choose, hover, scroll or wait.")
+      lines.append("  Outline options apply to the final --snapshot or --diff.")
+      lines.append(
+        #"  shaar batch --tab t '[{"action":"fill","ref":"e1","value":"a"},{"action":"press","key":"Enter"}]' --diff"#
+      )
+      lines.append("  Use --stop-on-error=false to continue after a failed action.")
+    }
     if command.method == .screenshot { lines.append("  --out <text>  Where to save the picture.") }
     return ([usage(of: command), "", command.summary, ""] + lines).joined(separator: "\n")
   }
@@ -67,8 +78,9 @@ enum ToolHelp {
     let value =
       switch option.kind {
       case .text: " <text>"
-      case .number: " <number>"
+      case .number: option.minimum.map { " <number> (minimum \($0))" } ?? " <number>"
       case .flag: ""
+      case .actions: " <JSON array>"
       case .list: " <text>, more than once"
       case .choice(let choices): " \(choices.joined(separator: "|"))"
       }

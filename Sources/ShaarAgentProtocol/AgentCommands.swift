@@ -7,8 +7,8 @@ extension AgentCommand {
     Option(name: name, kind: .text, summary: summary, isRequired: isRequired)
   }
 
-  private static func number(_ name: String, _ summary: String) -> Option {
-    Option(name: name, kind: .number, summary: summary, isRequired: false)
+  private static func number(_ name: String, _ summary: String, minimum: Int64? = nil) -> Option {
+    Option(name: name, kind: .number, summary: summary, isRequired: false, minimum: minimum)
   }
 
   private static func flag(_ name: String, _ summary: String) -> Option {
@@ -35,6 +35,12 @@ extension AgentCommand {
   private static let anElement = text("ref", "From a snapshot: e14.")
   private static let profile = text("profile", "Id or name.")
   private static let timeout = number("timeout", "In milliseconds.")
+  private static let outlineOptions = [
+    flag("interactive", "Controls only."), text("selector", "First CSS match."),
+    number("maxDepth", "Outline depth from 0.", minimum: 0),
+    flag("viewportOnly", "Visible elements only."),
+    number("maxTokens", "Outline or diff budget in UTF-8 bytes.", minimum: 1),
+  ]
 
   private static let after = number(
     "after", "Only what follows the \"next\" of an answer. Console and network count together.")
@@ -127,8 +133,24 @@ extension AgentCommand {
 
     .init(
       .snapshot, "snapshot",
-      "Read a page as an outline. Everything one can act on has a ref, such as e14.",
-      [tab, flag("interactive", "Only what one can act on, without the text.")], onlyReads: true),
+      "Read an outline with element refs like e14. Scope by ref or selector.",
+      [tab, anElement] + outlineOptions + [
+        flag(
+          "diff",
+          "Changes from the last outline in this scope (+ add, - remove, ~ replace), else full.")
+      ], onlyReads: true),
+    .init(
+      .batch, "batch", "Run actions in order in one tab.",
+      [
+        tab,
+        Option(
+          name: "actions", kind: .actions,
+          summary:
+            "Use each tool's options without tab, e.g. {\"action\":\"click\",\"ref\":\"e1\"}.",
+          isRequired: true),
+        flag("stopOnError", "Defaults to true."), flag("snapshot", "End with an outline."),
+        flag("diff", "End with an outline diff."),
+      ] + outlineOptions, bare: "actions"),
     .init(.text, "text", "Read the text of a page.", [tab], onlyReads: true),
     .init(
       .screenshot, "screenshot", "Take a picture of a page or of one element.",

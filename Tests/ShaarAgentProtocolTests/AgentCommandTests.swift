@@ -61,4 +61,44 @@ import Testing
   @Test(arguments: calls) func checksTheOptions(call: Call) {
     #expect(AgentCommand.of(call.method).problem(in: call.params) == call.problem)
   }
+
+  @Test(
+    arguments: [
+      ["ref": "e1", "selector": "#save"], ["maxDepth": -1], ["maxDepth": .double(1.5)], ["diff": 1],
+      ["maxTokens": 0], ["maxTokens": -1], ["maxTokens": .double(1.5)], ["viewportOnly": "true"],
+    ] as [[String: JSONValue]])
+  func rejectsInvalidScopes(options: [String: JSONValue]) {
+    let params = options.merging(["tab": "t"]) { $1 }
+    #expect(AgentCommand.of(.snapshot).problem(in: params) != nil)
+  }
+
+  @Test func validatesEveryActionAndPreservesTheCaller() throws {
+    let request = AgentRequest(
+      .batch,
+      [
+        "tab": "t",
+        "actions": [
+          ["action": "choose", "ref": "e7", "option": "One"],
+          ["action": "wait", "selector": "#ok", "timeout": 500],
+        ],
+      ], agent: "Helper")
+    #expect(
+      try request.batchActions() == [
+        AgentRequest(.choose, ["tab": "t", "ref": "e7", "option": "One"], agent: "Helper"),
+        AgentRequest(.wait, ["tab": "t", "selector": "#ok", "timeout": 500], agent: "Helper"),
+      ])
+  }
+
+  @Test(
+    arguments: [
+      .null, "click", [], [1], [[:]], [["action": "batch"]], [["action": "eval"]],
+      [["action": "click", "ref": "e1", "tab": "other"]],
+      [["action": "click", "ref": "e1", "point": "0,0"]],
+      [["action": "wait", "load": true, "timeout": "1"]],
+      [["action": "scroll", "direction": "far"]],
+      .array(Array(repeating: ["action": "wait", "load": true], count: 101)),
+    ] as [JSONValue])
+  func rejectsMalformedActions(actions: JSONValue) {
+    #expect(AgentCommand.of(.batch).problem(in: ["tab": "t", "actions": actions]) != nil)
+  }
 }

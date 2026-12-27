@@ -14,6 +14,7 @@
     private let texts: AgentLongTexts
     /// What the snapshots of each tab have named.
     private var names: [String: AgentElementNames] = [:]
+    var snapshots: [String: AgentSnapshotDiff] = [:]
     private let pointer: (AgentRequest, AgentEngineTarget) -> AgentPointer?
 
     init(
@@ -26,11 +27,18 @@
     }
 
     func answer(_ request: AgentRequest, in target: AgentEngineTarget) async throws -> JSONValue {
+      if request.method == .batch { return try await batch(request, in: target) }
+      return try await step(request, in: target, includeNews: true)
+    }
+
+    func step(
+      _ request: AgentRequest, in target: AgentEngineTarget, includeNews: Bool
+    ) async throws -> JSONValue {
       let page = AgentPageInput(
         engine: engine, target: target, document: names[target.tabID]?.document,
         pointer: pointer(request, target), names: names[target.tabID])
       switch request.method {
-      case .snapshot: return try await snapshot(isShort: request.isSet("interactive"), of: page)
+      case .snapshot: return try await snapshot(request, of: page)
       case .text: return texts.shorten(try await page.run(AgentPageScript.text).stringValue ?? "")
       case .screenshot:
         let facts = try await page.run(AgentPageScript.facts)
@@ -46,6 +54,7 @@
         page.pointer?.measure(before)
         let element = try element("ref", of: request, on: page, facts: before)
         let reportsElement = try await act(request, on: element, of: page, facts: before)
+        guard includeNews else { return ["done": true] }
         return try await news(on: element, of: page, since: before, reportsElement: reportsElement)
       }
     }
@@ -140,18 +149,26 @@
 
     // MARK: - Names of elements
 
-    private func snapshot(isShort: Bool, of page: AgentPageInput) async throws -> JSONValue {
+    private func snapshot(_ request: AgentRequest, of page: AgentPageInput) async throws
+      -> JSONValue
+    {
       let facts = try await page.run(AgentPageScript.facts)
       let document = facts["document"]?.stringValue ?? ""
-      let trees = try await page.trees(in: document)
-      var outline = AgentOutline(
-        trees: trees, isShort: isShort, names: names(document, of: page))
-      outline.write()
-      self.names[page.target.tabID] = outline.names
-      return [
+      let tab = page.target.tabID
+      let ref = try element("ref", of: request, on: page, facts: facts)
+      let scope = try await AgentSnapshotDiff.Scope(request, ref: ref, page: page, facts: facts)
+      let result = try await AgentSnapshotDiff.render(
+        trees: page.trees(in: document), names: names(document, of: page), scope: scope,
+        previous: request.isSet("diff") ? snapshots[tab] : nil)
+      try Task.checkCancellation()
+      self.names[tab] = result.names
+      snapshots[tab] = result.snapshot
+      var answer = [
         "url": facts["url"] ?? "", "title": facts["title"] ?? "",
-        "snapshot": texts.shorten(outline.lines.joined(separator: "\n")),
+        "snapshot": texts.shorten(result.text),
       ]
+      if request.isSet("diff") { answer["diff"] = .bool(result.isDiff) }
+      return .object(answer)
     }
 
     /// The names in this document. In another one, all begin anew.

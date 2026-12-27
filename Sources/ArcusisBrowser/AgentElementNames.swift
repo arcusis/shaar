@@ -7,6 +7,7 @@
   /// document is there, and is never given to another one.
   struct AgentElementNames {
     private(set) var document = ""
+    private(set) var loaderID: String?
     private var elements: [String: Int] = [:]
     private var names: [Int: String] = [:]
     private var last = 0
@@ -14,7 +15,12 @@
     subscript(name: String) -> Int? { elements[name] }
 
     /// The numbers of the engine begin anew in another document, so the old names end.
-    mutating func start(_ document: String) {
+    mutating func start(_ document: String, loaderID: String? = nil) {
+      if self.document == document, self.loaderID == loaderID, !document.isEmpty || loaderID != nil
+      {
+        return
+      }
+      self.loaderID = loaderID
       self.document = document
       elements = [:]
       names = [:]

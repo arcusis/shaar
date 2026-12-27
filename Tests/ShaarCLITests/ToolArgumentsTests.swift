@@ -94,6 +94,8 @@ import Testing
     (["back", "--tab", "t", "--fast"], "'back' has no option '--fast'."),
     (["back"], "'back' needs 'tab'."),
     (["console", "--tab", "t", "--limit", "x"], "'--limit' has to be a whole number."),
+    (["snapshot", "--tab=t", "--max-tokens=0"], "'--max-tokens' has to be at least 1."),
+    (["snapshot", "--tab=t", "--max-tokens", "1.5"], "'--max-tokens' has to be a whole number."),
     (
       ["fill", "--tab", "t", "--ref", "e", "a", "b"],
       "'b' is too much. Put a text in quotes."
@@ -102,5 +104,36 @@ import Testing
   ])
   func saysWhatIsWrong(words: [String], message: String) {
     #expect(throws: AgentError(.invalidArgument, message)) { try ToolArguments(words) }
+  }
+
+  @Test func readsSnapshotScopesAndBatchJSON() throws {
+    let snapshot = try ToolArguments([
+      "snapshot", "--tab", "t", "--selector", ".form", "--max-depth", "0", "--diff",
+      "--viewport-only", "--max-tokens", "128",
+    ])
+    #expect(
+      snapshot.params == [
+        "tab": "t", "selector": ".form", "maxDepth": 0, "diff": true, "viewportOnly": true,
+        "maxTokens": 128,
+      ])
+    #expect(try ToolArguments(["snapshot", "--tab=t", "--ref=e3"]).params["ref"] == "e3")
+    let actions = #"[{"action":"press","key":"Tab"}]"#
+    let batch = try ToolArguments([
+      "batch", "--tab=t", "--actions", actions, "--stop-on-error=false", "--snapshot",
+      "--max-tokens=1", "--viewport-only", "--interactive", "--selector=.form", "--max-depth=0",
+    ])
+    #expect(
+      batch.params == [
+        "tab": "t", "actions": [["action": "press", "key": "Tab"]], "stopOnError": false,
+        "snapshot": true, "maxTokens": 1, "viewportOnly": true, "interactive": true,
+        "selector": ".form", "maxDepth": 0,
+      ])
+    #expect(
+      try ToolArguments(["batch", "--tab=t", actions]).params["actions"] == batch.params["actions"])
+    #expect(throws: AgentError.self) { try ToolArguments(["batch", "--tab=t", "["]) }
+    #expect(throws: AgentError.self) { try ToolArguments(["batch", "--tab=t", "[]"]) }
+    #expect(throws: AgentError.self) {
+      try ToolArguments(["snapshot", "--tab=t", "--max-depth=-1"])
+    }
   }
 }

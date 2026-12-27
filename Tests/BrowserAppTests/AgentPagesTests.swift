@@ -94,6 +94,13 @@
 
     private(set) var inspections: [(method: String, params: [AnyHashable: Any])] = []
     var inspectionError: AgentError?
+    var loaderID: String?
+    var modal: Int?
+    var pointers: [Int] = []
+    var visible: [Int] = []
+    var reportsLayout = true
+    var selectorReply: [String: Any]?
+    var selectorElement: Int?
     var waitsForInspection = false
 
     override func inspectorCall(
@@ -114,7 +121,21 @@
           ?? (params["objectId"] as? String == "active" ? focus : nil)
         let nodes = tree["nodes"] as? [[String: Any]] ?? []
         completion(["nodes": nodes.filter { $0["backendDOMNodeId"] as? Int == id }], nil)
+      case "DOM.describeNode":
+        #expect(params["objectId"] as? String == "match")
+        completion(["node": ["backendNodeId": selectorElement as Any]], nil)
+      case "Runtime.evaluate" where params["serializationOptions"] != nil:
+        guard reportsLayout else { return completion([:], nil) }
+        func node(_ id: Int) -> [String: Any] {
+          ["type": "node", "value": ["backendNodeId": id]]
+        }
+        let parts: [[String: Any]] = [
+          ["value": ["loaderId": loaderID as Any]], modal.map(node) ?? ["type": "null"],
+          ["value": pointers.map(node)], ["value": visible.map(node)],
+        ]
+        completion(["result": ["deepSerializedValue": ["value": parts]]], nil)
       case "Runtime.evaluate":
+        if let selectorReply { return completion(selectorReply, nil) }
         #expect(params["expression"] as? String == AgentPageScript.activeElement)
         completion(["result": ["objectId": "active"]], nil)
       case "Runtime.releaseObjectGroup": completion([:], nil)
@@ -376,7 +397,10 @@
       try await ask(.snapshot)
       engine.waitsForInspection = true
       let filling = Task { try await ask(.fill, ["ref": "e2", "value": "secret"]) }
-      #expect(await eventually { !engine.inspections.isEmpty })
+      #expect(
+        await eventually {
+          engine.inspections.contains { $0.method == "Accessibility.getPartialAXTree" }
+        })
       filling.cancel()
       await #expect(throws: CancellationError.self) { try await filling.value }
       #expect(engine.params(of: .accessibilityTree).count == 1)
@@ -533,6 +557,7 @@
 
     @Test func pressesATextWhereItIs() async throws {
       engine.text = "Goods"
+      engine.pointers = [8]
       let outline = try await ask(.snapshot)["snapshot"]?.stringValue
       #expect(outline?.hasSuffix(#"- text "Goods" [e3]"#) == true)
       let text: [String: Any] = ["backendNodeId": 8, "nodeName": "#text"]

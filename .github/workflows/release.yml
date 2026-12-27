@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 name: Release
 
 # Validates a published Shaar release against its tagged source, then deploys its appcast.xml
@@ -26,7 +30,7 @@ concurrency:
 
 jobs:
   validate-release:
-    name: Validate release tag, assets and appcast
+    name: Release validation
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -51,8 +55,7 @@ jobs:
           }
 
       - name: Check out tagged source
-        # actions/checkout v5.1.0
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
@@ -145,13 +148,12 @@ jobs:
           fi
 
       - name: Upload validated appcast for Pages
-        # actions/upload-pages-artifact v5.0.0
-        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: ${{ runner.temp }}/pages
 
   deploy-appcast:
-    name: Deploy appcast to GitHub Pages
+    name: Appcast deployment
     needs: validate-release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -165,5 +167,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        # actions/deploy-pages v5.0.1
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

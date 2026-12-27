@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 name: Engine verification bundle
 on:
   workflow_call:
@@ -21,7 +25,7 @@ permissions:
   contents: read
 jobs:
   prepare:
-    name: Build shared verification bundle
+    name: Verification build
     permissions:
       actions: read
       contents: read
@@ -31,13 +35,12 @@ jobs:
       shards: ${{ steps.bundle.outputs.shards }}
       toolchain: ${{ steps.source-tree.outputs.toolchain }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
         with:
           mode: verification
-          products: build/swiftpm/verification
       - name: Identify exact source tree for bundle reuse
         id: source-tree
         run: |
@@ -47,12 +50,12 @@ jobs:
           echo "toolchain=$CI_TOOLCHAIN_ID" >> "$GITHUB_OUTPUT"
       - name: Restore exact-tree verification bundle
         id: bundle-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             build/ci/engine-build/bundle.json
-            build/ci/engine-build/verification.tar.gz
-          key: engine-bundle-${{ runner.os }}-${{ runner.arch }}-${{ env.CI_TOOLCHAIN_ID }}-${{ steps.source-tree.outputs.tree }}-${{ hashFiles('ThirdParty/ChromiumEngine/pin.json') }}
+            build/ci/engine-build/verification.tar.zst
+          key: engine-bundle-v2-${{ runner.os }}-${{ runner.arch }}-${{ env.CI_TOOLCHAIN_ID }}-${{ steps.source-tree.outputs.tree }}-${{ hashFiles('ThirdParty/ChromiumEngine/pin.json') }}
       - name: Find the matching successful PR bundle for this merge group
         id: pr-bundle-run
         if: github.event_name == 'merge_group' && steps.bundle-cache.outputs.cache-hit != 'true'
@@ -77,7 +80,7 @@ jobs:
         if: github.event_name == 'merge_group' && steps.bundle-cache.outputs.cache-hit != 'true' && steps.pr-bundle-run.outputs.run_id != ''
         continue-on-error: true
         timeout-minutes: 5
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ci-engine-build-${{ steps.pr-bundle-run.outputs.run_id }}
           github-token: ${{ github.token }}
@@ -89,10 +92,27 @@ jobs:
         env:
           CI_ITERATIONS: ${{ inputs.iterations }}
         run: .venv/bin/python scripts/ci-stage.py engine-build --iterations "$CI_ITERATIONS"
+      - name: Prepare downstream artifact
+        if: success()
+        id: withhold
+        env:
+          EVIDENCE: build/ci/transfer/
+        run: |
+          python3 scripts/ci_withhold_dumps.py build/ci/engine-build/
+          mkdir "$EVIDENCE"
+          cp build/ci/engine-build/bundle.json build/ci/engine-build/verification.tar.zst "$EVIDENCE"
+          python3 scripts/ci_withhold_dumps.py "$EVIDENCE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.withhold.outcome == 'success'
+        with:
+          name: ci-engine-build-${{ github.run_id }}
+          path: build/ci/transfer/
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
       - uses: ./.github/actions/ci-evidence
-        if: always()
+        if: failure() || github.event_name == 'schedule'
         with:
           stage: engine-build
           compression-level: '0'
-          artifact-name: ci-engine-build-${{ github.run_id }}
-          overwrite: 'true'

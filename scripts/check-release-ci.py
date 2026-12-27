@@ -17,10 +17,11 @@ shown by the unit-test job that only the full pipeline runs.
 """
 
 import argparse
+from pathlib import Path
 import re
 import subprocess
 
-from ci_support import github_api as api
+from ci_support import github_api as api, output_file
 
 
 SWIFT_SECURITY_EVENTS = ("schedule", "workflow_dispatch", "push")
@@ -154,6 +155,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", required=True)
     parser.add_argument("--revision")
+    parser.add_argument("--queue-output", type=Path)
     parser.add_argument("--alerts-only", action="store_true")
     parser.add_argument("--queue-only", action="store_true",
                         help="Only require the successful merge-queue Source checks run of --revision")
@@ -169,6 +171,9 @@ def main() -> int:
             raise ValueError("Exact-commit release gate requires --revision")
         if options.queue_only:
             run_id = require_queue_run(options.repository, options.revision)
+            if options.queue_output:
+                with output_file(options.queue_output).open("a") as output:
+                    print(f"run_id={run_id}", file=output)
             print(f"Merge-queue Source checks verified: https://github.com/{options.repository}/actions/runs/{run_id}")
             return 0
         if options.swift_only:

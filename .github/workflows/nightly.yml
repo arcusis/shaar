@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 name: Nightly
 
 # The full window tests of the newest production app on macOS 27, so that a fault is found days before
@@ -16,7 +20,7 @@ concurrency:
 
 jobs:
   plan:
-    name: Choose the app
+    name: Candidate selection
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -27,7 +31,7 @@ jobs:
       candidate_run: ${{ steps.plan.outputs.candidate_run }}
       commit: ${{ steps.plan.outputs.commit }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: plan
@@ -53,7 +57,7 @@ jobs:
       max_parallel: 12
 
   passed:
-    name: Remember the tested app
+    name: Tested revision
     needs: [plan, window]
     # A skipped job inside the window tests must not skip this one.
     if: ${{ !cancelled() && needs.window.result == 'success' }}
@@ -64,7 +68,7 @@ jobs:
           COMMIT: ${{ needs.plan.outputs.commit }}
         run: |
           jq -n --arg commit "$COMMIT" '{commit: $commit}' > passed.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly-window-passed-${{ needs.plan.outputs.commit }}
           path: passed.json

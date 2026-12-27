@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 name: Real window tests
 run-name: >-
   Real window tests, ${{ inputs.reason
@@ -90,7 +94,7 @@ concurrency:
 
 jobs:
   select:
-    name: Select scenarios and builds
+    name: Scenario matrix
     if: ${{ !inputs.draft_tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -105,7 +109,7 @@ jobs:
       runner: ${{ steps.select.outputs.runner }}
       candidate_run: ${{ steps.select.outputs.candidate_run }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The merge of a pull request and both its parents.
@@ -144,7 +148,7 @@ jobs:
         shard: ${{ fromJSON(needs.select.outputs.shards) }}
         build: ${{ fromJSON(needs.select.outputs.builds) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the shipping app
@@ -169,14 +173,14 @@ jobs:
         run: python3 scripts/ci_withhold_dumps.py "$EVIDENCE"
       - name: Upload screenshots, window lists and results
         if: always() && steps.withhold.outcome == 'success'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: real-window-${{ matrix.build }}-${{ matrix.shard.name }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/real-window/
           if-no-files-found: error
           retention-days: 30
   verify:
-    name: Verify merged results
+    name: Results gate
     needs: [select, test]
     if: ${{ !cancelled() && needs.select.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -185,11 +189,11 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Download shard artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: real-window-*
           path: build/real-window-artifacts
@@ -213,7 +217,7 @@ jobs:
           --output build/real-window-result.json
       - name: Upload the result for the release
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verified-real-window-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/real-window-result.json
@@ -235,7 +239,7 @@ jobs:
     env:
       SIGNED_RELEASE: ${{ github.workspace }}/build/signed-release
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Read the draft and compare its files
@@ -272,7 +276,7 @@ jobs:
         run: python3 scripts/ci_withhold_dumps.py "$EVIDENCE"
       - name: Upload screenshots, window lists and results
         if: always() && steps.withhold.outcome == 'success'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-release-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/real-window/

@@ -25,7 +25,7 @@ STAGES = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(STAGES)
 
 JOB = {"GITHUB_SHA": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain-1"}
-BUILD = ["swift", "build", "--build-tests", "--jobs", "2", "--force-resolved-versions"]
+BUILD = ["swift", "build", "--build-tests", "--jobs", str(min(os.cpu_count() or 1, 6)), "--force-resolved-versions"]
 
 
 class DebugTestsTests(unittest.TestCase):
@@ -113,6 +113,15 @@ class DebugTestsTests(unittest.TestCase):
                 self.assertFalse((self.root / ".build").exists())
         self.assertEqual(self.log.getvalue().count("::warning title="), len(cases))
 
+    def test_localization_runs_the_shared_tests_without_compiling(self):
+        self.write_build()
+        self.pack()
+        shutil.rmtree(self.root / ".build")
+        checks = Mock()
+        with patch.object(STAGES, "require_hosted_mac"):
+            STAGES.run_localization_captures(checks)
+        checks.run.assert_called_once_with("localization-captures", [sys.executable, "scripts/test-localization.py"])
+
     def test_workflow_builds_once_and_no_job_is_skipped_without_the_shared_build(self):
         workflow = (ROOT / ".github/workflows/source-checks.yml").read_text()
 
@@ -120,8 +129,8 @@ class DebugTestsTests(unittest.TestCase):
             return workflow.split(f"\n  {job}:\n", 1)[1].split("\n\n  ", 1)[0]
 
         self.assertIn("ci-stage.py debug-tests", section("debug-tests"))
-        self.assertIn("artifact-name: ci-debug-tests-${{ github.run_id }}", section("debug-tests"))
-        for job in ("visuals", "text"):
+        self.assertIn("name: ci-debug-tests-${{ github.run_id }}", section("debug-tests"))
+        for job in ("visuals", "text", "localization-captures"):
             with self.subTest(job=job):
                 self.assertIn("needs: [plan, debug-tests]", section(job))
                 self.assertIn("if: ${{ !cancelled() && needs.plan.outputs.full == 'true' && "
@@ -130,7 +139,7 @@ class DebugTestsTests(unittest.TestCase):
                 self.assertIn("continue-on-error: true", download)
                 self.assertIn("name: ci-debug-tests-${{ github.run_id }}", download)
         # A build of one Xcode cannot serve the tests of another.
-        for job in ("debug-tests", "visuals", "text"):
+        for job in ("debug-tests", "visuals", "text", "localization-captures"):
             self.assertIn("runs-on: macos-26\n", section(job))
             self.assertIn("xcode: image\n", section(job))
 

@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Standalone probe runners selected by changed paths and spread over the engine shards."""
+"""| Standalone probes | selected by changed paths and spread over the engine shards."""
 
 from collections import Counter
 import importlib.util
@@ -176,8 +176,8 @@ class RunnerSelectionTests(unittest.TestCase):
             published = dict(line.split("=", 1) for line in output.read_text().splitlines() if "=" in line)
             self.assertEqual(
                 published["engine_probes"], ",".join(active_runners()))
-            self.assertIn("Standalone probe runners", summary.read_text())
-            self.assertIn("Blocked by known bugs: **none**",
+            self.assertIn("| Standalone probes |", summary.read_text())
+            self.assertIn("| Blocked probes | none |",
                           summary.read_text())
 
 

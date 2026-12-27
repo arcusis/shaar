@@ -9,16 +9,19 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tarfile
+import tempfile
 
 from ci_support import file_sha256, output_file
 from engine_probe_runners import RUNNERS_BY_NAME
 
 
 BUNDLE_NAME = "Shaar Verification.app"
+FRAMEWORK = f"{BUNDLE_NAME}/Contents/Frameworks/Chromium Framework.framework"
 ENGINE_SHARD_COUNT = 4
-# The artifact name the ci-evidence action gives a shard: stage, run, attempt.
+# Command receipts and full diagnostics share the same stage, run and attempt naming.
 SHARD_EVIDENCE = re.compile(r"ci-engine-shard-(?P<shard>engine-[0-9]+)-[0-9]+-(?P<attempt>[0-9]+)")
 
 # Average observed job runtimes, in seconds, across the three recent full engine
@@ -201,7 +204,7 @@ def context(root: Path) -> dict:
 def validate_archive_outputs(directory: Path) -> None:
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError(f"Verification archive output directory is not a regular directory: {directory}")
-    for name in ("verification.tar.gz", "bundle.json"):
+    for name in ("verification.tar.zst", "bundle.json"):
         path = directory / name
         if path.is_symlink():
             raise ValueError(f"Verification archive output must not be a symlink: {path}")
@@ -214,14 +217,20 @@ def archive_bundle(root: Path, directory: Path) -> None:
     bundle = root / "build" / BUNDLE_NAME
     if not bundle.is_dir() or bundle.is_symlink():
         raise ValueError("Verification bundle is missing")
-    archive = directory / "verification.tar.gz"
-    with tarfile.open(archive, "w:gz", compresslevel=1) as output:
-        output.add(bundle, arcname=BUNDLE_NAME)
+    archive = directory / "verification.tar.zst"
+    # Python 3.13 tarfile has safe extraction filters but no zstd support.
+    with tempfile.TemporaryFile() as raw:
+        with tarfile.open(fileobj=raw, mode="w") as output:
+            output.add(bundle, arcname=BUNDLE_NAME, filter=lambda item: None if item.name == FRAMEWORK else item)
+        raw.seek(0)
+        with archive.open("wb") as compressed:
+            subprocess.run(["zstd", "-q", "-1", "-c"], stdin=raw, stdout=compressed, check=True)
     metadata = dict(context(root), sha256=file_sha256(archive))
     (directory / "bundle.json").write_text(json.dumps(metadata, indent=2) + "\n")
 
 
 def validate_bundle_archive(root: Path, directory: Path) -> Path:
+    validate_archive_outputs(directory)
     metadata_path = directory / "bundle.json"
     try:
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
@@ -233,13 +242,13 @@ def validate_bundle_archive(root: Path, directory: Path) -> Path:
         raise ValueError(f"Verification bundle metadata must be a JSON object: {metadata_path}")
     if any(metadata.get(key) != value for key, value in context(root).items()):
         raise ValueError("Verification bundle source tree, toolchain or engine pin differs")
-    archive = directory / "verification.tar.gz"
+    archive = directory / "verification.tar.zst"
     if file_sha256(archive) != metadata.get("sha256"):
         raise ValueError("Verification bundle digest differs")
     return archive
 
 
-def restore_bundle(root: Path, directory: Path) -> None:
+def restore_bundle(root: Path, directory: Path, *, test_engine: bool = False) -> None:
     archive = validate_bundle_archive(root, directory)
     destination = root / "build"
     if destination.is_symlink() or not destination.is_dir():
@@ -247,11 +256,26 @@ def restore_bundle(root: Path, directory: Path) -> None:
     bundle_destination = destination / BUNDLE_NAME
     if bundle_destination.exists() or bundle_destination.is_symlink():
         raise ValueError("Verification bundle destination already exists")
-    with tarfile.open(archive) as source:
-        for member in source.getmembers():
-            if not member.name.startswith(BUNDLE_NAME + "/") and member.name != BUNDLE_NAME:
-                raise ValueError("Verification archive contains an unexpected root")
-        source.extractall(destination, filter="data")
+    with tempfile.TemporaryFile() as raw:
+        subprocess.run(["zstd", "-q", "-dc", str(archive)], stdout=raw, check=True)
+        raw.seek(0)
+        with tarfile.open(fileobj=raw) as source:
+            for member in source.getmembers():
+                parts = Path(member.name).parts
+                if not parts or parts[0] != BUNDLE_NAME or ".." in parts:
+                    raise ValueError("Verification archive contains an unexpected root")
+                if member.name == FRAMEWORK or member.name.startswith(FRAMEWORK + "/"):
+                    raise ValueError("Verification archive contains a bundled engine")
+            source.extractall(destination, filter="data")
+    for path in (bundle_destination, bundle_destination / "Contents", bundle_destination / "Contents/Frameworks"):
+        if path.is_symlink():
+            raise ValueError("Verification framework destination contains a symlink")
+    restage_engine(root, test_engine)
+
+
+def restage_engine(root: Path, test_engine: bool) -> None:
+    subprocess.run(["bash", "scripts/ci-restore-engine.sh", "test" if test_engine else "production"],
+                   cwd=root, check=True)
 
 
 if __name__ == "__main__":

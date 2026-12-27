@@ -81,11 +81,12 @@ class PrivateWindowGateTests(unittest.TestCase):
         stages = re.search(r"needs: \[(.*)\]", workflow_job("required"))[1].split(", ")
         needs = {stage: {"result": "success"} for stage in stages}
         needs.update({stage: {"result": "skipped"}
-                      for stage in ("website", "shipping-probe-guard", "sanitizers", "scale-benchmark", "dead-code")})
+                      for stage in ("website", "sanitizers", "scale-benchmark", "dead-code")})
+        needs["localization"]["outputs"] = {"browsing": "success"}
         needs["engine"]["result"] = engine
         needs["private-window"]["result"] = private_window
         gate_env = {"CI_NEEDS": json.dumps(needs), "CI_FULL": planned["full"], "CI_NIGHTLY": "false",
-                    "CI_WEBSITE": planned["website"], "CI_BROWSING": "true", "CI_SHIPPING_GUARD": "false",
+                    "CI_WEBSITE": planned["website"], "CI_BROWSING": "true", "CI_SHIPPING_GUARD": planned["shipping_guard"],
                     "CI_QUEUE_VERIFIED": planned["queue_verified"], "CI_ADVISORY_STAGES": ADVISORY,
                     "GITHUB_STEP_SUMMARY": str(self.root / "summary")}
         with patch.dict(os.environ, gate_env), redirect_stdout(io.StringIO()) as output:

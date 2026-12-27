@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 name: Source checks
 
 on:
@@ -36,11 +40,11 @@ concurrency:
 # The full native pipeline runs once per merge, in the merge queue. The queue fast-forwards
 # production to the merge group's head commit, so the plan job asks GitHub whether that exact
 # commit already has a successful merge-queue run. If so, the production push selects only
-# Python/Actions code scanning, the shipping bundle with its attestation, and the required check.
+# Python/Actions scanning, attested shipping, coverage cache promotion and the required check.
 
 jobs:
   plan:
-    name: Select CI stages
+    name: CI plan
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -48,6 +52,7 @@ jobs:
       actions: read
     outputs:
       full: ${{ steps.plan.outputs.full }}
+      queue_run: ${{ steps.queue.outputs.run_id }}
       queue_verified: ${{ steps.plan.outputs.queue_verified }}
       website: ${{ steps.plan.outputs.website }}
       swift: ${{ steps.plan.outputs.swift }}
@@ -59,7 +64,7 @@ jobs:
       engine_probes: ${{ steps.plan.outputs.engine_probes }}
       xcode_runner: ${{ steps.plan.outputs.xcode_runner }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -71,7 +76,7 @@ jobs:
         run: |
           # Any lookup failure selects the full pipeline instead of reusing the queue run.
           if python3 scripts/check-release-ci.py --repository "$GITHUB_REPOSITORY" \
-              --revision "$GITHUB_SHA" --queue-only; then
+              --revision "$GITHUB_SHA" --queue-only --queue-output "$GITHUB_OUTPUT"; then
             echo "verified=true" >> "$GITHUB_OUTPUT"
           else
             echo "verified=false" >> "$GITHUB_OUTPUT"
@@ -90,37 +95,35 @@ jobs:
         run: python3 scripts/ci-nightly.py
 
   inspector-contracts:
-    name: Headless Inspector renderer contracts
+    name: Inspector contracts
     needs: plan
     if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Check out source
-        # actions/checkout v5.1.0
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Node
-        # actions/setup-node v5.0.0
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
       - name: Enable pinned pnpm
         run: |
           corepack enable
-          corepack prepare pnpm@10.24.0 --activate
+          corepack prepare pnpm@10.32.1 --activate
       - name: Cache pnpm store
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/share/pnpm/store
           key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Tests/InspectorContractTests/pnpm-lock.yaml') }}
           restore-keys: |
             pnpm-${{ runner.os }}-${{ runner.arch }}-
       - name: Cache Playwright Chromium shell
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/PlaywrightBrowsers
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Tests/InspectorContractTests/pnpm-lock.yaml') }}
@@ -136,7 +139,7 @@ jobs:
         run: pnpm --dir Tests/InspectorContractTests test
 
       - name: Upload source-hashed renderer evidence
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: inspector-renderer-contracts
           path: build/Verification/inspector-contracts.json
@@ -155,7 +158,7 @@ jobs:
     runs-on: ${{ needs.plan.outputs.abi_contract == 'true' && needs.plan.outputs.xcode_runner || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -184,7 +187,7 @@ jobs:
           CI_BASE_SHA: ${{ needs.plan.outputs.base }}
         run: .venv/bin/python scripts/ci-checks.py --docs-only
       - name: Upload Hebrew string inventory for translators
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.plan.outputs.full == 'true'
         with:
           name: hebrew-string-inventory-${{ github.run_id }}-${{ github.run_attempt }}
@@ -192,12 +195,12 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - uses: ./.github/actions/ci-evidence
-        if: always()
+        if: failure() || github.event_name == 'schedule'
         with:
           stage: fast
 
   python-tests:
-    name: Python and Apple resource tests
+    name: Python and resources
     needs: plan
     concurrency:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-python-tests
@@ -206,7 +209,7 @@ jobs:
     runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # test_tab_lifecycle_patch.py reads the layer as of the commit that added patch 0062.
@@ -218,7 +221,7 @@ jobs:
       - name: Run the complete Python test suite with JUnit
         run: .venv/bin/python scripts/test-python.py --jobs 3 --junit build/ci/python/python.xml
       - uses: ./.github/actions/ci-evidence
-        if: always()
+        if: failure() || github.event_name == 'schedule'
         with:
           stage: python
 
@@ -229,10 +232,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch'
         with:
           base-ref: ${{ needs.plan.outputs.base }}
@@ -259,44 +262,8 @@ jobs:
       base_sha: ${{ needs.plan.outputs.base }}
       runner: ${{ needs.plan.outputs.xcode_runner }}
 
-  basic-browsing:
-    name: Normal window browsing smoke
-    needs: [plan, engine-bundle]
-    if: needs.plan.outputs.full == 'true' && contains(fromJSON('["pull_request", "merge_group", "workflow_dispatch"]'), github.event_name)
-    concurrency:
-      group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-basic-browsing
-      cancel-in-progress: ${{ github.event_name == 'merge_group' }}
-    runs-on: ${{ needs.plan.outputs.xcode_runner }}
-    timeout-minutes: 35
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/ci-setup
-        with:
-          mode: verification
-          products: build/swiftpm/verification
-      - name: Download shared exact-source verification bundle
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: ci-engine-build-${{ github.run_id }}
-          path: build/ci/engine-build
-      - name: Identify exact source tree for bundle validation
-        run: |
-          echo "CI_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_ENV"
-      - name: Restore verified bundle and run normal browsing smoke
-        run: .venv/bin/python scripts/ci-stage.py basic-browsing
-      - uses: ./.github/actions/ci-evidence
-        if: always()
-        with:
-          stage: basic-browsing
-
   coverage:
-    name: Coverage no regression
+    name: Coverage gate
     needs: [plan, build]
     # A skipped job inside the build must not skip this one.
     if: ${{ !cancelled() && needs.plan.outputs.full == 'true' && needs.build.result == 'success' }}
@@ -309,7 +276,7 @@ jobs:
         run: test "$COVERAGE_RESULT" = passed
 
   debug-tests:
-    name: Debug build of the tests for visuals and text
+    name: Shared debug tests
     needs: plan
     concurrency:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-debug-tests
@@ -319,7 +286,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
@@ -328,16 +295,33 @@ jobs:
           xcode: image
       - name: Build the tests once and pack them
         run: .venv/bin/python scripts/ci-stage.py debug-tests
+      - name: Prepare downstream artifact
+        if: success()
+        id: withhold
+        env:
+          EVIDENCE: build/ci/transfer/
+        run: |
+          python3 scripts/ci_withhold_dumps.py build/ci/debug-tests/
+          mkdir "$EVIDENCE"
+          cp build/ci/debug-tests/metadata.json build/ci/debug-tests/debug-tests.tar.zst "$EVIDENCE"
+          python3 scripts/ci_withhold_dumps.py "$EVIDENCE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.withhold.outcome == 'success'
+        with:
+          name: ci-debug-tests-${{ github.run_id }}
+          path: build/ci/transfer/
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
       - uses: ./.github/actions/ci-evidence
-        if: always()
+        if: failure() || github.event_name == 'schedule'
         with:
           stage: debug-tests
           compression-level: '0'
-          artifact-name: ci-debug-tests-${{ github.run_id }}
-          overwrite: 'true'
 
   text:
-    name: Tests that read text
+    name: Text recognition
     needs: [plan, debug-tests]
     concurrency:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-text
@@ -348,7 +332,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
@@ -357,19 +341,19 @@ jobs:
           xcode: image
       - name: Download the shared debug build of the tests
         continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ci-debug-tests-${{ github.run_id }}
           path: build/ci/debug-tests
       - name: Run the tests that read text
         run: .venv/bin/python scripts/ci-stage.py text
       - uses: ./.github/actions/ci-evidence
-        if: always()
+        if: failure() || github.event_name == 'schedule'
         with:
           stage: text
 
   visuals:
-    name: Hosted sidebar component visuals (shard ${{ matrix.shard }})
+    name: Visual tests (${{ matrix.shard }})
     needs: [plan, debug-tests]
     concurrency:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-visuals-${{ matrix.shard }}
@@ -387,7 +371,7 @@ jobs:
       matrix:
         shard: ['1', '2']
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
@@ -396,7 +380,7 @@ jobs:
           xcode: image
       - name: Download the shared debug build of the tests
         continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ci-debug-tests-${{ github.run_id }}
           path: build/ci/debug-tests
@@ -405,37 +389,47 @@ jobs:
           VISUAL_SHARD: ${{ matrix.shard }}
         run: .venv/bin/python scripts/ci-stage.py visual --visual-shard "$VISUAL_SHARD"
       - uses: ./.github/actions/ci-evidence
-        if: always()
+        if: failure() || github.event_name == 'schedule'
         with:
           stage: visual-${{ matrix.shard }}
           extra-path: build/Verification/sidebar-chrome-ci
 
   localization-captures:
-    name: English and Hebrew offscreen localization captures
-    needs: plan
+    name: Localization captures
+    needs: [plan, debug-tests]
     concurrency:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-localization-captures
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
-    if: needs.plan.outputs.full == 'true'
-    runs-on: ${{ needs.plan.outputs.xcode_runner }}
+    # Runs without the shared build too, like the visuals.
+    if: ${{ !cancelled() && needs.plan.outputs.full == 'true' && needs.debug-tests.result != 'cancelled' }}
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
         with:
           mode: localization
-      - name: Build and capture English and Hebrew offscreen screens
+          xcode: image
+      - name: Download the shared debug build of the tests
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-debug-tests-${{ github.run_id }}
+          path: build/ci/debug-tests
+      - name: Capture English and Hebrew screens
         run: .venv/bin/python scripts/ci-stage.py localization-captures
       - uses: ./.github/actions/ci-evidence
-        if: always()
+        if: failure() || github.event_name == 'schedule'
         with:
           stage: localization-captures
           extra-path: build/Verification/localization-visuals
 
   localization:
-    name: Native engine locale and restart probe
+    name: Localization and browsing
+    outputs:
+      browsing: ${{ steps.browsing.outcome }}
     needs: [plan, engine-bundle]
     concurrency:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-localization
@@ -447,14 +441,14 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
         with:
-          mode: engine-probe
+          mode: engine-runtime
       - name: Download shared exact-source verification bundle
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ci-engine-build-${{ github.run_id }}
           path: build/ci/engine-build
@@ -464,9 +458,20 @@ jobs:
       - name: Verify native engine language and restart
         env:
           SHAAR_LOCALIZATION_BACKTRACE: '1'
+        id: locale
         run: .venv/bin/python scripts/ci-stage.py localization
+      # Run both probes on one Mac. CI required evaluates their results independently.
+      - name: Browsing smoke test
+        id: browsing
+        if: ${{ !cancelled() && steps.locale.outcome != 'skipped' && contains(fromJSON('["pull_request", "merge_group", "workflow_dispatch"]'), github.event_name) }}
+        continue-on-error: true
+        run: .venv/bin/python scripts/ci-stage.py basic-browsing --reuse-local-bundle
       - uses: ./.github/actions/ci-evidence
-        if: always()
+        if: steps.browsing.outcome == 'failure' && !cancelled()
+        with:
+          stage: basic-browsing
+      - uses: ./.github/actions/ci-evidence
+        if: failure() || github.event_name == 'schedule'
         with:
           stage: localization
           extra-path: build/Verification/localization-engine-evidence
@@ -515,11 +520,11 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Download the engine shard results
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ci-engine-shard-*
           path: build/ci/engine-shards
@@ -529,7 +534,7 @@ jobs:
         run: python3 scripts/ci_engine.py private-window-verdict build/ci/engine-shards --iterations "$CI_ITERATIONS"
 
   shaar-engine-simulation:
-    name: Shaar engine simulation (first tab)
+    name: First tab and privacy
     needs: [plan, engine-bundle]
     concurrency:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-shaar-engine-simulation
@@ -543,7 +548,7 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
@@ -551,7 +556,7 @@ jobs:
           mode: engine-probe
       - name: Download shared exact-source verification bundle
         continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ci-engine-build-${{ github.run_id }}
           path: build/ci/engine-build
@@ -559,7 +564,7 @@ jobs:
         run: |
           echo "CI_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_ENV"
       - name: Cache SHA-256 pinned Shaar test framework archive
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/ShaarEngineTestCache/*.tar.xz
           key: shaar-test-engine-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ThirdParty/ChromiumEngine/ci-test-pin.json') }}
@@ -629,7 +634,7 @@ jobs:
         run: python3 scripts/ci_withhold_dumps.py "$EVIDENCE"
       - name: Upload first-tab crash diagnostics
         if: failure() && steps.first_tab.outcome == 'failure' && steps.withhold.outcome == 'success'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-shaar-first-tab-crash-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/ci/shaar-engine-simulation/first-tab-crash-reports/
@@ -651,33 +656,38 @@ jobs:
             (.privatePolicyChecks | length == 7 and all(.[]; . == true))' \
             "$evidence/private-privacy.json" >/dev/null
       - uses: ./.github/actions/ci-evidence
-        if: always()
+        if: failure() || github.event_name == 'schedule'
         with:
           stage: shaar-engine-simulation
 
   shipping-probe-guard:
-    name: Shipping executable excludes verification probes
+    name: Shipping guard
     needs: plan
+    concurrency:
+      group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-shipping-probe-guard
+      cancel-in-progress: ${{ github.event_name == 'merge_group' }}
     if: needs.plan.outputs.shipping_guard == 'true'
-    # Stays on macOS 26 and the Xcode of that image on purpose. CodeQL cannot use a newer Swift and
-    # runs only after the merge, so this job is what tells a pull request that its code still builds
-    # there. Move it only together with CodeQL.
+    # Match the macOS image used by Swift CodeQL.
     runs-on: macos-26
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
         with:
           mode: shipping-probe-guard
           xcode: image
-          products: build/swiftpm/default
-      - name: Check ArcusisBrowser and shaar for verification code in the shell bundle
-        env:
-          SHAAR_BUNDLE_SWIFT_JOBS: '4'
-        run: bash scripts/bundle-app.sh
-      - name: Build everything that CodeQL compiles, with its own command
+      # Same binary guard as assert_no_verification_code in bundle-app.sh.
+      - name: Check the release executable
+        if: github.event_name == 'pull_request'
+        run: |
+          swift build -c release --product ArcusisBrowser --force-resolved-versions --jobs "$SHAAR_BUNDLE_SWIFT_JOBS"
+          bin=$(swift build -c release --show-bin-path)
+          .venv/bin/python scripts/check-shipping-harness.py --binary "$bin/ArcusisBrowser"
+      # The parallel shipping job checks both executables in the complete engine bundle.
+      - name: Compile all CodeQL targets
+        if: github.event_name != 'pull_request'
         run: .venv/bin/python scripts/codeql-build.py full
 
   appstore:
@@ -690,25 +700,22 @@ jobs:
     runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
         with:
           mode: appstore
-          products: build/swiftpm/appstore
       - name: Verify the App Store shell and distribution channel
-        env:
-          SHAAR_BUNDLE_SWIFT_JOBS: '4'
         run: .venv/bin/python scripts/ci-stage.py appstore
       - uses: ./.github/actions/ci-evidence
-        if: always()
+        if: failure() || github.event_name == 'schedule'
         with:
           stage: appstore
 
   shipping:
     name: Shipping bundle
-    needs: [plan, fast, python-tests, dependency-review]
+    needs: [plan, fast, dependency-review]
     concurrency:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-shipping
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
@@ -747,40 +754,38 @@ jobs:
       matrix:
         sanitizer: [address, thread]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
         with:
           mode: sanitizer-${{ matrix.sanitizer }}
-          products: build/swiftpm/${{ matrix.sanitizer }}
       - name: Run tests with sanitizer findings fatal
         env:
           CI_SANITIZER: ${{ matrix.sanitizer }}
         run: .venv/bin/python scripts/ci-stage.py sanitize --sanitizer "$CI_SANITIZER"
       - uses: ./.github/actions/ci-evidence
-        if: always()
+        if: failure() || github.event_name == 'schedule'
         with:
           stage: sanitize-${{ matrix.sanitizer }}
 
   scale-benchmark:
-    name: Nightly 10,000-tab sidebar and command search benchmarks
+    name: 10,000-tab benchmarks
     needs: [plan, fast, build]
     if: ${{ !cancelled() && needs.fast.result == 'success' && needs.build.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deep_checks)) }}
     runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
         with:
           mode: scale-benchmark
-          products: build/swiftpm/scale-benchmark
       - name: Measure optimized performance and verify sidebar work counts
         run: .venv/bin/python scripts/ci-stage.py scale-benchmark
       - uses: ./.github/actions/ci-evidence
-        if: always()
+        if: failure() || github.event_name == 'schedule'
         with:
           stage: scale-benchmark
 
@@ -795,7 +800,7 @@ jobs:
     runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-setup
@@ -808,14 +813,14 @@ jobs:
       - name: Analyze unused declarations with runtime entry points retained
         run: .venv/bin/python scripts/ci-stage.py dead-code
       - uses: ./.github/actions/ci-evidence
-        if: always()
+        if: failure() || github.event_name == 'schedule'
         with:
           stage: dead-code
 
   # A merge queue run with a blocking failure cannot merge any more, so it does not run to its end. The
   # failed job is over by then and keeps its log. CI required runs in a cancelled run too, and fails.
   stop-after-python-tests:
-    name: Stop the queue run after failed Python tests
+    name: Cancel queue on Python failure
     needs: python-tests
     if: ${{ failure() && github.event_name == 'merge_group' && needs.python-tests.result == 'failure' && !contains(vars.CI_ADVISORY_STAGES, 'python-tests') }}
     runs-on: ubuntu-24.04
@@ -831,7 +836,7 @@ jobs:
           gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   stop-after-build:
-    name: Stop the queue run after a failed build
+    name: Cancel queue on build failure
     needs: build
     if: ${{ failure() && github.event_name == 'merge_group' && needs.build.result == 'failure' }}
     runs-on: ubuntu-24.04
@@ -847,7 +852,7 @@ jobs:
           gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   stop-after-text:
-    name: Stop the queue run after a failed test that reads text
+    name: Cancel queue on OCR failure
     needs: text
     if: ${{ failure() && github.event_name == 'merge_group' && needs.text.result == 'failure' }}
     runs-on: ubuntu-24.04
@@ -863,7 +868,7 @@ jobs:
           gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   stop-after-shipping:
-    name: Stop the queue run after a failed shipping bundle
+    name: Cancel queue on shipping failure
     needs: shipping
     if: ${{ failure() && github.event_name == 'merge_group' && needs.shipping.result == 'failure' && !contains(vars.CI_ADVISORY_STAGES, 'shipping') }}
     runs-on: ubuntu-24.04
@@ -881,11 +886,11 @@ jobs:
   required:
     name: CI required
     if: always()
-    needs: [plan, fast, python-tests, dependency-review, build, text, coverage, visuals, localization, localization-captures, engine, private-window, basic-browsing, shaar-engine-simulation, shipping, shipping-probe-guard, appstore, codeql, inspector-contracts, website, sanitizers, scale-benchmark, dead-code]
+    needs: [plan, fast, python-tests, dependency-review, build, text, coverage, visuals, localization, localization-captures, engine, private-window, shaar-engine-simulation, shipping, shipping-probe-guard, appstore, codeql, inspector-contracts, website, sanitizers, scale-benchmark, dead-code]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Require every selected stage to pass
@@ -899,3 +904,45 @@ jobs:
           CI_NIGHTLY: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deep_checks) }}
           CI_ADVISORY_STAGES: ${{ vars.CI_ADVISORY_STAGES }}
         run: python3 scripts/ci-gate.py
+
+  # Queue caches are scoped to a temporary ref. Republish the verified run's
+  # summary under production on the push that skips duplicate native work.
+  coverage-cache:
+    name: Coverage cache
+    needs: [plan, build]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' &&
+      (needs.plan.outputs.queue_verified == 'true' ||
+       (needs.build.result == 'success' && needs.build.outputs.coverage == 'passed' &&
+        (github.event_name == 'push' || github.event_name == 'merge_group'))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    env:
+      SOURCE_RUN: ${{ needs.plan.outputs.queue_run || github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download measured line counts
+        id: report
+        # Documentation-only queue runs have no unit job.
+        continue-on-error: ${{ needs.plan.outputs.queue_verified == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.SOURCE_RUN }}
+          name: coverage-candidate-${{ env.SOURCE_RUN }}
+          path: build/ci/coverage-cache
+      - name: Verify exact candidate
+        id: summary
+        if: steps.report.outcome == 'success'
+        run: python3 scripts/ci_base_coverage.py promote
+      - name: Cache validated coverage
+        if: steps.summary.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/ci/coverage-cache/summary.json
+          key: coverage-v1-${{ github.event_name }}-${{ hashFiles('scripts/ci-stage.py', 'scripts/ci_support.py', 'scripts/ci_base_coverage.py') }}-${{ steps.summary.outputs.toolchain }}-${{ github.sha }}

@@ -155,4 +155,80 @@ import Testing
     _ = await caller.value
     #expect(app.openings == 1)
   }
+
+  @Test func retriesAnIncompleteFrameOnAFreshSocket() async throws {
+    let path = FileManager.default.temporaryDirectory
+      .appending(path: "s\(UUID().uuidString.prefix(8))/control.sock").path
+    let listener = try #require(AgentSocket.listen(at: path))
+    defer { close(listener) }
+    let session = ShaarSession(ShaarConnection(path: path), timeout: .seconds(10))
+    let value = JSONValue.string(String(repeating: "a", count: 4_000_000))
+    let peer = Task.detached {
+      let first = try #require(AgentSocket(connected: accept(listener, nil, nil)))
+      var byte: UInt8 = 0
+      let count = read(first.descriptor, &byte, 1)
+      first.close()
+      try #require(count == 1)
+      var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+      try #require(poll(&ready, 1, 10_000) == 1)
+      let second = try #require(AgentSocket(connected: accept(listener, nil, nil)))
+      defer { second.close() }
+      let line = try #require(second.readLine())
+      let request = try JSONDecoder().decode(AgentRequest.self, from: line)
+      #expect(request.params["value"] == value)
+      var reply = AgentResponse("done")
+      reply.id = request.id
+      try #require(second.send(reply))
+    }
+    #expect(await session.answer(AgentRequest(.fill, ["value": value])) == AgentResponse("done"))
+    await session.close()
+    try await peer.value
+  }
+
+  @Test func cancellationSendsTheSocketIDAndDiscardsALateReply() async throws {
+    let path = FileManager.default.temporaryDirectory
+      .appending(path: "s\(UUID().uuidString.prefix(8))/control.sock").path
+    let listener = try #require(AgentSocket.listen(at: path))
+    defer { close(listener) }
+    let session = ShaarSession(ShaarConnection(path: path), timeout: .seconds(5))
+    let (started, news) = AsyncStream<Void>.makeStream()
+    let peer = Task.detached {
+      let socket = try #require(AgentSocket(connected: accept(listener, nil, nil)))
+      defer { socket.close() }
+      let decoder = JSONDecoder()
+      let first = try decoder.decode(AgentRequest.self, from: #require(socket.readLine()))
+      let id = try #require(first.id)
+      news.yield()
+      let cancel = try decoder.decode(AgentCancellation.self, from: #require(socket.readLine()))
+      #expect(cancel.cancel == id)
+      let next = try decoder.decode(AgentRequest.self, from: #require(socket.readLine()))
+      #expect(next.id != id)
+      var reply = AgentResponse("late")
+      reply.id = id
+      try #require(socket.send(reply))
+      reply = AgentResponse("fresh")
+      reply.id = next.id
+      try #require(socket.send(reply))
+    }
+    let first = Task { await session.answer(AgentRequest(.wait)) }
+    var events = started.makeAsyncIterator()
+    _ = await events.next()
+    first.cancel()
+    #expect(await first.value.error?.code == .notRunning)
+    #expect(await session.answer(AgentRequest(.status)) == AgentResponse("fresh"))
+    await session.close()
+    try await peer.value
+  }
+
+  @Test func cancellingTheLastSharedCallStopsStartup() async {
+    let app = ClosedApp(answersFrom: 100)
+    let session = ShaarSession(app.connection())
+    let pending = Task { await session.answer(AgentRequest(.tabList)) }
+    while app.openings == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+    pending.cancel()
+    #expect(await pending.value.error?.code == .notRunning)
+    #expect(await session.answer(AgentRequest(.status)).error?.code == .notRunning)
+    #expect(app.openings == 1)
+    await session.close()
+  }
 }

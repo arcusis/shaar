@@ -23,9 +23,10 @@ enum ShaarMain {
   /// One message per line on standard input, one answer per line on standard output, until the AI
   /// program closes the input. Then nobody waits for an answer any more.
   private static func serve(_ connection: ShaarConnection, version: String) async {
+    let session = ShaarSession(connection)
     let server = AgentMCPServer(
       version: version, instructions: AgentGuide.short, guide: AgentGuide.text,
-      send: { write($0, to: .standardOutput) }, execute: connection.answer)
+      send: { write($0, to: .standardOutput) }, execute: session.answer)
     let lines = AsyncStream<Data> { continuation in
       Thread.detachNewThread {
         while let line = readLine() { continuation.yield(Data(line.utf8)) }
@@ -34,6 +35,7 @@ enum ShaarMain {
     }
     for await line in lines where !line.isEmpty { await server.receive(line) }
     await server.cancelCalls()
+    await session.close()
     await server.waitForCalls()
   }
 

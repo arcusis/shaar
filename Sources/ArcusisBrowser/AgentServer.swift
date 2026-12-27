@@ -8,14 +8,16 @@
   import ShaarAgentProtocol
   import Synchronization
 
-  /// Takes the callers at the socket. Each connection is for one request and its answer, and each
-  /// has its own queue, so many can wait at the same time.
+  /// Legacy callers send a single request. Tagged requests can share one connection.
   final class AgentServer: Sendable {
     typealias Answer = @Sendable (AgentRequest) async -> AgentResponse
 
     /// Maximum number of concurrent client connections accepted before overflow connections are
     /// closed immediately.
     static let maxConnections = 64
+
+    /// Multiplexing must not let one peer start unbounded work.
+    static let maxRequestsPerConnection = 64
 
     /// Socket read/write timeout in seconds for accepted client descriptors.
     static let socketTimeoutSeconds = 60
@@ -43,7 +45,7 @@
           close(caller)
           return
         }
-        AgentCall(connection, number: number, in: calls).start(answer)
+        AgentChannel(connection, number: number, in: calls).start(answer)
       }
       callers.setCancelHandler { close(listener) }
       callers.activate()
@@ -111,71 +113,140 @@
       state.withLock { state in
         state.isOver = true
         state.reason = reason
-        for connection in state.connections.values { connection.stopReading() }
+        for connection in state.connections.values {
+          if reason == nil { connection.hangUp() } else { connection.stopReading() }
+        }
       }
     }
   }
 
-  /// One request and its answer.
-  private struct AgentCall {
+  /// A single read source watches one peer for both more frames and EOF. The first read and
+  /// partial frames have the socket timeout. Between frames even a ten-minute wait uses no thread.
+  private final class AgentChannel: Sendable {
+    private struct State {
+      var tasks: [UInt64?: Task<Void, Never>] = [:]
+      var ended = false
+      enum Mode { case initial, legacy, multiplexed }
+      var mode = Mode.initial
+    }
+
     private let connection: AgentSocket
-    private let number: Int
     private let calls: AgentCalls
-    private let queue = DispatchQueue(label: "com.arcusis.browser.agent")
+    private let input: any DispatchSourceRead
+    private let state = Mutex(State())
+    private let output = Mutex(())
 
     init(_ connection: AgentSocket, number: Int, in calls: AgentCalls) {
       self.connection = connection
-      self.number = number
       self.calls = calls
+      input = DispatchSource.makeReadSource(
+        fileDescriptor: connection.descriptor, queue: .global())
+      input.setCancelHandler { calls.close(number) }
     }
 
     func start(_ answer: @escaping AgentServer.Answer) {
-      queue.async {
-        // A line can still be there after the end.
-        guard let line = connection.readLine(), !calls.isOver else {
-          sayWhyItIsOver()
-          return calls.close(number)
+      input.setEventHandler { [self] in read(answer) }
+      DispatchQueue.global().async { [self] in
+        read(answer)
+        input.activate()
+      }
+    }
+
+    private func read(_ answer: @escaping AgentServer.Answer) {
+      repeat {
+        // A legacy caller sends nothing after the first line. Readability means it has gone.
+        guard state.withLock({ $0.mode != .legacy }), let line = connection.readLine(),
+          !calls.isOver
+        else { return end() }
+        let decoder = JSONDecoder()
+        if let request = try? decoder.decode(AgentRequest.self, from: line) {
+          switch start(request, answer) {
+          case .started: break
+          case .rejected: return end()
+          case .busy:
+            var response = AgentResponse(AgentError(.internalError, "Too many requests at once."))
+            response.id = request.id
+            guard output.withLock({ _ in connection.send(response) }) else { return end() }
+          }
+        } else if let frame = try? decoder.decode(AgentCancellation.self, from: line) {
+          let task = state.withLock { $0.tasks[frame.cancel] }
+          task?.cancel()
+        } else {
+          let error = AgentError(
+            .invalidRequest, "This version of Shaar does not know this request.")
+          var response = AgentResponse(error)
+          response.id = (try? decoder.decode(Header.self, from: line))?.id
+          output.withLock { _ in _ = connection.send(response) }
+          return end()
         }
-        work(on: line, answer)
+      } while connection.hasBufferedInput
+    }
+
+    private struct Header: Decodable { let id: UInt64 }
+
+    private enum Admission { case started, rejected, busy }
+
+    private func start(_ request: AgentRequest, _ answer: @escaping AgentServer.Answer) -> Admission
+    {
+      let id = request.id
+      return state.withLock { state in
+        guard !state.ended, !calls.isOver, state.tasks[id] == nil,
+          id != nil || state.mode == .initial
+        else { return .rejected }
+        guard state.tasks.count < AgentServer.maxRequestsPerConnection else { return .busy }
+        state.mode = id == nil ? .legacy : .multiplexed
+        state.tasks[id] = Task { [self] in
+          let response = Task.isCancelled ? AgentResponse(.null) : await answer(request)
+          DispatchQueue.global().async { [self] in reply(response, to: id) }
+        }
+        return .started
       }
     }
 
-    private func work(on line: Data, _ answer: @escaping AgentServer.Answer) {
-      let work = Task { await Self.reply(to: line, answer) }
-      // Nothing more is said until the answer, so this only fires when somebody hangs up: the caller,
-      // or Shaar at the end. Then nobody wants the answer any more.
-      let hangUp = DispatchSource.makeReadSource(
-        fileDescriptor: connection.descriptor, queue: queue)
-      hangUp.setEventHandler {
-        work.cancel()
-        sayWhyItIsOver()
-        hangUp.cancel()
+    /// Never hold the task registry lock across a blocking write. Slow receivers must not prevent
+    /// cancellation, and large responses may each take several writes to complete.
+    private func reply(_ response: AgentResponse, to id: UInt64?) {
+      let finished = output.withLock { _ in
+        guard !calls.isOver, let task = state.withLock({ $0.tasks.removeValue(forKey: id) }),
+          !task.isCancelled
+        else { return false }
+        var reply = response
+        reply.id = id
+        switch connection.sendFrame(reply) {
+        case .sent: return id == nil
+        case .invalid:
+          var failure = AgentResponse(
+            AgentError(.internalError, "Shaar could not encode the answer."))
+          failure.id = id
+          if connection.send(failure) { return id == nil }
+        case .disconnected: break
+        }
+        connection.hangUp()
+        return true
       }
-      hangUp.setCancelHandler { calls.close(number) }
-      hangUp.activate()
-      Task {
-        let response = await work.value
-        queue.async {
-          guard !hangUp.isCancelled else { return }
-          _ = connection.send(response)
-          hangUp.cancel()
+      if finished { end() }
+    }
+
+    private func end() {
+      let tasks = state.withLock { state -> [UInt64?: Task<Void, Never>]? in
+        guard !state.ended else { return nil }
+        state.ended = true
+        defer { state.tasks.removeAll() }
+        return state.tasks
+      }
+      guard let tasks else { return }
+      for task in tasks.values { task.cancel() }
+      if let reason = calls.reason {
+        output.withLock { _ in
+          for id in tasks.keys {
+            var response = AgentResponse(reason)
+            response.id = id
+            if !connection.send(response) { break }
+          }
         }
       }
-    }
-
-    /// Only on the queue of this call, so that it never gets into an answer.
-    private func sayWhyItIsOver() {
-      if let reason = calls.reason { _ = connection.send(AgentResponse(reason)) }
-    }
-
-    private static func reply(
-      to line: Data, _ answer: AgentServer.Answer
-    ) async -> AgentResponse {
-      guard let request = try? JSONDecoder().decode(AgentRequest.self, from: line) else {
-        return AgentResponse(
-          AgentError(.invalidRequest, "This version of Shaar does not know this request."))
-      }
-      return await answer(request)
+      connection.stopReading()
+      input.cancel()
     }
   }
 #endif

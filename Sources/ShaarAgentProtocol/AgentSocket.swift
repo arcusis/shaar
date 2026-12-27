@@ -28,7 +28,9 @@ public final class AgentSocket: Sendable {
   public init?(connected descriptor: Int32) {
     var user = uid_t.max
     var group = gid_t.max
-    guard getpeereid(descriptor, &user, &group) == 0, user == geteuid() else { return nil }
+    guard getpeereid(descriptor, &user, &group) == 0, user == geteuid(),
+      fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0
+    else { return nil }
     var isOn: Int32 = 1
     let size = socklen_t(MemoryLayout<Int32>.size)
     guard setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &isOn, size) == 0 else { return nil }
@@ -102,56 +104,75 @@ public final class AgentSocket: Sendable {
   }
 
   func send(_ message: some Encodable, limit: Int) -> Bool {
+    sendFrame(message, limit: limit) == .sent
+  }
+
+  package enum SendResult { case sent, invalid, disconnected }
+
+  /// A locally rejected frame leaves the stream intact. An incomplete write must end it.
+  package func sendFrame(_ message: some Encodable, limit: Int = AgentSocket.longestLine)
+    -> SendResult
+  {
     guard var line = try? JSONEncoder().encode(message), line.count < min(limit, Self.longestLine)
     else {
-      return false
+      return .invalid
     }
     line.append(UInt8(ascii: "\n"))
-    return withOpenSocket(or: false) {
+    return withOpenSocket(or: SendResult.disconnected) {
       line.withUnsafeBytes { bytes in
         var offset = 0
         while offset < bytes.count {
           let count = Darwin.write(
             descriptor, bytes.baseAddress?.advanced(by: offset), bytes.count - offset)
           if count < 0, errno == EINTR { continue }
-          guard count > 0 else { return false }
+          guard count > 0 else { return .disconnected }
           offset += count
         }
-        return true
+        return .sent
       }
     }
   }
 
   /// Only the reader takes this lock. A hangup must be able to interrupt a blocked read.
-  private let pending = Mutex<Data?>(Data())
+  /// Keep the unread range in place so coalesced lines never require copying the remaining bytes.
+  private struct Reader {
+    var bytes = [UInt8](repeating: 0, count: 8192)
+    var unread = 0..<0
+    var ended = false
+  }
+
+  private let reader = Mutex(Reader())
+
+  /// A read source only signals bytes still in the kernel.
+  package var hasBufferedInput: Bool { reader.withLock { !$0.unread.isEmpty } }
 
   public func readLine() -> Data? { readLine(limit: Self.longestLine) }
 
-  /// Keep bytes after the first newline for the next call. EOF, a partial line and a missing
-  /// terminator at the limit all end the stream. Never parse the tail of a rejected frame.
+  /// EOF, a partial line and a missing terminator at the limit all end the stream. Never parse
+  /// the tail of a rejected frame. Only the returned line grows with the message.
   func readLine(limit: Int) -> Data? {
-    pending.withLock { pending in
-      guard var line = pending, limit > 0, limit <= Self.longestLine else { return nil }
-      pending = nil
+    reader.withLock { reader in
+      guard !reader.ended, limit > 0, limit <= Self.longestLine else { return nil }
+      reader.ended = true
       return withOpenSocket(or: nil) {
-        let newline = UInt8(ascii: "\n")
-        if let end = line.firstIndex(of: newline) {
-          guard line[...end].count <= limit else { return nil }
-          pending = line[(end + 1)...]
-          return Data(line[...end])
-        }
-        var buffer = [UInt8](repeating: 0, count: min(256 * 1024, limit))
+        var line = Data()
         while line.count < limit {
-          let size = min(buffer.count, limit - line.count)
-          let count = Darwin.read(descriptor, &buffer, size)
-          if count < 0, errno == EINTR { continue }
-          guard count > 0 else { return nil }
-          if let end = buffer[..<count].firstIndex(of: newline) {
-            line.append(contentsOf: buffer[...end])
-            pending = Data(buffer[(end + 1)..<count])
+          if reader.unread.isEmpty {
+            let size = min(reader.bytes.count, limit - line.count)
+            let count = Darwin.read(descriptor, &reader.bytes, size)
+            if count < 0, errno == EINTR { continue }
+            guard count > 0 else { return nil }
+            reader.unread = 0..<count
+          }
+          let part = reader.bytes[reader.unread].prefix(limit - line.count)
+          if let end = part.firstIndex(of: UInt8(ascii: "\n")) {
+            line.append(contentsOf: part[...end])
+            reader.unread = (end + 1)..<reader.unread.upperBound
+            reader.ended = false
             return line
           }
-          line.append(contentsOf: buffer[..<count])
+          line.append(contentsOf: part)
+          reader.unread = 0..<0
         }
         return nil
       }

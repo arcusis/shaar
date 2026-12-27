@@ -91,6 +91,39 @@ import Testing
     #expect(there.readLine() == nil)
   }
 
+  @Test func bufferedTailCannotBypassASmallerLimit() throws {
+    let (here, there) = try pair()
+    defer {
+      here.close()
+      there.close()
+    }
+    let bytes = Data("1\n2222\n3\n".utf8)
+    try #require(
+      bytes.withUnsafeBytes { write(here.descriptor, $0.baseAddress, $0.count) } == bytes.count)
+    #expect(there.readLine() == Data("1\n".utf8))
+    #expect(there.hasBufferedInput)
+    #expect(there.readLine(limit: 4) == nil)
+    #expect(there.readLine() == nil)
+  }
+
+  @Test func framesCrossTheScratchBufferBoundary() async throws {
+    let (here, there) = try pair()
+    defer {
+      here.close()
+      there.close()
+    }
+    #expect(fcntl(there.descriptor, F_GETFD) & FD_CLOEXEC != 0)
+    let sizes = [8188, 8189, 8190, 16382, 1]
+    let sender = Task.detached {
+      for size in sizes { #expect(here.send(String(repeating: "x", count: size))) }
+    }
+    for size in sizes {
+      let line = try #require(there.readLine(limit: size + 3))
+      #expect(try JSONDecoder().decode(String.self, from: line).count == size)
+    }
+    await sender.value
+  }
+
   @Test func lateCancellationAndRepeatedCloseCannotTouchAReusedDescriptor() throws {
     let (here, there) = try pair()
     defer {

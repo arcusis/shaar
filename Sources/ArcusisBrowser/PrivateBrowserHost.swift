@@ -154,6 +154,7 @@ final class PrivateBrowserHost {
         let id = UUID(uuidString: tab)
       else { return }
       owner.page.documentCommitted(id, sameDocument: sameDocument)
+      if !sameDocument { owner.store.separateFullscreen?.cancelPictureInPicture(for: id) }
     }
     runtime.onPrivateTabSelected = { [weak self] context, window, tab in
       guard let owner = self?.owner(context: context, window: window),
@@ -181,6 +182,16 @@ final class PrivateBrowserHost {
         owner.page.ownsLiveTab(id, profileID: profile)
       else { return }
       owner.store.receiveHTMLFullscreen(id, active: active)
+    }
+    runtime.onPrivateVideoChanged = { [weak self] context, window, tab, video in
+      guard let owner = self?.owner(context: context, window: window),
+        let id = UUID(uuidString: tab)
+      else { return }
+      guard let video else {
+        owner.store.separateFullscreen?.cancelPictureInPicture(for: id)
+        return
+      }
+      owner.store.presentFloatingVideo(video, for: id)
     }
     runtime.onPrivateTabLifecycle = {
       [weak self] context, window, tab, state, audible, capturing in
@@ -278,6 +289,7 @@ final class PrivateBrowserHost {
     runtime.onPrivateFindResult = nil
     runtime.onPrivateTabClosed = nil
     runtime.onPrivateTabFullscreenChanged = nil
+    runtime.onPrivateVideoChanged = nil
     runtime.onPrivateTabLifecycle = nil
     runtime.onPrivateMediaAccess = nil
     runtime.onPrivatePrintRequest = nil

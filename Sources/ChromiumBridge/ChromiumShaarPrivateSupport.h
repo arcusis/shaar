@@ -35,11 +35,6 @@
 - (void)forgetLeaveQuestionsOfTabID:(NSString *)tabID;
 @end
 
-@interface ARCShaarRuntime (PictureInPictureWindow)
-/// Chromium has one picture-in-picture window at a time. The caller knows that it shows a video.
-- (NSWindow *)visiblePictureInPictureVideoWindow;
-@end
-
 NSMutableDictionary *ARCPrivateShaarState(ARCShaarRuntime *runtime);
 /// Call it once, right after the session opened. A session that refuses stays without site data.
 BOOL ARCPrivateShaarKeepSiteData(shaar_private_session *session);

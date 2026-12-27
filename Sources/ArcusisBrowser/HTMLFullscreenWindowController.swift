@@ -53,6 +53,8 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     var focusPage: (UUID) -> Void
     /// The page has a video that floats when the user leaves the page.
     var wouldFloat: (UUID) -> Bool = { _ in false }
+    var keyboardLocked: (NSWindow) -> Bool = { _ in false }
+    var showEscapeHint: (Bool) -> Void = { _ in }
   }
 
   /// Hidden setting. Off until the separate window passes every test of the current way.
@@ -86,7 +88,9 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   private var recheck: Task<Void, Never>?
   private var spaceObserver: NSObjectProtocol?
   private var keyObserver: NSObjectProtocol?
+  private var escapeMonitor: Any?
   private var afterReturn: [() -> Void] = []
+  private var pendingVideo: (tab: UUID, alreadyOpen: Bool, complete: (Bool) -> Void)?
 
   var onDismiss: (() -> Void)?
   var onPresented: (() -> Void)?
@@ -138,6 +142,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   }
 
   func detach() {
+    finishVideoRequest(false)
     afterReturn.removeAll()
     if let action = state.endNow() { perform(action) }
     recheck?.cancel()
@@ -160,6 +165,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
       onDismiss?()
       return
     }
+    if !active { clearEscape() }
     state.request(active)
     #if !SHAAR_APPSTORE
       // Returning the page can take the entire exit animation or wait for another Space.
@@ -170,7 +176,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
 
   private var mayEnter: Bool {
     // The user's command waits for the page. A page that asks again must not hold it up.
-    guard afterReturn.isEmpty else { return false }
+    guard afterReturn.isEmpty, pendingVideo == nil else { return false }
     // Another tab can be in fullscreen now. Only one page can have the window, so both leave.
     guard let presented else { return true }
     return host.page()?.tabID == presented.tabID
@@ -182,6 +188,62 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     afterReturn.append(work)
   }
 
+  /// A floating video must be created on the destination Space. A command can simply be
+  /// discarded on detach, but the engine also needs a reply when the return fails.
+  func preparePictureInPicture(
+    for tab: UUID, alreadyOpen: Bool = false, completion: @escaping (Bool) -> Void
+  ) {
+    guard tab == pageWindowTabID else { return completion(true) }
+    guard pendingVideo == nil else { return completion(false) }
+    pendingVideo = (tab, alreadyOpen, completion)
+    let dismiss = state.isRequested
+    request(false)
+    if dismiss { onDismiss?() }
+  }
+
+  func cancelPictureInPicture(for tab: UUID? = nil) {
+    if tab == nil || pendingVideo?.tab == tab { finishVideoRequest(false) }
+  }
+
+  private func finishVideoRequest(_ ready: Bool) {
+    let request = pendingVideo
+    pendingVideo = nil
+    request?.complete(ready)
+  }
+
+  // MARK: - Keyboard lock
+
+  /// Leave the original event in the responder chain on the first press. Reposting it would
+  /// deliver two key downs to Chromium and could turn a single press into an exit.
+  func takesEscape(_ event: NSEvent) -> Bool {
+    guard event.type == .keyDown, event.keyCode == 53,
+      event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
+      let window = pageWindow, event.window === window, window.isKeyWindow,
+      window.attachedSheet == nil, NSApp.modalWindow == nil
+    else { return false }
+    switch state.escape(keyboardLocked: host.keyboardLocked(window), isRepeat: event.isARepeat) {
+    case .passThrough: return false
+    case .passAndShowHint:
+      host.showEscapeHint(true)
+      return false
+    case .exit:
+      host.showEscapeHint(false)
+      onDismiss?()
+      return true
+    }
+  }
+
+  private func clearEscape() {
+    guard state.escapeArmed else { return }
+    state.resetEscape()
+    host.showEscapeHint(false)
+  }
+
+  isolated deinit {
+    if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+    finishVideoRequest(false)
+  }
+
   // MARK: - Updates
 
   private func scheduleUpdate() {
@@ -190,14 +252,19 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   }
 
   private func update() {
-    guard let browserWindow else { return }
+    guard let browserWindow else { return finishVideoRequest(false) }
     // As with any new window, only the window that the user works in may take the screen.
     let mayStart =
       browserWindow.isVisible && !browserWindow.isMiniaturized && browserWindow.isKeyWindow
     guard state.phase != .idle || mayStart else { return }
     let hadLeft = state.phase == .left
-    let action = state.next(surroundings(of: browserWindow), now: now())
+    let surroundings = surroundings(of: browserWindow)
+    let canFloat = state.canFloatAfterReturn(surroundings)
+    let action = state.next(surroundings, now: now())
     if let action { perform(action) }
+    // A timeout closes the fullscreen window too. Restore controls for an existing video
+    // even then, but never send a new request on an unconfirmed Space.
+    if action == .returnPage { finishVideoRequest(canFloat || pendingVideo?.alreadyOpen == true) }
     if state.phase == .left && !hadLeft { onLeft?() }
     if state.takeDismissal() { onDismiss?() }
     if state.isRequested && state.isPresented {
@@ -253,6 +320,9 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
       return
     }
     presented = Presented(page: pageWindow, tabID: page.tabID)
+    escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      self?.takesEscape(event) == true ? nil : event
+    }
     let window = pageWindow.window
     configure(window, title: browserWindow.title)
     window.setFrame(
@@ -336,6 +406,9 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
       removePointers()
       pointerContainer = nil
     #endif
+    if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+    escapeMonitor = nil
+    host.showEscapeHint(false)
     self.presented = nil
     let window = presented.page.window
     let hadKeyboard = window.isKeyWindow
@@ -343,7 +416,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     ChromiumPageContainerView.returnPage(tabID: presented.tabID)
     onPlacementChanged?()
     if let browserWindow, browserWindow.isVisible {
-      if hadKeyboard || browserWindow.isKeyWindow {
+      if (hadKeyboard || browserWindow.isKeyWindow) && browserWindow.isOnActiveSpace {
         browserWindow.makeKeyAndOrderFront(nil)
         host.focusPage(presented.tabID)
       } else if pageWindowWasUsedLast {
@@ -396,10 +469,14 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   }
 
   func windowWillClose(_ notification: Notification) {
+    finishVideoRequest(false)
     endNow(pageWindowIsClosing: isPageWindow(notification))
   }
 
   func windowDidBecomeKey(_ notification: Notification) { scheduleUpdate() }
+  func windowDidResignKey(_ notification: Notification) {
+    if isPageWindow(notification) { clearEscape() }
+  }
   func windowDidChangeOcclusionState(_ notification: Notification) { scheduleUpdate() }
 
   /// A question of the browser window needs the user, and the page would cover it.
@@ -414,7 +491,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   func windowDidEnterFullScreen(_ notification: Notification) {
     if isPageWindow(notification) {
       state.pageWindowEntered()
-      pageWindowTabID.map(host.focusPage)
+      if state.isRequested, pageWindow?.isKeyWindow == true { pageWindowTabID.map(host.focusPage) }
     }
     animationEnded(notification)
   }

@@ -314,7 +314,7 @@ final class BrowserEngine: PageKeyboard {
     self.webKitTabs = webKitTabs
     self.windowID = windowID ?? runtime.primaryWindowID
     autoPictureInPicture = AutoPictureInPicture(
-      engine: .chromium(runtime, gate: pictureInPictureEnterGate))
+      engine: .chromium(runtime, gate: pictureInPictureEnterGate, store: store))
     callbacks = BrowserRuntimeClient(windowID: self.windowID) { [weak store] in
       Set(store?.session.profiles.map { $0.id.uuidString } ?? [])
     }
@@ -380,6 +380,7 @@ final class BrowserEngine: PageKeyboard {
       self.inFlightPermissionLookups.removeAll()
       self.hiddenMediaRequests.removeAll()
       self.isClosed = true
+      self.store?.separateFullscreen?.cancelPictureInPicture()
       self.suspensionTask?.cancel()
       self.windowPresenceRecheck?.cancel()
       self.spaceReturnRecheck?.cancel()
@@ -453,6 +454,7 @@ final class BrowserEngine: PageKeyboard {
         self.pages[tab]?.documentID = UUID()
         self.localhostErrorPills[tab]?.reset()
         self.autoPictureInPicture.documentCommitted(tab)
+        self.store?.separateFullscreen?.cancelPictureInPicture(for: tab)
         self.pictureInPictureEnterGate.cancelPending(for: tab)
       }
       self.tabsRestartingRenderer.remove(tab)

@@ -4,6 +4,7 @@
 
 #if !SHAAR_APPSTORE
   import Foundation
+  import ShaarAgentProtocol
 
   extension AgentControl {
     /// Called when the first window is there.
@@ -23,7 +24,57 @@
         AgentPointers.shared.forget(tab)
         page?.snapshots[tab.uuidString] = nil
       }
-      start(AgentService(tabs: tabs, page: page, tools: tools, texts: texts))
+      start(
+        AgentService(
+          tabs: AgentWorkspace(tabs: tabs, defaults: defaults), page: page, tools: tools,
+          texts: texts))
+    }
+  }
+
+  /// Routes workspace actions on the profiles request. Page work stays on the same tab queue.
+  @MainActor
+  final class AgentWorkspace: AgentTabAccess {
+    let tabs: AgentTabs
+    let defaults: UserDefaults
+
+    init(tabs: AgentTabs, defaults: UserDefaults) {
+      self.tabs = tabs
+      self.defaults = defaults
+    }
+
+    func answer(_ request: AgentRequest) async throws -> JSONValue {
+      guard request.method == .profiles, let name = request.text("action") else {
+        return try await tabs.answer(request)
+      }
+      guard let action = AgentCommand.Action(rawValue: name) else {
+        throw AgentError(.invalidArgument, "Unknown workspace action.")
+      }
+      try tabs.forgetClosedTabs()
+      switch action {
+      case .folderMove: return try tabs.moveFolder(request)
+      case .spaceRename: return try await tabs.changeSpace(request)
+      case .spaceSwitch, .profileSwitch: return try tabs.switchSpace(request)
+      case .profileOpen: return try await tabs.openWindow(request)
+      case .profileCreate: return try tabs.createProfile(request)
+      case .profileRename: return try tabs.renameProfile(request)
+      case .profileDelete: return try await tabs.deleteProfile(request)
+      case .settingsList, .settingsGet, .settingsSet:
+        return try await settings(request)
+      }
+    }
+
+    func use(
+      _ tab: String, by agent: String?,
+      _ work: @escaping @MainActor (AgentEngineTarget) async throws -> JSONValue
+    ) async throws -> JSONValue {
+      try await tabs.use(tab, by: agent, work)
+    }
+
+    func watch(
+      _ tab: String, by agent: String?,
+      _ work: @escaping @MainActor (AgentEngineTarget) async throws -> JSONValue
+    ) async throws -> JSONValue {
+      try await tabs.watch(tab, by: agent, work)
     }
   }
 #endif

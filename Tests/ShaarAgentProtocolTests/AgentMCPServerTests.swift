@@ -52,10 +52,9 @@ import Testing
     #expect(program.answers.first?["result"]?["protocolVersion"] == "2025-11-25")
   }
 
-  @Test func listsEveryCommandAsATool() async throws {
+  @Test func listsEveryCommandIndividuallyOrAsAnAction() async throws {
     await say(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, to: server())
     let tools = try #require(program.answers.first?["result"]?["tools"]?.arrayValue)
-    #expect(tools.count == AgentMethod.allCases.count + 1)
     let go = try #require(tools.first { $0["name"] == "shaar_goto" })
     #expect(go["inputSchema"]?["required"] == ["tab", "url"])
     #expect(
@@ -67,12 +66,63 @@ import Testing
       #expect(wait["inputSchema"]?["properties"]?[name]?["type"] == "string")
       #expect(AgentCommand.of(.wait).problem(in: ["tab": "t", name: true]) != nil)
     }
+    let names = tools.compactMap { $0["name"]?.stringValue }
+    #expect(names.count == Set(names).count)
+    #expect(tools.allSatisfy { $0["inputSchema"]?["additionalProperties"] == nil })
+    for command in AgentCommand.cli {
+      let words = command.words.split(separator: " ")
+      if names.contains("shaar_" + words.joined(separator: "_")) { continue }
+      let group = try #require(tools.first { $0["name"] == .string("shaar_" + words[0]) })
+      let properties = try #require(group["inputSchema"]?["properties"])
+      #expect(
+        properties["action"]?["enum"]?.arrayValue?.contains(.string(String(words[1]))) == true)
+      for option in command.options { #expect(properties[option.name] != nil) }
+    }
     let upload = try #require(tools.first { $0["name"] == "shaar_upload" })
     #expect(upload["inputSchema"]?["required"] == ["tab", "ref", "files"])
     #expect(upload["inputSchema"]?["properties"]?["files"]?["items"] == ["type": "string"])
     #expect(upload["annotations"] == nil)
     let list = try #require(tools.first { $0["name"] == "shaar_tab_list" })
     #expect(list["annotations"]?["readOnlyHint"] == true)
+  }
+
+  @Test func routesGroupedToolsAndOlderNames() async throws {
+    let requests = Mutex<[AgentRequest]>([])
+    let server = self.server { request in
+      requests.withLock { $0.append(request) }
+      return AgentResponse(["key": "warnBeforeQuit", "value": false])
+    }
+    for command in AgentCommand.cli {
+      let words = command.words.split(separator: " ").map(String.init)
+      guard words.count == 2,
+        ["settings", "profile", "space", "folder", "favorite"].contains(words[0])
+      else { continue }
+      let params: JSONValue = [
+        "name": .string("shaar_" + words[0]), "arguments": ["action": .string(words[1])],
+      ]
+      let call: JSONValue = ["id": 1, "method": "tools/call", "params": params]
+      await server.receive(try JSONEncoder().encode(call))
+      await server.waitForCalls()
+      let request = try #require(requests.withLock { $0.last })
+      if words[0] == "settings" {
+        let text = try #require(
+          program.answers.last?["result"]?["content"]?[0]?["text"]?.stringValue)
+        let json = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+        #expect(json["value"] == false)
+      }
+      #expect(request.method == command.method)
+      #expect(request.text("action") == command.action?.rawValue)
+    }
+    await say(
+      #"{"id":1,"method":"tools/call","params":{"name":"shaar_folder_create","arguments":{"name":"Trips"}}}"#,
+      to: server)
+    #expect(requests.withLock { $0.last } == AgentRequest(.folderCreate, ["name": "Trips"]))
+    for name in ["shaar_profiles", "shaar_profile", "shaar_settings"] {
+      await say(
+        #"{"id":2,"method":"tools/call","params":{"name":"\#(name)","arguments":{"action":"profileDelete"}}}"#,
+        to: server)
+      #expect(program.answers.last?["error"]?["code"] == -32602)
+    }
   }
 
   @Test func passesACallOnWithTheNameOfTheProgram() async {

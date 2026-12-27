@@ -142,6 +142,35 @@
       let input: String?
     }
 
+    private var cookiesBlocked: [String: Bool] = [:]
+    override func thirdPartyCookiesBlocked(forProfileID profileID: String) -> NSNumber? {
+      NSNumber(value: cookiesBlocked[profileID] ?? false)
+    }
+    @MainActor override func setThirdPartyCookiesBlocked(
+      _ blocked: Bool, profileID: String, completion: @escaping @MainActor (Error?) -> Void
+    ) {
+      cookiesBlocked[profileID] = blocked
+      completion(nil)
+    }
+    @MainActor override func configureDownloadDirectory(
+      _ directory: URL?, profileID: String,
+      completion: @escaping @MainActor @Sendable (URL?, (any Error)?) -> Void
+    ) {
+      completion(directory ?? FileManager.default.temporaryDirectory, nil)
+    }
+
+    var deleted: [String] = []
+    override func profileDataDirectory(forProfileID profileID: String) -> URL? {
+      FileManager.default.temporaryDirectory.appending(path: "agent-test-profile-\(profileID)")
+    }
+
+    @MainActor override func deleteEngineProfileID(
+      _ profileID: String, completion: @escaping @MainActor (Error?) -> Void
+    ) {
+      deleted.append(profileID)
+      completion(nil)
+    }
+
     var windows: [String: NSWindow] = [:]
     var keyWindow: NSWindow?
     var views: [String: NSView] = [:]

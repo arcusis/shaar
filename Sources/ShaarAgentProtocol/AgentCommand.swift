@@ -9,7 +9,7 @@ import Foundation
 public struct AgentCommand: Sendable {
   public struct Option: Sendable {
     public enum Kind: Equatable, Sendable {
-      case text, number, flag, list, actions
+      case text, number, flag, list, actions, scalar
       case choice([String])
     }
 
@@ -35,6 +35,14 @@ public struct AgentCommand: Sendable {
     }
   }
 
+  /// Workspace operations share the profiles request. Without an action it still lists profiles.
+  public enum Action: String, Sendable, CaseIterable {
+    case folderMove, spaceRename, spaceSwitch
+    case profileCreate, profileRename, profileSwitch, profileOpen, profileDelete
+    case settingsList, settingsGet, settingsSet
+  }
+
+  public let action: Action?
   public let method: AgentMethod
   /// What is typed after `shaar`, such as `tab open`.
   public let words: String
@@ -49,8 +57,10 @@ public struct AgentCommand: Sendable {
 
   init(
     _ method: AgentMethod, _ words: String, _ summary: String, _ options: [Option] = [],
-    bare bareOption: String? = nil, oneOf: [String] = [], onlyReads: Bool = false
+    bare bareOption: String? = nil, oneOf: [String] = [], onlyReads: Bool = false,
+    action: Action? = nil
   ) {
+    self.action = action
     self.method = method
     self.words = words
     self.summary = summary
@@ -66,6 +76,14 @@ public struct AgentCommand: Sendable {
 
   /// What is wrong with these values. `nil` if nothing is.
   public func problem(in params: [String: JSONValue]) -> String? {
+    if method == .profiles, action == nil, let value = params["action"] {
+      guard let action = value.stringValue.flatMap(Action.init(rawValue:)),
+        let command = Self.workspace.first(where: { $0.action == action })
+      else { return "Unknown workspace action." }
+      var options = params
+      options.removeValue(forKey: "action")
+      return command.problem(in: options)
+    }
     for name in params.keys.sorted() where !options.contains(where: { $0.name == name }) {
       return "'\(words)' has no option '\(name)'."
     }
@@ -130,6 +148,9 @@ extension AgentRequest {
 extension AgentCommand.Option.Kind {
   fileprivate func mismatch(with value: JSONValue) -> String? {
     switch self {
+    case .scalar:
+      value.stringValue != nil || value.boolValue != nil || value.intValue != nil
+        ? nil : "text, true, false or a whole number"
     case .text: value.stringValue == nil ? "text" : nil
     case .number: value.intValue == nil ? "a whole number" : nil
     case .flag: value.boolValue == nil ? "true or false" : nil

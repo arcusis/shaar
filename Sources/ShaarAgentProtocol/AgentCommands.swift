@@ -25,6 +25,11 @@ extension AgentCommand {
   private static let tabs = Option(
     name: "tab", kind: .list, summary: "Ids of one or many tabs.", isRequired: true)
   private static let folder = text("folder", "Id or name.", isRequired: true)
+  private static let parent = text("parentFolder", "Parent id or name. Empty for the root.")
+  private static let namedProfile = text("profile", "Id or name.", isRequired: true)
+  private static let name = text("name", "New name.", isRequired: true)
+  private static let key = text("key", "Key from settings list.", isRequired: true)
+  private static let targetWindow = text("window", "Window id. Defaults to the current window.")
   private static let favorite = text("favorite", "Id or title.", isRequired: true)
   private static let space = text("space", "Id or name.", isRequired: true)
   private static let color = text("color", "Such as ocean, rose or #4A90D9.")
@@ -44,6 +49,53 @@ extension AgentCommand {
 
   private static let after = number(
     "after", "Only what follows the \"next\" of an answer. Console and network count together.")
+
+  public static let workspace: [AgentCommand] = [
+    .init(
+      .profiles, "folder move", "Move a folder and its contents within a profile.",
+      [
+        folder, parent, text("space", "Destination space."),
+        flag("pinned", "Pin or unpin the tree."),
+      ],
+      bare: "folder", action: .folderMove),
+    .init(
+      .profiles, "space rename", "Rename a space.", [space, name], bare: "space",
+      action: .spaceRename),
+    .init(
+      .profiles, "space switch", "Select a space without raising its window.",
+      [space, targetWindow], bare: "space", action: .spaceSwitch),
+    .init(
+      .profiles, "profile create", "Create a profile.", [name], bare: "name", action: .profileCreate
+    ),
+    .init(
+      .profiles, "profile rename", "Rename a profile.", [namedProfile, name], bare: "profile",
+      action: .profileRename),
+    .init(
+      .profiles, "profile switch", "Select a profile in an existing window.",
+      [namedProfile, targetWindow], bare: "profile", action: .profileSwitch),
+    .init(
+      .profiles, "profile open", "Open a background window for a profile.",
+      [namedProfile], bare: "profile", action: .profileOpen),
+    .init(
+      .profiles, "profile delete", "Delete a profile and its data. Optionally reassign its spaces.",
+      [namedProfile, text("moveSpacesTo", "Destination profile id or name.")], bare: "profile",
+      action: .profileDelete),
+    .init(
+      .profiles, "settings list", "List global and profile preferences.", [profile],
+      onlyReads: true, action: .settingsList),
+    .init(
+      .profiles, "settings get", "Read a preference.", [key, profile], bare: "key", onlyReads: true,
+      action: .settingsGet),
+    .init(
+      .profiles, "settings set", "Set a preference with a typed value.",
+      [
+        key, Option(name: "value", kind: .scalar, summary: "New setting value.", isRequired: true),
+        profile,
+      ],
+      bare: "key", action: .settingsSet),
+  ]
+
+  public static let cli = all + workspace
 
   public static let all: [AgentCommand] = [
     .init(.status, "status", "Say whether Shaar runs and lets agents in.", onlyReads: true),
@@ -79,7 +131,7 @@ extension AgentCommand {
         tabs, text("window", "The window to move them to."),
         text("space", "The space to move them to."),
         text("folder", "Id or name. Empty to take them out of their folder."),
-        flag("pinned", "Whether they are pinned."),
+        flag("pinned", "Pin with --pinned or unpin with --pinned=false."),
         index,
       ], bare: "tab"),
     .init(.tabClose, "tab close", "Close tabs.", [tabs], bare: "tab"),
@@ -87,7 +139,7 @@ extension AgentCommand {
       .folderCreate, "folder create", "Make a folder for tabs.",
       [
         text("name", "Its name.", isRequired: true), profile, text("space", "The space it is for."),
-        flag("pinned", "Make it among the pinned tabs."),
+        parent, flag("pinned", "Defaults to the parent’s section or unpinned."),
       ], bare: "name"),
     .init(
       .folderRename, "folder rename", "Give a folder another name.",

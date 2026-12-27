@@ -16,7 +16,7 @@ struct ToolArguments: Equatable {
   var agent: String?
 
   init(_ arguments: [String]) throws(AgentError) {
-    let command = AgentCommand.all.first {
+    let command = AgentCommand.cli.first {
       arguments.starts(with: $0.words.split(separator: " ").map(String.init))
     }
     guard let command else {
@@ -37,8 +37,18 @@ struct ToolArguments: Equatable {
       let parts = word.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
       try take(String(parts[0]), parts.count > 1 ? String(parts[1]) : nil, &rest, command)
     }
+    if command.action == .settingsSet, bare.count == 2, params["value"] == nil {
+      params["value"] = Self.scalar(bare.removeLast())
+    }
     try take(bare, command)
     if let problem = command.problem(in: params) { throw AgentError(.invalidArgument, problem) }
+    if let action = command.action { params["action"] = .string(action.rawValue) }
+  }
+
+  private static func scalar(_ value: String) -> JSONValue {
+    if let flag = Bool(value) { return .bool(flag) }
+    if let number = Int64(value) { return .int(number) }
+    return .string(value)
   }
 
   private mutating func take(
@@ -50,7 +60,10 @@ struct ToolArguments: Equatable {
     }
     let option = command.options.first { $0.flag == flag }
     if let option, option.kind == .flag {
-      params[option.name] = .bool(value != "false")
+      guard let flagValue = Bool(value ?? "true") else {
+        throw AgentError(.invalidArgument, "'\(flag)' takes true or false.")
+      }
+      params[option.name] = .bool(flagValue)
       return
     }
     let takesPicture = flag == "--out" && command.method == .screenshot
@@ -68,6 +81,7 @@ struct ToolArguments: Equatable {
     _ option: AgentCommand.Option, _ value: String
   ) throws(AgentError) {
     switch option.kind {
+    case .scalar: params[option.name] = Self.scalar(value)
     case .number:
       let number = Int64(value).map(JSONValue.int) ?? .string(value)
       if let problem = option.problem(with: number, as: option.flag) {

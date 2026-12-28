@@ -72,7 +72,7 @@ enum SettingsFixture {
     state.preferences.setMiniLinkSpaceID(catalog.spaces[1].id, forHost: "tickets.example")
     state.preferences.choosePageEngine(.webKit, forSite: "video.example", profileID: first)
     state.preferences.setDeveloperSimulation(
-      DeveloperSimulation(device: .phone, network: .slow3G, darkMode: true),
+      DeveloperSimulation(device: .phone, network: .slow3G, colorScheme: .dark),
       on: "http://localhost:3000", for: first)
     return state
   }

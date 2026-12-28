@@ -701,7 +701,7 @@ final class BrowserWorkspaceStore {
     if let engine = sourceStore.engine, engine.liveTabs.contains(tabID) {
       destinationStore.setSidebarNotice(nil)
       Task { [weak self] in
-        let result = await engine.leavePages([tabID])
+        let result = await engine.leavePages([tabID], forWindowTransfer: true)
         if result == .ended {
           // The place can be gone by now. The tab goes to the end of the list then.
           let space = destinationStore.session.spaces.first { $0.id == destinationSpaceID }

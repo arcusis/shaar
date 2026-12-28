@@ -18,7 +18,7 @@ import time
 from urllib.parse import quote
 
 from browser import Browser, BrowserError
-from desktop import wait_until
+from desktop import KEYS, wait_until
 from evidence import Evidence
 from scenarios.close_window_question import QUESTION, STAY, TEXT, has_text, write
 from scenarios.dialogs import PromptCase
@@ -67,10 +67,9 @@ def closing_time(case: Case) -> dict:
     """Milliseconds from Shift-Command-W: until the first and the last page ended, and until the window is off the
     screen, or None for a window that is still there after 60 seconds."""
     window = case.browser.window()["id"]
-    started = time.monotonic()
-    case.desktop.key("w", "cmd+shift")
-    gone = wait_until(lambda: all(item["id"] != window for item in case.browser.windows()), 60, 0.01)
-    closed = round((time.monotonic() - started) * 1000) if gone else None
+    case.desktop.before_key()
+    timing = case.desktop.call("time-window-close", window, KEYS["w"], "cmd+shift", timeout=65)
+    started, closed = timing["started"], timing["window"]
     wait_until(lambda: not open_pages(case.site), 15, 0.2)  # They can end after their window is gone.
     ends = [round((when - started) * 1000) for when in case.site.latest("pagehide", since=started).values()]
     return {"window": closed, "pages": len(ends), "first page": min(ends, default=None),

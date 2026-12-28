@@ -87,8 +87,10 @@ def nodes(browser: Browser) -> list[dict]:
             if min(node.get("frame", {}).get(side, 0) for side in ("width", "height")) > 0]
 
 
-def settings_viewport(window: dict, x: float) -> dict:
-    """The form scrolls behind the pinned profile heading and its explanation in Privacy."""
+def settings_viewport(window: dict, target: dict) -> dict:
+    """Profiles has a horizontal strip above the form. Only scroll the area containing this control."""
+    x = center(target["frame"])[0]
+    candidates = []
     for group in walk(window):
         children = group.get("children", [])
         for child in children:
@@ -100,8 +102,14 @@ def settings_viewport(window: dict, x: float) -> dict:
                 for sibling in children:
                     if sibling.get("role") in ("AXHeading", "AXStaticText") and (label := sibling.get("frame")):
                         top = max(top, label["y"] + label["height"] + 8)
-                return dict(area, y=top, height=area["y"] + area["height"] - top)
-    return window["frame"]
+                viewport = dict(area, y=top, height=area["y"] + area["height"] - top)
+                if viewport["height"] <= 0:
+                    continue
+                if target in walk(child):
+                    return viewport
+                candidates.append(viewport)
+    # A second accessibility read can have a different selection or frame during a transition.
+    return max(candidates, key=lambda area: area["height"], default=window["frame"])
 
 
 def reveal(browser: Browser, text: str, *roles: str) -> dict:
@@ -112,7 +120,7 @@ def reveal(browser: Browser, text: str, *roles: str) -> dict:
         if not node or not window:
             raise BrowserError(f"Settings shows no control named {text!r}")
         target = node["frame"]
-        viewport = settings_viewport(window, center(target)[0])
+        viewport = settings_viewport(window, node)
         above = target["y"] < viewport["y"]
         if not above and target["y"] + target["height"] <= viewport["y"] + viewport["height"]:
             return node

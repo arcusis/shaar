@@ -560,6 +560,31 @@ func modifierFlags(_ names: String) throws -> CGEventFlags {
   }
 }
 
+/// Start the clock at the shortcut, using the same uptime clock as Python's time.monotonic().
+/// Keep sampling in this process so launching helpers under load cannot set the observed time.
+func timeWindowClose(_ id: CGWindowID, key: CGKeyCode, flags: CGEventFlags) throws {
+  func visible() throws -> Bool {
+    guard let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]]
+    else { throw Failure(description: "WindowServer did not return a window list") }
+    return info.contains {
+      ($0[kCGWindowNumber as String] as? CGWindowID) == id
+        && ($0[kCGWindowIsOnscreen as String] as? Bool) == true
+        && ($0[kCGWindowAlpha as String] as? Double ?? 1) > 0
+    }
+  }
+  guard try visible() else { throw Failure(description: "Window was gone before the shortcut") }
+  let started = ProcessInfo.processInfo.systemUptime
+  try pressKey(key, flags: flags)
+  while try visible() {
+    if ProcessInfo.processInfo.systemUptime - started >= 60 {
+      return try printJSON(["started": started, "window": NSNull()] as [String: Any])
+    }
+    usleep(10_000)
+  }
+  let milliseconds = (ProcessInfo.processInfo.systemUptime - started) * 1000
+  try printJSON(["started": started, "window": milliseconds.rounded()])
+}
+
 func pressKey(_ code: CGKeyCode, flags: CGEventFlags) throws {
   for down in [true, false] {
     let event = CGEvent(keyboardEventSource: eventSource, virtualKey: code, keyDown: down)
@@ -1331,6 +1356,10 @@ func run(_ arguments: [String]) throws {
       gestures: stride(from: 3, to: arguments.count, by: 2).map {
         (arguments[$0], arguments[$0 + 1])
       })
+  case ("time-window-close", 4):
+    try timeWindowClose(
+      CGWindowID(number(arguments[1])), key: CGKeyCode(number(arguments[2])),
+      flags: modifierFlags(arguments[3]))
   case ("key", 3):
     try pressKey(CGKeyCode(number(arguments[1])), flags: modifierFlags(arguments[2]))
   case ("keys", 4...):

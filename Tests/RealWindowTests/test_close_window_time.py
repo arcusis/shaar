@@ -81,21 +81,25 @@ class CloseWindowTimeTests(unittest.TestCase):
         self.assertIn("link.href = `${target}name=open-${number}`", PAGE)
 
     def test_the_time_ends_when_this_window_is_gone(self):
-        self.browser.windows.side_effect = [[{"id": WINDOW}, {"id": OTHER}], [{"id": WINDOW}], [{"id": OTHER}]]
-        self.browser.desktop.key.side_effect = lambda *_: self.report("first", "pagehide")
+        def measure(*args, **kwargs):
+            started = time.monotonic()
+            self.report("first", "pagehide")
+            return {"started": started, "window": 49}
+
+        self.browser.desktop.call.side_effect = measure
         for page in ("older", "first"):
             self.report(page, "load")
         self.report("older", "pagehide")
         taken = scenario.closing_time(self.case)
-        self.assertGreaterEqual(taken["window"], 20)
+        self.assertEqual(taken["window"], 49)
         self.assertEqual(taken["pages"], 1)
         self.assertLess(taken["last page"], taken["window"])
-        self.browser.desktop.key.assert_called_once_with("w", "cmd+shift")
+        self.browser.desktop.call.assert_called_once_with("time-window-close", WINDOW, 13, "cmd+shift", timeout=65)
 
     def test_a_window_that_stays_has_no_time(self):
-        with mock.patch.object(scenario, "wait_until", return_value=False):
-            self.assertEqual(scenario.closing_time(self.case),
-                             {"window": None, "pages": 0, "first page": None, "last page": None})
+        self.browser.desktop.call.return_value = {"started": time.monotonic(), "window": None}
+        self.assertEqual(scenario.closing_time(self.case),
+                         {"window": None, "pages": 0, "first page": None, "last page": None})
 
     def passes(self, action, *times):
         with mock.patch.multiple(scenario, open_page=mock.Mock(), open_many=mock.Mock(),

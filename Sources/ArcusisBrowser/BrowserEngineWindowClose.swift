@@ -88,15 +88,16 @@ extension PagesOfAWindow {
     guard windowClose.close == nil else {
       // The red button of a window behind does not give it the keyboard, but the user is there now.
       showWaitingQuestion()
-      if store?.leaveQuestions.isEmpty != false { endNextPages() }
+      if store?.leaveQuestions.isEmpty != false { goOnInNextTurn() }
       return
     }
     windowClose.close = close
     // Even the first close can synchronously tear down a renderer. Order the
     // window out before entering Chromium, then return to the event loop.
-    windowClose.front = store?.session.selectedPage?.tab.id
     windowClose.keepsFocus = keepingFocus
-    if !keepingFocus, !runtime.isQuitting, !isClosed, leaveScreen() {
+    let hidden = !keepingFocus && !runtime.isQuitting && !isClosed && leaveScreen()
+    windowClose.front = store?.session.selectedPage?.tab.id
+    if hidden {
       goOnInNextTurn()
     } else {
       endNextPages()
@@ -199,8 +200,8 @@ extension PagesOfAWindow {
     windowClose.continuationID = id
     // A chain of main-queue blocks can drain without returning to AppKit. Give the
     // run loop a chance to commit window changes and deliver questions between pages.
-    let delay: DispatchTimeInterval = windowClose.isPastFront ? .milliseconds(1) : .nanoseconds(0)
-    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+    // A zero deadline can run the first renderer close in the same queue drain as orderOut.
+    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(1)) { [weak self] in
       guard let self, windowClose.continuationID == id else { return }
       windowClose.continuationID = nil
       endNextPages()

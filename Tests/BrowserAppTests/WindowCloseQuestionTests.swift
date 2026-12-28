@@ -570,6 +570,29 @@ struct WindowCloseQuestionTests {
     #expect(fixture.waitsOnly(for: front))
   }
 
+  @Test func aRepeatedCloseDuringOrderOutCannotStartTearingDownPages() async throws {
+    let fixture = try await Fixture(pages: 3)
+    defer { fixture.cleanUp() }
+    fixture.window.isShown = true
+    // Only reenter on the initial orderOut. AppKit orders out again at final close.
+    let window = fixture.window
+    window.onOut = { [weak fixture] in
+      guard let fixture else { return }
+      fixture.window.onOut = nil
+      #expect(fixture.window.alphaValue == 0)
+      fixture.context.engine.closeWindow {
+        Issue.record("Replaced the first close")
+        return false
+      }
+      #expect(fixture.runtime.told.isEmpty)
+    }
+    fixture.close(.command)
+    #expect(window.onOut == nil)
+    #expect(fixture.runtime.told.isEmpty)
+    #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
+    #expect(fixture.runtime.told.count == 3)
+  }
+
   @Test func evenASlowFrontPageEndsOffScreen() async throws {
     let fixture = try await Fixture(pages: 2)
     defer { fixture.cleanUp() }

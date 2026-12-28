@@ -12,6 +12,33 @@
 
   @testable import ArcusisBrowser
 
+  extension AgentTabsTests {
+    @Test func retirementDuringWindowTransferPreservesTheConsoleCursor() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let runtime = RecordingRuntime()
+      let tools = AgentPageTools(
+        engine: ChromiumAgentEngine(runtime: runtime), runtime: runtime,
+        panelLeases: TabPanelLeaseCenter(runtime: runtime), texts: AgentLongTexts())
+      tools.observeTabClosures(in: fixture.host)
+      let tab = fixture.front.uuidString
+      let target = AgentEngineTarget(tabID: tab, profileID: "P", windowID: "W")
+      _ = try await tools.answer(AgentRequest(.console), in: target)
+      runtime.log("before", in: tab)
+      let window = try await fixture.ask(.windowOpen, ["url": "https://new.example"])
+      _ = try await fixture.ask(.tabMove, ["tab": .string(tab), "window": window["id"] ?? .null])
+      #expect(tools.lastNumbers[tab]?.last == 1)
+      runtime.held = ["after"]
+      let answer = try await tools.answer(AgentRequest(.console, ["after": 1]), in: target)
+      #expect(answer["isIncomplete"] == true)
+      #expect(answer["next"] == 2)
+      let replay = try await tools.answer(AgentRequest(.console), in: target)
+      #expect(replay["messages"]?[0]?["text"] == "after")
+      fixture.host.events.router.onTabRetired?(tab)
+      #expect(tools.lastNumbers.isEmpty && runtime.closed == [1, 2])
+    }
+  }
+
   @MainActor @Suite struct AgentPageToolsTests {
     private static let first = AgentEngineTarget(tabID: "A", profileID: "P", windowID: "W")
     private static let second = AgentEngineTarget(tabID: "B", profileID: "P", windowID: "W")

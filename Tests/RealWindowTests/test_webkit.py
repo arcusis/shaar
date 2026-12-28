@@ -47,6 +47,22 @@ class PageEngineTests(unittest.TestCase):
             case.browser.elements.assert_called_with("sidebar-split-pane-")
             self.assertIs(case.check.call_args.args[1], selected)
 
+    def test_profile_controls_scroll_the_form_below_the_horizontal_profile_strip(self):
+        strip = {"role": "AXScrollArea", "frame": dict(x=330, y=91, width=465, height=45)}
+        form = {"role": "AXScrollArea", "frame": dict(x=310, y=146, width=632, height=535)}
+        window = {"frame": dict(x=82, y=41, width=860, height=640), "children": [strip, form]}
+        for name, width, y in (("deleteProfile", 116, 897), ("connect.apple", 572, 715),
+                               ("connect.google", 572, 90)):
+            with self.subTest(name=name):
+                browser = mock.Mock()
+                button = {"identifier": f"settings.{name}", "frame": dict(x=340, y=y, width=width, height=24)}
+                shown = dict(button, frame=dict(button["frame"], y=598))
+                form["children"] = [{"children": [button]}]
+                with mock.patch.object(session, "find", side_effect=[button, window, shown, window]), \
+                        mock.patch("time.sleep"):
+                    self.assertEqual(session.reveal(browser, button["identifier"]), shown)
+                browser.desktop.scroll.assert_called_once_with(*session.center(form["frame"]), 80 if y < 146 else -80)
+
     def test_secure_switch_scrolls_both_ways_before_sampling_pixels(self):
         browser = mock.Mock()
         area = {"role": "AXScrollArea", "frame": dict(x=310, y=87, width=632, height=594)}

@@ -6,6 +6,25 @@
   import Foundation
   import ShaarAgentProtocol
 
+  extension AgentPageTools {
+    /// Moving a tab closes its renderer before the destination takes ownership. Keep only the
+    /// recording counters so the next console or network read can report that interruption.
+    func observeTabClosures(in browser: NativeBrowserHost) {
+      browser.events.router.onTabRetired = { [weak self, weak browser] id in
+        guard let self else { return }
+        if let tab = UUID(uuidString: id),
+          browser?.contexts.values.contains(where: {
+            $0.engine.isLeaving(tab) && $0.engine.pageLeaves.pending[tab]?.isWindowTransfer == true
+          }) == true
+        {
+          stop(in: tab)
+        } else {
+          forget(id)
+        }
+      }
+    }
+  }
+
   extension AgentControl {
     /// Called when the first window is there.
     func start(in browser: NativeBrowserHost) {
@@ -16,7 +35,7 @@
       let texts = AgentLongTexts()
       let tools = AgentPageTools(
         engine: engine, runtime: runtime, panelLeases: browser.events.panelLeases, texts: texts)
-      browser.events.router.onTabRetired = { [weak tools] in tools?.forget($0) }
+      tools.observeTabClosures(in: browser)
       tabs.inUse.onTakenBack = { [weak tools] in tools?.stop(in: $0) }
       let page = AgentPages(engine: engine, texts: texts) { [weak tabs] in
         tabs?.pointer(for: $0, in: $1)

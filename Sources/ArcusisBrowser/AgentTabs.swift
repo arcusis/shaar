@@ -178,24 +178,28 @@
 
     /// Gives a tab its page without showing it: a tab that was never shown has none yet, and one
     /// that sleeps lost it.
-    func wake(_ id: UUID) async throws -> AgentTabPlace {
+    func wake(_ id: UUID, forGoto: Bool = false) async throws -> AgentTabPlace {
       let place = try place(of: id)
       let engine = place.context.engine
+      // A goto replaces the page. It needs no access to the WebKit document.
+      if forGoto && place.usesWebKit { return place }
       try checkIsInChromium(place)
       if !engine.hasPage(id) {
         let wasIsolated = engine.tabEngines[id]?.refusesLocalNetwork == true
+        if !wasIsolated && !forGoto { engine.rememberLocalPage(id, url: place.tab.url) }
         engine.tabEngines[id, default: .init()].refusesLocalNetwork = true
         defer {
           // A failed or cancelled first wake must not change how the user opens this tab later.
           if !wasIsolated, !engine.hasPage(id) {
             engine.tabEngines[id]?.refusesLocalNetwork = false
+            engine.tabEngines[id]?.localPage = nil
           }
         }
         engine.openBehind(id)
         let isOver = try await AgentPatience.wait(.seconds(15)) {
           engine.hasPage(id) || engine.failedTabs.contains(id) || !engine.holds(id)
         }
-        guard engine.holds(id) else { return try await wake(id) }
+        guard engine.holds(id) else { return try await wake(id, forGoto: forGoto) }
         guard isOver, engine.hasPage(id) else {
           throw AgentError(.pageError, "The page of this tab could not be opened.")
         }

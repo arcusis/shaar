@@ -168,6 +168,41 @@
       #expect(all.atIndex(2).forProperty("length").toInt32() == 2)
     }
 
+    @Test func dragAndDropWrappersKeepRefsWithoutMarkingOrdinaryText() async throws {
+      let context = try #require(JSContext())
+      context.evaluateScript(
+        """
+        const innerWidth = 800, innerHeight = 600;
+        const nodes = [10, 20, 30].map(id => ({
+          id, nodeType: 1, visibility: 'visible', opacity: '1', matches: () => false,
+          getAttribute: name => name === 'draggable' && id === 10 ? 'true' : null
+        }));
+        nodes[1].ondrop = () => {};
+        const document = {
+          defaultView: { getComputedStyle: node => node },
+          createRange: () => ({}),
+          createTreeWalker: () => { let i = 0; return {nextNode: () => nodes[i++]}; }
+        };
+        """)
+      let result = try #require(
+        context.evaluateScript(AgentSnapshotLayout.script(viewportOnly: false)))
+      let targets = try #require(result.atIndex(2).toArray() as? [[String: Any]])
+      engine.pointers = targets.compactMap { $0["id"] as? Int }
+      #expect(engine.pointers == [10, 20])
+      let children = zip([10, 20, 30], ["Goods", "Basket", "Caption"]).map { id, name in
+        Node(
+          role: id == 10 ? "group" : "generic", element: id, isIgnored: id != 10,
+          children: [
+            Node(role: "StaticText", name: name, element: id + 1)
+          ])
+      }
+      engine.replies[.accessibilityTree] = Node.reply(Node(role: "RootWebArea", children: children))
+      let snapshot = try await read(["interactive": true])
+      #expect(snapshot["snapshot"] == "- text \"Goods\" [e1]\n- text \"Basket\" [e2]")
+      #expect(pages.names[session.target.tabID]?["e1"] == 10)
+      #expect(pages.names[session.target.tabID]?["e2"] == 20)
+    }
+
     @Test func visibleScopeKeepsTargetsAndRequiresGeometry() async throws {
       engine.text = "Clickable"
       engine.pointers = [8]

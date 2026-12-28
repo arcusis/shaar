@@ -57,6 +57,22 @@ class AgentPagesTests(unittest.TestCase):
                 self.case.site.wait.return_value = seen and {"data": seen}
                 self.assertEqual(self.page.arrives("send", "--ref", "e1"), expected)
 
+    def test_a_frame_must_be_cross_origin_and_receive_a_trusted_click(self):
+        frame = {"x": 40, "y": 80, "width": 300, "height": 70}
+        button = {"x": 10, "y": 20, "width": 60, "height": 30}
+        for cross_origin, trusted in ((False, True), (True, False), (True, True)):
+            with self.subTest(cross_origin=cross_origin, trusted=trusted):
+                self.case.evidence.checks.clear()
+                self.case.site.state.side_effect = [{"boxes": {"foreign": frame}}, {"boxes": {"inner": button}}]
+                self.case.site.wait.return_value = {"data": {"target": "inner", "trusted": trusted}}
+                self.tool.value.return_value = cross_origin
+                scenario.foreign_frame(self.case, self.page)
+                self.assertEqual(all(status == "pass" for status in self.results().values()), cross_origin and trusted)
+                if cross_origin:
+                    self.tool.ask.assert_called_with("click", "--tab", "T", "--point", "84,119")
+                else:
+                    self.tool.ask.assert_not_called()
+
     def test_a_covered_button_must_not_be_pressed(self):
         name = "a covered button is not pressed, and the answer says what lies there"
         good = {"code": "notVisible", "message": 'This lies over the element: div "We use cookies"'}

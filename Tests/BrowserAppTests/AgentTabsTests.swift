@@ -811,6 +811,41 @@
       return tab
     }
 
+    @Test func gotoCanStayInWebKitAndThenLeaveForAnIsolatedLocalPage() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let tab = try await openInWebKit(fixture)
+      let id = fixture.id(tab)
+      let next = try await fixture.ask(
+        .goto, ["tab": id, "url": "https://player.example/next", "waitUntil": "none"])
+      #expect(next["engine"] == "webkit")
+      #expect(next["url"] == "https://player.example/next")
+      #expect(await code(of: Task { try await fixture.use(tab) }) == .unsupported)
+      #expect(fixture.runtime.navigation[tab.uuidString] == nil)
+      let local = try await fixture.ask(.goto, ["tab": id, "url": "http://localhost:8080/app"])
+      #expect(local["engine"] == nil)
+      #expect(local["url"] == "http://localhost:8080/app")
+      #expect(
+        fixture.runtime.navigation[tab.uuidString] == [
+          .open(""), .refuse(true), .allow("http://localhost:8080/app"),
+        ])
+      _ = try await fixture.use(tab)
+      #expect(fixture.selected == fixture.front)
+    }
+
+    @Test func gotoFromWebKitMarksChromiumBeforeLoadingAPublicPage() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let tab = try await openInWebKit(fixture)
+      let result = try await fixture.ask(
+        .goto, ["tab": fixture.id(tab), "url": "https://next.example"])
+      #expect(result["engine"] == nil)
+      #expect(
+        fixture.runtime.navigation[tab.uuidString] == [
+          .open(""), .refuse(true), .navigate("https://next.example"),
+        ])
+    }
+
     @Test func agentNavigationStaysInIsolatedChromiumEvenForAWebKitSite() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }
@@ -890,6 +925,81 @@
       #expect(
         fixture.runtime.navigation[fixture.front.uuidString]?.last
           == .allow("http://localhost:3000"))
+    }
+
+    @Test func firstUseOfASavedLocalTabLoadsOnlyItsAddressUnderIsolation() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      let url = try #require(URL(string: "http://127.0.0.1:8080/saved"))
+      fixture.store.nativeTabChanged(fixture.behind, url: url, title: "Saved")
+      _ = try await fixture.use(fixture.behind)
+      #expect(
+        fixture.runtime.navigation[fixture.behind.uuidString] == [
+          .open(""), .refuse(true), .allow(url.absoluteString),
+        ])
+      #expect(fixture.selected == fixture.front)
+    }
+
+    @Test func recordingBeforeReloadDoesNotLoseTheLocalPage() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      let tab = fixture.front.uuidString
+      let url = "http://127.0.0.1:8080/agent.html"
+      fixture.runtime.onTabChanged?(tab, url, "Page", false, false, false)
+      fixture.runtime.navigation[tab] = []
+      _ = try await fixture.tabs.watch(tab, by: "Recorder") { _ in .null }
+      #expect(fixture.runtime.navigation[tab] == [.refuse(true)])
+      let result = try await fixture.ask(.reload, ["tab": .string(tab)])
+      #expect(result["url"] == .string(url))
+      #expect(fixture.runtime.navigation[tab] == [.refuse(true), .refuse(true), .allow(url)])
+      #expect(
+        fixture.store.engine?.tabEngines[fixture.front]?.localPage == .allowed(URL(string: url)!))
+    }
+
+    @Test func aDeniedLocalReloadNeverFallsBackToOrdinaryNavigation() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      let tab = fixture.front.uuidString
+      let url = "http://127.0.0.1:8080/busy.html"
+      fixture.runtime.onTabChanged?(tab, url, "Page", false, false, false)
+      fixture.runtime.navigation[tab] = []
+      fixture.runtime.supportsAllowance = false
+      let reload = Task { try await fixture.ask(.reload, ["tab": .string(tab)]) }
+      #expect(await code(of: reload) == .pageError)
+      #expect(fixture.runtime.navigation[tab] == [.refuse(true), .allow(url)])
+    }
+
+    @Test func movingAUserLocalPageReinstallsOnlyItsOwnAllowance() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      let id = fixture.front.uuidString
+      let url = "http://localhost:4000/move"
+      fixture.runtime.onTabChanged?(id, url, "Page", false, false, false)
+      _ = try await fixture.tabs.watch(id, by: "Recorder") { _ in .null }
+      let window = try await fixture.ask(.windowOpen, ["url": "https://new.example"])
+      fixture.runtime.navigation[id] = []
+      _ = try await fixture.ask(.tabMove, ["tab": .string(id), "window": window["id"] ?? .null])
+      _ = try await fixture.use(fixture.front)
+      #expect(fixture.runtime.navigation[id]?.prefix(3) == [.open(""), .refuse(true), .allow(url)])
+    }
+
+    @Test func redirectCannotGrantANewLocalAllowance() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      let tab = fixture.front.uuidString
+      fixture.runtime.onTabChanged?(tab, "http://localhost:8000/", "Page", false, false, false)
+      _ = try await fixture.use(fixture.front)
+      fixture.runtime.onTabChanged?(tab, "http://localhost:8001/", "Page", false, false, false)
+      _ = try await fixture.use(fixture.front)
+      #expect(fixture.store.engine?.tabEngines[fixture.front]?.localPage == nil)
+      #expect(
+        fixture.runtime.navigation[tab] == [
+          .open("https://front.example"), .refuse(true), .refuse(true),
+        ])
     }
 
     @Test func refusesWhatIsNoAddressOfTheWeb() async throws {

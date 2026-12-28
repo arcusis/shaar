@@ -16,7 +16,7 @@
 
     func navigate(_ request: AgentRequest, in tab: UUID, to url: URL?) async throws -> JSONValue {
       try await turn(in: tab, by: request.agent) { [self] tab in
-        let place = try await wake(tab)
+        let place = try await wake(tab, forGoto: request.method == .goto)
         let load = AgentPageLoad(of: tab, in: place.context.engine)
         try start(request, to: url, in: place)
         try await load.wait(request.patience)
@@ -40,7 +40,12 @@
         let mode: PageReloadMode = request.isSet("hard") ? .bypassingCache : .normal
         guard place.context.store.reloadPage(tab, mode: mode) else { throw Self.notLoading }
       default:
-        guard let url, engine.navigateIsolatedPage(tab, to: url) else { throw Self.notLoading }
+        guard let url else { throw Self.notLoading }
+        let started =
+          place.usesWebKit
+          ? engine.navigateFromWebKitForAgent(tab, to: url)
+          : engine.navigateIsolatedPage(tab, to: url)
+        guard started else { throw Self.notLoading }
       }
     }
 

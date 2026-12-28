@@ -34,7 +34,27 @@
 <script src="/report.js"></script>
 <script>
   same.src = `/agent-frame.html?name=${pageName}-same`;
-  foreign.src = `http://localhost:${location.port}/agent-frame.html?name=${pageName}-foreign`;
+  if (new URLSearchParams(location.search).has('isolated')) {
+    // An agent-opened loopback tab can reach only its own host and port. Give the
+    // child a separate opaque origin and relay its own measurements and trusted clicks.
+    foreign.sandbox = 'allow-scripts';
+    addEventListener('message', event => {
+      if (event.source !== foreign.contentWindow || event.origin !== 'null') return;
+      const body = JSON.stringify({...event.data, page: `${pageName}-foreign`});
+      fetch('/report', {method: 'POST', body});
+    });
+    foreign.srcdoc = `<!DOCTYPE html><button id="inner">Inner button</button>
+      <script>
+        function send(event, data = {}) {
+          const state = {boxes: {inner: inner.getBoundingClientRect().toJSON()}};
+          parent.postMessage({event, data, state, at: Date.now() / 1000}, '*');
+        }
+        setInterval(() => send('state'), 250);
+        addEventListener('click', e => send('click', {target: e.target.id, trusted: e.isTrusted}));
+      <\/script>`;
+  } else {
+    foreign.src = `http://localhost:${location.port}/agent-frame.html?name=${pageName}-foreign`;
+  }
   code.oninput = event => event.target.value && event.target.nextElementSibling?.focus();
   goods.ondragstart = event => event.dataTransfer.setData('text/plain', 'goods');
   place.ondragover = event => event.preventDefault();

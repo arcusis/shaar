@@ -9,6 +9,13 @@ import Network
 
 // What AI control needs from the pages of a window.
 extension BrowserEngine {
+  /// A user tab may already name a local development page when an agent takes it over.
+  /// Never derive a new allowance from a navigation in an already isolated tab.
+  func rememberLocalPage(_ id: UUID, url: URL) {
+    guard Self.isLoopbackAddress(url) else { return }
+    tabEngines[id, default: .init()].localPage = .existing(url)
+  }
+
   /// A missing ABI or a mismatched owner must stop the load.
   func refuseLocalNetwork(_ id: UUID) -> Bool {
     guard !isClosed, liveTabs.contains(id),
@@ -17,6 +24,11 @@ extension BrowserEngine {
       runtime.setLocalNetworkRefused(
         true, tabID: id.uuidString, windowID: windowID, profileID: profile.uuidString)
     else { return false }
+    if tabEngines[id]?.refusesLocalNetwork != true,
+      let url = store?.session.page(forTabID: id)?.tab.url
+    {
+      rememberLocalPage(id, url: url)
+    }
     tabEngines[id, default: .init()].refusesLocalNetwork = true
     return true
   }
@@ -25,12 +37,20 @@ extension BrowserEngine {
   /// host-and-port allowance when the page leaves, including on a redirect.
   func navigateIsolatedPage(_ id: UUID, to url: URL) -> Bool {
     guard tabEngines[id]?.refusesLocalNetwork == true else { return false }
-    guard Self.isLoopbackAddress(url) else { return navigateInChromium(id, to: url) }
+    guard Self.isLoopbackAddress(url) else {
+      guard navigateInChromium(id, to: url) else { return false }
+      tabEngines[id]?.localPage = nil
+      return true
+    }
     guard !isClosed, liveTabs.contains(id), let profile = store?.session.profileID(forTabID: id),
       let runtime = runtime as? ARCShaarRuntime
     else { return false }
-    return runtime.loadAllowedLocalURL(
-      url, tabID: id.uuidString, windowID: windowID, profileID: profile.uuidString)
+    guard
+      runtime.loadAllowedLocalURL(
+        url, tabID: id.uuidString, windowID: windowID, profileID: profile.uuidString)
+    else { return false }
+    tabEngines[id]?.localPage = .allowed(url)
+    return true
   }
 
   private static func isLoopbackAddress(_ url: URL) -> Bool {

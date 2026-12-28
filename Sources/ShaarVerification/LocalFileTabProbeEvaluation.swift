@@ -16,7 +16,7 @@ struct LocalFileTabProbeConfiguration: Equatable {
 
   @MainActor
   static func parse(
-    arguments: [String], executableURL: URL?
+    arguments: [String], executableURL: URL?, grantInput: FileHandle = .standardInput
   ) throws -> LocalFileTabProbeConfiguration {
     let framework = URL(filePath: try arguments.requiredValue(after: "--probe-framework"))
     guard let executableURL,
@@ -40,14 +40,18 @@ struct LocalFileTabProbeConfiguration: Equatable {
       restoreTabID = id
     }
     if arguments.contains("--probe-html-grant") {
-      let grant = URL(filePath: try arguments.requiredValue(after: "--probe-html-grant"))
+      // Only the initial process gets a bookmark on stdin. Neither a grant path nor the
+      // caller's data directory can select a file to read.
       var stale = false
       guard restoreTabID == nil,
+        try arguments.requiredValue(after: "--probe-html-grant") == "-",
+        let grant = try grantInput.readToEnd(), !grant.isEmpty,
         let granted = try? URL(
-          resolvingBookmarkData: Data(contentsOf: grant), options: [.withoutUI, .withoutMounting],
+          resolvingBookmarkData: grant, options: [.withoutUI, .withoutMounting],
           relativeTo: nil, bookmarkDataIsStale: &stale),
-        granted == htmlURL, !stale
+        !stale, granted.resolvingSymlinksInPath().standardizedFileURL == htmlURL
       else { throw Failure("Invalid initial HTML access grant.") }
+      // Keep the URL that carries the access grant, even when /private/tmp normalized to /tmp.
       htmlURL = granted
     }
     if arguments.contains("--probe-require-scope") {

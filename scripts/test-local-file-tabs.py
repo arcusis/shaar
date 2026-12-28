@@ -78,14 +78,18 @@ def build_minimal_pdf(title: str) -> bytes:
     return b"".join(parts + xref + [trailer])
 
 
-def run_phase(command: list[str], environment: dict, report: Path, phase: str) -> dict:
+def run_phase(command: list[str], environment: dict, report: Path, phase: str, *, grant: bytes = b"") -> dict:
     started = time.monotonic()
+    if grant:
+        if phase != "initial":
+            raise ValueError("Only the initial process may receive an HTML grant")
+        command = [*command, "--probe-html-grant", "-"]
     try:
         process = subprocess.run(
             [*command, "--probe-output", str(report)], env=environment,
-            capture_output=True, text=True, timeout=150, check=False,
+            input=grant, capture_output=True, timeout=150, check=False,
         )
-        exit_code, stderr = process.returncode, process.stderr
+        exit_code, stderr = process.returncode, process.stderr.decode(errors="replace")
     except subprocess.TimeoutExpired as error:
         exit_code = None
         stderr = (error.stderr or b"").decode(errors="replace")
@@ -135,24 +139,21 @@ def run_probe(executable: Path, framework: Path, sandbox: bool = False) -> dict:
             "--probe-pdf", str(pdf_path),
             "--probe-unicode-html", str(unicode_path),
         ]
-        initial_flags = []
+        grant = b""
         if sandbox:
-            # An implicit bookmark conveys access only to the process that resolves it.
-            grant = root / "initial-grant"
-            subprocess.run([
+            # Keep the implicit bookmark out of the workspace and the command line.
+            grant = subprocess.check_output([
                 "swift", "-e", "import Foundation; "
-                "try URL(filePath: CommandLine.arguments[1]).bookmarkData()"
-                ".write(to: URL(filePath: CommandLine.arguments[2]))",
-                str(html_path), str(grant),
-            ], check=True, timeout=30)
-            initial_flags = ["--probe-html-grant", str(grant)]
-        initial = run_phase(command + initial_flags, environment, root / "initial.json", "initial")
+                "FileHandle.standardOutput.write(try URL(filePath: CommandLine.arguments[1]).bookmarkData())",
+                str(html_path),
+            ], timeout=30)
+            if not grant:
+                raise ValueError("Missing initial HTML bookmark")
+        initial = run_phase(command, environment, root / "initial.json", "initial", grant=grant)
         tab_id = initial["report"].get("details", {}).get("savedTabID")
         if not initial["passed"] or not tab_id:
             return {**initial, "passed": False}
         wait_for_helpers(app)
-        if sandbox:
-            grant.unlink()
         html_path.write_text(HTML_PAGE.replace("Local HTML Proof", "Local HTML Restored"), encoding="utf-8")
         restore_flags = ["--probe-restore-tab", tab_id]
         if sandbox:

@@ -45,6 +45,52 @@ struct LocalFileTabProbeTests {
     #expect(config.unicodeHTMLURL.lastPathComponent == "שלום page.html")
   }
 
+  @Test func onlyTheInitialProcessAcceptsAnHTMLBookmarkOnStandardInput() throws {
+    let files = FileManager.default
+    let root = URL(filePath: "/private/tmp").appending(
+      path: UUID().uuidString, directoryHint: .isDirectory)
+    try files.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: root) }
+    let html = root.appending(path: "local-proof.html")
+    let other = root.appending(path: "other.html")
+    try Data().write(to: html)
+    try Data().write(to: other)
+    let bookmark = try html.bookmarkData()
+    let arguments = [
+      "--probe-framework", bundledFramework, "--probe-output",
+      root.appending(path: "report.json").path,
+      "--probe-data-dir", root.appending(path: "data").path, "--probe-html", html.path,
+      "--probe-pdf", root.appending(path: "page.pdf").path,
+      "--probe-unicode-html", root.appending(path: "שלום.html").path, "--probe-html-grant",
+    ]
+
+    func parse(_ input: Data, flags: [String] = ["-"]) throws -> LocalFileTabProbeConfiguration {
+      let pipe = Pipe()
+      try pipe.fileHandleForWriting.write(contentsOf: input)
+      try pipe.fileHandleForWriting.close()
+      return try LocalFileTabProbeConfiguration.parse(
+        arguments: arguments + flags, executableURL: bundledExecutable,
+        grantInput: pipe.fileHandleForReading)
+    }
+
+    let config = try parse(bookmark)
+    #expect(
+      config.htmlURL.resolvingSymlinksInPath().standardizedFileURL
+        == html.resolvingSymlinksInPath().standardizedFileURL)
+    for invalid in [Data(), Data("invalid".utf8), try other.bookmarkData()] {
+      #expect(throws: LocalFileTabProbeConfiguration.Failure.self) { _ = try parse(invalid) }
+    }
+    #expect(throws: LocalFileTabProbeConfiguration.Failure.self) {
+      _ = try parse(bookmark, flags: ["-", "--probe-restore-tab", UUID().uuidString])
+    }
+    // Even a valid bookmark outside the data directory must never be accepted by path.
+    let grant = root.appending(path: "outside-grant")
+    try bookmark.write(to: grant)
+    #expect(throws: LocalFileTabProbeConfiguration.Failure.self) {
+      _ = try parse(bookmark, flags: [grant.path])
+    }
+  }
+
   @Test func configurationRejectsUnbundledFrameworkAndMissingFlags() {
     let unbundled = [
       "ShaarVerification", "--probe-local-file-tabs",

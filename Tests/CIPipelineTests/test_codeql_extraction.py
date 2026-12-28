@@ -25,74 +25,44 @@ BUILD_SPEC.loader.exec_module(BUILD)
 
 
 class CodeQLBuildTests(unittest.TestCase):
-    def test_swift_job_prepares_imports_before_tracing_and_checks_coverage_on_arm(self):
+    def test_intel_job_plans_only_shipping_before_tracing_and_checks_coverage(self):
         workflow = (ROOT / ".github/workflows/ci-codeql.yml").read_text()
-        self.assertIn("matrix.language == 'swift' && 'macos-26' || 'ubuntu-24.04'", workflow)
-        self.assertLess(workflow.index("codeql-build.py prepare --emit-imports"), workflow.index("codeql-action/init@"))
-        self.assertLess(workflow.index("codeql-action/init@"), workflow.index("codeql-build.py full --prepared"))
-        self.assertLess(workflow.index("codeql-action/analyze@"), workflow.index("check-codeql-extraction.py"))
+        self.assertIn("matrix.language == 'swift' && 'macos-26-intel' || 'ubuntu-24.04'", workflow)
+        before, after = workflow.split("codeql-action/init@")
+        self.assertIn("if: matrix.language == 'swift' && !inputs.full\n"
+                      '        run: .venv/bin/python scripts/codeql-build.py prepare --scope "$CI_SWIFT_SCOPE"', before)
+        trace, analysis = after.split("codeql-action/analyze@")
+        self.assertIn("codeql-build.py full\n", trace)
+        self.assertIn('codeql-build.py replay --scope "$CI_SWIFT_SCOPE"', trace)
+        self.assertIn("check-codeql-extraction.py", analysis)
 
-    def test_import_preparation_only_emits_modules_and_preserves_the_traced_command(self):
-        from swift_build_plan import module_emission
-        command = ["swiftc", "-module-name", "ArcusisBrowser", "-c", "-j1", "-incremental",
-                   "-emit-module", "-emit-module-path", "App.swiftmodule", "-output-file-map", "outputs.json",
-                   "-no-emit-module-separately", "-enable-batch-mode", "-driver-batch-size-limit", "32",
-                   "-target", "arm64-apple-macosx26.0", "-Onone", "-gnone", "-I", "Modules", "@sources"]
-        original = command.copy()
-        imports = module_emission(command)
-        self.assertEqual(command, original)
-        self.assertIn("-emit-module", imports)
-        self.assertIn("App.swiftmodule", imports)
-        self.assertIn("@sources", imports)
-        self.assertIn("Modules", imports)
-        for arg in ("-c", "-incremental", "-output-file-map", "outputs.json", "-driver-batch-size-limit", "32"):
-            self.assertNotIn(arg, imports)
-        BUILD.validate_compilation(command)
-
-    def test_full_build_and_replay_plan_limit_primary_files_on_arm(self):
+    def test_full_build_and_replay_use_whole_arm64_modules(self):
         for scratch in ("build/swiftpm/codeql", "build/swiftpm/codeql-full"):
             with self.subTest(scratch=scratch):
                 args = BUILD.swift_build_arguments(scratch)
                 self.assertEqual(args[args.index("--scratch-path") + 1], scratch)
-                self.assertEqual(args[args.index("--jobs") + 1], "1")
+                self.assertEqual(args[args.index("--jobs") + 1], "2")
                 self.assertEqual(args[args.index("--arch") + 1], "arm64")
                 flags = [args[i + 1] for i, arg in enumerate(args) if arg == "-Xswiftc"]
-                if scratch != BUILD.SCRATCH:
-                    self.assertEqual(flags[flags.index("-I") + 1], str(BUILD.IMPORTS))
-                self.assertFalse(any("skip-non-inlinable" in flag for flag in flags))
-                self.assertEqual(flags[flags.index("-driver-batch-size-limit") + 1], "32")
-                BUILD.validate_compilation(["swiftc", "-c", "-j1", "-target", "arm64-apple-macosx26.0", *flags])
+                self.assertIn("-whole-module-optimization", flags)
+                self.assertIn("-no-emit-module-separately-wmo", flags)
+                self.assertEqual(flags[flags.index("-num-threads") + 1], "2")
+                self.assertFalse(any("batch" in flag or "skip-non-inlinable" in flag for flag in flags))
+                BUILD.validate_compilation(["swiftc", "-target", "arm64-apple-macosx26.0", *flags])
 
-    def test_replay_rejects_cross_compilation_and_unbounded_frontends(self):
-        command = ["swiftc", "-c", "-target", "arm64-apple-macosx26.0", "-j1", "-Onone", "-gnone",
-                   "-enable-batch-mode", "-no-emit-module-separately", "-driver-batch-size-limit", "32"]
-        BUILD.validate_compilation(command)
-        for flag, replacement in (("arm64-apple-macosx26.0", "x86_64-apple-macosx26.0"),
-                                  ("-j1", "-j2"), ("32", "512"),
-                                  ("-no-emit-module-separately", "-experimental-emit-module-separately")):
-            with self.subTest(flag=flag), self.assertRaises(ValueError):
-                BUILD.validate_compilation([replacement if arg == flag else arg for arg in command])
-        for extra in (["-wmo"], ["-whole-module-optimization"], ["-num-threads", "2"],
-                      ["-driver-batch-count", "1"], ["-disable-batch-mode"],
-                      ["-Xfrontend", "-experimental-skip-non-inlinable-function-bodies-without-types"]):
-            with self.subTest(extra=extra), self.assertRaises(ValueError):
-                BUILD.validate_compilation(command + extra)
-        with self.assertRaisesRegex(ValueError, "-target"):
-            BUILD.validate_compilation(command[:2] + command[4:])
-
-    def test_prepared_full_build_never_rebuilds_imports_under_tracing(self):
+    def test_full_build_traces_manifest_without_preparing_imports(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            with (patch.object(BUILD, "ROOT", root), patch.object(BUILD, "IMPORTS", root),
-                  patch.object(BUILD, "prepare") as prepare,
+            scratch = "build/swiftpm/codeql-full"
+            with (patch.object(BUILD, "ROOT", root), patch.object(BUILD, "prepare") as prepare,
                   patch.object(BUILD, "Commands") as checks):
-                with self.assertRaisesRegex(ValueError, "Missing Swift imports"):
-                    BUILD.full_build(prepared=True)
-                (root / "ArcusisBrowser.swiftmodule").touch()
-                BUILD.full_build(prepared=True)
+                BUILD.full_build()
                 prepare.assert_not_called()
                 checks.return_value.run.assert_called_once_with(
-                    "full-build", [*BUILD.swift_build_arguments("build/swiftpm/codeql-full"), "--manifest-cache", "none"])
+                    "full-build", [*BUILD.swift_build_arguments(scratch), "--manifest-cache", "none"])
+                (root / scratch).mkdir(parents=True)
+                with self.assertRaisesRegex(ValueError, "fresh scratch"):
+                    BUILD.full_build()
 
 
 class CodeQLExtractionTests(unittest.TestCase):

@@ -70,8 +70,15 @@ struct DevelopmentModeLabel: View {
   var body: some View {
     HStack(spacing: 3) {
       Image(systemName: "chevron.left.forwardslash.chevron.right")
-      Text(page.detectedFramework?.rawValue ?? ShellL10n.string("Dev Mode"))
-      if let port = page.port { Text(verbatim: ":\(port)") }
+      if let framework = page.detectedFramework {
+        let label = page.port.map { "\(framework.rawValue):\($0)" } ?? framework.rawValue
+        Text(verbatim: label).environment(\.layoutDirection, .leftToRight)
+      } else {
+        Text(ShellL10n.string("Dev Mode"))
+        if let port = page.port {
+          Text(verbatim: ":\(port)").environment(\.layoutDirection, .leftToRight)
+        }
+      }
     }
     .font(.system(size: 11, weight: .semibold))
     .foregroundStyle(.primary)

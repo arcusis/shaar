@@ -36,6 +36,17 @@ struct InspectorRule: Identifiable {
   var cascadeOrder = 0
   /// Zero is the selected element. Larger values are ancestors, parent first.
   var distance = 0
+
+  // Keep source identifiers stable in copied CSS and localize only their presentation.
+  fileprivate static let stylesheetPrefix = "Stylesheet "
+
+  static func displaySource(_ source: String) -> String {
+    if source.hasPrefix(stylesheetPrefix) {
+      let identifier = String(source.dropFirst(stylesheetPrefix.count))
+      return InspectorL10n.format("Stylesheet %@", arguments: [.string(identifier)])
+    }
+    return InspectorL10n.display(source)
+  }
 }
 
 @MainActor @Observable
@@ -342,6 +353,7 @@ final class InspectorStylesModel {
     for sheet: String, selector: String, style: [String: Any], inspector: InspectorModel
   ) async -> String {
     if let cached = sources[sheet] { return cached }
+    let fallback = InspectorRule.stylesheetPrefix + sheet
     let generation = inspector.documentGeneration
     do {
       let cssText =
@@ -363,7 +375,7 @@ final class InspectorStylesModel {
         let text = try await inspector.call(
           "CSS.getStyleSheetText", params: ["styleSheetId": sheet])["text"] as? String,
         text.utf8.count <= 4_194_304
-      else { return "Stylesheet \(sheet)" }
+      else { return fallback }
       if !resourcesLoaded {
         var next: [(String, String)] = []
         if let inline = try await inspector.evaluate("globalThis.__shaarInspectorStyles.sources()")
@@ -413,11 +425,11 @@ final class InspectorStylesModel {
         resourcesLoaded = true
       }
       let matches = Set(resources.filter { $0.0 == text }.map(\.1))
-      let value = matches.count == 1 ? matches.first! : "Stylesheet \(sheet)"
+      let value = matches.count == 1 ? matches.first! : fallback
       guard inspector.documentGeneration == generation else { throw CancellationError() }
       sources[sheet] = value
       return value
-    } catch { return "Stylesheet \(sheet)" }
+    } catch { return fallback }
   }
 
   private func takeForcedNode() -> Int? {

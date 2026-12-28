@@ -405,7 +405,7 @@ struct ExtensionDetails: View {
                 .font(.callout.weight(.medium))
                 .accessibilityAddTraits(Self.detailsHeadingTraits)
               if let hosts = ExtensionSiteAccessMenu.hostSummary(item.hostPermissions) {
-                Text(hosts)
+                hosts
                   .font(.caption)
                   .foregroundStyle(.secondary)
                   .lineLimit(2)

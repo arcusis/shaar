@@ -7,7 +7,24 @@ import ChromiumBridge
 import Foundation
 import XCTest
 
+@testable import ArcusisBrowser
+
 final class ChromiumLocalizationContractTests: XCTestCase {
+  @MainActor
+  func testDownloadRecoveryUsesTheLocalizedBridgeNotice() {
+    defer {
+      ARCConfigureLocalization(
+        BrowserLocalization.resourceBundleURL,
+        BrowserLanguage.currentLaunchLanguage.localeIdentifier)
+    }
+    for (language, notice) in [
+      ("he", "לא ניתן לשחזר את ההורדות."), ("en", "Downloads could not be restored."),
+    ] {
+      ARCConfigureLocalization(BrowserLocalization.resourceBundleURL, language)
+      XCTAssertEqual(BrowserEngine.downloadListUnavailableNotice, notice)
+    }
+  }
+
   func testFrameworkLoadErrorsUseBridgeCatalogAndInvalidLanguageFallsBackToEnglish() throws {
     let launchLanguage = BrowserLanguage.currentLaunchLanguage.localeIdentifier
     defer {

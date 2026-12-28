@@ -6,34 +6,34 @@ import SwiftUI
 
 struct InspectorNetworkView: View {
   let model: InspectorPageToolsModel
-  @State private var selection: Int?
+  @State var selection: Int?
   @State private var filter = Filter.all
   @State private var query = ""
 
-  private enum Filter: String, CaseIterable {
+  enum Filter: String, CaseIterable {
     case all = "All"
     case api = "API"
     case errors = "Errors"
     case slow = "Slow"
 
-    func matches(_ row: InspectorPageToolsModel.RequestRow) -> Bool {
-      switch self {
-      case .all: true
-      case .api: InspectorNetworkFormatter.isAPIRequest(row)
-      case .errors: row.isError
-      case .slow: InspectorNetworkFormatter.isSlow(row)
-      }
-    }
-  }
-
-  private var rows: [InspectorPageToolsModel.RequestRow] {
-    model.requests.reversed().filter { row in
-      filter.matches(row)
+    func matches(_ row: InspectorPageToolsModel.RequestRow, query: String) -> Bool {
+      let included =
+        switch self {
+        case .all: true
+        case .api: InspectorNetworkFormatter.isAPIRequest(row)
+        case .errors: row.isError
+        case .slow: InspectorNetworkFormatter.isSlow(row)
+        }
+      return included
         && (query.isEmpty || row.url.localizedCaseInsensitiveContains(query)
           || row.method.localizedCaseInsensitiveContains(query)
           || String(row.status).contains(query)
           || row.kind.localizedCaseInsensitiveContains(query))
     }
+  }
+
+  private var rows: [InspectorPageToolsModel.RequestRow] {
+    model.requests.reversed().filter { filter.matches($0, query: query) }
   }
 
   var body: some View {
@@ -100,10 +100,10 @@ private struct NetworkSummary: View {
   }
 }
 
-private struct NetworkDetails: View {
+struct NetworkDetails: View {
   let model: InspectorPageToolsModel
   let row: InspectorPageToolsModel.RequestRow
-  @State private var showResponse = false
+  @State var showResponse = false
   @State private var replaying = false
   @State private var replayFailed = false
 

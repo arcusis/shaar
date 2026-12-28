@@ -140,6 +140,9 @@ struct BrowserChromeSurface: View {
       if store.selectedSplit == nil {
         HStack(spacing: 4) {
           address
+            // A long development URL can fill the address button. Keep both margins draggable
+            // even when the text truncates, in either layout direction.
+            .padding(.horizontal, titlebar == nil ? 0 : Self.edgePadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // Only the space around the address should drag, leaving Share outside the region.
             .background { WindowDragRegion() }

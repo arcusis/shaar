@@ -8,6 +8,7 @@ import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import JavaScriptCore
+import SwiftUI
 import Testing
 
 @testable import ArcusisBrowser
@@ -144,27 +145,444 @@ struct LocalhostConsoleNetworkTests {
     #expect(InspectorNetworkFormatter.prettyJSON("plain") == "plain")
   }
 
-  @Test func sharedLeaseBodyReplayAndConsole() async throws {
-    var session = BrowserSession.fresh()
-    let url = try #require(URL(string: "https://app.example"))
-    let opened = session.open(url)
-    let id = try #require(opened)
-    let store = BrowserStore(session: session)
+  @Test func logFiltersMatchSeverityStackAndRequestMetadata() {
+    typealias Console = InspectorConsoleView.Filter
+    typealias Network = InspectorNetworkView.Filter
+    let warning = InspectorPageToolsModel.ConsoleRow(
+      level: "warning", message: "retry", time: 1,
+      stack: [.init(function: "loadPage", source: "file:///Module.swift:4")])
+    let error = InspectorPageToolsModel.ConsoleRow(
+      level: "unhandledrejection", message: "failed", time: 2)
+    #expect(Console.all.matches(error, query: ""))
+    #expect(Console.errors.matches(error, query: "FAIL"))
+    #expect(!Console.errors.matches(warning, query: "retry"))
+    #expect(!Console.warnings.matches(error, query: ""))
+    for query in ["RETRY", "module", "page"] {
+      #expect(Console.warnings.matches(warning, query: query))
+    }
+    #expect(!Console.all.matches(warning, query: "missing"))
+
+    var row = InspectorPageToolsModel.RequestRow(
+      id: 1, url: "https://app.example/GraphQL", method: "POST", status: 399, kind: "document")
+    #expect(Network.all.matches(row, query: ""))
+    #expect(Network.api.matches(row, query: "graphql"))
+    #expect(!Network.slow.matches(row, query: ""))
+    #expect(!Network.errors.matches(row, query: ""))
+    row.duration = 500
+    row.status = 400
+    #expect(Network.slow.matches(row, query: "post"))
+    #expect(Network.errors.matches(row, query: "40"))
+    #expect(Network.errors.matches(row, query: "DOC"))
+    #expect(!Network.all.matches(row, query: "missing"))
+    row.status = 0
+    row.error = "offline"
+    #expect(Network.errors.matches(row, query: ""))
+  }
+
+  @Test func consoleHistoryRestoresDraftSkipsRepeatsAndBoundsBothEnds() {
+    var history = ConsoleHistory()
+    #expect(history.move(.upArrow, modifiers: []) == .ignored)
+    history.input = "  \n"
+    #expect(history.submit() == nil)
+    for i in 0...50 {
+      history.input = "log(\(i))"
+      #expect(history.submit() == "log(\(i))")
+      #expect(history.input.isEmpty)
+    }
+    history.input = "log(50)"
+    #expect(history.submit() == "log(50)")
+    history.input = "draft"
+    for modifier in [EventModifiers.command, .shift, .control, .option] {
+      #expect(history.move(.upArrow, modifiers: modifier) == .ignored)
+      #expect(history.input == "draft")
+    }
+    for i in (1...50).reversed() {
+      #expect(history.move(.upArrow, modifiers: []) == .handled)
+      #expect(history.input == "log(\(i))")
+    }
+    #expect(history.move(.upArrow, modifiers: []) == .handled)
+    #expect(history.input == "log(1)")
+    for _ in 0...50 { _ = history.move(.downArrow, modifiers: []) }
+    #expect(history.input == "draft")
+  }
+
+  @Test func replayRequiresAnAllowedMethodAndSafeDestination() {
+    typealias Format = InspectorNetworkFormatter
+    let origin = "https://app.example"
+    func request(_ url: String, method: String = "GET") -> InspectorPageToolsModel.RequestRow {
+      .init(id: 1, url: url, method: method, status: 0, kind: "xhr")
+    }
+    for url in ["http://[::1]:8080", "https://api.localhost", "http://127.0.0.1", origin] {
+      #expect(Format.canReplay(request(url), origin: origin))
+    }
+    for url in [
+      "http://localhost.example", "http://user:pass@localhost", "ftp://localhost",
+      "http://localhost/\\example", "https://app.example:8443", "http://app.example",
+    ] {
+      #expect(!Format.canReplay(request(url), origin: origin))
+    }
+    #expect(!Format.canReplay(request(origin), origin: nil))
+    for method in ["UNKNOWN", "CONNECT", "TRACE", "GET\n"] {
+      #expect(!Format.canReplay(request(origin, method: method), origin: origin))
+    }
+    var row = request(origin)
+    row.headers = [
+      ["name": "Accept", "value": "[redacted]"], ["name": "Accept", "value": "one\ntwo"],
+      ["name": "Accept"], ["value": "private"], ["name": "Accept-Language", "value": "he"],
+    ]
+    #expect(
+      Format.curl(row)
+        == "curl --globoff -X 'GET' -H 'Accept-Language: he' -- 'https://app.example'")
+    #expect(Format.fetch(row).contains(#"headers: [["Accept-Language", "he"]]"#))
+    #expect(Format.isAPIRequest(row))
+    row.kind = "application/json"
+    #expect(Format.isAPIRequest(row))
+    row.kind = "script"
+    #expect(!Format.isAPIRequest(row))
+  }
+
+  @Test func incidentsOpenOnlyTheirOwningInspectorAndClearInPlace() async throws {
+    let fixture = try Fixture()
+    defer { fixture.close() }
+    let (engine, id) = (fixture.engine, fixture.id)
+    let page = InspectorPage(engine: engine, tabID: id, autofocus: false)
+    let state = LocalhostErrorPillState()
+    engine.localhostErrorPills[id] = state
+    let warning = try event(
+      1,
+      [
+        "level": "warn", "text": "retry",
+        "stack": [["source": "http://localhost/src/main.ts:3:2", "function": "start"]],
+      ])
+    state.receive(warning)
+    state.receive(warning)
+    state.receive(
+      try event(2, ["text": "oops", "stack": [["source": "anonymous", "function": "go"]]]))
+    state.receive(try event(5, ["status": 599, "url": "http://localhost/api?token=secret"]))
+    #expect(state.incidents.first?.details == "retry\nstart http://localhost/src/main.ts:3:2")
+    #expect(state.incidents.last?.message == "http://localhost/api 599")
+    #expect(state.incidents.count == 3 && state.count == 4)
+    var showing = true
+    let issues = LocalhostIssuesView(
+      state: state, inspector: { page.inspector(for: state) },
+      showing: Binding(get: { showing }, set: { showing = $0 }))
+    let populated = try await InspectorPanelTests.render(issues, scheme: .light)
+    #expect(engine.inspectors[id] == nil)
+    issues.open(.console)
+    let inspector = try #require(engine.inspectors[id])
+    #expect(!showing && inspector.isOpen && inspector.panelMode == .page)
+    let tools = try #require(inspector.pageTools)
+    #expect(tools.tool == .console)
+    showing = true
+    issues.open(.network)
+    #expect(!showing && engine.inspectors[id] === inspector)
+    #expect(inspector.pageTools === tools && tools.tool == .network)
+    engine.localhostErrorPills[id] = LocalhostErrorPillState()
+    issues.open(.console)
+    #expect(tools.tool == .network)
+    showing = true
+    issues.clear()
+    #expect(!showing && state.count == 0 && state.incidents.isEmpty)
+    let cleared = try await InspectorPanelTests.render(issues, scheme: .light)
+    #expect(populated != cleared)
+  }
+
+  @Test func networkRowsMergeMetadataAndRejectStaleResponses() async throws {
+    let fixture = try Fixture()
+    defer { fixture.close() }
+    let tools = try fixture.open(.network)
+    let runtime = fixture.runtime
+    let start = Date(timeIntervalSince1970: 10)
+    let request = try event(
+      4,
+      [
+        "requestID": "r", "method": "POST", "url": "https://app.example/api?key=secret",
+      ])
+    tools.receive(request, now: start)
+    tools.receive(request, now: start)
+    let headers = [["name": "Accept", "value": "application/json"]]
+    tools.receive(try event(4, ["requestID": "r", "requestHeaders": headers]))
+    tools.receive(try event(5, ["requestID": "r", "status": 502, "mimeType": "application/json"]))
+    tools.receive(try event(5, ["requestID": "r", "status": 1000, "responseHeaders": headers]))
+    tools.receive(
+      try event(6, ["requestID": "r", "encodedBytes": 1024]), now: start.addingTimeInterval(0.75))
+    let row = try #require(tools.requests.first)
+    #expect(tools.requests.count == 1 && row.url == "https://app.example/api")
+    #expect(row.headers == headers && row.responseHeaders == headers)
+    #expect(row.status == 502 && row.kind == "application/json" && row.isError)
+    #expect(row.bytes == 1024 && row.duration == 750 && row.error == nil)
+    #expect(row.recordingID == 17)
+    var stale = row
+    stale.recordingID = 18
+    await #expect(throws: CancellationError.self) { try await tools.responseBody(for: stale) }
+    #expect(runtime.bodyRequest == nil)
+    for body in [
+      [:], ["body": "???", "base64Encoded": true], ["body": "/w==", "base64Encoded": true],
+    ] as [[String: Any]] {
+      runtime.body = body
+      await #expect(throws: CocoaError.self) { try await tools.responseBody(for: row) }
+    }
+    runtime.body = ["body": #"{"second":2,"first":1}"#]
+    let collapsed = try await InspectorPanelTests.render(
+      InspectorNetworkView(model: tools), scheme: .light)
+    let expanded = try await InspectorPanelTests.render(
+      InspectorNetworkView(model: tools, selection: row.id), scheme: .light)
+    #expect(collapsed != expanded)
+    func checkResponse(_ row: InspectorPageToolsModel.RequestRow, contains text: String)
+      async throws
+    {
+      runtime.bodyRequest = nil
+      let page = UnseenPage(
+        NetworkDetails(model: tools, row: row, showResponse: true),
+        size: NSSize(width: 340, height: 640))
+      defer { page.close() }
+      let displayed = await eventually(within: .seconds(3)) {
+        page.host.layoutSubtreeIfNeeded()
+        return page.texts.contains { $0.contains(text) }
+      }
+      #expect(displayed, "Expected \(text) in \(page.texts)")
+      #expect(runtime.bodyRequest?["requestID"] as? String == "r")
+    }
+    try await checkResponse(row, contains: "first")
+    tools.receive(try event(4, ["requestID": "r", "url": "https://app.example/next"]), now: start)
+    tools.receive(try event(7, ["requestID": "r"]), now: start.addingTimeInterval(-1))
+    let failed = try #require(tools.requests.last)
+    #expect(failed.error == "—" && failed.duration == 0 && failed.isError)
+    #expect(failed.headers.isEmpty && failed.responseHeaders.isEmpty)
+    let failure = try await InspectorPanelTests.render(
+      NetworkDetails(model: tools, row: failed), scheme: .dark)
+    #expect(!failure.isEmpty)
+    await #expect(throws: CancellationError.self) { try await tools.responseBody(for: row) }
+    runtime.body = [:]
+    try await checkResponse(
+      failed,
+      contains: InspectorToolsL10n.string(
+        "Response unavailable. Only text up to 1 MiB can be displayed."))
+    runtime.onBody = { tools.clearRequests() }
+    await #expect(throws: CancellationError.self) { try await tools.responseBody(for: failed) }
+    await #expect(throws: CancellationError.self) { try await tools.replay(row) }
+    #expect(tools.requests.isEmpty)
+  }
+
+  @Test func consoleSnapshotsNeverResurrectClearedEntriesOrLateEvaluations() async throws {
+    let fixture = try Fixture()
+    defer { fixture.close() }
+    let tools = try fixture.open(.console)
+    let inspector = try #require(tools.inspector)
+    let message: [String: Any] = ["time": 123.0, "level": "warn", "message": "repeat"]
+    let snapshot: [String: Any] = [
+      "console": [message, message],
+      "resources": [
+        ["url": "https://app.example/api?secret=value", "start": 1.0, "duration": 10.0]
+      ],
+    ]
+    tools.clearConsole()
+    tools.clearRequests()
+    try tools.receive(snapshot, generation: inspector.documentGeneration)
+    #expect(tools.console.isEmpty && tools.requests.isEmpty)
+    tools.documentChanged()
+    try tools.receive(snapshot, generation: inspector.documentGeneration)
+    #expect(tools.console.count == 1 && tools.console.first?.occurrences == 2)
+    #expect(tools.requests.first?.url == "https://app.example/api")
+    let frames = [
+      ["source": "webpack:///./src/app.ts:7:3", "function": "render"],
+      ["source": "anonymous", "function": "callback"],
+    ]
+    let exception = try event(2, ["text": "bad", "stack": frames])
+    tools.receive(exception)
+    tools.receive(exception)
+    let row = try #require(tools.console.last)
+    #expect(row.occurrences == 2 && row.isError)
+    let collapsed = try await InspectorPanelTests.render(
+      ConsoleMessage(row: row, inspector: inspector), scheme: .light)
+    let expanded = try await InspectorPanelTests.render(
+      ConsoleMessage(row: row, inspector: inspector, expanded: true), scheme: .light)
+    #expect(collapsed != expanded)
+    await tools.evaluateConsole(" \n ")
+    #expect(tools.console.count == 2)
+    fixture.runtime.evaluation = { expression in
+      switch expression {
+      case "fail()": return ["exceptionDetails": ["text": "broken"]]
+      case "clear()": tools.clearConsole()
+      case "large": return ["result": ["value": String(repeating: "x", count: 5000)]]
+      default: break
+      }
+      return ["result": [:]]
+    }
+    await tools.evaluateConsole("void 0")
+    #expect(tools.console.last?.message == "undefined")
+    await tools.evaluateConsole("fail()")
+    #expect(
+      tools.console.last?.isError == true && tools.console.last?.message.contains("broken") == true)
+    await tools.evaluateConsole("large")
+    #expect(tools.console.last?.message.count == 4096)
+    var report: [String: Any] = [:]
+    tools.addRecording(to: &report, includeSensitiveHeaders: true)
+    let console = try #require(report["console"] as? [[String: Any]])
+    #expect(console.compactMap { $0["message"] as? String } == ["repeat", "bad"])
+    await tools.evaluateConsole("clear()")
+    #expect(tools.console.isEmpty)
+    for i in 0...300 { tools.receive(try event(3, ["text": String(i)])) }
+    #expect(tools.console.count == 300 && tools.console.first?.message == "1")
+    #expect(tools.console.last?.message == "300")
+  }
+
+  @Test func stackActionsUseConfirmedRootsAndRespectEditorPreferences() throws {
+    let fixture = try Fixture()
+    defer { fixture.close() }
+    let target = try #require(fixture.engine.siteControlTarget)
+    let inspector = InspectorModel(target: target, engine: fixture.engine)
+    let settings = try TemporaryDefaults()
+    defer { settings.remove() }
+    let actions = InspectorSourceActions(inspector: inspector, defaults: settings.defaults)
+    let manager = FileManager.default
+    let project = manager.temporaryDirectory.appending(path: UUID().uuidString)
+      .resolvingSymlinksInPath()
+    try manager.createDirectory(at: project, withIntermediateDirectories: true)
+    defer { try? manager.removeItem(at: project) }
+    let file = project.appending(path: "main.swift")
+    try Data().write(to: file)
+    var attempts = 0
+    var opened: [InspectorSourceLocation] = []
+    var editors: [InspectorSourceEditor] = []
+    actions.chooseWorkspaceFolder = { _ in
+      attempts += 1
+      return attempts == 1 ? nil : project
+    }
+    actions.openEditor = { location, editor in
+      opened.append(location)
+      editors.append(editor)
+      return true
+    }
+    let source = "http://localhost/main.swift?build=10:4:2"
+    settings.defaults.set("showOnly", forKey: "inspectorSourceEditor")
+    #expect(!actions.openStackSource(source))
+    settings.defaults.set("xcode", forKey: "inspectorSourceEditor")
+    for invalid in [
+      "/bad%00name", "/bad%5Cname", "/bad\nfile", "/bad\\file", "/%ZZ", "/",
+      "webpack:///./", "http://user@localhost/main.swift", "https://example.com/file.ts",
+      "webpack:///app.ts:0", String(repeating: "a", count: 4097),
+    ] {
+      #expect(!actions.openStackSource(invalid))
+    }
+    #expect(attempts == 0)
+    #expect(!actions.openStackSource(source))
+    #expect(!actions.openStackSource("webpack:///missing.swift"))
+    #expect(opened.isEmpty)
+    #expect(actions.openStackSource(source))
+    settings.defaults.set("unknown", forKey: "inspectorSourceEditor")
+    #expect(actions.openStackSource(file.path + ":4:2"))
+    #expect(attempts == 3)
+    #expect(editors == [.xcode, .vscode])
+    #expect(
+      opened
+        == Array(repeating: InspectorSourceLocation(path: file.path, line: 4, column: 2), count: 2))
+    #expect(InspectorSourceEditor.xcode.label == "Xcode")
+    #expect(
+      InspectorSourceActions.failureMessage(for: DeveloperModeFailure("failed"))
+        == InspectorL10n.display("failed"))
+  }
+
+  @Test func pageDiagnosticsFeedDetailedElementContextAndSourceActions() async throws {
+    let fixture = try Fixture()
+    defer { fixture.close() }
+    let tools = try fixture.open(.console)
+    let inspector = try #require(tools.inspector)
+    inspector.endPoll()
+    try inspector.receive(InspectorPanelTests.fixtureSelection())
+    let context = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(InspectorAIFormatterTests.context()))
+    let source = "https://app.example/app.ts"
+    fixture.runtime.inspectorReply = { method, params in
+      switch method {
+      case "DOM.requestNode": return ["nodeId": 8]
+      case "CSS.getMatchedStylesForNode":
+        return ["inlineStyle": ["cssProperties": [["name": "color", "value": "red"]]]]
+      case "CSS.getComputedStyleForNode":
+        return ["computedStyle": [["name": "color", "value": "red"]]]
+      case "Runtime.evaluate":
+        let expression = params["expression"] as? String ?? ""
+        let prefix = "globalThis.__shaarInspectorCopy.sanitize("
+        if expression.hasPrefix(prefix), expression.hasSuffix(")") {
+          let data = Data(expression.dropFirst(prefix.count).dropLast().utf8)
+          if let value = try? JSONSerialization.jsonObject(with: data) {
+            return ["result": ["value": value]]
+          }
+        }
+        switch expression {
+        case "globalThis.__shaarInspectorV2.element()": return ["result": ["objectId": "element"]]
+        case "globalThis.__shaarInspectorCopy.context(8)": return ["result": ["value": context]]
+        case "globalThis.__shaarInspectorSource.resolve()":
+          let hint: [String: Any] = [
+            "source": source, "component": "App", "chain": ["App"], "kind": "file",
+          ]
+          return ["result": ["value": hint]]
+        default: return [:]
+        }
+      default: return [:]
+      }
+    }
+    tools.receive(try event(2, ["text": "exception"]))
+    tools.receive(try event(1, ["level": "info", "text": "ignored"]))
+    tools.receive(
+      try event(
+        4, ["requestID": "r", "method": "GET", "url": "https://app.example/api?token=secret"]))
+    tools.receive(try event(5, ["requestID": "r", "status": 503]))
+    try tools.receiveTechnologies(
+      [["name": "Vue", "version": "3", "source": "fixture"]],
+      generation: inspector.documentGeneration)
+    let details = try await inspector.aiCopy.context(captureDetails: true).details
+    #expect(details.consoleErrors == ["exception"])
+    #expect(details.networkErrors == ["GET https://app.example/api — status 503"])
+    #expect(details.technologies == ["Vue 3"])
+    await inspector.sourceActions.open()
+    #expect(inspector.sourceActions.location == InspectorL10n.display(source))
+    #expect(inspector.sourceActions.failure == nil)
+  }
+
+  @MainActor private struct Fixture {
+    let store: BrowserStore
+    let engine: BrowserEngine
     let runtime = PanelLeaseRuntime()
-    let engine = try BrowserEngine(
-      events: BrowserRuntimeEvents(runtime: runtime),
-      windowID: "test", store: store)
-    let target = SiteControlTarget(
-      tabID: id,
-      profileID: try #require(session.profileID(forTabID: id)), url: url)
-    let inspector = InspectorModel(target: target, engine: engine)
-    defer {
-      inspector.close()
+    let id: UUID
+
+    init() throws {
+      var session = BrowserSession.fresh()
+      let url = try #require(URL(string: "https://app.example"))
+      let opened = session.open(url)
+      id = try #require(opened)
+      store = BrowserStore(session: session)
+      engine = try BrowserEngine(
+        events: BrowserRuntimeEvents(runtime: runtime), windowID: "test", store: store,
+        presentsNativePanels: false)
+      engine.liveTabs.insert(id)
+    }
+
+    func open(_ tool: InspectorPageToolsModel.Tool) throws -> InspectorPageToolsModel {
+      let target = try #require(engine.siteControlTarget)
+      let inspector = InspectorModel(target: target, engine: engine)
+      engine.inspectors[id] = inspector
+      inspector.openPageTool(tool)
+      return try #require(inspector.pageTools)
+    }
+
+    func close() {
+      runtime.inspectorReply = nil
+      runtime.evaluation = nil
+      runtime.onBody = nil
+      engine.inspectors[id]?.close()
       engine.developerModels[id]?.close()
       engine.suspensionTask?.cancel()
+      engine.memoryPressureSource?.cancel()
     }
-    inspector.openPageTool(.network)
-    let tools = try #require(inspector.pageTools)
+  }
+
+  @Test func sharedLeaseBodyReplayAndConsole() async throws {
+    let fixture = try Fixture()
+    defer { fixture.close() }
+    let runtime = fixture.runtime
+    let tools = try fixture.open(.network)
+    let inspector = try #require(tools.inspector)
     #expect(tools.tool == .network && tools.active)
     func request(_ url: String) throws -> InspectorPageToolsModel.RequestRow {
       try tools.receive(event(4, ["requestID": url, "url": url, "method": "GET"]))
@@ -229,6 +647,9 @@ private final class PanelLeaseRuntime: ARCChromiumRuntime {
   var body: [String: Any] = [:]
   var bodyRequest: [String: Any]?
   var expressions: [String] = []
+  var inspectorReply: ((String, [AnyHashable: Any]) -> [String: Any])?
+  var evaluation: ((String) -> [String: Any])?
+  var onBody: (() -> Void)?
 
   override func windowID(forTabID tabID: String) -> String? { "test" }
 
@@ -252,7 +673,7 @@ private final class PanelLeaseRuntime: ARCChromiumRuntime {
     windowID: String,
     completion: @escaping @MainActor @Sendable ([String: Any]?, (any Error)?) -> Void
   ) {
-    completion(["result": ["value": true]], nil)
+    completion(inspectorReply?(method, params) ?? ["result": ["value": true]], nil)
   }
 
   override func pageRecordRequest(
@@ -264,6 +685,7 @@ private final class PanelLeaseRuntime: ARCChromiumRuntime {
     case .open: completion(["leaseID": 17], nil)
     case .responseBody:
       bodyRequest = payload
+      onBody?()
       completion(body, nil)
     default: completion([:], nil)
     }
@@ -276,6 +698,10 @@ private final class PanelLeaseRuntime: ARCChromiumRuntime {
   ) {
     if method == "Runtime.evaluate", let expression = params["expression"] as? String {
       expressions.append(expression)
+      if let evaluation {
+        completion(evaluation(expression), nil)
+        return
+      }
     }
     completion(["result": ["value": 42]], nil)
   }

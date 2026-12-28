@@ -6,23 +6,25 @@ import SwiftUI
 
 struct InspectorConsoleView: View {
   let model: InspectorPageToolsModel
-  private enum Filter: String, CaseIterable {
+  enum Filter: String, CaseIterable {
     case all = "All"
     case errors = "Errors"
     case warnings = "Warnings"
+
+    func matches(_ row: InspectorPageToolsModel.ConsoleRow, query: String) -> Bool {
+      guard self == .all || (self == .errors ? row.isError : row.isWarning) else { return false }
+      return query.isEmpty || row.message.localizedCaseInsensitiveContains(query)
+        || row.stack.contains {
+          $0.source.localizedCaseInsensitiveContains(query)
+            || $0.function.localizedCaseInsensitiveContains(query)
+        }
+    }
   }
   @State private var filter = Filter.all
   @State private var query = ""
 
   private var rows: [InspectorPageToolsModel.ConsoleRow] {
-    model.console.reversed().filter { row in
-      (filter == .all || (filter == .errors ? row.isError : row.isWarning))
-        && (query.isEmpty || row.message.localizedCaseInsensitiveContains(query)
-          || row.stack.contains {
-            $0.source.localizedCaseInsensitiveContains(query)
-              || $0.function.localizedCaseInsensitiveContains(query)
-          })
-    }
+    model.console.reversed().filter { filter.matches($0, query: query) }
   }
 
   var body: some View {
@@ -74,10 +76,10 @@ where Filter.RawValue == String {
   }
 }
 
-private struct ConsoleMessage: View {
+struct ConsoleMessage: View {
   let row: InspectorPageToolsModel.ConsoleRow
   let inspector: InspectorModel?
-  @State private var expanded = false
+  @State var expanded = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 5) {
@@ -140,39 +142,52 @@ struct InspectorSourceChip: View {
   }
 }
 
+struct ConsoleHistory {
+  var input = ""
+  private var entries: [String] = []
+  private var cursor = 0
+  private var draft = ""
+
+  mutating func submit() -> String? {
+    let expression = input
+    guard !expression.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+    input = ""
+    if entries.last != expression { entries.append(expression) }
+    if entries.count > 50 { entries.removeFirst() }
+    cursor = entries.count
+    draft = ""
+    return expression
+  }
+
+  mutating func move(_ key: KeyEquivalent, modifiers: EventModifiers) -> KeyPress.Result {
+    guard modifiers.intersection([.shift, .command, .control, .option]).isEmpty,
+      !entries.isEmpty
+    else { return .ignored }
+    if cursor == entries.count { draft = input }
+    cursor = min(entries.count, max(0, cursor + (key == .upArrow ? -1 : 1)))
+    input = cursor == entries.count ? draft : entries[cursor]
+    return .handled
+  }
+}
+
 private struct ConsolePrompt: View {
   let model: InspectorPageToolsModel
-  @State private var input = ""
-  @State private var history: [String] = []
-  @State private var cursor = 0
-  @State private var draft = ""
+  @State private var history = ConsoleHistory()
 
   var body: some View {
     HStack {
       Image(systemName: "terminal").foregroundStyle(.secondary).accessibilityHidden(true)
-      TextField(InspectorToolsL10n.string("Run JavaScript"), text: $input)
+      TextField(InspectorToolsL10n.string("Run JavaScript"), text: $history.input)
         .textFieldStyle(.plain).font(.system(.body, design: .monospaced))
         .onSubmit(run)
         .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { key in
-          guard key.modifiers.intersection([.shift, .command, .control, .option]).isEmpty,
-            !history.isEmpty
-          else { return .ignored }
-          if cursor == history.count { draft = input }
-          cursor = min(history.count, max(0, cursor + (key.key == .upArrow ? -1 : 1)))
-          input = cursor == history.count ? draft : history[cursor]
-          return .handled
+          history.move(key.key, modifiers: key.modifiers)
         }
     }.environment(\.layoutDirection, .leftToRight).padding(10)
   }
 
   private func run() {
-    let expression = input
-    guard !expression.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-    input = ""
-    if history.last != expression { history.append(expression) }
-    if history.count > 50 { history.removeFirst() }
-    cursor = history.count
-    draft = ""
+    guard let expression = history.submit() else { return }
     Task { await model.evaluateConsole(expression) }
   }
 }

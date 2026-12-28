@@ -32,7 +32,10 @@ struct LocalhostErrorPill: View {
               "Local errors: %d", table: "Panels",
               language: language, arguments: [.integer(state.count)])
           )
-          .popover(isPresented: $showing) { popover.shellLocalization() }
+          .popover(isPresented: $showing) {
+            LocalhostIssuesView(state: state, inspector: inspector, showing: $showing)
+              .shellLocalization()
+          }
           Button(action: state.dismiss) {
             Image(systemName: "xmark")
               .font(.caption.weight(.semibold))
@@ -54,16 +57,19 @@ struct LocalhostErrorPill: View {
     }
     .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: state.count > 0)
   }
+}
 
-  private var popover: some View {
+struct LocalhostIssuesView: View {
+  let state: LocalhostErrorPillState
+  let inspector: () -> InspectorModel?
+  @Binding var showing: Bool
+
+  var body: some View {
     VStack(spacing: 0) {
       HStack {
         Text(InspectorToolsL10n.string("Local issues")).font(.headline)
         Spacer()
-        Button(InspectorToolsL10n.string("Clear")) {
-          showing = false
-          state.dismiss()
-        }
+        Button(InspectorToolsL10n.string("Clear"), action: clear)
       }.padding(12)
       Divider()
       ScrollView {
@@ -102,7 +108,12 @@ struct LocalhostErrorPill: View {
     }.padding(12)
   }
 
-  private func open(_ tool: InspectorPageToolsModel.Tool) {
+  func clear() {
+    showing = false
+    state.dismiss()
+  }
+
+  func open(_ tool: InspectorPageToolsModel.Tool) {
     showing = false
     inspector()?.openPageTool(tool)
   }

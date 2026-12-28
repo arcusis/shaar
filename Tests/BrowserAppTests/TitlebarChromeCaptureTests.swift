@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import ChromiumBridge
 import SwiftUI
 import XCTest
 
@@ -62,6 +63,56 @@ final class TitlebarChromeCaptureTests: XCTestCase {
     try data.write(to: output.appending(path: "measurements.json"), options: .atomic)
   }
 
+  func testMinimumWidthWithLocalhostDiagnostics() throws {
+    var session = BrowserSession.fresh()
+    let url = try XCTUnwrap(
+      URL(
+        string: "http://127.0.0.1:5173/host-beta-final/"
+          + String(repeating: "component/", count: 12)))
+    let tab = try XCTUnwrap(session.open(url))
+    let store = BrowserStore(session: session)
+    let runtime = TitlebarRuntime()
+    runtime.tabOwners[tab.uuidString] = ("titlebar", session.selectedSpace.profileID.uuidString)
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "titlebar",
+      store: store, presentsNativePanels: false)
+    defer {
+      engine.suspensionTask?.cancel()
+      engine.memoryPressureSource?.cancel()
+    }
+    engine.liveTabs.insert(tab)
+    engine.setPage(PageState(loading: false, canGoBack: false, canGoForward: false), for: tab)
+    let state = LocalhostErrorPillState()
+    engine.localhostErrorPills[tab] = state
+    let capture = TitledWindowCapture(
+      BrowserWindow(store: store).transaction { $0.disablesAnimations = true }, size: Self.size)
+    defer { capture.close() }
+    let window = capture.window
+    let minimum = NSSize(width: 760, height: 520)
+    capture.host.layoutSubtreeIfNeeded()
+    window.setFrame(NSRect(origin: window.frame.origin, size: minimum), display: false)
+    for scenario in ["empty", "visible", "dismissed"] {
+      if scenario == "visible" {
+        let payload = Data(#"{"eventID":2,"leaseID":17,"data":{"text":"failure"}}"#.utf8)
+        state.receive(try JSONDecoder().decode(TabPanelEvent.self, from: payload))
+      } else if scenario == "dismissed" {
+        state.dismiss()
+      }
+      // The insets observer reports the traffic lights on the next main-queue turn.
+      let settled = expectation(description: "Titlebar insets reported")
+      DispatchQueue.main.async { settled.fulfill() }
+      wait(for: [settled], timeout: 5)
+      capture.host.layoutSubtreeIfNeeded()
+      window.displayIfNeeded()
+      XCTAssertFalse(window.isVisible)
+      XCTAssertEqual(window.frame.size, minimum)
+      try assertTitlebarRowIsDraggableBesideTheTrafficLights(capture, scenario: scenario)
+      let frame = try XCTUnwrap(window.contentView?.superview)
+      let page = try XCTUnwrap(frame.hitTest(NSPoint(x: frame.bounds.midX, y: frame.bounds.midY)))
+      XCTAssertFalse(page is WindowDragView, scenario)
+    }
+  }
+
   /// The empty parts of the titlebar row take window drags, the gap after the traffic lights is
   /// one of them, and the traffic lights still take their own clicks.
   private func assertTitlebarRowIsDraggableBesideTheTrafficLights(
@@ -117,4 +168,15 @@ final class TitlebarChromeCaptureTests: XCTestCase {
       ("split", split),
     ]
   }
+}
+
+private final class TitlebarRuntime: PageRuntimeStandIn {
+  override func manageExtensions(
+    forProfileID profileID: String, operation: ARCExtensionManagementOperation,
+    extensionID: String?, enabled: Bool, completion: @escaping (String?) -> Void
+  ) {
+    completion("[]")
+  }
+
+  override func extensionsDirectory(forProfileID profileID: String) -> URL? { nil }
 }

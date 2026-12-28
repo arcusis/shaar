@@ -143,16 +143,19 @@ final class InspectorSourceActions {
   private(set) var failure: String?
   private(set) var location: String?
   @ObservationIgnored private var revision = 0
-  @ObservationIgnored var workspaceRoots = InspectorWorkspaceRoots()
+  private let defaults: UserDefaults
+  @ObservationIgnored var workspaceRoots: InspectorWorkspaceRoots
   @ObservationIgnored var chooseWorkspaceFolder: @MainActor (InspectorSourceLocation) -> URL? =
     InspectorWorkspacePrompt.chooseFolder
   @ObservationIgnored var openEditor:
     @MainActor (InspectorSourceLocation, InspectorSourceEditor) -> Bool =
       InspectorSourceActions.openLocation
 
-  init(inspector: InspectorModel) {
+  init(inspector: InspectorModel, defaults: UserDefaults = .standard) {
     self.inspector = inspector
-    workspaceRoots = InspectorWorkspaceRoots(persistsConfirmations: !inspector.isPrivate)
+    self.defaults = defaults
+    workspaceRoots = InspectorWorkspaceRoots(
+      defaults: defaults, persistsConfirmations: !inspector.isPrivate)
   }
 
   static func openLocation(_ location: InspectorSourceLocation, editor: InspectorSourceEditor)
@@ -177,7 +180,7 @@ final class InspectorSourceActions {
 
   private var preferredEditor: InspectorSourceEditor {
     InspectorSourceEditor(
-      rawValue: UserDefaults.standard.string(forKey: "inspectorSourceEditor") ?? "vscode")
+      rawValue: defaults.string(forKey: "inspectorSourceEditor") ?? "vscode")
       ?? .vscode
   }
 

@@ -27,7 +27,6 @@ struct BrowserWindow: View {
   @State private var sidebarVisibility: SidebarVisibility
   @State private var isFullScreen = false
   @State private var spacePagerState = SpacePagerState()
-  @State private var pageEntryEdge: Edge = .trailing
   @State private var titlebarHeight: CGFloat = 0
   @State private var titlebarInsets = TitlebarInsets.zero
   @State private var titlebarRowIsCompact = false
@@ -109,6 +108,8 @@ struct BrowserWindow: View {
           page
             .padding(store.htmlFullscreenFillsWindow ? 0 : BrowserChromeLayout.pageCardInset)
             .frame(width: pageWidth)
+            // Animate the surrounding chrome, but give Blink just the final viewport size.
+            .transaction { $0.animation = nil }
             .modifier(
               SpacePagerOffsetModifier(state: spacePagerState, reduceMotion: spaceReduceMotion))
           if let extensionPopup, let engine = store.engine, extensionDrawerWidth > 0 {
@@ -211,18 +212,9 @@ struct BrowserWindow: View {
         spaceReduceMotion ? nil : .easeOut(duration: 0.18),
         value: SpaceChromeTint(space: store.session.selectedSpace)
       )
-      .animation(spaceReduceMotion ? nil : .easeOut(duration: 0.18), value: sidebarVisibility)
       .onAppear { sidebarVisibility.setPinned(store.sidebarIsVisible) }
       .onChange(of: store.sidebarIsVisible) { _, pinned in
         sidebarVisibility.setPinned(pinned)
-      }
-      .onChange(of: store.session.selectedSpaceID) { oldID, newID in
-        let spaces = store.session.spaces
-        if let oldIndex = spaces.firstIndex(where: { $0.id == oldID }),
-          let newIndex = spaces.firstIndex(where: { $0.id == newID }), oldIndex != newIndex
-        {
-          pageEntryEdge = newIndex > oldIndex ? .trailing : .leading
-        }
       }
   }
 
@@ -331,11 +323,15 @@ struct BrowserWindow: View {
             BrowserSplitPageView(store: store, engine: engine, split: split)
           } else if let failure = store.rendererFailures[id] {
             FailedPageView(store: store, failure: failure)
-          } else if engine.pages[id] != nil {
-            InspectorPage(engine: engine, tabID: id)
-              .overlay { SplitDropZone(store: store, targetID: id) }
           } else {
-            ProgressView(ShellL10n.string("Loading profile…"))
+            // Keep the native container mounted even while a newly selected profile opens.
+            InspectorPage(engine: engine, tabID: id, autofocus: engine.pages[id] != nil)
+              .overlay { SplitDropZone(store: store, targetID: id) }
+              .overlay {
+                if engine.pages[id] == nil {
+                  ProgressView(ShellL10n.string("Loading profile…"))
+                }
+              }
           }
         } else {
           SpaceStartSurface(store: store)
@@ -371,13 +367,6 @@ struct BrowserWindow: View {
         Text(notice).font(.caption).foregroundStyle(.orange).padding(12)
       }
     }
-    .id(store.session.selectedSpaceID)
-    .transition(
-      .asymmetric(
-        insertion: .move(edge: pageEntryEdge),
-        removal: .move(edge: pageEntryEdge == .trailing ? .leading : .trailing)
-      )
-    )
     .background(Color(nsColor: .textBackgroundColor))
     .clipShape(RoundedRectangle(cornerRadius: radius))
     .background {
@@ -433,7 +422,10 @@ struct BrowserWindow: View {
       HStack(spacing: 0) {
         BrowserSidebar(store: store, pagerState: spacePagerState)
           .frame(width: BrowserChromeLayout.sidebarWidth)
-          .modifier(SidebarHiddenOffset(isHidden: sidebarVisibility == .hidden))
+          .modifier(
+            SidebarHiddenOffset(
+              isHidden: sidebarVisibility == .hidden, reduceMotion: spaceReduceMotion)
+          )
           .allowsHitTesting(sidebarVisibility != .hidden)
           .accessibilityHidden(sidebarVisibility == .hidden)
           .onHover { inside in
@@ -524,11 +516,87 @@ struct BrowserWindow: View {
 
 private struct SidebarHiddenOffset: ViewModifier {
   let isHidden: Bool
+  let reduceMotion: Bool
+  @State private var slide: SidebarSlide
+
+  init(isHidden: Bool, reduceMotion: Bool) {
+    self.isHidden = isHidden
+    self.reduceMotion = reduceMotion
+    _slide = State(
+      initialValue: SidebarSlide(offset: isHidden ? BrowserChromeLayout.hiddenSidebarOffset : 0))
+  }
 
   func body(content: Content) -> some View {
-    content.offset(
-      x: isHidden
-        ? BrowserChromeLayout.hiddenSidebarOffset : 0)
+    let target = isHidden ? BrowserChromeLayout.hiddenSidebarOffset : 0
+    content
+      .offset(x: slide.offset)
+      .transaction(value: slide.offset) { $0.animation = nil }
+      .background { SidebarScreenAnchor(slide: slide).frame(width: 0, height: 0) }
+      .onChange(of: target) { _, new in
+        slide.move(to: new, reduceMotion: reduceMotion)
+      }
+      .onChange(of: reduceMotion) { if reduceMotion { slide.stop() } }
+      .onDisappear { slide.stop() }
+  }
+}
+
+private struct SidebarScreenAnchor: NSViewRepresentable {
+  let slide: SidebarSlide
+
+  func makeNSView(context: Context) -> NSView { NSView() }
+
+  func updateNSView(_ view: NSView, context: Context) {
+    slide.anchor = view
+  }
+}
+
+/// Only the sidebar offset changes on a tick. The link follows this window and runs for
+/// the duration of the slide, including when a second toggle reverses it mid-flight.
+@MainActor @Observable
+final class SidebarSlide: NSObject {
+  private(set) var offset: CGFloat
+  @ObservationIgnored weak var anchor: NSView?
+  @ObservationIgnored private var link: CADisplayLink?
+  @ObservationIgnored private weak var screen: NSScreen?
+  @ObservationIgnored private var start: CFTimeInterval = 0
+  @ObservationIgnored private var from: CGFloat = 0
+  @ObservationIgnored private var to: CGFloat = 0
+
+  init(offset: CGFloat) {
+    self.offset = offset
+    to = offset
+  }
+
+  func move(to target: CGFloat, reduceMotion: Bool) {
+    to = target
+    guard !reduceMotion, let window = anchor?.window, window.isVisible, let screen = window.screen
+    else { return stop() }
+    from = offset
+    start = CACurrentMediaTime()
+    guard link == nil else { return }
+    let link = window.displayLink(target: self, selector: #selector(tick))
+    self.link = link
+    self.screen = screen
+    link.preferredFrameRateRange = DisplayProfile(screen: screen).frameRateRange
+    link.add(to: .main, forMode: .common)
+  }
+
+  @objc private func tick(_ link: CADisplayLink) {
+    guard let current = anchor?.window?.screen else { return stop() }
+    if screen !== current {
+      screen = current
+      link.preferredFrameRateRange = DisplayProfile(screen: current).frameRateRange
+    }
+    let progress = max(0, (link.targetTimestamp - start) / 0.18)
+    guard progress < 1 else { return stop() }
+    let remaining = 1 - progress
+    offset = to + (from - to) * remaining * remaining * remaining
+  }
+
+  func stop() {
+    link?.invalidate()
+    link = nil
+    offset = to
   }
 }
 

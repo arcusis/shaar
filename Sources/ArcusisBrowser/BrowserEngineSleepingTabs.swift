@@ -8,14 +8,17 @@ import Foundation
 
 extension BrowserEngine {
   func suspendInactiveTabs(now: Date = Date()) {
-    freezeInactiveTabs(now: now)
-    considerSleepingTabs(now: now, urgent: false)
+    guard !isClosed, let store else { return }
+    let candidates = sleepingCandidates(in: store, liveOnly: true)
+    freezeInactiveTabs(now: now, candidates: candidates)
+    considerSleepingTabs(now: now, urgent: false, candidates: candidates)
   }
 
-  func freezeInactiveTabs(now: Date = Date()) {
+  func freezeInactiveTabs(now: Date = Date(), candidates: [SleepingTabScheduler.Candidate]? = nil) {
     guard !isClosed, let store else { return }
     sleepingTabs.freeze(
-      sleepingCandidates(in: store, liveOnly: true), now: now, sleeping: store.sleepingTabIDs,
+      candidates ?? sleepingCandidates(in: store, liveOnly: true), now: now,
+      sleeping: store.sleepingTabIDs,
       evaluate: { [weak self] id, done in self?.evaluateFormSignal(id, done: done) ?? done(nil) },
       freeze: { [weak self] id, done in
         guard let self else {
@@ -117,12 +120,13 @@ extension BrowserEngine {
   }
 
   private func considerSleepingTabs(
-    now: Date, urgent: Bool,
+    now: Date, urgent: Bool, candidates: [SleepingTabScheduler.Candidate]? = nil,
     pressure: SleepingTabScheduler.MemoryPressureLevel = .warning
   ) {
     guard !isClosed, let store else { return }
     sleepingTabs.consider(
-      sleepingCandidates(in: store, liveOnly: true), now: now, sleeping: store.sleepingTabIDs,
+      candidates ?? sleepingCandidates(in: store, liveOnly: true), now: now,
+      sleeping: store.sleepingTabIDs,
       urgent: urgent, pressure: pressure,
       probe: { [weak self] id, done in
         guard let self else {

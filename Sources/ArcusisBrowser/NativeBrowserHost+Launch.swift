@@ -49,7 +49,6 @@ extension NativeBrowserHost {
         closedTabArchive: ClosedTabArchive(url: directory.appending(path: "closed-tabs.sqlite")))
       let preferences = BrowserPreferencesStore(
         fileURL: directory.appending(path: "preferences.json"))
-      InspectorScreenshotCache().purgeLegacyScreenshotsOnce()
       let runtime = try makeRuntime(frameworkURL: frameworkURL)
       runtime.languageIdentifier = launchLanguage.localeIdentifier
       BrowserSettingsAppearance.apply(
@@ -77,6 +76,14 @@ extension NativeBrowserHost {
         do {
           host?.installApplicationDelegate()
           keepHistoryAsChosen(runtime: runtime, preferences: preferences, workspace: workspace)
+          // Let AppKit commit the restored windows before touching the legacy cache.
+          CATransaction.begin()
+          CATransaction.setCompletionBlock {
+            DispatchQueue.global(qos: .utility).async {
+              InspectorScreenshotCache().purgeLegacyScreenshotsOnce()
+            }
+          }
+          defer { CATransaction.commit() }
           try host?.restore()
           if let host {
             ShaarIntentRouter.start(in: host)

@@ -213,6 +213,21 @@ final class FullscreenTransitionProbe {
     report["browserWindowChanges"] = before.changes(to: place.window, browser)
 
     if held["fullscreen"] as? Bool == true {
+      let previousReport = store.engine?.windowReport
+      defer { store.engine?.windowReport = previousReport }
+      if separatesWindow && departure == .covered {
+        // Another app covers the player. Exiting its Space reveals the browser behind that
+        // app before PiP can open. A hidden window has no real stacking order to sample.
+        store.engine?.windowReport = { target in
+          var report = WindowReport(target, checkFrontWindow: false)
+          report.hasOtherDisplays = false
+          report.hasNormalWindowInFront = true
+          return report
+        }
+        window.onExit = { browser.report(nil) }
+        browser.resignKey()
+        window.resignKey()
+      }
       window.report(departure)
       report["departureOpensPictureInPicture"] = await poll(seconds: 8) {
         (await self.page(tab)["events"] as? [String])?.contains("pip-open") == true

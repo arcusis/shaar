@@ -34,25 +34,13 @@ static BOOL ARCBackgroundModeIsOff(NSDictionary *state) {
     [mode[ARCBackgroundModeEnabledKey] isEqual:@NO];
 }
 
-BOOL ARCDisableBackgroundMode(NSURL *userDataDirectory) {
-  NSURL *url = [userDataDirectory URLByAppendingPathComponent:@"Local State"];
-  NSMutableDictionary *state = ARCReadLocalState(url);
-  // Chromium recovers an unreadable file itself; never replace it with a partial one.
-  if (!state) return NO;
-  if (ARCBackgroundModeIsOff(state)) return YES;
+static void ARCSetBackgroundModeOff(NSMutableDictionary *state) {
   NSMutableDictionary *mode = [NSMutableDictionary dictionary];
   if ([state[ARCBackgroundModeKey] isKindOfClass:NSDictionary.class]) {
     [mode addEntriesFromDictionary:state[ARCBackgroundModeKey]];
   }
   mode[ARCBackgroundModeEnabledKey] = @NO;
   state[ARCBackgroundModeKey] = mode;
-  NSData *json = [NSJSONSerialization dataWithJSONObject:state options:0 error:nil];
-  NSFileManager *files = NSFileManager.defaultManager;
-  NSDictionary *owner = @{NSFilePosixPermissions: @0700};
-  if (!json || ![files createDirectoryAtURL:userDataDirectory withIntermediateDirectories:YES
-                                 attributes:owner error:nil] ||
-      ![json writeToURL:url options:NSDataWritingAtomic error:nil]) return NO;
-  return [files setAttributes:@{NSFilePosixPermissions: @0600} ofItemAtPath:url.path error:nil];
 }
 
 // Chromium 157 shows a tab-modal dialog instead of the HTTPS-only interstitial when this
@@ -71,33 +59,14 @@ static BOOL ARCHttpsFirstDialogIsDisabled(NSArray *experiments) {
   return disabled;
 }
 
-BOOL ARCDisableHttpsFirstDialog(NSURL *userDataDirectory) {
-  NSURL *url = [userDataDirectory URLByAppendingPathComponent:@"Local State"];
-  NSMutableDictionary *state = ARCReadLocalState(url);
-  if (!state) return NO;
-  id browserValue = state[@"browser"];
-  NSMutableDictionary *browser = nil;
-  if (!browserValue) {
-    browser = [NSMutableDictionary dictionary];
-  } else if ([browserValue isKindOfClass:NSMutableDictionary.class]) {
-    browser = browserValue;
-  } else if ([browserValue isKindOfClass:NSDictionary.class]) {
-    browser = [browserValue mutableCopy];
-  } else {
-    return NO;
-  }
-  id experimentsValue = browser[@"enabled_labs_experiments"];
-  NSMutableArray *experiments = nil;
-  if (!experimentsValue) {
-    experiments = [NSMutableArray array];
-  } else if ([experimentsValue isKindOfClass:NSMutableArray.class]) {
-    experiments = experimentsValue;
-  } else if ([experimentsValue isKindOfClass:NSArray.class]) {
-    experiments = [experimentsValue mutableCopy];
-  } else {
-    return NO;
-  }
+static BOOL ARCSetHttpsFirstDialogOff(NSMutableDictionary *state, BOOL *changed) {
+  // ARCReadLocalState requests mutable containers recursively.
+  NSMutableDictionary *browser = state[@"browser"] ?: [NSMutableDictionary dictionary];
+  if (![browser isKindOfClass:NSMutableDictionary.class]) return NO;
+  NSArray *experiments = browser[@"enabled_labs_experiments"] ?: @[];
+  if (![experiments isKindOfClass:NSArray.class]) return NO;
   if (ARCHttpsFirstDialogIsDisabled(experiments)) return YES;
+  *changed = YES;
   NSMutableArray *kept = [NSMutableArray array];
   for (id entry in experiments) {
     if ([entry isKindOfClass:NSString.class] && [entry hasPrefix:ARCHttpsFirstDialogPrefix]) continue;
@@ -106,13 +75,38 @@ BOOL ARCDisableHttpsFirstDialog(NSURL *userDataDirectory) {
   [kept addObject:ARCHttpsFirstDialogFlag];
   browser[@"enabled_labs_experiments"] = kept;
   state[@"browser"] = browser;
+  return YES;
+}
+
+static BOOL ARCUpdateLocalState(NSURL *userDataDirectory, BOOL background, BOOL dialog) {
+  NSURL *url = [userDataDirectory URLByAppendingPathComponent:@"Local State"];
+  NSMutableDictionary *state = ARCReadLocalState(url);
+  // Chromium recovers an unreadable file itself; never replace it with a partial one.
+  if (!state) return NO;
+  BOOL changed = background && !ARCBackgroundModeIsOff(state);
+  if (changed) ARCSetBackgroundModeOff(state);
+  // A malformed experiments entry must not prevent the independent background-mode fix.
+  BOOL valid = !dialog || ARCSetHttpsFirstDialogOff(state, &changed);
+  if (!changed) return valid;
   NSData *json = [NSJSONSerialization dataWithJSONObject:state options:0 error:nil];
   NSFileManager *files = NSFileManager.defaultManager;
   NSDictionary *owner = @{NSFilePosixPermissions: @0700};
   if (!json || ![files createDirectoryAtURL:userDataDirectory withIntermediateDirectories:YES
                                  attributes:owner error:nil] ||
       ![json writeToURL:url options:NSDataWritingAtomic error:nil]) return NO;
-  return [files setAttributes:@{NSFilePosixPermissions: @0600} ofItemAtPath:url.path error:nil];
+  return [files setAttributes:@{NSFilePosixPermissions: @0600} ofItemAtPath:url.path error:nil] && valid;
+}
+
+BOOL ARCPrepareLaunchLocalState(NSURL *userDataDirectory) {
+  return ARCUpdateLocalState(userDataDirectory, YES, YES);
+}
+
+BOOL ARCDisableBackgroundMode(NSURL *userDataDirectory) {
+  return ARCUpdateLocalState(userDataDirectory, YES, NO);
+}
+
+BOOL ARCDisableHttpsFirstDialog(NSURL *userDataDirectory) {
+  return ARCUpdateLocalState(userDataDirectory, NO, YES);
 }
 
 // The .56 engine has no detached-window FedCM dialog host. This default only

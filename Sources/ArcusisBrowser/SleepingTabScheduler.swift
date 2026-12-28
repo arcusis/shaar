@@ -54,7 +54,19 @@ final class SleepingTabScheduler {
   }
 
   var capability: Capability = .unknown
+  var hardware: @MainActor () -> HardwarePerformanceProfile = { .current }
   var policy: @MainActor () -> SleepingTabsPolicy = { SleepingTabPreferences.policy() }
+  var automaticTimeout: @MainActor () -> Bool = {
+    UserDefaults.standard.object(forKey: SleepingTabPreferences.timeoutMinutesKey) == nil
+  }
+
+  private func effectivePolicy() -> SleepingTabsPolicy {
+    var rules = policy()
+    if rules.timeout == SleepingTabsPolicy.defaultTimeout && automaticTimeout() {
+      rules.timeout = hardware().discardTimeout
+    }
+    return rules
+  }
 
   private var inactiveSince: [UUID: Date] = [:]
   private var freezeInactiveSince: [UUID: Date] = [:]
@@ -148,7 +160,7 @@ final class SleepingTabScheduler {
     if urgent, urgentPendingLevel != .critical {
       urgentPendingLevel = pressure
     }
-    let rules = policy()
+    let rules = effectivePolicy()
     if !rules.enabled {
       inactiveSince.removeAll()
       return
@@ -233,7 +245,9 @@ final class SleepingTabScheduler {
       evaluate(id) { [weak self] result in
         guard let self, self.finishPending(id, token: evalToken) else { return }
         guard SleepingFormSignal.edited(result) == false else { return }
-        guard self.stillWants(id, now: now, urgent: urgent, fresh: fresh) else { return }
+        guard self.stillWants(id, now: now, urgent: urgent, sleeping: sleeping, fresh: fresh) else {
+          return
+        }
         let sleepToken = self.beginPending(id, now: now)
         sleep(id, reason) { [weak self] accepted in
           guard let self else { return }
@@ -249,15 +263,19 @@ final class SleepingTabScheduler {
   }
 
   private func stillWants(
-    _ id: UUID, now: Date, urgent: Bool, fresh: @MainActor () -> [Candidate]
+    _ id: UUID, now: Date, urgent: Bool, sleeping: Set<UUID>, fresh: @MainActor () -> [Candidate]
   ) -> Bool {
-    let rules = policy()
-    guard rules.enabled, let candidate = fresh().first(where: { $0.id == id && $0.isLive })
+    let rules = effectivePolicy()
+    let candidates = fresh()
+    guard rules.enabled, let candidate = candidates.first(where: { $0.id == id && $0.isLive })
     else { return false }
     let facts = makeFacts(candidate, lastActive: inactiveSince[id] ?? now)
     if rules.isExempt(facts) { return false }
-    if urgent { return true }
-    return rules.isIdle(facts, now: now)
+    if urgent || rules.isIdle(facts, now: now) { return true }
+    let profile = hardware()
+    return automaticTimeout() && now.timeIntervalSince(facts.lastActive) >= profile.freezeTimeout
+      && candidates.lazy.filter { $0.isLive && !sleeping.contains($0.id) }.count
+        > profile.liveTabLimit
   }
 
   private func choices(
@@ -265,16 +283,29 @@ final class SleepingTabScheduler {
     pressure: MemoryPressureLevel, rules: SleepingTabsPolicy
   ) -> [UUID] {
     let facts = stamped(candidates, now: now, rules: rules)
-    let pool = urgent ? rules.memoryPressureTabs(facts) : rules.idleTabs(facts, now: now)
-    let available = pool.filter { !sleeping.contains($0) && pending[$0] == nil }
-    guard urgent else { return available }
-    switch pressure {
-    case .critical:
-      return available
-    case .warning:
-      let limit = max(SleepingTabsPolicy.memoryPressureLimit, facts.count / 4)
-      return Array(available.prefix(limit))
+    let awake = facts.filter { !sleeping.contains($0.id) && pending[$0.id] == nil }
+    if urgent {
+      let available = rules.memoryPressureTabs(awake)
+      switch pressure {
+      case .critical:
+        return available
+      case .warning:
+        let limit = max(SleepingTabsPolicy.memoryPressureLimit, facts.count / 4)
+        return Array(available.prefix(limit))
+      }
     }
+    let idle = rules.idleTabs(awake, now: now)
+    let profile = hardware()
+    let excess = awake.count - idle.count - profile.liveTabLimit
+    guard excess > 0, automaticTimeout() else { return idle }
+    // Give recent tabs a grace period. Trim only the excess, oldest first, in bounded batches.
+    let eligible = awake.filter {
+      let age = now.timeIntervalSince($0.lastActive)
+      return age >= profile.freezeTimeout && age < rules.timeout
+    }
+    return idle
+      + rules.memoryPressureTabs(eligible).prefix(
+        min(excess, SleepingTabsPolicy.memoryPressureLimit))
   }
 
   static func candidates(
@@ -357,7 +388,7 @@ final class SleepingTabScheduler {
     _ candidates: [Candidate], now: Date, sleeping: Set<UUID>
   ) -> [UUID] {
     pruneStalePending(now: now)
-    let rules = policy()
+    let rules = effectivePolicy()
     if !rules.enabled {
       freezeInactiveSince.removeAll()
       frozen.removeAll()
@@ -385,13 +416,14 @@ final class SleepingTabScheduler {
     if !frozen.isEmpty {
       frozen.formIntersection(liveIDs)
     }
-    return rules.freezableTabs(facts, now: now).filter {
+    let timeout = min(hardware().freezeTimeout, rules.timeout)
+    return rules.freezableTabs(facts, now: now, freezeTimeout: timeout).filter {
       !sleeping.contains($0) && pending[$0] == nil && !frozen.contains($0)
     }
   }
 
   private func stillFreezable(_ id: UUID, fresh: @MainActor () -> [Candidate]) -> Bool {
-    let rules = policy()
+    let rules = effectivePolicy()
     guard rules.enabled, let candidate = fresh().first(where: { $0.id == id && $0.isLive })
     else { return false }
     return !rules.isExempt(makeFacts(candidate, lastActive: .distantPast))

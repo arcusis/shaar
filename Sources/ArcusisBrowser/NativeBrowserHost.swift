@@ -70,6 +70,40 @@ enum PageZoomMenuRouter {
   }
 }
 
+/// Reuse a single timer through a burst of move or programmatic resize notifications.
+/// AppKit sends a definitive end notification for interactive resizing.
+@MainActor
+final class WindowGeometryCoalescer {
+  private(set) var timer: Timer?
+  var save: (() -> Void)?
+
+  func changed(inLiveResize: Bool) {
+    if inLiveResize {
+      cancel()
+      return
+    }
+    if let timer {
+      timer.fireDate = Date(timeIntervalSinceNow: 0.25)
+      return
+    }
+    timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated { self?.flush() }
+    }
+  }
+
+  func flush() {
+    cancel()
+    save?()
+  }
+
+  func cancel() {
+    timer?.invalidate()
+    timer = nil
+  }
+
+  isolated deinit { timer?.invalidate() }
+}
+
 @MainActor
 final class NativeBrowserContext {
   let id: UUID
@@ -84,7 +118,7 @@ final class NativeBrowserContext {
   var observers: [NSObjectProtocol] = []
   var windowPresenceObservers: WindowPresenceObservers?
   let handoff = BrowserHandoff.Publisher()
-  var geometryTask: Task<Void, Never>?
+  let geometry = WindowGeometryCoalescer()
   /// False for a window that a page opened without a user gesture, until the user goes there.
   var mayTakeKeyboard = true
   /// The window that was in use when a page opened this one.
@@ -2186,16 +2220,22 @@ final class NativeBrowserHost:
     }
     context.windowPresenceObservers = WindowPresenceObservers(
       window: context.window, engine: context.engine)
-    for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+    context.geometry.save = { [weak self, weak context] in
+      if let context { self?.saveGeometry(context) }
+    }
+    for name in [
+      NSWindow.didMoveNotification, NSWindow.didResizeNotification,
+      NSWindow.didEndLiveResizeNotification,
+    ] {
       context.observers.append(
         center.addObserver(forName: name, object: context.window, queue: .main) {
-          [weak self, weak context] _ in
+          [weak context] _ in
           MainActor.assumeIsolated {
-            guard let self, let context else { return }
-            context.geometryTask?.cancel()
-            context.geometryTask = Task { [weak self, weak context] in
-              do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-              if let context { self?.saveGeometry(context) }
+            guard let context else { return }
+            if name == NSWindow.didEndLiveResizeNotification {
+              context.geometry.flush()
+            } else {
+              context.geometry.changed(inLiveResize: context.window.inLiveResize)
             }
           }
         })
@@ -2203,8 +2243,7 @@ final class NativeBrowserHost:
   }
 
   private func saveGeometry(_ context: NativeBrowserContext) {
-    context.geometryTask?.cancel()
-    context.geometryTask = nil
+    context.geometry.cancel()
     guard !context.window.isMiniaturized, !context.window.styleMask.contains(.fullScreen),
       !context.htmlFullscreen.transitioning,
       workspace.workspace.window(context.id) != nil
@@ -2320,8 +2359,7 @@ final class NativeBrowserHost:
     context.handoff.stop()
     context.htmlFullscreen.detach()
     context.engine.onHTMLFullscreenChanged = nil
-    context.geometryTask?.cancel()
-    context.geometryTask = nil
+    context.geometry.cancel()
     context.engine.windowPresenceRecheck?.cancel()
     context.engine.spaceReturnRecheck?.cancel()
     context.engine.cancelFrontWindowRecheck()

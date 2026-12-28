@@ -144,7 +144,8 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   func detach() {
     finishVideoRequest(false)
     afterReturn.removeAll()
-    if let action = state.endNow() { perform(action) }
+    onDismiss = nil
+    endNow(closing: .browser)
     recheck?.cancel()
     if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
     spaceObserver = nil
@@ -152,7 +153,6 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     keyObserver = nil
     if browserWindow?.delegate === self { browserWindow?.delegate = nil }
     browserWindow = nil
-    onDismiss = nil
     onPresented = nil
     onTransitionEnded = nil
     onPlacementChanged = nil
@@ -398,8 +398,9 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     window.screen?.visibleFrame ?? window.frame
   }
 
-  /// `closed` means that macOS or the engine is closing the window already.
-  private func returnPage(closed: Bool = false) {
+  private enum ClosingWindow { case page, browser }
+
+  private func returnPage(closing: ClosingWindow? = nil) {
     guard let presented else { return }
     isReturning = true
     #if !SHAAR_APPSTORE
@@ -415,7 +416,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     window.delegate = nil
     ChromiumPageContainerView.returnPage(tabID: presented.tabID)
     onPlacementChanged?()
-    if let browserWindow, browserWindow.isVisible {
+    if closing != .browser, let browserWindow, browserWindow.isVisible {
       if (hadKeyboard || browserWindow.isKeyWindow) && browserWindow.isOnActiveSpace {
         browserWindow.makeKeyAndOrderFront(nil)
         host.focusPage(presented.tabID)
@@ -424,7 +425,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
       }
     }
     pageWindowWasUsedLast = false
-    if !closed { presented.page.close() }
+    if closing != .page { presented.page.close() }
     isReturning = false
     onTransitionEnded?()
     let work = afterReturn
@@ -436,15 +437,16 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   /// window closes, and shows its controls all the time. The browser window keeps its place, behind
   /// the other app or on another Space.
   private func inheritKeyboard(_ browserWindow: NSWindow) {
-    browserWindow.makeKey()
-    browserWindow.makeMain()
+    // AppKit checks eligibility separately. A hidden or auxiliary window may refuse main.
+    if browserWindow.canBecomeKey { browserWindow.makeKey() }
+    if browserWindow.canBecomeMain { browserWindow.makeMain() }
   }
 
   /// The browser window or the page's window goes away without an animation.
-  private func endNow(pageWindowIsClosing: Bool = false) {
+  private func endNow(closing: ClosingWindow) {
     let action = state.endNow()
     if action == .returnPage {
-      returnPage(closed: pageWindowIsClosing)
+      returnPage(closing: closing)
     } else if let action {
       perform(action)
     }
@@ -470,7 +472,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
 
   func windowWillClose(_ notification: Notification) {
     finishVideoRequest(false)
-    endNow(pageWindowIsClosing: isPageWindow(notification))
+    endNow(closing: isPageWindow(notification) ? .page : .browser)
   }
 
   func windowDidBecomeKey(_ notification: Notification) { scheduleUpdate() }

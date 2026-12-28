@@ -502,6 +502,10 @@ struct LocalhostConsoleNetworkTests {
         return ["computedStyle": [["name": "color", "value": "red"]]]
       case "Runtime.evaluate":
         let expression = params["expression"] as? String ?? ""
+        if expression.contains("__shaarInspectorStyles.diff()") {
+          let change = ["selector": ".save", "property": "color", "before": "blue", "after": "red"]
+          return ["result": ["value": [change]]]
+        }
         let prefix = "globalThis.__shaarInspectorCopy.sanitize("
         if expression.hasPrefix(prefix), expression.hasSuffix(")") {
           let data = Data(expression.dropFirst(prefix.count).dropLast().utf8)
@@ -532,6 +536,7 @@ struct LocalhostConsoleNetworkTests {
       [["name": "Vue", "version": "3", "source": "fixture"]],
       generation: inspector.documentGeneration)
     let details = try await inspector.aiCopy.context(captureDetails: true).details
+    #expect(inspector.styles.diff.changes.first?.after == "red")
     #expect(details.consoleErrors == ["exception"])
     #expect(details.networkErrors == ["GET https://app.example/api — status 503"])
     #expect(details.technologies == ["Vue 3"])

@@ -42,7 +42,7 @@
     private func partialTree(_ node: [String: Any]) async throws -> AgentScreenReaderTree {
       var params = node
       params["fetchRelatives"] = false
-      return try await inspect("Accessibility.getPartialAXTree", params) {
+      return try await inspect(AgentEngineCommand.accessibilityNode.rawValue, params) {
         AgentScreenReaderTree(reply: $0)
       }
     }
@@ -150,24 +150,29 @@
     }
 
     func node(of element: Int?) async throws -> AgentScreenReaderTree {
-      if let session = AgentPageSession.current {
-        guard session.target == target else { throw AgentError.tabIsGone }
-        do {
-          return try await session.readNode(element)
-        } catch  where [.unsupported, .pageError, .internalError].contains(AgentError(error).code) {
-          // A backend node can be unavailable to Inspector even when automation can read it.
-          try Task.checkCancellation()
-        }
+      let session = AgentPageSession.current
+      if let session, session.target != target { throw AgentError.tabIsGone }
+      func matches(_ tree: AgentScreenReaderTree) -> Bool {
+        guard let element else { return !tree.focused.isEmpty }
+        return tree.nodes.values.contains { $0.element == element }
       }
-      // Engines without an Inspector session still support the automation tree, including frames.
+      do {
+        if let session {
+          let tree = try await session.readNode(element)
+          if matches(tree) { return tree }
+        } else if let element {
+          // A known backend ID needs no session-scoped object handle.
+          let reply = try await call(
+            .accessibilityNode, ["backendNodeId": element, "fetchRelatives": false])
+          let tree = AgentScreenReaderTree(reply: reply)
+          if matches(tree) { return tree }
+        }
+      } catch  where [.unsupported, .pageError, .internalError].contains(AgentError(error).code) {
+        // A backend node can be unavailable to Inspector even when automation can read it.
+      }
+      try Task.checkCancellation()
       let trees = try await trees(in: document ?? "")
-      for tree in trees.values {
-        if let element {
-          if tree.nodes.values.contains(where: { $0.element == element }) { return tree }
-        } else if !tree.focused.isEmpty {
-          return tree
-        }
-      }
+      if let tree = trees.values.first(where: matches) { return tree }
       throw AgentError(.pageError, "The page did not report this element.")
     }
 

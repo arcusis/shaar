@@ -29,6 +29,8 @@ final class BrowserWorkspaceStore {
   @ObservationIgnored let closedTabArchive: ClosedTabArchive?
   /// The window that Reopen Last Closed Window brings back.
   @ObservationIgnored private(set) var lastClosedWindow: WorkspaceWindow?
+  /// None for a window from before the start.
+  @ObservationIgnored private(set) var lastClosedAt: ContinuousClock.Instant?
   @ObservationIgnored var onRestoreSessionBackup: ((WorkspaceFile.SessionBackup) -> Void)?
   @ObservationIgnored private var cachedRecoverableBackup: WorkspaceFile.SessionBackup?
   @ObservationIgnored private var recoverableBackupNeedsRefresh = false
@@ -131,14 +133,18 @@ final class BrowserWorkspaceStore {
   }
 
   /// Keeps a closed window for Reopen Last Closed Window, and its tabs among the closed tabs,
-  /// because the next closed window takes its place.
-  func recordClosedWindow(_ window: WorkspaceWindow) {
+  /// because the next closed window takes its place. One that was closed before it does not, also if
+  /// its pages ended later.
+  func recordClosedWindow(_ window: WorkspaceWindow, closedAt: ContinuousClock.Instant = .now) {
     if maySave { closedTabArchive?.record(window.tabsOfItsOwn) }
+    if let lastClosedAt, lastClosedAt > closedAt { return }
+    lastClosedAt = closedAt
     saveLastClosedWindow(window)
   }
 
   func saveLastClosedWindow(_ window: WorkspaceWindow?) {
     lastClosedWindow = window
+    if window == nil { lastClosedAt = nil }
     guard maySave else { return }
     file?.saveLastClosedWindow(window)
   }

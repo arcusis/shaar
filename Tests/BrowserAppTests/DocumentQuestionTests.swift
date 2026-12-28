@@ -320,6 +320,54 @@ struct DocumentQuestionTests {
     #expect(page.runtime.answers == ["waits": "allow"])
   }
 
+  @Test(arguments: ["notifications", "location", "loopbackNetwork", "localNetwork"])
+  func questionBelongsToTheProfileOfTheHiddenTab(kind: String) throws {
+    let page = try CallPage(self)
+    defer { page.close() }
+    let store = page.store
+    let owner = store.session.selectedSpace
+    let request = payload(
+      store, tab: page.tab, id: "away",
+      adding: [
+        "windowID": page.engine.windowID, "kind": "websitePermissionRequested",
+        "permissions": [kind],
+      ])
+    try #require(store.createSpace(name: "Other", sharingProfile: nil, tint: .forest))
+    #expect(store.session.selectedSpace.profileID != owner.profileID)
+    page.runtime.onWebsiteMediaRequest?(request)
+    page.engine.reconcile()
+    #expect(store.sheet == nil && page.runtime.answers.isEmpty && page.engine.notice == nil)
+
+    store.perform(.tab(space: owner.id, tab: page.tab.id))
+    page.engine.reconcile()
+    #expect(store.sheet?.id == "permission-away")
+    #expect(store.websitePermissionRequests.first?.profileID == owner.profileID)
+    page.runtime.onWebsiteMediaDismissed?("away")
+    #expect(store.sheet == nil && page.runtime.answers.isEmpty)
+  }
+
+  @Test func closingAnUnseenQuestionInAnotherProfileSendsNoRefusal() throws {
+    let page = try CallPage(self)
+    defer { page.close() }
+    let store = page.store
+    let request = payload(
+      store, tab: page.tab, id: "unseen",
+      adding: [
+        "windowID": page.engine.windowID, "kind": "websitePermissionRequested",
+        "permissions": ["notifications"],
+      ])
+    try #require(store.createSpace(name: "Other", sharingProfile: nil, tint: .forest))
+    page.runtime.onWebsiteMediaRequest?(request)
+    #expect(page.events.router.owns(.media, id: "unseen"))
+    store.nativeTabClosed(page.tab.id)
+    page.engine.reconcile()
+    #expect(store.sheet == nil && store.websitePermissionRequests.isEmpty)
+    #expect(page.runtime.answers.isEmpty)
+    #expect(!page.events.router.owns(.media, id: "unseen"))
+    page.runtime.onWebsiteMediaDismissed?("unseen")
+    #expect(page.runtime.answers.isEmpty)
+  }
+
   @Test func eachKindOfQuestionIsBoundToItsDocumentFromItsOwnEngineOn() {
     let camera = "websiteMediaRequested"
     let location = "websitePermissionRequested"

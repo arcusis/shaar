@@ -213,9 +213,10 @@ final class GlobalExtensionInstallProbe {
 
     step = "screenshot"
     recordStrings()
+    let settings = BrowserSettingsState(
+      workspace: workspace, preferences: preferences, runtime: runtime, sharedExtensions: model)
     checks["settingsScreenshot"] = await render(
-      SharedExtensionSettingsSection(model: model).shellLocalization()
-        .padding(16),
+      SettingsExtensionsPane(state: settings).shellLocalization(),
       size: NSSize(width: 680, height: 460), name: "global-extensions.png")
     checks["windowsHidden"] = NSApp.windows.allSatisfy { !$0.isVisible }
     finish(nil)

@@ -14,42 +14,103 @@
     let isListening: Bool
     let programs: SettingsAIProgramsModel
     let command: SettingsShaarCommandModel
+    @State private var showsCommand: Bool
+
+    /// The command stays folded unless something is wrong with it.
+    init(
+      isOn: Binding<Bool>, showsPointer: Binding<Bool>, isListening: Bool,
+      programs: SettingsAIProgramsModel, command: SettingsShaarCommandModel
+    ) {
+      _isOn = isOn
+      _showsPointer = showsPointer
+      self.isListening = isListening
+      self.programs = programs
+      self.command = command
+      _showsCommand = State(initialValue: command.state.explanation != nil)
+    }
 
     var body: some View {
-      Form {
+      SettingsPage(section: .aiAgents) {
         switchSection
+        Section { SettingsNotice(lines: Self.notice) }
         if command.canCopySetup { SettingsAIProgramsSection(model: programs) }
-        SettingsShaarCommandSection(model: command)
+        Section {
+          SettingsDisclosureRow(
+            name: SettingsL10n.string("Terminal command and manual setup"), isOpen: $showsCommand
+          ) {
+            Text(SettingsL10n.string("Terminal command and manual setup"))
+          }
+          .accessibilityIdentifier("settings.aiAgents.command")
+          .settingsRow(.agentCommand)
+          if showsCommand { SettingsShaarCommandRows(model: command) }
+        } footer: {
+          Text(SettingsShaarCommandRows.footer)
+        }
       }
-      .formStyle(.grouped)
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var switchSection: some View {
       Section {
-        Toggle(SettingsL10n.string("Let AI agents use Shaar"), isOn: $isOn)
-          .accessibilityIdentifier("settings.aiAgents.isOn")
+        Toggle(isOn: $isOn) {
+          HStack(spacing: 10) {
+            Text(SettingsL10n.string("Let AI agents use Shaar"))
+            SettingsStatusPill(text: status.text, kind: status.kind)
+          }
+        }
+        .accessibilityLabel(SettingsL10n.string("Let AI agents use Shaar"))
+        .accessibilityIdentifier("settings.aiAgents.isOn")
+        .settingsRow(.agentAccess)
         if isOn, !isListening {
           SettingsAIAgentsWarning(text: Self.notListening)
         }
         Toggle(SettingsL10n.string("Show a pointer where an agent works"), isOn: $showsPointer)
           .disabled(!isOn)
           .accessibilityIdentifier("settings.aiAgents.showsPointer")
-      } footer: {
-        Text(Self.switchFooter)
       }
     }
 
-    static var switchFooter: String {
-      SettingsL10n.string(
-        "AI programs that run on this Mac can then read and use the open tabs of all your profiles, with your logins. Shaar does not ask you before a step, also not before something is sent or bought. You set the rules in your AI program. Private windows stay closed to it."
-      )
+    private var status: (text: String, kind: SettingsStatusPill.Kind) {
+      guard isOn else { return (SettingsL10n.string("Off"), .inactive) }
+      return isListening
+        ? (SettingsL10n.string("Ready for agents"), .active)
+        : (SettingsL10n.string("Not reachable"), .attention)
+    }
+
+    /// What the switch means, in the words of the user and not of the protocol.
+    static var notice: [SettingsNotice.Line] {
+      [
+        SettingsNotice.Line(
+          symbol: "macwindow.on.rectangle",
+          text: SettingsL10n.string(
+            "AI programs on this Mac can then read and use the open tabs of all your profiles, with your logins."
+          )),
+        SettingsNotice.Line(
+          symbol: "person.badge.key",
+          text: SettingsL10n.string(
+            "Shaar does not ask before a step, also not before something is sent or bought. You set the rules in your AI program."
+          )),
+        SettingsNotice.Line(
+          symbol: "eyeglasses",
+          text: SettingsL10n.string("Private windows stay closed to them.")),
+      ]
     }
 
     static var notListening: String {
       SettingsL10n.string(
         "Agents cannot reach this copy of Shaar. If another copy is open, quit it. Then turn this off and on again."
       )
+    }
+  }
+
+  extension SettingsAIAgentsPane {
+    init(state: BrowserSettingsState) {
+      self.init(
+        isOn: Binding(
+          get: { state.agentControl.isOn }, set: { state.agentControl.isOn = $0 }),
+        showsPointer: Binding(
+          get: { AgentPointers.shared.isOn }, set: { AgentPointers.shared.isOn = $0 }),
+        isListening: state.agentControl.isListening, programs: state.aiPrograms,
+        command: state.shaarCommand)
     }
   }
 
@@ -69,17 +130,20 @@
         }
       } header: {
         Text(SettingsL10n.string("AI programs"))
+          .settingsRow(.agentPrograms)
+          .looksAgain { model.refresh() }
       } footer: {
         Text(Self.footer(for: model.rows.map(\.program)))
       }
-      .onAppear { model.refresh() }
     }
 
     private func row(_ row: SettingsAIProgramsModel.Row) -> some View {
       LabeledContent {
         HStack(spacing: 10) {
           if model.busy == row.program { ProgressView().controlSize(.small) }
-          Text(row.isConnected ? Self.connected : Self.notConnected)
+          SettingsStatusPill(
+            text: row.isConnected ? Self.connected : Self.notConnected,
+            kind: row.isConnected ? .active : .inactive)
           button(row).disabled(model.busy != nil)
             .accessibilityIdentifier("settings.aiAgents.program.\(row.id)")
         }

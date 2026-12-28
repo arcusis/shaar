@@ -2,81 +2,77 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import AppKit
 import BrowserCore
 import SwiftUI
 
 struct DevelopmentModeButton: View {
   let engine: BrowserEngine
+  var compact = false
   @AppStorage(DevelopmentModePreference.key) private var enabled = true
-  @State private var clearTarget: SiteControlTarget?
+  @State private var presented: DeveloperPageModel?
 
   var body: some View {
-    if enabled, let target = engine.siteControlTarget,
-      let page = engine.selectedDevelopmentPage
+    if enabled, let target = engine.siteControlTarget, let store = engine.store,
+      engine.selectedDevelopmentPage != nil
+        || store.preferences.environmentGroup(for: target) != nil
     {
-      Menu {
-        Button(ShellL10n.string("Developer Tools")) {
-          engine.togglePublicDeveloperTools()
+      let page = engine.selectedDevelopmentPage ?? DevelopmentPage.detect(url: target.url)
+      let active = engine.developerModels[target.tabID]?.hasActiveSimulation == true
+      Button {
+        if !store.isPrivate {
+          store.localhostRadar.refresh(
+            session: store.session, history: store.library.history[target.profileID] ?? [])
         }
-        Button(ShellL10n.string("Open Inspector")) {
-          engine.toggleInspector(for: target)
-        }
-        Divider()
-        Button(ShellL10n.string("Hard Reload")) {
-          run(.hardReload, for: target)
-        }
-        Button(ShellL10n.string("Clear Site Data")) {
-          clearTarget = target
-        }
-        Button(ShellL10n.string("Copy URL")) {
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(target.url.absoluteString, forType: .string)
-        }
+        presented = engine.developerModel(for: target)
       } label: {
-        DevelopmentModeLabel(page: page).spoken(as: ShellL10n.string("Development page actions"))
+        DevelopmentModeLabel(page: page, compact: compact, active: active)
       }
-      .menuStyle(.borderlessButton)
+      .buttonStyle(.plain)
       .fixedSize()
       .help(ShellL10n.string("Development page actions"))
+      .accessibilityLabel(ShellL10n.string("Development page actions"))
+      .accessibilityValue(active ? InspectorToolsL10n.string("Simulations active") : "")
       .accessibilityIdentifier("browser.developmentMode")
-      .confirmationDialog(
-        ShellL10n.string("Clear site data for this page?"),
+      .popover(
         isPresented: Binding(
-          get: { clearTarget != nil },
-          set: { if !$0 { clearTarget = nil } })
+          get: { presented != nil }, set: { if !$0 { presented = nil } })
       ) {
-        Button(ShellL10n.string("Clear Site Data"), role: .destructive) {
-          if let clearTarget { run(.clearSiteData, for: clearTarget) }
-          clearTarget = nil
+        if let presented, presented.target == target {
+          LocalhostStudioPopover(
+            engine: engine, store: store, model: presented, target: target,
+            servers: store.isPrivate ? [] : store.localhostRadar.servers
+          ) {
+            engine.reportNotice(ShellL10n.string("Could not complete the site action. Try again."))
+          }
+          .shellLocalization()
+          .onDisappear {
+            if !store.commandIsOpen { store.localhostRadar.cancel() }
+          }
         }
-        Button(ShellL10n.string("Cancel"), role: .cancel) { clearTarget = nil }
       }
-    }
-  }
-
-  private func run(_ action: SiteAction, for target: SiteControlTarget) {
-    Task {
-      do { try await engine.perform(action, for: target) } catch {
-        engine.reportNotice(ShellL10n.string("Could not complete the site action. Try again."))
-      }
+      .onChange(of: target) { presented = nil }
     }
   }
 }
 
 struct DevelopmentModeLabel: View {
   let page: DevelopmentPage
+  var compact = false
+  var active = false
 
   var body: some View {
     HStack(spacing: 3) {
       Image(systemName: "chevron.left.forwardslash.chevron.right")
-      if let framework = page.detectedFramework {
-        let label = page.port.map { "\(framework.rawValue):\($0)" } ?? framework.rawValue
-        Text(verbatim: label).environment(\.layoutDirection, .leftToRight)
-      } else {
-        Text(ShellL10n.string("Dev Mode"))
-        if let port = page.port {
-          Text(verbatim: ":\(port)").environment(\.layoutDirection, .leftToRight)
+      if !compact {
+        if let framework = page.detectedFramework {
+          let label = page.port.map { "\(framework.rawValue):\($0)" } ?? framework.rawValue
+          Text(verbatim: label).monospacedDigit().environment(\.layoutDirection, .leftToRight)
+        } else {
+          Text(ShellL10n.string("Dev Mode"))
+          if let port = page.port {
+            Text(verbatim: ":\(port)").monospacedDigit().environment(
+              \.layoutDirection, .leftToRight)
+          }
         }
       }
     }
@@ -84,7 +80,10 @@ struct DevelopmentModeLabel: View {
     .foregroundStyle(.primary)
     .padding(.horizontal, 7)
     .frame(height: 28)
-    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 5))
-    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.12)))
+    .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
+    .overlay(Capsule().strokeBorder(.primary.opacity(0.12)))
+    .overlay(alignment: .topTrailing) {
+      if active { Circle().fill(Color.accentColor).frame(width: 7, height: 7).padding(1) }
+    }
   }
 }

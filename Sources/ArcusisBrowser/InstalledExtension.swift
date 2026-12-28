@@ -35,6 +35,10 @@ struct InstalledExtension: Identifiable, Equatable {
   var installedPlaces: [ExtensionPlace] { places.filter(\.state.isInstalled) }
   var isOnSomewhere: Bool { places.contains { $0.state == .on } }
 
+  func isInstalled(in profileID: UUID) -> Bool {
+    installedPlaces.contains { $0.profileID == profileID }
+  }
+
   /// `copies` are the installed extensions of each profile. `shared` are the extensions that belong
   /// to all profiles; they explain why a profile has no copy. `sharedIDs` are known before the
   /// profiles are loaded.

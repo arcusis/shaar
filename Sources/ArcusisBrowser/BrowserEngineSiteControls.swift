@@ -61,7 +61,17 @@ extension BrowserEngine: SiteControlBackend {
     try await runtime.setSiteSetting(
       name, value: allowed ? "allow" : "block", origin: origin,
       profileID: target.profileID.uuidString)
-    if permission == .notifications, allowed { Task { _ = await askForMacNotifications() } }
+    if permission == .notifications {
+      if allowed {
+        if siteControlTarget == target { notificationNoticeTab = target.tabID }
+        Task { [weak self] in
+          guard let self else { return }
+          if await self.askForMacNotifications() { self.notificationNoticeTab = nil }
+        }
+      } else if notificationNoticeTab == target.tabID {
+        notificationNoticeTab = nil
+      }
+    }
     if let kind = WebsitePermissionKind(rawValue: name) {
       events.notifySiteSettingsChanged(
         profileID: target.profileID.uuidString, origin: origin, kind: kind)
@@ -144,71 +154,93 @@ extension BrowserEngine: SiteControlBackend {
   private func clearPageStorage(_ target: SiteControlTarget, origin: String) async throws {
     _ = try storageOrigin(of: target)
     let script = Self.pageStorageScript(origin: origin)
-    let result = await evaluatePageStorage(script, for: target)
-    guard Self.pageStorageWasCleared(result) else {
+    guard await evaluatePageStorage(script, for: target) else {
       throw SiteControlFailure("Site data was not fully cleared.")
     }
   }
 
-  /// Awaits the storage-clearing promise on the full engine so Service Workers, CacheStorage,
-  /// and IndexedDB finish clearing before reporting success.
-  private func evaluatePageStorage(_ script: String, for target: SiteControlTarget) async -> String?
-  {
-    if let shaarRuntime = runtime as? ARCShaarRuntime {
-      guard
-        let reply = try? await shaarRuntime.developerCall(
-          "Runtime.evaluate",
-          params: ["expression": script, "returnByValue": true, "awaitPromise": true],
-          tabID: target.tabID.uuidString, profileID: target.profileID.uuidString,
-          windowID: windowID),
-        reply["exceptionDetails"] == nil,
-        let remote = reply["result"] as? [String: Any],
-        remote["type"] as? String == "boolean",
-        let cleared = remote["value"] as? Bool
-      else { return nil }
-      return cleared ? "true" : "false"
+  /// Use the developer model to await the promise and reject replies from a stale document.
+  private func evaluatePageStorage(_ script: String, for target: SiteControlTarget) async -> Bool {
+    guard runtime is ARCShaarRuntime else {
+      // The fallback runtime returns the JSON text of the result.
+      return await runtime.evaluate(inTabID: target.tabID.uuidString, script: script) == "true"
     }
-    return await runtime.evaluate(inTabID: target.tabID.uuidString, script: script)
+    guard
+      let reply = try? await developerModel(for: target).call(
+        "Runtime.evaluate",
+        params: ["expression": script, "returnByValue": true, "awaitPromise": true]),
+      reply["exceptionDetails"] == nil,
+      let remote = reply["result"] as? [String: Any],
+      remote["type"] as? String == "boolean"
+    else { return false }
+    return Self.pageStorageWasCleared(remote["value"])
   }
 
-  /// Evaluates to `false` without touching storage when the document's origin is not `origin`,
-  /// and resolves to `true` only when Web Storage, Service Workers, CacheStorage, and IndexedDB
-  /// all finish clearing without error or timeout.
-  nonisolated static func pageStorageScript(origin: String) -> String {
+  /// Refuse a different origin. Cache-only reloads leave Web Storage and IndexedDB intact.
+  nonisolated static func pageStorageScript(origin: String, cachesOnly: Bool = false) -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .withoutEscapingSlashes
     let literal = (try? encoder.encode(origin)).flatMap { String(data: $0, encoding: .utf8) }
-    return
-      "location.origin===\(literal ?? "null")&&(async()=>{"
-      + "let ok=true;"
-      + "try{localStorage.clear();}catch(_){ok=false;}"
-      + "try{sessionStorage.clear();}catch(_){ok=false;}"
-      + "try{if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations){"
-      + "const rs=await navigator.serviceWorker.getRegistrations();"
-      + "const sw=await Promise.allSettled(rs.map(r=>r.unregister()));"
-      + "if(sw.some(r=>r.status!==\"fulfilled\"||r.value===false))ok=false;"
-      + "}}catch(_){ok=false;}"
-      + "const tasks=[];"
-      + "try{if(typeof caches!==\"undefined\"&&caches.keys){"
-      + "tasks.push(caches.keys().then(ks=>Promise.allSettled(ks.map(k=>caches.delete(k))).then(rs=>{"
-      + "if(rs.some(r=>r.status!==\"fulfilled\"||r.value===false))ok=false;"
-      + "})).catch(()=>{ok=false;}));"
-      + "}}catch(_){ok=false;}"
-      + "try{if(typeof indexedDB!==\"undefined\"&&indexedDB.databases){"
-      + "tasks.push(indexedDB.databases().then(ds=>Promise.allSettled(ds.map(d=>!d||!d.name?Promise.resolve(true):new Promise(res=>{"
-      + "let done=false,bt;"
-      + "const fin=s=>{if(!done){done=true;clearTimeout(t);clearTimeout(bt);if(!s)ok=false;res(s);}};"
-      + "const t=setTimeout(()=>fin(false),2000);"
-      + "try{const req=indexedDB.deleteDatabase(d.name);req.onsuccess=()=>fin(true);req.onerror=()=>fin(false);req.onblocked=()=>{clearTimeout(bt);bt=setTimeout(()=>fin(false),250);};}catch(_){fin(false);}"
-      + "}))).then(rs=>{if(rs.some(r=>r.status!==\"fulfilled\"||r.value!==true))ok=false;})).catch(()=>{ok=false;}));"
-      + "}}catch(_){ok=false;}"
-      + "await Promise.allSettled(tasks);return ok;})()"
+    let storage =
+      cachesOnly
+      ? ""
+      : """
+      async () => localStorage.clear(),
+      async () => sessionStorage.clear(),
+      async () => {
+        if (typeof indexedDB === "undefined" || !indexedDB.databases) return;
+        const databases = await indexedDB.databases();
+        return settle(databases.filter(db => db?.name).map(db => () => new Promise(resolve => {
+          const request = indexedDB.deleteDatabase(db.name);
+          let blocked;
+          const timeout = setTimeout(() => finish(false), 2000);
+          function finish(success) {
+            clearTimeout(timeout);
+            clearTimeout(blocked);
+            resolve(success);
+          }
+          request.onsuccess = () => finish(true);
+          request.onerror = () => finish(false);
+          request.onblocked = () => {
+            clearTimeout(blocked);
+            blocked = setTimeout(() => finish(false), 250);
+          };
+        })));
+      },
+      """
+    return """
+      location.origin===\(literal ?? "null")&&(async () => {
+        async function settle(jobs) {
+          const results = await Promise.allSettled(jobs.map(async job => await job()));
+          return results.every(r => r.status === 'fulfilled' && r.value !== false);
+        }
+        // Unregister workers before deleting their caches.
+        const workers = await settle([async () => {
+          if (!navigator.serviceWorker?.getRegistrations) return;
+          const registrations = await navigator.serviceWorker.getRegistrations();
+          return settle(registrations.map(registration => () => registration.unregister()));
+        }]);
+        const cleared = await settle([
+          \(storage)
+          async () => {
+            if (!globalThis.caches?.keys) return;
+            const names = await caches.keys();
+            return settle(names.map(name => () => caches.delete(name)));
+          }
+        ]);
+        const ok = workers && cleared;
+        return ok;
+      })()
+      """
   }
 
   /// Only the script's own `true` counts. No result means it did not run, `false` means the origin
   /// guard refused it, and anything else is an unexpected reply that must not pass as success.
-  nonisolated static func pageStorageWasCleared(_ result: String?) -> Bool {
-    result == "true"
+  nonisolated static func pageStorageWasCleared(_ result: Any?) -> Bool {
+    guard let value = result as? NSNumber, CFGetTypeID(value) == CFBooleanGetTypeID() else {
+      return false
+    }
+    return value.boolValue
   }
 
   /// The origin whose storage may be cleared. Checked before any data is removed, so a page that

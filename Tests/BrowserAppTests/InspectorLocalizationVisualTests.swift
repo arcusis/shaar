@@ -99,7 +99,9 @@ final class InspectorLocalizationVisualTests: XCTestCase {
     XCTAssertTrue(
       DeveloperSimulation.Device.allCases.map(\.rawValue) == ["desktop", "phone", "tablet"])
     XCTAssertTrue(
-      DeveloperSimulation.Network.allCases.map(\.rawValue) == ["normal", "slow3G", "offline"])
+      DeveloperSimulation.Network.allCases.map(\.rawValue) == [
+        "normal", "fast4G", "slow3G", "offline",
+      ])
     XCTAssertTrue(DeveloperSimulation.CPU.allCases.map(\.rawValue) == [1, 4, 6])
     XCTAssertTrue(
       DeveloperSimulation.Location.allCases.map(\.rawValue) == ["actual", "sanFrancisco", "london"])

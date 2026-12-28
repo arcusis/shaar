@@ -4,87 +4,61 @@
 
 import SwiftUI
 
-/// Settings → Extensions: every extension once, and beside the list what the chosen one does in
-/// each profile.
+/// Settings → Extensions: every extension once, in one column. A row opens in place and shows what
+/// the extension does in each profile.
 struct SettingsExtensionsPane: View {
-  static let listWidth: CGFloat = 224
-  let profiles: [BrowserSettingsProfile]
-  @Binding var selectedProfileID: UUID?
-  let sharedExtensions: SharedExtensionSettingsModel?
-  let extensionManager: (UUID) -> ExtensionManagerModel?
-  let pageOrigin: (UUID) -> String?
-  let selectedTabID: (UUID) -> UUID?
-  let onAddExtensions: (UUID) -> Void
-  let onLoadUnpacked: (UUID) -> Void
+  let state: BrowserSettingsState
   @State private var model: InstalledExtensionsModel?
   @State private var query = ""
-  @State private var chosenID: String?
+  @State private var openedID: String?
+
+  private var profiles: [BrowserSettingsProfile] { state.profiles }
+
+  /// Nil for the extensions of all profiles.
+  private var onlyProfileID: UUID? {
+    guard profiles.count > 1, state.navigation.extensionScope == .oneProfile else { return nil }
+    return state.selectedProfileID
+  }
 
   var body: some View {
-    HStack(spacing: 0) {
-      if let model {
-        content(model, extensions: model.extensions)
-      }
+    SettingsPage(section: .extensions) {
+      bar
+    } content: {
+      if let model { content(model) }
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .task(id: profiles.map(\.id)) {
+    .task(id: Reload(profiles: profiles.map(\.id), opening: state.navigation.openings)) {
       let model = InstalledExtensionsModel(
-        profiles: profiles.map { ($0.id, $0.name) }, manager: extensionManager,
-        shared: sharedExtensions)
+        profiles: profiles.map { ($0.id, $0.name) }, manager: state.extensionManager,
+        shared: state.sharedExtensions)
       self.model = model
       await model.reload()
     }
   }
 
-  @ViewBuilder
-  private func content(
-    _ model: InstalledExtensionsModel, extensions: [InstalledExtension]
-  ) -> some View {
-    let found = extensions.filter {
-      query.isEmpty || $0.name.localizedStandardContains(query)
-    }
-    let chosen = found.first { $0.id == chosenID } ?? found.first
-    VStack(spacing: 0) {
-      HStack(spacing: 6) {
-        searchField
-        addMenu(model)
-      }
-      .padding(.horizontal, 10)
-      .padding(.top, 10)
-      .padding(.bottom, 6)
-      InstalledExtensionList(
-        extensions: found, showsGroups: profiles.count > 1, icon: model.icon,
-        chosenID: Binding(get: { chosen?.id }, set: { chosenID = $0 ?? chosenID }))
-    }
-    .frame(width: Self.listWidth)
-    Divider()
-    Group {
-      if let chosen {
-        InstalledExtensionDetails(
-          model: model, item: chosen, profiles: profiles, activeProfileID: selectedProfileID,
-          pageOrigin: pageOrigin, selectedTabID: selectedTabID
-        )
-        .id(chosen.id)
-      } else {
-        nothingToShow(model, isSearch: !extensions.isEmpty)
-      }
-    }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  private struct Reload: Equatable {
+    let profiles: [UUID]
+    let opening: Int
   }
 
-  private var searchField: some View {
-    HStack(spacing: 6) {
-      Image(systemName: "magnifyingglass")
-        .foregroundStyle(.secondary)
-        .accessibilityHidden(true)
-      TextField(SettingsL10n.string("Search extensions"), text: $query)
-        .textFieldStyle(.plain)
-        .accessibilityLabel(SettingsL10n.string("Search extensions"))
+  // MARK: Bar
+
+  private var bar: some View {
+    @Bindable var navigation = state.navigation
+    return HStack(spacing: 10) {
+      if profiles.count > 1 {
+        SettingsSegments(
+          name: SettingsL10n.string("Show"), choices: [.allProfiles, .oneProfile],
+          selection: $navigation.extensionScope,
+          title: { SettingsL10n.string($0 == .allProfiles ? "All profiles" : "One profile") }
+        )
+        .fixedSize()
+        .accessibilityIdentifier("settings.extensions.scope")
+      }
+      SettingsFilterField(prompt: SettingsL10n.string("Search extensions"), text: $query)
         .accessibilityIdentifier("settings.extensions.search")
+        .settingsRow(.installedExtensions)
+      if let model { addMenu(model) }
     }
-    .padding(.horizontal, 7)
-    .frame(height: 24)
-    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
   }
 
   private func addMenu(_ model: InstalledExtensionsModel) -> some View {
@@ -113,7 +87,7 @@ struct SettingsExtensionsPane: View {
 
   @ViewBuilder
   private func addItems(for profileID: UUID, _ model: InstalledExtensionsModel) -> some View {
-    Button(SettingsL10n.string("Add Extensions…")) { onAddExtensions(profileID) }
+    Button(SettingsL10n.string("Add Extensions…")) { state.openExtensions(for: profileID) }
     if let manager = model.manager(for: profileID) {
       Divider()
       Toggle(
@@ -121,7 +95,87 @@ struct SettingsExtensionsPane: View {
         isOn: Binding(
           get: { manager.developerMode }, set: { manager.setDeveloperMode($0) }))
       if manager.developerMode {
-        Button(SettingsL10n.string("Load unpacked…")) { onLoadUnpacked(profileID) }
+        Button(SettingsL10n.string("Load unpacked…")) {
+          state.chooseUnpackedExtension(for: profileID)
+        }
+      }
+    }
+  }
+
+  // MARK: List
+
+  @ViewBuilder
+  private func content(_ model: InstalledExtensionsModel) -> some View {
+    let known = model.extensions.filter { item in
+      onlyProfileID.map(item.isInstalled) ?? true
+    }
+    let found = known.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+    if onlyProfileID != nil {
+      Section {
+        SettingsScopeHeader(
+          profiles: profiles,
+          selectedProfileID: Binding(
+            get: { state.selectedProfileID }, set: { state.selectProfile($0) }))
+      }
+    }
+    if found.isEmpty {
+      Section {
+        // A form gives the message of the system only as much width as it needs.
+        nothingToShow(model, isSearch: !known.isEmpty).frame(maxWidth: .infinity)
+      }
+    } else if profiles.count > 1, onlyProfileID == nil {
+      group("In all profiles", found.filter(\.isInAllProfiles), of: found, model)
+      group("Only in some", found.filter { !$0.isInAllProfiles }, of: found, model)
+    } else {
+      Section { rows(found, of: found, model) }
+    }
+    if let problem = model.problem, !found.isEmpty {
+      Section {
+        LabeledContent {
+          Button(SettingsL10n.string("Retry")) { Task { await model.reload() } }
+            .accessibilityIdentifier("settings.extensions.reload")
+        } label: {
+          Text(problem).foregroundStyle(.red)
+            .accessibilityIdentifier("settings.extensions.status")
+        }
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func group(
+    _ title: String, _ items: [InstalledExtension], of found: [InstalledExtension],
+    _ model: InstalledExtensionsModel
+  ) -> some View {
+    if !items.isEmpty {
+      Section {
+        rows(items, of: found, model)
+      } header: {
+        HStack(spacing: 6) {
+          Text(SettingsL10n.string(title))
+          Text(items.count, format: .number).fontWeight(.regular).foregroundStyle(.tertiary)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func rows(
+    _ items: [InstalledExtension], of found: [InstalledExtension],
+    _ model: InstalledExtensionsModel
+  ) -> some View {
+    ForEach(items) { item in
+      // The only one needs no click before its details.
+      let isOpen = openedID == item.id || (found.count == 1 && openedID == nil)
+      InstalledExtensionRow(
+        model: model, item: item, onlyProfileID: onlyProfileID, isOpen: isOpen
+      ) {
+        openedID = isOpen ? "" : item.id
+      }
+      if isOpen {
+        InstalledExtensionDetails(
+          model: model, item: item, profiles: profiles, activeProfileID: state.selectedProfileID,
+          pageOrigin: state.pageOrigin, selectedTabID: state.selectedTabID)
       }
     }
   }
@@ -131,12 +185,12 @@ struct SettingsExtensionsPane: View {
     if isSearch {
       ContentUnavailableView.search(text: query)
     } else if let problem = model.problem {
-      VStack(spacing: 8) {
-        ContentUnavailableView(
-          SettingsL10n.string("Extensions unavailable"), systemImage: "exclamationmark.triangle",
-          description: Text(problem)
-        )
-        .fixedSize(horizontal: false, vertical: true)
+      ContentUnavailableView {
+        Label(
+          SettingsL10n.string("Extensions unavailable"), systemImage: "exclamationmark.triangle")
+      } description: {
+        Text(problem)
+      } actions: {
         Button(SettingsL10n.string("Retry")) { Task { await model.reload() } }
           .accessibilityIdentifier("settings.extensions.reload")
       }
@@ -147,59 +201,5 @@ struct SettingsExtensionsPane: View {
         SettingsL10n.string("No Extensions"), systemImage: "puzzlepiece.extension",
         description: Text(SettingsL10n.string("Add extensions from the Chrome Web Store.")))
     }
-  }
-}
-
-/// The left side of the page. A system list, so the arrow keys and VoiceOver work as elsewhere.
-private struct InstalledExtensionList: View {
-  let extensions: [InstalledExtension]
-  /// With one profile there is nothing to tell apart.
-  let showsGroups: Bool
-  let icon: (InstalledExtension) -> NSImage?
-  @Binding var chosenID: String?
-
-  var body: some View {
-    List(selection: $chosenID) {
-      if showsGroups {
-        group("In all profiles", extensions.filter(\.isInAllProfiles))
-        group("Only in some", extensions.filter { !$0.isInAllProfiles })
-      } else {
-        ForEach(extensions, content: row)
-      }
-    }
-    .listStyle(.inset)
-    .scrollContentBackground(.hidden)
-    .accessibilityIdentifier("settings.extensions.list")
-  }
-
-  @ViewBuilder
-  private func group(_ title: String, _ items: [InstalledExtension]) -> some View {
-    if !items.isEmpty {
-      Section {
-        ForEach(items, content: row)
-      } header: {
-        HStack(spacing: 6) {
-          Text(SettingsL10n.string(title))
-          Text(items.count, format: .number).fontWeight(.regular).foregroundStyle(.tertiary)
-        }
-      }
-    }
-  }
-
-  private func row(_ item: InstalledExtension) -> some View {
-    HStack(spacing: 9) {
-      ExtensionIcon(image: icon(item), size: 26)
-        .opacity(item.isOnSomewhere ? 1 : 0.4)
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 1) {
-        Text(item.name).lineLimit(1)
-        Text(item.summary()).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-      }
-    }
-    .frame(height: 34)
-    .listRowSeparator(.hidden)
-    .help(item.summary())
-    .accessibilityElement(children: .combine)
-    .tag(item.id)
   }
 }

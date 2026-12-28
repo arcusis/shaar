@@ -105,6 +105,45 @@ final class ProfileDeletionPersistenceTests: XCTestCase {
     XCTAssertEqual(preferences.searchEngine(for: profileID), .google)
     XCTAssertEqual(backend.calls.map(\.0), ["load", "delete"])
     XCTAssertTrue(FileManager.default.fileExists(atPath: profileDirectory.path))
+    XCTAssertEqual(
+      state.deletionNotice,
+      SettingsL10n.string(
+        "The profile was deleted, but some of its files could not be removed from this Mac."))
+  }
+
+  /// The engine has deleted the data by then, so the profile must not stay in the list without it.
+  func testSpacesGoToAnotherProfileWhenTheChosenOneWentAwayMeanwhile() async throws {
+    let state = try SettingsFixture.state(profiles: 3)
+    let ids = state.profiles.map(\.id)
+    let spaces = state.profiles[0].spaces.map(\.id)
+    state.selectProfile(ids[0])
+    state.onPrepareProfileDeletion = { _ in
+      try state.workspace.deleteProfile(ids[1], movingSpacesTo: nil)
+    }
+    var finished: [Bool] = []
+    state.onFinishProfileDeletion = { finished.append($1) }
+
+    try await state.deleteProfile(ids[0], movingSpacesTo: ids[1])
+
+    XCTAssertEqual(state.profiles.map(\.id), [ids[2]])
+    XCTAssertTrue(Set(state.profiles[0].spaces.map(\.id)).isSuperset(of: spaces))
+    XCTAssertEqual(state.selectedProfileID, ids[2])
+    XCTAssertEqual(finished, [true])
+  }
+
+  func testTheLastProfileStaysAndTheCallerLearnsWhy() async throws {
+    let state = try SettingsFixture.state(profiles: 2)
+    let ids = state.profiles.map(\.id)
+    state.onPrepareProfileDeletion = { _ in
+      try state.workspace.deleteProfile(ids[1], movingSpacesTo: nil)
+    }
+    do {
+      try await state.deleteProfile(ids[0], movingSpacesTo: ids[1])
+      XCTFail("Shaar cannot be left without a profile")
+    } catch {
+      XCTAssertTrue(error is LastProfileError, "\(error)")
+    }
+    XCTAssertEqual(state.profiles.map(\.id), [ids[0]])
   }
 
   func testProfileDirectoryIsRemovedThenSaveErrorRethrownWhenPreferencesCannotBeSaved()

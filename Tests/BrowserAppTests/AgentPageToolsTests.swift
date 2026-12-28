@@ -7,6 +7,7 @@
   import ChromiumBridge
   import Foundation
   import ShaarAgentProtocol
+  import Synchronization
   import Testing
 
   @testable import ArcusisBrowser
@@ -36,6 +37,28 @@
     }
 
     // MARK: Script
+
+    @Test func completedScriptsAndRetiredRecordingsReleaseTheirKeys() async throws {
+      let tools = tools()
+      let request = AgentRequest(.eval, ["script": "1"])
+      runtime.scriptAnswer = ["result": ["value": 1]]
+      _ = try await tools.answer(request, in: Self.first)
+      #expect(tools.runningScripts.isEmpty)
+      runtime.scriptAnswer = ["exceptionDetails": ["text": "failed"]]
+      await #expect(throws: AgentError.self) { try await tools.answer(request, in: Self.first) }
+      #expect(tools.runningScripts.isEmpty)
+
+      let tab = UUID()
+      let target = AgentEngineTarget(tabID: tab.uuidString, profileID: "P", windowID: "W")
+      try await record(target, with: tools)
+      tools.stop(in: tab)
+      #expect(tools.lastNumbers[tab.uuidString] != nil)
+      tools.forget(tab.uuidString)
+      #expect(tools.lastNumbers.isEmpty)
+      try await record(target, with: tools)
+      tools.forget(tab.uuidString)
+      #expect(runtime.closed == [1, 2] && tools.lastNumbers.isEmpty)
+    }
 
     @Test func aScriptGivesItsValue() async throws {
       runtime.scriptAnswer = ["result": ["type": "object", "value": ["a": [1, true, "x"]]]]
@@ -432,7 +455,7 @@
         try await tools.answer(AgentRequest(.console, ["wait": 20_000]), in: Self.first)
       }
       try await Task.sleep(for: .milliseconds(200))
-      runtime.gone = ["A"]
+      runtime.gone.withLock { $0 = ["A"] }
       await #expect(throws: AgentError.tabIsGone) { try await waiting.value }
       #expect(ContinuousClock.now - start < .seconds(15))
       await #expect(throws: AgentError.tabIsGone) {
@@ -444,7 +467,7 @@
       let tools = tools()
       try await record(Self.first, with: tools)
       runtime.log("done", in: "A")
-      runtime.gone = ["A"]
+      runtime.gone.withLock { $0 = ["A"] }
       let request = AgentRequest(.console, ["contains": "done", "wait": 60_000])
       #expect(texts(in: try await tools.answer(request, in: Self.first)) == ["done"])
     }
@@ -481,7 +504,7 @@
     var resources: [String: String] = [:]
     var refuses = false
     /// Tabs that are closed.
-    var gone: Set<String> = []
+    nonisolated let gone = Mutex<Set<String>>([])
     private(set) var scripts: [String] = []
     private(set) var closed: [Int] = []
     private(set) var questions = 0
@@ -505,7 +528,9 @@
       onDevToolsPanelEvent?(tab, "P", "W", json, 0)
     }
 
-    override func windowID(forTabID tabID: String) -> String? { gone.contains(tabID) ? nil : "W" }
+    override func windowID(forTabID tabID: String) -> String? {
+      gone.withLock { $0.contains(tabID) ? nil : "W" }
+    }
 
     override func pageRecordRequest(
       _ operation: ARCPageRecordOperation, payload: [String: Any], tabID: String,

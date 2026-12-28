@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
 import ChromiumBridge
 import Foundation
 import Testing
@@ -45,8 +46,8 @@ struct SettingsServicesTests {
 
   /// Engine 71 deletes the visits that it does not list too, so the app must not go through the list.
   @Test func historyClearAsksANewEngineOnceForEverything() async throws {
-    let runtime = HistoryClearRuntime(rows: [historyRow("file:///tmp/page.html")])
-    runtime.canClearWholeHistory = true
+    let runtime = HistoryClearRuntime(
+      rows: [historyRow("file:///tmp/page.html")], canClearWholeHistory: true)
     let profileID = UUID()
 
     try await SettingsHistory.clear(runtime: runtime, profileID: profileID)
@@ -57,8 +58,7 @@ struct SettingsServicesTests {
   }
 
   @Test func historyClearReportsAFailureOfANewEngine() async {
-    let runtime = HistoryClearRuntime(rows: [])
-    runtime.canClearWholeHistory = true
+    let runtime = HistoryClearRuntime(rows: [], canClearWholeHistory: true)
     runtime.clearError = CocoaError(.fileWriteUnknown)
 
     await #expect(throws: CocoaError.self) {
@@ -118,6 +118,18 @@ private func historyRow(_ address: String) -> [String: Any] {
   #expect(app.appearance == nil)
 }
 
+/// Made, but never shown. The app is left to right in every language, and only views can differ.
+@Test @MainActor func aFolderPanelFollowsTheDirectionOfTheLanguage() {
+  for (language, direction) in [
+    (BrowserLanguage.english, NSUserInterfaceLayoutDirection.leftToRight), (.hebrew, .rightToLeft),
+  ] {
+    let panel = SettingsFolderPanel.make(message: "Choose", language: language)
+    #expect(panel.contentView?.userInterfaceLayoutDirection == direction)
+    #expect(panel.canChooseDirectories && !panel.canChooseFiles && !panel.allowsMultipleSelection)
+    #expect(panel.message == "Choose")
+  }
+}
+
 @MainActor
 private final class HistoryClearRuntime: ARCChromiumRuntime {
   private var rows: [[AnyHashable: Any]]
@@ -125,11 +137,12 @@ private final class HistoryClearRuntime: ARCChromiumRuntime {
   var requestedLimits: [Int] = []
   var deletedURLs: [String] = []
   var deletedProfiles: [String] = []
-  var canClearWholeHistory = false
+  nonisolated let canClearWholeHistory: Bool
   var clearedProfiles: [String] = []
   var clearError: CocoaError?
 
-  init(rows: [[AnyHashable: Any]]) {
+  init(rows: [[AnyHashable: Any]], canClearWholeHistory: Bool = false) {
+    self.canClearWholeHistory = canClearWholeHistory
     self.rows = rows
     super.init()
   }

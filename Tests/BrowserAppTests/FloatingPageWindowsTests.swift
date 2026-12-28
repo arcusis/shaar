@@ -23,8 +23,8 @@ struct FloatingPageWindowsTests {
     _ titles: (Set<String>, Set<String>) = (["First"], ["Second"]), video: NSWindow? = nil
   ) -> FloatingPageWindows {
     let owners = [
-      FloatingPageWindows.Owner(window: first, pageTitles: titles.0),
-      FloatingPageWindows.Owner(window: second, pageTitles: titles.1, video: video),
+      FloatingPageWindows.Owner(window: first, hasPageTitle: titles.0.contains),
+      FloatingPageWindows.Owner(window: second, hasPageTitle: titles.1.contains, video: video),
     ]
     return FloatingPageWindows(
       owners: { owners }, notifications: notifications, isAppActive: { false })
@@ -51,6 +51,24 @@ struct FloatingPageWindowsTests {
   @Test func theFloatingWindowWithTheKeyboardIsInUse() {
     #expect(FloatingPageWindows.isInUse(event: nil, keyWindow: floating, now: 0))
     #expect(!FloatingPageWindows.isInUse(event: nil, keyWindow: first, now: 0))
+  }
+
+  @Test func keyChangesAndKnownVideosNeverReadTabTitles() {
+    let pages = FloatingPageWindows(
+      owners: {
+        [
+          .init(
+            window: first,
+            hasPageTitle: { _ in
+              Issue.record("Unexpected tab title scan")
+              return false
+            }, video: floating)
+        ]
+      }, notifications: notifications)
+    pages.start()
+    defer { pages.stop() }
+    becomeKey(first)
+    #expect(pages.owner(of: floating) === first)
   }
 
   @Test func ordinaryWindowsTakeTheirOwnCommands() {
@@ -126,8 +144,8 @@ struct FloatingPageWindowsTests {
   @Test func closedPrivateKeyWindowNeverFallsBackToEarlierRegularWindow() {
     let privateWindow = TestWindow()
     var currentOwners = [
-      FloatingPageWindows.Owner(window: first, pageTitles: ["First"]),
-      FloatingPageWindows.Owner(window: privateWindow, pageTitles: ["Private"]),
+      FloatingPageWindows.Owner(window: first, hasPageTitle: { $0 == "First" }),
+      FloatingPageWindows.Owner(window: privateWindow, hasPageTitle: { $0 == "Private" }),
     ]
     let pages = FloatingPageWindows(
       owners: { currentOwners }, notifications: notifications, isAppActive: { false })
@@ -149,7 +167,7 @@ struct FloatingPageWindowsTests {
     KeyboardReturn(ownerIsInThisSpace: false, expected: false),
   ])
   func closingReturnsTheKeyboardOnlyInTheActiveApp(_ scenario: KeyboardReturn) async throws {
-    let owner = FloatingPageWindows.Owner(window: first, pageTitles: [])
+    let owner = FloatingPageWindows.Owner(window: first, hasPageTitle: { _ in false })
     var receivers: [NSWindow] = []
     let pages = FloatingPageWindows(
       owners: { [owner] }, notifications: notifications,
@@ -370,7 +388,8 @@ struct PrivateWindowSettingsTests {
 
     let settings = try #require(fixture.host.settingsController)
     let window = try #require(settings.window)
-    #expect(settings.selectedProfileID == nil)
+    // The first profile stands in, whichever one the private window belongs to.
+    #expect(settings.selectedProfileID == settings.profiles.first?.id)
     let profileID = regularSession.selectedSpace.profileID
     let siteAccess = settings.state.browserStoreForSiteAccess(
       profileID: profileID, keyWindow: owner.window)

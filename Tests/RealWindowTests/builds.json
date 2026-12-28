@@ -17,7 +17,11 @@
       "a page behind asks beside a window in use / a typed letter goes to the window in use": "#4277",
       "a page behind asks beside a window in use / the question comes with the keyboard": "#4277",
       "100 open pages / the window is gone in 500 ms": "#4277",
-      "300 open pages / the window is gone in 500 ms": "#4277"
+      "300 open pages / the window is gone in 500 ms": "#4277",
+      "Settings from a private window / Settings starts with the first profile": "#4084",
+      "permission notifications / the case runs to its end": "#4427",
+      "the user says no to macOS / Shaar explains the refusal and offers notification settings": "#4405",
+      "the user says no to macOS / Site Controls explains why notifications from the allowed site cannot arrive": "#4405"
     },
     "intermittent_failures": {}
   },

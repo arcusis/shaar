@@ -7,6 +7,32 @@ import BrowserCore
 import ChromiumBridge
 
 enum NativeWindowPlacement {
+  enum Role {
+    case browser
+    case auxiliary
+  }
+
+  /// Shaar restores its own workspace and owns its tab strip. AppKit must not
+  /// create another saved window or merge different profiles into a tab group.
+  @MainActor static func configure(_ window: NSWindow, as role: Role) {
+    window.tabbingMode = .disallowed
+    window.isRestorable = false
+    switch role {
+    case .browser:
+      window.collectionBehavior = [.primary, .fullScreenPrimary, .fullScreenAllowsTiling]
+    case .auxiliary:
+      window.collectionBehavior = [.auxiliary, .fullScreenAuxiliary, .moveToActiveSpace]
+    }
+  }
+
+  /// A new window without an opener follows the display the user is working on.
+  /// Popup coordinates still use the top of the primary display.
+  @MainActor static func visibleFrames() -> [NSRect] {
+    let screens = NSScreen.screens
+    guard let main = NSScreen.main else { return screens.map(\.visibleFrame) }
+    return [main.visibleFrame] + screens.filter { $0 !== main }.map(\.visibleFrame)
+  }
+
   /// How far a new window sits right of and below the window it came from, as in Chromium.
   private static let cascade: CGFloat = 22
 

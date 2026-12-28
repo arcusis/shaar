@@ -1,16 +1,16 @@
 # Versions
 
-Use the Shaar application version (for example, `0.3.6`) for installation and bug reports. The updater and build scripts use separate identifiers.
+Use the Shaar application version (for example, `0.3.7`) for installation and bug reports. The updater and build scripts use separate identifiers.
 
 | Number | Example | What it is | Who needs it |
 | --- | --- | --- | --- |
-| Shaar version | `0.3.6` | The app you download and install. The release tag is `v0.3.6`. | Everyone |
-| Build number | `13` | Increases with each release to establish update order. Gaps are valid. | The updater |
-| Engine build | `engine-157.0.8103.51-shaar.73` | Shaar's own build of Chromium 157.0.8103.51, the 73rd in its series. | The build scripts |
+| Shaar version | `0.3.7` | The app you download and install. The release tag is `v0.3.7`. | Everyone |
+| Build number | `14` | Increases with each release to establish update order. Gaps are valid. | The updater |
+| Engine build | `engine-157.0.8103.51-shaar.74` | Shaar's own build of Chromium 157.0.8103.51, the 74th in its series. | The build scripts |
 | App Store engine build | `engine-157.0.8103.51-mas.6` | The same kind of build, for the Mac App Store edition. | Maintainers who build that edition |
 | Mac App Store version | `1.0` | The version of the Mac App Store edition, separate from the Shaar version. | Users of that edition |
 
-The examples are those of Shaar 0.3.6. **Shaar → About Shaar** shows your version, with the build number in parentheses.
+These examples follow the Shaar 0.3.7 release configuration. See [[Releasing]] for published builds. **Shaar → About Shaar** shows your version, with the build number in parentheses.
 
 ## Shaar releases
 

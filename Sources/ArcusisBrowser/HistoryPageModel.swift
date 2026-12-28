@@ -76,6 +76,29 @@ final class HistoryPageModel {
     filter = HistoryFilter(profileID: profileID)
   }
 
+  @ObservationIgnored private var closed = false
+
+  isolated deinit {
+    cancelTasks()
+  }
+
+  func close() {
+    guard !closed else { return }
+    closed = true
+    cancelTasks()
+    // A confirmed deletion must reach the engine even when its window goes away.
+    deleteNow()
+  }
+
+  private func cancelTasks() {
+    listTask?.cancel()
+    barsTask?.cancel()
+    undoTask?.cancel()
+    listTask = nil
+    barsTask = nil
+    undoTask = nil
+  }
+
   // MARK: What is shown
 
   var today: Date { calendar.startOfDay(for: now()) }
@@ -222,7 +245,8 @@ final class HistoryPageModel {
     foundOnDays = nil
     selection = nil
     needsRefresh = false
-    ask(.list, question(before: before), after: delay) { [self] answer in
+    ask(.list, question(before: before), after: delay) { [weak self] answer in
+      guard let self else { return }
       topDay = nil
       failure = nil
       take(answer, visits: answer.visits)
@@ -234,7 +258,8 @@ final class HistoryPageModel {
   func loadOlder() {
     guard let olderBefore, loading == nil || loading == .refresh else { return }
     needsRefresh = loading == .refresh
-    ask(.older, question(before: olderBefore)) { [self] answer in
+    ask(.older, question(before: olderBefore)) { [weak self] answer in
+      guard let self else { return }
       take(answer, visits: visits + answer.visits)
     }
   }
@@ -251,7 +276,8 @@ final class HistoryPageModel {
     question.after = olderBefore
     question.enoughVisits = 5000
     let olderBefore = olderBefore
-    ask(.refresh, question, after: delay) { [self] answer in
+    ask(.refresh, question, after: delay) { [weak self] answer in
+      guard let self else { return }
       var answer = answer
       answer.olderBefore = answer.olderBefore ?? olderBefore
       take(answer, visits: answer.visits)
@@ -262,26 +288,33 @@ final class HistoryPageModel {
     _ kind: Loading, _ question: HistoryQuestion, after delay: Duration = .zero,
     show: @escaping (HistoryAnswer) -> Void
   ) {
+    guard !closed else { return }
     listTask?.cancel()
     loading = kind
-    listTask = Task {
+    listTask = Task { [weak self, source, delays] in
       do {
         if delay > .zero { try await Task.sleep(for: delay) }
+        try Task.checkCancellation()
         let answer = try await source.answer(question)
+        try Task.checkCancellation()
         let tabs = try await source.closedTabs()
         try Task.checkCancellation()
-        closedTabs = tabs
-        loading = nil
+        self?.closedTabs = tabs
+        self?.loading = nil
         show(answer)
-        if needsRefresh {
-          needsRefresh = false
-          refresh()
-        } else {
-          await countFound(again: kind == .refresh)
+        if self?.needsRefresh == true {
+          self?.needsRefresh = false
+          self?.refresh()
+        } else if let count = self?.searchCountQuestion(again: kind == .refresh) {
+          // Counting is optional. A failed count still leaves the results and bars visible.
+          try await Task.sleep(for: delays.counting)
+          let found = try? await source.pagesOfDays(count)
+          try Task.checkCancellation()
+          if let found { self?.foundOnDays = found }
         }
-        countBars()
+        self?.countBars()
       } catch {
-        fail(error)
+        self?.fail(error)
       }
     }
   }
@@ -337,14 +370,9 @@ final class HistoryPageModel {
 
   /// Comes after the list, when nobody types any more. It has the same asker as the list, so a
   /// new list never waits for it.
-  private func countFound(again: Bool = false) async {
-    guard isSearching, hasOlderPages, again || foundOnDays == nil else { return }
-    do {
-      try await Task.sleep(for: delays.counting)
-      let found = try await source.pagesOfDays(question(before: nil))
-      try Task.checkCancellation()
-      foundOnDays = found
-    } catch {}  // The page shows the results without their number.
+  private func searchCountQuestion(again: Bool) -> HistoryQuestion? {
+    guard isSearching, hasOlderPages, again || foundOnDays == nil else { return nil }
+    return question(before: nil)
   }
 
   /// The days that are counted already.
@@ -365,25 +393,21 @@ final class HistoryPageModel {
   @ObservationIgnored private var firstCounted: Date?
 
   private func countBars(again times: Range<Date>? = nil) {
-    guard hasAnswer, let firstCounted else { return }
-    if let times {
-      barsTask?.cancel()
-      barsTask = nil
-      startCounting { [self] in try await count(times) }
-    } else if barsTask == nil {
-      startCounting {}
-    }
-    func startCounting(_ first: @escaping () async throws -> Void) {
-      barsTask = Task {
-        defer { if !Task.isCancelled { barsTask = nil } }
-        do {
-          try await first()
-          while let part = nextPart(since: self.firstCounted ?? firstCounted) {
-            try await count(part)
-            counted = part.lowerBound..<(counted?.upperBound ?? .distantFuture)
-          }
-        } catch {}  // The page works without the bars.
-      }
+    guard !closed, hasAnswer, firstCounted != nil, times != nil || barsTask == nil else { return }
+    barsTask?.cancel()
+    barsTask = Task { [weak self, source] in
+      defer { if !Task.isCancelled { self?.barsTask = nil } }
+      var recount = times
+      do {
+        while !Task.isCancelled, let part = recount ?? self?.nextPart(),
+          let question = self?.barsQuestion(part)
+        {
+          let found = try await source.pagesOfDays(question)
+          try Task.checkCancellation()
+          self?.applyBars(found, in: part, extendsRange: recount == nil)
+          recount = nil
+        }
+      } catch {}  // The page works without the bars.
     }
   }
 
@@ -398,7 +422,8 @@ final class HistoryPageModel {
   }
   @ObservationIgnored private var anyDayMayHaveChanged = false
 
-  private func nextPart(since first: Date) -> Range<Date>? {
+  private func nextPart() -> Range<Date>? {
+    guard let first = firstCounted else { return nil }
     let end = counted?.lowerBound ?? .distantFuture
     guard end > first else { return nil }
     let newest = min(end, calendar.date(byAdding: .day, value: 1, to: today) ?? today)
@@ -406,17 +431,19 @@ final class HistoryPageModel {
     return max(start, first)..<end
   }
 
-  private func count(_ times: Range<Date>) async throws {
+  private func barsQuestion(_ times: Range<Date>) -> HistoryQuestion {
     var filter = filter
     filter.search = ""
-    let found = try await source.pagesOfDays(
-      HistoryQuestion(
-        filter: filter, after: times.lowerBound,
-        before: times.upperBound == .distantFuture ? nil : times.upperBound,
-        asker: "\(id)-bars"))
-    try Task.checkCancellation()
+    return HistoryQuestion(
+      filter: filter, after: times.lowerBound,
+      before: times.upperBound == .distantFuture ? nil : times.upperBound,
+      asker: "\(id)-bars")
+  }
+
+  private func applyBars(_ found: [Date: Int], in times: Range<Date>, extendsRange: Bool) {
     pagesOfDays = pagesOfDays.filter { !times.contains($0.key) }
       .merging(found) { _, new in new }
+    if extendsRange { counted = times.lowerBound..<(counted?.upperBound ?? .distantFuture) }
   }
 
   // MARK: Deleting
@@ -426,9 +453,9 @@ final class HistoryPageModel {
     deleteNow()
     undoable = deletion
     list()
-    undoTask = Task {
+    undoTask = Task { [weak self, delays] in
       do { try await Task.sleep(for: delays.undo) } catch { return }
-      deleteNow()
+      self?.deleteNow()
     }
   }
 
@@ -468,9 +495,10 @@ final class HistoryPageModel {
     list()
     let profileID = filter.profileID
     // Begins at once, because the window or the app may be closing.
-    Task.immediate {
+    Task.immediate { [weak self, source] in
       do {
         try await source.delete(deletion, ofProfile: profileID)
+        guard let self, !closed else { return }
         finish(deletion)
         guard profileID == filter.profileID else { return }
         visits.removeAll(where: deletion.includes)
@@ -479,6 +507,7 @@ final class HistoryPageModel {
         anyDayMayHaveChanged = true
         countChangedDays()
       } catch {
+        guard let self, !closed else { return }
         finish(deletion)
         failure = .deleting
         list()

@@ -41,7 +41,7 @@ from tabs import ROW, quit_app
 ROOT = Path(__file__).resolve().parents[3]
 SCREEN = 1920, 1200
 WINDOW = {"x": 240, "y": 100, "width": 1440, "height": 900}
-SETTINGS = {"width": 900, "height": 505}  # Ends above the folder for downloads, which is one of the test Mac.
+SETTINGS = {"width": 900, "height": 560}  # The window cannot be lower.
 PAGE = 1440, 900  # The size of a picture that shows a page without the window around it.
 MARGIN = 12  # Points at each edge of a page that such a picture leaves out, with the round corners.
 CORNER = 1900, 1180  # The pointer rests there, outside the window.

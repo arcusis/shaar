@@ -122,6 +122,8 @@ struct InspectorSourceLocation: Equatable {
 }
 
 enum InspectorSourceEditor: String, CaseIterable, Identifiable {
+  static let defaultsKey = "inspectorSourceEditor"
+
   case vscode, cursor, zed, idea, xcode, showOnly
   var id: String { rawValue }
   var label: String {
@@ -180,7 +182,7 @@ final class InspectorSourceActions {
 
   private var preferredEditor: InspectorSourceEditor {
     InspectorSourceEditor(
-      rawValue: defaults.string(forKey: "inspectorSourceEditor") ?? "vscode")
+      rawValue: defaults.string(forKey: InspectorSourceEditor.defaultsKey) ?? "vscode")
       ?? .vscode
   }
 
@@ -277,7 +279,9 @@ final class InspectorSourceActions {
     return .init(path: path, line: local.line, column: local.column)
   }
 
-  func copyForAgent(to pasteboard: NSPasteboard = .general) async {
+  func copyForAgent(
+    _ part: InspectorAgentBundle.Part = .full, to pasteboard: NSPasteboard = .general
+  ) async {
     guard !Task.isCancelled, !busy, let inspector, inspector.aiCopy.canCopy else { return }
     busy = true
     failure = nil
@@ -287,22 +291,33 @@ final class InspectorSourceActions {
     let generation = inspector.documentGeneration
     do {
       var context = try await inspector.aiCopy.context(captureDetails: false)
-      let result = try await hint(inspector)
-      guard revision == operation, inspector.documentGeneration == generation,
-        inspector.selection?.id == context.id
-      else { return }
-      if let result, !result.source.isEmpty {
-        context.source = result.source
-        if !result.chain.isEmpty { context.components = result.chain }
+      var locator = ""
+      if part == .full || part == .element {
+        if let result = try? await hint(inspector) {
+          if !result.source.isEmpty { context.source = result.source }
+          if !result.chain.isEmpty { context.components = result.chain }
+        }
+        guard !Task.isCancelled, revision == operation, inspector.documentGeneration == generation,
+          inspector.selection?.id == context.id
+        else { return }
+        locator = try await safeLocator(inspector)
       }
-      let locator = try await safeLocator(inspector)
-      guard revision == operation, inspector.documentGeneration == generation,
-        inspector.selection?.id == context.id
+      let diagnostics = part == .full ? try await inspector.aiCopy.diagnostics() : nil
+      let diff =
+        part == .element
+        ? InspectorCSSDiff() : try await inspector.aiCopy.liveDiff(selectionID: context.id)
+      guard !Task.isCancelled, revision == operation, inspector.documentGeneration == generation,
+        inspector.aiCopy.canCopy, inspector.selection?.id == context.id
       else { return }
-      let markdown = InspectorAgentPayload.markdown(context, locator: locator)
+      let developer =
+        inspector.pageTools?.developer ?? inspector.engine?.developerModels[inspector.target.tabID]
+      let markdown = InspectorAgentBundle.markdown(
+        context, locator: locator, diff: diff, diagnostics: diagnostics,
+        simulation: developer?.simulation, part: part)
       guard !markdown.isEmpty else { return }
       try InspectorAICopyModel.write(markdown, png: nil, to: pasteboard)
-      inspector.presentation.copied("agent context")
+      inspector.presentation.copied(
+        part == .full || part == .element ? "agent context" : "Style Diff")
     } catch {
       if operation == revision { failure = Self.failureMessage(for: error) }
     }

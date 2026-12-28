@@ -58,10 +58,6 @@ struct BrowserWindow: View {
       ? BrowserChromeLayout.titlebarRowOverflow(titlebarHeight: titlebarHeight) : 0
   }
 
-  private var handoffURL: URL? {
-    BrowserHandoff.publishedURL(store.session.selectedPage?.tab.url, isPrivate: store.isPrivate)
-  }
-
   private var browser: some View {
     ZStack(alignment: .top) {
       SpaceChromeTint(space: store.session.selectedSpace).color(for: colorScheme)
@@ -216,13 +212,6 @@ struct BrowserWindow: View {
         value: SpaceChromeTint(space: store.session.selectedSpace)
       )
       .animation(spaceReduceMotion ? nil : .easeOut(duration: 0.18), value: sidebarVisibility)
-      .userActivity(BrowserHandoff.activityType, isActive: handoffURL != nil) { activity in
-        BrowserHandoff.update(
-          activity, for: handoffURL, title: store.session.selectedPage?.tab.title)
-      }
-      .onContinueUserActivity(BrowserHandoff.activityType) { activity in
-        BrowserHandoff.continueBrowsing(activity) { store.perform(.open($0)) }
-      }
       .onAppear { sidebarVisibility.setPinned(store.sidebarIsVisible) }
       .onChange(of: store.sidebarIsVisible) { _, pinned in
         sidebarVisibility.setPinned(pinned)
@@ -298,6 +287,12 @@ struct BrowserWindow: View {
       if !store.htmlFullscreenFillsWindow, let find = store.pageFind {
         PageFindBar(store: store, state: find)
         Divider().opacity(0.4)
+      }
+      if !store.htmlFullscreenFillsWindow, !store.showsHistoryPage, let engine = store.engine,
+        let tab = engine.notificationNoticeTab, store.session.selectedPage?.tab.id == tab
+      {
+        NotificationAccessNote { engine.notificationNoticeTab = nil }
+          .id(tab)
       }
       if !store.htmlFullscreenFillsWindow, !store.showsHistoryPage, let engine = store.engine,
         let id = store.session.selectedPage?.tab.id, let notice = engine.engineNotices[id]

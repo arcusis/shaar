@@ -190,6 +190,10 @@ final class SidebarScrollTracker {
 final class SidebarScrollPlaces {
   private var trackers: [UUID: SidebarScrollTracker] = [:]
 
+  func keepSpaces(_ ids: Set<UUID>) {
+    trackers = trackers.filter { ids.contains($0.key) }
+  }
+
   func tracker(for spaceID: UUID) -> SidebarScrollTracker {
     if let tracker = trackers[spaceID] { return tracker }
     let tracker = SidebarScrollTracker()
@@ -278,7 +282,7 @@ extension EnvironmentValues {
 
 /// Tells the tracker where a group starts in the list.
 struct SidebarRowGroupPlace: ViewModifier {
-  static let contentSpace = "sidebarTabListContent"
+  nonisolated static let contentSpace = "sidebarTabListContent"
 
   let id: String
   @Environment(\.sidebarScrollTracker) private var tracker

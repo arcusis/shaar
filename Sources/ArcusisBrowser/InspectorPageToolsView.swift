@@ -47,11 +47,27 @@ struct InspectorPageToolsView: View {
       } else {
         ScrollView {
           VStack(spacing: 0) {
+            // Keep one HUD alive when switching between diagnostics and emulation.
+            if model.tool == .vitals || model.tool == .simulations,
+              model.developer.target.origin != nil, !model.developer.closed
+            {
+              let hud = model.developer.vitals
+              VitalsCanvasHUD(model: hud)
+                .padding(.top, 12)
+                .onAppear { hud.start() }
+                .onDisappear { hud.stop() }
+                .id(ObjectIdentifier(hud))
+            }
             switch model.tool {
             case .overview: stack
             case .vitals: vitals
             case .simulations: InspectorSimulationsView(model: model.developer)
-            case .report: report
+            case .report:
+              if inspector.target.origin != nil {
+                EventScrubberView(inspector: inspector, developer: model.developer)
+                Divider()
+              }
+              report
             case .console, .network, .storage: EmptyView()
             }
           }

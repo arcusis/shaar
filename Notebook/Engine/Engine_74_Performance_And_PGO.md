@@ -1,6 +1,6 @@
 # Engine 74 performance and PGO
 
-**0.3.7 roadmap.** [The production pin](../../ThirdParty/ChromiumEngine/pin.json) selects Chromium 157 build `shaar.73`. [The source builder](../../scripts/build-chromium-157-source.py) specifies `chrome_pgo_phase = 0` and `disable_fieldtrial_testing_config = true`. Engine 74 requires a new artifact, build receipt and verification against that artifact.
+**Shaar 0.3.7.** [The engine pin](../../ThirdParty/ChromiumEngine/pin.json) selects Chromium 157.0.8103.51 build `shaar.74`. [The source builder](../../scripts/build-chromium-157-source.py) enables profile-guided optimization (`chrome_pgo_phase = 2`) and ThinLTO (`use_thin_lto = true`) for Apple silicon. Verify the build receipt and the embedded framework against the pin before publishing.
 
 ## Build and graphics policy
 

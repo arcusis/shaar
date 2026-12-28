@@ -124,9 +124,7 @@ final class InspectorLayoutModel {
       if !dropped.isEmpty { enabled.subtract(dropped) }
       failure = nil
       if !dropped.isEmpty || !enabled.isEmpty {
-        await enqueue(generation: generation) {
-          await self.push(generation: generation, stamp: self.epoch)
-        }
+        await enqueue(generation: generation)
       }
     } catch is CancellationError {
       return
@@ -148,9 +146,7 @@ final class InspectorLayoutModel {
       enabled.insert(key)
     }
     let generation = inspector.documentGeneration
-    await enqueue(generation: generation) {
-      await self.push(generation: generation, stamp: self.epoch)
-    }
+    await enqueue(generation: generation)
   }
 
   func setLineNumbers(_ on: Bool) async { await setOption(\.showLineNumbers, on) }
@@ -159,7 +155,7 @@ final class InspectorLayoutModel {
 
   func selectionLocked(_ id: Int?) {
     guard Self.shouldClear(pinned: pinnedLock, locked: id) else { return }
-    Task { await disableAll() }
+    Task { [weak self] in await self?.disableAll() }
   }
 
   func disableAll() async {
@@ -170,9 +166,7 @@ final class InspectorLayoutModel {
     showAreaNames = false
     failure = nil
     let generation = inspector?.documentGeneration ?? -1
-    await enqueue(generation: generation) {
-      await self.push(generation: generation, stamp: self.epoch)
-    }
+    await enqueue(generation: generation)
   }
 
   func reset() {
@@ -215,20 +209,19 @@ final class InspectorLayoutModel {
     self[keyPath: path] = on
     guard !enabled.isEmpty, let inspector else { return }
     let generation = inspector.documentGeneration
-    await enqueue(generation: generation) {
-      await self.push(generation: generation, stamp: self.epoch)
-    }
+    await enqueue(generation: generation)
   }
 
-  private func enqueue(generation: Int, _ body: @escaping () async -> Void) async {
+  private func enqueue(generation: Int) async {
     let stamp = epoch
     let prior = tail
-    let task = Task { @MainActor in
+    let task = Task { @MainActor [weak self] in
       _ = await prior?.value
-      guard self.epoch == stamp, self.inspector?.documentGeneration == generation,
+      guard !Task.isCancelled, let self, self.epoch == stamp,
+        self.inspector?.documentGeneration == generation,
         self.inspector?.isOpen == true
       else { return }
-      await body()
+      await self.push(generation: generation, stamp: stamp)
     }
     tail = task
     await task.value

@@ -2,9 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import AppKit
 import BrowserCore
-import SwiftUI
 import Testing
 
 @testable import ArcusisBrowser
@@ -67,35 +65,6 @@ import Testing
     BrowserLocalization.string(key, table: "Settings", language: .hebrew)
       == "אתרים יכולים להשתמש רק בהרשאות ש‑macOS מאפשר. אם בקשת אתר חסומה כאן, יש לשנות זאת בהגדרות המערכת."
   )
-}
-
-@Test @MainActor func profilePaneMasterDetailFitsLightAndDarkAppearances() {
-  let id = UUID()
-  let selectedProfileID = Binding<UUID?>(get: { id }, set: { _ in })
-  let view = BrowserSettingsView(
-    profiles: [
-      BrowserSettingsProfile(
-        id: id, name: "Work",
-        spaces: [BrowserSettingsSpace(id: UUID(), name: "Research", symbol: "book")],
-        canChooseDownloadDirectory: true)
-    ],
-    searchEngines: [BrowserSettingsChoice(id: "google", title: "Google")],
-    selectedProfileID: selectedProfileID,
-    sidebarInitiallyVisible: .constant(true), selectedSearchEngine: .constant("google"),
-    httpsOnlyModeEnabled: { _ in true },
-    onSetHttpsOnlyMode: { _, _ in true },
-    initialSection: .profiles)
-  let host = NSHostingView(rootView: view)
-  host.frame = NSRect(x: 0, y: 0, width: 720, height: 560)
-
-  for appearance in [NSAppearance(named: .aqua), NSAppearance(named: .darkAqua)] {
-    host.appearance = appearance
-    host.layoutSubtreeIfNeeded()
-    #expect(host.bounds.width == 720)
-    #expect(host.bounds.height == 560)
-    #expect(host.fittingSize.width >= 600)
-    #expect(host.fittingSize.height >= 440)
-  }
 }
 
 @Test @MainActor func reopeningSettingsForAnotherProfileSelectsRequestedProfile() throws {

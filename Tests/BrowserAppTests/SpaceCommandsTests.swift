@@ -8,7 +8,7 @@ import Testing
 @testable import ArcusisBrowser
 
 struct SpaceCommandsTests {
-  @Test func pageCommandsKeepSplitAndCopyURLShortcutsDistinct() {
+  @Test @MainActor func pageCommandsKeepSplitAndCopyURLShortcutsDistinct() {
     #expect(SpaceCommands.splitViewShortcut.key == "=")
     #expect(SpaceCommands.splitViewShortcut.modifiers == [.control, .shift])
     #expect(SpaceCommands.copyURLShortcut.key == "c")

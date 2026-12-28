@@ -51,7 +51,7 @@ extension BrowserStore {
   }
 
   func closeHistoryPage() {
-    historyPage?.deleteNow()
+    historyPage?.close()
     historyPage = nil
     showsHistoryPage = false
   }

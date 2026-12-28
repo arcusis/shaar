@@ -142,8 +142,9 @@ struct InspectorCodeBlock: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack {
-        Text("CSS").font(.system(size: 9, weight: .medium, design: .monospaced)).foregroundStyle(
-          .tertiary)
+        InspectorL10n.text("CSS")
+          .font(.system(size: 9, weight: .medium, design: .monospaced))
+          .foregroundStyle(.tertiary)
         Spacer()
         if let copy {
           InspectorIconButton(InspectorL10n.string("Copy code"), symbol: "doc.on.doc", action: copy)

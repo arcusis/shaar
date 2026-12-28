@@ -97,7 +97,7 @@ struct ExtensionToolbar: View {
 /// The pinned extensions that have room, in their order. The others stay in the list that the
 /// Extensions button opens. This view also keeps the list of extensions while the toolbar shows it.
 private struct PinnedExtensionIcons: View {
-  private static let iconWidth: CGFloat = 22
+  nonisolated private static let iconWidth: CGFloat = 22
 
   let engine: BrowserEngine
   let store: BrowserStore
@@ -140,7 +140,7 @@ private struct PinnedExtensionIcons: View {
   }
 
   /// Half a point more, because SwiftUI may round the width down.
-  private static func count(in width: CGFloat) -> Int {
+  nonisolated private static func count(in width: CGFloat) -> Int {
     Int((width + 0.5) / iconWidth)
   }
 }
@@ -311,75 +311,6 @@ struct ExtensionManagerPanel: View {
   }
 }
 
-struct ExtensionRowActions: Sendable {
-  let run: @MainActor @Sendable () -> Void
-  let setPinned: @MainActor @Sendable (Bool) -> Void
-  let setEnabled: @MainActor @Sendable (Bool) -> Void
-  let showDetails: @MainActor @Sendable () -> Void
-}
-
-struct ExtensionRow: View {
-  let item: ManagedExtension
-  let icon: NSImage?
-  let pinned: Bool
-  let canRun: Bool
-  let actions: ExtensionRowActions
-
-  static func toggleAccessibilityLabel(for item: ManagedExtension) -> String {
-    item.name
-  }
-
-  var body: some View {
-    HStack(spacing: 10) {
-      Button(action: actions.run) {
-        HStack(spacing: 10) {
-          ExtensionIcon(image: icon, size: 24)
-            .opacity(item.enabled ? 1 : 0.4)
-          Text(item.name)
-            .lineLimit(1)
-            .foregroundStyle(item.enabled ? .primary : .secondary)
-          Spacer(minLength: 0)
-        }
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .disabled(!item.enabled || !canRun)
-      .help(
-        item.enabled
-          ? PanelsL10n.format("Open %@", .string(item.name))
-          : PanelsL10n.format("%@ is off", .string(item.name)))
-      Button {
-        actions.setPinned(!pinned)
-      } label: {
-        Image(systemName: pinned ? "pin.fill" : "pin")
-          .foregroundStyle(pinned ? Color.accentColor : .secondary)
-      }
-      .buttonStyle(.plain)
-      .disabled(!item.enabled)
-      .help(PanelsL10n.string(pinned ? "Unpin from toolbar" : "Pin to toolbar"))
-      .accessibilityLabel(
-        pinned
-          ? PanelsL10n.format("Unpin %@", .string(item.name))
-          : PanelsL10n.format("Pin %@", .string(item.name)))
-      Toggle(
-        "", isOn: Binding(get: { item.enabled }, set: { actions.setEnabled($0) })
-      )
-      .toggleStyle(.switch)
-      .controlSize(.mini)
-      .labelsHidden()
-      .disabled(!item.mayDisable)
-      .accessibilityLabel(Self.toggleAccessibilityLabel(for: item))
-      Button(action: actions.showDetails) {
-        Image(systemName: "info.circle").foregroundStyle(.secondary)
-      }
-      .buttonStyle(.plain)
-      .help(PanelsL10n.string("Details"))
-      .accessibilityLabel(PanelsL10n.format("Details for %@", .string(item.name)))
-    }
-    .hoverRowBackground()
-  }
-}
-
 /// The padded, rounded hover highlight shared by rows in Shaar's popovers.
 struct HoverRowBackground: ViewModifier {
   @State private var isHovered = false
@@ -512,7 +443,7 @@ final class ExtensionPopupContainerView: NSView {
     clearFrameObserver()
     page.postsFrameChangedNotifications = true
     frameObserver = NotificationCenter.default.addObserver(
-      forName: NSView.frameDidChangeNotification, object: page, queue: nil
+      forName: NSView.frameDidChangeNotification, object: page, queue: .main
     ) { [weak self] _ in
       if Thread.isMainThread {
         MainActor.assumeIsolated {

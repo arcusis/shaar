@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
 import ChromiumBridge
 import Foundation
 
@@ -16,6 +17,32 @@ enum BrowserSettingsAppearance {
     case "dark": app.appearance = NSAppearance(named: .darkAqua)
     default: app.appearance = nil
     }
+  }
+}
+
+/// Asks for one folder.
+@MainActor
+enum SettingsFolderPanel {
+  static func choose(message: String) -> URL? {
+    let panel = make(message: message)
+    return panel.runModal() == .OK ? panel.url : nil
+  }
+
+  /// The app itself is left to right in every language, and a panel would be too. Only views have
+  /// a direction of their own, so the content of the panel gets it.
+  static func make(
+    message: String, language: BrowserLanguage = .currentLaunchLanguage
+  ) -> NSOpenPanel {
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = false
+    panel.canChooseDirectories = true
+    panel.allowsMultipleSelection = false
+    panel.canCreateDirectories = false
+    panel.prompt = SettingsL10n.string("Choose")
+    panel.message = message
+    panel.contentView?.userInterfaceLayoutDirection =
+      language.isRightToLeft ? .rightToLeft : .leftToRight
+    return panel
   }
 }
 

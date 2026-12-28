@@ -8,13 +8,6 @@ struct InspectorSimulationsView: View {
   @Bindable var model: DeveloperPageModel
 
   var body: some View {
-    if model.target.origin != nil {
-      VitalsCanvasHUD(model: model.vitals)
-        .padding(.top, 12)
-        .onAppear { if !model.closed { model.vitals.start() } }
-        .onDisappear { model.vitals.stop() }
-        .id(ObjectIdentifier(model))
-    }
     InspectorSection(InspectorToolsL10n.string("Environment")) {
       VStack(alignment: .leading, spacing: 12) {
         row(
@@ -30,13 +23,8 @@ struct InspectorSimulationsView: View {
         row(
           InspectorToolsL10n.string("Network"), path: \.network,
           choices: DeveloperSimulation.Network.allCases
-        ) {
-          switch $0 {
-          case .normal: InspectorToolsL10n.string("Normal")
-          case .slow3G: InspectorToolsL10n.string("Slow 3G")
-          case .offline: InspectorToolsL10n.string("Offline")
-          }
-        }
+        ) { $0.title }
+        Toggle(InspectorToolsL10n.string("Disable cache"), isOn: binding(\.disableCache))
         row("CPU", path: \.cpu, choices: DeveloperSimulation.CPU.allCases) {
           $0 == .normal
             ? InspectorToolsL10n.string("Normal")
@@ -44,7 +32,10 @@ struct InspectorSimulationsView: View {
               "%d× slower", arguments: [.integer($0.rawValue)])
         }
         Divider()
-        Toggle(InspectorToolsL10n.string("Dark appearance"), isOn: binding(\.darkMode))
+        row(
+          InspectorToolsL10n.string("Appearance"), path: \.colorScheme,
+          choices: DeveloperSimulation.ColorScheme.allCases
+        ) { $0.title }
         Toggle(InspectorToolsL10n.string("Reduced motion"), isOn: binding(\.reducedMotion))
         Divider()
         row(
@@ -138,6 +129,27 @@ struct DeveloperSimulationBadge: View {
           .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
       }.buttonStyle(.plain).help(InspectorToolsL10n.string("Simulations active — reset all"))
         .accessibilityLabel(InspectorToolsL10n.string("Reset active simulations"))
+    }
+  }
+}
+
+extension DeveloperSimulation.Network {
+  var title: String {
+    switch self {
+    case .normal: InspectorToolsL10n.string("Normal")
+    case .fast4G: InspectorToolsL10n.string("Fast 4G")
+    case .slow3G: InspectorToolsL10n.string("Slow 3G")
+    case .offline: InspectorToolsL10n.string("Offline")
+    }
+  }
+}
+
+extension DeveloperSimulation.ColorScheme {
+  var title: String {
+    switch self {
+    case .system: InspectorToolsL10n.string("System")
+    case .light: InspectorToolsL10n.string("Light")
+    case .dark: InspectorToolsL10n.string("Dark")
     }
   }
 }

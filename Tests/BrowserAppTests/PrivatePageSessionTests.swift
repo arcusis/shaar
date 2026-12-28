@@ -135,7 +135,6 @@ private final class PrivateReloadRuntime: ARCChromiumRuntime {
   }
 }
 
-@MainActor
 private final class PrivatePrintRequestRuntime: ARCChromiumRuntime {
   var printDecisions: [(String, Bool)] = []
 

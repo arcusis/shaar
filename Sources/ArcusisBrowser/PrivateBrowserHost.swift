@@ -81,8 +81,18 @@ final class PrivateBrowserHost {
   }
 
   isolated deinit {
-    guard !isDetached else { return }
-    detach(allowingSelfRetry: false)
+    detachAndHandOffContextReleases()
+  }
+
+  private func detachAndHandOffContextReleases() {
+    if !isDetached { detachWindows() }
+    contextReleaseRetryTask?.cancel()
+    // A context can finish creation after detach. Hand any outstanding releases to the
+    // runtime without extending the host's lifetime.
+    for context in contextsAwaitingRelease {
+      let remaining = max(1, 15 - contextReleaseAttempts[context, default: 0])
+      Self.retryContextRelease(context, runtime: runtime, attemptsRemaining: remaining)
+    }
   }
 
   var activeOwner: Owner? {
@@ -269,14 +279,11 @@ final class PrivateBrowserHost {
   }
 
   func detach() {
-    detach(allowingSelfRetry: true)
+    if !isDetached { detachWindows() }
+    retryPendingContextReleases()
   }
 
-  private func detach(allowingSelfRetry: Bool) {
-    guard !isDetached else {
-      if allowingSelfRetry { retryPendingContextReleases() }
-      return
-    }
+  private func detachWindows() {
     isDetached = true
     contextReleaseRetryTask?.cancel()
     contextReleaseRetryTask = nil
@@ -298,16 +305,6 @@ final class PrivateBrowserHost {
     runtime.onPrivateWindowClosed = nil
     for owner in owners.values { retire(owner) }
     owners.removeAll()
-    if allowingSelfRetry {
-      retryPendingContextReleases()
-    } else {
-      for context in Array(contextsAwaitingRelease) {
-        let remaining = max(1, 15 - contextReleaseAttempts[context, default: 0])
-        Self.retryContextRelease(context, runtime: runtime, attemptsRemaining: remaining)
-      }
-      contextsAwaitingRelease.removeAll()
-      contextReleaseAttempts.removeAll()
-    }
   }
 
   static func retireHostingContent<Content: View>(_ hosting: NSHostingView<Content?>) {
@@ -618,17 +615,17 @@ final class PrivateBrowserHost {
       }
       return
     }
+    NativeWindowPlacement.configure(nativeWindow, as: .browser)
     nativeWindow.title = ProductIdentity.name
     nativeWindow.isRestorable = false
     nativeWindow.titleVisibility = .hidden
     nativeWindow.titlebarAppearsTransparent = true
     nativeWindow.styleMask.insert(.fullSizeContentView)
     nativeWindow.isMovable = true
-    nativeWindow.minSize = NSSize(width: 760, height: 520)
-    nativeWindow.setFrame(
-      NativeWindowPlacement.frame(
-        saved: nil, source: nil, screens: NSScreen.screens.map(\.visibleFrame)),
-      display: false)
+    let frame = NativeWindowPlacement.frame(
+      saved: nil, source: nil, screens: NativeWindowPlacement.visibleFrames())
+    nativeWindow.minSize = NSSize(width: min(760, frame.width), height: min(520, frame.height))
+    nativeWindow.setFrame(frame, display: false)
     let store = BrowserStore(privateSession: session)
     store.usePreferences(preferences)
     store.mediaDevices = MediaDeviceCatalog.forEngine(runtime)
@@ -788,12 +785,13 @@ final class PrivateBrowserHost {
     guard !runtime.isQuitting, !contextsAwaitingRelease.isEmpty,
       contextReleaseRetryTask == nil
     else { return }
-    contextReleaseRetryTask = Task { @MainActor in
+    contextReleaseRetryTask = Task { @MainActor [weak self] in
       do {
         try await Task.sleep(for: .seconds(1))
       } catch {
         return
       }
+      guard let self else { return }
       self.contextReleaseRetryTask = nil
       self.retryPendingContextReleases()
     }

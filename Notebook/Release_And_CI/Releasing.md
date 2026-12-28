@@ -60,7 +60,7 @@ Limits: the engine must be App Sandbox safe before a package with the engine pas
 
 ## Release history and contract
 
-`scripts/release-config.sh` holds the app contract: **0.3.6 (build 13)**. Published releases:
+`scripts/release-config.sh` sets the release candidate to **0.3.7 (build 14)**. The table below lists published releases.
 
 | Release | Build | Published | Engine |
 | --- | --- | --- | --- |

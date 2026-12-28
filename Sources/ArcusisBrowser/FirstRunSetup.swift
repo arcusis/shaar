@@ -72,6 +72,7 @@ final class FirstRunSetupWindow: NSObject, NSWindowDelegate {
       contentRect: NSRect(origin: .zero, size: FirstRunSetupView.size),
       styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
     super.init()
+    NativeWindowPlacement.configure(window, as: .auxiliary)
     window.title = SettingsL10n.format("Welcome to %@", .string(FirstRunBrand.name))
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true

@@ -10,7 +10,7 @@ import Testing
 @Suite struct SleepingTabsSettingsTests {
   @Test func exemptionHelpNamesTheRulesInEnglishAndHebrew() {
     let key =
-      "One site per line. Pinned and visible tabs, tabs playing sound or using camera, microphone, or screen capture, and tabs with unsaved form input stay awake."
+      "Pinned and visible tabs, tabs playing sound or using camera, microphone, or screen capture, and tabs with unsaved form input stay awake."
     let english = BrowserLocalization.string(key, table: "Settings", language: .english)
     let hebrew = BrowserLocalization.string(key, table: "Settings", language: .hebrew)
 

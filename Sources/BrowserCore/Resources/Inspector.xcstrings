@@ -988,7 +988,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "XPath"
+            "value": "\u200FXPath"
           }
         }
       }
@@ -1676,7 +1676,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "CSS"
+            "value": "\u200FCSS"
           }
         }
       }
@@ -2140,7 +2140,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Grid"
+            "value": "\u200FGrid"
           }
         }
       }
@@ -2156,7 +2156,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flex"
+            "value": "\u200FFlex"
           }
         }
       }
@@ -2604,7 +2604,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tailwind"
+            "value": "\u200FTailwind"
           }
         }
       }
@@ -2812,7 +2812,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "AAA"
+            "value": "\u200FAAA"
           }
         }
       }
@@ -2828,7 +2828,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "AA"
+            "value": "\u200FAA"
           }
         }
       }
@@ -3468,7 +3468,151 @@
     "Elapsed": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Elapsed"}}, "he": {"stringUnit": {"state": "translated", "value": "זמן שחלף"}}}},
     "Chunks": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Chunks"}}, "he": {"stringUnit": {"state": "translated", "value": "מקטעים"}}}},
     "Tokens per second": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Tokens per second"}}, "he": {"stringUnit": {"state": "translated", "value": "טוקנים לשנייה"}}}},
-    "Estimated using one token per text chunk until usage arrives.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Estimated using one token per text chunk until usage arrives."}}, "he": {"stringUnit": {"state": "translated", "value": "עד לקבלת נתוני השימוש, החישוב מבוסס על אומדן של טוקן אחד לכל מקטע טקסט."}}}}
+    "Estimated using one token per text chunk until usage arrives.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Estimated using one token per text chunk until usage arrives."}}, "he": {"stringUnit": {"state": "translated", "value": "עד לקבלת נתוני השימוש, החישוב מבוסס על אומדן של טוקן אחד לכל מקטע טקסט."}}}},
+    "Send to Agent": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send to Agent"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שליחה לסוכן"
+          }
+        }
+      }
+    },
+    "Copy full bundle to clipboard": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy full bundle to clipboard"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "העתקת החבילה המלאה ללוח"
+          }
+        }
+      }
+    },
+    "Full Bundle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full Bundle"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "חבילה מלאה"
+          }
+        }
+      }
+    },
+    "Element Only": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Element Only"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "האלמנט בלבד"
+          }
+        }
+      }
+    },
+    "Style Diff": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Style Diff"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שינויי עיצוב"
+          }
+        }
+      }
+    },
+    "Copy CSS Diff": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy CSS Diff"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "העתקת שינויי CSS"
+          }
+        }
+      }
+    },
+    "Copy Tailwind Diff": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Tailwind Diff"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "העתקת שינויי Tailwind"
+          }
+        }
+      }
+    },
+    "Revert": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revert"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שחזור"
+          }
+        }
+      }
+    },
+    "Revert all style changes for this element": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revert all style changes for this element"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ביטול כל שינויי העיצוב של האלמנט הזה"
+          }
+        }
+      }
+    }
   },
   "version": "1.0"
 }

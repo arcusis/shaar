@@ -75,33 +75,34 @@ def with_window(node: dict, window: dict) -> Iterator[tuple[dict, dict | None]]:
         yield from with_window(child, window)
 
 
-def entry(node: dict, text: str) -> tuple[dict, dict]:
+def entry(node: dict, text: str, *roles: str) -> tuple[dict, dict]:
     """The frame of an entry, and the area that shows it when it lies in there."""
     found = next(((item["frame"], window) for item, window in with_window(node, body(node)) if "frame" in item
+                  and (not roles or item.get("role") in roles)
                   and text in (item.get("identifier"), item.get("label"), item.get("value"))), None)
     if not found or not found[1]:
         raise BrowserError(f"The site controls have no {text!r}")
     return found
 
 
-def scroll_to(case: Case, text: str) -> tuple[dict, dict]:
+def scroll_to(case: Case, text: str, *roles: str) -> tuple[dict, dict]:
     """Turns the wheel until the entry is in view, or until the panel does not move any more."""
-    frame, window = entry(shown_panel(case), text)
+    frame, window = entry(shown_panel(case), text, *roles)
     for _ in range(MAXIMUM_TURNS):
         if inside(frame, window):
             break
         case.desktop.scroll(*center(window), TURN if frame["y"] < window["y"] else -TURN)
         time.sleep(0.4)
         before = frame
-        frame, window = entry(shown_panel(case), text)
+        frame, window = entry(shown_panel(case), text, *roles)
         if frame == before:
             break
     return frame, window
 
 
-def click_entry(case: Case, text: str) -> None:
+def click_entry(case: Case, text: str, *roles: str) -> None:
     """Clicks the part of the entry that is in view. 0.3.4 does not scroll and cuts off some entries."""
-    frame, window = scroll_to(case, text)
+    frame, window = scroll_to(case, text, *roles)
     shown = common_part(frame, window)
     if not shown or shown["height"] < min(LEAST_SHOWN, frame["height"]):
         case.look("entry-out-of-view")

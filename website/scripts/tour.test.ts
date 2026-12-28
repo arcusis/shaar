@@ -67,13 +67,49 @@ test("homepage workbench and craft inspector render distinct screenshots with AR
   assert.equal(text.includes("127.0.0.1"), false);
   assert.equal(text.includes("0.1.0"), false);
   assert.equal(text.includes("0.2.0"), false);
-  assert.match(text, /v0\.3\.6 beta available/);
+  assert.match(text, /Preview Shaar 0\.3\.7/);
   assert.match(text, /Current release 0\.3\.6/);
   assert.match(text, /Shaar 0\.3\.6 · MPL-2\.0/);
   assert.ok(document.querySelector("#extensions .workbench-shot img"));
   assert.ok(document.querySelector("#launcher .workbench-shortcuts kbd"));
   assert.ok(document.querySelector("#extension-consent .craft-shot img"));
   assert.ok(document.querySelector("#stop-loading .craft-shot img"));
+});
+
+test("the 0.3.7 preview describes the release without advertising unpublished downloads", () => {
+  const pages = Pages("", "", "");
+  const changelog = pages.find((page) => page.path === "/changelog/");
+  assert.ok(changelog);
+  const { document } = parseHTML(changelog.body);
+  const preview = document.querySelector("#preview");
+  assert.ok(preview);
+  assert.equal(preview.querySelector("h2")?.textContent, "0.3.7 Release preview");
+  for (const feature of [
+    "Engine 74",
+    "Chromium 157",
+    "PGO",
+    "ThinLTO",
+    "120 Hz",
+    "8 GB MacBook Air",
+    "128 GB Mac Studio",
+    "Opus Settings",
+    "CoreSpotlight",
+    "Hebrew",
+    "API mocking",
+    "Vitals HUD",
+    "Visual Overlays",
+    "Multi-Viewport",
+    "Storage Cockpit",
+    "Event Scrubber",
+    "Live CSS Diff",
+    "4.6–6×",
+    "100% coverage",
+    "Private windows",
+  ]) {
+    assert.ok(preview.textContent?.includes(feature), feature);
+  }
+  assert.match(HomePage(), /href="\/changelog\/#preview">Preview Shaar 0\.3\.7/);
+  for (const page of pages) assert.doesNotMatch(page.body, /releases\/download\/v0\.3\.7/);
 });
 
 test("download, handbook, and changelog treat 0.3.6 as the current release", () => {
@@ -142,7 +178,7 @@ test("streaming limits appear near the download and in release highlights", () =
     if (page.path === "/download/") {
       assert.equal(document.querySelector(".download-panel + .callout p")?.textContent, notice);
     } else if (page.path === "/changelog/") {
-      const heading = document.querySelector(".release-notes h3");
+      const heading = document.querySelector("#current.release-notes h3");
       assert.equal(heading?.textContent, "Highlights in 0.3.6");
       const highlights = heading?.nextElementSibling;
       assert.ok(highlights);

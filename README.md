@@ -33,6 +33,15 @@
 
 [Install](#install) · [Agent setup](#ai-agents) · [Performance](#performance-and-scale) · [Comparison](#comparison) · [Features](#features) · [Architecture](#architecture) · [Contributing](#contributing)
 
+## What’s new in Shaar 0.3.7
+
+[Version 0.3.7, build 14](Notebook/Release_And_CI/Versions.md) pairs **Engine 74** (Chromium 157 with PGO and ThinLTO) with a faster way to work across Spaces. These are the highlights planned for the release.
+
+- **On your Mac.** Sidebar animations, window resizing and Space switching target 120 Hz on supported displays. Shaar adapts the number of tabs it keeps awake to the Mac, from an 8 GB MacBook Air to a 128 GB Mac Studio.
+- **Opus Settings and onboarding.** Set up a profile in four steps, then search Settings in English or Hebrew with `⌘F`. Hebrew layouts follow right-to-left reading order. Find saved Spaces, Favorites and tabs in Spotlight through CoreSpotlight.
+- **AI automation.** Development builds report **4.6–6× faster** automation on selected workflows. The [100% browser control target](Notebook/AI_Agents/AI_Speed_And_Token_Economy.md) covers regular browsing through the CLI and MCP, including nested folders, pinned tabs, profiles and supported settings. Private windows stay off limits.
+- **Next-generation F12 DevTools.** [Mock a failing request, compare screen sizes or trace a layout shift](#localhost-devtools) without leaving the browser.
+
 ## Requirements
 
 A Mac with Apple silicon running macOS 26 or later.
@@ -77,8 +86,13 @@ Open your app in Shaar and press `F12` or `⌥⌘I` for Chromium DevTools. Start
 | A request fails in the browser | In **Server log**, choose **Connect log file…**. New lines from your local log appear alongside page messages in Console. |
 | Content changes on first load | **Hydration** compares the server HTML with the DOM after hydration. |
 | A narrow viewport scrolls sideways | **Overflow** lists elements that extend beyond the viewport. |
+| You need to reproduce a timeout | Use **API mocking** to delay a response or return an error without changing the server. |
+| A page jumps as it loads | Watch the **Vitals HUD** and use **Visual Overlays** to locate layout shifts and repaints. |
+| A layout breaks only on mobile | Compare phone, tablet and desktop layouts in **Multi-Viewport**. |
+| A stale response survives a reload | Check IndexedDB, caches and service workers in the **Storage Cockpit**. |
+| A click changes the wrong element | Review the sequence of browser events in the **Event Scrubber**. |
 
-Shaar Inspector also offers **Copy for AI** to share debugging context with a coding agent.
+In Shaar Inspector, **Live CSS Diff** tracks the styles you change. Use **Send to Agent** to copy the diff, the selected element or a redacted bundle to the clipboard.
 
 ## Performance and scale
 
@@ -255,7 +269,7 @@ Explore the [Shaar project](https://github.com/orgs/arcusis/projects/13) by time
 
 Planned work is grouped into [milestones](https://github.com/arcusis/shaar/milestones). Release dates depend on testing.
 
-- [Shaar 0.3.7](https://github.com/arcusis/shaar/milestone/10) is the next version.
+- [Shaar 0.3.7](https://github.com/arcusis/shaar/milestone/10) tracks the work in this release.
 - [Mac App Store 1.0](https://github.com/arcusis/shaar/milestone/8) is the edition for the Mac App Store.
 - [Later](https://github.com/arcusis/shaar/milestone/9) holds work without a version.
 

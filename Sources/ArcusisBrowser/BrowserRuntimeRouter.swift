@@ -87,6 +87,8 @@ final class BrowserRuntimeRouter {
   }
   private var subscriptions: [String: Subscription] = [:]
   private var retiredWindows: Set<String> = []
+  /// Releases tab-scoped resources even when the runtime skips individual close events.
+  var onTabRetired: ((String) -> Void)?
   private var tabOwners: [String: String] = [:]
   private var closingWindows: Set<String> = []
   private var contexts: [Context: [String: String]] = [:]
@@ -137,6 +139,7 @@ final class BrowserRuntimeRouter {
   func tabClosed(_ id: String, windowID: String) {
     guard tabOwners[id] == windowID else { return }
     tabOwners[id] = nil
+    onTabRetired?(id)
     guard !isQuitting, !closingWindows.contains(windowID) else { return }
     subscriptions[windowID]?.client?.onTabClosed?(id, windowID)
   }
@@ -184,6 +187,11 @@ final class BrowserRuntimeRouter {
     let client = subscriptions.removeValue(forKey: id)?.client
     closingWindows.remove(id)
     retiredWindows.insert(id)
+    // The host consults this flag during close delivery to distinguish a lost renderer.
+    defer { closingWindows.remove(id) }
+    let retired = tabOwners.compactMap { $0.value == id ? $0.key : nil }
+    tabOwners = tabOwners.filter { $0.value != id }
+    for tab in retired { onTabRetired?(tab) }
     for context in Context.allCases {
       contexts[context] = contexts[context]?.filter { $0.value != id }
     }

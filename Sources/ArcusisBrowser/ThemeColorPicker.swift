@@ -143,7 +143,7 @@ struct ThemeColorPicker: View {
   }
 }
 
-private struct ThemeColorSwatch<Mark: View>: View {
+struct ThemeColorSwatch<Mark: View>: View {
   let label: String
   let selected: Bool
   let action: () -> Void
@@ -161,7 +161,7 @@ private struct ThemeColorSwatch<Mark: View>: View {
   }
 }
 
-private struct NoColorMark: View {
+struct NoColorMark: View {
   var body: some View {
     Circle().strokeBorder(Color.secondary, lineWidth: 1)
       .overlay(Rectangle().fill(Color.secondary).frame(width: 1).rotationEffect(.degrees(45)))

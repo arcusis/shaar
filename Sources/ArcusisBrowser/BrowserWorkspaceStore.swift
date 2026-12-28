@@ -724,6 +724,8 @@ final class BrowserWorkspaceStore {
     // Both session changes can reconcile immediately. Copy the rule before either one runs.
     if sourceStore.engine?.tabEngines[tabID]?.refusesLocalNetwork == true {
       destinationStore.engine?.tabEngines[tabID, default: .init()].refusesLocalNetwork = true
+      destinationStore.engine?.tabEngines[tabID]?.localPage =
+        sourceStore.engine?.tabEngines[tabID]?.localPage
     }
     sourceStore.applyManagedSession(sourceSession, notice: storageNotice)
     destinationStore.applyManagedSession(destinationSession, notice: storageNotice)

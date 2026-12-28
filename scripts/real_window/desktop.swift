@@ -1178,7 +1178,7 @@ func changeColours(of window: NSWindow, turn: Int = 0) {
 /// A window of another app, in front of everything:
 /// - cover: fills the screen and leaves the keyboard where it is;
 /// - corner: a small window in the bottom right corner, to be clicked;
-/// - left-corner: the same in the bottom left corner, clear of the buttons of the setup window;
+/// - left-corner: the same in the bottom left corner, clear of Get Started in setup;
 /// - side: a right-half window with an editable text field, leaving the browser visible beside it;
 /// - colours: the same as corner, and it changes its colour every second as moving.html does;
 /// - space: a window in a fullscreen Space of its own, some time after it came to the front.

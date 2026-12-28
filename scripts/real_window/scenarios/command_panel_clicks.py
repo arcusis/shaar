@@ -20,10 +20,11 @@ from operator import or_
 import time
 
 from browser import Browser, BrowserError
-from desktop import ClickNotCounted, center, wait_until, walk
+from desktop import ClickNotCounted, center, wait_until
 from evidence import Evidence
 from scenarios.finder_drops import pane_address
 from steps import Case, app_nodes, run_cases, with_new_profile
+from tabs import split_buttons
 
 
 PAGE, PRESS_PAGE = "controls", "panes"
@@ -481,21 +482,21 @@ def address_after_drop(case: Case) -> None:
 
 def selection_after_drop(case: Case) -> None:
     """Records which pane is selected in the second after the drop, without a key that could change it."""
+    def watch(*ends) -> dict:
+        buttons = split_buttons(case.browser, *PANES)
+        labels = {page: node["label"] for page, node in buttons.items()}
+        times = case.desktop.drag_and_watch(*ends, case.browser.pid, *labels.values())
+        return {**times, "labels": labels}
+
     def judge(page: str, times: dict) -> tuple[bool, dict]:
         case.save(f"{case.shots + 1:02}-{page}-samples.json", times)
         case.look(page)
-        first, back = selection_moments(times["samples"], sidebar_label(page))
-        return first is not None and back is None and selected_panes(case) == [page], {
+        first, back = selection_moments(times["samples"], times["labels"][page])
+        return first is not None and first <= 1000 and back is None and selected_panes(case) == [page], {
             "selected after ms": first, "not selected again after ms": back}
 
     after_drops(case, "the pane is selected within a second after the drop and stays selected",
-                lambda *ends: case.desktop.drag_and_watch(*ends, case.browser.pid, *map(sidebar_label, PANES)),
-                judge)
-
-
-def sidebar_label(page: str) -> str:
-    """What the page's button in the sidebar says."""
-    return f"Page {page}"
+                watch, judge)
 
 
 def selection_moments(samples: list[dict], name: str) -> tuple[int | None, int | None]:
@@ -507,8 +508,7 @@ def selection_moments(samples: list[dict], name: str) -> tuple[int | None, int |
 
 
 def selected_panes(case: Case) -> list[str]:
-    chosen = {node.get("label") for node in walk(case.desktop.tree(case.browser.pid)) if node.get("selected")}
-    return [page for page in PANES if sidebar_label(page) in chosen]
+    return [page for page, node in split_buttons(case.browser, *PANES).items() if node.get("selected")]
 
 
 def right_click_in_other_pane(case: Case) -> None:

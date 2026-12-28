@@ -61,7 +61,8 @@ def closes(case: Case) -> bool:
 
 def skip_while_inactive(case: Case) -> None:
     open_setup(case)
-    with another_app_active(case, "left-corner"):
+    # On a 1024-point screen the left corner covers Skip Setup in the new footer.
+    with another_app_active(case, "corner"):
         case.look("setup-inactive")
         case.browser.click_control(SKIP)
         closed = closes(case)

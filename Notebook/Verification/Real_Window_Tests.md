@@ -106,6 +106,10 @@ A job that is stopped, by its time limit or by hand, has a failed check "every s
 
 When a website makes macOS ask for a permission, `desktop.dismiss_system_prompt()` answers Don't Allow. An open prompt takes the keyboard, and every later step would fail.
 
+The `permissions` scenario uses one temporary keychain from the first launch through the last quit. This keeps a login keychain question about Chromium Safe Storage from taking Command-T on relaunch. The runner restores its default keychain and search list and removes the temporary keychain afterwards.
+
+In `notifications_refused`, check whether macOS asks again before clearing banners. A Tips banner can cover Site Controls while the accessibility tree still shows an enabled button. The scenario waits for Notification Center to leave the toolbar before clicking the button once.
+
 On some cold starts the first click on Skip Setup does nothing. The helper repeats it once and keeps the app's thread stacks in `ignored-clicks.json`. `session/first-clicks.json` holds what macOS counted before and after each of these clicks. If macOS did not count both the press and the release, the hosted Mac lost the click. If it did and the window stayed open, "first-run setup closes on the first click that reaches the Mac" fails. An app that does not quit fails its scenario and is then stopped, so the next scenario still runs.
 
 Command-W closes whatever has the keyboard. `browser.close_window(id)` first brings exactly that window forward, checks the window order and the keyboard, and presses nothing when either is wrong. Do not click a popup's title bar to focus it: most of it is the address field, which opens the address panel, and the app ignores Command-W while that panel is open.

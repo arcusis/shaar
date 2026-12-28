@@ -459,13 +459,33 @@
       try await ask(.click, ["ref": "e1", "count": 2])
       #expect(
         mouse() == [
+          "mouseMoved 30.0,30.0",
           "mousePressed 30.0,30.0", "mouseReleased 30.0,30.0",
           "mousePressed 30.0,30.0", "mouseReleased 30.0,30.0",
         ])
       #expect(engine.params(of: .scrollToElement).first?["backendNodeId"] as? Int == 5)
       #expect(engine.params(of: .mouse).last?["clickCount"] as? Int == 2)
-      #expect(engine.params(of: .elementAtPoint).count == 1)
+      #expect(engine.params(of: .elementAtPoint).count == 2)
       #expect(engine.params(of: .describeElement).compactMap { $0["depth"] as? Int } == [0])
+    }
+
+    @Test func hoverCanCoverAnInitiallyClearButton() async throws {
+      try await ask(.snapshot)
+      engine.onCall = { [engine] call in
+        guard call.params["type"] as? String == "mouseMoved" else { return }
+        engine.replies[.elementAtPoint] = ["backendNodeId": 7]
+        engine.seen = ["name": #"div "Haifa and Eilat""#]
+      }
+      do {
+        try await ask(.click, ["ref": "e1"])
+        Issue.record("The menu received a click")
+      } catch {
+        #expect(AgentError(error).code == .notVisible)
+        #expect(AgentError(error).message.contains("Haifa and Eilat"))
+      }
+      #expect(mouse() == ["mouseMoved 30.0,30.0"])
+      #expect(engine.params(of: .elementAtPoint).count == 2)
+      #expect(engine.params(of: .accessibilityTree).count == 1)
     }
 
     @Test func clicksOnlyWhatCanBeSeen() async throws {
@@ -927,8 +947,8 @@
       try await ask(.snapshot)
       engine.scriptResult = false
       try await ask(.drag, ["ref": "e1", "to": "e2"])
-      #expect(mouse().count == 12)
-      #expect(mouse().first == "mousePressed 30.0,30.0")
+      #expect(mouse().count == 13)
+      #expect(mouse().prefix(2) == ["mouseMoved 30.0,30.0", "mousePressed 30.0,30.0"])
       #expect(engine.params(of: .mouse)[5]["buttons"] as? Int == 1)
       engine.scriptResult = true
       try await ask(.drag, ["ref": "e1", "to": "e2"])

@@ -63,6 +63,19 @@ class FakeShaar:
             self.panel = f"http://127.0.0.1/panes.html?name={self.selected}"
         return {"released": released, "pressed": released + self.key_ms / 1000}
 
+    def buttons(self, prefix):
+        assert prefix == "sidebar-split-pane-"
+        return [{"role": "AXButton", "label": f"Page {page}, pane {number}", "selected": self.selected == page}
+                for number, page in enumerate(reversed(self.shown), 1)]
+
+    def drag_and_watch(self, start, target, pid, *labels):
+        page, released = self.drop(start)
+        self.selected = page
+        expected = f"Page {page}, pane {3 - PLACES[page]}"
+        sample = {"answered": 1001 if self.waits else 250, "found": labels,
+                  "selected": [expected] if expected in labels else []}
+        return {"released": released, "samples": [sample]}
+
     def address(self, case):
         return f"http://127.0.0.1/panes.html?name={self.selected}"
 
@@ -81,7 +94,9 @@ class AfterDropsTests(unittest.TestCase):
             if sender == page and event in (None, kind) and at >= since]
         site.wait = lambda page, event, since, timeout: page in shaar.shown or None
         desktop = fake_desktop(click=shaar.click, drag_then_key=shaar.drag_then_key)
-        case = Case(mock.Mock(desktop=desktop, site=site), Evidence(self.directory), "after a drop")
+        desktop.drag_and_watch.side_effect = shaar.drag_and_watch
+        case = Case(mock.Mock(desktop=desktop, site=site, elements=shaar.buttons),
+                    Evidence(self.directory), "after a drop")
         with (mock.patch.multiple(clicks, open_split_view=shaar.open_split_view, box_in_pane=shaar.box,
                                   pane_address=lambda _, page: page in shaar.shown, panel_is_open=lambda _: True,
                                   read_and_close_panel=lambda _: shaar.panel, address_in_panel=shaar.address),
@@ -125,6 +140,11 @@ class AfterDropsTests(unittest.TestCase):
         for shaar, status in ((FakeShaar(waits=True), FAIL), (FakeShaar(key_ms=clicks.KEY_LIMIT + 1), NOT_TESTED)):
             self.assertEqual(self.statuses(clicks.close_after_drop, shaar), {status})
             self.assertEqual(shaar.drags, clicks.PANE_ROUNDS)
+
+    def test_native_watch_uses_exact_numbered_labels_and_the_one_second_deadline(self):
+        for waits, status in ((False, PASS), (True, FAIL)):
+            checks = self.run_case(clicks.selection_after_drop, FakeShaar(waits=waits))
+            self.assertEqual([check.status for check in checks], [status] * 6)
 
     def test_the_record_tells_never_selected_from_selected_and_put_back(self):
         def moments(*selected):

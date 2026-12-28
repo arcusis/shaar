@@ -266,8 +266,11 @@
               if (z >= rank && node.contains(hit)) { modal = node; rank = z; }
             }
             if (shown && (!viewport || inside(rect))) {
-              if (style.cursor === 'pointer' && (!node.parentElement ||
-                  doc.defaultView.getComputedStyle(node.parentElement).cursor !== 'pointer'))
+              // Drag sources and drop zones often expose only static text to accessibility.
+              if (node.ondragstart || node.ondragover || node.ondrop ||
+                  node.getAttribute?.('draggable') === 'true' ||
+                  (style.cursor === 'pointer' && (!node.parentElement ||
+                    doc.defaultView.getComputedStyle(node.parentElement).cursor !== 'pointer')))
                 pointers.push(node);
               else if (viewport) visible.push(node);
             }

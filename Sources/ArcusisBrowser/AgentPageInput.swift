@@ -235,7 +235,8 @@
       try await visiblePart(of: element).middle
     }
 
-    /// Probe the middle first. Moving the mouse here can stall a background tab for seconds.
+    /// Probe without moving the mouse. Only hover the winning point, since every move
+    /// can stall a background tab and can change what the next probe would find.
     func hitTest(_ element: Int) async throws -> (point: CGPoint, hasState: Bool) {
       try await show(element)
       var part = try await visiblePart(of: element)
@@ -244,8 +245,8 @@
       var cover: (name: String, element: Int?)?
       for attempt in 0...1 {
         for point in Self.points(in: part.box) {
-          let top = try await self.element(
-            at: CGPoint(x: point.x + part.scrolled.x, y: point.y + part.scrolled.y))
+          let location = CGPoint(x: point.x + part.scrolled.x, y: point.y + part.scrolled.y)
+          let top = try await self.element(at: location)
           // A direct hit only needs the target's attributes. Reuse the same description for
           // descendants, labels, corner probes and the retry after scrolling.
           let node: AgentPageNode
@@ -261,27 +262,48 @@
             if textParents[top] == nil { textParents[top] = try await describe(top).holds(text) }
             inside = textParents[top] == true
           }
-          if inside {
-            try check(await run(AgentPageScript.document))
-            return (point, node.hasState)
+          if !inside {
+            let seen = try await run(AgentPageScript.seen(at: point))
+            try check(seen)
+            guard seen["control"]?.stringValue == node.signature else {
+              if cover == nil { cover = (seen["name"]?.stringValue ?? "nothing", top) }
+              continue
+            }
           }
+          // A menu can open under the pointer. Never search for a way around a
+          // newly opened menu or press a different element through it.
+          try await hover(point)
+          let after = try await self.element(at: location)
+          let viewport = try await run(AgentPageScript.viewport)
+          try check(viewport)
+          guard viewport["scrollX"]?.doubleValue ?? 0 == part.scrolled.x,
+            viewport["scrollY"]?.doubleValue ?? 0 == part.scrolled.y
+          else {
+            throw AgentError(
+              .notVisible, "The page scrolled under the pointer. Nothing was pressed.")
+          }
+          if inside, after == top { return (point, node.hasState) }
           let seen = try await run(AgentPageScript.seen(at: point))
           try check(seen)
           if seen["control"]?.stringValue == node.signature { return (point, node.hasState) }
-          if cover == nil { cover = (seen["name"]?.stringValue ?? "nothing", top) }
+          throw covered(by: seen["name"]?.stringValue, element: after)
         }
         let way = Int(part.middle.y - part.page.midY)
         guard attempt == 0, try await run(AgentPageScript.scroll(x: 0, y: way)).boolValue == true
         else { break }
         part = try await visiblePart(of: element)
       }
-      var description = cover?.name ?? "nothing"
-      if let id = cover?.element, var lookup = names {
+      throw covered(by: cover?.name, element: cover?.element)
+    }
+
+    private func covered(by name: String?, element: Int?) -> AgentError {
+      var description = name ?? "nothing"
+      if let id = element, var lookup = names {
         // Only report a name already issued in this document.
         let name = lookup.name(for: id)
         if names?[name] == id { description += " [\(name)]" }
       }
-      throw AgentError(
+      return AgentError(
         .notVisible, "Nothing was pressed, because this lies over the element: \(description)")
     }
 

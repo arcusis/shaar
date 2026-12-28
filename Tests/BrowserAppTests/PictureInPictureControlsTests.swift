@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserTestSupport
 import XCTest
 
 @testable import ArcusisBrowser
@@ -299,6 +300,31 @@ final class PictureInPictureControlsTests: XCTestCase {
     XCTAssertEqual(video.timesOrderedFront, 1)
   }
 
+  func testReusedVideoRejoinsFullscreenAfterItsPreviousSpaceDisappears() async throws {
+    let video = ChromiumVideoWindow()
+    defer { video.close() }
+    let center = NotificationCenter()
+    let controls = PictureInPictureControls(workspaceCenter: center)
+    defer { controls.detach() }
+    let tab = UUID()
+    controls.attach(to: video, tabID: tab, video: nil)
+    controls.detach()
+    controls.attach(to: video, tabID: tab, video: nil)
+    video.behaviors.removeAll()
+    video.openedOnAnotherSpace = true
+    center.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    let placed = await eventually(within: .seconds(3)) { video.timesOrderedFront == 1 }
+    XCTAssertTrue(placed)
+    XCTAssertTrue(video.behaviors.contains { !$0.contains(.fullScreenAuxiliary) })
+    XCTAssertTrue(
+      video.collectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary]))
+    XCTAssertEqual(video.independentAtBehaviorChange, true)
+    center.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    controls.detach()
+    try await Task.sleep(for: .milliseconds(750))
+    XCTAssertEqual(video.timesOrderedFront, 1)
+  }
+
   func testWindowsOfOtherClassesKeepTheirBehavior() {
     let window = transparentWindow()
     defer { window.close() }
@@ -454,8 +480,12 @@ private final class ChromiumVideoWindow: NSWindow {
     canHide = !independence
   }
 
+  var behaviors: [NSWindow.CollectionBehavior] = []
   override var collectionBehavior: NSWindow.CollectionBehavior {
-    didSet { independentAtBehaviorChange = isIndependent }
+    didSet {
+      independentAtBehaviorChange = isIndependent
+      behaviors.append(collectionBehavior)
+    }
   }
 
   override var isVisible: Bool { openedOnAnotherSpace }

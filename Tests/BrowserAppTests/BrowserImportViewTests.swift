@@ -129,6 +129,14 @@ struct BrowserImportViewTests {
     #expect(readable(english.target(.new(name: "Studio"), among: [])) == "New profile: Studio")
   }
 
+  @Test func aLibraryOnlyImportNamesWhatArrivedWithoutASignInWarning() {
+    func summary(_ delivery: BrowserImportDelivery) -> String {
+      readable(english.arrived(SidebarImportReceipt(), delivery: delivery, areProfiles: true))
+    }
+    #expect(summary(.init(bookmarks: 4)) == "Now in Shaar: 4 bookmarks")
+    #expect(summary(.init(historyPages: 5001)) == "Now in Shaar: your history")
+  }
+
   @Test func everyKindOfFailureHasItsWords() {
     let said = { (delivery: BrowserImportDelivery) in english.failed(delivery) ?? "" }
     #expect(said(BrowserImportDelivery()).isEmpty)

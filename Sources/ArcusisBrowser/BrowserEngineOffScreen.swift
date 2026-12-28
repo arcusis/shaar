@@ -4,11 +4,14 @@
 
 import AppKit
 import OSLog
+import QuartzCore
 
 /// A closing window leaves the screen before its first page ends and returns for questions.
 struct ClosingOffScreen {
   /// When the window left. Windows can end in another order than they were closed in.
   var since: ContinuousClock.Instant?
+  /// Preserve even a transparent host's original opacity across a cancelled close.
+  var opacity: CGFloat = 1
   /// The page whose question waits until its window gets the keyboard.
   var waits: UUID?
 }
@@ -35,7 +38,12 @@ extension BrowserEngine {
     let animation = window.animationBehavior
     window.animationBehavior = .none
     offScreen.since = .now
+    // Ordering out can be committed with a later AppKit update. Publish the hidden
+    // state before closing any renderer, even if Chromium reorders the native host.
+    offScreen.opacity = window.alphaValue
+    window.alphaValue = 0
     window.orderOut(nil)
+    CATransaction.flush()
     window.animationBehavior = animation
     let uptime = ProcessInfo.processInfo.systemUptime
     Logger(subsystem: "com.arcusis.browser", category: "window-close").info(
@@ -50,14 +58,21 @@ extension BrowserEngine {
     stopWaiting()
     guard hasLeftScreen else { return }
     offScreen.since = nil
-    hostWindow?.showForPage(givingKeyboard: givingKeyboard)
+    guard let window = hostWindow else { return }
+    window.alphaValue = offScreen.opacity
+    window.showForPage(givingKeyboard: givingKeyboard)
   }
 
   /// A sheet gives the keyboard to its window, whatever window the user is typing in, and Return
   /// answers it with Leave. So the question waits then. A quit waits for every answer, so there it
   /// comes at once.
   func returnToAsk(_ id: UUID) -> Bool {
-    guard hasLeftScreen else { return offScreen.waits == nil || runtime.isQuitting }
+    if !hasLeftScreen {
+      if runtime.isQuitting { return true }
+      guard offScreen.waits == nil else { return false }
+      // A Mini window can lose focus while its single page is deciding whether to ask.
+      if !windowClose.keepsFocus || hostWindow?.isKeyWindow == true { return true }
+    }
     let comesNow = runtime.isQuitting || mayTakeKeyboard()
     returnToScreen(givingKeyboard: comesNow)
     guard !comesNow else { return true }

@@ -87,17 +87,36 @@ def nodes(browser: Browser) -> list[dict]:
             if min(node.get("frame", {}).get(side, 0) for side in ("width", "height")) > 0]
 
 
+def settings_viewport(window: dict, x: float) -> dict:
+    """The form scrolls behind the pinned profile heading and its explanation in Privacy."""
+    for group in walk(window):
+        children = group.get("children", [])
+        for child in children:
+            if child.get("role") != "AXScrollArea" or not (area := child.get("frame")):
+                continue
+            if area["x"] <= x < area["x"] + area["width"]:
+                # Fixed headings are siblings of the form. Section headings scroll inside it.
+                top = area["y"]
+                for sibling in children:
+                    if sibling.get("role") in ("AXHeading", "AXStaticText") and (label := sibling.get("frame")):
+                        top = max(top, label["y"] + label["height"] + 8)
+                return dict(area, y=top, height=area["y"] + area["height"] - top)
+    return window["frame"]
+
+
 def reveal(browser: Browser, text: str, *roles: str) -> dict:
-    """Scrolls the Settings window until a control is inside it."""
+    """Settings keeps its scroll position between visits, so a control can be above or below the form."""
     for _ in range(20):
         node = find(browser, text, *roles)
         window = find(browser, "Settings", "AXWindow")
         if not node or not window:
             raise BrowserError(f"Settings shows no control named {text!r}")
-        frame = window["frame"]
-        if center(node["frame"])[1] < frame["y"] + frame["height"] - 24:
+        target = node["frame"]
+        viewport = settings_viewport(window, center(target)[0])
+        above = target["y"] < viewport["y"]
+        if not above and target["y"] + target["height"] <= viewport["y"] + viewport["height"]:
             return node
-        browser.desktop.scroll(frame["x"] + frame["width"] * 0.6, frame["y"] + frame["height"] * 0.6, -80)
+        browser.desktop.scroll(*center(viewport), 80 if above else -80)
         time.sleep(0.5)
     raise BrowserError(f"Scrolling did not reach {text!r}")
 

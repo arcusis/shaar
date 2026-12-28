@@ -12,6 +12,8 @@ struct WindowClose {
   var close: (() -> Bool)?
   /// The page that was in front, which the closed window shows when it is opened again.
   var front: UUID?
+  /// Keep the key Mini window in place while its single page checks for unsaved changes.
+  var keepsFocus = false
   /// The pages in front have ended, or hang, so it is the turn of the others.
   var isPastFront = false
   /// Pages that were told to end. One can answer late, after another page kept the window.
@@ -30,7 +32,7 @@ struct WindowClose {
   /// A page asked since the last look, so its answer can still be on the way.
   var hasJustAsked = false
   /// The next page is told in the next turn of the main thread.
-  var goesOn = false
+  var continuationID: UUID?
   var silence: Task<Void, Never>?
   var confirmation: NSAlert?
   var ask: @MainActor (NSAlert, NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void =
@@ -81,7 +83,7 @@ extension BrowserEngine: PagesOfAWindow {
 
 extension PagesOfAWindow {
   /// Closes the window when no page wants to stay. The pages in front are asked before any other ends.
-  func closeWindow(_ close: @escaping () -> Bool) {
+  func closeWindow(keepingFocus: Bool = false, _ close: @escaping () -> Bool) {
     guard windowClose.confirmation == nil else { return }
     guard windowClose.close == nil else {
       // The red button of a window behind does not give it the keyboard, but the user is there now.
@@ -93,7 +95,8 @@ extension PagesOfAWindow {
     // Even the first close can synchronously tear down a renderer. Order the
     // window out before entering Chromium, then return to the event loop.
     windowClose.front = store?.session.selectedPage?.tab.id
-    if !runtime.isQuitting, !isClosed, leaveScreen() {
+    windowClose.keepsFocus = keepingFocus
+    if !keepingFocus, !runtime.isQuitting, !isClosed, leaveScreen() {
       goOnInNextTurn()
     } else {
       endNextPages()
@@ -191,11 +194,15 @@ extension PagesOfAWindow {
   }
 
   private func goOnInNextTurn() {
-    guard !windowClose.goesOn else { return }
-    windowClose.goesOn = true
-    DispatchQueue.main.async { [weak self] in
-      guard let self, windowClose.goesOn else { return }
-      windowClose.goesOn = false
+    guard windowClose.continuationID == nil else { return }
+    let id = UUID()
+    windowClose.continuationID = id
+    // A chain of main-queue blocks can drain without returning to AppKit. Give the
+    // run loop a chance to commit window changes and deliver questions between pages.
+    let delay: DispatchTimeInterval = windowClose.isPastFront ? .milliseconds(1) : .nanoseconds(0)
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+      guard let self, windowClose.continuationID == id else { return }
+      windowClose.continuationID = nil
       endNextPages()
     }
   }

@@ -117,7 +117,9 @@ final class MiniBrowserController {
 
   /// The page can ask whether to leave it, so the window can still be open when this returns.
   private func requestClose() {
-    engine.closeWindow { [weak self] in
+    // Ordering out a key Mini would hand the keyboard to its parent and defer
+    // the Mini's own beforeunload sheet until another click.
+    engine.closeWindow(keepingFocus: window.isKeyWindow) { [weak self] in
       self.map { $0.engine.runtime.closeWindowID($0.engine.windowID) } ?? true
     }
   }

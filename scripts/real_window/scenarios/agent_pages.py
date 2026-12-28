@@ -68,7 +68,7 @@ def shown_page(case: Case, file: str = FILE) -> Page:
 def hidden_page(case: Case) -> Page:
     """In a tab that nobody has looked at yet."""
     tool = AgentTool(case.browser)
-    tab = tool.ask("tab", "open", f"{case.site.origin}/{FILE}?name={PAGE}")["id"]
+    tab = tool.ask("tab", "open", f"{case.site.origin}/{FILE}?name={PAGE}&isolated")["id"]
     page = Page(case, tool, tab)
     page.ask("wait", "--load")
     return page
@@ -139,7 +139,8 @@ def clicks(case: Case, page: Page) -> None:
 def foreign_frame(case: Case, page: Page) -> None:
     frame = case.site.state(PAGE)["boxes"]["foreign"]
     inner = case.site.state(f"{PAGE}-foreign")
-    if not case.check("control: the frame of another site is there", inner):
+    cross_origin = page.tool.value(page.tab, "document.getElementById('foreign').contentDocument === null")
+    if not case.check("control: the frame of another site is there", inner and cross_origin):
         return
     x, y = center(inner["boxes"]["inner"])
     point = f"{round(frame['x'] + 4 + x)},{round(frame['y'] + 4 + y)}"

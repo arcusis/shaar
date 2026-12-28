@@ -30,8 +30,14 @@ void ARCShowVideoWindowOverFullscreenApps(NSWindow *window) {
   window.canHide = YES;
   const NSWindowCollectionBehavior primary =
       NSWindowCollectionBehaviorPrimary | NSWindowCollectionBehaviorFullScreenPrimary;
-  window.collectionBehavior =
-      (window.collectionBehavior & ~primary) | NSWindowCollectionBehaviorFullScreenAuxiliary;
+  const NSWindowCollectionBehavior auxiliary = NSWindowCollectionBehaviorFullScreenAuxiliary;
+  const NSWindowCollectionBehavior behavior = (window.collectionBehavior & ~primary) | auxiliary;
+  // Chromium reuses its video window. The previous fullscreen Space can disappear
+  // with the window still marked auxiliary but absent from the destination Space.
+  // Reapplying identical flags does not ask AppKit to reconsider membership.
+  if (window.isVisible && !window.isOnActiveSpace && window.collectionBehavior == behavior)
+    window.collectionBehavior = behavior & ~auxiliary;
+  window.collectionBehavior = behavior;
   // A window that opened while the other app was already fullscreen got its Space before this.
   if (window.isVisible && !window.isOnActiveSpace) [window orderFrontRegardless];
 }

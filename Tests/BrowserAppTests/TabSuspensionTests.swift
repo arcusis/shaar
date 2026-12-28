@@ -126,6 +126,32 @@ struct TabSuspensionTests {
     #expect(task.isCancelled)
   }
 
+  @Test(arguments: [8, 16, 128])
+  func explicitTimeoutSleepsTheFileButKeepsTheDevelopmentSiteAwake(memoryGB: UInt64) throws {
+    let front = BrowserTab(url: URL(string: "http://127.0.0.1:49000/front")!)
+    let local = BrowserTab(url: URL(string: "http://127.0.0.1:49000/moved")!)
+    let file = BrowserTab(url: URL(fileURLWithPath: "/tmp/moved.html"))
+    let tabs = [front, local, file]
+    let (store, engine, runtime) = try makeEngine(tabs: tabs)
+    defer { engine.suspensionTask?.cancel() }
+    engine.liveTabs = Set(tabs.map(\.id))
+    engine.sleepingTabs.automaticTimeout = { false }
+    engine.sleepingTabs.hardware = {
+      HardwarePerformanceProfile(
+        physicalMemory: memoryGB << 30, activeProcessorCount: 10, thermalState: .nominal,
+        isLowPowerModeEnabled: false, onBattery: false)
+    }
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    for second in stride(from: 0, to: 300, by: 30) {
+      engine.suspendInactiveTabs(now: start.addingTimeInterval(Double(second)))
+    }
+    #expect(runtime.slept.isEmpty)
+    engine.suspendInactiveTabs(now: start.addingTimeInterval(300))
+    #expect(store.sleepingTabIDs == [file.id])
+    #expect(runtime.slept.map(\.0) == [file.id.uuidString])
+    #expect(!runtime.frozen.contains(local.id.uuidString))
+  }
+
   @Test func idleTabsAreDiscardedWithoutClosingOrRestoringScroll() throws {
     let active = BrowserTab(url: URL(string: "https://active.example")!)
     let pinned = BrowserTab(url: URL(string: "https://pinned.example")!, isPinned: true)

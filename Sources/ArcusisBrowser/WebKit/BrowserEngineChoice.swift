@@ -25,6 +25,19 @@ struct TabEngineState {
   var staysInChromium = false
   /// Keep the policy across a renderer restart, independently of the agent activity badge.
   var refusesLocalNetwork = false
+  /// The original loopback page of a user tab, or a URL explicitly opened by the agent.
+  /// Only the latter already has an allowance on the current Chromium handle.
+  enum LocalPage: Equatable {
+    case existing(URL)
+    case allowed(URL)
+
+    var url: URL {
+      switch self {
+      case .existing(let url), .allowed(let url): url
+      }
+    }
+  }
+  var localPage: LocalPage?
   var move: Move?
   /// The question "Leave this page?" that Chromium asks before the move.
   var leaveDialogID: String?
@@ -185,10 +198,27 @@ extension BrowserEngine {
     }
   }
 
-  private func moveToChromium(_ id: UUID, address: URL, earlier: URL?) {
+  /// Navigation can leave a WebKit tab without giving the agent access to its document.
+  func navigateFromWebKitForAgent(_ id: UUID, to address: URL) -> Bool {
+    guard !isClosed, let page = webKitTabs.page(id),
+      store?.session.profileID(forTabID: id) == page.profileID
+    else { return false }
+    let current = page.address
+    if let origin = SiteOrigin.string(for: current), origin == SiteOrigin.string(for: address),
+      pageEngine(for: address, profileID: page.profileID) == .webKit
+    {
+      page.load(address)
+    } else {
+      moveToChromium(id, address: address, earlier: current, isolated: true)
+    }
+    return !failedTabs.contains(id)
+  }
+
+  private func moveToChromium(_ id: UUID, address: URL, earlier: URL?, isolated: Bool = false) {
     webKitTabs.close(id)
     store?.forgetPageFailure(id)
-    tabEngines[id] = TabEngineState(earlier: earlier)
+    tabEngines[id] = TabEngineState(earlier: earlier, refusesLocalNetwork: isolated)
+    if isolated { rememberLocalPage(id, url: address) }
     store?.nativeTabChanged(id, url: address, title: "")
     tabsToOpenBehind.insert(id)
     reconcile()

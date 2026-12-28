@@ -30,6 +30,19 @@ def rows(browser: Browser) -> list[dict]:
     return in_order(browser.elements(ROW))
 
 
+def split_buttons(browser: Browser, *pages: str) -> dict[str, dict]:
+    """Resolve the exact page titles once, retaining the full AX labels for the native selection watch."""
+    buttons = browser.elements("sidebar-split-pane-")
+    result = {}
+    for page in pages:
+        matches = [node for node in buttons if node.get("role") == "AXButton"
+                   and node.get("label", "").partition(", ")[0] == f"Page {page}"]
+        if len(matches) != 1:
+            raise BrowserError(f"Expected one split button for Page {page}, found {len(matches)}")
+        result[page] = matches[0]
+    return result
+
+
 def titles(browser: Browser) -> list[str]:
     """What the rows say: the tab's title, address and pin state."""
     return [node.get("label", "") for node in rows(browser)]

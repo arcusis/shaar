@@ -969,6 +969,10 @@ final class BrowserEngine: PageKeyboard {
       }
       self.store?.nativePageLoading(id, loading: loading)
       if let url = document {
+        if !loading, !address.isEmpty, let local = self.tabEngines[id]?.localPage, local.url != url
+        {
+          self.tabEngines[id]?.localPage = nil
+        }
         self.inspectors[id]?.documentChanged(url: url)
         self.developerDocumentChanged(id, url: url, profileID: profile)
         self.updateDevelopmentPage(tabID: id, url: url, loading: loading)
@@ -1414,6 +1418,13 @@ final class BrowserEngine: PageKeyboard {
     }
     guard ensureLiveWindow() else { return false }
     if liveTabs.contains(tab) {
+      // The first reload of a user page needs to install its host-and-port allowance.
+      // Further reloads can use the native reload path on the same handle.
+      if mode != .newRenderer, case .existing(let url) = tabEngines[tab]?.localPage,
+        store?.session.page(forTabID: tab)?.tab.url == url
+      {
+        return navigateIsolatedPage(tab, to: url)
+      }
       if pages[tab]?.loading == true, mode == .normal,
         let destination = store?.session.page(forTabID: tab)?.tab.url,
         NavigationInput.isWebURL(destination) || destination.absoluteString == "about:blank"
@@ -1765,8 +1776,10 @@ final class BrowserEngine: PageKeyboard {
         id.uuidString, profileID: profile.uuidString, windowID: windowID,
         url: isolated ? "" : url.absoluteString)
       if isolated {
+        let restoreLocal = tabEngines[id]?.localPage?.url == url
         guard refuseLocalNetwork(id),
-          url.absoluteString == "about:blank" || navigateInChromium(id, to: url)
+          url.absoluteString == "about:blank"
+            || (restoreLocal ? navigateIsolatedPage(id, to: url) : navigateInChromium(id, to: url))
         else {
           // A synchronous close of this blank handle must not delete the user's saved tab.
           events.router.forgetTab(id.uuidString, windowID: windowID)

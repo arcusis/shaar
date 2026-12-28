@@ -89,18 +89,24 @@ def named_keychains(listing: str) -> list[str]:
 
 
 @contextlib.contextmanager
-def own_keychain(keychain: Path) -> Iterator[None]:
-    """An open keychain that macOS searches first, and that is gone afterwards. The other keychains are not changed."""
+def own_keychain(keychain: Path, *, isolated: bool = False) -> Iterator[None]:
+    """A temporary keychain, searched first or, when isolated, used alone for both reads and writes."""
     require_hosted_runner()
     before = named_keychains(security("list-keychains", "-d", "user"))
-    security("create-keychain", "-p", PASSWORD, keychain)
-    try:
+    default = named_keychains(security("default-keychain", "-d", "user")) if isolated else []
+    with contextlib.ExitStack() as cleanup:
+        security("create-keychain", "-p", PASSWORD, keychain)
+        cleanup.callback(security, "delete-keychain", keychain)
+        cleanup.callback(security, "list-keychains", "-d", "user", "-s", *before)
         security("unlock-keychain", "-p", PASSWORD, keychain)
-        security("list-keychains", "-d", "user", "-s", keychain, *before)
+        if isolated:
+            security("set-keychain-settings", keychain)  # Keep it open across relaunches.
+            cleanup.callback(security, "default-keychain", "-d", "user", "-s", *default)
+            security("default-keychain", "-d", "user", "-s", keychain)
+            security("list-keychains", "-d", "user", "-s", keychain)
+        else:
+            security("list-keychains", "-d", "user", "-s", keychain, *before)
         yield
-    finally:
-        security("list-keychains", "-d", "user", "-s", *before)
-        security("delete-keychain", keychain)
 
 
 @contextlib.contextmanager

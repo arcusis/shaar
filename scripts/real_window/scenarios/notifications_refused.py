@@ -61,6 +61,21 @@ def nobody_answers(case: PromptCase) -> None:
         raise BrowserError("The question of macOS is gone")
 
 
+def clear_toolbar(case: PromptCase) -> None:
+    """A Tips banner can cover Site Controls even while Shaar reports the button as enabled."""
+    def banner_visible() -> bool:
+        # Notification Center also owns the widgets behind the desktop.
+        return any(item["owner"] == "Notification Center" and item["layer"] > 0 and item["alpha"] > 0
+                   for item in case.desktop.windows())
+
+    if banner_visible():
+        case.shoot("banner-over-toolbar")
+        close_alerts(case)
+        if not wait_until(lambda: not banner_visible(), 5):
+            raise BrowserError("Notification Center still covers the toolbar")
+        case.browser.bring_to_front()
+
+
 def user_says_no(case: PromptCase) -> None:
     if not macos_asks(case, 1):
         raise BrowserError("macOS does not ask any more")
@@ -74,6 +89,7 @@ def user_says_no(case: PromptCase) -> None:
     restart(case)
     check_no_yes(case, "refused-after-restart", allow_site(case, "refused-after-restart"), PATIENCE + 5)
     case.check("macOS does not ask again", not macos_asks(case, 2))
+    clear_toolbar(case)
     open_panel(case)
     target = ("site-permission-notifications"
               if any(node.get("identifier") == "site-permission-notifications" for node in walk(shown_panel(case)))

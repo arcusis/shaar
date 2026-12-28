@@ -12,12 +12,15 @@ anywhere but on a GitHub Actions runner.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib
 import json
 import os
 from pathlib import Path
 import signal
+import subprocess
 import sys
+import tempfile
 import traceback
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -26,6 +29,7 @@ from crash_reports import CHECK as CRASH_CHECK, CrashWatch
 from desktop import ClickNotCounted, Desktop, DesktopError
 from evidence import (FIRST_CLICK, MOST_LOST_CLICKS, Evidence, apply_known_failures, expected_failures,
                       lost_clicks_text, problems, short_report, write_report)
+from scenarios.certificate_choice import own_keychain
 from select_runs import clicks_desktop_first
 from site_server import Site
 import toolchain
@@ -159,11 +163,17 @@ def stop_once(*_: object) -> None:
 def run_all(names: list[str], browser: Browser, evidence: Evidence, crashes: CrashWatch) -> None:
     for name in names:
         try:
-            with crashes.scenario(name):
+            with crashes.scenario(name), contextlib.ExitStack() as resources:
+                if name == "permissions":
+                    # A login keychain prompt for Chromium Safe Storage can take Command-T on a later launch.
+                    folder = resources.enter_context(tempfile.TemporaryDirectory())
+                    resources.enter_context(own_keychain(Path(folder) / "permissions.keychain-db", isolated=True))
                 run_scenario(name, browser, evidence)
         except KeyboardInterrupt:  # There is no time left to wait for crash reports.
             evidence.check("session", CUT_OFF_CHECK, False, f"The run was stopped during {name}")
             raise
+        except (DesktopError, OSError, subprocess.SubprocessError) as error:
+            report_stop(name, evidence, error)
     judge_crashes(evidence, crashes)
 
 

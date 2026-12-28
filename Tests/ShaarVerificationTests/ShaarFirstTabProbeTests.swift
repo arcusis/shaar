@@ -2,13 +2,43 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AppKit
 import Foundation
 import Testing
 
+@testable import ArcusisBrowser
 @testable import ShaarVerification
 
 @MainActor
 @Suite struct ShaarFirstTabProbeTests {
+  @Test func faviconEvidenceReadsCompletedWritesAndExcludesMemoryOnlyIcons() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let writer = FaviconCache(directory: directory)
+    let profile = UUID()
+    let pin = UUID()
+    let favorite = UUID()
+    let unsaved = UUID()
+    let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
+      NSColor.blue.setFill()
+      rect.fill()
+      return true
+    }
+    writer.store(image, for: pin, profileID: profile, host: "example.test")
+    writer.store(image, for: unsaved, profileID: profile)
+    try #require(writer.icon(for: unsaved, profileID: profile) != nil)
+
+    let first = ShaarFirstTabProbe.persistedFavicons(in: directory, writer: writer)
+    #expect(first.icon(for: pin, profileID: profile) != nil)
+    #expect(first.icon(for: unsaved, profileID: profile) == nil)
+
+    writer.store(image, for: favorite, profileID: profile, host: "example.test")
+    let second = ShaarFirstTabProbe.persistedFavicons(in: directory, writer: writer)
+    #expect(second.icon(for: pin, profileID: profile) != nil)
+    #expect(second.icon(for: favorite, profileID: profile) != nil)
+    #expect(first.icon(for: favorite, profileID: profile) == nil)
+  }
+
   @Test func privatePresentationRequiresTheExactSelectedVisibleViewInAHiddenWindow() {
     let state: [String: Any] = [
       "tabID": "fixture", "nativeStateSupported": true, "selectedNativeTab": true,

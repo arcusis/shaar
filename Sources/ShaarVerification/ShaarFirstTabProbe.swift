@@ -182,7 +182,14 @@ final class ShaarFirstTabProbe {
     }
     // The optional session diagnostic covers two scopes and a bounded renderer capture.
     DispatchQueue.main.asyncAfter(deadline: .now() + probeTimeout) { [weak self] in
-      self?.finish(error: "Timed out waiting for a native Shaar tab.")
+      guard let self else { return }
+      if self.awaitingFavoriteIcon {
+        self.finish(error: "Timed out waiting for the Favorite tab's favicon.")
+      } else if self.faviconObserved {
+        self.finish(error: "Timed out waiting for the pinned favicon in the workspace cache.")
+      } else {
+        self.finish(error: "Timed out waiting for a native Shaar tab.")
+      }
     }
     let result = runtime.run(withDataDirectory: dataRoot.appending(path: "Chromium"), testing: true)
     host.detach()
@@ -218,15 +225,22 @@ final class ShaarFirstTabProbe {
         }
         faviconObserved = true
         guard let store = workspace.stores.values.first,
+          let cache = store.faviconCache,
           let pinID = workspace.workspace.windows.first?.pins.first(where: {
             $0.tabID == tabID
           })?.pinID,
-          FaviconCache(directory: dataRoot.appending(path: "favicons"))
-            .icon(for: pinID, profileID: profileID) != nil
+          cache.icon(for: pinID, profileID: profileID) != nil
         else {
           DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             self?.checkTab()
           }
+          return
+        }
+        guard
+          Self.persistedFavicons(in: dataRoot.appending(path: "favicons"), writer: cache)
+            .icon(for: pinID, profileID: profileID) != nil
+        else {
+          finish(error: "The pinned favicon was missing on disk after the cache write.")
           return
         }
         faviconCacheRestored = true
@@ -365,6 +379,15 @@ final class ShaarFirstTabProbe {
     }
   }
 
+  /// Drain the workspace's pending writes before starting an independent disk scan.
+  /// A new cache starts empty and publishes its scan asynchronously on the main actor.
+  static func persistedFavicons(in directory: URL, writer: FaviconCache) -> FaviconCache {
+    writer.flush()
+    let reader = FaviconCache(directory: directory)
+    reader.flush()
+    return reader
+  }
+
   private func checkFavoriteIcon() {
     guard let store = workspace.stores.values.first,
       let selected = store.session.selectedSpace.selectedTabID, selected != tabID,
@@ -384,7 +407,8 @@ final class ShaarFirstTabProbe {
       return
     }
     guard let favorite = store.session.favorites.first,
-      FaviconCache(directory: dataRoot.appending(path: "favicons"))
+      let cache = store.faviconCache,
+      Self.persistedFavicons(in: dataRoot.appending(path: "favicons"), writer: cache)
         .icon(for: favorite.id, profileID: profileID) != nil
     else {
       finish(error: "Moving a page to Favorites dropped its icon.")
@@ -409,6 +433,7 @@ final class ShaarFirstTabProbe {
     guard !finished else { return }
     do {
       guard let store = workspace.stores.values.first,
+        let writer = store.faviconCache,
         let pinned = store.session.selectedSpace.tabs.first(where: \.isPinned),
         let profile = store.session.profileID(forTabID: pinned.id),
         let favorite = store.session.favorites.first,
@@ -420,7 +445,7 @@ final class ShaarFirstTabProbe {
         finish(error: "Restarted sidebar is missing a saved pin or Favorite.")
         return
       }
-      let cache = FaviconCache(directory: dataRoot.appending(path: "favicons"))
+      let cache = Self.persistedFavicons(in: dataRoot.appending(path: "favicons"), writer: writer)
       guard let pinIcon = cache.icon(for: pinID, profileID: profile),
         let favoriteIcon = cache.icon(for: favorite.id, profileID: favorite.profileID)
       else {

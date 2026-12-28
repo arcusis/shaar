@@ -281,15 +281,15 @@ struct SettingsPagesTests {
         MacPermissionsSection(readStatus: { states[$0] ?? .notDetermined })
       }.formStyle(.grouped))
     defer { finish(page) }
-    // Each permission loads separately, so the camera can be ready before the other rows.
+    // SwiftUI can expose a status twice. Wait for each title and its status together.
     #expect(
       await settles(page) {
         let texts = page.texts
-        return texts.contains(MacPermissionStatus.allowed.label)
-          && texts.contains(MacPermissionStatus.denied.label)
-          && texts.filter { $0 == MacPermissionStatus.notDetermined.label }.count == 3
+        return MacPermission.allCases.allSatisfy { permission in
+          let status = states[permission] ?? .notDetermined
+          return texts.contains([permission.title, status.label])
+        }
       }, "Permission labels: \(page.texts)")
-    for permission in MacPermission.allCases { #expect(page.has(permission.title)) }
   }
 
   @Test func websitesWithPermissionsCanBeSearched() async throws {

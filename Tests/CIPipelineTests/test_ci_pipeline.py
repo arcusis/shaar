@@ -509,6 +509,7 @@ class PipelineGateTests(unittest.TestCase):
                 PLAN.main()
             self.assertIn("full=false", (root / "output").read_text())
             self.assertIn(f"xcode_runner={PLAN.load_pin().runner}\n", (root / "output").read_text())
+            self.assertIn("quick=true", (root / "output").read_text())
             self.assertIn("| Draft pull request | True |", (root / "summary").read_text())
 
     def test_external_fork_uses_hosted_runner_and_image_xcode_for_abi_checks(self):
@@ -523,6 +524,8 @@ class PipelineGateTests(unittest.TestCase):
                 command.return_value.stdout = b"Sources/ChromiumBridge/Bridge.mm\0"
                 self.assertEqual(PLAN.main(), 0)
             output = (root / "output").read_text()
+            self.assertIn("quick=true", output)
+            self.assertIn("full=false", output)
             self.assertIn("abi_contract=true", output)
             self.assertIn("xcode_runner=macos-26", output)
             self.assertIn("shipping_guard=true", output)
@@ -1608,6 +1611,47 @@ class SupplyChainTests(unittest.TestCase):
 
 
 class SwiftCoverageTests(unittest.TestCase):
+    def test_queue_partitions_only_the_main_pass_and_runs_each_serial_pass_once(self):
+        main, focus, timing = STAGES.TEST_PASSES
+        first, second = STAGES.unit_passes("1"), STAGES.unit_passes("2")
+        self.assertEqual(first[1:] + second[1:], (focus, timing))
+        for passes, flag in ((first, "--filter"), (second, "--skip")):
+            self.assertEqual(passes[0].selection, [*main.selection, flag, STAGES.UNIT_FILTER])
+            self.assertEqual(passes[0].environment, main.environment)
+        with self.assertRaises(ValueError):
+            STAGES.unit_passes("3")
+
+    def test_merge_requires_both_profiles_per_shard_and_maps_for_every_target(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, GITHUB_SHA="a" * 40,
+                                                             CI_TOOLCHAIN_ID="b" * 64):
+            root = Path(tmp)
+            products = list(STAGES.SPLIT_TEST_TARGETS)
+            for shard in ("1", "2"):
+                directory = root / "shards" / shard
+                directory.mkdir(parents=True)
+                metadata = STAGES.unit_metadata(shard, products)
+                (directory / "metadata.json").write_text(json.dumps(metadata))
+                for item in STAGES.unit_passes(shard):
+                    (directory / f"{item.name}.profdata").write_bytes(b"profile")
+            maps = [root / "shards/1" / f"{name}.covmap" for name in products]
+            for path in maps:
+                path.write_bytes(b"map")
+            with patch.object(STAGES, "export_coverage") as export:
+                STAGES.merge_unit_profiles(root)
+                profiles = [root / "shards" / name for name in (
+                    "1/tests.profdata", "1/isolated-focus.profdata", "2/tests.profdata", "2/serial-timing.profdata")]
+                export.assert_called_once_with(root / "coverage.json", profiles, maps)
+                for path in profiles + maps:
+                    path.unlink()
+                    with self.subTest(path=path), self.assertRaises(ValueError):
+                        STAGES.merge_unit_profiles(root)
+                    path.write_bytes(b"input")
+                for key in ("revision", "source", "shard", "passes", "toolchain", "products"):
+                    (directory / "metadata.json").write_text(json.dumps(metadata | {key: "wrong"}))
+                    with self.subTest(key=key), self.assertRaises(ValueError):
+                        STAGES.merge_unit_profiles(root)
+                self.assertEqual(export.call_count, 1)
+
     def test_split_products_cover_every_package_test_target(self):
         targets = re.findall(r'\.testTarget\(\s*name:\s*"([^"]+)"', (ROOT / "Package.swift").read_text())
         self.assertCountEqual(STAGES.SPLIT_TEST_TARGETS, targets)
@@ -2130,13 +2174,18 @@ class ProbeSoakTests(unittest.TestCase):
     def test_shards_cover_every_original_iteration_once_without_retry(self):
         from collections import Counter
         from ci_engine import (
-            ENGINE_PROBE_WEIGHTS_SECONDS, _engine_shard_assignments, engine_shards, shard_modes,
+            ENGINE_PROBE_WEIGHTS_SECONDS, _engine_shard_assignments, engine_shards, private_shards, shard_modes, shard_runners,
         )
         self.assertEqual(engine_shards(1), ["engine-1", "engine-2", "engine-3", "engine-4"])
-        for iterations in (1, 2, 3, 10):
+        for iterations in range(1, 11):
+            private = private_shards(iterations)
+            self.assertEqual(len(private), min(4, max(3, iterations)))
+            for shard in private:
+                self.assertEqual([mode for mode, _ in shard_modes(shard, iterations)], ["private-window"])
+                self.assertEqual(shard_runners(shard, iterations, []), [])
             expected = Counter((mode, index) for mode in STAGES.ENGINE_MODES
                                for index in range(1, max(iterations, STAGES.MINIMUM_REPETITIONS.get(mode, 1)) + 1))
-            actual = Counter((mode, index) for shard in engine_shards(iterations)
+            actual = Counter((mode, index) for shard in engine_shards(iterations) + private
                              for mode, indexes in shard_modes(shard, iterations) for index in indexes)
             self.assertEqual(actual, expected)
             self.assertEqual(len(engine_shards(iterations)), 4)
@@ -2153,7 +2202,10 @@ class ProbeSoakTests(unittest.TestCase):
             shard: sum(ENGINE_PROBE_WEIGHTS_SECONDS[mode] for mode, _ in probes)
             for shard, probes in assignments.items()
         }
-        self.assertLessEqual(max(estimated_loads.values()) - min(estimated_loads.values()), 60)
+        # A single baseline dominates the general pool. Balance the remaining probes separately.
+        self.assertEqual(max(estimated_loads.values()), ENGINE_PROBE_WEIGHTS_SECONDS["baseline"])
+        other = sorted(estimated_loads.values())[:-1]
+        self.assertLessEqual(max(other) - min(other), 60)
 
     def test_all_modes_share_one_build_and_preserve_each_iteration(self):
         checks = Mock()
@@ -2187,6 +2239,22 @@ class ProbeSoakTests(unittest.TestCase):
                  status=0, seconds=0.0),
             dict(name="cached-verification-bundle", command=[], status=0, seconds=0.0),
         ])
+
+    def test_find_retry_receipt_is_specific_to_the_secondary_window_request(self):
+        fixture = load_script("engine_fixture")
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, SHAAR_RETRY_DIRECTORY=tmp,
+                SHAAR_RETRY_PROBE="private-window-2", GITHUB_STEP_SUMMARY=str(Path(tmp) / "summary")):
+            root = Path(tmp)
+            report = root / "initial-activation.json"
+            report.write_text(json.dumps({"passed": False, "error": "privacy timeout"}))
+            fixture.record_find_retry(root, "initial")
+            self.assertFalse((root / "retries.json").exists())
+            for answered in (True, False):
+                report.write_text(json.dumps({"secondaryFindRetried": True, "secondaryFindAnswered": answered}))
+                fixture.record_find_retry(root, "initial")
+            records = json.loads((root / "retries.json").read_text())
+            self.assertEqual([row["outcome"] for row in records], ["flaky", "failed twice"])
+            self.assertEqual(records[0]["test"], "private-window-2 initial")
 
     def test_soak_keeps_all_iteration_failures_without_retrying(self):
         checks = Mock()
@@ -2399,6 +2467,39 @@ class ProbeSoakTests(unittest.TestCase):
         checks.run.return_value = 1
         STAGES.run_dead_code(checks)
         self.assertEqual(checks.run.call_count, 1)
+
+    def test_only_a_silent_swift_startup_timeout_can_be_retried_once(self):
+        from ci_support import Commands
+        watchdog = f"No output for {STAGES.SWIFT_TEST_STALL_SECONDS} seconds; stopping tests.\n"
+        for status, log, retry in ((124, watchdog, 0), (124, watchdog, 124),
+                                   (124, "privacy failure\n" + watchdog, None),
+                                   (124, "Test Suite started\n" + watchdog, None),
+                                   (1, "timed out: isolation failure", None)):
+            with (self.subTest(log=log, retry=retry), tempfile.TemporaryDirectory() as tmp,
+                  patch("ci_support.ROOT", Path(tmp)), patch.object(STAGES, "registered_sidebar_type"),
+                  patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(Path(tmp) / "summary"))):
+                checks = Commands("unit")
+                attempts = []
+
+                def run(name, *args, **kwargs):
+                    if name == "test-reports":
+                        return 0
+                    attempts.append(name)
+                    code = status if len(attempts) == 1 else retry
+                    (checks.directory / f"{name}.log").write_text(log)
+                    checks.results.append({"name": name, "status": code})
+                    return code
+
+                with patch.object(checks, "run", side_effect=run):
+                    result = STAGES.run_swift_tests(checks, "tests", ["swift", "test"])
+                self.assertEqual(result, int(retry != 0))
+                self.assertEqual(attempts, ["tests"] if retry is None else ["tests", "tests-again"])
+                report = checks.directory / "retries.json"
+                self.assertEqual(report.exists(), retry is not None)
+                if retry is not None:
+                    outcome = "failed twice" if retry else "flaky"
+                    self.assertEqual(json.loads(report.read_text())[0]["outcome"], outcome)
+                    self.assertIn(outcome, (Path(tmp) / "summary").read_text())
 
     def test_swift_test_runs_are_stopped_when_they_stall(self):
         checks = Mock()

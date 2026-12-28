@@ -28,6 +28,10 @@ class BrowserError(RuntimeError):
     """The app did not reach the state a scenario needs to start."""
 
 
+class WindowLaunchTimeout(BrowserError):
+    """The initial application window did not appear within the launch deadline."""
+
+
 class AddressLost(BrowserError):
     """The address panel is open, but the typed address is not in it."""
 
@@ -98,7 +102,7 @@ class Browser:
         (start or self.start_app)()
         self.pid = wait_until(self.running, 30)
         if not self.pid or not wait_until(self.window, 60):
-            raise BrowserError("The app showed no window")
+            raise WindowLaunchTimeout("The app showed no window")
         time.sleep(2)
 
     def quit(self, require_frontmost: bool = True) -> bool:

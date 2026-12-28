@@ -22,7 +22,7 @@ BUNDLE_NAME = "Shaar Verification.app"
 FRAMEWORK = f"{BUNDLE_NAME}/Contents/Frameworks/Chromium Framework.framework"
 ENGINE_SHARD_COUNT = 4
 # Command receipts and full diagnostics share the same stage, run and attempt naming.
-SHARD_EVIDENCE = re.compile(r"ci-engine-shard-(?P<shard>engine-[0-9]+)-[0-9]+-(?P<attempt>[0-9]+)")
+SHARD_EVIDENCE = re.compile(r"ci-engine-shard-(?P<shard>private-[0-9]+)-[0-9]+-(?P<attempt>[0-9]+)")
 
 # Average observed job runtimes, in seconds, across the three recent full engine
 # runs. These are scheduling hints only; every requested probe iteration is
@@ -57,8 +57,7 @@ def matching_pr_bundle_run_id(response: dict, pr_number: int, repository_full_na
 
 def private_window_checks(iterations: int) -> list[str]:
     """Names of every private-window repetition the shards must run, as commands.json records them."""
-    return sorted(f"{mode}-{index}" for probes in _engine_shard_assignments(iterations).values()
-                  for mode, index in probes if mode == "private-window")
+    return [f"private-window-{index}" for index in range(1, max(3, iterations) + 1)]
 
 
 def latest_shard_commands(evidence: Path) -> list[dict]:
@@ -85,7 +84,7 @@ def private_window_results(evidence: Path, iterations: int) -> dict[str, str]:
     for command in latest_shard_commands(evidence):
         if command.get("name") in statuses:
             statuses[command["name"]].append(command.get("status"))
-    return {name: "missing" if not found else "passed" if found == [0] else "failed"
+    return {name: "missing" if not found else "passed" if found == [0] and type(found[0]) is int else "failed"
             for name, found in statuses.items()}
 
 
@@ -131,6 +130,11 @@ def engine_shards(iterations: int) -> list[str]:
     return [f"engine-{index}" for index in range(1, ENGINE_SHARD_COUNT + 1)]
 
 
+def private_shards(iterations: int) -> list[str]:
+    """Keep the three mandatory repetitions parallel and cap longer runs at four Macs."""
+    return [f"private-{index}" for index in range(1, min(4, max(3, iterations)) + 1)]
+
+
 def _engine_shard_assignments(iterations: int) -> dict[str, list[tuple[str, int]]]:
     shards = engine_shards(iterations)
     assignments = {shard: [] for shard in shards}
@@ -139,13 +143,12 @@ def _engine_shard_assignments(iterations: int) -> dict[str, list[tuple[str, int]
         "baseline": iterations,
         "dev-mode": iterations,
         "private-multitab": iterations,
-        "private-window": max(3, iterations),
         "quit-exit": max(3, iterations),
         "session-recovery": iterations,
     }
     probes = [
         (mode, index)
-        for mode in ENGINE_PROBE_WEIGHTS_SECONDS
+        for mode in repetitions
         for index in range(1, repetitions[mode] + 1)
     ]
     mode_order = {mode: index for index, mode in enumerate(ENGINE_PROBE_WEIGHTS_SECONDS)}
@@ -160,6 +163,9 @@ def _engine_shard_assignments(iterations: int) -> dict[str, list[tuple[str, int]
 
 
 def shard_modes(shard: str, iterations: int) -> list[tuple[str, range]]:
+    private = private_shards(iterations)
+    if shard in private:
+        return [("private-window", range(private.index(shard) + 1, max(3, iterations) + 1, len(private)))]
     if shard not in engine_shards(iterations):
         raise ValueError(f"Unknown engine shard: {shard}")
     assigned = _engine_shard_assignments(iterations)[shard]
@@ -173,6 +179,10 @@ def shard_modes(shard: str, iterations: int) -> list[tuple[str, range]]:
 
 def shard_runners(shard: str, iterations: int, runners: list[str]) -> list[str]:
     """Runners this shard executes: each goes to the shard with the least estimated load."""
+    if shard in private_shards(iterations):
+        if runners:
+            raise ValueError("Standalone probes belong to the general engine shards")
+        return []
     if shard not in engine_shards(iterations):
         raise ValueError(f"Unknown engine shard: {shard}")
     loads = {

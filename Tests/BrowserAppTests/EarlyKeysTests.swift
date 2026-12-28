@@ -238,10 +238,12 @@ struct EarlyKeysTests {
     try fixture.press("t", .command)
     let late = try fixture.keysOnTheirWay("a", nameThePagesWindow: true)
     view.move(to: .notInFullscreen)
-    #expect(await eventually { fixture.store.commandIsOpen })
+    try #require(await eventually { fixture.store.commandIsOpen })
+    fixture.window.contentView?.layoutSubtreeIfNeeded()
     fixture.store.dismissCommand()
+    try #require(late.allSatisfy { $0.window?.firstResponder === fixture.page })
     late.forEach(fixture.send)
-    #expect(fixture.page.keys == ["down a", "up a"])
+    #expect(fixture.page.keys == ["down a", "up a"], "\(fixture.whatHappened)")
     fixture.store.showCommand()
     try fixture.type("heron")
     #expect(await fixture.eventually { fixture.store.commandQuery == "heron" })
@@ -680,8 +682,12 @@ private final class EarlyKeysFixture {
     context.engine.webKitTabs.add(shown)
     try runtime.createWindowID("webkit")
     let own = try #require(runtime.windows["webkit"])
-    own.contentView = view
-    view.addSubview(page)
+    // Layout can move the WebKit view back to the browser as soon as fullscreen ends.
+    // Queued events still name this window, so its recording responder must stay here.
+    let content = try #require(own.contentView)
+    view.frame = content.bounds
+    content.addSubview(view)
+    content.addSubview(page)
     #expect(own.makeFirstResponder(page))
     giveKeyboard(to: own)
     return view

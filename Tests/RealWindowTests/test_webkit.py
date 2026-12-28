@@ -188,6 +188,30 @@ class PageEngineTests(unittest.TestCase):
                 mock.patch.object(webkit_engine_change, "nodes", return_value=shown):
             self.assertEqual(webkit_engine_change.picker_value(mock.Mock()), "Chromium")
 
+    def test_clear_buttons_are_clicked_inside_the_form_after_visiting_your_sites(self):
+        def frame(y, height):
+            return {"x": 310, "y": y, "width": 632, "height": height}
+
+        # At y=131 the top three points are still behind the pinned heading.
+        for title, start, end in (("Clear Site Data…", 51, 211), ("Clear History…", -159, 161),
+                                  ("Clear Cache…", 92, 172), ("Clear Cache…", 692, 612)):
+            with self.subTest(button=title, start=start):
+                button = {"role": "AXButton", "label": title, "frame": frame(start, 24)}
+                window = {"role": "AXWindow", "title": "Settings",
+                          "frame": {"x": 82, "y": 41, "width": 860, "height": 640}, "children": [
+                              {"role": "AXHeading", "frame": frame(95, 16)},
+                              {"role": "AXStaticText", "frame": frame(112, 14)},
+                              {"role": "AXScrollArea", "frame": frame(87, 594), "children": [button]}]}
+                desktop = fake_desktop(**{"tree.return_value": window})
+
+                def scroll(x, y, pixels):
+                    button["frame"]["y"] += pixels
+
+                desktop.scroll.side_effect = scroll
+                with mock.patch("time.sleep"):
+                    webkit_pages.press_in_settings(mock.Mock(desktop=desktop), title, "AXButton")
+                desktop.click.assert_called_once_with(626, end + 12)
+
     def test_a_failed_clearing_is_no_success(self):
         for texts, passed in ((["Cache cleared."], True), (["Could not clear this profile's data."], False), ([], False)):
             case = mock.Mock()

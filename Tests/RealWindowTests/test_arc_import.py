@@ -34,6 +34,27 @@ class SidebarTests(unittest.TestCase):
                          {"Page plan": "", "Page beds": "Outside / Raised"})
 
 
+class LibraryImportTests(unittest.TestCase):
+    def arrived(self, items, summary, heading="Import complete", old=False):
+        case = mock.Mock()
+        case.browser.has_old_setup = old
+        case.desktop.tree.return_value = {"children": [
+            {"role": "AXHeading", "label": heading},
+            {"role": "AXStaticText", "value": summary},
+            {"role": "AXButton", "label": "Done"}]}
+        return arc_import.wait_for_library_import(case, items, 0)
+
+    def test_the_summary_names_just_what_was_delivered(self):
+        for items in ("your history", "4 bookmarks"):
+            summary = f"Now in Shaar: {items}"
+            self.assertTrue(self.arrived(items, summary))
+            self.assertFalse(self.arrived(items, summary, heading="Ready to import from Edge"))
+            self.assertFalse(self.arrived(items, summary + " and 1 pinned tab"))
+            self.assertTrue(self.arrived(items, summary + ". Your websites will ask you to sign in again.",
+                                         heading="Welcome to Shaar.", old=True))
+        self.assertFalse(self.arrived("4 bookmarks", "Now in Shaar: 3 bookmarks"))
+
+
 class PlaceTests(unittest.TestCase):
     def test_it_runs_only_on_a_mac_of_github(self):
         with mock.patch.dict("os.environ", {"GITHUB_ACTIONS": ""}), self.assertRaises(DesktopError):

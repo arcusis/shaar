@@ -21,7 +21,7 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, near_colour, remove, static_text, wait_until, walk
 from evidence import Evidence
-from scenarios.arc_import import choose_browser, wait_for_text, window_text, words
+from scenarios.arc_import import choose_browser, wait_for_library_import, wait_for_text, window_text, words
 from scenarios.session import choose_menu, press, press_key
 from site_server import PAGES
 from steps import (Case, app_nodes, go_to, run_cases, save_in_panel, wait_for_control, wait_for_file,
@@ -362,7 +362,7 @@ def import_bookmarks(case: Case, file: Path) -> None:
     case.look("import-preview")
     case.check("the import says how many bookmarks the file has", offered, window_text(case))
     press(case.browser, "Import", "AXButton")
-    arrived = wait_for_text(case, f"Now in Shaar: {links} bookmarks.", 30)
+    arrived = wait_for_library_import(case, f"{links} bookmarks", 30)
     case.look("imported")
     case.check("the engine takes every entry, so the import ends", arrived, window_text(case))
     press(case.browser, words(case)["done"], "AXButton")

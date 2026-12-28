@@ -19,6 +19,7 @@ from desktop import ClickNotCounted, Desktop
 import evidence
 from fake_desktop import fake_desktop
 import run as runner
+from scenarios import setup_clicks
 import steps
 
 
@@ -106,6 +107,15 @@ class LostClickTests(unittest.TestCase):
         with mock.patch.object(self.desktop, "call", lambda name, *_: self.calls.append(name) or answers[name]):
             self.desktop.counted_click("Skip Setup", 1, 2)
         self.assertEqual((self.calls.count("click"), self.lost()), (1, []))
+
+    def test_the_other_app_leaves_skip_setup_uncovered_on_a_small_screen(self):
+        case = mock.Mock()
+        case.browser.element.return_value = None
+        with mock.patch.object(setup_clicks, "open_setup"), \
+                mock.patch.object(setup_clicks, "another_app_active") as active:
+            setup_clicks.skip_while_inactive(case)
+        active.assert_called_once_with(case, "corner")  # Right of Skip Setup at (209, 593) on a 1024-point screen.
+        case.browser.click_control.assert_called_once_with("Skip Setup")
 
 
 class ReportTests(unittest.TestCase):

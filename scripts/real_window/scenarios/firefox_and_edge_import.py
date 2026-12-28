@@ -23,7 +23,7 @@ from browser import Browser, BrowserError
 from desktop import remove, require_hosted_runner, wait_until
 from evidence import Evidence
 from scenarios.arc_import import (
-    names, reach_what_was_found, saved, tree_of, wait_for_text, window_text, words)
+    names, reach_what_was_found, saved, tree_of, wait_for_library_import, wait_for_text, window_text, words)
 from scenarios.chrome_import import FROM_1601, OWN, library_lists, write_chrome
 from scenarios.session import press, press_key
 from steps import Case, run_cases, with_new_profile
@@ -166,7 +166,7 @@ def long_history(case: Case) -> None:
         progress.append([round(time.monotonic() - started), arrived])
     case.save("long-history.json", {"visits": MANY, "seconds and visits": progress})
     case.check("every visit arrives", arrived >= MANY, progress[-1])
-    case.check("the end of the import says it", wait_for_text(case, "Now in Shaar: your history.", 60), window_text(case))
+    case.check("the end of the import says it", wait_for_library_import(case, "your history", 60), window_text(case))
 
 
 def with_files(folder: Path, write: Callable[[Path, str, float], None], action: Callable[[Case], None],

@@ -22,7 +22,7 @@ from desktop import remove, require_hosted_runner, wait_until, without_isolates
 from evidence import Evidence
 import history_view
 from scenarios.panel_typing import FIRST as TYPED, open_page
-from scenarios.session import find, press, press_key
+from scenarios.session import find, press, press_key, text_of
 from steps import Case, app_nodes, run_cases, use_language, with_new_profile
 from tabs import comes_on_screen, open_tabs, quit_app
 
@@ -120,6 +120,23 @@ def window_text(case: Case) -> str:
 
 def wait_for_text(case: Case, text: str, timeout: float = 15) -> bool:
     return bool(wait_until(lambda: text in window_text(case), timeout, 0.4))
+
+
+def wait_for_library_import(case: Case, items: str, timeout: float) -> bool:
+    """An import without new Spaces or tabs no longer asks the person to sign in again."""
+    summary = f"Now in Shaar: {items}"
+    if case.browser.has_old_setup:
+        return wait_for_text(case, summary + ".", timeout)
+
+    heading = words(case)["arrived"]
+
+    def arrived() -> bool:
+        nodes = app_nodes(case)
+        return (any(node.get("role") == "AXHeading" and text_of(node) == heading for node in nodes)
+                and any(node.get("role") == "AXStaticText" and without_isolates(text_of(node)) == summary
+                        for node in nodes))
+
+    return bool(wait_until(arrived, timeout, 0.4))
 
 
 def library(case: Case) -> str:

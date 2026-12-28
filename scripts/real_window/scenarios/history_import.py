@@ -19,7 +19,7 @@ from browser import Browser, BrowserError
 from desktop import remove, wait_until
 from evidence import Evidence
 import history_view
-from scenarios.arc_import import open_import, wait_for_found, wait_for_text, words
+from scenarios.arc_import import open_import, wait_for_found, wait_for_library_import, wait_for_text, words
 from scenarios.long_history import chromium_time, history_database
 from scenarios.session import press, press_key
 from steps import Case, go_to, run_cases, wait_for_new_window, with_new_profile
@@ -72,7 +72,7 @@ def import_folder(case: Case, folder: Path, name: str) -> bool:
     case.desktop.key("return")
     wait_for_found(case, 30)
     press(case.browser, "Import", "AXButton")
-    ended = wait_for_text(case, "Now in Shaar: your history.", 180)
+    ended = wait_for_library_import(case, "your history", 180)
     case.look(f"imported-{name}")
     press(case.browser, words(case)["done"], "AXButton")
     return ended

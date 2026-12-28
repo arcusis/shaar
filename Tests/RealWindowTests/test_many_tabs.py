@@ -80,6 +80,20 @@ class ManyTabsTests(unittest.TestCase):
                 for number, label in enumerate(labels)]
         self.case.desktop.tree.return_value = {"children": [{"children": rows}]}
 
+    def test_only_the_tab_that_must_sleep_uses_a_non_development_document(self):
+        self.case.site.origin = "http://127.0.0.1:49168"
+        session = many_tabs.sleepable_pages(self.case)(new_session())
+        front, other, moved = many_tabs.saved_tabs(session)
+        self.assertEqual([tab["url"] for tab in (front, other)],
+                         [f"http://127.0.0.1:9/titled.html?name={name}" for name in ("front", "other")])
+        file = self.case.path("moved.html").resolve()
+        self.assertEqual(moved["url"], file.as_uri())
+        self.assertFalse(moved["keepAlive"] or moved["isPinned"])
+        html = file.read_text(encoding="utf-8")
+        self.assertIn("<title>Page moved</title>", html)
+        self.assertIn(self.case.site.origin + "/report", html)
+        self.assertIn("hidden: document.hidden", html)
+
     def test_a_closed_group_leaves_exactly_the_right_tabs(self):
         for labels, right in ((["Page pinned, Pinned", "Page kept"], True), (["Page pinned, Pinned"], False),
                               (["Page pinned, Pinned", "Page kept", "Page other"], False)):

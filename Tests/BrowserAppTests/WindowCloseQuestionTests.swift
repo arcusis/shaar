@@ -178,7 +178,8 @@ struct WindowCloseQuestionTests {
     #expect(other.store.sheet == nil)
   }
 
-  @Test func theRedButtonOfAMiniWindowAsksItsPage() async throws {
+  @Test(arguments: [false, true])
+  func theRedButtonOfAMiniWindowAsksItsPage(changesWindow: Bool) async throws {
     let fixture = try await Fixture(pages: 1)
     defer { fixture.cleanUp() }
     fixture.host.perform(.newMiniWindow)
@@ -187,12 +188,27 @@ struct WindowCloseQuestionTests {
     mini.store.perform(.open(URL(string: "https://mini.example/")!))
     let page = try #require(mini.store.session.selectedPage?.tab.id)
     #expect(await fixture.reaches { fixture.runtime.tabWindows[page.uuidString] != nil })
+    let window = try #require(mini.window as? UnseenWindow)
+    window.isShown = true
+    window.takeKeyboard()
+    mini.engine.mayTakeKeyboard = { false }
     fixture.runtime.asking = [page]
     for leave in [false, true] {
       mini.window.pressRedButton()
+      if changesWindow { window.loseKeyboard() }
       #expect(await fixture.reaches { mini.store.leaveQuestions.count == 1 })
+      if changesWindow {
+        #expect(mini.store.sheet == nil)
+        #expect(mini.engine.offScreen.waits == page)
+        window.takeKeyboard()
+      }
       #expect(fixture.runtime.closedWindows.isEmpty)
-      let question = try #require(mini.store.leaveQuestions.first)
+      #expect(window.isShown && !mini.engine.hasLeftScreen)
+      guard case .javascriptDialog(let question) = mini.store.sheet else {
+        Issue.record("The Mini window queued the question without presenting it")
+        return
+      }
+      #expect(question.tabID == page)
       mini.store.resolveJavaScriptDialog(question.id, accepted: leave, input: nil)
       await fixture.settle()
       #expect(mini.store.session.selectedPage?.tab.id == page)
@@ -492,15 +508,20 @@ struct WindowCloseQuestionTests {
 
   /// Each call to the engine takes some milliseconds, and 300 of them in one go hold the window and
   /// every other one for seconds.
-  @Test func thePagesBehindAreToldOneByOneWhenTheWindowIsGone() async throws {
-    let fixture = try await Fixture(pages: 300)
+  @Test(arguments: [100, 300])
+  func thePagesBehindAreToldOneByOneWhenTheWindowIsGone(pages: Int) async throws {
+    let fixture = try await Fixture(pages: pages)
     defer { fixture.cleanUp() }
     let runtime = fixture.runtime
     fixture.window.isShown = true
     let front = fixture.front
+    let start = ContinuousClock.now
     fixture.close(.command)
+    #expect(start.duration(to: .now) < .milliseconds(500))
+    #expect(fixture.window.alphaValue == 0 && !fixture.window.isShown)
+    #expect(runtime.told.isEmpty)
     #expect(await fixture.reaches { !runtime.closedWindows.isEmpty })
-    #expect(runtime.told.first == front && Set(runtime.told).count == 300)
+    #expect(runtime.told.first == front && Set(runtime.told).count == pages)
     #expect(runtime.toldBeforeOut == 0)
     #expect(runtime.mostToldInOneTurn == 1)
   }
@@ -568,10 +589,13 @@ struct WindowCloseQuestionTests {
     let fixture = try await Fixture(pages: 3)
     defer { fixture.cleanUp() }
     let asks = fixture.tabs[0]
+    fixture.window.alphaValue = 0.75
     await fixture.closeWithSlowPagesBehind([asks])
+    #expect(fixture.window.alphaValue == 0)
     fixture.runtime.ask(asks.uuidString)
     #expect(await fixture.reaches { fixture.question == asks })
     #expect(fixture.window.isShown && fixture.front == asks)
+    #expect(fixture.window.alphaValue == 0.75)
     fixture.answer(leave: leave)
     if leave {
       #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
@@ -1528,6 +1552,10 @@ private final class UnseenWindow: NSWindow {
   func takeKeyboard() {
     hasKeyboard = true
     NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: self)
+  }
+  func loseKeyboard() {
+    hasKeyboard = false
+    NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: self)
   }
   var timesGivenKeyboard = 0
   override func makeKeyAndOrderFront(_ sender: Any?) {

@@ -95,9 +95,16 @@ def reveal(browser: Browser, text: str, *roles: str) -> dict:
         if not node or not window:
             raise BrowserError(f"Settings shows no control named {text!r}")
         frame = window["frame"]
-        if center(node["frame"])[1] < frame["y"] + frame["height"] - 24:
+        # Reopening Settings can restore a scroll position below the requested control.
+        target = node["frame"]
+        x = center(target)[0]
+        viewport = next((area["frame"] for area in walk(window) if area.get("role") == "AXScrollArea"
+                         and "frame" in area and area["frame"]["x"] <= x < area["frame"]["x"] + area["frame"]["width"]),
+                        frame)
+        above = target["y"] < viewport["y"]
+        if not above and target["y"] + target["height"] <= viewport["y"] + viewport["height"]:
             return node
-        browser.desktop.scroll(frame["x"] + frame["width"] * 0.6, frame["y"] + frame["height"] * 0.6, -80)
+        browser.desktop.scroll(*center(viewport), 80 if above else -80)
         time.sleep(0.5)
     raise BrowserError(f"Scrolling did not reach {text!r}")
 

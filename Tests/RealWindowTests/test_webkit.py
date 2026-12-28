@@ -27,13 +27,37 @@ import evidence
 from fake_desktop import fake_desktop
 import page_engine
 import site_server
-from scenarios import (downloads, update, update_window, webkit_engine_change, webkit_failed_pages, webkit_pages,
-                       webkit_protected_video, webkit_public_music, webkit_public_sites)
+from scenarios import (downloads, session, update, update_window, webkit_engine_change, webkit_failed_pages,
+                       webkit_pages, webkit_protected_video, webkit_public_music, webkit_public_sites)
 import steps
 
 
 class PageEngineTests(unittest.TestCase):
     """Which engine a page counts for."""
+
+    def test_click_checks_the_exact_split_button_including_webkit_and_pane_labels(self):
+        case = mock.Mock()
+        case.browser.elements.return_value = [
+            {"role": "AXButton", "label": "Page player-copy, pane 1", "selected": True},
+            {"role": "AXButton", "label": "Page player, macOS web engine, pane 2", "selected": False}]
+        for selected in (False, True):
+            case.browser.elements.return_value[1]["selected"] = selected
+            with mock.patch("time.sleep"):
+                webkit_engine_change.select_half(case, "player", [(100, 200)])
+            case.browser.elements.assert_called_with("sidebar-split-pane-")
+            self.assertIs(case.check.call_args.args[1], selected)
+
+    def test_secure_switch_scrolls_both_ways_before_sampling_pixels(self):
+        browser = mock.Mock()
+        area = {"role": "AXScrollArea", "frame": dict(x=310, y=87, width=632, height=594)}
+        window = {"frame": dict(x=82, y=41, width=860, height=640), "children": [area]}
+        target = {"frame": dict(x=860, y=250, width=30, height=22)}
+        for y, direction in ((-61, 80), (46, 80), (660, -80)):
+            outside = {"frame": dict(target["frame"], y=y)}
+            with mock.patch.object(session, "find", side_effect=[outside, window, target, window]), \
+                    mock.patch("time.sleep"):
+                self.assertEqual(session.reveal(browser, page_engine.SECURE_ONLY), target)
+            self.assertEqual(browser.desktop.scroll.call_args.args[-1], direction)
 
     def shown(self, *states):
         site = mock.Mock(**{"events.return_value": [{"state": state} for state in states]})

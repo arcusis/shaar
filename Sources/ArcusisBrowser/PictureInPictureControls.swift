@@ -30,6 +30,7 @@ final class PictureInPictureControls {
   private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
   /// Waits for Chromium to show the window it reported.
   private var pendingAttachment: Task<Void, Never>?
+  private var placementCheck: Task<Void, Never>?
   private var gesture: (frame: CGRect, edges: PictureInPictureGeometry.Edges)?
   /// The window the user moved or resized. Chromium shows the same window again after closing it,
   /// so its place stays the user's choice.
@@ -88,6 +89,7 @@ final class PictureInPictureControls {
     update(video)
     window.addChildWindow(panel, ordered: .above)
     observe(window)
+    checkPlacementAfterTransition()
     keepClearOfDock()
   }
 
@@ -98,6 +100,8 @@ final class PictureInPictureControls {
   func detach() {
     pendingAttachment?.cancel()
     pendingAttachment = nil
+    placementCheck?.cancel()
+    placementCheck = nil
     for observer in observers { observer.center.removeObserver(observer.token) }
     observers.removeAll()
     if let panel {
@@ -218,10 +222,24 @@ final class PictureInPictureControls {
     observe(NSWindow.willCloseNotification, of: window, in: center) { $0.detach() }
     // The Space can change before macOS reports the new screen area, so both events count.
     observe(NSWorkspace.activeSpaceDidChangeNotification, in: workspaceCenter) {
+      $0.checkPlacementAfterTransition()
       $0.keepClearOfDock()
     }
     observe(NSApplication.didChangeScreenParametersNotification, in: center) {
       $0.keepClearOfDock()
+    }
+  }
+
+  /// WindowServer can remove the old fullscreen Space after the initial placement.
+  /// Check once after the transition, without polling during ordinary playback.
+  private func checkPlacementAfterTransition() {
+    placementCheck?.cancel()
+    placementCheck = Task { [weak self] in
+      do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+      guard let window = self?.videoWindow, window.isVisible, !window.isOnActiveSpace,
+        !window.isMiniaturized, !NSApp.isHidden
+      else { return }
+      ARCShowVideoWindowOverFullscreenApps(window)
     }
   }
 

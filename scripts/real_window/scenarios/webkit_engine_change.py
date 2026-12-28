@@ -30,7 +30,7 @@ from scenarios.session import (close_settings, find, nodes, open_settings, pin_t
                                reveal, tabs)
 from site_server import Handler
 from steps import Case, run_cases, wait_for_control
-from tabs import quit_app, row, rows
+from tabs import quit_app, row, rows, split_buttons
 
 
 START, PLAYER = "start", "player"
@@ -188,7 +188,7 @@ def select_half(case: Case, page: str, points: Points) -> None:
         raise BrowserError(f"The picture does not show {page}, so nothing can be clicked")
     case.desktop.click(*sorted(points, key=lambda point: (point[1], point[0]))[len(points) * 9 // 10])
     time.sleep(1)
-    tab = find(case.browser, f"Page {page}", "AXButton") or {}
+    tab = split_buttons(case.browser, page)[page]
     case.check(f"a click selects the half with {page}", bool(tab.get("selected")), tab)
 
 
@@ -227,7 +227,7 @@ def split_with_webkit(left: str, right: str) -> Callable[[Case], None]:
         for page in (right, left):
             open_ordinary(case, f"instead-of-{page}")
             check_engine(case, f"another tab takes the place of both, {page} next", f"instead-of-{page}", CHROMIUM)
-            press(case.browser, f"Page {page}", "AXButton")
+            case.desktop.click(*center(split_buttons(case.browser, page)[page]["frame"]))
             time.sleep(SETTLE_SECONDS)
             both_stay(f"after another tab, with {page} selected")
         check_layouts(case, left, right, both_stay)

@@ -225,27 +225,53 @@ def start_with_all(case: Case) -> None:
 
 def leave_unopened(case: Case) -> None:
     """The tab is saved and was never opened."""
+    start_saved(case, with_pages(FRONT, OTHER, MOVED), FRONT)
 
 
 def leave_open(case: Case) -> None:
+    leave_unopened(case)
     click_tabs(case, MOVED, FRONT)
 
 
+def sleepable_pages(case: Case) -> Callable[[dict], dict]:
+    """The loopback site is a development host, so its tabs must stay awake. A local HTML document
+    can sleep and still report its own visibility to the same server after a move or a reopen.
+    """
+    file = case.path("moved.html").resolve()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(f"""<!doctype html><title>Page {MOVED}</title><h1>Page {MOVED}</h1>
+<script>
+  function report(event) {{
+    navigator.sendBeacon("{case.site.origin}/report", JSON.stringify({{
+      page: "{MOVED}", event, state: {{hidden: document.hidden}}, data: {{}}, at: Date.now() / 1000
+    }}));
+  }}
+  addEventListener("load", () => report("load"));
+  setInterval(() => report("state"), 250);
+</script>""", encoding="utf-8")
+
+    def change(session: dict) -> dict:
+        space = selected_space(with_pages(FRONT, OTHER, MOVED)(session))
+        space["tabs"][-1]["url"] = file.as_uri()
+        return session
+    return change
+
+
 def let_sleep(case: Case) -> None:
+    start_saved(case, sleepable_pages(case), FRONT)
     quit_app(case)
     subprocess.run(["defaults", "write", case.browser.info["CFBundleIdentifier"],
                     "settingsSleepTimeoutMinutes", "-int", str(SLEEP_MINUTES)], check=True)
     case.browser.launch()
     if not comes_on_screen(case, FRONT, 20):
         raise BrowserError("The app did not start again with its page")
-    leave_open(case)
+    click_tabs(case, MOVED, FRONT)
     if not wait_until(lambda: "Sleeping" in row(case, MOVED)["label"], (SLEEP_MINUTES + 4) * 60, 5):
         raise BrowserError("The tab did not go to sleep")
 
 
 def move_and_close(prepare: Callable[[Case], None]) -> Callable[[Case], None]:
     def action(case: Case) -> None:
-        start_saved(case, with_pages(FRONT, OTHER, MOVED), FRONT)
         prepare(case)
         first = case.browser.window()["id"]
         case.browser.open_window("cmd")

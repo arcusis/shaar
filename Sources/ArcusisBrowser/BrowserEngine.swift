@@ -1684,6 +1684,7 @@ final class BrowserEngine: PageKeyboard {
     let spacesWithPages = Dictionary(
       grouping: session.spaces.filter { $0.tabs.contains { liveTabs.contains($0.id) } },
       by: \.profileID)
+    var lastPlacedProfile: UUID?
     for profile in loadedProfiles where !deletingProfiles.contains(profile) {
       let tabs = (spacesWithPages[profile] ?? []).flatMap(\.orderedTabs)
         .filter { liveTabs.contains($0.id) }
@@ -1698,15 +1699,22 @@ final class BrowserEngine: PageKeyboard {
       // A profile with no live tab here has no engine browser in this window, so there is
       // nothing to place; the engine would refuse it with SHAAR_NOT_FOUND, once per profile
       // and window at launch.
-      if lastTabOrders[profile] != positions,
-        positions.isEmpty
-          || runtime.placeTabIDs(
+      guard lastTabOrders[profile] != positions else { continue }
+      if !positions.isEmpty {
+        lastPlacedProfile = profile
+        guard
+          runtime.placeTabIDs(
             ordered.map { $0.id.uuidString },
             pinnedIDs: ordered.filter(\.isPinned).map { $0.id.uuidString },
             profileID: profile.uuidString, windowID: windowID)
-      {
-        lastTabOrders[profile] = positions
+        else { continue }
       }
+      lastTabOrders[profile] = positions
+    }
+    // Placing tabs binds the window to that profile's native browser, which Find consults.
+    // A delayed background load can do this after selection has already been reconciled.
+    if let lastPlacedProfile, lastPlacedProfile != active, lastActivatedProfileID == active {
+      runtime.activateProfileID(active.uuidString, windowID: windowID)
     }
     // Ask for picture-in-picture before the leaving tab is hidden. YouTube pauses
     // on hide, and a paused video is skipped. PiP confirmation, enter failure, or

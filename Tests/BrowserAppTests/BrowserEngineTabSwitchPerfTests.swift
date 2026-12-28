@@ -53,6 +53,9 @@ struct BrowserEngineTabSwitchPerfTests {
     #expect(initialProfileActivations >= 1)
     #expect(initialTabActivations >= 1)
     #expect(initialExtensionLists >= 1)
+    // Find must still see the selected browser after the other profile's delayed placement.
+    #expect(runtime.boundProfile == profileA.id.uuidString)
+    #expect(runtime.activatedTabs.last == tabA1.id.uuidString)
 
     // Repeated no-op reconciles must not re-activate profile/tab or query extensions.
     engine.reconcile()
@@ -248,6 +251,7 @@ private final class SendableFlag: @unchecked Sendable {
 }
 
 private final class TabSwitchPerfRuntime: ARCChromiumRuntime, @unchecked Sendable {
+  nonisolated(unsafe) var boundProfile: String?
   nonisolated(unsafe) var activatedProfiles: [String] = []
   nonisolated(unsafe) var activatedTabs: [String] = []
   nonisolated(unsafe) var extensionListQueries: [String] = []
@@ -272,6 +276,7 @@ private final class TabSwitchPerfRuntime: ARCChromiumRuntime, @unchecked Sendabl
   override func profileID(forTabID tabID: String) -> String? { tabOwners[tabID]?.profileID }
 
   override func activateProfileID(_ profileID: String, windowID: String) {
+    boundProfile = profileID
     activatedProfiles.append(profileID)
   }
 
@@ -294,7 +299,8 @@ private final class TabSwitchPerfRuntime: ARCChromiumRuntime, @unchecked Sendabl
   override func placeTabIDs(
     _ tabIDs: [String], pinnedIDs: [String], profileID: String, windowID: String
   ) -> Bool {
-    true
+    boundProfile = profileID
+    return true
   }
 
   override func refreshDownloads(forProfileID profileID: String) {}

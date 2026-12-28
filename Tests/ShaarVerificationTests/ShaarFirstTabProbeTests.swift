@@ -2,13 +2,39 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AppKit
 import Foundation
 import Testing
 
+@testable import ArcusisBrowser
 @testable import ShaarVerification
 
 @MainActor
 @Suite struct ShaarFirstTabProbeTests {
+  @Test func faviconEvidenceRequiresAPersistedIconInTheOwningProfile() {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = BrowserStore()
+    let writer = FaviconCache(directory: root.appending(path: "favicons"))
+    store.faviconCache = writer
+    let profile = store.session.selectedSpace.profileID
+    let saved = UUID()
+    let memoryOnly = UUID()
+    let icon = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
+      NSColor.blue.setFill()
+      rect.fill()
+      return true
+    }
+    writer.store(icon, for: saved, profileID: profile, host: "example.test")
+    writer.store(icon, for: memoryOnly, profileID: profile)
+    #expect(writer.icon(for: memoryOnly, profileID: profile) != nil)
+
+    let reloaded = ShaarFirstTabProbe.persistedFavicons(for: store, in: root)
+    #expect(reloaded.icon(for: saved, profileID: profile) != nil)
+    #expect(reloaded.icon(for: saved, profileID: UUID()) == nil)
+    #expect(reloaded.icon(for: memoryOnly, profileID: profile) == nil)
+  }
+
   @Test func privatePresentationRequiresTheExactSelectedVisibleViewInAHiddenWindow() {
     let state: [String: Any] = [
       "tabID": "fixture", "nativeStateSupported": true, "selectedNativeTab": true,

@@ -221,7 +221,7 @@ final class ShaarFirstTabProbe {
           let pinID = workspace.workspace.windows.first?.pins.first(where: {
             $0.tabID == tabID
           })?.pinID,
-          FaviconCache(directory: dataRoot.appending(path: "favicons"))
+          Self.persistedFavicons(for: store, in: dataRoot)
             .icon(for: pinID, profileID: profileID) != nil
         else {
           DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
@@ -365,6 +365,15 @@ final class ShaarFirstTabProbe {
     }
   }
 
+  /// Finish the workspace's pending writes before scanning the same directory. A fresh
+  /// cache also loads asynchronously, so drain its scan before checking the saved icons.
+  static func persistedFavicons(for store: BrowserStore, in dataRoot: URL) -> FaviconCache {
+    store.faviconCache?.flush()
+    let cache = FaviconCache(directory: dataRoot.appending(path: "favicons"))
+    cache.flush()
+    return cache
+  }
+
   private func checkFavoriteIcon() {
     guard let store = workspace.stores.values.first,
       let selected = store.session.selectedSpace.selectedTabID, selected != tabID,
@@ -384,8 +393,8 @@ final class ShaarFirstTabProbe {
       return
     }
     guard let favorite = store.session.favorites.first,
-      FaviconCache(directory: dataRoot.appending(path: "favicons"))
-        .icon(for: favorite.id, profileID: profileID) != nil
+      Self.persistedFavicons(for: store, in: dataRoot)
+        .icon(for: favorite.id, profileID: favorite.profileID) != nil
     else {
       finish(error: "Moving a page to Favorites dropped its icon.")
       return
@@ -420,7 +429,7 @@ final class ShaarFirstTabProbe {
         finish(error: "Restarted sidebar is missing a saved pin or Favorite.")
         return
       }
-      let cache = FaviconCache(directory: dataRoot.appending(path: "favicons"))
+      let cache = Self.persistedFavicons(for: store, in: dataRoot)
       guard let pinIcon = cache.icon(for: pinID, profileID: profile),
         let favoriteIcon = cache.icon(for: favorite.id, profileID: favorite.profileID)
       else {

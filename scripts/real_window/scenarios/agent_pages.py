@@ -11,6 +11,7 @@ first case works in a tab that was never shown; the others in the tab in front.
 from __future__ import annotations
 
 from collections.abc import Callable
+import json
 from pathlib import Path
 import re
 import struct
@@ -51,12 +52,45 @@ class Page:
             raise BrowserError(f"The snapshot has no {name!r}: {outline[:2000]}")
         return found[1]
 
+    def start_observing(self) -> float:
+        return time.monotonic()
+
+    def observed(self, page: str, event: str, since: float, timeout: float = 5) -> dict | None:
+        return self.case.site.wait(page, event, since=since, timeout=timeout)
+
+    def state(self, page: str = PAGE) -> dict:
+        state = self.case.site.state(page)
+        if not state:
+            raise BrowserError(f"No state report from {page}")
+        return state
+
     def arrives(self, target: str, *words: object, event: str = "click", page: str = PAGE) -> bool:
         """Clicks, and tells whether the page saw it on this element."""
-        started = time.monotonic()
+        started = self.start_observing()
         self.ask("click", *words)
-        found = self.case.site.wait(page, event, since=started, timeout=5)
+        found = self.observed(page, event, started)
         return bool(found) and found["data"]["target"] == target and found["data"]["trusted"]
+
+
+class IsolatedPage(Page):
+    """Read measurements and trusted input from the fixture without requiring a second loopback request."""
+
+    def start_observing(self) -> float:
+        return self.tool.value(self.tab, "window.agentEvents.length")
+
+    def observed(self, page: str, event: str, since: float, timeout: float = 5) -> dict | None:
+        frame = page.removeprefix(PAGE).removeprefix("-")
+        script = (f"window.agentEvents.slice({since}).find(e => e.event === {json.dumps(event)}"
+                  f" && e.frame === {json.dumps(frame)})")
+        return wait_until(lambda: self.tool.value(self.tab, script), timeout)
+
+    def state(self, page: str = PAGE) -> dict:
+        script = ("({innerWidth, innerHeight, boxes: {foreign: foreign.getBoundingClientRect().toJSON()}})"
+                  if page == PAGE else "({boxes: {inner: window.foreignBox}})")
+        state = self.tool.value(self.tab, script)
+        if not state or not all(state["boxes"].values()):
+            raise BrowserError(f"No measurements from {page}")
+        return state
 
 
 def shown_page(case: Case, file: str = FILE) -> Page:
@@ -69,8 +103,10 @@ def hidden_page(case: Case) -> Page:
     """In a tab that nobody has looked at yet."""
     tool = AgentTool(case.browser)
     tab = tool.ask("tab", "open", f"{case.site.origin}/{FILE}?name={PAGE}&isolated")["id"]
-    page = Page(case, tool, tab)
+    page = IsolatedPage(case, tool, tab)
     page.ask("wait", "--load")
+    if not wait_until(lambda: tool.value(tab, "Boolean(window.sameBox && window.foreignBox)"), 10):
+        raise BrowserError("The isolated page did not finish loading both frames")
     return page
 
 
@@ -87,7 +123,7 @@ def reading(case: Case, page: Page) -> None:
     for name in ("Send letter", "Mail", "Size", "Remember me", "our very long terms", "Inner button"):
         case.check(f"the snapshot has {name}", name in outline, outline)
     case.check("the text has the words of the page", "Please read these words" in str(page.ask("text")))
-    state = case.site.state(PAGE)
+    state = page.state()
     size = picture_size(page.ask("screenshot"))
     case.check("a picture has one dot for each point", size == (state["innerWidth"], state["innerHeight"]),
                {"picture": size, "page": [state["innerWidth"], state["innerHeight"]]})
@@ -128,17 +164,17 @@ def clicks(case: Case, page: Page) -> None:
     case.check("a button in a frame of the same site is hit",
                page.arrives("inner", "--ref", page.ref("Inner button"), page=f"{PAGE}-same"))
 
-    started = time.monotonic()
+    started = page.start_observing()
     error = page.error("click", "--ref", page.ref("Buy now"))
     case.check("a covered button is not pressed, and the answer says what lies there",
                error.get("code") == "notVisible" and "We use cookies" in error.get("message", ""), error)
     time.sleep(1)
-    case.check("nothing else got that click", not case.site.events(PAGE, "mousedown", since=started))
+    case.check("nothing else got that click", not page.observed(PAGE, "mousedown", started, timeout=0))
 
 
 def foreign_frame(case: Case, page: Page) -> None:
-    frame = case.site.state(PAGE)["boxes"]["foreign"]
-    inner = case.site.state(f"{PAGE}-foreign")
+    frame = page.state()["boxes"]["foreign"]
+    inner = page.state(f"{PAGE}-foreign")
     cross_origin = page.tool.value(page.tab, "document.getElementById('foreign').contentDocument === null")
     if not case.check("control: the frame of another site is there", inner and cross_origin):
         return
@@ -149,9 +185,9 @@ def foreign_frame(case: Case, page: Page) -> None:
 
 
 def dragging(case: Case, page: Page) -> None:
-    started = time.monotonic()
+    started = page.start_observing()
     page.ask("drag", "--ref", page.ref("Goods"), "--to", page.ref("Basket"))
-    drop = case.site.wait(PAGE, "drop", since=started, timeout=5)
+    drop = page.observed(PAGE, "drop", started)
     case.check("what is dragged arrives", bool(drop) and drop["data"]["text"] == "goods", drop)
 
 
@@ -164,9 +200,9 @@ def uploading(case: Case, page: Page) -> None:
         link.symlink_to(letter)
         for name, place, arrives in (("a file goes into the hidden field of its button", plain, plain),
                                      ("a file behind a link goes there too", link, letter)):
-            started = time.monotonic()
+            started = page.start_observing()
             page.ask("upload", "--ref", page.ref("Add a file"), str(place))
-            files = case.site.wait(PAGE, "files", since=started, timeout=5)
+            files = page.observed(PAGE, "files", started)
             case.check(name, bool(files) and files["data"]["names"] == [arrives.name], files)
 
 

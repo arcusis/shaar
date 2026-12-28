@@ -44,6 +44,34 @@ class AgentPagesTests(unittest.TestCase):
     def results(self):
         return {item.name: item.status for item in self.case.evidence.checks}
 
+    def test_hidden_page_waits_for_both_frames_before_reading(self):
+        self.tool.ask.side_effect = [{"id": "T"}, {}]
+        self.tool.value.side_effect = [False, True]
+        with mock.patch.object(scenario, "AgentTool", return_value=self.tool):
+            page = scenario.hidden_page(self.case)
+        self.assertIsInstance(page, scenario.IsolatedPage)
+        self.tool.ask.assert_called_with("wait", "--tab", "T", "--load")
+        self.assertEqual(self.tool.value.call_count, 2)
+        self.assertIn("window.sameBox && window.foreignBox", self.tool.value.call_args.args[1])
+
+    def test_missing_state_stops_only_this_case(self):
+        self.case.site.state.return_value = None
+        with self.assertRaisesRegex(BrowserError, "No state report"):
+            self.page.state()
+        self.tool.value.return_value = None
+        with self.assertRaisesRegex(BrowserError, "No measurements"):
+            scenario.IsolatedPage(self.case, self.tool, "T").state()
+
+    def test_isolated_frame_click_must_be_new_and_trusted(self):
+        page = scenario.IsolatedPage(self.case, self.tool, "T")
+        for trusted in (True, False):
+            self.tool.value.side_effect = [7, {"data": {"target": "inner", "trusted": trusted}}]
+            self.assertEqual(page.arrives("inner", "--ref", "e8", page="curlew-same"), trusted)
+            script = self.tool.value.call_args.args[1]
+            self.assertIn("slice(7)", script)
+            self.assertIn('e.frame === "same"', script)
+        self.case.site.wait.assert_not_called()
+
     def test_it_finds_the_ref_of_an_element(self):
         self.assertEqual((self.page.ref("Send letter"), self.page.ref("Mail")), ("e1", "e12"))
         with self.assertRaisesRegex(BrowserError, "no 'Basket'"):

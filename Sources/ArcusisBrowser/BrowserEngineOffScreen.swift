@@ -42,6 +42,9 @@ extension BrowserEngine {
     // state before closing any renderer, even if Chromium reorders the native host.
     offScreen.opacity = window.alphaValue
     window.alphaValue = 0
+    // Resigning key can synchronously notify every hosted view. Commit transparency
+    // before orderOut enters those callbacks, even on a window with hundreds of tabs.
+    CATransaction.flush()
     window.orderOut(nil)
     CATransaction.flush()
     window.animationBehavior = animation

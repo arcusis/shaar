@@ -33,32 +33,41 @@
 </main>
 <script src="/report.js"></script>
 <script>
-  same.src = `/agent-frame.html?name=${pageName}-same`;
-  if (new URLSearchParams(location.search).has('isolated')) {
-    // An agent-opened loopback tab can reach only its own host and port. Give the
-    // child a separate opaque origin and relay its own measurements and trusted clicks.
+  const isolated = new URLSearchParams(location.search).has('isolated');
+  const record = (event, data, frame = '') => {
+    if (isolated) window.agentEvents.push({event, data, frame});
+    else report(event, data);
+  };
+  if (isolated) {
+    // The agent's isolated document must work even when subresource loads and
+    // POSTs to the fixture server are unavailable. Observe the actual DOM events here.
+    window.agentEvents = [];
+    for (const type of ['mousedown', 'click', 'dblclick']) {
+      addEventListener(type, e => record(type, {target: e.target.id, trusted: e.isTrusted}), true);
+    }
     foreign.sandbox = 'allow-scripts';
     addEventListener('message', event => {
-      if (event.source !== foreign.contentWindow || event.origin !== 'null') return;
-      const body = JSON.stringify({...event.data, page: `${pageName}-foreign`});
-      fetch('/report', {method: 'POST', body});
+      const frame = event.source === same.contentWindow && event.origin === location.origin ? 'same'
+        : event.source === foreign.contentWindow && event.origin === 'null' ? 'foreign' : null;
+      if (!frame) return;
+      if (event.data.box) window[frame + 'Box'] = event.data.box;
+      else record('click', event.data, frame);
     });
-    foreign.srcdoc = `<!DOCTYPE html><button id="inner">Inner button</button>
+    same.srcdoc = foreign.srcdoc = `<!DOCTYPE html><button id="inner">Inner button</button>
       <script>
-        function send(event, data = {}) {
-          const state = {boxes: {inner: inner.getBoundingClientRect().toJSON()}};
-          parent.postMessage({event, data, state, at: Date.now() / 1000}, '*');
-        }
-        setInterval(() => send('state'), 250);
-        addEventListener('click', e => send('click', {target: e.target.id, trusted: e.isTrusted}));
+        const measure = () => parent.postMessage({box: inner.getBoundingClientRect().toJSON()}, '*');
+        measure();
+        addEventListener('resize', measure);
+        addEventListener('click', e => parent.postMessage({target: e.target.id, trusted: e.isTrusted}, '*'));
       <\/script>`;
   } else {
+    same.src = `/agent-frame.html?name=${pageName}-same`;
     foreign.src = `http://localhost:${location.port}/agent-frame.html?name=${pageName}-foreign`;
   }
   code.oninput = event => event.target.value && event.target.nextElementSibling?.focus();
   goods.ondragstart = event => event.dataTransfer.setData('text/plain', 'goods');
   place.ondragover = event => event.preventDefault();
-  place.ondrop = event => report('drop', { text: event.dataTransfer.getData('text/plain') });
-  file.onchange = () => report('files', { names: [...file.files].map(item => item.name) });
+  place.ondrop = event => record('drop', { text: event.dataTransfer.getData('text/plain') });
+  file.onchange = () => record('files', { names: [...file.files].map(item => item.name) });
 </script>
 </html>

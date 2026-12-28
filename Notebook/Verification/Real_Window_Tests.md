@@ -114,7 +114,11 @@ On some cold starts the first click on Skip Setup does nothing. The helper repea
 
 Command-W closes whatever has the keyboard. `browser.close_window(id)` first brings exactly that window forward, checks the window order and the keyboard, and presses nothing when either is wrong. Do not click a popup's title bar to focus it: most of it is the address field, which opens the address panel, and the app ignores Command-W while that panel is open.
 
-Reading the accessibility tree switches on Chromium's accessibility mode, as a screen reader does.
+`close_window_time` starts the timer just before posting Shift-Command-W. The same helper checks the target window in WindowServer every 10 ms after sending the shortcut. This excludes helper launch time. The window must disappear or become fully transparent in under 500 ms. Page reports use the same uptime clock and can arrive later.
+
+In `agent_pages`, the never-shown tab keeps its own event log because a secondary loopback request can fail under isolation. Both frames use inline documents. One has the page's origin and one has an opaque sandboxed origin. The test waits for both frames to report their geometry and checks the target and trusted flag of each new click through the agent tool.
+
+Reading the accessibility tree switches on Chromium's accessibility mode, as a screen reader does. In Profiles, the horizontal profile strip and the vertical form overlap along the x-axis. Scroll the area containing the requested control.
 
 ## Input delivery and retry policy
 

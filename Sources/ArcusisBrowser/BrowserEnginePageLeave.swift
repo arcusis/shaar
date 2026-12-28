@@ -16,6 +16,7 @@ enum PageLeaveResult {
 struct PageLeaves {
   struct Leave {
     let id = UUID()
+    let isWindowTransfer: Bool
     /// Nil once the result is known. A page can still end a moment later, and its tab stays then.
     var answer: CheckedContinuation<PageLeaveResult, Never>?
     /// The page that was in front before this one came there with its question.
@@ -29,11 +30,11 @@ struct PageLeaves {
 extension BrowserEngine {
   /// Ends the pages of these tabs one after the other, those on screen first, until one stays.
   /// `pagesHaveLeft` has to follow once the change is done or given up.
-  func leavePages(_ tabs: Set<UUID>) async -> PageLeaveResult {
+  func leavePages(_ tabs: Set<UUID>, forWindowTransfer: Bool = false) async -> PageLeaveResult {
     let onScreen = store?.visiblePageIDs ?? []
     let pages = tabs.intersection(liveTabs)
     for id in Array(pages.intersection(onScreen)) + pages.subtracting(onScreen) {
-      let result = await leavePage(id)
+      let result = await leavePage(id, forWindowTransfer: forWindowTransfer)
       guard result == .ended else { return result }
     }
     return .ended
@@ -101,11 +102,11 @@ extension BrowserEngine {
     store?.selectPage(id)
   }
 
-  private func leavePage(_ id: UUID) async -> PageLeaveResult {
+  private func leavePage(_ id: UUID, forWindowTransfer: Bool) async -> PageLeaveResult {
     guard !isClosed, !runtime.isQuitting else { return .stays }
     guard liveTabs.contains(id) else { return .ended }
     let earlier = pageLeaves.pending[id]
-    var leave = PageLeaves.Leave(front: earlier?.front)
+    var leave = PageLeaves.Leave(isWindowTransfer: forWindowTransfer, front: earlier?.front)
     let result = await withCheckedContinuation { answer in
       leave.answer = answer
       pageLeaves.pending[id] = leave

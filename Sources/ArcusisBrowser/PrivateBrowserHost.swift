@@ -81,6 +81,10 @@ final class PrivateBrowserHost {
   }
 
   isolated deinit {
+    detachAndHandOffContextReleases()
+  }
+
+  private func detachAndHandOffContextReleases() {
     if !isDetached { detachWindows() }
     contextReleaseRetryTask?.cancel()
     // A context can finish creation after detach. Hand any outstanding releases to the

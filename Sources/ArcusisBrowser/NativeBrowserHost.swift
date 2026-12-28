@@ -1612,7 +1612,9 @@ final class NativeBrowserHost:
   func application(
     _ application: NSApplication, willContinueUserActivityWithType userActivityType: String
   ) -> Bool {
-    guard !startupFailed, !events.runtime.isQuitting, !events.router.isQuitting else { return false }
+    guard !startupFailed, !events.runtime.isQuitting, !events.router.isQuitting else {
+      return false
+    }
     return userActivityType == CSSearchableItemActionType
       || userActivityType == BrowserHandoff.activityType
   }
@@ -1623,7 +1625,9 @@ final class NativeBrowserHost:
     _ application: NSApplication, continue userActivity: NSUserActivity,
     restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void
   ) -> Bool {
-    guard !startupFailed, !events.runtime.isQuitting, !events.router.isQuitting else { return false }
+    guard !startupFailed, !events.runtime.isQuitting, !events.router.isQuitting else {
+      return false
+    }
     if let destination = SpotlightDestination(userActivity) {
       if !started || awaitingWorkspaceReveal {
         guard destination.route(in: workspace.workspace) != nil else { return false }
